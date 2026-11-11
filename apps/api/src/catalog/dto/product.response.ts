@@ -1,4 +1,4 @@
-import { SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
+import { CurtainSpecDto, SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
 import { ParamSpecResponse } from './param-spec.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ConfigModuleTypeSchema } from '@keyif/scene-schema';
@@ -184,6 +184,7 @@ export class ProductBatchResponse {
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
   @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
+  @ApiProperty({ type: CurtainSpecDto, nullable: true, description: 'CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name).' }) curtain!: CurtainSpecDto | null;
   @ApiProperty({ type: ParamSpecResponse, nullable: true, description: 'CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product).' }) paramSpec!: ParamSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;
@@ -285,6 +286,7 @@ export class ProductDetailResponse {
   @ApiProperty({ type: String, description: 'CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one.' }) categorySlug!: string;
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
   @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
+  @ApiProperty({ type: CurtainSpecDto, nullable: true, description: 'CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name).' }) curtain!: CurtainSpecDto | null;
   @ApiProperty({ type: ParamSpecResponse, nullable: true, description: 'CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product).' }) paramSpec!: ParamSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;

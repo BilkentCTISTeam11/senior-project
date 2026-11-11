@@ -44,6 +44,18 @@ export function compositionOfItem(scene: SceneLike | null | undefined, itemId: s
   return comp?.modules.some((m) => m.itemId === itemId) ? comp : null;
 }
 
+/**
+ * MOD-FIX-01 B: the items `compositionOfItem` would place in this group (listed in its `modules` and naming it by
+ * `compositionId`), for the group outline. Empty when no group is selected or the record is missing.
+ */
+export function groupMemberIds(scene: SceneLike | null | undefined, compositionId: string | null): ReadonlySet<string> {
+  const comp = compositionId === null ? undefined : scene?.compositions?.find((c) => c.id === compositionId);
+  if (!scene || !comp) return EMPTY_MEMBERS;
+  const listed = new Set(comp.modules.map((m) => m.itemId));
+  return new Set(scene.items.filter((i) => i.compositionId === comp.id && listed.has(i.id)).map((i) => i.id));
+}
+const EMPTY_MEMBERS: ReadonlySet<string> = new Set();
+
 /** An item that claims a group (even one whose record is missing or does not list it): it is never moved on its own. */
 export const claimsGroup = (item: Pick<PlacedItem, 'compositionId'> | undefined): boolean => item?.compositionId !== undefined;
 
@@ -109,7 +121,9 @@ export type RelayoutResult =
  * writer of member transforms) write the members, their `y` and the guests that stand on them. `changed` is false when the
  * result is the group as it already was (a drop that changes nothing must not make an undo step). `avoidStructures` (task 64,
  * move, nudge, drop and new group only): `'slide'` keeps the group on the side of a column or interior wall it came from
- * (`before` is where it is now), `'nearest'` (a new group) puts it at the nearest free position.
+ * (`before` is where it is now), `'nearest'` (a new group) puts it at the nearest free position. `snap` (default `true`,
+ * MOD-FIX-01 C) is the clamp's wall snap: rotate and remove-module pass `false` so a group near a wall is only kept inside the
+ * room and never pulled to it.
  */
 export function relayoutGroup(
   scene: SceneDocument,
@@ -117,7 +131,7 @@ export function relayoutGroup(
   rev: ModularSystemRevPayload,
   before: Composition,
   proposed: Composition,
-  options: { avoidStructures?: 'slide' | 'nearest' } = {},
+  options: { avoidStructures?: 'slide' | 'nearest'; snap?: boolean } = {},
 ): RelayoutResult {
   // Task 64: only group move, nudge, drop and a new group stop at columns and interior walls. Rotate, resize and edit keep the
   // plain room clamp (validation reports a collision they cause), as does `reclampGroups` below.
@@ -127,7 +141,7 @@ export function relayoutGroup(
         ...(options.avoidStructures === 'slide' ? { from: before } : {}),
       }
     : undefined;
-  const clamp = clampComposition(proposed, rev, room, avoid);
+  const clamp = clampComposition(proposed, rev, room, avoid, { snap: options.snap ?? true });
   if (!clamp.ok) return clamp;
   const record = withComposition(scene, clamp.comp);
   const laid = applyCompositionLayout(record, clamp.comp.id, rev, room);

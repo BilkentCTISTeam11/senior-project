@@ -161,6 +161,8 @@ describe('CV2-16a M2 catalog_cv216_tree (no database)', () => {
     const afterM2 = migrations.slice(m1 + 2);
     expect(afterM2.filter((name) => provenance.includes(name))).toEqual(provenance);
     for (const later of afterM2) {
+      // CV2-22 M2 (W0b, spec 4.2) is the one later migration that creates category rows (its own tests pin it byte for byte).
+      if (later === '20261110120100_catalog_cv222_tree') continue;
       const body = readFileSync(resolve(__dirname, '../migrations', later, 'migration.sql'), 'utf8')
         .split('\n')
         .filter((line) => !line.startsWith('--'))

@@ -27,6 +27,7 @@ import { type Request } from 'express';
 import sharp, { type Metadata, type Sharp } from 'sharp';
 import { CONFIG_MODULE_CATEGORY_SLUG } from '@keyif/scene-schema';
 import { AppConfigService } from '../config/app-config.service';
+import { assertCurtainTypeForActivation, assertCurtainWritable, CURTAIN_INCLUDE, curtainSpecOf, writeCurtainType } from './curtain-spec';
 import { assertParamSpec, assertParamsWritable, paramSpecData, paramSpecOf } from './param-spec';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -95,6 +96,7 @@ export class VendorProductsController {
         include: {
           surface: true,
           opening: true,
+          curtain: true,
           category: { select: { id: true, slug: true, name: true } },
           images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
           // The version in use; without one, the newest UPLOAD, so a model in review or turned down shows as such.
@@ -116,6 +118,7 @@ export class VendorProductsController {
         kind: p.kind,
         surface: p.surface,
         opening: p.opening,
+        curtain: curtainSpecOf(p.curtain, p.category?.slug),
         id: p.id,
         slug: p.slug,
         name: p.name,
@@ -156,10 +159,11 @@ export class VendorProductsController {
   @Post()
   @ApiOperation({ summary: 'Create a listing (stays DRAFT until activated; FR-VND-01)' })
   async create(@VendorId() vendorId: string, @Body() dto: CreateProductDto) {
-    await this.assertLeafCategory(dto.categoryId);
+    const categorySlug = await this.assertLeafCategory(dto.categoryId);
     await this.assertSkuFree(vendorId, dto.sku);
-    const { surface, opening, paramSpec, variants, bundleMembers, isBundle, ...fields } = dto;
+    const { surface, opening, curtain, paramSpec, variants, bundleMembers, isBundle, ...fields } = dto;
     assertProductSpecs(dto);
+    assertCurtainWritable(dto.kind ?? 'OBJECT', categorySlug, curtain);
     this.assertParamsEnabled(paramSpec);
     if (isBundle) await this.assertBundleMembers(vendorId, null, bundleMembers ?? []);
     const product = await this.withFreshSlug(dto.name, (slug) =>
@@ -169,6 +173,7 @@ export class VendorProductsController {
         ...fields,
         surface: surface ? { create: surface } : undefined,
         opening: opening ? { create: opening } : undefined,
+        curtain: curtain ? { create: { curtainType: curtain.curtainType } } : undefined,
         paramSpec: paramSpec ? { create: paramSpecData(assertParamSpec('OBJECT', false, paramSpec)!) } : undefined,
         isBundle: isBundle ?? false,
         sku: fields.sku?.trim() || null,
@@ -184,7 +189,7 @@ export class VendorProductsController {
             ? { create: bundleMembers.map((m, i) => this.bundleMemberCreateData(m, i)) }
             : undefined,
       },
-      include: { surface: true, opening: true, paramSpec: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+      include: { surface: true, opening: true, ...CURTAIN_INCLUDE, paramSpec: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
     }),
     ).catch(this.skuRace);
     return this.serialize(this.shapeBundleMembers(product));
@@ -214,7 +219,9 @@ export class VendorProductsController {
     assertKindUnchanged(product, dto);
     // CV2-05v-2c: a family member never becomes a bundle; refused before any other lookup or write.
     await assertFamilyMemberNotBundle(this.prisma, product.id, dto.isBundle ?? product.isBundle);
-    if (dto.categoryId) await this.assertLeafCategory(dto.categoryId);
+    const nextCategorySlug = dto.categoryId ? await this.assertLeafCategory(dto.categoryId) : product.category.slug;
+    // CV2-21: a type is set only on an OBJECT in the leaf the product will have after this edit; `curtain: null` removes the row.
+    assertCurtainWritable(product.kind, nextCategorySlug, dto.curtain);
     if (dto.sku !== undefined) await this.assertSkuFree(vendorId, dto.sku, product.id);
     const { variants, bundleMembers, isBundle } = dto;
     this.assertParamsEnabled(dto.paramSpec);
@@ -270,12 +277,15 @@ export class VendorProductsController {
         ...(fields.sku !== undefined ? { sku: fields.sku.trim() || null } : {}),
         ...(fields.brand !== undefined ? { brand: fields.brand.trim() || null } : {}),
       };
+      // CV2-21: the type row in the same transaction; a removal bumps the content version itself (no DELETE trigger).
+      if (dto.curtain !== undefined) await writeCurtainType(tx, product.id, dto.curtain ? { curtainType: dto.curtain.curtainType } : null);
       return tx.product.update({
         where: { id: product.id },
         data: { ...data, ...specs },
         include: {
           surface: true,
           opening: true,
+          ...CURTAIN_INCLUDE,
           paramSpec: true,
           variants: { orderBy: { sortOrder: 'asc' } },
           images: { orderBy: { sortOrder: 'asc' } },
@@ -300,6 +310,8 @@ export class VendorProductsController {
         active: true,
       });
     if (product.status === ProductStatus.ACTIVE) return this.serialize(this.shapeBundleMembers(product));
+    // CV2-21 (R8): checked at activation only; ACTIVE untyped curtains stay active and editable.
+    assertCurtainTypeForActivation(product);
     const imageCount = await this.prisma.productImage.count({ where: { productId: product.id } });
     if (imageCount === 0) {
       throw new BadRequestException({ code: 'IMAGE_REQUIRED', message: 'Add at least one photograph before publishing.' });
@@ -314,7 +326,7 @@ export class VendorProductsController {
     const updated = await this.prisma.product.update({
       where: { id: product.id },
       data: { status: ProductStatus.ACTIVE },
-      include: { surface: true, opening: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+      include: { surface: true, opening: true, ...CURTAIN_INCLUDE, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
     });
     return this.serialize(this.shapeBundleMembers(updated));
   }
@@ -326,7 +338,7 @@ export class VendorProductsController {
     const updated = await this.prisma.product.update({
       where: { id: product.id },
       data: { status: ProductStatus.INACTIVE },
-      include: { surface: true, opening: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+      include: { surface: true, opening: true, ...CURTAIN_INCLUDE, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
     });
     return this.serialize(this.shapeBundleMembers(updated));
   }
@@ -429,6 +441,7 @@ export class VendorProductsController {
       include: {
         surface: true,
         opening: true,
+        ...CURTAIN_INCLUDE,
         paramSpec: true,
         variants: { orderBy: { sortOrder: 'asc' } },
         images: { orderBy: { sortOrder: 'asc' } },
@@ -524,13 +537,14 @@ export class VendorProductsController {
     }
   }
 
-  private async assertLeafCategory(categoryId: string): Promise<void> {
+  private async assertLeafCategory(categoryId: string): Promise<string> {
     const cat = await this.prisma.category.findUnique({ where: { id: categoryId }, include: { _count: { select: { children: true } } } });
     if (!cat) throw new BadRequestException({ code: 'CATEGORY_UNKNOWN', message: 'Unknown category.' });
     if (cat._count.children > 0) throw new BadRequestException({ code: 'CATEGORY_NOT_LEAF', message: 'Pick the most specific category.' });
     // CV3-01b §3.4: the configurable-module leaf holds platform template products only (a DB trigger enforces it too).
     if (cat.slug === CONFIG_MODULE_CATEGORY_SLUG)
       throw new BadRequestException({ code: 'CATEGORY_RESERVED', message: 'This category is reserved for configurable modules.' });
+    return cat.slug;
   }
 
   /** Variant columns from the input; reaching stock 0 switches the combination off (V14 auto-pause). */
@@ -573,9 +587,11 @@ export class VendorProductsController {
 
   private serialize(p: SerializableProduct) {
     // Moderation bookkeeping stays with the team; the vendor sees only whether and why a product was taken down.
-    const { moderatedAt: _m, moderatedById: _mb, moderatedVersion: _mv, contentVersion: _cv, takenDownById: _tb, ...rest } = p;
+    const { moderatedAt: _m, moderatedById: _mb, moderatedVersion: _mv, contentVersion: _cv, takenDownById: _tb, category: _category, ...rest } = p;
     return {
       ...rest,
+      // CV2-21 (R8): `{ curtainType }` only while the leaf is `perde`, else null; the leaf slug comes from the include and is not returned.
+      ...('curtain' in p ? { curtain: curtainSpecOf(p.curtain as Parameters<typeof curtainSpecOf>[0], (_category as { slug?: string } | undefined)?.slug) } : {}),
       price: Number(p.price),
       averageScore: Number(p.averageScore),
       variants: p.variants?.map((v) => ({ ...v, priceDelta: Number(v.priceDelta) })),

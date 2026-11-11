@@ -144,8 +144,48 @@ function schemaRoomTypeLabels() {
   return body[1].split('\n').map((l) => l.trim()).filter(Boolean);
 }
 
+
+/** CV2-22 M2/M3 (W0b): catalogue counts the S1 / S2 databases are compared by (base + delta, never absolute). */
+async function catalogueCounts(client) {
+  const one = async (text) => (await client.query(text)).rows[0].n;
+  return {
+    categories: await one(`SELECT count(*)::int AS n FROM categories WHERE id NOT LIKE 'chain-%'`),
+    rules: await one(`SELECT count(*)::int AS n FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE c.id NOT LIKE 'chain-%'`),
+    roots: await one(`SELECT count(*)::int AS n FROM categories WHERE parent_id IS NULL AND id NOT LIKE 'chain-%'`),
+    dekorasyonChildren: await one(`SELECT count(*)::int AS n FROM categories WHERE parent_id = (SELECT id FROM categories WHERE slug = 'dekorasyon')`),
+  };
+}
+/** The frozen CV2-22 shape on one database: 28 categories under their parents at the frozen depth, 20 rules, the widened pair, depth <= 2, no empty group. */
+async function assertCv222Shape(client, where) {
+  const frozen = JSON.parse(readFileSync(join(apiRoot, 'prisma/seed/catalog-cv222-tree-v1.json'), 'utf8')).categories;
+  const widening = JSON.parse(readFileSync(join(apiRoot, 'prisma/seed/catalog-cv222-widening-v1.json'), 'utf8')).rows;
+  const { rows } = await client.query(`SELECT c.slug, p.slug AS parent, c.depth FROM categories c LEFT JOIN categories p ON p.id = c.parent_id WHERE c.slug = ANY($1::text[])`, [frozen.map((c) => c.slug)]);
+  const parentOf = new Map(frozen.map((c) => [c.slug, c.parentSlug]));
+  const depthOf = (slug) => { const p = parentOf.get(slug); return p === null ? 0 : parentOf.has(p) ? depthOf(p) + 1 : 1; };
+  for (const c of frozen) {
+    const row = rows.find((r) => r.slug === c.slug);
+    if (!row) throw new Error(`${where}: frozen category ${c.slug} missing`);
+    if (row.parent !== c.parentSlug || row.depth !== depthOf(c.slug)) throw new Error(`${where}: ${c.slug} under ${row.parent} at depth ${row.depth}`);
+  }
+  const rules = (await client.query(`SELECT count(*)::int AS n FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE c.slug = ANY($1::text[])`, [frozen.filter((c) => c.leaf).map((c) => c.slug)])).rows[0].n;
+  if (rules !== 20) throw new Error(`${where}: ${rules} of 20 CV2-22 rules`);
+  const ruled = (await client.query(`SELECT c.slug FROM categories c JOIN category_placement_rules r ON r.category_id = c.id WHERE c.slug = ANY($1::text[])`, [frozen.filter((c) => !c.leaf).map((c) => c.slug)])).rows;
+  if (ruled.length) throw new Error(`${where}: a root or group has a placement rule: ${ruled.map((r) => r.slug).join(', ')}`);
+  const groups = frozen.filter((c) => !c.leaf).map((c) => c.slug);
+  const empty = (await client.query(`SELECT c.slug FROM categories c WHERE c.slug = ANY($1::text[]) AND NOT EXISTS (SELECT 1 FROM categories ch WHERE ch.parent_id = c.id)`, [groups])).rows;
+  if (empty.length) throw new Error(`${where}: group or root without children: ${empty.map((r) => r.slug).join(', ')}`);
+  const deep = (await client.query('SELECT count(*)::int AS n FROM categories WHERE depth > 2')).rows[0].n;
+  if (deep) throw new Error(`${where}: ${deep} categories deeper than 2`);
+  for (const w of widening) {
+    const r = (await client.query(`SELECT r.default_anchor::text AS d, r.allowed_anchors::text[] AS a FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE c.slug = $1`, [w.slug])).rows[0];
+    if (!r || r.d !== w.pre.default || JSON.stringify(r.a) !== JSON.stringify([...w.pre.allowed, w.append])) throw new Error(`${where}: widened rule of ${w.slug} is ${JSON.stringify(r)}`);
+  }
+  return frozen.length;
+}
+
 // ───────────────────────────────────────── S1
 async function s1() {
+  let shape;
   const name = await createScratch();
   deploy(name, headMigrations);
   const client = await connect(name);
@@ -156,9 +196,11 @@ async function s1() {
     // CV2-22 M1: RoomType holds the schema labels in order (13 base labels, then the five appended after RETAIL).
     const labels = await roomTypeLabels(client);
     if (JSON.stringify(labels) !== JSON.stringify(schemaRoomTypeLabels())) throw new Error(`RoomType labels differ from schema.prisma: ${labels.join(',')}`);
+    // CV2-22 M2/M3 (W0b): the 28 frozen categories, their 20 rules and the two widened rules exist on a fresh chain.
+    shape = await assertCv222Shape(client, 'S1');
   } finally { await client.end(); }
   assertStatusClean(name, headMigrations);
-  record('S1 empty -> head (migrate deploy)', 'ok', `${directoriesOf(headMigrations).length} migrations, RoomType ${schemaRoomTypeLabels().length} labels in schema order`);
+  record('S1 empty -> head (migrate deploy)', 'ok', `${directoriesOf(headMigrations).length} migrations, RoomType ${schemaRoomTypeLabels().length} labels in schema order, ${shape} CV2-22 categories`);
   return name;
 }
 
@@ -188,10 +230,12 @@ async function s2(base) {
   const client = await connect(name);
   let before;
   let baseRoomTypes;
+  let baseCounts;
   const baseCols = {};
   try {
     baseRoomTypes = await roomTypeLabels(client);
     await client.query(readFileSync(join(__dirname, 'fixtures/chain-base.sql'), 'utf8'));
+    baseCounts = await catalogueCounts(client);
     before = {};
     for (const [table, key] of FINGERPRINT_TABLES) {
       const cols = await columnsOf(client, table);
@@ -213,6 +257,13 @@ async function s2(base) {
     const headRoomTypes = await roomTypeLabels(after);
     if (JSON.stringify(headRoomTypes.slice(0, baseRoomTypes.length)) !== JSON.stringify(baseRoomTypes)) throw new Error(`RoomType base labels moved: ${baseRoomTypes.join(',')} -> ${headRoomTypes.join(',')}`);
     if (JSON.stringify(headRoomTypes) !== JSON.stringify(schemaRoomTypeLabels())) throw new Error(`RoomType labels differ from schema.prisma after the head deploy: ${headRoomTypes.join(',')}`);
+    // CV2-22 M2/M3 (W0b), base + delta: when the base does not carry them yet, +28 categories, +20 rules, +2 roots, +4 children under dekorasyon.
+    const baseHasCv222 = existsSync(join(baseMigrations, '20261110120100_catalog_cv222_tree'));
+    const headCounts = await catalogueCounts(after);
+    const delta = baseHasCv222 ? [0, 0, 0, 0] : [28, 20, 2, 4];
+    const gotDelta = [headCounts.categories - baseCounts.categories, headCounts.rules - baseCounts.rules, headCounts.roots - baseCounts.roots, headCounts.dekorasyonChildren - baseCounts.dekorasyonChildren];
+    if (JSON.stringify(gotDelta) !== JSON.stringify(delta)) throw new Error(`categories / rules / roots / dekorasyon children changed by ${gotDelta.join('/')} across the base -> head deploy, expected ${delta.join('/')}`);
+    await assertCv222Shape(after, 'S2');
     const history = (await after.query('SELECT count(*)::int AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL')).rows[0].n;
     if (history !== directoriesOf(headMigrations).length) throw new Error(`${history} applied migrations after the head deploy`);
   } finally { await after.end(); }
@@ -456,10 +507,42 @@ async function s3(name) {
       if (d2 !== d1) throw new Error('a no-op opening spec update bumped the content version');
       count += 2;
     }
+    count += await s3CurtainSpecs(client, refused, accepted);
     count += await s3ConfigTemplates(client, refused, accepted);
     count += await s3ModularSystems(client, refused, accepted);
   } finally { await client.end(); }
   record('S3 row-level contract', 'ok', `${count} cases`);
+}
+
+/**
+ * CV2-21 step 21a0 (spec 3.5, R6): `product_curtain_specs` of 20261110140000. A type outside the enum is refused; a SURFACE product's row
+ * is refused on insert and on a `product_id` update (shared `require_object_product_parent`); an insert and a changed-value update bump
+ * `content_version`, a same-value update does not; deleting the product cascades through the spec row without error.
+ */
+async function s3CurtainSpecs(client, refused, accepted) {
+  let count = 0;
+  const ver = async (id) => (await client.query('SELECT content_version AS v FROM products WHERE id = $1', [id])).rows[0].v;
+  await accepted('curtain product (OBJECT)', [PRODUCT('chain-curt', 'OBJECT'), PRODUCT('chain-curt2', 'OBJECT')]);
+  await refused('curtain type outside the enum', ["INSERT INTO product_curtain_specs (product_id, curtain_type) VALUES ('chain-curt', 'VELVET')"], 'invalid input value for enum');
+  await refused('curtain spec on a SURFACE', ["INSERT INTO product_curtain_specs (product_id, curtain_type) VALUES ('chain-surf', 'SHEER')"], 'product_curtain_spec_object_only');
+  const c0 = await ver('chain-curt');
+  await client.query("INSERT INTO product_curtain_specs (product_id, curtain_type) VALUES ('chain-curt', 'SHEER')");
+  const c1 = await ver('chain-curt');
+  if (c1 !== c0 + 1) throw new Error(`curtain spec insert bumped the content version by ${c1 - c0}, expected 1`);
+  await accepted('second curtain spec row', ["INSERT INTO product_curtain_specs (product_id, curtain_type) VALUES ('chain-curt2', 'DRAPE')"]);
+  await refused('curtain spec re-pointed to a SURFACE', ["UPDATE product_curtain_specs SET product_id = 'chain-surf' WHERE product_id = 'chain-curt'"], 'product_curtain_spec_object_only');
+  await client.query("UPDATE product_curtain_specs SET curtain_type = 'SHEER' WHERE product_id = 'chain-curt'");
+  const c2 = await ver('chain-curt');
+  if (c2 !== c1) throw new Error('a same-value curtain spec update bumped the content version');
+  await client.query("UPDATE product_curtain_specs SET curtain_type = 'BLACKOUT' WHERE product_id = 'chain-curt'");
+  const c3 = await ver('chain-curt');
+  if (c3 !== c1 + 1) throw new Error(`a changed curtain type bumped the content version by ${c3 - c1}, expected 1`);
+  await accepted('hard delete cascades the curtain spec', ["DELETE FROM products WHERE id = 'chain-curt'"]);
+  const left = (await client.query("SELECT count(*)::int AS n FROM product_curtain_specs WHERE product_id = 'chain-curt'")).rows[0].n;
+  if (left !== 0) throw new Error('the curtain spec row survived its product');
+  await accepted('cleanup curtain product 2', ["DELETE FROM products WHERE id = 'chain-curt2'"]);
+  count += 4; // the bump checks (insert, same-value, changed value) and the cascade count; refused/accepted count themselves
+  return count;
 }
 
 /**

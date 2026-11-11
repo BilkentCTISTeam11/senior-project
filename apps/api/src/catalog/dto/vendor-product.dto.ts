@@ -1,4 +1,4 @@
-import { SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
+import { CurtainSpecDto, SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
 import { ParamSpecDto } from './param-spec.dto';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -119,6 +119,11 @@ export class CreateProductDto {
   @ValidateNested()
   @Type(() => OpeningSpecDto)
   opening?: OpeningSpecDto | null;
+  @ApiPropertyOptional({ type: CurtainSpecDto, nullable: true, description: 'CV2-21: the curtain type of a perde listing; null removes it. Only for OBJECT listings in the perde category (400 CURTAIN_TYPE_INVALID otherwise); required at activation (CURTAIN_TYPE_REQUIRED).' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CurtainSpecDto)
+  curtain?: CurtainSpecDto | null;
   @ApiPropertyOptional({ type: ParamSpecDto, description: 'CV2-16e0b: resize settings of a stretchable OBJECT; needs ITEM_PARAMS_ENABLED. Set or replace only (never cleared once placed designs may rely on it).' })
   @IsOptional()
   @ValidateNested()

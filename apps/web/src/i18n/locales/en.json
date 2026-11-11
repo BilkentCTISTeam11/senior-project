@@ -113,6 +113,10 @@
   },
   "placement": {
     "choose": "Choose where to place {{name}}",
+    "chooseComposition_one": "Choose a room for the {{name}} ({{count}} module)",
+    "chooseComposition_other": "Choose a room for the {{name}} ({{count}} modules)",
+    "systemSofa": "{{system}} sofa",
+    "sofa": "modular sofa",
     "product": "this product",
     "here": "Place here",
     "viewPlans": "View plans",
@@ -508,6 +512,14 @@
         "error": "Upload failed; use a JPEG, PNG or WebP file up to 8 MB."
       }
     },
+    "curtain": {
+      "label": "Curtain type",
+      "help": "Used in the editor to order curtains on the rod layers and for daylight.",
+      "placeholder": "Select",
+      "SHEER": "Sheer (tül)",
+      "DRAPE": "Drape (fon)",
+      "BLACKOUT": "Blackout (karartma)"
+    },
     "validation": {
       "name": "Product name must be 2–140 characters.",
       "description": "Description can be up to 4000 characters.",
@@ -519,6 +531,7 @@
       "variantsLimit": "You can add up to 24 options.",
       "variant": "Name and value are required; price difference must be a number.",
       "photoRequired": "Add at least one photo before publishing. Your draft was saved.",
+      "curtainType": "Select the curtain type.",
       "bundleMembersRequired": "A bundle needs at least one piece."
     },
     "tabs": {
@@ -1199,6 +1212,18 @@
         "activeProducts": "Live products",
         "previousTakedowns": "Earlier take-downs",
         "rejectedAssets": "Rejected 3D",
+        "curtain": {
+          "title": "Curtain type",
+          "help": "Used in the editor to order curtains on the rod layers and for daylight. The change is audited; the product does not return to the review queue.",
+          "none": "Not set",
+          "SHEER": "Sheer (tül)",
+          "DRAPE": "Drape (fon)",
+          "BLACKOUT": "Blackout (karartma)",
+          "save": "Save",
+          "saved": "Curtain type saved.",
+          "failed": "The curtain type could not be saved.",
+          "invalid": "This product is not in the curtain category, so no curtain type can be set."
+        },
         "previewTitle": "Product preview",
         "vendorPage": "Open vendor page",
         "noImage": "No image",

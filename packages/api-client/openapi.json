@@ -2611,6 +2611,17 @@
             },
             "type": "array"
           },
+          "curtain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurtainSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-21: the curtain type of a perde listing; null removes it. Only for OBJECT listings in the perde category (400 CURTAIN_TYPE_INVALID otherwise); required at activation (CURTAIN_TYPE_REQUIRED)."
+          },
           "depth": {
             "description": "metres",
             "example": 0.9,
@@ -3057,6 +3068,31 @@
           "abo",
           "renoda-fixture",
           "renoda-sam3d"
+        ],
+        "type": "string"
+      },
+      "CurtainSpecDto": {
+        "properties": {
+          "curtainType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CurtainType"
+              }
+            ],
+            "description": "SHEER (Tül), DRAPE (Fon) or BLACKOUT (Karartma). Only for OBJECT listings in the perde category."
+          }
+        },
+        "required": [
+          "curtainType"
+        ],
+        "type": "object"
+      },
+      "CurtainType": {
+        "description": "SHEER (Tül), DRAPE (Fon) or BLACKOUT (Karartma). Only for OBJECT listings in the perde category.",
+        "enum": [
+          "SHEER",
+          "DRAPE",
+          "BLACKOUT"
         ],
         "type": "string"
       },
@@ -7147,6 +7183,17 @@
             ],
             "description": "Strict isCurrent && VALIDATED asset; never a newest or legacy fallback."
           },
+          "curtain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurtainSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name)."
+          },
           "depth": {
             "type": "number"
           },
@@ -7314,6 +7361,7 @@
           "kind",
           "surface",
           "opening",
+          "curtain",
           "paramSpec",
           "id",
           "slug",
@@ -7906,6 +7954,17 @@
             ],
             "description": "Strict isCurrent && VALIDATED asset; never a newest or legacy fallback."
           },
+          "curtain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurtainSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name)."
+          },
           "depth": {
             "type": "number"
           },
@@ -8080,6 +8139,7 @@
           "categorySlug",
           "surface",
           "opening",
+          "curtain",
           "paramSpec",
           "id",
           "slug",
@@ -10447,6 +10507,24 @@
         ],
         "type": "object"
       },
+      "UpdateCurtainTypeDto": {
+        "properties": {
+          "curtain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurtainSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "curtain"
+        ],
+        "type": "object"
+      },
       "UpdateDraftDto": {
         "properties": {
           "rules": {
@@ -10749,6 +10827,17 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "curtain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurtainSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-21: the curtain type of a perde listing; null removes it. Only for OBJECT listings in the perde category (400 CURTAIN_TYPE_INVALID otherwise); required at activation (CURTAIN_TYPE_REQUIRED)."
           },
           "depth": {
             "description": "metres",
@@ -15038,6 +15127,71 @@
           }
         ],
         "summary": "A11: the product as customers see it, its checks, its 3D model and the vendor",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/{id}/curtain-type": {
+      "patch": {
+        "operationId": "AdminProductsController_updateCurtainType_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCurtainTypeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "curtain": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/CurtainSpecDto"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "curtain"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "CV2-21: set or remove the curtain type (Tül / Fon / Karartma) of a perde product (audited, admin only). Keeps the moderation state: a product that was reviewed stays reviewed, one that was pending stays pending.",
         "tags": [
           "admin"
         ]

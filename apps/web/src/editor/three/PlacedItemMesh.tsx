@@ -1,7 +1,7 @@
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { pointerRay } from './pointerRay';
 import { Html, useGLTF } from '@react-three/drei';
-import { ItemOutline, SELECTED_OUTLINE_COLOR } from './ItemOutline';
+import { ItemOutline, itemOutlineState, SELECTED_OUTLINE_COLOR } from './ItemOutline';
 import { selectionToolbarVisible } from '../shellSelection';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -110,6 +110,7 @@ interface Props {
   item: PlacedItem;
   product: EditorProduct;
   selected: boolean;
+  groupSelected?: boolean;
   blocked: boolean;
   warned: boolean;
   /** The item may be edited: toolbar, outline, measurements. Inspect mode keeps all of them. */
@@ -151,6 +152,14 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
   const showMeasurements = useEditorStore((s) => s.measurements.dimensions || s.measurements.spacing);
   // A per-item selector, not a prop from the scene loop: only this item re-renders when hover moves.
   const hovered = useEditorStore((s) => s.hoveredItemId === props.item.id);
+  const outline = itemOutlineState({
+    surfaceCandidate: !!surfaceCandidate,
+    activeSurfaceHost,
+    selected: props.selected,
+    hovered,
+    groupSelected: !!props.groupSelected,
+    editable: props.editable,
+  });
   const dragging = useEditorStore((s) => s.dragging);
   const [touch] = useState(isTouchFirst);
   // CV2-09b2: a recess participant (a positive-depth guest or a root with openings) renders the strict-current
@@ -232,9 +241,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
       {(props.selected || props.blocked || props.warned) && (
         <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
       )}
-      {(surfaceCandidate || ((props.selected || hovered) && props.editable)) && (
-        <ItemOutline size={geometricSize(props.product)} selected={surfaceCandidate ? activeSurfaceHost : props.selected} />
-      )}
+      {outline && <ItemOutline size={geometricSize(props.product)} selected={outline.selected} variant={outline.variant} />}
       {showMeasurements && props.editable && (
         <ItemMeasurement
           item={props.item}
