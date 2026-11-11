@@ -24,6 +24,10 @@ Flag when you cannot tell what an object is, whether a change is right, or when 
 - a pot or planter with a plant or tree is `potted_plant`, not a vase;
 - candle holders, lanterns, finials and crystal-ball ornaments, lidded jars and urns, bowls, figurines and sculptures are `decoration`, never `vase` (a vase is an open container for flowers or branches, including tall floor vases); move wrongly relabelled ones back with fixBox/reclass;
 - a round coffee table or dining table is `table`, never `side_table`;
+- closed or lidded or onion-shaped ornaments and short cups or candle-holder-like pots are `decoration`; a vase is an open container;
+- all tables of a nest of small round tables are `side_table` (give each its own object id if you can tell them apart);
+- two overlapping boxes of the same physical object (a pot box and a flowers+pot box) are duplicates: keep the more complete one, remove the other;
+- a thermostat, a power strip or an appliance inlet is not a socket_switch;
 - blurry blobs are never new objects; unsure splits stay in the parent class (pass-1 rule);
 - unlabelled objects of other classes (a missing `cabinet`, small decorations) are out of scope for era7.
 
@@ -35,3 +39,10 @@ No `save_to_disk`, no GIF, one home on its own port, no tokens, never delete or 
 
 - Collects flags (`flags/Mxx.json`), settles each by looking at the crop and, for the unclear ones, asking the advisor; the questions that remain are put to the owner in the review tool's questionnaire page.
 - Ledger counts per video (frames, bands, objects fixed, boxes added/removed) go in `DETECTOR-ERA7-REINSPECTION-LEDGER.md`.
+
+## Agent checklist (read last)
+
+- Before every `addBox`, check `innerWidth` and `innerHeight` still equal what `frameView` used (re-run `frameView(i)` if they changed).
+- After every save print `flagsJson()` in your reply (print it in pieces if it is cut off). Put each distinct question in a flag once, not once per frame.
+- Final report: counts only per rule 7 plus the flags; do not paste long `excJson()` (say how many edits); leave your tab open on the loaded page.
+- Stop on a failed save, a wrong port, a 403 or an unresponsive page. Never retry in a loop.
