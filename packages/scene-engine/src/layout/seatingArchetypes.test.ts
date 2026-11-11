@@ -86,11 +86,26 @@ describe('AI-27b deterministic seating archetypes', () => {
     expect(evaluation!.rank === null || evaluation!.rank >= 1).toBe(true);
   });
 
-  it('candidates are compact AND wide: seat-to-table gaps and group widths vary across the family', () => {
-    const candidates = seatingArchetypesWithReasons(inputOf(), { limit: 24 }).candidates;
+  it('candidates are compact AND wide: seat-to-table gaps and group widths vary across the family (no rug in the inventory)', () => {
+    // With the a-owner rug in the inventory the hard rug rule (never larger than the group + 0.3 m) rules the tight groups out; without it the family spans both.
+    const candidates = seatingArchetypesWithReasons(inputOf(['sofa', 'loveseat', 'wing', 'coffee', 'tvstand', 'tv']), { limit: 24 }).candidates;
     const gaps = candidates.map((c) => c.metrics!.coffeeGapMaxM!), widths = candidates.map((c) => c.metrics!.groupWidthM!);
     expect(Math.min(...gaps)).toBeLessThan(0.5);
     expect(Math.max(...widths) - Math.min(...widths)).toBeGreaterThan(0.3);
+  });
+
+  it('rug rule: with the rug in the inventory no candidate has a rug larger than the group + 0.3 m or lying on a seat beyond its front legs', () => {
+    const input = inputOf();
+    for (const c of seatingArchetypesWithReasons(input, { limit: 16 }).candidates) {
+      const rug = c.items.find((i) => i.id === 'rug')!, dims = input.products.get(rug.productId)!;
+      const quarter = Math.abs(Math.sin(rug.rotationY)) > 0.5;
+      const rw = quarter ? dims.depth : dims.width, rd = quarter ? dims.width : dims.depth;
+      const solid = c.items.filter((i) => ['sofa', 'loveseat', 'wing', 'coffee'].includes(i.id));
+      const corners = solid.flatMap((i) => footprintCorners(footprintOf(i, input.products.get(i.id)!, input.room.floorPolygon)));
+      const xs = corners.map((p) => p[0]), zs = corners.map((p) => p[1]);
+      expect(rw).toBeLessThanOrEqual(Math.max(...xs) - Math.min(...xs) + 0.3 + 1e-6);
+      expect(rd).toBeLessThanOrEqual(Math.max(...zs) - Math.min(...zs) + 0.3 + 1e-6);
+    }
   });
 
   it('TV present: no candidate leaves every seat looking away from the TV (30 deg), the sofa across a narrow room faces it', () => {

@@ -44,9 +44,11 @@ export {
 } from './livingPair';
 export {
   INTENT_WEIGHTS,
+  evaluateSeatingLayout,
   seatingArchetypesWithReasons,
   type SeatingCandidate,
   type SeatingGeneration,
+  type SeatingLayoutEvaluation,
   type SeatingOptions,
   type SeatingReason,
 } from './seatingArchetypes';

@@ -139,6 +139,7 @@ function markdown(runId: string, scenes: BenchScene[], arms: Awaited<ReturnType<
   const reasonOf = (r: Row) => r.seating?.fallbackReason ?? null;
   const fallbacks = cRows.filter((r) => r.seating?.outcome === 'FALLBACK');
   const committed = cRows.filter((r) => r.seating?.outcome === 'COMMITTED');
+  const already = cRows.filter((r) => r.seating?.outcome === 'ALREADY_GOOD');
   const comfortList = (rs: Row[], key: 'coffeeOutsideComfort' | 'noGoodFocalSeat') => rs.filter((r) => living(r) && r[key]).map((r) => r.id).join(', ') || 'none';
   const line = (r: Row) => `| ${r.id} | ${r.mandatoryPass ? 'PASS' : 'FAIL'}${r.failedMandatory.length ? ` (${r.failedMandatory.join(',')})` : ''} | ${r.blocks.join(',') || '-'} / ${r.warnings.join(',') || '-'} | ${r.seating ? `${r.seating.outcome}${reasonOf(r) ? ` ${reasonOf(r)}` : ''}${r.seating.reasons.length > 1 ? ` [${r.seating.reasons.join(',')}]` : ''}` : '-'} | ${yes(r.tvWallKept)} | ${r.itemsMoved}/${r.items} | ${f(r.placedRatio)} | ${f(r.pathM, 1)} | ${r.coffeeGaps.join(', ') || '-'} | ${r.seatTv.map((p) => `${p.seat}:${f(p.gapM)}m/${p.angleDeg ?? 'n/a'}°`).join(' ') || '-'} | ${r.coffeeOutsideComfort ? 'x' : ''}${r.noGoodFocalSeat ? 'F' : ''} |`;
   const header = '| Scene | Mandatory | Validator BLOCK / WARNING | Seating decision (fallback reason) | TV wall kept | Items moved | Placed | Path m | Coffee gaps m | Seat TV gap/angle | Flags (x coffee, F focal) |\n|---|---|---|---|---|---|---:|---:|---|---|---|\n';
@@ -167,6 +168,8 @@ function markdown(runId: string, scenes: BenchScene[], arms: Awaited<ReturnType<
   const rated = (ratings.ratings ?? ratings) as Record<string, string>;
   const directUse = Object.entries(rated).filter(([, v]) => v === 'direct-use').map(([k]) => k);
   const changedDirect = directUse.filter((id) => A.some((r) => r.id === id) && !unchanged(id));
+  const unusableLiving = ['a-owner', 'a-wide', 'a-capture-1', 'a-balcony'];
+  const changedUnusable = unusableLiving.filter((id) => !unchanged(id));
   return `# AI-29 step 1c results (bench arms A / B / C)
 
 Run: \`${runId}\`. Offline scripted FakeAi, real pipeline, ${scenes.length} scenes + D2 paired intents. No live calls, no DB.
@@ -189,7 +192,7 @@ Living scenes: ${A.filter(living).length} (A-flow ${A.filter(eligible).length}, 
 
 ## Fallback rate (arm C, generator decision)
 
-- A-flow living scenes (eligible): ${cRows.length}; committed ${committed.length}; fallback ${fallbacks.length} = ${(100 * fallbacks.length / Math.max(1, cRows.length)).toFixed(0)}%.
+- A-flow living scenes (eligible): ${cRows.length}; committed ${committed.length}; ALREADY_GOOD (existing layout kept, arm A result) ${already.length}; fallback ${fallbacks.length} = ${(100 * fallbacks.length / Math.max(1, cRows.length)).toFixed(0)}%.
 - All 17 living scenes (B-flow counted as fallback because the group logic is out of scope there): ${fallbacks.length + A.filter((r) => r.flow === 'B' && living(r)).length}/${A.filter(living).length} = ${(100 * (fallbacks.length + A.filter((r) => r.flow === 'B' && living(r)).length) / Math.max(1, A.filter(living).length)).toFixed(0)}%.
 - Reasons: ${fallbacks.map((r) => `${r.id}=${reasonOf(r)}`).join('; ') || 'none'}.
 
@@ -217,7 +220,13 @@ ${owner10.map((id) => `- ${id}: ${unchanged(id) ? 'unchanged (identical item pos
 
 ${directUse.map((id) => `- ${id}: ${unchanged(id) ? 'unchanged (identical item poses)' : `CHANGED (${C.find((r) => r.id === id)?.seating?.outcome ?? 'n/a'}; moved ${C.find((r) => r.id === id)?.itemsMoved}/${C.find((r) => r.id === id)?.items}; mandatory ${C.find((r) => r.id === id)?.mandatoryPass ? 'PASS' : 'FAIL'})`}`).join('\n')}
 
-Changed: ${changedDirect.length ? changedDirect.join(', ') : 'none'}. These need the owner's eyes (sketch sheet); a changed layout is a risk, not an improvement.
+Changed: ${changedDirect.length ? changedDirect.join(', ') : 'none'} (${changedDirect.length}/${directUse.length}). A changed layout is a risk, not an improvement.
+
+## The 4 unusable A-flow living scenes under arm C (must change)
+
+${unusableLiving.map((id) => `- ${id}: ${unchanged(id) ? 'UNCHANGED' : 'changed'} (${C.find((r) => r.id === id)?.seating?.outcome ?? 'n/a'})`).join('\n')}
+
+Changed: ${changedUnusable.length}/${unusableLiving.length}.
 
 ## Flag off is byte-identical (arm A vs the stored F0 baseline run \`f0-baseline-20261110\`)
 

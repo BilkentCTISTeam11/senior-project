@@ -308,8 +308,16 @@ const gapRects = (a: Rect, b: Rect) => Math.hypot(Math.max(0, Math.abs(a.u - b.u
  */
 export const INTENT_WEIGHTS = {
   tv: { tv: 1, facing: 1, perp: 0.5, axis: 1, tvGap: 1, tvConeDeg: 30 },
-  conversation: { tv: 0.3, facing: 1.5, perp: 0.9, axis: 0.5, tvGap: 0.3, tvConeDeg: 60 },
+  conversation: { tv: 0.2, facing: 2, perp: 1, axis: 0.2, tvGap: 0.2, tvConeDeg: 60 },
 } as const;
+/** Preferred main-seat TV distance (x diagonal, middle of the 1.5-2.5 band) and the cost per diagonal of deviation (AI-29 1c r5). */
+const TV_MID = 2.0, TV_MID_SLOPE = 1.5;
+/** Depth centring applies in rooms whose free depth behind the TV wall is below this (m): a huge room keeps the group tight. */
+/** Points for an existing seat that faces neither the table nor the focal (same size as a seat with its back to the TV). */
+const FACES_AWAY = 2.5;
+/** Points for an existing rug that is larger than the group + 0.3 m or lies on a seat body beyond its front legs. */
+const RUG_RULE = 3;
+const CENTRE_MAX_DEPTH_M = 6.5, CENTRE_SLOPE = 0.8;
 const facingPenalty = (d: number) => d < 1.5 ? 0.6 * 2 + (1.5 - d) * 8 : d < 2.1 ? (2.1 - d) * 2 : d <= 3 ? 0 : d <= 3.6 ? (d - 3) * 2 : 1.2 + (d - 3.6) * 10;
 const perpPenalty = (d: number) => d < 1.6 ? (1.6 - d) * 3 : d <= 3 ? 0 : d <= 3.6 ? (d - 3) * 2 : 1.2 + (d - 3.6) * 10;
 
@@ -444,8 +452,19 @@ const rugRect = (ctx: Ctx, table: Rect, turn: 0 | 1): Rect => ({
 
 const inRect = (r: Rect, u: number, v: number) => Math.abs(u - r.u) <= r.hu + 1e-9 && Math.abs(v - r.v) <= r.hv + 1e-9;
 
+/** How far the rug reaches into a seat from its front edge (m); the front legs are about 0.1-0.3 m in. */
+const RUG_ON_SEAT_M = 0.35;
+function rugDepthOnSeat(rug: Rect, s: SeatRect): number {
+  const u0 = Math.max(rug.u - rug.hu, s.u - s.hu), u1 = Math.min(rug.u + rug.hu, s.u + s.hu);
+  const v0 = Math.max(rug.v - rug.hv, s.v - s.hv), v1 = Math.min(rug.v + rug.hv, s.v + s.hv);
+  if (u1 <= u0 || v1 <= v0) return 0;
+  const front = s.fu * s.u + s.fv * s.v + s.d / 2;
+  const sMin = Math.min(s.fu * u0 + s.fv * v0, s.fu * u0 + s.fv * v1, s.fu * u1 + s.fv * v0, s.fu * u1 + s.fv * v1);
+  return Math.max(0, front - sMin);
+}
+
 /** Closed-form guideline cost of one group; a string is a hard rejection reason. */
-function scoreGroup(ctx: Ctx, F: Focal, g: Geom): Scored | string {
+function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | string {
   const { seats, table } = g, T = table;
   const conversation = ctx.intent === 'conversation';
   for (let i = 0; i < seats.length; i++) for (let j = i + 1; j < seats.length; j++) if (overlapRect(seats[i]!, seats[j]!, 0.03)) return 'seatOverlap';
@@ -453,7 +472,10 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom): Scored | string {
   // Every seat must face the table or the focal: a seat turned away from both is never a designed group.
   const toFocal = (s: SeatRect) => Math.acos(Math.max(-1, Math.min(1, (s.fu * (0 - s.u) + s.fv * (F.front - s.v)) / (Math.hypot(s.u, F.front - s.v) || 1))));
   const toTable = (s: SeatRect) => T ? Math.acos(Math.max(-1, Math.min(1, (s.fu * (T.u - s.u) + s.fv * (T.v - s.v)) / (Math.hypot(T.u - s.u, T.v - s.v) || 1)))) : Infinity;
-  for (const s of seats) if (Math.min(toTable(s), toFocal(s)) > Math.PI / 3 + 1e-6) return 'seatFacesAway';
+  // A generated group never contains such a seat. An EXISTING layout is judged, not rejected, for it (the owner rates some such
+  // rooms direct-use): one seat turned away from table and focal costs FACES_AWAY points.
+  let facesAway = 0;
+  for (const s of seats) if (Math.min(toTable(s), toFocal(s)) > Math.PI / 3 + 1e-6) { if (!existing) return 'seatFacesAway'; facesAway += FACES_AWAY; }
   const errs = seats.map(toFocal);
   const deg = (r: number) => r * 180 / Math.PI;
   let bestIdx = 0;
@@ -478,7 +500,10 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom): Scored | string {
     if (conversation && deg(errs[seats.indexOf(mainSofa)]!) > 60 + 1e-6) return 'mainSeatNoTvView';
   }
   metrics.tvDistanceM = tvDist; metrics.tvAngleDeg = deg(errs[mainView]!); metrics.tvDiagonalM = diag;
-  costs.tvDistance = wTv * (tvDist < softLo ? (lo - softLo) / unit * 2 + (softLo - tvDist) / unit * 6 : tvDist < lo ? (lo - tvDist) / unit * 2
+  // Within the rulebook band the cost is not flat: the main seat sits near the middle (about 2.0 x diagonal), not at the minimum,
+  // so the group does not hug the TV wall by default (AI-29 1c r5).
+  const midBand = F.isTv ? TV_MID_SLOPE * Math.abs(tvDist / unit - TV_MID) : 0;
+  costs.tvDistance = wTv * midBand + wTv * (tvDist < softLo ? (lo - softLo) / unit * 2 + (softLo - tvDist) / unit * 6 : tvDist < lo ? (lo - tvDist) / unit * 2
     : tvDist <= hi ? 0 : tvDist <= softHi ? (tvDist - hi) / unit * 2 : (softHi - hi) / unit * 2 + (tvDist - softHi) / unit * 6);
   const viewerErr = deg(errs[viewerIdx]!);
   costs.tvAngle = F.isTv ? wTv * (0.08 * Math.max(0, deg(errs[bestIdx]!) - 10)
@@ -498,7 +523,7 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom): Scored | string {
   }
   if (diameter > 3.6) facing += (diameter - 3.6) * 10;
   metrics.groupDiameterM = diameter;
-  costs.facing = W.facing * facing;
+  costs.facing = W.facing * facing + facesAway;
   // ---- group width against the free width; free depth for the second-zone hint
   const centre: Vec2 = T ? [T.u, T.v] : [0, seats[0]!.v];
   const world = (u: number, v: number): Vec2 => at(F.wall, F.u0 + u, v);
@@ -512,6 +537,13 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom): Scored | string {
   const freeD = rayDistance(ctx.polygon, origin, nrm) + centre[1] - F.front, groupD = maxV - F.front;
   metrics.groupWidthM = groupW; metrics.freeWidthM = freeW; metrics.unusedWidthM = freeW - groupW; metrics.freeDepthM = freeD; metrics.unusedDepthM = freeD - groupD;
   costs.deadFloor = Math.min(2, 0.5 * dead);
+  // Centre the group on the free floor between the TV wall and the far wall (not in huge rooms): air in front of the group
+  // (TV unit front to its nearest member) against air behind it (farthest member to the far wall).
+  const minV = Math.min(...all.map((r) => r.v - r.hv));
+  const airBehind = freeD - groupD;
+  const airFront = minV - F.front;
+  metrics.airFrontM = airFront; metrics.airBehindM = airBehind;
+  costs.centring = F.isTv && freeD <= CENTRE_MAX_DEPTH_M ? Math.min(2, CENTRE_SLOPE * Math.max(0, Math.abs(airFront - airBehind) - 0.5)) : 0;
   // ---- table path to the TV unit, coffee gap, axis
   costs.tvGap = 0; costs.coffee = 0; costs.axis = 0; costs.rug = 0;
   if (T) {
@@ -532,21 +564,28 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom): Scored | string {
       costs.coffee += gap < 0.35 - 1e-6 ? (0.35 - gap) * 8 : gap <= 0.5 ? 0 : wide ? (gap <= 0.9 ? (gap - 0.5) : 0.4 + (gap - 0.9) * 6) : (gap - 0.5) * 2.5 + (gap > 0.9 ? (gap - 0.9) * 3 : 0);
     }
     metrics.coffeeGapMinM = gaps.length ? Math.min(...gaps) : 0; metrics.coffeeGapMaxM = gaps.length ? Math.max(...gaps) : 0;
-    costs.axis = W.axis * 3 * Math.max(0, Math.abs(T.u) - 0.05);
+    costs.axis = W.axis * 5 * Math.max(0, Math.abs(T.u) - 0.05);
     // ---- rug: the best of the two turns; front legs of every seat, whole table, never larger than the group + 0.3 m
     if (ctx.rug) {
       let best = Infinity, bestTurn: 0 | 1 = 0;
+      const groupH = maxV - minV;
       for (const turn of [0, 1] as const) {
         const rect = rugRect(ctx, T, turn);
-        let rug = 0;
+        // Hard: never larger than the group footprint + 0.3 m, never on a seat body beyond its front legs.
+        // Per side: the rug may stick out of the seats-and-table bounding box by at most 0.3 m (never a rug that overhangs one side).
+        const overhang = Math.max(minU - (rect.u - rect.hu), rect.u + rect.hu - maxU, minV - (rect.v - rect.hv), rect.v + rect.hv - maxV);
+        const violates = rect.hu * 2 > groupW + 0.3 + 1e-6 || rect.hv * 2 > groupH + 0.3 + 1e-6 || overhang > 0.45 + 1e-6 || seats.some((s) => rugDepthOnSeat(rect, s) > RUG_ON_SEAT_M + 1e-6);
+        // A generated group never violates this; an existing layout is judged for it (RUG_RULE points), not rejected.
+        if (violates && !existing) continue;
+        let rug = violates ? RUG_RULE : 0;
         for (const s of seats) for (const arm of [-0.35, 0.35]) {
           const s0 = arm * s.w, along = s.d / 2 - 0.1;
           if (!inRect(rect, s.u + s.fu * along - s.fv * s0, s.v + s.fv * along + s.fu * s0)) rug += 0.35;
         }
         if (![[-1, -1], [-1, 1], [1, -1], [1, 1]].every(([a, b]) => inRect(rect, T.u + a! * T.hu, T.v + b! * T.hv))) rug += 2;
-        rug += Math.max(0, rect.hu * 2 - (groupW + 0.3)) + Math.max(0, rect.hv * 2 - (groupD + 0.3));
         if (rug < best - 1e-9) { best = rug; bestTurn = turn; }
       }
+      if (best === Infinity) return 'rugOversizeOrOnSeat';
       costs.rug = best; g.rugTurn = bestTurn;
     }
   }
@@ -816,7 +855,10 @@ export function seatingFamilyContains(input: LayoutInput, items: PlacedItem[], o
 
 /** Score an arbitrary layout (the owner variant) with the same cost, path raster and validator; reports its rank among `candidates`. */
 export function evaluateSeatingLayout(input: LayoutInput, items: PlacedItem[], options: SeatingOptions = {}, candidates?: SeatingCandidate[]): SeatingLayoutEvaluation | null {
-  const prepared = prepare(input, options);
+  // The focal (a movable TV unit) is read from the layout being judged, so a TV that stands off the centre keeps its own spot.
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const judged: LayoutInput = { ...input, scene: { ...input.scene, items: input.scene.items.map((i) => byId.get(i.id) ?? i) } };
+  const prepared = prepare(judged, options);
   if (!prepared.ctx) return null;
   const ctx = prepared.ctx;
   let best: { F: Focal; g: Geom; scored: Scored } | undefined;
@@ -825,7 +867,7 @@ export function evaluateSeatingLayout(input: LayoutInput, items: PlacedItem[], o
     if (focalItems.some((f) => !f) || !similarItems(F.items, focalItems as PlacedItem[], () => false)) continue;
     const g = geomOfItems(ctx, F, items);
     if (!g) continue;
-    const scored = scoreGroup(ctx, F, g);
+    const scored = scoreGroup(ctx, F, g, true);
     if (typeof scored === 'string') continue;
     best = { F, g, scored };
     break;

@@ -1,4 +1,4 @@
-import { seatingArchetypesWithReasons, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate } from '@keyif/scene-engine';
+import { evaluateSeatingLayout, seatingArchetypesWithReasons, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 
 /**
@@ -23,7 +23,7 @@ export interface SeatingRecord {
   flag: true;
   requested: SeatingIntent;
   intent: 'tv' | 'conversation';
-  outcome: 'COMMITTED' | 'FALLBACK' | 'GENERATOR_OFF' | 'NOT_APPLICABLE';
+  outcome: 'COMMITTED' | 'FALLBACK' | 'ALREADY_GOOD' | 'GENERATOR_OFF' | 'NOT_APPLICABLE';
   /** The generator's reason codes (TV_WALL_MOVED, NEEDS_SECOND_ZONE, ...) or the pipeline's own fallback reason. */
   reasons: string[];
   fallbackReason?: string;
@@ -32,12 +32,30 @@ export interface SeatingRecord {
   proposals?: number;
   rejected?: Record<string, number>;
   candidates?: SeatingCandidateTrace[];
+  /** The existing layout scored with the generator's cost (same hard gates), for the ALREADY_GOOD gate. */
+  gate?: GateVerdict & { margin: number; bestScore: number };
 }
 
 export interface SeatingPlan {
   record: SeatingRecord;
   /** The best candidate's items (seating, table, rug, TV unit and TV), poses to commit as fixed. */
   committed?: PlacedItem[];
+  /** ALREADY_GOOD gate: score existing layouts (the input scene, today's solver result) with the generator's cost and hard gates. */
+  gate?: (layouts: { label: string; items: PlacedItem[] }[]) => GateVerdict;
+}
+
+/**
+ * ALREADY_GOOD gate: when the current layout is valid under the generator's own hard gates and its cost is within this many points of the
+ * best candidate, it is kept (arm A path) instead of being replaced. 1 point is a mild defect, >= 5 a serious one (generator header).
+ * Calibration (docs/tasks/ai/AI-29-step1-results.md): one value for every scene, not tuned per scene.
+ */
+export const ALREADY_GOOD_MARGIN = 5;
+
+export interface GateVerdict {
+  good: boolean;
+  /** Which layout (label) was good, or the best-scoring one when none is. */
+  label: string | null;
+  evaluations: { label: string; valid: boolean; score: number; diff: number; costs: Record<string, number> }[];
 }
 
 const TV_CATEGORIES = ['tv-unitesi', 'televizyon'];
@@ -91,7 +109,19 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
   const best = generation.candidates[0]!;
   const ids = new Set(best.items.map((i) => i.id));
   if (best.items.some((i) => !args.working.items.some((w) => w.id === i.id))) return fallback('UNKNOWN_MEMBER', detail);
+  const gate: SeatingPlan['gate'] = (layouts) => {
+    const evaluations: GateVerdict['evaluations'] = [];
+    for (const { label, items } of layouts) {
+      try {
+        const ev = evaluateSeatingLayout(input, items, { intent: args.requested }, generation.candidates);
+        if (ev) evaluations.push({ label, valid: ev.valid, score: round(ev.score), diff: round(ev.score - best.score), costs: roundAll(ev.costs) });
+      } catch { /* an unscorable layout is simply not "already good" */ }
+    }
+    const good = evaluations.find((e) => e.valid && e.diff <= ALREADY_GOOD_MARGIN);
+    return { good: !!good, label: good?.label ?? null, evaluations };
+  };
   return {
+    gate,
     committed: best.items,
     record: { ...base, outcome: 'COMMITTED', reasons: [], tvWallKept: !best.moved, committedIds: [...ids].sort(), ...detail },
   };

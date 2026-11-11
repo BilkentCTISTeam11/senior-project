@@ -31,7 +31,7 @@ import {
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
 import { promptText, safeNote, unmetOf } from './sanitize';
 import { retargetSeats } from './seat-retarget';
-import { planSeatingGroup, seatingGeneratorEnabled, seatingGroupsEnabled, withCommitted, type SeatingIntent, type SeatingRecord } from './seating-group';
+import { ALREADY_GOOD_MARGIN, planSeatingGroup, seatingGeneratorEnabled, seatingGroupsEnabled, withCommitted, type SeatingIntent, type SeatingRecord } from './seating-group';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
@@ -1104,6 +1104,21 @@ export class ProposalPipeline {
     // Arm B (flag on, generator off): the ghost fix alone.
     if (plan.record.outcome === 'GENERATOR_OFF') return { ...(await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true })), seating: plan.record };
     if (!plan.committed) return { ...(await plain()), seating: plan.record };
+    // ALREADY_GOOD: today's layout (the input, or what today's solver makes of it) that already scores within the margin of the best
+    // generated group is kept. The result is exactly arm A's (flag-off) result; the generator then does not touch the room.
+    const todayPre: typeof preSolveUnplaced = [];
+    const today = await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, todayPre);
+    const verdict = plan.gate?.([
+      { label: 'input', items: input.working.items },
+      ...(today.result.status === 'COMPLETE' || today.result.status === 'PARTIAL' ? [{ label: 'solver', items: today.result.scene.items }] : []),
+    ]);
+    if (verdict?.good) {
+      preSolveUnplaced.push(...todayPre);
+      return { ...today, seating: { ...plan.record, outcome: 'ALREADY_GOOD', reasons: ['ALREADY_GOOD'], fallbackReason: 'ALREADY_GOOD',
+        gate: { ...verdict, margin: ALREADY_GOOD_MARGIN, bestScore: plan.record.candidates?.[0]?.score ?? 0 } } };
+    }
+    const gateRecord = verdict ? { ...verdict, margin: ALREADY_GOOD_MARGIN, bestScore: plan.record.candidates?.[0]?.score ?? 0 } : undefined;
+    plan.record.gate = gateRecord;
     const committedIds = new Set(plan.committed.map((i) => i.id));
     const baseScene = withCommitted(input.working, plan.committed);
     const committedRows = baseScene.items.filter((i) => committedIds.has(i.id)).map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
@@ -1122,7 +1137,8 @@ export class ProposalPipeline {
       || solved.result.unplaced.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved)) || pre.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved));
     if (lost) {
       const reason = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED';
-      return { ...(await plain()), seating: { ...plan.record, outcome: 'FALLBACK', fallbackReason: reason, reasons: [reason], tvWallKept: undefined, committedIds: undefined } };
+      preSolveUnplaced.push(...todayPre);
+      return { ...today, seating: { ...plan.record, outcome: 'FALLBACK', fallbackReason: reason, reasons: [reason], tvWallKept: undefined, committedIds: undefined } };
     }
     preSolveUnplaced.push(...pre);
     return { ...solved, committedIds: [...committedIds], seating: plan.record };
