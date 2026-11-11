@@ -28,13 +28,14 @@
   }
 
   // Suggestions that do not overlap any existing box (IoU < 0.5): the only ones that can be new objects.
+  const candPid = {};
   function candidates() {
-    const out = [];
+    const out = []; for (const x of Object.keys(candPid)) delete candPid[x];
     for (const k of manifest.keyframes) {
       const f = state.frames[k];
       (f.pending_boxes || []).forEach((p, j) => {
         let bi = 0; for (const b of f.boxes) { if (b.ignore) continue; const v = iou(p.box, b.box); if (v > bi) bi = v; }
-        if (bi < 0.5) out.push({ id: k + '#' + j, cls: p.class, n: p.votes, k, box: p.box, hints: {}, j });
+        if (bi < 0.5) { candPid[k + '#' + j] = p.id; out.push({ id: k + '#' + j, cls: p.class, n: p.votes, k, box: p.box, hints: {}, j }); }
       });
     }
     return out;
@@ -61,7 +62,7 @@
 
   // Change the class of every box of one physical object plus its objects entry. Only parent -> child pairs.
   const ALLOWED = {
-    decoration: ['vase'], table: ['side_table', 'desk'], cabinet: ['nightstand', 'sideboard', 'filing_cabinet'],
+    decoration: ['vase'], table: ['side_table', 'desk', 'nightstand'], cabinet: ['nightstand', 'sideboard', 'filing_cabinet'],
     chair: ['office_chair'], armchair: ['office_chair'], television: ['monitor'], small_appliance: ['printer', 'speaker'],
     curtain: ['roller_blind'], radiator: ['towel_radiator'],
   };
@@ -72,16 +73,19 @@
     o.class = to; return n;
   }
 
-  // Turn kept suggestions (k#j ids from candidates()) into accepted boxes of one new object; drop every other suggestion.
+  // Turn kept suggestions (k#j ids from the LAST candidates() call) into accepted boxes of one new object.
+  // May be called several times (one call per new object and class); other suggestions are left for clearPending().
   function applyCandidates(keep, objectId, cls) {
-    const set = new Set(keep); let moved = 0, dropped = 0;
-    if (set.size && !state.objects.find(o => o.id === objectId)) state.objects.push({ id: objectId, class: cls });
-    for (const k of manifest.keyframes) {
-      const f = state.frames[k];
-      (f.pending_boxes || []).forEach((p, j) => { if (set.has(k + '#' + j)) { if (p.class !== cls) throw new Error('class mismatch ' + k + '#' + j); p.instance_id = objectId; p.accepted = true; f.boxes.push(p); moved++; } else dropped++; });
-      f.pending_boxes = [];
+    let moved = 0;
+    if (keep.length && !state.objects.find(o => o.id === objectId)) state.objects.push({ id: objectId, class: cls });
+    for (const key of keep) {
+      const k = key.split('#')[0], pid = candPid[key]; if (!pid) throw new Error('unknown candidate ' + key);
+      const f = state.frames[k], idx = (f.pending_boxes || []).findIndex(p => p.id === pid);
+      if (idx < 0) throw new Error('suggestion already used ' + key);
+      const p = f.pending_boxes[idx]; if (p.class !== cls) throw new Error('class mismatch ' + key);
+      p.instance_id = objectId; p.accepted = true; f.boxes.push(p); f.pending_boxes.splice(idx, 1); moved++;
     }
-    return { moved, dropped };
+    return { moved };
   }
   // After applyCandidates for every kept object: clear pending state (call once, last).
   function clearPending() { for (const f of Object.values(state.frames)) { f.pending_boxes = []; f.pending_classes = []; f.new_classes_started = false; } }

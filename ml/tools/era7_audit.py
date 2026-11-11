@@ -4,7 +4,7 @@ import json, sys, collections
 code = sys.argv[1]
 B = '/home/ulas/renoda-veri/.tmp/era7-20261110T105001Z/homes/%s/labels.pre-add-pending.json' % code
 N = '/home/ulas/renoda-veri/homes/%s/labels.json' % code
-ALLOWED = {'decoration': {'vase'}, 'table': {'side_table', 'desk'}, 'cabinet': {'nightstand', 'sideboard', 'filing_cabinet'},
+ALLOWED = {'decoration': {'vase'}, 'table': {'side_table', 'desk', 'nightstand'}, 'cabinet': {'nightstand', 'sideboard', 'filing_cabinet'},
            'chair': {'office_chair'}, 'armchair': {'office_chair'}, 'television': {'monitor'}, 'small_appliance': {'printer', 'speaker'},
            'curtain': {'roller_blind'}, 'radiator': {'towel_radiator'}}
 NEW = {'window', 'roller_blind', 'desk', 'office_chair', 'monitor', 'computer_case', 'printer', 'whiteboard', 'filing_cabinet', 'nightstand', 'side_table', 'sideboard', 'worktop', 'faucet', 'towel_radiator', 'socket_switch', 'vase', 'piano', 'musical_instrument', 'speaker'}
