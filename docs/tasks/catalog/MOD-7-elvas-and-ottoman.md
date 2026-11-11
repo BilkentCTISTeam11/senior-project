@@ -96,6 +96,8 @@ stays for modules that have other finishes but not this one. Applies to every sy
 - Dağıt and quota: unchanged.
 
 ## 4. Parts and order
+0. **7c** `CONSOLE` module type (schema enum, `defaultConnectors` LEFT/RIGHT, admin type list, labels) — small, can
+   go first.
 1. **7a-1** openEnd ALLOW. 2. **7a-2** notice. 3. **7a-3** local Elvas + smoke.
 4. **7b-1** schema + capability + engine + web capability declaration **together**, including anchor re-base and
    reconfigure keeping free members (so the editor never loses an ottoman).
@@ -157,7 +159,11 @@ All ten are vendor `renoda-acik-katalog`, have a mobile GLB and **no variants** 
 - **Consequences for 7a:** a **corner** module exists → L presets become possible (corner only in navy). The polka
   méridienne is listed 1.45 **wide** × 1.00 deep, unlike the lime chaise (0.93 × 1.45): its model orientation must be
   checked in the admin Doğrula preview before mapping (a MOD-0-style render check), it may need its own module key.
-- **Q6 (new):** are the two "high footrest" 40×93 cm modules what the owner means by "modules used as a coffee table
+- **Q6 answered (owner photo, 2026-11-11):** the "coffee-table module" sits **between two seats** in the run (a low block
+  with a wooden top) → a joined non-seat module. New module type **`CONSOLE`** (part 7c, see
+  `MOD-RESEARCH-sofa-module-types.md`). The owner did **not** approve moving the six products yet. Whether the Elvas
+  40×93×47 "high footrest" pieces are such consoles needs a model render.
+- (original Q6) are the two "high footrest" 40×93 cm modules what the owner means by "modules used as a coffee table
   between seats"? If they sit **between** seats they are joined modules (LEFT/RIGHT connectors); if they stand in front
   they are free modules (7b).
 - The "Elvas Hand-Crafted Leather Sofa" products are a different, non-modular line.
