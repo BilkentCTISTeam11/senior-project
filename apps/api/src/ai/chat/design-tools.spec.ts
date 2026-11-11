@@ -101,6 +101,25 @@ describe('owner-scoped chat design tools', () => {
     expect(products.detailForAiById).not.toHaveBeenCalled(); expect(designs.catalogFor).not.toHaveBeenCalled();
     expect(designs.propose).not.toHaveBeenCalled(); expect(designs.save).not.toHaveBeenCalled();
   });
+  it('AI-29: the rearrange tool takes `intent` only with AI_SEATING_GROUPS; off it stays strict and the definition is unchanged', async () => {
+    const before = process.env.AI_SEATING_GROUPS;
+    try {
+      delete process.env.AI_SEATING_GROUPS;
+      const off = setup();
+      off.detail.scene.items.push({ id: itemId, productId, variantId: null, assetVersion: 1, position: { x: 0, y: 0, z: 0 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' });
+      expect(JSON.stringify(off.tools.definitions.find((d) => d.name === 'propose_rearrange')!.input_schema)).not.toContain('intent');
+      expect((await off.tools.execute('propose_rearrange', { designId, intent: 'tv' }, 'owner')).is_error).toBe(true);
+      process.env.AI_SEATING_GROUPS = '1';
+      const on = setup();
+      on.detail.scene.items.push({ id: itemId, productId, variantId: null, assetVersion: 1, position: { x: 0, y: 0, z: 0 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' });
+      expect(JSON.stringify(on.tools.definitions.find((d) => d.name === 'propose_rearrange')!.input_schema)).toContain('intent');
+      const result = await on.tools.execute('propose_rearrange', { designId, intent: 'conversation' }, 'owner');
+      expect(result.placement).toEqual({ kind: 'rearrange', designId, products: [], seatingIntent: 'conversation' });
+      expect((await on.tools.execute('propose_rearrange', { designId, intent: 'sideways' }, 'owner')).is_error).toBe(true);
+    } finally {
+      if (before === undefined) delete process.env.AI_SEATING_GROUPS; else process.env.AI_SEATING_GROUPS = before;
+    }
+  });
   it('refuses rearrangement of an empty design', async () => {
     const { tools, designs } = setup();
     const result = await tools.execute('propose_rearrange', { designId }, 'owner');

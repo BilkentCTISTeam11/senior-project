@@ -5,6 +5,7 @@ import {
 } from 'class-validator';
 import { PROPOSE_MODES, type ProposeMode } from './propose.types';
 import { NOTE_LOCALES, type NoteLocale } from './stages/notes';
+import { SEATING_INTENTS, type SeatingIntent } from './seating-group';
 
 export class PriceBandDto {
   @ApiProperty({ description: 'TRY, advisory lower bound' }) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) min!: number;
@@ -37,6 +38,8 @@ export class ProposeDto {
   @IsOptional() @IsIn(NOTE_LOCALES) locale?: NoteLocale;
   @ApiPropertyOptional({ description: 'AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY).' })
   @IsOptional() @IsBoolean() existingSuggestions?: boolean;
+  @ApiPropertyOptional({ enum: SEATING_INTENTS, description: 'AI-29: seating intent of a rearrange (auto = tv when a TV unit exists, else conversation). Read only with env AI_SEATING_GROUPS.' })
+  @IsOptional() @IsIn(SEATING_INTENTS) seatingIntent?: SeatingIntent;
 }
 
 export class AppliedDto {

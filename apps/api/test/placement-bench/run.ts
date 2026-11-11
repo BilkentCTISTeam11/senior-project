@@ -7,7 +7,7 @@ import { serialiseLayoutInput } from '../../src/ai/propose/layout-capture-serial
 import { measure } from './metrics';
 import { briefAnswer, catalogue, relationsAnswer, selectionAnswer, worldFor, type BenchScene } from './scenes';
 
-export async function runScene(scene: BenchScene, traceEnabled = true, relationResponder?: Responder) {
+export async function runScene(scene: BenchScene, traceEnabled = true, relationResponder?: Responder, seatingIntent?: 'auto' | 'tv' | 'conversation') {
   const { world, working } = worldFor(scene), usage = new FakeUsage();
   const recorded = (feature: string, fallback: Responder): Responder => (request, index) => scene.scriptedReplies?.[feature]?.[index] ?? fallback(request, index);
   const ai = new FakeAi(usage, { brief: () => briefAnswer(scene), selection: selectionAnswer, relations: recorded('relations', relationResponder ?? relationsAnswer),
@@ -25,6 +25,7 @@ export async function runScene(scene: BenchScene, traceEnabled = true, relationR
     room: scene.room, working, stored: working, priceBand: null, brief: `A benchmark ${scene.roomType.toLowerCase()} room.`, startedAt: Date.now(),
     pinned: scene.pins.map((key) => ({ id: key, categorySlug: catalogue[key]!.category, candidate: toCandidate(world.byId.get(key)!) })),
     lease: { subject: 'bench', renew: async () => undefined, release: async () => undefined }, maxNewItems: null, styles: ['modern'], existingSuggestions: false,
+    ...(seatingIntent ? { seatingIntent } : {}),
   };
   const started = performance.now();
   let core: Awaited<ReturnType<ProposalPipeline['run']>> | undefined, failure: string | null = null;
@@ -45,7 +46,9 @@ export async function runScene(scene: BenchScene, traceEnabled = true, relationR
     reference = { source: scene.expectedReference.source, scene: referenceScene,
       measurements: measure(scene, working, referenceScene, catalog.dims, layout?.input.relations ?? { items: [] }, [], true) };
   }
-  return { id: scene.id, flow: scene.flow, roomType: scene.roomType, script: scene.script, expectedFailure: scene.expectedFailure,
+  // AI-29: present only with env AI_SEATING_GROUPS, so a flag-off result is byte-identical to before.
+  const seating = events.find((e) => e.phase === 'seating')?.seating;
+  return { ...(seating ? { seating } : {}), id: scene.id, flow: scene.flow, roomType: scene.roomType, script: scene.script, expectedFailure: scene.expectedFailure,
     room: scene.room, products: [...catalog.dims], inputScene: working, finalScene: after, reference,
     failure, unplaced, completed: !!core, measurements, elapsedMs: Math.round(performance.now() - started),
     trace: { stages, events, solverInput: layout ? serialiseLayoutInput(layout.input) : null,

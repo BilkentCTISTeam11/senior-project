@@ -8612,6 +8612,15 @@
           "scene": {
             "description": "The editor's current SceneDocument; absent means the saved scene.",
             "type": "object"
+          },
+          "seatingIntent": {
+            "description": "AI-29: seating intent of a rearrange (auto = tv when a TV unit exists, else conversation). Read only with env AI_SEATING_GROUPS.",
+            "enum": [
+              "auto",
+              "tv",
+              "conversation"
+            ],
+            "type": "string"
           }
         },
         "required": [

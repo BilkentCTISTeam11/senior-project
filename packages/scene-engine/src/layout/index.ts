@@ -42,3 +42,11 @@ export {
   type LivingPairOption,
   type LivingPairOptions,
 } from './livingPair';
+export {
+  INTENT_WEIGHTS,
+  seatingArchetypesWithReasons,
+  type SeatingCandidate,
+  type SeatingGeneration,
+  type SeatingOptions,
+  type SeatingReason,
+} from './seatingArchetypes';

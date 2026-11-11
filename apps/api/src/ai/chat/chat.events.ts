@@ -25,7 +25,7 @@ export interface InquiryDraft { productId: string; productSlug: string; productN
 export interface ModularConfiguration { systemId: string; systemSlug: string; systemName: string; url: string; summary: string }
 export type Placement =
   | { designId: string; kind?: 'place'; products: ProductCard[] }
-  | { designId: string; kind: 'rearrange'; products: []; note?: string }
+  | { designId: string; kind: 'rearrange'; products: []; note?: string; seatingIntent?: 'auto' | 'tv' | 'conversation' }
   | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string };
 export interface Fit { designId: string; productId: string; fits: boolean; reasons: string[] }
 export interface BudgetSplit { budgetTry: number; rows: { category: string; shareTry: number }[] }

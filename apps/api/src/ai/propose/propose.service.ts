@@ -18,6 +18,7 @@ import { AiProposalFailedException } from './propose.errors';
 import { ProposalResponseSchema, StoredProposalSchema, type ProposalCore, type ProposalResponse, type StoredProposal } from './propose.types';
 import { newOperationId, PROPOSE_COST_CAP_MICRO_USD } from './stage-runner';
 import { AI_MAX_NEW_ITEMS } from './slots';
+import { seatingGroupsEnabled } from './seating-group';
 import { StyleVocabularyService } from './style-vocabulary.service';
 
 export const MAX_BRIEF_CHARS = 2000;
@@ -78,6 +79,8 @@ export class AiProposeService {
       designId, baseVersion: dto.baseVersion, scene: dto.scene ?? null, brief, priceBand, mode: dto.mode, allowMoveManual, pinned: pinnedIds, locale,
       // AI-20a: the flag is ignored in PLACE_ONLY, so it is hashed only where it changes the answer.
       existingSuggestions: dto.mode === 'PLACE_ONLY' ? undefined : dto.existingSuggestions,
+      // AI-29: hashed only where it can change the answer (flag on, a rearrange).
+      seatingIntent: seatingGroupsEnabled() && dto.mode === 'PLACE_ONLY' ? dto.seatingIntent : undefined,
     });
     const identity = { requestKey: dto.requestKey, inputHash };
 
@@ -144,6 +147,7 @@ export class AiProposeService {
         mode: dto.mode, brief, priceBand, allowMoveManual, pinned,
         room, working, stored, maxNewItems, styles: await this.styles.styles(), locale, catalogueCategories: await this.styles.categories(),
         existingSuggestions: dto.existingSuggestions !== false,
+        ...(seatingGroupsEnabled() && dto.seatingIntent ? { seatingIntent: dto.seatingIntent } : {}),
         finalChecks: async (scene) => {
           await this.designs.assertProductRules(room, scene, stored);
           await this.entitlements.assertUser(userId, 'design.place', scene.items.length);

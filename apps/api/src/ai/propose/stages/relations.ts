@@ -250,13 +250,15 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
 
 const SHARED = [RELATION_VOCABULARY, RELATION_CONVENTIONS].join('\n');
 
+const SEATING_LINE = 'Seating and the TV unit always face each other: give the sofa (and armchairs) "facing" the TV unit and the TV unit "facing" the sofa. Choose the TV wall first and put the TV unit "against" it; leave the sofa in front of it, facing it, without "against" (a zone is fine): the server keeps the sofa and the TV about 2 m apart (1.5-3.5 m). Give the sofa "against" a wall only when that wall is in the TV wall\'s "opposite" list about 3-5 m away. Never put the TV unit on a wall beside the sofa or across another area (dining, kitchen).';
+
 export const relationsPrefix = [
   'You turn a design intent into spatial relations between items of a room. You never compute positions: the server places every item from your relations.',
   'Return ONE JSON object {"relations":[...]} with exactly ONE relation object for every item in "items".',
   SHARED,
   'Rules: "items" lists the things to place (aliases a1, a2, ...); "fixed" lists furniture that already stands in the room (aliases e1, e2, ...) and stays where it is; arrange around it. Openings are o1, o2, ...; zones are z-...; walls are integer indices.',
   'Compass: north = top of the plan (-z), south = bottom (+z), east = right (+x), west = left (-x); each wall carries its compass side, its endpoints fromM/toM [x, z] and "opposite": the walls it faces across the room with their distance in m. Zones are rectangles [x, z]; z-centre is the middle of the room.',
-  'Seating and the TV unit always face each other: give the sofa (and armchairs) "facing" the TV unit and the TV unit "facing" the sofa. Choose the TV wall first and put the TV unit "against" it; leave the sofa in front of it, facing it, without "against" (a zone is fine): the server keeps the sofa and the TV about 2 m apart (1.5-3.5 m). Give the sofa "against" a wall only when that wall is in the TV wall\'s "opposite" list about 3-5 m away. Never put the TV unit on a wall beside the sofa or across another area (dining, kitchen).',
+  SEATING_LINE,
   'Living and dining are separate areas: give the dining table and the sofa/TV pair zones that do not overlap (never the dining table in z-centre when the sofa or the TV unit is in a zone that overlaps z-centre; use opposite sides of the room), and never leave the dining table between the sofa and the TV unit. When the brief puts the living area near or along a named wall, put the TV unit (or the sofa) "against" that wall.',
   'Rugs go under the seating group; ceiling fixtures use above; lamps and small objects use onSurface on furniture that can carry them. Items not listed in "items" are placed by the server.',
   UNTRUSTED_CLAUSE,
@@ -302,4 +304,17 @@ export interface RepairLine {
 
 export function repairMessage(input: { lines: RepairLine[]; related: unknown[] }) {
   return twoBlockMessage({ task: 'repair', failing: input.lines, related: input.related }, {});
+}
+
+/**
+ * AI-29 1c (flag `AI_SEATING_GROUPS`): once the server has committed a seating group (seats, coffee table, rug, TV unit and TV as
+ * fixed poses), A5 only places the remaining items. The unconditional "seating and the TV always face each other" line is then
+ * replaced by an intent-conditional one. The flag-off prefix above and its pinned spec are unchanged.
+ */
+export const SEATING_LINE_BY_INTENT = {
+  tv: 'The seating group and the TV unit are already placed by the server and listed under "fixed": the seats face the TV unit. Place the remaining items around them; keep the sight line between the seats and the TV unit free, never put a tall item between them and never move or re-aim the fixed seating.',
+  conversation: 'The seating group (seats, coffee table, rug) is already placed by the server as a conversation group and listed under "fixed": the seats face the coffee table and each other, the TV only has to stay visible from the main seat. Place the remaining items around it; keep the paths to the seats and the coffee table free and never re-aim the fixed seating at the TV.',
+} as const;
+export function relationsPrefixFor(intent?: 'tv' | 'conversation'): string {
+  return intent ? relationsPrefix.replace(SEATING_LINE, SEATING_LINE_BY_INTENT[intent]) : relationsPrefix;
 }

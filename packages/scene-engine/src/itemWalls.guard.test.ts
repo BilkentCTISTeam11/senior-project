@@ -35,6 +35,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ['apps/web/src/editor/three/shellFade.ts', "if (item.anchor === 'WALL' && item.wallIndex !== undefined) return fade.walls[item.wallIndex] ?? 1;", 'the fade of free wall items; run members use fadeWall before it (D10)'],
   ['apps/web/src/editor/three/PlacedItemMesh.tsx', 'const current = item.wallIndex === undefined ? undefined : walls[item.wallIndex];', 'wall drag, never started for a locked run member (§8.5, 03c m1)'],
   ['apps/web/src/editor/three/PlacedItemMesh.tsx', ') ?? (item.wallIndex === undefined ? undefined : walls[item.wallIndex]);', 'wall drag, never started for a locked run member (§8.5, 03c m1)'],
+  ["packages/scene-engine/src/layout/seatingArchetypes.ts", "const wall = wallsOf(input.room.floorPolygon)[entry.wallIndex];", "AI-29: entry is the generator's TV-wall record (a room wall index), not a placed item"],
   ["apps/web/src/editor/ai/mergeProposal.ts", "const wall = walls2d[item.wallIndex!];", "an AI-placed curtain on a room wall; the AI never places run members"],
 ];
 

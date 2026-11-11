@@ -301,6 +301,15 @@ interface Geom { seats: SeatRect[]; table?: TableRect; rugTurn: 0 | 1; archetype
 
 const overlapRect = (a: Rect, b: Rect, margin: number) => Math.abs(a.u - b.u) < a.hu + b.hu + margin && Math.abs(a.v - b.v) < a.hv + b.hv + margin;
 const gapRects = (a: Rect, b: Rect) => Math.hypot(Math.max(0, Math.abs(a.u - b.u) - a.hu - b.hu), Math.max(0, Math.abs(a.v - b.v) - a.hv - b.hv));
+/**
+ * Intent weight sets (AI-29 1c). tv: TV distance/angle terms at full weight, seat-to-seat terms at base weight; every seat must
+ * look at the TV within 30 deg. conversation: TV terms (and the table-to-unit path and TV-axis alignment) weigh 0.3-0.5, facing distance and mutual (perpendicular) facing are heavier,
+ * and the main seat only needs the TV inside 60 deg.
+ */
+export const INTENT_WEIGHTS = {
+  tv: { tv: 1, facing: 1, perp: 0.5, axis: 1, tvGap: 1, tvConeDeg: 30 },
+  conversation: { tv: 0.3, facing: 1.5, perp: 0.9, axis: 0.5, tvGap: 0.3, tvConeDeg: 60 },
+} as const;
 const facingPenalty = (d: number) => d < 1.5 ? 0.6 * 2 + (1.5 - d) * 8 : d < 2.1 ? (2.1 - d) * 2 : d <= 3 ? 0 : d <= 3.6 ? (d - 3) * 2 : 1.2 + (d - 3.6) * 10;
 const perpPenalty = (d: number) => d < 1.6 ? (1.6 - d) * 3 : d <= 3 ? 0 : d <= 3.6 ? (d - 3) * 2 : 1.2 + (d - 3.6) * 10;
 
@@ -452,7 +461,8 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom): Scored | string {
   const mainSofa = seats.find((s) => s.id === ctx.seats[0]!.id)!;
   const metrics: Record<string, number> = {};
   const costs: Record<string, number> = {};
-  const wTv = conversation ? 0.4 : 1;
+  const W = INTENT_WEIGHTS[ctx.intent];
+  const wTv = W.tv;
   // ---- TV / focal
   const diag = F.diag ?? 1.4;
   const lo = F.isTv ? 1.5 * diag : 2.0, hi = F.isTv ? 2.5 * diag : 3.0, softLo = F.isTv ? 1.2 * diag : 1.6, softHi = F.isTv ? 3.5 * diag : 3.6;
@@ -484,11 +494,11 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom): Scored | string {
       const lateral = a.fu !== 0 ? Math.abs(a.v - b.v) - a.hv - b.hv : Math.abs(a.u - b.u) - a.hu - b.hu;
       if (lateral < -0.3) { const d = gapRects(a, b); maxFacing = Math.max(maxFacing, d); facing += facingPenalty(d); metrics.facingSeatsM = d; continue; }
     }
-    if (Math.abs(a.fu * b.fu + a.fv * b.fv) < 0.1) facing += 0.5 * perpPenalty(centre);
+    if (Math.abs(a.fu * b.fu + a.fv * b.fv) < 0.1) facing += W.perp * perpPenalty(centre);
   }
   if (diameter > 3.6) facing += (diameter - 3.6) * 10;
   metrics.groupDiameterM = diameter;
-  costs.facing = (conversation ? 1.5 : 1) * facing;
+  costs.facing = W.facing * facing;
   // ---- group width against the free width; free depth for the second-zone hint
   const centre: Vec2 = T ? [T.u, T.v] : [0, seats[0]!.v];
   const world = (u: number, v: number): Vec2 => at(F.wall, F.u0 + u, v);
@@ -497,7 +507,7 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom): Scored | string {
   const left = rayDistance(ctx.polygon, origin, [-dirW[0], -dirW[1]]), right = rayDistance(ctx.polygon, origin, dirW);
   const all: Rect[] = T ? [...seats, T] : [...seats];
   const minU = Math.min(...all.map((r) => r.u - r.hu)), maxU = Math.max(...all.map((r) => r.u + r.hu));
-  const minV = Math.min(...all.map((r) => r.v - r.hv)), maxV = Math.max(...all.map((r) => r.v + r.hv));
+  const maxV = Math.max(...all.map((r) => r.v + r.hv));
   const freeW = left + right, groupW = maxU - minU, dead = Math.max(0, freeW - groupW - 1.5);
   const freeD = rayDistance(ctx.polygon, origin, nrm) + centre[1] - F.front, groupD = maxV - F.front;
   metrics.groupWidthM = groupW; metrics.freeWidthM = freeW; metrics.unusedWidthM = freeW - groupW; metrics.freeDepthM = freeD; metrics.unusedDepthM = freeD - groupD;
@@ -513,6 +523,7 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom): Scored | string {
       const unit: Rect = { u: 0, v: F.front / 2, hu: F.halfWidth, hv: F.front / 2 };
       for (const s of seats) costs.tvGap += Math.max(0, 0.5 - gapRects(s, unit)) * 6;
     }
+    costs.tvGap *= W.tvGap;
     const wide = maxFacing > 3 || diameter > 3.6;
     const gaps: number[] = [];
     for (const s of seats) {
@@ -521,7 +532,7 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom): Scored | string {
       costs.coffee += gap < 0.35 - 1e-6 ? (0.35 - gap) * 8 : gap <= 0.5 ? 0 : wide ? (gap <= 0.9 ? (gap - 0.5) : 0.4 + (gap - 0.9) * 6) : (gap - 0.5) * 2.5 + (gap > 0.9 ? (gap - 0.9) * 3 : 0);
     }
     metrics.coffeeGapMinM = gaps.length ? Math.min(...gaps) : 0; metrics.coffeeGapMaxM = gaps.length ? Math.max(...gaps) : 0;
-    costs.axis = 3 * Math.max(0, Math.abs(T.u) - 0.05);
+    costs.axis = W.axis * 3 * Math.max(0, Math.abs(T.u) - 0.05);
     // ---- rug: the best of the two turns; front legs of every seat, whole table, never larger than the group + 0.3 m
     if (ctx.rug) {
       let best = Infinity, bestTurn: 0 | 1 = 0;

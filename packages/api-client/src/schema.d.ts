@@ -7200,6 +7200,11 @@ export interface components {
             requestKey: string;
             /** @description The editor's current SceneDocument; absent means the saved scene. */
             scene?: Record<string, never>;
+            /**
+             * @description AI-29: seating intent of a rearrange (auto = tv when a TV unit exists, else conversation). Read only with env AI_SEATING_GROUPS.
+             * @enum {string}
+             */
+            seatingIntent?: "auto" | "tv" | "conversation";
         };
         ProxyBounds: {
             d: number;

@@ -4,7 +4,7 @@ import type { AiFeature, AiRequest, AiResult } from '../ai.types';
 export interface StageTrace { operationId: string; index: number; feature: AiFeature; json: unknown }
 export interface ProposalTrace {
   operationId: string;
-  phase: 'start' | 'hard-check' | 'finish' | 'error';
+  phase: 'start' | 'hard-check' | 'finish' | 'error' | 'seating';
   mode?: string;
   permissions?: { allowMoveManual: boolean; pins: string[]; fixedIds: string[]; lockedIds: string[] };
   initialScene?: SceneDocument;
@@ -12,6 +12,8 @@ export interface ProposalTrace {
   unplaced?: unknown;
   hardCheck?: unknown;
   failure?: string;
+  /** AI-29 (env `AI_SEATING_GROUPS`): the seating-group decision, its fallback reason and the generator's candidate costs. */
+  seating?: unknown;
 }
 
 /** Capture geometry/structured answers, never request messages, reference photos, credentials or display prose.

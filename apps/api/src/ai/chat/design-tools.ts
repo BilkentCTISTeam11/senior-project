@@ -10,12 +10,15 @@ import { fitsRoomAndMax, isValidSize, roomBounds } from '../candidate-fit';
 import { providerSchema } from '../provider-schema';
 import { budgetKeyOf, CATEGORY_SLUGS, DEFAULT_BUDGET_SHARE, layerOf, ROOM_TYPES } from '../propose/vocabulary';
 import type { BudgetSplit, Fit, Placement, ProductCard } from './chat.events';
+import { seatingGroupsEnabled } from '../propose/seating-group';
 import { untrustedData } from './tool-data';
 
 const id = z.string().uuid();
 const designInput = z.object({ designId: id }).strict();
 const fitInput = designInput.extend({ productId: id });
 const rearrangeInput = designInput.extend({ note: z.string().trim().max(200).optional() });
+/** AI-29: with env AI_SEATING_GROUPS the tool also takes `intent`; without it the schema (and the model-facing definition) is unchanged. */
+const rearrangeSeatingInput = rearrangeInput.extend({ intent: z.enum(['auto', 'tv', 'conversation']).optional() });
 const replaceInput = designInput.extend({ itemId: z.string().min(1).max(128), productId: id });
 const placementInput = designInput.extend({ productIds: z.array(id).min(1).max(6).refine((ids) => new Set(ids).size === ids.length) });
 const budgetInput = z.object({
@@ -24,6 +27,7 @@ const budgetInput = z.object({
   categories: z.array(z.enum(CATEGORY_SLUGS)).min(1).max(12).refine((values) => new Set(values).size === values.length).optional(),
 }).strict();
 const schemas = { get_my_rooms: z.object({}).strict(), get_my_design: designInput, check_fit: fitInput, propose_placement: placementInput, propose_rearrange: rearrangeInput, propose_replace: replaceInput, plan_budget: budgetInput };
+const schemasFor = () => (seatingGroupsEnabled() ? { ...schemas, propose_rearrange: rearrangeSeatingInput } : schemas);
 const descriptions: Record<keyof typeof schemas, string> = {
   get_my_rooms: 'Read the authenticated user\'s rooms and designs, at most 20 rooms and 20 design summaries in total.',
   get_my_design: 'Read an owned design: room dimensions, openings, at most 40 item summaries and its current TRY cost.',
@@ -58,7 +62,7 @@ export interface ChatDesignToolResult { content: string; is_error?: boolean; pla
 /** Read-only owner-scoped tools; no user identity is ever accepted from a model argument. */
 @Injectable()
 export class ChatDesignTools {
-  readonly definitions: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
+  readonly definitions: Tool[] = Object.entries(schemasFor()).map(([name, schema]) => ({
     name, description: descriptions[name as keyof typeof schemas], strict: true,
     input_schema: providerSchema(schema).schema as Tool['input_schema'],
   }));
@@ -75,7 +79,7 @@ export class ChatDesignTools {
   async execute(name: string, input: unknown, userId?: string): Promise<ChatDesignToolResult> {
     if (!userId) return { content: untrustedData({ error: 'NOT_FOUND' }), is_error: true };
     if (!Object.hasOwn(schemas, name)) return { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
-    const parsed = schemas[name as keyof typeof schemas].safeParse(input);
+    const parsed = schemasFor()[name as keyof typeof schemas].safeParse(input);
     if (!parsed.success) return { content: untrustedData({ error: 'INVALID_TOOL_INPUT' }), is_error: true };
     try {
       if (name === 'get_my_rooms') {
@@ -120,8 +124,9 @@ export class ChatDesignTools {
       const { design, room } = await this.assertOwner(userId, designId);
       if (name === 'propose_rearrange') {
         if (!design.scene.items.length) return { content: untrustedData({ error: 'NOTHING_TO_ARRANGE' }), is_error: true };
-        const { note } = rearrangeInput.parse(parsed.data);
-        const placement: Placement = { designId, kind: 'rearrange', products: [], ...(note ? { note } : {}) };
+        const { note, intent } = rearrangeSeatingInput.parse(parsed.data);
+        const seatingIntent = seatingGroupsEnabled() ? intent : undefined;
+        const placement: Placement = { designId, kind: 'rearrange', products: [], ...(note ? { note } : {}), ...(seatingIntent ? { seatingIntent } : {}) };
         return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
       }
       if (name === 'propose_replace') {

@@ -28,6 +28,8 @@ export interface ProposalHashInput {
   locale?: 'tr' | 'en';
   /** AI-20a: existing-item suggestions; on (the default) hashes exactly as before, so earlier receipts still replay. */
   existingSuggestions?: boolean;
+  /** AI-29: a non-default seating intent (flag on, rearrange); absent or auto hashes exactly as before. */
+  seatingIntent?: 'auto' | 'tv' | 'conversation';
 }
 
 /**
@@ -47,6 +49,7 @@ export function proposalInputHash(input: ProposalHashInput): string {
     pinned: [...input.pinned].sort(),
     ...(input.locale && input.locale !== 'tr' ? { locale: input.locale } : {}),
     ...(input.existingSuggestions === false ? { existingSuggestions: false } : {}),
+    ...(input.seatingIntent && input.seatingIntent !== 'auto' ? { seatingIntent: input.seatingIntent } : {}),
   };
   return createHash('sha256').update(canonicalJson(body)).digest('hex');
 }

@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
 import { footprintCorners, placedItemRotationY, polygonDistance } from '../geometry';
-import { pointInPolygon } from '../polygon';
 import { footprintOf, validateScene, type ProductDims } from '../validation';
 import { evaluateSeatingLayout, seatingArchetypes, seatingArchetypesWithReasons, seatingFamilyContains, type SeatingCandidate } from './seatingArchetypes';
 import { layoutUnreachableOpenings } from './solve';

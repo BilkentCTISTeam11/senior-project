@@ -31,10 +31,11 @@ import {
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
 import { promptText, safeNote, unmetOf } from './sanitize';
 import { retargetSeats } from './seat-retarget';
+import { planSeatingGroup, seatingGeneratorEnabled, seatingGroupsEnabled, withCommitted, type SeatingIntent, type SeatingRecord } from './seating-group';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
-  a5MinUsableShare, relationsMessage, relationsParserTolerant, relationsPrefix, relationsProvider, repairMessage, repairPrefix, repairProvider,
+  a5MinUsableShare, relationsMessage, relationsParserTolerant, relationsPrefixFor, relationsProvider, repairMessage, repairPrefix, repairProvider,
   type RelationAlias, type RelationItemRow, type RelationsParse, type RepairLine, type TolerantSets, usableRelations,
 } from './stages/relations';
 import {
@@ -48,6 +49,12 @@ import {
 } from './stage-runner';
 import { AI_TOKEN_CAPS } from '../ai.types';
 import { DEFAULT_BUDGET_SHARE, ROOM_TYPE_LABEL_TR } from './vocabulary';
+
+/** What `arrangeAndSolve` returns; `seating` is set only with env `AI_SEATING_GROUPS` (AI-29). */
+interface SolvedArrangement {
+  result: LayoutResult; repairSkipped: boolean; relationLog: RelationLog; tvRetargeted: string[]; relations: unknown;
+  seating?: SeatingRecord; committedIds?: string[];
+}
 
 /** Seam over the pure solver; inline in v1, a worker thread later (the worst case bounds the event loop near 3 s). */
 export interface LayoutRunner { run(input: LayoutInput): Promise<LayoutResult> }
@@ -159,6 +166,8 @@ export interface PipelineInput {
   catalogueCategories?: readonly string[];
   /** AI-20a: ask for existing-item suggestions (default true; PLACE_ONLY never gets any). */
   existingSuggestions?: boolean;
+  /** AI-29: seating intent of a rearrange; only read with env `AI_SEATING_GROUPS` (absent = auto). */
+  seatingIntent?: SeatingIntent;
 }
 
 const CANDIDATE_LIMIT = 8;
@@ -652,13 +661,14 @@ export class ProposalPipeline {
       for (const inst of instances) instanceOf.set(inst.alias, inst);
       if (instances.length > 0) {
         const solved = await this.arrangeAndSolve(runner, input, instances, existing.filter((e) => !movedIds.has(e.item.id)), catalog, brief, preSolveUnplaced);
+        if (solved.seating) notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'seating', seating: solved.seating });
         result = solved.result;
         repairSkipped = solved.repairSkipped;
         relationLog = solved.relationLog;
         tvRetargeted = solved.tvRetargeted;
         keptRelations = solved.relations;
         if (result.status === 'BASELINE_BLOCKED') throw new AiProposalFailedException('BASELINE_BLOCKED');
-        placedIds = result.placed.map((i) => i.id);
+        placedIds = [...result.placed.map((i) => i.id), ...(solved.committedIds ?? [])];
         scene = composeFinishes({ scene: result.scene, picks: surfaceAndOpening, brief: briefFinish, fixtures: catalog.fixtures });
       } else {
         scene = composeFinishes({ scene: working, picks: surfaceAndOpening, brief: briefFinish, fixtures: baseCatalog.fixtures });
@@ -1074,10 +1084,55 @@ export class ProposalPipeline {
     return out;
   }
 
+  /**
+   * AI-29 1c: with env `AI_SEATING_GROUPS` a rearrange of a seating group first asks the pure generator for the best feasible group and
+   * commits it (with the TV unit and TV) as fixed poses; the solver then places only the remaining items. Any fallback (no feasible
+   * candidate, a generator reason code, a failed or lossy rest-solve) runs `arrangeAndSolveCore` exactly as today. Flag off: one call.
+   */
   private async arrangeAndSolve(
     runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
     brief: Brief | null, preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[],
-  ): Promise<{ result: LayoutResult; repairSkipped: boolean; relationLog: RelationLog; tvRetargeted: string[]; relations: unknown }> {
+  ): Promise<SolvedArrangement> {
+    const plain = () => this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced);
+    if (!seatingGroupsEnabled() || input.mode !== 'PLACE_ONLY' || !input.allowMoveManual) return plain();
+    const movedInstances = instances.filter((i) => i.moved);
+    const plan = planSeatingGroup({
+      room: input.room, working: input.working, products: catalog.dims, fixtures: catalog.fixtures,
+      requests: movedInstances.map((i) => ({ itemId: i.requestId, productId: i.productId, variantId: i.variantId, assetVersion: i.assetVersion, anchor: i.moved!.anchor, ...importanceOfInstance(i) })),
+      requested: input.seatingIntent ?? 'auto', rearrangeOnly: instances.every((i) => i.moved), generator: seatingGeneratorEnabled(),
+    });
+    // Arm B (flag on, generator off): the ghost fix alone.
+    if (plan.record.outcome === 'GENERATOR_OFF') return { ...(await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true })), seating: plan.record };
+    if (!plan.committed) return { ...(await plain()), seating: plan.record };
+    const committedIds = new Set(plan.committed.map((i) => i.id));
+    const baseScene = withCommitted(input.working, plan.committed);
+    const committedRows = baseScene.items.filter((i) => committedIds.has(i.id)).map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
+    const pre: typeof preSolveUnplaced = [];
+    const rest = instances.filter((i) => !committedIds.has(i.requestId));
+    let solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent: plan.record.intent });
+    if (solved.result.status === 'BASELINE_BLOCKED') {
+      // The other moved items still stand at their OLD poses in the base scene and may block the baseline check against the new
+      // group: solve again with them absent (pure requests); one that is then not placed is caught below and falls back.
+      const away = new Set(rest.filter((i) => i.moved).map((i) => i.requestId));
+      pre.length = 0;
+      solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre,
+        { baseScene: { ...baseScene, items: baseScene.items.filter((i) => !away.has(i.id)) }, intent: plan.record.intent });
+    }
+    const lost = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT'
+      || solved.result.unplaced.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved)) || pre.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved));
+    if (lost) {
+      const reason = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED';
+      return { ...(await plain()), seating: { ...plan.record, outcome: 'FALLBACK', fallbackReason: reason, reasons: [reason], tvWallKept: undefined, committedIds: undefined } };
+    }
+    preSolveUnplaced.push(...pre);
+    return { ...solved, committedIds: [...committedIds], seating: plan.record };
+  }
+
+  private async arrangeAndSolveCore(
+    runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
+    brief: Brief | null, preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[],
+    seating?: { baseScene?: SceneDocument; intent?: 'tv' | 'conversation'; ghostFixOnly?: boolean },
+  ): Promise<SolvedArrangement> {
     const { room } = input;
     const zones = serverZones(room);
     const openings = openingAliases(room);
@@ -1198,12 +1253,12 @@ export class ProposalPipeline {
         feature: 'relations', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low', typicalInputTokens: 3200,
         // AI-17 (rev 2 item 2): the solve after A5 keeps its own time; A5 never eats it.
         reserveMs: this.solveReserveMs(),
-        systemPrefix: relationsPrefix, schema: relationsProvider.schema as Record<string, unknown>,
+        systemPrefix: relationsPrefixFor(seating?.intent), schema: relationsProvider.schema as Record<string, unknown>,
         messages: relationsMessage({ ...messageBase(), items: rows }),
         parse,
       });
     } else {
-      const chunked = await this.relationsInChunks(runner, chunkPlan.chunks, { rows, sets, messageBase: messageBase(), build, aliasOfRequest });
+      const chunked = await this.relationsInChunks(runner, chunkPlan.chunks, { rows, sets, messageBase: messageBase(), build, aliasOfRequest, prefix: relationsPrefixFor(seating?.intent) });
       a5 = chunked.parse;
       usable = chunked.usable;
       chunkExtras = { chunks: chunked.chunks, foreign: chunked.parse.foreign ?? 0, splitClosures: chunkPlan.splitClosures, cycleBreaks: chunked.cycleBreaks };
@@ -1226,8 +1281,9 @@ export class ProposalPipeline {
         }
       }
       const solverInput: LayoutInput = {
-        room, scene: input.working, products: catalog.dims, fixtures: catalog.fixtures, requests: built.requests,
+        room, scene: seating?.baseScene ?? input.working, products: catalog.dims, fixtures: catalog.fixtures, requests: built.requests,
         relations: built.relations, allowMoveManual: input.mode === 'PLACE_ONLY' && input.allowMoveManual, deviceTier: 'touch',
+        ...(seating ? { dropMovedGhosts: true } : {}),
       };
       const timed = async (layoutInput: LayoutInput) => {
         const started = this.clock.now();
@@ -1351,6 +1407,7 @@ export class ProposalPipeline {
       rows: readonly RelationItemRow[]; sets: TolerantSets; messageBase: Omit<Parameters<typeof relationsMessage>[0], 'items' | 'part'>;
       build: (rels: readonly RelationAlias[]) => { relations: { items: Record<string, unknown>[] } };
       aliasOfRequest: ReadonlyMap<string, string>;
+      prefix: string;
     },
   ): Promise<{ parse: RelationsParse; usable: number; chunks: RelationChunkStats[]; cycleBreaks: number }> {
     const n = ctx.rows.length;
@@ -1367,7 +1424,7 @@ export class ProposalPipeline {
         feature: 'relations' as const, effort: 'low' as const, firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low' as const,
         typicalInputTokens: Math.min(5200, Math.max(3200, 2600 + 60 * items.length + 20 * others.length)),
         reserveMs: this.solveReserveMs(),
-        systemPrefix: relationsPrefix, schema: relationsProvider.schema as Record<string, unknown>,
+        systemPrefix: ctx.prefix, schema: relationsProvider.schema as Record<string, unknown>,
         messages: relationsMessage({ ...ctx.messageBase, items, part: { others } }),
         parse: (json: unknown): RelationsParse => {
           const raw = parser(json);
