@@ -112,6 +112,70 @@ describe('RoomShell hands a slide product to OpeningProduct', () => {
   });
 });
 
+// CV2-16g1b-1c: which face of an interior wall a SURFACE door is drawn in. The product's group sits in the frame of the face (position = the face start +
+// dir * (offset + width / 2), rotation y = atan2(inwardNormal)); OUTWARD_* puts a barn on face 1 and passes `face: 1`, every other product stays on face 0.
+describe('RoomShell draws an interior-wall barn on the face its swing names', () => {
+  type Framed = { props: ProductProps & { face?: number }; frame: { position: number[]; rotation: number[] } };
+  const framed = (room2: RoomDocument, scene: SceneDocument): Record<string, Framed[]> => {
+    const out: Record<string, Framed[]> = {};
+    const walk = (node: ReactNode, frame: Framed['frame'] | null) =>
+      Children.forEach(node, (child) => {
+        if (!isValidElement(child)) return;
+        const props = child.props as { position?: number[]; rotation?: number[]; children?: ReactNode };
+        if (child.type === OpeningProduct && frame) {
+          const p = child.props as Framed['props'];
+          (out[p.opening.id] ??= []).push({ props: p, frame });
+        }
+        const own = child.type === 'group' && props.position && props.rotation ? { position: props.position, rotation: props.rotation } : frame;
+        walk(props.children, own);
+      });
+    walk(RoomShell({ room: room2, scene }), null);
+    return out;
+  };
+  const withInnerSwing = (swing: string): RoomDocument => ({
+    ...room,
+    structureOpenings: room.structureOpenings!.map((o) => ({ ...o, swing: swing as 'NONE' })),
+  });
+  // wall x 2..4 at z 2.5, depth 0.3: face 0 at z 2.65 (rotation 0), face 1 at z 2.35 (rotation pi); the door's centre is 0.5 + 0.4 = 0.9 along (x 2.9)
+
+  it('OUTWARD_LEFT / OUTWARD_RIGHT: one product, on face 1, `face: 1`, in the face-1 frame; the other face draws none', () => {
+    for (const swing of ['OUTWARD_LEFT', 'OUTWARD_RIGHT']) {
+      const drawn = framed(withInnerSwing(swing), sceneWith([{ openingId: 'inner', productId: 'barn' }])).inner!;
+      expect(drawn, swing).toHaveLength(1);
+      expect(drawn[0]!.props.face).toBe(1);
+      expect(drawn[0]!.props.leaf.swing).toBe(swing);
+      expect(drawn[0]!.frame.position[0]).toBeCloseTo(2.9);
+      expect(drawn[0]!.frame.position[2]).toBeCloseTo(2.35);
+      expect(Math.abs(drawn[0]!.frame.rotation[1]!)).toBeCloseTo(Math.PI);
+    }
+  });
+  it('INWARD_*, NONE: face 0, `face: 0`, the frame it had before', () => {
+    for (const swing of ['INWARD_LEFT', 'INWARD_RIGHT', 'NONE']) {
+      const drawn = framed(withInnerSwing(swing), sceneWith([{ openingId: 'inner', productId: 'barn' }])).inner!;
+      expect(drawn, swing).toHaveLength(1);
+      expect(drawn[0]!.props.face).toBe(0);
+      expect(drawn[0]!.frame.position[0]).toBeCloseTo(2.9);
+      expect(drawn[0]!.frame.position[2]).toBeCloseTo(2.65);
+      expect(drawn[0]!.frame.rotation[1]).toBeCloseTo(0);
+    }
+  });
+  it('POCKET, IN_FRAME, a hinged door and a NULL-mode sliding door ignore OUTWARD: face 0, as before', () => {
+    for (const productId of ['pocket', 'surme', 'hinged', 'nullMode']) {
+      const drawn = framed(withInnerSwing('OUTWARD_LEFT'), sceneWith([{ openingId: 'inner', productId }])).inner!;
+      expect(drawn, productId).toHaveLength(1);
+      expect(drawn[0]!.props.face ?? 0, productId).toBe(0);
+      expect(drawn[0]!.frame.position[2], productId).toBeCloseTo(2.65);
+    }
+  });
+  it('an outer-wall barn never takes face 1, whatever its swing (one face)', () => {
+    const outer: RoomDocument = { ...room, openings: room.openings.map((o) => ({ ...o, swing: 'OUTWARD_LEFT' })) };
+    const props = productProps2(outer, sceneWith([{ openingId: 'door', productId: 'barn' }]));
+    expect(props.door!.face ?? 0).toBe(0);
+  });
+});
+const productProps2 = (r: RoomDocument, scene: SceneDocument): Record<string, ProductProps & { face?: number }> =>
+  Object.fromEntries(findAll(RoomShell({ room: r, scene }), (e) => e.type === OpeningProduct).map((e) => [(e.props as ProductProps).opening.id, e.props as ProductProps & { face?: number }]));
+
 describe('RoomShell sun caster of a sliding door', () => {
   const loaded = () => registerOpeningGlass('door', { bounds: { minX: -0.3, maxX: 0.3, minY: -0.5, maxY: 0.5 } }, null);
   it('a shut door casts its leaf; an open barn or pocket leaf casts nothing (bare), an open sürme and an open hinged door keep their frame ring', () => {

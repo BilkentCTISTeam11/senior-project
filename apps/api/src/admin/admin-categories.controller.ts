@@ -14,7 +14,7 @@ import { categoryReserved, isReservedCategorySlug } from '../catalog/reserved-ca
 /** FR-CAT-01: three levels (0, 1, 2). */
 const MAX_DEPTH = 2;
 
-class CreateCategoryDto {
+export class CreateCategoryDto {
   @ApiProperty({ minLength: 2, maxLength: 60 })
   @IsString()
   @Length(2, 60)

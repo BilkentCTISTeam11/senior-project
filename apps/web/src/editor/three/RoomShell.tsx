@@ -19,10 +19,9 @@ import {
   extrudeRoom,
   interiorWallAxis,
   interiorWallFaces,
+  slideFaceOf,
   swingArc,
   structureBaseboards,
-  CURTAIN_RAIL_STANDOFF,
-  railHeight,
   railMount,
   DEFAULT_FIXTURE_COLOR,
   validateStructures,
@@ -57,6 +56,7 @@ import { SHADOW_ONLY_LAYER } from './shadowLayers';
 import { registerOpeningGlass, useOpeningGlass } from './glazedOpenings';
 import { SHELL_FADE_PRIORITY, shellFade } from './shellFade';
 import { CeilingKornis } from './CeilingKornis';
+import { WallRail } from './WallRail';
 import { CeilingHolePreview } from './CeilingHolePreview';
 import { ceilingColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
@@ -71,6 +71,7 @@ import { doorIsOpen, slidePose, slideSpecOf, type SlidePose, type SlideProductSp
 import { draggedStructure } from '../structures';
 import { toGeometry } from './meshData';
 import { requestLampShadowRefresh } from './lampShadows';
+import { isMultiTouchGesture } from './touchGesture';
 
 const FADE_SPEED = 10; // per second
 const MATERIAL_TRANSITION_MS = 300;
@@ -211,6 +212,7 @@ export function openingProductPose(
   width: number,
   type: string | undefined,
   slide: SlideProductSpec,
+  face?: 0 | 1,
 ): SlidePose;
 export function openingProductPose(
   swingIn: string | undefined,
@@ -218,8 +220,9 @@ export function openingProductPose(
   width: number,
   type: string = 'DOOR',
   slide?: SlideProductSpec | null,
+  face: 0 | 1 = 0,
 ): { hingeX: number; angle: number; mirror: boolean } | SlidePose {
-  if (slide) return slidePose(swingIn, open, slide);
+  if (slide) return slidePose(swingIn, open, slide, face);
   const swing = swingIn ?? 'NONE';
   const rightHinged = swing.endsWith('RIGHT');
   // Only door models are modelled hinge-left and mirrored for a right swing; a window product is never mirrored.
@@ -249,12 +252,18 @@ export function OpeningProduct({
   wallThickness = WALL_THICKNESS,
   leaf = {},
   slide = null,
+  face = 0,
 }: {
   opening: Pick<RoomOpening, 'id' | 'type' | 'width' | 'height' | 'sillHeight'>;
   finish: ResolvedOpeningFinish;
   url: string;
   /** CV2-16g1b-1b-render: set for a SLIDING product with a `slideMode` (`slideSpecOf`): it slides instead of pivoting. */
   slide?: SlideProductSpec | null;
+  /**
+   * CV2-16g1b-1c: the interior-wall face this product is drawn in (`slideFaceOf`; the caller puts the group in that face's frame). Only a slide
+   * product reads it: the frame of face 1 runs against the wall's along axis, so the model mirrors once more (`slidePose`).
+   */
+  face?: 0 | 1;
   /** The product's outer depth; kept for callers, no longer used for placement (the model is z-centred). */
   depth?: number;
   wallThickness?: number;
@@ -265,9 +274,10 @@ export function OpeningProduct({
   // its sun-shadow stand-in. Re-reported for each design, since loading one drops every report.
   const openingId = opening.id;
   const height = opening.height;
-  const slidePosed = slide ? openingProductPose(leaf.swing, leaf.open, opening.width, opening.type, slide) : null;
+  const slidePosed = slide ? openingProductPose(leaf.swing, leaf.open, opening.width, opening.type, slide, face) : null;
   const swingPosed = slidePosed ? null : openingProductPose(leaf.swing, leaf.open, opening.width, opening.type);
-  const mirror = (slidePosed ?? swingPosed!).mirror;
+  // The glass bounds are reported in the wall's along frame (face 0's x), so a face-1 slide product uses its along mirror, not the face-frame one.
+  const mirror = slidePosed ? slidePosed.alongMirror : swingPosed!.mirror;
   const designId = useEditorStore((s) => s.designId);
   const unregisterGlass = useRef<(() => void) | null>(null);
   const onGlass = useCallback(
@@ -938,25 +948,42 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     start: Vector3;
     centre: [number, number];
     moved: boolean;
+    pointerId: number;
+    target: Element;
   } | null>(null);
+  // Task 65 (B3, B5): a second finger cancels a touch drag through the store; the structure goes back (the draft is dropped)
+  // and the pointer is let go.
+  useEffect(
+    () =>
+      useEditorStore.subscribe((store) => {
+        const drag = structureDrag.current;
+        if (!drag || (store.dragging && store.dragPointerId === drag.pointerId)) return;
+        structureDrag.current = null;
+        drag.target.releasePointerCapture?.(drag.pointerId);
+        if (!store.structureMove) store.setStructureDrafts(null);
+      }),
+    [],
+  );
   const floorPlane = useMemo(() => new Plane(new Vector3(0, 1, 0), 0), []);
   const canDragStructure = cameraMode !== 'WALKTHROUGH' && cameraMode !== 'FLOOR_PLAN';
   const structureDown = (id: string) => (e: ThreeEvent<PointerEvent>) => {
     // A shared, read-only view never moves anything.
     if (readOnly || pickingStructure || !canDragStructure || e.button !== 0) return;
     if (e.intersections[0]?.eventObject !== e.eventObject) return;
+    // Task 65 (B5): a second finger (a pinch) never starts a structure drag.
+    if (e.pointerType === 'touch' && isMultiTouchGesture()) return;
     const s = useEditorStore.getState().room?.structures?.find((x) => x.id === id);
     const hit = new Vector3();
     if (!s || !e.ray.intersectPlane(floorPlane, hit)) return;
     e.stopPropagation();
-    structureDrag.current = { id, start: hit, centre: [s.x, s.z], moved: false };
+    structureDrag.current = { id, start: hit, centre: [s.x, s.z], moved: false, pointerId: e.pointerId, target: e.target as Element };
     (e.target as Element).setPointerCapture?.(e.pointerId);
-    useEditorStore.getState().setDragging(true);
+    useEditorStore.getState().setDragging(true, e.pointerId);
   };
   const structureMove = (e: ThreeEvent<PointerEvent>) => {
     const drag = structureDrag.current;
     const hit = new Vector3();
-    if (!drag || !e.ray.intersectPlane(floorPlane, hit)) return;
+    if (!drag || drag.pointerId !== e.pointerId || !e.ray.intersectPlane(floorPlane, hit)) return;
     e.stopPropagation();
     const dx = hit.x - drag.start.x;
     const dz = hit.z - drag.start.z;
@@ -971,11 +998,11 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   };
   const structureUp = (e: ThreeEvent<PointerEvent>) => {
     const drag = structureDrag.current;
-    if (!drag) return;
+    if (!drag || drag.pointerId !== e.pointerId) return;
     structureDrag.current = null;
     (e.target as Element).releasePointerCapture?.(e.pointerId);
     const store = useEditorStore.getState();
-    store.setDragging(false);
+    store.setDragging(false, e.pointerId);
     if (!drag.moved || !store.structureDrafts) return;
     // Refused drops (outside the room, blocking a door…) go back where they were, with the reason.
     const issues = validateStructures({ ...room, structures: store.structureDrafts });
@@ -1498,43 +1525,11 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                     />
                   </mesh>
                 ))}
-            {/* 54-C / 57-D: wall rails on this wall, a rod with round ends on two wall brackets at
-                its effective height (`railHeight`), fading with the wall. A ceiling korniş is
-                drawn by CeilingKornis and fades with the ceiling. */}
+            {/* 54-C / 57-D: wall rails on this wall (`WallRail`); a ceiling korniş is drawn by CeilingKornis. */}
             {wall &&
               (scene.curtainRails ?? [])
                 .filter((r) => r.wallIndex === index && railMount(r) === 'WALL')
-                .map((r) => {
-                  const along = r.offset + r.length / 2;
-                  const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
-                  const rod = railHeight(r, room);
-                  const at = (a: number, out = CURTAIN_RAIL_STANDOFF): [number, number, number] => [
-                    wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * out,
-                    rod,
-                    wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * out,
-                  ];
-                  const inset = Math.min(0.1, r.length / 4);
-                  return (
-                    <group key={`rail-${r.id}`} name={`curtain-rail-${r.id}`} userData={{ railMount: 'WALL' }}>
-                      <mesh position={at(along)} rotation={[0, angle, Math.PI / 2]} castShadow raycast={() => null}>
-                        <cylinderGeometry args={[0.012, 0.012, r.length, 12]} />
-                        <meshStandardMaterial color="#3a3a3c" metalness={0.6} roughness={0.35} transparent userData={{ base: 1 }} />
-                      </mesh>
-                      {[r.offset, r.offset + r.length].map((a) => (
-                        <mesh key={a} position={at(a)} raycast={() => null}>
-                          <sphereGeometry args={[0.022, 12, 8]} />
-                          <meshStandardMaterial color="#3a3a3c" metalness={0.6} roughness={0.35} transparent userData={{ base: 1 }} />
-                        </mesh>
-                      ))}
-                      {[r.offset + inset, r.offset + r.length - inset].map((a) => (
-                        <mesh key={`bracket-${a}`} name="rail-bracket" position={at(a, CURTAIN_RAIL_STANDOFF / 2)} rotation={[0, angle, 0]} raycast={() => null}>
-                          <boxGeometry args={[0.018, 0.03, CURTAIN_RAIL_STANDOFF]} />
-                          <meshStandardMaterial color="#3a3a3c" metalness={0.6} roughness={0.35} transparent userData={{ base: 1 }} />
-                        </mesh>
-                      ))}
-                    </group>
-                  );
-                })}
+                .map((r) => <WallRail key={`rail-${r.id}`} rail={r} wall={wall} room={room} />)}
             {/* Openings drawn as overlays on their wall: door leaf + swing arc on the floor, window as a lighter panel. */}
             {wall &&
               room.openings
@@ -1685,13 +1680,24 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
               position={[0, 0, -host.depth / 2]}
             />
           );
-          if (fitted?.glbUrl && o.id !== draftOpeningId)
-            return side === 0 ? (
-              <group key={`${o.id}-product`} position={position} rotation={rotation}>
-                <OpeningProduct opening={o} finish={finish} url={fitted.glbUrl} depth={fitted.product.depth} wallThickness={host.depth} leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }} slide={slideSpecOf(fitted.product)} />
+          if (fitted?.glbUrl && o.id !== draftOpeningId) {
+            // CV2-16g1b-1c: a SURFACE door hangs on face 1 for OUTWARD_* (`slideFaceOf`); every other product, as before, on face 0. LEFT/RIGHT is
+            // seen from face 0 on both (the model mirrors once more in face 1's frame, `slidePose`). The selection outline stays on face 0.
+            const slide = slideSpecOf(fitted.product);
+            const productFace = slide ? slideFaceOf(o.swing, slide.mode, true) : 0;
+            if (side === productFace)
+              return (
+                <group key={`${o.id}-product`} position={position} rotation={rotation}>
+                  <OpeningProduct opening={o} finish={finish} url={fitted.glbUrl} depth={fitted.product.depth} wallThickness={host.depth} leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }} slide={slide} face={productFace} />
+                  {outline}
+                </group>
+              );
+            return outline ? (
+              <group key={`${o.id}-outline`} position={position} rotation={rotation}>
                 {outline}
               </group>
             ) : null;
+          }
           return (
             <group key={`${o.id}-${side}`} position={position} rotation={rotation}>
               {/* 55-B: the first face's leaf turns (INWARD toward it, OUTWARD through the wall to the

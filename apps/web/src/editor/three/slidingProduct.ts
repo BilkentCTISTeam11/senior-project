@@ -47,8 +47,16 @@ export function slideSpecOf(product: Pick<EditorProduct, 'width' | 'height' | 'o
 
 export interface SlidePose {
   kind: 'slide';
-  /** The model (authored stack-left) is mirrored about x = 0 when the opening's side differs from the authored one. */
+  /**
+   * The model (authored stack-left) is mirrored about x = 0 when the opening's side differs from the authored one. In the FRAME the product is
+   * drawn in: on face 1 of an interior wall that frame's +x runs against the wall's along axis (`interiorWallFaces`: same `dir`, opposite
+   * `inwardNormal`), so the mirror flips once more (CV2-16g1b-1c).
+   */
   mirror: boolean;
+  /** The same mirror in the wall's along frame (face 0's x), which is what the reported glass bounds are in. Equal to `mirror` on face 0. */
+  alongMirror: boolean;
+  /** The interior-wall face the leaf hangs on (always 0 for an outer wall and for POCKET and IN_FRAME). */
+  face: 0 | 1;
   /** How far (m) the open leaf moves toward the authored stack side (-x in model space, before the mirror). */
   travel: number;
   /** The leaf is drawn slid aside. */
@@ -61,12 +69,19 @@ export interface SlidePose {
  * The pose of a slide product (never a pivot or a rotation): `mirror = side(swing) != (stackHint ?? 'LEFT')`, one rule for every sliding
  * product, as the toolbar's stack-side buttons set `INWARD_LEFT/RIGHT`; `OUTWARD_*` is the same side. Open needs a side (`swing != NONE`),
  * like the hinged door.
+ *
+ * CV2-16g1b-1c: `face` is the interior-wall face the caller draws the product in (`slideFaceOf`; 0 elsewhere). LEFT/RIGHT stays "seen from face
+ * 0", so the leaf stacks to the same side of the wall whichever face it hangs on; face 1's frame looks the other way (its +x is -along), so the
+ * mirror flips: `mirror = (side != authored) XOR (face == 1)`. The leaf, the rail and the anchor z (-0.05 from the face) are otherwise the same.
  */
-export function slidePose(swing: string | undefined, open: boolean | undefined, spec: SlideProductSpec): SlidePose {
+export function slidePose(swing: string | undefined, open: boolean | undefined, spec: SlideProductSpec, face: 0 | 1 = 0): SlidePose {
   const side = slideSideOf(swing ?? 'NONE', spec.stackHint);
+  const alongMirror = side !== (spec.stackHint ?? 'LEFT');
   return {
     kind: 'slide',
-    mirror: side !== (spec.stackHint ?? 'LEFT'),
+    mirror: alongMirror !== (face === 1),
+    alongMirror,
+    face,
     travel: slideTravel(spec.mode, spec.outerWidth, spec.holeWidth),
     open: Boolean(open) && (swing ?? 'NONE') !== 'NONE',
     anchorZ: spec.mode === 'SURFACE' ? SURFACE_GROUP_Z : null,

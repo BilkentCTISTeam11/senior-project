@@ -82,7 +82,7 @@ const lineOptions = { frontFinish: [{ id: 'oak', labelTr: 'Meşe', labelEn: 'Oak
 const setup = (
   stored: SceneDocument,
   flags: {
-    custom?: boolean; modular?: boolean; itemParams?: boolean; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
+    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
     currentRev?: number; productStatus?: string;
   } = {},
 ) => {
@@ -148,7 +148,9 @@ const setup = (
           ? flags.modular ?? false
           : key === 'ITEM_PARAMS_ENABLED'
             ? flags.itemParams ?? false
-            : false,
+            : key === 'CURTAIN_LAYERS_ENABLED'
+              ? flags.curtainLayers ?? false
+              : false,
   } as unknown as AppConfigService;
   const empty = new EmptyModularCatalogProvider();
   const modular = { forScene: vi.fn(async (...args: Parameters<EmptyModularCatalogProvider['forScene']>) => flags.catalog ?? empty.forScene(...args)) };
@@ -218,10 +220,10 @@ describe('custom-furniture flag (CV3-01a Part E)', () => {
   });
 
   it('get reports features.customFurniture from the flag (false by default)', async () => {
-    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: false });
-    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false, itemParams: false });
-    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true, itemParams: false });
-    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: true });
+    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false });
+    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false, itemParams: false, curtainLayers: false });
+    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false });
+    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: true, curtainLayers: false });
   });
 });
 
@@ -233,7 +235,7 @@ describe('save write and limits (CV3-01a-2 review)', () => {
   });
 
   it('save returns features too, so the design cache keeps them', async () => {
-    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false, itemParams: false });
+    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false });
   });
 
   it('refuses more than 400 items before the quota and validation (save and check)', async () => {
@@ -701,5 +703,86 @@ describe('item params and host (CV2-16e0a §2.5)', () => {
     expect(await issues(plain, sized({ params: { width: 1.2 }, host: { kind: 'WALL', wallIndex: 0, from: 0, to: 1 } }))).toEqual(['HOST_KIND_NOT_ALLOWED:BLOCK']);
     expect(await issues(plain, sized({ params: { depth: 0.2 } }))).toEqual(['PARAM_NOT_ALLOWED:BLOCK']);
     expect(await issues(plain, sized({ params: { width: 1.2 } }))).toEqual([]);
+  });
+});
+
+describe('curtain layers (CV2-21 §3.1)', () => {
+  const KEY = new Set(['curtain-layers-v1']);
+  const rail = { id: 'r1', wallIndex: 0, offset: 1, length: 1.5, height: 2.25 };
+  const withRails = (...rails: object[]): SceneDocument => ({ ...emptyScene('room'), curtainRails: rails } as SceneDocument);
+  const layered = (layers: object[], extra: object = {}) => withRails({ ...rail, ...extra, layers });
+  const stored = layered([{ itemId: 'a' }, { itemId: 'b' }]);
+  const details = async (promise: Promise<unknown>) =>
+    promise.then(() => null, (e: { getResponse: () => { code: string; details?: unknown } }) => e.getResponse());
+
+  it('a scene without layers needs no key and saves, flag off', async () => {
+    const { service, update } = setup(withRails(rail));
+    expect(await codeOf(save(service, withRails(rail)))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('409 SCENE_CAPABILITY_REQUIRED without the key, stored or submitted, nothing written', async () => {
+    for (const [from, to] of [[withRails(rail), stored], [stored, withRails(rail)], [stored, stored]] as const) {
+      const { service, update } = setup(from, { curtainLayers: true });
+      await expect(save(service, to)).rejects.toMatchObject({
+        response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['curtain-layers-v1'] } },
+      });
+      expect(await codeOf(service.check('u', 'd', to))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: new or changed layers are 422 FEATURE_DISABLED with the flag in the details (save and check)', async () => {
+    const cases: [string, SceneDocument, SceneDocument][] = [
+      ['a new rail with layers', withRails(), layered([{}])],
+      ['layers on a rail that had none', withRails(rail), layered([{}])],
+      ['a grown layers', stored, layered([{ itemId: 'a' }, { itemId: 'b' }, {}])],
+      ['a slot that newly names an item', layered([{ itemId: 'a' }, {}]), layered([{ itemId: 'a' }, { itemId: 'b' }])],
+      ['a slot that names a different item', stored, layered([{ itemId: 'a' }, { itemId: 'c' }])],
+      ['a swap of two layers', stored, layered([{ itemId: 'b' }, { itemId: 'a' }])],
+      ['a changed open', stored, layered([{ itemId: 'a', open: 0.5 }, { itemId: 'b' }])],
+    ];
+    for (const [label, from, to] of cases) {
+      const { service, update } = setup(from);
+      expect(await details(save(service, to, KEY)), label).toMatchObject({
+        code: 'FEATURE_DISABLED', details: { feature: 'curtain-layers-v1', flag: 'CURTAIN_LAYERS_ENABLED' },
+      });
+      expect(await codeOf(service.check('u', 'd', to, KEY)), label).toBe('422 FEATURE_DISABLED');
+      expect(update, label).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: unchanged stored layers and every removal-only edit are accepted', async () => {
+    const moved = layered([{ itemId: 'a' }, { itemId: 'b' }], { offset: 1.3 });
+    const cases: [string, SceneDocument][] = [
+      ['unchanged', stored],
+      ['the rail moved', moved],
+      ['a cleared slot', layered([{ itemId: 'a' }, {}])],
+      ['a dropped slot', layered([{ itemId: 'a' }])],
+      ['layers removed', withRails(rail)],
+      ['the rail removed', withRails()],
+    ];
+    for (const [label, to] of cases) {
+      const { service, update } = setup(stored);
+      expect(await codeOf(save(service, to, KEY)), label).toBe('OK');
+      expect(update, label).toHaveBeenCalledTimes(1);
+      expect(await codeOf(service.check('u', 'd', to, KEY)), label).toBe('OK');
+    }
+  });
+
+  it('flag on: new layers save with the key, and the read and the save say so in the features', async () => {
+    const { service, update } = setup(withRails(rail), { curtainLayers: true });
+    expect(await codeOf(save(service, stored, KEY))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+    const off = await setup(stored).service.get('u', 'd');
+    expect(off.scene.curtainRails![0]!.layers).toEqual([{ itemId: 'a' }, { itemId: 'b' }]);
+    expect(off.features.curtainLayers).toBe(false);
+    expect((await setup(stored, { curtainLayers: true }).service.get('u', 'd')).features.curtainLayers).toBe(true);
+  });
+
+  it('layers 0 and 4 and a duplicate id in one rail are refused by the schema (400 SCENE_INVALID)', async () => {
+    const { service } = setup(withRails(rail), { curtainLayers: true });
+    for (const bad of [layered([]), layered([{}, {}, {}, {}]), layered([{ itemId: 'a' }, { itemId: 'a' }])])
+      expect(await codeOf(service.check('u', 'd', bad, KEY))).toBe('400 SCENE_INVALID');
   });
 });

@@ -168,6 +168,32 @@ describe('record-less member and the arrow nudge', () => {
     arrow();
     expect(x()).not.toBe(before);
   });
+
+  it('MOD-FIX-01 F: a toolbar button focused by a mouse click does not block the arrows; keyboard focus there does', () => {
+    state().select('m1');
+    const x = () => sceneItem('m0').position.x;
+    const arrow = () => editorKeydown(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }), vi.fn());
+    const bar = document.createElement('div');
+    bar.setAttribute('role', 'toolbar');
+    const rotate = document.createElement('button');
+    bar.appendChild(rotate);
+    document.body.appendChild(bar);
+    rotate.focus();
+    const matches = vi.spyOn(rotate, 'matches');
+    try {
+      matches.mockImplementation((sel: string) => sel !== ':focus-visible'); // focus from a pointer click
+      const before = x();
+      arrow();
+      expect(x()).not.toBe(before);
+      matches.mockImplementation(() => true); // focus from Tab
+      const after = x();
+      arrow();
+      expect(x()).toBe(after);
+    } finally {
+      matches.mockRestore();
+      bar.remove();
+    }
+  });
 });
 
 describe('two-choice delete', () => {

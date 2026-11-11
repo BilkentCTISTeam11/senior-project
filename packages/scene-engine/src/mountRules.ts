@@ -52,6 +52,12 @@ export function isHeightAdjustable(subject: HeightSubject): boolean {
   return false;
 }
 
+/**
+ * A curtain only makes sense over a window (task 18); flagged as a WARNING, never blocked: a purely decorative curtain elsewhere is a
+ * legitimate choice. Lives here (not in `validation.ts`) so the curtain modules can read it without importing the validator.
+ */
+export const CURTAIN_CATEGORIES = new Set(['perde']);
+
 /** A curtain (54-C): a wall item of a ceiling-hung category; it hangs from a curtain rail, its top at the rod. */
 export function isCurtain(subject: Pick<HeightSubject, 'anchor' | 'categorySlug'>): boolean {
   return subject.anchor === 'WALL' && CEILING_HUNG_CATEGORIES.has(subject.categorySlug ?? '');

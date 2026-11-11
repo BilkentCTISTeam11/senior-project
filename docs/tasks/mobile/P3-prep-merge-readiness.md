@@ -99,3 +99,11 @@ of the source is enough).
 
 Root `pnpm lint` reports 0 problems in the files above; scene-engine, web, mobile and API unit suites; typecheck in
 all packages; the homes e2e files on the e2e DB. Mobile files are saved once each (Metro reloads the owner's phone).
+
+## Second merge of `origin/main` (2026-11-11, branch `merge/p3-main-2`)
+
+Main gained `20261110120000_catalog_cv222_room_types`, `..120100_catalog_cv222_tree`, `..120200_catalog_cv222_widening`, so the
+home migrations were renamed again, same order, SQL unchanged: `20261110090000_homes` -> `20261111090000_homes`,
+`20261110090100_home_capture` -> `20261111090100_home_capture`, `20261110090200_home_space_placed` -> `20261111090200_home_space_placed`,
+`20261110100000_home_space_scan_pose` -> `20261111100000_home_space_scan_pose`. A database that applied the old names needs its
+`_prisma_migrations.migration_name` rows updated (see the merge report); a fresh database needs nothing.

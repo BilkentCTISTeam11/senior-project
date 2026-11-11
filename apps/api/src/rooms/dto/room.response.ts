@@ -110,6 +110,8 @@ export class DesignFeaturesResponse {
   modular!: boolean;
   @ApiProperty({ description: 'CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED).' })
   itemParams!: boolean;
+  @ApiProperty({ description: 'CV2-21 layered curtain rails are enabled in this environment (CURTAIN_LAYERS_ENABLED).' })
+  curtainLayers!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {

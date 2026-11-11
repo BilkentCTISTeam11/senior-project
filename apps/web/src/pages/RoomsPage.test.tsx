@@ -3,14 +3,18 @@ import type * as ReactI18next from 'react-i18next';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { expect, it, vi } from 'vitest';
-import { COMPOSE_PARAM_MAX } from '@keyif/scene-schema';
+import { describe, expect, it, vi } from 'vitest';
+import { COMPOSE_PARAM_MAX, encodeComposeDraft } from '@keyif/scene-schema';
 import { RoomsPage } from './RoomsPage';
 vi.mock('../rooms/FloorPlanSvg', () => ({ FloorPlanSvg: () => null }));
 const data = vi.hoisted(() => ({ rooms: [] as unknown[], designs: [] as unknown[] }));
 vi.mock('../auth/auth.api', () => ({ useMe: () => ({ data: { onboardingSeen: true, entitlements: {} } }) }));
 vi.mock('../editor/editor.api', () => ({ fetchProductsBatch: async () => [{ name: 'Chair' }] }));
-vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<typeof ReactI18next>(), useTranslation: () => ({ t: (key: string, vars?: { name?: string }) => key === 'placement.choose' ? `Choose where to place ${vars?.name}` : key, i18n: {} }) }));
+vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<typeof ReactI18next>(), useTranslation: () => ({ t: (key: string, vars?: { name?: string; count?: number; system?: string }) =>
+  key === 'placement.choose' ? `Choose where to place ${vars?.name}`
+    : key === 'placement.chooseComposition' ? `Choose a room for the ${vars?.name} (${vars?.count} modules)`
+      : key === 'placement.systemSofa' ? `${vars?.system} sofa`
+        : key === 'placement.sofa' ? 'modular sofa' : key, i18n: {} }) }));
 vi.mock('../rooms/homes.api', () => ({ useHomes: () => ({ data: undefined, isError: true }), useHome: () => ({ data: undefined }) }));
 vi.mock('../rooms/rooms.api', () => ({
   useRooms: () => ({ data: data.rooms }), useDesigns: () => ({ data: data.designs }),
@@ -47,4 +51,41 @@ it.each([
   expect([...element.querySelectorAll('a')].filter((link) => link.getAttribute('href')?.startsWith('/rooms/new')).every((link) => link.getAttribute('href') === `/rooms/new?place=${id}`)).toBe(true);
   act(() => root.unmount()); element.remove();
   data.rooms = []; data.designs = [];
+});
+
+describe('MOD-FIX-01 E: the banner of a configurator hand-off names the sofa', () => {
+  const id = '0192f0a1-7c3e-7000-8000-000000000000';
+  const compose = encodeComposeDraft({ s: '0b9a7c1e-6f1d-4a5b-9c2e-3d4f5a6b7c8d', r: 1, f: 'dove', m: [['laf-loveseat'], ['armless-loveseat'], ['raf-loveseat']] });
+  const banner = async (search: string, state: unknown) => {
+    const router = createMemoryRouter([{ path: '/rooms', element: <RoomsPage /> }], { initialEntries: [{ pathname: '/rooms', search, state }] });
+    const element = document.createElement('div'); document.body.appendChild(element); const root = createRoot(element);
+    await act(async () => { root.render(<RouterProvider router={router} />); });
+    const text = element.textContent ?? '';
+    act(() => root.unmount()); element.remove();
+    return text;
+  };
+
+  it('uses the system name the configurator passes in the navigation state', async () => {
+    expect(await banner(`?place=${id}&compose=${compose}`, { composeName: 'Bagley' })).toContain('Choose a room for the Bagley sofa (3 modules)');
+  });
+
+  it('falls back to a generic sofa name without state (a shared link)', async () => {
+    expect(await banner(`?place=${id}&compose=${compose}`, null)).toContain('Choose a room for the modular sofa (3 modules)');
+  });
+
+  it('keeps the product banner for an invalid draft or none', async () => {
+    expect(await banner(`?place=${id}&compose=abc_DEF-123`, { composeName: 'Bagley' })).toContain('Choose where to place Chair');
+    expect(await banner(`?place=${id}`, { composeName: 'Bagley' })).toContain('Choose where to place Chair');
+    expect(await banner(`?place=${id}&compose=${'x'.repeat(COMPOSE_PARAM_MAX + 1)}`, { composeName: 'Bagley' })).toContain('Choose where to place Chair');
+  });
+
+  it('has the banner strings in both locales (EN with its singular)', async () => {
+    const tr = (await import('../i18n/locales/tr.json')).default.placement as Record<string, string>;
+    const en = (await import('../i18n/locales/en.json')).default.placement as Record<string, string>;
+    expect(tr.chooseComposition).toContain('{{count}}');
+    expect([tr.systemSofa, tr.sofa].every(Boolean)).toBe(true);
+    expect(en.chooseComposition_one).toContain('module)');
+    expect(en.chooseComposition_other).toContain('modules)');
+    expect([en.systemSofa, en.sofa].every(Boolean)).toBe(true);
+  });
 });

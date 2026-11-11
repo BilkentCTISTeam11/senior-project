@@ -46,6 +46,10 @@ const CONTEXTS: Record<string, OpeningFitContext | undefined> = {
   bare: undefined,
   siblings: { wallLength: 4, ceilingHeight: 2.7, siblings: [{ offset: 3.2, width: 0.7 }] },
   tight: { wallLength: 2.5, ceilingHeight: 2.2, siblings: [{ offset: 0, width: 0.3 }] },
+  // CV2-16g1b-1c: an interior wall's context. Its `interiorWall` flag only matters to a SURFACE door (OUTWARD = face 1); for every shape here (hinged, window,
+  // NULL-mode sliding) the result must be what the base commit gave, which does not know the key at all (generated there, so it is ignored).
+  interior: { wallLength: 4, ceilingHeight: 2.7, siblings: [], wallDepth: 0.1, interiorWall: true },
+  interiorTight: { wallLength: 2.5, ceilingHeight: 2.2, siblings: [{ offset: 0, width: 0.3 }], wallDepth: 0.2, interiorWall: true },
 };
 
 const specOf = (s: Shape): OpeningFitSpec => s.spec;

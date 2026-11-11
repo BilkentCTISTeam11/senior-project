@@ -551,14 +551,42 @@ export type StructureFinish = z.infer<typeof StructureFinishSchema>;
  */
 export const CurtainRailMountSchema = z.enum(['CEILING', 'WALL']);
 export type CurtainRailMount = z.infer<typeof CurtainRailMountSchema>;
-export const CurtainRailSchema = z.object({
-  id: z.string().min(1),
-  wallIndex: z.number().int().nonnegative(),
-  offset: z.number().finite(),
-  length: z.number().positive().max(20),
-  height: z.number().positive().max(10),
-  mount: CurtainRailMountSchema.optional(),
-});
+/**
+ * CV2-21: one layer of a rail; index 0 is the back layer (next to the window), the last the front (towards the room). A layer
+ * names at most one curtain item. `open` (0 = closed .. 1 = fully open, absent = closed) is the per-layer open state (step 21d).
+ */
+export const CurtainRailLayerSchema = z
+  .object({
+    /** The curtain item hanging on this layer; absent = empty layer. A dangling id is tolerated (the slot counts as empty). */
+    itemId: z.string().min(1).max(64).optional(),
+    open: z.number().min(0).max(1).optional(),
+  })
+  .strict();
+export type CurtainRailLayer = z.infer<typeof CurtainRailLayerSchema>;
+/** CV2-21: a korniş or rail holds 1..3 layers. */
+export const CURTAIN_RAIL_MAX_LAYERS = 3;
+
+export const CurtainRailSchema = z
+  .object({
+    id: z.string().min(1),
+    wallIndex: z.number().int().nonnegative(),
+    offset: z.number().finite(),
+    length: z.number().positive().max(20),
+    height: z.number().positive().max(10),
+    mount: CurtainRailMountSchema.optional(),
+    /**
+     * CV2-21: 1-3 layers, back to front (needs the `curtain-layers-v1` capability: an older client would strip this key on save).
+     * Absent = the legacy single layer: every curtain on the rail hangs at layer 0, exactly as before.
+     */
+    layers: z.array(CurtainRailLayerSchema).min(1).max(CURTAIN_RAIL_MAX_LAYERS).optional(),
+  })
+  .refine(
+    (rail) => {
+      const ids = (rail.layers ?? []).flatMap((layer) => (layer.itemId === undefined ? [] : [layer.itemId]));
+      return new Set(ids).size === ids.length;
+    },
+    { message: 'A curtain can hang on only one layer of a rail.', path: ['layers'] },
+  );
 export type CurtainRail = z.infer<typeof CurtainRailSchema>;
 
 /**
@@ -586,6 +614,13 @@ export type Baseboard = z.infer<typeof BaseboardSchema>;
 export const LightingPresetSchema = z.enum(['DAYLIGHT', 'WARM_EVENING', 'COOL_WHITE', 'DIM']);
 export type LightingPreset = z.infer<typeof LightingPresetSchema>;
 
+/**
+ * CV2-20: the optic of a SPOT fixture. `CLEAR` is the bare reflector and is never stored (an absent `optic` means CLEAR); the others
+ * are visual accessories (opal / soft diffuser, honeycomb louvre, spread lens, oval lens, wall-washer). A later snoot needs a new value.
+ */
+export const LightOpticSchema = z.enum(['CLEAR', 'OPAL', 'HONEYCOMB', 'SPREAD', 'OVAL', 'WASH']);
+export type LightOptic = z.infer<typeof LightOpticSchema>;
+
 /** Optional per-fixture overrides. Omission preserves the exact legacy scene payload. */
 export const FixtureLightSchema = z.object({
   itemId: z.string().min(1),
@@ -594,6 +629,14 @@ export const FixtureLightSchema = z.object({
   colorTemp: z.number().int().min(2000).max(6500).optional(),
   /** SPOT fixtures only: cone half-angle in degrees. Ignored by every other fixture type. */
   angle: z.number().min(10).max(90).optional(),
+  /**
+   * CV2-20, SPOT fixtures only: the beam's FULL angle in degrees (10..150). When present it wins over the legacy half-angle `angle`
+   * (the editor removes `angle` when it writes `beam`). Absent on every legacy entry: such a spot renders exactly as before.
+   * Tolerant on parse: an out-of-range or non-numeric value is dropped (`catch`), it never rejects the whole scene (forward-compat).
+   */
+  beam: z.number().min(10).max(150).optional().catch(undefined),
+  /** CV2-20, SPOT fixtures only: the accessory optic. Absent means CLEAR. Tolerant on parse: an unknown value (a future optic) or a stored `CLEAR` is dropped, never rejecting the scene; writers never store `CLEAR`. */
+  optic: LightOpticSchema.exclude(['CLEAR']).optional().catch(undefined),
   /**
    * SPOT fixtures only (54-B): how far, in metres, the spot sinks into the ceiling slab, so only
    * its light-emitting face shows. Absent means flush below the ceiling, as before.

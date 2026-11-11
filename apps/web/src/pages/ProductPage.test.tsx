@@ -32,7 +32,8 @@ const scene = vi.hoisted(() => ({
 }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
-  Trans: ({ i18nKey, values }: { i18nKey: string; values?: Record<string, unknown> }) => `${i18nKey} ${JSON.stringify(values)}`,
+  Trans: ({ i18nKey, values }: { i18nKey: string; values?: Record<string, unknown> }) =>
+    `${i18nKey} ${JSON.stringify(values)}`,
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) =>
       options ? `${key} ${JSON.stringify(options)}` : key,
@@ -352,7 +353,9 @@ it('MOD-4: a modular product shows the series block and a Yapılandır button th
     expect(el.querySelector('[data-testid="product-configure-bar"]')).not.toBeNull();
     // "Odaya yerleştir" stays.
     expect(el.textContent).toContain('catalog.placeInRoom');
-    await act(async () => el.querySelector<HTMLElement>('[data-testid="product-configure"]')!.click());
+    await act(async () =>
+      el.querySelector<HTMLElement>('[data-testid="product-configure"]')!.click(),
+    );
     expect(lastRouter!.state.location.pathname).toBe('/configure/bagley');
     expect(lastRouter!.state.location.search).toBe('?from=p1');
   } finally {
@@ -364,8 +367,12 @@ it('MOD-4: the phone bar button also opens the configurator', async () => {
   scene.modular = { systemId: 's1', slug: 'bagley', name: 'Bagley' };
   try {
     const el = await mount();
-    await act(async () => el.querySelector<HTMLElement>('[data-testid="product-configure-bar"]')!.click());
-    expect(lastRouter!.state.location.pathname + lastRouter!.state.location.search).toBe('/configure/bagley?from=p1');
+    await act(async () =>
+      el.querySelector<HTMLElement>('[data-testid="product-configure-bar"]')!.click(),
+    );
+    expect(lastRouter!.state.location.pathname + lastRouter!.state.location.search).toBe(
+      '/configure/bagley?from=p1',
+    );
   } finally {
     scene.modular = null;
   }
@@ -376,4 +383,59 @@ it('MOD-4: a product without a modular system shows no block', async () => {
   expect(el.querySelector('[data-testid="product-modular-block"]')).toBeNull();
   expect(el.querySelector('[data-testid="product-configure-bar"]')).toBeNull();
   expect(el.textContent).not.toContain('catalog.configure');
+});
+
+it('steps the main photo with the arrows and a horizontal touchpad swipe, wrapping around', async () => {
+  scene.kind = 'SURFACE';
+  try {
+    const el = await mount();
+    const current = () => el.querySelector('[aria-current="true"]')?.getAttribute('aria-label');
+    const mainPhoto = () =>
+      el.querySelector<HTMLImageElement>('button[aria-label="catalog.openMedia"] img');
+    expect(current()).toBe('1 / 2');
+    await act(async () =>
+      el.querySelector<HTMLButtonElement>('[data-testid="product-photo-next"]')!.click(),
+    );
+    expect(current()).toBe('2 / 2');
+    expect(mainPhoto()?.getAttribute('src')).toBe('https://cdn.test/parke-variant-512.webp');
+    await act(async () =>
+      el.querySelector<HTMLButtonElement>('[data-testid="product-photo-next"]')!.click(),
+    );
+    expect(current()).toBe('1 / 2');
+    await act(async () =>
+      el.querySelector<HTMLButtonElement>('[data-testid="product-photo-prev"]')!.click(),
+    );
+    expect(current()).toBe('2 / 2');
+
+    const gallery = el.querySelector('[data-testid="product-photo-next"]')!.parentElement!;
+    const wheel = (deltaX: number, deltaY = 0) => {
+      const event = new WheelEvent('wheel', { deltaX, deltaY, bubbles: true, cancelable: true });
+      gallery.dispatchEvent(event);
+      return event;
+    };
+    vi.useFakeTimers();
+    try {
+      // One swipe is one step, however many wheel events (and momentum) it brings.
+      let first: WheelEvent | undefined;
+      act(() => {
+        first = wheel(30);
+        wheel(30);
+        wheel(60);
+      });
+      expect(first?.defaultPrevented).toBe(true);
+      expect(current()).toBe('1 / 2');
+      // Vertical movement scrolls the page and never steps.
+      act(() => vi.advanceTimersByTime(300));
+      expect(wheel(5, 80).defaultPrevented).toBe(false);
+      expect(current()).toBe('1 / 2');
+      act(() => {
+        wheel(-50);
+      });
+      expect(current()).toBe('2 / 2');
+    } finally {
+      vi.useRealTimers();
+    }
+  } finally {
+    scene.kind = 'OBJECT';
+  }
 });

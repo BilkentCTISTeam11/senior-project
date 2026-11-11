@@ -9,6 +9,7 @@ import {
   fixtureOn,
   isDefaultSpot,
   lightBudget,
+  lightSpecOf,
   NIGHT_PRESET,
   type OpeningFitContext,
   openingHoleOf,
@@ -36,12 +37,15 @@ import { api } from '../../api/client';
 import { type RoomView } from '../../rooms/rooms.api';
 import { type EditorProduct } from '../editor.api';
 import { type SlideProductSpec } from '../three/slidingProduct';
-import { effectiveStackSide, slideProductSpec, slideSideBlocks, stackSideAction } from '../slidingDoorUi';
+import { effectiveStackSide, faceAction, faceButtonPressed, flipSideForFace, slideFaceChoice, slideProductSpec, slideSideBlocks, stackSideAction } from '../slidingDoorUi';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
+import { CurtainLayerControls } from './CurtainLayerControls';
 import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
+import { cctLabelKey } from '../lightOptics';
+import { RowCaption, SpotLightControls } from './SpotLightControls';
 import { deviceTier } from '../../lib/device';
 import { resolveLights, shadowSlotsOf } from '../three/fixtureLights';
 import { DefaultSpotsControls, LowLightBanner } from '../defaultSpotsUi';
@@ -486,7 +490,7 @@ function OpeningLook({
   // Stable inputs: the parent builds a new object each render; the classification only depends on these values.
   const siblingsKey = JSON.stringify(context.siblings.map((x) => [x.offset, x.width]));
   /* eslint-disable react-hooks/exhaustive-deps */
-  const stableContext = useMemo(() => context, [context.wallLength, context.ceilingHeight, context.wallDepth, siblingsKey]);
+  const stableContext = useMemo(() => context, [context.wallLength, context.ceilingHeight, context.wallDepth, context.interiorWall, siblingsKey]);
   const stableOpening = useMemo(
     () => ({ ...opening, type: 'DOOR' as const }),
     [opening.id, opening.width, opening.height, opening.sillHeight, opening.offset, opening.swing],
@@ -542,27 +546,33 @@ function DoorSwingControls({
   const open = useEditorStore((s) => Boolean(s.openDoors[door.id]));
   const toggleDoorOpen = useEditorStore((s) => s.toggleDoorOpen);
   const stackSide = slide ? effectiveStackSide(door.swing, slide) : null;
+  // CV2-16g1b-1c: a barn on an interior wall can hang on either face; LEFT/RIGHT stays "seen from face 0".
+  const faceChoice = slideFaceChoice(slide, door);
   return (
     <>
       <p className="mt-2 text-xs text-ink-500">{t(slide ? 'editor.slideSide.title' : 'editor.doorSwing.title')}</p>
       <ChipRow className="mt-1">
         {slide
-          ? (['LEFT', 'RIGHT'] as const).map((side) => (
-              <Chip
-                key={side}
-                active={stackSide === side}
-                disabled={busy || sideBlocks?.[side] != null}
-                title={sideBlocks?.[side] ? t('editor.openingNoStackSpace') : undefined}
-                onClick={() => {
-                  const swing = stackSideAction(door.swing, side);
-                  if (!swing) return;
-                  if (isDraft) setOpeningDraftSwing(swing);
-                  else onSave(swing);
-                }}
-              >
-                {t(side === 'LEFT' ? 'editor.slideSide.left' : 'editor.slideSide.right')}
-              </Chip>
-            ))
+          ? (['LEFT', 'RIGHT'] as const).map((label) => {
+              // The chip's label is the viewer's side at the face the leaf hangs on; on face 1 it is the stored opposite (display only).
+              const side = flipSideForFace(label, door.swing, faceChoice);
+              return (
+                <Chip
+                  key={label}
+                  active={stackSide === side}
+                  disabled={busy || sideBlocks?.[side] != null}
+                  title={sideBlocks?.[side] ? t('editor.openingNoStackSpace') : undefined}
+                  onClick={() => {
+                    const swing = stackSideAction(door.swing, side, faceChoice);
+                    if (!swing) return;
+                    if (isDraft) setOpeningDraftSwing(swing);
+                    else onSave(swing);
+                  }}
+                >
+                  {t(label === 'LEFT' ? 'editor.slideSide.left' : 'editor.slideSide.right')}
+                </Chip>
+              );
+            })
           : SWINGS.map((swing) => (
               <Chip
                 key={swing}
@@ -574,15 +584,42 @@ function DoorSwingControls({
               </Chip>
             ))}
       </ChipRow>
+      {slide && faceChoice && (
+        <>
+          <p className="mt-2 text-xs text-ink-500">{t('editor.slideFace.title')}</p>
+          <ChipRow className="mt-1">
+            {([0, 1] as const).map((face) => (
+              <Chip
+                key={face}
+                active={faceButtonPressed(door.swing, face)}
+                disabled={busy}
+                onClick={() => {
+                  const swing = faceAction(door.swing, face, slide);
+                  if (!swing) return;
+                  if (isDraft) setOpeningDraftSwing(swing);
+                  else onSave(swing);
+                }}
+              >
+                {t(face === 0 ? 'editor.slideFace.near' : 'editor.slideFace.far')}
+              </Chip>
+            ))}
+          </ChipRow>
+          <p className="mt-1 text-xs text-ink-500">{t('editor.slideFace.hint')}</p>
+        </>
+      )}
       {slide &&
         (['LEFT', 'RIGHT'] as const)
           .filter((side) => sideBlocks?.[side])
-          .map((side) => (
-            // Visible text, so a touch user (no hover title) learns which side is blocked and why.
-            <p key={side} role="status" className="mt-1 text-xs text-ink-500">
-              {t('editor.slideSide.blocked', { side: t(side === 'LEFT' ? 'editor.openingProducts.left' : 'editor.openingProducts.right') })}
-            </p>
-          ))}
+          .map((side) => {
+            // Named as the chip is labelled: the viewer's side (stored side flipped on face 1).
+            const shown = flipSideForFace(side, door.swing, faceChoice);
+            return (
+              // Visible text, so a touch user (no hover title) learns which side is blocked and why.
+              <p key={side} role="status" className="mt-1 text-xs text-ink-500">
+                {t('editor.slideSide.blocked', { side: t(shown === 'LEFT' ? 'editor.openingProducts.left' : 'editor.openingProducts.right') })}
+              </p>
+            );
+          })}
       {door.swing !== 'NONE' && (
         <Button size="sm" variant="secondary" className="mt-2" aria-pressed={open} onClick={() => toggleDoorOpen(door.id)}>
           {t(open ? 'editor.doorSwing.close' : 'editor.doorSwing.open')}
@@ -607,6 +644,8 @@ function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
   const setCurtainRailHeight = useEditorStore((s) => s.setCurtainRailHeight);
   const removeCurtainRail = useEditorStore((s) => s.removeCurtainRail);
   const siblings = useEditorStore((s) => s.room?.openings);
+  const layersEnabled = useEditorStore((s) => s.curtainLayersEnabled);
+  const room = useEditorStore((s) => s.room);
   const rail = railOverOpening(rails, o, siblings);
   const hanging = useEditorStore((s) =>
     rail && s.scene && s.room ? curtainsOnRail(s.scene, s.room, s.products, rail.id).length : 0,
@@ -710,6 +749,8 @@ function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
           {t(`editor.curtainRail.remove${kind}`)}
         </Button>
       )}
+      {/* CV2-21c: the layers block, only with the layered-rail flag on (flag off: the card is exactly as before). */}
+      {layersEnabled && room && <CurtainLayerControls rail={rail} room={room} />}
     </div>
   );
 }
@@ -1084,7 +1125,7 @@ function OpeningsTab() {
                 )}
                 <OpeningLook
                   opening={o}
-                  context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o), wallDepth: wallDepthOf(o) }}
+                  context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o), wallDepth: wallDepthOf(o), ...(inInteriorWall(o) ? { interiorWall: true } : {}) }}
                   fitted={fitted}
                   isDraft={isDraft}
                 >
@@ -1134,7 +1175,7 @@ function OpeningsTab() {
                 {!isDraft && o.type !== 'OPENING' && (
                   <OpeningProductPicker
                     opening={{ ...o, type: o.type }}
-                    context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o), wallDepth: wallDepthOf(o) }}
+                    context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o), wallDepth: wallDepthOf(o), ...(inInteriorWall(o) ? { interiorWall: true } : {}) }}
                     apply={(product, patch) => pickProduct(o, product, patch)}
                     interiorWallId={inInteriorWall(o) ? o.structureId : undefined}
                     otherDesigns={Math.max(0, (roomQuery.data?.designCount ?? 1) - 1)}
@@ -1609,16 +1650,30 @@ function LightingTab() {
                     className="mt-2 min-h-11 w-full accent-amber-500"
                   />
                 </label>
-                <div
-                  className="mt-2 flex flex-wrap gap-1.5"
-                  role="group"
-                  aria-label={t('editor.colorTemperature')}
-                >
+                {product.fixtureType === 'SPOT' && (
+                  <SpotLightControls
+                    item={fixture}
+                    light={light}
+                    name={product.name}
+                    room={room}
+                    onChange={(patch) => setFixtureLight(fixture.id, patch)}
+                  />
+                )}
+                <RowCaption id={`cct-${fixture.id}`} name={product.name} text={t('editor.colorTemperature')} />
+                <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-labelledby={`cct-${fixture.id}`}>
                   {[
                     { label: t('editor.presetColor'), value: null },
-                    { label: t('editor.warm'), value: 2700 },
-                    { label: t('editor.neutral'), value: 4000 },
-                    { label: t('editor.cool'), value: 5500 },
+                    ...(product.fixtureType === 'SPOT' && lightSpecOf(fixture.productId)
+                      ? // CV2-20: a spot product with a light spec offers its own colour temperatures (the preset chip stays).
+                        lightSpecOf(fixture.productId)!.cct.map((kelvin) => ({
+                          label: cctLabelKey(kelvin) ? t(cctLabelKey(kelvin)!) : `${kelvin} K`,
+                          value: kelvin,
+                        }))
+                      : [
+                          { label: t('editor.warm'), value: 2700 },
+                          { label: t('editor.neutral'), value: 4000 },
+                          { label: t('editor.cool'), value: 5500 },
+                        ]),
                   ].map((temperature) => (
                     <button
                       key={temperature.label}

@@ -18,7 +18,7 @@ afterAll(async () => {
   for (const root of roots) await rm(root, { recursive: true, force: true });
 });
 
-describe.each(['g1a', 'g2a', 'g3a'] as const)(
+describe.each(['g1a', 'g1b', 'g2a', 'g3a'] as const)(
   'catalog convert-openings (CLI, synthetic GLBs, %s)',
   (set) => {
     it('writes the delta files and objects, prints the pins, and the written files verify under those pins', async () => {
@@ -109,7 +109,7 @@ describe.each(['g1a', 'g2a', 'g3a'] as const)(
         undefined,
         { set },
       );
-      expect(delta.verified.selected).toHaveLength(set === 'g1a' ? 15 : 33);
+      expect(delta.verified.selected).toHaveLength(OPENING_SETS[set].assetIds.length);
       expect(summary.objects).toBeGreaterThan(0);
     });
 

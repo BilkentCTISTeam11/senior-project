@@ -58,7 +58,8 @@ const ANNOUNCE_DEBOUNCE_MS = 800;
 const MAX_ERROR_LINES = 5;
 
 type ProductNames = Record<string, { name?: string } | undefined>;
-const nameOf = (scene: SceneDocument, products: ProductNames, id: string) => {
+/** A placed item's product name, or its id (task 59 reuses it for the issues panel labels). */
+export const nameOf = (scene: SceneDocument, products: ProductNames, id: string) => {
   const item = scene.items.find((i) => i.id === id);
   return (item && products[item.productId]?.name) || id;
 };

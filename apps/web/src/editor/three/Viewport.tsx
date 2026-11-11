@@ -7,6 +7,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
 import { fixtureOn, sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
+import { groupMemberIds } from '../modularEditing';
+import { useVisibleIssueIds } from '../IssueNotices';
 import { CameraRig } from './CameraRig';
 import { clickClearsSelection } from './deselect';
 import { installClickGesture, takeClick } from './clickGesture';
@@ -26,6 +28,7 @@ import { Lights } from './Lights';
 import { captureSize, registerCapture } from '../share/image';
 import { SunHandle } from './SunHandle';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
+import { SecondFingerCancel } from './SecondFingerCancel';
 import { RendererInfoProbe, rendererOverlayEnabled } from './RendererInfoProbe';
 
 /**
@@ -98,6 +101,9 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   const products = useEditorStore((s) => s.products);
   const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
   const selectedId = useEditorStore((s) => s.selectedId);
+  const selectedCompositionId = useEditorStore((s) => s.selectedCompositionId);
+  // MOD-FIX-01 B: every member of the selected group gets the thinner group outline (the tapped one keeps the primary).
+  const groupMembers = useMemo(() => groupMemberIds(scene, selectedCompositionId), [scene, selectedCompositionId]);
   const validation = useEditorStore((s) => s.aiPreviewValidation ?? s.validation);
   const mode = useEditorStore((s) => s.cameraMode);
   const sheet = useEditorStore((s) => s.sheet);
@@ -114,6 +120,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       scene,
       selectedId,
       selectedCapturedId,
+      selectedCompositionId,
       validation,
       mode,
       structureDrafts,
@@ -132,13 +139,10 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   );
 
   const captured = useEditorStore(selectEffectiveCapturedObjects);
+  // Task 59: a marker shows while its issue is fresh, the issues panel is open, or the item is hovered or selected.
+  const { blocked, warned } = useVisibleIssueIds();
+  useEffect(() => invalidate(), [blocked, warned, invalidate]);
   if (!room || !shellRoom || !scene) return null;
-  const blocked = new Set(
-    validation?.issues.filter((i) => i.severity === 'BLOCK').flatMap((i) => i.itemIds) ?? [],
-  );
-  const warned = new Set(
-    validation?.issues.filter((i) => i.severity === 'WARNING').flatMap((i) => i.itemIds) ?? [],
-  );
   const editable = !readOnly && !aiLocked && mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH' && !wallPick;
   const fixtureOverrides = new Map(
     scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
@@ -149,6 +153,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       <color attach="background" args={[sceneBackground(scene.lighting)]} />
       <CursorController editable={editable} mode={mode} />
       <PointerCaptureSafetyNet />
+      <SecondFingerCancel />
       <ClickGestureTracker />
       <SurfacePicker />
       <CaptureView />
@@ -182,6 +187,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
             item={item}
             product={product}
             selected={item.id === selectedId}
+            groupSelected={groupMembers.has(item.id) && item.id !== selectedId}
             blocked={blocked.has(item.id)}
             warned={warned.has(item.id)}
             editable={editable}

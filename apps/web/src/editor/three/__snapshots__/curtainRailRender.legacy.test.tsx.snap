@@ -1,0 +1,407 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`legacy and one-layer rails render as before (R5) > a ceiling korniş: one track and brackets every ~1 m, named kornis-track / kornis-bracket 1`] = `
+{
+  "children": [
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "geometry": {
+                "parameters": {
+                  "depth": 0.034,
+                  "depthSegments": 1,
+                  "height": 0.026,
+                  "heightSegments": 1,
+                  "width": 1.5,
+                  "widthSegments": 1,
+                },
+                "type": "BoxGeometry",
+                "vertices": 24,
+              },
+              "material": {
+                "color": "#d8d8d4",
+                "metalness": 0.5,
+                "roughness": 0.4,
+                "transparent": false,
+                "type": "MeshStandardMaterial",
+                "userData": {},
+              },
+              "name": "kornis-track",
+              "position": [
+                2,
+                2.679,
+                0.22,
+              ],
+              "rotation": [
+                0,
+                -0,
+                0,
+              ],
+              "type": "Mesh",
+            },
+            {
+              "geometry": {
+                "parameters": {
+                  "depth": 0.05,
+                  "depthSegments": 1,
+                  "height": 0.008,
+                  "heightSegments": 1,
+                  "width": 0.05,
+                  "widthSegments": 1,
+                },
+                "type": "BoxGeometry",
+                "vertices": 24,
+              },
+              "material": {
+                "color": "#d8d8d4",
+                "metalness": 0.5,
+                "roughness": 0.4,
+                "transparent": false,
+                "type": "MeshStandardMaterial",
+                "userData": {},
+              },
+              "name": "kornis-bracket",
+              "position": [
+                1.29,
+                2.696,
+                0.22,
+              ],
+              "rotation": [
+                0,
+                -0,
+                0,
+              ],
+              "type": "Mesh",
+            },
+            {
+              "geometry": {
+                "parameters": {
+                  "depth": 0.05,
+                  "depthSegments": 1,
+                  "height": 0.008,
+                  "heightSegments": 1,
+                  "width": 0.05,
+                  "widthSegments": 1,
+                },
+                "type": "BoxGeometry",
+                "vertices": 24,
+              },
+              "material": {
+                "color": "#d8d8d4",
+                "metalness": 0.5,
+                "roughness": 0.4,
+                "transparent": false,
+                "type": "MeshStandardMaterial",
+                "userData": {},
+              },
+              "name": "kornis-bracket",
+              "position": [
+                2,
+                2.696,
+                0.22,
+              ],
+              "rotation": [
+                0,
+                -0,
+                0,
+              ],
+              "type": "Mesh",
+            },
+            {
+              "geometry": {
+                "parameters": {
+                  "depth": 0.05,
+                  "depthSegments": 1,
+                  "height": 0.008,
+                  "heightSegments": 1,
+                  "width": 0.05,
+                  "widthSegments": 1,
+                },
+                "type": "BoxGeometry",
+                "vertices": 24,
+              },
+              "material": {
+                "color": "#d8d8d4",
+                "metalness": 0.5,
+                "roughness": 0.4,
+                "transparent": false,
+                "type": "MeshStandardMaterial",
+                "userData": {},
+              },
+              "name": "kornis-bracket",
+              "position": [
+                2.71,
+                2.696,
+                0.22,
+              ],
+              "rotation": [
+                0,
+                -0,
+                0,
+              ],
+              "type": "Mesh",
+            },
+          ],
+          "name": "curtain-rail-cr",
+          "position": [
+            0,
+            0,
+            0,
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+          ],
+          "type": "Group",
+          "userData": {
+            "railMount": "CEILING",
+          },
+        },
+      ],
+      "position": [
+        0,
+        0,
+        0,
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+      ],
+      "type": "Group",
+    },
+  ],
+  "position": [
+    0,
+    0,
+    0,
+  ],
+  "rotation": [
+    0,
+    0,
+    0,
+  ],
+  "type": "Scene",
+}
+`;
+
+exports[`legacy and one-layer rails render as before (R5) > a wall rail: one rod, two round ends, two brackets inset min(0.1, L/4), userData.base on every material 1`] = `
+{
+  "children": [
+    {
+      "children": [
+        {
+          "geometry": {
+            "parameters": {
+              "height": 1.5,
+              "heightSegments": 1,
+              "openEnded": false,
+              "radialSegments": 12,
+              "radiusBottom": 0.012,
+              "radiusTop": 0.012,
+              "thetaLength": 6.283185307179586,
+              "thetaStart": 0,
+            },
+            "type": "CylinderGeometry",
+            "vertices": 76,
+          },
+          "material": {
+            "color": "#3a3a3c",
+            "metalness": 0.6,
+            "roughness": 0.35,
+            "transparent": true,
+            "type": "MeshStandardMaterial",
+            "userData": {
+              "base": 1,
+            },
+          },
+          "position": [
+            2,
+            2.45,
+            0.22,
+          ],
+          "rotation": [
+            0,
+            -0,
+            1.570796,
+          ],
+          "type": "Mesh",
+        },
+        {
+          "geometry": {
+            "parameters": {
+              "heightSegments": 8,
+              "phiLength": 6.283185307179586,
+              "phiStart": 0,
+              "radius": 0.022,
+              "thetaLength": 3.141592653589793,
+              "thetaStart": 0,
+              "widthSegments": 12,
+            },
+            "type": "SphereGeometry",
+            "vertices": 117,
+          },
+          "material": {
+            "color": "#3a3a3c",
+            "metalness": 0.6,
+            "roughness": 0.35,
+            "transparent": true,
+            "type": "MeshStandardMaterial",
+            "userData": {
+              "base": 1,
+            },
+          },
+          "position": [
+            1.25,
+            2.45,
+            0.22,
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+          ],
+          "type": "Mesh",
+        },
+        {
+          "geometry": {
+            "parameters": {
+              "heightSegments": 8,
+              "phiLength": 6.283185307179586,
+              "phiStart": 0,
+              "radius": 0.022,
+              "thetaLength": 3.141592653589793,
+              "thetaStart": 0,
+              "widthSegments": 12,
+            },
+            "type": "SphereGeometry",
+            "vertices": 117,
+          },
+          "material": {
+            "color": "#3a3a3c",
+            "metalness": 0.6,
+            "roughness": 0.35,
+            "transparent": true,
+            "type": "MeshStandardMaterial",
+            "userData": {
+              "base": 1,
+            },
+          },
+          "position": [
+            2.75,
+            2.45,
+            0.22,
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+          ],
+          "type": "Mesh",
+        },
+        {
+          "geometry": {
+            "parameters": {
+              "depth": 0.22000000000000003,
+              "depthSegments": 1,
+              "height": 0.03,
+              "heightSegments": 1,
+              "width": 0.018,
+              "widthSegments": 1,
+            },
+            "type": "BoxGeometry",
+            "vertices": 24,
+          },
+          "material": {
+            "color": "#3a3a3c",
+            "metalness": 0.6,
+            "roughness": 0.35,
+            "transparent": true,
+            "type": "MeshStandardMaterial",
+            "userData": {
+              "base": 1,
+            },
+          },
+          "name": "rail-bracket",
+          "position": [
+            1.35,
+            2.45,
+            0.11,
+          ],
+          "rotation": [
+            0,
+            -0,
+            0,
+          ],
+          "type": "Mesh",
+        },
+        {
+          "geometry": {
+            "parameters": {
+              "depth": 0.22000000000000003,
+              "depthSegments": 1,
+              "height": 0.03,
+              "heightSegments": 1,
+              "width": 0.018,
+              "widthSegments": 1,
+            },
+            "type": "BoxGeometry",
+            "vertices": 24,
+          },
+          "material": {
+            "color": "#3a3a3c",
+            "metalness": 0.6,
+            "roughness": 0.35,
+            "transparent": true,
+            "type": "MeshStandardMaterial",
+            "userData": {
+              "base": 1,
+            },
+          },
+          "name": "rail-bracket",
+          "position": [
+            2.65,
+            2.45,
+            0.11,
+          ],
+          "rotation": [
+            0,
+            -0,
+            0,
+          ],
+          "type": "Mesh",
+        },
+      ],
+      "name": "curtain-rail-wr",
+      "position": [
+        0,
+        0,
+        0,
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+      ],
+      "type": "Group",
+      "userData": {
+        "railMount": "WALL",
+      },
+    },
+  ],
+  "position": [
+    0,
+    0,
+    0,
+  ],
+  "rotation": [
+    0,
+    0,
+    0,
+  ],
+  "type": "Scene",
+}
+`;

@@ -102,7 +102,7 @@ test('fixture controls persist a chandelier setting', async ({ page }) => {
   );
 });
 
-test('a SPOT fixture exposes a cone-angle control and its on/off toggle persists (§11)', async ({
+test('a SPOT fixture exposes a beam-angle control and its on/off toggle persists (§11)', async ({
   page,
   isMobile,
 }) => {
@@ -119,9 +119,10 @@ test('a SPOT fixture exposes a cone-angle control and its on/off toggle persists
   if (isMobile) await catalog.getByRole('button', { name: 'Kapat', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  // Placing a SPOT auto-selects it: its toolbar carries a cone-angle field no other fixture has.
-  const angle = page.getByRole('spinbutton', { name: 'Spot koni açısı (derece)' });
-  await expect(angle).toHaveValue('50'); // SPOT_DEFAULT_ANGLE_DEG
+  // Placing a SPOT auto-selects it: its toolbar carries a beam-angle field no other fixture has (CV2-20: the FULL angle, so the
+  // legacy half-angle default of 50 shows as 100; a product with a light spec shows its own beams in a list instead).
+  const angle = page.getByRole('spinbutton', { name: 'Işın açısı (derece)' });
+  await expect(angle).toHaveValue('100');
   await angle.fill('25');
   await angle.blur();
   await expect(angle).toHaveValue('25');
@@ -141,15 +142,15 @@ test('a SPOT fixture exposes a cone-angle control and its on/off toggle persists
   expect(saved.ok()).toBeTruthy();
   const design = (await saved.json()) as {
     scene: {
-      lighting: { fixtures?: { itemId: string; on: boolean; angle?: number }[] };
+      lighting: { fixtures?: { itemId: string; on: boolean; beam?: number }[] };
     };
   };
   expect(design.scene.lighting.fixtures).toEqual([
-    expect.objectContaining({ on: false, angle: 25 }),
+    expect.objectContaining({ on: false, beam: 25 }), // the full angle; writing it removed the legacy half-angle
   ]);
 
   await page.reload();
-  const reselect = page.getByRole('spinbutton', { name: 'Spot koni açısı (derece)' });
+  const reselect = page.getByRole('spinbutton', { name: 'Işın açısı (derece)' });
   await expect(reselect).toHaveCount(0); // reload clears selection, like every other item
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
