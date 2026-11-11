@@ -56,6 +56,7 @@
       g.fillStyle = '#fff'; g.font = 'bold 11px system-ui';
       g.fillText((q + 1) + ' ' + it.cls + ' x' + it.n + (Object.keys(it.hints).length ? ' ?' + Object.keys(it.hints).join('/') : ''), col * tw + 3, row * th + 12);
     }
+    g.fillStyle = '#ffd000'; g.font = 'bold 12px system-ui'; g.fillText('port ' + location.port, W - 70, H - 6);
     return items.map((it, q) => (q + 1) + ' ' + it.id + ' ' + it.cls + ' n=' + it.n + (Object.keys(it.hints).length ? ' hints=' + JSON.stringify(it.hints) : ''));
   }
   const hide = () => { const c = document.getElementById('__ov'); if (c) c.style.display = 'none'; };
