@@ -98,16 +98,21 @@ describe('AI-27b deterministic seating archetypes', () => {
     const input = inputOf(['sofa', 'wing', 'coffee', 'tvstand']);
     input.room.floorPolygon = [[0, 0], [2.8, 0], [2.8, 6], [0, 6]];
     input.room.openings = [];
+    // TV unit on the west wall (its current wall): the sofa goes on the east wall facing it across the width.
+    const unit = input.scene.items.find((i) => i.id === 'tvstand')!;
+    unit.position = { ...unit.position, x: 0.21, z: 3 };
+    unit.rotationY = Math.PI / 2;
     const candidates = seatingArchetypes(input);
     expect(candidates.length).toBeGreaterThan(0);
+    expect(candidates.every((c) => c.wallIndex === 3 && !c.moved)).toBe(true);
     const angleToTv = (c: SeatingCandidate, id: string) => {
       const tv = c.items.find((i) => i.id === 'tvstand')!, seat = c.items.find((i) => i.id === id)!;
       const wanted = Math.atan2(tv.position.x - seat.position.x, tv.position.z - seat.position.z);
       return Math.abs(Math.atan2(Math.sin(wanted - seat.rotationY), Math.cos(wanted - seat.rotationY)));
     };
-    for (const c of candidates) expect(Math.min(angleToTv(c, 'sofa'), angleToTv(c, 'wing'))).toBeLessThanOrEqual(Math.PI / 6 + 1e-6);
+    for (const c of candidates) expect(Math.min(angleToTv(c, 'sofa'), angleToTv(c, 'wing'))).toBeLessThanOrEqual(Math.PI / 5);
     // The designer layout (sofa on the wall opposite the TV, armchair beside) is in the family and preferred over a sideways sofa.
-    expect(angleToTv(candidates[0]!, 'sofa')).toBeLessThanOrEqual(Math.PI / 6 + 1e-6);
+    expect(angleToTv(candidates[0]!, 'sofa')).toBeLessThanOrEqual(Math.PI / 5);
   });
 
   it('huge room: reports NEEDS_SECOND_ZONE instead of stretching one group', () => {

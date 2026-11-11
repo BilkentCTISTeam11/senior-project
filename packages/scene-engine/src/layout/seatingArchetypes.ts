@@ -37,7 +37,8 @@ import type { LayoutInput } from './types';
  *   doorBack    a seat back toward the entrance door within 1.5 m, or an enlarged door swing touched
  *   window      items in the window opening zone, rulebook 2.3 (soft; the validator owns the hard rules)
  *   path        (0.9 - walkway width) * 10 from the real walkway raster; 0.6 m is the hard minimum
- * Movement (keep the current TV wall) is only a tie-breaker (`movementTie`), never part of the score.
+ * Keeping the TV wall is LEXICOGRAPHIC, not a cost: candidates on the TV's current wall (it may slide along it) are generated and ranked
+ * first; other walls are only tried when none is feasible there, and are then marked `moved` with reason TV_WALL_MOVED.
  *
  * NEEDS_SECOND_ZONE: reported (instead of stretching) when the best candidate leaves more than 4.5 m of free width beside the
  * group or more than 4.5 m of free depth behind it (one whole conversation diameter of 3.6 m plus a 0.9 m path would fit).
@@ -56,6 +57,8 @@ export interface SeatingCandidate {
   costs: Record<string, number>;
   /** Preference for the existing focal wall; used only when scores tie. Not part of the cost. */
   movementTie?: number;
+  /** True when the TV had to leave its current wall (no feasible candidate there; reason TV_WALL_MOVED). */
+  moved?: boolean;
   /** Measured quantities behind the cost (metres / degrees), for the sketch sheet. */
   metrics?: Record<string, number>;
 }
@@ -69,7 +72,7 @@ export interface SeatingOptions {
 }
 export type SeatingReason =
   | 'INVALID_RELATIONS' | 'INVALID_ROOM' | 'INVALID_INPUT' | 'NO_SEATING' | 'LOCKED_OR_UNSUPPORTED' | 'TOO_MANY_SEATS'
-  | 'NO_FOCAL' | 'NO_FEASIBLE_CANDIDATE' | 'NEEDS_SECOND_ZONE';
+  | 'NO_FOCAL' | 'NO_FEASIBLE_CANDIDATE' | 'NEEDS_SECOND_ZONE' | 'TV_WALL_MOVED';
 export interface SeatingGeneration {
   candidates: SeatingCandidate[];
   reasons: SeatingReason[];
@@ -93,10 +96,12 @@ export interface SeatingLayoutEvaluation {
 interface Member { id: string; dims: ProductDims; item: PlacedItem }
 interface Focal {
   wall: WallSegment; point: Vec2; angle: number; items: PlacedItem[]; preference: number;
+  /** On the TV's current wall (a movable TV may still slide along it). Lexicographic: moved-wall candidates only when none is feasible here. */
+  current: boolean;
   /** Distance of the unit front from the wall plane, and the focal position along the wall. */
   front: number; u0: number;
   /** TV diagonal (m) when the focal is a TV. */
-  diag?: number; isTv: boolean;
+  diag?: number; isTv: boolean; halfWidth?: number;
 }
 
 const SEAT_SLUGS = ['kanepe', 'moduler-kanepe', 'koltuk', 'berjer', 'puf', 'armut-koltuk'];
@@ -143,6 +148,12 @@ function membersOf(input: LayoutInput): Member[] {
 
 /** Wall-supported focals; a saved, non-requested focal is never moved. Non-cardinal walls use the general solver. */
 function focalCandidates(input: LayoutInput, members: Member[], options: SeatingOptions): Focal[] {
+  const all = focalCandidatesRaw(input, members, options);
+  // A TV that stands on no cardinal wall has no 'current wall': then every wall is equal.
+  if (!all.some((f) => f.current)) for (const f of all) f.current = true;
+  return all;
+}
+function focalCandidatesRaw(input: LayoutInput, members: Member[], options: SeatingOptions): Focal[] {
   const requests = new Set(input.requests.map((r) => r.itemId));
   const walls = wallsOf(input.room.floorPolygon).filter((w) => Math.min(Math.abs(w.dir[0]), Math.abs(w.dir[1])) < 1e-6);
   const focals = members.filter((m) => (m.item.anchor === 'FLOOR' || m.item.anchor === 'WALL') && ['tv-unitesi', 'televizyon'].includes(m.dims.categorySlug ?? ''));
@@ -165,7 +176,7 @@ function focalCandidates(input: LayoutInput, members: Member[], options: Seating
       if (!movable && (Math.abs(depth - m.dims.depth / 2) > 0.15 || Math.cos(placedItemRotationY(m.item, input.room.floorPolygon) - angle) < 0.999)) continue;
       const onWall = Math.abs(depth - m.dims.depth / 2) < 0.15 && along >= 0 && along <= wall.length;
       // A movable unit: centred on every wall, plus its current spot on its current wall (keeps an off-centre unit where it is).
-      const spots: { along: number; preference: number }[] = movable
+      const spots: { along: number; preference: number; current?: boolean }[] = movable
         ? [{ along: wall.length / 2, preference: onWall ? 0.2 : 8 }, ...(onWall && Math.abs(along - wall.length / 2) > 0.05 ? [{ along, preference: 0 }] : []),
           // Off-centre spots keep the group clear of a window or door that faces the centred group (narrow rooms).
           ...(wall.length > m.dims.width + 2.2 ? [0.3, 0.7].map((k) => ({ along: wall.length * k, preference: 8.1 })) : [])]
@@ -190,7 +201,7 @@ function focalCandidates(input: LayoutInput, members: Member[], options: Seating
           }, rotationY: placedItemRotationY(child.item, input.room.floorPolygon) + delta });
         }
         result.push({ wall, point, angle, items, front: movable ? m.dims.depth + 0.03 : depth + m.dims.depth / 2,
-          u0: dot([point[0] - wall.start[0], point[1] - wall.start[1]], wall.dir), diag, isTv: true, preference: spot.preference });
+          u0: dot([point[0] - wall.start[0], point[1] - wall.start[1]], wall.dir), diag, isTv: true, halfWidth: m.dims.width / 2, preference: spot.preference, current: !movable || onWall });
       }
     }
   }
@@ -200,7 +211,7 @@ function focalCandidates(input: LayoutInput, members: Member[], options: Seating
       - Math.abs(dot([captured.position.x - b.start[0], captured.position.z - b.start[1]], b.inwardNormal)))[0];
     if (wall) {
       const point: Vec2 = [captured.position.x, captured.position.z];
-      result.push({ wall, point, angle: angleOf(wall.inwardNormal), items: [], preference: -0.5, isTv: false,
+      result.push({ wall, point, angle: angleOf(wall.inwardNormal), items: [], preference: -0.5, isTv: false, current: true,
         front: Math.max(0.3, dot([point[0] - wall.start[0], point[1] - wall.start[1]], wall.inwardNormal) + captured.depth / 2),
         u0: dot([point[0] - wall.start[0], point[1] - wall.start[1]], wall.dir) });
     }
@@ -209,8 +220,8 @@ function focalCandidates(input: LayoutInput, members: Member[], options: Seating
   const longest = Math.max(0, ...walls.flatMap((w) => freeWallSpans(input, w).map(([a, b]) => b - a)));
   for (const wall of walls) {
     const windows = input.room.openings.filter((o) => o.wallIndex === wall.index && o.type === 'WINDOW');
-    for (const [a, b] of freeWallSpans(input, wall)) result.push({ wall, point: at(wall, (a + b) / 2, 0), angle: angleOf(wall.inwardNormal), items: [], preference: longest - (b - a), isTv: false, front: 0, u0: (a + b) / 2 });
-    for (const window of windows) result.push({ wall, point: at(wall, window.offset + window.width / 2, 0), angle: angleOf(wall.inwardNormal), items: [], preference: 0.25, isTv: false, front: 0, u0: window.offset + window.width / 2 });
+    for (const [a, b] of freeWallSpans(input, wall)) result.push({ wall, point: at(wall, (a + b) / 2, 0), angle: angleOf(wall.inwardNormal), items: [], preference: longest - (b - a), isTv: false, current: true, front: 0, u0: (a + b) / 2 });
+    for (const window of windows) result.push({ wall, point: at(wall, window.offset + window.width / 2, 0), angle: angleOf(wall.inwardNormal), items: [], preference: 0.25, isTv: false, current: true, front: 0, u0: window.offset + window.width / 2 });
   }
   return result;
 }
@@ -497,6 +508,11 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom): Scored | string {
     const tvGap = T.v - T.hv - F.front;
     if (tvGap < 0.35 - 1e-6) return 'tableTooCloseToFocal';
     costs.tvGap = Math.max(0, 0.6 - tvGap) * 5;
+    // A seat squeezed beside the TV unit looks cramped: under 0.5 m of air to the unit costs points.
+    if (F.halfWidth) {
+      const unit: Rect = { u: 0, v: F.front / 2, hu: F.halfWidth, hv: F.front / 2 };
+      for (const s of seats) costs.tvGap += Math.max(0, 0.5 - gapRects(s, unit)) * 6;
+    }
     const wide = maxFacing > 3 || diameter > 3.6;
     const gaps: number[] = [];
     for (const s of seats) {
@@ -505,7 +521,7 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom): Scored | string {
       costs.coffee += gap < 0.35 - 1e-6 ? (0.35 - gap) * 8 : gap <= 0.5 ? 0 : wide ? (gap <= 0.9 ? (gap - 0.5) : 0.4 + (gap - 0.9) * 6) : (gap - 0.5) * 2.5 + (gap > 0.9 ? (gap - 0.9) * 3 : 0);
     }
     metrics.coffeeGapMinM = gaps.length ? Math.min(...gaps) : 0; metrics.coffeeGapMaxM = gaps.length ? Math.max(...gaps) : 0;
-    costs.axis = 1.2 * Math.max(0, Math.abs(T.u) - 0.05);
+    costs.axis = 3 * Math.max(0, Math.abs(T.u) - 0.05);
     // ---- rug: the best of the two turns; front legs of every seat, whole table, never larger than the group + 0.3 m
     if (ctx.rug) {
       let best = Infinity, bestTurn: 0 | 1 = 0;
@@ -566,11 +582,11 @@ const WALL_AIR = 0.08;
 interface Param { fi: number; mi: number; turn: 0 | 1; slide: number; shift: number }
 
 /** The candidate family. `visit` gets every geometrically plausible group; a string result counts a rejection. */
-function enumerate(ctx: Ctx, visit: (F: Focal, g: Geom, param: Param) => void, skip: (reason: string) => void = () => undefined): void {
+function enumerate(ctx: Ctx, visit: (F: Focal, g: Geom, param: Param) => void, skip: (reason: string) => void = () => undefined, only: (F: Focal) => boolean = () => true): void {
   const forms = formations(ctx.seats);
   const tw = ctx.table?.dims.width ?? 0.9, td = ctx.table?.dims.depth ?? 0.5;
   const dir = (F: Focal): Vec2 => F.wall.dir;
-  ctx.focals.forEach((F, fi) => forms.forEach((form, mi) => {
+  ctx.focals.forEach((F, fi) => only(F) && forms.forEach((form, mi) => {
     const nrm = F.wall.inwardNormal, d = dir(F);
     const roomDepth = rayDistance(ctx.polygon, at(F.wall, F.u0, 0.01), nrm);
     for (const turn of ctx.table ? [0, 1] as const : [0] as const) {
@@ -683,55 +699,60 @@ export function seatingArchetypesWithReasons(input: LayoutInput, options: Seatin
   const count = (reason: string) => { rejected[reason] = (rejected[reason] ?? 0) + 1; };
   if (!prepared.ctx) return { candidates: [], reasons: prepared.reasons, rejected, proposals: 0 };
   const ctx = prepared.ctx;
-  let pool: Pooled[] = [];
   let proposals = 0;
-  const keep = Math.max(1200, 40 * (options.limit ?? 16));
-  const trim = () => { pool.sort((a, b) => a.score - b.score); pool = pool.slice(0, keep); };
-  enumerate(ctx, (F, g, param) => {
-    const scored = scoreGroup(ctx, F, g);
-    if (typeof scored === 'string') { count(scored); return; }
-    proposals++;
-    const score = Object.values(scored.costs).reduce((a, b) => a + b, 0);
-    pool.push({ score, tie: F.preference, F, g, scored, param });
-    if (pool.length > 5 * keep) trim();
-  }, count);
-  trim();
-  // Stage B: world geometry, fixed obstacles, soft door/window terms. Then the real walkway raster and the real validator.
-  const staged: SeatingCandidate[] = [];
-  for (const entry of pool) {
-    const grown = materialise(ctx, entry.F, entry.g);
-    if (!ctx.fits(grown)) { count('outsideOrBlocked'); continue; }
-    const items = withSideTables(ctx, grown);
-    if (!items) { count('sideTable'); continue; }
-    if (items.some((item) => Math.abs(Math.sin(placedItemRotationY(item, input.room.floorPolygon) * 2)) > 1e-6)) { count('notQuarterTurn'); continue; }
-    const world = worldCosts(ctx, items);
-    const costs = { ...entry.scored.costs, ...world, path: 0 };
-    staged.push({ archetype: entry.g.archetype, items, focal: entry.F.point, wallIndex: entry.F.wall.index, walkwayWidthM: 0, costs,
-      score: Object.values(costs).reduce((a, b) => a + b, 0), movementTie: entry.tie, metrics: entry.scored.metrics });
-  }
-  staged.sort((a, b) => a.score - b.score || (a.movementTie ?? 0) - (b.movementTie ?? 0));
-  const symmetric = (id: string) => [ctx.table?.id, ctx.rug?.id].includes(id);
   const limit = options.limit ?? 16;
-  const accepted: SeatingCandidate[] = [];
+  const keep = Math.max(1200, 40 * limit);
+  const symmetric = (id: string) => [ctx.table?.id, ctx.rug?.id].includes(id);
   const cellCaches = ctx.grids.map(() => new Map<Vec2[], Int32Array>());
-  let validations = 0;
-  for (const candidate of staged) {
-    if (accepted.length === limit || validations > 12 * limit) break;
-    if (accepted.some((a) => a.wallIndex === candidate.wallIndex && similarItems(a.items, candidate.items, symmetric, DISTINCT_M))) continue;
-    validations++;
-    const width = pathWidth(ctx, candidate.items, cellCaches);
-    if (width === undefined) { count('walkway'); continue; }
-    const path = (0.9 - width) * 10;
-    const scored = { ...candidate, walkwayWidthM: width, costs: { ...candidate.costs, path }, score: candidate.score + path };
-    const scene = { ...input.scene, items: [...ctx.fixed, ...candidate.items] };
-    if (!validateScene(input.room, scene, input.products, { skipWalkway: true }).ok) { count('validateScene'); continue; }
-    accepted.push(scored);
-  }
-  accepted.sort((a, b) => a.score - b.score || (a.movementTie ?? 0) - (b.movementTie ?? 0));
+  const pass = (current: boolean): SeatingCandidate[] => {
+    let pool: Pooled[] = [];
+    const trim = () => { pool.sort((a, b) => a.score - b.score); pool = pool.slice(0, keep); };
+    enumerate(ctx, (F, g, param) => {
+      const scored = scoreGroup(ctx, F, g);
+      if (typeof scored === 'string') { count(scored); return; }
+      proposals++;
+      const score = Object.values(scored.costs).reduce((a, b) => a + b, 0);
+      pool.push({ score, tie: F.preference, F, g, scored, param });
+      if (pool.length > 5 * keep) trim();
+    }, count, (F) => F.current === current);
+    trim();
+    // Stage B: world geometry, fixed obstacles, soft door/window terms. Then the real walkway raster and the real validator.
+    const staged: SeatingCandidate[] = [];
+    for (const entry of pool) {
+      const grown = materialise(ctx, entry.F, entry.g);
+      if (!ctx.fits(grown)) { count('outsideOrBlocked'); continue; }
+      const items = withSideTables(ctx, grown);
+      if (!items) { count('sideTable'); continue; }
+      if (items.some((item) => Math.abs(Math.sin(placedItemRotationY(item, input.room.floorPolygon) * 2)) > 1e-6)) { count('notQuarterTurn'); continue; }
+      const world = worldCosts(ctx, items);
+      const costs = { ...entry.scored.costs, ...world, path: 0 };
+      staged.push({ archetype: entry.g.archetype, items, focal: entry.F.point, wallIndex: entry.F.wall.index, walkwayWidthM: 0, costs,
+        score: Object.values(costs).reduce((a, b) => a + b, 0), movementTie: entry.tie, metrics: entry.scored.metrics, ...(current ? {} : { moved: true }) });
+    }
+    staged.sort((a, b) => a.score - b.score || (a.movementTie ?? 0) - (b.movementTie ?? 0));
+    const accepted: SeatingCandidate[] = [];
+    let validations = 0;
+    for (const candidate of staged) {
+      if (accepted.length === limit || validations > 12 * limit) break;
+      if (accepted.some((a) => a.wallIndex === candidate.wallIndex && similarItems(a.items, candidate.items, symmetric, DISTINCT_M))) continue;
+      validations++;
+      const width = pathWidth(ctx, candidate.items, cellCaches);
+      if (width === undefined) { count('walkway'); continue; }
+      const path = (0.9 - width) * 10;
+      const scored = { ...candidate, walkwayWidthM: width, costs: { ...candidate.costs, path }, score: candidate.score + path };
+      const scene = { ...input.scene, items: [...ctx.fixed, ...candidate.items] };
+      if (!validateScene(input.room, scene, input.products, { skipWalkway: true }).ok) { count('validateScene'); continue; }
+      accepted.push(scored);
+    }
+    return accepted.sort((a, b) => a.score - b.score || (a.movementTie ?? 0) - (b.movementTie ?? 0));
+  };
+  let accepted = pass(true);
+  let moved = false;
+  if (!accepted.length && ctx.focals.some((F) => !F.current)) { accepted = pass(false); moved = accepted.length > 0; }
   if (!accepted.length) return { candidates: [], reasons: ['NO_FEASIBLE_CANDIDATE'], rejected, proposals };
   const m = accepted[0]!.metrics ?? {};
   const second = Math.max(m.unusedWidthM ?? 0, m.unusedDepthM ?? 0) > SECOND_ZONE_UNUSED_M;
-  return { candidates: accepted, reasons: second ? ['NEEDS_SECOND_ZONE'] : [], rejected, proposals };
+  return { candidates: accepted, reasons: [...(moved ? ['TV_WALL_MOVED' as const] : []), ...(second ? ['NEEDS_SECOND_ZONE' as const] : [])], rejected, proposals };
 }
 /** One whole conversation diameter (3.6 m) plus a 0.9 m path fits in the unused width or depth beside/behind the group. */
 export const SECOND_ZONE_UNUSED_M = 4.5;
@@ -815,3 +836,27 @@ export function evaluateSeatingLayout(input: LayoutInput, items: PlacedItem[], o
   };
 }
 
+
+/**
+ * First `n` candidates that differ from every one already shown: a candidate is skipped when it has the same archetype and TV wall,
+ * its cost differs by at most 0.3 points, and either every item is within 0.5 m or its table (group centre) moves less than 0.5 m
+ * (mirror and slide variants only count when the cost differs or the group really moves). Fewer than `n` is fine.
+ */
+export function diverseCandidates(candidates: SeatingCandidate[], n: number): SeatingCandidate[] {
+  const centre = (c: SeatingCandidate): Vec2 => {
+    const anchor = c.items.find((i) => i.id === 'coffee' || (i.anchor === 'FLOOR' && c.metrics?.coffeeGapMaxM === undefined)) ?? c.items.find((i) => i.anchor === 'FLOOR')!;
+    return [anchor.position.x, anchor.position.z];
+  };
+  const shown: SeatingCandidate[] = [];
+  for (const c of candidates) {
+    if (shown.length === n) break;
+    const same = shown.some((o) => {
+      if (o.archetype !== c.archetype || o.wallIndex !== c.wallIndex || Math.abs(o.score - c.score) > 0.3) return false;
+      const allNear = c.items.every((i) => { const j = o.items.find((x) => x.id === i.id); return !!j && Math.hypot(i.position.x - j.position.x, i.position.z - j.position.z) <= 0.5; });
+      const a = centre(o), b = centre(c);
+      return allNear || Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.5;
+    });
+    if (!same) shown.push(c);
+  }
+  return shown;
+}
