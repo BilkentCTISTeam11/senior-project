@@ -374,8 +374,9 @@ export function VendorProductEditPage() {
       ).length
     )
       next.opening = t('surfaceProducts.openingInvalid');
-    // CV2-21 (R8): a type is required to publish a curtain; a draft may stay untyped.
-    if (publish && isCurtain && !form.curtainType) next.curtainType = t('vendorProducts.validation.curtainType');
+    // CV2-21 (R8): a type is required to publish a curtain; a draft may stay untyped, and an ACTIVE untyped listing stays editable
+    // (the API returns early for an already ACTIVE listing, so its re-publish is not gated here either).
+    if (publish && isCurtain && !form.curtainType && product.data?.status !== 'ACTIVE') next.curtainType = t('vendorProducts.validation.curtainType');
     if (form.kind === 'SURFACE' && Object.keys(surfaceWasteProblems(form.surface)).length)
       next.surface = t('surfaceProducts.wasteRange');
     if (form.materials.length > 12) next.materials = t('vendorProducts.validation.chips');
