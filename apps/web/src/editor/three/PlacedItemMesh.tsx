@@ -112,7 +112,14 @@ interface Props {
   selected: boolean;
   blocked: boolean;
   warned: boolean;
+  /** The item may be edited: toolbar, outline, measurements. Inspect mode keeps all of them. */
   editable: boolean;
+  /**
+   * INS-00 3.5a, the canvas gate: `editable && !inspect`, computed once in the Viewport. Only the canvas pointer paths
+   * (hover, select, drag, the height handle) read it; the outline, measurements and toolbar stay on `editable`.
+   * Absent means the same as `editable`.
+   */
+  interactive?: boolean;
   /** The fixture is switched on: its body glows (CV2-14b). */
   emitsLight?: boolean;
   /** The fixture is in the lit set (a real light slot): it gets the flush light disc (CV2-14b). */
@@ -248,7 +255,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
         <FloorTargetMarker itemY={props.item.position.y} />
       )}
       {props.selected &&
-        props.editable &&
+        (props.interactive ?? props.editable) &&
         room &&
         !locked &&
         (props.item.anchor === 'WALL' || props.item.anchor === 'CEILING') &&
@@ -1304,7 +1311,7 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
     onPointerDown: (e: ThreeEvent<PointerEvent>) => {
       if (useEditorStore.getState().surfacePick) return;
       e.stopPropagation();
-      if (e.button !== 0 || !room) return;
+      if (inspectActive() || e.button !== 0 || !room) return;
       // CV3-03 §9.2: the item's wall through the one resolver (a run member on a face has no wall index).
       const { scene: current, templates } = useEditorStore.getState();
       const wall = itemWallOf(room, current, templates, item);
@@ -1395,13 +1402,16 @@ interface Grab {
 export function Draggable({
   item,
   product,
-  editable,
+  editable: itemEditable,
+  interactive,
   selected,
   touch,
   cutouts,
   children,
 }: Props & { touch: boolean; cutouts: readonly RecessCutout[]; children: React.ReactNode }) {
   const group = useRef<Group>(null);
+  // INS-00 3.5a: every canvas pointer path below reads the one gate.
+  const editable = interactive ?? itemEditable;
   // The touch hit box stands in for the host's triangles, so it filters hits in an opening exactly like they do (C16).
   const hitBox = useRef<Mesh>(null);
   const cutoutsRef = useRef(cutouts);
@@ -1470,12 +1480,13 @@ export function Draggable({
   // hover (phone round 2).
   const onPointerOver = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
-    if (!editable || useEditorStore.getState().dragging || isMultiTouchGesture()) return;
+    if (!editable || inspectActive() || useEditorStore.getState().dragging || isMultiTouchGesture()) return;
     setHoveredItem(item.id);
   };
   const onPointerOut = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
-    if (!editable || useEditorStore.getState().dragging) return;
+    // Not gated on `editable`: leaving must always clear a hover, also one left over from before inspect started.
+    if (useEditorStore.getState().dragging) return;
     if (useEditorStore.getState().hoveredItemId === item.id) setHoveredItem(null);
   };
   const dragState = useRef<Grab | null>(null);
@@ -1513,6 +1524,12 @@ export function Draggable({
   }), []);
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
+    // INS-00 D2 (3.7): the first statement. While inspecting the item is view only and the camera keeps the gesture: nothing
+    // below runs (no touch arbitration, no orbit hold, no pointer capture, no selection, no locked-module notice).
+    if (inspectActive()) {
+      e.stopPropagation();
+      return;
+    }
     // CV2-21c: on touch, a tap that lands on a closed curtain in front of this one belongs to that front curtain (the boxes of stacked
     // curtains nearly coincide): this one lets the event pass instead of taking it. The layer chips reach the others.
     if (yieldsTapToFront(layerPlan, { touch: touch && e.pointerType === 'touch', selectedId: useEditorStore.getState().selectedId, itemId: item.id }, e.point)) return;
@@ -1540,6 +1557,7 @@ export function Draggable({
 
   /** Task 65 (B1, B2): a finger on this item. Nothing is selected or dragged here; see touchArbitration.ts. */
   const onTouchDown = (e: ThreeEvent<PointerEvent>, locked: boolean) => {
+    if (inspectActive()) return; // D2, see onPointerDown
     endPending();
     const r = touchDown({
       pointerId: e.pointerId,
@@ -1722,6 +1740,7 @@ export function Draggable({
       case 'select':
       case 'selectLocked':
         e.stopPropagation();
+        if (inspectActive()) return true; // D2: a lift that was decided before inspect started selects nothing
         select(item.id);
         if (effect === 'selectLocked') notifyRunLocked();
         return true;
@@ -1836,6 +1855,9 @@ const round = (n: number) => Math.round(n * 1000) / 1000;
  * never rotate there), so the hold covers `enablePan` instead, and a second finger ends it at once: two fingers pan and
  * zoom, and the hold must not take the pan away from them.
  */
+/** INS-00: the live inspect flag, read at event time so a handler never acts on a render that predates the mode. */
+const inspectActive = (): boolean => useEditorStore.getState().inspect !== null;
+
 function holdOrbitWhileDown(controls: unknown, pointerId: number, deadZone?: { x: number; y: number }) {
   const orbit = controls as {
     enableRotate?: boolean;

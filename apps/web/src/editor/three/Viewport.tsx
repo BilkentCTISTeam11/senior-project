@@ -106,6 +106,7 @@ function SceneContents() {
   const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
   const selectedShell = useEditorStore((s) => s.selectedShell);
+  const inspecting = useEditorStore((s) => s.inspect !== null);
   const { invalidate } = useThree();
   useEffect(
     () => invalidate(),
@@ -136,6 +137,9 @@ function SceneContents() {
   useEffect(() => invalidate(), [blocked, warned, invalidate]);
   if (!room || !shellRoom || !scene) return null;
   const editable = !readOnly && !aiLocked && mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH' && !wallPick;
+  // INS-00 3.5a: the one canvas gate. Inspect mode is view only: nothing on the canvas is picked, hovered or dragged. The selection
+  // outline, the measurements and the item toolbar keep `editable`.
+  const canvasInteractive = editable && !inspecting;
   const fixtureOverrides = new Map(
     scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
   );
@@ -143,7 +147,7 @@ function SceneContents() {
   return (
     <>
       <color attach="background" args={[sceneBackground(scene.lighting)]} />
-      <CursorController editable={editable} mode={mode} />
+      <CursorController editable={canvasInteractive} mode={mode} />
       <PointerCaptureSafetyNet />
       <SecondFingerCancel />
       <ClickGestureTracker />
@@ -156,7 +160,7 @@ function SceneContents() {
         <CameraRig room={room} mode={mode} />
       )}
       <RoomShell room={shellRoom} scene={scene} />
-      <CapturedObjectsMesh objects={captured} editable={editable} />
+      <CapturedObjectsMesh objects={captured} editable={canvasInteractive} />
       {!readOnly && sheet === 'lighting' &&
         (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
           <SunHandle room={room} scene={scene} />
@@ -180,6 +184,7 @@ function SceneContents() {
             blocked={blocked.has(item.id)}
             warned={warned.has(item.id)}
             editable={editable}
+            interactive={canvasInteractive}
             {...fixtureProps(
               product,
               // CV2-16c2: "on" also follows the default-spots switch, so a switched-off default spot neither lights nor glows.
@@ -295,6 +300,7 @@ export function Viewport() {
           const s = useEditorStore.getState();
           if (
             !s.readOnly &&
+            !s.inspect && // D3: a tap on empty space does not leave inspect (it would deselect, and the reconciler would exit)
             (s.selectedId || s.selectedCapturedId || s.selectedShell) &&
             clickClearsSelection(event, s) &&
             takeClick(event)
