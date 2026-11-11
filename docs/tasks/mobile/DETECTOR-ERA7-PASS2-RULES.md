@@ -22,6 +22,8 @@ Pass 2 runs on the pass-1 labels. The export for the trial fit was already taken
 Flag when you cannot tell what an object is, whether a change is right, or when a fix would need a class move outside the families. Do not flag what the rules already settle:
 - reflections in mirrors and glass are never labelled; remove a pass-1 box that sits on one;
 - a pot or planter with a plant or tree is `potted_plant`, not a vase;
+- candle holders, lanterns, finials and crystal-ball ornaments, lidded jars and urns, bowls, figurines and sculptures are `decoration`, never `vase` (a vase is an open container for flowers or branches, including tall floor vases); move wrongly relabelled ones back with fixBox/reclass;
+- a round coffee table or dining table is `table`, never `side_table`;
 - blurry blobs are never new objects; unsure splits stay in the parent class (pass-1 rule);
 - unlabelled objects of other classes (a missing `cabinet`, small decorations) are out of scope for era7.
 

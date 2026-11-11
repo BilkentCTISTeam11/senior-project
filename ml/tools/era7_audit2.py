@@ -16,18 +16,19 @@ def load(p):
     d = json.load(open(p)); return d.get('labels', d)
 FAM = [{'table', 'side_table', 'desk', 'nightstand'}, {'cabinet', 'nightstand', 'sideboard', 'filing_cabinet'}, {'decoration', 'vase'}, {'chair', 'armchair', 'office_chair'},
        {'television', 'monitor'}, {'small_appliance', 'printer', 'speaker'}, {'curtain', 'roller_blind'}, {'radiator', 'towel_radiator'}]
-exc = set(); excbox = {}
+exc = set(); excbox = {}; excdel = set()
 for ep in (D + '/exceptions.json', D + '/exceptions/%s.json' % code):
     if os.path.exists(ep):
         for e in json.load(open(ep)):
             if e.get('code', code) != code: continue
-            if 'box_id' in e: excbox[e['box_id']] = (e['to_class'], e['to_instance_id'])
+            if 'delete_box_id' in e: excdel.add(e['delete_box_id'])
+            elif 'box_id' in e: excbox[e['box_id']] = (e['to_class'], e['to_instance_id'])
             else: exc.add((e['instance_id'], e['from'], e['to']))
 a, b = load(B), load(N)
 old = {x['id']: (k, x) for k, f in a['frames'].items() for x in f['boxes']}
 new = {x['id']: (k, x) for k, f in b['frames'].items() for x in f['boxes']}
 deleted = [i for i in old if i not in new]
-bad_deleted = sum(1 for i in deleted if old[i][1]['class'] not in NEW)
+bad_deleted = sum(1 for i in deleted if old[i][1]['class'] not in NEW and i not in excdel)
 changed = collections.Counter(); bad = 0
 for i, (k, x) in old.items():
     if i not in new: continue
