@@ -80,3 +80,4 @@ Counts and class names only. No pixels, paths or tokens. Evidence for `DETECTOR-
   - In M39–M46 the agent dropped speaker, worktop, desk, office_chair, monitor, faucet, window and filing_cabinet suggestions without viewing them. M47–M50 agent viewed every class.
   - Object identity for kept suggestions is approximate (boxes of one class in one video were often grouped into one object). Red vase in M55 and M59 has two object ids.
   - Uncertain objects stayed in the parent class by rule, so splits are biased toward missing rather than inventing.
+- **Recall sample (orchestrator, 2 frames of M40, small).** No missed new-class object seen. One kept `nightstand` box sits on a reflection in a wardrobe mirror door; other agents dropped reflections, so the rule needs one line: reflections are not labelled. This sample is too small to estimate recall; a larger one (about 30 frames across M39–M46) is still open.
