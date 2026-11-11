@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Counts-only audit of a pass-2 edited home against the pass-1 snapshot. Usage: era7_audit2.py M02
-Base: <era7 dir>/homes/<code>/labels.pass1.json. Optional exceptions file: <era7 dir>/exceptions.json,
-a list of {"code","instance_id","from","to"} approved cross-class fixes (applied by the orchestrator only)."""
+Base: <era7 dir>/homes/<code>/labels.pass1.json. Optional exceptions file: <era7 dir>/exceptions.json, a list of approved fixes applied by the orchestrator only:
+{"code","instance_id","from","to"} (object level) or {"code","box_id","to_class","to_instance_id"} (one box)."""
 import json, sys, collections, os
 code = sys.argv[1]
 D = '/home/ulas/renoda-veri/.tmp/era7-20261110T105001Z'
@@ -14,11 +14,13 @@ CHILD_OF = {'decoration': {'vase'}, 'table': {'side_table', 'desk', 'nightstand'
             'curtain': {'roller_blind'}, 'radiator': {'towel_radiator'}}
 def load(p):
     d = json.load(open(p)); return d.get('labels', d)
-exc = set()
+exc = set(); excbox = {}
 ep = D + '/exceptions.json'
 if os.path.exists(ep):
     for e in json.load(open(ep)):
-        if e['code'] == code: exc.add((e['instance_id'], e['from'], e['to']))
+        if e['code'] != code: continue
+        if 'box_id' in e: excbox[e['box_id']] = (e['to_class'], e['to_instance_id'])
+        else: exc.add((e['instance_id'], e['from'], e['to']))
 a, b = load(B), load(N)
 old = {x['id']: (k, x) for k, f in a['frames'].items() for x in f['boxes']}
 new = {x['id']: (k, x) for k, f in b['frames'].items() for x in f['boxes']}
@@ -28,6 +30,9 @@ changed = collections.Counter(); bad = 0
 for i, (k, x) in old.items():
     if i not in new: continue
     y = new[i][1]
+    if i in excbox and (y['class'], y.get('instance_id')) == excbox[i] and y['box'] == x['box'] and y['accepted'] == x['accepted'] and y.get('ignore') == x.get('ignore'):
+        changed['exception ' + x['class'] + '->' + y['class']] += 1
+        continue
     if y['class'] != x['class']:
         changed[x['class'] + '->' + y['class']] += 1
         ok = ((x['class'] in PARENT and y['class'] in CHILD_OF.get(x['class'], set())) or (x['class'] in NEW and y['class'] in NEW)

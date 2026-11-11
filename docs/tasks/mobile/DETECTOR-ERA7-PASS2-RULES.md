@@ -6,7 +6,7 @@ Pass 2 starts only after the era7 export has been taken from the pass-1 labels (
 
 ## What to do per video
 
-1. Open the home on its own port (`http://localhost:9000+N/`). Make the browser window large (resize_window to about 1400×1000 if offered). Inject `era7_review_toolkit.js` and `era7_pass2_toolkit.js`.
+1. Open the home on its own port (`http://localhost:9100+N/ (M01 = 9101)`). Make the browser window large (resize_window to about 1400×1000 if offered). Inject `era7_review_toolkit.js` and `era7_pass2_toolkit.js`.
 2. For every frame `i` in order: `await __E7p2.frameView(i)`, one screenshot (default settings, never save_to_disk, never GIF, check `port NNNN`). Magenta boxes are new-class boxes, green boxes are everything else.
 3. Look for, and note counts of:
    - **Missed objects of the 20 new classes** (window, roller_blind, desk, office_chair, monitor, computer_case, printer, whiteboard, filing_cabinet, nightstand, side_table, sideboard, worktop, faucet, towel_radiator, socket_switch, vase, piano, musical_instrument, speaker) that have no box. Add each with `__E7p2.addBox([x1,y1,x2,y2], cls, objectId)` using screenshot pixel coordinates, then redraw with `frameView(i)` and check the box sits on the object. Reuse one object id per physical object (`<home>_<cls>_<n>`).

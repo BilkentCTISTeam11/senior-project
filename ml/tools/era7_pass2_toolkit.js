@@ -69,6 +69,22 @@
     let n = 0; for (const f of Object.values(state.frames)) for (const b of f.boxes) if (b.instance_id === objectId) { b.class = to; n++; }
     o.class = to; return n;
   }
+  // ORCHESTRATOR ONLY (approved by the advisor): fix one box without touching the other boxes of its object. Changes the class
+  // and/or moves the box to another (possibly new) instance id. Records the change for exceptions.json. Allowed class moves:
+  // parent <-> child and child <-> child of the era7 split families.
+  const FAM = [['table', 'side_table', 'desk', 'nightstand'], ['cabinet', 'nightstand', 'sideboard', 'filing_cabinet'], ['decoration', 'vase'], ['chair', 'armchair', 'office_chair'], ['television', 'monitor'], ['small_appliance', 'printer', 'speaker'], ['curtain', 'roller_blind'], ['radiator', 'towel_radiator']];
+  const exc = [];
+  function fixBox(frameIndex, boxIndex, to) {
+    const k = manifest.keyframes[frameIndex], b = state.frames[k].boxes[boxIndex]; if (!b) throw new Error('no box');
+    const cls = to.class || b.class; if (cls !== b.class && !FAM.some(f => f.includes(b.class) && f.includes(cls))) throw new Error('class move not allowed ' + b.class + '->' + cls);
+    const inst = to.instance_id || b.instance_id;
+    if (!state.objects.find(o => o.id === inst)) state.objects.push({ id: inst, class: cls });
+    else if (state.objects.find(o => o.id === inst).class !== cls) throw new Error('target object has another class');
+    exc.push({ box_id: b.id, from_class: b.class, from_instance_id: b.instance_id, to_class: cls, to_instance_id: inst });
+    b.class = cls; b.instance_id = inst; return exc[exc.length - 1];
+  }
+  const excJson = () => JSON.stringify(exc);
+
   // Anything you are not sure about: do NOT change the labels for it. Pixel box in the current view, plus the question.
   function flag(px, question) {
     const a = toImg(px[0], px[1]), b = toImg(px[2], px[3]);
@@ -79,6 +95,6 @@
   const flagsJson = () => JSON.stringify(flags);
   const hide = () => { const c = document.getElementById('__ov'); if (c) c.style.display = 'none'; };
 
-  window.__E7p2 = { frameView, toImg, addBox, removeBoxes, reclass, flag, flagsJson, hide, NEW };
+  window.__E7p2 = { frameView, toImg, addBox, removeBoxes, reclass, flag, flagsJson, fixBox, excJson, hide, NEW };
   return Object.keys(window.__E7p2);
 })();

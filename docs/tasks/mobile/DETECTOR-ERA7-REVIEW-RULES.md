@@ -4,7 +4,7 @@ Owner approved the method on 2026-11-11 ("a"): per-object split review, suggesti
 
 ## What a reviewer does per video
 
-1. Open the video through its own gateway port: `http://localhost:9000+N/` for `M<N>` (M01 is 9001). Never use port 8900 and never use `/use/`. The shared login is already in the browser.
+1. Open the video through its own gateway port: `http://localhost:9100+N/ (M01 = 9101)` for `M<N>` (M01 is 9101). Never use port 8900 and never use `/use/`. The shared login is already in the browser.
 2. Load `ml/tools/era7_review_toolkit.js` with `javascript_tool` (it defines `window.__E7`).
 3. **Split review.** `__E7.objIndex()` lists one entry per physical object of the 9 split-parent classes. Show 12 per sheet with `await __E7.sheet(list.slice(i, i+12))`, look at one screenshot, and decide each object. Relabel with `__E7.relabel(id, newClass)`. Allowed pairs only (see `ALLOWED` in the toolkit).
 4. **Suggestion triage.** `__E7.candidates()` lists suggestions that overlap no existing box. Show them in sheets. Keep only clearly correct ones with `__E7.applyCandidates([...ids], objectId, class)` (one call per new object and class), then `__E7.clearPending()`. Suggestions that overlap an existing box are already covered by the split review and are dropped.
