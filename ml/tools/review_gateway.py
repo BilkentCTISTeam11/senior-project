@@ -162,7 +162,7 @@ textarea{width:100%;min-height:64px;font:inherit;padding:8px;border-radius:8px;b
 nav{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}nav button{font:inherit;padding:12px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
 #save{background:var(--ac);color:var(--acfg);border-color:var(--ac);flex:1 1 auto}#st{min-height:1.4em}.done{color:var(--ok)}
 </style></head><body>
-<header><strong id="cnt">...</strong><select id="homes" aria-label="Ev seç"></select><span id="state"></span></header>
+<header><strong id="cnt">...</strong><a id="idxlink" href="#" style="display:none">&larr; Ev listesi</a><select id="homes" aria-label="Ev seç"></select><span id="state"></span></header>
 <div id="views"><div><canvas id="crop"></canvas></div><div><canvas id="wide"></canvas></div></div>
 <h2 id="q"></h2><p id="ctx"></p><div id="opts"></div>
 <textarea id="note" maxlength="1000" placeholder="Not (isteğe bağlı)"></textarea>
@@ -216,6 +216,15 @@ function show(){
   $('back').disabled=idx===0;
   paint();
 }
+function finishNav(){
+  var n=window.__nav||{},st=$('st');if(!st)return;
+  var box=document.createElement('div');box.style.marginTop='10px';box.style.display='flex';box.style.gap='8px';box.style.flexWrap='wrap';
+  function link(href,text){var a=document.createElement('a');a.href=href;a.textContent=text;a.style.cssText='padding:12px 16px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);text-decoration:none';box.appendChild(a)}
+  if(n.index)link(n.index,'Ev listesine dön');
+  var hs=n.homes||[],i=hs.findIndex(function(h){return h.code===n.code});
+  for(var k=1;k<=hs.length;k++){var h=hs[(i+k)%hs.length];if(h.code!==n.code&&h.answered<h.total){link(h.link,'Sonraki ev: '+h.code);break}}
+  st.appendChild(box);
+}
 function go(d){var n=idx+d;if(n<0||n>=qs.length)return;idx=n;show()}
 $('back').onclick=function(){go(-1)};
 $('skip').onclick=function(){if(idx===qs.length-1)status('Son soru.');else go(1)};
@@ -228,7 +237,7 @@ $('save').onclick=async function(){
     if(!r.ok){status('Kaydedilemedi ('+r.status+').',true);return}
   }catch(e){status('Kaydedilemedi.',true);return}
   ans[q.id]={choice:choice,note:$('note').value};
-  if(idx<qs.length-1)go(1);else{show();status('Hepsi bitti, kaydedildi.')}
+  if(idx<qs.length-1)go(1);else{show();status('Hepsi bitti, kaydedildi.');finishNav()}
 };
 (async function(){
   try{
@@ -242,6 +251,8 @@ $('save').onclick=async function(){
       if(!/^http:\/\/localhost:\d+\/gw\/q$/.test(h.link||''))return;
       var o=document.createElement('option');o.value=h.link;o.textContent=h.code+' ('+h.answered+'/'+h.total+')';if(h.code===d.code)o.selected=true;sel.appendChild(o)});
     sel.onchange=function(){if(sel.value)location.href=sel.value};
+    var il=document.getElementById('idxlink');if(/^http:\/\/localhost:\d+\/gw\/qindex$/.test(d.index||'')){il.href=d.index;il.style.display='inline'}
+    window.__nav={index:/^http:\/\/localhost:\d+\/gw\/qindex$/.test(d.index||'')?d.index:'',homes:(d.homes||[]).filter(function(h){return /^http:\/\/localhost:\d+\/gw\/q$/.test(h.link||'')}),code:d.code};
   }catch(e){status('Veri yüklenemedi.',true);return}
   if(!qs.length){status('Soru yok.');return}
   var first=qs.findIndex(function(x){return !ans[x.id]});idx=first<0?0:first;show();
@@ -250,7 +261,7 @@ $('save').onclick=async function(){
 </script></body></html>"""
 
 
-def make_handler(gw_token, ports, port, fixed_home=None, era7_dir=DEFAULT_ERA7_DIR, per_home_base=0):
+def make_handler(gw_token, ports, port, fixed_home=None, era7_dir=DEFAULT_ERA7_DIR, per_home_base=0, index_port=0):
     hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
 
     class Handler(BaseHTTPRequestHandler):
@@ -308,6 +319,7 @@ def make_handler(gw_token, ports, port, fixed_home=None, era7_dir=DEFAULT_ERA7_D
                 return self.plain(404)
             homes = [{'code': c, 'total': t, 'answered': a, 'link': l} for c, t, a, l in home_rows()]
             return self.page(200, json.dumps({'code': fixed_home, 'questions': questions, 'homes': homes,
+                                              'index': f'http://localhost:{index_port}/gw/qindex' if index_port else '',
                                               'answers': load_answers(era7_dir, fixed_home)}), 'application/json')
 
         def gw_answer(self):
@@ -488,13 +500,15 @@ def main():
     era7_dir = str(Path(args.era7_dir).expanduser())
     servers = [ThreadingHTTPServer(('127.0.0.1', args.port),
                                    make_handler(gw_token, ports, args.port, era7_dir=era7_dir,
-                                                per_home_base=args.per_home_base))]
+                                                per_home_base=args.per_home_base, index_port=args.port))]
     if args.per_home_base:
         for code in sorted(ports):
             if code.startswith('M'):
                 p = args.per_home_base + int(code[1:])
                 servers.append(ThreadingHTTPServer(('127.0.0.1', p), make_handler(gw_token, ports, p, fixed_home=code,
-                                                                       era7_dir=era7_dir)))
+                                                                       era7_dir=era7_dir,
+                                                                       per_home_base=args.per_home_base,
+                                                                       index_port=args.port)))
     for extra in servers[1:]:
         threading.Thread(target=extra.serve_forever, daemon=True).start()
     print(json.dumps({'gateway': 'listening', 'port': args.port, 'per_home_ports': len(servers) - 1,
