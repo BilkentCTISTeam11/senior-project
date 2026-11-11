@@ -271,14 +271,30 @@ enum RoomMarkOrigin: String { case manual, detected }
 /// M9-1d C4 rev 2.5: two candidates of different classes read the same object (a chandelier and a ceiling fan; a "vacuum cleaner" box and a plant). Neither is dropped:
 /// both stay candidate marks and share `group`; `preferred` marks the default preselection and `alternatives` lists the other members, so the review can ask "Hangisi?".
 struct RoomMarkConflict: Equatable {
-  struct Alternative: Equatable { let key: String; let cls: String; let clusterId: String; let n: Int }
+  /// `clusterId` is nil and `meanScore` set for a rev 2.6 alternative (a second-choice class, no cluster of its own).
+  struct Alternative: Equatable {
+    let key: String; let cls: String; let clusterId: String?; let n: Int; var meanScore: Float? = nil
+    var json: [String: Any] {
+      var j: [String: Any] = ["key": key, "cls": cls, "n": n]
+      if let clusterId { j["clusterId"] = clusterId }
+      if let meanScore { j["meanScore"] = meanScore }
+      return j
+    }
+  }
   let rule: String
   let group: String
   let preferred: Bool
   let alternatives: [Alternative]
+  /// Rev 2.6 (`source` = "alt"): `defaultCls` is the class to preselect (this mark's own when `preferred`, else the alternative's) and `decidedBy` the rule that chose it.
+  var source: String? = nil
+  var defaultCls: String? = nil
+  var decidedBy: String? = nil
   var json: [String: Any] {
-    ["rule": rule, "group": group, "default": preferred,
-     "alternatives": alternatives.map { ["key": $0.key, "cls": $0.cls, "clusterId": $0.clusterId, "n": $0.n] as [String: Any] }]
+    var j: [String: Any] = ["rule": rule, "group": group, "default": preferred, "alternatives": alternatives.map(\.json)]
+    if let source { j["source"] = source }
+    if let defaultCls { j["defaultCls"] = defaultCls }
+    if let decidedBy { j["decidedBy"] = decidedBy }
+    return j
   }
 }
 

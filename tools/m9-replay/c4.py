@@ -49,6 +49,14 @@ AC_RESIDUAL_BASE, AC_RESIDUAL_SHARE = 0.15, 0.05
 TWIN_IOU, TWIN_CENTRE, FAN_DOMINANCE, PLANT_CONFLICT_REACH = 0.5, 0.4, 2, 0.8
 REFLECTION_MARGIN, FOOTPRINT_MIN_WALLS = 0.05, 3
 VACUUM_MAX_HEIGHT, ROBOT_MAX_WIDTH = 1.4, 0.6
+# Rev 2.6 (L8, confusable pairs; Swift `DetectorC4.alt*`): the second-choice class of a detection / cluster. YOLOX scores are objectness x class score and the second-class score is
+# uncalibrated, so the decisions use RATIOS and the observation share; ALT_FLOOR and ALT_MIN_RATIO are PROVISIONAL until second-class scores are measured on device scans.
+ALT_MIN_RATIO, ALT_FLOOR, ALT_SHARE, ALT_DEFAULT_RATIO, ALT_MAX_CLASSES = 0.5, 0.2, 0.4, 0.85, 6
+HOOD_COOK_REACH, HOOD_MOUNT = 1.2, 1.6
+OVERLAP_GROW, OVERLAP_EDGE = 0.05, 0.15  # `detectorRoomPlanOverlap` (A1c) margins, used for the television overlap
+COOKING_CATEGORIES = {'stove', 'oven'}
+CONFUSABLE_PAIRS = [('mirror', 'television'), ('mirror', 'painting_frame'), ('television', 'tv_unit'), ('air_conditioner', 'range_hood'), ('chandelier', 'ceiling_fan'),
+                    ('chandelier', 'pendant_light'), ('vacuum_cleaner', 'potted_plant'), ('cushion', 'rug'), ('spotlight', 'track_light'), ('radiator', 'heater'), ('sink', 'bathtub')]
 KEY_LIMITS = {'decor.mirror': 2, 'lighting.chandelier': 3, 'climate.air_conditioner': 2}
 DEFAULT_MIN_SIZE = (0.10, 0.10)
 MIN_SIZES = {'textiles.curtain': (0.3, 0.5), 'decor.plant': (0.15, 0.2), 'lighting.ceiling': (0.05, 0.05),
@@ -315,6 +323,8 @@ class C4Cluster:
         self.summary = summary or EMPTY
         self.views = views or []  # raw {cam, ray} views, only for L2
         self.glass_prone, self.threshold, self.anchors = glass_prone, threshold, list(anchors)
+        # Rev 2.6: the cluster's mean top score and its second-choice classes [{cls, key, n, meanScore}] (None / [] = undecidable: a scan from before rev 2.6 has none).
+        self.mean_score, self.alternatives = None, []
 
     @property
     def rank(self):
@@ -707,6 +717,47 @@ def conflicts(clusters: list, eligible: list) -> dict:
     return out
 
 
+def is_confusable(a: str, b: str) -> bool:
+    return any({a, b} == set(p) for p in CONFUSABLE_PAIRS)
+
+
+def box_overlaps(p, objects) -> bool:
+    """`detectorRoomPlanOverlap`: inside (grown by 0.05 m) or within 0.15 m of one of the boxes."""
+    for o in objects:
+        if not o.usable():
+            continue
+        l = o.local(p)
+        out = [max(0.0, abs(l[k]) - o.size[k] / 2) for k in range(3)]
+        if length(tuple(max(0.0, v - OVERLAP_GROW) for v in out)) == 0 or length(tuple(out)) <= OVERLAP_EDGE:
+            return True
+    return False
+
+
+def alt_conflicts(clusters: list, eligible: list, ctx: Ctx) -> dict:
+    """`detectorC4AltConflicts` (rev 2.6, L8): {index: conflict info} for eligible clusters whose confusable twin is a qualifying second-choice class (see Swift for the rules)."""
+    out = {}
+    for i in eligible:
+        c = clusters[i]
+        mean = c.mean_score
+        if mean is None or not math.isfinite(mean):
+            continue
+        alt = next((a for a in sorted(c.alternatives, key=lambda a: (-a['n'], a['cls']))
+                    if is_confusable(c.cls, a['cls']) and a['meanScore'] >= max(ALT_FLOOR, ALT_MIN_RATIO * mean)), None)
+        if alt is None:
+            continue
+        alt_wins, decided_by = alt['meanScore'] >= ALT_DEFAULT_RATIO * mean, 'ratio'
+        pair = {c.cls, alt['cls']}
+        if pair == {'air_conditioner', 'range_hood'}:
+            cooking = any(o.category in COOKING_CATEGORIES and math.hypot(o.pos[0] - c.position[0], o.pos[2] - c.position[2]) <= HOOD_COOK_REACH for o in ctx.objects)
+            if not cooking and c.surface == 'wall' and c.position[1] - ctx.floor > HOOD_MOUNT:
+                alt_wins, decided_by = alt['cls'] == 'air_conditioner', 'hoodNoCooktop'
+        elif pair == {'mirror', 'television'} and box_overlaps(c.position, [o for o in ctx.objects if o.category == 'television']):
+            alt_wins, decided_by = alt['cls'] == 'television', 'tvOverlap'
+        out[i] = {'rule': 'confusablePair', 'group': 'ca-' + c.id[:8], 'default': not alt_wins, 'source': 'alt', 'defaultCls': alt['cls'] if alt_wins else c.cls,
+                  'decidedBy': decided_by, 'alternatives': [{'key': alt.get('key', ''), 'cls': alt['cls'], 'n': alt['n'], 'meanScore': alt['meanScore']}], 'with': []}
+    return out
+
+
 def plan(clusters: list, ctx: Ctx, old_reasons: dict | None = None, excluded_ids: set | None = None) -> dict:
     """The verdicts of the clusters that reach the C4 rules, in the order of `detectorMarkPlan` (mirrors first, then rank).
 
@@ -770,6 +821,14 @@ def plan(clusters: list, ctx: Ctx, old_reasons: dict | None = None, excluded_ids
             v.gates['L5' if info['rule'] == 'fanChandelierTwin' else 'L7b'] = 'conflict'
             v.conflict, v.conflict_default = info['rule'], info['default']
         verdicts.conflicts[clusters[i].id] = info
+    # Rev 2.6 (L8): clusters outside the rev 2.5 groups whose second-choice class is their confusable twin (also clusters without a C4 key, which then get a verdict row).
+    for i, info in alt_conflicts(clusters, [i for i in candidates if clusters[i].id not in verdicts.conflicts], ctx).items():
+        v = verdicts.get(clusters[i].id)
+        if v is None:
+            v = verdicts[clusters[i].id] = Verdict()
+        v.gates['L8'] = 'conflict'
+        v.conflict, v.conflict_default = info['rule'], info['default']
+        verdicts.conflicts[clusters[i].id] = info
     return verdicts
 
 
@@ -796,6 +855,9 @@ def fixture_clusters(fx: dict, ctx: Ctx) -> list:
         out.append(C4Cluster(row['id'], row['cls'], spec['key'], row['surface'], wall_id, row['position'], row['size'], row['n'], row['maxScore'],
                              summary=summarize(ev), views=ev.get('views', []), glass_prone=spec.get('glassProne', False),
                              threshold=spec.get('threshold', 0.7), anchors=spec['anchors']))
+        if row.get('meanScore') is not None:
+            out[-1].mean_score = float(row['meanScore'])
+        out[-1].alternatives = [dict(a) for a in row.get('alt', []) if a['n'] >= ALT_SHARE * row['n']]
     return out
 
 
@@ -839,6 +901,20 @@ def check_fixture(fx: dict) -> list:
         want_groups = sorted((g['rule'], tuple(sorted(g['members'])), tuple(sorted(g['default']))) for g in fx['conflictGroups'])
         if have != want_groups:
             problems.append(f"{fx['file']}: conflict groups {have} != {want_groups}")
+    if 'altConflicts' in fx:
+        ctx = fixture_context(fx)
+        clusters = fixture_clusters(fx, ctx)
+        ids = [c.id for c in clusters]
+        got = alt_conflicts(clusters, list(range(len(clusters))), ctx)
+        for want in fx['altConflicts']:
+            info = got.get(ids.index(want['id']))
+            if info is None:
+                problems.append(f"{fx['file']}/{want['id']}: no alt conflict")
+            elif (info['default'], info['defaultCls'], info['decidedBy'], info['source']) != (want['default'], want['defaultCls'], want['decidedBy'], 'alt'):
+                problems.append(f"{fx['file']}/{want['id']}: alt conflict {info['default']} {info['defaultCls']} {info['decidedBy']}")
+        for cid in fx.get('noAltConflict', []):
+            if ids.index(cid) in got:
+                problems.append(f"{fx['file']}/{cid}: must not conflict")
     for m, state in zip(fx.get('merge', []), out['merge']):
         if state != m['state']:
             problems.append(f"{fx['file']}: merge {m['a']}/{m['b']} {state} != {m['state']}")
@@ -988,6 +1064,9 @@ def evaluate_scan(scan: dict, truth: dict | None = None) -> dict:
         clusters.append(C4Cluster(cid, r.get('cls', ''), r.get('key'), r.get('surface', ''), r.get('surfaceId'), r['position'], r.get('size') or (0, 0),
                                   int(r.get('n', 0)), float(r.get('maxScore', 0)), summary=summary))
         clusters[-1].source = source
+        if r.get('meanScore') is not None and r.get('alternatives'):
+            clusters[-1].mean_score = float(r['meanScore'])
+            clusters[-1].alternatives = [dict(a) for a in r['alternatives']]
         old_reasons[cid] = r.get('reason')
     verdicts = plan(clusters, ctx, old_reasons=old_reasons, excluded_ids=absorbed)
     estimates = mirror_observation_estimates(det, clusters, ctx)
@@ -1042,7 +1121,8 @@ def evaluate_scan(scan: dict, truth: dict | None = None) -> dict:
     groups: dict = {}
     for cid, info in verdicts.conflicts.items():
         groups.setdefault(info['group'], {'rule': info['rule'], 'members': []})['members'].append(
-            {'id': cid[:8], 'key': clusters[index_of[cid]].key, 'cls': clusters[index_of[cid]].cls, 'n': clusters[index_of[cid]].n, 'default': info['default']})
+            {'id': cid[:8], 'key': clusters[index_of[cid]].key, 'cls': clusters[index_of[cid]].cls, 'n': clusters[index_of[cid]].n, 'default': info['default'],
+             **({'defaultCls': info['defaultCls'], 'decidedBy': info['decidedBy'], 'alternatives': [a['cls'] for a in info['alternatives']]} if info.get('source') == 'alt' else {})})
     conflict_groups = [dict(group=g, **v) for g, v in sorted(groups.items())]
     gate_counts: dict = {}
     for v in verdicts.values():
@@ -1051,6 +1131,9 @@ def evaluate_scan(scan: dict, truth: dict | None = None) -> dict:
     return {'available': True, 'frame': 'live', 'counters': counters, 'floor': round(floor, 3), 'ceiling': round(ceiling, 3), 'liveObjects': len(objects),
             'openings': len(openings), 'openingsUnparented': unparented, 'clusters': len(result_rows), 'byKey': by_key, 'gates': dict(sorted(gate_counts.items())),
             'conflictGroups': conflict_groups, 'rows': result_rows,
+            # Rev 2.6: a scan from before the field has no `alt` rows / `alternatives`: the L8 pairs are undecidable there and change nothing.
+            'alt': {'detectionRowsWithAlt': sum(1 for r in det.get('detections', []) if r.get('alt')), 'clustersWithAlternatives': sum(1 for c in clusters if c.alternatives),
+                    'decidable': any(c.alternatives for c in clusters)},
             'notes': ['evidence column: c4 = device counters, track = B-shadow depth track matched by old.clusterId (views, spread, residual, depth point), none = geometry only',
                       'M1 / M2 front / the ceiling gap need device counters: undecidable in a scan from before C4 (obsEstimate is a sample, informational only)',
                       'after = clusters without a C4 reject, in rank order: the visible ones within min(scan key limit, C4 key limit), tier-low ones within the scan key limit; relabel and L2 are logged, never applied']}

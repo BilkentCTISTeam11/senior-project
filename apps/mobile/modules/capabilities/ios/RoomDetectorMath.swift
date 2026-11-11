@@ -203,10 +203,13 @@ struct DetectorPlacementDebug {
       "liveRooms": liveRooms, "rejectedRays": rejectedRays]
   }
 }
+/// Rev 2.6: the best OTHER class at the same anchor (second argmax over the class scores); kept only when it qualifies (`DetectorC4.altMinRatio` of the top, floor `altFloor`).
+struct DetectorAlt: Equatable { let cls: Int; let score: Float }
 struct DetectorBox {
   let cls: Int
   let score: Float
   let rect: CGRect
+  var alt: DetectorAlt? = nil
 }
 func detectorIoU(_ a: CGRect, _ b: CGRect) -> CGFloat {
   let i = a.intersection(b)
@@ -225,18 +228,27 @@ func detectorNMS(_ candidates: [DetectorBox]) -> [DetectorBox] {
 /// Readers are stride/type-aware in the Core ML adapter. Best class per anchor only.
 func detectorDecode(anchors: Int, classes: Int, image: CGRect,
                     box: (Int, Int) -> Float, score: (Int, Int) -> Float) -> [DetectorBox] {
-  detectorDecodeBest(anchors: anchors, image: image, box: box) { a in
+  detectorDecodeBest(anchors: anchors, image: image, box: box, best: { a in
     var best: (Int, Float)?
     for c in 0..<max(0, classes) {
       let s = score(a, c)
       if s.isFinite && (best == nil || s > best!.1) { best = (c, s) }
     }
     return best
+  }, second: { a, top in detectorSecondBest(classes: classes, excluding: top) { score(a, $0) } })
+}
+/// Rev 2.6: the best finite score among the classes other than `top` (ties keep the lower index); nil without one.
+func detectorSecondBest(classes: Int, excluding top: Int, score: (Int) -> Float) -> (Int, Float)? {
+  var best: (Int, Float)?
+  for c in 0..<max(0, classes) where c != top {
+    let s = score(c)
+    if s.isFinite && (best == nil || s > best!.1) { best = (c, s) }
   }
+  return best
 }
 /// Both tensor paths share box validation, padding-centre filtering, threshold and NMS.
 func detectorDecodeBest(anchors: Int, image: CGRect, box: (Int, Int) -> Float,
-                        best: (Int) -> (Int, Float)?) -> [DetectorBox] {
+                        best: (Int) -> (Int, Float)?, second: (Int, Int) -> (Int, Float)? = { _, _ in nil }) -> [DetectorBox] {
   guard anchors > 0 else { return [] }
   var candidates: [DetectorBox] = []
   for a in 0..<anchors {
@@ -246,7 +258,9 @@ func detectorDecodeBest(anchors: Int, image: CGRect, box: (Int, Int) -> Float,
       image.contains(CGPoint(x: CGFloat(values[0]), y: CGFloat(values[1]))) else { continue }
     let rect = CGRect(x: CGFloat(values[0] - values[2] / 2), y: CGFloat(values[1] - values[3] / 2),
       width: CGFloat(values[2]), height: CGFloat(values[3]))
-    candidates.append(DetectorBox(cls: cls, score: s, rect: rect))
+    var alt: DetectorAlt?
+    if let (altCls, altScore) = second(a, cls), altScore >= max(DetectorC4.altFloor, DetectorC4.altMinRatio * s) { alt = DetectorAlt(cls: altCls, score: altScore) }
+    candidates.append(DetectorBox(cls: cls, score: s, rect: rect, alt: alt))
   }
   return detectorNMS(candidates)
 }
@@ -261,6 +275,9 @@ func detectorPercentile(_ values: [Double], _ fraction: Double) -> Double? {
   guard !sorted.isEmpty else { return nil }
   return sorted[min(sorted.count - 1, max(0, Int(ceil(Double(sorted.count) * fraction)) - 1))]
 }
+struct DetectorAltObservation { let cls: String; let key: String; let score: Float }
+struct DetectorAltStat { let key: String; var n: Int; var sum: Float }
+struct DetectorAlternative { let cls: String; let key: String; let meanScore: Float; let n: Int }
 struct DetectorManualPoint { let key: String; let position: SIMD3<Float> }
 struct DetectorCluster {
   let cls: String
@@ -284,6 +301,10 @@ struct DetectorCluster {
   var tier: String?
   /// M9-1d C4 rev 2.5 (set at snapshot only, C4 enabled only): the "Hangisi?" conflict group of this cluster; both members stay candidate marks.
   var conflict: RoomMarkConflict?
+  /// Rev 2.6: the second-choice classes seen at this cluster's observations (`obsN` = fuses of this cluster's own track, `scoreSum` their top scores; a wall merge keeps its lead's).
+  var obsN = 0
+  var scoreSum: Float = 0
+  var altStats: [String: DetectorAltStat] = [:]
   /// M9-1d C4: depth counters of this cluster's observations (summed on every merge); read by `detectorC4Verdict`, logged beside the old reasons.
   var c4 = DetectorC4Evidence()
   /// Minted at the cluster's first fuse and never changed (a wall merge keeps its lead's id); `det:<clusterId>` is the saved object's sourceId.
@@ -303,7 +324,20 @@ struct DetectorCluster {
     let length = simd_length(sum)
     return length.isFinite && length > 1e-3 ? sum / length : nil
   }
-  mutating func add(point: SIMD3<Float>, size: SIMD2<Float>, score: Float, view: SIMD2<Float>? = nil) {
+  /// Rev 2.6: second-choice classes seen in at least `altShare` of the observations, most frequent first: `meanScore` is the mean of their own scores.
+  var alternatives: [DetectorAlternative] {
+    guard obsN > 0 else { return [] }
+    return altStats.filter { Float($0.value.n) >= DetectorC4.altShare * Float(obsN) }
+      .map { DetectorAlternative(cls: $0.key, key: $0.value.key, meanScore: $0.value.sum / Float($0.value.n), n: $0.value.n) }
+      .sorted { $0.n != $1.n ? $0.n > $1.n : $0.cls < $1.cls }
+  }
+  var meanScore: Float? { obsN > 0 ? scoreSum / Float(obsN) : nil }
+  mutating func add(point: SIMD3<Float>, size: SIMD2<Float>, score: Float, view: SIMD2<Float>? = nil, alt: DetectorAltObservation? = nil) {
+    obsN += 1; scoreSum += score
+    if let alt, alt.score.isFinite, !alt.key.isEmpty {
+      if var stat = altStats[alt.cls] { stat.n += 1; stat.sum += alt.score; altStats[alt.cls] = stat }
+      else if altStats.count < DetectorC4.altMaxClasses { altStats[alt.cls] = DetectorAltStat(key: alt.key, n: 1, sum: alt.score) }
+    }
     n += 1; maxScore = max(maxScore, score); points.append(point); sizes.append(size)
     if let view, view.x.isFinite, view.y.isFinite, simd_length(view) > 1e-3 { views.append(simd_normalize(view)) }
     if points.count > 30 { points.removeFirst(); sizes.removeFirst() }
@@ -716,9 +750,17 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
       if spots.count >= 3 { verdicts[i]?.l4 = "high" } else if spots.count == 1 { verdicts[i]?.l4 = "low"; verdicts[i]?.tierReasons.append("loneSpot") }
     }
     // Rev 2.5: the "Hangisi?" conflict groups among the marks that stay eligible; logged always, applied to the clusters (and so the marks) only when enabled.
-    for (i, conflict) in detectorC4Conflicts(clusters, eligible: reasons.indices.filter { reasons[$0] == "eligible" }) {
+    let eligibleIndices = reasons.indices.filter { reasons[$0] == "eligible" }
+    let clusterConflicts = detectorC4Conflicts(clusters, eligible: eligibleIndices)
+    for (i, conflict) in clusterConflicts {
       let gate = conflict.rule == "fanChandelierTwin" ? "L5" : "L7b"
       verdicts[i]?.gates[gate] = "conflict"; verdicts[i]?.conflict = conflict.rule; verdicts[i]?.conflictDefault = conflict.preferred
+      if c4On { clusters[i].conflict = conflict }
+    }
+    // Rev 2.6 (L8): a cluster that is not in a group above and whose second-choice class is its confusable twin asks "Hangisi?" too (also for clusters without a C4 key).
+    for (i, conflict) in detectorC4AltConflicts(clusters, eligible: eligibleIndices.filter { clusterConflicts[$0] == nil }, ctx: c4) {
+      var v = verdicts[i] ?? DetectorC4Verdict()
+      v.gates["L8"] = "conflict"; v.conflict = conflict.rule; v.conflictDefault = conflict.preferred; verdicts[i] = v
       if c4On { clusters[i].conflict = conflict }
     }
     if c4On {
@@ -739,6 +781,11 @@ func detectorClusterRows(_ clusters: [DetectorCluster], marked: [DetectorCluster
     if let overlap = c.overlap { row["overlap"] = overlap }
     if let tier = c.tier { row["tier"] = tier }
     if let conflict = c.conflict { row["conflict"] = conflict.json }
+    // Rev 2.6 (logged with the C4 members only): the second-choice classes and the mean top score they are compared with.
+    if !c4.isEmpty, let mean = c.meanScore, !c.alternatives.isEmpty {
+      row["meanScore"] = mean
+      row["alternatives"] = c.alternatives.map { ["cls": $0.cls, "key": $0.key, "meanScore": $0.meanScore, "n": $0.n] as [String: Any] }
+    }
     if let c4Row = detectorC4Row(c, verdict: index < c4.count ? c4[index] : nil) { row["c4"] = c4Row }
     if c.merged {
       row["mergedFrom"] = c.mergedFrom
@@ -787,17 +834,17 @@ func detectorRoomMark(_ cluster: DetectorCluster, liveWalls: [RoomWallSnapshot])
 @discardableResult
 func detectorFuse(_ clusters: inout [DetectorCluster], cls: String, entry: RoomDetectorClass,
                   point: SIMD3<Float>, size: SIMD2<Float>, score: Float, surface: String, surfaceId: String?,
-                  view: SIMD2<Float>? = nil) -> Int? {
+                  view: SIMD2<Float>? = nil, alt: DetectorAltObservation? = nil) -> Int? {
   guard (0..<3).allSatisfy({ point[$0].isFinite }), size.x.isFinite, size.y.isFinite, score.isFinite else { return nil }
   let radius = detectorClusterRadius(surface)
   let nearest = clusters.indices.filter { clusters[$0].cls == cls && clusters[$0].entry.key == entry.key && clusters[$0].surface == surface }
     .min { simd_distance(clusters[$0].position, point) < simd_distance(clusters[$1].position, point) }
   if let i = nearest, simd_distance(clusters[i].position, point) <= radius {
-    clusters[i].add(point: point, size: size, score: score, view: view)
+    clusters[i].add(point: point, size: size, score: score, view: view, alt: alt)
     return i
   } else if clusters.count < 3000 {
     var c = DetectorCluster(cls: cls, entry: entry, surface: surface, surfaceId: surfaceId)
-    c.add(point: point, size: size, score: score, view: view); clusters.append(c)
+    c.add(point: point, size: size, score: score, view: view, alt: alt); clusters.append(c)
     return clusters.count - 1
   }
   return nil
@@ -915,10 +962,18 @@ func detectorBoundedJSONCore(_ value: [String: Any]) -> [String: Any]? {
   // The member with the most bytes goes first: row arrays lose half their rows, optional members that are not row arrays
   // (votes, walls, placement diagnostics) are dropped whole. Only when nothing is left to shrink is the block refused.
   let wholeOnly = detectorOptionalMembers.filter { name in !detectorThinnable.contains { $0.key == name } }
+  // Rev 2.6: the per-detection `alt` pairs (about 25 B a row) go before anything else; the cluster rows keep the aggregated `alternatives`.
+  func shedAlt() -> Bool {
+    guard let rows = result["detections"] as? [[String: Any]], rows.contains(where: { $0["alt"] != nil }) else { return false }
+    result["detections"] = rows.map { var row = $0; row.removeValue(forKey: "alt"); return row }
+    var stats = result["stats"] as? [String: Any] ?? [:]
+    stats["altDropped"] = true; result["stats"] = stats
+    return true
+  }
   func shedC4() -> Bool {
     var stats = result["stats"] as? [String: Any] ?? [:]
-    if let rows = result["clusters"] as? [[String: Any]], rows.contains(where: { $0["c4"] != nil }) {
-      result["clusters"] = rows.map { var row = $0; row.removeValue(forKey: "c4"); return row }
+    if let rows = result["clusters"] as? [[String: Any]], rows.contains(where: { $0["c4"] != nil || $0["alternatives"] != nil }) {
+      result["clusters"] = rows.map { var row = $0; row.removeValue(forKey: "c4"); row.removeValue(forKey: "alternatives"); row.removeValue(forKey: "meanScore"); return row }
     } else if stats["c4"] != nil {
       stats.removeValue(forKey: "c4")
     } else if var settings = result["settings"] as? [String: Any], settings["c4"] != nil {
@@ -931,6 +986,7 @@ func detectorBoundedJSONCore(_ value: [String: Any]) -> [String: Any]? {
   while let data = try? JSONSerialization.data(withJSONObject: result), data.count >= detectorByteCeiling {
     // M9-1d C4 members go first, before any pre-existing member or row loses data: the cluster rows (about 100-200 B per C4 cluster), then
     // `stats.c4` and `settings.c4` (about 1.3 KB together, never part of the pre-C4 block).
+    if shedAlt() { continue }
     if shedC4() { continue }
     var candidates: [(key: String, thin: Bool, rows: Int, bytes: Int)] = []
     for item in detectorThinnable {
@@ -998,6 +1054,19 @@ enum DetectorC4 {
   static let twinIoU: Float = 0.5, twinCentreM: Float = 0.4, fanDominance = 2, plantReachConflictM: Float = 0.8
   static let reflectionMarginM: Float = 0.05, footprintMinWalls = 3
   static let vacuumMaxHeightM: Float = 1.4, robotMaxWidthM: Float = 0.6
+  /// Rev 2.6 (L8, confusable pairs): the model is torn between classes and the app kept only the argmax. YOLOX scores are objectness x class score and the second-class
+  /// score is uncalibrated, so the decisions use RATIOS and the observation share; the two floors are PROVISIONAL until second-class scores are measured on device scans.
+  /// `altMinRatio` / `altFloor` gate a per-detection alternative (>= 0.5 x the top score and >= 0.2); `altShare`: a class is a cluster alternative when it was the second choice in
+  /// that share of the cluster's observations; `altDefaultRatio`: the alternative is preselected when its mean score is >= this x the top's mean; `altMaxClasses`: distinct
+  /// second-choice classes kept per cluster. The hood rule: a range hood needs a cooking appliance (RoomPlan stove / oven) within `hoodCookReachM` (horizontal), else the AC
+  /// is the default when the box is wall-mounted more than `hoodMountM` above the floor. A RoomPlan television overlapping a mirror/TV cluster makes the television the default.
+  static let altMinRatio: Float = 0.5, altFloor: Float = 0.2, altShare: Float = 0.4, altDefaultRatio: Float = 0.85, altMaxClasses = 6
+  static let hoodCookReachM: Float = 1.2, hoodMountM: Float = 1.6
+  static let cookingCategories: Set<String> = ["stove", "oven"]
+  static let confusablePairs: [(String, String)] = [
+    ("mirror", "television"), ("mirror", "painting_frame"), ("television", "tv_unit"), ("air_conditioner", "range_hood"), ("chandelier", "ceiling_fan"),
+    ("chandelier", "pendant_light"), ("vacuum_cleaner", "potted_plant"), ("cushion", "rug"), ("spotlight", "track_light"), ("radiator", "heater"), ("sink", "bathtub")]
+  static func isConfusable(_ a: String, _ b: String) -> Bool { confusablePairs.contains { ($0.0 == a && $0.1 == b) || ($0.0 == b && $0.1 == a) } }
   // A1-A4
   static let acMinN = 5, acMinViews = 3, acSpreadDeg: Float = 20, acMountM: Float = 1.6
   static let acResidualBase: Float = 0.15, acResidualShare: Float = 0.05
@@ -1014,7 +1083,9 @@ enum DetectorC4 {
      "ac": ["minN": acMinN, "minViews": acMinViews, "spreadDeg": acSpreadDeg, "mountM": acMountM],
      "l5": ["iou": twinIoU, "centreM": twinCentreM, "dominance": fanDominance, "plantReachM": plantReachConflictM],
      "l6": ["marginM": reflectionMarginM, "minWalls": footprintMinWalls],
-     "l7": ["maxHeightM": vacuumMaxHeightM, "robotMaxWidthM": robotMaxWidthM, "classes": sizeClasses.sorted()]]
+     "l7": ["maxHeightM": vacuumMaxHeightM, "robotMaxWidthM": robotMaxWidthM, "classes": sizeClasses.sorted()],
+     "l8": ["altMinRatio": altMinRatio, "altFloor": altFloor, "altShare": altShare, "defaultRatio": altDefaultRatio, "maxClasses": altMaxClasses, "hoodCookReachM": hoodCookReachM,
+       "hoodMountM": hoodMountM, "cooking": cookingCategories.sorted(), "pairs": confusablePairs.map { "\($0.0)/\($0.1)" }.joined(separator: ","), "provisional": true]]
   }
 }
 
@@ -1403,6 +1474,30 @@ func detectorC4Row(_ cluster: DetectorCluster, verdict: DetectorC4Verdict?) -> [
 /// floor box that L7 finds implausibly tall and a `decor.plant` floor cluster (n >= 3) whose centre lies within 0.8 m or whose footprint overlaps; the plant is the default.
 /// Pairs join into groups (connected components); the group id is `cg-` and the sorted first 8 characters of the members' cluster ids. A member is `preferred` when it wins
 /// every pair it is in. Nothing is rejected: all members keep their reason and tier.
+/// Rev 2.6 (L8) "Hangisi?" from the second-choice class. Per eligible cluster not in a rev 2.5 group: the first alternative (most frequent) whose mean score is >= `altMinRatio` x the
+/// cluster's mean and >= `altFloor`, and which forms a confusable pair with the cluster's class. Default: the cluster's own class unless the alternative's mean >= `altDefaultRatio` x the
+/// top's mean; rules that decide better: a hood / air-conditioner pair with no cooking appliance within `hoodCookReachM` and a wall box more than `hoodMountM` above the floor defaults to
+/// the air conditioner (`hoodNoCooktop`); a mirror / television pair with an overlapping RoomPlan television defaults to the television (`tvOverlap`). Nothing is rejected; the group id is `ca-` + first 8 of the cluster id.
+func detectorC4AltConflicts(_ clusters: [DetectorCluster], eligible: [Int], ctx: DetectorC4Context) -> [Int: RoomMarkConflict] {
+  var result: [Int: RoomMarkConflict] = [:]
+  for i in eligible {
+    let c = clusters[i]
+    guard let mean = c.meanScore, mean.isFinite,
+      let alt = c.alternatives.first(where: { DetectorC4.isConfusable(c.cls, $0.cls) && $0.meanScore >= max(DetectorC4.altFloor, DetectorC4.altMinRatio * mean) }) else { continue }
+    var altWins = alt.meanScore >= DetectorC4.altDefaultRatio * mean, decidedBy = "ratio"
+    let pair = Set([c.cls, alt.cls])
+    if pair == ["air_conditioner", "range_hood"] {
+      let cooking = ctx.objects.contains { DetectorC4.cookingCategories.contains($0.category) && hypot($0.centre.x - c.position.x, $0.centre.z - c.position.z) <= DetectorC4.hoodCookReachM }
+      if !cooking, c.surface == "wall", c.position.y - ctx.floor > DetectorC4.hoodMountM { altWins = alt.cls == "air_conditioner"; decidedBy = "hoodNoCooktop" }
+    } else if pair == ["mirror", "television"], detectorRoomPlanOverlap(c.position, objects: ctx.objects.filter { $0.category == "television" }) != nil {
+      altWins = alt.cls == "television"; decidedBy = "tvOverlap"
+    }
+    result[i] = RoomMarkConflict(rule: "confusablePair", group: "ca-" + String(c.clusterId.prefix(8)), preferred: !altWins,
+      alternatives: [RoomMarkConflict.Alternative(key: alt.key, cls: alt.cls, clusterId: nil, n: alt.n, meanScore: alt.meanScore)],
+      source: "alt", defaultCls: altWins ? alt.cls : c.cls, decidedBy: decidedBy)
+  }
+  return result
+}
 func detectorC4Conflicts(_ clusters: [DetectorCluster], eligible: [Int]) -> [Int: RoomMarkConflict] {
   func rect(_ c: DetectorCluster) -> CGRect {
     let f = detectorFootprint(c)

@@ -822,9 +822,13 @@ def c4_markdown(c: dict | None) -> list:
     lines += ['', '### Gates (pass / fail / undecidable over the clusters that reach the C4 rules)', '']
     for gate, n in c['gates'].items():
         lines.append(f"- {gate}: {n['pass']} / {n['fail']} / {n['undecidable']}" + (f" (+ {n['conflict']} in a conflict group)" if n.get('conflict') else ''))
-    lines += ['', f"### \"Hangisi?\" conflict groups (rev 2.5; nothing is rejected): {len(c.get('conflictGroups', []))}", '']
+    lines += ['', f"### \"Hangisi?\" conflict groups (rev 2.5 / 2.6; nothing is rejected): {len(c.get('conflictGroups', []))}", '']
+    alt = c.get('alt') or {}
+    lines.append(f"- second-choice data (rev 2.6): {alt.get('detectionRowsWithAlt', 0)} detection rows with `alt`, {alt.get('clustersWithAlternatives', 0)} clusters with `alternatives`"
+                 + ('' if alt.get('decidable') else ' (none: a scan from before rev 2.6, the confusable pairs are undecidable and change nothing)'))
     for g in c.get('conflictGroups', []):
-        lines.append(f"- `{g['group']}` {g['rule']}: " + ', '.join(f"{m['key']} {m['id']} n={m['n']}{' [default]' if m['default'] else ''}" for m in g['members']))
+        lines.append(f"- `{g['group']}` {g['rule']}: " + ', '.join(f"{m['key']} {m['id']} n={m['n']}{' [default]' if m['default'] else ''}"
+                     + (f" alt {','.join(m['alternatives'])}, preselect {m['defaultCls']} ({m['decidedBy']})" if m.get('defaultCls') else '') for m in g['members']))
     lines += ['', '### Per cluster (old reason -> C4 would-reason)', '']
     for row in c['rows']:
         if row['old'] not in ('eligible', 'keyLimit', 'limit') and not row['truth']:

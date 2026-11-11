@@ -259,7 +259,7 @@ class DepthShadow(unittest.TestCase):
             self.assertIn('depthShadow', json.loads((out / 'report.json').read_text()))
 
 
-EXPECTED_FIXTURES = 40
+EXPECTED_FIXTURES = 41
 
 
 class C4Port(unittest.TestCase):
@@ -369,6 +369,38 @@ class C4Port(unittest.TestCase):
         # The observation row is a sample of the mirror cluster: it lies behind the wall (5 m range, wall at 3 m) -> informational estimate only.
         self.assertEqual(rows['aaaa']['obsEstimate']['rows'], 1)
         self.assertEqual(rows['aaaa']['obsEstimate']['behind'], 1)
+
+    @staticmethod
+    def salon5_hood_scan(with_alt=True):
+        """The salon5 L8 case from the cluster facts: hood cluster [3.76, 0.7, 6.16] 0.98 x 0.52 m, RoomPlan stove [-1.58, -0.39, 3.37] and oven [-1.58, -1.04, 3.37], floor -1.652."""
+        wall = {'id': '6F1C2D3E-0000-4000-8000-00000000000A', 'x': 0, 'y': -0.302, 'z': 6.0, 'yaw': 0, 'width': 12, 'height': 2.7}
+        extra = {'meanScore': 0.8, 'alternatives': [{'cls': 'air_conditioner', 'key': 'climate.air_conditioner', 'meanScore': 0.56, 'n': 12}]} if with_alt else {}
+        hood = dict(row('range_hood', 'appliances.range_hood', 'wall', (3.76, 0.7, 6.16), (0.98, 0.52), 20, 0.98, cid='5a1a0000-hood'), surfaceId=wall['id'], **extra)
+        objs = [{'id': 'stove', 'category': 'stove', 'dimensions': [0.6, 0.8, 0.6], 'transform': [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1.58, -0.39, 3.37, 1]},
+                {'id': 'oven', 'category': 'oven', 'dimensions': [0.6, 0.8, 0.6], 'transform': [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1.58, -1.04, 3.37, 1]}]
+        return {'detector': {'settings': {'markScore': 0.7, 'keyLimits': {}, 'keyLimitDefault': 6}, 'clusters': [hood], 'liveWalls': [wall], 'stats': {},
+                             'liveObjects': [{'final': True, 'objects': objs}]}}
+
+    def test_salon5_hood_is_an_air_conditioner_without_a_cooking_appliance_near(self):
+        out = c4.evaluate_scan(self.salon5_hood_scan())
+        self.assertEqual(len(out['conflictGroups']), 1)
+        group = out['conflictGroups'][0]
+        self.assertEqual(group['rule'], 'confusablePair')
+        row = out['rows'][0]
+        self.assertEqual((row['conflict']['default'], row['conflict']['defaultCls'], row['conflict']['decidedBy'], row['conflict']['source']), (False, 'air_conditioner', 'hoodNoCooktop', 'alt'))
+        self.assertEqual(row['would']['gates']['L8'], 'conflict')
+        # Stove 6 m away: no cooking appliance within 1.2 m. Put one next to the hood and the plain ratio rule (0.56 / 0.8 = 0.7 < 0.85) keeps the hood.
+        scan = self.salon5_hood_scan()
+        scan['detector']['liveObjects'][0]['objects'].append({'id': 'hob', 'category': 'stove', 'dimensions': [0.6, 0.8, 0.6], 'transform': [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3.5, -0.4, 5.8, 1]})
+        near = c4.evaluate_scan(scan)['rows'][0]['conflict']
+        self.assertEqual((near['default'], near['defaultCls'], near['decidedBy']), (True, 'range_hood', 'ratio'))
+
+    def test_old_scans_without_alternatives_are_undecidable_and_change_nothing(self):
+        out = c4.evaluate_scan(self.salon5_hood_scan(with_alt=False))
+        self.assertEqual((out['conflictGroups'], [r for r in out['rows'] if 'conflict' in r]), ([], []))
+        self.assertNotIn('L8', out['gates'])
+        plain = c4.evaluate_scan(self.scan())
+        self.assertEqual(plain['conflictGroups'], [])
 
     def test_device_counters_decide_the_gates(self):
         out = c4.evaluate_scan(self.scan(with_counters=True), self.TRUTH)

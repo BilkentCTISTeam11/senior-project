@@ -454,3 +454,38 @@ All real chandeliers, ACs and mirrors of the three scans keep their rev 2.4 verd
 **salon5 vacuum / plant**: the replay finds no `decor.plant` cluster within 0.8 m of `6a8730de` (the nearest plant cluster rows are 2.4 m away, `08c19ae6`), so no `vacuumPlant` group forms in this scan; the owner's very large plant is not a cluster row near the vacuum in this file. The rule is covered by fixture `l7-vacuum-plant` only; re-check on the device scan.
 Truth file: `tools/m9-replay/truth/salon5-1794414088720.json` (chandelier `2d6b47f7` identified; the second chandelier, mirror and AC could not be tied to clusters with confidence and are counted only).
 Fixtures are now 40 (Swift and Python assert the same count). `settings.c4` gains `l5` / `l6` / `l7`.
+
+## 14. Rev 2.6 (2026-11-11): "Hangisi?" from the second-choice class (L8)
+
+Owner problem (salon5 scan and an offline run on his salon video): the model is torn between classes and the app kept only the argmax. A glossy TV reads `mirror` 0.94-0.97 while `television` scores 0.4-0.67; a wall AC (0.98 x 0.52 m, 2.35 m above the floor) reads `range_hood` although the stove is 6 m away; a chandelier reads `ceiling_fan`; a tall plant `vacuum_cleaner`. The app now keeps the best other class and asks. Still logged only (`c4Enabled` false): Swift (`DetectorBox.alt`, `DetectorCluster.alternatives`, `detectorC4AltConflicts`, `DetectorC4.alt*`) and Python (`tools/m9-replay/c4.py`: `alt_conflicts`) change together. Nothing is rejected, no tier changes; with C4 off the pre-C4 plans and cluster rows are unchanged (a test compares them).
+
+**Calibration warning.** YOLOX scores are objectness x class score and the second-class score is uncalibrated. Decisions therefore use RATIOS and the observation share; the two floors (`altFloor`, `altMinRatio`) are PROVISIONAL until second-class scores are measured on device scans. Every constant is named and logged in `settings.c4.l8`.
+
+### 14.1 Fields
+- **Detection row** (`detections[]`, `voteRows[]`): `alt: [clsName, score]`, the second argmax over the class scores of the same anchor, kept only when `score >= 0.5 x top` and `score >= 0.2` (`altMinRatio`, `altFloor`). About 25 B per row that has one. Under the byte ceiling these `alt` pairs are shed first (`stats.altDropped`), before the C4 cluster members and before any row is thinned.
+- **Cluster accumulation** (`DetectorCluster`): `obsN`, `scoreSum` (mean top score = `scoreSum / obsN`) and per second-choice class `{key, n, sum}` (at most `altMaxClasses` = 6). A wall merge keeps its lead's own statistics.
+- **Cluster row** (`clusters[]`, only when C4 members are logged): `meanScore` and `alternatives: [{cls, key, meanScore, n}]` for classes that were the second choice in >= 40 % of the cluster's observations (`altShare`), most frequent first. Shed with the `c4` member.
+- **Conflict JSON** (the rev 2.5 shape plus, for this source only):
+```json
+"conflict": {
+  "rule": "confusablePair", "source": "alt", "group": "ca-5a1a0000",
+  "default": false, "defaultCls": "air_conditioner", "decidedBy": "hoodNoCooktop",
+  "alternatives": [ { "key": "climate.air_conditioner", "cls": "air_conditioner", "n": 12, "meanScore": 0.56 } ]
+}
+```
+  `default` is true when the mark's own class is the preselection; `defaultCls` always names the class to preselect; `decidedBy` is `ratio`, `hoodNoCooktop` or `tvOverlap`. The group has one member (the mark); the alternative has no cluster of its own (`clusterId` absent), it shares the mark's position and box. Gate `L8` = `conflict` in `clusters[].c4.would.gates`; `would.conflict` = `{rule, default}`. The conflict is attached to the mark and the cluster row only when `c4Enabled`. A cluster already in a rev 2.5 group (chandelier/fan, vacuum/plant) gets no `alt` group.
+
+### 14.2 Confusable pairs (`DetectorC4.confusablePairs` = `CONFUSABLE_PAIRS`, unordered)
+mirror/television, mirror/painting_frame, television/tv_unit, air_conditioner/range_hood, chandelier/ceiling_fan, chandelier/pendant_light, vacuum_cleaner/potted_plant, cushion/rug, spotlight/track_light, radiator/heater, sink/bathtub. The first eight rows come from the confusions the owner reported or the old model showed; radiator/heater, sink/bathtub and spotlight/track_light are justified only by the class list (`detectorClasses.ts`: `radiator`, `heater`, `sink`, `bathtub`, `spotlight`, `track_light` are all present) and have no measured case yet. Note `television`, `tv_unit` and `bathtub` are RoomPlan duplicate classes (never clusters): they appear only as the alternative of another cluster.
+
+### 14.3 Qualification and default
+For an `eligible` cluster (n >= 3, mean top score `m`), the first alternative (most frequent) that forms a confusable pair with the cluster's class and has `meanScore >= max(0.2, 0.5 x m)` makes a group. Default preselection: the cluster's own class, unless the alternative's `meanScore >= 0.85 x m` (`altDefaultRatio`). Rules that decide better:
+- **Hood vs AC (rule L8 proper)**: a range hood needs a RoomPlan `stove` or `oven` box within 1.2 m horizontally (centre distance, `hoodCookReachM`). With none, and a wall box whose centre is more than 1.6 m above the floor (`hoodMountM`), the default is `air_conditioner` (`hoodNoCooktop`), whichever class was the argmax. With a cooking appliance near, or a low box, the ratio rule applies.
+- **Mirror vs television**: when a RoomPlan `television` box overlaps the cluster point (inside, grown by 0.05 m, or within 0.15 m: the A1c test) the default is `television` (`tvOverlap`). When C4 is enabled M3 usually rejects such a mirror first (rev 2.4), so this fires mostly in the logged verdict.
+- salon5 hood `[3.76, 0.7, 6.16]` (0.98 x 0.52 m, floor -1.652 so 2.352 m up) with stove `[-1.58, -0.39, 3.37]` 6 m away: default `air_conditioner`. Fixture `l8-confusable-pairs` (H1) and `test_replay.py::test_salon5_hood_is_an_air_conditioner_without_a_cooking_appliance_near` assert it; the fixture also covers ratio defaults both ways, the 40 % share boundary (4 of 10 yes, 3 of 10 no), the 0.2 floor, the 0.5 ratio, a non-pair and no-alternative negatives. Fixtures are now 41.
+
+### 14.4 Replay on the known scans
+The four owner scans (salon2, 3, 4, 5) pre-date the field: 0 detection rows with `alt`, 0 clusters with `alternatives`, so every confusable pair is undecidable and nothing changes. Conflict groups per scan: salon2 0, salon3 0, salon4 0, salon5 1 (the rev 2.5 chandelier/fan group, not L8). `replay.py` reports the second-choice coverage per scan. The first real L8 groups appear with a device scan taken after this build.
+
+### 14.5 What the JS review must render (`apps/mobile/src`, a later step)
+A "Hangisi?" card for a mark whose `conflict.source === "alt"` (and, as today, for rev 2.5 groups): two options, each with its name (from the class key / `detectorClasses.ts`) and the size `size.x x size.y` of the mark (the alternative shares the box and size); one shared location dot on the plan (the mark's position); the option named by `defaultCls` preselected; one tap on the preselected option (accept) confirms, a tap on the other switches the mark's class to `alternatives[0].cls` / `.key`. Until answered the mark stays in the review list and keeps its tier. Marks without `conflict` render as before.

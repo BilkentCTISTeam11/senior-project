@@ -114,6 +114,32 @@ struct RoomDetectorTests {
     let rawScores: [[Float]] = [[0.9,0.8],[0.8,0.2],[0.1,0.7],[0.9,0.1],[0.9,0.1]]
     let decoded = detectorDecode(anchors: 5, classes: 2, image: CGRect(x: 0,y: 0,width: 640,height: 320), box: { rawBoxes[$0][$1] }, score: { rawScores[$0][$1] })
     assert(decoded.count == 2 && decoded.map(\.cls) == [0,1])
+    // Rev 2.6: the best other class rides along only when it is >= 0.5 x the top and >= 0.2 (anchor 1: 0.2 < 0.4; anchor 2: 0.1 < 0.2); never the top class itself.
+    assert(decoded[0].alt == DetectorAlt(cls: 1, score: 0.8) && decoded[1].alt == nil)
+    let fused3 = [[0.6,0.45,0.1],[0.6,0.29,0.1],[0.6,0.3,0.31],[0.19,0.1,0.18]].map { $0.map(Float.init) }
+    let altDecoded = (0..<4).map { a in detectorDecode(anchors: 1, classes: 3, image: CGRect(x: 0,y: 0,width: 640,height: 320), box: { _, i in [50, 50, 40, 40][i] }, score: { _, c in fused3[a][c] }).first }
+    assert(altDecoded[0]?.alt == DetectorAlt(cls: 1, score: 0.45) && altDecoded[1]?.alt == nil && altDecoded[2]?.alt == DetectorAlt(cls: 2, score: 0.31)
+      && altDecoded[2]?.alt?.cls != altDecoded[2]?.cls && altDecoded[3] == nil, "ratio gate 0.5 x top, floor 0.2")
+    // Cluster aggregation: a second choice counts as an alternative from 40 % of the observations; the mean uses the alternative's own scores.
+    do {
+      let tv = RoomDetectorClass(cls: "mirror", key: "decor.mirror", name: "Ayna", anchors: ["WALL"], roomPlanDuplicate: false)
+      var cs: [DetectorCluster] = []
+      for i in 0..<10 {
+        let alt: DetectorAltObservation? = i < 4 ? DetectorAltObservation(cls: "television", key: "electronics.television", score: i == 0 ? 0.6 : 0.5) : (i == 4 ? DetectorAltObservation(cls: "painting_frame", key: "decor.wall_art", score: 0.4) : nil)
+        detectorFuse(&cs, cls: tv.cls, entry: tv, point: .zero, size: SIMD2(1, 1), score: 0.8, surface: "wall", surfaceId: "w", alt: alt)
+      }
+      let a = cs[0].alternatives
+      assert(a.count == 1 && a[0].cls == "television" && a[0].n == 4 && abs(a[0].meanScore - 0.525) < 1e-5 && abs(cs[0].meanScore! - 0.8) < 1e-5, "alternatives \(a)")
+    }
+    // Byte budget: the per-detection `alt` pairs are shed first (stats.altDropped), the rest of the block stays as it was.
+    do {
+      let rows: [[String: Any]] = (0..<3000).map { ["t": $0, "cls": String(repeating: "x", count: 120), "score": 0.5, "alt": ["television", 0.5], "box": [0.1, 0.2, 0.3, 0.4]] }
+      let big = detectorBoundedJSON(["detections": rows, "frames": (0..<1500).map { ["t": $0, "p": String(repeating: "y", count: 70), "q": String(repeating: "z", count: 70)] }])!
+      let kept = big["detections"] as! [[String: Any]]
+      assert(kept.count == 3000 && kept.allSatisfy { $0["alt"] == nil } && (big["stats"] as? [String: Any])?["altDropped"] as? Bool == true, "alt shed first")
+      let small = detectorBoundedJSON(["detections": rows.prefix(100).map { $0 }])!
+      assert((small["detections"] as! [[String: Any]]).allSatisfy { ($0["alt"] as? [Any])?.count == 2 } && small["stats"] == nil, "alt kept when the block fits")
+    }
     assert(detectorNMS((0..<30).map { DetectorBox(cls: $0, score: 1, rect: CGRect(x: 0,y: 0,width: 1,height: 1)) }).count == 20)
     let entry = RoomDetectorClass(cls: "chandelier", key: "lighting.chandelier", name: "Avize", anchors: ["CEILING"], roomPlanDuplicate: false)
     for (surface, radius) in [("ceiling", Float(0.35)), ("wall",0.4),("floor",0.6)] {

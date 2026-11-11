@@ -256,6 +256,11 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
           let normalised = CGRect(x: rect.minX / geometry.sensor.width, y: rect.minY / geometry.sensor.height, width: rect.width / geometry.sensor.width, height: rect.height / geometry.sensor.height)
           var row: [String: Any] = ["t": t, "cls": cls, "score": detection.score,
             "box": [rect.minX / geometry.sensor.width, rect.minY / geometry.sensor.height, rect.maxX / geometry.sensor.width, rect.maxY / geometry.sensor.height].map { ($0 * 1000).rounded() / 1000 }]
+          var altObservation: DetectorAltObservation?
+          if let alt = detection.alt, labels.indices.contains(alt.cls) {
+            row["alt"] = [labels[alt.cls], alt.score] as [Any]
+            altObservation = DetectorAltObservation(cls: labels[alt.cls], key: classes[labels[alt.cls]]?.key ?? "", score: alt.score)
+          }
           if roomPlanClass {
             // A1: no ray-cast, no cluster. The detection only feeds the vote board and the replay log.
             if normal, detection.score >= 0.5, entry?.key != nil, snapshot != nil { suppressedRoomPlan += 1 }
@@ -286,7 +291,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
               let size = geometry.uprightSize(detection.rect, distance: hit.distance, resolution: resolution,
                 fx: intrinsics.columns.0.x, fy: intrinsics.columns.1.y)
               fusedIndex = detectorFuse(&clusters, cls: cls, entry: entry, point: hit.worldPoint, size: size, score: detection.score, surface: hit.kind.rawValue, surfaceId: hit.surfaceId?.uuidString,
-                view: SIMD2(ray.direction.x, ray.direction.z))
+                view: SIMD2(ray.direction.x, ray.direction.z), alt: altObservation)
               row["placed"] = ["surface": hit.kind.rawValue, "position": [hit.worldPoint.x, hit.worldPoint.y, hit.worldPoint.z], "distance": hit.distance]
             }
           }

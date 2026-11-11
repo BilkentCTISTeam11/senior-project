@@ -21,7 +21,7 @@ struct Fixture {
 }
 
 /// The exact number of golden fixtures; `tools/m9-replay/test_replay.py` asserts the same number, so a fixture added to one side only fails both.
-let expectedFixtureCount = 40
+let expectedFixtureCount = 41
 
 func loadFixtures(directory: String = "c4-fixtures", count: Int? = expectedFixtureCount, only: String? = nil) -> [Fixture] {
   let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(directory)
@@ -56,6 +56,11 @@ func loadFixtures(directory: String = "c4-fixtures", count: Int? = expectedFixtu
       let p = vec3(row["position"]), size = (row["size"] as! [NSNumber]).map(\.floatValue)
       let n = (row["n"] as! NSNumber).intValue, score = floatValue(row["maxScore"])
       for i in 0..<n { c.add(point: p, size: SIMD2(size[0], size[1]), score: i == 0 ? score : 0.3) }
+      // Rev 2.6: the cluster mean top score and its second-choice classes (`alt` = {cls, key, n, meanScore}).
+      if let mean = row["meanScore"] as? NSNumber { c.scoreSum = mean.floatValue * Float(n) }
+      for a in row["alt"] as? [[String: Any]] ?? [] {
+        c.altStats[a["cls"] as! String] = DetectorAltStat(key: a["key"] as! String, n: (a["n"] as! NSNumber).intValue, sum: floatValue(a["meanScore"]) * Float((a["n"] as! NSNumber).intValue))
+      }
       if let ev = row["ev"] as? [String: Any] {
         var e = DetectorC4Evidence()
         func int(_ k: String) -> Int { (ev[k] as? NSNumber)?.intValue ?? 0 }
@@ -106,7 +111,8 @@ struct RoomC4Tests {
           var g = got[conflict.group] ?? (conflict.rule, [], [])
           g.members.insert(fx.ids[i]); if conflict.preferred { g.preferred.insert(fx.ids[i]) }
           got[conflict.group] = g
-          let want = "cg-" + ([c.clusterId] + conflict.alternatives.map(\.clusterId)).map { String($0.prefix(8)) }.sorted().joined(separator: "-")
+          if conflict.source == "alt" { continue }
+          let want = "cg-" + ([c.clusterId] + conflict.alternatives.compactMap(\.clusterId)).map { String($0.prefix(8)) }.sorted().joined(separator: "-")
           check(conflict.group == want, "\(fx.name): group id \(conflict.group) != \(want)")
         }
         func canon(_ rule: String, _ m: Set<String>, _ d: Set<String>) -> String { rule + "|" + m.sorted().joined(separator: ",") + "|" + d.sorted().joined(separator: ",") }
@@ -115,6 +121,33 @@ struct RoomC4Tests {
         check(have == wantGroups, "\(fx.name): conflict groups \(have) != \(wantGroups)")
         check(on.reasons.enumerated().allSatisfy { $0.element == "eligible" || on.clusters[$0.offset].conflict == nil }, "\(fx.name): a conflict member was dropped")
         asserted += groups.count
+      }
+      // Rev 2.6 (L8): the groups from the second-choice classes, computed on every cluster (`eligible` = all) and compared by id.
+      if let alts = fx.json["altConflicts"] as? [[String: Any]] {
+        let got = detectorC4AltConflicts(fx.clusters, eligible: Array(fx.clusters.indices), ctx: fx.ctx)
+        for want in alts {
+          let id = want["id"] as! String, i = fx.ids.firstIndex(of: id)!
+          guard let c = got[i] else { check(false, "\(fx.name)/\(id): no alt conflict"); continue }
+          check(c.preferred == (want["default"] as! Bool) && c.defaultCls == want["defaultCls"] as? String && c.decidedBy == want["decidedBy"] as? String && c.source == "alt"
+            && c.group == "ca-" + String(fx.clusters[i].clusterId.prefix(8)) && c.alternatives.count == 1 && c.alternatives[0].clusterId == nil && c.alternatives[0].meanScore != nil,
+            "\(fx.name)/\(id): alt conflict \(c.preferred) \(c.defaultCls ?? "nil") \(c.decidedBy ?? "nil")")
+          asserted += 1
+        }
+        for id in fx.json["noAltConflict"] as? [String] ?? [] { check(got[fx.ids.firstIndex(of: id)!] == nil, "\(fx.name)/\(id): must not conflict"); asserted += 1 }
+        // The enabled plan applies the group to the cluster and the mark / row JSON carry it; a disabled plan sets nothing.
+        var on = fx.ctx; on.enabled = true
+        let planOn = detectorMarkPlan(fx.clusters, manual: [], liveWalls: fx.walls, liveOpenings: on.openings, c4: on)
+        let h1 = fx.ids.firstIndex(of: "H1")!
+        let json = planOn.clusters[h1].conflict?.json
+        check(json?["source"] as? String == "alt" && json?["defaultCls"] as? String == "air_conditioner" && json?["default"] as? Bool == false
+          && (json?["alternatives"] as? [[String: Any]])?.first?["cls"] as? String == "air_conditioner" && planOn.reasons[h1] == "eligible", "enabled H1 conflict JSON: \(String(describing: json))")
+        let rows = detectorClusterRows(fx.clusters, marked: planOn.clusters, reasons: planOn.reasons, ranked: detectorRankOrder(planOn.clusters), c4: planOn.c4)
+        let h1Row = rows[detectorRankOrder(planOn.clusters).firstIndex(of: h1)!]
+        check((h1Row["alternatives"] as? [[String: Any]])?.first?["cls"] as? String == "air_conditioner" && h1Row["meanScore"] != nil, "cluster row carries alternatives and meanScore")
+        check(detectorMarkPlan(fx.clusters, manual: [], liveWalls: fx.walls, liveOpenings: on.openings, c4: fx.ctx).clusters.allSatisfy { $0.conflict == nil }, "disabled: no alt conflict applied")
+        let off = detectorClusterRows(fx.clusters, marked: fx.clusters, reasons: planOn.reasons, ranked: detectorRankOrder(fx.clusters), c4: [])
+        check(off.allSatisfy { $0["alternatives"] == nil && $0["meanScore"] == nil }, "no C4 members, no alternatives in the rows")
+        asserted += 4
       }
       for pair in fx.json["merge"] as? [[String: Any]] ?? [] {
         let a = fx.clusters[fx.ids.firstIndex(of: pair["a"] as! String)!], b = fx.clusters[fx.ids.firstIndex(of: pair["b"] as! String)!]
@@ -331,7 +364,7 @@ struct RoomC4Tests {
         return lo
       }
       let c4Cost = rounded(marginBlock(withC4: true, pad: 0)) - rounded(marginBlock(withC4: false, pad: 0))
-      check(c4Cost > 700 && c4Cost < 1600, "settings.c4 + stats.c4 cost: \(c4Cost) B")
+      check(c4Cost > 700 && c4Cost < 2000, "settings.c4 + stats.c4 cost: \(c4Cost) B")
       for target in [detectorByteCeiling - 500, detectorByteCeiling - 100] {   // without C4: 500 B / 100 B under the cap; with it: about 0.5 KB / 0.9 KB over
         let padding = pad(for: target)
         let over = marginBlock(withC4: true, pad: padding)
