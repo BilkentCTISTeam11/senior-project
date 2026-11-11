@@ -508,6 +508,14 @@
         "error": "Yüklenemedi; dosya JPEG, PNG veya WebP ve en fazla 8 MB olmalı."
       }
     },
+    "curtain": {
+      "label": "Perde türü",
+      "help": "Editörde perdelerin korniş katmanlarına sıralanmasında ve gün ışığında kullanılır.",
+      "placeholder": "Seçin",
+      "SHEER": "Tül",
+      "DRAPE": "Fon",
+      "BLACKOUT": "Karartma (blackout)"
+    },
     "validation": {
       "name": "Ürün adı 2–140 karakter olmalı.",
       "description": "Açıklama en fazla 4000 karakter olabilir.",
@@ -519,6 +527,7 @@
       "variantsLimit": "En fazla 24 seçenek eklenebilir.",
       "variant": "Ad ve değer zorunludur; fiyat farkı sayı olmalıdır.",
       "photoRequired": "Yayınlamadan önce en az bir fotoğraf ekle. Taslağın kaydedildi.",
+      "curtainType": "Perde türünü seçin.",
       "bundleMembersRequired": "Takım en az bir parça içermeli."
     },
     "tabs": {
@@ -1199,6 +1208,18 @@
         "activeProducts": "Yayındaki ürün",
         "previousTakedowns": "Önceki kaldırma",
         "rejectedAssets": "Reddedilen 3D",
+        "curtain": {
+          "title": "Perde türü",
+          "help": "Editörde perdelerin korniş katmanlarına sıralanmasında ve gün ışığında kullanılır. Değişiklik kayıt altına alınır; ürün incelemeye geri düşmez.",
+          "none": "Belirtilmemiş",
+          "SHEER": "Tül",
+          "DRAPE": "Fon",
+          "BLACKOUT": "Karartma (blackout)",
+          "save": "Kaydet",
+          "saved": "Perde türü kaydedildi.",
+          "failed": "Perde türü kaydedilemedi.",
+          "invalid": "Bu ürün perde kategorisinde olmadığı için perde türü ayarlanamaz."
+        },
         "previewTitle": "Ürün önizlemesi",
         "vendorPage": "Vendor sayfasını aç",
         "noImage": "Görsel yok",
