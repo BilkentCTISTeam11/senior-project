@@ -33,7 +33,7 @@ import { onSecondFinger } from './touchGesture';
 import { handOverToCamera } from './SecondFingerCancel';
 import { exitPose, type InspectLimits, polarLimits, type ViewOffset } from './inspectCamera';
 import { type InspectPlan, inspectSubject, inspectSubjectKey, planInspect } from './inspectRigPlan';
-import { registerInspectRig } from './inspectEntry';
+import { registerCameraProbe, registerInspectRig } from './inspectEntry';
 
 const MIN_DISTANCE = 1.2;
 const DEFAULT_FOV = 50;
@@ -450,6 +450,26 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [room, size.width, size.height, bounds],
   );
+
+  // Dev builds only: the e2e test reads the live camera (see inspectEntry.ts).
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    return registerCameraProbe(() => {
+      const c = controls.current;
+      const cam = mutableCamera.current as PerspectiveCamera;
+      if (!c || !cam.isPerspectiveCamera) return null;
+      const screen = c.target.clone().project(cam);
+      return {
+        position: cam.position.toArray(),
+        target: c.target.toArray(),
+        fov: cam.fov,
+        distance: cam.position.distanceTo(c.target),
+        targetScreen: { x: ((screen.x + 1) / 2) * size.width, y: ((1 - screen.y) / 2) * size.height },
+        canvas: { width: size.width, height: size.height },
+        viewOffset: cam.view?.enabled === true,
+      };
+    });
+  }, [size.width, size.height]);
 
   /**
    * A cut applies its pose through `OrbitControls.update`, which clamps to the limits the PREVIOUS render handed it (inspect's

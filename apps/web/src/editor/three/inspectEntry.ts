@@ -23,3 +23,30 @@ export function requestInspect(itemId: string): boolean {
   if (!feasible || !feasible(itemId)) return false;
   return useEditorStore.getState().enterInspect(itemId);
 }
+
+/** What the Playwright inspect test reads from the live camera (dev builds only, see below). */
+export interface CameraProbe {
+  position: [number, number, number];
+  target: [number, number, number];
+  fov: number;
+  distance: number;
+  /** The orbit target in canvas CSS pixels (the view offset included). */
+  targetScreen: { x: number; y: number };
+  canvas: { width: number; height: number };
+  viewOffset: boolean;
+}
+let probe: (() => CameraProbe | null) | null = null;
+export function registerCameraProbe(read: () => CameraProbe | null): () => void {
+  probe = read;
+  return () => {
+    if (probe === read) probe = null;
+  };
+}
+
+// TEMPORARY dev hook (INS-3): the "İncele" button is wired in INS-5; until then the e2e test enters through this. Dev builds only.
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  (window as unknown as { __keyifInspect?: unknown }).__keyifInspect = {
+    request: requestInspect,
+    probe: () => probe?.() ?? null,
+  };
+}

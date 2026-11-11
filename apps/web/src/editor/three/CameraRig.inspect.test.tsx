@@ -260,6 +260,30 @@ describe('inspect: re-fit and re-target', () => {
     expect(store().inspect!.returnPose).toEqual({ position: before.position, target: before.target, fov: 50 });
   });
 
+  it('a guest list pick (select the guest, close the list) re-targets: the target is the guest, the return pose is the first one', () => {
+    mount();
+    const before = pose();
+    act(() => {
+      const scene = store().scene!;
+      const guest: PlacedItem = { ...chair('g1', 1, 1), productId: 'lamp', anchor: 'SURFACE', position: { x: 1, y: 0.9, z: 1 }, parentItemId: 'c0' };
+      useEditorStore.setState({ scene: { ...scene, items: [...scene.items, guest] } });
+    });
+    enter();
+    const hostPose = pose();
+    act(() => {
+      store().select('g1');
+      store().openSheet(null);
+    });
+    expect(store().inspect).toMatchObject({ itemId: 'g1', retargetedFrom: 'c0' });
+    // The lamp stands 0.9 m up, 0.3 m high: its box centre.
+    close(controls().target.toArray(), [1, 1.05, 1], 1e-6);
+    expect(controls().target.toArray()).not.toEqual(hostPose.target);
+    expect(store().inspect!.returnPose).toEqual({ position: before.position, target: before.target, fov: 50 });
+    act(() => store().exitInspect());
+    close(camera().position.toArray(), before.position);
+    close(controls().target.toArray(), before.target);
+  });
+
   it('a canvas resize re-applies the view offset', () => {
     mount();
     enter();
