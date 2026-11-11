@@ -49,12 +49,15 @@ function stripTextures(buf: Buffer): ArrayBuffer {
   return copy;
 }
 
-describe.skipIf(!existsSync(`${ROOT}/in/glb`))('frozen G3a curtains split into two panels', () => {
+// Vitest still runs a skipped describe body to collect its tests, so the file reads must be guarded too.
+const FROZEN = existsSync(`${ROOT}/in/glb`) && existsSync(`${ROOT}/out/objects`);
+
+describe.skipIf(!FROZEN)('frozen G3a curtains split into two panels', () => {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const load = (file: string) => new Promise<{ scene: Group }>((res, rej) => loader.parse(stripTextures(readFileSync(file)), '', res as never, rej));
-  const primaries = readdirSync(`${ROOT}/in/glb`).map((f: string) => `${ROOT}/in/glb/${f}`);
+  const primaries = !FROZEN ? [] : readdirSync(`${ROOT}/in/glb`).map((f: string) => `${ROOT}/in/glb/${f}`);
   const primarySha = new Set(primaries.map((f) => createHash('sha256').update(readFileSync(f)).digest('hex')));
-  const mobiles = readdirSync(`${ROOT}/out/objects`)
+  const mobiles = !FROZEN ? [] : readdirSync(`${ROOT}/out/objects`)
     .filter((f: string) => !primarySha.has(f) && readFileSync(`${ROOT}/out/objects/${f}`).subarray(0, 4).toString() === 'glTF')
     .map((f: string) => `${ROOT}/out/objects/${f}`);
 
