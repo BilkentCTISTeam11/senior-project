@@ -48,6 +48,17 @@
   --tool-rail-clearance: 68px;
 }
 
+/* Renoda AI panel header: warm sand/copper into soft sage, with a pale glow behind the room illustration. Text on it is
+   ink-950/ink-900/ink-700 (>= 7:1 on every stop). Light theme only; the app has no dark mode. */
+.ai-panel-hero {
+  background:
+    radial-gradient(60% 90% at 86% 100%, color-mix(in srgb, white 70%, transparent) 0%, transparent 70%),
+    radial-gradient(45% 70% at 0% 0%, color-mix(in srgb, var(--color-accent-100) 90%, white) 0%, transparent 75%),
+    linear-gradient(120deg, color-mix(in srgb, var(--color-copper-100) 85%, white) 0%, var(--color-copper-100) 35%,
+      color-mix(in srgb, var(--color-copper-100) 40%, var(--color-emerald-100)) 65%,
+      color-mix(in srgb, var(--color-emerald-100) 55%, var(--color-emerald-400)) 100%);
+}
+
 html,
 body,
 #root {

@@ -624,9 +624,12 @@ function AssistantSession({
   const focusRing =
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
   const HeaderElement = panel ? 'div' : 'header';
+  // Compact pill buttons of the Renoda AI panel toolbar: 44 px touch target, same radius language as the panel header.
+  const panelPill =
+    'inline-flex min-h-11 cursor-pointer list-none items-center justify-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-semibold transition-colors';
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
-      <HeaderElement role={panel ? 'toolbar' : undefined} aria-label={panel ? t('assistant.title') : undefined} className={`flex shrink-0 items-center gap-3 border-b border-ink-100 px-4 ${panel ? 'h-12 justify-end' : 'h-14'}`}>
+      <HeaderElement role={panel ? 'toolbar' : undefined} aria-label={panel ? t('assistant.title') : undefined} className={`flex shrink-0 items-center gap-3 border-b border-ink-100 px-4 ${panel ? 'h-16 bg-white' : 'h-14'}`}>
         {!panel && <>
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
           <Sparkles aria-hidden className="size-4" />
@@ -644,7 +647,7 @@ function AssistantSession({
           <p className="truncate text-xs text-ink-500 max-sm:hidden">{t('assistant.subtitle')}</p>
         </div>
         </>}
-        <div className="ml-auto flex items-center gap-1">
+        <div className={`flex items-center ${panel ? 'gap-2' : 'ml-auto gap-1'}`}>
           {authenticated && (
             <details
               ref={historyBox}
@@ -661,12 +664,15 @@ function AssistantSession({
             >
               <summary
                 ref={historySummary}
-                className={`inline-flex ${panel ? 'size-11' : 'size-10'} cursor-pointer list-none items-center justify-center gap-1.5 rounded-full text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100 whitespace-nowrap ${header || panel ? '' : 'sm:w-auto sm:px-3'} [&::-webkit-details-marker]:hidden ${focusRing}`}
+                className={panel
+                  ? `${panelPill} border-ink-200 bg-white text-ink-900 shadow-xs hover:border-ink-300 hover:bg-ink-50 group-open:border-ink-300 group-open:bg-ink-100 [&::-webkit-details-marker]:hidden ${focusRing}`
+                  : `inline-flex size-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-full text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100 whitespace-nowrap ${header ? '' : 'sm:w-auto sm:px-3'} [&::-webkit-details-marker]:hidden ${focusRing}`}
               >
-                <History aria-hidden className="size-4" />
+                <History aria-hidden className={panel ? 'size-4 text-ink-500' : 'size-4'} />
                 <span className={labelHidden}>{t('assistant.history')}</span>
+                {panel && <span aria-hidden>{t('editor.aiPanel.historyShort')}</span>}
               </summary>
-              <div className="absolute right-0 top-12 z-20 w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-ink-200 bg-white p-2 shadow-lg">
+              <div className={`absolute z-20 w-[min(20rem,calc(100vw-2rem))] ${panel ? 'left-0 top-full mt-2' : 'right-0 top-12'} rounded-xl border border-ink-200 bg-white p-2 shadow-lg`}>
                 <ul className="max-h-72 space-y-0.5 overflow-auto">
                   {conversations.map((row) => {
                     const updated = new Date(row.updatedAt);
@@ -725,11 +731,14 @@ function AssistantSession({
             </details>
           )}
           <button
-            className={`inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-200 text-sm font-medium text-ink-900 transition-colors hover:bg-ink-100 ${panel ? 'min-h-11 w-11 justify-center' : header ? 'w-10 justify-center' : 'px-3 max-sm:w-10 max-sm:justify-center max-sm:px-0'} ${focusRing}`}
+            className={panel
+              ? `${panelPill} border-emerald-100 bg-emerald-100 text-emerald-600 hover:border-emerald-400 ${focusRing}`
+              : `inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-200 text-sm font-medium text-ink-900 transition-colors hover:bg-ink-100 ${header ? 'w-10 justify-center' : 'px-3 max-sm:w-10 max-sm:justify-center max-sm:px-0'} ${focusRing}`}
             onClick={reset}
           >
             <Plus aria-hidden className="size-4" />
             <span className={labelHidden}>{t('assistant.new')}</span>
+            {panel && <span aria-hidden>{t('editor.aiPanel.newChatShort')}</span>}
           </button>
           {header?.actions}
         </div>

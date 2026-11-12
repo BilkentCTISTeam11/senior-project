@@ -15,12 +15,14 @@ import { Sheet } from '../sheets/Sheet';
 import { useAiPanelStore } from './ai-panel.store';
 
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600';
-const iconButton = `inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-950 hover:bg-ink-50 ${focus}`;
+/** 44 px hit area with a lighter 36 px glass disc; the focus ring hugs the disc so it never reads as a thick green circle. */
+const iconButton = 'group inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-950 focus-visible:outline-none';
+const iconDisc = 'flex size-9 items-center justify-center rounded-full border border-white/70 bg-white/60 shadow-xs backdrop-blur-sm transition-colors group-hover:bg-white group-focus-visible:ring-2 group-focus-visible:ring-emerald-600 group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-white';
 
 /** User-requested textured render of the same sofa, plant, lamp and window composition. */
-function RoomIllustration({ compact }: { compact: boolean }) {
-  return <img aria-hidden="true" alt="" src="/images/assistant-room.webp" draggable={false}
-    className={`pointer-events-none absolute bottom-0 right-0 object-contain object-right-bottom ${compact ? 'h-24 w-32 opacity-50' : 'h-44 w-52'}`} />;
+function RoomIllustration({ className }: { className: string }) {
+  return <img aria-hidden="true" alt="" src="/images/assistant-room.webp" width={560} height={420} draggable={false}
+    className={`pointer-events-none aspect-[4/3] shrink-0 select-none object-contain object-right-bottom ${className}`} />;
 }
 
 function ProposalStrip() {
@@ -122,15 +124,18 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   };
   const body = <div ref={content} data-testid="ai-panel" onKeyDown={trap} className={`flex min-h-0 flex-col overflow-hidden bg-ink-50 font-sans text-ink-950 ${wide ? 'h-full' : 'h-[min(76dvh,52rem)]'}`}>
-    <header className={`relative shrink-0 overflow-hidden bg-copper-100 ${compact ? 'min-h-24' : 'min-h-36 sm:min-h-56'}`}>
-      <RoomIllustration compact={compact} />
-      <div className="relative z-10 flex items-center gap-2 px-4 pt-3">
-        {view !== 'home' && <button type="button" aria-label={t('editor.aiPanel.back')} className={iconButton} onClick={() => show('home')}><ArrowLeft className="size-5" aria-hidden /></button>}
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-ink-50"><Sparkles className="size-5" aria-hidden /></span>
-        <h2 id="ai-panel-heading" className="min-w-0 flex-1 text-sm font-semibold">{t('editor.aiPanel.title')}</h2>
-        {wide && <button ref={close} type="button" aria-label={t('common.close')} className={`${iconButton} bg-ink-50`} onClick={onClose}><X className="size-5" aria-hidden /></button>}
+    <header className="ai-panel-hero relative shrink-0 overflow-hidden">
+      <div className={`relative z-10 flex items-center gap-2 px-3 ${compact ? 'min-h-[4.5rem] py-2' : 'pt-3'}`}>
+        {view !== 'home' && <button type="button" aria-label={t('editor.aiPanel.back')} className={iconButton} onClick={() => show('home')}><span className={iconDisc}><ArrowLeft className="size-5" aria-hidden /></span></button>}
+        <span className="ml-1 flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-ink-50 shadow-sm ring-1 ring-white/40"><Sparkles className="size-5" aria-hidden /></span>
+        <h2 id="ai-panel-heading" className="min-w-0 flex-1 truncate pl-1 text-sm font-semibold">{t('editor.aiPanel.title')}</h2>
+        {compact && <RoomIllustration className="w-[5.5rem] opacity-90" />}
+        {wide && <button ref={close} type="button" aria-label={t('common.close')} className={iconButton} onClick={onClose}><span className={iconDisc}><X className="size-5" aria-hidden /></span></button>}
       </div>
-      {!compact && <div className="relative z-10 max-w-[66%] px-5 pb-5 pt-4"><p aria-hidden className="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-700">{t('editor.aiPanel.eyebrow')}</p><p className="text-xl font-bold sm:text-[27px] leading-tight tracking-tight">{t('editor.aiPanel.homeTitle')}</p><p className="mt-2 text-xs leading-5">{t('editor.aiPanel.subtitle')}</p></div>}
+      {!compact && <div className="relative z-10 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 pl-5 pr-3 pt-2">
+        <div className="pb-5"><p aria-hidden className="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-700">{t('editor.aiPanel.eyebrow')}</p><p className="text-xl font-bold leading-tight tracking-tight sm:text-[27px]">{t('editor.aiPanel.homeTitle')}</p><p className="mt-2 text-xs leading-5 text-ink-900">{t('editor.aiPanel.subtitle')}</p></div>
+        <RoomIllustration className="w-24 min-[340px]:w-36 sm:w-44" />
+      </div>}
     </header>
     <ProposalStrip />
     <div hidden={view === 'proposal'} className="min-h-0 flex-1">

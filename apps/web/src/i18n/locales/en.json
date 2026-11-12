@@ -3934,6 +3934,8 @@
     "aiPanel": {
       "title": "Renoda AI",
       "back": "Back to Renoda AI home",
+      "historyShort": "History",
+      "newChatShort": "New chat",
       "eyebrow": "Renoda AI",
       "homeTitle": "Let’s design your room together",
       "subtitle": "Choose a method or describe what you have in mind.",
