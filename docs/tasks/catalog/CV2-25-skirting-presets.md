@@ -1,4 +1,4 @@
-# CV2-25 — Skirting presets: material, profile, per wall (rev 1, interior-architect view)
+# CV2-25 — Skirting presets: material, profile, per wall (rev 2, interior-architect view)
 
 ClickUp `z8tj1hpght` (parent `z8tj1hpghh`). Status: SPEC, 2026-11-12, base `origin/main` 82253d27. No code, DB write, asset or push in
 this task. Line references are to 82253d27; the implementer must re-verify them before editing.
@@ -6,7 +6,7 @@ this task. Line references are to 82253d27; the implementer must re-verify them 
 **Relation to CV2-10.** [CV2-10](CV2-10-skirting-presets.md) (2026-10-27, architect APPROVE, owner answer 10-28) is the earlier spec of the same
 task. It predates four things now on main: the LV-FP floor profile, the `X-Scene-Capabilities` mechanism, surface products (#25 +
 CV2-03r/16b1) and the structure baseboards (53-B). CV2-25 **supersedes CV2-10 where they differ** and keeps its still-valid parts by
-reference (§1.2). Differences are collected in §13.
+reference (§1.2). Differences are collected in §13. Rev 2 applies the [architect review](CV2-25-architect-review.md) (REVISE, 8 must-fix; map in §17).
 
 ## 1. Verified current state
 
@@ -46,8 +46,8 @@ strip problem, orphan-override handling, CC0-only generated assets, mobile trian
 
 ## 2. Scope
 
-In: room default preset (material + profile + height + thickness), per-wall off/override, 4 profiles, material = built-in finish colour or
-surface product (paint/parquet/tile) or "match floor", mitred corners, door/run cuts, floor-profile following (FLAT/STEP/UNKNOWN now,
+In: room default preset (material + profile + height + thickness), per-wall off/override, 3 profiles (ogee gated on Q1), material = built-in finish colour or
+surface product (paint/parquet/tile) or "match floor", mitred corners, door cuts (optional plinth-only run cut), floor-profile following (FLAT/STEP/UNKNOWN now,
 SLOPE/STAIR later), metre take-off (BOM) for the cost sheet, editor UX, compat.
 Out (deferred, owner may pull in): LED channel aluminium (needs a light source and wiring, §11 Q4), recessed/shadow-gap ("gömme/gölge boşluklu")
 profile (changes the wall plane, needs the wall-finish owner), vendor-sold skirting products with their own price per metre (§5.2), per-structure
@@ -56,36 +56,56 @@ override, casing-aware door butting, raked skirting on ramps (no source yet).
 ## 3. Data model (additive, SCHEMA_VERSION stays 1)
 
 ```ts
-// BaseboardSchema, new optional fields only; key/height/thickness unchanged and still required/optional as today.
-profile?:   'flat' | 'chamfered' | 'bullnose' | 'ogee'        // absent = flat (legacy exact geometry)
+// BaseboardSchema, new optional fields only; key/height/thickness unchanged.
+profile?:   'flat' | 'chamfered' | 'bullnose'                 // absent = flat; 'ogee' is a later additive id (Q1, §6.1)
 productId?: uuid; variantId?: uuid                            // surface product as material (same shape as MaterialRef)
 matchFloor?: true                                             // use scene.floor's look; wins over key/productId when set
-walls?: Array<{ wallIndex: int>=0; enabled: boolean; style?: Style }>   // max 64; Style = complete snapshot {key, productId?, variantId?, matchFloor?, profile?, height, thickness?}
+wallOverrides?: Array<{ wallIndex: int>=0; at: [x,z]; enabled: boolean; style?: Style }>   // max 256
+// Style = complete snapshot {key, productId?, variantId?, matchFloor?, profile?, height, thickness?}
 ```
 
-- `key` stays the colour fallback and the value an old client reads; it must always be a valid `materialByKey` key so an old client renders a
-  sensible colour (§9). With `productId` or `matchFloor` set, `key` is the nearest built-in colour (editor writes it; old clients show it).
-- **Per-wall override by `wallIndex`**, the same convention as `walls[]` (`WallFinishSchema`), openings and `curtainRails`; the room polygon
-  is canonical CCW. This **drops CV2-10's `wallRef` coordinates**: no other wall-bound field in the scene has one, and a second identity scheme
-  for one feature is the larger risk. Room edits must treat `baseboard.walls` exactly as they treat `scene.walls` (verify the remap path in
-  25a; if `walls[]` has none, skirting overrides share its behaviour and the gap is a separate ticket, not a silent skirting-only fix).
-  An override whose `wallIndex >= wallCount` is ignored at render and reported as a WARNING (`BASEBOARD_WALL_UNRESOLVED`), never deleted.
-- `walls[].enabled=false` = no skirting on that wall (e.g. a glazed wall, a wall fully covered by a wardrobe, tiled-to-floor feature wall).
-  `enabled=true` without `style` inherits the room default; `style` is a **complete** snapshot, not a partial merge. At most one entry per
-  `wallIndex`; duplicates are a schema error (superRefine).
-- Profile registry lives in code (`packages/scene-engine/src/skirting/profiles.ts`, new): id → polyline cross-section in a unit box
-  (depth t, height h) + default height. Ids are stable; a visual change = new id. A profile is **not** a database row or a product (§5.1).
-- Heights: schema bounds stay 0.04–0.20 (legacy, do not narrow). UI range 5–20 cm (step 0.5 cm); presets propose 6 / 8 / 10 / 12 / 15 cm.
-  Thickness 8–30 mm as today. Profile geometry scales with h and t; bevel/round radii are clamped (below).
-- Helpers (new, pure, scene-engine): `resolveSkirtingWalls(room, scene)` → per wall `{ enabled, style }` + diagnostics, used by renderer,
-  validation and BOM so they cannot drift.
-- Validation: `BASEBOARD_WALL_UNRESOLVED` (WARNING), `BASEBOARD_PRODUCT_NOT_SURFACE` (WARNING; render falls back to `key`). Never an error: scans are
-  as-built and a stale reference must not block saving.
+- `key` stays the colour fallback and what an old client reads; it must always be a valid `materialByKey` key. With `productId`/`matchFloor` the editor
+  writes the nearest built-in colour into `key`.
+- **Field name `wallOverrides`**, not `walls` (CV2-10's name): `scene.walls[]` is the wall finish list and the two would be confused in code and AI merge.
+- **Cap 256** (CV2-10's number; the polygon itself is only `min(3)`, `index.ts:344`). Behaviour beyond the cap: the schema rejects a payload with more than 256
+  overrides; walls beyond what the user can still override simply use the room default, the UI shows "override limit reached" and never truncates stored
+  data. A room with more than 256 walls still renders the default on every wall.
+- `enabled=false` = no skirting on that wall. `enabled=true` without `style` inherits the default; `style` is a **complete** snapshot, not a partial merge,
+  and is allowed only with `enabled=true`. Unique `wallIndex` and unique `at` (schema error, superRefine).
+
+### 3.1 Wall identity (must-fix 1: decision)
+Verified: `relevelForRoom` (`editor.store.ts:1424-1450`) remaps curtain rails (`remapWallSpans`, only for a vertex-preserving rectangle resize, `wallSpans.ts:5-40`)
+and openings follow their own rules; **nothing remaps `scene.walls[]`**. Walls are canonical CCW (`ensureCounterClockwise`, `wallsOf`). A bare `wallIndex` would
+silently land on another wall after a vertex insert/delete. So:
+
+- **Both** `wallIndex` (hint, cheap lookup) **and** `at` = the wall's start vertex in room-local metres (canonical CCW polygon) are stored. A wall matches an
+  override iff `wallIndex` is in range **and** the wall's start is within 1e-3 m of `at`. If the index does not match but exactly one other wall starts within
+  1e-3 m of `at` (a vertex insert/delete shifted indices), the override follows that wall (exact point identity, not a guess). Anything else (no match, or two
+  matches) = **orphan**: rendered with the room default, WARNING `BASEBOARD_WALL_UNRESOLVED`, kept in the document, never reassigned.
+- **Remap in `relevelForRoom`** (covers `setRoom`, undo/redo entries and the impact preview, which all call it): a new step after `reconcileOpeningBindings`
+  rewrites `wallOverrides[i].{wallIndex,at}` when the edit is index-preserving, so the override follows its wall instead of orphaning:
+
+| Room edit path | Index order | Skirting behaviour |
+| --- | --- | --- |
+| Rectangle resize (`resizeRectangleKeepingVertices`, passes `wallSpanRemap`) | preserved | `at` re-written via `wallSpanRemap.from→to` per index |
+| Move a vertex (same count, same winding) | preserved | `at` re-written for the two walls touching that vertex; others unchanged |
+| Add a vertex (split a wall) | indices after it shift by 1 | by point match; the split wall keeps its override on the first half (its start is unchanged), the second half has none |
+| Remove a vertex | indices after it shift by −1 | by point match; the two merged walls: the one whose start survives keeps its override, the other orphans |
+| Polygon redraw with equal vertex count | indistinguishable from a vertex move | follows the index like openings and rails today (documented, accepted) |
+| Winding flip (CW→CCW canonicalisation) | reversed | `at` match fails → orphan + notice; the API canonicalises on save, so the editor never meets a CW polygon (`rooms.service.ts:286`) |
+
+- `scene.walls[]` stays unprotected; that gap is **not** fixed here: open its own ClickUp item (note in §14). Skirting must not rely on it.
+- `resolveSkirtingWalls(room, scene)` (pure, scene-engine) is the single resolver used by renderer, validation and BOM; the remap uses the same match rule.
+
+### 3.2 Other rules
+- Profile registry lives in code (`packages/scene-engine/src/skirting/profiles.ts`, new): id → cross-section. Ids are stable; a visual change = new id.
+- Heights: schema stays 0.04–0.20 (legacy, never narrowed); UI range 5–20 cm (step 0.5); presets 6/8/10/12/15 cm. Thickness 8–30 mm.
+- Validation (WARNING only, scans are as-built): `BASEBOARD_WALL_UNRESOLVED`, `BASEBOARD_PRODUCT_NOT_SURFACE` (render falls back to `key`).
 
 ## 4. Materials
 
 ### 4.1 Material sources, in priority order
-1. `matchFloor` → the floor's current `MaterialRef` (built-in `floor/*` look or floor surface product). Follows floor changes and undo.
+1. `matchFloor` → the floor's current `MaterialRef` (built-in `floor/*` look or floor surface product). Follows floor changes and undo. **Fallback (CV2-10 Q2 restored):** on a floor that is not wood/parquet (tile, stone, concrete, carpet, unknown) a wood-grain board would be wrong; use the floor's mean colour (`paintHex` or the built-in `color`), plain finish, no grain, no notice; on a wood floor use the floor's grain. Never a copy of plank joints.
 2. `productId` (+`variantId`) → a surface product whose `targets` include WALL (paint/wallpaper-like colour) or FLOOR (parquet/tile). Colour
    map, `paintHex` and roughness come from the same `useProductSurfaceMaps` cache as walls/floors.
 3. `key` → built-in finish colour: the nine plain-paint `wall/paint-*` keys today, plus a small new **skirting finish list** (`skirting/oak`,
@@ -99,13 +119,14 @@ MDF painted, MDF lacquered (roughness 0.25), PVC/polymer (white, 0.45), solid wo
 (`matchFloor`), aluminium (metalness 0.8; the LED channel is out of scope), ceramic/granite (stone, or tile product via §4.3).
 Choosing a preset writes the fields; later edits to one field do not "un-preset" anything because nothing named is stored.
 
-### 4.3 Texture mapping on a thin strip
-Existing wall/floor UVs are metres; a 10 cm strip would sample a 0.6 m tile as a thin sliver. Rule: strip UV `u` = metres along the wall
-(continuous across door cuts, as today); `v` = height in metres **on a longitudinal sample**: plank/wood maps are sampled with the plank's long axis
-along `u` and `v` clamped into one plank width (no visible plank joints across the 10 cm face), tile/stone products sample the
-grout-free middle of the tile (`v` offset to tile centre) so "match floor tile" shows body colour, not a grout line. Grain direction
-must not rotate at corners. This needs a per-material `strip` sampling hint derived from `repeatWidth/Height` (no schema change). A texture that
-cannot be sampled this way (strong pattern, mosaic) falls back to `paintHex`/mean colour; decided in 25b by a render fixture.
+### 4.3 Texture mapping on a thin strip (mechanism fixed)
+Wall/floor product maps are metre UVs with `texture.repeat` set per product on a **shared, reference-counted cached texture**
+(`productSurfaceTextures.ts`). The strip must **never** change `repeat`, `offset`, `wrapS/T` or `rotation` on that texture: that would corrupt the floor/wall
+using it and break refcount disposal. Instead the sampling window is **baked into the strip's geometry UVs**: `u` = metres along the wall (continuous across cuts),
+`v` = a metre value clamped into one plank/tile-centre range (`v = vCentre + (y/h − 0.5)·min(h, repeatHeight·0.5)`; wood: one plank width so no plank joint crosses
+the face; tile/stone: grout-free centre). Grain direction never rotates at corners (mitre halves share the wall's `u`). The same texture object and the same
+`repeat` as the floor/wall product are used, so `matchFloor` and floor/wall products really add **zero** new textures. A material that cannot be sampled this
+way (strong pattern, mosaic) uses `paintHex`/mean colour. Test: a render/unit fixture asserts the shared texture's `repeat/offset` are untouched after the strip draws.
 
 ### 4.4 Licence
 Skirting finishes and profiles are **generated by us** (procedural grain/stone, CC0, original) as CV2-00 §5b-4 allows. Vendor products carry
@@ -136,7 +157,7 @@ test 1). The new path is chosen by `isLegacyBaseboard(b)` = none of profile/prod
 ### 6.1 Cross-section and extrusion
 Each profile is a closed polyline in the (depth, height) plane, front face toward the room, back face flush with the wall (not emitted, like
 today). Triangle budget per metre of run: flat 6 (front, top) + caps, chamfered ≤ 8, bullnose ≤ 14 (3 arc segments), ogee ≤ 20 (S-curve, 4+4
-segments). Radii/bevels are `min(…, t/3, h/4)` so no self-intersection at min size. Flat normals per facet except bullnose/ogee, which carry
+segments; **ogee ships only after a fresh owner yes, Q1, as a late additive id (25b4)**). Radii/bevels are `min(…, t/3, h/4)` so no self-intersection at min size. Flat normals per facet except bullnose/ogee, which carry
 smoothed normals along the curve only. No CSG, no subdivision, no GLB.
 
 ### 6.2 Corners (mitre)
@@ -150,7 +171,7 @@ Per vertex between two enabled runs that reach the vertex, from the adjacent inw
   bisector. Off wall next to on wall: a run end cap, no filler.
 - Fade ownership (existing rule, kept): a strip fades with its wall; a joined corner piece fades when **either** neighbour fades. Mitred pieces belong
   to their own wall, so a wall's strip includes its half-mitre and the separate corner-post mesh disappears for the new path (less draw calls, but
-  the neighbour half remains visible while the other wall fades: accepted, same as a real wall).
+  the neighbour half remains visible while the other wall fades: accepted, same as a real wall). **Fixture (must-fix 8):** with exactly one neighbouring wall faded, no gap, hole or z-fighting at the corner (the visible half is closed by its own mitre cap), for convex and reflex corners, both orders.
 
 ### 6.3 Openings (doors, windows, passages)
 - Cut spans per wall = openings with `sillHeight <= y(s) + ε` where `y(s)` is the floor-profile y at the span (LV-FP §3), merged and sorted as today.
@@ -162,19 +183,19 @@ Per vertex between two enabled runs that reach the vertex, from the adjacent inw
   validation raises a WARNING when `t > 0.025` and a sliding leaf covers the wall span. Re-check at 25b.
 
 ### 6.4 Runs and cabinets
-- **Behind kitchen runs:** for every `KitchenRun` attached to wall `w` (BASE or tall-reaching), the span `[from, to]` of the run along `w` is cut from
-  the skirting of that wall (the plinth is the skirting there). Span comes from the engine's existing run geometry (`runPartsFor`/run footprint), not
-  re-derived from `wall/fixedEnd/inset` (reuse one helper; if none exports the span, 25b adds one to the runs module and its tests). WALL-kind runs
-  (upper cabinets, y ≥ 1.4 m) do not cut.
-- **Loose cabinets/wardrobes** hugging a wall are not cut (a real fitter would scribe the board; a 15 mm intrusion into a carcass back is
-  visually invisible). Validation gets no new error (same as today).
-- **Scan-captured built-ins:** a captured wardrobe in a wall stays an object; the skirting stays in front of/around it per the wall's on/off. The
-  user can switch the wall off (per-wall override) when the built-in reaches the floor.
-- Structure boards (`structureBaseboards`: columns, interior walls) take the **room default style** (profile/material/height), obey global on/off,
-  and are cut by the same floor-profile rule on their own face profiles (`structureFaceFloorProfile`). No per-structure override in v1.
+- **Run cut is an optional stage (step 25b3), default none.** `buildSkirting` takes an explicit `runSpans: Array<{wallIndex, from, to}>` (default `[]`), computed by
+  the **caller**; the engine skirting code never touches templates, product dims or `runPoses`. Reason: a run span has no stored length (derived from members via
+  `runPartsFor`, web wrapper `apps/web/src/editor/runs.ts:315` over `runs/parts.ts`, needs templates and poses), and coupling geometry or the server BOM to the
+  catalogue would rebuild the skirting on every run edit.
+- Only runs **with a plinth** (`KitchenRun.plinth`) are passed: the plinth is what replaces the board. A run without `plinth` leaves the skirting. WALL-kind runs
+  (upper cabinets) never cut. Runs on interior-wall faces are out of scope for room walls (they use their own face; structure boards are not run-cut in v1).
+- For the **visual** geometry "no cut" is acceptable (a 15 mm board hides behind the carcass back); the value of the cut is mainly the BOM (metres not bought).
+  So 25b3 is optional and ordered after the take-off.
+- Loose cabinets/wardrobes are not cut (a fitter would scribe; invisible). Scan-captured built-ins stay objects; the user can switch the wall off.
+- Structure boards (`structureBaseboards`) use the **room default style**, obey global on/off, and use `structureFaceFloorProfile`. No per-structure override in v1.
 
 ### 6.5 Floor profile (stepped/sloped floors), consuming LV-FP
-Skirting asks `wallFloorProfile(room, i)` (and the structure face variant) once per wall and builds per span (LV-FP §3, defaults kept):
+Skirting asks `wallFloorProfile(room, i)` (and the structure face variant) once per wall and builds per span. **Guard:** `wallFloorProfile` throws `RangeError` for a missing wall (`floorProfile.ts:219`), so the caller checks `i < wallCount` (and that the face index exists) before calling and treats a miss as UNKNOWN (no strip); never let a stale override index throw in render (LV-FP §3, defaults kept):
 
 | Span | Skirting |
 | --- | --- |
@@ -190,6 +211,7 @@ Skirting asks `wallFloorProfile(room, i)` (and the structure face variant) once 
 - Door cut rule uses `y(s)`; doors below a raised floor are handled by `openingsBelowRaisedFloor.ts` (its output is the existing opening list; read, not
   duplicated). Check in 25c that a door opening onto a platform cuts and a door below it does not float a strip.
 - A pure-flat room returns one FLAT 0 span per wall → identical geometry to the legacy builder when the new path is chosen with default style (test 2).
+- **Visible change to existing designs (owner, Q9):** wiring the floor profile into the **legacy** builder changes how existing designs **with raised areas** render (board follows the platform, returns at steps, instead of running at y=0 through risers). It is a bug fix and needs no capability (render only). The byte-identical claim is therefore **scoped to designs without raised areas**; separate golden fixtures cover raised-area designs.
 - Ceiling height/dropped ceilings do not touch skirting.
 
 ### 6.6 Curtains, radiators and other wall items
@@ -218,7 +240,7 @@ Extend `BaseboardSection` in the Room sheet (`StyleSheets.tsx:346`); no new shee
 
 1. **Room level (default):** On/Off; **material** chips: Paint (existing swatches), Wood, Lacquer, PVC, Stone/Tile, "Match floor", and "Pick a finish product…"
    (opens the existing surface-product picker filtered to WALL/FLOOR products, reuse of CV2-16b1b UI); **profile** chips with a small side-view icon
-   (flat / chamfered / bullnose / ogee); height (cm, slider 5–20 + stepper) and thickness (mm).
+   (flat / chamfered / bullnose; ogee appears only when 25b4 ships); height (cm, slider 5–20 + stepper) and thickness (mm).
 2. **Per wall:** a "This wall / All walls" target switch like `WallTab`, **labelled "Skirting"** so wall paint cannot be confused with skirting;
    actions on one wall: Off, On (inherit), Customise (starts from the effective style snapshot, changes only the chosen field), Use room default;
    and "Apply to all walls (clears overrides)" in one transaction. Wall selection in the 3D view/plan selects the target (existing wall pick).
@@ -230,119 +252,119 @@ Extend `BaseboardSection` in the Room sheet (`StyleSheets.tsx:346`); no new shee
    sheet auto-drops after a pointer pick (60-B behaviour, `editor.store.ts:606`).
 6. Defaults: new enable = white paint, flat, 10 cm × 15 mm (unchanged). Legacy designs stay exactly as they are until the user changes something.
 7. Accessibility: radio-group semantics for profile and material chips, text labels not icon-only, ≥ 4.5:1 contrast.
-8. Scan: M8-09 writes `baseboard {key,height}` and, per wall, `walls[]` `enabled`; the schema in §3 accepts it unchanged.
+8. Scan: M8-09 writes `baseboard {key,height}` and, per wall, `wallOverrides` `enabled` (needs the `skirting-v1` header on the scan save path, §9); the schema in §3 accepts it.
 
-## 9. Validation, save and old clients
+## 9. Validation, save, old clients, AI
 
-- Schema: new fields optional; absent stay absent (no default injected by Zod); `walls` ≤ 64, unique `wallIndex`, `style` only with `enabled !== false`;
-  enum rejection for unknown `profile` values. A **new** profile id added later breaks parsing on old clients, so new ids ship only after their
-  capability has propagated (rule in §9.3). Parsing of every pre-CV2-25 payload is unchanged (fixture test).
-- **Old designs** (no baseboard, or `{key,height[,thickness]}`): load, render, save, undo identically; no migration, no backfill.
-- **Old clients** (web bundle/phone WebView cached before release strip the new keys with a non-strict `z.object`) would silently lose profile,
-  material and overrides on their next save. Use the existing mechanism, add capability **`skirting-v1`**:
-  `SCENE_CAPABILITIES += 'skirting-v1'`, `requiredSceneCapabilities` returns it when `baseboard` has any of `profile`, `productId`, `matchFloor`,
-  `walls`; flag `SKIRTING_ENABLED` in `SCENE_CAPABILITY_FLAGS`; `SCENE_FEATURE_CHECKS['skirting-v1'] = 'assertSkirting'` (compile-time exhaustive).
-  `assertSkirting`: new or changed new-field content needs the flag **and** the declared capability; removal-only edits never do (same rule as
-  curtain layers). Web declares it in `X-Scene-Capabilities` (`editor.api.ts`, `EditorPage.capability.test.tsx` pattern). The mobile app sends the header
-  through the same web code (WebView); no native change. Replace CV2-10's `skirtingPresetV1` DTO flag (it predates this mechanism).
-- Server: the DTO schema limits apply; `validateScene` adds the §3 WARNINGs via the shared `resolveSkirtingWalls`. `GET` stays readable after room edits.
-  Rejection precedes any scene/version/counter write. Ownership and `baseVersion` behaviour unchanged.
-- **AI propose/merge** (`compose.ts`, `mergeProposal.ts`, `aiReview.ts`): the model keeps writing `{key,height}` only; merge uses `sameJson`
-  on the whole object. Rule: a proposal that replaces `baseboard` must **preserve** the existing `profile/productId/matchFloor/walls` unless the
-  user accepts the row; add a test (never auto-change existing items, `ai-existing-items` decision). The proposal vocabulary may later offer profile;
-  not in this spec.
-- Export: the SVG floor plan and DXF/PDF deliverables show wall/room geometry only; skirting has no plan symbol. Do not claim export parity.
+- Schema: new fields optional; absent stay absent (no Zod default injected); `wallOverrides` ≤ 256, unique `wallIndex`/`at`, `style` only with `enabled=true`;
+  unknown `profile` rejected. A **new** profile id (ogee) breaks parsing on old clients, so it ships only after `skirting-v1` has propagated (and its capability
+  check treats the new id as new content). Every pre-CV2-25 payload parses unchanged (fixture test).
+- **Old designs** (no baseboard or `{key,height[,thickness]}`): load, render, save, undo identically; no migration, no backfill (except the raised-area change, §6.5).
+- **Old clients** strip the new keys (non-strict `z.object`) on their next save. Use the existing mechanism, capability **`skirting-v1`**. Mechanical steps
+  (all in 25a; verified against `capabilities.ts` and `designs.service.ts:123-141`, `:699-710`, `:820`, web `editor.api.ts:262`):
+  1. `SCENE_CAPABILITIES += 'skirting-v1'`; `SCENE_CAPABILITY_FLAGS['skirting-v1'] = 'SKIRTING_ENABLED'`; add `SKIRTING_ENABLED` to the `FeatureFlagKey` union
+     and to the API config/env and the web flag source.
+  2. `requiredSceneCapabilities` takes `Pick<SceneDocument,'items'|'kitchenRuns'|'compositions'|'curtainRails'>`: **add `'baseboard'` to the Pick** and check every
+     caller (server `catalogFor`/save/check, web `productDimsOf`, tests) passes it. Returns `skirting-v1` when `baseboard` has any of `profile`, `productId`,
+     `matchFloor`, `wallOverrides`.
+  3. `SCENE_FEATURE_CHECKS['skirting-v1'] = 'assertSkirting'` (compile-time exhaustive record + keys test); new or changed new-field content needs the flag **and**
+     the declared capability; removal-only edits never do (like curtain layers). `assertSceneCapabilities` checks stored **and** submitted scene and covers save and check.
+  4. Web adds `'skirting-v1'` to `SUPPORTED_SCENE_CAPABILITIES` (`editor.api.ts:262`); the WebView sends the header through the same code, no native change.
+  5. **M8-09 scan save:** the phone scan flow does **not** go through the WebView. If it writes per-wall `enabled` / `wallOverrides`, its save path must send
+     `X-Scene-Capabilities: skirting-v1` (tell that window; until then it writes only `{key,height}` which needs no capability).
+- Server: DTO limits apply; `validateScene` adds the §3 WARNINGs via `resolveSkirtingWalls`. GET stays readable after room edits. Refusal precedes any write.
+- **AI guard (must-fix 3).** `compose.ts:55-57` spreads the existing baseboard but resets any `key` outside `PLAIN_PAINT_WALL_KEYS` to `wall/paint-white`; with a
+  `skirting/*` key or a `matchFloor`/product that would silently change the user's skirting. Rule: if the existing baseboard has **any skirting-v1 field or a
+  `skirting/*` key**, `compose` leaves it untouched (no row proposed), `mergeProposal.ts:276` keeps `scene.baseboard` as is, and `aiReview.ts:173` drops the row
+  ("no change"). Legacy baseboards behave exactly as today. Update the `vocabulary.ts:230` comment and the `PLAIN_PAINT_WALL_KEYS` contract: the model still may
+  only **propose** plain-paint keys, but a stored baseboard key is no longer constrained to them; re-read the `vocabulary.spec` drift check (it compares the list
+  with `materials.ts`; the new `skirting/*` keys must not enter the proposal list). Tests: `compose.spec.ts` (existing `skirting/oak` and `matchFloor` survive),
+  `mergeProposal.test.ts`, `aiReview.test.ts`. Never auto-change existing items (owner decision).
+- Export: SVG floor plan/DXF/PDF show wall geometry only; skirting has no plan symbol. Do not claim export parity.
 
 ## 10. Pricing and BOM (metres)
 
-- **Take-off** `skirtingLength(room, scene)` (pure, scene-engine, shared by cost sheet and server): per enabled wall the sum of visible run lengths
-  after door/run cuts, plus mitre allowances; per structure face the same; grouped by style (profile × material × height). Returned as
-  `{ metres, pieces2_4 }` per group (2.4 m standard bar, waste via CV2-18's `wastePct` source or 10 % default; mitre waste = 1 × height per cut).
-- v1 is **quantity only, no price line**: skirting stays out of `summarizeCost`, `itemCount`, inquiry snapshots and placement quotas. The cost
-  sheet shows "Skirting: 18.4 m (≈ 8 bars)" and "Skirting is not priced" (TR/EN), so nothing reads as free. When the material is a surface product,
-  its m² price is for the wall/floor and is **not** applied to skirting.
-- Later (needs 5.2): priced by metre/bar from a `SKIRTING` surface product; line `skirting:<wallStyle>` with unit M, qty = billed metres, vendor
-  from the product, waste rule per CV2-18. Owner decision before any price shows (Q3).
+- **Take-off** `skirtingLength(room, scene, runSpans = [])` (pure, scene-engine, shared by cost sheet and server; own step, §12): per enabled wall the visible run
+  lengths after door cuts (and run cuts when given), plus mitre allowances; per structure face likewise; grouped by style (profile × material × height) →
+  `{ metres, bars2_4 }` (2.4 m bar, waste per CV2-18 `wastePct` or 10 %, mitre waste = 1 × height per cut). It needs no catalogue.
+- v1 is **quantity only, no price line**: out of `summarizeCost`, `itemCount`, inquiry snapshots and quotas. The cost sheet shows "Skirting: 18.4 m (≈ 8 bars)" and
+  "Skirting is not priced" (TR/EN). A surface product's m² price is for its wall/floor and is **not** applied to skirting.
+- Later (needs §5.2 and Q3): priced by metre/bar from a `SKIRTING` surface product, unit M, vendor from the product, waste per CV2-18.
 
 ## 11. Tests
 
-Engine (`packages/scene-engine`): 1 legacy byte-identical (no baseboard / flat coloured / missing thickness; structure boards unchanged), 2 flat-room
-new path with default style equals legacy bounding box and total length, 3 each profile at min/default/max h and t (no inverted/zero-area triangles,
-radii clamp), 4 mitre: rectangle, L, diagonal, acute, obtuse, reflex, short edge, different-style neighbours, off neighbour (caps, no filler),
-5 door cuts: mid-wall, flush-corner, adjacent/overlapping, open passage, raised window, door on a platform, run cut (BASE yes, WALL no, spans from the
-run helper), 6 floor profile: platform against a wall (FLAT 0, STEP, FLAT e, STEP, FLAT 0 at exact offsets, vertical returns), platform over a corner (no
-post), UNKNOWN span, structure on platform, 7 `resolveSkirtingWalls` (inherit, snapshot, orphan, duplicate, `enabled:false`), 8 BOM lengths on a known room
-with doors and a run, 9 determinism (same input → identical buffers).
-Schema/API (`scene-schema`, `apps/api`): old payload fixtures parse identical; unknown profile rejected; duplicate `wallIndex` rejected; capability matrix (old
-client strips → 409 `SCENE_CAPABILITY_REQUIRED` with `missing:['skirting-v1']`; removal-only allowed; flag off), no write on refusal; HTTP owner isolation;
-`SCENE_FEATURE_CHECKS` keys test.
-Web: store (preset set, per-wall off/override/reset, one history entry per drag, no-op = none, undo/redo/duplicate/save-reload), UI (target labelling, orphan
-notice, TR/EN, ≥ 44 px), AI merge keeps new fields, `RoomShell` fade per wall with equal styles, disposal plateau after 50 switches.
-E2E (isolated catalogue ports, extend `apps/web/e2e/baseboard.spec.ts`): create → pick profile+material → per-wall off → reload → persisted; old-client header → 409.
-Visual: real WebGL images for each profile, door cut, mitre, platform step, with a negative control that fails when the new path is disabled.
-Device: Android WebView + iOS WKWebView budgets (§7). Typecheck, lint, OpenAPI regenerate only for the additive change.
+Engine: 1 **legacy byte-identical for designs without raised areas** (no baseboard / flat coloured / missing thickness; structure boards unchanged) and a separate
+golden set for raised-area designs (new, expected change); 2 flat-room new path with default style equals legacy bbox and total length; 3 each profile at min/default/max
+h and t (no inverted/zero-area triangles, radii clamp); 4 mitre: rectangle, L, diagonal, acute, obtuse, reflex, short edge, different-style neighbours, off neighbour (caps, no
+filler); 5 door cuts: mid-wall, flush-corner, overlapping, open passage, raised window, door on a platform; 6 floor profile: platform against a wall (FLAT 0, STEP, FLAT e, STEP,
+FLAT 0 at exact offsets, vertical returns), platform over a corner (no post), UNKNOWN, structure on a platform, **out-of-range wall index does not throw**; 7 `resolveSkirtingWalls`
+(inherit, snapshot, `enabled:false`, `at` match, index shifted by insert/delete, orphan, two matches, duplicate); 8 remap in `relevelForRoom`: rectangle resize, vertex move,
+add/remove vertex, undo/redo entries follow; 9 take-off lengths on a known room with doors (and with `runSpans`); 10 determinism.
+Schema/API: old fixtures parse identical; unknown profile and >256 overrides rejected; capability matrix (old client strips → 409 `SCENE_CAPABILITY_REQUIRED`
+`missing:['skirting-v1']`; removal-only allowed; flag off; `requiredSceneCapabilities` with `baseboard` in the Pick); no write on refusal; owner isolation.
+AI: compose/merge/review keep a skirting-v1 baseboard and `skirting/*` key untouched (§9).
+Web: store (preset set, per-wall off/override/reset, one history entry per drag, no-op none, undo/redo/duplicate/save-reload), UI (labelling, orphan notice, TR/EN, ≥ 44 px),
+shared product texture `repeat/offset` untouched (§4.3), **fade fixture: exactly one neighbouring wall faded → no gap/z-fight (§6.2)**, per-wall fade with equal styles, disposal plateau.
+E2E (isolated ports, extend `apps/web/e2e/baseboard.spec.ts`): profile + material + per-wall off → reload → persisted; old-client header → 409.
+Visual: real WebGL images per profile, door cut, mitre, platform step, with a negative control. Device: Android WebView + iOS WKWebView budgets (§7).
 
 ## 12. Step split and acceptance
 
 | Step | Scope | Acceptance |
 | --- | --- | --- |
-| 25a schema + capability + resolver | `BaseboardSchema` new fields, superRefine, `skirting-v1` in `capabilities.ts`/`SCENE_FEATURE_CHECKS`/flag, `resolveSkirtingWalls`, WARNING codes, web header declaration; room-edit remap parity with `walls[]` (verify) | Old fixtures parse identical; capability matrix green; no UI authoring; no DB migration |
-| 25b geometry | `skirting/` profiles, mitres, cuts incl. run span, texture sampling rule, built-in finishes (CC0 provenance), `RoomShell` new path behind `isLegacyBaseboard` | Legacy byte-identical; geometry tests 3–5; render fixtures; budgets §7 on emulator (device later) |
-| 25c floor profile | consume `wallFloorProfile`/`structureFaceFloorProfile`: FLAT y, STEP returns, UNKNOWN, `y(s)` cut rule, corner rule; also applies to the legacy path only when raised areas exist (LV-FP byte-identical regression holds for none) | LV-FP §4 tests on the skirting side; platform fixtures |
-| 25d editor UX + BOM | `BaseboardSection` extensions, store actions, product picker reuse, orphan notice, i18n, take-off + cost-sheet quantity line | Store/UI/e2e tests; one-entry drag undo; reload persistence |
-| 25e release | flag on in test env, Android+iOS device budgets, independent web/mobile review, doc + ClickUp note | p95 ≤ 10 %; owner manual test list |
-Order 25a → 25b → (25c, 25d in parallel after 25b) → 25e. Each part is its own spec/implementation/review/validation record. Rollout closed until
-API guard, header, renderer and UI agree: 25a on `main` before any client can write new fields.
+| 25a schema, capability, remap, AI guard | `BaseboardSchema` fields + superRefine; `skirting-v1` (all 5 mechanical items, §9); `resolveSkirtingWalls`; `relevelForRoom` remap (§3.1) incl. undo/redo entries; AI guard + vocabulary contract; WARNING codes; web header | Old fixtures identical; capability matrix; remap tests; AI tests; no UI authoring, flag off; no DB migration |
+| 25b1 geometry (flat, chamfered, bullnose) | `skirting/` profiles, mitres, door cuts, `RoomShell` new path behind `isLegacyBaseboard`, **colour only** (no textures), `y=0` flat floors | Legacy golden unchanged; tests 2-5; fade fixture; budgets on emulator |
+| take-off (small engine step, after 25b1) | `skirtingLength` (§10), no UI | test 9; no catalogue dependency |
+| 25b2 materials | built-in finishes, strip UV baking (§4.3), surface products, `matchFloor` + non-wood fallback, texture/memory budgets, **provenance record** `docs/tasks/catalog/assets/skirting-provenance.md` (exit criterion) | shared-texture-untouched test; ≤ 4 MiB; CC0 record |
+| 25b3 run cut (optional) | `runSpans` input, plinth-only, caller computes spans; wires the take-off | take-off with `runSpans`; geometry default unchanged |
+| 25b4 ogee (**only after owner yes, Q1**) | additive profile id + capability propagation | tests 3-4 for the new id |
+| 25c floor profile (parallel with 25d after 25b1) | consume `wallFloorProfile`/`structureFaceFloorProfile` with index guard; STEP returns; `y(s)` cut rule; **visible change for raised-area designs (Q9)** | raised-area goldens; LV-FP §4 tests |
+| 25d editor UX + cost-sheet line (parallel with 25c) | `BaseboardSection`, store actions, product picker, orphan notice, i18n, cost-sheet quantity line; **slot agreed with the editor window before start** | store/UI/e2e; one-entry drag undo |
+| 25e release | flag on in test env, Android+iOS device budgets (owner devices, scheduled), independent web/mobile review | p95 ≤ 10 %; owner manual list |
+Order: 25a → 25b1 → {take-off, 25b2, 25c, 25d} (25b2 before 25d's material chips) → 25b3 → 25e; 25b4 anytime after the Q1 yes and `skirting-v1` is live. Each part has its
+own spec/review/validation record. Rollout closed until API guard, header, renderer and UI agree; 25a on `main` before any client writes new fields.
 
 ## 13. Differences from CV2-10 (to avoid two competing specs)
 | Topic | CV2-10 | CV2-25 | Why |
 | --- | --- | --- | --- |
+| Profiles | flat, chamfered, rounded (owner 10-28: "classic later") | same three (bullnose = rounded); **ogee is NOT in v1**: it would reverse the owner's 10-28 answer, so it needs a fresh yes (Q1) | owner decision respected; ogee a late additive id |
 | Preset storage | `preset` enum (7) | no enum; bundles are UI sugar over fields | vendor products later, no naming lock-in |
-| Profiles | flat, chamfered, rounded | flat, chamfered, **bullnose** (= rounded, same id family), **ogee** | task text asks classic; ogee = the classic; owner 10-28 answer was triple first |
-| Per-wall identity | `wallRef` oriented coordinates | `wallIndex` (like walls/openings/rails) | one identity scheme; complexity not justified |
-| Old-client guard | DTO flag `skirtingPresetV1` | `skirting-v1` in `X-Scene-Capabilities` | mechanism now exists on main |
-| Floor shape | boundary walls at y=0 only | consumes LV-FP (FLAT/STEP/UNKNOWN) | LV-FP is on main |
-| Material | built-in generated only | also surface products and `matchFloor` | CV2-03r/16b1 surface products exist |
+| Per-wall identity | `wallRef` oriented start+end | `wallIndex` + `at` (start point) + remap in `relevelForRoom` | same drift protection with a cheaper key; end point is implied by the next vertex; CV2-10's multi-match rule kept (two matches = orphan) |
+| Override field / cap | `wallOverrides`, 256 | `wallOverrides`, 256, behaviour beyond cap stated | name kept to avoid `scene.walls` confusion |
+| Old-client guard | DTO flag `skirtingPresetV1` | `skirting-v1` in `X-Scene-Capabilities` | mechanism now on main |
+| Floor shape | boundary walls at y=0 only | consumes LV-FP | LV-FP on main; **changes legacy render for raised-area designs** (§6.5) |
+| Material | built-in generated only | + surface products and `matchFloor` (non-wood fallback kept from CV2-10 Q2) | surface products exist |
 | Cost | exclusion note only | metres take-off + note, price later | BOM requested |
-| Runs | not covered | cut behind BASE runs | plinth is the skirting |
-| Structures | same flat strip | default style, floor profile aware | 53-B boards exist |
+| Runs / structures | not covered | optional plinth-only run cut; structures default style | plinth is the skirting; 53-B boards exist |
 
 ## 14. Dependencies on other windows
-- **Editor window:** `StyleSheets.tsx`, `editor.store.ts`, `RoomShell.tsx`, `EditorPage.tsx` are shared files with active work (autosave, mobile UX).
-  25d needs a slot and a merge order; the wall-pick/target switch and the "labelled Skirting" pattern should be agreed with them. i18n keys
-  `editor.baseboard*` live in the shared locale files.
-- **Roomplan / kot-plan LV window:** owns `floorProfile.ts`, `stepEdges`, raised areas (LV-4m `split`), stairs (P3-6) and the future SLOPE/STAIR
-  sources. 25c needs: (1) their confirmation that the FLAT/STEP/UNKNOWN contract is stable and `y(s)` semantics (sill measured from base floor 0) are final;
-  (2) a notice when SLOPE/STAIR sources land so the raked/stepped span is added (not blocking); (3) room-edit wall remap rules for `baseboard.walls`
-  next to `scene.walls`.
-- **Scan / M8-09 window:** may write `baseboard` and per-wall `enabled` from a scan (colour + "skirting present"); keep schema in §3 as the contract.
-- **CV3 / kitchen runs:** a stable exported run footprint span helper (§6.4) and the run plinth height.
-- **Catalogue (this window):** later `SKIRTING` surface target and per-metre price unit (§5.2), `structure.skirting` taxonomy use.
-- **M9 / detector:** tell the M9 owner only if a skirting product class ever ships (none now).
+- **Editor window:** `StyleSheets.tsx`, `editor.store.ts` (the `relevelForRoom` remap in 25a touches it too), `RoomShell.tsx`, locales are shared and busy; **confirm the 25a remap and 25d slot
+  before approval**. Wall-target switch pattern agreed with them.
+- **Roomplan / LV window:** owns `floorProfile.ts`, raised areas, stairs (P3-6): confirm the FLAT/STEP/UNKNOWN contract and `y(s)` semantics are final; notify when SLOPE/STAIR sources land.
+  Separate ClickUp item (not this task): `scene.walls[]` has no remap on vertex insert/delete.
+- **Scan / M8-09 window:** if it writes per-wall `enabled`/`wallOverrides` its save must send `skirting-v1` (§9 item 5); until then `{key,height}` only.
+- **CV3 / kitchen runs:** caller of 25b3 supplies `runSpans`; needs the run span helper (web `runs.ts:315`).
+- **Catalogue (this window):** later `SKIRTING` target and per-metre unit (§5.2). **M9:** nothing unless a skirting product class ships.
 
 ## 15. Risks
-1. **Mitre maths on general polygons** (acute/diagonal/reflex): spikes, inverted triangles. Mitigation: bounded reach, bevel fallback, fixture suite, flat caps for exotic cases.
-2. **Old clients stripping fields** (cached WebView bundle): the capability guard is the only protection; ship 25a first and keep the flag off until
-   the minimum client version is known. Cost: some users see 409 "reload".
-3. **Texture on a thin strip** may look wrong for patterned products; fallback to mean/paint colour keeps it safe but plain.
-4. **Perf on low-end phones** (draw calls + shadow): budgets in §7, device-measured gate.
-5. **`wallIndex` drift** on polygon edits if `walls[]` itself has none: orphan retention + WARNING, never silent reassignment.
-6. **Visual conflict with cabinets** (loose carcass vs 15 mm board) remains; cheap, unchanged from today.
-7. **Door casing**: board ends at the rough opening; slightly wrong vs a real jamb. Visual only.
-8. **Scope creep** to LED/recessed profiles; keep behind separate specs.
-9. Editor shared files: merge conflicts with other windows (§14).
+1. **Mitre maths on general polygons:** bounded reach, bevel fallback, fixture suite.
+2. **Old clients stripping fields:** the capability guard is the only protection; 25a first, flag off until the minimum client is known; some users see 409 "reload".
+3. **Texture on a thin strip:** baked UVs (§4.3); patterned products fall back to mean colour.
+4. **Perf on low-end phones:** budgets §7, device gate in 25e (needs the owner's devices).
+5. **Wall identity drift:** `wallIndex`+`at`+remap (§3.1); redraw with equal vertex count follows the index (accepted); `scene.walls[]` remains unprotected (separate item).
+6. **Loose carcass vs 15 mm board** unchanged from today. 7. **Door casing:** board ends at the rough opening (Q5). 8. **Scope creep** to LED/recessed.
+9. **Visible legacy change** for raised-area designs (Q9). 10. Shared editor files: merge conflicts (§14).
 
-## 16. Owner questions (Turkish, short, with recommendation)
-1. Profil seti: düz, pahlı, **bullnose (yuvarlak)**, **ogee (klasik)** ile başlayalım mı, yoksa 10-28 kararındaki üçlü (düz/pahlı/yuvarlak) yeterli, klasik sonra mı? Öneri: dörtlü, klasik en son adımda.
-2. Malzeme olarak mevcut yüzey ürünleri (boya, parke, karo) ve "zemin ile aynı" seçilebilsin mi? Öneri: evet, ayrı süpürgelik ürünü olmadan.
-3. Satıcılar metre fiyatıyla süpürgelik ürünü satacak mı (ayrı `SKIRTING` hedefi, metre fiyat birimi)? Öneri: bu görevin dışında, sonraki iş; şimdilik sadece metraj, fiyat yok.
-4. LED kanallı alüminyum ve gömme/gölge boşluklu süpürgelik bu görevden çıkarılsın mı? Öneri: evet, ayrı spec (ışık + duvar katmanı gerektirir).
-5. Kapı söve/pervaz genişliği (7–9 cm) için kapı ürünlerine ölçü eklenip süpürgelik pervazda mı bitsin, yoksa açıklık kenarında mı? Öneri: şimdilik açıklık kenarı.
-6. Mutfak tezgâh altı (baza) arkasında süpürgelik otomatik kesilsin mi? Öneri: evet (gerçekte baza süpürgelik görevi görür).
-7. Yapı yüzleri (kolon, ara duvar) oda varsayılanıyla mı gitsin, kendi ayarı olsun mu? Öneri: oda varsayılanı.
-8. Eski istemcilerde kaydetme 409 "yeniden yükle" ile engellensin mi (diğer yetenekler gibi)? Öneri: evet.
+## 16. Owner questions (Turkish)
+Karar gerekenler (sahip):
+1. **Ogee/klasik profil.** 28 Ekim kararınız "önce düz, pahlı, yuvarlak; klasik sonra" idi. Klasik (ogee) profili şimdi eklememi istiyor musunuz? Öneri: hayır; ilk sürüm üçlü, klasik sizin yeni onayınızla en son ek adım olsun.
+3. **Satıcı metre fiyatlı süpürgelik ürünü** (ayrı `SKIRTING` hedefi, metre birimi) açılsın mı? Öneri: bu görevin dışında, sonraki iş; şimdilik sadece metraj, fiyat yok.
+5. **Kapı söve/pervaz genişliği** (7-9 cm): kapı ürünlerine ölçü eklenip süpürgelik pervazda mı bitsin? Öneri: şimdilik açıklık kenarında bitsin; kapı verisi değişmesin.
+9. **Görünür değişiklik:** Yükseltilmiş zemini (podyum) olan mevcut tasarımlarda süpürgelik artık zemin seviyesini izleyecek (bugün y=0'da basamağın içinden geçiyor). Hata düzeltmesi, kayıtlı veri değişmez. Kabul mü? Öneri: evet.
+Öneriyle ilerlenenler (itiraz yoksa): 2. Mevcut yüzey ürünleri (boya/parke/karo) ve "zemin ile aynı" malzeme olabilir, ahşap dışı zeminde düz renk. 4. LED kanallı ve gömme/gölge boşluklu süpürgelik ayrı spec. 6. Baza arkası kesim isteğe bağlı adım (25b3), görsel değil metraj için. 7. Kolon/ara duvar yüzleri oda varsayılanını kullanır. 8. Eski istemcide kaydetme 409 "yeniden yükle" ile engellenir (diğer yetenekler gibi).
 
 ## 17. Review log
 | Rev | Date | Change |
 | --- | --- | --- |
-| 1 | 2026-11-12 | First spec on 82253d27, written by the interior-architect agent for the catalogue window; architect sub-agent review pending. |
+| 1 | 2026-11-12 | First spec (commit 275df876). |
+| 2 | 2026-11-12 | Architect review applied ([review](CV2-25-architect-review.md), REVISE): (1) wall identity `wallIndex`+`at`+`relevelForRoom` remap and edit-path table (§3.1); (2) strip UV baked, shared texture untouched (§4.3); (3) AI guard + vocabulary contract (§9); (4) run cut optional, `runSpans`, plinth-only (§6.4); (5) byte-identical scoped, raised-area change flagged (§6.5, Q9); (6) ogee gated on Q1, §13 fixed; (7) `wallOverrides`, cap 256 (§3); (8) fade fixture (§6.2, §11); mechanical capability steps (§9), matchFloor non-wood fallback (§4.1), `wallFloorProfile` guard (§6.5), step re-split (§12). |
