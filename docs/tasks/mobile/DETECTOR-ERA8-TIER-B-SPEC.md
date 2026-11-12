@@ -132,3 +132,16 @@ glass partition, banquette, high-bay light. Small numbers: V3Det adds about hund
 no per-image licence. Looking up the licence needs the Flickr API (`flickr.photos.getInfo`), which needs a Flickr API
 key. The owner would have to register the key; it must never be pasted in chat or committed (key file under
 `~/.config/renoda/` on the GPU box like the fal key). Until then V3Det images are unusable for training.
+
+## 11. Trial start (2026-11-12): licence-clean public boxes for the three pilot classes
+
+Open Images V7 train+validation: every one of these images carries CC BY 2.0 (checked per image in the
+`oi-*-images.csv` License column), so the counts need no further filter. Boxes / images:
+`coffee_machine` Coffeemaker 344 / 253; `cardio_machine` Treadmill 256 / 114 plus Stationary bicycle 348 / 114;
+`strength_machine` Training bench 196 / 101 plus Dumbbell 426 / 113 (dumbbells are not machines; decide the
+mapping in the review rules). LVIS adds coffee_maker 271 (only the CC BY / CC BY-SA images).
+
+Flickr API (for V3Det and any other Flickr-sourced list): a standard key is for non-commercial projects;
+"commercial use of the API is allowed only with prior permission" (Flickr staff approval). Our use is a
+licence lookup for training data of a commercial product, so a standard key may not cover it; ask Flickr before using one.
+Key file convention if approved: `~/.config/renoda/flickr.env` with `FLICKR_API_KEY=...` (mode 600), like `fal.env`.
