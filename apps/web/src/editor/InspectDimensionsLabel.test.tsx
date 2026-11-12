@@ -30,7 +30,7 @@ describe('InspectDimensionsLabel', () => {
     const root = createRoot(host);
     act(() => root.render(<InspectDimensionsLabel />));
     expect(host.textContent).toBe('');
-    act(() => useEditorStore.setState({ selectedId: 'i', inspect: { itemId: 'i', compositionId: null, returnMode: 'ORBIT', returnPose: null, switched: true, retargetedFrom: null } }));
+    act(() => useEditorStore.setState({ selectedId: 'i', inspect: { itemId: 'i', kind: 'item' as const, compositionId: null, returnMode: 'ORBIT', returnPose: null, switched: true, retargetedFrom: null } }));
     expect(host.textContent).toBe('60 × 50 × 90 cm');
     act(() => root.unmount());
   });
@@ -56,7 +56,7 @@ describe('InspectDimensionsLabel', () => {
     const host = document.createElement('div');
     const root = createRoot(host);
     act(() => root.render(<InspectDimensionsLabel />));
-    act(() => useEditorStore.setState({ selectedId: 'm0', selectedCompositionId: stored.comp.id, inspect: { itemId: 'm0', compositionId: stored.comp.id, returnMode: 'ORBIT', returnPose: null, switched: true, retargetedFrom: null } }));
+    act(() => useEditorStore.setState({ selectedId: 'm0', selectedCompositionId: stored.comp.id, inspect: { itemId: 'm0', kind: 'composition' as const, compositionId: stored.comp.id, returnMode: 'ORBIT', returnPose: null, switched: true, retargetedFrom: null } }));
     expect(host.textContent).toBe(`${expected} cm`);
     act(() => root.unmount());
   });

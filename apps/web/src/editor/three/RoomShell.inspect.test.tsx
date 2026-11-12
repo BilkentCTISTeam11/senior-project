@@ -64,7 +64,7 @@ const lamp = item('lamp', 'lamp', 'CEILING', 2, 2.5, 1.5);
 const scene = { ...emptyScene('r'), items: [floor, shelf, lamp] };
 const products = { chair: product('chair', 'FLOOR'), shelf: product('shelf', 'WALL'), lamp: product('lamp', 'CEILING') };
 const inspectOf = (id: string | null) =>
-  id ? { itemId: id, compositionId: null, returnMode: 'DOLLHOUSE' as const, returnPose: null, switched: true, retargetedFrom: null } : null;
+  id ? { itemId: id, kind: 'item' as const, compositionId: null, returnMode: 'DOLLHOUSE' as const, returnPose: null, switched: true, retargetedFrom: null } : null;
 
 /** (Re)renders the mounted shell for `inspectedId`, so its frame callbacks read the new state. */
 function render(inspectedId: string | null) {

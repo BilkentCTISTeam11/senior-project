@@ -42,7 +42,7 @@ beforeEach(() => {
   useEditorStore.setState({
     room, scene: { ...emptyScene('r'), items: [chair('target', 3, 3), chair('near', 3, 4.6), chair('far', 3, 1.4)] }, products: { p: product },
     selectedId: 'target', cameraMode: 'ORBIT',
-    inspect: { itemId: 'target', compositionId: null, returnMode: 'DOLLHOUSE', returnPose: null, switched: true, retargetedFrom: null },
+    inspect: { itemId: 'target', kind: 'item' as const, compositionId: null, returnMode: 'DOLLHOUSE', returnPose: null, switched: true, retargetedFrom: null },
   });
   host = document.createElement('div');
   document.body.appendChild(host);
