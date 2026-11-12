@@ -397,6 +397,13 @@ describe('design sharing', () => {
       style: 'PANEL',
       color: 'oak',
     });
+    // P3-0 §5.2: the copy is a new one-room home of the recipient and the copied design belongs to it.
+    expect(newRoom.body.homeId).toEqual(expect.any(String));
+    expect(copied.body.homeId).toBe(newRoom.body.homeId);
+    const copiedSpace = await t.prisma.homeSpace.findUniqueOrThrow({ where: { roomId: accepted.body.roomId }, include: { home: true } });
+    expect(copiedSpace.homeId).toBe(newRoom.body.homeId);
+    expect(copiedSpace.id).toBe(newRoom.body.spaceId);
+    expect(copiedSpace.home.userId).not.toBe(ownerId);
     await t.http().get(`${path}/designs/${designId}`).set(bearer(b.accessToken)).expect(404);
     await t
       .http()

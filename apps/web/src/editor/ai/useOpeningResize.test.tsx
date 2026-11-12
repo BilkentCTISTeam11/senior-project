@@ -29,7 +29,7 @@ const resize = (): AiOpeningResize => proposalOf().openingResizes![0]!;
 const UPDATED_AT = '2026-10-30T10:00:00.000Z';
 const roomView = (document: RoomDocument, over: Partial<RoomView> = {}): RoomView => ({
   id: 'room-1', name: 'Salon', source: 'TEMPLATE', originClass: 'A', isTemplate: false, templateKey: null, area: 22.68,
-  ceilingHeight: document.ceilingHeight, document, designCount: 1, createdAt: UPDATED_AT, updatedAt: UPDATED_AT, ...over,
+  ceilingHeight: document.ceilingHeight, document, designCount: 1, homeId: null, spaceId: null, createdAt: UPDATED_AT, updatedAt: UPDATED_AT, ...over,
 });
 const resizedRoom = (r = resize()): RoomDocument => ({
   ...clone(fixture.room), openings: fixture.room.openings.map((o) => (o.id === r.openingId ? { ...o, ...r.to } : o)),

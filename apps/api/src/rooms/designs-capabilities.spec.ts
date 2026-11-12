@@ -154,7 +154,7 @@ const setup = (
   } as unknown as AppConfigService;
   const empty = new EmptyModularCatalogProvider();
   const modular = { forScene: vi.fn(async (...args: Parameters<EmptyModularCatalogProvider['forScene']>) => flags.catalog ?? empty.forScene(...args)) };
-  const service = new DesignsService(prisma as unknown as PrismaService, { assertUser } as unknown as EntitlementsService, config, modular);
+  const service = new DesignsService(prisma as unknown as PrismaService, { assertUser } as unknown as EntitlementsService, config, modular, {} as never);
   return { service, update, assertUser, modular, prisma };
 };
 const save = (service: DesignsService, scene: unknown, capabilities?: ReadonlySet<string>) =>

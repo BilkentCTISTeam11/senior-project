@@ -53,6 +53,67 @@ export const OpeningTypeSchema = z.enum(['DOOR', 'WINDOW', 'OPENING']);
 export type OpeningType = z.infer<typeof OpeningTypeSchema>;
 
 /**
+ * Finer opening kind (P3-2f). `type` stays the geometry / rendering class; `kind` refines it and must be
+ * allowed for that type. Absent means "not checked"; there is no UNKNOWN kind.
+ */
+export const OpeningKindSchema = z.enum([
+  'DOOR', 'SLIDING_DOOR', 'WINDOW', 'FIXED_GLAZING', 'FOLDING_GLAZING', 'PASSAGE',
+]);
+export type OpeningKind = z.infer<typeof OpeningKindSchema>;
+
+/** RoomPlan confidence levels stored on scanned openings. */
+export const OpeningCaptureConfidenceSchema = z.enum(['high', 'medium', 'low']);
+export type OpeningCaptureConfidence = z.infer<typeof OpeningCaptureConfidenceSchema>;
+
+const OPENING_KIND_TYPES: Readonly<Record<OpeningKind, readonly OpeningType[]>> = Object.freeze({
+  DOOR: ['DOOR'],
+  SLIDING_DOOR: ['DOOR'],
+  WINDOW: ['WINDOW'],
+  FIXED_GLAZING: ['WINDOW'],
+  FOLDING_GLAZING: ['DOOR', 'WINDOW'],
+  PASSAGE: ['OPENING'],
+});
+
+/** Capture registry key per kind; null where the registry has none yet (catalogue task decides). */
+export const OPENING_KIND_REGISTRY_KEY: Readonly<Record<OpeningKind, string | null>> = Object.freeze({
+  DOOR: 'openings.door',
+  SLIDING_DOOR: 'openings.sliding_door',
+  WINDOW: 'openings.window',
+  FIXED_GLAZING: null,
+  FOLDING_GLAZING: null,
+  PASSAGE: 'openings.opening',
+});
+
+/** True when `kind` may refine an opening of `type`. */
+export function kindAllowed(kind: OpeningKind, type: OpeningType): boolean {
+  return OPENING_KIND_TYPES[kind]?.includes(type) ?? false;
+}
+
+const DEFAULT_OPENING_KIND: Readonly<Record<OpeningType, OpeningKind>> = Object.freeze({
+  DOOR: 'DOOR',
+  WINDOW: 'WINDOW',
+  OPENING: 'PASSAGE',
+});
+
+/** The stored kind when it fits the type, else the type's default kind (lenient read). */
+export function effectiveOpeningKind(opening: { type: OpeningType; kind?: OpeningKind | null }): OpeningKind {
+  return opening.kind && kindAllowed(opening.kind, opening.type) ? opening.kind : DEFAULT_OPENING_KIND[opening.type];
+}
+
+/**
+ * "First DOOR = entrance" (P3-2f4): a DOOR may be the room's entrance unless its effective kind is folding glazing.
+ * A sliding door still is one. (Fixed glazing is never allowed on a DOOR, so it needs no branch.)
+ */
+export function isEntranceOpening(opening: { type: OpeningType; kind?: OpeningKind | null }): boolean {
+  return opening.type === 'DOOR' && effectiveOpeningKind(opening) !== 'FOLDING_GLAZING';
+}
+
+/** The index of the room's entrance: the first `isEntranceOpening`, else −1. */
+export function entranceOpeningIndex(openings: readonly { type: OpeningType; kind?: OpeningKind | null }[]): number {
+  return openings.findIndex(isEntranceOpening);
+}
+
+/**
  * Door swing, seen from inside the room looking at the wall.
  * Feeds the FR-DSN-26 door-swing block check. Windows/openings use NONE.
  */
@@ -91,6 +152,10 @@ export const RoomOpeningSchema = z.object({
   /** Distance from the wall's start vertex to the opening's left edge, metres. */
   offset: z.number().nonnegative(),
   swing: SwingDirectionSchema.default('NONE'),
+  /** Finer kind; must fit `type` on write (API), ignored at read time when it does not (`effectiveOpeningKind`). */
+  kind: OpeningKindSchema.optional(),
+  /** RoomPlan's confidence for a scanned opening; absent for drawn, added or merged ones. */
+  captureConfidence: OpeningCaptureConfidenceSchema.optional(),
 });
 export type RoomOpening = z.infer<typeof RoomOpeningSchema>;
 
@@ -129,20 +194,65 @@ export const CapturedObjectSchema = z.object({
 });
 export type CapturedObject = z.infer<typeof CapturedObjectSchema>;
 
-/** One axis-aligned raised floor rectangle. x/z are its minimum corner in room coordinates. */
-export const RaisedAreaSchema = z.object({
+/**
+ * Shared base of a raised-floor / dropped-ceiling area. x/z/width/depth are the minimum corner and
+ * size of the (bounding) rectangle in room coordinates. When `polygon` is set it is the true
+ * outline (room coordinates, CCW, simple), and the rectangle fields are its bounding rectangle.
+ * LV-5c: only dropped-ceiling areas may carry a polygon until LV-4 lands for raised areas.
+ */
+const AreaBaseSchema = z.object({
   id: z.string().min(1),
   x: z.number().finite(),
   z: z.number().finite(),
   width: z.number().finite().positive(),
   depth: z.number().finite().positive(),
   elevation: z.number().finite().positive(),
+  polygon: z.array(Vec2Schema).min(3).max(64).optional(),
+});
+
+/**
+ * LV-5c: a straight ceiling step. `a`/`b` are two points on the step line (room coordinates);
+ * `side` is the sign of cross(b - a, p - a) for points p in the lower region. The server derives
+ * the region polygon from the room outline and the line; client polygon values are not trusted.
+ */
+export const AreaSplitSchema = z.object({
+  a: Vec2Schema,
+  b: Vec2Schema,
+  side: z.union([z.literal(1), z.literal(-1)]),
+});
+export type AreaSplit = z.infer<typeof AreaSplitSchema>;
+/** The ceiling name for the shared split schema. */
+export const CeilingSplitSchema = AreaSplitSchema;
+export type CeilingSplit = z.infer<typeof CeilingSplitSchema>;
+
+/**
+ * One raised floor area: the minimum corner and size of a rectangle, or (LV-4m) a `split` region: the
+ * room cut along a straight line, the piece on `side` standing `elevation` above the base floor. With a
+ * `split` the server derives `polygon` and the bounding rectangle. A free `polygon` is not supported yet.
+ */
+export const RaisedAreaSchema = AreaBaseSchema.extend({
+  split: AreaSplitSchema.optional(),
 });
 export type RaisedArea = z.infer<typeof RaisedAreaSchema>;
 
-/** Same rectangle shape as `RaisedAreaSchema`, for a positioned dropped-ceiling area (task 15). */
-export const CeilingAreaSchema = RaisedAreaSchema;
-export type CeilingArea = RaisedArea;
+/**
+ * LV-5e: how a dropped ceiling meets the main ceiling. Absent means a vertical riser. The outline
+ * is where the ceiling starts to drop; the slope lies inside it, and `elevation` stays the largest drop.
+ * `CHAMFER`: an inclined face of horizontal width `run` (m) along every free edge, flat remainder at full drop.
+ * `FULL`: one plane from the free edge down to the farthest point (split areas and the frame only).
+ */
+export const CeilingTransitionSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('CHAMFER'), run: z.number().finite().positive() }),
+  z.object({ kind: z.literal('FULL') }),
+]);
+export type CeilingTransition = z.infer<typeof CeilingTransitionSchema>;
+
+/** A positioned dropped-ceiling area (task 15): a rectangle, a free `polygon`, or a `split` region. */
+export const CeilingAreaSchema = AreaBaseSchema.extend({
+  split: CeilingSplitSchema.optional(),
+  transition: CeilingTransitionSchema.optional(),
+});
+export type CeilingArea = z.infer<typeof CeilingAreaSchema>;
 
 /**
  * Whole-room "asma tavan"/tray-ceiling border (task 15 follow-up): a band of `width` metres drops
@@ -154,6 +264,7 @@ export type CeilingArea = RaisedArea;
 export const CeilingFrameSchema = z.object({
   width: z.number().finite().positive(),
   elevation: z.number().finite().positive(),
+  transition: CeilingTransitionSchema.optional(),
 });
 export type CeilingFrame = z.infer<typeof CeilingFrameSchema>;
 
@@ -180,6 +291,12 @@ export const RoomStructureSchema = z.object({
   width: z.number().finite().positive(),
   depth: z.number().finite().positive(),
   rotationY: z.number().finite().default(0),
+  /**
+   * P3-2g-i: a WALL only. Present = the wall hangs from the ceiling: it spans `ceilingHeight − drop` to
+   * `ceilingHeight` (metres down from the flat ceiling, like `CeilingArea.elevation`) instead of
+   * floor to ceiling. The range (0.10–0.90 m) and headroom rules are checked by `validateStructures`.
+   */
+  drop: z.number().finite().positive().optional(),
 });
 export type RoomStructure = z.infer<typeof RoomStructureSchema>;
 
@@ -201,6 +318,10 @@ export const StructureOpeningSchema = z.object({
   sillHeight: z.number().nonnegative().default(0),
   offset: z.number().nonnegative(),
   swing: SwingDirectionSchema.default('NONE'),
+  /** As on `RoomOpeningSchema` (P3-2g §3): must fit `type` on write, ignored at read time when it does not. */
+  kind: OpeningKindSchema.optional(),
+  /** As on `RoomOpeningSchema`: RoomPlan's confidence for a scanned interior-wall opening. */
+  captureConfidence: OpeningCaptureConfidenceSchema.optional(),
 });
 export type StructureOpening = z.infer<typeof StructureOpeningSchema>;
 
@@ -728,6 +849,8 @@ export * from './taxonomy';
 export * from './taxonomy/catalog';
 
 export * from './retypeCapturedObject';
+
+export * from './home';
 export * from './capabilities';
 export * from './paramSpec';
 export * from './configTemplates';

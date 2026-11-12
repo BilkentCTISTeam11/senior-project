@@ -782,6 +782,662 @@
         ],
         "type": "object"
       },
+      "CaptureConnectionKind": {
+        "enum": [
+          "DOOR",
+          "OPENING",
+          "STAIR"
+        ],
+        "type": "string"
+      },
+      "CaptureHomeRefResponse": {
+        "properties": {
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "CaptureHomeRoomDto": {
+        "properties": {
+          "captureKey": {
+            "description": "Client idempotency key of this room: a crypto-random UUID v4 made on the device. A replay of a saved key returns the original result and ignores the rest of the body.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "capturedObjects": {
+            "items": {
+              "$ref": "#/components/schemas/CapturedObjectInputDto"
+            },
+            "maxItems": 150,
+            "type": "array"
+          },
+          "ceilingAreas": {
+            "description": "At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops",
+            "items": {
+              "properties": {
+                "depth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "transition": {
+                  "anyOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "CHAMFER"
+                              ],
+                              "type": "string"
+                            },
+                            "run": {
+                              "minimum": 0,
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "run"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "FULL"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "width": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "z",
+                "width",
+                "depth",
+                "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "ceilingHeight": {
+            "maximum": 6,
+            "minimum": 2,
+            "type": "number"
+          },
+          "consent": {
+            "type": "boolean"
+          },
+          "consentVersion": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "elevation": {
+            "description": "Floor offset relative to the level, metres",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "floorPolygon": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "maxItems": 40,
+            "minItems": 3,
+            "type": "array"
+          },
+          "homeId": {
+            "description": "The home of the earlier rooms; absent for the first room (a new home is created)",
+            "type": "string"
+          },
+          "homeName": {
+            "description": "Name of a new home (first room only; ignored with homeId)",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SpaceKind"
+              }
+            ]
+          },
+          "levelElevation": {
+            "description": "Level floor elevation in the home frame, metres; an existing level within ±0.5 m is reused",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "levelName": {
+            "description": "Used only when the level is created",
+            "example": "Zemin kat",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "openings": {
+            "items": {
+              "$ref": "#/components/schemas/OpeningInputDto"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "placed": {
+            "default": true,
+            "description": "false: no placement yet; stored at the home origin on the level of levelElevation",
+            "type": "boolean"
+          },
+          "raisedAreas": {
+            "description": "At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)",
+            "items": {
+              "properties": {
+                "depth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "width": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "z",
+                "width",
+                "depth",
+                "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "roomType": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoomType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "structureOpenings": {
+            "description": "P3-2g: doors/windows/passages in the interior walls of `structures`. `structureId` names a capture-local structure id, remapped with the structures; an `id` is ignored (new ids are generated). `null` is rejected.",
+            "items": {
+              "$ref": "#/components/schemas/StructureOpeningInputDto"
+            },
+            "type": "array"
+          },
+          "structures": {
+            "description": "Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres",
+            "items": {
+              "properties": {
+                "depth": {
+                  "description": "metres; the thickness of an interior wall",
+                  "type": "number"
+                },
+                "drop": {
+                  "description": "P3-2g-i: WALL only. Present = the wall hangs from the ceiling: metres down from the flat ceilingHeight, 0.10–0.90, and the underside must keep the minimum headroom over any raised floor below it (else 400 STRUCTURE_DROP_*). A hanging wall takes no openings.",
+                  "maximum": 0.9,
+                  "minimum": 0.1,
+                  "type": "number"
+                },
+                "id": {
+                  "description": "On create, 1–64 characters of [A-Za-z0-9_-] (capture ids are always replaced by server ids). On update an id is kept only when it names a structure of this room; any other is replaced by a server id, and structureOpenings in the same request that name the sent id follow it (CV3-01a).",
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "COLUMN",
+                    "WALL"
+                  ],
+                  "type": "string"
+                },
+                "rotationY": {
+                  "default": 0,
+                  "type": "number"
+                },
+                "shape": {
+                  "default": "RECT",
+                  "enum": [
+                    "RECT",
+                    "ROUND"
+                  ],
+                  "type": "string"
+                },
+                "width": {
+                  "description": "metres; the length of an interior wall, the diameter of a round column",
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "x",
+                "z",
+                "width",
+                "depth"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "surfaceColors": {
+            "$ref": "#/components/schemas/SurfaceColorsInputDto"
+          },
+          "x": {
+            "description": "Room local frame (as submitted) → home frame; required unless placed is false",
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "z": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "ceilingHeight",
+          "floorPolygon",
+          "openings",
+          "capturedObjects",
+          "captureKey",
+          "levelElevation",
+          "levelName",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CaptureHomeRoomResponse": {
+        "properties": {
+          "home": {
+            "$ref": "#/components/schemas/CaptureHomeRefResponse"
+          },
+          "homeId": {
+            "type": "string"
+          },
+          "levelId": {
+            "type": "string"
+          },
+          "room": {
+            "$ref": "#/components/schemas/RoomResponse"
+          },
+          "spaceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "homeId",
+          "levelId",
+          "spaceId",
+          "room",
+          "home"
+        ],
+        "type": "object"
+      },
+      "CaptureLayoutConnectionDto": {
+        "properties": {
+          "a": {
+            "$ref": "#/components/schemas/CaptureLayoutSideDto"
+          },
+          "b": {
+            "$ref": "#/components/schemas/CaptureLayoutSideDto"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaptureConnectionKind"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "a",
+          "b"
+        ],
+        "type": "object"
+      },
+      "CaptureLayoutDto": {
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureLayoutConnectionDto"
+            },
+            "maxItems": 300,
+            "type": "array"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureLayoutLevelDto"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "spaces": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureLayoutSpaceDto"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "levels",
+          "spaces",
+          "connections"
+        ],
+        "type": "object"
+      },
+      "CaptureLayoutLevelDto": {
+        "properties": {
+          "elevation": {
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "name": {
+            "description": "Used only when the level is created; existing levels keep their name",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "elevation",
+          "name"
+        ],
+        "type": "object"
+      },
+      "CaptureLayoutResponse": {
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/HomeConnectionResponse"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "customName": {
+            "description": "The stored name; null = follows the primary room",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/HomeLevelResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Home name, or the primary room’s name when none was set",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "Entries not applied; the rest of the layout was",
+            "items": {
+              "$ref": "#/components/schemas/CaptureSkippedResponse"
+            },
+            "type": "array"
+          },
+          "spaces": {
+            "description": "Live spaces, lowest level first",
+            "items": {
+              "$ref": "#/components/schemas/HomeSpaceResponse"
+            },
+            "type": "array"
+          },
+          "updatedAt": {
+            "description": "Send as baseUpdatedAt to guard a write",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "customName",
+          "levels",
+          "spaces",
+          "connections",
+          "createdAt",
+          "updatedAt",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "CaptureLayoutSideDto": {
+        "properties": {
+          "captureKey": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "openingId": {
+            "description": "Opening id in that room (openings[] or structureOpenings[]); none for STAIR",
+            "type": "string"
+          }
+        },
+        "required": [
+          "captureKey"
+        ],
+        "type": "object"
+      },
+      "CaptureLayoutSpaceDto": {
+        "properties": {
+          "captureKey": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "elevation": {
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "levelElevation": {
+            "description": "Required unless placed is false; matched to a level within ±0.5 m",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "placed": {
+            "default": true,
+            "description": "false: keep the stored placement",
+            "type": "boolean"
+          },
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "x": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "z": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "captureKey"
+        ],
+        "type": "object"
+      },
       "CapturePositionDto": {
         "properties": {
           "x": {
@@ -842,7 +1498,7 @@
             "type": "array"
           },
           "ceilingAreas": {
-            "description": "At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops",
+            "description": "At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops",
             "items": {
               "properties": {
                 "depth": {
@@ -853,6 +1509,99 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "transition": {
+                  "anyOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "CHAMFER"
+                              ],
+                              "type": "string"
+                            },
+                            "run": {
+                              "minimum": 0,
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "run"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "FULL"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "width": {
                   "type": "number"
@@ -913,7 +1662,7 @@
             "type": "array"
           },
           "raisedAreas": {
-            "description": "At most one axis-aligned raised floor rectangle, in metres",
+            "description": "At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)",
             "items": {
               "properties": {
                 "depth": {
@@ -924,6 +1673,55 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "width": {
                   "type": "number"
@@ -947,12 +1745,25 @@
             },
             "type": "array"
           },
+          "structureOpenings": {
+            "description": "P3-2g: doors/windows/passages in the interior walls of `structures`. `structureId` names a capture-local structure id, remapped with the structures; an `id` is ignored (new ids are generated). `null` is rejected.",
+            "items": {
+              "$ref": "#/components/schemas/StructureOpeningInputDto"
+            },
+            "type": "array"
+          },
           "structures": {
             "description": "Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres",
             "items": {
               "properties": {
                 "depth": {
                   "description": "metres; the thickness of an interior wall",
+                  "type": "number"
+                },
+                "drop": {
+                  "description": "P3-2g-i: WALL only. Present = the wall hangs from the ceiling: metres down from the flat ceilingHeight, 0.10–0.90, and the underside must keep the minimum headroom over any raised floor below it (else 400 STRUCTURE_DROP_*). A hanging wall takes no openings.",
+                  "maximum": 0.9,
+                  "minimum": 0.1,
                   "type": "number"
                 },
                 "id": {
@@ -1011,6 +1822,54 @@
           "floorPolygon",
           "openings",
           "capturedObjects"
+        ],
+        "type": "object"
+      },
+      "CaptureSkippedCode": {
+        "description": "Clients must tolerate codes added later (log and ignore)",
+        "enum": [
+          "OPENING_IN_USE",
+          "OPENING_UNKNOWN",
+          "USER_EDITED",
+          "STAIR_FLOOR_HEIGHT"
+        ],
+        "type": "string"
+      },
+      "CaptureSkippedKind": {
+        "description": "Clients must tolerate kinds added later",
+        "enum": [
+          "connection",
+          "space"
+        ],
+        "type": "string"
+      },
+      "CaptureSkippedResponse": {
+        "properties": {
+          "code": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaptureSkippedCode"
+              }
+            ],
+            "description": "Clients must tolerate codes added later (log and ignore)"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaptureSkippedKind"
+              }
+            ],
+            "description": "Clients must tolerate kinds added later"
+          },
+          "ref": {
+            "description": "space: its captureKey; connection: \"connections[<index in the body>]\"",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "ref",
+          "code"
         ],
         "type": "object"
       },
@@ -1082,6 +1941,22 @@
           "height",
           "position",
           "rotationY",
+          "visible"
+        ],
+        "type": "object"
+      },
+      "CapturedObjectVisibilityDto": {
+        "properties": {
+          "id": {
+            "description": "id of a captured object of the room",
+            "type": "string"
+          },
+          "visible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
           "visible"
         ],
         "type": "object"
@@ -1926,6 +2801,24 @@
         ],
         "type": "object"
       },
+      "ConnectionKind": {
+        "enum": [
+          "DOOR",
+          "OPENING",
+          "STAIR",
+          "RAMP",
+          "LIFT"
+        ],
+        "type": "string"
+      },
+      "ConnectionSource": {
+        "description": "CAPTURE rows are managed by PUT capture-layout; USER rows are never touched by it",
+        "enum": [
+          "USER",
+          "CAPTURE"
+        ],
+        "type": "string"
+      },
       "ConsentRequirementsResponse": {
         "properties": {
           "CAPTURE": {
@@ -2220,6 +3113,58 @@
         ],
         "type": "object"
       },
+      "CreateConnectionDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionKind"
+              }
+            ]
+          },
+          "openingAId": {
+            "description": "Opening id in room A: openings[] or structureOpenings[]",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "openingBId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "Kind-specific: STAIR takes StairParams (scene-schema, P3-6; version 1, 2 or 3, v2 adds landing/well/railings per P3-6e, v3 is only for the radial types SPIRAL and HELICAL and needs `radial` (P3-6f); invalid → 422 STAIR_PARAMS with the field path), every other kind none. Serialised size over 4096 bytes → 400 CONNECTION_INVALID (largest valid STRAIGHT stair: 40 steps with full-precision floats plus full railings, measured 3642 bytes; a U stair with every L/U field is under 1 kB). STAIR takes no openingAId/openingBId (400); the spaces are stored lower → A / upper → B by floor height. P3-6k: the lower space must be a STAIR_HALL or hold a captured stair (422 STAIR_ROOM_NOT_ELIGIBLE, details.spaceId); a stair whose footprint overlaps another STAIR of the home → 409 STAIR_OVERLAP (details.otherId)",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "spaceAId": {
+            "type": "string"
+          },
+          "spaceBId": {
+            "description": "null = to outside (entrance)",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "spaceAId"
+        ],
+        "type": "object"
+      },
       "CreateDesignDto": {
         "properties": {
           "name": {
@@ -2257,6 +3202,32 @@
         },
         "required": [
           "templateKey"
+        ],
+        "type": "object"
+      },
+      "CreateLevelDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "elevation": {
+            "description": "Floor elevation in the home frame, metres",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "name": {
+            "example": "1. kat",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "elevation"
         ],
         "type": "object"
       },
@@ -2381,7 +3352,7 @@
       "CreatePolygonRoomDto": {
         "properties": {
           "ceilingAreas": {
-            "description": "At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops",
+            "description": "At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops",
             "items": {
               "properties": {
                 "depth": {
@@ -2392,6 +3363,99 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "transition": {
+                  "anyOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "CHAMFER"
+                              ],
+                              "type": "string"
+                            },
+                            "run": {
+                              "minimum": 0,
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "run"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "FULL"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "width": {
                   "type": "number"
@@ -2420,6 +3484,50 @@
             "properties": {
               "elevation": {
                 "type": "number"
+              },
+              "transition": {
+                "anyOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "CHAMFER"
+                            ],
+                            "type": "string"
+                          },
+                          "run": {
+                            "minimum": 0,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "run"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "FULL"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "width": {
                 "type": "number"
@@ -2479,7 +3587,7 @@
             "type": "string"
           },
           "raisedAreas": {
-            "description": "At most one axis-aligned raised floor rectangle, in metres",
+            "description": "At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)",
             "items": {
               "properties": {
                 "depth": {
@@ -2490,6 +3598,55 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "width": {
                   "type": "number"
@@ -2519,6 +3676,12 @@
               "properties": {
                 "depth": {
                   "description": "metres; the thickness of an interior wall",
+                  "type": "number"
+                },
+                "drop": {
+                  "description": "P3-2g-i: WALL only. Present = the wall hangs from the ceiling: metres down from the flat ceilingHeight, 0.10–0.90, and the underside must keep the minimum headroom over any raised floor below it (else 400 STRUCTURE_DROP_*). A hanging wall takes no openings.",
+                  "maximum": 0.9,
+                  "minimum": 0.1,
                   "type": "number"
                 },
                 "id": {
@@ -2610,6 +3773,17 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "curtain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurtainSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-21: the curtain type of a perde listing; null removes it. Only for OBJECT listings in the perde category (400 CURTAIN_TYPE_INVALID otherwise); required at activation (CURTAIN_TYPE_REQUIRED)."
           },
           "depth": {
             "description": "metres",
@@ -2737,7 +3911,7 @@
       "CreateRectRoomDto": {
         "properties": {
           "ceilingAreas": {
-            "description": "At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops",
+            "description": "At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops",
             "items": {
               "properties": {
                 "depth": {
@@ -2748,6 +3922,99 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "transition": {
+                  "anyOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "CHAMFER"
+                              ],
+                              "type": "string"
+                            },
+                            "run": {
+                              "minimum": 0,
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "run"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "FULL"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "width": {
                   "type": "number"
@@ -2776,6 +4043,50 @@
             "properties": {
               "elevation": {
                 "type": "number"
+              },
+              "transition": {
+                "anyOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "CHAMFER"
+                            ],
+                            "type": "string"
+                          },
+                          "run": {
+                            "minimum": 0,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "run"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "FULL"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "width": {
                 "type": "number"
@@ -2813,7 +4124,7 @@
             "type": "string"
           },
           "raisedAreas": {
-            "description": "At most one axis-aligned raised floor rectangle, in metres",
+            "description": "At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)",
             "items": {
               "properties": {
                 "depth": {
@@ -2824,6 +4135,55 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "width": {
                   "type": "number"
@@ -2853,6 +4213,12 @@
               "properties": {
                 "depth": {
                   "description": "metres; the thickness of an interior wall",
+                  "type": "number"
+                },
+                "drop": {
+                  "description": "P3-2g-i: WALL only. Present = the wall hangs from the ceiling: metres down from the flat ceilingHeight, 0.10–0.90, and the underside must keep the minimum headroom over any raised floor below it (else 400 STRUCTURE_DROP_*). A hanging wall takes no openings.",
+                  "maximum": 0.9,
+                  "minimum": 0.1,
                   "type": "number"
                 },
                 "id": {
@@ -3060,6 +4426,31 @@
         ],
         "type": "string"
       },
+      "CurtainSpecDto": {
+        "properties": {
+          "curtainType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CurtainType"
+              }
+            ],
+            "description": "SHEER (Tül), DRAPE (Fon) or BLACKOUT (Karartma). Only for OBJECT listings in the perde category."
+          }
+        },
+        "required": [
+          "curtainType"
+        ],
+        "type": "object"
+      },
+      "CurtainType": {
+        "description": "SHEER (Tül), DRAPE (Fon) or BLACKOUT (Karartma). Only for OBJECT listings in the perde category.",
+        "enum": [
+          "SHEER",
+          "DRAPE",
+          "BLACKOUT"
+        ],
+        "type": "string"
+      },
       "DecideDto": {
         "properties": {
           "decision": {
@@ -3163,6 +4554,13 @@
           "features": {
             "$ref": "#/components/schemas/DesignFeaturesResponse"
           },
+          "homeId": {
+            "description": "P3-0: home of the room's space.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -3199,6 +4597,7 @@
         "required": [
           "id",
           "roomId",
+          "homeId",
           "name",
           "version",
           "itemCount",
@@ -3309,6 +4708,13 @@
             "format": "date-time",
             "type": "string"
           },
+          "homeId": {
+            "description": "P3-0: home of the room's space.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -3342,6 +4748,7 @@
         "required": [
           "id",
           "roomId",
+          "homeId",
           "name",
           "version",
           "itemCount",
@@ -3511,18 +4918,21 @@
       "ErrorResponse": {
         "properties": {
           "code": {
-            "description": "Stable machine-readable code, e.g. SCENE_CAPABILITY_REQUIRED",
+            "description": "Stable machine-readable code; clients must tolerate codes they do not know",
+            "example": "NOT_FOUND",
             "type": "string"
           },
           "details": {
             "additionalProperties": true,
+            "description": "Code-specific details",
             "type": "object"
           },
           "message": {
-            "description": "English, for developers; clients show their own text for the code",
+            "description": "Human-readable message",
             "type": "string"
           },
           "statusCode": {
+            "example": 404,
             "type": "number"
           }
         },
@@ -3833,6 +5243,401 @@
           "status",
           "time",
           "capabilities"
+        ],
+        "type": "object"
+      },
+      "HomeConnectionResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionKind"
+              }
+            ]
+          },
+          "openingAId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "openingBId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionSource"
+              }
+            ],
+            "description": "CAPTURE rows are managed by PUT capture-layout; USER rows are never touched by it"
+          },
+          "spaceAId": {
+            "type": "string"
+          },
+          "spaceBId": {
+            "description": "null = to outside (entrance)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stale": {
+            "description": "An opening it referenced was removed by a room edit",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "spaceAId",
+          "spaceBId",
+          "openingAId",
+          "openingBId",
+          "stale",
+          "params",
+          "source"
+        ],
+        "type": "object"
+      },
+      "HomeDetailResponse": {
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/HomeConnectionResponse"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "customName": {
+            "description": "The stored name; null = follows the primary room",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/HomeLevelResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Home name, or the primary room’s name when none was set",
+            "type": "string"
+          },
+          "spaces": {
+            "description": "Live spaces, lowest level first",
+            "items": {
+              "$ref": "#/components/schemas/HomeSpaceResponse"
+            },
+            "type": "array"
+          },
+          "updatedAt": {
+            "description": "Send as baseUpdatedAt to guard a write",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "customName",
+          "levels",
+          "spaces",
+          "connections",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "HomeLevelResponse": {
+        "properties": {
+          "elevation": {
+            "description": "Floor elevation in the home frame, metres",
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "description": "Stacking order, 0 = lowest",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "sortOrder",
+          "elevation"
+        ],
+        "type": "object"
+      },
+      "HomeSpaceResponse": {
+        "properties": {
+          "captureManaged": {
+            "description": "true while scans place this space; false once the user placed it by hand",
+            "type": "boolean"
+          },
+          "elevation": {
+            "description": "Floor offset relative to the level, metres",
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SpaceKind"
+              }
+            ]
+          },
+          "levelId": {
+            "type": "string"
+          },
+          "placed": {
+            "description": "False while the space sits at the home origin because a capture upload was unplaced and no layout has placed it yet",
+            "type": "boolean"
+          },
+          "room": {
+            "$ref": "#/components/schemas/HomeSpaceRoomResponse"
+          },
+          "roomType": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoomType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "scanPose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScanPoseResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "P3-3d: where the capture put the space before the user placed it by hand (written the first time a placed, capture-managed space is moved manually; cleared when a capture layout places it again); null otherwise. Send it back through PUT /homes/:id/placements to restore it."
+          },
+          "x": {
+            "description": "Room local frame → home frame, metres",
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "levelId",
+          "kind",
+          "roomType",
+          "x",
+          "z",
+          "rotationY",
+          "elevation",
+          "placed",
+          "captureManaged",
+          "scanPose",
+          "room"
+        ],
+        "type": "object"
+      },
+      "HomeSpaceRoomResponse": {
+        "properties": {
+          "ceilingHeight": {
+            "type": "number"
+          },
+          "floorPolygon": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "hasCapturedStairs": {
+            "description": "RoomPlan saw a stair in this room (a visible captured structure.stairs object); false when none or unreadable. With kind STAIR_HALL it makes the room a stair room, the only kind of room a stair may start in",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "invalid": {
+            "description": "True when the stored room document could not be read; geometry and openings are then empty",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "openings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "raisedAreas": {
+            "description": "Raised floor areas (rectangles); empty when none or unreadable",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "stairObjects": {
+            "description": "P3-6l: the scanned stairs boxes of this room (visible, structure.stairs), room frame: geometry and category only, at most 12; the editor suggests a stair from them. Empty when none or unreadable",
+            "items": {
+              "properties": {
+                "category": {
+                  "example": "structure.stairs",
+                  "type": "string"
+                },
+                "depth": {
+                  "type": "number"
+                },
+                "height": {
+                  "type": "number"
+                },
+                "position": {
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "description": "Bottom of the box above the room floor",
+                      "type": "number"
+                    },
+                    "z": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "z"
+                  ],
+                  "type": "object"
+                },
+                "rotationY": {
+                  "type": "number"
+                },
+                "width": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "category",
+                "width",
+                "depth",
+                "height",
+                "position",
+                "rotationY"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "structureOpenings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "structures": {
+            "description": "Columns and interior walls (all kinds); the hosts of `structureOpenings`",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "floorPolygon",
+          "ceilingHeight",
+          "openings",
+          "structureOpenings",
+          "structures",
+          "raisedAreas",
+          "hasCapturedStairs",
+          "stairObjects",
+          "invalid"
+        ],
+        "type": "object"
+      },
+      "HomeSummaryResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "levelCount": {
+            "type": "number"
+          },
+          "name": {
+            "description": "Home name, or the primary room’s name when none was set",
+            "type": "string"
+          },
+          "primaryRoomId": {
+            "description": "Lowest level, then earliest space",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spaceCount": {
+            "description": "Live spaces (rooms not deleted)",
+            "type": "number"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "levelCount",
+          "spaceCount",
+          "primaryRoomId",
+          "updatedAt"
         ],
         "type": "object"
       },
@@ -6289,6 +8094,48 @@
         ],
         "type": "object"
       },
+      "MoveSpaceDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "elevation": {
+            "description": "Floor offset relative to the level, metres",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "levelId": {
+            "description": "Target level in this home",
+            "type": "string"
+          },
+          "roomId": {
+            "description": "A room of yours whose home holds only this room",
+            "type": "string"
+          },
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "x": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "z": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "roomId",
+          "levelId"
+        ],
+        "type": "object"
+      },
       "NoteDto": {
         "properties": {
           "note": {
@@ -6360,6 +8207,15 @@
       },
       "OpeningInputDto": {
         "properties": {
+          "captureConfidence": {
+            "description": "RoomPlan's confidence; stored only on the capture create paths, ignored elsewhere and on PATCH.",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
           "height": {
             "description": "metres",
             "type": "number"
@@ -6367,6 +8223,14 @@
           "id": {
             "description": "Keep an existing opening's id when re-sending it unchanged, so its scene-level style/colour overrides (keyed by this id) survive the update; a new id is generated when omitted.",
             "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OpeningKind"
+              }
+            ],
+            "description": "P3-2f finer kind; must be allowed for `type` (else 400 OPENING_KIND_INVALID). Omitted on a PATCH: the stored kind of the same id is kept while it fits the type. `null` is rejected."
           },
           "offset": {
             "description": "distance from the wall start, metres",
@@ -6411,6 +8275,18 @@
           "offset"
         ],
         "type": "object"
+      },
+      "OpeningKind": {
+        "description": "Finer opening kind (P3-2f); refines the opening type and must be allowed for it.",
+        "enum": [
+          "DOOR",
+          "SLIDING_DOOR",
+          "WINDOW",
+          "FIXED_GLAZING",
+          "FOLDING_GLAZING",
+          "PASSAGE"
+        ],
+        "type": "string"
       },
       "OpeningProductPatchDto": {
         "properties": {
@@ -6880,6 +8756,39 @@
         ],
         "type": "object"
       },
+      "PlacementPoseDto": {
+        "properties": {
+          "id": {
+            "description": "A live space of this home",
+            "format": "uuid",
+            "type": "string"
+          },
+          "rotationY": {
+            "description": "Radians about +Y (positive = counter-clockwise on the plan)",
+            "maximum": 1000,
+            "minimum": -1000,
+            "type": "number"
+          },
+          "x": {
+            "description": "Metres, room local frame → home frame",
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "z": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "x",
+          "z",
+          "rotationY"
+        ],
+        "type": "object"
+      },
       "PlanLimitsDto": {
         "properties": {
           "aiAllowance": {
@@ -7147,6 +9056,17 @@
             ],
             "description": "Strict isCurrent && VALIDATED asset; never a newest or legacy fallback."
           },
+          "curtain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurtainSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name)."
+          },
           "depth": {
             "type": "number"
           },
@@ -7314,6 +9234,7 @@
           "kind",
           "surface",
           "opening",
+          "curtain",
           "paramSpec",
           "id",
           "slug",
@@ -7906,6 +9827,17 @@
             ],
             "description": "Strict isCurrent && VALIDATED asset; never a newest or legacy fallback."
           },
+          "curtain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurtainSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name)."
+          },
           "depth": {
             "type": "number"
           },
@@ -8080,6 +10012,7 @@
           "categorySlug",
           "surface",
           "opening",
+          "curtain",
           "paramSpec",
           "id",
           "slug",
@@ -9427,6 +11360,13 @@
             "additionalProperties": true,
             "type": "object"
           },
+          "homeId": {
+            "description": "P3-0: home of the room; null for templates and legacy rooms without an owner.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -9453,6 +11393,13 @@
             ],
             "type": "string"
           },
+          "spaceId": {
+            "description": "P3-0: the room's space in its home.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "templateKey": {
             "type": [
               "string",
@@ -9476,6 +11423,8 @@
           "document",
           "captureStatus",
           "designCount",
+          "homeId",
+          "spaceId",
           "createdAt",
           "updatedAt"
         ],
@@ -9632,6 +11581,26 @@
         ],
         "type": "object"
       },
+      "ScanPoseResponse": {
+        "properties": {
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "z",
+          "rotationY"
+        ],
+        "type": "object"
+      },
       "SessionResponse": {
         "properties": {
           "email": {
@@ -9736,6 +11705,16 @@
           "active"
         ],
         "type": "object"
+      },
+      "SpaceKind": {
+        "enum": [
+          "ROOM",
+          "CORRIDOR",
+          "STAIR_HALL",
+          "OUTDOOR",
+          "OTHER"
+        ],
+        "type": "string"
       },
       "StockUpdateDto": {
         "properties": {
@@ -9854,6 +11833,15 @@
       },
       "StructureOpeningInputDto": {
         "properties": {
+          "captureConfidence": {
+            "description": "RoomPlan's confidence; stored only on the capture create paths, ignored elsewhere and on PATCH.",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
           "height": {
             "description": "metres",
             "type": "number"
@@ -9861,6 +11849,14 @@
           "id": {
             "description": "Keep an existing opening's id when re-sending it, as for `openings`; a new id is generated when omitted.",
             "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OpeningKind"
+              }
+            ],
+            "description": "P3-2g finer kind, as for `openings`: must be allowed for `type` (else 400 OPENING_KIND_INVALID). Omitted on a PATCH: the stored kind of the same id is kept while it fits the type. `null` is rejected."
           },
           "offset": {
             "description": "distance from the interior wall's start end (local −X), metres",
@@ -10447,6 +12443,50 @@
         ],
         "type": "object"
       },
+      "UpdateConnectionDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "STAIR only: replaces the StairParams (null clears them); invalid → 422 STAIR_PARAMS; over 4096 bytes → 400 CONNECTION_INVALID; params of an older version than the stored one →  409 STAIR_VERSION_DOWNGRADE (except a switch from SPIRAL/HELICAL to a linear type at version 2); 422 STAIR_ROOM_NOT_ELIGIBLE and 409 STAIR_OVERLAP as on create (checked on every PATCH, so an existing overlapping or ineligible stair must be fixed to be saved). Omit to keep.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "spaceAId": {
+            "description": "Space A; the API re-orders the pair lower → A / upper → B by floor height",
+            "type": "string"
+          },
+          "spaceBId": {
+            "description": "Space B",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateCurtainTypeDto": {
+        "properties": {
+          "curtain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurtainSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "curtain"
+        ],
+        "type": "object"
+      },
       "UpdateDraftDto": {
         "properties": {
           "rules": {
@@ -10540,6 +12580,53 @@
               "TEXT"
             ],
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateHomeDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "null shows the primary room’s name",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "UpdateLevelDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "elevation": {
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sortOrder": {
+            "description": "New stacking position (0 = lowest); the others shift",
+            "minimum": 0,
+            "type": "number"
           }
         },
         "type": "object"
@@ -10682,6 +12769,29 @@
         },
         "type": "object"
       },
+      "UpdatePlacementsDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; required; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "spaces": {
+            "description": "Each id at most once (duplicates → 400). A pose equal to the stored one within 1e-6 is not a move.",
+            "items": {
+              "$ref": "#/components/schemas/PlacementPoseDto"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "baseUpdatedAt",
+          "spaces"
+        ],
+        "type": "object"
+      },
       "UpdatePlanDto": {
         "properties": {
           "expected": {
@@ -10749,6 +12859,17 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "curtain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurtainSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-21: the curtain type of a perde listing; null removes it. Only for OBJECT listings in the perde category (400 CURTAIN_TYPE_INVALID otherwise); required at activation (CURTAIN_TYPE_REQUIRED)."
           },
           "depth": {
             "description": "metres",
@@ -10976,8 +13097,15 @@
             "format": "date-time",
             "type": "string"
           },
+          "capturedObjectVisibility": {
+            "description": "P3-2g-f: shows or hides captured objects by id in the same update (e.g. an object turned into an interior wall); omit to leave them unchanged. An unknown id is a 400 CAPTURED_OBJECT_NOT_FOUND.",
+            "items": {
+              "$ref": "#/components/schemas/CapturedObjectVisibilityDto"
+            },
+            "type": "array"
+          },
           "ceilingAreas": {
-            "description": "Replaces the dropped ceiling rectangle (empty array removes it)",
+            "description": "Replaces the dropped ceiling area (empty array removes it)",
             "items": {
               "properties": {
                 "depth": {
@@ -10988,6 +13116,99 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "transition": {
+                  "anyOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "CHAMFER"
+                              ],
+                              "type": "string"
+                            },
+                            "run": {
+                              "minimum": 0,
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "run"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "FULL"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "width": {
                   "type": "number"
@@ -11016,6 +13237,50 @@
             "properties": {
               "elevation": {
                 "type": "number"
+              },
+              "transition": {
+                "anyOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "CHAMFER"
+                            ],
+                            "type": "string"
+                          },
+                          "run": {
+                            "minimum": 0,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "run"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "FULL"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "width": {
                 "type": "number"
@@ -11047,7 +13312,7 @@
             "type": "array"
           },
           "raisedAreas": {
-            "description": "Replaces the raised floor rectangle (empty array removes it)",
+            "description": "Replaces the raised floor area (empty array removes it)",
             "items": {
               "properties": {
                 "depth": {
@@ -11058,6 +13323,55 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "width": {
                   "type": "number"
@@ -11094,6 +13408,12 @@
               "properties": {
                 "depth": {
                   "description": "metres; the thickness of an interior wall",
+                  "type": "number"
+                },
+                "drop": {
+                  "description": "P3-2g-i: WALL only. Present = the wall hangs from the ceiling: metres down from the flat ceilingHeight, 0.10–0.90, and the underside must keep the minimum headroom over any raised floor below it (else 400 STRUCTURE_DROP_*). A hanging wall takes no openings.",
+                  "maximum": 0.9,
+                  "minimum": 0.1,
                   "type": "number"
                 },
                 "id": {
@@ -11150,6 +13470,56 @@
             },
             "maxItems": 40,
             "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateSpaceDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "elevation": {
+            "description": "Floor offset relative to the level, metres",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SpaceKind"
+              }
+            ]
+          },
+          "levelId": {
+            "type": "string"
+          },
+          "roomType": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoomType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "x": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "z": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
           }
         },
         "type": "object"
@@ -15038,6 +17408,71 @@
           }
         ],
         "summary": "A11: the product as customers see it, its checks, its 3D model and the vendor",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/{id}/curtain-type": {
+      "patch": {
+        "operationId": "AdminProductsController_updateCurtainType_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCurtainTypeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "curtain": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/CurtainSpecDto"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "curtain"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "CV2-21: set or remove the curtain type (Tül / Fon / Karartma) of a perde product (audited, admin only). Keeps the moderation state: a product that was reviewed stays reviewed, one that was pending stays pending.",
         "tags": [
           "admin"
         ]
@@ -19402,6 +21837,858 @@
         "summary": "Live home modules in order (hero, featured vendors, picks, new arrivals, rooms)",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/v1/homes": {
+      "get": {
+        "operationId": "HomesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HomeSummaryResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My homes (live), each with its name, counts and primary room",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/capture/rooms": {
+      "post": {
+        "description": "Without homeId a new home is created. The level is reused within ±0.5 m of levelElevation, else created. A replay of a saved captureKey answers 200 with the original ids and writes nothing; a deleted room answers 410 CAPTURE_ROOM_DELETED; another user’s key 409 CAPTURE_KEY_CONFLICT; an unknown, foreign or deleted home 404 HOME_NOT_FOUND; 200 spaces or 20 levels 422 HOME_LIMIT. Consent, plan and quota as POST /rooms/capture. A replay ignores the rest of the body (it is answered before validation of plan, consent or home). captureKey must be a crypto-random UUID v4 generated on the device. Bodies over 100 kB answer 413.",
+        "operationId": "HomeCaptureController_captureRoom_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureHomeRoomDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureHomeRoomResponse"
+                }
+              }
+            },
+            "description": "Replay: the original result, nothing written"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureHomeRoomResponse"
+                }
+              }
+            },
+            "description": "Room, space (and home, level) created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED, CAPTURE_CONSENT_REQUIRED, CAPTURE_CONSENT_OUTDATED, or a geometry code as POST /rooms/capture (POLYGON_INVALID, OPENING_WALL, …)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "QUOTA_EXCEEDED (room quota) or FEATURE_NOT_IN_PLAN (capture not in the plan)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_NOT_FOUND: homeId unknown, another user’s or soft-deleted (reset the upload)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "CAPTURE_KEY_CONFLICT: the key belongs to another user"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "CAPTURE_ROOM_DELETED: the room saved under this key was deleted"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: body over 100 kB"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_LIMIT (details.limit): 200 spaces or 20 levels"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "RATE_LIMITED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save one room of a multi-room capture into its home (idempotent by captureKey)",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}": {
+      "get": {
+        "operationId": "HomesController_get_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Home with levels, live spaces (room geometry and openings) and connections",
+        "tags": [
+          "homes"
+        ]
+      },
+      "patch": {
+        "operationId": "HomesController_rename_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateHomeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename (null follows the primary room); stale baseUpdatedAt → 409 HOME_CHANGED",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/capture-layout": {
+      "put": {
+        "description": "Spaces are named by captureKey (unknown or another home’s → 404 CAPTURE_SPACE_NOT_FOUND). Levels are reused within ±0.5 m (names kept). Spaces the user edited are skipped (USER_EDITED). CAPTURE connections are diffed (unchanged pairs keep their ids); USER connections are never touched; a link on an opening in use or unknown is skipped. Empty capture-made levels are removed. An identical retry writes nothing but updatedAt. Clients must tolerate skipped kinds and codes they do not know. Note: a deleted room’s key answers 404 here (CAPTURE_SPACE_NOT_FOUND) while POST answers 410 for it.",
+        "operationId": "HomeCaptureController_captureLayout_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureLayoutDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureLayoutResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED (body, duplicate space key, levelElevation without a level) or CONNECTION_INVALID (details.ref)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not a customer account"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_NOT_FOUND (home unknown, another user’s or soft-deleted: reset the upload) or CAPTURE_SPACE_NOT_FOUND with details.captureKey (no live space of this home has that key)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: body over 100 kB"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_LIMIT (details.limit): 20 levels or 600 connections"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "RATE_LIMITED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Declarative capture layout: levels, placements and capture-made connections of the home",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/connections": {
+      "post": {
+        "operationId": "HomesController_addConnection_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConnectionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the stair runs into a wall, column or shared wall of the home (details: total and up to 5 conflicts)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "E22d STAIR_GEOMETRY_UNRESOLVED: the geometry around the stair cannot be verified (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE, STAIR_FLOOR_HEIGHT"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Connect two spaces (or one to outside) through openings; each opening at most once",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/connections/{connectionId}": {
+      "delete": {
+        "operationId": "HomesController_removeConnection_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a connection",
+        "tags": [
+          "homes"
+        ]
+      },
+      "patch": {
+        "operationId": "HomesController_updateConnection_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateConnectionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_CHANGED, STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the saved stair (also with unchanged params) runs into a wall, column or shared wall; an existing invalid row stays readable but must resolve the conflict to be saved"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "E22d STAIR_GEOMETRY_UNRESOLVED (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a STAIR connection (params and/or spaces); a CAPTURE stair becomes USER; stale baseUpdatedAt → 409 HOME_CHANGED",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/levels": {
+      "post": {
+        "operationId": "HomesController_addLevel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLevelDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a level on top of the stacking order (at most 20, 422 HOME_LIMIT)",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/levels/{levelId}": {
+      "delete": {
+        "operationId": "HomesController_removeLevel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "levelId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete an empty level; 409 LEVEL_NOT_EMPTY with live rooms, 409 LAST_LEVEL for the only one",
+        "tags": [
+          "homes"
+        ]
+      },
+      "patch": {
+        "operationId": "HomesController_updateLevel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "levelId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLevelDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename, set elevation or move a level in the stacking order (the others shift)",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/placements": {
+      "put": {
+        "description": "P3-3d. Body: { baseUpdatedAt (required), spaces: [{ id, x, z, rotationY }] } (1 to 200 live spaces of this home, each at most once). The server compares each pose with the stored one (never trusts a client delta): a pose equal within 1e-6 is not a move and keeps captureManaged; every moved space becomes placed and captureManaged false, and a placed, capture-managed one records its scan pose (scanPose) the first time. A STAIR whose lower space moved (placed before or not: it was authored against the stored pose) is re-based so it keeps its place in the room (origin and direction only; the source stays); a moved upper space does not move the stair. Only the stair overlap rule is checked, only for the re-written stairs and not between two stairs of one lower space. E22d: every STAIR is also checked against the walls, columns and shared walls of the home on the final state; the write is refused when a stair whose endpoint moved, a stair that was clear before, or one whose conflict involves a moved room now runs into a solid (an unchanged legacy conflict elsewhere does not block). Sending a space’s scanPose back (within 1e-6; rotations compared as angles) restores it: the space gets exactly that pose, scanPose null and captureManaged true again. A write that moves nothing answers the current home without taking the lock or bumping updatedAt, also with a stale baseUpdatedAt (a retry after a lost response succeeds). Answers the home detail.",
+        "operationId": "HomesController_updatePlacements_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlacementsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED (body, a space listed twice, missing baseUpdatedAt)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "NOT_FOUND: home unknown or another user’s; a space that is not a live space of this home (details.spaceId)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_CHANGED (stale baseUpdatedAt), STAIR_OVERLAP (details.otherId) or STAIR_GEOMETRY_CONFLICT (details.connectionId, total and up to 5 conflicts: spaceId, obstacleId, obstaclePart, stairPart, kind, rounded witness): nothing is written"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "STAIR_PARAMS: a re-based stair would leave the valid range of the home frame (details.connectionId); STAIR_GEOMETRY_UNRESOLVED: the geometry around an affected stair cannot be verified (details.connectionId, spaceIds)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "RATE_LIMITED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Place several rooms by hand: one atomic write of their poses in the home frame",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/spaces/move": {
+      "post": {
+        "operationId": "HomesController_move_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveSpaceDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Move a single-room home’s room into this home (409 SOURCE_HOME_NOT_SINGLE otherwise)",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/spaces/{spaceId}": {
+      "patch": {
+        "operationId": "HomesController_updateSpace_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSpaceDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Place a space: level, kind, room type and transform into the home frame",
+        "tags": [
+          "homes"
         ]
       }
     },

@@ -1,5 +1,5 @@
-import { toCaptureKey } from '@keyif/scene-schema';
-import { polygonArea } from '@keyif/scene-engine';
+import { roomPlanBaseKey, toCaptureKey } from '@keyif/scene-schema';
+import { polygonArea, upperKitchenCabinets } from '@keyif/scene-engine';
 import { hintThresholds as thresholds } from './hintThresholds';
 import type { CaptureMeta, CaptureResult, CaptureRoomInput, CaptureSectionLabel } from './types';
 
@@ -43,7 +43,12 @@ export function scanHints(
   const lowOpenings = [...raw.doors, ...raw.windows, ...raw.openings].filter((o) => o.confidence === 'low').length;
   if (lowOpenings >= thresholds.lowConfidenceOpeningsMinCount)
     hints.push({ code: 'LOW_CONFIDENCE_OPENINGS', params: { count: lowOpenings } });
-  const bulkheads = input.capturedObjects.filter((object) => {
+  // P3-2g-h R2: the classifier's upper-cabinet rule (A1, on the raw labels) excludes kitchen uppers up to the ceiling.
+  const uppers = upperKitchenCabinets(input.capturedObjects.map((object) => ({
+    ...object, key: object.rawCategory !== undefined ? roomPlanBaseKey(object.rawCategory) : toCaptureKey(object.category),
+  })), input.ceilingHeight);
+  const bulkheads = input.capturedObjects.filter((object, index) => {
+    if (uppers[index]) return false;
     const top = object.position.y + object.height;
     const key = toCaptureKey(object.category, undefined, object.rawCategory);
     return (object.rawCategory === 'storage' || key === 'structure.bulkhead' ||

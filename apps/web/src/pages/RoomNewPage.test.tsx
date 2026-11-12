@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -24,9 +25,10 @@ async function mount(url: string) {
   document.body.append(container);
   await act(async () => {
     root = createRoot(container);
-    root.render(<RouterProvider router={router} />);
+    root.render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>);
   });
-  return [...container.querySelectorAll('a')].map((link) => ({
+  // Only the route cards: the scan hand-off (P3-2i) adds its own links further down the page.
+  return [...container.querySelectorAll('a')].filter((link) => link.getAttribute('href')?.startsWith('/rooms/new')).map((link) => ({
     href: link.getAttribute('href'),
     text: link.textContent,
   }));

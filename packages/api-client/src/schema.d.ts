@@ -1192,6 +1192,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/products/{id}/curtain-type": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** CV2-21: set or remove the curtain type (Tül / Fon / Karartma) of a perde product (audited, admin only). Keeps the moderation state: a product that was reviewed stays reviewed, one that was pending stays pending. */
+        patch: operations["AdminProductsController_updateCurtainType_v1"];
+        trace?: never;
+    };
     "/api/v1/admin/products/{id}/family-member": {
         parameters: {
             query?: never;
@@ -2786,6 +2803,205 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My homes (live), each with its name, counts and primary room */
+        get: operations["HomesController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/capture/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save one room of a multi-room capture into its home (idempotent by captureKey)
+         * @description Without homeId a new home is created. The level is reused within ±0.5 m of levelElevation, else created. A replay of a saved captureKey answers 200 with the original ids and writes nothing; a deleted room answers 410 CAPTURE_ROOM_DELETED; another user’s key 409 CAPTURE_KEY_CONFLICT; an unknown, foreign or deleted home 404 HOME_NOT_FOUND; 200 spaces or 20 levels 422 HOME_LIMIT. Consent, plan and quota as POST /rooms/capture. A replay ignores the rest of the body (it is answered before validation of plan, consent or home). captureKey must be a crypto-random UUID v4 generated on the device. Bodies over 100 kB answer 413.
+         */
+        post: operations["HomeCaptureController_captureRoom_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home with levels, live spaces (room geometry and openings) and connections */
+        get: operations["HomesController_get_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename (null follows the primary room); stale baseUpdatedAt → 409 HOME_CHANGED */
+        patch: operations["HomesController_rename_v1"];
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/capture-layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Declarative capture layout: levels, placements and capture-made connections of the home
+         * @description Spaces are named by captureKey (unknown or another home’s → 404 CAPTURE_SPACE_NOT_FOUND). Levels are reused within ±0.5 m (names kept). Spaces the user edited are skipped (USER_EDITED). CAPTURE connections are diffed (unchanged pairs keep their ids); USER connections are never touched; a link on an opening in use or unknown is skipped. Empty capture-made levels are removed. An identical retry writes nothing but updatedAt. Clients must tolerate skipped kinds and codes they do not know. Note: a deleted room’s key answers 404 here (CAPTURE_SPACE_NOT_FOUND) while POST answers 410 for it.
+         */
+        put: operations["HomeCaptureController_captureLayout_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Connect two spaces (or one to outside) through openings; each opening at most once */
+        post: operations["HomesController_addConnection_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/connections/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a connection */
+        delete: operations["HomesController_removeConnection_v1"];
+        options?: never;
+        head?: never;
+        /** Edit a STAIR connection (params and/or spaces); a CAPTURE stair becomes USER; stale baseUpdatedAt → 409 HOME_CHANGED */
+        patch: operations["HomesController_updateConnection_v1"];
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/levels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a level on top of the stacking order (at most 20, 422 HOME_LIMIT) */
+        post: operations["HomesController_addLevel_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/levels/{levelId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an empty level; 409 LEVEL_NOT_EMPTY with live rooms, 409 LAST_LEVEL for the only one */
+        delete: operations["HomesController_removeLevel_v1"];
+        options?: never;
+        head?: never;
+        /** Rename, set elevation or move a level in the stacking order (the others shift) */
+        patch: operations["HomesController_updateLevel_v1"];
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/placements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Place several rooms by hand: one atomic write of their poses in the home frame
+         * @description P3-3d. Body: { baseUpdatedAt (required), spaces: [{ id, x, z, rotationY }] } (1 to 200 live spaces of this home, each at most once). The server compares each pose with the stored one (never trusts a client delta): a pose equal within 1e-6 is not a move and keeps captureManaged; every moved space becomes placed and captureManaged false, and a placed, capture-managed one records its scan pose (scanPose) the first time. A STAIR whose lower space moved (placed before or not: it was authored against the stored pose) is re-based so it keeps its place in the room (origin and direction only; the source stays); a moved upper space does not move the stair. Only the stair overlap rule is checked, only for the re-written stairs and not between two stairs of one lower space. E22d: every STAIR is also checked against the walls, columns and shared walls of the home on the final state; the write is refused when a stair whose endpoint moved, a stair that was clear before, or one whose conflict involves a moved room now runs into a solid (an unchanged legacy conflict elsewhere does not block). Sending a space’s scanPose back (within 1e-6; rotations compared as angles) restores it: the space gets exactly that pose, scanPose null and captureManaged true again. A write that moves nothing answers the current home without taking the lock or bumping updatedAt, also with a stale baseUpdatedAt (a retry after a lost response succeeds). Answers the home detail.
+         */
+        put: operations["HomesController_updatePlacements_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/spaces/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a single-room home’s room into this home (409 SOURCE_HOME_NOT_SINGLE otherwise) */
+        post: operations["HomesController_move_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/spaces/{spaceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Place a space: level, kind, room type and transform into the home frame */
+        patch: operations["HomesController_updateSpace_v1"];
         trace?: never;
     };
     "/api/v1/inquiries": {
@@ -4942,6 +5158,180 @@ export interface components {
             /** @enum {string} */
             kind: "room" | "wall" | "opening" | "object" | "structure" | "raisedArea" | "ceilingArea";
         };
+        /** @enum {string} */
+        CaptureConnectionKind: "DOOR" | "OPENING" | "STAIR";
+        CaptureHomeRefResponse: {
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CaptureHomeRoomDto: {
+            /**
+             * Format: uuid
+             * @description Client idempotency key of this room: a crypto-random UUID v4 made on the device. A replay of a saved key returns the original result and ignores the rest of the body.
+             */
+            captureKey: string;
+            capturedObjects: components["schemas"]["CapturedObjectInputDto"][];
+            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
+            ceilingAreas?: {
+                depth: number;
+                elevation: number;
+                id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                } | null;
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
+                width: number;
+                x: number;
+                z: number;
+            }[];
+            ceilingHeight: number;
+            consent?: boolean;
+            consentVersion?: number;
+            /** @description Floor offset relative to the level, metres */
+            elevation?: number;
+            floorPolygon: number[][];
+            /** @description The home of the earlier rooms; absent for the first room (a new home is created) */
+            homeId?: string;
+            /** @description Name of a new home (first room only; ignored with homeId) */
+            homeName?: string;
+            kind: components["schemas"]["SpaceKind"];
+            /** @description Level floor elevation in the home frame, metres; an existing level within ±0.5 m is reused */
+            levelElevation: number;
+            /**
+             * @description Used only when the level is created
+             * @example Zemin kat
+             */
+            levelName: string;
+            name: string;
+            openings: components["schemas"]["OpeningInputDto"][];
+            /**
+             * @description false: no placement yet; stored at the home origin on the level of levelElevation
+             * @default true
+             */
+            placed: boolean;
+            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
+            raisedAreas?: {
+                depth: number;
+                elevation: number;
+                id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                } | null;
+                width: number;
+                x: number;
+                z: number;
+            }[];
+            roomType?: components["schemas"]["RoomType"] | null;
+            /** @description Radians about +Y */
+            rotationY?: number;
+            /** @description P3-2g: doors/windows/passages in the interior walls of `structures`. `structureId` names a capture-local structure id, remapped with the structures; an `id` is ignored (new ids are generated). `null` is rejected. */
+            structureOpenings?: components["schemas"]["StructureOpeningInputDto"][];
+            /** @description Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres */
+            structures?: {
+                /** @description metres; the thickness of an interior wall */
+                depth: number;
+                /** @description P3-2g-i: WALL only. Present = the wall hangs from the ceiling: metres down from the flat ceilingHeight, 0.10–0.90, and the underside must keep the minimum headroom over any raised floor below it (else 400 STRUCTURE_DROP_*). A hanging wall takes no openings. */
+                drop?: number;
+                /** @description On create, 1–64 characters of [A-Za-z0-9_-] (capture ids are always replaced by server ids). On update an id is kept only when it names a structure of this room; any other is replaced by a server id, and structureOpenings in the same request that name the sent id follow it (CV3-01a). */
+                id: string;
+                /** @enum {string} */
+                kind: "COLUMN" | "WALL";
+                /** @default 0 */
+                rotationY: number;
+                /**
+                 * @default RECT
+                 * @enum {string}
+                 */
+                shape: "RECT" | "ROUND";
+                /** @description metres; the length of an interior wall, the diameter of a round column */
+                width: number;
+                x: number;
+                z: number;
+            }[];
+            surfaceColors?: components["schemas"]["SurfaceColorsInputDto"];
+            /** @description Room local frame (as submitted) → home frame; required unless placed is false */
+            x?: number;
+            z?: number;
+        };
+        CaptureHomeRoomResponse: {
+            home: components["schemas"]["CaptureHomeRefResponse"];
+            homeId: string;
+            levelId: string;
+            room: components["schemas"]["RoomResponse"];
+            spaceId: string;
+        };
+        CaptureLayoutConnectionDto: {
+            a: components["schemas"]["CaptureLayoutSideDto"];
+            b: components["schemas"]["CaptureLayoutSideDto"];
+            kind: components["schemas"]["CaptureConnectionKind"];
+        };
+        CaptureLayoutDto: {
+            connections: components["schemas"]["CaptureLayoutConnectionDto"][];
+            levels: components["schemas"]["CaptureLayoutLevelDto"][];
+            spaces: components["schemas"]["CaptureLayoutSpaceDto"][];
+        };
+        CaptureLayoutLevelDto: {
+            elevation: number;
+            /** @description Used only when the level is created; existing levels keep their name */
+            name: string;
+        };
+        CaptureLayoutResponse: {
+            connections: components["schemas"]["HomeConnectionResponse"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The stored name; null = follows the primary room */
+            customName: string | null;
+            id: string;
+            levels: components["schemas"]["HomeLevelResponse"][];
+            /** @description Home name, or the primary room’s name when none was set */
+            name: string;
+            /** @description Entries not applied; the rest of the layout was */
+            skipped: components["schemas"]["CaptureSkippedResponse"][];
+            /** @description Live spaces, lowest level first */
+            spaces: components["schemas"]["HomeSpaceResponse"][];
+            /**
+             * Format: date-time
+             * @description Send as baseUpdatedAt to guard a write
+             */
+            updatedAt: string;
+        };
+        CaptureLayoutSideDto: {
+            /** Format: uuid */
+            captureKey: string;
+            /** @description Opening id in that room (openings[] or structureOpenings[]); none for STAIR */
+            openingId?: string;
+        };
+        CaptureLayoutSpaceDto: {
+            /** Format: uuid */
+            captureKey: string;
+            elevation?: number;
+            /** @description Required unless placed is false; matched to a level within ±0.5 m */
+            levelElevation?: number;
+            /**
+             * @description false: keep the stored placement
+             * @default true
+             */
+            placed: boolean;
+            /** @description Radians about +Y */
+            rotationY?: number;
+            x?: number;
+            z?: number;
+        };
         CapturePositionDto: {
             x: number;
             y: number;
@@ -4957,11 +5347,26 @@ export interface components {
         };
         CaptureRoomDto: {
             capturedObjects: components["schemas"]["CapturedObjectInputDto"][];
-            /** @description At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops */
+            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
             ceilingAreas?: {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                } | null;
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
                 width: number;
                 x: number;
                 z: number;
@@ -4972,19 +5377,30 @@ export interface components {
             floorPolygon: number[][];
             name: string;
             openings: components["schemas"]["OpeningInputDto"][];
-            /** @description At most one axis-aligned raised floor rectangle, in metres */
+            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
             raisedAreas?: {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                } | null;
                 width: number;
                 x: number;
                 z: number;
             }[];
+            /** @description P3-2g: doors/windows/passages in the interior walls of `structures`. `structureId` names a capture-local structure id, remapped with the structures; an `id` is ignored (new ids are generated). `null` is rejected. */
+            structureOpenings?: components["schemas"]["StructureOpeningInputDto"][];
             /** @description Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres */
             structures?: {
                 /** @description metres; the thickness of an interior wall */
                 depth: number;
+                /** @description P3-2g-i: WALL only. Present = the wall hangs from the ceiling: metres down from the flat ceilingHeight, 0.10–0.90, and the underside must keep the minimum headroom over any raised floor below it (else 400 STRUCTURE_DROP_*). A hanging wall takes no openings. */
+                drop?: number;
                 /** @description On create, 1–64 characters of [A-Za-z0-9_-] (capture ids are always replaced by server ids). On update an id is kept only when it names a structure of this room; any other is replaced by a server id, and structureOpenings in the same request that name the sent id follow it (CV3-01a). */
                 id: string;
                 /** @enum {string} */
@@ -5003,6 +5419,24 @@ export interface components {
             }[];
             surfaceColors?: components["schemas"]["SurfaceColorsInputDto"];
         };
+        /**
+         * @description Clients must tolerate codes added later (log and ignore)
+         * @enum {string}
+         */
+        CaptureSkippedCode: "OPENING_IN_USE" | "OPENING_UNKNOWN" | "USER_EDITED" | "STAIR_FLOOR_HEIGHT";
+        /**
+         * @description Clients must tolerate kinds added later
+         * @enum {string}
+         */
+        CaptureSkippedKind: "connection" | "space";
+        CaptureSkippedResponse: {
+            /** @description Clients must tolerate codes added later (log and ignore) */
+            code: components["schemas"]["CaptureSkippedCode"];
+            /** @description Clients must tolerate kinds added later */
+            kind: components["schemas"]["CaptureSkippedKind"];
+            /** @description space: its captureKey; connection: "connections[<index in the body>]" */
+            ref: string;
+        };
         CapturedObjectInputDto: {
             /** @enum {string} */
             anchor?: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
@@ -5019,6 +5453,11 @@ export interface components {
             userCorrected: boolean;
             visible: boolean;
             width: number;
+        };
+        CapturedObjectVisibilityDto: {
+            /** @description id of a captured object of the room */
+            id: string;
+            visible: boolean;
         };
         CatalogCreditsResponse: {
             /** @description Licence summary over the whole public catalogue. */
@@ -5257,6 +5696,13 @@ export interface components {
              */
             checkedAt: string;
         };
+        /** @enum {string} */
+        ConnectionKind: "DOOR" | "OPENING" | "STAIR" | "RAMP" | "LIFT";
+        /**
+         * @description CAPTURE rows are managed by PUT capture-layout; USER rows are never touched by it
+         * @enum {string}
+         */
+        ConnectionSource: "USER" | "CAPTURE";
         ConsentRequirementsResponse: {
             CAPTURE: number;
         };
@@ -5354,6 +5800,24 @@ export interface components {
             /** @description Default configuration width in metres (the product width); must resolve under the payload. */
             width: number;
         };
+        CreateConnectionDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            kind: components["schemas"]["ConnectionKind"];
+            /** @description Opening id in room A: openings[] or structureOpenings[] */
+            openingAId?: string | null;
+            openingBId?: string | null;
+            /** @description Kind-specific: STAIR takes StairParams (scene-schema, P3-6; version 1, 2 or 3, v2 adds landing/well/railings per P3-6e, v3 is only for the radial types SPIRAL and HELICAL and needs `radial` (P3-6f); invalid → 422 STAIR_PARAMS with the field path), every other kind none. Serialised size over 4096 bytes → 400 CONNECTION_INVALID (largest valid STRAIGHT stair: 40 steps with full-precision floats plus full railings, measured 3642 bytes; a U stair with every L/U field is under 1 kB). STAIR takes no openingAId/openingBId (400); the spaces are stored lower → A / upper → B by floor height. P3-6k: the lower space must be a STAIR_HALL or hold a captured stair (422 STAIR_ROOM_NOT_ELIGIBLE, details.spaceId); a stair whose footprint overlaps another STAIR of the home → 409 STAIR_OVERLAP (details.otherId) */
+            params?: {
+                [key: string]: unknown;
+            } | null;
+            spaceAId: string;
+            /** @description null = to outside (entrance) */
+            spaceBId?: string | null;
+        };
         CreateDesignDto: {
             /** @example İlk deneme */
             name: string;
@@ -5368,6 +5832,17 @@ export interface components {
             originClass: "A" | "B" | "C";
             /** @example bedroom-small */
             templateKey: string;
+        };
+        CreateLevelDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            /** @description Floor elevation in the home frame, metres */
+            elevation: number;
+            /** @example 1. kat */
+            name: string;
         };
         CreateModularRevisionDto: {
             /** @description The current revision the new one is based on (null for the first); the new revision is (baseRev ?? 0) + 1 (409 when it moved). */
@@ -5407,11 +5882,26 @@ export interface components {
             title: string;
         };
         CreatePolygonRoomDto: {
-            /** @description At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops */
+            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
             ceilingAreas?: {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                } | null;
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
                 width: number;
                 x: number;
                 z: number;
@@ -5419,6 +5909,14 @@ export interface components {
             /** @description Whole-room tray-ceiling border ("asma tavan"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape */
             ceilingFrame?: {
                 elevation?: number;
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
                 width?: number;
             };
             /**
@@ -5455,11 +5953,18 @@ export interface components {
              * @enum {string}
              */
             originClass: "A" | "B" | "C";
-            /** @description At most one axis-aligned raised floor rectangle, in metres */
+            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
             raisedAreas?: {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                } | null;
                 width: number;
                 x: number;
                 z: number;
@@ -5468,6 +5973,8 @@ export interface components {
             structures?: {
                 /** @description metres; the thickness of an interior wall */
                 depth: number;
+                /** @description P3-2g-i: WALL only. Present = the wall hangs from the ceiling: metres down from the flat ceilingHeight, 0.10–0.90, and the underside must keep the minimum headroom over any raised floor below it (else 400 STRUCTURE_DROP_*). A hanging wall takes no openings. */
+                drop?: number;
                 /** @description On create, 1–64 characters of [A-Za-z0-9_-] (capture ids are always replaced by server ids). On update an id is kept only when it names a structure of this room; any other is replaced by a server id, and structureOpenings in the same request that name the sent id follow it (CV3-01a). */
                 id: string;
                 /** @enum {string} */
@@ -5502,6 +6009,8 @@ export interface components {
              *     ]
              */
             colours?: string[];
+            /** @description CV2-21: the curtain type of a perde listing; null removes it. Only for OBJECT listings in the perde category (400 CURTAIN_TYPE_INVALID otherwise); required at activation (CURTAIN_TYPE_REQUIRED). */
+            curtain?: components["schemas"]["CurtainSpecDto"] | null;
             /**
              * @description metres
              * @example 0.9
@@ -5559,11 +6068,26 @@ export interface components {
             width: number;
         };
         CreateRectRoomDto: {
-            /** @description At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops */
+            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
             ceilingAreas?: {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                } | null;
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
                 width: number;
                 x: number;
                 z: number;
@@ -5571,6 +6095,14 @@ export interface components {
             /** @description Whole-room tray-ceiling border ("asma tavan"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape */
             ceilingFrame?: {
                 elevation?: number;
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
                 width?: number;
             };
             /**
@@ -5591,11 +6123,18 @@ export interface components {
              * @enum {string}
              */
             originClass: "A" | "B" | "C";
-            /** @description At most one axis-aligned raised floor rectangle, in metres */
+            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
             raisedAreas?: {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                } | null;
                 width: number;
                 x: number;
                 z: number;
@@ -5604,6 +6143,8 @@ export interface components {
             structures?: {
                 /** @description metres; the thickness of an interior wall */
                 depth: number;
+                /** @description P3-2g-i: WALL only. Present = the wall hangs from the ceiling: metres down from the flat ceilingHeight, 0.10–0.90, and the underside must keep the minimum headroom over any raised floor below it (else 400 STRUCTURE_DROP_*). A hanging wall takes no openings. */
+                drop?: number;
                 /** @description On create, 1–64 characters of [A-Za-z0-9_-] (capture ids are always replaced by server ids). On update an id is kept only when it names a structure of this room; any other is replaced by a server id, and structureOpenings in the same request that name the sent id follow it (CV3-01a). */
                 id: string;
                 /** @enum {string} */
@@ -5660,6 +6201,15 @@ export interface components {
         };
         /** @enum {string} */
         CreditSource: "abo" | "renoda-fixture" | "renoda-sam3d";
+        CurtainSpecDto: {
+            /** @description SHEER (Tül), DRAPE (Fon) or BLACKOUT (Karartma). Only for OBJECT listings in the perde category. */
+            curtainType: components["schemas"]["CurtainType"];
+        };
+        /**
+         * @description SHEER (Tül), DRAPE (Fon) or BLACKOUT (Karartma). Only for OBJECT listings in the perde category.
+         * @enum {string}
+         */
+        CurtainType: "SHEER" | "DRAPE" | "BLACKOUT";
         DecideDto: {
             /** @enum {string} */
             decision: "NO_VIOLATION" | "WARN" | "RESTRICT";
@@ -5686,6 +6236,8 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             features: components["schemas"]["DesignFeaturesResponse"];
+            /** @description P3-0: home of the room's space. */
+            homeId: string | null;
             id: string;
             itemCount: number;
             name: string;
@@ -5734,6 +6286,8 @@ export interface components {
         DesignResponse: {
             /** Format: date-time */
             createdAt: string;
+            /** @description P3-0: home of the room's space. */
+            homeId: string | null;
             id: string;
             itemCount: number;
             name: string;
@@ -5788,13 +6342,18 @@ export interface components {
             period: string;
         };
         ErrorResponse: {
-            /** @description Stable machine-readable code, e.g. SCENE_CAPABILITY_REQUIRED */
+            /**
+             * @description Stable machine-readable code; clients must tolerate codes they do not know
+             * @example NOT_FOUND
+             */
             code: string;
+            /** @description Code-specific details */
             details?: {
                 [key: string]: unknown;
             };
-            /** @description English, for developers; clients show their own text for the code */
+            /** @description Human-readable message */
             message: string;
+            /** @example 404 */
             statusCode: number;
         };
         /** @enum {string} */
@@ -5884,6 +6443,119 @@ export interface components {
             status: "ok";
             /** Format: date-time */
             time: string;
+        };
+        HomeConnectionResponse: {
+            id: string;
+            kind: components["schemas"]["ConnectionKind"];
+            openingAId: string | null;
+            openingBId: string | null;
+            params: {
+                [key: string]: unknown;
+            } | null;
+            /** @description CAPTURE rows are managed by PUT capture-layout; USER rows are never touched by it */
+            source: components["schemas"]["ConnectionSource"];
+            spaceAId: string;
+            /** @description null = to outside (entrance) */
+            spaceBId: string | null;
+            /** @description An opening it referenced was removed by a room edit */
+            stale: boolean;
+        };
+        HomeDetailResponse: {
+            connections: components["schemas"]["HomeConnectionResponse"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The stored name; null = follows the primary room */
+            customName: string | null;
+            id: string;
+            levels: components["schemas"]["HomeLevelResponse"][];
+            /** @description Home name, or the primary room’s name when none was set */
+            name: string;
+            /** @description Live spaces, lowest level first */
+            spaces: components["schemas"]["HomeSpaceResponse"][];
+            /**
+             * Format: date-time
+             * @description Send as baseUpdatedAt to guard a write
+             */
+            updatedAt: string;
+        };
+        HomeLevelResponse: {
+            /** @description Floor elevation in the home frame, metres */
+            elevation: number;
+            id: string;
+            name: string;
+            /** @description Stacking order, 0 = lowest */
+            sortOrder: number;
+        };
+        HomeSpaceResponse: {
+            /** @description true while scans place this space; false once the user placed it by hand */
+            captureManaged: boolean;
+            /** @description Floor offset relative to the level, metres */
+            elevation: number;
+            id: string;
+            kind: components["schemas"]["SpaceKind"];
+            levelId: string;
+            /** @description False while the space sits at the home origin because a capture upload was unplaced and no layout has placed it yet */
+            placed: boolean;
+            room: components["schemas"]["HomeSpaceRoomResponse"];
+            roomType: components["schemas"]["RoomType"] | null;
+            /** @description Radians about +Y */
+            rotationY: number;
+            /** @description P3-3d: where the capture put the space before the user placed it by hand (written the first time a placed, capture-managed space is moved manually; cleared when a capture layout places it again); null otherwise. Send it back through PUT /homes/:id/placements to restore it. */
+            scanPose: components["schemas"]["ScanPoseResponse"] | null;
+            /** @description Room local frame → home frame, metres */
+            x: number;
+            z: number;
+        };
+        HomeSpaceRoomResponse: {
+            ceilingHeight: number;
+            floorPolygon: number[][];
+            /** @description RoomPlan saw a stair in this room (a visible captured structure.stairs object); false when none or unreadable. With kind STAIR_HALL it makes the room a stair room, the only kind of room a stair may start in */
+            hasCapturedStairs: boolean;
+            id: string;
+            /** @description True when the stored room document could not be read; geometry and openings are then empty */
+            invalid: boolean;
+            name: string;
+            openings: {
+                [key: string]: unknown;
+            }[];
+            /** @description Raised floor areas (rectangles); empty when none or unreadable */
+            raisedAreas: {
+                [key: string]: unknown;
+            }[];
+            /** @description P3-6l: the scanned stairs boxes of this room (visible, structure.stairs), room frame: geometry and category only, at most 12; the editor suggests a stair from them. Empty when none or unreadable */
+            stairObjects: {
+                /** @example structure.stairs */
+                category: string;
+                depth: number;
+                height: number;
+                position: {
+                    x: number;
+                    /** @description Bottom of the box above the room floor */
+                    y: number;
+                    z: number;
+                };
+                rotationY: number;
+                width: number;
+            }[];
+            structureOpenings: {
+                [key: string]: unknown;
+            }[];
+            /** @description Columns and interior walls (all kinds); the hosts of `structureOpenings` */
+            structures: {
+                [key: string]: unknown;
+            }[];
+        };
+        HomeSummaryResponse: {
+            id: string;
+            levelCount: number;
+            /** @description Home name, or the primary room’s name when none was set */
+            name: string;
+            /** @description Lowest level, then earliest space */
+            primaryRoomId: string | null;
+            /** @description Live spaces (rooms not deleted) */
+            spaceCount: number;
+            /** Format: date-time */
+            updatedAt: string;
         };
         ImageCreditResponse: {
             /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
@@ -6496,6 +7168,23 @@ export interface components {
             status: "DRAFT" | "ACTIVE" | "HIDDEN";
             systemId: string;
         };
+        MoveSpaceDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            /** @description Floor offset relative to the level, metres */
+            elevation?: number;
+            /** @description Target level in this home */
+            levelId: string;
+            /** @description A room of yours whose home holds only this room */
+            roomId: string;
+            /** @description Radians about +Y */
+            rotationY?: number;
+            x?: number;
+            z?: number;
+        };
         NoteDto: {
             /** @description Empty clears the note */
             note: string;
@@ -6522,10 +7211,17 @@ export interface components {
             vendorId?: string;
         };
         OpeningInputDto: {
+            /**
+             * @description RoomPlan's confidence; stored only on the capture create paths, ignored elsewhere and on PATCH.
+             * @enum {string}
+             */
+            captureConfidence?: "high" | "medium" | "low";
             /** @description metres */
             height: number;
             /** @description Keep an existing opening's id when re-sending it unchanged, so its scene-level style/colour overrides (keyed by this id) survive the update; a new id is generated when omitted. */
             id?: string;
+            /** @description P3-2f finer kind; must be allowed for `type` (else 400 OPENING_KIND_INVALID). Omitted on a PATCH: the stored kind of the same id is kept while it fits the type. `null` is rejected. */
+            kind?: components["schemas"]["OpeningKind"];
             /** @description distance from the wall start, metres */
             offset: number;
             /** @default 0 */
@@ -6541,6 +7237,11 @@ export interface components {
             /** @description metres */
             width: number;
         };
+        /**
+         * @description Finer opening kind (P3-2f); refines the opening type and must be allowed for it.
+         * @enum {string}
+         */
+        OpeningKind: "DOOR" | "SLIDING_DOOR" | "WINDOW" | "FIXED_GLAZING" | "FOLDING_GLAZING" | "PASSAGE";
         OpeningProductPatchDto: {
             /** @description metres */
             height: number;
@@ -6689,6 +7390,18 @@ export interface components {
             licenceUrl: string | null;
             sourceUrl: string | null;
         };
+        PlacementPoseDto: {
+            /**
+             * Format: uuid
+             * @description A live space of this home
+             */
+            id: string;
+            /** @description Radians about +Y (positive = counter-clockwise on the plan) */
+            rotationY: number;
+            /** @description Metres, room local frame → home frame */
+            x: number;
+            z: number;
+        };
         PlanLimitsDto: {
             /** @description AI uses per period */
             aiAllowance?: number;
@@ -6758,6 +7471,8 @@ export interface components {
             currency: string;
             /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
             currentValidatedAsset: components["schemas"]["BatchAssetResponse"] | null;
+            /** @description CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name). */
+            curtain: components["schemas"]["CurtainSpecDto"] | null;
             depth: number;
             familyAxis: components["schemas"]["FamilyAxis"] | null;
             /** @description Family of this product; also set for a withdrawn (inactive or taken down) placed sibling so a design can swap out of it. */
@@ -6924,6 +7639,8 @@ export interface components {
             currency: string;
             /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
             currentValidatedAsset: components["schemas"]["BatchAssetResponse"] | null;
+            /** @description CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name). */
+            curtain: components["schemas"]["CurtainSpecDto"] | null;
             depth: number;
             description: string;
             externalUrl: string | null;
@@ -7306,6 +8023,8 @@ export interface components {
             document: {
                 [key: string]: unknown;
             };
+            /** @description P3-0: home of the room; null for templates and legacy rooms without an owner. */
+            homeId: string | null;
             id: string;
             isTemplate: boolean;
             name: string;
@@ -7313,6 +8032,8 @@ export interface components {
             originClass: "A" | "B" | "C";
             /** @enum {string} */
             source: "CONFIGURATOR_RECT" | "CONFIGURATOR_POLYGON" | "TEMPLATE" | "CAPTURE";
+            /** @description P3-0: the room's space in its home. */
+            spaceId: string | null;
             templateKey: string | null;
             /** Format: date-time */
             updatedAt: string;
@@ -7355,6 +8076,12 @@ export interface components {
             /** @description SceneDocument v1 (packages/scene-schema) */
             scene: Record<string, never>;
         };
+        ScanPoseResponse: {
+            /** @description Radians about +Y */
+            rotationY: number;
+            x: number;
+            z: number;
+        };
         SessionResponse: {
             email: string;
             id: string;
@@ -7384,6 +8111,8 @@ export interface components {
             /** Format: date-time */
             revokedAt: string | null;
         };
+        /** @enum {string} */
+        SpaceKind: "ROOM" | "CORRIDOR" | "STAIR_HALL" | "OUTDOOR" | "OTHER";
         StockUpdateDto: {
             items: components["schemas"]["StockUpdateItemDto"][];
         };
@@ -7418,10 +8147,17 @@ export interface components {
             responseSpeed?: number;
         };
         StructureOpeningInputDto: {
+            /**
+             * @description RoomPlan's confidence; stored only on the capture create paths, ignored elsewhere and on PATCH.
+             * @enum {string}
+             */
+            captureConfidence?: "high" | "medium" | "low";
             /** @description metres */
             height: number;
             /** @description Keep an existing opening's id when re-sending it, as for `openings`; a new id is generated when omitted. */
             id?: string;
+            /** @description P3-2g finer kind, as for `openings`: must be allowed for `type` (else 400 OPENING_KIND_INVALID). Omitted on a PATCH: the stored kind of the same id is kept while it fits the type. `null` is rejected. */
+            kind?: components["schemas"]["OpeningKind"];
             /** @description distance from the interior wall's start end (local −X), metres */
             offset: number;
             /** @default 0 */
@@ -7571,6 +8307,24 @@ export interface components {
             /** @enum {string} */
             status?: "DRAFT" | "ACTIVE" | "HIDDEN";
         };
+        UpdateConnectionDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            /** @description STAIR only: replaces the StairParams (null clears them); invalid → 422 STAIR_PARAMS; over 4096 bytes → 400 CONNECTION_INVALID; params of an older version than the stored one →  409 STAIR_VERSION_DOWNGRADE (except a switch from SPIRAL/HELICAL to a linear type at version 2); 422 STAIR_ROOM_NOT_ELIGIBLE and 409 STAIR_OVERLAP as on create (checked on every PATCH, so an existing overlapping or ineligible stair must be fixed to be saved). Omit to keep. */
+            params?: {
+                [key: string]: unknown;
+            } | null;
+            /** @description Space A; the API re-orders the pair lower → A / upper → B by floor height */
+            spaceAId?: string;
+            /** @description Space B */
+            spaceBId?: string;
+        };
+        UpdateCurtainTypeDto: {
+            curtain: components["schemas"]["CurtainSpecDto"] | null;
+        };
         UpdateDraftDto: {
             rules?: components["schemas"]["RuleDto"][];
             summary?: string;
@@ -7599,6 +8353,26 @@ export interface components {
             sortOrder?: number;
             /** @enum {string} */
             type?: "SELECT" | "MULTI_SELECT" | "NUMBER_UNIT" | "TEXT";
+        };
+        UpdateHomeDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            /** @description null shows the primary room’s name */
+            name: string | null;
+        };
+        UpdateLevelDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            elevation?: number;
+            name?: string;
+            /** @description New stacking position (0 = lowest); the others shift */
+            sortOrder?: number;
         };
         UpdateMeDto: {
             /** @enum {string} */
@@ -7636,6 +8410,15 @@ export interface components {
             subtitle?: Record<string, never> | null;
             title?: string;
         };
+        UpdatePlacementsDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; required; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt: string;
+            /** @description Each id at most once (duplicates → 400). A pose equal to the stored one within 1e-6 is not a move. */
+            spaces: components["schemas"]["PlacementPoseDto"][];
+        };
         UpdatePlanDto: {
             /** @description The values the change was made from (compare-and-set: 409 when they changed meanwhile) */
             expected: components["schemas"]["PlanLimitsDto"];
@@ -7661,6 +8444,8 @@ export interface components {
              *     ]
              */
             colours?: string[];
+            /** @description CV2-21: the curtain type of a perde listing; null removes it. Only for OBJECT listings in the perde category (400 CURTAIN_TYPE_INVALID otherwise); required at activation (CURTAIN_TYPE_REQUIRED). */
+            curtain?: components["schemas"]["CurtainSpecDto"] | null;
             /**
              * @description metres
              * @example 0.9
@@ -7748,11 +8533,28 @@ export interface components {
         UpdateRoomDto: {
             /** Format: date-time */
             baseUpdatedAt?: string;
-            /** @description Replaces the dropped ceiling rectangle (empty array removes it) */
+            /** @description P3-2g-f: shows or hides captured objects by id in the same update (e.g. an object turned into an interior wall); omit to leave them unchanged. An unknown id is a 400 CAPTURED_OBJECT_NOT_FOUND. */
+            capturedObjectVisibility?: components["schemas"]["CapturedObjectVisibilityDto"][];
+            /** @description Replaces the dropped ceiling area (empty array removes it) */
             ceilingAreas?: {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                } | null;
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
                 width: number;
                 x: number;
                 z: number;
@@ -7760,6 +8562,14 @@ export interface components {
             /** @description Replaces the whole-room tray-ceiling border (omit to leave unchanged, null/undefined value removes it) */
             ceilingFrame?: {
                 elevation?: number;
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
                 width?: number;
             };
             /** @description metres */
@@ -7768,11 +8578,18 @@ export interface components {
             name?: string;
             /** @description Replaces the opening set */
             openings?: components["schemas"]["OpeningInputDto"][];
-            /** @description Replaces the raised floor rectangle (empty array removes it) */
+            /** @description Replaces the raised floor area (empty array removes it) */
             raisedAreas?: {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                } | null;
                 width: number;
                 x: number;
                 z: number;
@@ -7783,6 +8600,8 @@ export interface components {
             structures?: {
                 /** @description metres; the thickness of an interior wall */
                 depth: number;
+                /** @description P3-2g-i: WALL only. Present = the wall hangs from the ceiling: metres down from the flat ceilingHeight, 0.10–0.90, and the underside must keep the minimum headroom over any raised floor below it (else 400 STRUCTURE_DROP_*). A hanging wall takes no openings. */
+                drop?: number;
                 /** @description On create, 1–64 characters of [A-Za-z0-9_-] (capture ids are always replaced by server ids). On update an id is kept only when it names a structure of this room; any other is replaced by a server id, and structureOpenings in the same request that name the sent id follow it (CV3-01a). */
                 id: string;
                 /** @enum {string} */
@@ -7801,6 +8620,22 @@ export interface components {
             }[];
             /** @description CV3-01a: one id per edge of `floorPolygon`, sent only with it (else WALL_IDS_INVALID). An id is kept when it names a wall of this room and is not repeated; any other is replaced by a new one. Send it with every edit that adds or removes a corner; without it ids carry over only when the walls clearly stay in place. */
             wallIds?: string[];
+        };
+        UpdateSpaceDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            /** @description Floor offset relative to the level, metres */
+            elevation?: number;
+            kind?: components["schemas"]["SpaceKind"];
+            levelId?: string;
+            roomType?: components["schemas"]["RoomType"] | null;
+            /** @description Radians about +Y */
+            rotationY?: number;
+            x?: number;
+            z?: number;
         };
         UpdateStoreLocationDto: {
             /** @example Caferağa Mah. Moda Cad. No:12 */
@@ -9961,6 +10796,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminProductsController_updateCurtainType_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCurtainTypeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        curtain: components["schemas"]["CurtainSpecDto"] | null;
+                        id: string;
+                    };
+                };
             };
         };
     };
@@ -12608,6 +13471,554 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    HomesController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeSummaryResponse"][];
+                };
+            };
+        };
+    };
+    HomeCaptureController_captureRoom_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureHomeRoomDto"];
+            };
+        };
+        responses: {
+            /** @description Replay: the original result, nothing written */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureHomeRoomResponse"];
+                };
+            };
+            /** @description Room, space (and home, level) created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureHomeRoomResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED, CAPTURE_CONSENT_REQUIRED, CAPTURE_CONSENT_OUTDATED, or a geometry code as POST /rooms/capture (POLYGON_INVALID, OPENING_WALL, …) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description QUOTA_EXCEEDED (room quota) or FEATURE_NOT_IN_PLAN (capture not in the plan) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_NOT_FOUND: homeId unknown, another user’s or soft-deleted (reset the upload) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description CAPTURE_KEY_CONFLICT: the key belongs to another user */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description CAPTURE_ROOM_DELETED: the room saved under this key was deleted */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description PAYLOAD_TOO_LARGE: body over 100 kB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_LIMIT (details.limit): 200 spaces or 20 levels */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomesController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomesController_rename_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateHomeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomeCaptureController_captureLayout_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureLayoutDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureLayoutResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED (body, duplicate space key, levelElevation without a level) or CONNECTION_INVALID (details.ref) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a customer account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_NOT_FOUND (home unknown, another user’s or soft-deleted: reset the upload) or CAPTURE_SPACE_NOT_FOUND with details.captureKey (no live space of this home has that key) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description PAYLOAD_TOO_LARGE: body over 100 kB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_LIMIT (details.limit): 20 levels or 600 connections */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomesController_addConnection_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateConnectionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+            /** @description STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the stair runs into a wall, column or shared wall of the home (details: total and up to 5 conflicts) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description E22d STAIR_GEOMETRY_UNRESOLVED: the geometry around the stair cannot be verified (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE, STAIR_FLOOR_HEIGHT */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomesController_removeConnection_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HomesController_updateConnection_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateConnectionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+            /** @description HOME_CHANGED, STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the saved stair (also with unchanged params) runs into a wall, column or shared wall; an existing invalid row stays readable but must resolve the conflict to be saved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description E22d STAIR_GEOMETRY_UNRESOLVED (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomesController_addLevel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLevelDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomesController_removeLevel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                levelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HomesController_updateLevel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                levelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLevelDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomesController_updatePlacements_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePlacementsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED (body, a space listed twice, missing baseUpdatedAt) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description NOT_FOUND: home unknown or another user’s; a space that is not a live space of this home (details.spaceId) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_CHANGED (stale baseUpdatedAt), STAIR_OVERLAP (details.otherId) or STAIR_GEOMETRY_CONFLICT (details.connectionId, total and up to 5 conflicts: spaceId, obstacleId, obstaclePart, stairPart, kind, rounded witness): nothing is written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description STAIR_PARAMS: a re-based stair would leave the valid range of the home frame (details.connectionId); STAIR_GEOMETRY_UNRESOLVED: the geometry around an affected stair cannot be verified (details.connectionId, spaceIds) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomesController_move_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveSpaceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomesController_updateSpace_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSpaceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
             };
         };
     };

@@ -141,6 +141,7 @@ const setup = (stored: SceneDocument, recessOn: boolean) => {
     { assertUser: vi.fn() } as unknown as EntitlementsService,
     config,
     new EmptyModularCatalogProvider(),
+    {} as never,
   );
   return { service, prisma };
 };

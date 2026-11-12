@@ -7,4 +7,6 @@ export default defineConfig({
   sourcemap: true,
   clean: true,
   target: 'es2022',
+  // polygon-clipping (CJS-style default export) and earcut are bundled so web (Vite) and mobile (Metro) never resolve them.
+  noExternal: ['polygon-clipping', 'earcut'],
 });

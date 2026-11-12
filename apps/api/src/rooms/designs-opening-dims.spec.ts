@@ -62,6 +62,7 @@ const serviceOf = (rows: unknown[]) => {
     { assertUser: vi.fn() } as unknown as EntitlementsService,
     { get: () => false } as unknown as AppConfigService,
     new EmptyModularCatalogProvider(),
+    {} as never,
   );
 };
 const sceneOf = (): SceneDocument => ({

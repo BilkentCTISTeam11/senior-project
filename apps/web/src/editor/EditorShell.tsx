@@ -159,7 +159,9 @@ export function EditorShell({
               {t(
                 store.openingPickFailed === 'column'
                   ? 'editor.pickWallNotColumn'
-                  : store.wallPickPurpose.kind === 'opening'
+                  : store.openingPickFailed === 'hanging'
+                    ? 'editor.pickWallNotHanging'
+                    : store.wallPickPurpose.kind === 'opening'
                     ? 'editor.pickWallForOpeningPrompt'
                     : 'editor.pickWallPrompt',
               )}

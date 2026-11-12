@@ -248,6 +248,8 @@ export function CatalogSheet({
   // After a breadcrumb or "Tüm kataloğu göster" the activated control is gone; focus goes to the "Tüm katalog" tab, or
   // without tabs (add mode) to the new current crumb.
   const focusAfterShowAll = useRef(false);
+  // "Aramayı temizle" disappears with the empty state, so focus goes back to the search box.
+  const searchInput = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     if (!focusAfterShowAll.current) return;
     focusAfterShowAll.current = false;
@@ -524,6 +526,7 @@ export function CatalogSheet({
         </div>
       )}
       <input
+        ref={searchInput}
         type="search"
         value={showSimilar ? similarQ : q}
         onChange={(e) =>
@@ -634,9 +637,26 @@ export function CatalogSheet({
             )}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{items.map(renderCard)}</div>
             {products.data && !products.isPlaceholderData && items.length === 0 && (
-              <p className="text-ink-500">
-                {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
-              </p>
+              q.trim() ? (
+                // A search with no hit names the term and offers a way back; the 3D/mountable texts mislead here.
+                <div data-testid="catalog-search-empty" className="text-ink-500">
+                  <p>{t(mountable ? 'catalog.noResultsForMountable' : 'catalog.noResultsFor', { q: q.trim() })}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNavigation({ ...navigation, q: '' });
+                      searchInput.current?.focus();
+                    }}
+                    className="mt-2 min-h-11 rounded-lg px-2 text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+                  >
+                    {t('catalog.clearSearch')}
+                  </button>
+                </div>
+              ) : (
+                <p className="text-ink-500">
+                  {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
+                </p>
+              )
             )}
             <p role="status" className="sr-only">
               {loadMore.added ? t('catalog.loadedMore', { count: loadMore.added }) : ''}

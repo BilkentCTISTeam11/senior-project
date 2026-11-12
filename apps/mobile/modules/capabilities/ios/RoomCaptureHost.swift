@@ -69,7 +69,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     probeEnabled = probeSetup != .off
     probe = probeEnabled ? ProbeConsumer(setup: probeSetup) : nil
     // Inject an un-run ARSession. RoomPlan owns its initial configuration/run.
-    captureView = probeSetup == .customSession || probeSetup == .customSessionRerun
+    captureView = probeSetup.injectsSession
       ? RoomCaptureView(frame: .zero, arSession: ARSession()) : RoomCaptureView(frame: .zero)
     super.init(nibName: nil, bundle: nil)
     if RoomColorSampler.roomColorSamplingEnabled {
@@ -354,7 +354,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       #if DEBUG
       self.detector?.setOrientation(self.view.window?.windowScene?.interfaceOrientation ?? .portrait)
       self.detector?.start()
-      self.probe?.start(tap: self.frameTap)
+      self.probe?.start(tap: self.frameTap, session: self.captureView.captureSession.arSession) { [weak self] in self?.phase == .scanning }
       #endif
     }
   }
@@ -398,6 +398,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
           guard let self, self.phase == .processing else { return }
           self.frozenLiveRoom = self.latestRoom.close()
           if let live = self.frozenLiveRoom { self.liveWalls = placementWalls(live) }
+          self.probe?.snapshotMesh(session: self.captureView.captureSession.arSession)
           self.captureView.captureSession.stop()
         }
         return
@@ -405,6 +406,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       #endif
       frozenLiveRoom = latestRoom.close()
       if let live = frozenLiveRoom { liveWalls = placementWalls(live) }
+      #if DEBUG
+      probe?.snapshotMesh(session: captureView.captureSession.arSession)
+      #endif
       captureView.captureSession.stop()
     case .preview:
       guard let room = processedRoom, let session = frozenSession else { return }
@@ -417,16 +421,30 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
             DispatchQueue.main.async { [weak self] in
               guard let self, self.phase == .preview else { return }
               self.detectorResult = snapshot
-              self.completeScan(room, session: session)
+              self.finishPreview(room, session: session)
             }
           }
           return
         }
         #endif
-        self.completeScan(room, session: session)
+        self.finishPreview(room, session: session)
       }
     default: break
     }
+  }
+
+  /// Level setups build their grid output off main (tap queue) before the scan completes; everything else completes at once.
+  private func finishPreview(_ room: CapturedRoom, session: [String: Any]) {
+    #if DEBUG
+    if let probe, probe.levelEnabled {
+      probe.buildLevel(live: frozenLiveRoom, liveWalls: liveWalls, processed: room) { [weak self] in
+        guard let self, self.phase == .preview else { return }
+        self.completeScan(room, session: session)
+      }
+      return
+    }
+    #endif
+    completeScan(room, session: session)
   }
 
   private func completeScan(_ room: CapturedRoom, session: [String: Any]) {
@@ -453,15 +471,28 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     }
     if let probe { result["probe"] = probe.result(live: liveWalls, processed: room) }
     #endif
+    // Valid JSON is judged once. DEBUG: with the level grid set aside (it was validated off main where it was built);
+    // an invalid probe or detector is removed instead of failing the scan. Release: the plain check, unchanged.
+    let valid: Bool
     #if DEBUG
-    if !JSONSerialization.isValidJSONObject(result) { result.removeValue(forKey: "detector") }
+    let checked = levelScanResultForStorage(result)
+    result = checked.result
+    valid = checked.valid
+    if !checked.removed.isEmpty { NSLog("Room scan debug keys removed (invalid JSON): %ld", checked.removed.count) }
+    #else
+    valid = JSONSerialization.isValidJSONObject(result)
     #endif
-    guard JSONSerialization.isValidJSONObject(result) else {
+    guard valid else {
       end(.failure("PROCESSING_FAILED")); return
     }
+    // The raw scan keeps the full result; the copy that goes to JS never carries the debug height grid.
     let rawScan = try? RoomScanStore.save(ownerKey, json: result)
     if rawScan == nil { NSLog("Room scan could not be stored; continuing to review") }
-    end(.success(result, rawScan: rawScan))
+    var bridged = result
+    #if DEBUG
+    bridged = levelBridgeCopy(result)
+    #endif
+    end(.success(bridged, rawScan: rawScan))
   }
 
   private func stopFrameSampling() {
@@ -475,7 +506,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   #if DEBUG
   nonisolated func captureSession(_ session: RoomCaptureSession, didStartWith configuration: RoomCaptureSession.Configuration) {
     DispatchQueue.main.async { [weak self] in
-      guard let self, self.phase == .scanning, !self.probeDidStart, let probe = self.probe else { return }
+      guard let self, self.phase == .scanning, let probe = self.probe else { return }
+      // A second start is a RoomPlan restart: the level probe flags it and stops folding frames in.
+      if self.probeDidStart { probe.recordRestart(); return }
       self.probeDidStart = true
       probe.didStart(session: self.captureView.captureSession.arSession)
       let check = DispatchWorkItem { [weak self] in
@@ -484,19 +517,6 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       }
       self.configurationCheck = check
       DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: check)
-    }
-  }
-
-  nonisolated private static func probeRoomPlanCode(_ error: Error?) -> Int {
-    guard let error = error as? RoomCaptureSession.CaptureError else { return 0 }
-    switch error {
-    case .exceedSceneSizeLimit: return 1
-    case .deviceTooHot: return 2
-    case .worldTrackingFailure: return 3
-    case .invalidARConfiguration: return 4
-    case .deviceNotSupported: return 5
-    case .internalError: return 6
-    @unknown default: return 0
     }
   }
   #endif
@@ -512,7 +532,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
         guard self.phase == .processing else { return false }
         if let error {
           #if DEBUG
-          self.probe?.recordError(code: (error as NSError).code, roomPlanCode: Self.probeRoomPlanCode(error))
+          self.probe?.recordError(code: (error as NSError).code, roomPlanCode: roomPlanCaptureErrorCode(error))
           #endif
           self.end(.failure("PROCESSING_FAILED"))
           return false
@@ -528,7 +548,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       guard let self, self.phase == .processing else { return }
       guard error == nil else {
         #if DEBUG
-        self.probe?.recordError(code: (error! as NSError).code, roomPlanCode: Self.probeRoomPlanCode(error))
+        self.probe?.recordError(code: (error! as NSError).code, roomPlanCode: roomPlanCaptureErrorCode(error))
         #endif
         self.end(.failure("PROCESSING_FAILED"))
         return
@@ -551,7 +571,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     let code = Self.errorCode(error)
     #if DEBUG
     let numericCode = error.map { ($0 as NSError).code }
-    let roomPlanCode = Self.probeRoomPlanCode(error)
+    let roomPlanCode = roomPlanCaptureErrorCode(error)
     #endif
     DispatchQueue.main.async { [weak self] in
       guard let self, self.phase != .ended else { return }
@@ -637,6 +657,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     #if DEBUG
     detector?.stop(); detector = nil
     detectorOverlay?.stop(); detectorOverlay = nil; detectorManualPoints.removeAll(); detectorResult = nil
+    probe?.releaseLevel()
     #endif
     if let sampler = colorSampler { frameTap.clearColorSampler(sampler) }
     clearMarkMode(); marks.removeAll(); colorMarks.offer([]); frozenLiveRoom = nil

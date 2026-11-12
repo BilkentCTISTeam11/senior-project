@@ -1,4 +1,4 @@
-import { captureProbe } from '../test-utils/captureProbe';
+import { captureProbe, legacyCaptureProbe, levelCaptureProbe } from '../test-utils/captureProbe';
 import { sampleScan, sampleScanV2 } from '../capture/sample';
 import { whitelist } from './helpers/captureV2Whitelist';
 
@@ -57,9 +57,46 @@ it('allows only the exact numeric DEBUG probe keys', () => {
   whitelist(raw);
   expect(JSON.parse(JSON.stringify(raw)).probe).toEqual(raw.probe);
 });
+it('allows the numeric LV-1 level summary but never its grid', () => {
+  whitelist({ ...sampleScanV2(), probe: levelCaptureProbe() });
+  const probe = levelCaptureProbe();
+  const withGrid = { ...sampleScanV2(), probe: { ...probe, level: { ...probe.level!, grid: { ix: [0] } } } };
+  expect(() => whitelist(withGrid)).toThrow();
+});
 it.each(['image', 'depthMap', 'pixelBufferBytes'])('rejects extra probe data: %s', (key) => {
   const raw = { ...sampleScanV2(), probe: { ...captureProbe(), [key]: 123 } };
   expect(() => whitelist(raw)).toThrow();
+});
+it('accepts an LV-0a-era probe without the LV-0b keys but rejects a half-new one', () => {
+  const legacy = { ...sampleScanV2(), probe: legacyCaptureProbe() };
+  whitelist(legacy);
+  expect(legacy.probe.depth).toBeUndefined();
+  const half = { ...sampleScanV2(), probe: legacyCaptureProbe() };
+  Object.assign(half.probe.seconds[0]!, { meshAnchors: 1 });
+  expect(() => whitelist(half)).toThrow();
+  const partial = { ...sampleScanV2(), probe: legacyCaptureProbe() };
+  Object.assign(partial.probe.rerun, { delaySeconds: 1 });
+  expect(() => whitelist(partial)).toThrow();
+});
+it('rejects extra keys and nonfinite numbers inside the LV-0b depth and mesh objects', () => {
+  const extra = { ...sampleScanV2(), probe: captureProbe() };
+  Object.assign(extra.probe.depth!.upHeights[0]!, { x: 1 });
+  expect(() => whitelist(extra)).toThrow();
+  const vertex = { ...sampleScanV2(), probe: captureProbe() };
+  Object.assign(vertex.probe.mesh!, { vertices3d: [1, 2, 3] });
+  expect(() => whitelist(vertex)).toThrow();
+  const nan = { ...sampleScanV2(), probe: captureProbe() };
+  nan.probe.depth!.upLevelsCm[1]!.cm = NaN;
+  expect(() => whitelist(nan)).toThrow();
+  const infinite = { ...sampleScanV2(), probe: captureProbe() };
+  infinite.probe.mesh!.upHeights[0]!.areaM2 = Infinity;
+  expect(() => whitelist(infinite)).toThrow();
+  const duration = { ...sampleScanV2(), probe: captureProbe() };
+  duration.probe.depth!.copyMs.p95 = -Infinity;
+  expect(() => whitelist(duration)).toThrow();
+  const short = { ...sampleScanV2(), probe: captureProbe() };
+  short.probe.mesh!.classes = [0, 0, 0];
+  expect(() => whitelist(short)).toThrow();
 });
 it('rejects extra nested probe keys and nonfinite numbers', () => {
   const raw = { ...sampleScanV2(), probe: captureProbe() };

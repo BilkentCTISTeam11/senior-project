@@ -18,6 +18,9 @@ import { RoomMeasurements, SpacingLines } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
 import { CapturedObjectsMesh } from './CapturedObjectsMesh';
 import { RoomShell } from './RoomShell';
+import { HomeStairsLayer } from './HomeStairsLayer';
+import { useEditorHomeStairs } from '../useEditorHomeStairs';
+import type { RoomStairView } from '@keyif/scene-engine';
 import { RunPartsLayer } from './RunPartsLayer';
 import { WalkthroughRig } from './WalkthroughRig';
 import { fixtureProps, useLitFixtureIds } from './fixtureLights';
@@ -89,7 +92,7 @@ function CaptureView() {
   return null;
 }
 
-function SceneContents() {
+function SceneContents({ stairView }: { stairView: RoomStairView }) {
   const readOnly = useEditorStore((s) => s.readOnly);
   const room = useEditorStore((s) => s.room);
   // AI-06: while a proposal is under review the merged preview scene is drawn instead of the real one.
@@ -110,6 +113,7 @@ function SceneContents() {
   const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
   const selectedShell = useEditorStore((s) => s.selectedShell);
+  const inspecting = useEditorStore((s) => s.inspect !== null);
   const { invalidate } = useThree();
   useEffect(
     () => invalidate(),
@@ -141,6 +145,9 @@ function SceneContents() {
   useEffect(() => invalidate(), [blocked, warned, invalidate]);
   if (!room || !shellRoom || !scene) return null;
   const editable = !readOnly && !aiLocked && mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH' && !wallPick;
+  // INS-00 3.5a: the one canvas gate. Inspect mode is view only: nothing on the canvas is picked, hovered or dragged. The selection
+  // outline, the measurements and the item toolbar keep `editable`.
+  const canvasInteractive = editable && !inspecting;
   const fixtureOverrides = new Map(
     scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
   );
@@ -148,7 +155,7 @@ function SceneContents() {
   return (
     <>
       <color attach="background" args={[sceneBackground(scene.lighting)]} />
-      <CursorController editable={editable} mode={mode} />
+      <CursorController editable={canvasInteractive} mode={mode} />
       <PointerCaptureSafetyNet />
       <SecondFingerCancel />
       <ClickGestureTracker />
@@ -160,8 +167,10 @@ function SceneContents() {
       ) : (
         <CameraRig room={room} mode={mode} />
       )}
-      <RoomShell room={shellRoom} scene={scene} />
-      <CapturedObjectsMesh objects={captured} editable={editable} />
+      <RoomShell room={shellRoom} scene={scene} stairView={stairView} />
+      {/* P3-6i: the home's stairs (read-only, no pointer, no fade); already stale-frame checked. */}
+      <HomeStairsLayer view={stairView} />
+      <CapturedObjectsMesh objects={captured} editable={canvasInteractive} />
       {!readOnly && sheet === 'lighting' &&
         (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
           <SunHandle room={room} scene={scene} />
@@ -186,6 +195,7 @@ function SceneContents() {
             blocked={blocked.has(item.id)}
             warned={warned.has(item.id)}
             editable={editable}
+            interactive={canvasInteractive}
             {...fixtureProps(
               product,
               // CV2-16c2: "on" also follows the default-spots switch, so a switched-off default spot neither lights nor glows.
@@ -241,6 +251,8 @@ function CursorController({ editable, mode }: { editable: boolean; mode: CameraM
 
 export function Viewport() {
   const mode = useEditorStore((s) => s.cameraMode);
+  // P3-6i: read outside the Canvas (plain React tree); a failed or missing home means no stairs.
+  const stairView = useEditorHomeStairs();
   const ortho = mode === 'TOP_DOWN';
   const previousOrtho = useRef(ortho);
   const [canvasVisible, setCanvasVisible] = useState(true);
@@ -301,6 +313,7 @@ export function Viewport() {
           const s = useEditorStore.getState();
           if (
             !s.readOnly &&
+            !s.inspect && // D3: a tap on empty space does not leave inspect (it would deselect, and the reconciler would exit)
             (s.selectedId || s.selectedCapturedId || s.selectedShell) &&
             clickClearsSelection(event, s) &&
             takeClick(event)
@@ -308,7 +321,7 @@ export function Viewport() {
             s.select(null);
         }}
       >
-        <SceneContents />
+        <SceneContents stairView={stairView} />
         {rendererOverlay && <RendererInfoProbe />}
       </Canvas>
       <SelectedItemToolbar />

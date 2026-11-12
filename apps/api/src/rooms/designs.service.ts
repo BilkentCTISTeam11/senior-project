@@ -1,3 +1,4 @@
+import { curtainSpecOf } from '../catalog/curtain-spec';
 import { publicContactPrefs } from '../catalog/contact-prefs';
 import { PLACEMENT_CATEGORY_SELECT } from '../catalog/placement';
 import { assembleRecess } from '../catalog/recess';
@@ -69,6 +70,7 @@ import {
 } from '@keyif/scene-engine';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { EntitlementsService } from '../entitlements/entitlements.service';
+import { HomesService } from '../homes/homes.service';
 import { type Design, InteractionType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ModularCatalogProvider } from './modular-catalog.provider';
@@ -187,6 +189,8 @@ export function blockedDetails(validation: ValidationResult):
 export interface DesignView {
   id: string;
   roomId: string;
+  /** P3-0: the home of the room's space; null only for designs of legacy rooms without an owner. */
+  homeId: string | null;
   name: string;
   version: number;
   itemCount: number;
@@ -232,6 +236,7 @@ export class DesignsService {
     private readonly entitlements: EntitlementsService,
     private readonly config: AppConfigService,
     private readonly modularCatalogs: ModularCatalogProvider,
+    private readonly homes: HomesService,
   ) {}
 
   async listMine(userId: string, roomId?: string): Promise<DesignView[]> {
@@ -286,14 +291,20 @@ export class DesignsService {
     if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
     await this.entitlements.assertUser(userId, 'design.create');
     const scene = emptyScene(roomId);
-    const design = await this.prisma.design.create({
-      data: {
-        userId,
-        roomId,
-        name,
-        scene: scene as unknown as Prisma.InputJsonValue,
-        itemCount: 0,
-      },
+    // P3-0 §5.2: homeId comes from the room's space (swept into existence when missing), read FOR SHARE so a
+    // concurrent move of the room is waited for.
+    const design = await this.prisma.$transaction(async (tx) => {
+      const home = await this.homes.ensureHome(tx, userId, roomId);
+      return tx.design.create({
+        data: {
+          userId,
+          roomId,
+          homeId: home?.homeId ?? null,
+          name,
+          scene: scene as unknown as Prisma.InputJsonValue,
+          itemCount: 0,
+        },
+      });
     });
     return this.view(design);
   }
@@ -596,14 +607,18 @@ export class DesignsService {
   async duplicate(userId: string, id: string): Promise<DesignView> {
     const design = await this.owned(userId, id);
     await this.entitlements.assertUser(userId, 'design.create');
-    const copy = await this.prisma.design.create({
-      data: {
-        userId,
-        roomId: design.roomId,
-        name: `${design.name} (kopya)`,
-        scene: design.scene as Prisma.InputJsonValue,
-        itemCount: design.itemCount,
-      },
+    const copy = await this.prisma.$transaction(async (tx) => {
+      const home = await this.homes.ensureHome(tx, userId, design.roomId);
+      return tx.design.create({
+        data: {
+          userId,
+          roomId: design.roomId,
+          homeId: home?.homeId ?? null,
+          name: `${design.name} (kopya)`,
+          scene: design.scene as Prisma.InputJsonValue,
+          itemCount: design.itemCount,
+        },
+      });
     });
     return this.view(copy);
   }
@@ -949,6 +964,7 @@ export class DesignsService {
           include: {
             surface: true,
             opening: true,
+            curtain: true,
             paramSpec: true,
             vendor: { select: { id: true, slug: true, companyName: true, status: true, ...PLATFORM_BINDING_SELECT } },
             category: { select: PLACEMENT_CATEGORY_SELECT },
@@ -1007,6 +1023,8 @@ export class DesignsService {
         recessPlacementReason: resolved.recessPlacementReason,
         currentValidatedAsset: currentValidated,
         paramSpec,
+        // CV2-21 21a0: the curtain type, as on the web (`productDimsOf` uses it only in the perde leaf); no server rule depends on it.
+        curtain: curtainSpecOf(p.curtain, p.category.slug),
         // CV2-16d0c: a door/window product carries its spec, so the engine can tell it from an item and judge the fit.
         opening: p.opening
           ? { ...p.opening, stackHint: p.opening.stackHint === 'LEFT' || p.opening.stackHint === 'RIGHT' ? p.opening.stackHint : null }
@@ -1161,6 +1179,7 @@ export class DesignsService {
     return {
       id: d.id,
       roomId: d.roomId,
+      homeId: d.homeId,
       name: d.name,
       version: d.version,
       itemCount: d.itemCount,

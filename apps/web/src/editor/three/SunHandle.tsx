@@ -93,7 +93,7 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
           onPointerDown={(event) => {
             if (useEditorStore.getState().surfacePick) return;
             event.stopPropagation();
-            if (useEditorStore.getState().readOnly || event.button !== 0) return;
+            if (useEditorStore.getState().readOnly || useEditorStore.getState().inspect || event.button !== 0) return;
             // A second finger (a pinch) never grabs the handle.
             if (event.pointerType === 'touch' && isMultiTouchGesture()) return;
             const last = anglesAt(event);

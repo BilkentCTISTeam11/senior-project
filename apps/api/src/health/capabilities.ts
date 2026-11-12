@@ -5,5 +5,7 @@
  *
  * - `family-read@1` (05v-2a): cards, detail, lazy family route and editor batch carry the family contract.
  * - `family-collapse@1` (05v-2b): listings, home, vendor page and counts show one card per family.
+ * - `structure-drop@1` (P3-2g-i): rooms accept and keep `drop` on interior WALL structures (hanging walls). NOTE: this list is
+ *   no longer catalogue-only; mobile reads it to show the "hangs from the ceiling" switch only when the server carries the schema.
  */
-export const CATALOG_CAPABILITIES: readonly string[] = ['family-read@1', 'family-collapse@1'];
+export const CATALOG_CAPABILITIES: readonly string[] = ['family-read@1', 'family-collapse@1', 'structure-drop@1'];

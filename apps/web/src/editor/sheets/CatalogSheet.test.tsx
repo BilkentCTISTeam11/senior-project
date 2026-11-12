@@ -360,3 +360,34 @@ it('CV2-20: replacing a spot with one that lacks its beam/optic keeps the "remov
   // The deep family has no OPAL; 36 degrees is one of its options and stays.
   expect(state.scene!.lighting.fixtures).toEqual([{ itemId: 'item', on: true, intensity: 1, beam: 36 }]);
 });
+
+it('a search with no hit names the term and offers to clear it instead of the 3D empty text', () => {
+  mocks.tree = [node('decor')];
+  render();
+  const input = host.querySelector('input')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '  zzz ');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(host.querySelector('[data-testid="catalog-search-empty"]')?.textContent).toContain('catalog.noResultsFor');
+  expect(host.textContent).not.toContain('catalog.emptyNo3d');
+  click('catalog.clearSearch');
+  expect(host.querySelector('input')!.value).toBe('');
+  expect(document.activeElement).toBe(host.querySelector('input'));
+  expect(mocks.products.mock.lastCall?.[0].q).toBeUndefined();
+  expect(host.querySelector('[data-testid="catalog-search-empty"]')).toBeNull();
+  expect(host.textContent).toContain('catalog.emptyNo3d');
+});
+
+it('a search with no hit while Montelenebilir is on says no wall-mountable product matched', () => {
+  mocks.tree = [node('decor')];
+  render();
+  click('catalog.mountable');
+  const input = host.querySelector('input')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'sofa');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(host.querySelector('[data-testid="catalog-search-empty"]')?.textContent).toContain('catalog.noResultsForMountable');
+  expect(host.textContent).not.toContain('catalog.emptyMountable');
+});

@@ -242,7 +242,7 @@
     "settingsMeta": "account info, language",
     "privacy": "Privacy & consents",
     "notifications": "Notifications",
-    "roomsUsed": "{{used}} / {{limit}} rooms used",
+    "roomsUsed": "{{used}} / {{limit}} homes or single rooms used",
     "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox.",
     "planShort": "Plan",
     "privacyShort": "Privacy",
@@ -263,7 +263,7 @@
     "switched": "Plan updated.",
     "capabilityNote": "Room capture is only available on LiDAR-equipped iOS devices; this screen explains, it never blocks the flow.",
     "f": {
-      "rooms": "{{rooms}} rooms · {{designs}} designs",
+      "rooms": "{{rooms}} homes or single rooms (up to 30 rooms per home) · {{designs}} designs",
       "configurator": "Configurator & templates",
       "capture": "Room capture with LiDAR (Class A devices)",
       "ai": "AI design assistant",
@@ -512,6 +512,14 @@
         "error": "Upload failed; use a JPEG, PNG or WebP file up to 8 MB."
       }
     },
+    "curtain": {
+      "label": "Curtain type",
+      "help": "Used in the editor to order curtains on the rod layers and for daylight.",
+      "placeholder": "Select",
+      "SHEER": "Sheer (tül)",
+      "DRAPE": "Drape (fon)",
+      "BLACKOUT": "Blackout (karartma)"
+    },
     "validation": {
       "name": "Product name must be 2–140 characters.",
       "description": "Description can be up to 4000 characters.",
@@ -523,6 +531,7 @@
       "variantsLimit": "You can add up to 24 options.",
       "variant": "Name and value are required; price difference must be a number.",
       "photoRequired": "Add at least one photo before publishing. Your draft was saved.",
+      "curtainType": "Select the curtain type.",
       "bundleMembersRequired": "A bundle needs at least one piece."
     },
     "tabs": {
@@ -1203,6 +1212,18 @@
         "activeProducts": "Live products",
         "previousTakedowns": "Earlier take-downs",
         "rejectedAssets": "Rejected 3D",
+        "curtain": {
+          "title": "Curtain type",
+          "help": "Used in the editor to order curtains on the rod layers and for daylight. The change is audited; the product does not return to the review queue.",
+          "none": "Not set",
+          "SHEER": "Sheer (tül)",
+          "DRAPE": "Drape (fon)",
+          "BLACKOUT": "Blackout (karartma)",
+          "save": "Save",
+          "saved": "Curtain type saved.",
+          "failed": "The curtain type could not be saved.",
+          "invalid": "This product is not in the curtain category, so no curtain type can be set."
+        },
         "previewTitle": "Product preview",
         "vendorPage": "Open vendor page",
         "noImage": "No image",
@@ -2259,7 +2280,7 @@
         "listingQuota": "Product listings",
         "modelQuota": "3D model requests / month",
         "visualSearchQuota": "Visual search / month",
-        "roomQuota": "Rooms",
+        "roomQuota": "Homes or single rooms",
         "designQuota": "Designs",
         "placementQuota": "Products per design",
         "aiEnabled": "AI",
@@ -2284,7 +2305,7 @@
           "note": "The vendor portal warns at 80% (no e-mail). The visual search quota is display-only for now."
         },
         "END_USER": {
-          "stop": "When rooms, designs or the AI allowance run out, no new one can be created.",
+          "stop": "When homes or single rooms, designs or the AI allowance run out, no new one can be created.",
           "keep": "Lowering a limit does not delete existing rooms or designs.",
           "note": "The AI allowance is per calendar month and a change applies at once: remaining = new allowance minus this month's proposals. AI attempts per day and the monthly cost cap are at least 1."
         }
@@ -2302,8 +2323,8 @@
         "models_other": "{{count}} vendors over the new 3D limit this month",
         "visualSearch_one": "{{count}} vendor over the new visual search limit this month",
         "visualSearch_other": "{{count}} vendors over the new visual search limit this month",
-        "rooms_one": "{{count}} customer over the new room limit",
-        "rooms_other": "{{count}} customers over the new room limit"
+        "rooms_one": "{{count}} customer over the new home or single room limit",
+        "rooms_other": "{{count}} customers over the new home or single room limit"
       },
       "note": "Release note",
       "notePlaceholder": "Write why it changes (added to the activity log)…",
@@ -2766,6 +2787,9 @@
     "loadMoreError": "More products could not be loaded.",
     "back": "Back",
     "notFound": "Product not found.",
+    "noResultsFor": "No products found for “{{q}}”.",
+    "noResultsForMountable": "No wall-mountable products found for “{{q}}”.",
+    "clearSearch": "Clear search",
     "noPhoto": "No photo",
     "has3d": "3D model available",
     "bundleBadge": "{{count}} pieces",
@@ -2976,7 +3000,7 @@
     "list": {
       "title": "My Rooms",
       "create": "Create room",
-      "quota": "{{used}} / {{limit}} rooms used",
+      "quota": "{{used}} / {{limit}} homes or single rooms used",
       "empty": "You have no rooms yet",
       "emptyBody": "Draw your first room or start from a ready-made template.",
       "roomMeta": "{{area}} m² · {{ceiling}} m ceiling · {{designs}} designs",
@@ -3082,7 +3106,18 @@
       "polygon": "Draw a closed, non-intersecting room with at least three corners.",
       "openings": "Door and window width and position must fit on the selected wall."
     },
-    "captureSoon": "LiDAR room capture is coming to the phone app.",
+    "captureSoon": "Room scans run in the Renoda app on a LiDAR iPhone.",
+    "scan": {
+      "room": "Scan a room",
+      "roomBody": "Scan one room with LiDAR.",
+      "home": "Scan a home",
+      "homeBody": "Scan every room of your home in one session.",
+      "note": "The scan opens in the Renoda app (needs a LiDAR iPhone). Once the scan is saved, the room appears in My rooms.",
+      "qrNote": "Scan with your LiDAR iPhone; the scan opens in the app.",
+      "qrLabel": "QR code: {{name}}",
+      "notOpened": "If the app didn't open, check that the Renoda app is installed.",
+      "list": "My rooms"
+    },
     "ai": {
       "title": "Describe it",
       "body": "Describe the room in a sentence or two and we fill in the size, doors and windows below. You can edit everything before saving.",
@@ -3193,7 +3228,7 @@
         "AI_INPUT_TOO_LARGE": "The description is too long. Shorten it and try again.",
         "AI_INTERNAL": "Something unexpected went wrong. Try again in a little while.",
         "FEATURE_NOT_IN_PLAN": "Creating rooms with AI is not part of your plan.",
-        "QUOTA_EXCEEDED": "You have used all your rooms. Upgrade your plan or delete an old room to create a new one.",
+        "QUOTA_EXCEEDED": "You have used all your homes or single rooms. Upgrade your plan or delete an old home or room to create a new one.",
         "VALIDATION_FAILED": "The description must be {{min}}–{{max}} characters."
       }
     }
@@ -3483,6 +3518,14 @@
       "WINDOW": "Window",
       "OPENING": "Opening"
     },
+    "openingKinds": {
+      "DOOR": "Door",
+      "SLIDING_DOOR": "Sliding door",
+      "WINDOW": "Window",
+      "FIXED_GLAZING": "Fixed glazing",
+      "FOLDING_GLAZING": "Folding balcony glazing",
+      "PASSAGE": "Open passage"
+    },
     "doorStyles": {
       "FLAT": "Flat",
       "PANEL": "Panelled",
@@ -3587,6 +3630,14 @@
     "dimensionsHint": "Changing dimensions updates the room; doors and windows are kept, items left outside get a warning.",
     "applyDimensions": "Save dimensions",
     "dimensionsSaved": "Room dimensions updated.",
+    "resizeOpenings": {
+      "moved_one": "{{count}} opening was moved to fit the new wall.",
+      "moved_other": "{{count}} openings were moved to fit the new wall.",
+      "tooWide_one": "At the new size {{count}} opening doesn't fit its wall. Make it narrower first.",
+      "tooWide_other": "At the new size {{count}} openings don't fit their walls. Make them narrower first.",
+      "overlap_one": "At the new size {{count}} opening overlaps another opening. Move or narrow one first.",
+      "overlap_other": "At the new size {{count}} openings overlap another opening. Move or narrow one first."
+    },
     "wallLengthN": "Wall {{n}} (cm)",
     "polygonNote": "Free-form room: adjust each wall length separately.",
     "roomNameLabel": "Room name",
@@ -3608,8 +3659,40 @@
         "RAISED_AREA_OUTSIDE": "The raised area must lie completely inside the room.",
         "RAISED_ELEVATION_RANGE": "Elevation must be between 2 and 100 cm.",
         "RAISED_HEADROOM": "At least 180 cm of headroom is required above the raised area.",
-        "RAISED_AREA_SCHEMA": "The raised area dimensions are invalid."
+        "RAISED_AREA_SCHEMA": "The raised area dimensions are invalid.",
+        "RAISED_SPLIT_INVALID": "The step line does not split the room in two.",
+        "RAISED_POLYGON_INVALID": "The raised side does not fit inside the room.",
+        "RAISED_POLYGON_UNSUPPORTED": "This raised area shape is not supported."
       }
+    },
+    "raisedSide": {
+      "mode": "Floor shape",
+      "modeRect": "Rectangle",
+      "modeSide": "Raised side",
+      "tapHint": "Tap the two ends of the step line.",
+      "pickSide": "Pick the high side: piece 1 or 2 on the plan.",
+      "planLabel": "Raised side plan",
+      "side": "High side",
+      "sideOption": "Piece {{n}} ({{area}} m²)",
+      "drop": "Floor height (cm)",
+      "fromCorner": "Point {{n}}: distance from corner {{corner}} (cm)",
+      "pointOpen": "Point {{n}} is not on a wall.",
+      "redraw": "Draw the line again",
+      "move": "Move the line",
+      "remove": "Remove the step",
+      "placePoint": "Enter point {{n}} by wall and distance",
+      "wall": "Wall",
+      "wallOption": "Wall {{n}}",
+      "distanceFromStart": "Distance from the wall's start corner (cm)",
+      "place": "Place the point",
+      "gone": "The step line no longer fits in the room",
+      "replacesRect": "The raised side replaces the existing raised area.",
+      "doorsNote_one": "{{count}} opening starts below the raised floor.",
+      "doorsNote_other": "{{count}} openings start below the raised floor.",
+      "doorsAction": "Move the openings onto the raised floor",
+      "doorsPending_one": "On save, {{count}} opening will be moved onto the raised floor.",
+      "doorsPending_other": "On save, {{count}} openings will be moved onto the raised floor.",
+      "doorsCancel": "Cancel"
     },
     "ceilingArea": {
       "title": "Dropped ceiling area",
@@ -3625,13 +3708,60 @@
       "mode": "Ceiling style",
       "modeArea": "Custom area",
       "modeFrame": "Whole room (frame)",
+      "modeStep": "Diagonal step",
+      "outlineGone": "The free-form dropped ceiling area no longer fits the room",
       "errors": {
         "TOO_MANY_CEILING_AREAS": "Only one dropped ceiling area is supported.",
         "CEILING_AREA_OUTSIDE": "The dropped ceiling area must lie completely inside the room.",
         "CEILING_ELEVATION_RANGE": "The drop must be between 2 and 100 cm.",
         "CEILING_HEADROOM": "At least 180 cm of headroom is required under the dropped ceiling.",
         "CEILING_FLOOR_HEADROOM_CONFLICT": "The raised floor and the dropped ceiling need at least 180 cm of headroom where they overlap.",
-        "CEILING_AREA_SCHEMA": "The dropped ceiling area dimensions are invalid."
+        "CEILING_AREA_SCHEMA": "The dropped ceiling area dimensions are invalid.",
+        "CEILING_SPLIT_INVALID": "The step line does not fit the room.",
+        "CEILING_POLYGON_INVALID": "The dropped ceiling area outline is invalid."
+      }
+    },
+    "ceilingStep": {
+      "tapHint": "Tap the two ends of the step line.",
+      "slopeHint": "With a sloped transition this line is where the ceiling starts to drop.",
+      "pickSide": "Choose the lower side: piece 1 or 2 on the plan.",
+      "planLabel": "Ceiling step plan",
+      "side": "Lower side",
+      "sideOption": "Piece {{n}} ({{area}} m²)",
+      "drop": "How far the ceiling drops (cm)",
+      "fromCorner": "Point {{n}}: distance from corner {{corner}} (cm)",
+      "pointOpen": "Point {{n}} is not on a wall.",
+      "redraw": "Redraw the line",
+      "move": "Move the line",
+      "remove": "Remove the step",
+      "invalidNumbers": "Two points, a lower side and a positive drop are required.",
+      "placePoint": "Enter point {{n}} by wall and distance",
+      "wall": "Wall",
+      "wallOption": "Wall {{n}}",
+      "distanceFromStart": "Distance from the wall's start corner (cm)",
+      "place": "Place point",
+      "errors": {
+        "NO_SPLIT": "This line does not divide the room in two",
+        "CEILING_SPLIT_INVALID": "The diagonal step no longer fits the room"
+      }
+    },
+    "ceilingTransition": {
+      "label": "Transition",
+      "options": {
+        "NONE": "Vertical",
+        "CHAMFER": "Sloped",
+        "FULL": "Fully sloped"
+      },
+      "run": "Slope width (cm)",
+      "runRange": "Allowed range: {{min}}–{{max}} cm",
+      "angle": "≈ {{angle}}°",
+      "fullLine": "The ceiling drops {{drop}} cm towards the point farthest from this line (≈ {{angle}}°)",
+      "errors": {
+        "run": "The slope width must be a number greater than zero.",
+        "angleRange": "For this drop the slope width must be between {{min}} and {{max}} cm.",
+        "frameNarrower": "The slope must be narrower than the border width.",
+        "chamfer": "The slope does not fit this area. Reduce the slope width or choose Vertical.",
+        "full": "A fully sloped ceiling does not fit this shape. Move the line or choose Sloped."
       }
     },
     "ceilingFrame": {
@@ -3685,6 +3815,11 @@
       "invalidNumbers": "Sizes and positions must be valid numbers greater than zero.",
       "blocksOpening": "A column or interior wall is in the way here; move the door or window elsewhere.",
       "blocksResize": "A column or interior wall does not fit this size: {{reason}} Fix it in the Columns & walls panel first.",
+      "planHangs": "hangs {{cm}} cm",
+      "hangsRow": "Hangs {{cm}} cm from the ceiling",
+      "warnings": {
+        "STRUCTURE_HIDDEN_BY_CEILING": "This wall hangs less than the dropped ceiling above it, so it is not visible."
+      },
       "errors": {
         "TOO_MANY_STRUCTURES": "A room can have at most {{max}} columns and interior walls.",
         "STRUCTURE_SHAPE": "An interior wall must be square-edged.",
@@ -3693,6 +3828,9 @@
         "STRUCTURE_OUTSIDE": "It must lie completely inside the room.",
         "STRUCTURE_BLOCKS_OPENING": "It covers a door or window.",
         "STRUCTURE_DOOR_SWING": "It is in the way of a door opening.",
+        "STRUCTURE_DROP_KIND": "Only an interior wall can hang from the ceiling.",
+        "STRUCTURE_DROP_RANGE": "A hanging wall must hang 10–90 cm from the ceiling.",
+        "STRUCTURE_DROP_HEADROOM": "This leaves less than 1.80 m of headroom under the wall (check the raised floor and the ceiling height).",
         "STRUCTURE_SCHEMA": "The sizes are not valid."
       },
       "material": "Colour / material",
@@ -3840,7 +3978,7 @@
       "ceiling": {
         "depth": "This built-in spot's depth is missing or invalid, so it can't be placed. Choose another product.",
         "shape": "This built-in spot doesn't match the ceiling (it needs a round rim and a ceiling mount). Choose another product.",
-        "margin": "Move it at least 3 cm in from the ceiling edge, a wall or a drop edge, so the hole stays whole.",
+        "margin": "Move it at least 3 cm in from the ceiling edge, a wall, a drop edge or a sloped ceiling face, so the hole stays whole.",
         "clearance": "This spot needs {{need}} cm of space above the ceiling; there is {{have}} cm here. Place it under a dropped ceiling or pick a smaller size.",
         "dropOnly": "This spot can only be placed under a dropped ceiling.",
         "overlap": "Another ceiling item is in the way. Move the spot so the rings don't touch it.",
@@ -3935,6 +4073,7 @@
       "resizeNote": "The ones below change the room size."
     },
     "pickWallNotColumn": "A column can't take a door or window. Click a wall or an interior wall.",
+    "pickWallNotHanging": "Openings can't be added to a hanging wall",
     "structureOpeningInvalid": "The door or window doesn't fit in this interior wall here, or it meets another wall or a column. Move or resize it.",
     "spotRecess": "Recess into ceiling (cm)",
     "curtainRail": {
@@ -6017,11 +6156,689 @@
     "invalid": "This invite is invalid, used or expired",
     "ownDesign": "You already own this design",
     "quota": "Your current plan allows up to {{limit}} {{action}}. This action would use {{used}}.",
-    "rooms": "rooms",
+    "rooms": "homes or single rooms",
     "designs": "designs",
     "placements": "placed products",
     "plans": "Compare plans",
     "accepted": "Design copied to your account"
+  },
+  "homes": {
+    "embed": {
+      "onlyThisLevel": "Only this level"
+    },
+    "roomCount_one": "{{count}} room",
+    "roomCount_other": "{{count}} rooms",
+    "levelCount_one": "{{count}} level",
+    "levelCount_other": "{{count}} levels",
+    "meta": "{{rooms}} · {{levels}}",
+    "open": "Open home",
+    "changed": "The home changed elsewhere and was reloaded. Try again.",
+    "notFound": "Home not found",
+    "back": "Back to My Rooms",
+    "area": "{{area}} m²",
+    "roomLabel": "{{name}}, {{type}}, {{area}}",
+    "renameHome": "Rename home",
+    "renameLevel": "Rename level",
+    "renameLevelNamed": "Rename level {{name}}",
+    "renameRoom": "Rename room",
+    "openInEditor": "Open in editor",
+    "doorLinks_one": "{{count}} door link",
+    "doorLinks_other": "{{count}} door links",
+    "noRooms": "No rooms on this level.",
+    "invalidRoom": "This room cannot be opened",
+    "roomsHeading": "Rooms on this level",
+    "kind": {
+      "ROOM": "Room",
+      "CORRIDOR": "Corridor",
+      "STAIR_HALL": "Stair hall",
+      "OUTDOOR": "Outdoor",
+      "OTHER": "Other"
+    },
+    "dialogs": {
+      "home": "Rename home",
+      "level": "Rename level",
+      "room": "Rename room"
+    },
+    "panel": {
+      "label": "Selected room",
+      "empty": "Select a room on the plan or in the list.",
+      "close": "Close panel"
+    },
+    "plan": {
+      "stairProjectionLegend": "Dashed line: projection of the stairs from the floor below.",
+      "stairWellLegend": "Floor opening: derived from the stair model; it is not a scanned wall opening.",
+      "label": "Level plan: {{level}}, {{count}} rooms",
+      "labelOne": "Level plan: {{level}}, 1 room",
+      "labelNotPlaced": ", {{count}} not placed",
+      "labelStairs_one": ", {{count}} staircase",
+      "labelStairs_other": ", {{count}} staircases",
+      "stairUp": "Up",
+      "stairDown": "Down",
+      "hint": "Use the room list below, or Tab to a room and press Enter. Plus, minus and 0 zoom the plan.",
+      "levels": "Levels",
+      "notPlaced": "Not placed",
+      "empty": "No rooms to draw on this level.",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "reset": "Reset"
+    },
+    "placement": {
+      "toggle": "Edit placement",
+      "toolbar": "Placement tools",
+      "banner": "Rooms are scanned separately; here you correct the drift between them. The rooms' own measurements do not change. Other rooms stay where they are.",
+      "afterNote": "Rooms placed by hand are not placed automatically by later scans.",
+      "snap": "Snapping (hold Alt to pause)",
+      "undo": "Undo",
+      "rotateLeft": "Turn 1° left ([)",
+      "rotateRight": "Turn 1° right (])",
+      "advanced": "Advanced",
+      "turnLeft90": "90° left",
+      "turnRight90": "90° right",
+      "turnTitle": "Turn the room 90°",
+      "turnBody": "This is not a drift correction, it is a change of layout. Do you want to turn the room?",
+      "turnConfirm": "Turn",
+      "restoreScan": "Back to the scanned position",
+      "cancel": "Cancel",
+      "save": "Save",
+      "discardTitle": "Discard changes?",
+      "discardBody": "Your placement changes will not be saved.",
+      "discardConfirm": "Discard changes",
+      "keepEditing": "Keep editing",
+      "saveWarnTitle_one": "{{count}} warning, save anyway?",
+      "saveWarnTitle_other": "{{count}} warnings, save anyway?",
+      "saveWarnBody": "Some rooms overlap (red walls).",
+      "farTitle": "Large move, save anyway?",
+      "farMove": "{{name}} moved {{m}} m. This is not a drift correction, it is a change of layout.",
+      "saveAnyway": "Save anyway",
+      "shiftLine": "Shift: {{text}}",
+      "shiftNone": "none",
+      "moveRight": "{{cm}} cm right",
+      "moveLeft": "{{cm}} cm left",
+      "moveUp": "{{cm}} cm up",
+      "moveDown": "{{cm}} cm down",
+      "turned": "turned {{deg}}°",
+      "crossing": "The rooms overlap by {{cm}} cm: this may be scan drift or a room scanned inside another.",
+      "touching": "The walls are {{cm}} cm apart, almost touching: this may be scan drift.",
+      "thickGap": "{{cm}} cm gap: this may be a thick wall, a void or a chimney shaft.",
+      "sharedWall": "Shared wall ≈ {{cm}} cm (estimate, from the gap between the two rooms)",
+      "loadBearing": "May be load-bearing; a structural engineer decides.",
+      "wallRow": "Shared wall with {{name}}",
+      "thicknessLabel": "Wall thickness",
+      "thicknessChip": "{{cm}} cm",
+      "manual": "placed by hand",
+      "rescanNote": "If you scan this room again you will have to place it by hand again.",
+      "footer": "This plan rests on scans and hand adjustment; it is not an exact measurement.",
+      "doorMatched": "door matched",
+      "doorOffset": "{{cm}} cm off",
+      "readoutGap": "Gap {{cm}} cm",
+      "readoutHold": "Gap kept: {{cm}} cm",
+      "readoutParallel": "Parallel",
+      "readoutDoor": "Door aligned",
+      "reloaded": "The plan was changed elsewhere; the latest version is loaded. Your adjustments are kept.",
+      "reloadedDropped_one": "The plan was changed elsewhere; the latest version is loaded. {{count}} room's adjustment was dropped because that room also changed elsewhere.",
+      "reloadedDropped_other": "The plan was changed elsewhere; the latest version is loaded. {{count}} rooms' adjustments were dropped because those rooms also changed elsewhere.",
+      "hint": "Tap and drag a room (hold Alt to pause snapping, Esc to cancel the drag). Arrow keys move it 1 cm (Shift: 5 cm); [ and ] or R and Shift+R turn it 1°; Ctrl+Z or Cmd+Z undoes.",
+      "selectedLabel": "Selected room: {{name}}",
+      "align": {
+        "button": "Fix drift",
+        "buttonTitle": "Aligns the rooms of this level by moving them as little as possible so wall gaps fall within 11–29 cm. Nothing is saved until you press Save.",
+        "buttonAll": "Whole home",
+        "buttonAllLabel": "Fix drift in the whole home",
+        "pin": "Pin",
+        "pinNote": "A pinned room stays where it is in the drift proposal.",
+        "none": "No drift to fix was found",
+        "computing": "Calculating…",
+        "scopeLevel": "this level",
+        "scopeHome": "whole home",
+        "title": "Drift proposal ({{scope}})",
+        "notSaved": "The proposal is applied to the draft and not saved yet. Review it, adjust if needed, then press Save. Undo reverts it in one step.",
+        "moveLine": "{{name}}: {{text}}",
+        "big": "Large proposal: please check",
+        "fixed": "Stayed in place: {{names}}",
+        "alignCrossings": "Overlapping walls {{before}} → {{after}}",
+        "alignFlagged": "Borderline wall gaps {{before}} → {{after}}",
+        "alignOverlaps": "Rooms scanned inside each other {{before}} → {{after}}",
+        "residualNested": "{{a}} and {{b}} were scanned inside each other: fix it in the room editor",
+        "residualUnsolvable": "The overlap between {{a}} and {{b}} cannot be fixed by shifting (room shape)",
+        "residualBothFixed": "{{a}} and {{b}} are both fixed, so the overlap between them stays",
+        "residualLimit": "The shift needed for {{a}} and {{b}} is beyond the limit",
+        "residualThick": "{{a}} and {{b}} are {{cm}} cm apart: this may be a thick wall or a void",
+        "residualDoor": "The door between {{a}} and {{b}} stayed {{cm}} cm off",
+        "blocked": "{{name}} was not moved because its stair would overlap another",
+        "cancelled": "The calculation was cancelled because the plan changed meanwhile. Press Fix drift again."
+      },
+      "errors": {
+        "stairOverlap": "This placement makes a stair overlap another stair; move the room a little.",
+        "stairParams": "With this placement a stair would leave its valid range; move the room less.",
+        "stairSolid": "With this placement a stair would run into a wall, column or another solid; move the room a little.",
+        "stairSolidUnresolved": "The geometry around a stair could not be verified for this placement; nothing was saved."
+      }
+    },
+    "stairs": {
+      "heading": "Stairs",
+      "add": "Add stair",
+      "addNeedsLevels": "Adding a stair needs placed rooms on two different levels.",
+      "edit": "Edit",
+      "editNamed": "Edit stair: {{from}} → {{to}}",
+      "rowTitle": "{{from}} → {{to}}",
+      "noParams": "No measurements yet",
+      "enterParams": "Enter measurements",
+      "estimated": "Estimated (from scan)",
+      "summary": "{{count}} risers · {{width}} cm",
+      "warningCount_one": "{{count}} warning",
+      "warningCount_other": "{{count}} warnings",
+      "type": {
+        "STRAIGHT": "Straight",
+        "L": "L",
+        "U": "U"
+      },
+      "unknownSpace": "Space",
+      "gone": "This stair was deleted elsewhere; the home was reloaded.",
+      "changed": "The home changed elsewhere and was reloaded. Your draft is kept; check it and save again.",
+      "editor": {
+        "limitMin": "At least {{value}}",
+        "limitMax": "At most {{value}}",
+        "typeHint": "Select to type a value",
+        "title": "Stair",
+        "titleNew": "Add stair",
+        "close": "Close",
+        "lower": "Lower-level space",
+        "upper": "Upper-level space",
+        "choose": "Choose",
+        "unplacedNote": "Unplaced or invalid rooms are not listed.",
+        "sameHeight": "Spaces at the same floor height cannot be paired",
+        "noStairHere": "No stairs in this room",
+        "makeHall": "Make stair room",
+        "scan": {
+          "button": "Fit to the scanned stair",
+          "applied": "Suggested from the scan, please check",
+          "none": "The scanned stair was not recognised: {{reasons}}",
+          "mismatch": "The scanned boxes add up to {{cm}} cm more or less than the floor-to-floor height.",
+          "reason": {
+            "LOW_BOX_IGNORED": "a very low box was ignored",
+            "RAISED_AREA_BOX_IGNORED": "a box that matches a raised floor was ignored",
+            "BOXES_MERGED": "overlapping boxes were read as one flight",
+            "NO_FLIGHT_BOXES": "no stair boxes in the scan",
+            "RISE_FROM_BOXES": "floor-to-floor height unknown, read from the boxes ({{cm}} cm)",
+            "RISE_UNKNOWN": "floor-to-floor height could not be read",
+            "RISE_TOO_LOW": "floor-to-floor height is too low",
+            "AXIS_FROM_LONG_SIDE": "the direction of flight {{value}} was taken from the box's long side",
+            "SKEWED": "flights are {{value}}° off the 90° grid",
+            "CHAIN_GAP": "flights are {{cm}} cm apart in height",
+            "LOW_COVERAGE": "the suggestion covers only {{pct}}% of the scanned boxes",
+            "OUTSIDE_HALL": "only {{pct}}% of the suggested stair is inside the area, it does not fit",
+            "LAYOUT_UNRECOGNISED": "this layout of {{value}} flights is not a straight, L or U stair",
+            "TREAD_CLAMPED": "the tread depth would be {{cm}} cm, pulled to the limit",
+            "TREAD_TOO_SHORT": "the tread depth came out too short ({{cm}} cm)",
+            "WIDTH_IMPLAUSIBLE": "the width is not realistic ({{cm}} cm)",
+            "WINDERS_DROPPED": "winders did not fit, a flat landing was used",
+            "WIDTH_REDUCED": "width reduced to {{cm}} cm",
+            "TREAD_REDUCED": "tread depth shortened",
+            "LAYOUT_ADJUSTED": "winder count or flight split moved to make it fit",
+            "RISERS_ESTIMATED": "the riser count was estimated from the floor-to-floor height",
+            "STEPS_DROPPED": "the per-step settings could not be kept, steps are uniform again",
+            "EVIDENCE_RISERS_REJECTED": "the measured riser heights were invalid and ignored",
+            "EVIDENCE_RISE_USED": "the measured floor-to-floor height was used",
+            "EVIDENCE_RISERS_USED": "the measured riser count was used",
+            "EVIDENCE_NOT_OBSERVED": "the measurement was not observed, only noted"
+          }
+        },
+        "hallTitle": "Mark \"{{name}}\" as a stair room?",
+        "hallBody": "A staircase can only start in a stair room.",
+        "hallConfirm": "Mark",
+        "hallMade": "The room is now a stair room",
+        "noStairRoom": "This home has no stair room. Mark the room the staircase starts in with \"Make stair room\".",
+        "notEligibleNote": "The staircase is in a room without stairs",
+        "overlapWith": "This staircase overlaps {{other}}: move it first",
+        "issueOverlap": "It overlaps another staircase: move it first.",
+        "issueRoomNotEligible": "The staircase is in a room without stairs: make the room a stair room, or move the staircase to another room.",
+        "errorOverlap": "The staircase overlaps another one; move it and save again.",
+        "errorRoomNotEligible": "A staircase can only start in a stair room; make the room a stair room.",
+        "issueSolid": "The staircase runs into {{part}} in {{room}}: move it or change its dimensions.",
+        "issueSolidUnresolved": "The geometry could not be verified; check the walls and the staircase.",
+        "errorSolid": "The staircase runs into a wall, column or another solid; move it and save again.",
+        "errorSolidUnresolved": "The geometry could not be verified; check the walls and the staircase.",
+        "fitBlocked": "No position avoids the walls, columns and interior walls with these dimensions; check the dimensions and position.",
+        "solidPartWall": "a wall",
+        "solidPartInterior": "an interior wall",
+        "solidPartColumn": "a column",
+        "solidPartShared": "a shared wall",
+        "typeLabel": "Stair type",
+        "measurements": "Measurements",
+        "width": "Width",
+        "riserCount": "Number of risers",
+        "treadDepth": "Tread depth",
+        "flightSplit": "Risers in first flight",
+        "landingDepth": "Landing depth",
+        "turn": "Turn",
+        "LEFT": "Left",
+        "RIGHT": "Right",
+        "increase": "Increase {{label}}",
+        "decrease": "Decrease {{label}}",
+        "riserHeight": "Riser height: {{value}} cm",
+        "cm": "{{value}} cm",
+        "stepsMode": "Enter steps one by one",
+        "stepsOnlyStraight": "Straight stairs only",
+        "stepsList": "Steps",
+        "stepRow": "Step {{n}}",
+        "stepRise": "Rise (cm)",
+        "stepGoing": "Going (cm)",
+        "stepFlat": "Flat after (cm)",
+        "stepRemove": "Remove step {{n}}",
+        "stepAdd": "Add step",
+        "stepsMax": "At most 40 steps",
+        "stepsSum": "Rises add up to {{sum}} cm, level difference {{rise}} cm",
+        "stepsShowMore": "Show all",
+        "stepsShowLess": "Show fewer",
+        "placement": "Placement",
+        "planHint": "Click the plan to move the stair's centre there.",
+        "viewUpper": "Upper level",
+        "viewLower": "Lower level",
+        "fit": "Fit to space",
+          "fitFailed": "These dimensions do not fit in the space; check the dimensions and walls.",
+        "left": "Nudge 10 cm left",
+        "right": "Nudge 10 cm right",
+        "up": "Nudge 10 cm up",
+        "down": "Nudge 10 cm down",
+        "rotate": "Rotate 90°",
+        "flip": "Flip direction",
+        "warningsHeading": "Warnings",
+        "save": "Save",
+        "cancel": "Cancel",
+        "delete": "Delete stair",
+        "deleteTitle": "Delete this stair?",
+        "deleteBody": "The stair disappears from the plan and the 3D view.",
+        "deleteConfirm": "Delete",
+        "discardTitle": "Discard changes?",
+        "discardBody": "Unsaved changes will be lost.",
+        "discardConfirm": "Discard",
+        "keepEditing": "Keep editing",
+        "readOnlyNewer": "This stair was edited in a newer version; update the app.",
+        "readOnlyInvalid": "The measurements could not be read.",
+        "estimatedNote": "Estimated staircase (from the scan). Check the measurements and save to make it yours.",
+        "replaceDefaults": "Replace with defaults",
+        "merdiven": "Stair turn",
+        "landingKind": "Turn type",
+        "LANDING": "Landing",
+        "WINDERS": "Winders",
+        "winderCount": "Winders per quarter turn",
+        "innerRadius": "Core radius",
+        "flightGap": "Gap between flights",
+        "goz": "Well",
+        "wellMode": "Well mode",
+        "OPEN": "Open",
+        "COLUMN": "Column",
+        "INFILL": "Filled",
+        "columnShape": "Column shape",
+        "SQUARE": "Square",
+        "ROUND": "Round",
+        "columnSize": "Column size",
+        "infillKind": "Infill",
+        "LOW_WALL": "Low wall",
+        "FULL": "Full",
+        "infillHeight": "Wall height",
+        "handrailOnTop": "Handrail on top",
+        "korkuluk": "Railings",
+        "inner": "Inner side",
+        "outer": "Outer side",
+        "railKind": "Type",
+        "railNONE": "None",
+        "BALUSTER": "Balusters",
+        "GLASS": "Glass",
+        "BAR": "Bars",
+        "railHeight": "Height",
+        "railSpacing": "Spacing",
+        "edgeHeight": "Landing and edge height",
+        "wallHandrail": "Wall handrail",
+        "wallNONE": "None",
+        "wallLEFT": "Left",
+        "wallRIGHT": "Right",
+        "wallBOTH": "Both sides",
+        "newelAt": "Newel posts",
+        "newelNONE": "None",
+        "newelSTART": "At the start",
+        "newelTURNS": "At turns",
+        "newelSTART_TURNS": "Start and turns",
+        "finial": "Finial",
+        "FLAT": "Flat",
+        "BALL": "Ball",
+        "stairwellGuard": "Guard rail around the upper stairwell",
+        "columnNeedsGap": "Increase the gap between flights to add a column (at least 11 cm).",
+        "noGap": "No gap between flights",
+        "soon": "soon",
+        "presets": "Ready examples",
+        "undo": "Undo",
+        "presetApplied": "Example applied: {{name}}",
+        "undone": "Undone",
+        "previewLabel": "Preview",
+        "viewPlan": "Plan",
+        "view3d": "3D",
+        "helpLabel": "{{label}}: what does it mean?",
+        "preset": {
+          "straight-simple": {
+            "name": "Straight, simple",
+            "hint": "one flight, no railing"
+          },
+          "l-landing-glass": {
+            "name": "L, landing, glass railing",
+            "hint": "turns 90° once, glass panel"
+          },
+          "u-landing-balusters": {
+            "name": "U, landing, balusters",
+            "hint": "turns back, individual bars"
+          },
+          "u-winders-lowwall": {
+            "name": "U, winders, low wall in the middle",
+            "hint": "ball newel posts"
+          },
+          "spiral-pole": {
+            "name": "Spiral, single pole",
+            "hint": "winds around a central pole"
+          },
+          "ours-1-2": {
+            "name": "Our stair 1–2",
+            "hint": "U, winders, low wall, wall handrail, turned-baluster stairwell guard"
+          },
+          "ours-2-3": {
+            "name": "Our stair 2–3",
+            "hint": "U, winders, open well, turned balusters on the inside"
+          }
+        },
+        "help": {
+          "riserCount": "The more steps, the lower each step is (the riser). The height between the two floors is divided by this number.",
+          "treadDepth": "How deep the surface is where you put your foot, front to back. Too short and your foot does not fit.",
+          "width": "How wide the stair is, side to side: the width of one flight.",
+          "innerRadius": "The radius of the narrow centre post that the winders (the fan-shaped steps at a turn) turn around.",
+          "flightGap": "On a U stair, the empty space between the up flight and the return flight.",
+          "edgeHeight": "How high the railing is above the floor on the landing and at the edge of the upper-floor opening.",
+          "railSpacing": "The gap between the balusters (the upright bars). Kept narrow for child safety.",
+          "outerDiameter": "The width of the circle the stair covers.",
+          "poleDiameter": "The thickness of the central support pole.",
+          "wellDiameter": "The width of the open space in the middle.",
+          "totalAngle": "How many degrees the stair turns from bottom to top; a full turn is 360°.",
+          "startAngle": "Which way the first step faces."
+        },
+        "card": {
+          "STRAIGHT": {
+            "name": "Straight",
+            "hint": "one flight, straight up"
+          },
+          "L": {
+            "name": "L",
+            "hint": "turns 90° once"
+          },
+          "U": {
+            "name": "U",
+            "hint": "turns back, two flights side by side"
+          },
+          "SPIRAL": {
+            "name": "Spiral",
+            "hint": "winds around a central pole"
+          },
+          "LANDING": {
+            "name": "Landing",
+            "hint": "a flat resting place at the turn"
+          },
+          "WINDERS": {
+            "name": "Winders",
+            "hint": "steps that narrow like a fan at the turn"
+          },
+          "OPEN": {
+            "name": "Open",
+            "hint": "empty between the flights"
+          },
+          "COLUMN": {
+            "name": "Column",
+            "hint": "a post in the middle"
+          },
+          "LOW_WALL": {
+            "name": "Low wall",
+            "hint": "a low wall that rises with the steps"
+          },
+          "FULL": {
+            "name": "Fully filled",
+            "hint": "closed completely between the flights"
+          },
+          "RAIL_NONE": {
+            "name": "None",
+            "hint": "no railing"
+          },
+          "BALUSTER": {
+            "name": "Balusters",
+            "hint": "individual bars"
+          },
+          "GLASS": {
+            "name": "Glass",
+            "hint": "a glass panel"
+          },
+          "BAR": {
+            "name": "Bars",
+            "hint": "horizontal rails"
+          },
+          "NEWEL_NONE": {
+            "name": "None",
+            "hint": "no thick post"
+          },
+          "NEWEL_START": {
+            "name": "At the start",
+            "hint": "a thick post at the start of the railing"
+          },
+          "NEWEL_TURNS": {
+            "name": "At turns",
+            "hint": "a thick post at the turns"
+          },
+          "NEWEL_START_TURNS": {
+            "name": "Start and turns",
+            "hint": "a thick post at the start and at the turns"
+          },
+          "FINIAL_BALL": {
+            "name": "Ball",
+            "hint": "a round cap on the post"
+          },
+          "FINIAL_FLAT": {
+            "name": "Flat",
+            "hint": "a flat-cut post top"
+          },
+          "HELICAL": {
+            "name": "Helical",
+            "hint": "open centre, curved climb"
+          },
+          "CW": {
+            "name": "Clockwise",
+            "hint": "turns right going up"
+          },
+          "CCW": {
+            "name": "Counter-clockwise",
+            "hint": "turns left going up"
+          }
+        },
+        "spiral": "Spiral",
+        "outerDiameter": "Outer diameter",
+        "poleDiameter": "Pole diameter",
+        "wellDiameter": "Open centre diameter",
+        "totalAngle": "Total turn",
+        "totalAngleFine": "Total turn (fine)",
+        "startAngle": "Start angle",
+        "rotation": "Direction",
+        "derivedWidth": "Walkway width",
+        "derivedGoing": "Going on the walking line",
+        "degrees": "{{value}}°",
+        "rotate15": "Rotate 15°",
+        "levelsLabel": "Floor shown in 3D",
+        "levelAll": "All",
+        "dragHint": "Drag the stair to move it · R to rotate",
+        "dragHint3d": "You can drag the staircase in 3D too",
+        "innerSide": "Inner (well side)",
+        "outerSide": "Outer (wall/room side)",
+        "leftSide": "Left",
+        "rightSide": "Right",
+        "balusterStyle": "Baluster style",
+        "styleSQUARE": "Plain",
+        "styleTURNED": "Turned",
+        "guardStyle": "Stairwell guard baluster style",
+        "wallHandrailNote": "A round handrail fixed to the wall.",
+        "alignButton": "Align to floor",
+        "useAutoWallButton": "Detect walls automatically",
+        "alignTitle": "Align this room to the floor?",
+        "alignBody": "The whole room \"{{name}}\" moves to the floor level of its storey and will no longer be updated by scanning.",
+        "alignOthers": "Other stairs that use this room:",
+        "alignConfirm": "Align",
+        "aligned": "Room aligned to the floor; the riser height was updated."
+      },
+      "notFit": "The stair does not fit in this space.",
+      "topEdgeOutside": "The stair's top edge falls outside the upper-level space.",
+      "duplicate": "Another stair already links these two spaces.",
+      "issues": {
+        "SCHEMA": "One of the measurements is outside its valid range.",
+        "SPACES_MISSING": "Choose both spaces.",
+        "FLOOR_HEIGHT": "The upper floor must be at least 10 cm above the lower one.",
+        "RISER_LIMIT": "Even 40 risers are not enough for this height."
+      },
+      "field": {
+        "riserCount": "Number of risers",
+        "width": "Width",
+        "treadDepth": "Tread depth",
+        "flightSplit": "Risers in first flight",
+        "landingDepth": "Landing depth",
+        "steps": "Steps",
+        "origin": "Start point",
+        "direction": "Direction"
+      },
+      "errors": {
+        "STAIR_PARAMS": "The server rejected a measurement: {{field}}.",
+        "STAIR_FLOOR_HEIGHT": "The upper floor must be at least 10 cm above the lower one.",
+        "CONNECTION_INVALID": "This stair could not be saved; check the spaces and measurements."
+      },
+      "warnings": {
+        "RISER_HIGH": "Riser {{value}} cm; above 20 cm can be tiring.",
+        "RISER_LOW": "Riser {{value}} cm; below 13 cm can feel awkward.",
+        "TREAD_SHORT": "Tread {{value}} cm; below 25 cm is narrow.",
+        "BLONDEL": "2 risers + 1 tread = {{value}} cm; comfortable range is 60–66 cm.",
+        "WIDTH_NARROW": "Width {{value}} cm; below 80 cm is narrow.",
+        "RISER_UNEVEN": "Risers differ by {{value}} cm.",
+        "RISER_COUNT": "The risers add up to {{value}} cm, which does not match the level difference.",
+        "RISE_INVALID": "The difference between the levels is invalid ({{value}} cm).",
+        "STAIRWELL_UNDER_WALL": "The stairwell opening lies under an upper-floor wall; consult a structural engineer.",
+        "WINDER_NARROW": "Winder narrow end {{value}} cm; below 10 cm is too narrow to stand on.",
+        "WINDER_GOING": "Winder tread {{value}} cm on the walking line; below 27 cm is short.",
+        "WINDERS_UNFIT": "The winders need {{value}} risers; the stair uses a flat landing instead.",
+        "WELL_COLUMN_CLAMPED": "The column was reduced to {{cm}} cm so it does not touch the winder treads.",
+        "STRUCTURAL_NOTE": "A column or full infill reaches the upper floor slab; a structural engineer must check it.",
+        "SPIRAL_WIDTH": "Walkway of the curved stair is narrow ({{cm}} cm)",
+        "SPIRAL_GOING": "Tread is short on the walking line ({{cm}} cm)",
+        "SPIRAL_NARROW": "Inner end of the tread is very narrow ({{cm}} cm)",
+        "SPIRAL_DIAMETER": "Curved stair diameter is small ({{cm}} cm); 140 cm is recommended for comfortable use",
+        "SPIRAL_HEADROOM": "Little headroom to the tread one turn above ({{cm}} cm)",
+        "STAIR_OVERLAP": "This stair overlaps another stair.",
+        "STAIR_FLOOR_MISMATCH": "The room is recorded {{value}} m off the floor of its storey.",
+        "RAILING_IN_WALL": "The railing runs into or behind a wall."
+      },
+      "changedNewer": "This stair was saved with a newer version; refresh the page.",
+      "compliance": {
+        "heading": "Regulation",
+        "note": "This is a guide; verify against the regulation text.",
+        "hasLift": "Elevator present",
+        "show": "Show",
+        "hide": "Hide",
+        "measuredAt": "Measured at",
+        "ref": "Source",
+        "value": "Value",
+        "limit": "Limit",
+        "status": {
+          "OK": "Compliant",
+          "FAIL": "Non-compliant",
+          "UNKNOWN": "Unknown"
+        },
+        "codes": {
+          "RISER_MAX": "Riser height",
+          "GOING_MIN": "Tread depth",
+          "BLONDEL": "Comfort rule (2 risers + tread)",
+          "WIDTH_MIN": "Stair width",
+          "NOSING": "Nosing",
+          "WINDER_NARROW": "Winder narrow end",
+          "WINDER_WALKLINE": "Winder walking line",
+          "EDGE_RAILING": "Railing at landing, well and stairwell edges",
+          "FLIGHT_RAILING": "Railing along flights",
+          "BALUSTER_GAP": "Gap between balusters",
+          "WALL_HANDRAIL": "Wall handrail",
+          "ESCAPE_HEADROOM": "Escape stair headroom (BYKHY 43/5, verify against the text)"
+        }
+      },
+      "diagram": {
+        "plan": "Plan",
+        "side": "Side view",
+        "anatomyAlt": "Railing parts: {{parts}}",
+        "part": {
+          "inner": "Inner railing (well side)",
+          "outer": "Outer railing (wall/room side)",
+          "left": "Left",
+          "right": "Right",
+          "wall": "Wall handrail",
+          "handrail": "Handrail (top rail)",
+          "baluster": "Baluster",
+          "newel": "Newel post",
+          "guard": "Stairwell guard",
+          "well": "Well (gap between the two flights)"
+        }
+      },
+      "info": {
+        "floorMismatch": {
+          "lowerBelow": "The lower room is recorded {{value}} m below the floor of its storey.",
+          "lowerAbove": "The lower room is recorded {{value}} m above the floor of its storey.",
+          "upperBelow": "The upper room is recorded {{value}} m below the floor of its storey.",
+          "upperAbove": "The upper room is recorded {{value}} m above the floor of its storey."
+        },
+        "autoWall": "Wall detected: a wall handrail replaces the railing on the outer side."
+      }
+    },
+    "openNamed": "Open home: {{name}}",
+    "dollhouse": {
+      "views": "View",
+      "tabPlan": "Plan",
+      "tab3d": "3D",
+      "label": "3D home view: {{count}} rooms",
+      "unavailable": "The 3D view cannot open in this browser. The plan still works.",
+      "empty": "No placed rooms to show in 3D.",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "reset": "Reset view",
+      "onlyLevel": "This floor only"
+    },
+    "overview": {
+      "tab": "Overview",
+      "label": "Home overview",
+      "approx": "Approximate, produced from the scan",
+      "stairHallNoOpenings": "The stair hall has no door or opening: add one in the room editor",
+      "roofSchematic": "The roof is schematic",
+      "unplaced_one": "{{count}} room is not placed yet",
+      "unplaced_other": "{{count}} rooms are not placed yet",
+      "design": "Design",
+      "menu": "Room actions",
+      "noDesign": "No design yet",
+      "stairTo": "Stairs → {{name}}",
+      "back": "‹ {{name}}",
+      "backLabel": "Back to {{name}}",
+      "announceOut": "Outside view",
+      "announceLevel": "Level: {{name}}",
+      "announceRoom": "Room: {{name}}",
+      "outside": "Outside",
+      "elevation": "Elevation {{value}} m",
+      "levels": "Levels",
+      "levelRooms": "Rooms on this level",
+      "cardLabel": "Selected room",
+      "navLabel": "Home navigation",
+      "stageOut": "From outside",
+      "stageLevel": "Level",
+      "stageRoom": "Room",
+      "home": "Home",
+      "hintOut": "Tap a level",
+      "hintLevel": "Tap a room",
+      "hintRoom": "Edit with Design",
+      "levelUp": "▲ {{name}}",
+      "levelDown": "▼ {{name}}",
+      "levelUpLabel": "Go to the level above: {{name}}",
+      "levelDownLabel": "Go to the level below: {{name}}"
+    }
   },
   "configurator": {
     "loading": "Loading the sofa…",

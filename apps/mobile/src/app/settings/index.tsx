@@ -8,6 +8,7 @@ import { captureConsentRequiredVersion, hasActiveCaptureConsent, hasCurrentCaptu
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { useCaptureStore } from '../../capture/store';
 import { deleteRoomScans, usePurgeWithdrawnRoomScans } from '../../capture/rawScans';
+import { purgeHomeCaptures } from '../../capture/homeCaptureControl';
 import { useSession } from '../../auth/session';
 import { capabilityClass } from '../../capabilities';
 import { useMe } from '../../api/client';
@@ -33,10 +34,13 @@ export default function Settings() {
     if (busy) return;
     setBusy(true);
     try {
-      if (ownerKey)
-        await deleteRoomScans(ownerKey, Date.now()).catch(() => {
-          if (useSession.getState().principal?.id === ownerKey) toast.show(t('common.error'));
-        });
+      if (ownerKey) {
+        const before = Date.now();
+        const results = await Promise.allSettled([deleteRoomScans(ownerKey, before), purgeHomeCaptures(ownerKey, before)]);
+        if (results.some((result) => result.status === 'rejected') && useSession.getState().principal?.id === ownerKey) {
+          toast.show(t('common.error'));
+        }
+      }
       if (useSession.getState().principal?.id !== ownerKey) return;
       await withdrawCaptureConsent();
       if (useSession.getState().principal?.id === ownerKey) {

@@ -56,6 +56,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   private var thermalSince: Double?
   private var thermalState = "nominal"
   private var thermalObserver: NSObjectProtocol?
+  private var roomMarks = ProbeDetectorRoomMarks()
   var deliver: (@Sendable (DetectorOverlayResult) -> Void)?
 
   init(mode: RoomDetectorMode, classes: [RoomDetectorClass]?, room: LiveRoomMailbox) {
@@ -209,6 +210,19 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       completion(detectorBoundedJSON(["model": modelInfo, "settings": ["score": 0.25, "nmsIoU": 0.5, "overlayScore": 0.7, "placementScore": 0.5, "maxDetections": 20, "ceilingRadius": 0.35, "wallRadius": 0.4, "floorRadius": 0.6, "minObservations": 3, "markScore": 0.7, "manualProximity": 0.5, "markLimit": 40, "maxFrames": 1500, "maxDetectionRows": 3000],
         "stats": ["framesSeen": seen, "inferred": inferred, "skippedBusy": skippedBusy, "unplacedTracking": unplacedTracking, "preprocess": latency(preprocessing), "inference": latency(inference), "post": latency(post), "frameRowsDropped": frameLog.rowsDropped, "detectionRowsDropped": detectionLog.rowsDropped, "thermalSeconds": thermalSeconds, "modelLoadMs": loadMs],
         "placementDebug": placementDebug.json, "status": status as Any? ?? NSNull(), "frames": frameLog.rows, "detections": detectionLog.rows, "clusters": rows]))
+    }
+  }
+  /// P3-1b multi-room probe only: numbers since the previous call (frame counts, inference p50/p95) plus status.
+  /// Deliberately not gated on `active`: marks clamp to the current arrays, so a call queued after `stop()` cleared
+  /// them never slices out of range. Never returns frames, detections or clusters.
+  func roomStats(_ completion: @escaping @Sendable ([String: Any]) -> Void) {
+    queue.async { [self] in
+      var row = roomMarks.take(seen: seen, inferred: inferred, skippedBusy: skippedBusy, unplaced: unplacedTracking,
+                               inference: inference)
+      row["status"] = status as Any? ?? NSNull()
+      row["modelLoadMs"] = probeNumber(loadMs)
+      row["computeUnits"] = modelInfo["computeUnits"] ?? NSNull()
+      completion(row)
     }
   }
   func finishSampling() {

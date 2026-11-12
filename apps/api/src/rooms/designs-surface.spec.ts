@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { AppConfigService } from '../config/app-config.service';
 import type { EntitlementsService } from '../entitlements/entitlements.service';
+import type { HomesService } from '../homes/homes.service';
 import { DesignsService } from './designs.service';
 import { EmptyModularCatalogProvider } from './modular-catalog.provider';
 
@@ -107,6 +108,7 @@ function setup(saved = proposed, enabled = true) {
     { assertUser: vi.fn() } as unknown as EntitlementsService,
     { get: () => false } as unknown as AppConfigService, // recess gate off
     new EmptyModularCatalogProvider(),
+    {} as HomesService,
   );
   return {
     service,

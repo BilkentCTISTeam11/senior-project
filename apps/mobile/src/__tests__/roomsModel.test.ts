@@ -2,7 +2,7 @@ import { designCost, filterTemplates, newRoomDestination, quotaLine, relativeTim
 import type { Room } from '@keyif/api-client';
 
 const t = (key: string, vars?: Record<string, unknown>) => `${key}:${Object.values(vars ?? {}).join('|')}`;
-const room = (key: string): Room => ({ id: key, name: key, source: 'TEMPLATE', captureStatus: null, originClass: 'C', isTemplate: true, templateKey: key, area: 12, ceilingHeight: 2.7, document: { floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]] }, designCount: 0, createdAt: '', updatedAt: '' });
+const room = (key: string): Room => ({ id: key, name: key, source: 'TEMPLATE', captureStatus: null, originClass: 'C', isTemplate: true, templateKey: key, area: 12, ceilingHeight: 2.7, document: { floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]] }, designCount: 0, homeId: null, spaceId: null, createdAt: '', updatedAt: '' });
 
 test('onboarding appears only for a signed-in account with an unseen mobile flag', () => {
   expect(shouldShowRoomsOnboarding(false, { onboardingSeenMobile: false })).toBe(false);

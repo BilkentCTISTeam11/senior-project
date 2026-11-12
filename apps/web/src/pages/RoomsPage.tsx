@@ -21,6 +21,10 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card, SectionLabel } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
+import { HomePlanThumb } from '../rooms/HomePlanThumb';
+import { useHomes } from '../rooms/homes.api';
+import { composeSearch, useOpenRoom } from '../rooms/useOpenRoom';
+import { groupRoomsByHome } from '../rooms/savedHomes';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
 import { ONBOARDING_DISMISSED_KEY, RoomsOnboarding } from '../rooms/RoomsOnboarding';
 import { toErrorText } from '../lib/errorText';
@@ -39,6 +43,9 @@ import {
 
 import { ShareDialog } from '../editor/share/ShareDialog';
 
+/** Only the first sections fetch their home detail for a thumbnail. */
+const THUMB_SECTIONS = 5;
+
 type DialogState =
   | { kind: 'newDesign'; room: RoomView; name: string }
   | { kind: 'renameRoom'; room: RoomView; name: string }
@@ -46,12 +53,6 @@ type DialogState =
   | { kind: 'deleteRoom'; room: RoomView }
   | { kind: 'deleteDesign'; design: DesignView }
   | null;
-
-/** MOD-3a §2.3: the `compose` draft of a configurator hand-off, kept only when it is within the length cap (the editor validates it in 3b). */
-function composeSearch(value: unknown, place: string): string {
-  if (!place || typeof value !== 'string' || value.length === 0 || value.length > COMPOSE_PARAM_MAX) return '';
-  return `${place.includes('?') ? '&' : '?'}compose=${encodeURIComponent(value)}`;
-}
 
 /** MOD-FIX-01 E: the module count of a valid `compose` draft next to `place` (same cap as `composeSearch`), else null. */
 function composeModuleCount(value: string | null, place: string): number | null {
@@ -85,7 +86,9 @@ export function RoomsPage() {
       : t('placement.choose', { name: productName || t('placement.product') });
   const me = useMe();
   const rooms = useRooms();
+  const homes = useHomes();
   const designs = useDesigns();
+  const openRoomHook = useOpenRoom();
   const createDesign = useCreateDesign();
   const updateRoom = useUpdateRoom();
   const renameDesign = useRenameDesign();
@@ -143,12 +146,7 @@ export function RoomsPage() {
     }
   };
 
-  const openRoom = (room: RoomView, roomDesigns: DesignView[]) => {
-    const latest = [...roomDesigns].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-    if (latest) navigate(`/editor/${latest.id}${editorSearch}`);
-    else setDialog({ kind: 'newDesign', room, name: room.name });
-  };
-
+  const groups = groupRoomsByHome(rooms.data ?? [], homes.data, i18n.resolvedLanguage);
   const quota = me.data?.entitlements.rooms;
   const busy =
     createDesign.isPending ||
@@ -161,6 +159,160 @@ export function RoomsPage() {
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
     }).format(n);
+
+  const renderRoom = (room: RoomView) => {
+    const roomDesigns = designs.data?.filter((design) => design.roomId === room.id) ?? [];
+    return (
+      <details key={room.id} open={Boolean(place)} className="group rounded-xl border border-ink-200 bg-ink-50">
+        {/* <summary> must be the first child of <details>; the whole row toggles, "Aç" opens the editor. */}
+        <summary className="flex cursor-pointer list-none items-center gap-3 p-3 marker:hidden md:gap-4 [&::-webkit-details-marker]:hidden">
+          <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-ink-100">
+            <FloorPlanSvg document={room.document} width={72} height={60} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-sm font-semibold">{room.name}</h2>
+            <p className="mt-0.5 text-xs text-ink-500">
+              {t('rooms.list.roomMeta', {
+                area: fmtArea(room.area),
+                ceiling: new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                }).format(room.ceilingHeight),
+                designs: roomDesigns.length,
+              })}
+            </p>
+            <p className="hidden text-[11px] text-ink-500 sm:block">
+              {t('rooms.sources.' + room.source)} ·{' '}
+              {t('rooms.list.updated', {
+                date: new Date(room.updatedAt).toLocaleDateString(
+                  i18n.resolvedLanguage ?? 'tr',
+                ),
+              })}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              openRoomHook.open(room);
+            }}
+            aria-disabled={!openRoomHook.ready || undefined}
+            className="inline-flex h-8 items-center rounded-lg bg-emerald-500 px-3 text-xs font-semibold text-white hover:bg-emerald-600"
+          >
+            {t(place ? 'placement.here' : 'rooms.list.open')}
+          </button>
+          <span
+            className="flex size-8 items-center justify-center rounded-full text-ink-500"
+            aria-hidden
+          >
+            <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+          </span>
+        </summary>
+        <div className="border-t border-ink-200 px-3 pb-3 pt-3">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setDialog({ kind: 'newDesign', room, name: room.name })}
+            >
+              <FolderPlus className="size-4" aria-hidden />
+              {t('rooms.actions.newDesign')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setDialog({ kind: 'renameRoom', room, name: room.name })}
+            >
+              <Edit3 className="size-4" aria-hidden />
+              {t('rooms.actions.renameRoom')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-danger-600"
+              onClick={() => setDialog({ kind: 'deleteRoom', room })}
+            >
+              <Trash2 className="size-4" aria-hidden />
+              {t('rooms.actions.deleteRoom')}
+            </Button>
+          </div>
+          <SectionLabel className="mt-4">{t('rooms.list.designs')}</SectionLabel>
+          {roomDesigns.length === 0 ? (
+            <p className="mt-2 text-sm text-ink-500">{t('rooms.list.noDesigns')}</p>
+          ) : (
+            <div className="mt-2 divide-y divide-ink-200 rounded-xl border border-ink-200 bg-white">
+              {roomDesigns.map((design) => (
+                <div
+                  key={design.id}
+                  className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center"
+                >
+                  <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-ink-100">
+                    {design.thumbnailUrl ? (
+                      <img
+                        src={design.thumbnailUrl}
+                        alt=""
+                        className="size-full object-cover"
+                      />
+                    ) : (
+                      <ImageOff className="size-4 text-ink-300" aria-hidden />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{design.name}</p>
+                    <p className="text-xs text-ink-500">
+                      {t('rooms.list.designMeta', {
+                        version: design.version,
+                        items: design.itemCount,
+                      })}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    <Link
+                      to={`/editor/${design.id}${editorSearch}`}
+                      className="inline-flex h-8 items-center rounded-lg bg-emerald-500 px-3 text-xs font-semibold text-white hover:bg-emerald-600"
+                    >
+                      {t(place ? 'placement.here' : 'rooms.actions.openDesign')}
+                    </Link>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={t('rooms.actions.renameDesign')}
+                      onClick={() =>
+                        setDialog({ kind: 'renameDesign', design, name: design.name })
+                      }
+                    >
+                      <Edit3 className="size-4" aria-hidden />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={t('rooms.actions.duplicateDesign')}
+                      loading={duplicateDesign.isPending}
+                      onClick={() => void duplicate(design)}
+                    >
+                      <Copy className="size-4" aria-hidden />
+                    </Button>
+                    <Button size="sm" variant="ghost" aria-label={t('editor.share')} onClick={() => setSharedDesign(design)}><Share2 className="size-4" aria-hidden /></Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-danger-600"
+                      aria-label={t('rooms.actions.deleteDesign')}
+                      onClick={() => setDialog({ kind: 'deleteDesign', design })}
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </details>
+    );
+
+  };
 
   return (
     <section className="space-y-4">
@@ -211,159 +363,31 @@ export function RoomsPage() {
       )}
 
       <div className="space-y-3">
-        {rooms.data?.map((room) => {
-          const roomDesigns = designs.data?.filter((design) => design.roomId === room.id) ?? [];
-          return (
-            <details key={room.id} open={Boolean(place)} className="group rounded-xl border border-ink-200 bg-ink-50">
-              {/* <summary> must be the first child of <details>; the whole row toggles, "Aç" opens the editor. */}
-              <summary className="flex cursor-pointer list-none items-center gap-3 p-3 marker:hidden md:gap-4 [&::-webkit-details-marker]:hidden">
-                <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-ink-100">
-                  <FloorPlanSvg document={room.document} width={72} height={60} />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h2 className="truncate text-sm font-semibold">{room.name}</h2>
-                  <p className="mt-0.5 text-xs text-ink-500">
-                    {t('rooms.list.roomMeta', {
-                      area: fmtArea(room.area),
-                      ceiling: new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      }).format(room.ceilingHeight),
-                      designs: roomDesigns.length,
-                    })}
-                  </p>
-                  <p className="hidden text-[11px] text-ink-500 sm:block">
-                    {t('rooms.sources.' + room.source)} ·{' '}
-                    {t('rooms.list.updated', {
-                      date: new Date(room.updatedAt).toLocaleDateString(
-                        i18n.resolvedLanguage ?? 'tr',
-                      ),
-                    })}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    openRoom(room, roomDesigns);
-                  }}
-                  className="inline-flex h-8 items-center rounded-lg bg-emerald-500 px-3 text-xs font-semibold text-white hover:bg-emerald-600"
-                >
-                  {t(place ? 'placement.here' : 'rooms.list.open')}
-                </button>
-                <span
-                  className="flex size-8 items-center justify-center rounded-full text-ink-500"
-                  aria-hidden
-                >
-                  <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
-                </span>
-              </summary>
-              <div className="border-t border-ink-200 px-3 pb-3 pt-3">
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setDialog({ kind: 'newDesign', room, name: room.name })}
-                  >
-                    <FolderPlus className="size-4" aria-hidden />
-                    {t('rooms.actions.newDesign')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setDialog({ kind: 'renameRoom', room, name: room.name })}
-                  >
-                    <Edit3 className="size-4" aria-hidden />
-                    {t('rooms.actions.renameRoom')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-danger-600"
-                    onClick={() => setDialog({ kind: 'deleteRoom', room })}
-                  >
-                    <Trash2 className="size-4" aria-hidden />
-                    {t('rooms.actions.deleteRoom')}
-                  </Button>
-                </div>
-                <SectionLabel className="mt-4">{t('rooms.list.designs')}</SectionLabel>
-                {roomDesigns.length === 0 ? (
-                  <p className="mt-2 text-sm text-ink-500">{t('rooms.list.noDesigns')}</p>
-                ) : (
-                  <div className="mt-2 divide-y divide-ink-200 rounded-xl border border-ink-200 bg-white">
-                    {roomDesigns.map((design) => (
-                      <div
-                        key={design.id}
-                        className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center"
-                      >
-                        <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-ink-100">
-                          {design.thumbnailUrl ? (
-                            <img
-                              src={design.thumbnailUrl}
-                              alt=""
-                              className="size-full object-cover"
-                            />
-                          ) : (
-                            <ImageOff className="size-4 text-ink-300" aria-hidden />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium">{design.name}</p>
-                          <p className="text-xs text-ink-500">
-                            {t('rooms.list.designMeta', {
-                              version: design.version,
-                              items: design.itemCount,
-                            })}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap gap-1">
-                          <Link
-                            to={`/editor/${design.id}${editorSearch}`}
-                            className="inline-flex h-8 items-center rounded-lg bg-emerald-500 px-3 text-xs font-semibold text-white hover:bg-emerald-600"
-                          >
-                            {t(place ? 'placement.here' : 'rooms.actions.openDesign')}
-                          </Link>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={t('rooms.actions.renameDesign')}
-                            onClick={() =>
-                              setDialog({ kind: 'renameDesign', design, name: design.name })
-                            }
-                          >
-                            <Edit3 className="size-4" aria-hidden />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={t('rooms.actions.duplicateDesign')}
-                            loading={duplicateDesign.isPending}
-                            onClick={() => void duplicate(design)}
-                          >
-                            <Copy className="size-4" aria-hidden />
-                          </Button>
-                          <Button size="sm" variant="ghost" aria-label={t('editor.share')} onClick={() => setSharedDesign(design)}><Share2 className="size-4" aria-hidden /></Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="text-danger-600"
-                            aria-label={t('rooms.actions.deleteDesign')}
-                            onClick={() => setDialog({ kind: 'deleteDesign', design })}
-                          >
-                            <Trash2 className="size-4" aria-hidden />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+        {groups.sections.map(({ home, rooms: homeRooms }, index) => (
+          <section key={home.id} className="space-y-3" aria-labelledby={`home-${home.id}`} data-testid={`home-section-${home.id}`}>
+            <div className="flex items-center gap-3 rounded-xl border border-ink-200 bg-white p-3">
+              <HomePlanThumb homeId={home.id} enabled={index < THUMB_SECTIONS} />
+              <div className="min-w-0 flex-1">
+                <h2 id={`home-${home.id}`} title={home.name} className="truncate text-sm font-semibold">{home.name}</h2>
+                <p className="mt-0.5 text-xs text-ink-500">
+                  {t('homes.meta', { rooms: t('homes.roomCount', { count: homeRooms.length }), levels: t('homes.levelCount', { count: home.levelCount }) })}
+                </p>
               </div>
-            </details>
-          );
-        })}
+              <Link
+                to={`/homes/${home.id}${place}`}
+                aria-label={t('homes.openNamed', { name: home.name })}
+                className="inline-flex h-8 items-center rounded-lg bg-emerald-500 px-3 text-xs font-semibold text-white hover:bg-emerald-600"
+              >
+                {t('homes.open')}
+              </Link>
+            </div>
+            <div className="space-y-3">{homeRooms.map(renderRoom)}</div>
+          </section>
+        ))}
+        {groups.plain.map(renderRoom)}
       </div>
 
+      {openRoomHook.dialog}
       {sharedDesign && <ShareDialog designId={sharedDesign.id} name={sharedDesign.name} onClose={() => setSharedDesign(null)} />}
       {dialog && (
         <div

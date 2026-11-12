@@ -11,6 +11,8 @@ import {
   type SceneDocument,
 } from '@keyif/scene-schema';
 import { ceilingElevationAt } from './ceilingAreas';
+import { minCeilingOverFootprint } from './ceilingSurface';
+import { footprintCorners } from './geometry';
 import { CEILING_EDGE_THICKNESS } from './extrude';
 import { normaliseCurtainRails, railAt, railHeight } from './curtainRails';
 import { geometricSize, type ProductWithBounds } from './geometricSize';
@@ -111,7 +113,7 @@ export function effectiveCeilingRecess(
  */
 export function pinnedHeight(
   room: RoomDocument,
-  item: Pick<PlacedItem, 'position' | 'anchor'> & Partial<Pick<PlacedItem, 'wallIndex'>>,
+  item: Pick<PlacedItem, 'position' | 'anchor'> & Partial<Pick<PlacedItem, 'wallIndex' | 'rotationY'>>,
   product: HeightProduct,
   recess = 0,
   rails?: readonly CurtainRail[],
@@ -126,9 +128,19 @@ export function pinnedHeight(
     const rail = railAt(rails, item.wallIndex, along);
     if (rail) return Math.max(0, railHeight(rail, room) - geometricSize(product).height);
   }
+  // LV-5c: an item straddling a ceiling step is held to the lowest ceiling under its footprint.
+  // LV-5e-m1b: the footprint minimum over the ceiling faces, not just the corners.
+  const footprint = footprintCorners({
+    cx: item.position.x,
+    cz: item.position.z,
+    width: geometricSize(product).width,
+    depth: geometricSize(product).depth,
+    rotationY: item.rotationY ?? 0,
+  });
+  const localCeiling = minCeilingOverFootprint(room, footprint);
   return Math.max(
     0,
-    ceilingElevationAt(room, item.position.x, item.position.z) -
+    localCeiling -
       geometricSize(product).height +
       // A recessed ceiling guest (facts supplied by the caller) is capped by its own height, not the 54-B slab clamp.
       Math.max(

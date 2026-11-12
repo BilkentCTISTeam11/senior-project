@@ -5,12 +5,15 @@ import { BadRequestException, ConflictException, Inject, Injectable, Logger, Not
 import {
   retypeCapturedObject,
   RetypeCapturedObjectError,
+  kindAllowed,
   type RoomDocument,
   RoomDocumentSchema,
   SceneDocumentSchema,
   type SceneDocument,
   type RoomWall,
   CeilingAreaSchema,
+  type CeilingArea,
+  type CeilingFrame,
   CeilingFrameSchema,
   RaisedAreaSchema,
   RoomStructureSchema,
@@ -22,6 +25,8 @@ import {
 import {
   captureStatus,
   captureReportView,
+  deriveSplitRegion,
+  footprintInsidePolygon,
   type CaptureReport,
   type CaptureStatus,
   ensureCounterClockwise,
@@ -32,7 +37,7 @@ import {
   previousOpeningProductsOf,
   reconcileOpeningBindings,
   mintWallIds,
-  openingsOverlap,
+  apertureRectanglesOverlap,
   reanchorStructures,
   reconcileWallIds,
   roomCaptureFingerprint,
@@ -47,6 +52,7 @@ import {
 } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { EntitlementsService } from '../entitlements/entitlements.service';
+import { HomesService } from '../homes/homes.service';
 import { ConsentType, CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from './designs.service';
@@ -99,11 +105,21 @@ export interface RoomView {
   captureStatus: CaptureStatus | null;
   captureReport?: CaptureReport | null;
   designCount: number;
+  /** P3-0: the room's home and space; null for templates and legacy rooms without an owner. */
+  homeId: string | null;
+  spaceId: string | null;
   /** CV2-16d0b: PATCH only; the designs this edit rewrote (rails and curtains followed a moved window), with their new versions. */
   designVersions?: { id: string; version: number }[];
   createdAt: string;
   updatedAt: string;
 }
+
+/** Room row with the live design count and its home space (P3-0 §5.4). */
+const ROOM_INCLUDE = {
+  _count: { select: { designs: { where: { deletedAt: null } } } },
+  space: { select: { id: true, homeId: true } },
+} as const;
+type RoomRow = Room & { _count: { designs: number }; space: { id: string; homeId: string } | null };
 
 /**
  * FR-ROOM-01/02/04/05/06/07/08: rooms are stored as one client-independent document
@@ -118,6 +134,7 @@ export class RoomsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
+    private readonly homes: HomesService,
     @InjectQueue(ROOM_CAPTURE_QUEUE) private readonly captureQueue: Queue<ValidateRoomCaptureJob>,
     @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
     private readonly designs: DesignsService,
@@ -127,9 +144,12 @@ export class RoomsService {
     const rooms = await this.prisma.room.findMany({
       where: { userId, deletedAt: null },
       orderBy: { updatedAt: 'desc' },
-      include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+      include: ROOM_INCLUDE,
     });
-    return rooms.map((r) => this.view(r, r._count.designs));
+    // Sequential: each sweep is a short interactive transaction; a list must not open one per room at once.
+    const swept: RoomRow[] = [];
+    for (const r of rooms) swept.push(await this.withSpace(r));
+    return swept.map((r) => this.view(r, r._count.designs));
   }
 
   async listTemplates(): Promise<RoomView[]> {
@@ -141,12 +161,20 @@ export class RoomsService {
   }
 
   async getOwned(userId: string, id: string): Promise<RoomView> {
-    const room = await this.prisma.room.findFirst({
+    const row = await this.prisma.room.findFirst({
       where: { id, userId, deletedAt: null },
-      include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+      include: ROOM_INCLUDE,
     });
-    if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    const room = await this.withSpace(row);
     return this.view(room, room._count.designs, true);
+  }
+
+  /** §4.5 sweep: a room created without a home (old API, raw fixtures) gets one when it is read. */
+  private async withSpace(room: RoomRow): Promise<RoomRow> {
+    if (room.space || room.isTemplate || room.userId === null) return room;
+    const created = await this.homes.ensureHomeNow(room.userId, room.id);
+    return created ? { ...room, space: { id: created.spaceId, homeId: created.homeId } } : room;
   }
 
   async createRect(userId: string, dto: CreateRectRoomDto): Promise<RoomView> {
@@ -164,7 +192,7 @@ export class RoomsService {
       dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
       dto.ceilingFrame,
       dto.structures === undefined ? [] : dto.structures,
-    );
+    ).then((r) => r.room);
   }
 
   async createPolygon(userId: string, dto: CreatePolygonRoomDto): Promise<RoomView> {
@@ -181,7 +209,7 @@ export class RoomsService {
       dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
       dto.ceilingFrame,
       dto.structures === undefined ? [] : dto.structures,
-    );
+    ).then((r) => r.room);
   }
 
   async createFromTemplate(userId: string, dto: CreateFromTemplateDto): Promise<RoomView> {
@@ -198,43 +226,61 @@ export class RoomsService {
       dto.originClass ?? CapabilityClass.C,
       doc.floorPolygon,
       doc.ceilingHeight,
-      doc.openings.map(({ id: _id, ...o }) => o),
+      // A template opening whose kind does not fit its type (a bad template row) loses the kind instead of a 400.
+      doc.openings.map(({ id: _id, kind, ...o }) => (kind && kindAllowed(kind, o.type) ? { ...o, kind } : o)),
       doc.raisedAreas,
       doc.ceilingAreas,
       doc.ceilingFrame,
       doc.structures ?? [],
-    );
+    ).then((r) => r.room);
   }
 
   async createCapture(userId: string, dto: CaptureRoomDto): Promise<RoomView> {
     await this.entitlements.assertUser(userId, 'capture');
-    const result = await this.prisma.$transaction(async (tx) => {
-      if (dto.consentVersion !== undefined && dto.consentVersion > CAPTURE_CONSENT_LATEST_VERSION) {
-        throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Unknown capture consent text version.' });
-      }
-      const active = await tx.userConsent.findMany({ where: { userId, type: ConsentType.CAPTURE, withdrawnAt: null } });
-      const current = active.some((row) => isCurrentConsent(row, this.requiredConsentVersion));
-      const consentVersion = dto.consentVersion ?? LEGACY_CAPTURE_CONSENT_VERSION;
-      if (!current && dto.consent !== true) {
-        throw new BadRequestException({ code: 'CAPTURE_CONSENT_REQUIRED', message: 'Room capture consent is required.', details: { requiredVersion: this.requiredConsentVersion } });
-      }
-      if (!current && consentVersion < this.requiredConsentVersion) {
-        throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'The room capture consent text is outdated.', details: { requiredVersion: this.requiredConsentVersion } });
-      }
-      const highest = Math.max(0, ...active.map((row) => row.textVersion ?? LEGACY_CAPTURE_CONSENT_VERSION));
-      const effective = Math.max(highest, dto.consent === true ? consentVersion : 0);
-      if ((dto.surfaceColors !== undefined || dto.capturedObjects.some((o) => o.colorHex !== undefined))
-        && effective < CAPTURE_COLOR_CONSENT_VERSION) {
-        throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'Colour capture requires the updated consent text.', details: { requiredVersion: CAPTURE_COLOR_CONSENT_VERSION } });
-      }
-      // create checks quota before geometry. A failure rolls back both room and consent.
-      const room = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
-        dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captureIds(dto.structures), dto.capturedObjects, tx, dto.surfaceColors);
-      if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
-      return room;
-    });
+    const result = await this.prisma.$transaction(async (tx) => (await this.createCaptureInTx(tx, userId, dto)).room);
     await this.enqueueCapture(result.id);
     return result;
+  }
+
+  /**
+   * The capture write shared by `POST /rooms/capture` and `POST /homes/capture/rooms` (P3-2 §5.2 step 1, 5): consent
+   * checks, then quota and geometry (`create`), then the consent row, all in the caller's transaction. The caller has
+   * checked the capture entitlement and enqueues the capture check after commit. `withHome: false` leaves the space
+   * to the caller, which gets the origin shift of the re-anchored polygon to compensate its placement.
+   */
+  async createCaptureInTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    dto: CaptureRoomDto,
+    options: { withHome?: boolean; intoLiveHome?: boolean } = {},
+  ): Promise<{ room: RoomView; originShift: Vec2 }> {
+    if (dto.consentVersion !== undefined && dto.consentVersion > CAPTURE_CONSENT_LATEST_VERSION) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Unknown capture consent text version.' });
+    }
+    const active = await tx.userConsent.findMany({ where: { userId, type: ConsentType.CAPTURE, withdrawnAt: null } });
+    const current = active.some((row) => isCurrentConsent(row, this.requiredConsentVersion));
+    const consentVersion = dto.consentVersion ?? LEGACY_CAPTURE_CONSENT_VERSION;
+    if (!current && dto.consent !== true) {
+      throw new BadRequestException({ code: 'CAPTURE_CONSENT_REQUIRED', message: 'Room capture consent is required.', details: { requiredVersion: this.requiredConsentVersion } });
+    }
+    if (!current && consentVersion < this.requiredConsentVersion) {
+      throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'The room capture consent text is outdated.', details: { requiredVersion: this.requiredConsentVersion } });
+    }
+    const highest = Math.max(0, ...active.map((row) => row.textVersion ?? LEGACY_CAPTURE_CONSENT_VERSION));
+    const effective = Math.max(highest, dto.consent === true ? consentVersion : 0);
+    if ((dto.surfaceColors !== undefined || dto.capturedObjects.some((o) => o.colorHex !== undefined))
+      && effective < CAPTURE_COLOR_CONSENT_VERSION) {
+      throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'Colour capture requires the updated consent text.', details: { requiredVersion: CAPTURE_COLOR_CONSENT_VERSION } });
+    }
+    // create checks quota before geometry. A failure rolls back both room and consent.
+    // P3-2g-f §12 A1: capture-local structure ids must be unique too (which wall would an opening name?).
+    assertUniqueStructureIds(dto.structures);
+    const captured = captureStructureIds(dto.structures, dto.structureOpenings ?? []);
+    const created = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
+      dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captured.structures, dto.capturedObjects,
+      { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome, intoLiveHome: options.intoLiveHome, structureOpeningsInput: captured.structureOpenings });
+    if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
+    return created;
   }
 
   async update(
@@ -265,7 +311,7 @@ export class RoomsService {
         throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
       const room = await this.prisma.room.findFirst({
         where: { id, userId, deletedAt: null },
-        include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+        include: ROOM_INCLUDE,
       });
       if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
       return this.view(room, room._count.designs);
@@ -278,31 +324,40 @@ export class RoomsService {
     const polygon = dto.floorPolygon ?? current.floorPolygon;
     const ceilingHeight = dto.ceilingHeight ?? current.ceilingHeight;
     const openings = dto.openings
-      ? this.buildOpenings(polygon, dto.openings, new Set(current.openings.map((o) => o.id)))
+      ? this.buildOpenings(polygon, dto.openings, { existing: new Map(current.openings.map((o) => [o.id, o])) })
       : current.openings;
     // Existing areas are already origin-relative; move them into a new polygon input's frame
     // before buildDocument applies that input's origin shift.
-    const shiftIntoNewFrame = <T extends { x: number; z: number }>(areas: T[]): T[] =>
-      areas.map((area) => ({
-        ...area,
-        x: area.x + Math.min(...polygon.map(([x]) => x)),
-        z: area.z + Math.min(...polygon.map(([, z]) => z)),
-      }));
+    const newMinX = Math.min(...polygon.map(([x]) => x));
+    const newMinZ = Math.min(...polygon.map(([, z]) => z));
+    const shiftIntoNewFrame = <T extends ShiftableArea>(areas: T[]): T[] =>
+      areas.map((area) => shiftArea(area, newMinX, newMinZ, false));
+    const storedRaisedFrames = dto.floorPolygon
+      ? [current.raisedAreas, shiftIntoNewFrame(current.raisedAreas)]
+      : [current.raisedAreas];
     const raisedAreasInput =
       dto.raisedAreas !== undefined
-        ? dto.raisedAreas
+        ? keepStoredAreaSteps(dto.raisedAreas, storedRaisedFrames)
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.raisedAreas)
           : current.raisedAreas;
+    // LV-5c stale-client guard: stored areas in both frames a client may use (as stored, and shifted into the new polygon's frame).
+    const storedCeilingFrames = dto.floorPolygon
+      ? [current.ceilingAreas, shiftIntoNewFrame(current.ceilingAreas)]
+      : [current.ceilingAreas];
     const ceilingAreasInput =
       dto.ceilingAreas !== undefined
-        ? dto.ceilingAreas
+        ? keepStoredCeilingTransitions(keepStoredAreaSteps(dto.ceilingAreas, storedCeilingFrames), current.ceilingAreas)
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.ceilingAreas)
           : current.ceilingAreas;
     // No x/z of its own (it spans the whole room), so unlike raisedAreas/ceilingAreas it needs no
     // shift into a new polygon's frame when only the floor polygon changes.
-    const ceilingFrameInput = dto.ceilingFrame !== undefined ? dto.ceilingFrame : current.ceilingFrame;
+    // LV-5e: a frame object sent without `transition` (old client) keeps the stored one.
+    const ceilingFrameInput =
+      dto.ceilingFrame !== undefined
+        ? keepStoredFrameTransition(dto.ceilingFrame, current.ceilingFrame)
+        : current.ceilingFrame;
     // When only the polygon is re-sent, columns keep their place like the areas, and an interior
     // wall attached to a room wall moves with that wall (re-checked in buildDocument either way).
     // Structure ids follow the opening-id rule: kept only when they name a structure of this room.
@@ -318,17 +373,20 @@ export class RoomsService {
       ? this.buildStructureOpenings(
           // An opening sent with a new interior wall follows that wall's minted id.
           dto.structureOpenings.map((o) => ({ ...o, structureId: structureIds.get(o.structureId) ?? o.structureId })),
-          new Set((current.structureOpenings ?? []).map((o) => o.id)),
+          new Map((current.structureOpenings ?? []).map((o) => [o.id, o])),
           new Set(openings.map((o) => o.id)),
         )
       : (current.structureOpenings ?? []);
-    const document = this.buildDocument(
+    // The stored polygon is anchored at (0,0); `originShift` is where the new polygon's minimum corner sits in that
+    // frame, i.e. how far the room's local origin moves (P3-0 §5.3 B4).
+    const { document, originShift } = this.buildDocument(
       existing.source,
       existing.originClass,
       polygon,
       ceilingHeight,
       openings,
-      current.capturedObjects,
+      // P3-2g-f §12 A2: object visibility rides on the same PATCH (one transaction, 409 guard, fingerprint, enqueue).
+      withCapturedObjectVisibility(current.capturedObjects, dto.capturedObjectVisibility),
       raisedAreasInput,
       ceilingAreasInput,
       ceilingFrameInput,
@@ -343,6 +401,7 @@ export class RoomsService {
       dto.structureOpenings === undefined,
       (input) => reconcileWallIds(current.floorPolygon, current.walls, input, dto.wallIds ?? undefined).walls,
     );
+    assertOpeningKinds(dto.openings ?? [], dto.structureOpenings ?? []);
     // A design-share copy (`copyDocument`) keeps source CAPTURE but has no scanned objects and no capture status: nothing was scanned
     // by this user, so its geometry edits are not queued for capture checks (they would only raise a "check" badge). A scanned room
     // always has a status from creation on; a pre-M8 scan without one is still checked while it has scanned objects.
@@ -368,8 +427,11 @@ export class RoomsService {
     const changed =
       existing.source === RoomSource.CAPTURE &&
       scannedByUser &&
-      roomCaptureFingerprint(current) !== roomCaptureFingerprint(document);
+      // Q6 (P3-2f): a kind or confidence change is not a geometry change, so it does not re-queue the capture check.
+      roomCaptureFingerprint(withoutOpeningKinds(current)) !== roomCaptureFingerprint(withoutOpeningKinds(document));
     const room = await this.prisma.$transaction(async (tx) => {
+      // Home lock first (lock order home → room, P3-0 §5.1/§5.3).
+      const space = await this.homes.lockRoomHome(tx, id);
       const result = await tx.room.updateMany({
         where: { id, userId, deletedAt: null, updatedAt: existing.updatedAt },
         data: {
@@ -413,10 +475,8 @@ export class RoomsService {
           });
       }
       await inTransaction?.(tx, reconciled, document);
-      return tx.room.findUniqueOrThrow({
-        where: { id },
-        include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
-      });
+      if (space) await this.homes.afterRoomDocument(tx, space, originShift, document);
+      return tx.room.findUniqueOrThrow({ where: { id }, include: ROOM_INCLUDE });
     });
     if (loaded && openingsDiffer)
       this.log.log({
@@ -660,7 +720,7 @@ export class RoomsService {
   ): Promise<RoomView> {
     const existing = await this.prisma.room.findFirst({
       where: { id, userId, deletedAt: null },
-      include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+      include: ROOM_INCLUDE,
     });
     if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
     const current = RoomDocumentSchema.parse(existing.document);
@@ -696,10 +756,7 @@ export class RoomsService {
           code: 'ROOM_CHANGED',
           message: 'The room changed. Reload and try again.',
         });
-      return tx.room.findUniqueOrThrow({
-        where: { id },
-        include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
-      });
+      return tx.room.findUniqueOrThrow({ where: { id }, include: ROOM_INCLUDE });
     });
     if (existing.source === RoomSource.CAPTURE) await this.enqueueCapture(id);
     this.log.log({
@@ -721,7 +778,7 @@ export class RoomsService {
     for (let attempt = 0; attempt < 2; attempt++) {
       const existing = await this.prisma.room.findFirst({
         where: { id, userId, deletedAt: null },
-        include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+        include: ROOM_INCLUDE,
       });
       if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
       const current = RoomDocumentSchema.parse(existing.document);
@@ -735,7 +792,7 @@ export class RoomsService {
         if (result.count === 0) return null;
         return tx.room.findUniqueOrThrow({
           where: { id },
-          include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+          include: ROOM_INCLUDE,
         });
       });
       // A lost race is retried once: the other write has usually minted the ids already.
@@ -769,7 +826,8 @@ export class RoomsService {
     return room;
   }
 
-  private async enqueueCapture(roomId: string): Promise<void> {
+  /** Queues the capture check of a committed room; never fails the request (the worker sweep recovers it). */
+  async enqueueCapture(roomId: string): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
@@ -792,13 +850,14 @@ export class RoomsService {
     const existing = await this.prisma.room.findFirst({ where: { id, userId, deletedAt: null } });
     if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
     const now = new Date();
-    await this.prisma.$transaction([
-      this.prisma.design.updateMany({
-        where: { roomId: id, deletedAt: null },
-        data: { deletedAt: now },
-      }),
-      this.prisma.room.update({ where: { id }, data: { deletedAt: now } }),
-    ]);
+    await this.prisma.$transaction(async (tx) => {
+      // Home lock first (lock order home → designs/room, as in a move).
+      const space = await this.homes.lockRoomHome(tx, id);
+      await tx.design.updateMany({ where: { roomId: id, deletedAt: null }, data: { deletedAt: now } });
+      const result = await tx.room.updateMany({ where: { id, userId, deletedAt: null }, data: { deletedAt: now } });
+      if (result.count === 0) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      if (space) await this.homes.afterRoomDeleted(tx, space, now);
+    });
   }
 
   // ───────────────────────── internals ─────────────────────────
@@ -816,26 +875,55 @@ export class RoomsService {
     ceilingFrameInput: unknown,
     structuresInput: unknown,
     capturedObjectsInput: CapturedObjectInputDto[] = [],
-    tx: Prisma.TransactionClient = this.prisma,
-    surfaceColors?: RoomDocument['surfaceColors'],
-  ): Promise<RoomView> {
-    await this.entitlements.assertUser(userId, 'room.create'); // FR-SUB-10/14
-    const openings = this.buildOpenings(polygon, openingsInput);
-    const document = this.buildDocument(
-      source,
-      originClass,
-      polygon,
-      ceilingHeight,
-      openings,
-      capturedObjectsInput.map((o) => ({ ...o, id: randomUUID(), userCorrected: o.userCorrected ?? false })),
-      raisedAreasInput,
-      ceilingAreasInput,
-      ceilingFrameInput,
-      structuresInput,
-      surfaceColors,
-    );
-    const room = await this.persistDocument(tx, userId, name, document, source === RoomSource.CAPTURE);
-    return this.view(room, 0);
+    options: {
+      tx?: Prisma.TransactionClient;
+      surfaceColors?: RoomDocument['surfaceColors'];
+      withHome?: boolean;
+      /** P3-quota §3: the room joins a home that already has a live room, so it uses no unit of the room quota. */
+      intoLiveHome?: boolean;
+      /** P3-2g §5.2: interior-wall openings of a capture; their `structureId`s already name the new structure ids. */
+      structureOpeningsInput?: StructureOpeningInputDto[];
+    } = {},
+  ): Promise<{ room: RoomView; originShift: Vec2 }> {
+    const { tx, surfaceColors, withHome = true, intoLiveHome = false, structureOpeningsInput = [] } = options;
+    // P3-0 §5.2: the room and its one-room home are written together; a caller's transaction is reused.
+    // P3-2 §5.2: `withHome: false` leaves the space to the caller (a multi-room capture places it in its home).
+    // P3-quota §3: the quota check (a new home is a unit) opens the transaction and takes the user lock, so it still
+    // answers before any geometry error and two parallel first-room creates cannot both pass. The geometry below is
+    // pure computation, so the lock is held for a few milliseconds.
+    const write = async (db: Prisma.TransactionClient) => {
+      if (!intoLiveHome) await this.entitlements.assertRoomCreate(userId, db); // FR-SUB-10/14
+      // P3-2f: RoomPlan's opening confidence is kept only on the capture paths (`/rooms/capture`, `/homes/capture/rooms`).
+      const acceptConfidence = source === RoomSource.CAPTURE;
+      const openings = this.buildOpenings(polygon, openingsInput, { acceptConfidence });
+      const structureOpenings = this.buildStructureOpenings(
+        structureOpeningsInput,
+        new Map(),
+        new Set(openings.map((o) => o.id)),
+        { acceptConfidence },
+      );
+      const { document, originShift } = this.buildDocument(
+        source,
+        originClass,
+        polygon,
+        ceilingHeight,
+        openings,
+        capturedObjectsInput.map((o) => ({ ...o, id: randomUUID(), userCorrected: o.userCorrected ?? false })),
+        raisedAreasInput,
+        ceilingAreasInput,
+        ceilingFrameInput,
+        structuresInput,
+        surfaceColors,
+        structureOpenings,
+      );
+      assertOpeningKinds(openingsInput, structureOpeningsInput);
+      const room = await this.persistDocument(db, userId, name, document, source === RoomSource.CAPTURE);
+      if (!withHome) return { room: { ...room, space: null }, originShift };
+      const home = await this.homes.createForRoom(db, { id: room.id, userId });
+      return { room: { ...room, space: { id: home.spaceId, homeId: home.homeId } }, originShift };
+    };
+    const written = tx ? await write(tx) : await this.prisma.$transaction(write);
+    return { room: this.view(written.room, 0), originShift: written.originShift };
   }
 
   /** Internal copy path: remap opening ids with the scene and omit captured object data. Wall ids are per room and kept. */
@@ -844,13 +932,15 @@ export class RoomsService {
     userId: string,
     room: Room,
     openingIds: Map<string, string>,
-  ): Promise<Room> {
+  ): Promise<Room & { homeId: string }> {
     const document = RoomDocumentSchema.parse(room.document);
-    return this.persistDocument(tx, userId, room.name, {
+    const copy = await this.persistDocument(tx, userId, room.name, {
       ...document,
       capturedObjects: [],
       openings: document.openings.map((o) => ({ ...o, id: openingIds.get(o.id)! })),
     });
+    const home = await this.homes.createForRoom(tx, { id: copy.id, userId }); // P3-0 §5.2: a copy is a new one-room home
+    return { ...copy, homeId: home.homeId };
   }
 
   private persistDocument(
@@ -894,7 +984,7 @@ export class RoomsService {
     dropOrphanOpenings = false,
     // CV3-01a: gets the normalised polygon before re-anchoring (the stored frame); new rooms mint.
     wallIdsFor: (polygon: readonly Vec2[]) => RoomWall[] = (polygon) => mintWallIds(polygon.length),
-  ): RoomDocument {
+  ): { document: RoomDocument; originShift: Vec2 } {
     const polygon = ensureCounterClockwise(
       polygonInput.map(([x, z]) => [round(x), round(z)] as Vec2),
     );
@@ -943,7 +1033,7 @@ export class RoomsService {
       for (let j = i + 1; j < openings.length; j++) {
         const a = openings[i]!,
           b = openings[j]!;
-        if (a.wallIndex === b.wallIndex && openingsOverlap(a, b)) {
+        if (a.wallIndex === b.wallIndex && apertureRectanglesOverlap(a, b)) {
           throw new BadRequestException({
             code: 'OPENING_OVERLAP',
             message: `Two openings on wall ${a.wallIndex + 1} overlap each other.`,
@@ -955,7 +1045,8 @@ export class RoomsService {
       ...c,
       position: { ...c.position, x: c.position.x - minX, z: c.position.z - minZ },
     }));
-    const parsedAreas = RaisedAreaSchema.array().safeParse(raisedAreasInput);
+    // LV-4m-2: `split: null` is the "plain rectangle" signal (stripped with any polygon, like `transition: null`).
+    const parsedAreas = RaisedAreaSchema.array().safeParse(stripNullSplit(raisedAreasInput));
     if (!parsedAreas.success) {
       const details = parsedAreas.error.issues.map((issue) => ({
         code: 'RAISED_AREA_SCHEMA',
@@ -968,12 +1059,11 @@ export class RoomsService {
         details,
       });
     }
-    const raisedAreas = parsedAreas.data.map((area) => ({
-      ...area,
-      x: round(area.x - minX),
-      z: round(area.z - minZ),
-    }));
-    const parsedCeilingAreas = CeilingAreaSchema.array().safeParse(ceilingAreasInput);
+    // Shift outline and raised-side line with x/z, then re-derive the region from the room outline (client polygon
+    // and rectangle are never trusted for a `split` area); a line that no longer cuts fails validateRaisedAreas.
+    const raisedAreas = parsedAreas.data.map((input) => rederiveSplitArea(shiftArea(input, -minX, -minZ), shifted));
+    // LV-5e: `transition: null` is the "clear" signal; the document never stores it (zod only accepts an object or absent).
+    const parsedCeilingAreas = CeilingAreaSchema.array().safeParse(stripNullTransition(stripNullSplit(ceilingAreasInput)));
     if (!parsedCeilingAreas.success) {
       const details = parsedCeilingAreas.error.issues.map((issue) => ({
         code: 'CEILING_AREA_SCHEMA',
@@ -986,14 +1076,22 @@ export class RoomsService {
         details,
       });
     }
-    const ceilingAreas = parsedCeilingAreas.data.map((area) => ({
-      ...area,
-      x: round(area.x - minX),
-      z: round(area.z - minZ),
-    }));
+    // Checked before any per-area derive; same code and message as validateCeilingAreas.
+    if (parsedCeilingAreas.data.length > 1) {
+      const message = 'Only one dropped ceiling area is supported.';
+      throw new BadRequestException({
+        code: 'CEILING_AREA_INVALID',
+        message,
+        details: [{ code: 'TOO_MANY_CEILING_AREAS', message }],
+      });
+    }
+    // LV-5c: shift outline and step line with x/z, then re-derive a step's region from the (shifted)
+    // room outline: client polygon and bounding rectangle are never trusted for a `split` area. A
+    // step that no longer fits keeps its line and fails validateCeilingAreas (CEILING_SPLIT_INVALID).
+    const ceilingAreas = parsedCeilingAreas.data.map((input) => rederiveSplitArea(shiftArea(input, -minX, -minZ), shifted));
     // A client removes the frame by sending `null`; zod's `.optional()` only accepts `undefined`.
     const parsedCeilingFrame = CeilingFrameSchema.optional().safeParse(
-      ceilingFrameInput === null ? undefined : ceilingFrameInput,
+      ceilingFrameInput === null ? undefined : stripNullTransition(ceilingFrameInput),
     );
     if (!parsedCeilingFrame.success) {
       const details = parsedCeilingFrame.error.issues.map((issue) => ({
@@ -1079,14 +1177,15 @@ export class RoomsService {
         details: structureOpeningIssues,
       });
     }
-    return document;
+    return { document, originShift: [minX, minZ] };
   }
 
   private buildOpenings(
     _polygon: readonly Vec2[],
     input: OpeningInputDto[],
-    existingIds: ReadonlySet<string> = new Set(),
+    options: { existing?: ReadonlyMap<string, RoomDocument['openings'][number]>; acceptConfidence?: boolean } = {},
   ): RoomDocument['openings'] {
+    const existing = options.existing ?? new Map<string, RoomDocument['openings'][number]>();
     // Preserving a client-supplied id (an unchanged opening re-sent as part of a full replace) keeps
     // its scene-level style/colour override (SceneDocument.openings, keyed by this id) attached — but
     // only when it actually names an opening already on THIS room; a new room (empty `existingIds`),
@@ -1095,45 +1194,76 @@ export class RoomsService {
     // layer instead of validating cleanly.
     const usedIds = new Set<string>();
     return input.map((o) => {
-      const id = o.id && existingIds.has(o.id) && !usedIds.has(o.id) ? o.id : randomUUID();
+      const id = o.id && existing.has(o.id) && !usedIds.has(o.id) ? o.id : randomUUID();
       usedIds.add(id);
+      // P3-2f §3.4: a kept id keeps its stored kind while it still fits the type (old clients omit `kind`), and always
+      // its stored confidence (PATCH input ignored); a new opening gets `kind` as sent and confidence only on capture.
+      const stored = existing.get(id);
+      const kind =
+        o.kind !== undefined ? o.kind : stored?.kind && kindAllowed(stored.kind, o.type) ? stored.kind : undefined;
+      const captureConfidence = stored
+        ? stored.captureConfidence
+        : options.acceptConfidence
+          ? o.captureConfidence
+          : undefined;
       return {
         id,
         wallIndex: o.wallIndex,
         type: o.type,
         width: o.width,
         height: o.height,
-        sillHeight: o.sillHeight ?? 0,
+        sillHeight: o.sillHeight ?? stored?.sillHeight ?? 0,
         offset: o.offset,
         swing: o.swing ?? 'NONE',
+        ...(kind !== undefined ? { kind } : {}),
+        ...(captureConfidence !== undefined ? { captureConfidence } : {}),
       };
     });
   }
 
-  /** As `buildOpenings`, for interior-wall openings; `takenIds` are the outer-wall openings' ids. */
+  /**
+   * As `buildOpenings`, for interior-wall openings; `takenIds` are the outer-wall openings' ids. P3-2g §5.2: a kept id
+   * keeps its stored kind while it fits the type when the input omits one (the web editor sends none), and always its
+   * stored confidence; a new opening gets confidence only on capture.
+   */
   private buildStructureOpenings(
     input: StructureOpeningInputDto[],
-    existingIds: ReadonlySet<string>,
+    existing: ReadonlyMap<string, NonNullable<RoomDocument['structureOpenings']>[number]>,
     takenIds: ReadonlySet<string>,
+    options: { acceptConfidence?: boolean } = {},
   ): NonNullable<RoomDocument['structureOpenings']> {
     const usedIds = new Set(takenIds);
     return input.map((o) => {
-      const id = o.id && existingIds.has(o.id) && !usedIds.has(o.id) ? o.id : randomUUID();
+      const id = o.id && existing.has(o.id) && !usedIds.has(o.id) ? o.id : randomUUID();
       usedIds.add(id);
+      const stored = existing.get(id);
+      const kind =
+        o.kind !== undefined ? o.kind : stored?.kind && kindAllowed(stored.kind, o.type) ? stored.kind : undefined;
+      const captureConfidence = stored
+        ? stored.captureConfidence
+        : options.acceptConfidence
+          ? o.captureConfidence
+          : undefined;
       return {
         id,
         structureId: o.structureId,
         type: o.type,
         width: o.width,
         height: o.height,
-        sillHeight: o.sillHeight ?? 0,
+        sillHeight: o.sillHeight ?? stored?.sillHeight ?? 0,
         offset: o.offset,
         swing: o.swing ?? 'NONE',
+        ...(kind !== undefined ? { kind } : {}),
+        ...(captureConfidence !== undefined ? { captureConfidence } : {}),
       };
     });
   }
 
-  private view(room: Room, designCount: number, includeReport = false): RoomView {
+  private view(
+    room: Room & { space?: { id: string; homeId: string } | null },
+    designCount: number,
+    includeReport = false,
+  ): RoomView {
     const document = RoomDocumentSchema.parse(room.document);
     const poly = document.floorPolygon;
     const area =
@@ -1156,6 +1286,8 @@ export class RoomsService {
       captureStatus: room.captureStatus ?? null,
       ...(includeReport ? { captureReport: room.captureReport ? captureReportView(room.captureReport as unknown as CaptureReport) : null } : {}),
       designCount,
+      homeId: room.space?.homeId ?? null,
+      spaceId: room.space?.id ?? null,
       createdAt: room.createdAt.toISOString(),
       updatedAt: room.updatedAt.toISOString(),
     };
@@ -1175,6 +1307,135 @@ function openingRow(o: RoomDocument['openings'][number]) {
 }
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
+
+interface ShiftableArea {
+  x: number;
+  z: number;
+  polygon?: Vec2[];
+  split?: { a: Vec2; b: Vec2; side: 1 | -1 };
+}
+
+/** Moves an area, its outline and its step line by (dx, dz); rounded to mm like the area rectangle unless `rounded` is false. */
+function shiftArea<T extends ShiftableArea>(area: T, dx: number, dz: number, rounded = true): T {
+  const r = (n: number) => (rounded ? round(n) : n);
+  const move = ([x, z]: Vec2): Vec2 => [r(x + dx), r(z + dz)];
+  return {
+    ...area,
+    x: r(area.x + dx),
+    z: r(area.z + dz),
+    ...(area.polygon ? { polygon: area.polygon.map(move) } : {}),
+    ...(area.split ? { split: { ...area.split, a: move(area.split.a), b: move(area.split.b) } } : {}),
+  };
+}
+
+/**
+ * Re-derives a split area's region (polygon and bounding rectangle) from the room outline, rounded to 1e-6 unless
+ * that would push a vertex outside the room (a chord end sits on a wall). Shared by ceiling and raised areas. When
+ * the line no longer cuts, the area keeps its line, loses the client polygon and fails validation.
+ */
+function rederiveSplitArea<T extends ShiftableArea & { width: number; depth: number }>(area: T, room: Vec2[]): T {
+  if (!area.split) return area;
+  const derived = deriveSplitRegion(room, area.split);
+  if (!derived.ok) {
+    const { polygon: _clientPolygon, ...rest } = area;
+    return rest as T;
+  }
+  const snap = (n: number) => Math.round(n * 1e6) / 1e6;
+  const rounded = derived.polygon.map(([x, z]) => [snap(x), snap(z)] as Vec2);
+  const polygon = footprintInsidePolygon(rounded, room) ? rounded : derived.polygon;
+  const xs = polygon.map(([x]) => x);
+  const zs = polygon.map(([, z]) => z);
+  const x = Math.min(...xs);
+  const z = Math.min(...zs);
+  return { ...area, polygon, x, z, width: snap(Math.max(...xs) - x), depth: snap(Math.max(...zs) - z) };
+}
+
+/**
+ * LV-5c stale-client guard (ceiling and, since LV-4m-2, raised areas). An old web tab or draft re-sends a step area as its bounding rectangle, without
+ * `split`/`polygon`. When an incoming area has the same id as a stored step area and the same rectangle, the stored
+ * `split`/`polygon` is kept (the incoming elevation wins). Any other difference is a user edit. Only matched ids are
+ * touched: an explicit empty list still removes every area.
+ *
+ * The web draft works in whole centimetres, so it sends `Math.round(stored * 100) / 100` for x, z, width and depth.
+ * A rectangle field therefore matches when it is within 1 mm of the stored value OR equals the stored value rounded
+ * to the centimetre.
+ *
+ * `frames` holds the stored areas in each coordinate frame the client may have used, in priority order: as stored
+ * (the client edited the polygon in place) and shifted by the incoming polygon's minimum corner (the client translated
+ * everything). The first frame with a match supplies `polygon`/`split` in that same frame, so buildDocument's shift
+ * lands it correctly. Without an incoming polygon both frames are the same.
+ */
+function keepStoredAreaSteps(
+  incoming: unknown,
+  frames: readonly (readonly (ShiftableArea & { id: string; width: number; depth: number })[])[],
+): unknown {
+  if (!Array.isArray(incoming)) return incoming;
+  return incoming.map((item: unknown) => {
+    if (typeof item !== 'object' || item === null) return item;
+    const area = item as Record<string, unknown>;
+    if (area.split !== undefined || area.polygon !== undefined) return item;
+    for (const stored of frames) {
+      const match = stored.find(
+        (s) =>
+          s.split !== undefined &&
+          s.id === area.id &&
+          nearStored(area.x, s.x) &&
+          nearStored(area.z, s.z) &&
+          nearStored(area.width, s.width) &&
+          nearStored(area.depth, s.depth),
+      );
+      if (match) return { ...area, polygon: match.polygon, split: match.split };
+    }
+    return item;
+  });
+}
+
+/** True when `a` is a number within 1 mm of `b`. */
+const nearMm = (a: unknown, b: number) => typeof a === 'number' && Math.abs(a - b) <= 0.001 + 1e-9;
+
+/** True when `a` is within 1 mm of the stored `b`, or equals `b` rounded to the centimetre (the web draft's precision). */
+const nearStored = (a: unknown, b: number) =>
+  nearMm(a, b) || (typeof a === 'number' && Math.abs(a - Math.round(b * 100) / 100) <= 1e-6);
+
+/** LV-4m-2: `split: null` on an incoming area means "plain rectangle": drops it and any `polygon`, from every item of an array. */
+function stripNullSplit(input: unknown): unknown {
+  if (!Array.isArray(input)) return input;
+  return input.map((item: unknown) => {
+    if (typeof item !== 'object' || item === null || (item as Record<string, unknown>).split !== null) return item;
+    const { split: _cleared, polygon: _polygon, ...rest } = item as Record<string, unknown>;
+    return rest;
+  });
+}
+
+/** LV-5e: drops a `transition: null` key from one ceiling area / frame object, or from every item of an array. */
+function stripNullTransition(input: unknown): unknown {
+  if (Array.isArray(input)) return input.map(stripNullTransition);
+  if (typeof input !== 'object' || input === null) return input;
+  const obj = input as Record<string, unknown>;
+  if (obj.transition !== null) return input;
+  const { transition: _cleared, ...rest } = obj;
+  return rest;
+}
+
+/**
+ * LV-5e stale-client guard for areas (separate from keepStoredAreaSteps, which only matches split areas and returns
+ * early for split/polygon payloads). An incoming area without a `transition` key keeps the stored one when a stored
+ * area has the same id. Nothing else is compared: a missing key means the client does not know about slopes, and the
+ * web editor rounds the rectangle to whole centimetres, so a geometry match would lose the slope on millimetre-precise
+ * areas. Shape and `elevation` may differ: the incoming values win and validation decides (400
+ * CEILING_TRANSITION_INVALID when the slope no longer fits). A sent `transition: null` clears it (stripped later).
+ * A stale rectangle payload for a stored free-polygon area keeps the transition but not the polygon (LV-5c behaviour:
+ * keepStoredAreaSteps only restores split areas).
+ */
+function keepStoredCeilingTransitions(incoming: unknown, stored: readonly CeilingArea[]): unknown {
+  if (!Array.isArray(incoming)) return incoming;
+  return incoming.map((item: unknown) => {
+    if (typeof item !== 'object' || item === null || 'transition' in item) return item;
+    const area = item as Record<string, unknown>;
+    const match = stored.find((s) => s.transition !== undefined && s.id === area.id);
+    return match ? { ...area, transition: match.transition } : item;
+  });
+}
 
 /** Openings, wall colours, attached interior walls or wall ids: data that names a wall by its index or id. */
 function hasWallKeyedData(room: RoomDocument): boolean {
@@ -1208,6 +1469,94 @@ function keepRoomIds(value: unknown, existing: ReadonlySet<string>, minted: Map<
 }
 
 /**
+ * LV-5e: a frame object without a `transition` key keeps the stored frame's transition whenever the stored frame has
+ * one. Width and elevation are not compared (the web draft rounds them to whole centimetres); the incoming values win
+ * and validation decides. `ceilingFrame: null` still removes the frame and `transition: null` clears the slope.
+ */
+function keepStoredFrameTransition(incoming: unknown, stored: CeilingFrame | undefined): unknown {
+  if (typeof incoming !== 'object' || incoming === null || Array.isArray(incoming) || 'transition' in incoming) return incoming;
+  if (stored?.transition === undefined) return incoming;
+  return { ...(incoming as Record<string, unknown>), transition: stored.transition };
+}
+
+/**
+ * P3-2f §3.4: a sent opening kind must be allowed for its type; runs after the geometry checks of `buildDocument`.
+ * P3-2g §5.2: interior-wall openings are checked too; `list` names the array an issue's `index` refers to.
+ */
+export function assertOpeningKinds(
+  input: readonly Pick<OpeningInputDto, 'kind' | 'type'>[],
+  structureInput: readonly Pick<StructureOpeningInputDto, 'kind' | 'type'>[] = [],
+): void {
+  const invalid = (list: 'openings' | 'structureOpenings', items: readonly Pick<OpeningInputDto, 'kind' | 'type'>[]) =>
+    items.flatMap((o, index) =>
+      o.kind !== undefined && !kindAllowed(o.kind, o.type) ? [{ list, index, kind: o.kind, type: o.type }] : [],
+    );
+  const details = [...invalid('openings', input), ...invalid('structureOpenings', structureInput)];
+  if (details.length > 0) {
+    const first = details[0]!;
+    const label = first.list === 'openings' ? 'Opening' : 'Interior-wall opening';
+    throw new BadRequestException({
+      code: 'OPENING_KIND_INVALID',
+      message: `${label} ${first.index + 1}: kind ${first.kind} does not fit type ${first.type}.`,
+      details,
+    });
+  }
+}
+
+/**
+ * Q6 (P3-2f): the capture re-check compares geometry, so opening kind and confidence are left out here only, on the
+ * outer openings and (P3-2g §5.2) on the interior-wall openings.
+ */
+export function withoutOpeningKinds(document: RoomDocument): RoomDocument {
+  return {
+    ...document,
+    openings: document.openings.map(({ kind: _kind, captureConfidence: _confidence, ...o }) => o),
+    ...(document.structureOpenings
+      ? {
+          structureOpenings: document.structureOpenings.map(
+            ({ kind: _kind, captureConfidence: _confidence, ...o }) => o,
+          ),
+        }
+      : {}),
+  };
+}
+
+/**
+ * P3-2g §5.2: capture structures get new ids like the areas, and each structure opening's capture-local `structureId`
+ * is mapped old → new. An unknown local id, or any local structure id that is used twice (which wall would it be?),
+ * maps to a fresh id no structure has, so `validateStructureOpenings` answers `STRUCTURE_OPENING_HOST` instead of
+ * attaching an opening to the wrong wall. Malformed structure values pass through for the schema errors.
+ * P3-2g-f: `createCaptureInTx` now refuses duplicate local ids first (400 STRUCTURE_ID_DUPLICATE), so the duplicate
+ * fallback here is unreachable from the API; it stays as a guard for direct callers.
+ */
+export function captureStructureIds(
+  structures: unknown,
+  structureOpenings: readonly StructureOpeningInputDto[] = [],
+): { structures: unknown; structureOpenings: StructureOpeningInputDto[] } {
+  const remap = new Map<string, string>();
+  const seen = new Set<string>();
+  let duplicate = false;
+  const mapped = captureIds(structures);
+  if (Array.isArray(structures) && Array.isArray(mapped)) {
+    structures.forEach((item: unknown, index) => {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) return;
+      const local = (item as { id?: unknown }).id;
+      if (typeof local !== 'string') return;
+      if (seen.has(local)) duplicate = true;
+      seen.add(local);
+      remap.set(local, (mapped[index] as { id: string }).id);
+    });
+  }
+  return {
+    structures: mapped,
+    structureOpenings: structureOpenings.map((o) => ({
+      ...o,
+      structureId: (!duplicate && remap.get(o.structureId)) || randomUUID(),
+    })),
+  };
+}
+
+/**
  * Create keeps the client's structure ids (capture replaces them), and CV3 stores `{structureId, side}`
  * references, so a client id gets the wall-id charset and length. Stored rooms are not re-checked; a
  * non-string id is left to the schema (STRUCTURE_SCHEMA).
@@ -1230,4 +1579,44 @@ function captureIds(value: unknown): unknown {
   return Array.isArray(value) ? value.map((item: unknown) =>
     item !== null && typeof item === 'object' && !Array.isArray(item)
       ? { ...item, id: randomUUID() } : item) : value;
+}
+
+/** P3-2g-f §12 A1: 400 `STRUCTURE_ID_DUPLICATE` when two structures share an id; malformed input is left to the schema. */
+export function assertUniqueStructureIds(structures: unknown): void {
+  if (!Array.isArray(structures)) return;
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const item of structures as unknown[]) {
+    const id = item && typeof item === 'object' ? (item as { id?: unknown }).id : undefined;
+    if (typeof id !== 'string') continue;
+    if (seen.has(id)) duplicates.add(id);
+    seen.add(id);
+  }
+  if (duplicates.size)
+    throw new BadRequestException({
+      code: 'STRUCTURE_ID_DUPLICATE',
+      message: 'Two columns or interior walls share an id.',
+      details: { ids: [...duplicates] },
+    });
+}
+
+/**
+ * P3-2g-f §12 A2: shows or hides captured objects by id (a later entry for the same id wins). An id the room does not
+ * have is a 400 `CAPTURED_OBJECT_NOT_FOUND`. Objects are never deleted here.
+ */
+export function withCapturedObjectVisibility(
+  objects: RoomDocument['capturedObjects'],
+  visibility: readonly { id: string; visible: boolean }[] | undefined,
+): RoomDocument['capturedObjects'] {
+  if (!visibility?.length) return objects;
+  const ids = new Set(objects.map((object) => object.id));
+  const missing = [...new Set(visibility.filter((entry) => !ids.has(entry.id)).map((entry) => entry.id))];
+  if (missing.length)
+    throw new BadRequestException({
+      code: 'CAPTURED_OBJECT_NOT_FOUND',
+      message: 'Captured object not found.',
+      details: { ids: missing },
+    });
+  const next = new Map(visibility.map((entry) => [entry.id, entry.visible]));
+  return objects.map((object) => (next.has(object.id) ? { ...object, visible: next.get(object.id)! } : object));
 }

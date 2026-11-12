@@ -197,6 +197,12 @@ it('sanitizes admin links while preserving unrelated external links', () => {
   expect(redirectPanelSystemPath('keyif://admin-panel?path=/admin/settings&x=1')).toBe('/admin-panel?path=%2Fadmin');
   for (const path of ['keyif://messages/thread', 'keyif://auth/login?returnTo=/vendor-panel', '/vendor-panel-other']) expect(redirectPanelSystemPath(path)).toBe(path);
 });
+it('guards renoda:// panel links the same way and passes a capture link through unchanged (P3-2i)', () => {
+  expect(redirectPanelSystemPath('renoda://admin-panel?path=/admin/settings&x=1')).toBe('/admin-panel?path=%2Fadmin');
+  expect(redirectPanelSystemPath('renoda://vendor-panel?path=%2Fvendor%3Fx%3Devil')).toBe('/vendor-panel?path=%2Fvendor');
+  const capture = 'renoda://rooms/capture?mode=home&place=11111111-1111-4111-8111-111111111111';
+  expect(redirectPanelSystemPath(capture)).toBe(capture);
+});
 
 it('treats Android in-page history updates as the same document, never a real load', () => {
   expect(isSameDocumentHistoryUpdate('android', { loading: false })).toBe(true);

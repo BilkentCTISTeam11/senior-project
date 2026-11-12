@@ -15,6 +15,7 @@ vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<ty
     : key === 'placement.chooseComposition' ? `Choose a room for the ${vars?.name} (${vars?.count} modules)`
       : key === 'placement.systemSofa' ? `${vars?.system} sofa`
         : key === 'placement.sofa' ? 'modular sofa' : key, i18n: {} }) }));
+vi.mock('../rooms/homes.api', () => ({ useHomes: () => ({ data: undefined, isError: true }), useHome: () => ({ data: undefined }) }));
 vi.mock('../rooms/rooms.api', () => ({
   useRooms: () => ({ data: data.rooms }), useDesigns: () => ({ data: data.designs }),
   useCreateDesign: () => ({}), useUpdateRoom: () => ({}), useRenameDesign: () => ({}),

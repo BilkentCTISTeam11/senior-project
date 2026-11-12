@@ -65,7 +65,6 @@ import {
   liftUnderCeiling,
   resupportGuests,
   settleFloorItems,
-  localCeilingOver,
   dropOf,
   dropRange,
   itemYForDrop,
@@ -101,6 +100,8 @@ import {
   railOverOpening,
   railsOverlap,
   recessOf,
+  remapWallSpans,
+  type WallSpanRemap,
   effectiveCeilingRecess,
   isCeilingRecessGuest,
   ceilingRecessGuestRefusalDetail,
@@ -172,6 +173,7 @@ import {
 import { type AiMergeContext, type AiProposal, type AiSelection } from './ai/ai.types';
 import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposal';
 import { buildPlacedItem } from './buildPlacedItem';
+import { lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
 import { placeDecision } from './placementLimit';
 import { isHostItem, onTopSpot, showsGuestList, siblingDims } from './guests';
@@ -280,10 +282,31 @@ export type ModularSheetRequest =
   | { mode: 'new'; systemSlug?: string; draft?: ComposeDraft }
   | { mode: 'reconfigure'; compositionId: string };
 
-/** The camera pose saved while the configurator holds the only WebGL canvas (restored when it closes). */
-export interface ModularCameraPose {
+/**
+ * R3 (INS-00): the one camera pose waiting for a consumer. It is the pose saved while the configurator holds the only
+ * WebGL canvas (a rig mount restores it instantly), and the pose inspect mode leaves behind (the camera-mode effect of
+ * the rig flies to it instead of a reset frame).
+ */
+export interface PendingCameraPose {
   position: [number, number, number];
   target: [number, number, number];
+  fov: number;
+}
+
+/**
+ * INS-00 inspect mode (view only; never persisted, never dirty, never in the undo stack). `itemId` is the selected item,
+ * for a modular composition the tapped member (`compositionId` then names the group). `returnPose` is written by the rig
+ * when it enters (INS-3), `null` until then. `switched` is set once the inspect-owned switch to ORBIT has landed.
+ */
+export interface InspectState {
+  itemId: string;
+  kind: 'item' | 'composition';
+  compositionId: string | null;
+  returnPose: PendingCameraPose | null;
+  returnMode: CameraMode;
+  switched: boolean;
+  /** 66-A: the host this inspect was re-targeted from (a guest list row pick); null otherwise. */
+  retargetedFrom: string | null;
 }
 
 /** A group operation's outcome. `guests` is set when the refusal is `CONFIRM_GUESTS`: how many other items would go. */
@@ -376,8 +399,10 @@ export interface EditorState {
   selectedCompositionId: string | null;
   /** The open configurator sheet. While set, editor shortcuts are suspended and the viewport unmounts (EditorShell). */
   modularSheet: ModularSheetRequest | null;
-  /** The camera pose saved before the viewport unmounts for the configurator. */
-  modularCameraPose: ModularCameraPose | null;
+  /** R3: the camera pose waiting for a consumer: the configurator's saved pose, or the pose inspect mode returns to. */
+  pendingCameraPose: PendingCameraPose | null;
+  /** INS-00: the product inspect mode, or null. See `InspectState`, `enterInspect`, `exitInspect` and the reconciler. */
+  inspect: InspectState | null;
   selectedId: string | null;
   selectedCapturedId: string | null;
   /**
@@ -432,7 +457,7 @@ export interface EditorState {
    * Why the last door/window pick did not add one: no room on that wall (shown in the openings
    * tab), or a column was clicked (shown in the pick prompt, which stays open).
    */
-  openingPickFailed: false | 'noRoom' | 'column';
+  openingPickFailed: false | 'noRoom' | 'column' | 'hanging';
   hoveredWall: number | null;
   /** Set alongside `sheet: 'catalog'` by `startReplace`: the catalog panel opens in replace mode
    * for this item instead of adding a new one. Cleared whenever `openSheet` is called directly. */
@@ -827,8 +852,12 @@ export interface EditorState {
    */
   adoptDesignVersion: (version: number) => void;
   setName: (name: string) => void;
-  /** Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. */
-  setRoom: (room: RoomDocument) => void;
+  /**
+   * Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. Only the rectangle resize
+   * passes `wallSpanRemap` (P3-2f §5.5 point 4): the open design's curtain rails then follow it and their curtains are
+   * re-hung; without it the rails are left alone.
+   */
+  setRoom: (room: RoomDocument, options?: { wallSpanRemap?: WallSpanRemap }) => void;
   /** Adds a not-yet-saved door/window to `room.openings` at a free spot on that wall, and marks it
    * the draft so it renders as draggable. Returns its id, or null if nothing fits on that wall. */
   addOpeningDraft: (
@@ -889,7 +918,20 @@ export interface EditorState {
    */
   openModularSheet: (request: ModularSheetRequest) => boolean;
   closeModularSheet: () => void;
-  setModularCameraPose: (pose: ModularCameraPose | null) => void;
+  setPendingCameraPose: (pose: PendingCameraPose | null) => void;
+  /**
+   * INS-00 §3.1: starts inspecting the selected item (or its composition). Refused (false) for a viewer or during an AI
+   * phase (the editing guard), while already inspecting (exit first), for TOP_DOWN, FLOOR_PLAN and WALKTHROUGH, for an
+   * unselected or missing item, and in any state the reconciler would clear at once. Switches the camera mode to ORBIT in
+   * the same write, remembering the mode it left; the store never holds another mode while `inspect` is set.
+   */
+  enterInspect: (itemId: string) => boolean;
+  /** Ends inspect (the × pill, Esc, back). A no-op during an AI phase: the reconciler clears then (R4). */
+  exitInspect: () => void;
+  /** The rig records the live pose it left, on enter (INS-3). */
+  setInspectReturnPose: (pose: PendingCameraPose | null) => void;
+  /** The rig reports that the inspect-owned switch to ORBIT has landed (INS-3). */
+  markInspectSwitched: () => void;
   /**
    * "Odaya yerleştir": mints ids, pins the system revision, finds a free spot, clamps, lays out and commits once. Any local
    * catalogue BLOCK refuses before the quota check; the group counts as one placement; at most 4 groups and 8 modules.
@@ -964,6 +1006,37 @@ export function hangCurtains(
     return { ...item, position: { x: hung.x, y: hung.y, z: hung.z } };
   });
   return changed ? { ...scene, items } : scene;
+}
+
+/**
+ * P3-2f §5.5 point 4: carries the curtain rails over a rectangle resize with the same rule as the openings, so a rail
+ * stays over its window, then re-hangs the curtains on them. A rail that no longer fits is clamped onto its wall; one
+ * longer than its wall is left for validation. Returns the same scene when no rail moves.
+ */
+function remapCurtainRails(
+  scene: SceneDocument,
+  room: RoomDocument,
+  remap: WallSpanRemap,
+  products: Record<string, EditorProduct>,
+  /** Rails that are left alone (they follow their window by `reconcileOpeningBindings`). */
+  skip: (rail: CurtainRail) => boolean = () => false,
+): SceneDocument {
+  const rails = scene.curtainRails;
+  if (!rails?.length) return scene;
+  const walls = wallsOf(room.floorPolygon);
+  let changed = false;
+  const remapped = remapWallSpans(remap.from, remap.to, rails);
+  const next = remapped.map((moved, i) => {
+    const rail = skip(rails[i]!) ? rails[i]! : moved;
+    const wall = walls[rail.wallIndex];
+    const fitted =
+      wall && rail.length <= wall.length + 1e-6 && (rail.offset < 0 || rail.offset + rail.length > wall.length)
+        ? { ...rail, offset: Math.max(0, Math.min(rail.offset, wall.length - rail.length)) }
+        : rail;
+    if (fitted !== rails[i]) changed = true;
+    return fitted;
+  });
+  return changed ? hangCurtains({ ...scene, curtainRails: next }, room, products) : scene;
 }
 
 /** The scene with a door/window product fitted into (or, with null, taken out of) an opening's finish (task 50-A). */
@@ -1356,10 +1429,19 @@ export function relevelForRoom(
   runs?: { templates: TemplateCatalog; runPoses?: EditorFurnitureBaseline['runPoses'] },
   /** MOD-3b: the catalogue the groups are re-clamped with; default: the open design's. */
   modular: ModularCatalog | null = useEditorStore.getState().modularCatalog,
+  /** P3-2f §5.5 point 4: a vertex-preserving rectangle resize; the rails that follow no window then follow the wall spans. */
+  wallSpanRemap?: WallSpanRemap,
 ): SceneDocument {
   const reprojected = oldRoom ? reprojectWallItems(oldRoom, newRoom, original, dimsOf(products)) : original;
   // CV2-16d0b: rails and curtains follow their window, finishes of removed openings go; before the rods are re-hung below.
-  const attached = reconcileOpeningBindings(oldRoom, newRoom, reprojected, dimsOf(products)).scene;
+  const bound = reconcileOpeningBindings(oldRoom, newRoom, reprojected, dimsOf(products)).scene;
+  // A rail over a window already followed it above (that rule also resizes it); moving it by the wall-span rule as well would
+  // shift it twice, so only the rails that follow no window are remapped here. Which rails follow a window is decided on the
+  // rails as they were BEFORE the reconcile (after it they sit over the moved window, not the old one), and skipped by id.
+  const followsWindow = new Set(
+    oldRoom ? (reprojected.curtainRails ?? []).filter((rail) => openingOfRail(rail, oldRoom.openings)).map((rail) => rail.id) : [],
+  );
+  const attached = wallSpanRemap ? remapCurtainRails(bound, newRoom, wallSpanRemap, products, (rail) => followsWindow.has(rail.id)) : bound;
   const kept = oldRoom ? keepHangingDrops(oldRoom, newRoom, attached, products) : attached;
   const pinned = hangCurtains(pinFixedItems(newRoom, kept, products, dimsOf(products)), newRoom, products);
   // The floor relevel is the shared engine step (61-H review 3), also used by `load` and the server's room-save check.
@@ -1453,11 +1535,7 @@ export function validateEditorScene(
   });
 }
 
-/**
- * The lowest local ceiling over an item's footprint — its centre and four corners, as the
- * validator's VERTICAL_BOUNDARY check samples it (CV2-07b D4/C7) — so a default or clamped height
- * never pokes through a dropped-ceiling edge the centre alone would miss.
- */
+/** The lowest local ceiling over an item's footprint (LV-5e: per-face minimum, see lowestCeilingOverItem.ts). */
 function lowestCeilingOver(
   room: RoomDocument,
   x: number,
@@ -1465,8 +1543,7 @@ function lowestCeilingOver(
   size: { width: number; depth: number },
   rotationY: number,
 ): number {
-  // Task 61: the one shared sampler (scene-engine `localCeilingOver`); a FLOOR anchor keeps `rotationY` as given.
-  return localCeilingOver(room, { position: { x, y: 0, z }, rotationY, anchor: 'FLOOR' }, size);
+  return lowestCeilingOverFootprint(room, x, z, size, rotationY);
 }
 
 /** Metres: how far an item taken off its wall is first stepped into the room (D6). */
@@ -1674,6 +1751,7 @@ export function capturedReplaceRefusal(
       product,
       product.categorySlug,
       geometricSize(product),
+      // LV-5e: the footprint after the remount is unknown here, so the wall rule reads the centre.
       ceilingElevationAt(room, object.position.x, object.position.z),
       { walls: wallsOf(room.floorPolygon) },
     );
@@ -1740,6 +1818,7 @@ export function familySwapRefusal(
       product,
       product.categorySlug,
       geometricSize(product),
+      // LV-5e: the footprint after the remount is unknown here, so the wall rule reads the centre.
       ceilingElevationAt(room, item.position.x, item.position.z),
       { walls: wallsOf(room.floorPolygon) },
     );
@@ -3010,10 +3089,10 @@ export function computeReplacement(
     scene.curtainRails,
     0,
   );
+  // LV-5e-m2: measured with the wall the item is (re)attached to, so a wall item takes that wall's rotation, not a stale or missing one.
   const maxY = Math.max(
     0,
-    lowestCeilingOver(room, x, z, size, placedItemRotationY(item, room.floorPolygon)) -
-      size.height,
+    lowestCeilingOverItem(room, { ...item, wallIndex: wall?.index ?? item.wallIndex, position: { x, z } }, size) - size.height,
   );
   const y =
     pinned ??
@@ -3166,10 +3245,143 @@ function withDefaultSpots(s: SceneDocument, items: PlacedItem[], room: RoomDocum
  * `applyAiProposal` needs it), `markSaved` (a save in flight keeps the editor version current), `addProducts` (the
  * review's product batch), `setHoveredItem` and `setName` (the name is not part of the scene a proposal was made for).
  */
-export const AI_LOCK_EXEMPT = new Set(['markSaved', 'addProducts', 'setHoveredItem', 'setName', 'commit']);
+export const AI_LOCK_EXEMPT = new Set(['markSaved', 'addProducts', 'setHoveredItem', 'setName', 'commit', 'setPendingCameraPose']);
 
 function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {
   return (...args: never[]) => readOnly() ? fallback : action(...args);
+}
+
+/**
+ * INS-00 §3.4: why the inspect state must end, or null while it holds. One pure function for the reconciler and for
+ * `enterInspect` (which refuses whatever would be cleared at once, judged in the ORBIT it switches to).
+ */
+export function inspectExitReason(
+  s: Pick<EditorState, 'scene' | 'selectedId' | 'selectedCompositionId' | 'cameraMode' | 'modularSheet' | 'sheet' | 'replaceTarget' | 'aiPhase' | 'wallPick' | 'surfacePick'>,
+  inspect: InspectState,
+): string | null {
+  if (!s.scene?.items.some((item) => item.id === inspect.itemId)) return 'item-missing';
+  // The item joined, left or changed group (ungroup, a group removed): the target no longer is what was framed.
+  if ((compositionOfItem(s.scene, inspect.itemId)?.id ?? null) !== inspect.compositionId) return 'composition-changed';
+  if (s.selectedId !== inspect.itemId) return 'selection';
+  if (inspect.compositionId !== null && s.selectedCompositionId !== inspect.compositionId) return 'selection';
+  if (s.cameraMode === 'WALKTHROUGH') return 'walkthrough';
+  if (s.modularSheet) return 'modular-sheet';
+  const sheetAllowed =
+    s.sheet === null ||
+    s.sheet === 'variant' ||
+    // 66-A (#106): the guest list sheet; the host is `selectedId`.
+    s.sheet === 'guests' ||
+    // A replace of the inspected item, or of one of its guests from a guest list row (`startGuestReplace`): host inspect stays.
+    (s.sheet === 'catalog' &&
+      s.replaceTarget?.kind === 'item' &&
+      (s.replaceTarget.id === inspect.itemId || isInspectGuest(s, inspect, s.replaceTarget.id)));
+  if (!sheetAllowed) return 'sheet';
+  if (s.aiPhase !== 'idle') return 'ai-phase';
+  if (s.wallPick || s.surfacePick) return 'pick';
+  // The store holds ORBIT from `enterInspect` on (the same write), so any other mode is the user's (R4): it ends inspect.
+  // `switched` is not part of this: it only tells the rig the flight has landed.
+  if (s.cameraMode !== 'ORBIT') return 'camera-mode';
+  return null;
+}
+
+/**
+ * 66-A (the guest list, #106: sheet `guests`, the host is `selectedId`): `itemId` is a guest of the
+ * inspected host: it hangs from or stands on it (`parentItemId`), which is what the list shows. A replace from a list row
+ * (`startGuestReplace`) targets such a guest and keeps the host inspect; after a re-target the host is `retargetedFrom`,
+ * so a sibling's replace keeps it too.
+ */
+function isInspectGuest(
+  s: { scene: SceneDocument | null },
+  inspect: Pick<InspectState, 'itemId' | 'retargetedFrom'>,
+  itemId: string,
+): boolean {
+  const parent = s.scene?.items.find((item) => item.id === itemId)?.parentItemId;
+  return parent !== undefined && (parent === inspect.itemId || parent === inspect.retargetedFrom);
+}
+
+/**
+ * 66-A: a guest list row pick (`select(guestId)` then `openSheet(null)`) re-targets inspect to the guest instead of ending
+ * it: same `returnPose`, `returnMode` and `switched`, new `itemId`/kind/group, and `retargetedFrom` remembering the host.
+ * The rig re-enters from the live pose when `inspect.itemId` changes (INS-3). The way back is the guest list's own return
+ * (`guestListReturn`, consumed by `openSheet(null)`, which re-selects the host): selecting `retargetedFrom` again returns
+ * inspect to the host, it does not end it. Only on a `selection` change, and only for the direct guests of the inspected
+ * item (`parentItemId === inspect.itemId`). Null (the caller then clears as usual) for anything else, for an id new in the
+ * scene (a duplicate exits, A3), or when the new state would be cleared anyway.
+ */
+function inspectRetarget(
+  s: Parameters<typeof inspectExitReason>[0],
+  previous: Pick<EditorState, 'scene'>,
+  inspect: InspectState,
+): InspectState | null {
+  const id = s.selectedId;
+  if (!id || id === inspect.itemId) return null;
+  if (!previous.scene?.items.some((item) => item.id === id)) return null;
+  const parent = s.scene?.items.find((item) => item.id === id)?.parentItemId;
+  const toGuest = parent === inspect.itemId;
+  const backToHost = inspect.retargetedFrom !== null && id === inspect.retargetedFrom;
+  if (!toGuest && !backToHost) return null;
+  const composition = compositionOfItem(s.scene, id);
+  const next: InspectState = {
+    ...inspect,
+    itemId: id,
+    kind: composition ? 'composition' : 'item',
+    compositionId: composition?.id ?? null,
+    retargetedFrom: toGuest ? (inspect.retargetedFrom ?? inspect.itemId) : null,
+  };
+  return inspectExitReason(s, next) === null ? next : null;
+}
+
+/**
+ * The state change that ends inspect: it clears `inspect` and puts the camera mode back, but only while the mode still is
+ * the inspect-owned ORBIT (a mode the user chose since wins). The pose it returns to waits in `pendingCameraPose` for the
+ * rig (R3): when the mode is restored, or when `handOffPose` is set for the configurator's return (§3.4a). The rig's own
+ * fly-back for a same-mode exit is INS-3. Pure; applied with a raw `set` by the reconciler (R4).
+ */
+function inspectClearPatch(
+  s: Pick<EditorState, 'cameraMode'>,
+  inspect: InspectState,
+  handOffPose = false,
+): Pick<EditorState, 'inspect'> & Partial<Pick<EditorState, 'cameraMode' | 'pendingCameraPose'>> {
+  const restoreMode = s.cameraMode === 'ORBIT' && inspect.returnMode !== 'ORBIT';
+  return {
+    inspect: null,
+    ...(restoreMode ? { cameraMode: inspect.returnMode } : {}),
+    ...(inspect.returnPose && (restoreMode || handOffPose) ? { pendingCameraPose: inspect.returnPose } : {}),
+  };
+}
+
+/**
+ * INS-00 §3.4 / R4: the single reconciler. A store subscriber that clears `inspect` with a raw `setState`, not through
+ * `exitInspect` (that one is wrapped by the editing guard and does nothing during an AI phase, which is exactly when the
+ * exit must happen). Exported so the tests can subscribe it before or after another subscriber.
+ */
+export function installInspectReconciler(
+  store: Pick<typeof useEditorStore, 'subscribe' | 'setState' | 'getState'>,
+): () => void {
+  // The scene as of the last time the target was consistent. A retarget needs "was this id already in the scene?", and the
+  // notification's `previous` is not reliable for that: a nested write by another subscriber (the guest list closing)
+  // hands this one the intermediate state, which already holds a duplicate's copy.
+  let baseline: SceneDocument | null = null;
+  return store.subscribe((_notified, previous) => {
+    // The latest state, not the one this notification carries: a nested write by another subscriber may have moved on.
+    const state = store.getState();
+    const inspect = state.inspect;
+    if (!inspect) {
+      baseline = null;
+      return;
+    }
+    baseline ??= previous.scene;
+    const reason = inspectExitReason(state, inspect);
+    if (reason === null) {
+      baseline = state.scene;
+      return;
+    }
+    const retarget = reason === 'selection' ? inspectRetarget(state, { scene: baseline }, inspect) : null;
+    if (retarget) {
+      baseline = state.scene;
+      store.setState({ inspect: retarget });
+    } else store.setState(inspectClearPatch(state, inspect));
+  });
 }
 
 export const useEditorStore = create<EditorState>()((set, get) => {
@@ -3353,7 +3565,8 @@ const state: EditorState = {
   modularEnabled: false,
   selectedCompositionId: null,
   modularSheet: null,
-  modularCameraPose: null,
+  pendingCameraPose: null,
+  inspect: null,
   selectedId: null,
   selectedCapturedId: null,
   selectedShell: null,
@@ -3524,7 +3737,8 @@ const state: EditorState = {
       modularBaseline,
       modularEnabled,
       modularSheet: null,
-      modularCameraPose: null,
+      pendingCameraPose: null,
+      inspect: null,
       ...selectionPatch(null),
       hoveredShell: null,
       openingRemoveRequest: null,
@@ -3867,6 +4081,11 @@ const state: EditorState = {
     // A column has no far side to open into: say so and stay in pick mode for another click.
     if (room?.structures?.find((s) => s.id === structureId)?.kind !== 'WALL') {
       set({ openingPickFailed: 'column' });
+      return;
+    }
+    // P3-2g-i: a hanging wall takes no openings; say so and stay in pick mode, never a silent no-op.
+    if (room?.structures?.find((s) => s.id === structureId)?.drop !== undefined) {
+      set({ openingPickFailed: 'hanging' });
       return;
     }
     set({ wallPick: false, hoveredWall: null });
@@ -4245,7 +4464,7 @@ const state: EditorState = {
     // the item's real position — right on its wall for a WALL item, now that cx/cz sit there instead
     // of the room's centre — so a curtain or sconce under a lowered border hangs from that lower
     // ceiling by default instead of assuming the room's full height.
-    const ceiling = ceilingElevationAt(room, cx, cz);
+    const ceiling = lowestCeilingOverItem(room, { anchor, rotationY: 0, wallIndex, position: { x: cx, z: cz } }, size);
     const maxY = Math.max(0, ceiling - size.height);
     const y =
       anchor === 'CEILING'
@@ -4407,7 +4626,10 @@ const state: EditorState = {
         mx = baseX + member.offsetX;
         mz = baseZ + member.offsetZ;
       }
-      const maxY = Math.max(0, ceilingElevationAt(room, mx, mz) - size.height);
+      const maxY = Math.max(
+        0,
+        lowestCeilingOverItem(room, { anchor, rotationY: member.rotationDelta, wallIndex, position: { x: mx, z: mz } }, size) - size.height,
+      );
       // A WALL member keeps the fixed 1.4 m base: the vendor authored its offsetY against it (D9).
       const naturalY =
         anchor === 'CEILING'
@@ -4848,6 +5070,7 @@ const state: EditorState = {
         product,
         product.categorySlug,
         geometricSize(product),
+        // LV-5e: the footprint after the remount is unknown here, so the wall rule reads the centre.
         ceilingElevationAt(room, item.position.x, item.position.z),
       );
       if (!refusal.ok) {
@@ -4892,7 +5115,7 @@ const state: EditorState = {
     const size = geometricSize(product);
     const maxY = Math.max(
       0,
-      ceilingElevationAt(room, item.position.x, item.position.z) - size.height,
+      lowestCeilingOverItem(room, item, size) - size.height,
     );
     const height = Math.min(maxY, Math.round(Math.max(0, Math.min(maxY, y)) * 1000) / 1000);
     if (!Number.isFinite(height) || Math.abs(item.position.y - height) < 1e-6) return;
@@ -5758,14 +5981,14 @@ const state: EditorState = {
   adoptDesignVersion: (version) => set({ version }),
   // The idle autosave restarts on every edit, the name and undo/redo included (FR-DSN-11).
   setName: (name) => set({ name, dirty: true, lastChangeAt: Date.now() }),
-  setRoom: (room) =>
+  setRoom: (room, options) =>
     set((s) => {
       // Floor items follow the floor; spots and curtains follow the ceiling (task 43); wall items their wall
       // (CV2-12b); chandeliers keep their drop (task 61). One shared pipeline: `relevelForRoom` (CV3-03 §8.3–8.4: it
       // derives the run poses for the new room, carried from the pre-edit poses). Task 61 (S1): the room is not in
       // history, so the undo/redo entries are relevelled with the same rule.
       const relevel = (original: SceneDocument): SceneDocument =>
-        relevelForRoom(s.room, room, original, s.products, { templates: s.templates, runPoses: s.customFurnitureBaseline.runPoses }, s.modularCatalog);
+        relevelForRoom(s.room, room, original, s.products, { templates: s.templates, runPoses: s.customFurnitureBaseline.runPoses }, s.modularCatalog, options?.wallSpanRemap);
       const scene = s.scene ? relevel(s.scene) : null;
       return {
         room,
@@ -5821,13 +6044,17 @@ const state: EditorState = {
   addStructureOpeningDraft: (structureId, type, along) => {
     const room = get().room;
     const wall = room?.structures?.find((s) => s.id === structureId && s.kind === 'WALL');
-    if (!room || !wall || wall.width < 0.3) return null;
+    if (!room || !wall || wall.width < 0.3 || wall.drop !== undefined) return null; // P3-2g-i: a hanging wall takes no openings
     const size = type === 'DOOR' ? DEFAULT_DOOR_SIZE : DEFAULT_WINDOW_SIZE;
     const width = Math.min(size.width, Math.max(0.3, wall.width - 0.1));
     // Junctions with other walls and columns are as off-limits as the wall's other openings.
     const taken = [
       ...structureOpeningsOf(room, structureId),
-      ...interiorWallJunctions(wall, room.structures ?? []).map((j) => ({ offset: j.from, width: j.to - j.from })),
+      // P3-2g-i R7: a hanging wall blocks a full wall's opening only when the opening reaches its underside.
+      ...interiorWallJunctions(wall, room.structures ?? [], {
+        top: size.sillHeight + size.height,
+        ceilingHeight: room.ceilingHeight,
+      }).map((j) => ({ offset: j.from, width: j.to - j.from })),
     ];
     const offset =
       (along === undefined ? null : offsetAtPoint(taken, wall.width, width, along)) ??
@@ -6009,7 +6236,12 @@ const state: EditorState = {
     if (s.draftOpeningId) get().cancelOpeningDraft();
     if (s.structureMove) get().finishStructureMove();
     if (s.cameraMode === 'WALKTHROUGH') get().exitWalkthrough();
+    // INS-00 §3.4a (R3 option b): the configurator hands back the pose from before inspect, and the camera mode comes back,
+    // in the same `set` as the sheet, so the rig's modular subscriber (it skips when `previous.inspect` was set) and the
+    // reconciler see a state with no inspect whatever order they run in.
+    const inspectExit = s.inspect ? inspectClearPatch(s, s.inspect, true) : {};
     set({
+      ...inspectExit,
       openingRemoveRequest: null,
       openingDeleteTarget: null,
       activeOpeningId: null,
@@ -6031,8 +6263,39 @@ const state: EditorState = {
   },
   // A saved camera pose waits for the 3D rig to mount again; with none to consume it (the plan view) it is dropped.
   closeModularSheet: () =>
-    set((s) => ({ modularSheet: null, ...(s.cameraMode === 'FLOOR_PLAN' || s.cameraMode === 'WALKTHROUGH' ? { modularCameraPose: null } : {}) })),
-  setModularCameraPose: (modularCameraPose) => set({ modularCameraPose }),
+    set((s) => ({ modularSheet: null, ...(s.cameraMode === 'FLOOR_PLAN' || s.cameraMode === 'WALKTHROUGH' ? { pendingCameraPose: null } : {}) })),
+  setPendingCameraPose: (pendingCameraPose) => set({ pendingCameraPose }),
+
+  // ───────────── INS-00: product inspect mode ─────────────
+  enterInspect: (itemId) => {
+    const s = get();
+    if (s.inspect) return false;
+    const item = s.scene?.items.find((i) => i.id === itemId);
+    if (!item || s.cameraMode === 'TOP_DOWN' || s.cameraMode === 'FLOOR_PLAN' || s.cameraMode === 'WALKTHROUGH') return false;
+    const composition = compositionOfItem(s.scene, itemId);
+    const next: InspectState = {
+      itemId,
+      kind: composition ? 'composition' : 'item',
+      compositionId: composition?.id ?? null,
+      returnPose: null,
+      retargetedFrom: null,
+      returnMode: s.cameraMode,
+      // The rig's flight signal, nothing else: true once the inspect-owned switch to ORBIT has landed (at once from ORBIT).
+      switched: s.cameraMode === 'ORBIT',
+    };
+    // Judged as the state the write below makes (ORBIT), so the switch itself is not read as a user's mode change.
+    if (inspectExitReason({ ...s, cameraMode: 'ORBIT' }, next) !== null) return false;
+    set({ inspect: next, cameraMode: 'ORBIT' });
+    return true;
+  },
+  exitInspect: () => {
+    const s = get();
+    if (s.inspect) set(inspectClearPatch(s, s.inspect));
+  },
+  setInspectReturnPose: (returnPose) =>
+    set((s) => (s.inspect ? { inspect: { ...s.inspect, returnPose } } : s)),
+  markInspectSwitched: () =>
+    set((s) => (s.inspect && !s.inspect.switched ? { inspect: { ...s.inspect, switched: true } } : s)),
 
   addComposition: (draft, system) => {
     const store = get();
@@ -6212,7 +6475,7 @@ const state: EditorState = {
   for (const [name, action] of Object.entries(state)) {
     if (typeof action !== 'function' || VIEWER_ACTIONS.has(name)) continue;
     const fallback =
-      name === 'addBundle' ? [] : name === 'addItem' ? '' : name === 'duplicateItem' || MODULAR_RESULT_ACTIONS.has(name) ? { ok: false, reason: 'READ_ONLY' } : name === 'openModularSheet' ? false : name === 'addOpeningDraft' ? null : name === 'applyAiProposal' ? { ok: false, reason: 'editor.ai.blocked' } : undefined;
+      name === 'addBundle' ? [] : name === 'addItem' ? '' : name === 'duplicateItem' || MODULAR_RESULT_ACTIONS.has(name) ? { ok: false, reason: 'READ_ONLY' } : name === 'openModularSheet' || name === 'enterInspect' ? false : name === 'addOpeningDraft' ? null : name === 'applyAiProposal' ? { ok: false, reason: 'editor.ai.blocked' } : undefined;
     const lockable = !AI_ACTIONS.has(name) && !AI_LOCK_EXEMPT.has(name);
     Object.assign(state, {
       [name]: guardEditing(action, () => get().readOnly || (lockable && get().aiPhase !== 'idle'), fallback),
@@ -6290,3 +6553,5 @@ function normalizeAngle(a: number): number {
 
 export const selectSelectedItem = (s: EditorState) =>
   s.scene?.items.find((i) => i.id === s.selectedId) ?? null;
+
+installInspectReconciler(useEditorStore);

@@ -4,13 +4,14 @@
  *
  * The ceiling is not a placed item. It is described by the room: one flat plane at `ceilingHeight`, each dropped
  * `ceilingAreas` rectangle, and the `ceilingFrame` band. {@link ceilingRecessHostAt} resolves the plane under a point with
- * exactly the precedence of `ceilingElevationAt` (first area containing the point, boundaries inclusive; else the frame
- * band; else flat), and lists the boundary segments of that plane's region (the room walls plus every area/frame edge
+ * exactly the precedence of `ceilingElevationAt` (the lowest of the areas containing the point, boundaries inclusive, and the
+ * frame band; else flat), and lists the boundary segments of that plane's region (the room walls plus every area/frame edge
  * piece that borders a different plane). A recessed circle is valid only when it lies in one plane with a margin to all of
  * them. No new IssueCode: the BLOCKs are `ANCHOR_SURFACE` with the 09a2 `details.reason` vocabulary.
  */
 import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
-import { ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingAreaOutline, ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingFaces } from './ceilingSurface';
 import { effectiveLayers, railLayerStandoff, railMount } from './curtainRails';
 import { CEILING_EDGE_THICKNESS } from './extrude';
 import { distancePointToSegment, footprintCorners, placedItemRotationY } from './geometry';
@@ -58,24 +59,33 @@ export interface CeilingRecessModel {
   segments: Map<CeilingPlaneKey, Segment[]>;
 }
 
+/** The edges of an area's outline: its free outline or step region (LV-5c) when it has one, else its rectangle. */
 function areaEdges(area: CeilingRoom['ceilingAreas'][number]): Segment[] {
-  const c: Vec2[] = [
-    [area.x, area.z],
-    [area.x + area.width, area.z],
-    [area.x + area.width, area.z + area.depth],
-    [area.x, area.z + area.depth],
-  ];
-  return c.map((p, i) => [p, c[(i + 1) % 4]!] as const);
+  const c: readonly Vec2[] = ceilingAreaOutline(area);
+  return c.map((p, i) => [p, c[(i + 1) % c.length]!] as const);
 }
 
+/**
+ * Same rule as `ceilingElevationAt` for a room without ceiling transitions (merge with LV-5e-m1b): the LOWEST of the areas
+ * containing the point and the frame band wins, the first of equals (areas before the frame). With a polygon the outline alone
+ * decides, else the rectangle, boundaries inclusive. A sloped ceiling face (a `transition`) has no single plane and is not modelled
+ * here: `ceilingRecessGeometry` refuses a spot on or beside one.
+ */
 function planeKeyAt(room: CeilingRoom, open: Vec2[] | null, x: number, z: number): CeilingPlaneKey {
+  let best: { key: CeilingPlaneKey; y: number } | null = null;
   for (let k = 0; k < room.ceilingAreas.length; k++) {
     const area = room.ceilingAreas[k]!;
-    if (x >= area.x && x <= area.x + area.width && z >= area.z && z <= area.z + area.depth)
-      return `area:${k}`;
+    const under = area.polygon
+      ? pointInPolygon([x, z], area.polygon)
+      : x >= area.x && x <= area.x + area.width && z >= area.z && z <= area.z + area.depth;
+    const y = room.ceilingHeight - area.elevation;
+    if (under && (!best || y < best.y)) best = { key: `area:${k}`, y };
   }
-  if (room.ceilingFrame && (!open || !pointInPolygon([x, z], open))) return 'frame';
-  return 'flat';
+  if (room.ceilingFrame && (!open || !pointInPolygon([x, z], open))) {
+    const y = room.ceilingHeight - room.ceilingFrame.elevation;
+    if (!best || y < best.y) best = { key: 'frame', y };
+  }
+  return best?.key ?? 'flat';
 }
 
 /** Parameters t in (0, 1) along `s` where another segment crosses it or one of that segment's ends lies on it. */
@@ -229,7 +239,7 @@ export type CeilingRecessGeometry =
 /**
  * Pure geometric core for one ceiling guest, independent of the rest of the scene: depth admission, hole size, usable depth
  * at the centre and the 3 cm margin from the ring to every boundary of its plane's region (room walls, area edges, the
- * frame's open edge).
+ * frame's open edge) and to every inclined face of a ceiling transition (LV-5e), which takes no recessed spot.
  */
 export function ceilingRecessGeometry(
   room: CeilingRoom,
@@ -256,6 +266,22 @@ export function ceilingRecessGeometry(
     reason,
     planeKey: host.planeKey,
   });
+  const limit = radius + RECESS_MARGIN - RECESS_NUMERIC_EPSILON;
+  // LV-5e: an inclined ceiling face (a `transition`) has no single plane to cut a round hole in. A ring on one, or within
+  // the margin of one, is refused before the depth test, whose plane height would be wrong there.
+  for (const face of ceilingFaces(room)) {
+    if (face.kind !== 'SLOPE') continue;
+    if (pointInPolygon([cx, cz], face.outline)) return fail('recess-margin');
+    for (let i = 0; i < face.outline.length; i++)
+      if (
+        distancePointToSegment(
+          [cx, cz],
+          face.outline[i]!,
+          face.outline[(i + 1) % face.outline.length]!,
+        ) < limit
+      )
+        return fail('recess-margin');
+  }
   const available = ceilingRecessAvailable(room, host.planeY);
   if (!(depth <= available + RECESS_NUMERIC_EPSILON))
     return {
@@ -264,7 +290,6 @@ export function ceilingRecessGeometry(
       planeKey: host.planeKey,
       details: { depthCm: cmOf(depth), availableCm: cmOf(Math.max(0, available)) },
     };
-  const limit = radius + RECESS_MARGIN - RECESS_NUMERIC_EPSILON;
   for (const [a, b] of host.regionSegments)
     if (distancePointToSegment([cx, cz], a, b) < limit) return fail('recess-margin');
   return {
