@@ -127,13 +127,15 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     <header className="ai-panel-hero relative shrink-0 overflow-hidden">
       <div className={`relative z-10 flex items-center gap-2 px-3 ${compact ? 'min-h-[4.5rem] py-2' : 'pt-3'}`}>
         {view !== 'home' && <button type="button" aria-label={t('editor.aiPanel.back')} className={iconButton} onClick={() => show('home')}><span className={iconDisc}><ArrowLeft className="size-5" aria-hidden /></span></button>}
-        <span className="ml-1 flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-ink-50 shadow-sm ring-1 ring-white/40"><Sparkles className="size-5" aria-hidden /></span>
-        <h2 id="ai-panel-heading" className="min-w-0 flex-1 truncate pl-1 text-sm font-semibold">{t('editor.aiPanel.title')}</h2>
+        {/* On phones the sheet already shows the "Renoda AI" title: keep the heading for screen readers only, show it once. */}
+        {wide && <span className="ml-1 flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-ink-50 shadow-sm ring-1 ring-white/40"><Sparkles className="size-5" aria-hidden /></span>}
+        <h2 id="ai-panel-heading" className={wide ? 'min-w-0 flex-1 truncate pl-1 text-sm font-semibold' : 'sr-only'}>{t('editor.aiPanel.title')}</h2>
+        {!wide && <span className="flex-1" aria-hidden />}
         {compact && <RoomIllustration className="w-[5.5rem] opacity-90" />}
         {wide && <button ref={close} type="button" aria-label={t('common.close')} className={iconButton} onClick={onClose}><span className={iconDisc}><X className="size-5" aria-hidden /></span></button>}
       </div>
       {!compact && <div className="relative z-10 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 pl-5 pr-3 pt-2">
-        <div className="pb-5"><p aria-hidden className="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-700">{t('editor.aiPanel.eyebrow')}</p><p className="text-xl font-bold leading-tight tracking-tight sm:text-[27px]">{t('editor.aiPanel.homeTitle')}</p><p className="mt-2 text-xs leading-5 text-ink-900">{t('editor.aiPanel.subtitle')}</p></div>
+        <div className="pb-5"><p className="text-xl font-bold leading-tight tracking-tight sm:text-[27px]">{t('editor.aiPanel.homeTitle')}</p><p className="mt-2 text-xs leading-5 text-ink-900">{t('editor.aiPanel.subtitle')}</p></div>
         <RoomIllustration className="w-24 min-[340px]:w-36 sm:w-44" />
       </div>}
     </header>
