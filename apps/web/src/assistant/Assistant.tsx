@@ -1038,7 +1038,7 @@ function AssistantSession({
       </div>
       {allowed && (
         <form
-          className="shrink-0 border-t border-ink-100 bg-white/85 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-sm md:border-t-0"
+          className={`shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 ${panel ? 'bg-transparent' : 'border-t border-ink-100 bg-white/85 backdrop-blur-sm md:border-t-0'}`}
           onSubmit={(event) => void send(event)}
         >
           <div className="mx-auto w-full max-w-2xl">
@@ -1248,7 +1248,7 @@ function AssistantSession({
                 )}
               </div>
             </div>
-            <p className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-ink-500">
+            <p className={`mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs ${panel ? 'text-ink-700' : 'text-ink-500'}`}>
               {status && (
                 <span className={status.dailyLeft <= 3 ? 'font-medium text-warning-800' : undefined}>
                   {t('assistant.credits', {

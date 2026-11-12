@@ -457,6 +457,23 @@ describe('Assistant', () => {
     expect(container.querySelector('a')?.className).toContain('text-emerald-600');
   });
 
+  it('continues the panel surface through the composer while retaining the full-page styling', async () => {
+    await mount(<Assistant panel={{ active: true, view: 'chat', home: () => null, actions: null, onChat: () => undefined }} />);
+    const composer = container.querySelector('form')!;
+    expect(composer.className).toContain('bg-transparent');
+    expect(composer.className).not.toContain('bg-white/85');
+    expect(composer.className).not.toContain('border-t');
+    expect(composer.className).not.toContain('backdrop-blur');
+    expect(composer.className).not.toContain('ai-chat-surface');
+    expect(composer.querySelector('.rounded-2xl')?.className).toContain('bg-white');
+    expect(composer.querySelector('.rounded-2xl')?.className).toContain('shadow-sm');
+    expect(composer.querySelector('p.mt-2')?.className).toContain('text-ink-700');
+    await mount(<Assistant />);
+    expect(container.querySelector('form')?.className).toContain('bg-white/85');
+    expect(container.querySelector('form')?.className).toContain('border-t');
+    expect(container.querySelector('form p.mt-2')?.className).toContain('text-ink-500');
+  });
+
   it('renders numbered lists as an ordered list', async () => {
     await mount(<ChatText products={[]} text={'1. First\n2. Second\n- bullet'} />);
     expect(container.querySelectorAll('ol > li')).toHaveLength(2);
