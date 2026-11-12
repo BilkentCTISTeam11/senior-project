@@ -9,6 +9,18 @@ import { requestLampShadowRefresh } from './lampShadows';
 export const shellFade: { walls: number[]; ceiling: number } = { walls: [], ceiling: 1 };
 
 /**
+ * INS-00 3.8: the items being inspected (the target, or every member of its composition), written by RoomShell's fade loop
+ * (empty outside inspect mode). They stay at alpha 1 whatever their wall or the ceiling does, so the item under inspection
+ * is never ghosted by the shell treatment.
+ */
+export const inspectFade: { ids: ReadonlySet<string> } = { ids: new Set() };
+
+/** `base` (the wall/ceiling alpha of `itemFadeAlpha`) except for an inspected item, which is always fully shown. */
+export function inspectedItemAlpha(id: string, base: number): number {
+  return inspectFade.ids.has(id) ? 1 : base;
+}
+
+/**
  * The `useFrame` priority of RoomShell's fade loop: after the orbit controls (-1) move the camera, before the items (0),
  * so an item reads the alpha its wall shows in the same frame and the two fade in step (CV3-03c phone test). Never above
  * 0: a positive priority takes over rendering.

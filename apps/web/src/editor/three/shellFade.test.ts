@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Raycaster, Vector3 } from 'three';
 import { onLampShadowRefresh } from './lampShadows';
-import { applyItemFade, itemFadeAlpha } from './shellFade';
+import { applyItemFade, inspectedItemAlpha, inspectFade, itemFadeAlpha } from './shellFade';
 
 describe('items fade with their surface (54-E)', () => {
   const fade = { walls: [1, 0.2, 1], ceiling: 0 };
@@ -85,5 +85,51 @@ describe('items fade with their surface (54-E)', () => {
     expect(versions()).toEqual([v0! + 2, g0]);
     applyItemFade(group, 1);
     expect(versions()).toEqual([v0! + 2, g0]);
+  });
+});
+
+describe('inspect treatment of items (INS-00 3.8)', () => {
+  it('the inspected item is always fully shown, every other item keeps its own alpha', () => {
+    const fade = { walls: [0.1], ceiling: 0 };
+    const wallItem = { id: 'shelf', anchor: 'WALL', wallIndex: 0 };
+    inspectFade.ids = new Set(['pendant']);
+    try {
+      expect(inspectedItemAlpha('pendant', itemFadeAlpha({ anchor: 'CEILING' }, fade))).toBe(1);
+      expect(inspectedItemAlpha('shelf', itemFadeAlpha(wallItem, fade))).toBe(0.1);
+      inspectFade.ids = new Set(['shelf']);
+      expect(inspectedItemAlpha('shelf', itemFadeAlpha(wallItem, fade))).toBe(1);
+    } finally {
+      inspectFade.ids = new Set();
+    }
+  });
+
+  it('after a fade and back every material has its original opacity, transparent and depthWrite, glass included; shadows are untouched', () => {
+    const solid = new MeshStandardMaterial({ opacity: 1, transparent: false, depthWrite: true });
+    const glass = new MeshStandardMaterial({ opacity: 0.3, transparent: true, depthWrite: false });
+    const cutout = new MeshStandardMaterial({ opacity: 0.9, transparent: true, depthWrite: true });
+    const group = new Group();
+    const meshes = [solid, glass, cutout].map((material) => {
+      const mesh = new Mesh(new BoxGeometry(1, 1, 1), material);
+      mesh.castShadow = true;
+      group.add(mesh);
+      return mesh;
+    });
+    const before = [solid, glass, cutout].map((m) => [m.opacity, m.transparent, m.depthWrite]);
+    for (const alpha of [0.8, 0.4, 0.1, 0.3, 0.7, 1]) applyItemFade(group, alpha);
+    expect([solid, glass, cutout].map((m) => [m.opacity, m.transparent, m.depthWrite])).toEqual(before);
+    expect(meshes.every((m) => m.castShadow)).toBe(true);
+    expect(group.visible).toBe(true);
+  });
+
+  it('recompiles a material only when its transparent flag flips, never per frame at a steady alpha', () => {
+    const material = new MeshStandardMaterial();
+    const group = new Group();
+    group.add(new Mesh(new BoxGeometry(1, 1, 1), material));
+    applyItemFade(group, 0.5);
+    const version = material.version;
+    for (let i = 0; i < 100; i++) applyItemFade(group, 0.5);
+    expect(material.version).toBe(version);
+    applyItemFade(group, 1);
+    expect(material.version).toBe(version + 1);
   });
 });

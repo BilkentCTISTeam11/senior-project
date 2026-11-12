@@ -5,6 +5,8 @@ import { compositionOfItem } from '../modularEditing';
 import type { SheetSnap } from '../sheets/sheetSnap';
 import type { CameraPose } from './cameraTransition';
 import {
+  boxCenter,
+  cameraOutsideRoom,
   type CanvasSize,
   enterPose,
   type InspectBox,
@@ -15,6 +17,8 @@ import {
   type InspectWall,
   unionBox,
   type Vec2,
+  type Vec3,
+  wallsCutAway,
 } from './inspectCamera';
 
 /** What the rig knows about the item(s) being inspected: the box, the anchor and the walls, derived from the scene. */
@@ -24,6 +28,10 @@ export interface InspectSubject {
   anchor: PlacedItem['anchor'];
   wallInwardNormal: Vec2 | undefined;
   footprints: Vec2[][];
+  /** Every inspected item: the target, or every member of its composition. INS-4 keeps these at alpha 1. */
+  itemIds: string[];
+  /** The room walls the inspected items hang on or are recessed in (INS-4: never cut away), sorted. */
+  ownWalls: number[];
 }
 
 type DimsMap = Parameters<typeof itemDims>[1];
@@ -47,7 +55,13 @@ export function inspectSubject(
   const walls = wallsOf(room.floorPolygon);
   const boxes: InspectBox[] = [];
   const footprints: Vec2[][] = [];
+  const own = new Set<number>();
   for (const item of members) {
+    // CV3-03d: an item's wall is read through the one resolver only (a run member hangs on its run frame's wall).
+    if (item.anchor === 'WALL' || item.wallIndex !== undefined) {
+      const hung = itemWallSegment(item, room, null, walls);
+      if (hung) own.add(hung.index);
+    }
     const size = itemDims(item, dims);
     if (!size) continue;
     const placed = { position: item.position, rotationY: placedItemRotationY(item, room.floorPolygon), size };
@@ -61,7 +75,35 @@ export function inspectSubject(
     anchor: target.anchor,
     wallInwardNormal: wall?.inwardNormal,
     footprints,
+    itemIds: members.map((item) => item.id),
+    ownWalls: [...own].sort((a, b) => a - b),
   };
+}
+
+/** What the visual treatment of INS-4 does to the room shell for one camera position. */
+export interface InspectShellTreatment {
+  /** Walls that fade because the camera-to-item segment crosses them (never an own wall). */
+  cutWalls: number[];
+  /** The camera is outside the room (outside the floor polygon or above the ceiling). */
+  outside: boolean;
+  /** Hide the ceiling: the camera is outside and the item is not a ceiling item. */
+  hideCeiling: boolean;
+}
+
+/**
+ * INS-00 3.8: the shell treatment while inspecting. Pure; RoomShell calls it every frame with the live camera.
+ * The wall segment test replaces the camera-facing wall fade (`nextWallVisibility`). Outside the room the test also uses the
+ * four top corners of the box and the ceiling goes, except for a ceiling item, whose ceiling keeps the normal camera-height fade.
+ */
+export function inspectShellTreatment(
+  subject: Pick<InspectSubject, 'box' | 'anchor' | 'ownWalls'>,
+  camera: Vec3,
+  walls: readonly InspectWall[],
+  ceilingHeight: number,
+): InspectShellTreatment {
+  const outside = cameraOutsideRoom(camera, walls, ceilingHeight);
+  const cutWalls = wallsCutAway(camera, boxCenter(subject.box), walls, ceilingHeight, subject.ownWalls, outside ? subject.box : undefined);
+  return { cutWalls, outside, hideCeiling: outside && subject.anchor !== 'CEILING' };
 }
 
 export interface InspectPlanInput {
