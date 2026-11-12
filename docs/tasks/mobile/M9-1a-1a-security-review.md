@@ -1,7 +1,7 @@
 # M9-1a Part 1a — security review (per-account feature flags, DETECTOR retype)
 
 Reviewer: independent AppSec sub-agent, 2026-10-30. Scope: uncommitted diff on `feature/m9-1a-detector` plus
-`prisma/migrations/20261111130000_user_features/` and `test/captured-detector.e2e.ts`. Read-only;
+`prisma/migrations/20261112130000_user_features/` and `test/captured-detector.e2e.ts`. Read-only;
 `retypeCapturedObject.test.ts` run: 17/17 pass. E2E not run (no DB access in this review).
 
 **Verdict: APPROVE.** No exploitable issue. Three low-severity hardening items below; none blocks the commit, but

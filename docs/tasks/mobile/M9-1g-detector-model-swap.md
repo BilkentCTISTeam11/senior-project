@@ -63,7 +63,7 @@ Why a registry column: the sidecar `contract` is never stored, and the verified 
 |---|---|
 | `make_model_bundle.py` | optional `--compute-units {all,cpuAndGPU,cpuOnly,cpuAndNeuralEngine}`; written to the sidecar only when given |
 | `detector-register.ts` | sidecar `computeUnits` (zod enum), printed in the plan, stored; **immutable with the version** (a registered row with other units is refused like another archive) |
-| Migration `20261111136000_detector_models_compute_units` | `compute_units TEXT NULL` + CHECK in the four names; existing rows keep NULL |
+| Migration `20261112136000_detector_models_compute_units` | `compute_units TEXT NULL` + CHECK in the four names; existing rows keep NULL |
 | API | `DetectorModelResponse.computeUnits?` (OpenAPI + `schema.d.ts` regenerated); the service emits the key only when the row has it |
 | Mobile JS | `detectorModel.ts` forwards it with a conditional spread; `DetectorComputeUnits` type in `detectorState.ts` |
 | Swift request | `DetectorModelRequest.computeUnits`: optional; an unknown or mistyped value is `INVALID_REQUEST` (fails closed, never a silent `.all`); part of the model identity |
