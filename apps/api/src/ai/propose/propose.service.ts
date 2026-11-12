@@ -1,4 +1,4 @@
-import { layoutUnreachableOpenings } from '@keyif/scene-engine';
+import { itemDims, layoutUnreachableOpenings } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { EntitlementsService } from '../../entitlements/entitlements.service';
@@ -19,6 +19,7 @@ import { ProposalResponseSchema, StoredProposalSchema, type ProposalCore, type P
 import { newOperationId, PROPOSE_COST_CAP_MICRO_USD } from './stage-runner';
 import { AI_MAX_NEW_ITEMS } from './slots';
 import { seatingGroupsEnabled } from './seating-group';
+import { unfitFloorItemIds } from './fit-argument';
 import { StyleVocabularyService } from './style-vocabulary.service';
 
 export const MAX_BRIEF_CHARS = 2000;
@@ -119,7 +120,17 @@ export class AiProposeService {
     const baseline = await this.designs.evaluate(design.roomId, working, stored);
     const blocks = baseline.validation.issues.filter((i) => i.severity === 'BLOCK');
     const unreachable = layoutUnreachableOpenings({ room, products: baseline.dims }, working);
-    if (blocks.length > 0 || unreachable.length > 0) {
+    // AI-29 step 3b (flag on, a rearrange): a baseline blocked ONLY by objects that provably cannot fit this room (a bed larger than the
+    // room) is not an error; the pipeline lists them unplaced with the reason and places the rest. Anything else still blocks.
+    const unfitOnly = (blocks.length > 0 || unreachable.length > 0) && seatingGroupsEnabled() && dto.mode === 'PLACE_ONLY' && allowMoveManual
+      && (() => {
+        const unfit = unfitFloorItemIds(room, working.items.flatMap((it) => {
+          const d = itemDims(it, baseline.dims);
+          return d ? [{ id: it.id, anchor: it.anchor, category: d.categorySlug ?? '', width: d.width, depth: d.depth }] : [];
+        }));
+        return unfit.size > 0 && blocks.every((b) => b.itemIds.some((id) => unfit.has(id)));
+      })();
+    if ((blocks.length > 0 || unreachable.length > 0) && !unfitOnly) {
       throw new AiProposalFailedException('BASELINE_BLOCKED', { issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachableOpenings: unreachable.length });
     }
     const pinned = resolvePinned(await this.candidates.pinnedFor(pinnedIds, room), design.roomId, room, priceBand);

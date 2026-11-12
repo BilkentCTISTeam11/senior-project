@@ -29,13 +29,13 @@ type PlanLimits = { aiDailyAttempts: number; aiMonthlyCostCapCents: number };
 const FREE: PlanLimits = { aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 };
 const PREMIUM: PlanLimits = { aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 };
 
-function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[] } = {}) {
+function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown } = {}) {
   const order: string[] = [];
   const design = { id: designId, roomId, version: opts.design?.version ?? 3, scene };
   const designs = {
     owned: vi.fn(async () => { order.push('owned'); return design; }),
-    roomDocument: vi.fn(async () => world.room),
-    evaluate: vi.fn(async () => ({ validation: { ok: !opts.blocks, issues: opts.blocks ? [{ severity: 'BLOCK', code: 'ITEM_OVERLAP', itemIds: [] }] : [], clearances: [] }, cost: {}, dims: new Map() })),
+    roomDocument: vi.fn(async () => opts.room ?? world.room),
+    evaluate: vi.fn(opts.evaluate ?? (async () => ({ validation: { ok: !opts.blocks, issues: opts.blocks ? [{ severity: 'BLOCK', code: 'ITEM_OVERLAP', itemIds: [] }] : [], clearances: [] }, cost: {}, dims: new Map() }))),
     assertProductRules: vi.fn(async () => undefined),
   };
   const receipts: unknown[] = [];
@@ -244,6 +244,34 @@ describe('AiProposeService.propose', () => {
     await expect(h.service.propose('u1', designId, dto())).rejects.toBeInstanceOf(AiProposalFailedException);
     expect(h.leases.acquire).not.toHaveBeenCalled();
     expect(h.pipeline.run).not.toHaveBeenCalled();
+  });
+
+  describe('AI-29 3b: a baseline blocked only by an object that cannot fit', () => {
+    const room = { schemaVersion: 1, source: 'TEMPLATE', originClass: 'C', floorPolygon: [[0, 0], [1.5, 0], [1.5, 2], [0, 2]], ceilingHeight: 2.7,
+      openings: [{ id: 'entry', type: 'DOOR', wallIndex: 0, offset: 0.2, width: 0.8, height: 2.05, sillHeight: 0, swing: 'INWARD_LEFT' }], capturedObjects: [], raisedAreas: [], ceilingAreas: [] };
+    const bed = { id: 'bed', productId: 'p-bed', position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL', variantId: null, assetVersion: 1 };
+    const withBed = { ...scene, items: [bed] };
+    const evaluate = (itemIds: string[]) => async () => ({ validation: { ok: false, issues: [{ severity: 'BLOCK', code: 'ROOM_BOUNDARY', itemIds }], clearances: [] }, cost: {},
+      dims: new Map([['p-bed', { productId: 'p-bed', width: 1.72, depth: 2.14, height: 1.05, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], categorySlug: 'yatak' }]]) });
+    const move = () => dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: withBed as never });
+
+    it('flag on: the proposal runs (the pipeline lists the bed unplaced with its reason)', async () => {
+      process.env.AI_SEATING_GROUPS = '1';
+      try {
+        const h = make({ room, evaluate: evaluate(['bed']) });
+        await h.service.propose('u1', designId, move());
+        expect(h.pipeline.run).toHaveBeenCalled();
+      } finally { delete process.env.AI_SEATING_GROUPS; }
+    });
+    it('flag off: still BASELINE_BLOCKED; flag on with a block that names another item: still BASELINE_BLOCKED', async () => {
+      const off = make({ room, evaluate: evaluate(['bed']) });
+      await expect(off.service.propose('u1', designId, move())).rejects.toMatchObject({ reason: 'BASELINE_BLOCKED' });
+      process.env.AI_SEATING_GROUPS = '1';
+      try {
+        const other = make({ room, evaluate: evaluate(['someone-else']) });
+        await expect(other.service.propose('u1', designId, move())).rejects.toMatchObject({ reason: 'BASELINE_BLOCKED' });
+      } finally { delete process.env.AI_SEATING_GROUPS; }
+    });
   });
 
   it('refuses unusable pinned products before the lease', async () => {

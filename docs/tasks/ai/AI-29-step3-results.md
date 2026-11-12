@@ -124,3 +124,45 @@ Both dining scenes changed versus r1 (the only changed scenes); all 23 other sce
 - `packages/scene-engine/dist` is git-ignored: the api typecheck needs `pnpm build` in `packages/scene-engine` after this change.
 - Extra A5 / model calls: none added by the generator; the existing candidate retry still costs at most 2 extra relations calls, and only when an attempt fails. Input-kept commits use one rest-solve (one relations call), like a committed candidate.
 - Part 3b (does not fit) not started.
+
+---
+
+# AI-29 step 3b results (flag `AI_SEATING_GROUPS`): "does not fit"
+
+Run `ai29-step3b-r1` (ref `ai29-step3a-r2`), base HEAD b85e2b10, same 25 scenes and arms A/B/C. Sheet (arm C, explanation text shown per unplaced item): `out/placement-bench/ai29-step3b-r1/index.html`; report fragment `out/placement-bench/ai29-step3b-r1/report.md`.
+Reproduce: `cd apps/api && TSX_TSCONFIG_PATH=test/placement-bench/tsconfig.json node --import tsx test/placement-bench/arms-step3.ts --run-id ai29-step3b-r1 --ref ai29-step3a-r2`.
+
+## What was built
+
+- `apps/api/src/ai/propose/fit-argument.ts` (pure, no search over layouts). Every check is lenient toward "fits" (items shrunk 2 cm per side, 5 cm pose grid, windows ignored), so a claim is a proof that no layout exists:
+  1. per item: any pose (rotation multiple of 90) inside the room? no -> `ROOM_TOO_SMALL`; any pose clear of the door swing and frame? no -> `WOULD_BLOCK_DOOR`; any pose also clear of the fixed items? no -> `NO_CLEAR_WALL`.
+  2. total footprint: in importance order (bed 100 > wardrobe/sofa > nightstand 40 > lamp 20; `fitRank`), the footprints already accepted plus a 0.6 m2 walkway allowance (a 0.6 x 1 m strip, only with a door) must stay below free floor (room minus door swings minus fixed items); the item that would exceed it -> `ROOM_TOO_SMALL` (`byArea`).
+  Only FLOOR-anchored, non-rug, non-curtain, non-code-placed items are screened; items that may sit on a wall/surface are never claimed.
+- Behaviour (pipeline, flag on only): `screenFit` runs at the top of `arrangeAndSolve` (rearrange and FULL_ROOM). A claimed item leaves the request and, if it was a moved item, the working scene (its old pose is then no obstacle and no baseline BLOCK); the rest is placed by the unchanged paths. If nothing at all is left to place, the proposal is still returned (no `NOTHING_PLACED`) with the explanations.
+- Service (flag on, rearrange only): a baseline blocked ONLY by items the argument proves unfit (every BLOCK names one of them) no longer throws `BASELINE_BLOCKED`; the pipeline handles it. A baseline blocked by anything else still throws. This is where the real `a-cannot-fit` used to die (the bench calls the pipeline directly and saw the solver's BASELINE_BLOCKED).
+- Data in the proposal (extends the existing `unplaced` rows, nothing new invented): `reason` stays `NO_FIT`; new optional `fitReason` (`ROOM_TOO_SMALL | NO_CLEAR_WALL | WOULD_BLOCK_DOOR`, present only when the argument proved it) and `explanation { code, en, tr }`. Solver search failures (`NO_FIT/BLOCKED/WALKWAY_BLOCKED/NO_WALL/SEARCH_LIMIT`) get a plain `explanation` with code `NO_SPACE_FOUND` (not a "does not fit" claim). Flag off: none of these fields exist; the schema fields are optional so old receipts parse. No web file touched (the web interface types simply ignore the new fields until wired).
+
+## Result
+
+| Scene | Flow | Claim | Unfit item | Explanation (EN) | Placed | Owner rule | Mandatory A -> C |
+|---|---|---|---|---|---:|---|---|
+| a-cannot-fit | A | ROOM_TOO_SMALL | bed | The bed (1.72 x 2.14 m) does not fit in this room (1.5 x 2 m), in any orientation. | 0.50 (lamp) | MET | FAIL -> FAIL (openingAccess, rearrangeProductsAndCounts) |
+| b-cannot-fit | B | ROOM_TOO_SMALL | bed | same | 0.50 (lamp) | MET | FAIL -> FAIL (openingAccess) |
+
+TR text: "Yatak (1,72 x 2,14 m) bu odaya (1,5 x 2 m) hiçbir yönde sığmıyor."
+Owner rule = proposal produced, the lamp (fits) is placed, every unplaced item has a reason and an explanation, no new BLOCK. Before: a-cannot-fit ended `BASELINE_BLOCKED` with no proposal and no text (FAIL, proposalProduced); b-cannot-fit listed the bed as bare `NO_FIT` (`ROOM_BOUNDARY`) without text.
+
+- Scenes with a NO_FIT claim: exactly `a-cannot-fit` and `b-cannot-fit`. No other scene got a claim or any explanation (a-small-bedroom, b-small-bedroom, a-bedroom, b-bedroom, both dining scenes, all living scenes: none).
+- Scenes changed C vs ref (r2): `a-cannot-fit` only (it now produces a proposal). All 24 other scenes have identical item poses to r2, including the 10 owner-rated direct-use scenes (changed C vs A: a-small-bedroom, b-narrow, unchanged from 3a; changed vs ref: none).
+- Mandatory pass: A 22/25, B 23/25, C 23/25 (unchanged). New BLOCKs 0/0/0. Window-blocked seats A 1, C 1. Determinism: all arm C scenes replay identically. Flag off vs stored F0 baseline: 25 compared, all identical; arms A and B carry no `fitReason` or `explanation` on any scene.
+- Fallback rate for group-eligible scenes: unchanged from 3a (STOP line 30% not approached).
+- Tests: `fit-argument.spec.ts` (7: a-cannot-fit bed too small and lamp fits, a-small-bedroom set never unfit, door-swing, fixed-item, total-footprint importance order, rank, TR/EN text), `test/placement-bench/step3b.spec.ts` (6: both cannot-fit scenes flag on/off, small bedrooms never claimed, every-item-unfit returns a proposal), 3 new service tests (blocked only by an unfit item runs with flag on; flag off and a block naming another item still `BASELINE_BLOCKED`). Also run: `pipeline.spec.ts`, `propose.service.spec.ts`, `step2.spec.ts` (all green); api typecheck and eslint of the touched files clean. scene-engine untouched (no dist rebuild).
+- Extra A5/model calls: none (the argument is pure; a fully unfit request makes no relations call at all).
+
+## Honest caveats
+
+- The two cannot-fit scenes still show FAIL on the bench's mandatory list, by design of the metrics, not of the owner rule: `rearrangeProductsAndCounts` fails in a-cannot-fit because the bed is (correctly) not in the proposed scene, and `openingAccess` fails in both because the solver puts the floor lamp mid-room (0.9, 1.0), which leaves the bench's 0.6 m entry access check unsatisfied although the validator and reachability checks pass. A corner pose for the lamp exists; improving the solver's choice for a wall-less lamp is not part of 3b. I did not change the metrics.
+- Rearrange semantics: an existing item the argument proves unfit (a-cannot-fit's bed) is dropped from the proposed scene, because leaving it at its old out-of-room pose can only produce a BLOCK. Accepting that proposal in the editor would therefore remove the user's bed from the design; the UI wiring (not in this task) must show the explanation and ask before applying. The bed was already invalid in the user's own scene.
+- The argument is a necessary-condition test for the room; it never says a layout exists. Items that fit individually but not together are only caught by the footprint-area check (needs the sum to exceed free floor minus 0.6 m2), so a tight room can still end with the solver's own plain `NO_SPACE_FOUND` explanation rather than a claim. Rooms with fixed items stored as wall/ceiling items, raised areas and captured objects are not obstacles in the argument (lenient).
+- Playwright screenshots of the r1 sheet (a-cannot-fit, b-cannot-fit; written by the implementing agent, not an owner rating): the "Not placed, and why" block with the EN and TR sentence renders above the plans; the Result plan shows an empty 1.5 x 2 m room with the door swing and the lamp mid-floor, just in front of the swing arc; the Input plan shows the bed far larger than the room. The sheet header still says FAIL for both scenes (mandatory list above).
+- The service-level change is covered by unit tests with a mocked baseline, not by a live request.

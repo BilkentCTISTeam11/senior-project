@@ -2,10 +2,11 @@ import { notifyTrace, tracedAi, type StageTrace, type ProposalTrace } from './pr
 import { spreadByPrice } from '../price-spread';
 import {
   BAR_STOOLS, CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
-  itemDims, roomOpenings, solveLayout,
+  footprintCorners, footprintOf, itemDims, roomOpenings, solveLayout,
   type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
+import { explainFit, explainNoSpace, fitArgument, type FitCode, type FitExplanation } from './fit-argument';
 import { SceneDocumentSchema, type AnchorType, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import type { ProductsService } from '../../catalog/products.service';
 import { surfaceSpecProblem } from '../../catalog/surface-spec';
@@ -49,6 +50,9 @@ import {
 } from './stage-runner';
 import { AI_TOKEN_CAPS } from '../ai.types';
 import { DEFAULT_BUDGET_SHARE, ROOM_TYPE_LABEL_TR } from './vocabulary';
+
+/** An object left out before the solver; `fit` (AI-29 3b, env `AI_SEATING_GROUPS` only) carries the proven fit reason and its text. */
+type PreUnplaced = { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[]; fit?: { code: FitCode } & FitExplanation };
 
 /** What `arrangeAndSolve` returns; `seating` is set only with env `AI_SEATING_GROUPS` (AI-29). */
 interface SolvedArrangement {
@@ -302,6 +306,8 @@ interface Instance {
  * finding 5: `ranza`, `cocuk-karyolasi` and `besik` do not; filtered from the scene-engine list, not a copy).
  */
 const HEADBOARD_CATEGORY = 'yatak-basligi';
+/** AI-29 3b: solver search failures that get a plain "no safe spot" explanation (flag on). */
+const NO_SPACE_REASONS: ReadonlySet<string> = new Set(['NO_FIT', 'BLOCKED', 'WALKWAY_BLOCKED', 'NO_WALL', 'SEARCH_LIMIT']);
 const BED_CATEGORIES: ReadonlySet<string> = new Set(LAYOUT_KIND_SLUGS.bed.filter((slug) => slug === 'yatak'));
 /** AI-07 E9g (review findings 1, 6): a headboard slot the user did not pin, while the plan or the room has a bed, yields first. */
 const yieldsToBed = (slot: PlanSlot, hasBed: boolean): boolean =>
@@ -644,7 +650,7 @@ export class ProposalPipeline {
     let placedIds: string[] = [];
     let result: LayoutResult | null = null;
     const instanceOf = new Map<string, Instance>();
-    const preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[] = [];
+    const preSolveUnplaced: PreUnplaced[] = [];
     let repairSkipped = false;
     let relationLog: RelationLog = { dropped: [], trimmed: [] };
     let tvRetargeted: string[] = [];
@@ -674,7 +680,8 @@ export class ProposalPipeline {
         scene = composeFinishes({ scene: working, picks: surfaceAndOpening, brief: briefFinish, fixtures: baseCatalog.fixtures });
       }
       // Owner decision (AI-07): finishes alone are a proposal; the unplaced objects are listed with their reason and cause.
-      if (placedIds.length === 0 && surfaceAndOpening.length === 0) throw new AiProposalFailedException('NOTHING_PLACED');
+      // AI-29 3b: with fit claims the answer is the explanation, not an error.
+      if (placedIds.length === 0 && surfaceAndOpening.length === 0 && !preSolveUnplaced.some((u) => u.fit)) throw new AiProposalFailedException('NOTHING_PLACED');
     }
 
     // ── final validation (code) ───────────────────────────────────────────────────────────────────────────────────
@@ -1085,14 +1092,57 @@ export class ProposalPipeline {
   }
 
   /**
+   * AI-29 step 3b (env `AI_SEATING_GROUPS` only): the fit argument over the floor objects of this request. An object it proves cannot
+   * fit (`ROOM_TOO_SMALL`, `WOULD_BLOCK_DOOR`, `NO_CLEAR_WALL`) is listed unplaced with `reason: NO_FIT`, its fit reason and the
+   * Turkish/English text, and leaves the request and (when it was a moved item) the working scene, so its old pose is no obstacle and
+   * no baseline BLOCK. Everything else is untouched. Importance decides who claims the floor first (bed before lamp).
+   */
+  private screenFit(
+    input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot, pre: PreUnplaced[],
+  ): { input: PipelineInput; instances: Instance[]; removed: number } {
+    const skip = new Set(['hali', 'perde']);
+    const floorOnly = (i: Instance) => !isCodePlaced(i.category) && !skip.has(i.category)
+      && (i.moved ? i.moved.anchor === 'FLOOR' : i.allowedAnchors.length === 1 && i.allowedAnchors[0] === 'FLOOR');
+    const eligible = instances.filter(floorOnly);
+    if (eligible.length === 0) return { input, instances, removed: 0 };
+    const polygon = input.room.floorPolygon;
+    const obstacles = fixed.flatMap((f) => {
+      const d = itemDims(f.item, catalog.dims);
+      return d && f.item.anchor === 'FLOOR' && !skip.has(d.categorySlug ?? '') ? [footprintCorners(footprintOf(f.item, d, polygon))] : [];
+    });
+    const result = fitArgument({
+      polygon, openings: input.room.openings, obstacles,
+      items: eligible.map((i) => ({ id: i.requestId, category: i.category, width: i.sizeM[0], depth: i.sizeM[1] })),
+    });
+    const unfit = new Map(result.verdicts.filter((v) => !v.fits).map((v) => [v.id, v] as const));
+    if (unfit.size === 0) return { input, instances, removed: 0 };
+    for (const inst of instances.filter((i) => unfit.has(i.requestId))) {
+      const verdict = unfit.get(inst.requestId)!;
+      pre.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'NO_FIT', issueCodes: [verdict.code!], fit: { ...explainFit(inst.category, verdict), code: verdict.code! } });
+    }
+    return {
+      input: { ...input, working: { ...input.working, items: input.working.items.filter((i) => !unfit.has(i.id)) } },
+      instances: instances.filter((i) => !unfit.has(i.requestId)),
+      removed: unfit.size,
+    };
+  }
+
+  /**
    * AI-29 1c: with env `AI_SEATING_GROUPS` a rearrange of a seating group first asks the pure generator for the best feasible group and
    * commits it (with the TV unit and TV) as fixed poses; the solver then places only the remaining items. Any fallback (no feasible
    * candidate, a generator reason code, a failed or lossy rest-solve) runs `arrangeAndSolveCore` exactly as today. Flag off: one call.
    */
   private async arrangeAndSolve(
     runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
-    brief: Brief | null, preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[],
+    brief: Brief | null, preSolveUnplaced: PreUnplaced[],
   ): Promise<SolvedArrangement> {
+    if (seatingGroupsEnabled()) {
+      // AI-29 step 3b: objects the cheap geometric argument proves cannot fit leave here with their reason; the rest is placed as before.
+      const screened = this.screenFit(input, instances, fixed, catalog, preSolveUnplaced);
+      input = screened.input;
+      instances = screened.instances;
+      if (instances.length === 0 && screened.removed > 0) return this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true });
+    }
     const plain = () => this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced);
     if (!seatingGroupsEnabled()) return plain();
     if (input.mode === 'FULL_ROOM') return this.arrangeFullRoom(runner, input, instances, fixed, catalog, brief, preSolveUnplaced);
@@ -1165,7 +1215,7 @@ export class ProposalPipeline {
    */
   private async arrangeFullRoom(
     runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
-    brief: Brief | null, preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[],
+    brief: Brief | null, preSolveUnplaced: PreUnplaced[],
   ): Promise<SolvedArrangement> {
     const requested = input.seatingIntent ?? 'auto';
     const todayPre: typeof preSolveUnplaced = [];
@@ -1220,7 +1270,7 @@ export class ProposalPipeline {
 
   private async arrangeAndSolveCore(
     runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
-    brief: Brief | null, preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[],
+    brief: Brief | null, preSolveUnplaced: PreUnplaced[],
     seating?: { baseScene?: SceneDocument; intent?: 'tv' | 'conversation'; ghostFixOnly?: boolean },
   ): Promise<SolvedArrangement> {
     const { room } = input;
@@ -1642,7 +1692,7 @@ export class ProposalPipeline {
     placedBySlot: ReadonlyMap<string, string[]>;
     result: LayoutResult | null;
     instanceOf: ReadonlyMap<string, Instance>;
-    preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[];
+    preSolveUnplaced: PreUnplaced[];
     repairSkipped: boolean;
     relationLog: RelationLog;
     evaluated: { validation: ValidationResult; cost: CostSummary };
@@ -1681,11 +1731,18 @@ export class ProposalPipeline {
       slots.push({ slotId: dropSlot.slotId, layer: dropSlot.layer, category: dropSlot.category, status: 'UNPLACED', productId: null, variantId: null, itemIds: [], unitPrice: null, rationale: null });
       unplaced.push({ slotId: dropSlot.slotId, itemId: null, category: dropSlot.category, reason: dropSlot.reason, ...(dropSlot.cause ? { cause: dropSlot.cause } : {}), issueCodes: [] });
     }
-    for (const u of s.preSolveUnplaced) unplaced.push({ slotId: u.slotId, itemId: u.itemId, category: u.category, reason: u.reason, issueCodes: u.issueCodes });
+    for (const u of s.preSolveUnplaced) {
+      unplaced.push({ slotId: u.slotId, itemId: u.itemId, category: u.category, reason: u.reason, issueCodes: u.issueCodes,
+        ...(u.fit ? { fitReason: u.fit.code as FitCode, explanation: { code: u.fit.code, en: u.fit.en, tr: u.fit.tr } } : {}) });
+    }
+    const flagged = seatingGroupsEnabled();
     for (const u of s.result?.unplaced ?? []) {
       const inst = requestSlot.get(u.itemId);
       if (!inst) continue;
-      unplaced.push({ slotId: inst.slotId, itemId: u.itemId, category: inst.category, reason: u.reason, issueCodes: u.issueCodes });
+      // AI-29 3b: a search failure is not a "does not fit" claim (no impossibility proof); it still gets a plain explanation.
+      const text = flagged && NO_SPACE_REASONS.has(u.reason) ? explainNoSpace(inst.category) : null;
+      unplaced.push({ slotId: inst.slotId, itemId: u.itemId, category: inst.category, reason: u.reason, issueCodes: u.issueCodes,
+        ...(text ? { explanation: { code: text.code, en: text.en, tr: text.tr } } : {}) });
     }
     const warnings: ProposalCore['warnings'] = s.evaluated.validation.issues.filter((i) => i.severity === 'WARNING').slice(0, 20).map((i) => ({ code: i.code, itemIds: [...i.itemIds] }));
     if (s.repairSkipped) warnings.push({ code: 'REPAIR_SKIPPED', itemIds: [] });
