@@ -377,7 +377,11 @@ export class AiClient {
       return new AiError('AI_RATE_LIMITED', Number.isFinite(value) && value > 0 ? Math.min(Math.ceil(value), 3600) : undefined);
     }
     if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) return new AiError('AI_PROVIDER_AUTH');
-    if (error instanceof Anthropic.BadRequestError) return new AiError('AI_PROVIDER_REQUEST');
+    if (error instanceof Anthropic.BadRequestError) {
+      // The provider's 400 text names the rejected field (schema/parameter), never the user's content: log it so a failure is traceable.
+      new Logger('AiClient').warn({ code: 'AI_PROVIDER_REQUEST', provider: String(error.message ?? '').slice(0, 400) });
+      return new AiError('AI_PROVIDER_REQUEST');
+    }
     if (error instanceof Anthropic.APIConnectionTimeoutError) return new AiError('AI_TIMEOUT');
     if (error instanceof Anthropic.APIConnectionError) return new AiError('AI_UNAVAILABLE');
     if (error instanceof Anthropic.APIError && (error.status ?? 0) >= 500) return new AiError('AI_UNAVAILABLE');

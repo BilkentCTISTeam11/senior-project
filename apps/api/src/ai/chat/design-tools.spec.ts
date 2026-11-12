@@ -5,7 +5,7 @@ import type { ProductsService } from '../../catalog/products.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { DesignsService } from '../../rooms/designs.service';
 import { CATEGORY_SLUGS, ROOM_TYPES } from '../propose/vocabulary';
-import { ChatDesignTools } from './design-tools';
+import { ChatDesignTools, LOOSE_TOOLS } from './design-tools';
 
 const designId = '019a1122-1234-7123-8123-123456789abc';
 const productId = '019a1122-1234-7123-8123-123456789abd';
@@ -27,7 +27,7 @@ describe('owner-scoped chat design tools', () => {
   it('has strict schemas and blocks every design tool for anonymous chat without reading data', async () => {
     const { tools, designs, prisma } = setup();
     expect(tools.definitions).toHaveLength(8);
-    expect(tools.definitions.every((definition) => definition.strict && definition.input_schema.additionalProperties === false)).toBe(true);
+    expect(tools.definitions.every((definition) => (definition.strict || LOOSE_TOOLS.has(definition.name)) && definition.input_schema.additionalProperties === false)).toBe(true);
     for (const tool of tools.definitions) expect(decode((await tools.execute(tool.name, {})).content)).toEqual({ error: 'NOT_FOUND' });
     expect(designs.get).not.toHaveBeenCalled(); expect(prisma.room.findMany).not.toHaveBeenCalled();
   });
@@ -346,7 +346,7 @@ describe('owner-scoped chat design tools', () => {
     it('is advertised with a description that routes every wall-colour request to it, strictly and within provider limits', () => {
       const { tools } = setup();
       const definition = tools.definitions.find((d) => d.name === 'propose_wall_finish')!;
-      expect(definition.strict).toBe(true); expect(definition.input_schema.additionalProperties).toBe(false);
+      expect(definition.strict).toBe(false); expect(definition.input_schema.additionalProperties).toBe(false);
       expect(definition.description).toMatch(/CHANGE WALL COLOUR/); expect(definition.description).toContain('duvar rengini koyu yeşil yap'); expect(definition.description).toMatch(/Never say you cannot change wall colour/);
       expect(Object.keys((definition.input_schema as { properties: object }).properties).sort()).toEqual(['colour', 'designId', 'productId', 'wallNumbers', 'walls']);
     });

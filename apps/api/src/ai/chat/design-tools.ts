@@ -89,12 +89,19 @@ function productCard(p: Awaited<ReturnType<ProductsService['detailForAiById']>>)
 }
 export interface ChatDesignToolResult { content: string; is_error?: boolean; placement?: Placement; fit?: Fit; budget?: BudgetSplit }
 
+/**
+ * Tools sent WITHOUT provider strict mode. The provider compiles every strict tool of a request into one grammar and rejects the
+ * whole turn with 400 "compiled grammar is too large" (live 2026-11-13, after propose_wall_finish was added). These large proposal
+ * tools are still validated by their zod schema in `execute`, and an invalid call gets INVALID_TOOL_INPUT with the field names.
+ */
+export const LOOSE_TOOLS: ReadonlySet<string> = new Set(['propose_rearrange', 'propose_wall_finish', 'plan_budget']);
+
 /** Owner-scoped tools (reads, and propose_* tools that only prepare pending cards); no user identity is ever accepted from a model argument. */
 @Injectable()
 export class ChatDesignTools {
   private readonly logger = new Logger(ChatDesignTools.name);
   readonly definitions: Tool[] = Object.entries(schemasFor()).map(([name, schema]) => ({
-    name, description: descriptionFor(name as keyof typeof schemas), strict: true,
+    name, description: descriptionFor(name as keyof typeof schemas), strict: !LOOSE_TOOLS.has(name),
     input_schema: providerSchema(schema).schema as Tool['input_schema'],
   }));
   constructor(private readonly prisma: PrismaService, private readonly designs: DesignsService, private readonly products: ProductsService) {}

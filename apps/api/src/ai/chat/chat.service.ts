@@ -507,6 +507,14 @@ export class ChatService {
     ctx.emit({ event: 'done', data: { messageId } });
   }
   private errorEvent(error: unknown): ChatEvent {
+    // Content-free diagnostics: class and code only, plus the provider's own cause message (no user text) so a CHAT_FAILED is traceable.
+    if (!(error instanceof NotFoundException) && !(error instanceof AiChatCreditsError)) {
+      const cause = (error as { cause?: unknown })?.cause;
+      this.logger.warn({ code: 'CHAT_TURN_FAILED', kind: (error as Error)?.constructor?.name, errorCode: (error as { code?: string })?.code,
+        cause: cause instanceof Error ? `${cause.constructor.name}: ${cause.message}`.slice(0, 300) : undefined,
+        message: error instanceof Error && !(error instanceof ChatError) ? error.message.slice(0, 300) : undefined,
+        at: error instanceof TypeError ? error.stack?.split('\n').slice(1, 5).map((line) => line.trim()).join(' | ') : undefined });
+    }
     if (error instanceof AiHttpException && error.publicCode === 'AI_USER_BUDGET_EXCEEDED') return { event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } };
     if (error instanceof AiChatCreditsError) return { event: 'error', data: { code: 'CHAT_CREDITS_EXHAUSTED' } };
     if (error instanceof NotFoundException) return { event: 'error', data: { code: 'NOT_FOUND' } };
