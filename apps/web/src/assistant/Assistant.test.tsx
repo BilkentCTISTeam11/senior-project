@@ -9,6 +9,7 @@ import { useAuthStore } from '../auth/auth.store';
 import { Assistant } from './Assistant';
 import { AssistantDialog, FloatingAssistant } from './FloatingAssistant';
 import { ChatText } from './ChatText';
+import type { Recognition } from './useDictation';
 import type { ProductCard } from './chat.api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -81,8 +82,8 @@ const product: ProductCard = {
 };
 const json = (data: unknown) =>
   new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
-async function mount(child = <Assistant />, path = '/') {
-  const i18n = await testI18n('en');
+async function mount(child = <Assistant />, path = '/', language: 'en' | 'tr' = 'en') {
+  const i18n = await testI18n(language);
   await act(async () =>
     root.render(
       <I18nextProvider i18n={i18n}>
@@ -364,7 +365,7 @@ describe('Assistant', () => {
       ),
     ];
     expect(document.activeElement).toBe(focusable.at(-1));
-    expect(document.activeElement?.tagName).toBe('SELECT');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Type with your voice');
     await act(async () =>
       dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
     );
@@ -752,5 +753,104 @@ describe('embedded editor assistant', () => {
     expect(menu.open).toBe(false);
     expect(document.activeElement).toBe(summary);
     expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/messages'))).toBe(false);
+  });
+});
+
+
+class ComposerRecognition implements Recognition {
+  static instances: ComposerRecognition[] = [];
+  lang = ''; continuous = false; interimResults = false; maxAlternatives = 0;
+  onstart: Recognition['onstart'] = null; onend: Recognition['onend'] = null;
+  onresult: Recognition['onresult'] = null; onerror: Recognition['onerror'] = null;
+  start = vi.fn(); stop = vi.fn(); abort = vi.fn();
+  constructor() { ComposerRecognition.instances.push(this); }
+  result(text: string, isFinal = true) { this.onresult?.({ resultIndex: 0, results: [{ isFinal, length: 1, 0: { transcript: text } }] }); }
+}
+async function voiceStart() {
+  const mic = container.querySelector<HTMLButtonElement>('button[aria-label="Type with your voice"]')!;
+  expect(mic.disabled).toBe(false);
+  await act(async () => mic.click());
+  expect(container.textContent).toContain('Your browser or its provider may process your audio');
+  await click('Start dictation');
+  return ComposerRecognition.instances.at(-1)!;
+}
+async function typeDraft(text: string) {
+  const textarea = container.querySelector('textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, text);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+describe('assistant voice composer', () => {
+  beforeEach(() => { ComposerRecognition.instances = []; vi.stubGlobal('SpeechRecognition', ComposerRecognition); });
+  it('asks before starting, appends to typed text, never auto-sends and ignores late results after Send', async () => {
+    await mount(); await typeDraft('Existing draft');
+    const engine = await voiceStart();
+    expect(engine.start).toHaveBeenCalledOnce();
+    await act(async () => engine.result('spoken words', false));
+    expect(container.querySelector('textarea')!.value).toBe('Existing draft');
+    expect(container.textContent).toContain('spoken words');
+    await act(async () => engine.result('spoken words'));
+    expect(container.querySelector('textarea')!.value).toBe('Existing draft spoken words');
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/messages'))).toBe(false);
+    const late = engine.onresult!;
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
+    expect(engine.abort).toHaveBeenCalledOnce();
+    const request = fetcher.mock.calls.find(([url]) => String(url).endsWith('/messages'))!;
+    expect(JSON.parse(request[1]!.body as string).text).toBe('Existing draft spoken words');
+    await act(async () => late({ resultIndex: 1, results: [{ isFinal: true, length: 1, 0: { transcript: 'stale private words' } }] }));
+    expect(container.querySelector('textarea')!.value).toBe('');
+    await emit('done', {}, true);
+  });
+  it('uses the selected spoken language and respects the existing 4,000 character limit', async () => {
+    await mount(); await typeDraft('x'.repeat(3996));
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Type with your voice"]')!.click());
+    const language = [...container.querySelectorAll('select')].find((s) => s.id.endsWith('-language'))!;
+    await act(async () => { language.value = 'tr-TR'; language.dispatchEvent(new Event('change', { bubbles: true })); });
+    await click('Start dictation'); const engine = ComposerRecognition.instances.at(-1)!;
+    expect(engine.lang).toBe('tr-TR');
+    await act(async () => engine.result('konuşma'));
+    expect(container.querySelector('textarea')!.value).toHaveLength(4000);
+    expect(engine.abort).toHaveBeenCalledOnce();
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/messages'))).toBe(false);
+  });
+  it('supports Safari and offers a keyboard-dictation fallback without spending requests if unsupported', async () => {
+    vi.stubGlobal('SpeechRecognition', undefined); vi.stubGlobal('webkitSpeechRecognition', ComposerRecognition);
+    await mount(); const engine = await voiceStart(); expect(engine.lang).toBe('en-US');
+    await act(async () => engine.onerror?.({ error: 'service-not-allowed' }));
+    expect(container.textContent).toContain('Siri settings');
+    vi.stubGlobal('webkitSpeechRecognition', undefined);
+    // Trigger a normal render so support is detected again; the failed session is already released.
+    await typeDraft('draft');
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Type with your voice"]')!.click());
+    expect(container.textContent).toContain('keyboard dictation');
+    expect(buttons('Start dictation')).toHaveLength(0);
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/messages'))).toBe(false);
+  });
+  it('releases dictation on New chat and when a mounted editor panel becomes inactive', async () => {
+    function Panel() {
+      const [active, change] = useState(true);
+      return <><button onClick={() => change(false)}>Hide voice panel</button><Assistant panel={{ active, view: 'chat', home: () => null, actions: null, onChat: () => undefined }} /></>;
+    }
+    await mount(<Panel />); let engine = await voiceStart();
+    await click('New chat'); expect(engine.abort).toHaveBeenCalledOnce();
+    engine = await voiceStart();
+    await click('Hide voice panel'); expect(engine.abort).toHaveBeenCalledOnce();
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="Type with your voice"]')!.disabled).toBe(true);
+  });
+  it('ships Turkish voice copy and defaults recognition to the Turkish UI language', async () => {
+    await mount(<Assistant />, '/', 'tr');
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Sesle yaz"]')!.click());
+    expect(container.textContent).toContain('Renoda ses kaydetmez');
+    await click('Sesle yazmaya başla');
+    expect(ComposerRecognition.instances.at(-1)!.lang).toBe('tr-TR');
+    expect(container.textContent).toContain('Mikrofon izni bekleniyor');
+  });
+  it('closes voice settings with Escape without closing the containing assistant', async () => {
+    await mount(); const mic = container.querySelector<HTMLButtonElement>('button[aria-label="Type with your voice"]')!;
+    await act(async () => mic.click()); const options = container.querySelector('[role="group"]')!;
+    await act(async () => options.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    expect(container.querySelector('[role="group"]')).toBeNull(); expect(document.activeElement).toBe(mic);
+    expect(ComposerRecognition.instances).toHaveLength(0);
   });
 });

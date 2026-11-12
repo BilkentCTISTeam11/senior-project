@@ -5967,6 +5967,28 @@
     }
   },
   "assistant": {
+    "dictation": {
+      "open": "Type with your voice",
+      "start": "Start dictation",
+      "stop": "Stop dictation",
+      "close": "Close dictation settings",
+      "language": "Spoken language",
+      "privacy": "Your browser or its provider may process your audio using its speech service. Renoda does not record audio. Review the text and press Send yourself.",
+      "starting": "Waiting for microphone permission…",
+      "listening": "Listening… Press the microphone button to finish. Up to 60 seconds.",
+      "stopping": "Finishing dictation…",
+      "interim": "Provisional transcript",
+      "errors": {
+        "permission": "Microphone or speech recognition permission was denied. Check Safari/site permissions and your device’s Siri settings, then try again.",
+        "microphone": "The microphone is unavailable. Check that it is connected and not blocked by another app.",
+        "network": "The speech service could not be reached. Check your internet connection and try again.",
+        "noSpeech": "No speech was detected. Start again and speak towards the microphone.",
+        "language": "This language is unavailable on your device. Try the other language or your keyboard’s dictation feature.",
+        "failed": "Dictation could not start. Try again or use your device’s keyboard dictation.",
+        "unsupported": "Voice typing is unavailable in this browser. Click the message box and use your device’s keyboard dictation instead.",
+        "limit": "Your message has reached the 4,000-character limit."
+      }
+    },
     "title": "Renoda AI",
     "subtitle": "Find your next piece with Renoda",
     "new": "New chat",

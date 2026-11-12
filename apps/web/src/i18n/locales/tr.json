@@ -5961,6 +5961,28 @@
     }
   },
   "assistant": {
+    "dictation": {
+      "open": "Sesle yaz",
+      "start": "Sesle yazmaya başla",
+      "stop": "Dikteyi durdur",
+      "close": "Sesle yazma ayarlarını kapat",
+      "language": "Konuşma dili",
+      "privacy": "Sesiniz tarayıcınızın veya sağlayıcısının konuşma hizmetiyle işlenebilir. Renoda ses kaydetmez. Yazıyı kontrol edip Gönder’e siz basarsınız.",
+      "starting": "Mikrofon izni bekleniyor…",
+      "listening": "Dinleniyor… Bitirince mikrofon düğmesine basın. En fazla 60 saniye.",
+      "stopping": "Dikte tamamlanıyor…",
+      "interim": "Algılanan geçici metin",
+      "errors": {
+        "permission": "Mikrofon veya konuşma tanıma izni verilmedi. Safari/site izinlerini ve cihazınızın Siri ayarlarını kontrol edip tekrar deneyin.",
+        "microphone": "Mikrofona erişilemiyor. Bağlı olduğunu ve başka bir uygulama tarafından engellenmediğini kontrol edin.",
+        "network": "Konuşma hizmetine bağlanılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.",
+        "noSpeech": "Konuşma algılanmadı. Tekrar başlatıp mikrofona doğru konuşun.",
+        "language": "Seçilen dil bu cihazda kullanılamıyor. Diğer dili veya cihazınızın klavye diktesini deneyin.",
+        "failed": "Sesle yazma başlatılamadı. Tekrar deneyin veya cihazınızın klavye diktesini kullanın.",
+        "unsupported": "Bu tarayıcıda sesle yazma kullanılamıyor. Mesaj kutusuna tıklayıp cihazınızın klavye diktesini kullanabilirsiniz.",
+        "limit": "Mesaj 4.000 karakter sınırına ulaştı."
+      }
+    },
     "title": "Renoda AI",
     "subtitle": "Renoda kataloğundan birlikte seçelim",
     "new": "Yeni sohbet",

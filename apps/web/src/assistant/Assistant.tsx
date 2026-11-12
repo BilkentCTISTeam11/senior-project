@@ -43,6 +43,8 @@ import {
 } from './chat.api';
 import { readChatEvents, type ChatEvent } from './sse';
 import { cardShell, ctaPrimary, ctaSecondary, safeImage } from './styles';
+import { DictationControl } from './DictationControl';
+import { useDictation } from './useDictation';
 
 const upgradeDetailsSchema = z.object({
   currentPlan: z
@@ -153,6 +155,7 @@ function AssistantSession({
   const [conversation, setConversation] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
+  const [dictationLanguage, setDictationLanguage] = useState(() => i18n.language.startsWith('tr') ? 'tr-TR' : 'en-US');
   const [imageConsent, setImageConsent] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [photo, setPhoto] = useState<{ mediaType: string; data: string } | null>(null);
@@ -307,6 +310,7 @@ function AssistantSession({
     return next;
   }
   function reset() {
+    dictation.cancel();
     panel?.onHome?.();
     active.current?.abort();
     stuck.current = true;
@@ -325,6 +329,7 @@ function AssistantSession({
     setTier(null);
   }
   async function select(id: string) {
+    dictation.cancel();
     panel?.onChat();
     stuck.current = true;
     setPhotoOpen(false);
@@ -354,6 +359,7 @@ function AssistantSession({
     }
   }
   async function remove(id: string) {
+    dictation.cancel();
     const run = start();
     setBusy(false);
     setLoading(false);
@@ -375,6 +381,11 @@ function AssistantSession({
     }
   }
   const allowed = config?.enabled && (authenticated ? status?.enabled : config.anonymousEnabled);
+  const dictationEnabled = !!allowed && !busy && !loading && !readingPhoto && panel?.active !== false && input.length < 4000;
+  const dictation = useDictation({
+    enabled: dictationEnabled, language: dictationLanguage,
+    onText: (text) => setInput((draft) => `${draft}${draft && !/\s$/.test(draft) ? ' ' : ''}${text}`.slice(0, 4000)),
+  });
   async function send(event?: FormEvent, prompt?: string) {
     event?.preventDefault();
     const attachedPhoto = authenticated && imageConsent ? photo : null;
@@ -386,6 +397,7 @@ function AssistantSession({
       setUpgradeInfo(upgradeDetails({ currentPlan: status?.currentPlan, requiredTier: mode }));
       return;
     }
+    dictation.cancel();
     const run = start();
     const assistantId = crypto.randomUUID();
     // Failed requests can leave an empty assistant bubble; only complete pairs form anonymous model history.
@@ -1128,6 +1140,9 @@ function AssistantSession({
                   }
                 }}
               />
+              {dictation.state !== 'idle' && <p role="status" className="px-3 py-1 text-xs text-emerald-700">{t(`assistant.dictation.${dictation.state}`)}</p>}
+              {dictation.interim && <p aria-label={t('assistant.dictation.interim')} className="max-h-16 overflow-auto px-3 py-1 text-xs text-ink-500">{dictation.interim}</p>}
+              {dictation.error && <p role="status" className="px-3 py-1 text-xs text-danger-600">{t(`assistant.dictation.errors.${dictation.error}`)}</p>}
               <div className="flex items-center gap-2 px-1 pt-1">
                 {panel ? (
                   <details ref={actionsBox} className="relative" onClick={(event) => {
@@ -1218,12 +1233,13 @@ function AssistantSession({
                     </span>
                   )}
                 </div>
+                <DictationControl controller={dictation} language={dictationLanguage} onLanguage={(language) => { dictation.cancel(); setDictationLanguage(language); }} disabled={!dictationEnabled} onStart={focusComposer} />
                 {busy ? (
                   <button
                     type="button"
                     aria-label={t('assistant.stop')}
                     title={t('assistant.stop')}
-                    className={`ml-auto flex size-11 shrink-0 items-center justify-center rounded-full bg-ink-900 text-white transition-colors hover:bg-ink-700 ${focusRing}`}
+                    className={`flex size-11 shrink-0 items-center justify-center rounded-full bg-ink-900 text-white transition-colors hover:bg-ink-700 ${focusRing}`}
                     onClick={() => {
                       active.current?.abort();
                       setBusy(false);
@@ -1240,7 +1256,7 @@ function AssistantSession({
                   </button>
                 ) : (
                   <button
-                    className={`ml-auto flex size-11 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white transition-colors hover:bg-emerald-600 disabled:bg-ink-200 disabled:text-ink-500 ${focusRing}`}
+                    className={`flex size-11 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white transition-colors hover:bg-emerald-600 disabled:bg-ink-200 disabled:text-ink-500 ${focusRing}`}
                     type="submit"
                     aria-label={t('assistant.send')}
                     title={t('assistant.send')}
