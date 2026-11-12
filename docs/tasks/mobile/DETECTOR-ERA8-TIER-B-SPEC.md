@@ -1,0 +1,73 @@
+# DETECTOR-ERA8 — Tier B (business spaces) spec and prerequisites
+
+Status: **started 2026-11-12** at the owner's request. Class list, public-data coverage and prerequisites only.
+Nothing was labelled, trained or added to `classes.json`. Source plan: `DETECTOR-CLASSES-03-expansion-plan.md`
+sections 3.2 and 8 (owner-approved 2026-11-10; `display_fridge` dropped, so 15 classes).
+
+## 1. Scope
+
+era8 takes the detector from 85 to 100 classes (the 15 Tier B classes). Tier C (about 7 more) is a later spec.
+
+| group | classes |
+|---|---|
+| retail and hospitality | `counter`, `display_shelving`, `display_case`, `coffee_machine`, `banquette`, `mannequin` |
+| office, school, warehouse | `locker`, `glass_partition`, `pallet_racking`, `roller_shutter`, `high_bay_light` |
+| gym and clinic | `cardio_machine`, `strength_machine`, `treatment_chair`, `treatment_bed` |
+
+Split-of relations (the parent stays; era7 rules apply, a child is only added where the parent box is
+re-labelled by a reviewer): `display_shelving` and `pallet_racking` from `shelf`; `banquette` from `sofa`;
+`locker` from `wardrobe`/`cabinet`; `glass_partition` from `glass_door`/`room_divider`; `treatment_chair`
+from `armchair`/`chair`; `treatment_bed` from `bed`; `coffee_machine` from `small_appliance`;
+`high_bay_light` from `pendant_light`/`ceiling_light`. Each needs entries in the review-toolkit ALLOWED
+table and in the export `SPLIT_PARENTS`, as for era7.
+
+## 2. Public-data coverage (counts only, 2026-11-12, ai-server metadata, before any licence filter)
+
+Boxes / images in Open Images V7 train+validation boxes and LVIS train annotations.
+
+| class | Open Images | LVIS | verdict |
+|---|---|---|---|
+| `coffee_machine` | Coffeemaker 344 / 253 | coffee_maker 271 / 238 | usable, small |
+| `cardio_machine` | Treadmill 256 / 114, Stationary bicycle 348 / 114 | none | small |
+| `strength_machine` | Training bench 196 / 101, Dumbbell 426 / 113 | dumbbell 13 / 6 | partial (dumbbell is not a machine) |
+| `locker` | none | locker 95 / 7 | effectively none |
+| `counter`, `display_shelving`, `display_case`, `banquette`, `glass_partition`, `treatment_chair`, `treatment_bed`, `mannequin`, `pallet_racking`, `roller_shutter`, `high_bay_light` | none | none | in-house data only |
+
+Notes:
+- 11 of 15 classes have no public source; 4 have a few hundred boxes. Per-image licence filtering (reject
+  unknown, NC and ND) is still new work and will reduce these numbers (see `DETECTOR-DATA-NEEDS-TV-ON.md` section 6).
+- Tier C and candidate additions seen in the same scan: `projector` LVIS 54 / 52; `fire_extinguisher` LVIS
+  165 / 141; `signage` Billboard 9860 / 3430 plus LVIS signboard 8091 / 1826 (confused with
+  `painting_frame`); `vending_machine` LVIS 65 / 47 (not in the plan, owner may add).
+- Open Images `Countertop` already maps to `worktop` (era7); it is not a source for `counter`.
+
+## 3. Hard prerequisite: business-site scans (owner action)
+
+The 60 store videos are one furniture store and do not cover Tier B. Per the plan: 3-5 sites per vertical,
+order cafe/restaurant, office, retail, gym; clinic and salon follow. Training scans of other people's
+premises need the site operator's consent and the same privacy rules as the store videos (frames stay on the
+GPU box, never in artifacts or commits). Held-out sites are needed for the first honest test (era7 has no
+home-domain val; all 60 homes are in train).
+
+## 4. What can run now without scans (proposed, none started)
+
+1. Licence-clean coverage report for the four public-source classes (counts per image licence).
+2. Draft `classes.json` v3 (100 names, prompts) and class-map rows for `coffee_machine`, `cardio_machine`,
+   `strength_machine`; class order must append after the 85 existing names.
+3. Extend `era7_review_toolkit.js` ALLOWED and the export `SPLIT_PARENTS` for the splits above.
+4. A review-rules document for the new classes (definition, edge cases, merges from plan section 3.4).
+
+## 5. Phases once scans exist
+
+1. Ingest and extract the scans on the GPU box, then pre-label with the existing 85-class model plus
+   OWLv2/Grounding DINO prompts for the new classes.
+2. Review every frame through the gateway as in era7 (pass 1 per object, pass 2 per frame).
+3. Export with strict scope and `pass2_doubts`; retrain with the pretrained recipe; evaluate on held-out
+   sites per class, and public val separately.
+4. Core ML conversion; fix the ANE precision problem first (the 85-class model fails it).
+
+## 6. Open decisions
+
+1. Owner: which verticals and which sites first, and who arranges consent.
+2. Owner: add `vending_machine`, or leave it for Tier C.
+3. Whether era8 waits for the era7 home-domain result from the M9 salon test.
