@@ -149,4 +149,40 @@ export default [
       ],
     },
   },
+  {
+    // OC-01: the photo-model spike and its Blender runner are pure tooling: no environment, database, queue,
+    // storage or network. They must stay usable from a CLI and must not be pulled into the worker process by accident.
+    files: ['src/photo-model/**/*.ts', 'src/blender/**/*.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        {
+          globals: [
+            { name: 'fetch', message: 'The photo-model tooling never fetches remote content.' },
+          ],
+          checkGlobalObject: true,
+        },
+      ],
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                ...IMPORTER_FORBIDDEN,
+                '**/pipeline*',
+                '**/convert*',
+                '@aws-sdk/*',
+                'pg',
+                'pg/*',
+              ],
+              message:
+                'Photo-model tooling must not import environment, database, queue or storage clients.',
+            },
+            { group: NETWORK_MODULES, message: 'Photo-model tooling has no network access.' },
+          ],
+        },
+      ],
+    },
+  },
 ];

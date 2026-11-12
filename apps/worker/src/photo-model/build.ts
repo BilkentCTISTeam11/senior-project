@@ -1,0 +1,158 @@
+/**
+ * OC-01 — one build of the photo route: a model's draft + the product's declared size and prepared photos → GLB,
+ * validation facts, renders and a contact sheet. Pure orchestration; nothing here talks to a database, a queue or a
+ * model.
+ */
+import { DEFAULT_ASSET_BUDGET } from '@keyif/jobs';
+import {
+  MATERIAL_LOOKS,
+  blueprintFromDraft,
+  buildBlueprint,
+  type Blueprint,
+  type BlueprintIssue,
+  type BlueprintSize,
+} from '@keyif/scene-engine/blueprint';
+import { inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from '../glb.js';
+import { blueprintGlb } from './glb.js';
+import { rectifyQuad, sampleColour, type Quad } from './rectify.js';
+import { renderViews, VIEW_NAMES, type ViewName } from './render.js';
+import { contactSheet } from './sheet.js';
+
+/** A sampled patch with more spread than this (0-255) is an edge, a highlight or a pattern, not a flat colour. */
+const FLAT_PATCH = 14;
+const FRONT_TEXTURE_PX = 1024;
+
+export interface ColourChoice {
+  material: string;
+  /** The model's own estimate. */
+  stated: string;
+  /** What the photo shows at the sample point, when a sample was given. */
+  sampled: string | null;
+  spread: number | null;
+  used: 'stated' | 'sampled';
+}
+
+export interface PhotoModelBuild {
+  ok: boolean;
+  /** Adjustments made while reading the draft, or why it could not be read. */
+  notes: string[];
+  issues: BlueprintIssue[];
+  colours: ColourChoice[];
+  frontPhoto: 'none' | 'off' | 'used' | 'rejected';
+  triangles: number;
+  bytes: number;
+  bounds: { min: number[]; max: number[] } | null;
+  /** What the production pipeline would say about the normalised model at the declared size. */
+  validation: { code: string; message: string }[];
+  ms: { build: number; render: number };
+}
+
+export interface PhotoModelOutput {
+  report: PhotoModelBuild;
+  blueprint: Blueprint | null;
+  /** The normalised model, as the production pipeline would store it. */
+  glb: Buffer | null;
+  renders: Partial<Record<ViewName, Buffer>>;
+  /** Reference photos above, renders below. */
+  sheet: Buffer | null;
+  /** Renders only (no vendor photo in it). */
+  renderSheet: Buffer | null;
+}
+
+export interface PhotoModelOptions {
+  /** `stated` keeps the model's colours; `sampled` replaces one with a flat patch measured in a photo. */
+  colour: 'stated' | 'sampled';
+  /** Whether a front photo in the draft is rectified and put on the fronts. */
+  frontPhoto: boolean;
+  render: { tmpRoot: string; sizePx: number; samples: number; signal?: AbortSignal } | null;
+}
+
+export async function buildPhotoModel(
+  draft: unknown,
+  size: BlueprintSize,
+  photos: readonly Buffer[],
+  options: PhotoModelOptions,
+): Promise<PhotoModelOutput> {
+  const started = Date.now();
+  const empty = { blueprint: null, glb: null, renders: {}, sheet: null, renderSheet: null };
+  const report: PhotoModelBuild = {
+    ok: false,
+    notes: [],
+    issues: [],
+    colours: [],
+    frontPhoto: 'none',
+    triangles: 0,
+    bytes: 0,
+    bounds: null,
+    validation: [],
+    ms: { build: 0, render: 0 },
+  };
+  const read = blueprintFromDraft(draft, size);
+  report.notes = read.notes;
+  if (!read.blueprint) return { ...empty, report };
+  const blueprint = read.blueprint;
+  if (blueprint.frontPhoto && !options.frontPhoto) {
+    blueprint.frontPhoto = null;
+    report.frontPhoto = 'off';
+  }
+
+  for (const material of blueprint.materials) {
+    const choice: ColourChoice = { material: material.id, stated: material.color, sampled: null, spread: null, used: 'stated' };
+    const photo = material.sample ? photos[material.sample.photo] : undefined;
+    if (material.sample && photo) {
+      const sample = await sampleColour(photo, material.sample.x, material.sample.y);
+      choice.sampled = sample.hex;
+      choice.spread = Math.round(sample.spread * 10) / 10;
+      // Glass and mirror have no colour of their own in a photo; a busy patch is not a material colour either.
+      const look = MATERIAL_LOOKS[material.preset];
+      if (options.colour === 'sampled' && sample.spread <= FLAT_PATCH && !look.glass && material.preset !== 'mirror') {
+        material.color = sample.hex;
+        choice.used = 'sampled';
+      }
+    }
+    report.colours.push(choice);
+  }
+
+  const build = buildBlueprint(blueprint, size);
+  report.issues = build.issues;
+  report.triangles = build.triangles;
+  if (build.groups.length === 0) return { ...empty, blueprint, report };
+  report.bounds = build.bounds;
+
+  let texture: Buffer | undefined;
+  if (blueprint.frontPhoto && build.groups.some((group) => group.photo)) {
+    const photo = photos[blueprint.frontPhoto.photo];
+    const aspect = size.width / size.height;
+    const width = aspect >= 1 ? FRONT_TEXTURE_PX : Math.max(16, Math.round(FRONT_TEXTURE_PX * aspect));
+    const height = aspect >= 1 ? Math.max(16, Math.round(FRONT_TEXTURE_PX / aspect)) : FRONT_TEXTURE_PX;
+    const corners: Quad = blueprint.frontPhoto.corners;
+    const rectified = photo ? await rectifyQuad(photo, corners, width, height) : null;
+    report.frontPhoto = rectified ? 'used' : 'rejected';
+    if (rectified) texture = rectified;
+  }
+
+  // Normalise as the pipeline does, and judge, save and render that: what is seen is what would be stored.
+  const normalised = await normalizeGlb(await readGlb(await blueprintGlb(blueprint, build, texture)));
+  const glb = await writeGlb(normalised);
+  report.bytes = glb.length;
+  const facts = await inspectGlb(normalised);
+  report.validation = validateGlb(facts, glb.length, DEFAULT_ASSET_BUDGET, size).map((issue) => ({ code: issue.code, message: issue.message }));
+  if (!facts.hasDefaultScene) report.validation.push({ code: 'NO_DEFAULT_SCENE', message: 'The file has no default scene.' });
+  if (facts.primitivesWithoutNormals > 0) report.validation.push({ code: 'MISSING_NORMALS', message: 'A primitive has no normals.' });
+  report.ok = true;
+  report.ms.build = Date.now() - started;
+  if (!options.render) return { report, blueprint, glb, renders: {}, sheet: null, renderSheet: null };
+
+  const renderStarted = Date.now();
+  const renders = await renderViews(glb, size, options.render);
+  report.ms.render = Date.now() - renderStarted;
+  const row = VIEW_NAMES.map((view) => renders[view]);
+  return {
+    report,
+    blueprint,
+    glb,
+    renders,
+    sheet: await contactSheet([photos.slice(0, 6), row]),
+    renderSheet: await contactSheet([row]),
+  };
+}

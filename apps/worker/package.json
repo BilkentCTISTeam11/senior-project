@@ -21,7 +21,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
     "catalog:inspect": "node --import tsx src/catalog/cli.ts",
-    "catalog:import": "node --import tsx src/catalog-import/cli.ts"
+    "catalog:import": "node --import tsx src/catalog-import/cli.ts",
+    "photo-model": "node --import tsx src/photo-model/cli.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1129.0",
