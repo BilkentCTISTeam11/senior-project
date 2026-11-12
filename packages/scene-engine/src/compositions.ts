@@ -1072,8 +1072,11 @@ function catalogueRaw(
     const open: string[] = [];
     let openCount = 0;
     for (const m of comp.modules) {
+      const def = defsByKey.get(m.moduleKey)!;
+      // MOD-7 7c: a console at the end of a run is a deliberate side table, not an unfinished end.
+      if (def.moduleType === 'CONSOLE') continue;
       const used = usedConnectors(comp, m.itemId);
-      const free = defsByKey.get(m.moduleKey)!.connectors.filter((c) => !used.has(c.key)).length;
+      const free = def.connectors.filter((c) => !used.has(c.key)).length;
       if (!free) continue;
       open.push(m.itemId);
       openCount += free;

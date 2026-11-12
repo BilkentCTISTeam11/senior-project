@@ -31,6 +31,7 @@ import {
   catalogOf,
   compositionOf,
   membersOf,
+  moduleDef,
   productOf,
   revisionOf,
   sceneOf,
@@ -1433,6 +1434,13 @@ describe('MOD-1a validateScene: COMPOSITION_* codes', () => {
     expect(both(open)).toEqual({ fresh: ['COMPOSITION_OPEN_END:WARNING'], unchanged: ['COMPOSITION_OPEN_END:WARNING'] });
     const strict = catalogOf({ 1: { ...bagley, rules: { maxModules: 8, openEnd: 'BLOCK' } } });
     expect(both(open, { catalog: strict })).toEqual({ fresh: ['COMPOSITION_OPEN_END:BLOCK'], unchanged: ['COMPOSITION_OPEN_END:WARNING'] });
+    // MOD-7 7c: a console ending a run is a side table, not an open end — even on a BLOCK system.
+    const withTable = { ...bagley, modules: [...bagley.modules, moduleDef('table', 'CONSOLE', 0.4, 0.93, 'bagley')], rules: { maxModules: 8, openEnd: 'BLOCK' as const } };
+    const tableMapping = new Map([...bagleyMapping, [modularMappingKey('table', 'dove'), { productId: productOf('table', 'dove'), variantId: null }]]);
+    const sideTable = compositionOf(straightModules(['laf-loveseat', 'table']));
+    const tableProducts = new Map([...dims, [productOf('table', 'dove'), { productId: productOf('table', 'dove'), width: 0.4, depth: 0.93, height: 0.47, anchorType: 'FLOOR' as const }]]);
+    const tableCatalog = catalogOf({ 1: withTable }, { mapping: tableMapping });
+    expect(codesOf(run(sceneOf(membersOf(sideTable, withTable, tableMapping), [sideTable]), { catalog: tableCatalog, products: tableProducts }))).toEqual([]);
     // MOD-7 7a-1: an armless series (openEnd ALLOW) raises no open-end issue at all, new or unchanged.
     const armless = catalogOf({ 1: { ...bagley, rules: { maxModules: 8, openEnd: 'ALLOW' } } });
     expect(both(open, { catalog: armless })).toEqual({ fresh: [], unchanged: [] });

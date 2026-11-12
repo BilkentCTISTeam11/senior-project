@@ -98,6 +98,9 @@ stays for modules that have other finishes but not this one. Applies to every sy
 ## 4. Parts and order
 0. **7c** `CONSOLE` module type (schema enum, `defaultConnectors` LEFT/RIGHT, admin type list, labels) — small, can
    go first.
+   Done b1ab656b. A console's own free connector is **not** an open end (an end console is a side table); the seat next
+   to it is closed by the console. **Rollback:** once a CONSOLE revision is saved, an older API drops it
+   (`modularCatalogOf`) and its compositions become `SYSTEM_UNKNOWN` — do not author CONSOLE on live before 7c ships.
 1. **7a-1** openEnd ALLOW. 2. **7a-2** notice. 3. **7a-3** local Elvas + smoke.
 4. **7b-1** schema + capability + engine + web capability declaration **together**, including anchor re-base and
    reconfigure keeping free members (so the editor never loses an ottoman).
