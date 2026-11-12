@@ -145,3 +145,20 @@ Flickr API (for V3Det and any other Flickr-sourced list): a standard key is for 
 "commercial use of the API is allowed only with prior permission" (Flickr staff approval). Our use is a
 licence lookup for training data of a commercial product, so a standard key may not cover it; ask Flickr before using one.
 Key file convention if approved: `~/.config/renoda/flickr.env` with `FLICKR_API_KEY=...` (mode 600), like `fal.env`.
+
+## 12. Commons and synthetic pipeline plan (draft, nothing built)
+
+**Commons track.** (1) Query Commons by category and term per class, keep only per-file CC0, CC BY, CC BY-SA and public
+domain, and write licence, author and file URL per image to `ATTRIBUTION.csv`. (2) Download only the shortlisted
+files to the GPU box, outside any repo. (3) Pre-label with OWLv2 / Grounding DINO prompts from
+`era8-classes-v3-draft.json`. (4) Human review of every box through the gateway, as in era7. (5) Cap images
+per class so a class with 300k search hits does not dominate; keep a hard-negative share (museum, fashion, toy
+photos that match the search term but not the class).
+
+**Synthetic track.** Render catalogue 3D models (CC0 / CC BY, licence recorded per asset) in Blender on the
+ai-server with randomised camera, lighting, clutter and backgrounds; boxes come from the renders. Best for
+`counter`, `locker`, `mannequin`, `display_case`, `banquette`, `roller_shutter`. Real-image fine-tuning data is
+still needed; keep synthetic images in a separate source tag so it can be switched off in the export.
+
+**Evaluation.** A small real held-out set of business-site images is required before any quality claim; public
+val and synthetic val do not establish it.
