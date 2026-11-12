@@ -1,4 +1,4 @@
-import { BEDROOM_BED, BEDROOM_NIGHTSTAND, BEDROOM_WARDROBE, diningArchetypesWithReasons, evaluateBedroomLayout, evaluateDiningLayout, hasBedroomBed, evaluateSeatingLayout, seatingArchetypesWithReasons, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate } from '@keyif/scene-engine';
+import { BEDROOM_BED, BEDROOM_NIGHTSTAND, BEDROOM_WARDROBE, diningArchetypesWithReasons, evaluateBedroomLayout, evaluateDiningLayout, hasBedroomBed, evaluateSeatingLayout, seatingArchetypesWithReasons, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate, type AccentTrace } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 
 /**
@@ -43,6 +43,8 @@ export interface SeatingRecord {
   attempts?: { rank: number; reason?: string }[];
   /** AI-29 step 3c: the bedroom input-vs-result gate (per-term costs of the input and today's result, margin, who was committed). */
   bedroom?: GateVerdict & { margin: number; committed: 'input' | 'solver' };
+  /** AI-29 step 5: floor-lamp corner rule and spot/lamp input-pose decisions (per-term costs), set only when an accent item exists. */
+  accents?: AccentTrace;
 }
 
 /** Candidates tried in total (best plus alternatives) when a rest-solve fails; each extra attempt is one more relations (A5) call. */

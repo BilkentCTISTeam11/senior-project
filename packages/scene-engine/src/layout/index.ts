@@ -73,3 +73,15 @@ export {
   type DiningLayoutEvaluation,
   type DiningReason,
 } from './diningArchetypes';
+export {
+  CORNER_GAP,
+  FLOOR_LAMP_SLUG,
+  INPUT_MARGIN,
+  SPOT_SLUG,
+  lampCost,
+  placeAccents,
+  type AccentArgs,
+  type AccentTrace,
+  type LampCost,
+  type LampDecision,
+} from './accentPlacement';

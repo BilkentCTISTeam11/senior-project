@@ -2,7 +2,7 @@ import { notifyTrace, tracedAi, type StageTrace, type ProposalTrace } from './pr
 import { spreadByPrice } from '../price-spread';
 import {
   BAR_STOOLS, CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
-  footprintCorners, footprintOf, itemDims, roomOpenings, solveLayout,
+  footprintCorners, footprintOf, itemDims, placeAccents, roomOpenings, solveLayout,
   type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
@@ -1133,6 +1133,37 @@ export class ProposalPipeline {
    * candidate, a generator reason code, a failed or lossy rest-solve) runs `arrangeAndSolveCore` exactly as today. Flag off: one call.
    */
   private async arrangeAndSolve(
+    runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
+    brief: Brief | null, preSolveUnplaced: PreUnplaced[],
+  ): Promise<SolvedArrangement> {
+    const solved = await this.arrangeAndSolveGroups(runner, input, instances, fixed, catalog, brief, preSolveUnplaced);
+    if (!seatingGroupsEnabled()) return solved;
+    return this.accentPass(input, instances, catalog, solved);
+  }
+
+  /**
+   * AI-29 step 5 (flag on only): floor lamp corner rule and minimal movement of lamps and ceiling spots that belong to no committed
+   * group. A pure post-pass over the solved scene (`placeAccents`); no solver, relations or model call is involved.
+   */
+  private accentPass(input: PipelineInput, instances: Instance[], catalog: CatalogSnapshot, solved: SolvedArrangement): SolvedArrangement {
+    const r = solved.result;
+    if (r.status !== 'COMPLETE' && r.status !== 'PARTIAL') return solved;
+    const movedIds = new Set(instances.filter((i) => i.moved).map((i) => i.requestId));
+    const out = placeAccents({
+      room: input.room, scene: r.scene, input: movedIds.size ? input.working : null, products: catalog.dims, fixtures: catalog.fixtures,
+      placedIds: new Set(r.placed.map((p) => p.id)), movedIds, groupIds: new Set(solved.committedIds ?? []),
+      baselineIssues: new Set(r.validation.issues.map((i) => JSON.stringify([i.code, [...i.itemIds].sort(), i.details?.kind]))),
+    });
+    const traced = out.trace.lamps.length || out.trace.spots.restored.length || out.trace.spots.kept.length;
+    const seating = solved.seating && traced ? { ...solved.seating, accents: out.trace } : solved.seating;
+    if (!out.changed.length) return seating === solved.seating ? solved : { ...solved, seating };
+    const byId = new Map(out.scene.items.map((i) => [i.id, i]));
+    const result: LayoutResult = { ...r, scene: out.scene, placed: r.placed.map((p) => byId.get(p.id) ?? p),
+      ...(out.litFixtureItemIds ? { litFixtureItemIds: out.litFixtureItemIds, unlitFixtureItemIds: out.unlitFixtureItemIds! } : {}) };
+    return { ...solved, result, seating };
+  }
+
+  private async arrangeAndSolveGroups(
     runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
     brief: Brief | null, preSolveUnplaced: PreUnplaced[],
   ): Promise<SolvedArrangement> {
