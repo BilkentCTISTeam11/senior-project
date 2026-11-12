@@ -21,6 +21,7 @@ export type CeilingRoomLike = Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight
  * `Pick<RoomDocument, 'ceilingMembers'>`). `outline` is the plan outline in room coordinates, `drop` the metres the
  * member hangs below `ceilingHeight`.
  */
+// TODO(C6a): CeilingMemberLike / CeilingMembersField / obstructionFaces are a temporary local shape (no schema type yet); replace with the scene-schema CeilingMember and clip member faces to the floor polygon.
 export interface CeilingMemberLike {
   id: string;
   outline: readonly Vec2[];

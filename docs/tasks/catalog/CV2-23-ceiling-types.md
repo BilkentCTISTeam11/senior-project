@@ -1370,3 +1370,8 @@ it from `StyleSheets.tsx:1349`).
   validators in C8 (needs a native build)?
 - **Q-F, not this spec.** The web `SUPPORTED_SCENE_CAPABILITIES` omits `item-params-v1` and `item-host-v1`
   (`editor.api.ts:262`). Flag to the owner of that work; CV2-23 only adds `ceiling-system-v1`.
+
+
+## Backlog notes from the C0b review
+- C6b: a member beam crossing a stairwell hole does not refuse the cut in C0b (decision R2, `roomStairwell.ts` keeps mesh-only `ceilingFaces`); decide and test in C6b.
+- C6b: `mountRules.ts:101` reads member-lowered heights while `recessCeiling.ts:272` is mesh-only; the C6b test must cover that the two agree.
