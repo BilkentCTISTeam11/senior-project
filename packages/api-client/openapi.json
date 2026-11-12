@@ -8597,6 +8597,10 @@
             },
             "type": "array"
           },
+          "moveReferenceItemId": {
+            "description": "AI-29: targeted rearrange destination. Id of the fixed item the moved ones go next to (never one of moveItemIds); named in the arrangement step. Needs moveItemIds.",
+            "type": "string"
+          },
           "pinnedProductIds": {
             "description": "Products the user chose (OBJECT, non-opening, non-bundle).",
             "items": {

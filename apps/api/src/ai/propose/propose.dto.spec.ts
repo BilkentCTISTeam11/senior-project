@@ -19,3 +19,10 @@ describe('ProposeDto.moveItemIds (AI-29 targeted move)', () => {
     }
   });
 });
+
+describe('ProposeDto.moveReferenceItemId (AI-29 targeted move destination)', () => {
+  it('is optional and a 1..128 char string', async () => {
+    expect(await errors({ moveItemIds: ['a'], moveReferenceItemId: 'chair-b' })).toEqual([]);
+    for (const bad of ['', 'x'.repeat(129), 1]) expect(await errors({ moveItemIds: ['a'], moveReferenceItemId: bad })).toContain('moveReferenceItemId');
+  });
+});

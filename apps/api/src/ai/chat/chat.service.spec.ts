@@ -437,7 +437,7 @@ describe('P2b pending edit cards', () => {
   it.each([
     { kind: 'place', designId: card.id, products: [card] },
     { kind: 'rearrange', designId: card.id, products: [], note: 'Koltuğu pencereye çevir' },
-    { kind: 'rearrange', designId: card.id, products: [], note: 'next to the other armchair', moveItemIds: ['chair-a'] },
+    { kind: 'rearrange', designId: card.id, products: [], note: 'next to the other armchair', moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b' },
     { kind: 'replace', designId: card.id, itemId: 'existing-item', product: card, itemName: 'Eski koltuk' },
   ])('streams and restores a validated $kind card without executing an edit', async (placement) => {
     const h = setup();

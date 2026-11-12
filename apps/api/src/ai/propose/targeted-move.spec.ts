@@ -4,7 +4,7 @@ import { FakeAi, FakeUsage, World, uuid, type Responder, type WorldProduct } fro
 import { inlineLayoutRunner, ProposalPipeline, type PipelineInput } from './pipeline';
 import * as seating from './seating-group';
 import { DEFAULT_OPTIONS } from './stage-runner';
-import { targetedBriefNote, targetedMoveIds } from './targeted-move';
+import { enforceTargetedLock, targetedBriefNote, targetedMoveIds } from './targeted-move';
 
 vi.mock('./seating-group', async (importOriginal) => {
   const real = await importOriginal<typeof import('./seating-group')>();
@@ -67,6 +67,42 @@ describe('targetedMoveIds', () => {
     const note = targetedBriefNote('next to the other armchair', ['a1']);
     expect(note.startsWith('next to the other armchair\n')).toBe(true);
     expect(note).toContain('only a1 may move');
+    expect(note).not.toContain('next to e');
+  });
+  it('names the reference item explicitly when one is resolved', () => {
+    const note = targetedBriefNote('Kapının yanındaki berjeri diğer berjerin yanına taşı', ['a1'], { alias: 'e3', category: 'berjer', sameCategory: true });
+    expect(note).toContain('Move a1 next to e3 (the other berjer)');
+    expect(note).toContain('e3 is fixed');
+    expect(targetedBriefNote('x', ['a1'], { alias: 'e2', category: 'sehpa', sameCategory: false })).toContain('Move a1 next to e2 (sehpa)');
+  });
+});
+
+describe('enforceTargetedLock (final invariant)', () => {
+  const base: SceneDocument = { ...emptyScene(uuid(1)), items: [item('a', 'p', 1, 1), item('b', 'p', 2, 2, 0, { parentItemId: 'a', anchor: 'SURFACE' }), item('c', 'p', 3, 3), item('d', 'p', 4, 4)] };
+  const moved = new Set(['a', 'b']);
+  const withItems = (items: PlacedItem[]): SceneDocument => ({ ...base, items });
+  it('changes nothing when only the targets (and what rests on them) differ', () => {
+    const out = withItems([item('a', 'p', 9, 9), item('b', 'p', 9, 9, 1, { parentItemId: 'a', anchor: 'SURFACE' }), base.items[2]!, base.items[3]!]);
+    const lock = enforceTargetedLock(base, out, moved);
+    expect(lock.restored).toEqual([]);
+    expect(lock.scene).toBe(out);
+  });
+  it('puts back a non-target item whose position, rotation, anchor, wall or parent changed', () => {
+    const out = withItems([item('a', 'p', 9, 9), base.items[1]!,
+      item('c', 'p', 3.3, 3), item('d', 'p', 4, 4, 0.2)]);
+    const lock = enforceTargetedLock(base, out, moved);
+    expect(lock.restored.sort()).toEqual(['c', 'd']);
+    expect(lock.scene.items.find((i) => i.id === 'c')).toEqual(base.items[2]);
+    expect(lock.scene.items.find((i) => i.id === 'd')).toEqual(base.items[3]);
+    expect(lock.scene.items.find((i) => i.id === 'a')!.position.x).toBe(9);
+    for (const change of [{ position: { x: 3, y: 0.5, z: 3 } }, { anchor: 'WALL' }, { wallIndex: 2 }, { parentItemId: 'a' }] as Partial<PlacedItem>[]) {
+      expect(enforceTargetedLock(base, withItems([base.items[0]!, base.items[1]!, { ...base.items[2]!, ...change } as PlacedItem, base.items[3]!]), moved).restored).toEqual(['c']);
+    }
+  });
+  it('brings back a dropped non-target item in its input position in the list; a missing target stays missing', () => {
+    const lock = enforceTargetedLock(base, withItems([base.items[0]!, base.items[3]!]), moved);
+    expect(lock.restored).toEqual(['c']);
+    expect(lock.scene.items.map((i) => i.id)).toEqual(['a', 'c', 'd']);
   });
 });
 
@@ -109,5 +145,38 @@ describe('ProposalPipeline targeted move (PLACE_ONLY + moveItemIds)', () => {
     const start = events.find((e) => e.phase === 'start')!;
     expect(start.permissions!.fixedIds.sort()).toEqual(scene.items.filter((i) => i.id !== 'chair-a').map((i) => i.id).sort());
     expect(start.permissions!.lockedIds).toEqual(start.permissions!.fixedIds);
+  });
+
+  it('a whole-room rearrange (no moveItemIds) locks nothing in the trace start event; a moveItemIds request locks the rest', async () => {
+    for (const named of [undefined, ['chair-a']]) {
+      const { pipeline, input } = setup();
+      const events: { phase: string; permissions?: { fixedIds: string[]; lockedIds: string[] } }[] = [];
+      (pipeline as unknown as { ports: { observe: Record<string, unknown> } }).ports.observe = { proposal: (e: (typeof events)[number]) => events.push(e) };
+      await pipeline.run(input(named ? { moveItemIds: named } : {})).catch(() => undefined);
+      const start = events.find((e) => e.phase === 'start')!;
+      expect(start.permissions!.fixedIds).toHaveLength(named ? 3 : 0);
+      expect(start.permissions!.lockedIds).toEqual(start.permissions!.fixedIds);
+    }
+  });
+
+  it('names the reference item (its fixed alias) in the A5 brief', async () => {
+    const { pipeline, input, relationItems } = setup();
+    await pipeline.run(input({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b' }));
+    const [call] = relationItems();
+    const fixed = call!.fixed as { alias: string; category: string; centreM: number[] }[];
+    const reference = fixed.find((f) => f.centreM[0] === 2.2 && f.centreM[1] === 0.7)!;
+    expect(call!.brief).toContain(`Move a1 next to ${reference.alias} (the other berjer)`);
+  });
+
+  it('restores a non-target item that the solver moved anyway (final invariant) and logs it content-free', async () => {
+    const { pipeline, input, scene } = setup();
+    const runner = (pipeline as unknown as { ports: { layout: { run: (i: unknown) => Promise<{ scene: SceneDocument }> } } }).ports;
+    const real = runner.layout.run.bind(runner.layout);
+    runner.layout.run = async (layoutInput) => {
+      const result = await real(layoutInput);
+      return { ...result, scene: { ...result.scene, items: result.scene.items.map((i) => (i.id === 'sofa-1' ? { ...i, position: { ...i.position, x: i.position.x - 0.3 } } : i)) } };
+    };
+    const out = await pipeline.run(input({ moveItemIds: ['chair-a'] }));
+    expect(JSON.stringify(out.scene.items.find((i) => i.id === 'sofa-1'))).toBe(JSON.stringify(scene.items.find((i) => i.id === 'sofa-1')));
   });
 });

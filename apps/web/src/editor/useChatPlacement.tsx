@@ -12,7 +12,7 @@ import { fetchProductsBatch } from './editor.api';
 const context = { designId: z.string().uuid(), userId: z.string().min(1) };
 const intentSchema = z.discriminatedUnion('kind', [
   z.object({ ...context, kind: z.literal('place'), productIds: z.array(z.string().uuid()).min(1).max(6).refine((ids) => new Set(ids).size === ids.length) }),
-  z.object({ ...context, kind: z.literal('rearrange'), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional() }),
+  z.object({ ...context, kind: z.literal('rearrange'), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
   z.object({ ...context, kind: z.literal('replace'), itemId: z.string().min(1).max(128), productId: z.string().uuid() }),
 ]);
 type Intent = z.infer<typeof intentSchema>;
@@ -86,7 +86,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     editor.openSheet('ai');
     const currentAi = useAiStore.getState();
     const previous = currentAi.form;
-    currentAi.setForm({ mode: 'PLACE_ONLY', pins: intent.kind === 'place' ? intent.productIds : [], moveConsent: intent.kind === 'rearrange', moveItemIds: targets,
+    currentAi.setForm({ mode: 'PLACE_ONLY', pins: intent.kind === 'place' ? intent.productIds : [], moveConsent: intent.kind === 'rearrange', moveItemIds: targets, moveReferenceItemId: targets && intent.kind === 'rearrange' ? intent.moveReferenceItemId : undefined,
       brief: intent.kind === 'rearrange' ? intent.note?.trim() || t('assistant.design.rearrangeBrief') : t('assistant.design.brief'), min: null, max: null });
     if (!currentAi.submit()) {
       if (unresolved()) { currentAi.setForm(previous); block(intent); }

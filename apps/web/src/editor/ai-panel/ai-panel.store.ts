@@ -3,7 +3,7 @@ import { create } from 'zustand';
 export type AiPanelView = 'home' | 'chat' | 'proposal';
 export type ChatPlacementIntent = { userId: string; designId: string } & (
   | { kind: 'place'; productIds: string[] }
-  | { kind: 'rearrange'; note?: string; moveItemIds?: string[] }
+  | { kind: 'rearrange'; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string }
   | { kind: 'replace'; itemId: string; productId: string }
 );
 interface AiPanelState {

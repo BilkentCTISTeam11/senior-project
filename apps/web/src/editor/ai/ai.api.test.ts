@@ -54,6 +54,8 @@ describe('buildProposeBody', () => {
     expect('moveItemIds' in build({ mode: 'PLACE_ONLY', moveConsent: true })).toBe(false);
     expect('moveItemIds' in build({ mode: 'PLACE_ONLY', moveConsent: false, moveItemIds: ['a'] })).toBe(false);
     expect('moveItemIds' in build({ mode: 'FULL_ROOM', moveConsent: true, moveItemIds: ['a'] })).toBe(false);
+    expect(build({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: ['a'], moveReferenceItemId: 'b' }).moveReferenceItemId).toBe('b');
+    expect('moveReferenceItemId' in build({ mode: 'PLACE_ONLY', moveConsent: true, moveReferenceItemId: 'b' })).toBe(false);
   });
 
   it('AI-14 F8: an empty price range sends no priceBand; a max alone sends min 0', () => {

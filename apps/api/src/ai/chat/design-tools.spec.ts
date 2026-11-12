@@ -176,6 +176,58 @@ describe('owner-scoped chat design tools', () => {
       if (before === undefined) delete process.env.AI_SEATING_GROUPS; else process.env.AI_SEATING_GROUPS = before;
     }
   });
+  it('AI-29 targeted move: moveTargets descriptors are resolved by the server (not by the model), disagreement is logged, ambiguity asks', async () => {
+    const before = process.env.AI_SEATING_GROUPS;
+    try {
+      delete process.env.AI_SEATING_GROUPS;
+      const off = setup();
+      off.detail.scene.items.push({ id: 'near', productId, variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' });
+      expect(JSON.stringify(off.tools.definitions.find((d) => d.name === 'propose_rearrange')!.input_schema)).not.toContain('moveTargets');
+      expect((await off.tools.execute('propose_rearrange', { designId, note: 'x', moveTargets: [{ category: 'berjer', selector: 'only' }] }, 'owner')).is_error).toBe(true);
+
+      process.env.AI_SEATING_GROUPS = '1';
+      const on = setup();
+      on.prisma.room.findFirst.mockResolvedValue({ id: roomId, name: 'Room', document: RoomDocumentSchema.parse({ ...room(), openings: [{ id: 'd1', wallIndex: 0, type: 'DOOR', width: 1, height: 2.1, sillHeight: 0, offset: 0.4, swing: 'INWARD_LEFT' }] }) });
+      const at = (id: string, x: number, z: number) => ({ id, productId, variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const });
+      on.detail.scene.items.push(at('near', 0.9, 0.6), at('far', 3.5, 2.5));
+      on.designs.catalogFor.mockResolvedValue({ dims: new Map([[productId, { width: 1, depth: 1, height: 1, categorySlug: 'berjer' }]]), priced: new Map() });
+      const definition = on.tools.definitions.find((d) => d.name === 'propose_rearrange')!;
+      expect(JSON.stringify(definition.input_schema)).toContain('moveTargets');
+      expect(definition.description).toContain('moveTargets');
+      expect(definition.description).toContain('nearest_door');
+      expect(definition.description).toContain('ITEM_AMBIGUOUS');
+      const note = 'next to the other armchair';
+      const logger = vi.spyOn((on.tools as unknown as { logger: { warn: (m: unknown) => void } }).logger, 'warn').mockImplementation(() => undefined);
+
+      const ok = await on.tools.execute('propose_rearrange', { designId, note, moveTargets: [{ category: 'berjer', selector: 'nearest_door' }], moveReference: { category: 'berjer', selector: 'other' } }, 'owner');
+      expect(ok.placement).toEqual({ kind: 'rearrange', designId, products: [], note, moveItemIds: ['near'], moveReferenceItemId: 'far' });
+      const far = await on.tools.execute('propose_rearrange', { designId, note, moveTargets: [{ category: 'berjer', selector: 'farthest_door' }], moveReferenceItemId: 'near' }, 'owner');
+      expect(far.placement).toEqual({ kind: 'rearrange', designId, products: [], note, moveItemIds: ['far'], moveReferenceItemId: 'near' });
+      expect(logger).not.toHaveBeenCalled();
+
+      // the model picked the wrong id (the live-test failure): the descriptor wins and the disagreement is logged
+      const wrong = await on.tools.execute('propose_rearrange', { designId, note, moveItemIds: ['far'], moveTargets: [{ category: 'berjer', selector: 'nearest_door' }], moveReference: { category: 'berjer', selector: 'other' }, moveReferenceItemId: 'near' }, 'owner');
+      expect(wrong.placement).toMatchObject({ moveItemIds: ['near'], moveReferenceItemId: 'far' });
+      expect(logger).toHaveBeenCalledWith(expect.objectContaining({ code: 'AI_MOVE_TARGET_DISAGREE', modelIds: ['far'], resolvedIds: ['near'] }));
+      expect(logger).toHaveBeenCalledWith(expect.objectContaining({ code: 'AI_MOVE_REFERENCE_DISAGREE', modelId: 'near', resolvedId: 'far' }));
+
+      const several = await on.tools.execute('propose_rearrange', { designId, note, moveTargets: [{ category: 'berjer', selector: 'only' }] }, 'owner');
+      expect(several.is_error).toBe(true);
+      expect(decode(several.content)).toMatchObject({ error: 'ITEM_AMBIGUOUS', reason: 'SEVERAL', candidates: [{ itemId: 'near' }, { itemId: 'far' }] });
+      expect((await on.tools.execute('propose_rearrange', { designId, note, moveTargets: [{ category: 'yatak', selector: 'only' }] }, 'owner')).is_error).toBe(true);
+      expect(decode((await on.tools.execute('propose_rearrange', { designId, moveTargets: [{ category: 'berjer', selector: 'nearest_door' }] }, 'owner')).content)).toEqual({ error: 'NOTE_REQUIRED' });
+      expect(decode((await on.tools.execute('propose_rearrange', { designId, note, moveReference: { category: 'berjer', selector: 'other' } }, 'owner')).content)).toEqual({ error: 'REFERENCE_NEEDS_TARGETS' });
+      expect(decode((await on.tools.execute('propose_rearrange', { designId, note, moveItemIds: ['near'], moveReferenceItemId: 'near' }, 'owner')).content)).toEqual({ error: 'REFERENCE_IS_TARGET' });
+      expect(decode((await on.tools.execute('propose_rearrange', { designId, note, moveItemIds: ['near'], moveReferenceItemId: 'ghost' }, 'owner')).content)).toEqual({ error: 'ITEM_NOT_FOUND' });
+      for (const bad of [{ category: 'berjer', selector: 'left' }, { category: 'berjer' }, { selector: 'only' }, { category: 'berjer', selector: 'other' }]) {
+        expect((await on.tools.execute('propose_rearrange', { designId, note, moveTargets: [bad] }, 'owner')).is_error).toBe(true);
+      }
+      // moveItemIds alone keeps working (ids as before), now with an optional reference id
+      expect((await on.tools.execute('propose_rearrange', { designId, note, moveItemIds: ['near'], moveReferenceItemId: 'far' }, 'owner')).placement).toEqual({ kind: 'rearrange', designId, products: [], note, moveItemIds: ['near'], moveReferenceItemId: 'far' });
+    } finally {
+      if (before === undefined) delete process.env.AI_SEATING_GROUPS; else process.env.AI_SEATING_GROUPS = before;
+    }
+  });
   it('refuses rearrangement of an empty design', async () => {
     const { tools, designs } = setup();
     const result = await tools.execute('propose_rearrange', { designId }, 'owner');

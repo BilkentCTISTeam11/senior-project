@@ -124,12 +124,12 @@ it('rearranges existing items with no pins and maps consent to allowMoveManual',
 });
 it('targeted move: the named items go to the form and the request body, nothing else is unlocked', async () => {
   withItem();
-  await mount(intent('rearrange', { note: 'next to the other armchair', moveItemIds: [itemId] }));
+  await mount(intent('rearrange', { note: 'next to the other armchair', moveItemIds: [itemId], moveReferenceItemId: 'other-item' }));
   expect(submit).toHaveBeenCalledOnce();
   const form = useAiStore.getState().form;
-  expect(form).toMatchObject({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: [itemId], brief: 'next to the other armchair' });
+  expect(form).toMatchObject({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: [itemId], moveReferenceItemId: 'other-item', brief: 'next to the other armchair' });
   const body = buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 });
-  expect(body.allowMoveManual).toBe(true); expect(body.moveItemIds).toEqual([itemId]);
+  expect(body.allowMoveManual).toBe(true); expect(body.moveItemIds).toEqual([itemId]); expect(body.moveReferenceItemId).toBe('other-item');
 });
 it('targeted move: an item that is no longer in the scene starts nothing', async () => {
   withItem();

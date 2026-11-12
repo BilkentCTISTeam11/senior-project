@@ -7194,6 +7194,8 @@ export interface components {
             mode: "FULL_ROOM" | "PLACE_ONLY" | "PICK_ONLY";
             /** @description AI-29: targeted rearrange. Ids of the design's own items the user named; only these (and items resting on them) may move, every other item stays fixed. Needs mode PLACE_ONLY and allowMoveManual. */
             moveItemIds?: string[];
+            /** @description AI-29: targeted rearrange destination. Id of the fixed item the moved ones go next to (never one of moveItemIds); named in the arrangement step. Needs moveItemIds. */
+            moveReferenceItemId?: string;
             /** @description Products the user chose (OBJECT, non-opening, non-bundle). */
             pinnedProductIds?: string[];
             /** @description AI-14 F8: absent = no budget (the AI picks what fits the design best). */

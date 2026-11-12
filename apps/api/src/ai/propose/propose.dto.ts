@@ -43,6 +43,8 @@ export class ProposeDto {
   @IsOptional() @IsIn(SEATING_INTENTS) seatingIntent?: SeatingIntent;
   @ApiPropertyOptional({ type: [String], description: 'AI-29: targeted rearrange. Ids of the design\'s own items the user named; only these (and items resting on them) may move, every other item stays fixed. Needs mode PLACE_ONLY and allowMoveManual.' })
   @IsOptional() @ArrayMinSize(1) @ArrayMaxSize(MOVE_ITEM_IDS_MAX) @ArrayUnique() @IsString({ each: true }) @Length(1, 128, { each: true }) moveItemIds?: string[];
+  @ApiPropertyOptional({ description: 'AI-29: targeted rearrange destination. Id of the fixed item the moved ones go next to (never one of moveItemIds); named in the arrangement step. Needs moveItemIds.' })
+  @IsOptional() @IsString() @Length(1, 128) moveReferenceItemId?: string;
 }
 
 export class AppliedDto {

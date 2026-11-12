@@ -79,6 +79,14 @@ export const envSchema = z.object({
    */
   AI_CAPTURE_LAYOUT_DIR: z.string().trim().optional().default(''),
 
+  /**
+   * AI-29 feature flags. They are read straight from process.env (`seatingGroupsEnabled`), and @nestjs/config copies only the keys
+   * this schema keeps into process.env, so without these two lines a value in .env never reached the code and the flag stayed off.
+   * Plain strings on purpose: the readers accept 1/true/on, the `bool` transform would reject `on`.
+   */
+  AI_SEATING_GROUPS: z.string().optional(),
+  AI_SEATING_GENERATOR: z.string().optional(),
+
   PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(3),
   PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(3),
   PLAN_FREE_USER_PLACEMENTS: z.coerce.number().int().default(100),

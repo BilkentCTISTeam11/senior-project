@@ -36,9 +36,9 @@ it.each(['rearrange', 'replace', 'place'] as const)('queues an editor %s card wi
 it('maps a targeted rearrange card to an intent carrying only the named item ids', async () => {
   useAuthStore.setState({ principal: { id: 'u', role: 'END_USER', email: 'u@test' } });
   useEditorStore.setState({ designId, scene: emptyScene('r'), readOnly: false, aiPhase: 'idle' });
-  const placement: Placement = { kind: 'rearrange', designId, products: [], note: 'next to the other armchair', moveItemIds: ['item-a'] };
+  const placement: Placement = { kind: 'rearrange', designId, products: [], note: 'next to the other armchair', moveItemIds: ['item-a'], moveReferenceItemId: 'item-b' };
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   await act(async () => root!.render(<MemoryRouter initialEntries={[`/editor/${designId}`]}><Location /><DesignCards message={{ id: 'm', role: 'assistant', text: '', products: [], placement }} /></MemoryRouter>));
   await act(async () => host!.querySelector('button')!.click());
-  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'rearrange', designId, userId: 'u', note: 'next to the other armchair', moveItemIds: ['item-a'] });
+  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'rearrange', designId, userId: 'u', note: 'next to the other armchair', moveItemIds: ['item-a'], moveReferenceItemId: 'item-b' });
 });

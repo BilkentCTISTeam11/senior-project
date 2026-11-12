@@ -25,7 +25,7 @@ import { composeFinishes } from './compose';
 import { densityCapFor, densityDrops } from './density';
 import { rankOpeningProducts } from './opening-resize';
 import { pinnedPick, type PinnedProduct } from './pinned';
-import { targetedBriefNote, targetedMoveIds } from './targeted-move';
+import { enforceTargetedLock, targetedBriefNote, targetedMoveIds, type TargetedReference } from './targeted-move';
 import { AiProposalFailedException } from './propose.errors';
 import {
   MAX_OPENING_RESIZES, type OpeningResize, type ProposalCore, type ProposeMode, type RationaleReason, type SlotTarget, type UnplacedCause, type UnplacedCode,
@@ -175,6 +175,8 @@ export interface PipelineInput {
   seatingIntent?: SeatingIntent;
   /** AI-29 targeted move: with PLACE_ONLY + allowMoveManual only these items (and the ones resting on them) may move; all others are fixed. */
   moveItemIds?: readonly string[];
+  /** AI-29 targeted move: the fixed item the moved ones go next to ("next to the other armchair"), resolved by the server; named in the A5 note. */
+  moveReferenceItemId?: string;
 }
 
 const CANDIDATE_LIMIT = 8;
@@ -350,6 +352,14 @@ export function stoolsWithoutHost(
  * AI-07 E10a1 (spec 3.1, 4.2.2): the importance a solver request carries. A moved item keeps `priority: 0, keep: true` on its
  * instance (the density drop never ranks a kept item) but reaches the solver as 5 and essential.
  */
+/** The fixed item a targeted move goes next to, as the request-local alias A5 reads (absent when none was resolved or it has no alias). */
+function targetedReference(input: PipelineInput, instances: readonly Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot): TargetedReference | null {
+  const entry = input.moveReferenceItemId ? fixed.find((f) => f.item.id === input.moveReferenceItemId) : undefined;
+  if (!entry) return null;
+  const category = existingItemRow(entry, catalog.dims).category;
+  const moved = instances.filter((i) => i.moved);
+  return { alias: entry.alias, category, sameCategory: moved.length > 0 && moved.every((i) => i.category === category) };
+}
 const importanceOfInstance = (inst: Instance): { priority: number; essential: boolean } => ({
   priority: inst.moved ? 5 : inst.priority, essential: inst.keep || !!inst.moved,
 });
@@ -456,7 +466,8 @@ export class ProposalPipeline {
    */
   async run(input: PipelineInput): Promise<ProposalCore> {
     const targeted = input.mode === 'PLACE_ONLY' && input.allowMoveManual ? targetedMoveIds(input.working.items, input.moveItemIds) : null;
-    const fixedIds = input.mode === 'PLACE_ONLY' && input.allowMoveManual ? input.working.items.filter((i) => !targeted?.has(i.id)).map((i) => i.id) : input.working.items.map((i) => i.id);
+    // A whole-room rearrange (no named items) locks nothing; a targeted one locks everything but the named items.
+    const fixedIds = input.mode === 'PLACE_ONLY' && input.allowMoveManual ? (targeted ? input.working.items.filter((i) => !targeted.has(i.id)).map((i) => i.id) : []) : input.working.items.map((i) => i.id);
     notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'start', mode: input.mode,
       permissions: { allowMoveManual: input.allowMoveManual, pins: input.pinned.map((p) => p.id), fixedIds, lockedIds: fixedIds }, initialScene: input.working });
     const stagePorts = this.ports.observe?.stage ? { ...this.ports, ai: tracedAi(this.ports.ai, this.ports.observe.stage) } : this.ports;
@@ -699,6 +710,15 @@ export class ProposalPipeline {
       .filter((p) => (p.instances ?? 1) > 0 || p.slot.kind !== 'OBJECT');
     const added = proposalTotal(input.roomId, room, mode === 'PICK_ONLY' ? picks : finalPicks);
     if (band && added.total > band.max + 1e-9) throw new AiProposalFailedException('SAVE_RULES', { stage: 'BAND' });
+    // AI-29 targeted move, final invariant: only the named items (and what rests on them) may differ from the input. Whatever else
+    // changed or vanished is put back before validation (content-free log: counts only), so a bug elsewhere cannot move the user's items.
+    if (targeted) {
+      const lock = enforceTargetedLock(working, scene, targeted);
+      if (lock.restored.length) {
+        pipelineLogger.warn({ code: 'AI_TARGETED_LOCK_RESTORED', restored: lock.restored.length });
+        scene = lock.scene;
+      }
+    }
     const parsedScene = SceneDocumentSchema.safeParse(scene);
     if (!parsedScene.success) throw new AiProposalFailedException('SAVE_RULES', { stage: 'SCHEMA' });
     scene = parsedScene.data;
@@ -1455,7 +1475,7 @@ export class ProposalPipeline {
       style: brief?.style ?? [], room: roomSummary(room, { plan: true, opposite: true }), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
       fixed: fixed.map((f) => existingItemRow(f, catalog.dims)),
       brief: input.mode === 'PLACE_ONLY' && input.allowMoveManual && targetedMoveIds(input.working.items, input.moveItemIds)
-        ? targetedBriefNote(input.brief, instances.filter((i) => i.moved).map((i) => i.alias)) : input.brief,
+        ? targetedBriefNote(input.brief, instances.filter((i) => i.moved).map((i) => i.alias), targetedReference(input, instances, fixed, catalog)) : input.brief,
     });
     // AI-17b: above the chunk threshold A5 runs as parallel chunks (each <= 20 items, pairs kept together); otherwise unchanged.
     const chunkPlan = a5Instances.length > (this.options.relationsChunkMaxItems ?? CHUNK_MAX_ITEMS)

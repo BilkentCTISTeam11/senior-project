@@ -41,6 +41,8 @@ export interface ProposeForm {
   pins: readonly string[];
   /** Chat targeted move: ids of the user's own items that may move (PLACE_ONLY + moveConsent only); everything else stays fixed. */
   moveItemIds?: readonly string[];
+  /** The fixed item the targeted move goes next to (named in the arrangement step); only with moveItemIds. */
+  moveReferenceItemId?: string;
 }
 
 export const EMPTY_FORM: ProposeForm = {
@@ -114,7 +116,7 @@ export function buildProposeBody(input: {
     mode: form.mode,
     // Never sent with another mode: the server answers 400 ALLOW_MOVE_ONLY_PLACE_ONLY.
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent ? { allowMoveManual: true as const } : {}),
-    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length ? { moveItemIds: [...form.moveItemIds] } : {}),
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length ? { moveItemIds: [...form.moveItemIds], ...(form.moveReferenceItemId ? { moveReferenceItemId: form.moveReferenceItemId } : {}) } : {}),
     ...(pins.length > 0 ? { pinnedProductIds: pins } : {}),
     ...(input.locale ? { locale: input.locale } : {}),
     scene: structuredClone(input.scene),

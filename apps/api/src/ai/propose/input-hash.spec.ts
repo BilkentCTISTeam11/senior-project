@@ -56,3 +56,14 @@ describe('AI-29 moveItemIds in the input hash', () => {
     expect(proposalInputHash({ ...base, mode: 'PLACE_ONLY', allowMoveManual: true, moveItemIds: ['b'] })).not.toBe(one);
   });
 });
+
+describe('AI-29 moveReferenceItemId in the input hash', () => {
+  it('absent hashes as before; a different destination is a different request; it is ignored without moveItemIds', () => {
+    const t = { ...base, mode: 'PLACE_ONLY', allowMoveManual: true, moveItemIds: ['a'] };
+    expect(proposalInputHash({ ...t, moveReferenceItemId: undefined })).toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, moveReferenceItemId: 'b' })).not.toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, moveReferenceItemId: 'b' })).not.toBe(proposalInputHash({ ...t, moveReferenceItemId: 'c' }));
+    const whole = { ...base, mode: 'PLACE_ONLY', allowMoveManual: true };
+    expect(proposalInputHash({ ...whole, moveReferenceItemId: 'b' })).toBe(proposalInputHash(whole));
+  });
+});

@@ -47,7 +47,7 @@ export interface ModularSuggestion {
 }
 export type Placement =
   | { designId: string; kind?: 'place'; products: ProductCard[] }
-  | { designId: string; kind: 'rearrange'; products: []; note?: string; moveItemIds?: string[] }
+  | { designId: string; kind: 'rearrange'; products: []; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string }
   | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string };
 export interface Fit {
   designId: string;

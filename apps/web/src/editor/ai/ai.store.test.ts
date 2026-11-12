@@ -28,10 +28,11 @@ const proposeBodies = () => proposeCalls().map(([, options]) => (options as { bo
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
 it('AI-29: a targeted move survives only the setForm that sets it; any other edit drops it', () => {
-  ai().setForm({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: ['a'] });
+  ai().setForm({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: ['a'], moveReferenceItemId: 'b' });
   expect(ai().form.moveItemIds).toEqual(['a']);
   ai().setForm({ brief: 'edited by hand' });
   expect(ai().form.moveItemIds).toBeUndefined();
+  expect(ai().form.moveReferenceItemId).toBeUndefined();
   expect(ai().form).toMatchObject({ mode: 'PLACE_ONLY', moveConsent: true, brief: 'edited by hand' });
 });
 
