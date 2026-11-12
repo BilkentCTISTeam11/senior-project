@@ -30,6 +30,8 @@ export interface ChatMessage {
   inquiries?: InquiryDraft[];
   modular?: ModularSuggestion;
   createdAt?: string;
+  /** Client only: sent in this session, so it animates in (never set on loaded history). */
+  fresh?: boolean;
 }
 export interface InquiryDraft {
   productId: string;

@@ -139,8 +139,6 @@ function AssistantSession({
   const [hasMore, setHasMore] = useState(false);
   const [conversation, setConversation] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  /** Ids sent in this session: only these animate in (a loaded history appears without motion). */
-  const fresh = useRef(new Set<string>());
   const [input, setInput] = useState('');
   const [dictationLanguage, setDictationLanguage] = useState(() => i18n.language.startsWith('tr') ? 'tr-TR' : 'en-US');
   const [imageConsent, setImageConsent] = useState(false);
@@ -429,18 +427,16 @@ function AssistantSession({
       }
       if (run.signal.aborted) return;
       scrollToQuestion.current = true;
-      const userId = crypto.randomUUID();
-      fresh.current.add(userId);
-      fresh.current.add(assistantId);
       setMessages((old) => [
         ...old,
         {
-          id: userId,
+          id: crypto.randomUUID(),
+          fresh: true,
           role: 'user',
           text: attachedPhoto ? `${text}\n${t('assistant.photo.placeholder')}` : text,
           products: [],
         },
-        { id: assistantId, role: 'assistant', text: '', products: [] },
+        { id: assistantId, role: 'assistant', text: '', products: [], fresh: true },
       ]);
       const response = await chatFetch(
         authenticated
@@ -805,14 +801,14 @@ function AssistantSession({
             )}
             {messages.map((row, index) =>
               row.role === 'user' ? (
-                <article key={row.id} data-role="user" className={`flex justify-end ${fresh.current.has(row.id) ? 'chat-send-in' : ''}`}>
+                <article key={row.id} data-role="user" className={`flex justify-end ${row.fresh ? 'chat-send-in' : ''}`}>
                   <p className="sr-only">{t('assistant.you')}</p>
                   <div className="max-w-[85%] rounded-2xl rounded-br-md bg-ink-100 px-4 py-2.5 text-[15px] leading-relaxed text-ink-950">
                     <ChatText text={row.text} products={row.products} />
                   </div>
                 </article>
               ) : (
-                <article key={row.id} className={`min-w-0 ${fresh.current.has(row.id) ? 'chat-reply-in' : ''}`}>
+                <article key={row.id} className={`min-w-0 ${row.fresh ? 'chat-reply-in' : ''}`}>
                   <p className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-ink-700">
                     <span className="flex size-5 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
                       <Sparkles aria-hidden className="size-3" />
