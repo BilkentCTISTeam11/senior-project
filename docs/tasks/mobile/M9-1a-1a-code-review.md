@@ -1,7 +1,7 @@
 # M9-1a Part 1a — independent code + API review
 
 Scope: uncommitted diff on `feature/m9-1a-detector` (flags, `/me.features`, `PUT /v1/admin/users/:id/features`,
-scene-schema retype gate) plus `migrations/20261112130000_user_features/` and `test/captured-detector.e2e.ts`.
+scene-schema retype gate) plus `migrations/20261111130000_user_features/` and `test/captured-detector.e2e.ts`.
 
 **Verdict: APPROVE.** No blockers or majors. The minors below are optional hardening; fix or consciously defer.
 
