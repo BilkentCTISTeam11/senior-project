@@ -1,6 +1,6 @@
 /**
  * M9-1a §5: shapes shared by the detector model registry (DetectorModel), its download endpoint and the register CLI. The
- * migration 20261112131000_detector_models repeats the version and digest rules as CHECKs.
+ * migration 20261111131000_detector_models repeats the version and digest rules as CHECKs.
  */
 
 /** Part of the storage key and of the phone's cache path (architect review finding 6). */
@@ -19,7 +19,7 @@ export const detectorStorageKey = (version: string): string => `models/detector/
 
 /**
  * M9-1g: the Core ML compute units a model may require of the phone (MLComputeUnits names). Optional per model; absent means the
- * phone's own default (`all`). Repeated as a CHECK in migration 20261112136000 and as an allow-list in DetectorModelStore.swift.
+ * phone's own default (`all`). Repeated as a CHECK in migration 20261111136000 and as an allow-list in DetectorModelStore.swift.
  */
 export const DETECTOR_COMPUTE_UNITS = ['all', 'cpuAndGPU', 'cpuOnly', 'cpuAndNeuralEngine'] as const;
 export type DetectorComputeUnits = (typeof DETECTOR_COMPUTE_UNITS)[number];
