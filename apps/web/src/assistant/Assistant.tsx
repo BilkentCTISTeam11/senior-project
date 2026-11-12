@@ -629,7 +629,7 @@ function AssistantSession({
     'inline-flex min-h-11 cursor-pointer list-none items-center justify-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-semibold transition-colors';
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
-      <HeaderElement role={panel ? 'toolbar' : undefined} aria-label={panel ? t('assistant.title') : undefined} className={`flex shrink-0 items-center gap-3 border-b border-ink-100 px-4 ${panel ? 'h-16 bg-white' : 'h-14'}`}>
+      <HeaderElement role={panel ? 'toolbar' : undefined} aria-label={panel ? t('assistant.title') : undefined} className={`flex shrink-0 items-center gap-3 px-4 ${panel ? 'ai-panel-toolbar h-16' : 'h-14 border-b border-ink-100'}`}>
         {!panel && <>
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
           <Sparkles aria-hidden className="size-4" />
