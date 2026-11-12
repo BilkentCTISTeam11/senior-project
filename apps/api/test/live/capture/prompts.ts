@@ -70,7 +70,15 @@ verdict: accept when no issue is worth another build, revise otherwise.
 
 noteTr: one or two plain Turkish sentences for the vendor, saying what matches and what differs.
 
-revised: when the task asks for a revision, the complete corrected blueprint; keep everything that is right and change only what your issues name. Otherwise null.`;
+revised: when the task asks for a revision, the complete corrected blueprint; keep everything that is right and change only what your issues name. Otherwise null.
+
+# Answer format
+Answer with one JSON object and nothing else: no prose before or after it, no code fence.
+
+A blueprint is an object of this JSON Schema. Every property is present; "no value" is null, 0, "none" or an empty array, as the schema says:
+${JSON.stringify(BLUEPRINT_DRAFT_SCHEMA)}
+
+A review is {"score": integer, "verdict": "accept" | "revise", "issues": [{"severity": "major" | "minor", "part": string, "problem": string, "fix": string}], "noteTr": string, "revised": a blueprint or null}.`;
 
 export interface ProductFacts {
   name: string;
@@ -93,11 +101,11 @@ const facts = (p: ProductFacts) =>
     ...(p.notes ? [`Vendor's note: ${p.notes}`] : []),
   ].join('\n');
 
-export const blueprintTask = (product: ProductFacts): string => `Task: write the blueprint of this product.\n${facts(product)}`;
+export const blueprintTask = (product: ProductFacts): string => `Task: write the blueprint of this product. Answer with the blueprint object.\n${facts(product)}`;
 
 export const reviewTask = (product: ProductFacts, draft: unknown, build: unknown, revise: boolean): string =>
   [
-    'Task: review the model in the renders above against the photos.',
+    'Task: review the model in the renders above against the photos. Answer with the review object.',
     facts(product),
     `The blueprint it was built from:\n${JSON.stringify(draft)}`,
     `What the program reported while building it (parts it cut back, dropped or found doubtful, and how much of the box the model fills):\n${JSON.stringify(build)}`,
@@ -107,7 +115,7 @@ export const reviewTask = (product: ProductFacts, draft: unknown, build: unknown
 /** A blueprint that could not be built at all: there are no renders, only what the program said. */
 export const repairTask = (product: ProductFacts, draft: unknown, build: unknown): string =>
   [
-    'Task: the blueprint below could not be built, so there are no renders. Score it 0, name what is wrong and give the corrected blueprint in revised.',
+    'Task: the blueprint below could not be built, so there are no renders. Answer with a review object: score 0, what is wrong, and the corrected blueprint in revised.',
     facts(product),
     `The blueprint:\n${JSON.stringify(draft)}`,
     `What the program reported:\n${JSON.stringify(build)}`,
@@ -144,10 +152,25 @@ const review = (revised: Record<string, unknown>) => ({
   },
 });
 
-/** A review that may carry a corrected blueprint. */
-export const REVIEW_SCHEMA = review({ anyOf: [BLUEPRINT_DRAFT_SCHEMA, { type: 'null' }] });
-/** A review of a final model: nothing to revise. */
+/**
+ * The referee's answer as a structured output: a review with nothing to revise. The blueprint itself cannot be a
+ * structured output: the API refuses its schema, alone or inside a review ("the compiled grammar is too large"; any
+ * three of materials, boxes, cylinders and fronts together are already too much). So the author and the reviewer
+ * answer in plain JSON against the schema in the system prompt, and `blueprintFromDraft` checks what they wrote.
+ */
 export const SCORE_SCHEMA = review({ type: 'null' });
+
+/** The JSON object in a plain-text answer: code fences and stray words around it are dropped. Null when there is none. */
+export function jsonOf(answer: string): unknown {
+  const start = answer.indexOf('{');
+  const end = answer.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    return JSON.parse(answer.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
 
 export interface Review {
   score: number;

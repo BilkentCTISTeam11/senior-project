@@ -4,9 +4,8 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { BLUEPRINT_DRAFT_SCHEMA } from '@keyif/scene-engine/blueprint';
 import { isSpikeModel, spikeCostMicroUsd, spikeWorstCaseMicroUsd, type SpikeModel } from './pricing';
-import { blueprintTask, refereeTask, repairTask, reviewOf, reviewTask, REVIEW_SCHEMA, SCORE_SCHEMA, SYSTEM, type ProductFacts, type Review } from './prompts';
+import { blueprintTask, jsonOf, refereeTask, repairTask, reviewOf, reviewTask, SCORE_SCHEMA, SYSTEM, type ProductFacts, type Review } from './prompts';
 import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './spend';
 
 /**
@@ -14,7 +13,10 @@ import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, led
  * it → the same model reviews and revises it → a fixed referee scores it blind. See docs/tasks/capture/OC-01-photo-model-spike.md.
  *
  *   env -u CI RUN_AI_LIVE=1 RUN_CAPTURE_SPIKE=1 AI_LIVE_MAX_USD=3 CAPTURE_SPIKE_DIR=<dir outside the repo> \
- *     pnpm --filter @keyif/api test:ai-live -- test/live/capture
+ *     pnpm --filter @keyif/api exec vitest run --config vitest.ai-live.config.ts test/live/capture
+ *
+ * Give the path to vitest itself, as above. `pnpm ... test:ai-live -- test/live/capture` passes the `--` on; vitest
+ * then ignores the path and runs EVERY live suite of the repository, paid ones included.
  *
  * CAPTURE_SPIKE_DIR holds one folder per product (`spec.json`, `prepared/` from `photo-model prepare`, optionally a
  * `reference.glb` that faces +Z). Everything the spike writes goes to `<dir>/_spike/`.
@@ -141,7 +143,7 @@ const retryable = (error: unknown) =>
  * One call. Its worst case is checked against both limits before it is sent, and what it cost is booked after.
  * Returns the parsed answer, or null for a refusal, a cut-off answer or text that is not JSON: those are results.
  */
-async function ask(session: Session, role: string, round: number, model: SpikeModel, content: Content, schema: Record<string, unknown>, maxTokens: number, effort: Effort): Promise<{ json: unknown; entry: LedgerEntry }> {
+async function ask(session: Session, role: string, round: number, model: SpikeModel, content: Content, schema: Record<string, unknown> | null, maxTokens: number, effort: Effort): Promise<{ json: unknown; entry: LedgerEntry }> {
   const reserve = spikeWorstCaseMicroUsd(model, promptTokens(content), maxTokens);
   const refusal = spendRefusal({
     ledgerMicroUsd: ledgerMicroUsd(readLedger(LEDGER)),
@@ -161,7 +163,8 @@ async function ask(session: Session, role: string, round: number, model: SpikeMo
           max_tokens: maxTokens,
           system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
           messages: [{ role: 'user', content }],
-          output_config: { effort, format: { type: 'json_schema', schema } },
+          // A schema makes the answer a structured output; without one the answer is plain JSON (see SCORE_SCHEMA).
+          output_config: { effort, ...(schema ? { format: { type: 'json_schema' as const, schema } } : {}) },
         },
         { signal: session.signal },
       )
@@ -178,7 +181,9 @@ async function ask(session: Session, role: string, round: number, model: SpikeMo
     }
   } catch (error) {
     const failed = error instanceof Anthropic.APIError ? `${error.status ?? 'connection'}` : error instanceof Error ? error.name : 'error';
-    charge({ ...base, servedBy: null, stop: null, refusal: null, inputTokens: 0, outputTokens: 0, thinkingTokens: null, cacheWriteTokens: 0, cacheReadTokens: 0, costMicroUsd: reserve, ms: Date.now() - started, failed });
+    // A request the API refused outright (4xx) was not billed. Anything else may have been: book its worst case.
+    const refused = error instanceof Anthropic.APIError && typeof error.status === 'number' && error.status >= 400 && error.status < 500;
+    charge({ ...base, servedBy: null, stop: null, refusal: null, inputTokens: 0, outputTokens: 0, thinkingTokens: null, cacheWriteTokens: 0, cacheReadTokens: 0, costMicroUsd: refused ? 0 : reserve, ms: Date.now() - started, failed });
     throw error;
   }
   const usage = {
@@ -201,7 +206,7 @@ async function ask(session: Session, role: string, round: number, model: SpikeMo
   let json: unknown = null;
   if (answer.stop_reason === 'end_turn') {
     const texts = answer.content.filter((block): block is Anthropic.TextBlock => block.type === 'text');
-    try { json = JSON.parse(texts.map((block) => block.text).join('')); } catch { json = null; }
+    json = jsonOf(texts.map((block) => block.text).join(''));
   }
   return { json, entry };
 }
@@ -295,7 +300,7 @@ async function runCell(session: Session, model: SpikeModel): Promise<CellResult>
 
   // The first draft: null means the model refused or was cut off, which ends the cell as a result.
   const first = await remembered<{ draft: unknown; why: string | null }>(join(out, 'round-0', 'answer.json'), async () => {
-    const answer = await ask(session, 'blueprint', 0, model, [...prefix, text(blueprintTask(facts))], BLUEPRINT_DRAFT_SCHEMA, BUILD_TOKENS, EFFORT);
+    const answer = await ask(session, 'blueprint', 0, model, [...prefix, text(blueprintTask(facts))], null, BUILD_TOKENS, EFFORT);
     return { draft: answer.json, why: answer.json === null ? (answer.entry.refusal ? `refusal (${answer.entry.refusal})` : answer.entry.stop) : null };
   });
   if (first.draft === null) return finish(`blueprint: ${first.why}`);
@@ -325,11 +330,11 @@ async function runCell(session: Session, model: SpikeModel): Promise<CellResult>
     }
     const last = round === ROUNDS - 1;
     const report = { notes: build.notes, issues: build.issues, validation: build.validation, bounds: build.bounds };
-    // One schema for every review, so the rounds share a cache; the last round is told there is nothing to revise.
+    // Every review is asked the same way, so the rounds share a cache; the last round is told there is nothing to revise.
     const review = built || !last
       ? await remembered<Review | null>(join(roundDir, 'review.json'), async () => {
           const content = built ? [...prefix, ...renderBlocks(roundDir), text(reviewTask(facts, draft, report, !last))] : [...prefix, text(repairTask(facts, draft, report))];
-          const answer = await ask(session, built ? 'review' : 'repair', round, model, content, REVIEW_SCHEMA, BUILD_TOKENS, EFFORT);
+          const answer = await ask(session, built ? 'review' : 'repair', round, model, content, null, BUILD_TOKENS, EFFORT);
           return reviewOf(answer.json);
         })
       : null;

@@ -1,6 +1,6 @@
 # OC-01 — Spike: a 3D model from photos, video and dimensions (Claude + deterministic builder)
 
-Status: in-progress (rev 2 after the architect review, 2026-11-13; tooling implemented, no paid run yet).
+Status: in-progress (rev 3, 2026-11-13: tooling implemented and reviewed; pilot run on one product done).
 Umbrella: [OC-00-plan.md](OC-00-plan.md). Branch `feature/object-capture`.
 
 ## Goal
@@ -135,8 +135,14 @@ The judge reads these issues. The build is deterministic.
   `done.json` with `failure`; delete that file to try it again.
 - **One system prompt** (`prompts.ts`) for author, reviewer and referee; the photos come first behind a cache
   breakpoint, the task text last, so later calls on the same model read the cached photos.
-- SDK: `messages.stream(...).finalMessage()`, `output_config` (`effort`, JSON schema), `maxRetries: 0` with one
-  explicit retry on 429 / 5xx. No `temperature`, no forced tool, no prefill. A refusal or a cut-off answer is recorded
+- SDK: `messages.stream(...).finalMessage()`, `output_config.effort`, `maxRetries: 0` with one explicit retry on
+  429 / 5xx. A request the API refuses (4xx) is booked at zero: it is not billed.
+- **Answer format.** The blueprint cannot be a structured output: the API refuses its schema, alone or inside a
+  review, with "the compiled grammar is too large" (measured 2026-11-13: each of materials, boxes, cylinders and
+  fronts compiles alone, boxes + cylinders compile, any three together do not; shared `$defs`, dropping enums or
+  nullables do not help). So the author and the reviewer answer in plain JSON against the schema printed in the
+  system prompt, and `blueprintFromDraft` checks what they wrote. Only the referee's small score object is a
+  structured output. OC-04 must take this into account. No `temperature`, no forced tool, no prefill. A refusal or a cut-off answer is recorded
   as a result. Server-side refusal fallback is **not** enabled: Haiku 5.5 has none, and a silent switch of model would
   spoil a per-model comparison.
 - **Referee:** one fixed model scores, blind (photos and renders only), the first and the best round of every builder,
@@ -149,8 +155,12 @@ Run:
 ```
 env -u CI RUN_AI_LIVE=1 RUN_CAPTURE_SPIKE=1 AI_LIVE_MAX_USD=<cap for this run> \
   CAPTURE_SPIKE_DIR=<dir outside git> CAPTURE_SPIKE_RUN=<id> \
-  pnpm --filter @keyif/api test:ai-live -- test/live/capture
+  pnpm --filter @keyif/api exec vitest run --config vitest.ai-live.config.ts test/live/capture
 ```
+
+Give the path to vitest itself, as above. `pnpm ... test:ai-live -- test/live/capture` passes the `--` on, vitest
+then ignores the path and runs **every** live suite of the repository, paid ones included (this happened once in the
+pilot: about 0.03 USD of Haiku calls from the proposal and room-draft suites, recorded in the ledger).
 
 ## What the numbers mean (read before G1)
 

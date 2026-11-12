@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { isSpikeModel, spikeCostMicroUsd, spikeWorstCaseMicroUsd } from './pricing';
+import { jsonOf } from './prompts';
 import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, type LedgerEntry } from './spend';
 
 /**
@@ -80,5 +81,12 @@ describe('OC-01 spike spend rules (offline)', () => {
     expect(invocationMicroUsd(file)).toBe(1_234_567);
     writeFileSync(file, 'garbage');
     expect(invocationMicroUsd(file)).toBe(0);
+  });
+
+  it('finds the JSON object in a plain-text answer', () => {
+    expect(jsonOf('{"score": 80, "revised": null}')).toEqual({ score: 80, revised: null });
+    expect(jsonOf('Here it is:\n```json\n{"a": {"b": [1, 2]}}\n```\nDone.')).toEqual({ a: { b: [1, 2] } });
+    expect(jsonOf('no object here')).toBeNull();
+    expect(jsonOf('{"cut": [1, 2')).toBeNull();
   });
 });
