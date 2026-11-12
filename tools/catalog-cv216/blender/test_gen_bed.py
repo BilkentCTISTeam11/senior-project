@@ -22,10 +22,18 @@ SPEC = importlib.util.spec_from_file_location("gen_bed", HERE / "gen_bed.py")
 gen = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(gen)
 C = gen.C
-import test_gen_16g as T16  # noqa: E402  (helper only)
 
 PARAMS = HERE / "params-24b1.json"
-BLENDER = T16.find_blender()
+
+
+def find_blender():
+    for cand in (os.environ.get("BLENDER"), "/opt/homebrew/bin/blender", shutil.which("blender")):
+        if cand and os.path.exists(cand):
+            return cand
+    return None
+
+
+BLENDER = find_blender()
 SIZES = ["90x190", "100x200", "120x200", "140x190", "160x200", "180x200"]
 
 
@@ -38,7 +46,7 @@ def fake_measured(d, **over):
     m = {
         "min": [-d["outerW"] / 2, 0.0, d["zmin"]],
         "max": [d["outerW"] / 2, d["H"], d["zmax"]],
-        "mattress": {"w": d["w"], "l": d["l"], "topY": d["topY"], "x0": d["x0"], "x1": d["x1"], "z0": d["z0"], "z1": d["z1"]},
+        "mattress": {"h": d["mattressH"], "w": d["w"], "l": d["l"], "topY": d["topY"], "x0": d["x0"], "x1": d["x1"], "z0": d["z0"], "z1": d["z1"]},
         "triangles": 6000,
         "bytes": 3_000_000,
         "maxTriangles": 25000,
@@ -48,7 +56,37 @@ def fake_measured(d, **over):
     return m
 
 
+def image_size(blob):
+    import struct  # noqa: PLC0415
+
+    if blob[:8] == b"\x89PNG\r\n\x1a\n":
+        return struct.unpack(">II", blob[16:24])
+    i = 2
+    while i < len(blob):
+        marker = blob[i + 1]
+        (seglen,) = struct.unpack(">H", blob[i + 2 : i + 4])
+        if marker in (0xC0, 0xC1, 0xC2):
+            h, w = struct.unpack(">HH", blob[i + 5 : i + 9])
+            return w, h
+        i += 2 + seglen
+    raise ValueError("no SOF marker")
+
+
 class ParamsTest(unittest.TestCase):
+    def test_glass_rule_mirror_matches_gen_textile_and_the_web_source(self):
+        spec = importlib.util.spec_from_file_location("gen_textile_parity", HERE / "gen_textile.py")
+        tex = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tex)
+        self.assertEqual(gen.GLASS_WORDS, tex.GLASS_WORDS)
+        self.assertEqual(gen.FRAME_WORDS, tex.FRAME_WORDS)
+        src = (HERE.parents[2] / "apps" / "web" / "src" / "editor" / "three" / "glassMaterial.ts").read_text("utf-8")
+        import re  # noqa: PLC0415
+
+        web = set(re.findall(r"'([^']+)'", re.search(r"GLASS_WORDS = new Set\(\[(.*?)\]\)", src, re.S).group(1)))
+        self.assertEqual(web, set(gen.GLASS_WORDS))
+        for n in ("Glass", "GlassFrame", "KapiCam", "Pane2", "Ticking", "Piping", "Upholstery", "Wood", "WoodRail", "Metal", "Feet", "Cami"):
+            self.assertEqual(gen.looks_like_glass(n), tex.looks_like_glass(n), n)
+
     def test_module_does_not_import_bpy(self):
         self.assertNotIn("bpy", sys.modules)
 
@@ -94,6 +132,7 @@ class ParamsTest(unittest.TestCase):
         bad(lambda p: p["styles"]["baza-kapitone"].update(mattressH=0.3))
         bad(lambda p: p["styles"]["baza-kapitone"].update(headT=0.1))
         bad(lambda p: p["styles"]["baza-kapitone"].update(sideT=0.05))
+        bad(lambda p: p["styles"]["metal-karyola"].update(sideT=0.018))  # rails / posts would clip the mattress
         bad(lambda p: p["materials"].update(ticking="Glass"))
         bad(lambda p: p["materials"].update(piping="Ticking"))
         bad(lambda p: p["assets"].pop())
@@ -156,6 +195,14 @@ class DimensionsTest(unittest.TestCase):
         bad(mattress=dict(m["mattress"], topY=0.47))  # seat plane off
         bad(mattress=dict(m["mattress"], w=1.72, x0=-0.86, x1=0.86))  # mattress wider than the bed
         bad(mattress=dict(m["mattress"], x0=-0.7, x1=0.9))  # not centred
+        bad(mattress=dict(m["mattress"], h=0.2))  # visible height from the real mesh outside 22-25 cm
+        # bbox depth < L + 0.04 (nothing else violated: the headboard gets thinner-than-spec room by shrinking the foot side and the min z moves in)
+        short = fake_measured(d)
+        short["min"] = [short["min"][0], 0.0, short["min"][2] + 0.045 - 0.0]
+        short["mattress"] = dict(short["mattress"], z0=short["min"][2] + 0.06)
+        with self.assertRaises(gen.ContractError) as cm:
+            gen.check_contract(d, short)
+        self.assertIn("bbox depth", str(cm.exception))
 
     def test_axis_nodes_contain_quilt_cell_centres(self):
         pts, step = gen.axis_nodes(-0.8, 0.8, 0.12, 0.025)
@@ -235,14 +282,13 @@ class GenerationTest(unittest.TestCase):
             self.assertEqual(rec["paramsSha256"], C.sha256_bytes(PARAMS.read_bytes()))
             self.assertEqual(rec["scriptSha256"], gen.script_sha())
 
-    def test_nothing_on_top_of_the_mattress(self):
+    def test_nothing_on_top_of_the_mattress_in_all_48(self):
         # the highest geometry over the mattress footprint IS the mattress top: no bedding mesh above topY except the headboard (z < mattress.z0)
-        for aid in self.SUBSET:
-            rec = self.receipt(aid)
-            mt = rec["measured"]["mattress"]
-            doc, binary = C.parse_glb((Path(self.full) / aid / f"{aid}.glb").read_bytes())
-            import struct  # noqa: PLC0415
+        import struct  # noqa: PLC0415
 
+        for aid in sorted(os.listdir(self.full)):
+            mt = self.receipt(aid)["measured"]["mattress"]
+            doc, binary = C.parse_glb((Path(self.full) / aid / f"{aid}.glb").read_bytes())
             top_over = -1e9
             for mesh in doc["meshes"]:
                 for prim in mesh["primitives"]:
@@ -255,6 +301,38 @@ class GenerationTest(unittest.TestCase):
                         if mt["z0"] + 0.002 < z < mt["z1"] - 0.002 and abs(x) < mt["w"] / 2 - 0.002:
                             top_over = max(top_over, y)
             self.assertLessEqual(top_over, mt["topY"] + 0.0005, aid)
+
+    def test_real_texture_sizes_and_mesh_measured_facts(self):
+        seen_2048 = 0
+        for aid in sorted(os.listdir(self.full)):
+            rec = self.receipt(aid)
+            m = rec["measured"]
+            self.assertTrue(0.22 <= m["mattress"]["h"] <= 0.25, aid)  # visible height from the mesh (top - min y), not the param echo
+            self.assertAlmostEqual(m["mattressVisibleH"], m["mattress"]["h"], places=6)
+            for k in ("width", "height", "depth"):
+                self.assertAlmostEqual(m["intended"][k], m["outer"][k], delta=0.001, msg=aid)
+            doc, binary = C.parse_glb((Path(self.full) / aid / f"{aid}.glb").read_bytes())
+            self.assertGreaterEqual(len(doc["images"]), 3, aid)
+            for im in doc["images"]:
+                view = doc["bufferViews"][im["bufferView"]]
+                w, h = image_size(binary[view["byteOffset"] : view["byteOffset"] + view["byteLength"]])
+                if im["name"].endswith("_basecolor"):
+                    self.assertLessEqual(max(w, h), 2048, aid)
+                    seen_2048 += max(w, h) == 2048
+                else:
+                    self.assertTrue(im["name"].endswith(("_orm", "_normal")), im["name"])
+                    self.assertLessEqual(max(w, h), 1024, aid + im["name"])
+        self.assertGreater(seen_2048, 0)  # the mattress base colour really is a 2048 map
+
+    def test_existing_target_fails_fast_before_any_asset_is_generated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "yatak-metal-karyola-siyah-120x200"))
+            cmd = [BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_bed.py"), "--", "--params", str(PARAMS), "--out", tmp, "--allow-other-blender",
+                   "--no-render", "--only", "yatak-metal-karyola-siyah-100x200,yatak-metal-karyola-siyah-120x200"]
+            res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0"))
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("already exists", res.stdout + res.stderr)
+            self.assertEqual(sorted(os.listdir(tmp)), ["yatak-metal-karyola-siyah-120x200"])  # the first target was not generated
 
 
 @unittest.skipUnless(BLENDER, "no local Blender")

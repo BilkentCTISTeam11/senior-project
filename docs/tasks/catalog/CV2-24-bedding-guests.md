@@ -419,6 +419,7 @@ defaults sha unchanged).
 
 ### 4.6 Run, freeze, ship (B1 → B2 → B3; each live step is an owner go)
 1. Prototype → owner look approval.
+   - Generator outputs are staged in `.tmp-<assetId>` directories; the importer and `freeze` must ignore `.tmp-*` (a crashed run leaves one behind, it is incomplete).
 2. Full run on ai-server (pinned image, `--network none`) **twice**; refuse on any sha difference.
 3. Mac `freeze` → pins → commit.
 4. PR → merge → live: backup, rehearsal G-B1, R2, apply `--hidden`, canary G-A1, glance, `--after-canary`, ACTIVE.

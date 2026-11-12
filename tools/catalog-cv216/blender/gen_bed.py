@@ -25,6 +25,7 @@ Contract (CV2-24 rev 8 section 4 / 4.1), asserted per asset before the receipt i
 * H (outer height, the headboard top) = mattressTopY / 0.45 so the seat plane 0.45 x H is the mattress top (error <= 1 cm; here ~0.2 mm);
 * mattress W <= bbox width <= W + 0.06; bbox depth >= mattress L + 0.04;
 * footboard: bbox.zmax - mattress.z1 <= 0.01; headboard depth hb = mattress.z0 - bbox.zmin in [0.04, 0.08];
+* (params use the stricter bands: sideT >= 2 cm, headT 4.5-7.5 cm, so float noise never crosses the spec limits.)
 * the GLB bbox equals the intended dims within 1 mm (66-D reads geometricSize from the asset bounds); <= 25 000 triangles; file <= 6 MB.
 
 Geometry is built in DESIGN space (glTF axes) and mapped to Blender with (x, y, z) -> (x, -z, y), a proper rotation; the exporter's Y-up
@@ -46,7 +47,6 @@ SCRIPT_NAME = "gen_bed.py"
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import gen_common as C  # noqa: E402  (pure part works without bpy)
-from gen_textile import looks_like_glass  # noqa: E402  (pure; the web's glass-name rule, mirrored and tested there)
 
 SET_ID = "cv224-b1"
 BLENDER_VERSION = "4.2.3"
@@ -66,6 +66,24 @@ FOOT_MAX = 0.01
 DEPTH_SLACK = 0.04
 SEAT_TOL = 0.01
 DIM_TOL = 0.001
+
+
+# mirror of apps/web/src/editor/three/glassMaterial.ts (same lists as gen_textile.py; test_gen_bed.py checks parity with gen_textile and the web source)
+GLASS_WORDS = ("glass", "glazing", "glazed", "pane", "panes", "cam", "cami")
+FRAME_WORDS = ("frame", "frames", "framing", "border", "trim", "edge", "handle", "seal", "gasket", "cerceve", "\u00e7er\u00e7eve", "kasa", "kenar")
+
+
+def name_words(name):
+    s = re.sub(r"([a-z\u00e7\u011f\u0131\u00f6\u015f\u00fc\d])([A-Z\u00c7\u011e\u0130\u00d6\u015e\u00dc])", r"\1 \2", name)
+    s = re.sub(r"([A-Z\u00c7\u011e\u0130\u00d6\u015e\u00dc])([A-Z\u00c7\u011e\u0130\u00d6\u015e\u00dc][a-z\u00e7\u011f\u0131\u00f6\u015f\u00fc])", r"\1 \2", s)
+    parts = re.split(r"[^A-Za-z\u00c7\u011e\u0130\u00d6\u015e\u00dc\u00e7\u011f\u0131\u00f6\u015f\u00fc\d]+|(?<=[A-Za-z\u00c7\u011e\u0130\u00d6\u015e\u00dc\u00e7\u011f\u0131\u00f6\u015f\u00fc])(?=\d)|(?<=\d)(?=[A-Za-z\u00c7\u011e\u0130\u00d6\u015e\u00dc\u00e7\u011f\u0131\u00f6\u015f\u00fc])", s)
+    return [w.lower().replace("\u0131", "i") for w in parts if w]
+
+
+def looks_like_glass(name):
+    words = name_words(name)
+    idx = next((i for i, w in enumerate(words) if w in GLASS_WORDS or w.startswith("glass") or w.startswith("glaz")), -1)
+    return idx >= 0 and not any(w in FRAME_WORDS for w in words[idx + 1 :])
 
 
 class ParamsError(ValueError):
@@ -184,7 +202,7 @@ def validate_params(p):
         _keys(st, ["kind", "sideT", "headT", "topY", "mattressH", "colours"], f"styles.{name}")
         if st["kind"] not in KINDS:
             raise ParamsError(f"styles.{name}.kind must be one of {KINDS}")
-        _num(st["sideT"], f"styles.{name}.sideT", 0.015, 0.03)  # 2 x sideT <= 0.06 with margin
+        _num(st["sideT"], f"styles.{name}.sideT", 0.02, 0.03)  # >= 2 cm so metal rails / posts cannot clip the mattress; 2 x sideT <= 0.06 with margin
         _num(st["headT"], f"styles.{name}.headT", HEAD_ZONE_MIN + 0.005, HEAD_ZONE_MAX - 0.005)
         _num(st["topY"], f"styles.{name}.topY", TOP_Y_MIN, TOP_Y_MAX)
         _num(st["mattressH"], f"styles.{name}.mattressH", MATTRESS_H_MIN, MATTRESS_H_MAX)
@@ -280,7 +298,9 @@ def check_contract(d, measured):
     need(H_MIN <= outer[1] <= H_MAX, f"H {outer[1]} outside [{H_MIN}, {H_MAX}]")
     need(abs(mt["topY"] - SEAT_RATIO * outer[1]) <= SEAT_TOL, f"seat error {abs(mt['topY'] - SEAT_RATIO * outer[1]):.4f} > {SEAT_TOL}")
     need(TOP_Y_MIN <= mt["topY"] <= TOP_Y_MAX, f"mattress top {mt['topY']} outside [{TOP_Y_MIN}, {TOP_Y_MAX}]")
-    need(MATTRESS_H_MIN <= d["mattressH"] <= MATTRESS_H_MAX, "mattress visible height outside 22-25 cm")
+    vis = mt["h"] if "h" in mt else d["mattressH"]
+    need(MATTRESS_H_MIN - 1e-6 <= vis <= MATTRESS_H_MAX + 1e-6, f"mattress visible height {vis} outside 22-25 cm")
+    need(abs(vis - d["mattressH"]) <= 0.001, "mattress visible height differs from the intended one")
     need(mt["w"] <= outer[0] + 1e-9 and outer[0] <= mt["w"] + WIDTH_SLACK + 1e-9, f"bbox width {outer[0]} not in [W, W + {WIDTH_SLACK}] with W {mt['w']}")
     need(abs(mt["x0"] + mt["x1"]) <= 0.005, "mattress not centred in x")
     need(abs((mt["x1"] - mt["x0"]) - mt["w"]) <= 0.001 and abs((mt["z1"] - mt["z0"]) - mt["l"]) <= 0.001, "mattress extents differ from W / L")
@@ -609,7 +629,7 @@ def generate_asset(params, asset, directory, image_digest, params_sha, script_sh
         bpy.context.scene.collection.objects.link(a)
     mattress = build_bed(params, asset, d, (ov, rv), seed)
     ex = mesh_extents(mattress)  # before the merge: the quilted body alone
-    mattress_measured = {"w": round(ex[1] - ex[0], 4), "l": round(ex[5] - ex[4], 4), "topY": round(ex[3], 4), "x0": round(ex[0], 4), "x1": round(ex[1], 4),
+    mattress_measured = {"w": round(ex[1] - ex[0], 4), "l": round(ex[5] - ex[4], 4), "topY": round(ex[3], 4), "h": round(ex[3] - ex[2], 4), "x0": round(ex[0], 4), "x1": round(ex[1], 4),
                          "z0": round(ex[4], 4), "z1": round(ex[5], 4)}
     merged = C.merge_by_material()
     textures, bake_info, export_objs = {}, {}, []
@@ -696,7 +716,8 @@ def generate_asset(params, asset, directory, image_digest, params_sha, script_sh
             "headboardDepth": round(mattress_measured["z0"] - stats["min"][2], 4),
             "footboard": round(stats["max"][2] - mattress_measured["z1"], 4),
             "bboxMinusMattressW": round(size[0] - mattress_measured["w"], 4),
-            "mattressVisibleH": d["mattressH"],
+            "mattressVisibleH": mattress_measured["h"],
+            "intended": {"width": d["outerW"], "height": d["H"], "depth": d["D"]},
             "bake": bake_info,
         },
     }
@@ -730,11 +751,13 @@ def generate(params_path, out_dir, image_digest, allow_other_blender, only, samp
     os.makedirs(out_dir, exist_ok=True)
     import time  # noqa: PLC0415
 
-    for asset in assets:
-        t0 = time.time()
+    for asset in assets:  # fail fast: nothing is generated when any target already exists
         final = os.path.join(out_dir, asset["assetId"])
         if os.path.exists(final):
             raise SystemExit(f"gen_bed: {final} already exists (outputs are never overwritten)")
+    for asset in assets:
+        t0 = time.time()
+        final = os.path.join(out_dir, asset["assetId"])
         directory = os.path.join(out_dir, f".tmp-{asset['assetId']}")
         if os.path.isdir(directory):
             shutil.rmtree(directory)
