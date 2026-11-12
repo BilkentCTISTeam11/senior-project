@@ -71,3 +71,18 @@ home-domain val; all 60 homes are in train).
 1. Owner: which verticals and which sites first, and who arranges consent.
 2. Owner: add `vending_machine`, or leave it for Tier C.
 3. Whether era8 waits for the era7 home-domain result from the M9 salon test.
+
+## 7. Dataset licence review (2026-11-12, from official pages; not legal advice)
+
+| source | annotations | images | use for era8 |
+|---|---|---|---|
+| Open Images V7 | CC BY 4.0 | listed CC BY 2.0; Google makes no warranty per image; our manifest records the per-image licence | yes, keep the per-image record |
+| LVIS | CC BY 4.0 | COCO/Flickr per-image licences (IDs 1-3, 6 are NC or ND); only ID 4, 5, 7 eligible = 26% of images (M8-18a) | yes with the filter; COCO/LVIS legal item still open, keep the with/without switch |
+| COCO | CC BY 4.0 (secondhand) | same Flickr per-image licences | same as LVIS; official terms page could not be fetched, verify |
+| V3Det | CC BY 4.0 ("allow commercial use") | Flickr terms, URL lists only, **no per-image licence shipped** | blocked until per-image Flickr licences are fetched and filtered (Flickr API) |
+| Objects365 | CC BY 4.0 | "academic purpose only", no redistribution | **no** |
+| BigDetection | not verified (repo page not reachable) | inherits source datasets (includes Objects365) | **no** until checked |
+| Wikimedia Commons | per file | only CC0, CC BY, CC BY-SA, public domain (NC/ND not accepted) | yes, attribution and ShareAlike recorded per file |
+
+Rule: only per-image CC0 / CC BY / CC BY-SA / public domain; reject unknown, NC, ND. CC BY-SA on training images is
+an open question for the lawyer pack (it concerns the model, not only the images).
