@@ -30,9 +30,8 @@
   --color-copper-600: #a8672f;
   --color-copper-500: #c17d40;
   --color-copper-100: #f0ddc8;
-  --color-ai-bubble: #ba6c4a;
-  /* Owner choice (2026-11-13): white text on the copper bubble; dark ink read poorly in use. White is ~3.9:1 here, so the
-     bubble text is set slightly larger/medium weight (see Assistant.tsx) to stay readable. */
+  /* Renoda copper, darkened from #ba6c4a so white text passes WCAG AA (white on #a85f3f = 4.8:1). */
+  --color-ai-bubble: #a85f3f;
   --color-ai-bubble-ink: #ffffff;
 
   --color-success-600: #2f7a4f;
