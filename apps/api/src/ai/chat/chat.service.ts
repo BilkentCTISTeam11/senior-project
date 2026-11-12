@@ -103,7 +103,7 @@ export function mapFromHistory(content: unknown): StoreMap | undefined {
 
 const placementPayloadSchema = z.union([
   z.object({ kind: z.literal('place').optional(), designId: z.string().uuid(), products: z.array(cardSchema).min(1).max(6) }),
-  z.object({ kind: z.literal('rearrange'), designId: z.string().uuid(), products: z.tuple([]), note: z.string().max(200).optional() }),
+  z.object({ kind: z.literal('rearrange'), designId: z.string().uuid(), products: z.tuple([]), note: z.string().max(200).optional(), seatingIntent: z.enum(['auto', 'tv', 'conversation']).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional() }),
   z.object({ kind: z.literal('replace'), designId: z.string().uuid(), itemId: z.string().min(1).max(128), product: cardSchema, itemName: z.string().max(160).optional() }),
 ]);
 const designCardSchemas = {

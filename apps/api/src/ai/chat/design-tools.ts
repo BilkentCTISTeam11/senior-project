@@ -57,7 +57,7 @@ const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
   RETAIL: ['dolap', 'yemek-masasi', 'sandalye', 'ray-spot'],
 };
 /** Targeted-move guidance, appended to the rearrange description only with AI_SEATING_GROUPS (the flag-off definition is unchanged). */
-const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveItemIds = the itemId values of ONLY those items, resolved from get_my_design (use each item\'s name, category, atM position, rotDeg and nearestDoorM to tell identical items apart, and ask one short question if it is ambiguous), and put the user\'s instruction in note (max 200 characters, name the reference item, for example "next to the other armchair"). Only the listed items move; every other item stays exactly where it is. Never use moveItemIds for tidy or fix-layout requests of the whole room, and never list items the user did not name.';
+const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveItemIds = the itemId values of ONLY those items, resolved from get_my_design (use each item\'s name, category, atM position, rotDeg and nearestDoorM to tell identical items apart, and ask one short question if it is ambiguous), and ALWAYS put the user\'s instruction in note (required with moveItemIds, max 200 characters, name the reference item, for example "next to the other armchair"). Only the listed items move; every other item stays exactly where it is. Never use moveItemIds for tidy or fix-layout requests of the whole room, and never list items the user did not name.';
 const descriptionFor = (name: keyof typeof schemas) => (name === 'propose_rearrange' && seatingGroupsEnabled() ? descriptions[name] + TARGETED_MOVE_HINT : descriptions[name]);
 const text = (value: string, max = 160) => value.slice(0, max);
 const round = (n: number, digits = 1) => Math.round(n * 10 ** digits) / 10 ** digits;
@@ -146,6 +146,8 @@ export class ChatDesignTools {
         const { note, intent, moveItemIds } = rearrangeSeatingInput.parse(parsed.data);
         const seatingIntent = seatingGroupsEnabled() ? intent : undefined;
         // A named item must be an item of this design (the model resolved it from get_my_design); never silently dropped.
+        // The note is what the arrangement step reads ("next to the other armchair"); without it the targeted move has no instruction.
+        if (moveItemIds && !note) return { content: untrustedData({ error: 'NOTE_REQUIRED' }), is_error: true };
         if (moveItemIds && !moveItemIds.every((itemId) => design.scene.items.some((candidate) => candidate.id === itemId))) return { content: untrustedData({ error: 'ITEM_NOT_FOUND' }), is_error: true };
         const placement: Placement = { designId, kind: 'rearrange', products: [], ...(note ? { note } : {}), ...(seatingIntent ? { seatingIntent } : {}), ...(moveItemIds ? { moveItemIds } : {}) };
         return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };

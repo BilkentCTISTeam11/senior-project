@@ -146,10 +146,12 @@ describe('owner-scoped chat design tools', () => {
       expect(decode(ok.content)).toEqual({ kind: 'placement', pending: true, placement: ok.placement });
       // absent parameter: the card is exactly the whole-room rearrange as before
       expect((await on.tools.execute('propose_rearrange', { designId, note }, 'owner')).placement).toEqual({ kind: 'rearrange', designId, products: [], note });
-      const unknown = await on.tools.execute('propose_rearrange', { designId, moveItemIds: ['ghost'] }, 'owner');
+      const noNote = await on.tools.execute('propose_rearrange', { designId, moveItemIds: ['chair-a'] }, 'owner');
+      expect(noNote.is_error).toBe(true); expect(decode(noNote.content)).toEqual({ error: 'NOTE_REQUIRED' });
+      const unknown = await on.tools.execute('propose_rearrange', { designId, note, moveItemIds: ['ghost'] }, 'owner');
       expect(unknown.is_error).toBe(true); expect(decode(unknown.content)).toEqual({ error: 'ITEM_NOT_FOUND' });
       for (const bad of [[], ['chair-a', 'chair-a'], Array.from({ length: 9 }, (_, n) => `i${n}`), [''], 'chair-a']) {
-        expect((await on.tools.execute('propose_rearrange', { designId, moveItemIds: bad }, 'owner')).is_error).toBe(true);
+        expect((await on.tools.execute('propose_rearrange', { designId, note, moveItemIds: bad }, 'owner')).is_error).toBe(true);
       }
     } finally {
       if (before === undefined) delete process.env.AI_SEATING_GROUPS; else process.env.AI_SEATING_GROUPS = before;
