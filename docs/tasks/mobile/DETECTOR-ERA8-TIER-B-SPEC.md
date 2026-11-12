@@ -113,3 +113,22 @@ Broad terms such as "display case" and "mannequin" include museum and fashion ph
   redistribution. Using it needs a separate owner and lawyer decision; BigDetection stays out until verified.
 - V3Det needs its annotation file (size not yet known) plus Flickr per-image licence lookups; the download
   needs explicit owner approval (filename, source and size stated first).
+
+## 10. V3Det annotations (downloaded 2026-11-12 on ai-server, owner approved)
+
+Files in `~/renoda/data/public/meta/downloads/v3det/` (annotations only, no images): `v3det_2023_v1_train.json`
+(288,569,653 bytes, sha256 58137546b2e7d199d7d59184646badbf29f3227865d55120d29cc4ad7fbd1abd),
+`v3det_2023_v1_val.json` (62,645,953 bytes, sha256 86326c26df2fd39b0fadd0c9d6a7ff779583cc80d556ab64f1825b3f79a4522f),
+`category_name_13204_v3det_2023_v1.txt` (224,060 bytes, sha256 f85169608aa6315fd677ecdfd38970b2ca650b07eb4595e0e4fbe109b6d0f1f9).
+Source: HuggingFace `yhcao/V3Det_Backup`. Train 183,354 images / 1,357,377 boxes; val 29,821 / 220,429.
+
+Boxes (train+val) for Tier B related categories: mannequin 472; dumbbell 377 (+ dumbbell stand 42); treadmill 91;
+stationary bicycle 49 and exercise bike 32; flat bench 89 and gymnasium bench 40; coffee maker 81; massage chair 97;
+hospital bed 48; fire extinguisher 203 (Tier C); billboard 3132 and signboard 93 (Tier C); lcd projector 35 and home
+projector 29 (Tier C). No category found for counter, display case, locker, pallet racking, roller shutter,
+glass partition, banquette, high-bay light. Small numbers: V3Det adds about hundreds of boxes per class at most.
+
+**Licence blocker.** The annotations carry only a file name that embeds the Flickr photo id (`<farm>_<server>_<photoid>_<secret>_c.jpg`);
+no per-image licence. Looking up the licence needs the Flickr API (`flickr.photos.getInfo`), which needs a Flickr API
+key. The owner would have to register the key; it must never be pasted in chat or committed (key file under
+`~/.config/renoda/` on the GPU box like the fal key). Until then V3Det images are unusable for training.
