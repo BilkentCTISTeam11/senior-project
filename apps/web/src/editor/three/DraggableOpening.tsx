@@ -83,7 +83,7 @@ export function DraggableOpening({
       position={[0, 0, 0.06]}
       onPointerDown={(e: ThreeEvent<PointerEvent>) => {
         if (useEditorStore.getState().surfacePick) return;
-        if (useEditorStore.getState().readOnly || e.button !== 0) return;
+        if (useEditorStore.getState().readOnly || useEditorStore.getState().inspect || e.button !== 0) return;
         e.stopPropagation();
         // A second finger (a pinch) never grabs the draft.
         if (e.pointerType === 'touch' && isMultiTouchGesture()) return;
