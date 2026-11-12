@@ -1105,7 +1105,9 @@ export class ProposalPipeline {
     });
     // Arm B (flag on, generator off): the ghost fix alone.
     if (plan.record.outcome === 'GENERATOR_OFF') return { ...(await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true })), seating: plan.record };
-    if (!plan.committed) return { ...(await plain()), seating: plan.record };
+    // AI-29 step 3a: every other no-group outcome (NO_SEATING for a bedroom or office, a generator reason code, an error) keeps the ghost
+    // fix: the OLD poses of the moved items must not act as obstacles for their own new poses (arm B behaviour, not today's plain path).
+    if (!plan.committed) return { ...(await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true })), seating: plan.record };
     // ALREADY_GOOD: today's layout (the input, or what today's solver makes of it) that already scores within the margin of the best
     // generated group is kept. The result is exactly arm A's (flag-off) result; the generator then does not touch the room.
     const todayPre: typeof preSolveUnplaced = [];

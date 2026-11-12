@@ -50,4 +50,15 @@ describe('AI-29 step 2 FULL_ROOM seating groups', () => {
     expect((b as { seating?: { outcome: string } }).seating?.outcome).toBe('GENERATOR_OFF');
     expect(JSON.stringify(b.finalScene.items)).toBe(JSON.stringify(off.finalScene.items));
   });
+
+  it('step 3a: a rearrange that falls back with NO_SEATING keeps the ghost fix (arm B poses), flag off unchanged', async () => {
+    setArm('B');
+    const b = await runScene(scene('a-small-bedroom'));
+    setArm('C');
+    const c = await runScene(scene('a-small-bedroom'));
+    expect((c as { seating?: { fallbackReason?: string } }).seating?.fallbackReason).toBe('NO_SEATING');
+    expect(c.completed).toBe(true);
+    expect(c.measurements.passed).toBe(true);
+    expect(JSON.stringify(c.finalScene.items)).toBe(JSON.stringify(b.finalScene.items));
+  });
 });
