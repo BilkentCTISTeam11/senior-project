@@ -6015,12 +6015,16 @@
       "get_my_design": "Tasarımını inceliyor…",
       "check_fit": "Sığmasını kontrol ediyor…",
       "propose_placement": "Yerleşim kartını hazırlıyor…",
+      "propose_rearrange": "Yeniden düzenlemeyi hazırlıyor…",
+      "propose_replace": "Değişimi hazırlıyor…",
       "plan_budget": "Bütçeyi paylaştırıyor…",
       "delegate": "Ürünleri değerlendiriyor…",
       "draft_inquiry": "Mesaj taslağı hazırlıyor",
       "configure_modular": "Modüler yapılandırma hazırlıyor",
-      "visual_search": "Benzer stilde ürünler arıyor"
+      "visual_search": "Benzer stilde ürünler arıyor",
+      "unknown": "Tasarım işlemi"
     },
+    "toolFallback": "Tasarım işlemi",
     "toolStatus": {
       "started": "Çalışıyor",
       "done": "Tamamlandı",

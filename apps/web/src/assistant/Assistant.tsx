@@ -10,7 +10,6 @@ import {
   ImagePlus,
   Info,
   X,
-  Loader2,
   Lock,
   Plus,
   Scale,
@@ -29,6 +28,8 @@ import { DesignCards, parsePlacement, parseFit, parseBudget } from './DesignCard
 import { CommerceCards, parseInquiry, parseModular } from './CommerceCards';
 import { ChatText } from './ChatText';
 import { StoreMiniMap } from './StoreMiniMap';
+import { SkeletonBar, SkeletonLines } from './Skeleton';
+import { CHAT_TOOL_NAMES, toolLabel, toolStatusLabel } from './toolLabels';
 import {
   ChatApiError,
   chatFetch,
@@ -63,23 +64,7 @@ function upgradeDetails(data: unknown): UpgradeDetails {
   return parsed.success ? parsed.data : {};
 }
 const modes: ChatMode[] = ['auto', 'fast', 'balanced', 'strong'];
-const toolNames = [
-  'search_products',
-  'get_product',
-  'compare_products',
-  'vendor_locations',
-  'get_my_rooms',
-  'get_my_design',
-  'check_fit',
-  'propose_placement',
-  'propose_rearrange',
-  'propose_replace',
-  'plan_budget',
-  'delegate',
-  'draft_inquiry',
-  'configure_modular',
-  'visual_search',
-];
+const toolNames: readonly string[] = CHAT_TOOL_NAMES;
 interface ConversationPage {
   items: Conversation[];
   page: number;
@@ -768,13 +753,10 @@ function AssistantSession({
             {panel?.view === 'home' && <AssistantHomeContent renderHome={panel.home} onSendPrompt={(prompt) => { void send(undefined, prompt); }} onFocusComposer={focusComposer} disabled={busy || loading || readingPhoto || !allowed} />}
             <div hidden={panel?.view === 'home'} className={panel?.view === 'home' ? 'hidden' : 'contents'}>
             {loading && (
-              <p role="status" className="flex items-center gap-2 text-sm text-ink-700">
-                <Loader2
-                  aria-hidden
-                  className="size-4 text-emerald-600 motion-safe:animate-spin motion-reduce:animate-none"
-                />
-                {t('assistant.loading')}
-              </p>
+              <div role="status" className="space-y-2 text-sm text-ink-700">
+                <p>{t('assistant.loading')}</p>
+                <SkeletonLines />
+              </div>
             )}
             {!loading && !messages.length && (
               <div className="my-auto flex flex-col items-center text-center">
@@ -829,11 +811,7 @@ function AssistantSession({
                     )}
                   </p>
                   {row.text === '' && busy && index === messages.length - 1 ? (
-                    <div aria-hidden className="space-y-2 py-1">
-                      <div className="h-3 w-3/4 rounded-full bg-ink-100 motion-safe:animate-pulse" />
-                      <div className="h-3 w-full rounded-full bg-ink-100 motion-safe:animate-pulse" />
-                      <div className="h-3 w-1/2 rounded-full bg-ink-100 motion-safe:animate-pulse" />
-                    </div>
+                    <SkeletonLines />
                   ) : (
                     <div className="text-[15px] leading-relaxed text-ink-950">
                       <ChatText text={row.text} products={row.products} />
@@ -904,11 +882,7 @@ function AssistantSession({
               <div className="flex flex-wrap items-center gap-2">
                 {busy && !streaming && (
                   <p role="status" className="flex items-center gap-2 text-sm text-ink-700">
-                    <span className="flex gap-1" aria-hidden>
-                      <span className="size-1.5 rounded-full bg-emerald-500 [animation-delay:-0.3s] motion-safe:animate-bounce motion-reduce:animate-pulse" />
-                      <span className="size-1.5 rounded-full bg-emerald-500 [animation-delay:-0.15s] motion-safe:animate-bounce motion-reduce:animate-pulse" />
-                      <span className="size-1.5 rounded-full bg-emerald-500 motion-safe:animate-bounce motion-reduce:animate-pulse" />
-                    </span>
+                    <SkeletonBar className="h-3 w-12" />
                     {t('assistant.thinking')}
                   </p>
                 )}
@@ -925,20 +899,17 @@ function AssistantSession({
                     role="status"
                   >
                     {state === 'started' ? (
-                      <Loader2
-                        aria-hidden
-                        className="size-3.5 text-emerald-600 motion-safe:animate-spin motion-reduce:animate-none"
-                      />
+                      <SkeletonBar className="h-3 w-8" />
                     ) : state === 'done' ? (
                       <Check aria-hidden className="size-3.5 text-success-600" />
                     ) : (
                       <AlertCircle aria-hidden className="size-3.5 text-danger-600" />
                     )}
-                    {t(`assistant.tools.${name}`)}
+                    {toolLabel(t, name)}
                     {state === 'done' ? (
-                      <span className="sr-only"> · {t(`assistant.toolStatus.${state}`)}</span>
+                      <span className="sr-only"> · {toolStatusLabel(t, state)}</span>
                     ) : (
-                      <> · {t(`assistant.toolStatus.${state}`)}</>
+                      <> · {toolStatusLabel(t, state)}</>
                     )}
                   </p>
                 ))}

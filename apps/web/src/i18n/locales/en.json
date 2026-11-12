@@ -6021,12 +6021,16 @@
       "get_my_design": "Reading your design…",
       "check_fit": "Checking fit…",
       "propose_placement": "Preparing a placement card…",
+      "propose_rearrange": "Preparing a rearrangement…",
+      "propose_replace": "Preparing a replacement…",
       "plan_budget": "Splitting the budget…",
       "delegate": "Shortlisting products…",
       "draft_inquiry": "Preparing a message draft",
       "configure_modular": "Preparing a modular configuration",
-      "visual_search": "Finding style-based matches"
+      "visual_search": "Finding style-based matches",
+      "unknown": "Design step"
     },
+    "toolFallback": "Design step",
     "toolStatus": {
       "started": "Working",
       "done": "Done",
