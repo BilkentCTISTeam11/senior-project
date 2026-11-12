@@ -67,6 +67,17 @@ interface VariantSeed {
   available: boolean;
 }
 
+/**
+ * CV2-21 21a0: the curtain type of the three lal-ev demo curtains, written to `product_curtain_specs` for fresh databases. Kept here, not in
+ * `seed/catalog.json`: that file is pinned by the catalogue manifest (canonical leaves, variant labels, frozen revisions). On live the demo
+ * curtains stay untyped (name fallback) unless an admin edits them (spec 3.5).
+ */
+const DEMO_CURTAIN_TYPES: Readonly<Record<string, 'SHEER' | 'DRAPE' | 'BLACKOUT'>> = {
+  'tul-perde': 'SHEER',
+  'desenli-perde': 'DRAPE',
+  'blackout-perde': 'BLACKOUT',
+};
+
 interface ProductSeed {
   vendorSlug: string;
   categorySlug: string;
@@ -561,6 +572,15 @@ async function seedProducts(
       create: { slug: item.slug, ...data },
       update: data,
     });
+
+    // CV2-21 21a0: a fresh database gets the demo curtains typed; on live they stay untyped unless an admin edits them (spec 3.5).
+    const curtainType = DEMO_CURTAIN_TYPES[item.slug];
+    if (curtainType)
+      await prisma.productCurtainSpec.upsert({
+        where: { productId: product.id },
+        create: { productId: product.id, curtainType },
+        update: {}, // the seed only creates: it never overwrites a type an admin has set
+      });
 
     await prisma.productVariant.deleteMany({ where: { productId: product.id } });
     if (item.variants.length > 0) {

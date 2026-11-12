@@ -514,10 +514,42 @@ async function s3(name) {
       if (d2 !== d1) throw new Error('a no-op opening spec update bumped the content version');
       count += 2;
     }
+    count += await s3CurtainSpecs(client, refused, accepted);
     count += await s3ConfigTemplates(client, refused, accepted);
     count += await s3ModularSystems(client, refused, accepted);
   } finally { await client.end(); }
   record('S3 row-level contract', 'ok', `${count} cases`);
+}
+
+/**
+ * CV2-21 step 21a0 (spec 3.5, R6): `product_curtain_specs` of 20261110140000. A type outside the enum is refused; a SURFACE product's row
+ * is refused on insert and on a `product_id` update (shared `require_object_product_parent`); an insert and a changed-value update bump
+ * `content_version`, a same-value update does not; deleting the product cascades through the spec row without error.
+ */
+async function s3CurtainSpecs(client, refused, accepted) {
+  let count = 0;
+  const ver = async (id) => (await client.query('SELECT content_version AS v FROM products WHERE id = $1', [id])).rows[0].v;
+  await accepted('curtain product (OBJECT)', [PRODUCT('chain-curt', 'OBJECT'), PRODUCT('chain-curt2', 'OBJECT')]);
+  await refused('curtain type outside the enum', ["INSERT INTO product_curtain_specs (product_id, curtain_type) VALUES ('chain-curt', 'VELVET')"], 'invalid input value for enum');
+  await refused('curtain spec on a SURFACE', ["INSERT INTO product_curtain_specs (product_id, curtain_type) VALUES ('chain-surf', 'SHEER')"], 'product_curtain_spec_object_only');
+  const c0 = await ver('chain-curt');
+  await client.query("INSERT INTO product_curtain_specs (product_id, curtain_type) VALUES ('chain-curt', 'SHEER')");
+  const c1 = await ver('chain-curt');
+  if (c1 !== c0 + 1) throw new Error(`curtain spec insert bumped the content version by ${c1 - c0}, expected 1`);
+  await accepted('second curtain spec row', ["INSERT INTO product_curtain_specs (product_id, curtain_type) VALUES ('chain-curt2', 'DRAPE')"]);
+  await refused('curtain spec re-pointed to a SURFACE', ["UPDATE product_curtain_specs SET product_id = 'chain-surf' WHERE product_id = 'chain-curt'"], 'product_curtain_spec_object_only');
+  await client.query("UPDATE product_curtain_specs SET curtain_type = 'SHEER' WHERE product_id = 'chain-curt'");
+  const c2 = await ver('chain-curt');
+  if (c2 !== c1) throw new Error('a same-value curtain spec update bumped the content version');
+  await client.query("UPDATE product_curtain_specs SET curtain_type = 'BLACKOUT' WHERE product_id = 'chain-curt'");
+  const c3 = await ver('chain-curt');
+  if (c3 !== c1 + 1) throw new Error(`a changed curtain type bumped the content version by ${c3 - c1}, expected 1`);
+  await accepted('hard delete cascades the curtain spec', ["DELETE FROM products WHERE id = 'chain-curt'"]);
+  const left = (await client.query("SELECT count(*)::int AS n FROM product_curtain_specs WHERE product_id = 'chain-curt'")).rows[0].n;
+  if (left !== 0) throw new Error('the curtain spec row survived its product');
+  await accepted('cleanup curtain product 2', ["DELETE FROM products WHERE id = 'chain-curt2'"]);
+  count += 4; // the bump checks (insert, same-value, changed value) and the cascade count; refused/accepted count themselves
+  return count;
 }
 
 /**

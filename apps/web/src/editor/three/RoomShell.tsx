@@ -881,6 +881,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const ceilingColor = ceilingColorOf(scene, products);
   const ceilingKey = resolveCeilingKey(scene.ceiling?.key);
   const readOnly = useEditorStore((s) => s.readOnly);
+  // INS-00 3.5a: the shell takes no pick, hover or structure drag while inspecting (the walls and the room stay drawn).
+  const inspecting = useEditorStore((s) => s.inspect !== null);
   const sheet = useEditorStore((s) => s.sheet);
   const wallPick = useEditorStore((s) => s.wallPick);
   const hoveredWall = useEditorStore((s) => s.hoveredWall);
@@ -888,7 +890,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const finishWallPick = useEditorStore((s) => s.finishWallPick);
   // Task 58-C: the room shell takes hover and click selection in the editable 3D views only.
   const fadeBase = cameraMode === 'DOLLHOUSE' ? 0.85 : 1;
-  const interactive = !readOnly && cameraMode !== 'WALKTHROUGH' && cameraMode !== 'FLOOR_PLAN';
+  const interactive = !readOnly && !inspecting && cameraMode !== 'WALKTHROUGH' && cameraMode !== 'FLOOR_PLAN';
   const floorShell = shellHandlers({ kind: 'floor' });
   // Addendum D: the ceiling (its dropped areas and frame included) is one selectable surface, hit only while it is
   // actually shown (from below; faded out from above, a click falls through to what is behind it).
@@ -968,7 +970,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const canDragStructure = cameraMode !== 'WALKTHROUGH' && cameraMode !== 'FLOOR_PLAN';
   const structureDown = (id: string) => (e: ThreeEvent<PointerEvent>) => {
     // A shared, read-only view never moves anything.
-    if (readOnly || pickingStructure || !canDragStructure || e.button !== 0) return;
+    if (readOnly || inspecting || pickingStructure || !canDragStructure || e.button !== 0) return;
     if (e.intersections[0]?.eventObject !== e.eventObject) return;
     // Task 65 (B5): a second finger (a pinch) never starts a structure drag.
     if (e.pointerType === 'touch' && isMultiTouchGesture()) return;
@@ -1013,7 +1015,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     store.requestStructureMove(drag.id, store.structureDrafts);
   };
   const clickStructure = (id: string) => (e: ThreeEvent<MouseEvent>) => {
-    if (readOnly) return;
+    if (readOnly || inspecting) return;
     // Task 58-C (S5): outside a pick, a click selects the column or interior wall (and points an open
     // structures or wall sheet at it); a drag still moves it.
     if (!pickingStructure) {
@@ -1441,7 +1443,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                 event.stopPropagation();
                 if (useEditorStore.getState().hoveredWall === index) setHoveredWall(null);
               } : interactive ? () => wallShell().onPointerOut() : undefined}
-              onClick={readOnly ? undefined : wallPick ? (event) => {
+              onClick={readOnly || inspecting ? undefined : wallPick ? (event) => {
                 if (!takeClick(event)) return;
                 event.stopPropagation();
                 // Where along the wall the click landed: a door/window pick places the new opening there.

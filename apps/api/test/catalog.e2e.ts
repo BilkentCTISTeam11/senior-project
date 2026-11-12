@@ -121,6 +121,17 @@ describe('catalog: vendor listings and public discovery', () => {
     const byVendorName = await t.http().get(`/api/v1/products?q=Koltuk Evi ${stamp}`).expect(200);
     expect(byVendorName.body.total).toBeGreaterThanOrEqual(1);
 
+    // Search as you type: the last word matches as a prefix, also past the stem ("koltuk" stems to 'kol').
+    for (const typed of ['kırm', 'kirmizi kolt', 'Kırmızı Koltu', 'kirmizi k']) {
+      const partial = await t.http().get(`/api/v1/products?q=${encodeURIComponent(typed)}&category=${rootSlug}`).expect(200);
+      expect(partial.body.items.map((p: { name: string }) => p.name), typed).toContainEqual(expect.stringContaining('Kırmızı'));
+    }
+    // A word in quotes, a negated word and a finished query are not prefixes.
+    const quoted = await t.http().get(`/api/v1/products?q=${encodeURIComponent('"kolt"')}&category=${rootSlug}`).expect(200);
+    expect(quoted.body.total).toBe(0);
+    const lone = await t.http().get(`/api/v1/products?q=k&category=${rootSlug}`).expect(200);
+    expect(lone.body.total).toBe(0);
+
     const priced = await t.http().get(`/api/v1/products?category=${rootSlug}&priceMax=1000`).expect(200);
     expect(priced.body.total).toBe(0);
 

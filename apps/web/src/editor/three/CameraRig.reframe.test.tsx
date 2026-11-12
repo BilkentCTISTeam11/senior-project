@@ -40,7 +40,7 @@ const reframed = () => (mocks.controls as { enabled: boolean }).enabled === fals
 beforeEach(() => {
   mocks.camera = new PerspectiveCamera();
   mocks.controls = { target: new Vector3(), update: vi.fn(), enabled: true, enableDamping: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
-  useEditorStore.setState({ modularSheet: null, modularCameraPose: null, cameraRequest: null, roomId: 'r1', cameraMode: 'ORBIT' });
+  useEditorStore.setState({ modularSheet: null, pendingCameraPose: null, cameraRequest: null, roomId: 'r1', cameraMode: 'ORBIT' });
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
