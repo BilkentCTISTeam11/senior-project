@@ -53,6 +53,8 @@ export interface SeatingPlan {
  * Calibration (docs/tasks/ai/AI-29-step1-results.md): one value for every scene, not tuned per scene.
  */
 export const ALREADY_GOOD_MARGIN = 5;
+/** windowBlock cost from which a layout counts as blocking a window (more than 15% of the window width). */
+const WINDOW_BLOCK_SERIOUS = 3;
 
 export interface GateVerdict {
   good: boolean;
@@ -123,7 +125,10 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
         if (ev) evaluations.push({ label, valid: ev.valid, score: round(ev.score), diff: round(ev.score - best.score), costs: roundAll(ev.costs) });
       } catch { /* an unscorable layout is simply not "already good" */ }
     }
-    const good = evaluations.find((e) => e.valid && e.diff <= ALREADY_GOOD_MARGIN);
+    // A layout whose seats block a window is not "already good" while the generator found one that does not (AI-29 r2); if every
+    // candidate blocks the window the term only ranks, the gate decides by cost as before.
+    const bestBlocks = (best.costs.windowBlock ?? 0) >= WINDOW_BLOCK_SERIOUS;
+    const good = evaluations.find((e) => e.valid && e.diff <= ALREADY_GOOD_MARGIN && (bestBlocks || (e.costs.windowBlock ?? 0) < WINDOW_BLOCK_SERIOUS));
     return { good: !!good, label: good?.label ?? null, evaluations };
   };
   return {

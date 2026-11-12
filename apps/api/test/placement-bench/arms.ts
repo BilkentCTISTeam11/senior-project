@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { placedItemRotationY, validateScene, wallsOf } from '@keyif/scene-engine';
+import { convexPolygonsOverlap, footprintCorners, footprintOf, placedItemRotationY, validateScene, wallsOf } from '@keyif/scene-engine';
 import { captureSafe } from '../../src/ai/propose/proposal-trace';
 import type { SeatingRecord } from '../../src/ai/propose/seating-group';
 import { loadScenes, REPO, type BenchScene } from './scenes';
@@ -39,6 +39,28 @@ function wallOf(r: BenchResult, id: string, scene: 'inputScene' | 'finalScene'):
   return best;
 }
 
+const SEAT_SLUGS = new Set(['kanepe', 'moduler-kanepe', 'koltuk', 'berjer', 'puf', 'armut-koltuk']);
+/**
+ * AI-29 r2 metric: seating items taller than the sill (minus 10 cm) whose footprint overlaps a window span (+0.1 m each side) within
+ * 0.5 m of its wall. Any overlap counts (the generator cost is graded at 15% of the width); measured on the final scene.
+ */
+export function windowBlockedSeats(r: BenchResult): string[] {
+  const products = new Map(r.products), walls = wallsOf(r.room.floorPolygon), blocked = new Set<string>();
+  for (const o of r.room.openings.filter((x) => x.type === 'WINDOW')) {
+    const w = walls[o.wallIndex];
+    if (!w) continue;
+    const a = o.offset - 0.1, b = o.offset + o.width + 0.1;
+    const pt = (t: number, d: number): [number, number] => [w.start[0] + w.dir[0] * t + w.inwardNormal[0] * d, w.start[1] + w.dir[1] * t + w.inwardNormal[1] * d];
+    const strip = [pt(a, 0), pt(b, 0), pt(b, 0.5), pt(a, 0.5)];
+    for (const item of r.finalScene.items) {
+      const dims = products.get(item.productId);
+      if (!dims || !SEAT_SLUGS.has(dims.categorySlug ?? '') || dims.height <= o.sillHeight - 0.1) continue;
+      if (convexPolygonsOverlap(footprintCorners(footprintOf(item, dims, r.room.floorPolygon)), strip)) blocked.add(item.id);
+    }
+  }
+  return [...blocked].sort();
+}
+
 export function rowOf(r: BenchResult) {
   const products = new Map(r.products);
   const validation = validateScene(r.room, r.finalScene, products);
@@ -64,6 +86,7 @@ export function rowOf(r: BenchResult) {
     seatTv: mm.seatTv.map((p) => ({ seat: p.seatId, gapM: p.gapM === null ? null : Math.round(p.gapM * 100) / 100, angleDeg: p.angleDeg === null ? null : Math.round(p.angleDeg) })),
     coffeeGaps: mm.coffeeAccess.map((p) => Math.round(p.gapM * 100) / 100),
     productsAndCountsPreserved: r.flow === 'A' ? sameProducts : null,
+    windowBlockedSeats: windowBlockedSeats(r),
     unplaced: r.unplaced.length,
     seating: seating ? { outcome: seating.outcome, intent: seating.intent, fallbackReason: seating.fallbackReason ?? null, reasons: seating.reasons } : null,
     tvWallKept: tv ? wallOf(r, tv.id, 'inputScene') === wallOf(r, tv.id, 'finalScene') : null,
@@ -141,6 +164,7 @@ function markdown(runId: string, scenes: BenchScene[], arms: Awaited<ReturnType<
   const committed = cRows.filter((r) => r.seating?.outcome === 'COMMITTED');
   const already = cRows.filter((r) => r.seating?.outcome === 'ALREADY_GOOD');
   const comfortList = (rs: Row[], key: 'coffeeOutsideComfort' | 'noGoodFocalSeat') => rs.filter((r) => living(r) && r[key]).map((r) => r.id).join(', ') || 'none';
+  const blockedList = (rs: Row[]) => `${rs.reduce((n, r) => n + r.windowBlockedSeats.length, 0)} (${rs.filter((r) => r.windowBlockedSeats.length).map((r) => `${r.id}:${r.windowBlockedSeats.length}`).join(', ') || 'none'})`;
   const line = (r: Row) => `| ${r.id} | ${r.mandatoryPass ? 'PASS' : 'FAIL'}${r.failedMandatory.length ? ` (${r.failedMandatory.join(',')})` : ''} | ${r.blocks.join(',') || '-'} / ${r.warnings.join(',') || '-'} | ${r.seating ? `${r.seating.outcome}${reasonOf(r) ? ` ${reasonOf(r)}` : ''}${r.seating.reasons.length > 1 ? ` [${r.seating.reasons.join(',')}]` : ''}` : '-'} | ${yes(r.tvWallKept)} | ${r.itemsMoved}/${r.items} | ${f(r.placedRatio)} | ${f(r.pathM, 1)} | ${r.coffeeGaps.join(', ') || '-'} | ${r.seatTv.map((p) => `${p.seat}:${f(p.gapM)}m/${p.angleDeg ?? 'n/a'}°`).join(' ') || '-'} | ${r.coffeeOutsideComfort ? 'x' : ''}${r.noGoodFocalSeat ? 'F' : ''} |`;
   const header = '| Scene | Mandatory | Validator BLOCK / WARNING | Seating decision (fallback reason) | TV wall kept | Items moved | Placed | Path m | Coffee gaps m | Seat TV gap/angle | Flags (x coffee, F focal) |\n|---|---|---|---|---|---|---:|---:|---|---|---|\n';
   const summary = (name: string, rs: Row[]) => `| ${name} | ${rs.filter((r) => r.mandatoryPass).length}/${rs.length} | ${rs.reduce((s, r) => s + r.newBlocks, 0)} | ${rs.filter((r) => living(r) && r.coffeeOutsideComfort).length} | ${rs.filter((r) => living(r) && r.noGoodFocalSeat).length} | ${rs.filter((r) => r.productsAndCountsPreserved === false).length} |`;
@@ -189,6 +213,7 @@ Living scenes: ${A.filter(living).length} (A-flow ${A.filter(eligible).length}, 
 
 - coffeeOutsideComfort, living scenes: A: ${comfortList(A, 'coffeeOutsideComfort')} | B: ${comfortList(B, 'coffeeOutsideComfort')} | C: ${comfortList(C, 'coffeeOutsideComfort')}
 - noGoodFocalSeat, living scenes: A: ${comfortList(A, 'noGoodFocalSeat')} | B: ${comfortList(B, 'noGoodFocalSeat')} | C: ${comfortList(C, 'noGoodFocalSeat')}
+- windowBlockedSeats (seats overlapping a window span +0.1 m within 0.5 m of its wall, all scenes): A: ${blockedList(A)} | B: ${blockedList(B)} | C: ${blockedList(C)}
 
 ## Fallback rate (arm C, generator decision)
 

@@ -203,6 +203,32 @@ describe('AI-27b deterministic seating archetypes', () => {
     expect(JSON.stringify([...input.products])).toBe(before);
   });
 
+  it('window front: a seat blocking the window costs a clear defect, a clear window and a below-sill item cost nothing (evaluateSeatingLayout sees it too)', () => {
+    // fixture window: east wall (x = 4.8), z 1.7..3.7, sill 0.9 m. Base = the owner variant (wing chair 0.7 m off the wall, z 2.8).
+    const input = inputOf();
+    const poses: Record<string, [number, number, number]> = {
+      loveseat: [2.4, 5.12, Math.PI], coffee: [2.4, 2.8, Math.PI / 2], wing: [3.61, 2.8, -Math.PI / 2],
+      tvstand: [2.4, 0.21, 0], tv: [2.4, 0.21, 0], sofa: [0.48, 2.8, Math.PI / 2], rug: [2.4, 2.8, 0],
+    };
+    const base = input.scene.items.map((i) => ({ ...i, origin: 'AI' as const, position: { ...i.position, x: poses[i.id]![0], z: poses[i.id]![1] }, rotationY: poses[i.id]![2] }));
+    const move = (x: number, z: number) => base.map((i) => (i.id === 'wing' ? { ...i, position: { ...i.position, x, z } } : i));
+    // wing chair (1.06 m high, 0.98 m deep) at 0.7 m off the wall: its back ends 0.2 m from the wall, but the 0.5 m strip is open -> clear
+    const clear = evaluateSeatingLayout(input, base, {}, [])!;
+    expect(clear.costs.windowBlock).toBe(0);
+    const blocked = evaluateSeatingLayout(input, move(4.2, 2.8), {}, []);
+    expect(blocked!.costs.windowBlock).toBeGreaterThanOrEqual(3);
+    // clipping the window edge by < 15% of its width: small cost, not a serious defect
+    const edge = evaluateSeatingLayout(input, move(4.2, 4.0), {}, []);
+    expect(edge!.costs.windowBlock).toBeGreaterThan(0);
+    expect(edge!.costs.windowBlock).toBeLessThan(3);
+    // the same chair below the sill (0.5 m high): no cost
+    const low = inputOf();
+    low.products = new Map([...low.products, ['wing', { ...low.products.get('wing')!, height: 0.5 }]]);
+    expect(evaluateSeatingLayout(low, move(4.2, 2.8), {}, [])!.costs.windowBlock).toBe(0);
+    // generated candidates carry the per-term value
+    expect(seatingArchetypes(input).every((c) => typeof c.costs.windowBlock === 'number')).toBe(true);
+  });
+
   it('never returns an empty result silently: every failure carries reason codes', () => {
     const input = inputOf();
     const reasons = (i: LayoutInput, options = {}) => seatingArchetypesWithReasons(i, options);

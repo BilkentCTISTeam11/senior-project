@@ -368,3 +368,20 @@ Direction check (arm C):
 - a-owner: layouts differ; tv main-seat angle 57 (tv) vs 60 (conv) -> tv-intent better: true; mean seat-pair angle 37 (tv) vs 35 (conv) -> conversation better: true
 - a-wide: IDENTICAL layouts; tv main-seat angle 39 (tv) vs 39 (conv) -> tv-intent better: false; mean seat-pair angle 35 (tv) vs 35 (conv) -> conversation better: false
 - a-narrow: IDENTICAL layouts; tv main-seat angle 11 (tv) vs 11 (conv) -> tv-intent better: false; mean seat-pair angle 52 (tv) vs 52 (conv) -> conversation better: false
+
+## r6 (run `ai29-step1c-r6`): window-front cost term
+
+Same change as step 2 r2 (see `AI-29-step2-results.md`, section r2): soft `windowBlock` cost in the generator and in `evaluateSeatingLayout`, gate rule for seats blocking a window, metric `windowBlockedSeats`. HEAD for r6 also contains the step 2 wiring, so the B-flow (FULL_ROOM) rows differ from r5 because of step 2, not because of this term.
+
+| Arm / run | Mandatory | BLOCKs | coffeeOutsideComfort (living) | noGoodFocalSeat (living) | windowBlockedSeats |
+|---|---:|---:|---:|---|---|
+| C r5 | 22/25 | 0 | 7 | 0 | 4 (a-owner, a-narrow, a-capture-1, b-wide; measured afterwards) |
+| A r6 (flag off) | 22/25 | 0 | 6 | 6 | 1 (b-wide) |
+| B r6 | 23/25 | 0 | 6 | 6 | 1 (b-wide) |
+| C r6 | 22/25 | 0 | 6 | 2 (a-narrow, b-narrow) | 0 |
+
+- Flag off is byte-identical to the stored F0 baseline (25/25 compared).
+- A-flow scenes that changed vs r5 (arm C): a-owner (blocked seat 1 -> 0), a-capture-1 (blocked seat 1 -> 0) and a-narrow. All other A-flow scenes have identical poses, including the owner-rated direct-use a-small-bedroom, a-irregular, a-inward-door, a-outward-door.
+- **a-narrow regressed**: r5 COMMITTED (coffee gaps 0.35 / 0.35, seat-to-TV 2.55 m / 11 deg, one seat blocked 1) is now FALLBACK `REST_SOLVE_BASELINE_BLOCKED`: the new top candidate (windowBlock 0.32, i.e. it clips the window edge) cannot be completed by the rest-solve, and the pipeline falls back to today's path (seat-to-TV 4.70 m, `noGoodFocalSeat`). The pipeline only tries the best candidate; trying the next candidate on a blocked rest-solve would likely fix it but is not part of this change. A-flow fallback rate is now 1/9 = 11%.
+- The B-flow scenes that differ from r5 (b-owner, b-narrow, b-wide, b-partly-furnished) are the step 2 results; the b-wide blocked seat of r5 is gone because step 2 handles it.
+- Rating sheet: `out/placement-bench/ai29-step1c-r6/index.html`.

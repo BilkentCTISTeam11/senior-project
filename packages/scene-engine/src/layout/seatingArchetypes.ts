@@ -36,6 +36,8 @@ import type { LayoutInput } from './types';
  *   formation   which seat faces the focal wall (smaller sofa at the far end); archetype and hint nudges
  *   doorBack    a seat back toward the entrance door within 1.5 m, or an enlarged door swing touched
  *   window      items in the window opening zone, rulebook 2.3 (soft; the validator owns the hard rules)
+ *   windowBlock window front (+0.1 m margin, 0.5 m deep) covered by items taller than the sill - 10 cm: <= 15% up to 1 point, beyond 3-6 points
+ *   windowBlock window front (+0.1 m margin, 0.5 m deep) covered by items taller than the sill - 10 cm: <= 15% up to 1 point, beyond 3-6 points
  *   path        (0.9 - walkway width) * 10 from the real walkway raster; 0.6 m is the hard minimum
  * Keeping the TV wall is LEXICOGRAPHIC, not a cost: candidates on the TV's current wall (it may slide along it) are generated and ranked
  * first; other walls are only tried when none is feasible there, and are then marked `moved` with reason TV_WALL_MOVED.
@@ -719,7 +721,37 @@ function worldCosts(ctx: Ctx, items: PlacedItem[]): Record<string, number> {
       } else if (dims.height >= 1.4 && convexPolygonsOverlap(shape, light)) window += 3;
     }
   }
-  return { doorBack, window };
+  return { doorBack, window, windowBlock: windowBlockCost(ctx, items) };
+}
+
+/** Window-front share a seat/table may cover before it is a clear defect (AI-29 step 2 r2, owner feedback on b-narrow). */
+export const WINDOW_BLOCK_FREE_SHARE = 0.15;
+const WINDOW_BLOCK_DEPTH_M = 0.5, WINDOW_BLOCK_MARGIN_M = 0.1, WINDOW_BLOCK_CELLS = 24;
+
+/**
+ * Window front kept open: share of each window's width (+0.1 m margin each side, 0.5 m deep from the wall) that the moving items
+ * cover. Items lower than the sill (minus 10 cm) are fine. Zero when clear; up to 1 point while the covered share stays within 15%;
+ * 3 points plus up to 3 more (share 15% -> 100%) beyond that. Soft: a room where every candidate blocks only ranks them.
+ */
+function windowBlockCost(ctx: Ctx, items: PlacedItem[]): number {
+  let total = 0;
+  for (const opening of ctx.input.room.openings.filter((o) => o.type === 'WINDOW')) {
+    const wall = ctx.walls[opening.wallIndex];
+    if (!wall) continue;
+    const blockers = items.filter((i) => ctx.isSolid(i) && (ctx.input.products.get(i.productId)?.height ?? 0) > opening.sillHeight - 0.1);
+    if (!blockers.length) continue;
+    const shapes = blockers.map((i) => ctx.shapeOf(i));
+    const span = opening.width + 2 * WINDOW_BLOCK_MARGIN_M, cell = span / WINDOW_BLOCK_CELLS;
+    let covered = 0;
+    for (let k = 0; k < WINDOW_BLOCK_CELLS; k++) {
+      const point = at(wall, opening.offset - WINDOW_BLOCK_MARGIN_M + (k + 0.5) * cell, WINDOW_BLOCK_DEPTH_M / 2);
+      const box = footprintCorners({ cx: point[0], cz: point[1], width: cell, depth: WINDOW_BLOCK_DEPTH_M, rotationY: angleOf(wall.inwardNormal) });
+      if (shapes.some((shape) => convexPolygonsOverlap(shape, box))) covered++;
+    }
+    const share = Math.min(1, covered * cell / opening.width);
+    total += share <= 0 ? 0 : share <= WINDOW_BLOCK_FREE_SHARE ? share / WINDOW_BLOCK_FREE_SHARE : 3 + 3 * (share - WINDOW_BLOCK_FREE_SHARE) / (1 - WINDOW_BLOCK_FREE_SHARE);
+  }
+  return total;
 }
 
 /** Side tables: 5 cm from a seat arm; try both arms. `null` when one cannot be placed. */

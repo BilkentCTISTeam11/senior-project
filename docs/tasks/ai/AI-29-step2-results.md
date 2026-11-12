@@ -107,3 +107,19 @@ Metadata:
 - b-balcony (small-fix today): ALREADY_GOOD, identical to arm A. TV unit on the south wall next to the balcony door, rug larger than the group and overlapping the sofa body (the same rug issue that made it small-fix). Not improved.
 - b-narrow (direct-use today) CHANGED and is the one regression risk: the A layout (sofa and armchair, coffee gap 0.1 m to the armchair) is not evaluable by the gate (hard gate: a seat closer than 0.3 m to the table), so the generator replaced it. The new layout is tidy (coffee gaps 0.42 / 0.39) but the sofa is only 1.39 m from the TV edge in the 2.8 m wide room and the upper half of the room stays empty; `noGoodFocalSeat` now fires (was `coffeeOutsideComfort` in A). Owner should look at this scene first.
 - Honest count: of the 3 unusable scenes (b-owner, b-wide, b-partly-furnished) I would expect the owner to rate 2 to 3 as direct-use, with b-wide and b-owner the doubtful ones. That is an expectation from pictures, not a rating.
+
+## r2 (run `ai29-step2-r2`): window-front cost term
+
+Trigger: owner feedback on b-narrow (from-scratch result of r1): a seat partly blocks the window; sliding it a little so the window front is open would make it direct-use. Cause: the generator had no cost for seating bodies covering a window.
+
+Change (generator only, flag-off untouched): new soft cost term `windowBlock` in `seatingArchetypes.ts` (`worldCosts`, so it is in every candidate's `costs`/trace and in `evaluateSeatingLayout`). For each window: items taller than sill - 0.1 m that overlap the window span (+0.1 m each side) within 0.5 m of the wall count; covered share of the window width s; cost 0 if s = 0, up to 1 point while s <= 15%, else 3 + 3 * (s - 0.15) / 0.85 (3 to 6 points). Low items under the sill are free. Soft only: a room where every candidate blocks the window just ranks them. ALREADY_GOOD gate (`seating-group.ts`): the existing layout is scored with the same term, and a layout with `windowBlock >= 3` is not "already good" while the best candidate has less (if every candidate blocks, the gate decides by cost as before). Bench metric `windowBlockedSeats` (any seat taller than sill - 0.1 m overlapping the window span +0.1 m within 0.5 m of the wall, on the final scene) added to `arms.ts` rows and both result docs.
+
+| Arm | Mandatory | BLOCKs | coffeeOutsideComfort | noGoodFocalSeat | windowBlockedSeats |
+|---|---:|---:|---:|---:|---|
+| A (flag off) r2 | 11/12 | 0 | 3 | 0 | 1 (b-wide) |
+| C r1 (measured afterwards with the new metric) | 11/12 | 0 | 2 | 1 | 1 (b-narrow) |
+| C r2 | 11/12 | 0 | 2 | 1 | 0 |
+
+- Flag off is byte-identical to the stored F0 baseline (12/12 compared, no differences). Arm C is deterministic. Seating outcomes are the same as r1 in all 12 scenes.
+- Changed vs r1 (arm C): only b-narrow. All other 11 scenes have identical item poses, including the other 5 owner-rated direct-use scenes. b-wide (the only scene where today's flag-off path blocks a window) has no blocked seat in C in both r1 and r2.
+- b-narrow (screenshot of `out/placement-bench/ai29-step2-r2/index.html`, compared with r1): the group is mirrored. r1 had the sofa on the window (east) wall in front of the window; r2 has the sofa on the west wall facing east, the TV unit (low, under the sill) on the window wall, berjer south. Nothing taller than the sill stands in front of the window. Coffee gaps 0.42 / 0.39 and sofa-to-TV 1.39 m are unchanged, so `noGoodFocalSeat` still fires (1.39 m is below 1.5 m) and the upper half of the room is still empty. Caveats: the TV unit now clips the lower window edge and the TV wall is a window wall (existing `focalWall` glare cost, 1.5 points, was accepted by the ranking). Whether the owner now rates it direct-use is not known; this is a picture-based expectation, not a rating.

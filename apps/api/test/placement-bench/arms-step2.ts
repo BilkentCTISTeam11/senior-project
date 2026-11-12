@@ -43,6 +43,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
   const changed = (id: string) => !sameItems(out.A[idx(id)]!, out.C[idx(id)]!);
   const flagList = (rs: Row[], key: 'coffeeOutsideComfort' | 'noGoodFocalSeat') => rs.filter((r) => living(r) && r[key]).map((r) => r.id).join(', ') || 'none';
   const count = (rs: Row[], key: 'coffeeOutsideComfort' | 'noGoodFocalSeat') => rs.filter((r) => living(r) && r[key]).length;
+  const blockedList = (rs: Row[]) => `${rs.reduce((n, r) => n + r.windowBlockedSeats.length, 0)} (${rs.filter((r) => r.windowBlockedSeats.length).map((r) => `${r.id}:${r.windowBlockedSeats.length}`).join(', ') || 'none'})`;
   const eligible = C.filter(living);
   const fallbacks = eligible.filter((r) => r.seating?.outcome === 'FALLBACK');
   const committed = eligible.filter((r) => r.seating?.outcome === 'COMMITTED');
@@ -69,6 +70,7 @@ ${summary('C', C, out.C)}
 
 - coffeeOutsideComfort, living scenes: A: ${flagList(A, 'coffeeOutsideComfort')} | C: ${flagList(C, 'coffeeOutsideComfort')}
 - noGoodFocalSeat, living scenes: A: ${flagList(A, 'noGoodFocalSeat')} | C: ${flagList(C, 'noGoodFocalSeat')}
+- windowBlockedSeats (seats overlapping a window span +0.1 m within 0.5 m of its wall, all scenes): A: ${blockedList(A)} | C: ${blockedList(C)}
 
 ## Fallback rate (arm C)
 
