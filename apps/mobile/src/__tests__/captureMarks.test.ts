@@ -4,6 +4,7 @@ import { normalizeCapture } from '../capture/normalizeCapture';
 import { deriveRoomStructure } from '../capture/structures';
 import { markSize } from '../capture/markDefaults';
 import { captureTransform, sampleScanV2 } from '../capture/sample';
+import { spreadWindows } from '../test-utils/spreadWindows';
 import type { CaptureMark } from '../capture/types';
 const mark = (key: string, anchor: CaptureMark['anchor'], position: CaptureMark['position']): CaptureMark => ({ key, anchor,
   surface: anchor.toLowerCase() as CaptureMark['surface'], position, method: 'capturedRoom', reseated: true });
@@ -50,7 +51,7 @@ it('converts an existing door/opening span without duplication and prioritizes m
   expect(original.input.openings[0]!.type).toBe('DOOR');
   raw.openings = [{ ...raw.doors[0]!, identifier: 'passage' }]; raw.doors = [];
   expect(normalizeCapture(raw).input.openings.filter((o) => o.type === 'DOOR')).toHaveLength(1);
-  raw.openings = []; raw.windows = Array.from({ length: 25 }, (_, i) => ({ ...raw.windows[0]!, identifier: `window-${i}` }));
+  raw.openings = []; raw.windows = spreadWindows(raw.windows[0]!, Array.from({ length: 25 }, () => 0.4));
   const capped = normalizeCapture(raw);
   expect(capped.input.openings).toHaveLength(20);
   expect(capped.input.openings[0]!.type).toBe('DOOR');

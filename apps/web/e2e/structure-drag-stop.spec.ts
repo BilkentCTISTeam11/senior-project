@@ -241,6 +241,12 @@ test('columns and interior walls stop a dragged chair, which slides along them a
 
   const start = await chairState(page);
   expect(start).toMatchObject({ x: 2.5, z: 1, collisions: 0 });
+  // Task 65: on touch a finger on an unselected item orbits the camera; a tap selects it first, then it drags.
+  if (touch) {
+    await pointer.down(await screenOf(page, start.x, GRAB_Y, start.z));
+    await pointer.up();
+    await expect.poll(() => inPage<string | null>(page, 'return store.getState().selectedId;')).toBe('chair');
+  }
   await startRecording(page);
 
   // 2. Toward and slightly past the wall (the chair's far edge would be inside the wall until z > 2.30).

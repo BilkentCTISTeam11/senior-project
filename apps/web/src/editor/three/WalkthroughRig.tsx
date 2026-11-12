@@ -7,7 +7,6 @@ import { useEditorStore } from '../editor.store';
 import {
   clampMoveToPolygon,
   floorElevationAt,
-  structureCorners,
   WALK_MARGIN,
   walkthroughSpawn,
 } from '@keyif/scene-engine';
@@ -21,6 +20,7 @@ import {
   setWalkKey,
   type WalkDir,
   walkKeys,
+  walkObstacles,
   yawDelta,
 } from './walkInput';
 import { WALK_LOCK_SELECTOR, walkExitsOnKey, walkLock } from './walkLock';
@@ -97,7 +97,8 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
   /** Heading at the end of the previous frame: what changed since is the mouse or a finger turning. */
   const lastYaw = useRef(0);
   // Columns and interior walls are solid to the walker, like the room's walls (task 40).
-  const obstacles = useMemo(() => (room.structures ?? []).map((s) => structureCorners(s)), [room]);
+  // P3-2g-i: a hanging wall stays above head height (headroom >= 1.8 m), so the walker passes under it.
+  const obstacles = useMemo(() => walkObstacles(room.structures), [room]);
   const lookHold = useRef<{ dir: -1 | 1; until: number } | null>(null);
   const { gl } = useThree();
 

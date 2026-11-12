@@ -113,6 +113,9 @@
   },
   "placement": {
     "choose": "{{name}} için bir oda seç",
+    "chooseComposition": "{{name}} ({{count}} modül) için bir oda seç",
+    "systemSofa": "{{system}} kanepe",
+    "sofa": "Modüler kanepe",
     "product": "bu ürün",
     "here": "Buraya yerleştir",
     "viewPlans": "Planları gör",
@@ -238,7 +241,7 @@
     "settingsMeta": "hesap, dil",
     "privacy": "Gizlilik ve izinler",
     "notifications": "Bildirimler",
-    "roomsUsed": "{{used}} / {{limit}} oda kullanıldı",
+    "roomsUsed": "{{used}} / {{limit}} ev ya da tek oda kullanıldı",
     "verifyPending": "E-posta adresin henüz doğrulanmadı. Gelen kutundaki bağlantıya tıkla.",
     "planShort": "Plan",
     "privacyShort": "Gizlilik",
@@ -259,7 +262,7 @@
     "switched": "Planın güncellendi.",
     "capabilityNote": "Oda tarama yalnızca LiDAR'lı iOS cihazlarda kullanılabilir; bu ekran bunu açıklar, akışı engellemez.",
     "f": {
-      "rooms": "{{rooms}} oda · {{designs}} tasarım",
+      "rooms": "{{rooms}} ev ya da tek oda (ev başına 30 odaya kadar) · {{designs}} tasarım",
       "configurator": "Oda düzenleyici ve şablonlar",
       "capture": "LiDAR ile oda tarama (A sınıfı cihazlar)",
       "ai": "Yapay zekâ tasarım asistanı",
@@ -508,6 +511,14 @@
         "error": "Yüklenemedi; dosya JPEG, PNG veya WebP ve en fazla 8 MB olmalı."
       }
     },
+    "curtain": {
+      "label": "Perde türü",
+      "help": "Editörde perdelerin korniş katmanlarına sıralanmasında ve gün ışığında kullanılır.",
+      "placeholder": "Seçin",
+      "SHEER": "Tül",
+      "DRAPE": "Fon",
+      "BLACKOUT": "Karartma (blackout)"
+    },
     "validation": {
       "name": "Ürün adı 2–140 karakter olmalı.",
       "description": "Açıklama en fazla 4000 karakter olabilir.",
@@ -519,6 +530,7 @@
       "variantsLimit": "En fazla 24 seçenek eklenebilir.",
       "variant": "Ad ve değer zorunludur; fiyat farkı sayı olmalıdır.",
       "photoRequired": "Yayınlamadan önce en az bir fotoğraf ekle. Taslağın kaydedildi.",
+      "curtainType": "Perde türünü seçin.",
       "bundleMembersRequired": "Takım en az bir parça içermeli."
     },
     "tabs": {
@@ -1199,6 +1211,18 @@
         "activeProducts": "Yayındaki ürün",
         "previousTakedowns": "Önceki kaldırma",
         "rejectedAssets": "Reddedilen 3D",
+        "curtain": {
+          "title": "Perde türü",
+          "help": "Editörde perdelerin korniş katmanlarına sıralanmasında ve gün ışığında kullanılır. Değişiklik kayıt altına alınır; ürün incelemeye geri düşmez.",
+          "none": "Belirtilmemiş",
+          "SHEER": "Tül",
+          "DRAPE": "Fon",
+          "BLACKOUT": "Karartma (blackout)",
+          "save": "Kaydet",
+          "saved": "Perde türü kaydedildi.",
+          "failed": "Perde türü kaydedilemedi.",
+          "invalid": "Bu ürün perde kategorisinde olmadığı için perde türü ayarlanamaz."
+        },
         "previewTitle": "Ürün önizlemesi",
         "vendorPage": "Vendor sayfasını aç",
         "noImage": "Görsel yok",
@@ -2255,7 +2279,7 @@
         "listingQuota": "Ürün ilanı",
         "modelQuota": "3D model talebi / ay",
         "visualSearchQuota": "Visual search / ay",
-        "roomQuota": "Oda",
+        "roomQuota": "Ev ya da tek oda",
         "designQuota": "Tasarım",
         "placementQuota": "Tasarım başına ürün",
         "aiEnabled": "AI",
@@ -2280,7 +2304,7 @@
           "note": "Vendor panelinde %80'de uyarı gösterilir (e-posta gitmez). Visual search kotası şimdilik yalnızca gösterilir."
         },
         "END_USER": {
-          "stop": "Oda, tasarım ve AI hakkı dolunca yenisi oluşturulamaz.",
+          "stop": "Ev ya da tek oda, tasarım ve AI hakkı dolunca yenisi oluşturulamaz.",
           "keep": "Limit düşürülürse mevcut oda ve tasarımlar silinmez.",
           "note": "AI hakkı takvim ayı başına verilir ve değişiklik hemen uygulanır: kalan = yeni hak eksi bu ayın önerileri. Günlük AI denemesi ve aylık maliyet sınırı en az 1'dir."
         }
@@ -2298,8 +2322,8 @@
         "models_other": "{{count}} vendor bu ay yeni 3D limitinin üzerinde",
         "visualSearch_one": "{{count}} vendor bu ay yeni visual search limitinin üzerinde",
         "visualSearch_other": "{{count}} vendor bu ay yeni visual search limitinin üzerinde",
-        "rooms_one": "{{count}} kullanıcı yeni oda limitinin üzerinde",
-        "rooms_other": "{{count}} kullanıcı yeni oda limitinin üzerinde"
+        "rooms_one": "{{count}} kullanıcı yeni ev ya da tek oda limitinin üzerinde",
+        "rooms_other": "{{count}} kullanıcı yeni ev ya da tek oda limitinin üzerinde"
       },
       "note": "Yayın notu",
       "notePlaceholder": "Neden değiştiğini yazın (işlem geçmişine eklenir)…",
@@ -2738,6 +2762,17 @@
     "noStoresInCity": "{{city}} için henüz mağaza yok; tüm ürünler gösteriliyor.",
     "home": {
       "explore": "Keşfet"
+    },
+    "filters": {
+      "showMore": "{{count}} seçenek daha",
+      "showLess": "Daha az göster",
+      "open": "Filtrele",
+      "clearAll": "Filtreleri temizle",
+      "remove": "{{label}} filtresini kaldır",
+      "done": "Sonuçları gör",
+      "price": "{{min}} – {{max}} TL",
+      "priceFrom": "{{min}} TL ve üzeri",
+      "priceTo": "{{max}} TL ve altı"
     }
   },
   "catalog": {
@@ -2751,12 +2786,19 @@
     "loadMoreError": "Diğer ürünler yüklenemedi.",
     "back": "Geri",
     "notFound": "Ürün bulunamadı.",
+    "noResultsFor": "“{{q}}” için ürün bulunamadı.",
+    "noResultsForMountable": "“{{q}}” için duvara monte edilebilen ürün bulunamadı.",
+    "clearSearch": "Aramayı temizle",
     "noPhoto": "Fotoğraf yok",
     "has3d": "3D model var",
     "bundleBadge": "{{count}} parça",
     "bundleContents": "Bu takımda {{count}} parça var",
     "mountable": "Montelenebilir",
     "breadcrumb": "Kategori yolu",
+    "categoryMenu": {
+      "open": "Kategoriler",
+      "seeAll": "Tüm {{name}} ürünleri"
+    },
     "equivalents": {
       "source": "Değiştirme listesi",
       "similar": "Benzer ürünler",
@@ -2828,7 +2870,20 @@
     "empty": "Henüz favorilere ürün eklemedin.",
     "browse": "Kataloğa göz at",
     "added": "Favorilere eklendi",
-    "removed": "Favorilerden çıkarıldı"
+    "removed": "Favorilerden çıkarıldı",
+    "count_one": "{{count}} ürün",
+    "count_other": "{{count}} ürün",
+    "searchPlaceholder": "Favorilerimde ara",
+    "clearSearch": "Aramayı temizle",
+    "noMatch": "Favorilerinde “{{q}}” ile eşleşen ürün yok.",
+    "noMatchCategory": "Bu kategoride favori ürünün yok.",
+    "showAll": "Tüm favorileri göster",
+    "sorts": {
+      "recent": "Son eklenen",
+      "price_asc": "Fiyat: artan",
+      "price_desc": "Fiyat: azalan",
+      "name": "İsim: A–Z"
+    }
   },
   "search": {
     "filter": "Filtre",
@@ -2859,7 +2914,12 @@
     "sortBy": "Sırala: {{sort}}",
     "apply": "Uygula",
     "history": "Geçmiş aramalar",
-    "popular": "Popüler aramalar"
+    "popular": "Popüler aramalar",
+    "resultsFor": "“{{q}}” için sonuçlar",
+    "searchFor": "“{{q}}” için ara",
+    "productsTitle": "Ürünler",
+    "didYouMeanShort": "Bunu mu demek istediniz:",
+    "noResults": "Sonuç bulunamadı."
   },
   "map": {
     "title": "Mağazalar",
@@ -2939,7 +2999,7 @@
     "list": {
       "title": "Odalarım",
       "create": "Oda oluştur",
-      "quota": "{{used}} / {{limit}} oda kullanıldı",
+      "quota": "{{used}} / {{limit}} ev ya da tek oda kullanıldı",
       "empty": "Henüz odan yok",
       "emptyBody": "İlk odanı çiz veya hazır bir şablondan başla.",
       "roomMeta": "{{area}} m² · {{ceiling}} m tavan · {{designs}} tasarım",
@@ -3045,7 +3105,18 @@
       "polygon": "En az üç köşeli, kapalı ve kesişmeyen bir oda çiz.",
       "openings": "Kapı ve pencerelerin genişliği ile konumu seçilen duvara sığmalı."
     },
-    "captureSoon": "LiDAR ile oda taraması telefonda yakında.",
+    "captureSoon": "Oda taraması LiDAR'lı iPhone'da Renoda uygulamasıyla yapılır.",
+    "scan": {
+      "room": "Odayı tara",
+      "roomBody": "Tek bir odayı LiDAR ile tara.",
+      "home": "Evi tara",
+      "homeBody": "Evin tüm odalarını tek oturumda tara.",
+      "note": "Tarama Renoda uygulamasında açılır (LiDAR'lı iPhone gerekir). Tarama kaydedilince oda Odalarım listesinde görünür.",
+      "qrNote": "LiDAR'lı iPhone'unla okut, tarama uygulamada açılır.",
+      "qrLabel": "QR kodu: {{name}}",
+      "notOpened": "Uygulama açılmadıysa Renoda uygulamasının yüklü olduğunu kontrol et.",
+      "list": "Odalarım"
+    },
     "ai": {
       "title": "Yazarak oluştur",
       "body": "Odanı bir iki cümleyle anlat; ölçüleri, kapı ve pencereleri aşağıdaki forma biz dolduralım. Kaydetmeden önce her şeyi düzenleyebilirsin.",
@@ -3156,7 +3227,7 @@
         "AI_INPUT_TOO_LARGE": "Açıklama çok uzun. Kısaltıp tekrar dene.",
         "AI_INTERNAL": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene.",
         "FEATURE_NOT_IN_PLAN": "Yapay zekâ ile oda oluşturma planında yok.",
-        "QUOTA_EXCEEDED": "Oda hakkın dolmuş. Yeni bir oda için planını yükselt veya eski bir odayı sil.",
+        "QUOTA_EXCEEDED": "Ev ya da tek oda hakkın dolmuş. Yeni bir oda için planını yükselt veya eski bir evi ya da odayı sil.",
         "VALIDATION_FAILED": "Açıklama {{min}}–{{max}} karakter arasında olmalı."
       }
     }
@@ -3250,10 +3321,12 @@
     "brightness": "Parlaklık",
     "brightnessFor": "{{name}} parlaklığı",
     "colorTemperature": "Renk sıcaklığı",
-    "presetColor": "Ön ayar",
+    "presetColor": "Sahneye göre",
     "warm": "Sıcak 2700 K",
     "neutral": "Nötr 4000 K",
     "cool": "Soğuk 5500 K",
+    "cct3000": "3000 K",
+    "cct6500": "Soğuk 6500 K",
     "lightingNote": "Işık, dış ışık ve seçilen armatürle değişir; fotometrik simülasyon değildir.",
     "variant": "Seçenek",
     "noVariants": "Bu ürünün satıcı tanımlı seçeneği yok.",
@@ -3302,7 +3375,23 @@
     "rotateLeft": "Sola döndür",
     "rotateRight": "Sağa döndür",
     "rotationAngle": "Dönüş açısı (derece)",
-    "spotAngle": "Spot koni açısı (derece)",
+    "beamAngle": "Işın açısı (derece)",
+    "beamCaption": "Işın açısı",
+    "beamNarrow": "Dar {{deg}}°",
+    "beamMedium": "Orta {{deg}}°",
+    "beamWide": "Geniş {{deg}}°",
+    "beamPlain": "{{deg}}°",
+    "opticLabel": "Optik",
+    "optic": {
+      "none": "Yok",
+      "OPAL": "Opal / yumuşak",
+      "SPREAD": "Yayıcı lens",
+      "HONEYCOMB": "Petek",
+      "OVAL": "Oval lens",
+      "WASH": "Duvar yıkayıcı"
+    },
+    "opticWashFar": "Duvar yıkayıcı için duvara en fazla 90 cm olmalı",
+    "opticNotAccepted": "Önceki ışın açısı/optik bu üründe kullanılamıyor; kaldırıldı.",
     "heightFromFloor": "Zeminden alt kenar yüksekliği (cm)",
     "dragHeight": "Eşya yüksekliğini sürükle",
     "dragToolbar": "Araç çubuğunu sürükle",
@@ -3428,6 +3517,14 @@
       "WINDOW": "Pencere",
       "OPENING": "Açıklık"
     },
+    "openingKinds": {
+      "DOOR": "Kapı",
+      "SLIDING_DOOR": "Sürme kapı",
+      "WINDOW": "Pencere",
+      "FIXED_GLAZING": "Sabit cam",
+      "FOLDING_GLAZING": "Katlanır cam balkon",
+      "PASSAGE": "Kapısız geçiş"
+    },
     "doorStyles": {
       "FLAT": "Düz",
       "PANEL": "Panelli",
@@ -3532,6 +3629,14 @@
     "dimensionsHint": "Ölçüleri değiştirmek odayı günceller; kapı ve pencereler korunur, dışarıda kalan eşyalar uyarı alır.",
     "applyDimensions": "Ölçüleri kaydet",
     "dimensionsSaved": "Oda ölçüleri güncellendi.",
+    "resizeOpenings": {
+      "moved_one": "{{count}} açıklık yeni duvara sığsın diye kaydırıldı.",
+      "moved_other": "{{count}} açıklık yeni duvara sığsın diye kaydırıldı.",
+      "tooWide_one": "Yeni ölçüde {{count}} açıklık duvara sığmıyor. Önce onu daralt.",
+      "tooWide_other": "Yeni ölçüde {{count}} açıklık duvara sığmıyor. Önce onları daralt.",
+      "overlap_one": "Yeni ölçüde {{count}} açıklık başka bir açıklıkla çakışıyor. Önce birini taşı ya da daralt.",
+      "overlap_other": "Yeni ölçüde {{count}} açıklık başka bir açıklıkla çakışıyor. Önce birini taşı ya da daralt."
+    },
     "wallLengthN": "{{n}}. duvar (cm)",
     "polygonNote": "Serbest çizilen oda: her duvarın uzunluğunu ayrı ayrı değiştirebilirsin.",
     "roomNameLabel": "Oda adı",
@@ -3553,8 +3658,40 @@
         "RAISED_AREA_OUTSIDE": "Yükseltilmiş alan tamamen odanın içinde olmalı.",
         "RAISED_ELEVATION_RANGE": "Yükseklik 2 ile 100 cm arasında olmalı.",
         "RAISED_HEADROOM": "Yükseltilmiş alanın üzerinde en az 180 cm tavan boşluğu kalmalı.",
-        "RAISED_AREA_SCHEMA": "Yükseltilmiş alanın ölçüleri geçersiz."
+        "RAISED_AREA_SCHEMA": "Yükseltilmiş alanın ölçüleri geçersiz.",
+        "RAISED_SPLIT_INVALID": "Basamak çizgisi odayı ikiye ayırmıyor.",
+        "RAISED_POLYGON_INVALID": "Yükseltilmiş taraf odanın içinde kalmıyor.",
+        "RAISED_POLYGON_UNSUPPORTED": "Bu yükseltilmiş alan biçimi desteklenmiyor."
       }
+    },
+    "raisedSide": {
+      "mode": "Zemin biçimi",
+      "modeRect": "Dikdörtgen alan",
+      "modeSide": "Yükseltilmiş taraf",
+      "tapHint": "Basamak çizgisinin iki ucuna dokun.",
+      "pickSide": "Yüksek tarafı seç: planda 1 veya 2 numaralı parça.",
+      "planLabel": "Yükseltilmiş taraf planı",
+      "side": "Yüksek taraf",
+      "sideOption": "Parça {{n}} ({{area}} m²)",
+      "drop": "Zemin yüksekliği (cm)",
+      "fromCorner": "{{n}}. nokta: {{corner}}. köşeye uzaklık (cm)",
+      "pointOpen": "{{n}}. nokta duvarda değil.",
+      "redraw": "Çizgiyi yeniden çiz",
+      "move": "Çizgiyi taşı",
+      "remove": "Basamağı kaldır",
+      "placePoint": "{{n}}. noktayı duvar ve mesafeyle gir",
+      "wall": "Duvar",
+      "wallOption": "Duvar {{n}}",
+      "distanceFromStart": "Duvarın başlangıç köşesinden mesafe (cm)",
+      "place": "Noktayı yerleştir",
+      "gone": "Basamak çizgisi artık odaya sığmıyor",
+      "replacesRect": "Yükseltilmiş taraf, mevcut yükseltilmiş alanın yerini alır.",
+      "doorsNote_one": "{{count}} açıklık yükseltilmiş zeminin altında başlıyor.",
+      "doorsNote_other": "{{count}} açıklık yükseltilmiş zeminin altında başlıyor.",
+      "doorsAction": "Açıklıkları yükseltilmiş zemine taşı",
+      "doorsPending_one": "Kaydedince {{count}} açıklık yükseltilmiş zemine taşınacak.",
+      "doorsPending_other": "Kaydedince {{count}} açıklık yükseltilmiş zemine taşınacak.",
+      "doorsCancel": "Vazgeç"
     },
     "ceilingArea": {
       "title": "Alçak tavan alanı",
@@ -3570,13 +3707,60 @@
       "mode": "Tavan biçimi",
       "modeArea": "Özel alan",
       "modeFrame": "Tüm oda (çerçeve)",
+      "modeStep": "Çapraz basamak",
+      "outlineGone": "Serbest çizimli alçak tavan alanı artık odaya uymuyor",
       "errors": {
         "TOO_MANY_CEILING_AREAS": "En fazla bir alçak tavan alanı eklenebilir.",
         "CEILING_AREA_OUTSIDE": "Alçak tavan alanı tamamen odanın içinde olmalı.",
         "CEILING_ELEVATION_RANGE": "İniş miktarı 2 ile 100 cm arasında olmalı.",
         "CEILING_HEADROOM": "Alçak tavanın altında en az 180 cm boşluk kalmalı.",
         "CEILING_FLOOR_HEADROOM_CONFLICT": "Yükseltilmiş zemin ile alçak tavan çakıştığı yerde en az 180 cm boşluk kalmalı.",
-        "CEILING_AREA_SCHEMA": "Alçak tavan alanının ölçüleri geçersiz."
+        "CEILING_AREA_SCHEMA": "Alçak tavan alanının ölçüleri geçersiz.",
+        "CEILING_SPLIT_INVALID": "Basamak çizgisi odaya uymuyor.",
+        "CEILING_POLYGON_INVALID": "Alçak tavan alanının ana hatları geçersiz."
+      }
+    },
+    "ceilingStep": {
+      "tapHint": "Basamak çizgisinin iki ucuna dokun.",
+      "slopeHint": "Eğimli geçişte bu çizgi, tavanın alçalmaya başladığı yerdir.",
+      "pickSide": "Alçak tarafı seç: planda 1 veya 2 numaralı parça.",
+      "planLabel": "Tavan basamağı planı",
+      "side": "Alçak taraf",
+      "sideOption": "Parça {{n}} ({{area}} m²)",
+      "drop": "Tavan ne kadar alçalıyor (cm)",
+      "fromCorner": "{{n}}. nokta: {{corner}}. köşeye uzaklık (cm)",
+      "pointOpen": "{{n}}. nokta duvarda değil.",
+      "redraw": "Çizgiyi yeniden çiz",
+      "move": "Çizgiyi taşı",
+      "remove": "Basamağı kaldır",
+      "invalidNumbers": "İki nokta, alçak taraf ve sıfırdan büyük bir iniş miktarı gerekli.",
+      "placePoint": "{{n}}. noktayı duvar ve mesafeyle gir",
+      "wall": "Duvar",
+      "wallOption": "Duvar {{n}}",
+      "distanceFromStart": "Duvarın başlangıç köşesinden mesafe (cm)",
+      "place": "Noktayı yerleştir",
+      "errors": {
+        "NO_SPLIT": "Bu çizgi odayı ikiye ayırmıyor",
+        "CEILING_SPLIT_INVALID": "Çapraz basamak artık odaya sığmıyor"
+      }
+    },
+    "ceilingTransition": {
+      "label": "Geçiş",
+      "options": {
+        "NONE": "Dik",
+        "CHAMFER": "Eğimli",
+        "FULL": "Tamamen eğimli"
+      },
+      "run": "Eğim genişliği (cm)",
+      "runRange": "Uygun aralık: {{min}}–{{max}} cm",
+      "angle": "≈ {{angle}}°",
+      "fullLine": "Tavan bu çizgiden en uzak noktaya doğru {{drop}} cm alçalır (≈ {{angle}}°)",
+      "errors": {
+        "run": "Eğim genişliği sıfırdan büyük bir sayı olmalı.",
+        "angleRange": "Bu alçalma için eğim genişliği {{min}}–{{max}} cm arasında olmalı.",
+        "frameNarrower": "Eğim, kenar genişliğinden dar olmalı.",
+        "chamfer": "Eğim bu alana sığmıyor. Eğim genişliğini azalt ya da Dik geçişi seç.",
+        "full": "Tamamen eğimli tavan bu şekle uymuyor. Çizgiyi taşı ya da Eğimli geçişi seç."
       }
     },
     "ceilingFrame": {
@@ -3630,6 +3814,11 @@
       "invalidNumbers": "Ölçüler geçerli sayılar olmalı ve sıfırdan büyük olmalı.",
       "blocksOpening": "Bu konumda bir kolon veya iç duvar var; kapıyı veya pencereyi başka bir yere taşı.",
       "blocksResize": "Bu ölçüyle bir kolon veya iç duvar sorun çıkarıyor: {{reason}} Önce Kolon & duvar panelinden düzelt.",
+      "planHangs": "tavandan {{cm}} cm",
+      "hangsRow": "Tavandan {{cm}} cm sarkıyor",
+      "warnings": {
+        "STRUCTURE_HIDDEN_BY_CEILING": "Bu duvar üstündeki alçaltılmış tavandan daha az sarkıyor, bu yüzden görünmüyor."
+      },
       "errors": {
         "TOO_MANY_STRUCTURES": "Bir odaya en fazla {{max}} kolon veya iç duvar eklenebilir.",
         "STRUCTURE_SHAPE": "İç duvar köşeli olmalı.",
@@ -3638,6 +3827,9 @@
         "STRUCTURE_OUTSIDE": "Tamamen odanın içinde olmalı.",
         "STRUCTURE_BLOCKS_OPENING": "Bir kapıyı veya pencereyi kapatıyor.",
         "STRUCTURE_DOOR_SWING": "Bir kapının açılma alanında kalıyor.",
+        "STRUCTURE_DROP_KIND": "Yalnızca iç duvar tavandan sarkabilir.",
+        "STRUCTURE_DROP_RANGE": "Tavandan sarkan duvar tavandan 10–90 cm sarkmalı.",
+        "STRUCTURE_DROP_HEADROOM": "Duvarın altında 1,80 m’den az boşluk kalıyor (yükseltilmiş zemini ve tavan yüksekliğini kontrol edin).",
         "STRUCTURE_SCHEMA": "Ölçüler geçersiz."
       },
       "material": "Renk / malzeme",
@@ -3667,6 +3859,10 @@
       "WALL_TOO_SHORT": "Bu eşya ({{width}} m) bulunduğu duvardan ({{length}} m) geniş. Eşya silinmedi; duvarı uzatın veya eşyayı başka bir duvara taşıyın.",
       "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil.",
       "CURTAIN_NOT_ON_RAIL": "Perde yalnızca korniş (tavan) ya da raile (duvar) takılabilir. Önce pencerenin kartından birini ekleyin.",
+      "CURTAIN_LAYER_DUPLICATE": "Aynı perde iki katmana birden takılı.",
+      "CURTAIN_LAYER_STALE": "Bu katmandaki perde bulunamadı; katman boş sayıldı.",
+      "CURTAIN_LAYER_UNASSIGNED": "Bu perde bir katmana takılı değil.",
+      "CURTAIN_LAYER_TIGHT": "Bu katmanlardaki perdeler çok kalın; birbirine değiyor olabilir.",
       "CURTAIN_LEGACY_ANCHOR": "Bu perde, perdelerin korniş ya da raile takılması zorunlu olmadan önce kaydedilmiş. Perdeyi bir kornişe (tavan) ya da raile (duvar) taşıyın veya silin.",
       "TOO_TALL_FOR_ROOM": "Bu ürün ({{heightCm}} cm) odadan ({{ceilingCm}} cm) yüksek; tasarım bu haliyle kaydedilemez. Ürünü kaldırın, daha alçak bir ürün seçin ya da tavanı yükseltin.",
       "CEILING_ITEM_LOW": "Bu tavan ürünü yerden {{bottomCm}} cm yüksekte, {{minCm}} cm'den alçak; başa çarpabilir. Seçim çubuğundaki 'Sarkma' alanından ya da tutamağı sürükleyerek kısaltın.",
@@ -3779,7 +3975,7 @@
       "ceiling": {
         "depth": "Bu gömme spotun derinliği eksik ya da geçersiz, yerleştirilemez. Başka bir ürün seçin.",
         "shape": "Bu gömme spot tavana uymuyor (yuvarlak çerçeve ve tavan montajı gerekir). Başka bir ürün seçin.",
-        "margin": "Deliğin bozulmaması için tavan kenarından, duvardan veya asma tavan kenarından en az 3 cm içeri alın.",
+        "margin": "Deliğin bozulmaması için tavan kenarından, duvardan, asma tavan kenarından veya eğimli tavan yüzeyinden en az 3 cm içeri alın.",
         "clearance": "{{need}} cm gerekiyor, burada {{have}} cm; asma tavan altına koy ya da daha küçük boy seç.",
         "dropOnly": "Bu spot yalnızca asma tavan altına yerleştirilebilir.",
         "overlap": "Başka bir tavan ürünü yolda. Spotu halkaları ona değmeyecek şekilde taşıyın.",
@@ -3874,6 +4070,7 @@
       "resizeNote": "Aşağıdakiler oda ölçüsünü değiştirir."
     },
     "pickWallNotColumn": "Kolona kapı veya pencere eklenemez. Bir duvara ya da iç duvara tıklayın.",
+    "pickWallNotHanging": "Tavandan sarkan duvara açıklık eklenemez",
     "structureOpeningInvalid": "Bu iç duvarda kapı veya pencere buraya sığmıyor ya da başka bir duvarla/kolonla kesiştiği yere denk geliyor. Konumunu veya ölçüsünü değiştirin.",
     "spotRecess": "Tavana gömme (cm)",
     "curtainRail": {
@@ -3892,7 +4089,46 @@
       "confirm": "Kaldır",
       "has": "Bu pencerenin kornişi ya da raili var.",
       "needRail": "Perde yalnızca korniş ya da raile takılabilir. Önce pencerenin kartından korniş (tavan) ya da rail (duvar) ekleyin.",
-      "only": "Perde yalnızca korniş ya da raile takılabilir; zemine, tavana ya da başka bir yere konamaz."
+      "only": "Perde yalnızca korniş ya da raile takılabilir; zemine, tavana ya da başka bir yere konamaz.",
+      "layers": {
+        "open": "Açık",
+        "closed": "Kapalı",
+        "toggleOpen": "Perdeyi aç / kapat",
+        "single": "Katman",
+        "confirmRemove": "Perdeleri kaldır",
+        "recessBlockedMount": "Korniş katmanlarının rayları tavandaki bir spotun üzerinden geçiyor. Önce spotu taşıyın.",
+        "title": "Katmanlar",
+        "count": "Katman sayısı",
+        "one": "Tek",
+        "two": "Çift",
+        "three": "Üç",
+        "front": "Ön katman (odaya yakın)",
+        "middle": "Orta katman",
+        "back": "Arka katman (pencereye yakın)",
+        "frontShort": "Ön",
+        "middleShort": "Orta",
+        "backShort": "Arka",
+        "empty": "Boş",
+        "add": "Perde ekle",
+        "change": "Değiştir",
+        "remove": "Kaldır",
+        "forward": "Öne al",
+        "backward": "Arkaya al",
+        "pickTitle": "{{layer}} için perde seç",
+        "orderHint": "Tül arka katmanda, fon ön katmanda en iyi görünür.",
+        "full": "Bu kornişin tüm katmanları dolu. Katman ekleyin ya da bir perdeyi değiştirin.",
+        "shrinkConfirm_one": "Kaldırılan katmandaki perde de silinecek.",
+        "shrinkConfirm_other": "Kaldırılan katmanlardaki {{count}} perde de silinecek.",
+        "legacyStack_one": "Bu kornişte üst üste {{count}} perde var.",
+        "legacyStack_other": "Bu kornişte üst üste {{count}} perde var.",
+        "split": "Katmanlara ayır",
+        "stackBack": "Fon perde açıkken camı kapatmasın diye kornişi her yandan 20–25 cm uzun tutabilirsiniz.",
+        "recessBlocked": "Yeni katmanın rayı tavandaki bir spotun üzerinden geçiyor. Önce spotu taşıyın.",
+        "rodLowered": "Ön katmanın rayı daha alçak bir tavanın altına denk geliyor; korniş {{cm}} cm aşağı indi.",
+        "disabled": "Katmanlı korniş bu ortamda henüz açık değil.",
+        "layerOf": "{{layer}}: {{name}}",
+        "chips": "Perdenin katmanı"
+      }
     },
     "slideSide": {
       "title": "Toplanma yönü",
@@ -4432,6 +4668,25 @@
       "announce_other": "{{count}} yeni sorun: {{list}}",
       "openingLabel": "{{type}}, duvar {{n}}",
       "designLabel": "Tasarım geneli"
+    },
+    "guests": {
+      "title": "Üzerindekiler",
+      "button": "Üzerindekiler",
+      "buttonCount_one": "Üzerindekiler, {{count}} ürün",
+      "buttonCount_other": "Üzerindekiler, {{count}} ürün",
+      "onHost": "{{name}} üzerinde",
+      "empty": "Üzerinde henüz ürün yok.",
+      "add": "Üstüne ekle",
+      "select": "{{name}} ürününü seç",
+      "replaceRow": "{{name}} ürününü değiştir",
+      "removeRow": "{{name}} ürününü kaldır",
+      "carrier": "Taşıyıcı",
+      "carrierOf": "Taşıyıcı: {{name}}",
+      "justAdded": "Yeni eklendi",
+      "noSpot": "Bu ürünün üstünde yeni ürün için boş yer yok. Önce biraz yer aç.",
+      "notAccepted": "Bu ürün, seçili ürünün üstüne konamaz.",
+      "notFound": "Seçili ürün artık tasarımda değil.",
+      "limitUnknown": "Plan bilgisi henüz yüklenmedi, birazdan tekrar dene."
     }
   },
   "messages": {
@@ -5725,7 +5980,12 @@
     "LAUNDRY": "Çamaşır odası",
     "OUTDOOR": "Balkon/bahçe",
     "OFFICE": "Ofis",
-    "RETAIL": "Mağaza"
+    "RETAIL": "Mağaza",
+    "HOSPITALITY": "Kafe/Restoran",
+    "GYM": "Spor salonu",
+    "CLINIC": "Klinik/Bakım",
+    "SCHOOL": "Okul",
+    "WAREHOUSE": "Depo"
   },
   "reviews": {
     "title": {
@@ -5889,11 +6149,689 @@
     "invalid": "Davet geçersiz, kullanılmış ya da süresi dolmuş",
     "ownDesign": "Bu tasarım zaten sizin",
     "quota": "Mevcut planda en fazla {{limit}} {{action}} kullanılabilir. Bu işlemle {{used}} olur.",
-    "rooms": "oda",
+    "rooms": "ev ya da tek oda",
     "designs": "tasarım",
     "placements": "yerleştirilmiş ürün",
     "plans": "Planları karşılaştır",
     "accepted": "Tasarım hesabınıza kopyalandı"
+  },
+  "homes": {
+    "embed": {
+      "onlyThisLevel": "Sadece bu kat"
+    },
+    "roomCount_one": "{{count}} oda",
+    "roomCount_other": "{{count}} oda",
+    "levelCount_one": "{{count}} kat",
+    "levelCount_other": "{{count}} kat",
+    "meta": "{{rooms}} · {{levels}}",
+    "open": "Evi aç",
+    "changed": "Ev başka bir yerde değişti, yeniden yüklendi. Tekrar dene.",
+    "notFound": "Ev bulunamadı",
+    "back": "Odalarıma dön",
+    "area": "{{area}} m²",
+    "roomLabel": "{{name}}, {{type}}, {{area}}",
+    "renameHome": "Evi yeniden adlandır",
+    "renameLevel": "Katı yeniden adlandır",
+    "renameLevelNamed": "Katı yeniden adlandır: {{name}}",
+    "renameRoom": "Yeniden adlandır",
+    "openInEditor": "Editörde aç",
+    "doorLinks_one": "{{count}} kapı bağlantısı",
+    "doorLinks_other": "{{count}} kapı bağlantısı",
+    "noRooms": "Bu katta oda yok.",
+    "invalidRoom": "Bu oda açılamıyor",
+    "roomsHeading": "Bu kattaki odalar",
+    "kind": {
+      "ROOM": "Oda",
+      "CORRIDOR": "Koridor",
+      "STAIR_HALL": "Merdiven holü",
+      "OUTDOOR": "Dış mekan",
+      "OTHER": "Diğer"
+    },
+    "dialogs": {
+      "home": "Evi yeniden adlandır",
+      "level": "Katı yeniden adlandır",
+      "room": "Odayı yeniden adlandır"
+    },
+    "panel": {
+      "label": "Seçili oda",
+      "empty": "Planda veya listede bir oda seç.",
+      "close": "Paneli kapat"
+    },
+    "plan": {
+      "stairProjectionLegend": "Kesik çizgi: alt kattaki merdivenin izdüşümü.",
+      "stairWellLegend": "Döşeme boşluğu: merdiven modelinden türetilen açıklık; taranmış bir duvar açıklığı değildir.",
+      "label": "Kat planı: {{level}}, {{count}} oda",
+      "labelOne": "Kat planı: {{level}}, 1 oda",
+      "labelNotPlaced": ", {{count}} yerleşmedi",
+      "labelStairs_one": ", {{count}} merdiven",
+      "labelStairs_other": ", {{count}} merdiven",
+      "stairUp": "Yukarı",
+      "stairDown": "Aşağı",
+      "hint": "Aşağıdaki oda listesini kullan veya bir odaya Tab ile gelip Enter'a bas. Artı, eksi ve 0 planı yakınlaştırır.",
+      "levels": "Katlar",
+      "notPlaced": "Yerleşmedi",
+      "empty": "Bu katta çizilecek oda yok.",
+      "zoomIn": "Yakınlaştır",
+      "zoomOut": "Uzaklaştır",
+      "reset": "Sıfırla"
+    },
+    "placement": {
+      "toggle": "Yerleşimi düzenle",
+      "toolbar": "Yerleşim araçları",
+      "banner": "Odalar ayrı taranır; aralarındaki kaymayı burada düzeltirsiniz. Odaların kendi ölçüleri değişmez. Diğer odalar yerinde kalır.",
+      "afterNote": "Elle yerleştirilen odalar sonraki taramalarda otomatik yerleşmez.",
+      "snap": "Yakalama (Alt ile geçici kapatılır)",
+      "undo": "Geri al",
+      "rotateLeft": "1° sola döndür ([)",
+      "rotateRight": "1° sağa döndür (])",
+      "advanced": "Gelişmiş",
+      "turnLeft90": "90° sola",
+      "turnRight90": "90° sağa",
+      "turnTitle": "Odayı 90° döndür",
+      "turnBody": "Bu bir kayma düzeltmesi değil, yerleşim değişikliği. Odayı döndürmek istiyor musunuz?",
+      "turnConfirm": "Döndür",
+      "restoreScan": "Taramadaki yere dön",
+      "cancel": "Vazgeç",
+      "save": "Kaydet",
+      "discardTitle": "Vazgeçilsin mi?",
+      "discardBody": "Yerleşimde yaptığınız değişiklikler kaydedilmeyecek.",
+      "discardConfirm": "Değişiklikleri at",
+      "keepEditing": "Düzenlemeye devam et",
+      "saveWarnTitle_one": "{{count}} uyarı var, yine de kaydet?",
+      "saveWarnTitle_other": "{{count}} uyarı var, yine de kaydet?",
+      "saveWarnBody": "Bazı odalar üst üste biniyor (kırmızı duvarlar).",
+      "farTitle": "Büyük taşıma var, yine de kaydet?",
+      "farMove": "{{name}}: {{m}} m taşındı. Bu bir kayma düzeltmesi değil, yerleşim değişikliği.",
+      "saveAnyway": "Yine de kaydet",
+      "shiftLine": "Kayma: {{text}}",
+      "shiftNone": "yok",
+      "moveRight": "{{cm}} cm sağa",
+      "moveLeft": "{{cm}} cm sola",
+      "moveUp": "{{cm}} cm yukarı",
+      "moveDown": "{{cm}} cm aşağı",
+      "turned": "{{deg}}° döndü",
+      "crossing": "Odalar {{cm}} cm üst üste biniyor: tarama kayması ya da iç içe taranmış oda olabilir.",
+      "touching": "Duvarlar {{cm}} cm aralıkla neredeyse birleşik: tarama kayması olabilir.",
+      "thickGap": "{{cm}} cm aralık: kalın duvar, boşluk veya baca olabilir.",
+      "sharedWall": "Ortak duvar ≈ {{cm}} cm (tahmini; iki odanın aralığından)",
+      "loadBearing": "Taşıyıcı olabilir, statik mühendisi karar verir.",
+      "wallRow": "{{name}} ile ortak duvar",
+      "thicknessLabel": "Duvar kalınlığı",
+      "thicknessChip": "{{cm}} cm",
+      "manual": "elle yerleştirildi",
+      "rescanNote": "Bu odayı yeniden tararsanız yerleşimi elle yapmanız gerekir.",
+      "footer": "Bu plan tarama ve elle ayara dayanır; kesin ölçü değildir.",
+      "doorMatched": "kapı eşleşti",
+      "doorOffset": "{{cm}} cm kayık",
+      "readoutGap": "Aralık {{cm}} cm",
+      "readoutHold": "Aralık korunuyor: {{cm}} cm",
+      "readoutParallel": "Paralel",
+      "readoutDoor": "Kapı hizalı",
+      "reloaded": "Plan başka bir yerde değişmişti; güncel hali yüklendi. Yaptığınız ayarlar korundu.",
+      "reloadedDropped_one": "Plan başka bir yerde değişmişti; güncel hali yüklendi. {{count}} odanın ayarı, o oda başka yerde de değiştiği için atıldı.",
+      "reloadedDropped_other": "Plan başka bir yerde değişmişti; güncel hali yüklendi. {{count}} odanın ayarı, o odalar başka yerde de değiştiği için atıldı.",
+      "hint": "Odaya dokunup sürükleyin (yakalamayı durdurmak için Alt'a basılı tutun, sürüklemeyi iptal etmek için Esc). Ok tuşları 1 cm, Shift ile 5 cm kaydırır; [ ve ] ya da R ve Shift+R 1° döndürür; Ctrl+Z veya Cmd+Z geri alır.",
+      "selectedLabel": "Seçili oda: {{name}}",
+      "align": {
+        "button": "Kaymaları düzelt",
+        "buttonTitle": "Bu kattaki odaları, duvar aralıkları 11–29 cm olacak şekilde en az kaydırarak hizalar. Kaydet'e basana kadar hiçbir şey kaydedilmez.",
+        "buttonAll": "Tüm ev",
+        "buttonAllLabel": "Tüm evde kaymaları düzelt",
+        "pin": "Sabitle",
+        "pinNote": "Sabit oda kayma önerisinde yerinde kalır.",
+        "none": "Düzeltilecek kayma bulunamadı",
+        "computing": "Hesaplanıyor…",
+        "scopeLevel": "bu kat",
+        "scopeHome": "tüm ev",
+        "title": "Kayma önerisi ({{scope}})",
+        "notSaved": "Öneri taslağa uygulandı, henüz kaydedilmedi. Gözden geçirin, gerekirse düzeltin, sonra Kaydet'e basın. Geri al tek adımda döner.",
+        "moveLine": "{{name}}: {{text}}",
+        "big": "Büyük öneri: kontrol edin",
+        "fixed": "Yerinde kalan: {{names}}",
+        "alignCrossings": "Çakışan duvar {{before}} → {{after}}",
+        "alignFlagged": "Sınırda duvar aralığı {{before}} → {{after}}",
+        "alignOverlaps": "İç içe taranmış oda çifti {{before}} → {{after}}",
+        "residualNested": "{{a}} ile {{b}} iç içe taranmış: oda düzenleyicide düzeltin",
+        "residualUnsolvable": "{{a}} ile {{b}} arasındaki çakışma kaydırmayla düzelmiyor (oda şekli)",
+        "residualBothFixed": "{{a}} ile {{b}} sabit olduğu için aradaki çakışma kalıyor",
+        "residualLimit": "{{a}} ile {{b}} için gereken kayma sınırı aşıyor",
+        "residualThick": "{{a}} ile {{b}} arası {{cm}} cm: kalın duvar ya da boşluk olabilir",
+        "residualDoor": "{{a}} ile {{b}} arasındaki kapı {{cm}} cm kayık kaldı",
+        "blocked": "{{name}} merdiven çakışacağı için kaydırılmadı",
+        "cancelled": "Hesaplama iptal edildi: plan arada değişti. Kaymaları düzelt'e yeniden basın."
+      },
+      "errors": {
+        "stairOverlap": "Bu yerleşim bir merdiveni başka bir merdivenle çakıştırıyor; odayı biraz kaydırın.",
+        "stairParams": "Bu yerleşimde merdiven geçerli sınırların dışına çıkıyor; odayı daha az kaydırın.",
+        "stairSolid": "Bu yerleşimde bir merdiven duvara, kolona ya da başka bir katı cisme çarpıyor; odayı biraz kaydırın.",
+        "stairSolidUnresolved": "Bu yerleşimde merdivenin çevresindeki geometri doğrulanamadı; hiçbir şey kaydedilmedi."
+      }
+    },
+    "stairs": {
+      "heading": "Merdivenler",
+      "add": "Merdiven ekle",
+      "addNeedsLevels": "Merdiven eklemek için iki farklı katta yerleştirilmiş odalar gerekir.",
+      "edit": "Düzenle",
+      "editNamed": "Merdiveni düzenle: {{from}} → {{to}}",
+      "rowTitle": "{{from}} → {{to}}",
+      "noParams": "Ölçüler girilmedi",
+      "enterParams": "Ölçüleri gir",
+      "estimated": "Tahmini (taramadan)",
+      "summary": "{{count}} basamak · {{width}} cm",
+      "warningCount_one": "{{count}} uyarı",
+      "warningCount_other": "{{count}} uyarı",
+      "type": {
+        "STRAIGHT": "Düz",
+        "L": "L",
+        "U": "U"
+      },
+      "unknownSpace": "Alan",
+      "gone": "Bu merdiven başka bir yerde silinmiş; ev yeniden yüklendi.",
+      "changed": "Ev başka bir yerde değişti ve yeniden yüklendi. Taslağınız duruyor; kontrol edip tekrar kaydedin.",
+      "editor": {
+        "limitMin": "En az {{value}}",
+        "limitMax": "En çok {{value}}",
+        "typeHint": "Değeri yazmak için seçin",
+        "title": "Merdiven",
+        "titleNew": "Merdiven ekle",
+        "close": "Kapat",
+        "lower": "Alt kat alanı",
+        "upper": "Üst kat alanı",
+        "choose": "Seçin",
+        "unplacedNote": "Yerleştirilmemiş veya geçersiz odalar listede yok.",
+        "sameHeight": "Aynı kat yüksekliğindeki alanlar seçilemez",
+        "noStairHere": "Bu odada merdiven yok",
+        "makeHall": "Merdiven odası yap",
+        "scan": {
+          "button": "Taramadaki merdivene oturt",
+          "applied": "Taramadan önerildi, kontrol edin",
+          "none": "Taramadaki merdiven tanınmadı: {{reasons}}",
+          "mismatch": "Tarama kutularının toplam yüksekliği kat yüksekliğinden {{cm}} cm farklı.",
+          "reason": {
+            "LOW_BOX_IGNORED": "çok alçak bir kutu yok sayıldı",
+            "RAISED_AREA_BOX_IGNORED": "yükseltilmiş zemine uyan bir kutu yok sayıldı",
+            "BOXES_MERGED": "üst üste binen kutular tek kol sayıldı",
+            "NO_FLIGHT_BOXES": "taramada merdiven kutusu yok",
+            "RISE_FROM_BOXES": "kat yüksekliği bilinmiyor, kutulardan okundu ({{cm}} cm)",
+            "RISE_UNKNOWN": "kat yüksekliği okunamadı",
+            "RISE_TOO_LOW": "kat yüksekliği çok düşük",
+            "AXIS_FROM_LONG_SIDE": "{{value}}. kolun yönü kutunun uzun kenarından alındı",
+            "SKEWED": "kollar 90° düzeninden {{value}}° sapıyor",
+            "CHAIN_GAP": "kollar birbirine yükseklikte {{cm}} cm uzak",
+            "LOW_COVERAGE": "öneri taranan kutuların yalnızca %{{pct}} kadarını kapsıyor",
+            "OUTSIDE_HALL": "önerilen merdivenin %{{pct}} kadarı alanın içinde, sığmıyor",
+            "LAYOUT_UNRECOGNISED": "{{value}} kollu bu düzen düz, L veya U olarak tanınmadı",
+            "TREAD_CLAMPED": "basamak derinliği {{cm}} cm çıkıyor, sınıra çekildi",
+            "TREAD_TOO_SHORT": "basamak derinliği çok kısa çıktı ({{cm}} cm)",
+            "WIDTH_IMPLAUSIBLE": "genişlik gerçekçi değil ({{cm}} cm)",
+            "WINDERS_DROPPED": "dönel basamaklar sığmadı, düz sahanlık kullanıldı",
+            "WIDTH_REDUCED": "genişlik {{cm}} cm'ye düşürüldü",
+            "TREAD_REDUCED": "basamak derinliği kısaltıldı",
+            "LAYOUT_ADJUSTED": "dönel basamak sayısı veya kol bölünmesi sığması için kaydırıldı",
+            "RISERS_ESTIMATED": "basamak sayısı kat yüksekliğinden tahmin edildi",
+            "STEPS_DROPPED": "basamak tek tek ayarları korunamadı, düzgün basamaklara dönüldü",
+            "EVIDENCE_RISERS_REJECTED": "ölçülen basamak yükseklikleri geçersiz, yok sayıldı",
+            "EVIDENCE_RISE_USED": "ölçülen kat yüksekliği kullanıldı",
+            "EVIDENCE_RISERS_USED": "ölçülen basamak sayısı kullanıldı",
+            "EVIDENCE_NOT_OBSERVED": "ölçüm gözlenmemiş, yalnızca not edildi"
+          }
+        },
+        "hallTitle": "\"{{name}}\" merdiven odası olarak işaretlensin mi?",
+        "hallBody": "Merdiven yalnızca merdiven odasında başlayabilir.",
+        "hallConfirm": "İşaretle",
+        "hallMade": "Oda merdiven odası olarak işaretlendi",
+        "noStairRoom": "Bu evde merdiven odası yok. Merdivenin başladığı odayı \"Merdiven odası yap\" ile işaretleyin.",
+        "notEligibleNote": "Merdiven, merdiveni olmayan bir odada",
+        "overlapWith": "Bu merdiven {{other}} ile çakışıyor: önce taşıyın",
+        "issueOverlap": "Başka bir merdivenle çakışıyor: önce taşıyın.",
+        "issueRoomNotEligible": "Merdiven, merdiveni olmayan bir odada: odayı merdiven odası yapın ya da merdiveni başka bir odaya taşıyın.",
+        "errorOverlap": "Merdiven başka bir merdivenle çakışıyor; taşıyıp yeniden kaydedin.",
+        "errorRoomNotEligible": "Merdiven yalnızca merdiven odasında başlayabilir; odayı merdiven odası yapın.",
+        "issueSolid": "Merdiven {{room}} odasındaki {{part}} ile çakışıyor: merdiveni taşıyın ya da ölçülerini değiştirin.",
+        "issueSolidUnresolved": "Geometri doğrulanamadı; duvarları ve merdiveni kontrol edin.",
+        "errorSolid": "Merdiven bir duvar, kolon veya başka bir katı ile çakışıyor; taşıyıp yeniden kaydedin.",
+        "errorSolidUnresolved": "Geometri doğrulanamadı; duvarları ve merdiveni kontrol edin.",
+        "fitBlocked": "Bu ölçülerle duvar, kolon veya iç duvara çarpmadan yerleşemedi; ölçüleri ve konumu kontrol edin.",
+        "solidPartWall": "duvar",
+        "solidPartInterior": "iç duvar",
+        "solidPartColumn": "kolon",
+        "solidPartShared": "ortak duvar",
+        "typeLabel": "Merdiven tipi",
+        "measurements": "Ölçüler",
+        "width": "Genişlik",
+        "riserCount": "Basamak sayısı",
+        "treadDepth": "Basamak derinliği",
+        "flightSplit": "İlk kol basamak sayısı",
+        "landingDepth": "Sahanlık derinliği",
+        "turn": "Dönüş",
+        "LEFT": "Sol",
+        "RIGHT": "Sağ",
+        "increase": "{{label}} artır",
+        "decrease": "{{label}} azalt",
+        "riserHeight": "Rıht yüksekliği: {{value}} cm",
+        "cm": "{{value}} cm",
+        "stepsMode": "Basamakları tek tek gir",
+        "stepsOnlyStraight": "Yalnız düz merdivende",
+        "stepsList": "Basamaklar",
+        "stepRow": "Basamak {{n}}",
+        "stepRise": "Rıht (cm)",
+        "stepGoing": "Basamak derinliği (cm)",
+        "stepFlat": "Sonraki düz bölüm (cm)",
+        "stepRemove": "Basamak {{n}} sil",
+        "stepAdd": "Basamak ekle",
+        "stepsMax": "En çok 40 basamak",
+        "stepsSum": "Rıht toplamı {{sum}} cm, kat farkı {{rise}} cm",
+        "stepsShowMore": "Tümünü göster",
+        "stepsShowLess": "Kısalt",
+        "placement": "Yerleşim",
+        "planHint": "Planda bir yere tıklayarak merdivenin merkezini taşıyın.",
+        "viewUpper": "Üst kat",
+        "viewLower": "Alt kat",
+        "fit": "Alana sığdır",
+          "fitFailed": "Bu ölçülerle alana sığmadı; ölçüleri ve duvarları kontrol edin.",
+        "left": "10 cm sola",
+        "right": "10 cm sağa",
+        "up": "10 cm yukarı",
+        "down": "10 cm aşağı",
+        "rotate": "90° döndür",
+        "flip": "Yönü çevir",
+        "warningsHeading": "Uyarılar",
+        "save": "Kaydet",
+        "cancel": "Vazgeç",
+        "delete": "Merdiveni sil",
+        "deleteTitle": "Merdiven silinsin mi?",
+        "deleteBody": "Merdiven plandan ve 3B görünümden kalkar.",
+        "deleteConfirm": "Sil",
+        "discardTitle": "Değişiklikler atılsın mı?",
+        "discardBody": "Kaydedilmemiş değişiklikler kaybolur.",
+        "discardConfirm": "At",
+        "keepEditing": "Düzenlemeye dön",
+        "readOnlyNewer": "Bu merdiven daha yeni bir sürümde düzenlenmiş; uygulamayı güncelleyin.",
+        "readOnlyInvalid": "Ölçüler okunamadı",
+        "estimatedNote": "Tahmini merdiven (taramadan). Ölçüleri kontrol edip kaydedince senin merdivenin olur.",
+        "replaceDefaults": "Varsayılanla değiştir",
+        "merdiven": "Merdiven dönüşü",
+        "landingKind": "Dönüş tipi",
+        "LANDING": "Sahanlık",
+        "WINDERS": "Balansman",
+        "winderCount": "Çeyrek dönüş başına balansman",
+        "innerRadius": "Göbek yarıçapı",
+        "flightGap": "Kollar arası boşluk",
+        "goz": "Göz",
+        "wellMode": "Göz biçimi",
+        "OPEN": "Açık",
+        "COLUMN": "Kolon",
+        "INFILL": "Dolu",
+        "columnShape": "Kolon şekli",
+        "SQUARE": "Kare",
+        "ROUND": "Yuvarlak",
+        "columnSize": "Kolon boyutu",
+        "infillKind": "Dolgu",
+        "LOW_WALL": "Alçak duvar",
+        "FULL": "Tam",
+        "infillHeight": "Duvar yüksekliği",
+        "handrailOnTop": "Üstünde küpeşte",
+        "korkuluk": "Korkuluk",
+        "inner": "İç",
+        "outer": "Dış",
+        "railKind": "Tür",
+        "railNONE": "Yok",
+        "BALUSTER": "Dikme",
+        "GLASS": "Cam",
+        "BAR": "Çubuk",
+        "railHeight": "Yükseklik",
+        "railSpacing": "Aralık",
+        "edgeHeight": "Sahanlık ve kenar yüksekliği",
+        "wallHandrail": "Duvar küpeşte",
+        "wallNONE": "Yok",
+        "wallLEFT": "Sol",
+        "wallRIGHT": "Sağ",
+        "wallBOTH": "İki taraf",
+        "newelAt": "Babalar",
+        "newelNONE": "Yok",
+        "newelSTART": "Başta",
+        "newelTURNS": "Dönüşlerde",
+        "newelSTART_TURNS": "Başta ve dönüşlerde",
+        "finial": "Topuz",
+        "FLAT": "Düz",
+        "BALL": "Top",
+        "stairwellGuard": "Üst kat boşluğunda korkuluk",
+        "columnNeedsGap": "Kolon için kollar arası boşluğu artırın (en az 11 cm).",
+        "noGap": "Kollar arasında boşluk yok",
+        "soon": "yakında",
+        "presets": "Hazır örnekler",
+        "undo": "Geri al",
+        "presetApplied": "Örnek uygulandı: {{name}}",
+        "undone": "Geri alındı",
+        "previewLabel": "Önizleme",
+        "viewPlan": "Plan",
+        "view3d": "3B",
+        "helpLabel": "{{label}}: ne demek?",
+        "preset": {
+          "straight-simple": {
+            "name": "Düz, basit",
+            "hint": "tek kol, korkuluksuz"
+          },
+          "l-landing-glass": {
+            "name": "L, sahanlıklı, cam korkuluk",
+            "hint": "bir kez 90° döner, cam panel"
+          },
+          "u-landing-balusters": {
+            "name": "U, sahanlıklı, dikmeli",
+            "hint": "geri döner, tek tek çubuklar"
+          },
+          "u-winders-lowwall": {
+            "name": "U, balansmanlı, ortası alçak duvar",
+            "hint": "topuzlu babalar"
+          },
+          "spiral-pole": {
+            "name": "Spiral, tek direkli",
+            "hint": "merkez direk etrafında döner"
+          },
+          "ours-1-2": {
+            "name": "Bizim merdiven 1–2",
+            "hint": "U, balansmanlı, alçak duvar, duvara tutamak, torna dikmeli kat boşluğu"
+          },
+          "ours-2-3": {
+            "name": "Bizim merdiven 2–3",
+            "hint": "U, balansmanlı, açık göz, iç tarafta torna dikmeler"
+          }
+        },
+        "help": {
+          "riserCount": "Basamak sayısı arttıkça her basamağın yüksekliği (rıht) azalır. İki kat arasındaki fark bu sayıya bölünür.",
+          "treadDepth": "Basamağa ayağını koyduğun yüzeyin önden arkaya ölçüsü. Çok kısa olursa ayak sığmaz.",
+          "width": "Merdivenin yan yana ölçüsü; yani bir kolun genişliği.",
+          "innerRadius": "Dönüşte yelpaze gibi dönen basamakların (balansman) etrafında döndüğü ortadaki dar sütunun yarıçapı.",
+          "flightGap": "U merdivende çıkış ve dönüş kolları arasındaki boş aralık.",
+          "edgeHeight": "Sahanlıktaki ve üst kat boşluğunun kenarındaki korkuluğun yerden yüksekliği.",
+          "railSpacing": "Korkuluktaki dikmeler (dik çubuklar) arasındaki boşluk. Çocuk güvenliği için dar tutulur.",
+          "outerDiameter": "Merdivenin kapladığı dairenin çapı.",
+          "poleDiameter": "Ortadaki taşıyıcı direğin kalınlığı.",
+          "wellDiameter": "Ortadaki boşluğun çapı.",
+          "totalAngle": "Merdivenin alttan üste kaç derece döndüğü; tam tur 360°.",
+          "startAngle": "İlk basamağın hangi yöne baktığı."
+        },
+        "card": {
+          "STRAIGHT": {
+            "name": "Düz",
+            "hint": "tek kol, düz çıkar"
+          },
+          "L": {
+            "name": "L",
+            "hint": "bir kez 90° döner"
+          },
+          "U": {
+            "name": "U",
+            "hint": "geri döner, iki kol yan yana"
+          },
+          "SPIRAL": {
+            "name": "Spiral",
+            "hint": "ortada direk, etrafında döner"
+          },
+          "LANDING": {
+            "name": "Sahanlık",
+            "hint": "dönüşte düz bir bekleme yeri"
+          },
+          "WINDERS": {
+            "name": "Balansman",
+            "hint": "dönüşte yelpaze gibi daralan basamaklar"
+          },
+          "OPEN": {
+            "name": "Açık",
+            "hint": "arası boş"
+          },
+          "COLUMN": {
+            "name": "Kolon",
+            "hint": "ortada bir direk"
+          },
+          "LOW_WALL": {
+            "name": "Alçak duvar",
+            "hint": "arada basamaklarla yükselen alçak duvar"
+          },
+          "FULL": {
+            "name": "Tam dolu",
+            "hint": "arası tamamen kapalı"
+          },
+          "RAIL_NONE": {
+            "name": "Yok",
+            "hint": "korkuluk yok"
+          },
+          "BALUSTER": {
+            "name": "Dikme",
+            "hint": "tek tek çubuklar"
+          },
+          "GLASS": {
+            "name": "Cam",
+            "hint": "cam panel"
+          },
+          "BAR": {
+            "name": "Çubuk",
+            "hint": "yatay borular"
+          },
+          "NEWEL_NONE": {
+            "name": "Yok",
+            "hint": "kalın direk yok"
+          },
+          "NEWEL_START": {
+            "name": "Başta",
+            "hint": "korkuluğun başındaki kalın direk"
+          },
+          "NEWEL_TURNS": {
+            "name": "Dönüşlerde",
+            "hint": "dönüş noktalarında kalın direk"
+          },
+          "NEWEL_START_TURNS": {
+            "name": "Başta ve dönüşlerde",
+            "hint": "hem başta hem dönüşlerde kalın direk"
+          },
+          "FINIAL_BALL": {
+            "name": "Top",
+            "hint": "direğin üstünde yuvarlak başlık"
+          },
+          "FINIAL_FLAT": {
+            "name": "Düz",
+            "hint": "düz kesilmiş direk başı"
+          },
+          "HELICAL": {
+            "name": "Helezon",
+            "hint": "ortası boş, kavisli çıkar"
+          },
+          "CW": {
+            "name": "Saat yönünde",
+            "hint": "yukarı çıkarken sağa döner"
+          },
+          "CCW": {
+            "name": "Saat yönünün tersi",
+            "hint": "yukarı çıkarken sola döner"
+          }
+        },
+        "spiral": "Spiral",
+        "outerDiameter": "Dış çap",
+        "poleDiameter": "Direk çapı",
+        "wellDiameter": "İç boşluk çapı",
+        "totalAngle": "Toplam dönüş",
+        "totalAngleFine": "Toplam dönüş (ince ayar)",
+        "startAngle": "Başlangıç açısı",
+        "rotation": "Yön",
+        "derivedWidth": "Yürüme yolu genişliği",
+        "derivedGoing": "Yürüme çizgisinde basamak derinliği",
+        "degrees": "{{value}}°",
+        "rotate15": "15° döndür",
+        "levelsLabel": "3B'de gösterilen kat",
+        "levelAll": "Tümü",
+        "dragHint": "Merdiveni sürükleyerek taşı · R ile döndür",
+        "dragHint3d": "Merdiveni 3B'de de sürükleyebilirsin",
+        "innerSide": "İç (boşluk tarafı)",
+        "outerSide": "Dış (duvar/oda tarafı)",
+        "leftSide": "Sol",
+        "rightSide": "Sağ",
+        "balusterStyle": "Dikme tipi",
+        "styleSQUARE": "Düz",
+        "styleTURNED": "Torna",
+        "guardStyle": "Kat boşluğu korkuluğu dikmesi",
+        "wallHandrailNote": "Duvara sabitlenen yuvarlak küpeşte (tutamak).",
+        "alignButton": "Zemine hizala",
+        "useAutoWallButton": "Duvarı otomatik algıla",
+        "alignTitle": "Oda zemine hizalansın mı?",
+        "alignBody": "\"{{name}}\" odasının tamamı katın zemin seviyesine taşınır ve artık taramayla güncellenmez.",
+        "alignOthers": "Bu odayı kullanan diğer merdivenler:",
+        "alignConfirm": "Hizala",
+        "aligned": "Oda zemine hizalandı; rıht yüksekliği güncellendi."
+      },
+      "notFit": "Merdiven bu alana sığmıyor.",
+      "topEdgeOutside": "Merdivenin üst kenarı üst kat alanının dışında kalıyor.",
+      "duplicate": "Bu iki alan arasında başka bir merdiven daha var.",
+      "issues": {
+        "SCHEMA": "Ölçülerden biri geçerli aralığın dışında.",
+        "SPACES_MISSING": "İki alanı da seçin.",
+        "FLOOR_HEIGHT": "Üst kat, alt katın en az 10 cm üstünde olmalı.",
+        "RISER_LIMIT": "Bu yükseklik için basamak sayısı yetmiyor."
+      },
+      "field": {
+        "riserCount": "Basamak sayısı",
+        "width": "Genişlik",
+        "treadDepth": "Basamak derinliği",
+        "flightSplit": "İlk kol basamak sayısı",
+        "landingDepth": "Sahanlık derinliği",
+        "steps": "Basamaklar",
+        "origin": "Başlangıç noktası",
+        "direction": "Yön"
+      },
+      "errors": {
+        "STAIR_PARAMS": "Sunucu bu ölçüyü kabul etmedi: {{field}}.",
+        "STAIR_FLOOR_HEIGHT": "Üst kat, alt katın en az 10 cm üstünde olmalı.",
+        "CONNECTION_INVALID": "Bu merdiven kaydedilemedi; alanları ve ölçüleri kontrol edin."
+      },
+      "warnings": {
+        "RISER_HIGH": "Rıht {{value}} cm; 20 cm üzeri yorucu olabilir.",
+        "RISER_LOW": "Rıht {{value}} cm; 13 cm altı rahatsız edebilir.",
+        "TREAD_SHORT": "Basamak derinliği {{value}} cm; 25 cm altı dar kalır.",
+        "BLONDEL": "2 rıht + 1 basamak = {{value}} cm; rahat aralık 60–66 cm.",
+        "WIDTH_NARROW": "Genişlik {{value}} cm; 80 cm altı dar kalır.",
+        "RISER_UNEVEN": "Rıhtlar arasında {{value}} cm fark var.",
+        "RISER_COUNT": "Rıhtların toplamı {{value}} cm, kat farkıyla uyuşmuyor.",
+        "RISE_INVALID": "Katlar arasındaki fark geçersiz ({{value}} cm).",
+        "STAIRWELL_UNDER_WALL": "Merdiven boşluğu üst kattaki bir duvarın altına denk geliyor; statik mühendis görüşü gerekir.",
+        "WINDER_NARROW": "Balansman dar ucu {{value}} cm; 10 cm altı basılamayacak kadar dar.",
+        "WINDER_GOING": "Balansman basamağı yürüme hattında {{value}} cm; 27 cm altı kısa kalır.",
+        "WINDERS_UNFIT": "Balansmanlar için {{value}} rıht gerekir; merdiven düz sahanlığa döndü.",
+        "WELL_COLUMN_CLAMPED": "Kolon, balansman basamaklarına değmemesi için {{cm}} cm'ye küçültüldü.",
+        "STRUCTURAL_NOTE": "Kolon ya da tam dolgu üst kat döşemesine dayanıyor; statik mühendis görüşü gerekir.",
+        "SPIRAL_WIDTH": "Dönen merdivende yürüme yolu dar ({{cm}} cm)",
+        "SPIRAL_GOING": "Yürüme çizgisinde basamak kısa ({{cm}} cm)",
+        "SPIRAL_NARROW": "Basamağın iç ucu çok dar ({{cm}} cm)",
+        "SPIRAL_DIAMETER": "Dönen merdiven çapı küçük ({{cm}} cm); rahat kullanım için 140 cm önerilir",
+        "SPIRAL_HEADROOM": "Bir tur yukarıdaki basamağa baş yüksekliği az ({{cm}} cm)",
+        "STAIR_OVERLAP": "Bu merdiven başka bir merdivenle çakışıyor.",
+        "STAIR_FLOOR_MISMATCH": "Oda katın zemininden {{value}} m farklı kayıtlı.",
+        "RAILING_IN_WALL": "Korkuluk duvarın içine ya da arkasına taşıyor."
+      },
+      "changedNewer": "Bu merdiven daha yeni bir sürümle kaydedilmiş; sayfayı yenileyin.",
+      "compliance": {
+        "heading": "Yönetmelik",
+        "note": "Rehber niteliğindedir; yönetmelik metninden doğrulayın.",
+        "hasLift": "Asansör var",
+        "show": "Göster",
+        "hide": "Gizle",
+        "measuredAt": "Ölçüm yeri",
+        "ref": "Kaynak",
+        "value": "Değer",
+        "limit": "Sınır",
+        "status": {
+          "OK": "Uyumlu",
+          "FAIL": "Uyumsuz",
+          "UNKNOWN": "Bilinmiyor"
+        },
+        "codes": {
+          "RISER_MAX": "Rıht yüksekliği",
+          "GOING_MIN": "Basamak derinliği",
+          "BLONDEL": "Konfor kuralı (2 rıht + basamak)",
+          "WIDTH_MIN": "Merdiven genişliği",
+          "NOSING": "Basamak burnu",
+          "WINDER_NARROW": "Balansman dar ucu",
+          "WINDER_WALKLINE": "Balansman yürüme hattı",
+          "EDGE_RAILING": "Sahanlık, göz ve boşluk kenarı korkuluğu",
+          "FLIGHT_RAILING": "Kol boyunca korkuluk",
+          "BALUSTER_GAP": "Dikme aralığı",
+          "WALL_HANDRAIL": "Duvar küpeşte",
+          "ESCAPE_HEADROOM": "Kaçış merdiveni baş yüksekliği (BYKHY 43/5, metinden doğrula)"
+        }
+      },
+      "diagram": {
+        "plan": "Plan",
+        "side": "Yandan görünüş",
+        "anatomyAlt": "Korkuluk parçaları: {{parts}}",
+        "part": {
+          "inner": "İç korkuluk (boşluk tarafı)",
+          "outer": "Dış korkuluk (duvar/oda tarafı)",
+          "left": "Sol",
+          "right": "Sağ",
+          "wall": "Duvar tutamağı",
+          "handrail": "Küpeşte",
+          "baluster": "Dikme",
+          "newel": "Başlangıç direği",
+          "guard": "Kat boşluğu korkuluğu",
+          "well": "Göz (iki kol arası boşluk)"
+        }
+      },
+      "info": {
+        "floorMismatch": {
+          "lowerBelow": "Alt oda katın zemininden {{value}} m aşağıda kayıtlı.",
+          "lowerAbove": "Alt oda katın zemininden {{value}} m yukarıda kayıtlı.",
+          "upperBelow": "Üst oda katın zemininden {{value}} m aşağıda kayıtlı.",
+          "upperAbove": "Üst oda katın zemininden {{value}} m yukarıda kayıtlı."
+        },
+        "autoWall": "Duvar algılandı: dış tarafa korkuluk yerine duvar tutamağı konuldu."
+      }
+    },
+    "openNamed": "Evi aç: {{name}}",
+    "dollhouse": {
+      "views": "Görünüm",
+      "tabPlan": "Plan",
+      "tab3d": "3B",
+      "label": "3B ev görünümü: {{count}} oda",
+      "unavailable": "3B görünüm bu tarayıcıda açılamıyor. Plan çalışmaya devam eder.",
+      "empty": "3B gösterilecek yerleştirilmiş oda yok.",
+      "zoomIn": "Yakınlaştır",
+      "zoomOut": "Uzaklaştır",
+      "reset": "Görünümü sıfırla",
+      "onlyLevel": "Sadece bu kat"
+    },
+    "overview": {
+      "tab": "Genel bakış",
+      "label": "Ev genel bakışı",
+      "approx": "Yaklaşık, taramadan üretilmiştir",
+      "stairHallNoOpenings": "Merdiven holünde kapı/açıklık yok: oda düzenleyicide ekleyin",
+      "roofSchematic": "Çatı şematiktir",
+      "unplaced_one": "{{count}} oda henüz yerleştirilmedi",
+      "unplaced_other": "{{count}} oda henüz yerleştirilmedi",
+      "design": "Tasarla",
+      "menu": "Oda işlemleri",
+      "noDesign": "Henüz tasarım yok",
+      "stairTo": "Merdiven → {{name}}",
+      "back": "‹ {{name}}",
+      "backLabel": "{{name}} görünümüne dön",
+      "announceOut": "Dış görünüm",
+      "announceLevel": "Kat: {{name}}",
+      "announceRoom": "Oda: {{name}}",
+      "outside": "Dış görünüm",
+      "elevation": "Kot {{value}} m",
+      "levels": "Katlar",
+      "levelRooms": "Bu kattaki odalar",
+      "cardLabel": "Seçili oda",
+      "navLabel": "Ev gezinmesi",
+      "stageOut": "Dışarıdan",
+      "stageLevel": "Kat",
+      "stageRoom": "Oda",
+      "home": "Ev",
+      "hintOut": "Bir kata dokun",
+      "hintLevel": "Bir odaya dokun",
+      "hintRoom": "Tasarla ile düzenle",
+      "levelUp": "▲ {{name}}",
+      "levelDown": "▼ {{name}}",
+      "levelUpLabel": "Üst kata git: {{name}}",
+      "levelDownLabel": "Alt kata git: {{name}}"
+    }
   },
   "configurator": {
     "loading": "Kanepe yükleniyor…",

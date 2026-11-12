@@ -9,10 +9,10 @@ const item: PlacedItem = {
   anchor: 'FLOOR', origin: 'MANUAL',
 };
 const scene = (extra: Partial<PlacedItem>): SceneDocument => ({ ...emptyScene('room'), items: [{ ...item, ...extra }] });
-const service = (itemParams: boolean) =>
+const service = (itemParams: boolean, curtainLayers = true) =>
   new SharingService(
     {} as never,
-    { get: (key: string) => (key === 'ITEM_PARAMS_ENABLED' ? itemParams : true) } as never,
+    { get: (key: string) => (key === 'ITEM_PARAMS_ENABLED' ? itemParams : key === 'CURTAIN_LAYERS_ENABLED' ? curtainLayers : true) } as never,
     {} as never, {} as never, {} as never, {} as never, {} as never,
   ) as unknown as { assertCopyFeatures(tx: Prisma.TransactionClient, scene: SceneDocument): Promise<void> };
 const tx = { productConfigTemplate: { count: async () => 0 } } as unknown as Prisma.TransactionClient;
@@ -28,5 +28,18 @@ describe('copy refusal for item params and host (CV2-16e0a)', () => {
   it('flag off: an ordinary scene copies; flag on: params copy', async () => {
     expect(await refusal(service(false).assertCopyFeatures(tx, scene({})))).toBeNull();
     expect(await refusal(service(true).assertCopyFeatures(tx, scene({ params: { width: 1 } })))).toBeNull();
+  });
+});
+
+describe('copy refusal for layered curtain rails (CV2-21)', () => {
+  const layered: SceneDocument = {
+    ...emptyScene('room'),
+    curtainRails: [{ id: 'r', wallIndex: 0, offset: 1, length: 1.5, height: 2.25, layers: [{}, {}] }],
+  };
+  it('flag off: a rail with layers is 422 FEATURE_DISABLED curtain-layers-v1; a legacy rail copies; flag on copies', async () => {
+    expect(await refusal(service(true, false).assertCopyFeatures(tx, layered))).toEqual([422, 'FEATURE_DISABLED', { feature: 'curtain-layers-v1' }]);
+    const legacy: SceneDocument = { ...emptyScene('room'), curtainRails: [{ id: 'r', wallIndex: 0, offset: 1, length: 1.5, height: 2.25 }] };
+    expect(await refusal(service(true, false).assertCopyFeatures(tx, legacy))).toBeNull();
+    expect(await refusal(service(true, true).assertCopyFeatures(tx, layered))).toBeNull();
   });
 });

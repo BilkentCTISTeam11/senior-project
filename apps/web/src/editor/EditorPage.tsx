@@ -12,12 +12,16 @@ import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
 import { useEditorDeepLink } from './useEditorDeepLink';
+import { useEditorGestureLock } from './useEditorGestureLock';
 import { useApplyOpeningProduct } from './useOpeningsPersist';
 import { useEditorIntents } from './usePlaceProduct';
 import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
+import { usePrefetchCategoryTrees } from '../catalog/categories.api';
 
-const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
+// FR-DSN-11. Owner decision 2026-11-11 (ClickUp z8tj1hf692): 10 s idle instead of 2 min, so an edit reaches the server
+// before the user leaves or wonders whether it was kept.
+const AUTOSAVE_IDLE_MS = 10_000;
 
 /**
  * Screens 10–13 — Design editor [FR-DSN-01…04, 10, 11, 15…18, 20, 22, 23, 25, 26 · FR-MOB-05].
@@ -32,7 +36,10 @@ export function EditorPage() {
   const { t } = useTranslation();
   const { designId } = useParams();
   const navigate = useNavigate();
+  // Task 65: the page does not zoom, scroll or rubber-band while the editor is open (restored on leaving).
+  useEditorGestureLock();
   const design = useDesign(designId);
+  usePrefetchCategoryTrees(); // CV2-22: both category trees are warm before the catalogue sheet needs them
   const room = useRoom(design.data?.roomId);
   const save = useSaveDesign(designId);
   const applyOpeningProduct = useApplyOpeningProduct();
@@ -57,7 +64,7 @@ export function EditorPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   // CV3-01a: the API refused this build's save (the design needs a scene capability it lacks): no further saves.
   const outdated = useRef(false);
-  // A save refused as too large (413) stops autosave until a manual save succeeds.
+  // A save refused as too large (413) or over the plan quota stops autosave until a manual save succeeds.
   const autosaveOff = useRef(false);
 
   // Load: design + room + catalog snapshot for every product in the scene.
@@ -86,6 +93,7 @@ export function EditorPage() {
           products,
           templates,
           customFurnitureEnabled: design.data!.features?.customFurniture ?? false,
+          curtainLayersEnabled: design.data!.features?.curtainLayers ?? false,
           modularCatalog: modular?.catalog ?? null,
           ...(modular ? { modularVisibleProductIds: modular.visibleProductIds } : {}),
           modularEnabled: design.data!.features?.modular ?? false,
@@ -175,6 +183,14 @@ export function EditorPage() {
           blocked = true;
           message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details) ?? t('apiErrors.PLACEMENT_BLOCKED') });
         } else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
+          // An idle save must not take the user away mid-edit: it shows the message and stops autosave (like a 413);
+          // Kaydet and Ctrl+S still go to the plans page.
+          if (autosave) {
+            autosaveOff.current = true;
+            message = t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) });
+            setSaveError(message);
+            return { message, blocked: false };
+          }
           navigate('/plans', { state: { reason: 'quota' } });
           return { message: t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) }), blocked: false };
         } else message = toErrorText(t, e);

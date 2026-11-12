@@ -1,5 +1,6 @@
 import { Compass, Heart, User } from 'lucide-react-native';
 import { Text, View } from 'react-native';
+import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { colors, spacing, typography } from '../../theme';
 import { AppBar, BrandMark, Button, Card, Chip, ChipRow, EmptyState, Field, IconButton, ListGroup, ListRow, Screen, Spinner, toast } from '../../ui';
@@ -10,6 +11,7 @@ export default function UiGallery() {
   return <Screen scroll><AppBar title={t('mobile.uiGallery')} back safeArea={false} />
     <View style={{ gap: spacing[4], paddingBottom: spacing[8] }}>
       <BrandMark />
+      <Button variant="secondary" testID="dev-multiroom-link" onPress={() => router.push('/dev/multiroom')}>{t('dev.multiroom.open')}</Button>
       <Text style={{ color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold }}>{t('mobile.uiGallery')}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
         <Button onPress={() => toast.show(t('mobile.galleryToast'))}>{t('mobile.galleryAction')}</Button>

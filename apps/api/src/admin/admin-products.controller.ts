@@ -1,6 +1,7 @@
 import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiConflictResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDefined, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength, ValidateIf, ValidateNested } from 'class-validator';
 import { AdminAreas } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
@@ -13,6 +14,8 @@ import { AssetStatus, type Prisma, Role } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { assertCurtainWritable, curtainSpecOf, writeCurtainType } from '../catalog/curtain-spec';
+import { CurtainSpecDto } from '../catalog/dto/surface-spec.dto';
 import { AdminFamilyResponse, UpdateFamilyMemberDto } from './admin-product-family.dto';
 import { AdminProductFamilyService } from './admin-product-family.service';
 import { AdminProductModerationService, type QueueView } from './admin-product-moderation.service';
@@ -84,6 +87,16 @@ class RestoreDto {
   @IsOptional()
   @IsIn(REASON_CODES)
   reasonCode?: ReasonCode;
+}
+
+/** CV2-21 21a0: the admin edit of a curtain's type. `curtain` must be sent: an object sets it, `null` removes it (Belirtilmemiş). */
+class UpdateCurtainTypeDto {
+  @ApiProperty({ type: CurtainSpecDto, nullable: true })
+  @ValidateIf((_o, value) => value !== null)
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => CurtainSpecDto)
+  curtain!: CurtainSpecDto | null;
 }
 
 class NextQuery {
@@ -166,6 +179,7 @@ export class AdminProductsController {
       include: {
         surface: true,
         opening: true,
+        curtain: true,
         category: { select: { id: true, name: true, slug: true, depth: true, placementRule: true } },
         images: { orderBy: { sortOrder: 'asc' }, select: { id: true, url: true, width: true, height: true } },
         assets: { where: { isCurrent: true }, take: 1, select: { id: true, status: true, tier: true, glbObjectKey: true, version: true } },
@@ -183,7 +197,7 @@ export class AdminProductsController {
       // CV2-05v-3c: the family this product belongs to, hidden members included, so one colour is moderated with its context.
       this.families.forProduct(id),
     ]);
-    const { searchVector: _sv, moderatedById: _mb, takenDownById: _tb, assets: _assets, ...rest } = product as typeof product & { searchVector?: unknown };
+    const { searchVector: _sv, moderatedById: _mb, takenDownById: _tb, assets: _assets, curtain: curtainRow, ...rest } = product as typeof product & { searchVector?: unknown };
     // Same rule as the asset detail: no raw model URL before approval; the admin gets a short-lived signed link.
     const current = product.assets[0];
     const model = current
@@ -197,6 +211,8 @@ export class AdminProductsController {
       : null;
     return {
       ...rest,
+      // CV2-21 (R8): the type only while the leaf is `perde`.
+      curtain: curtainSpecOf(curtainRow, product.category?.slug),
       price: Number(product.price),
       averageScore: Number(product.averageScore),
       model,
@@ -219,6 +235,37 @@ export class AdminProductsController {
   @ApiConflictResponse({ description: 'FAMILY_LABEL_TAKEN or FAMILY_DEFAULT_CONFLICT' })
   updateFamilyMember(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateFamilyMemberDto, @CurrentUser() admin: AuthUser): Promise<AdminFamilyResponse> {
     return this.families.updateMember(id, dto, admin.id);
+  }
+
+  @Patch(':id/curtain-type')
+  @AdminAreas('catalog')
+  @ApiOperation({
+    summary:
+      'CV2-21: set or remove the curtain type (Tül / Fon / Karartma) of a perde product (audited, admin only). Keeps the moderation state: a product that was reviewed stays reviewed, one that was pending stays pending.',
+  })
+  @ApiOkResponse({ schema: { type: 'object', required: ['id', 'curtain'], properties: { id: { type: 'string' }, curtain: { allOf: [{ $ref: '#/components/schemas/CurtainSpecDto' }], nullable: true } } } })
+  async updateCurtainType(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateCurtainTypeDto, @CurrentUser() admin: AuthUser) {
+    return this.prisma.$transaction(async (tx) => {
+      // Locked first, so "was it moderated-current before this edit" cannot change under us (R9).
+      const rows = await tx.$queryRaw<{ name: string; kind: string; slug: string; vendor_id: string; moderated_version: number | null; content_version: number }[]>`
+        SELECT p.name, p.kind::text AS kind, c.slug, p.vendor_id, p.moderated_version, p.content_version
+          FROM products p JOIN categories c ON c.id = p.category_id
+         WHERE p.id = ${id} AND p.deleted_at IS NULL FOR UPDATE OF p`;
+      const row = rows[0];
+      if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+      assertCurtainWritable(row.kind, row.slug, dto.curtain);
+      const wasCurrent = row.moderated_version !== null && row.moderated_version === row.content_version;
+      const { before, after } = await writeCurtainType(tx, id, dto.curtain ? { curtainType: dto.curtain.curtainType } : null);
+      if (before !== after) {
+        // R9: the admin's own edit does not queue the product for review; an already pending one stays pending.
+        if (wasCurrent) await tx.$executeRaw`UPDATE products SET moderated_version = content_version WHERE id = ${id}`;
+        await this.audit.record(
+          { actorId: admin.id, action: 'product.curtain_type_update', targetType: 'product', targetId: id, targetLabel: row.name, metadata: { vendorId: row.vendor_id, before, after, moderationKept: wasCurrent } },
+          tx,
+        );
+      }
+      return { id, curtain: after ? { curtainType: after } : null };
+    });
   }
 
   @Post(':id/reviewed')

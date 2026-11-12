@@ -9,6 +9,7 @@ import {
   fixtureOn,
   isDefaultSpot,
   lightBudget,
+  lightSpecOf,
   NIGHT_PRESET,
   type OpeningFitContext,
   openingHoleOf,
@@ -21,10 +22,11 @@ import {
   validateOpeningResize,
   wallsOf,
 } from '@keyif/scene-engine';
-import { type MaterialRef, type RoomOpening } from '@keyif/scene-schema';
+import { kindAllowed, type MaterialRef, type RoomOpening } from '@keyif/scene-schema';
 import {
   type AnyOpening,
   inInteriorWall,
+  inOuterWall,
   openingPickErrorText,
   type OpeningProductPatch,
   useApplyOpeningProduct,
@@ -39,8 +41,11 @@ import { effectiveStackSide, faceAction, faceButtonPressed, flipSideForFace, sli
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
+import { CurtainLayerControls } from './CurtainLayerControls';
 import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
+import { cctLabelKey } from '../lightOptics';
+import { RowCaption, SpotLightControls } from './SpotLightControls';
 import { deviceTier } from '../../lib/device';
 import { resolveLights, shadowSlotsOf } from '../three/fixtureLights';
 import { DefaultSpotsControls, LowLightBanner } from '../defaultSpotsUi';
@@ -639,6 +644,8 @@ function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
   const setCurtainRailHeight = useEditorStore((s) => s.setCurtainRailHeight);
   const removeCurtainRail = useEditorStore((s) => s.removeCurtainRail);
   const siblings = useEditorStore((s) => s.room?.openings);
+  const layersEnabled = useEditorStore((s) => s.curtainLayersEnabled);
+  const room = useEditorStore((s) => s.room);
   const rail = railOverOpening(rails, o, siblings);
   const hanging = useEditorStore((s) =>
     rail && s.scene && s.room ? curtainsOnRail(s.scene, s.room, s.products, rail.id).length : 0,
@@ -742,6 +749,8 @@ function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
           {t(`editor.curtainRail.remove${kind}`)}
         </Button>
       )}
+      {/* CV2-21c: the layers block, only with the layered-rail flag on (flag off: the card is exactly as before). */}
+      {layersEnabled && room && <CurtainLayerControls rail={rail} room={room} />}
     </div>
   );
 }
@@ -860,7 +869,7 @@ function OpeningsTab() {
     }
     const width = fromCm(draft.width);
     const height = fromCm(draft.height);
-    const sillHeight = o.type === 'WINDOW' ? fromCm(draft.sillHeight) : 0;
+    const sillHeight = o.type === 'WINDOW' ? fromCm(draft.sillHeight) : o.sillHeight;
     const problem = validateOpeningResize({
       offset: o.offset,
       width,
@@ -1011,7 +1020,11 @@ function OpeningsTab() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-[13px] font-semibold">
-                    {activeOpeningId === o.id && <span aria-hidden>✓ </span>}{t(`editor.openingTypes.${o.type}`)} {counters[o.type]}
+                    {activeOpeningId === o.id && <span aria-hidden>✓ </span>}
+                    {inOuterWall(o) && o.kind && kindAllowed(o.kind, o.type)
+                      ? t(`editor.openingKinds.${o.kind}`)
+                      : t(`editor.openingTypes.${o.type}`)}{' '}
+                    {counters[o.type]}
                     <span className="font-normal text-ink-500">
                       {' '}
                       · {hostLabel(o)}
@@ -1637,16 +1650,30 @@ function LightingTab() {
                     className="mt-2 min-h-11 w-full accent-amber-500"
                   />
                 </label>
-                <div
-                  className="mt-2 flex flex-wrap gap-1.5"
-                  role="group"
-                  aria-label={t('editor.colorTemperature')}
-                >
+                {product.fixtureType === 'SPOT' && (
+                  <SpotLightControls
+                    item={fixture}
+                    light={light}
+                    name={product.name}
+                    room={room}
+                    onChange={(patch) => setFixtureLight(fixture.id, patch)}
+                  />
+                )}
+                <RowCaption id={`cct-${fixture.id}`} name={product.name} text={t('editor.colorTemperature')} />
+                <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-labelledby={`cct-${fixture.id}`}>
                   {[
                     { label: t('editor.presetColor'), value: null },
-                    { label: t('editor.warm'), value: 2700 },
-                    { label: t('editor.neutral'), value: 4000 },
-                    { label: t('editor.cool'), value: 5500 },
+                    ...(product.fixtureType === 'SPOT' && lightSpecOf(fixture.productId)
+                      ? // CV2-20: a spot product with a light spec offers its own colour temperatures (the preset chip stays).
+                        lightSpecOf(fixture.productId)!.cct.map((kelvin) => ({
+                          label: cctLabelKey(kelvin) ? t(cctLabelKey(kelvin)!) : `${kelvin} K`,
+                          value: kelvin,
+                        }))
+                      : [
+                          { label: t('editor.warm'), value: 2700 },
+                          { label: t('editor.neutral'), value: 4000 },
+                          { label: t('editor.cool'), value: 5500 },
+                        ]),
                   ].map((temperature) => (
                     <button
                       key={temperature.label}

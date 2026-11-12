@@ -119,8 +119,13 @@ for (const { type, style, styleLabel, width, height, sillHeight } of [
     await dragDraft(page, isMobile, type);
     panel = await openOpenings(page);
     await panel.getByRole('button', { name: 'Onayla', exact: true }).click();
-    await expect(panel.getByRole('button', { name: styleLabel, exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect(panel.getByRole('button', { name: 'Antrasit', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    // CV2-19 C (2cc52ba0): a confirmed door hides its shape and colour chips when a fittable catalogue door exists
+    // ("Ürünle değiştir" instead), so the chips are checked for windows only; the door's style and colour are checked
+    // through the saved scene below.
+    if (type === 'WINDOW') {
+      await expect(panel.getByRole('button', { name: styleLabel, exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(panel.getByRole('button', { name: 'Antrasit', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    }
 
     const roomSaved = await page.request.get(`/api/v1/rooms/${roomId}`, { headers });
     expect(roomSaved.ok()).toBeTruthy();
@@ -146,8 +151,10 @@ for (const { type, style, styleLabel, width, height, sillHeight } of [
     await page.reload();
     await expect(page.getByTestId('editor')).toBeVisible();
     panel = await openOpenings(page);
-    await expect(panel.getByRole('button', { name: styleLabel, exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect(panel.getByRole('button', { name: 'Antrasit', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    if (type === 'WINDOW') {
+      await expect(panel.getByRole('button', { name: styleLabel, exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(panel.getByRole('button', { name: 'Antrasit', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    }
     await expect(panel.getByLabel('Genişlik (cm)')).toHaveValue(String(width));
   });
 }

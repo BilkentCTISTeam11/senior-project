@@ -70,6 +70,17 @@ it('keeps family notices long enough to act on, and other notices short; no undo
   expect(host.querySelector('[data-testid="placement-notice-undo"]')).toBeNull();
 });
 
+it('CV2-20: the "beam/optic removed" notice stays 10 s with the one-tap undo, in Turkish and English', async () => {
+  expect(noticeDuration('editor.opticNotAccepted', 'x')).toBe(10000);
+  useEditorStore.setState({ placementNotice: 'editor.opticNotAccepted' });
+  await render();
+  expect(host.textContent).toContain('Önceki ışın açısı/optik bu üründe kullanılamıyor; kaldırıldı.');
+  expect(host.querySelector('[data-testid="placement-notice-undo"]')!.textContent).toBe('Geri al');
+  await render('en');
+  expect(host.textContent).toContain('The previous beam angle/optic is not available on this product; removed.');
+  expect(host.querySelector('[data-testid="placement-notice-undo"]')!.textContent).toBe('Undo');
+});
+
 it('is announced in English too', async () => {
   useEditorStore.setState({ placementNotice: 'editor.family.sizeChanged' });
   await render('en');

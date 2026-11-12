@@ -147,3 +147,22 @@ it('a failed best-effort storage clear never prevents close', async () => {
   expect(close).toHaveBeenCalledTimes(1);
   await screen.unmount();
 });
+
+it('exposes sendToPage (guarded by the trusted origin) and reports ready', async () => {
+  const handle: { current: { sendToPage: (m: never) => void } | null } = { current: null };
+  const onReady = jest.fn();
+  const screen = await render(wrap(<PanelWebView prefix="/vendor" path="/vendor/products" title="Products" close={jest.fn()} handleRef={handle as never} onReady={onReady} />));
+  await waitFor(() => expect(screen.getByTestId('native-panel')).toBeTruthy());
+  expect(onReady).toHaveBeenCalledTimes(1);
+  const draft = { type: 'homeStair/draft', rev: 2, connectionId: null, params: { a: 1 }, spaceAId: 'a', spaceBId: 'b' };
+  mockInject.mockClear();
+  handle.current!.sendToPage(draft as never);
+  expect(mockInject).not.toHaveBeenCalled(); // main document not loaded and trusted yet
+  await act(() => mockProps.onLoadEnd?.({ nativeEvent: { url: `${origin}/vendor/products` } } as Parameters<NonNullable<WebViewProps['onLoadEnd']>>[0]));
+  handle.current!.sendToPage(draft as never);
+  expect(mockInject).toHaveBeenCalledTimes(1);
+  const script = mockInject.mock.calls[0]![0] as string;
+  expect(script).toContain(`location.origin === ${JSON.stringify(origin)}`);
+  expect(script).toContain('__keyifHostReceive');
+  expect(script).toContain('homeStair/draft');
+});

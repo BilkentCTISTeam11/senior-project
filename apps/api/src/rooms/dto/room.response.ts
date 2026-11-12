@@ -40,6 +40,8 @@ export class RoomResponse implements RoomView {
   @ApiProperty({ type: String, enum: ['PENDING', 'VALIDATED', 'NEEDS_USER', 'REJECTED'], nullable: true }) captureStatus!: CaptureStatus | null;
   @ApiPropertyOptional({ type: CaptureReportResponse, nullable: true, description: 'GET room detail only; at most 50 items, unconfirmed questions first.' }) captureReport?: CaptureReport | null;
   @ApiProperty() designCount!: number;
+  @ApiProperty({ type: String, nullable: true, description: 'P3-0: home of the room; null for templates and legacy rooms without an owner.' }) homeId!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'P3-0: the room\'s space in its home.' }) spaceId!: string | null;
   @ApiPropertyOptional({ type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, version: { type: 'number' } }, required: ['id', 'version'] }, description: 'PATCH only: the designs of this room the edit rewrote (rails and curtains followed a moved window) and their new versions.' })
   designVersions?: { id: string; version: number }[];
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
@@ -49,6 +51,7 @@ export class RoomResponse implements RoomView {
 export class DesignResponse implements DesignView {
   @ApiProperty() id!: string;
   @ApiProperty() roomId!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'P3-0: home of the room\'s space.' }) homeId!: string | null;
   @ApiProperty() name!: string;
   @ApiProperty() version!: number;
   @ApiProperty() itemCount!: number;
@@ -107,6 +110,8 @@ export class DesignFeaturesResponse {
   modular!: boolean;
   @ApiProperty({ description: 'CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED).' })
   itemParams!: boolean;
+  @ApiProperty({ description: 'CV2-21 layered curtain rails are enabled in this environment (CURTAIN_LAYERS_ENABLED).' })
+  curtainLayers!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {

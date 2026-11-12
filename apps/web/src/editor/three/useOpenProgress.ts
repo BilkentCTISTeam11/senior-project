@@ -47,3 +47,42 @@ export function useOpenProgress(open: boolean, apply: (progress: number) => void
     applyRef.current(s.value);
   });
 }
+
+/**
+ * CV2-21d: like `useOpenProgress` for a fraction 0 (closed) .. 1 (open) that need not be 0 or 1 (a curtain layer's `open`): the value eases toward
+ * `target` over `OPEN_PROGRESS_MS` and each step goes to `apply`. It starts settled at `target`, snaps with reduced motion, re-applies the current
+ * value when `apply` changes, and costs nothing while settled.
+ */
+export function useOpenFraction(target: number, apply: (fraction: number) => void, onSettled?: () => void): void {
+  const state = useRef({ value: target, target, from: target, startedAt: null as number | null });
+  const applyRef = useRef(apply);
+  const settledRef = useRef(onSettled);
+  useLayoutEffect(() => {
+    settledRef.current = onSettled;
+  }, [onSettled]);
+  useLayoutEffect(() => {
+    applyRef.current = apply;
+    apply(state.current.value);
+  }, [apply]);
+  useLayoutEffect(() => {
+    const s = state.current;
+    if (s.target === target) return;
+    s.target = target;
+    s.from = s.value;
+    s.startedAt = null;
+    if (prefersReducedMotion()) {
+      s.value = target;
+      applyRef.current(target);
+      settledRef.current?.();
+    }
+  }, [target]);
+  useFrame(() => {
+    const s = state.current;
+    if (s.value === s.target) return;
+    if (s.startedAt === null) s.startedAt = performance.now();
+    const p = Math.min(1, (performance.now() - s.startedAt) / OPEN_PROGRESS_MS);
+    s.value = p >= 1 ? s.target : s.from + (s.target - s.from) * easeOpenProgress(p);
+    applyRef.current(s.value);
+    if (s.value === s.target) settledRef.current?.();
+  });
+}

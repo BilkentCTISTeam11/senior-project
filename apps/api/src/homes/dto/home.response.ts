@@ -1,0 +1,122 @@
+import { ApiProperty } from '@nestjs/swagger';
+import type { RaisedArea, RoomDocument, Vec2 } from '@keyif/scene-schema';
+import type { StairScanObject } from '@keyif/scene-engine';
+import { ConnectionKind, ConnectionSource, RoomType, SpaceKind } from '../../generated/prisma/client';
+import type {
+  HomeConnectionView,
+  HomeDetailView,
+  HomeLevelView,
+  HomeSpaceRoomView,
+  HomeSpaceView,
+  HomeSummaryView,
+  ScanPose,
+} from '../homes.service';
+
+export class HomeSummaryResponse implements HomeSummaryView {
+  @ApiProperty() id!: string;
+  @ApiProperty({ description: 'Home name, or the primary room’s name when none was set' }) name!: string;
+  @ApiProperty() levelCount!: number;
+  @ApiProperty({ description: 'Live spaces (rooms not deleted)' }) spaceCount!: number;
+  @ApiProperty({ type: String, nullable: true, description: 'Lowest level, then earliest space' }) primaryRoomId!: string | null;
+  @ApiProperty({ format: 'date-time' }) updatedAt!: string;
+}
+
+export class HomeLevelResponse implements HomeLevelView {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ description: 'Stacking order, 0 = lowest' }) sortOrder!: number;
+  @ApiProperty({ description: 'Floor elevation in the home frame, metres' }) elevation!: number;
+}
+
+export class HomeSpaceRoomResponse implements HomeSpaceRoomView {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ type: 'array', items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } }) floorPolygon!: Vec2[];
+  @ApiProperty() ceilingHeight!: number;
+  @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) openings!: RoomDocument['openings'];
+  @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } })
+  structureOpenings!: NonNullable<RoomDocument['structureOpenings']>;
+  @ApiProperty({
+    type: 'array',
+    items: { type: 'object', additionalProperties: true },
+    description: 'Columns and interior walls (all kinds); the hosts of `structureOpenings`',
+  })
+  structures!: NonNullable<RoomDocument['structures']>;
+  @ApiProperty({
+    type: 'array',
+    items: { type: 'object', additionalProperties: true },
+    description: 'Raised floor areas (rectangles); empty when none or unreadable',
+  })
+  raisedAreas!: RaisedArea[];
+  @ApiProperty({ description: 'RoomPlan saw a stair in this room (a visible captured structure.stairs object); false when none or unreadable. With kind STAIR_HALL it makes the room a stair room, the only kind of room a stair may start in' })
+  hasCapturedStairs!: boolean;
+  @ApiProperty({
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: {
+        category: { type: 'string', example: 'structure.stairs' },
+        width: { type: 'number' },
+        depth: { type: 'number' },
+        height: { type: 'number' },
+        position: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number', description: 'Bottom of the box above the room floor' }, z: { type: 'number' } }, required: ['x', 'y', 'z'] },
+        rotationY: { type: 'number' },
+      },
+      required: ['category', 'width', 'depth', 'height', 'position', 'rotationY'],
+    },
+    description: 'P3-6l: the scanned stairs boxes of this room (visible, structure.stairs), room frame: geometry and category only, at most 12; the editor suggests a stair from them. Empty when none or unreadable',
+  })
+  stairObjects!: StairScanObject[];
+  @ApiProperty({ description: 'True when the stored room document could not be read; geometry and openings are then empty' })
+  invalid!: boolean;
+}
+
+export class ScanPoseResponse implements ScanPose {
+  @ApiProperty() x!: number;
+  @ApiProperty() z!: number;
+  @ApiProperty({ description: 'Radians about +Y' }) rotationY!: number;
+}
+
+export class HomeSpaceResponse implements HomeSpaceView {
+  @ApiProperty() id!: string;
+  @ApiProperty() levelId!: string;
+  @ApiProperty({ enum: SpaceKind, enumName: 'SpaceKind' }) kind!: SpaceKind;
+  @ApiProperty({ enum: RoomType, enumName: 'RoomType', nullable: true }) roomType!: RoomType | null;
+  @ApiProperty({ description: 'Room local frame → home frame, metres' }) x!: number;
+  @ApiProperty() z!: number;
+  @ApiProperty({ description: 'Radians about +Y' }) rotationY!: number;
+  @ApiProperty({ description: 'Floor offset relative to the level, metres' }) elevation!: number;
+  @ApiProperty({ description: 'False while the space sits at the home origin because a capture upload was unplaced and no layout has placed it yet' }) placed!: boolean;
+  @ApiProperty({ description: 'true while scans place this space; false once the user placed it by hand' }) captureManaged!: boolean;
+  @ApiProperty({
+    type: ScanPoseResponse,
+    nullable: true,
+    description: 'P3-3d: where the capture put the space before the user placed it by hand (written the first time a placed, capture-managed space is moved manually; cleared when a capture layout places it again); null otherwise. Send it back through PUT /homes/:id/placements to restore it.',
+  })
+  scanPose!: ScanPoseResponse | null;
+  @ApiProperty({ type: HomeSpaceRoomResponse }) room!: HomeSpaceRoomResponse;
+}
+
+export class HomeConnectionResponse implements HomeConnectionView {
+  @ApiProperty() id!: string;
+  @ApiProperty({ enum: ConnectionKind, enumName: 'ConnectionKind' }) kind!: ConnectionKind;
+  @ApiProperty() spaceAId!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'null = to outside (entrance)' }) spaceBId!: string | null;
+  @ApiProperty({ type: String, nullable: true }) openingAId!: string | null;
+  @ApiProperty({ type: String, nullable: true }) openingBId!: string | null;
+  @ApiProperty({ description: 'An opening it referenced was removed by a room edit' }) stale!: boolean;
+  @ApiProperty({ type: 'object', additionalProperties: true, nullable: true }) params!: Record<string, unknown> | null;
+  @ApiProperty({ enum: ConnectionSource, enumName: 'ConnectionSource', description: 'CAPTURE rows are managed by PUT capture-layout; USER rows are never touched by it' })
+  source!: ConnectionSource;
+}
+
+export class HomeDetailResponse implements HomeDetailView {
+  @ApiProperty() id!: string;
+  @ApiProperty({ description: 'Home name, or the primary room’s name when none was set' }) name!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The stored name; null = follows the primary room' }) customName!: string | null;
+  @ApiProperty({ type: [HomeLevelResponse] }) levels!: HomeLevelResponse[];
+  @ApiProperty({ type: [HomeSpaceResponse], description: 'Live spaces, lowest level first' }) spaces!: HomeSpaceResponse[];
+  @ApiProperty({ type: [HomeConnectionResponse] }) connections!: HomeConnectionResponse[];
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
+  @ApiProperty({ format: 'date-time', description: 'Send as baseUpdatedAt to guard a write' }) updatedAt!: string;
+}

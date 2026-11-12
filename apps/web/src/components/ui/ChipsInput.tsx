@@ -76,7 +76,7 @@ export function ChipsInput({
           onBlur={add}
           disabled={values.length >= max}
           placeholder={placeholder}
-          className="h-7 min-w-32 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-300 disabled:cursor-not-allowed"
+          className="h-7 min-w-32 flex-1 bg-transparent text-base outline-none placeholder:text-ink-300 disabled:cursor-not-allowed"
         />
       </div>
       <p className={cn('text-sm', error ? 'text-danger-600' : 'text-ink-500')}>{error ?? hint}</p>

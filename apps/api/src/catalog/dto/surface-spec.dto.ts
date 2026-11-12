@@ -13,6 +13,7 @@ import {
   Min,
 } from 'class-validator';
 import {
+  CurtainType,
   OpeningOperation,
   OpeningProductType,
   SurfacePriceUnit,
@@ -71,4 +72,11 @@ export class OpeningSpecDto {
   stackHint?: 'LEFT' | 'RIGHT' | null;
   // CV2-16g1b-1a-i: there is deliberately NO `slideMode` here. It is written by the importer only; a vendor body that names it is
   // refused by the global ValidationPipe (forbidNonWhitelisted). It appears on the response (`OpeningSpecResponse`).
+}
+
+/** CV2-21 21a0: the curtain type of a `perde` listing (nested like `surface`, `opening` and `paramSpec`). */
+export class CurtainSpecDto {
+  @ApiProperty({ enum: CurtainType, enumName: 'CurtainType', description: 'SHEER (Tül), DRAPE (Fon) or BLACKOUT (Karartma). Only for OBJECT listings in the perde category.' })
+  @IsEnum(CurtainType)
+  curtainType!: CurtainType;
 }

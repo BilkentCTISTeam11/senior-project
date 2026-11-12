@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { confirmCaptureCheck, changeCapturedObjectType, designsKey } from '../rooms/rooms.api';
-import { openRoom } from '../rooms/openRoom';
+import { createNamedDesignAndOpen, findLatestDesign, openRoom } from '../rooms/openRoom';
 import { queryClient } from '../api/queryClient';
 
 const mockFetch = jest.fn();
@@ -82,6 +82,34 @@ test('explicit New design still creates, and quota errors go to plans', async ()
   await openRoom({ id: 'room', name: 'Room' }, true);
   expect(router.push).toHaveBeenCalledWith({ pathname: '/plans', params: { reason: 'quota' } });
   expect(mockFetch).toHaveBeenCalledTimes(1);
+});
+
+test('findLatestDesign uses the cache, else one fresh read, and returns undefined for a room without a design', async () => {
+  queryClient.setQueryData(designsKey, [{ id: 'cached', roomId: 'room', updatedAt: '2026-10-18' }]);
+  expect((await findLatestDesign('room'))?.id).toBe('cached');
+  expect(mockFetch).not.toHaveBeenCalled();
+  queryClient.clear();
+  mockFetch.mockResolvedValueOnce(response([{ id: 'other', roomId: 'other-room', updatedAt: '2026-10-19' }]));
+  expect(await findLatestDesign('room')).toBeUndefined();
+  expect(mockFetch).toHaveBeenCalledTimes(1);
+});
+
+test('createNamedDesignAndOpen creates with the given name and opens the editor; quota goes to plans; other errors reject', async () => {
+  mockFetch.mockResolvedValueOnce(response({ id: 'named' }));
+  await createNamedDesignAndOpen({ id: 'room', name: 'Living room' }, 'Summer plan');
+  const request = mockFetch.mock.calls[0]![0] as Request;
+  expect(request.method).toBe('POST');
+  expect(await request.json()).toEqual({ roomId: 'room', name: 'Summer plan' });
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/editor/[designId]', params: { designId: 'named' } });
+  jest.mocked(router.push).mockClear();
+  mockFetch.mockResolvedValueOnce(response({ statusCode: 403, code: 'QUOTA_EXCEEDED', message: 'quota' }, 403));
+  await createNamedDesignAndOpen({ id: 'room', name: 'Living room' }, 'Another');
+  expect(router.push).toHaveBeenCalledTimes(1);
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/plans', params: { reason: 'quota' } });
+  jest.mocked(router.push).mockClear();
+  mockFetch.mockRejectedValueOnce(new Error('offline'));
+  await expect(createNamedDesignAndOpen({ id: 'room', name: 'Living room' }, 'Third')).rejects.toThrow();
+  expect(router.push).not.toHaveBeenCalled();
 });
 
 test('failed design reads do not create; the next tap can retry', async () => {

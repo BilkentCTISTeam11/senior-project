@@ -1,4 +1,4 @@
-import { Box, ExternalLink, MapPin, Sofa, Star } from 'lucide-react';
+import { Box, ChevronLeft, ChevronRight, ExternalLink, MapPin, Sofa, Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -19,6 +19,11 @@ import { cityWithStores, locationForCity } from '../geo/locationForCity';
 import { useLocationStore } from '../geo/location.store';
 import { RECESS_FLAT_CEILING_ALLOWANCE } from '@keyif/scene-engine';
 import { cn } from '../lib/cn';
+import { useWheelSwipe } from '../lib/useWheelSwipe';
+
+/** Previous/next photo arrows over the main photo: shown on hover, always on touch screens (same as ProductCard). */
+const photoArrow =
+  'absolute top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-ink-950 shadow-sm opacity-0 transition-opacity hover:bg-white focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100';
 
 /**
  * Screen 05 — Product detail [FR-CAT-03/10 · FR-VND-05/06 · FR-MSG-01 · FR-MAP-03]; the main
@@ -52,6 +57,12 @@ export function ProductPage() {
     setViewerOpen(false);
     setModelOpen(false);
   }
+  // Main photo: arrows and a two-finger touchpad swipe step through the photos, wrapping around.
+  const photoCount = product.data?.images.length ?? 0;
+  const stepImage = (delta: number) =>
+    setImageIndex((i) => (photoCount > 1 ? (i + delta + photoCount) % photoCount : i));
+  const [gallery, setGallery] = useState<HTMLDivElement | null>(null);
+  useWheelSwipe(gallery, stepImage);
 
   if (product.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
   if (product.isError || !product.data)
@@ -77,7 +88,9 @@ export function ProductPage() {
   const canInquire = p.vendor.contactPrefs?.inquiry !== false;
   // CV2-16b1a: a surface finish (paint) is applied to a wall in the editor, never placed in a room as an object.
   const canPlace = p.kind !== 'SURFACE';
-  const configureHref = p.modular ? `/configure/${encodeURIComponent(p.modular.slug)}?from=${encodeURIComponent(p.id)}` : null;
+  const configureHref = p.modular
+    ? `/configure/${encodeURIComponent(p.modular.slug)}?from=${encodeURIComponent(p.id)}`
+    : null;
   const family = p.family && familyIsEffective(p.family) ? p.family : null;
   // CV2-04g S4: a spot family's size is chosen in the editor, so the page shows the product it was opened for, no picker.
   const sizeInEditor = family !== null && familyPickerHidden(family);
@@ -90,10 +103,16 @@ export function ProductPage() {
   const switching = product.isPlaceholderData || (slug !== undefined && slug !== p.slug);
 
   return (
-    <article className={cn(configureHref ? 'pb-48' : 'pb-28', 'md:pb-8')} aria-busy={switching || undefined}>
+    <article
+      className={cn(configureHref ? 'pb-48' : 'pb-28', 'md:pb-8')}
+      aria-busy={switching || undefined}
+    >
       <div className="grid gap-6 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] md:gap-8">
         <div>
-          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-ink-100 md:aspect-[16/11]">
+          <div
+            ref={setGallery}
+            className="group relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-ink-100 md:aspect-[16/11]"
+          >
             <button
               type="button"
               onClick={() => image && setViewerOpen(true)}
@@ -108,6 +127,28 @@ export function ProductPage() {
                 </div>
               )}
             </button>
+            {p.images.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => stepImage(-1)}
+                  aria-label={t('common.previous')}
+                  data-testid="product-photo-prev"
+                  className={cn(photoArrow, 'left-3')}
+                >
+                  <ChevronLeft className="size-5" aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepImage(1)}
+                  aria-label={t('common.nextItem')}
+                  data-testid="product-photo-next"
+                  className={cn(photoArrow, 'right-3')}
+                >
+                  <ChevronRight className="size-5" aria-hidden />
+                </button>
+              </>
+            )}
             {p.asset?.glbUrl && (
               <button
                 type="button"
@@ -276,12 +317,25 @@ export function ProductPage() {
           )}
 
           {p.modular && configureHref && (
-            <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3" data-testid="product-modular-block">
+            <div
+              className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3"
+              data-testid="product-modular-block"
+            >
               <Sofa className="size-5 shrink-0 text-emerald-700" aria-hidden />
               <p className="min-w-0 flex-1 text-sm text-ink-800">
-                <Trans i18nKey="catalog.modularPart" values={{ name: p.modular.name }} components={{ b: <strong /> }} />
+                <Trans
+                  i18nKey="catalog.modularPart"
+                  values={{ name: p.modular.name }}
+                  components={{ b: <strong /> }}
+                />
               </p>
-              <Button size="sm" className="h-11 min-w-11 shrink-0 rounded-lg" disabled={switching} data-testid="product-configure" onClick={() => navigate(configureHref)}>
+              <Button
+                size="sm"
+                className="h-11 min-w-11 shrink-0 rounded-lg"
+                disabled={switching}
+                data-testid="product-configure"
+                onClick={() => navigate(configureHref)}
+              >
                 {t('catalog.configure')}
               </Button>
             </div>
@@ -364,7 +418,13 @@ export function ProductPage() {
       {(canPlace || canInquire || configureHref) && (
         <div className="fixed inset-x-0 bottom-16 z-10 border-t border-ink-200 bg-ink-50/95 p-3 backdrop-blur md:hidden">
           {p.modular && configureHref && (
-            <Button block className="mb-3 h-11" disabled={switching} data-testid="product-configure-bar" onClick={() => navigate(configureHref)}>
+            <Button
+              block
+              className="mb-3 h-11"
+              disabled={switching}
+              data-testid="product-configure-bar"
+              onClick={() => navigate(configureHref)}
+            >
               {t('catalog.configure')}
             </Button>
           )}

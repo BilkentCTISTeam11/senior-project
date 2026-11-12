@@ -126,7 +126,7 @@ export interface DesignWithEvaluation extends DesignView {
   validation: ValidationResult;
   cost: CostSummary;
   /** CV3-01a: the gated features this environment offers (read and save; absent from an older API). */
-  features?: { customFurniture: boolean; modular: boolean };
+  features?: { customFurniture: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean };
 }
 
 export interface RoomView {
@@ -136,6 +136,9 @@ export interface RoomView {
   area: number;
   ceilingHeight: number;
   designCount: number;
+  /** P3-6i: the home and space this room belongs to (null for a standalone room; absent on older payloads). */
+  homeId?: string | null;
+  spaceId?: string | null;
   document: RoomDocument;
   updatedAt: string;
 }
@@ -253,12 +256,13 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * `KitchenRun.worktop` (`custom-furniture-v2`). MOD-1a: MOD-3b: `modular-v1` is declared, so a design holding a composition
  * (record or member) opens for editing; the server still checks the flag on a change. CV2-04g: this build ships the ceiling-recess code (pin at the product depth,
  * geometry holes, the ceiling rules), so it declares `recess-ceiling-v1`; an older bundle never does, and cannot overwrite a
- * scene that holds a recessed ceiling spot.
+ * scene that holds a recessed ceiling spot. CV2-21: `curtain-layers-v1` (rail `layers` round-trip; the layer UI itself is gated by
+ * `features.curtainLayers`, so declaring it is safe with the flag off).
  */
-export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1'];
+export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1'];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
-export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions'>) =>
+export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails'>) =>
   requiredSceneCapabilities(scene).filter((key) => !SUPPORTED_SCENE_CAPABILITIES.includes(key));
 
 export function useSaveDesign(id: string | undefined) {

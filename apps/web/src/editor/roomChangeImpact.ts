@@ -20,6 +20,7 @@ import {
   type PreviousAnchors,
   type PreviousSurfaceBindings,
   type TemplateCatalog,
+  type WallSpanRemap,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
@@ -75,13 +76,15 @@ export function roomChangeImpact(
     /** Merge with CV3: the open design's custom-furniture baseline and template catalogue (kitchen runs). */
     customFurnitureBaseline?: EditorFurnitureBaseline;
     templates?: TemplateCatalog;
+    /** Review fix: a rectangle resize carries the rails that follow no window with the wall spans, exactly as the save does. */
+    wallSpanRemap?: WallSpanRemap;
   } = {},
 ): RoomChangeImpact {
   const customBaseline = baselines.customFurnitureBaseline ?? emptyFurnitureBaseline();
   const next = relevelForRoom(oldRoom, newRoom, scene, products, {
     templates: baselines.templates ?? customBaseline.templates ?? new Map(),
     runPoses: customBaseline.runPoses,
-  });
+  }, undefined, baselines.wallSpanRemap);
   const validate = (room: RoomDocument, s: SceneDocument) =>
     validateEditorScene(
       room,

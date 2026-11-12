@@ -3,6 +3,8 @@
 Status: draft, 2026-10-09. No spec is written until the team decides the points below. Context:
 [M8-00-plan.md](M8-00-plan.md) (P3 items 13–14), [M7-field-test-1-room-capture.md](M7-field-test-1-room-capture.md).
 
+*Update 2026-11-10: kept as history. The data model (decision 1, option a) and the capture flow (decision 4, option a: one session, `StructureBuilder`) were taken and built: see [P3-0-home-model.md](P3-0-home-model.md) and [P3-2-multi-room-capture.md](P3-2-multi-room-capture.md). The design scope (decision 3) is decided in [P3-00-vision.md](P3-00-vision.md) §9 (all scopes). The current plan and status are in [P3-00-vision.md](P3-00-vision.md); open items are in [P3-open-items.md](P3-open-items.md).*
+
 ## Why
 - The first real scan was an open-plan ground floor. It held a corridor, a stair hall, a living/dining area, a sunken
   seating area and a kitchen.

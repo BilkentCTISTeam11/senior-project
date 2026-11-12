@@ -34,6 +34,8 @@ export function toPublicRoom(room: Room) {
       ceilingAreas: doc.ceilingAreas,
       ...(doc.ceilingFrame ? { ceilingFrame: doc.ceilingFrame } : {}),
       ...(doc.structures ? { structures: doc.structures } : {}),
+      // P3-2g §5.5: the doors/windows of those interior walls, geometry only, as for `openings`.
+      ...(doc.structureOpenings ? { structureOpenings: doc.structureOpenings } : {}),
       ...(doc.walls ? { walls: doc.walls } : {}),
     },
   };

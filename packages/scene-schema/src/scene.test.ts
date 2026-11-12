@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSceneDocument } from './index';
+import { LightOpticSchema, parseSceneDocument } from './index';
 
 const legacy = {
   schemaVersion: 1,
@@ -196,6 +196,60 @@ describe('scene lighting fixtures', () => {
   });
 });
 
+describe('scene lighting fixtures: CV2-20 beam and optic', () => {
+  const parseFixtures = (fixtures: unknown[]) =>
+    parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, fixtures } }).lighting.fixtures;
+
+  it('keeps a full-angle beam 10..150 and drops one outside (the scene still parses)', () => {
+    expect(parseFixtures([{ itemId: 'a', beam: 36 }])).toEqual([{ itemId: 'a', on: true, intensity: 1, beam: 36 }]);
+    for (const beam of [10, 150]) expect(parseFixtures([{ itemId: 'a', beam }])?.[0]?.beam).toBe(beam);
+    for (const beam of [9.9, 150.1, 0, -5, Number.NaN, Number.POSITIVE_INFINITY, '36', null]) {
+      const fixtures = parseFixtures([{ itemId: 'a', intensity: 2, angle: 40, beam }]);
+      expect(fixtures).toEqual([{ itemId: 'a', on: true, intensity: 2, angle: 40 }]);
+      expect(JSON.stringify(fixtures)).not.toContain('beam');
+    }
+  });
+
+  it('keeps every accessory optic and drops CLEAR and unknown values (absent means CLEAR; the scene still parses)', () => {
+    for (const optic of ['OPAL', 'HONEYCOMB', 'SPREAD', 'OVAL', 'WASH'])
+      expect(parseFixtures([{ itemId: 'a', optic }])?.[0]?.optic).toBe(optic);
+    for (const optic of ['CLEAR', 'SNOOT', 'opal', '', 7, null]) {
+      const fixtures = parseFixtures([{ itemId: 'a', beam: 24, optic }]);
+      expect(fixtures).toEqual([{ itemId: 'a', on: true, intensity: 1, beam: 24 }]);
+      expect(JSON.stringify(fixtures)).not.toContain('optic');
+    }
+    expect(LightOpticSchema.options).toEqual(['CLEAR', 'OPAL', 'HONEYCOMB', 'SPREAD', 'OVAL', 'WASH']);
+  });
+
+  it('a bad beam or optic on one entry does not reject its neighbours or the other fields of the scene', () => {
+    const fixtures = parseFixtures([
+      { itemId: 'a', beam: 999, optic: 'FUTURE' },
+      { itemId: 'b', beam: 60, optic: 'WASH' },
+    ]);
+    expect(fixtures).toEqual([
+      { itemId: 'a', on: true, intensity: 1 },
+      { itemId: 'b', on: true, intensity: 1, beam: 60, optic: 'WASH' },
+    ]);
+  });
+
+  it('leaves absent keys absent and round-trips a legacy entry byte for byte', () => {
+    const legacyEntry = { itemId: 'a', on: true, intensity: 1.5, colorTemp: 2700, angle: 35, recess: 0.04 };
+    const parsed = parseFixtures([legacyEntry]);
+    expect(parsed).toEqual([legacyEntry]);
+    expect('beam' in parsed![0]!).toBe(false);
+    expect('optic' in parsed![0]!).toBe(false);
+    expect(JSON.stringify(parseSceneDocument(parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, fixtures: [legacyEntry] } })))).toBe(
+      JSON.stringify(parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, fixtures: [legacyEntry] } })),
+    );
+  });
+
+  it('keeps beam, optic and the legacy angle side by side (the editor, not the schema, drops the angle)', () => {
+    expect(parseFixtures([{ itemId: 'a', beam: 24, optic: 'HONEYCOMB', angle: 40 }])).toEqual([
+      { itemId: 'a', on: true, intensity: 1, beam: 24, optic: 'HONEYCOMB', angle: 40 },
+    ]);
+  });
+});
+
 describe('catalog material references', () => {
   const productId = '00000000-0000-4000-8000-000000000001';
   const variantId = '00000000-0000-4000-8000-000000000002';
@@ -241,5 +295,43 @@ describe('curtain rail mount (57-D)', () => {
 
   it('rejects an unknown mount', () => {
     expect(() => parseSceneDocument({ ...legacy, curtainRails: [{ ...rail, mount: 'FLOOR' }] })).toThrow();
+  });
+});
+
+describe('curtain rail layers (CV2-21)', () => {
+  const rail = { id: 'r', wallIndex: 0, offset: 1, length: 1.5, height: 2.25 };
+  const parse = (layers: unknown) => parseSceneDocument({ ...legacy, curtainRails: [{ ...rail, layers }] });
+
+  it('reads a rail without layers unchanged (no key appears)', () => {
+    const scene = parseSceneDocument({ ...legacy, curtainRails: [rail] });
+    expect(scene.curtainRails).toEqual([rail]);
+    expect('layers' in scene.curtainRails![0]!).toBe(false);
+  });
+
+  it('keeps 1 to 3 layers with their item ids and open fractions', () => {
+    expect(parse([{}]).curtainRails![0]!.layers).toEqual([{}]);
+    expect(parse([{ itemId: 'a' }, { itemId: 'b', open: 0.5 }, {}]).curtainRails![0]!.layers).toEqual([{ itemId: 'a' }, { itemId: 'b', open: 0.5 }, {}]);
+  });
+
+  it('refuses no layers, four layers, a bad open fraction, an empty item id and unknown layer keys', () => {
+    expect(() => parse([])).toThrow();
+    expect(() => parse([{}, {}, {}, {}])).toThrow();
+    expect(() => parse([{ open: 1.2 }])).toThrow();
+    expect(() => parse([{ open: -0.1 }])).toThrow();
+    expect(() => parse([{ itemId: '' }])).toThrow();
+    expect(() => parse([{ itemId: 'a', colour: 'red' }])).toThrow();
+  });
+
+  it('refuses one curtain on two layers of a rail, accepts empty layers repeated', () => {
+    expect(() => parse([{ itemId: 'a' }, { itemId: 'a' }])).toThrow();
+    expect(parse([{}, {}]).curtainRails![0]!.layers).toEqual([{}, {}]);
+  });
+
+  it('why the capability key exists: a reader of the old shape drops the key on parse', async () => {
+    const { z } = await import('zod');
+    const OldRail = z.object({
+      id: z.string(), wallIndex: z.number(), offset: z.number(), length: z.number(), height: z.number(), mount: z.enum(['CEILING', 'WALL']).optional(),
+    });
+    expect(OldRail.parse({ ...rail, layers: [{ itemId: 'a' }] })).toEqual(rail);
   });
 });

@@ -29,6 +29,7 @@ import { DbModularCatalogProvider } from '../../src/rooms/modular-catalog.provid
 import type { PrismaService } from '../../src/prisma/prisma.service';
 import type { AppConfigService } from '../../src/config/app-config.service';
 import type { EntitlementsService } from '../../src/entitlements/entitlements.service';
+import type { HomesService } from '../../src/homes/homes.service';
 
 const BATCH = 100;
 const SAMPLE = 20;
@@ -67,7 +68,7 @@ async function main() {
   });
   const prisma = readOnly(client);
   const config = { get: (key: string) => (key === 'RECESS_ENABLED' ? recess : false) } as unknown as AppConfigService;
-  const svc = new DesignsService(prisma, null as unknown as EntitlementsService, config, new DbModularCatalogProvider(prisma));
+  const svc = new DesignsService(prisma, null as unknown as EntitlementsService, config, new DbModularCatalogProvider(prisma), {} as HomesService);
 
   const stats = {
     total: 0, failed: 0, wallOverlap: 0, anyBlock: 0, onlyTask63: 0, warnOnlyOverlapKinds: 0,

@@ -13,9 +13,10 @@ jest.mock('react-native-gesture-handler', () => {
     const gesture: object = new Proxy({}, { get: (_, key: string) => (value: unknown) => { if (typeof value === 'function') handlers[key] = value as Handlers[string]; return gesture; } });
     return gesture;
   };
-  return { Gesture: { Tap: make('tap'), Pinch: make('pinch'), Pan: make('pan'), Simultaneous: () => ({}) },
+  return { Gesture: { Tap: make('tap'), Pinch: make('pinch'), Pan: make('pan'), Manual: make('manual'), Simultaneous: () => ({}), Race: () => ({}) },
     GestureDetector: ({ children }: { children: unknown }) => children };
 });
+jest.mock('react-native-worklets', () => ({ scheduleOnRN: (fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn(...args) }));
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   // Like the real hook, one box per component instance that survives re-renders.
@@ -101,7 +102,7 @@ test('two-finger pan moves the fitted view and a wall tap still hits the wall un
   // Midpoint of wall 1 (x = 9.73 m) on screen after fit and pan.
   const [x, y] = toScreen(m, [9.73 * 40, 2.85 * 40]);
   await act(() => { gestures.tap!.onBegin!(); gestures.tap!.onEnd!({ x, y }, true); });
-  expect(onWall).toHaveBeenCalledWith(1);
+  expect(onWall).toHaveBeenCalledWith(1, expect.any(Number), expect.any(Number));
 });
 
 test('a draft larger than the grid and off the origin is also centred', async () => {

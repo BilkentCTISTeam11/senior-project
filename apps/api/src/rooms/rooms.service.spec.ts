@@ -2,10 +2,11 @@ import { Test } from '@nestjs/testing';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ROOM_CAPTURE_QUEUE } from '@keyif/jobs';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
-import { beforeEach, expect, it, vi } from 'vitest';
-import { RoomsService } from './rooms.service';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { assertOpeningKinds, captureStructureIds, RoomsService, withoutOpeningKinds } from './rooms.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
+import { HomesService } from '../homes/homes.service';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from '../users/consent';
 import { CapabilityClass, RoomSource } from '../generated/prisma/client';
 import { DesignsService } from './designs.service';
@@ -51,6 +52,7 @@ const tx = {
   design: { aggregate: vi.fn(), findMany: vi.fn() },
 };
 const prisma = { ...tx, $transaction: vi.fn() };
+const homes = { lockRoomHome: vi.fn(), afterRoomDocument: vi.fn(), afterRoomDeleted: vi.fn(), createForRoom: vi.fn(), ensureHomeNow: vi.fn() };
 let service: RoomsService;
 beforeEach(async () => {
   vi.resetAllMocks();
@@ -58,7 +60,8 @@ beforeEach(async () => {
     providers: [
       RoomsService,
       { provide: PrismaService, useValue: prisma },
-      { provide: EntitlementsService, useValue: { assertUser: vi.fn() } },
+      { provide: EntitlementsService, useValue: { assertUser: vi.fn(), assertRoomCreate: vi.fn() } },
+      { provide: HomesService, useValue: homes },
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: queue },
       { provide: DesignsService, useValue: { catalogFor: vi.fn() } },
@@ -70,6 +73,8 @@ beforeEach(async () => {
   tx.room.updateMany.mockResolvedValue({ count: 1 });
   tx.room.findUniqueOrThrow.mockImplementation(async () => ({ ...record, ...tx.room.updateMany.mock.calls.at(-1)?.[0].data }));
   prisma.$transaction.mockImplementation(async (fn) => fn(tx));
+  homes.lockRoomHome.mockResolvedValue(null);
+  homes.createForRoom.mockResolvedValue({ homeId: 'home', spaceId: 'space' });
   tx.design.aggregate.mockResolvedValue({ _max: { updatedAt: null } });
   tx.design.findMany.mockResolvedValue([]);
 });
@@ -130,6 +135,36 @@ it('enqueue failure never fails a saved capture; create enqueues after consent t
   expect(result.captureStatus).toBe('PENDING');
   expect(tx.userConsent.create).toHaveBeenCalledTimes(1);
   expect(tx.room.create.mock.calls[0]?.[0].data.captureStatus).toBe('PENDING');
+});
+it('P3-quota: create checks the room quota inside the write transaction (before the room insert); intoLiveHome skips it', async () => {
+  const assertRoomCreate = vi.fn();
+  (service as unknown as { entitlements: unknown }).entitlements = { assertUser: vi.fn(), assertRoomCreate };
+  tx.userConsent.findMany.mockResolvedValue([]);
+  tx.room.create.mockImplementation(async ({ data }) => ({ ...record, ...data }));
+  const dto = { name: 'capture', consent: true, consentVersion: 3, floorPolygon: document.floorPolygon, ceilingHeight: 3, openings: [], capturedObjects: [] };
+  let inTransaction = false;
+  prisma.$transaction.mockImplementation(async (fn) => { inTransaction = true; try { return await fn(tx); } finally { inTransaction = false; } });
+  const insideTransaction: boolean[] = [];
+  const insertsBefore: number[] = [];
+  assertRoomCreate.mockImplementation(async () => { insideTransaction.push(inTransaction); insertsBefore.push(tx.room.create.mock.calls.length); });
+  await service.createCapture('owner', dto);
+  expect(insideTransaction).toEqual([true]);
+  expect(insertsBefore).toEqual([0]); // the check runs before the room insert
+  expect(assertRoomCreate).toHaveBeenCalledTimes(1);
+  expect(assertRoomCreate).toHaveBeenCalledWith('owner', tx);
+  // A caller's transaction is reused (no nested one) and the option skips the check.
+  prisma.$transaction.mockClear();
+  await service.createCaptureInTx(tx as never, 'owner', dto as never, { withHome: false, intoLiveHome: true });
+  expect(assertRoomCreate).toHaveBeenCalledTimes(1);
+  await service.createCaptureInTx(tx as never, 'owner', dto as never, { withHome: false });
+  expect(assertRoomCreate).toHaveBeenCalledTimes(2);
+  expect(prisma.$transaction).not.toHaveBeenCalled();
+});
+it('P3-quota: a refused quota check writes no room', async () => {
+  const refuse = new Error('QUOTA');
+  (service as unknown as { entitlements: unknown }).entitlements = { assertUser: vi.fn(), assertRoomCreate: vi.fn(async () => { throw refuse; }) };
+  await expect(service.createRect('owner', { name: 'r', width: 3, depth: 4, ceilingHeight: 2.6 } as never)).rejects.toBe(refuse);
+  expect(tx.room.create).not.toHaveBeenCalled();
 });
 it('a hanging queue returns the saved PENDING room within 1.5 seconds and handles late rejection', async () => {
   vi.useFakeTimers();
@@ -241,12 +276,587 @@ it('a pre-M8 scan without a status is still checked while it has scanned objects
   expect(queue.add).toHaveBeenCalledTimes(1);
   expect(tx.room.updateMany.mock.calls[0]?.[0].data).toMatchObject({ captureStatus: 'PENDING' });
 });
+it('P3-0: a geometry update takes the home lock before the room write and reports the origin shift', async () => {
+  const space = { id: 'space', homeId: 'home', x: 0, z: 0, rotationY: 0 };
+  const order: string[] = [];
+  homes.lockRoomHome.mockImplementation(async () => { order.push('lock'); return space; });
+  tx.room.updateMany.mockImplementation(async () => { order.push('room'); return { count: 1 }; });
+  homes.afterRoomDocument.mockImplementation(async () => { order.push('hook'); });
+  tx.room.findFirst.mockResolvedValue({ ...record, source: RoomSource.CONFIGURATOR_POLYGON, document: { ...document, source: 'CONFIGURATOR_POLYGON' } });
+  await service.update('owner', 'room', { floorPolygon: [[-1, 0], [4, 0], [4, 4], [-1, 4]] });
+  expect(order).toEqual(['lock', 'room', 'hook']);
+  const [, passedSpace, shift, doc] = homes.afterRoomDocument.mock.calls[0]!;
+  expect(passedSpace).toBe(space);
+  expect(shift).toEqual([-1, 0]);
+  expect(doc.floorPolygon[0]).toEqual([0, 0]);
+});
+it('P3-2f0: openings on one wall may touch within the shared tolerance; 2e-6 m of overlap is OPENING_OVERLAP', async () => {
+  const door = { type: 'DOOR' as const, wallIndex: 0, width: 1, height: 2, sillHeight: 0, swing: 'NONE' as const };
+  await service.update('owner', 'room', { openings: [{ ...door, offset: 0 }, { ...door, offset: 1 - 0.5e-6 }] });
+  expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
+  await expect(service.update('owner', 'room', { openings: [{ ...door, offset: 0 }, { ...door, offset: 1 - 2e-6 }] }))
+    .rejects.toMatchObject({ response: { code: 'OPENING_OVERLAP' } });
+  expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
+});
+it('P3-2f1: buildOpenings keeps a fitting stored kind and the stored confidence by id; a new id gets neither unless sent', async () => {
+  const stored = { wallIndex: 0, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE' as const };
+  tx.room.findFirst.mockResolvedValue({
+    ...record,
+    document: RoomDocumentSchema.parse({
+      ...document,
+      openings: [
+        { ...stored, id: 'a', type: 'DOOR', offset: 0, kind: 'SLIDING_DOOR', captureConfidence: 'low' },
+        { ...stored, id: 'b', type: 'DOOR', offset: 1, kind: 'SLIDING_DOOR', captureConfidence: 'medium' },
+        { ...stored, id: 'c', type: 'DOOR', offset: 2, kind: 'FOLDING_GLAZING' },
+      ],
+    }),
+  });
+  await service.update('owner', 'room', {
+    openings: [
+      { ...stored, id: 'a', type: 'DOOR', offset: 0, captureConfidence: 'high' }, // kind omitted: kept; confidence ignored
+      { ...stored, id: 'b', type: 'WINDOW', offset: 1, sillHeight: 0.9, height: 1.2 }, // SLIDING_DOOR no longer fits
+      { ...stored, id: 'c', type: 'WINDOW', offset: 2, sillHeight: 0.9, height: 1.2 }, // FOLDING_GLAZING fits WINDOW too
+      { ...stored, id: 'c2', type: 'DOOR', offset: 3, kind: 'DOOR', captureConfidence: 'high' }, // new id
+    ],
+  });
+  const written = tx.room.updateMany.mock.calls[0]?.[0].data.document.openings as Record<string, unknown>[];
+  expect(written.map((o) => [o.kind, o.captureConfidence])).toEqual([
+    ['SLIDING_DOOR', 'low'],
+    [undefined, 'medium'],
+    ['FOLDING_GLAZING', undefined],
+    ['DOOR', undefined],
+  ]);
+  expect(written[1]).not.toHaveProperty('kind');
+  expect(written[3]!.id).not.toBe('c2');
+});
+
+// ───────────── P3-2g §5.2: interior-wall openings on the capture path and on PATCH ─────────────
+const hostWall = { kind: 'WALL', shape: 'RECT', x: 2, z: 1.5, width: 3, depth: 0.1, rotationY: Math.PI / 2 };
+const hostDoor = { type: 'DOOR' as const, width: 0.8, height: 2, offset: 0.5 };
+
+it('P3-2g: captureStructureIds remaps every structure id and each structureId old → new', () => {
+  const { structures, structureOpenings } = captureStructureIds(
+    [{ ...hostWall, id: 'w-0' }, { ...hostWall, id: 'w-1', x: 3 }],
+    [{ ...hostDoor, structureId: 'w-1' }, { ...hostDoor, structureId: 'w-0', id: 'so-1' }],
+  );
+  const ids = (structures as { id: string }[]).map((s) => s.id);
+  expect(ids).toHaveLength(2);
+  expect(ids).not.toContain('w-0');
+  expect(new Set(ids).size).toBe(2);
+  expect(structureOpenings.map((o) => o.structureId)).toEqual([ids[1], ids[0]]);
+  // The id stays for buildStructureOpenings to ignore (no stored opening on a new room).
+  expect(structureOpenings[1]).toMatchObject({ id: 'so-1', type: 'DOOR', offset: 0.5 });
+});
+
+it('P3-2g: captureStructureIds maps an unknown or duplicate local id to an id no structure has', () => {
+  const unknown = captureStructureIds([{ ...hostWall, id: 'w-0' }], [{ ...hostDoor, structureId: 'w-9' }]);
+  const ids = new Set((unknown.structures as { id: string }[]).map((s) => s.id));
+  expect(unknown.structureOpenings[0]!.structureId).not.toBe('w-9');
+  expect(ids.has(unknown.structureOpenings[0]!.structureId)).toBe(false);
+  // A duplicate local id fails the whole mapping: no opening can land on the wrong wall.
+  const duplicate = captureStructureIds(
+    [{ ...hostWall, id: 'w-0' }, { ...hostWall, id: 'w-0', x: 3 }, { ...hostWall, id: 'w-1', x: 1 }],
+    [{ ...hostDoor, structureId: 'w-0' }, { ...hostDoor, structureId: 'w-1' }],
+  );
+  const duplicateIds = new Set((duplicate.structures as { id: string }[]).map((s) => s.id));
+  expect(duplicateIds.size).toBe(3);
+  for (const o of duplicate.structureOpenings) expect(duplicateIds.has(o.structureId)).toBe(false);
+});
+
+it('P3-2g: captureStructureIds passes malformed values through like captureIds', () => {
+  expect(captureStructureIds(undefined, [])).toEqual({ structures: [], structureOpenings: [] });
+  expect(captureStructureIds('oops', []).structures).toBe('oops');
+  const mixed = captureStructureIds([null, 7, ['x'], { ...hostWall, id: 3 }], [{ ...hostDoor, structureId: '3' }]);
+  const [a, b, c, d] = mixed.structures as unknown[];
+  expect([a, b, c]).toEqual([null, 7, ['x']]);
+  expect(typeof (d as { id: unknown }).id).toBe('string');
+  expect(mixed.structureOpenings[0]!.structureId).not.toBe((d as { id: string }).id);
+});
+
+it('P3-2g: a capture keeps structure-opening kind and confidence, with the remapped host', async () => {
+  tx.userConsent.findMany.mockResolvedValue([]);
+  tx.room.create.mockImplementation(async ({ data }) => ({ ...record, ...data }));
+  await service.createCaptureInTx(tx as never, 'owner', {
+    name: 'scan',
+    ceilingHeight: 3,
+    floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]],
+    openings: [],
+    capturedObjects: [],
+    consent: true,
+    consentVersion: 3,
+    structures: [{ ...hostWall, id: 'w-0' }],
+    structureOpenings: [{ ...hostDoor, id: 'so-0', structureId: 'w-0', kind: 'SLIDING_DOOR', captureConfidence: 'low' }],
+  });
+  const written = tx.room.create.mock.calls[0]?.[0].data.document;
+  expect(written.structures).toHaveLength(1);
+  expect(written.structureOpenings).toEqual([
+    expect.objectContaining({ structureId: written.structures[0].id, kind: 'SLIDING_DOOR', captureConfidence: 'low' }),
+  ]);
+  expect(written.structureOpenings[0].id).not.toBe('so-0');
+});
+
+it('P3-2g-g: a capture with a plain WALL structure and no structureOpenings saves the wall', async () => {
+  tx.userConsent.findMany.mockResolvedValue([]);
+  tx.room.create.mockImplementation(async ({ data }) => ({ ...record, ...data }));
+  await service.createCaptureInTx(tx as never, 'owner', {
+    name: 'scan',
+    ceilingHeight: 3,
+    floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]],
+    openings: [],
+    capturedObjects: [],
+    consent: true,
+    consentVersion: 3,
+    structures: [{ ...hostWall, id: 'w-0' }],
+  });
+  const written = tx.room.create.mock.calls[0]?.[0].data.document;
+  expect(written.structures).toEqual([expect.objectContaining({ kind: 'WALL', width: 3, depth: 0.1 })]);
+  expect(written.structures[0].id).not.toBe('w-0');
+  expect(written.structureOpenings ?? []).toEqual([]);
+  expect(RoomDocumentSchema.safeParse(written).success).toBe(true);
+});
+
+it('P3-2g: a capture with an unknown structureId fails with STRUCTURE_OPENING_HOST before any write', async () => {
+  tx.userConsent.findMany.mockResolvedValue([]);
+  await expect(service.createCaptureInTx(tx as never, 'owner', {
+    name: 'scan',
+    ceilingHeight: 3,
+    floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]],
+    openings: [],
+    capturedObjects: [],
+    consent: true,
+    consentVersion: 3,
+    structures: [{ ...hostWall, id: 'w-0' }],
+    structureOpenings: [{ ...hostDoor, structureId: 'w-1' }],
+  })).rejects.toMatchObject({
+    response: { code: 'STRUCTURE_OPENING_INVALID', details: [expect.objectContaining({ code: 'STRUCTURE_OPENING_HOST' })] },
+  });
+  expect(tx.room.create).not.toHaveBeenCalled();
+  expect(tx.userConsent.create).not.toHaveBeenCalled();
+});
+
+it('P3-2g: buildStructureOpenings keeps a fitting stored kind and the stored confidence by id (Map)', async () => {
+  const stored = { structureId: 'w', width: 0.8, height: 2, sillHeight: 0, swing: 'NONE' as const };
+  tx.room.findFirst.mockResolvedValue({
+    ...record,
+    document: RoomDocumentSchema.parse({
+      ...document,
+      structures: [{ ...hostWall, id: 'w', x: 2, z: 2, width: 4, rotationY: Math.PI / 2 }],
+      structureOpenings: [
+        { ...stored, id: 'a', type: 'DOOR', offset: 0.2, kind: 'SLIDING_DOOR', captureConfidence: 'low' },
+        { ...stored, id: 'b', type: 'DOOR', offset: 1.2, kind: 'SLIDING_DOOR', captureConfidence: 'medium' },
+        { ...stored, id: 'c', type: 'OPENING', offset: 2.2, kind: 'PASSAGE' },
+      ],
+    }),
+  });
+  await service.update('owner', 'room', {
+    structureOpenings: [
+      { ...stored, id: 'a', type: 'DOOR', offset: 0.2, captureConfidence: 'high' }, // web-style: no kind → kept
+      { ...stored, id: 'b', type: 'WINDOW', offset: 1.2, sillHeight: 0.9, height: 1 }, // SLIDING_DOOR no longer fits
+      { ...stored, id: 'c', type: 'OPENING', offset: 2.2, kind: 'PASSAGE' },
+      { ...stored, id: 'new', type: 'DOOR', offset: 3, kind: 'DOOR', captureConfidence: 'high' }, // new id: no confidence
+    ],
+  });
+  const written = tx.room.updateMany.mock.calls[0]?.[0].data.document.structureOpenings as Record<string, unknown>[];
+  expect(written.map((o) => [o.kind, o.captureConfidence])).toEqual([
+    ['SLIDING_DOOR', 'low'],
+    [undefined, 'medium'],
+    ['PASSAGE', undefined],
+    ['DOOR', undefined],
+  ]);
+  expect(written.slice(0, 3).map((o) => o.id)).toEqual(['a', 'b', 'c']);
+  expect(written[1]).not.toHaveProperty('kind');
+  expect(written[3]!.id).not.toBe('new');
+});
+
+it('P3-2g: a structure-opening kind that does not fit its type is OPENING_KIND_INVALID with list', async () => {
+  tx.room.findFirst.mockResolvedValue({
+    ...record,
+    document: RoomDocumentSchema.parse({ ...document, structures: [{ ...hostWall, id: 'w', x: 2, z: 2, width: 4 }] }),
+  });
+  await expect(service.update('owner', 'room', {
+    structureOpenings: [{ structureId: 'w', type: 'WINDOW', width: 0.8, height: 1, sillHeight: 1, offset: 0.5, kind: 'PASSAGE' }],
+  })).rejects.toMatchObject({
+    response: { code: 'OPENING_KIND_INVALID', details: [{ list: 'structureOpenings', index: 0, kind: 'PASSAGE', type: 'WINDOW' }] },
+  });
+  expect(tx.room.updateMany).not.toHaveBeenCalled();
+  expect(() => assertOpeningKinds([{ type: 'DOOR', kind: 'PASSAGE' }])).toThrow(
+    expect.objectContaining({ response: expect.objectContaining({ details: [{ list: 'openings', index: 0, kind: 'PASSAGE', type: 'DOOR' }] }) }),
+  );
+  expect(() => assertOpeningKinds([{ type: 'DOOR', kind: 'DOOR' }], [{ type: 'OPENING', kind: 'PASSAGE' }])).not.toThrow();
+});
+
+it('P3-2g: withoutOpeningKinds strips kind and confidence from structure openings too', () => {
+  const doc = RoomDocumentSchema.parse({
+    ...document,
+    openings: [{ id: 'o', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2, offset: 0.5, kind: 'SLIDING_DOOR', captureConfidence: 'low' }],
+    structures: [{ ...hostWall, id: 'w', x: 2, z: 2, width: 4 }],
+    structureOpenings: [{ id: 'so', structureId: 'w', type: 'DOOR', width: 0.8, height: 2, offset: 0.5, kind: 'DOOR', captureConfidence: 'high' }],
+  });
+  const stripped = withoutOpeningKinds(doc);
+  expect(stripped.openings[0]).not.toHaveProperty('kind');
+  expect(stripped.openings[0]).not.toHaveProperty('captureConfidence');
+  expect(stripped.structureOpenings?.[0]).not.toHaveProperty('kind');
+  expect(stripped.structureOpenings?.[0]).not.toHaveProperty('captureConfidence');
+  expect(stripped.structureOpenings?.[0]).toMatchObject({ id: 'so', structureId: 'w', offset: 0.5 });
+  expect(withoutOpeningKinds(RoomDocumentSchema.parse(document))).not.toHaveProperty('structureOpenings');
+});
+
+it('P3-2g: a kind-only structure-opening PATCH does not re-queue the capture check', async () => {
+  const door = { id: 'so', structureId: 'w', type: 'DOOR' as const, width: 0.8, height: 2, sillHeight: 0, offset: 0.5, swing: 'NONE' as const };
+  tx.room.findFirst.mockResolvedValue({
+    ...record,
+    document: RoomDocumentSchema.parse({ ...document, structures: [{ ...hostWall, id: 'w', x: 2, z: 2, width: 4 }], structureOpenings: [door] }),
+  });
+  await service.update('owner', 'room', { structureOpenings: [{ ...door, kind: 'SLIDING_DOOR' }] });
+  expect(tx.room.updateMany.mock.calls[0]?.[0].data).not.toHaveProperty('captureStatus');
+  expect(tx.room.updateMany.mock.calls[0]?.[0].data.document.structureOpenings[0]).toMatchObject({ id: 'so', kind: 'SLIDING_DOOR' });
+});
+
+it('P3-2g-f: the review sheet re-sends structures with a kind-only edit (no re-queue); a removed wall re-queues', async () => {
+  const door = { id: 'so', structureId: 'w', type: 'DOOR' as const, width: 0.8, height: 2, sillHeight: 0, offset: 0.5, swing: 'INWARD_LEFT' as const, captureConfidence: 'medium' as const };
+  const passage = { id: 'sp', structureId: 'w2', type: 'OPENING' as const, width: 0.6, height: 2, sillHeight: 0, offset: 0.2, swing: 'NONE' as const, captureConfidence: 'high' as const };
+  const structures = [{ ...hostWall, id: 'w', x: 2, z: 2, width: 4 }, { ...hostWall, id: 'w2', x: 1, z: 2, width: 2 }];
+  tx.room.findFirst.mockResolvedValue({ ...record, document: RoomDocumentSchema.parse({ ...document, structures, structureOpenings: [door, passage] }) });
+  const resend = ({ captureConfidence: _c, ...o }: typeof door | typeof passage) => o;
+  // The mobile body: both lists together, ids re-sent, no confidence; only the door's kind changes (confirmed as DOOR).
+  await service.update('owner', 'room', {
+    openings: [], structures, structureOpenings: [{ ...resend(door), kind: 'DOOR' }, resend(passage)], baseUpdatedAt: record.updatedAt.toISOString(),
+  });
+  const data = tx.room.updateMany.mock.calls[0]?.[0].data;
+  expect(data).not.toHaveProperty('captureStatus');
+  expect(queue.add).not.toHaveBeenCalled();
+  expect(data.document.structures.map((s: { id: string }) => s.id)).toEqual(['w', 'w2']);
+  expect(data.document.structureOpenings).toEqual([
+    expect.objectContaining({ id: 'so', kind: 'DOOR', captureConfidence: 'medium' }),
+    expect.objectContaining({ id: 'sp', captureConfidence: 'high' }),
+  ]);
+  // Removing w (with its door) is a geometry change.
+  await service.update('owner', 'room', { openings: [], structures: [structures[1]!], structureOpenings: [resend(passage)] });
+  expect(tx.room.updateMany.mock.calls[1]?.[0].data).toMatchObject({ captureStatus: 'PENDING' });
+  expect(tx.room.updateMany.mock.calls[1]?.[0].data.document.structures.map((s: { id: string }) => s.id)).toEqual(['w2']);
+  expect(queue.add).toHaveBeenCalledTimes(1);
+});
+
+it('P3-2g-f: an interior kind chip that changes the swing (swinging door → SLIDING_DOOR, swing NONE) re-queues, as for outer openings', async () => {
+  const door = { id: 'so', structureId: 'w', type: 'DOOR' as const, width: 0.8, height: 2, sillHeight: 0, offset: 0.5, swing: 'INWARD_LEFT' as const };
+  const structures = [{ ...hostWall, id: 'w', x: 2, z: 2, width: 4 }];
+  tx.room.findFirst.mockResolvedValue({ ...record, document: RoomDocumentSchema.parse({ ...document, structures, structureOpenings: [door] }) });
+  // What `structureOpeningWithKind(door, 'SLIDING_DOOR')` sends: the kind and swing NONE.
+  await service.update('owner', 'room', { openings: [], structures, structureOpenings: [{ ...door, kind: 'SLIDING_DOOR', swing: 'NONE' }] });
+  const data = tx.room.updateMany.mock.calls[0]?.[0].data;
+  expect(data).toMatchObject({ captureStatus: 'PENDING' });
+  expect(data.document.structureOpenings[0]).toMatchObject({ id: 'so', kind: 'SLIDING_DOOR', swing: 'NONE' });
+  expect(queue.add).toHaveBeenCalledTimes(1);
+});
+
+describe('P3-2g-f part C: capturedObjectVisibility and structure ids', () => {
+  const cabinet = { id: 'cab', category: 'kitchen.tall_cabinet', width: 1.2, depth: 0.6, height: 2.2, position: { x: 1, y: 0, z: 1 }, rotationY: 0, visible: true, userCorrected: false };
+  const shelf = { ...cabinet, id: 'shelf', category: 'storage.shelf', position: { x: 3, y: 0, z: 2 }, visible: false };
+  const withObjects = () => tx.room.findFirst.mockResolvedValue({ ...record, document: RoomDocumentSchema.parse({ ...document, capturedObjects: [cabinet, shelf] }) });
+  const written = (call = 0) => tx.room.updateMany.mock.calls[call]?.[0].data;
+
+  it('hides and shows objects in the one update: same 409 guard, PENDING and one enqueue', async () => {
+    withObjects();
+    await service.update('owner', 'room', {
+      capturedObjectVisibility: [{ id: 'cab', visible: false }, { id: 'shelf', visible: true }], baseUpdatedAt: record.updatedAt.toISOString(),
+    });
+    expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.room.updateMany.mock.calls[0]?.[0].where).toMatchObject({ id: 'room', updatedAt: record.updatedAt });
+    const objects = written().document.capturedObjects;
+    expect(objects.map((o: { id: string; visible: boolean }) => [o.id, o.visible])).toEqual([['cab', false], ['shelf', true]]);
+    // Never deleted, nothing else changes.
+    expect(objects[0]).toMatchObject({ category: 'kitchen.tall_cabinet', width: 1.2 });
+    expect(written()).toMatchObject({ captureStatus: 'PENDING' });
+    expect(queue.add).toHaveBeenCalledTimes(1);
+  });
+  it('the same visibility as stored changes no fingerprint and queues nothing', async () => {
+    withObjects();
+    await service.update('owner', 'room', { capturedObjectVisibility: [{ id: 'cab', visible: true }] });
+    expect(written()).not.toHaveProperty('captureStatus');
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+  it('an unknown object id is a 400 CAPTURED_OBJECT_NOT_FOUND before any write', async () => {
+    withObjects();
+    await expect(service.update('owner', 'room', { capturedObjectVisibility: [{ id: 'cab', visible: false }, { id: 'ghost', visible: false }] }))
+      .rejects.toMatchObject({ status: 400, response: { code: 'CAPTURED_OBJECT_NOT_FOUND', details: { ids: ['ghost'] } } });
+    expect(tx.room.updateMany).not.toHaveBeenCalled();
+  });
+  it('a wall plus hiding its object is one PATCH: structures and visibility written together, enqueued once', async () => {
+    withObjects();
+    const wall = { id: 'new-wall', kind: 'WALL', shape: 'RECT', x: 1, z: 1, width: 1.2, depth: 0.5, rotationY: 0 };
+    await service.update('owner', 'room', { structures: [wall], structureOpenings: [], openings: [], capturedObjectVisibility: [{ id: 'cab', visible: false }] });
+    expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
+    // Merge with CV3-01a: an id that names no structure of this room is minted (see rooms.wall-ids.spec 'structure ids').
+    expect(written().document.structures).toEqual([expect.objectContaining({ width: 1.2, depth: 0.5 })]);
+    expect(written().document.structures[0].id).not.toBe('new-wall');
+    expect(written().document.capturedObjects[0]).toMatchObject({ id: 'cab', visible: false });
+    expect(queue.add).toHaveBeenCalledTimes(1);
+  });
+  // Merge with CV3-01a: on update a repeated (or unknown) structure id is minted, never refused, so only the capture path still
+  // answers 400 STRUCTURE_ID_DUPLICATE (its local ids are mapped to new ids, where a repeat would attach an opening to the wrong wall).
+  it('a repeated structure id on update keeps the first and mints the second; on capture it is a 400 STRUCTURE_ID_DUPLICATE', async () => {
+    const wall = { ...hostWall, id: 'w', x: 2, z: 2, width: 2 };
+    tx.room.findFirst.mockResolvedValue({ ...record, document: { ...document, structures: [wall] } });
+    await service.update('owner', 'room', { structures: [wall, { ...wall, x: 1 }] });
+    const ids = written().document.structures.map((s: { id: string }) => s.id);
+    expect(ids[0]).toBe('w');
+    expect(ids[1]).not.toBe('w');
+    tx.room.updateMany.mockClear();
+    tx.userConsent.findMany.mockResolvedValue([]);
+    await expect(service.createCaptureInTx(tx as never, 'owner', {
+      name: 'scan', ceilingHeight: 3, floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], openings: [], capturedObjects: [], consent: true, consentVersion: 3,
+      structures: [{ ...hostWall, id: 'w-0' }, { ...hostWall, id: 'w-0', x: 1 }],
+    })).rejects.toMatchObject({ response: { code: 'STRUCTURE_ID_DUPLICATE' } });
+    expect(tx.room.create).not.toHaveBeenCalled();
+  });
+  it('a stored room with legacy duplicate structure ids can still be renamed and get an openings-only PATCH', async () => {
+    const wall = { ...hostWall, id: 'w', x: 2, z: 2, width: 2 };
+    const legacy = { ...document, structures: [wall, { ...wall, x: 1 }] };
+    tx.room.findFirst.mockResolvedValue({ ...record, document: legacy });
+    await service.update('owner', 'room', { name: 'renamed' });
+    await service.update('owner', 'room', { openings: [{ wallIndex: 0, type: 'DOOR', width: 0.8, height: 2, offset: 0.2 }] });
+    expect(tx.room.updateMany).toHaveBeenCalledTimes(2);
+    expect(written(1).document.structures.map((s: { id: string }) => s.id)).toEqual(['w', 'w']);
+    // Re-sending them heals the duplicate: the first keeps its id, the repeat is minted a new one.
+    await service.update('owner', 'room', { structures: legacy.structures });
+    const healed = written(2).document.structures.map((s: { id: string }) => s.id);
+    expect(healed[0]).toBe('w');
+    expect(healed[1]).not.toBe('w');
+  });
+});
+describe('LV-5c: ceiling step in the room document', () => {
+  const step = { id: 'step', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3, polygon: [[0, 0], [4, 4], [0, 4]], split: { a: [0, 0], b: [4, 4], side: 1 } };
+  const withStep = () => tx.room.findFirst.mockResolvedValue({ ...record, document: RoomDocumentSchema.parse({ ...document, ceilingAreas: [step] }) });
+  const writtenDocument = () => tx.room.updateMany.mock.calls.at(-1)?.[0].data.document;
+  const sorted = (poly: number[][]) => [...poly].sort((p, q) => p[0]! - q[0]! || p[1]! - q[1]!);
+
+  it('re-derives the region when only a wall changes and keeps the line fixed', async () => {
+    withStep();
+    await service.update('owner', 'room', { floorPolygon: [[0, 0], [3, 0], [3, 4], [0, 4]] });
+    const area = writtenDocument().ceilingAreas[0];
+    expect(area.split).toEqual(step.split);
+    expect(sorted(area.polygon)).toEqual(sorted([[0, 0], [3, 3], [3, 4], [0, 4]]));
+    expect([area.x, area.z, area.width, area.depth]).toEqual([0, 0, 3, 4]);
+  });
+
+  it('shifts the outline and the line with a new polygon origin', async () => {
+    withStep();
+    await service.update('owner', 'room', { floorPolygon: [[5, 6], [9, 6], [9, 10], [5, 10]] });
+    const area = writtenDocument().ceilingAreas[0];
+    expect(area.split).toEqual(step.split);
+    expect(sorted(area.polygon)).toEqual(sorted(step.polygon));
+  });
+
+  it('keeps the stored step for a stale rectangle, but an explicit empty list removes it', async () => {
+    withStep();
+    await service.update('owner', 'room', { ceilingAreas: [{ id: 'step', x: 0, z: 0, width: 4, depth: 4.0005, elevation: 0.3 }] });
+    expect(writtenDocument().ceilingAreas[0].split).toEqual(step.split);
+    withStep();
+    await service.update('owner', 'room', { ceilingAreas: [] });
+    expect(writtenDocument().ceilingAreas).toEqual([]);
+    withStep();
+    await service.update('owner', 'room', { ceilingAreas: [{ id: 'step', x: 0, z: 0, width: 3, depth: 4, elevation: 0.3 }] });
+    expect(writtenDocument().ceilingAreas[0].split).toBeUndefined();
+  });
+
+  it('keeps the step of a room with millimetre sides when a stale client re-sends the rectangle rounded to centimetres', async () => {
+    const mmStep = {
+      id: 'step', x: 0, z: 0, width: 4.237, depth: 3.512, elevation: 0.3,
+      polygon: [[0, 0], [4.237, 3.512], [0, 3.512]], split: { a: [0, 0], b: [4.237, 3.512], side: 1 },
+    };
+    const withMmStep = () =>
+      tx.room.findFirst.mockResolvedValue({
+        ...record,
+        document: RoomDocumentSchema.parse({ ...document, floorPolygon: [[0, 0], [4.237, 0], [4.237, 3.512], [0, 3.512]], ceilingAreas: [mmStep] }),
+      });
+    withMmStep();
+    await service.update('owner', 'room', { ceilingAreas: [{ id: 'step', x: 0, z: 0, width: 4.24, depth: 3.51, elevation: 0.3 }] });
+    expect(writtenDocument().ceilingAreas[0].split).toEqual(mmStep.split);
+    expect(writtenDocument().ceilingAreas[0].polygon).toBeDefined();
+    // A real edit of a whole centimetre from the rounded value does not keep the split.
+    withMmStep();
+    await service.update('owner', 'room', { ceilingAreas: [{ id: 'step', x: 0, z: 0, width: 3.24, depth: 3.51, elevation: 0.3 }] });
+    expect(writtenDocument().ceilingAreas[0].split).toBeUndefined();
+  });
+
+  it('keeps the step in both frames when the incoming polygon has a minimum corner other than (0, 0)', async () => {
+    // (a) the client translated everything: polygon and stale rectangle both moved by (10, 20).
+    withStep();
+    await service.update('owner', 'room', {
+      floorPolygon: [[10, 20], [14, 20], [14, 24], [10, 24]],
+      ceilingAreas: [{ id: 'step', x: 10, z: 20, width: 4, depth: 4, elevation: 0.3 }],
+    });
+    let area = writtenDocument().ceilingAreas[0];
+    expect(area.split).toEqual({ a: [0, 0], b: [4, 4], side: 1 });
+    expect([area.x, area.z]).toEqual([0, 0]);
+    // (b) the polygon was edited in place so its minimum corner is (-0.5, 0); the stale rectangle is unchanged.
+    withStep();
+    await service.update('owner', 'room', {
+      floorPolygon: [[-0.5, 0], [4.5, 0], [4.5, 4], [-0.5, 4]],
+      ceilingAreas: [{ id: 'step', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3 }],
+    });
+    area = writtenDocument().ceilingAreas[0];
+    expect(area.split).toEqual({ a: [0.5, 0], b: [4.5, 4], side: 1 });
+  });
+
+  it('rejects a step line that no longer crosses the room with CEILING_SPLIT_INVALID', async () => {
+    withStep();
+    await expect(service.update('owner', 'room', { floorPolygon: [[0, 0], [1, 0], [1, 0.2], [0, 0.2]] })).rejects.toMatchObject({
+      response: { code: 'CEILING_AREA_INVALID', details: expect.arrayContaining([expect.objectContaining({ code: 'CEILING_SPLIT_INVALID' })]) },
+    });
+  });
+
+  it('rejects a second ceiling area before deriving anything', async () => {
+    await expect(
+      service.update('owner', 'room', { ceilingAreas: [{ ...step, id: 'a' }, { ...step, id: 'b' }] }),
+    ).rejects.toMatchObject({ response: { code: 'CEILING_AREA_INVALID', message: 'Only one dropped ceiling area is supported.' } });
+  });
+
+  it('rejects a free polygon whose rectangle is not its bounding box', async () => {
+    await expect(
+      service.update('owner', 'room', {
+        ceilingAreas: [{ id: 'p', x: 0, z: 0, width: 2, depth: 4, elevation: 0.3, polygon: [[0, 0], [4, 0], [4, 4], [0, 4]] }],
+      }),
+    ).rejects.toMatchObject({ response: { details: expect.arrayContaining([expect.objectContaining({ code: 'CEILING_POLYGON_INVALID' })]) } });
+  });
+});
+describe('LV-5e: ceiling transition in the room document', () => {
+  const rectArea = { id: 'drop', x: 1, z: 1, width: 2, depth: 2, elevation: 0.3 };
+  const chamfer = { kind: 'CHAMFER', run: 0.5 };
+  const stored = (extra: Record<string, unknown>) =>
+    tx.room.findFirst.mockResolvedValue({ ...record, document: RoomDocumentSchema.parse({ ...document, ...extra }) });
+  const written = () => tx.room.updateMany.mock.calls.at(-1)?.[0].data.document;
+  const step = { id: 'step', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3, polygon: [[0, 0], [4, 4], [0, 4]], split: { a: [0, 0], b: [4, 4], side: 1 } };
+
+  it('strips transition: null from an area before parsing, so the document has no key', async () => {
+    stored({ ceilingAreas: [{ ...rectArea, transition: chamfer }] });
+    await service.update('owner', 'room', { ceilingAreas: [{ ...rectArea, transition: null }] });
+    expect(written().ceilingAreas[0]).not.toHaveProperty('transition');
+  });
+
+  it('keeps the stored transition for a rectangle payload without the key', async () => {
+    stored({ ceilingAreas: [{ ...rectArea, transition: chamfer }] });
+    await service.update('owner', 'room', { ceilingAreas: [{ ...rectArea, x: 1.0004 }] });
+    expect(written().ceilingAreas[0].transition).toEqual(chamfer);
+  });
+
+  it('keeps the transition for the same id whatever the rectangle, but not for another id', async () => {
+    stored({ ceilingAreas: [{ ...rectArea, transition: chamfer }] });
+    await service.update('owner', 'room', { ceilingAreas: [{ ...rectArea, x: 1.01 }] });
+    expect(written().ceilingAreas[0].transition).toEqual(chamfer);
+    // A clearly different rectangle: the transition is kept and validation then decides.
+    stored({ ceilingAreas: [{ ...rectArea, transition: chamfer }] });
+    await service.update('owner', 'room', { ceilingAreas: [{ ...rectArea, x: 0.2, z: 0.3, width: 3, depth: 2.5 }] });
+    expect(written().ceilingAreas[0]).toMatchObject({ x: 0.2, width: 3, transition: chamfer });
+    stored({ ceilingAreas: [{ ...rectArea, transition: chamfer }] });
+    await expect(
+      service.update('owner', 'room', { ceilingAreas: [{ ...rectArea, width: 0.8, depth: 0.8 }] }),
+    ).rejects.toMatchObject({
+      response: { code: 'CEILING_AREA_INVALID', details: expect.arrayContaining([expect.objectContaining({ code: 'CEILING_TRANSITION_INVALID' })]) },
+    });
+    stored({ ceilingAreas: [{ ...rectArea, transition: chamfer }] });
+    await service.update('owner', 'room', { ceilingAreas: [{ ...rectArea, id: 'other' }] });
+    expect(written().ceilingAreas[0]).not.toHaveProperty('transition');
+  });
+
+  it('keeps the transition of a millimetre-precise rectangle re-sent rounded to centimetres', async () => {
+    const mm = { id: 'drop', x: 0.237, z: 0.512, width: 1.003, depth: 0.998, elevation: 0.3 };
+    stored({ ceilingAreas: [{ ...mm, transition: { kind: 'CHAMFER', run: 0.2 } }] });
+    await service.update('owner', 'room', { ceilingAreas: [{ id: 'drop', x: 0.24, z: 0.51, width: 1, depth: 1, elevation: 0.3 }] });
+    expect(written().ceilingAreas[0]).toMatchObject({ x: 0.24, width: 1, transition: { kind: 'CHAMFER', run: 0.2 } });
+  });
+
+  it('keeps the transition of a split area for an LV-5c payload (split + polygon) without the key', async () => {
+    stored({ ceilingAreas: [{ ...step, transition: chamfer }] });
+    await service.update('owner', 'room', { ceilingAreas: [{ ...step }] });
+    expect(written().ceilingAreas[0].transition).toEqual(chamfer);
+    expect(written().ceilingAreas[0].split).toEqual(step.split);
+  });
+
+  it('keeps the stored transition and rejects the save when a new elevation breaks the angle', async () => {
+    stored({ ceilingAreas: [{ ...rectArea, transition: chamfer }] });
+    await expect(service.update('owner', 'room', { ceilingAreas: [{ ...rectArea, elevation: 0.04 }] })).rejects.toMatchObject({
+      response: { code: 'CEILING_AREA_INVALID', details: expect.arrayContaining([expect.objectContaining({ code: 'CEILING_TRANSITION_INVALID' })]) },
+    });
+  });
+
+  it('accepts a new elevation that still satisfies the angle, with the incoming elevation winning', async () => {
+    stored({ ceilingAreas: [{ ...rectArea, transition: chamfer }] });
+    await service.update('owner', 'room', { ceilingAreas: [{ ...rectArea, elevation: 0.2 }] });
+    expect(written().ceilingAreas[0]).toMatchObject({ elevation: 0.2, transition: chamfer });
+  });
+
+  it('rejects an invalid run with a 400 schema error', async () => {
+    await expect(
+      service.update('owner', 'room', { ceilingAreas: [{ ...rectArea, transition: { kind: 'CHAMFER', run: 0 } }] }),
+    ).rejects.toMatchObject({ response: { code: 'CEILING_AREA_INVALID' } });
+  });
+
+  it('frame: keeps the stored transition whatever the width and elevation, and rejects a kept one that no longer fits', async () => {
+    const frame = { width: 0.5, elevation: 0.2, transition: { kind: 'FULL' } };
+    stored({ ceilingFrame: frame });
+    await service.update('owner', 'room', { ceilingFrame: { width: 0.5, elevation: 0.2 } });
+    expect(written().ceilingFrame.transition).toEqual({ kind: 'FULL' });
+    stored({ ceilingFrame: frame });
+    await service.update('owner', 'room', { ceilingFrame: { width: 0.6, elevation: 0.2 } });
+    expect(written().ceilingFrame).toEqual({ width: 0.6, elevation: 0.2, transition: { kind: 'FULL' } });
+    // A CHAMFER run that no longer fits the new (narrower) width is a 400, not a silent drop.
+    const chamferFrame = { width: 0.6, elevation: 0.2, transition: { kind: 'CHAMFER', run: 0.5 } };
+    stored({ ceilingFrame: chamferFrame });
+    await expect(service.update('owner', 'room', { ceilingFrame: { width: 0.4, elevation: 0.2 } })).rejects.toMatchObject({
+      response: { code: 'CEILING_AREA_INVALID', details: expect.arrayContaining([expect.objectContaining({ code: 'CEILING_TRANSITION_INVALID' })]) },
+    });
+  });
+
+  it('frame: a millimetre-precise frame re-sent rounded to centimetres keeps its transition', async () => {
+    stored({ ceilingFrame: { width: 0.304, elevation: 0.151, transition: { kind: 'FULL' } } });
+    await service.update('owner', 'room', { ceilingFrame: { width: 0.3, elevation: 0.15 } });
+    expect(written().ceilingFrame).toEqual({ width: 0.3, elevation: 0.15, transition: { kind: 'FULL' } });
+  });
+
+  it('frame: transition: null keeps the frame without a transition, ceilingFrame: null removes the frame', async () => {
+    const frame = { width: 0.5, elevation: 0.2, transition: { kind: 'FULL' } };
+    stored({ ceilingFrame: frame });
+    await service.update('owner', 'room', { ceilingFrame: { width: 0.5, elevation: 0.2, transition: null } });
+    expect(written().ceilingFrame).toEqual({ width: 0.5, elevation: 0.2 });
+    stored({ ceilingFrame: frame });
+    await service.update('owner', 'room', { ceilingFrame: null });
+    expect(written().ceilingFrame).toBeUndefined();
+  });
+
+  it('a stale rectangle for a stored free-polygon area keeps the transition but not the polygon (LV-5c behaviour)', async () => {
+    const tri = { id: 'tri', x: 1, z: 1, width: 2, depth: 2, elevation: 0.3, polygon: [[1, 1], [3, 1], [1, 3]], transition: chamfer };
+    stored({ ceilingAreas: [tri] });
+    await service.update('owner', 'room', { ceilingAreas: [{ id: 'tri', x: 1, z: 1, width: 2, depth: 2, elevation: 0.3 }] });
+    expect(written().ceilingAreas[0].transition).toEqual(chamfer);
+    expect(written().ceilingAreas[0].polygon).toBeUndefined();
+  });
+
+  it('strips extra keys inside transition', async () => {
+    await service.update('owner', 'room', { ceilingAreas: [{ ...rectArea, transition: { ...chamfer, extra: 1 } }] });
+    expect(written().ceilingAreas[0].transition).toEqual(chamfer);
+  });
+
+  it('rejects a huge run with CEILING_TRANSITION_INVALID', async () => {
+    await expect(
+      service.update('owner', 'room', { ceilingAreas: [{ ...rectArea, transition: { kind: 'CHAMFER', run: 1e9 } }] }),
+    ).rejects.toMatchObject({
+      response: { code: 'CEILING_AREA_INVALID', details: expect.arrayContaining([expect.objectContaining({ code: 'CEILING_TRANSITION_INVALID' })]) },
+    });
+  });
+
+  it('frame: transition: null wins even when the width differs', async () => {
+    stored({ ceilingFrame: { width: 0.5, elevation: 0.2, transition: { kind: 'FULL' } } });
+    await service.update('owner', 'room', { ceilingFrame: { width: 0.7, elevation: 0.2, transition: null } });
+    expect(written().ceilingFrame).toEqual({ width: 0.7, elevation: 0.2 });
+  });
+});
 
 it('caps the room extent at 1000 m on either axis (400 POLYGON_INVALID / POLYGON_TOO_LARGE), after the origin shift', () => {
   const build = (polygon: [number, number][]) =>
-    (service as unknown as { buildDocument: (...args: unknown[]) => { floorPolygon: [number, number][] } }).buildDocument(
+    (service as unknown as { buildDocument: (...args: unknown[]) => { document: { floorPolygon: [number, number][] } } }).buildDocument(
       'CONFIGURATOR_POLYGON', 'C', polygon, 2.6, [], [], [], [], undefined, [],
-    );
+    ).document;
   // Far from the origin but small: accepted and shifted to the origin.
   expect(build([[1e6, 1e6], [1e6 + 4, 1e6], [1e6 + 4, 1e6 + 3], [1e6, 1e6 + 3]]).floorPolygon[0]).toEqual([0, 0]);
   expect(build([[0, 0], [1000, 0], [1000, 3], [0, 3]]).floorPolygon).toHaveLength(4);
@@ -264,4 +874,127 @@ it('caps the room extent at 1000 m on either axis (400 POLYGON_INVALID / POLYGON
       code: 'POLYGON_INVALID', details: [{ code: 'POLYGON_TOO_LARGE' }],
     });
   }
+});
+
+describe('LV-4m-2: raised side in the room document', () => {
+  const raised = {
+    id: 'up', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3,
+    polygon: [[0, 0], [4, 4], [0, 4]], split: { a: [0, 0], b: [4, 4], side: 1 },
+  };
+  const withRaised = (extra: Record<string, unknown> = {}, area = raised) =>
+    tx.room.findFirst.mockResolvedValue({ ...record, document: RoomDocumentSchema.parse({ ...document, raisedAreas: [area], ...extra }) });
+  const written = () => tx.room.updateMany.mock.calls.at(-1)?.[0].data.document;
+  const sorted = (poly: number[][]) => [...poly].sort((p, q) => p[0]! - q[0]! || p[1]! - q[1]!);
+  const mm = {
+    id: 'up', x: 0, z: 0, width: 4.237, depth: 3.512, elevation: 0.3,
+    polygon: [[0, 0], [4.237, 3.512], [0, 3.512]], split: { a: [0, 0], b: [4.237, 3.512], side: 1 },
+  };
+  const mmRoom = { floorPolygon: [[0, 0], [4.237, 0], [4.237, 3.512], [0, 3.512]] };
+
+  it('derives the region from the split and replaces the client polygon and rectangle', async () => {
+    await service.update('owner', 'room', {
+      raisedAreas: [{ id: 'up', x: 0, z: 0, width: 1, depth: 1, elevation: 0.3, polygon: [[0, 0], [1, 0], [0, 1]], split: raised.split }],
+    });
+    const area = written().raisedAreas[0];
+    expect(area.split).toEqual(raised.split);
+    expect(sorted(area.polygon)).toEqual(sorted(raised.polygon));
+    expect([area.x, area.z, area.width, area.depth]).toEqual([0, 0, 4, 4]);
+  });
+
+  it('rejects a line that does not cut the room with RAISED_SPLIT_INVALID in the raised-area error shape', async () => {
+    await expect(
+      service.update('owner', 'room', { raisedAreas: [{ ...raised, split: { a: [30, 30], b: [31, 31], side: 1 } }] }),
+    ).rejects.toMatchObject({
+      response: { code: 'RAISED_AREA_INVALID', details: expect.arrayContaining([expect.objectContaining({ code: 'RAISED_SPLIT_INVALID' })]) },
+    });
+  });
+
+  it('still rejects a free raised polygon without a split', async () => {
+    await expect(
+      service.update('owner', 'room', {
+        raisedAreas: [{ id: 'p', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3, polygon: [[0, 0], [4, 0], [4, 4], [0, 4]] }],
+      }),
+    ).rejects.toMatchObject({ response: { details: expect.arrayContaining([expect.objectContaining({ code: 'RAISED_POLYGON_UNSUPPORTED' })]) } });
+  });
+
+  it('re-derives when only a wall changes, and shifts the line with a new polygon origin', async () => {
+    withRaised();
+    await service.update('owner', 'room', { floorPolygon: [[0, 0], [3, 0], [3, 4], [0, 4]] });
+    let area = written().raisedAreas[0];
+    expect(area.split).toEqual(raised.split);
+    expect(sorted(area.polygon)).toEqual(sorted([[0, 0], [3, 3], [3, 4], [0, 4]]));
+    withRaised();
+    await service.update('owner', 'room', { floorPolygon: [[5, 6], [9, 6], [9, 10], [5, 10]] });
+    area = written().raisedAreas[0];
+    expect(area.split).toEqual(raised.split);
+    expect(sorted(area.polygon)).toEqual(sorted(raised.polygon));
+    withRaised();
+    await expect(service.update('owner', 'room', { floorPolygon: [[0, 0], [1, 0], [1, 0.2], [0, 0.2]] })).rejects.toMatchObject({
+      response: { code: 'RAISED_AREA_INVALID', details: expect.arrayContaining([expect.objectContaining({ code: 'RAISED_SPLIT_INVALID' })]) },
+    });
+  });
+
+  it('keeps the stored split for a stale rectangle, also rounded to centimetres, but not after a whole-cm edit', async () => {
+    withRaised();
+    await service.update('owner', 'room', { raisedAreas: [{ id: 'up', x: 0, z: 0, width: 4, depth: 4.0005, elevation: 0.3 }] });
+    expect(written().raisedAreas[0].split).toEqual(raised.split);
+    withRaised(mmRoom, mm);
+    await service.update('owner', 'room', { raisedAreas: [{ id: 'up', x: 0, z: 0, width: 4.24, depth: 3.51, elevation: 0.3 }] });
+    expect(written().raisedAreas[0].split).toEqual(mm.split);
+    expect(written().raisedAreas[0].polygon).toBeDefined();
+    withRaised(mmRoom, mm);
+    await service.update('owner', 'room', { raisedAreas: [{ id: 'up', x: 0, z: 0, width: 3.24, depth: 3.51, elevation: 0.3 }] });
+    expect(written().raisedAreas[0].split).toBeUndefined();
+    withRaised();
+    await service.update('owner', 'room', { raisedAreas: [] });
+    expect(written().raisedAreas).toEqual([]);
+  });
+
+  it('keeps the split in both polygon frames', async () => {
+    withRaised();
+    await service.update('owner', 'room', {
+      floorPolygon: [[10, 20], [14, 20], [14, 24], [10, 24]],
+      raisedAreas: [{ id: 'up', x: 10, z: 20, width: 4, depth: 4, elevation: 0.3 }],
+    });
+    expect(written().raisedAreas[0].split).toEqual({ a: [0, 0], b: [4, 4], side: 1 });
+    withRaised();
+    await service.update('owner', 'room', {
+      floorPolygon: [[-0.5, 0], [4.5, 0], [4.5, 4], [-0.5, 4]],
+      raisedAreas: [{ id: 'up', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3 }],
+    });
+    expect(written().raisedAreas[0].split).toEqual({ a: [0.5, 0], b: [4.5, 4], side: 1 });
+  });
+
+  it('split: null makes a raised and a ceiling area a plain rectangle and bypasses the stale guard', async () => {
+    withRaised();
+    await service.update('owner', 'room', { raisedAreas: [{ id: 'up', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3, split: null }] });
+    expect(written().raisedAreas[0].split).toBeUndefined();
+    expect(written().raisedAreas[0].polygon).toBeUndefined();
+    withRaised();
+    await service.update('owner', 'room', { raisedAreas: [{ ...raised, split: null }] });
+    expect(written().raisedAreas[0]).not.toHaveProperty('split');
+    expect(written().raisedAreas[0]).not.toHaveProperty('polygon');
+    const step = { ...raised, id: 'step', elevation: 0.3 };
+    tx.room.findFirst.mockResolvedValue({ ...record, document: RoomDocumentSchema.parse({ ...document, ceilingAreas: [step] }) });
+    await service.update('owner', 'room', { ceilingAreas: [{ id: 'step', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3, split: null }] });
+    expect(written().ceilingAreas[0].split).toBeUndefined();
+    expect(written().ceilingAreas[0].polygon).toBeUndefined();
+  });
+});
+
+it('preserves an elevated sill omitted by an older client and accepts vertically separate openings', async () => {
+  const elevated = { id: 'elevated', type: 'DOOR' as const, wallIndex: 0, width: 0.9, height: 1, sillHeight: 1.5, offset: 0.5, swing: 'NONE' as const };
+  tx.room.findFirst.mockResolvedValue({ ...record, document: RoomDocumentSchema.parse({ ...document, openings: [elevated] }) });
+  const { sillHeight: _omitted, ...oldClient } = elevated;
+  await service.update('owner', 'room', { openings: [oldClient, { ...elevated, id: undefined, sillHeight: 0, offset: 0.5 }] });
+  const written = tx.room.updateMany.mock.calls[0]?.[0].data.document.openings as { id: string; sillHeight: number }[];
+  expect(written.find((o) => o.id === elevated.id)?.sillHeight).toBe(1.5);
+  expect(written.find((o) => o.id !== elevated.id)?.sillHeight).toBe(0);
+});
+
+it('rejects partially overlapping aperture rectangles without expanding them', async () => {
+  const door = { type: 'DOOR' as const, wallIndex: 0, width: 1, height: 1, offset: 0.5, sillHeight: 0, swing: 'NONE' as const };
+  await expect(service.update('owner', 'room', { openings: [door, { ...door, offset: 1, sillHeight: 0.5 }] }))
+    .rejects.toMatchObject({ response: { code: 'OPENING_OVERLAP' } });
+  expect(tx.room.updateMany).not.toHaveBeenCalled();
 });

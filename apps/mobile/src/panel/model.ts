@@ -1,6 +1,8 @@
 import { originOf, type WebViewNavigation } from '../embed/bridge';
 
 export type PanelPrefix = '/vendor' | '/admin';
+/** A WebView scope: a role panel, or one saved home's 3D view (`/embed/home/:id`). */
+export type PanelScope = PanelPrefix | `/embed/home/${string}`;
 
 // Explicitly reject ASCII controls before passing URLs to the native platform parser.
 // eslint-disable-next-line no-control-regex
@@ -15,7 +17,7 @@ export function isPanelPasswordPath(path: string): boolean {
 }
 
 /** Document/message URLs can carry arbitrary queries and hashes. Entries stay strictly validated. */
-export function isPanelLocation(path: string, prefix: PanelPrefix): boolean {
+export function isPanelLocation(path: string, prefix: PanelScope): boolean {
   const pathname = path.split(/[?#]/)[0]!;
   return !UNSAFE_URL.test(pathname) && !/[%](?:2e|2f|5c)|\/\/|\/(?:\.\.?)(?:\/|$)/i.test(pathname) &&
     (pathname === prefix || pathname.startsWith(`${prefix}/`)) && !isPanelPasswordPath(path);
@@ -33,7 +35,7 @@ function webPath(url: string): string {
   return authority ? url.slice(authority.length) || '/' : '';
 }
 
-export function panelNavigation(url: string, isTopFrame: boolean | undefined, origin: string, prefix: PanelPrefix): WebViewNavigation {
+export function panelNavigation(url: string, isTopFrame: boolean | undefined, origin: string, prefix: PanelScope): WebViewNavigation {
   if (isTopFrame === false) {
     if (url === 'about:blank') return 'allow';
     return originOf(url) === origin && !UNSAFE_URL.test(url) ? 'allow' : 'block';
@@ -45,11 +47,11 @@ export function panelNavigation(url: string, isTopFrame: boolean | undefined, or
 }
 
 /** New windows have no special-scheme exemptions, including about:blank. */
-export function panelOpenWindow(url: string, origin: string, prefix: PanelPrefix): WebViewNavigation {
+export function panelOpenWindow(url: string, origin: string, prefix: PanelScope): WebViewNavigation {
   return panelNavigation(url, true, origin, prefix);
 }
 
-export function createPanelTrust(origin: string, prefix: PanelPrefix) {
+export function createPanelTrust(origin: string, prefix: PanelScope) {
   let mainUrl: string | null = null;
   const trusted = (url: string) => originOf(url) === origin && isPanelLocation(webPath(url), prefix);
   return {
@@ -80,7 +82,7 @@ export const CLEAR_PANEL_STORAGE = "localStorage.removeItem('keyif.auth'); true;
 
 /** A single recovery attempt per opened panel prevents a session-end/reload loop. */
 export function createPanelActions(options: {
-  prefix: PanelPrefix;
+  prefix: PanelScope;
   send: (message: { type: 'host/back' } | { type: 'auth/token'; accessToken: string }) => void;
   refresh: () => Promise<string | null>;
   signOut: () => Promise<void>;

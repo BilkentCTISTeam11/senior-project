@@ -353,6 +353,41 @@ describe('extrudeRoom door/window cut-outs', () => {
     expect(meshArea(wall0.outer)).toBeCloseTo(fullFaceArea - door.width * door.height, 5);
   });
 
+  it('keeps the solid strip between stacked apertures on both faces', () => {
+    const lower = { ...door, width: 0.8, height: 0.7, sillHeight: 0.2 };
+    const upper = { ...lower, id: 'upper', sillHeight: 1.6 };
+    const wall = extrudeRoom(roomWith([lower, upper])).walls[0]!;
+    expect(meshArea(wall)).toBeCloseTo(wall.length * 2.7 - 2 * 0.8 * 0.7, 5);
+    expect(meshArea(wall.outer)).toBeCloseTo(wall.length * 2.7 - 2 * 0.8 * 0.7, 5);
+    expect(meshArea(wall.reveals)).toBeCloseTo(2 * (2 * 0.7 + 2 * 0.8) * 0.1, 5);
+  });
+
+  it('stacked apertures (2-D grid path): valid indices, no NaN, opposite face normals, winding matches, solid stays merged', () => {
+    const lower = { ...door, width: 0.8, height: 0.7, sillHeight: 0.2 };
+    const upper = { ...lower, id: 'upper', sillHeight: 1.6 };
+    const wall = extrudeRoom(roomWith([lower, upper])).walls[0]!;
+    for (const mesh of [wall, wall.outer, wall.reveals]) {
+      const vertexCount = mesh.positions.length / 3;
+      expect(mesh.positions.every(Number.isFinite)).toBe(true);
+      expect(mesh.normals.every(Number.isFinite)).toBe(true);
+      expect(mesh.uvs.every(Number.isFinite)).toBe(true);
+      expect(mesh.normals.length).toBe(mesh.positions.length);
+      expect(mesh.indices.length % 3).toBe(0);
+      expect(mesh.indices.every((i) => i < vertexCount)).toBe(true);
+      expectWindingMatchesNormals(mesh);
+    }
+    // Inner and outer faces look in opposite directions (wall 0 runs along +x, the room lies on +z).
+    expect(new Set(Array.from({ length: wall.normals.length / 3 }, (_, i) => wall.normals[i * 3 + 2]!.toFixed(3)))).toEqual(new Set(['1.000']));
+    expect(new Set(Array.from({ length: wall.outer.normals.length / 3 }, (_, i) => wall.outer.normals[i * 3 + 2]!.toFixed(3)))).toEqual(new Set(['-1.000']));
+    // Solid cells of one column are one quad: of the 9 columns/rows grid cells only the 4 cut ones are missing; the left strip, the
+    // right strip and the three bands (below, between, above) of the aperture column are 5 quads, 10 triangles.
+    expect(wall.indices.length / 3).toBe(10);
+    // An aperture reaching the ceiling removes the cap over its span.
+    const tall = { ...upper, sillHeight: 2.0, height: 0.7 };
+    const capped = extrudeRoom(roomWith([lower, tall])).walls[0]!;
+    expect(meshArea(capped.cap)).toBeCloseTo((capped.length - 0.8) * WALL_THICKNESS, 5);
+  });
+
   it('leaves walls without an opening exactly as solid as before (no `openings` at all, or an empty array)', () => {
     const noField = extrudeRoom(room(rectangle)).walls[0]!;
     const emptyField = extrudeRoom(roomWith([])).walls[0]!;
@@ -418,6 +453,24 @@ describe('extrudeRoom door/window cut-outs', () => {
     const wall0 = extrudeRoom(roomWith([wide])).walls[0]!;
     expect(meshArea(wall0)).toBeCloseTo(0, 5);
     expect(meshArea(wall0.outer)).toBeCloseTo(0, 5);
+  });
+
+  it('a whole-wall passage (P3-2f) leaves only the lintel strip on that wall and the other walls intact', () => {
+    const passage: RoomOpening = {
+      id: 'passage-1',
+      wallIndex: 0,
+      type: 'OPENING',
+      kind: 'PASSAGE',
+      width: 4,
+      height: 2.7 - 0.05,
+      sillHeight: 0,
+      offset: 0,
+      swing: 'NONE',
+    };
+    const walls = extrudeRoom(roomWith([passage])).walls;
+    expect(meshArea(walls[0]!)).toBeCloseTo(walls[0]!.length * 0.05, 5);
+    expect(meshArea(walls[0]!.outer)).toBeCloseTo(walls[0]!.length * 0.05, 5);
+    for (const wall of walls.slice(1)) expect(meshArea(wall)).toBeCloseTo(wall.length * 2.7, 5);
   });
 });
 

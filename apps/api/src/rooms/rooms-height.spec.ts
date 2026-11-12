@@ -8,6 +8,7 @@ import { RoomsService } from './rooms.service';
 import { DesignsService } from './designs.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
+import { HomesService } from '../homes/homes.service';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from '../users/consent';
 import { CapabilityClass, RoomSource } from '../generated/prisma/client';
 
@@ -69,6 +70,8 @@ const tx = {
 };
 const prisma = { ...tx, $transaction: vi.fn() };
 const catalogFor = vi.fn();
+// P3-0 (merge): every room write takes the home lock and keeps its space; these specs have no home.
+const homes = { lockRoomHome: vi.fn(), afterRoomDocument: vi.fn(), afterRoomDeleted: vi.fn(), createForRoom: vi.fn(), ensureHomeNow: vi.fn() };
 let service: RoomsService;
 
 function given(document: RoomDocument, designs: ReturnType<typeof design>[] = []) {
@@ -93,12 +96,15 @@ beforeEach(async () => {
       RoomsService,
       { provide: PrismaService, useValue: prisma },
       { provide: EntitlementsService, useValue: { assertUser: vi.fn() } },
+      { provide: HomesService, useValue: homes },
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: { add: vi.fn() } },
       { provide: DesignsService, useValue: { catalogFor } },
     ],
   }).compile();
   service = module.get(RoomsService);
+  homes.lockRoomHome.mockResolvedValue(null);
+  homes.createForRoom.mockResolvedValue({ homeId: 'home', spaceId: 'space' });
   tx.room.updateMany.mockResolvedValue({ count: 1 });
   tx.design.aggregate.mockResolvedValue({ _max: { updatedAt: new Date('2026-11-04T09:00:00Z') } });
   prisma.$transaction.mockImplementation(async (fn) => fn(tx));

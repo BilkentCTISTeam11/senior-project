@@ -219,6 +219,8 @@ test('recessed basin and hob on a worktop, ordinary tap, drag, delete/undo, save
     const before = saved.scene;
     const grab = await topScreenPoint(page, sink.position.x, sink.position.z, topOf('worktop'));
     const drop = await topScreenPoint(page, sink.position.x - 0.3, sink.position.z, topOf('worktop'));
+    // Task 65: a finger on an unselected item belongs to the camera; the basin is selected by a tap first, then dragged.
+    if (info.project.name === 'mobile') await tapAt(page, info.project.name, grab);
     await dragAt(page, info.project.name, grab, drop);
     await save(page, f.designId);
     saved = await readSaved(page, f.designId, accessToken);

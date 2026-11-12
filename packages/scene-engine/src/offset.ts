@@ -1,4 +1,5 @@
 import { type Vec2 } from '@keyif/scene-schema';
+import { signedArea } from './polygon';
 
 const EPSILON = 1e-9;
 
@@ -62,4 +63,63 @@ function unitDirection(from: Vec2, to: Vec2): Vec2 {
 
 function cross(a: Vec2, b: Vec2): number {
   return a[0] * b[1] - a[1] * b[0];
+}
+
+export type PerEdgeOffsetResult =
+  | { ok: true; polygon: Vec2[] }
+  | { ok: false; reason: 'PARALLEL' | 'MITRE_TOO_LONG' | 'DEGENERATE' | 'NOT_CCW' };
+
+/**
+ * LV-5e: offsets a counter-clockwise polygon INWARD, edge `i` (vertex `i` to `i + 1`) by its own
+ * `distances[i]` (metres, ≥ 0 is inward). Unlike `offsetPolygon` there is no mitre cap: each output
+ * vertex is the exact intersection of its two adjacent offset lines, so a face spanned by an edge and
+ * its offset counterpart stays planar when it is lifted to two heights. Fails (instead of guessing)
+ * when two adjacent offset lines are parallel but not the same line (collinear edges with different
+ * distances, or a reversing join) and when a vertex's mitre is longer than either adjacent edge (the
+ * inset would then overshoot and fold over itself).
+ * COUNTER-CLOCKWISE ONLY: clockwise input returns `NOT_CCW` rather than silently offsetting outward;
+ * callers pass `ensureCounterClockwise(...)`.
+ */
+export function offsetPolygonPerEdge(
+  poly: readonly Vec2[],
+  distances: readonly number[],
+): PerEdgeOffsetResult {
+  const n = poly.length;
+  if (n < 3 || distances.length !== n) return { ok: false, reason: 'DEGENERATE' };
+  if (signedArea(poly) <= 0) return { ok: false, reason: 'NOT_CCW' };
+  const dir = poly.map((p, i) => unitDirection(p, poly[(i + 1) % n]!));
+  const length = poly.map((p, i) => {
+    const q = poly[(i + 1) % n]!;
+    return Math.hypot(q[0] - p[0], q[1] - p[1]);
+  });
+  if (length.some((l) => l < EPSILON)) return { ok: false, reason: 'DEGENERATE' };
+  // Interior is to the left of each edge of a CCW polygon.
+  const normal = dir.map(([dx, dz]) => [-dz, dx] as Vec2);
+  const out: Vec2[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i + n - 1) % n; // edge ending at vertex i
+    const b = i; // edge starting at vertex i
+    const v = poly[i]!;
+    const da = distances[a]!;
+    const db = distances[b]!;
+    const det = cross(normal[a]!, normal[b]!);
+    if (Math.abs(det) < 1e-9) {
+      const same = normal[a]![0] * normal[b]![0] + normal[a]![1] * normal[b]![1] > 0;
+      if (!same || Math.abs(da - db) > 1e-9) return { ok: false, reason: 'PARALLEL' };
+      out.push([v[0] + normal[a]![0] * da, v[1] + normal[a]![1] * da]);
+      continue;
+    }
+    // n_a·p = n_a·v + da and n_b·p = n_b·v + db, solved with Cramer's rule.
+    const ra = normal[a]![0] * v[0] + normal[a]![1] * v[1] + da;
+    const rb = normal[b]![0] * v[0] + normal[b]![1] * v[1] + db;
+    const p: Vec2 = [
+      (ra * normal[b]![1] - rb * normal[a]![1]) / det,
+      (normal[a]![0] * rb - normal[b]![0] * ra) / det,
+    ];
+    if (Math.hypot(p[0] - v[0], p[1] - v[1]) > Math.min(length[a]!, length[b]!) + 1e-9) {
+      return { ok: false, reason: 'MITRE_TOO_LONG' };
+    }
+    out.push(p);
+  }
+  return { ok: true, polygon: out };
 }

@@ -19,6 +19,8 @@ export interface RoomView {
   name: string;
   source: RoomSource;
   originClass: 'A' | 'B' | 'C';
+  homeId: string | null;
+  spaceId: string | null;
   isTemplate: boolean;
   templateKey: string | null;
   area: number;
@@ -127,6 +129,8 @@ function useRoomMutation<TData, TVariables>(mutationFn: (variables: TVariables) 
     mutationFn,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: roomsKey });
+      // A room write bumps its home (list and details share the ['homes'] prefix).
+      void queryClient.invalidateQueries({ queryKey: ['homes'] });
       void queryClient.invalidateQueries({ queryKey: meQueryKey });
     },
   });
@@ -168,6 +172,10 @@ export const useCreateFromTemplate = () =>
     api<RoomView>('/rooms/from-template', { method: 'POST', body: input }),
   );
 
+type WireTransition<T extends { transition?: unknown }> = Omit<T, 'transition'> & {
+  transition?: T['transition'] | null;
+};
+
 export const useUpdateRoom = () =>
   useRoomMutation(
     ({
@@ -183,9 +191,11 @@ export const useUpdateRoom = () =>
         /** CV3-01a: one id per `floorPolygon` edge; only for a room loaded with `walls`. */
         wallIds?: string[];
         openings?: OpeningInput[];
-        raisedAreas?: RaisedArea[];
-        ceilingAreas?: CeilingArea[];
-        ceilingFrame?: CeilingFrame | null;
+        // LV-4m: `split: null` turns a raised side back into a plain rectangle; a missing key keeps a stored split.
+        raisedAreas?: (Omit<RaisedArea, 'split'> & { split?: RaisedArea['split'] | null })[];
+        // LV-5e: `transition: null` clears a stored slope; the key is omitted only by clients that predate slopes.
+        ceilingAreas?: WireTransition<CeilingArea>[];
+        ceilingFrame?: WireTransition<CeilingFrame> | null;
         structures?: RoomStructure[];
         structureOpenings?: StructureOpeningInput[];
       };
