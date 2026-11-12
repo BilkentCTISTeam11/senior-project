@@ -147,7 +147,7 @@ describe('owner-scoped chat design tools', () => {
       // absent parameter: the card is exactly the whole-room rearrange as before
       expect((await on.tools.execute('propose_rearrange', { designId, note }, 'owner')).placement).toEqual({ kind: 'rearrange', designId, products: [], note });
       const noNote = await on.tools.execute('propose_rearrange', { designId, moveItemIds: ['chair-a'] }, 'owner');
-      expect(noNote.is_error).toBe(true); expect(decode(noNote.content)).toEqual({ error: 'NOTE_REQUIRED' });
+      expect(noNote.is_error).toBe(true); expect(decode(noNote.content)).toMatchObject({ error: 'NOTE_REQUIRED' });
       const unknown = await on.tools.execute('propose_rearrange', { designId, note, moveItemIds: ['ghost'] }, 'owner');
       expect(unknown.is_error).toBe(true); expect(decode(unknown.content)).toEqual({ error: 'ITEM_NOT_FOUND' });
       for (const bad of [[], ['chair-a', 'chair-a'], Array.from({ length: 9 }, (_, n) => `i${n}`), [''], 'chair-a']) {
@@ -215,7 +215,13 @@ describe('owner-scoped chat design tools', () => {
       expect(several.is_error).toBe(true);
       expect(decode(several.content)).toMatchObject({ error: 'ITEM_AMBIGUOUS', reason: 'SEVERAL', candidates: [{ itemId: 'near' }, { itemId: 'far' }] });
       expect((await on.tools.execute('propose_rearrange', { designId, note, moveTargets: [{ category: 'yatak', selector: 'only' }] }, 'owner')).is_error).toBe(true);
-      expect(decode((await on.tools.execute('propose_rearrange', { designId, moveTargets: [{ category: 'berjer', selector: 'nearest_door' }] }, 'owner')).content)).toEqual({ error: 'NOTE_REQUIRED' });
+      expect(decode((await on.tools.execute('propose_rearrange', { designId, moveTargets: [{ category: 'berjer', selector: 'nearest_door' }] }, 'owner')).content)).toMatchObject({ error: 'NOTE_REQUIRED', hint: expect.any(String) });
+      // Live test 2026-11-12: the model sent moveReferenceItemId "" / "other" with a reference descriptor and no note, and looped on errors.
+      for (const junk of ['', 'other']) {
+        const live = await on.tools.execute('propose_rearrange', { designId, moveTargets: [{ category: 'berjer', selector: 'nearest_door' }], moveReference: { category: 'berjer', selector: 'other' }, moveReferenceItemId: junk }, 'owner');
+        expect(live.is_error).toBeUndefined();
+        expect(live.placement).toMatchObject({ moveItemIds: ['near'], moveReferenceItemId: 'far', note: expect.any(String) });
+      }
       expect(decode((await on.tools.execute('propose_rearrange', { designId, note, moveReference: { category: 'berjer', selector: 'other' } }, 'owner')).content)).toEqual({ error: 'REFERENCE_NEEDS_TARGETS' });
       expect(decode((await on.tools.execute('propose_rearrange', { designId, note, moveItemIds: ['near'], moveReferenceItemId: 'near' }, 'owner')).content)).toEqual({ error: 'REFERENCE_IS_TARGET' });
       expect(decode((await on.tools.execute('propose_rearrange', { designId, note, moveItemIds: ['near'], moveReferenceItemId: 'ghost' }, 'owner')).content)).toEqual({ error: 'ITEM_NOT_FOUND' });
@@ -330,7 +336,7 @@ describe('owner-scoped chat design tools', () => {
     ['plan_budget', { budgetTry: 100, roomType: 'LIVING', categories: ['invented-category'] }],
   ])('rejects invalid %s input before querying data', async (name, input) => {
     const { tools, designs, prisma } = setup();
-    expect(decode((await tools.execute(name as string, input, 'owner')).content)).toEqual({ error: 'INVALID_TOOL_INPUT' });
+    expect(decode((await tools.execute(name as string, input, 'owner')).content)).toMatchObject({ error: 'INVALID_TOOL_INPUT' });
     expect(designs.get).not.toHaveBeenCalled(); expect(prisma.room.findMany).not.toHaveBeenCalled();
   });
 });

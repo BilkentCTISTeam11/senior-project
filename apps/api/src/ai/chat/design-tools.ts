@@ -28,7 +28,8 @@ const rearrangeSeatingInput = rearrangeInput.extend({
   moveTargets: z.array(z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(TARGET_SELECTORS) }).strict()).min(1).max(MOVE_ITEM_IDS_MAX).optional(),
   /** Where the moved items go ("next to the other armchair"), described the same way, or by itemId. Never one of the moved items. */
   moveReference: z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(REFERENCE_SELECTORS) }).strict().optional(),
-  moveReferenceItemId: z.string().min(1).max(128).optional(),
+  /** An empty string from the model means "not given" (live test: "" made the whole call INVALID_TOOL_INPUT). */
+  moveReferenceItemId: z.preprocess((value) => (typeof value === 'string' && value.trim() === '' ? undefined : value), z.string().min(1).max(128).optional()),
 });
 const replaceInput = designInput.extend({ itemId: z.string().min(1).max(128), productId: id });
 const placementInput = designInput.extend({ productIds: z.array(id).min(1).max(6).refine((ids) => new Set(ids).size === ids.length) });
@@ -96,7 +97,8 @@ export class ChatDesignTools {
     if (!userId) return { content: untrustedData({ error: 'NOT_FOUND' }), is_error: true };
     if (!Object.hasOwn(schemas, name)) return { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
     const parsed = schemasFor()[name as keyof typeof schemas].safeParse(input);
-    if (!parsed.success) return { content: untrustedData({ error: 'INVALID_TOOL_INPUT' }), is_error: true };
+    // Name the offending fields (paths only, never values) so the model can correct the call instead of repeating it.
+    if (!parsed.success) return { content: untrustedData({ error: 'INVALID_TOOL_INPUT', fields: [...new Set(parsed.error.issues.map((issue) => issue.path.join('.') || '(root)'))].slice(0, 5) }), is_error: true };
     try {
       if (name === 'get_my_rooms') {
         const rooms = await this.prisma.room.findMany({
@@ -140,13 +142,17 @@ export class ChatDesignTools {
       const { design, room } = await this.assertOwner(userId, designId);
       if (name === 'propose_rearrange') {
         if (!design.scene.items.length) return { content: untrustedData({ error: 'NOTHING_TO_ARRANGE' }), is_error: true };
-        const { note, intent, moveItemIds: namedIds, moveTargets, moveReference, moveReferenceItemId: namedReferenceId } = rearrangeSeatingInput.parse(parsed.data);
+        const { note: givenNote, intent, moveItemIds: namedIds, moveTargets, moveReference, moveReferenceItemId: givenReferenceId } = rearrangeSeatingInput.parse(parsed.data);
         const seatingIntent = seatingGroupsEnabled() ? intent : undefined;
         const fail = (error: string, extra: Record<string, unknown> = {}) => ({ content: untrustedData({ error, ...extra }), is_error: true });
         const refuse = ({ error, ...detail }: ResolveFailure) => fail(error, { ...detail, ...(error === 'ITEM_AMBIGUOUS' ? { hint: 'Ask the user one short question which one they mean, then call again. Do not guess.' } : {}) });
         const known = (itemId: string) => design.scene.items.some((candidate) => candidate.id === itemId);
-        // The note is what the arrangement step reads ("next to the other armchair"); without it the targeted move has no instruction.
-        if ((namedIds || moveTargets) && !note) return fail('NOTE_REQUIRED');
+        // With a reference descriptor the model's own reference id is only a hint; a non-item value ("other", "x") is ignored, not an error.
+        const namedReferenceId = givenReferenceId && (known(givenReferenceId) || !moveReference) ? givenReferenceId : undefined;
+        // The note is what the arrangement step reads ("next to the other armchair"). With a reference the server supplies it (live test: the
+        // model looped on NOTE_REQUIRED); without one the model must say where, and the error tells it how.
+        const note = givenNote || ((moveReference || namedReferenceId) ? 'Move it next to the reference item.' : undefined);
+        if ((namedIds || moveTargets) && !note) return fail('NOTE_REQUIRED', { hint: 'Add "note": the user\'s instruction in a few words (e.g. "into the corner by the window"), then call again.' });
         if ((moveReference || namedReferenceId) && !(namedIds || moveTargets)) return fail('REFERENCE_NEEDS_TARGETS');
         // A named item must be an item of this design; never silently dropped.
         if (namedIds && !namedIds.every(known)) return fail('ITEM_NOT_FOUND');
