@@ -30,7 +30,8 @@ import type { LayoutInput } from './types';
  *   coffee      seat front to table gap: ideal 0.35-0.5 m, soft to 0.9 m when facing seats are more than 3 m apart
  *   axis        table off the focal axis beyond 5 cm
  *   balance     visual-weight centroid off the focal axis beyond 10 cm
- *   rug         uncovered front legs of seats, table not on the rug, rug larger than the group + 0.3 m
+ *   rug         uncovered front legs of seats, table not on the rug, excess overhang/deep overlap
+ *   rugRule     existing rug > group footprint + 0.3 m, or body overlap without covering both front legs (3 points)
  *   placement   float-vs-wall: a sofa floating 0.2-0.9 m off a wall, or floating in a room under 3.6 m
  *   focalWall   TV on a window wall (glare) or on the door wall
  *   formation   which seat faces the focal wall (smaller sofa at the far end); archetype and hint nudges
@@ -299,7 +300,7 @@ function rayDistance(poly: readonly Vec2[], o: Vec2, d: Vec2): number {
 interface Rect { u: number; v: number; hu: number; hv: number }
 interface SeatRect extends Rect { id: string; fu: number; fv: number; w: number; d: number; sofa: boolean; area: number; weight: number; rot: number }
 interface TableRect extends Rect { turn: 0 | 1 }
-interface Geom { seats: SeatRect[]; table?: TableRect; rugTurn: 0 | 1; archetype: SeatingArchetype }
+interface Geom { seats: SeatRect[]; table?: TableRect; existingRug?: Rect; rugTurn: 0 | 1; archetype: SeatingArchetype }
 
 const overlapRect = (a: Rect, b: Rect, margin: number) => Math.abs(a.u - b.u) < a.hu + b.hu + margin && Math.abs(a.v - b.v) < a.hv + b.hv + margin;
 const gapRects = (a: Rect, b: Rect) => Math.hypot(Math.max(0, Math.abs(a.u - b.u) - a.hu - b.hu), Math.max(0, Math.abs(a.v - b.v) - a.hv - b.hv));
@@ -437,14 +438,17 @@ function geomOfItems(ctx: Ctx, F: Focal, items: PlacedItem[]): Geom | null {
     table = { u, v, turn, hu: (turn ? ctx.table.dims.depth : ctx.table.dims.width) / 2, hv: (turn ? ctx.table.dims.width : ctx.table.dims.depth) / 2 };
   }
   let rugTurn: 0 | 1 = 0;
+  let existingRug: Rect | undefined;
   if (ctx.rug) {
     const item = items.find((i) => i.id === ctx.rug!.id);
     if (!item) return null;
     rugTurn = Math.abs(Math.cos(placedItemRotationY(item, ctx.input.room.floorPolygon) - F.angle)) > 0.5 ? 0 : 1;
+    const [u, v] = local(item);
+    existingRug = { u, v, hu: (rugTurn ? ctx.rug.dims.depth : ctx.rug.dims.width) / 2, hv: (rugTurn ? ctx.rug.dims.width : ctx.rug.dims.depth) / 2 };
   }
   const far = seats.find((s) => s.fv < 0), left = seats.find((s) => s.fu > 0), right = seats.find((s) => s.fu < 0);
   const archetype: SeatingArchetype = far && left && right ? (far.id === ctx.seats[0]!.id ? 'U' : 'U-open') : far && (left || right) ? 'L' : far ? 'single' : 'facing';
-  return { seats, table, rugTurn, archetype };
+  return { seats, table, existingRug, rugTurn, archetype };
 }
 
 /** Rug rectangle by turn: turn 0 puts the catalogue width along the wall. */
@@ -547,7 +551,7 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
   metrics.airFrontM = airFront; metrics.airBehindM = airBehind;
   costs.centring = F.isTv && freeD <= CENTRE_MAX_DEPTH_M ? Math.min(2, CENTRE_SLOPE * Math.max(0, Math.abs(airFront - airBehind) - 0.5)) : 0;
   // ---- table path to the TV unit, coffee gap, axis
-  costs.tvGap = 0; costs.coffee = 0; costs.axis = 0; costs.rug = 0;
+  costs.tvGap = 0; costs.coffee = 0; costs.axis = 0; costs.rug = 0; costs.rugRule = 0;
   if (T) {
     const tvGap = T.v - T.hv - F.front;
     if (tvGap < 0.35 - 1e-6) return 'tableTooCloseToFocal';
@@ -569,26 +573,34 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
     costs.axis = W.axis * 5 * Math.max(0, Math.abs(T.u) - 0.05);
     // ---- rug: the best of the two turns; front legs of every seat, whole table, never larger than the group + 0.3 m
     if (ctx.rug) {
-      let best = Infinity, bestTurn: 0 | 1 = 0;
+      let best = Infinity, bestTurn: 0 | 1 = 0, bestRule = 0;
       const groupH = maxV - minV;
-      for (const turn of [0, 1] as const) {
-        const rect = rugRect(ctx, T, turn);
+      for (const turn of (existing ? [g.rugTurn] : [0, 1]) as (0 | 1)[]) {
+        // Judge saved geometry as-is; only generation may move/rotate the rug.
+        const rect = existing && g.existingRug ? g.existingRug : rugRect(ctx, T, turn);
         // Hard: never larger than the group footprint + 0.3 m, never on a seat body beyond its front legs.
         // Per side: the rug may stick out of the seats-and-table bounding box by at most 0.3 m (never a rug that overhangs one side).
         const overhang = Math.max(minU - (rect.u - rect.hu), rect.u + rect.hu - maxU, minV - (rect.v - rect.hv), rect.v + rect.hv - maxV);
-        const violates = rect.hu * 2 > groupW + 0.3 + 1e-6 || rect.hv * 2 > groupH + 0.3 + 1e-6 || overhang > 0.45 + 1e-6 || seats.some((s) => rugDepthOnSeat(rect, s) > RUG_ON_SEAT_M + 1e-6);
-        // A generated group never violates this; an existing layout is judged for it (RUG_RULE points), not rejected.
+        const oversized = rect.hu * 2 > groupW + 0.3 + 1e-6 || rect.hv * 2 > groupH + 0.3 + 1e-6;
+        const bodyWithoutFrontLegs = seats.some((s) => rugDepthOnSeat(rect, s) > 1e-6 && ![-0.35, 0.35].every((arm) => {
+          const side = arm * s.w, along = s.d / 2 - 0.1;
+          return inRect(rect, s.u + s.fu * along - s.fv * side, s.v + s.fv * along + s.fu * side);
+        }));
+        const gateDefect = oversized || bodyWithoutFrontLegs;
+        const violates = oversized || overhang > 0.45 + 1e-6 || seats.some((s) => rugDepthOnSeat(rect, s) > RUG_ON_SEAT_M + 1e-6);
+        // Generation stays unchanged; existing layouts receive a soft cost and a specific gate signal.
         if (violates && !existing) continue;
-        let rug = violates ? RUG_RULE : 0;
+        const rule = existing && gateDefect ? RUG_RULE : 0;
+        let rug = violates || (existing && gateDefect) ? RUG_RULE : 0;
         for (const s of seats) for (const arm of [-0.35, 0.35]) {
           const s0 = arm * s.w, along = s.d / 2 - 0.1;
           if (!inRect(rect, s.u + s.fu * along - s.fv * s0, s.v + s.fv * along + s.fu * s0)) rug += 0.35;
         }
         if (![[-1, -1], [-1, 1], [1, -1], [1, 1]].every(([a, b]) => inRect(rect, T.u + a! * T.hu, T.v + b! * T.hv))) rug += 2;
-        if (rug < best - 1e-9) { best = rug; bestTurn = turn; }
+        if (rug < best - 1e-9) { best = rug; bestTurn = turn; bestRule = rule; }
       }
       if (best === Infinity) return 'rugOversizeOrOnSeat';
-      costs.rug = best; g.rugTurn = bestTurn;
+      costs.rug = best - bestRule; costs.rugRule = bestRule; g.rugTurn = bestTurn;
     }
   }
   // ---- balance about the focal axis (visual weight = area * (0.6 + H/2))

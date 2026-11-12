@@ -108,6 +108,25 @@ describe('AI-27b deterministic seating archetypes', () => {
     }
   });
 
+  it('existing rug geometry is judged at its actual pose, without a free rotation or recentering', () => {
+    const input = inputOf();
+    const candidate = seatingArchetypes(input)[0]!;
+    // A small rug beneath the table has neither oversize nor seat-body overlap.
+    input.products = new Map(input.products);
+    input.products.set('rug', { ...input.products.get('rug')!, width: 0.6, depth: 0.6 });
+    const evaluate = (items: typeof candidate.items) => evaluateSeatingLayout(input, items, {}, [])!;
+    expect(evaluate(candidate.items).costs.rugRule).toBe(0);
+    const enlarged = { ...input, products: new Map(input.products) };
+    enlarged.products.set('rug', { ...input.products.get('rug')!, width: 12, depth: 12 });
+    const oversized = evaluateSeatingLayout(enlarged, candidate.items, {}, [])!;
+    expect(oversized).not.toBeNull(); // Still scored; the physical validator independently rejects an out-of-room rug.
+    expect(oversized.costs.rugRule).toBe(3);
+    const sofa = candidate.items.find(i => i.id === 'sofa')!;
+    const displaced = candidate.items.map(i => i.id === 'rug' ? { ...i, position: { ...i.position, x: sofa.position.x, z: sofa.position.z } } : i);
+    expect(evaluate(displaced).costs.rugRule).toBe(3);
+    expect(evaluate(displaced).score).toBeGreaterThan(evaluate(candidate.items).score);
+  });
+
   it('TV present: no candidate leaves every seat looking away from the TV (30 deg), the sofa across a narrow room faces it', () => {
     const input = inputOf(['sofa', 'wing', 'coffee', 'tvstand']);
     input.room.floorPolygon = [[0, 0], [2.8, 0], [2.8, 6], [0, 6]];

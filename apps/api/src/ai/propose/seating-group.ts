@@ -162,7 +162,10 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
     // A layout whose seats block a window is not "already good" while the generator found one that does not (AI-29 r2); if every
     // candidate blocks the window the term only ranks, the gate decides by cost as before.
     const bestBlocks = (best.costs.windowBlock ?? 0) >= WINDOW_BLOCK_SERIOUS;
-    const good = evaluations.find((e) => e.valid && e.diff <= ALREADY_GOOD_MARGIN && (bestBlocks || (e.costs.windowBlock ?? 0) < WINDOW_BLOCK_SERIOUS));
+    // An oversized/misplaced rug remains a soft cost, but cannot qualify a layout as already good.
+    const good = evaluations.find((e) => e.valid && e.diff <= ALREADY_GOOD_MARGIN
+      && (e.costs.rugRule ?? 0) === 0
+      && (bestBlocks || (e.costs.windowBlock ?? 0) < WINDOW_BLOCK_SERIOUS));
     return { good: !!good, label: good?.label ?? null, evaluations };
   };
   const alternatives = generation.candidates.slice(1, MAX_SEATING_ATTEMPTS)
