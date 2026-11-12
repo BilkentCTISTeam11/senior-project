@@ -1,11 +1,11 @@
 import { itemDims } from '@keyif/scene-engine';
 import { dimsOf, useEditorStore } from './editor.store';
-import { compositionOfItem } from './modularEditing';
+import { runFade } from './runs';
+import { inspectSubject } from './three/inspectRigPlan';
 
 /**
  * INS-00 3.2: the W x D x H label of the inspected item, in cm, from the item's own dimensions (`itemDims`: the product size, a
- * configured or stretched size included), never from the mesh. A composition shows the union of its members' footprint and the
- * tallest member. It sits under the exit pill (INS-5 adds the pill at the top centre); it takes no pointer.
+ * configured or stretched size included), never from the mesh. A composition shows the extents of the union box of its members (a world-axis bounding box). It sits under the exit pill (INS-5 adds the pill at the top centre); it takes no pointer.
  */
 export const dimensionsInCm = (size: { width: number; depth: number; height: number }): [number, number, number] => [
   Math.round(size.width * 100),
@@ -19,20 +19,17 @@ export function InspectDimensionsLabel() {
     const dims = dimsOf(s.products);
     const target = s.scene.items.find((item) => item.id === s.inspect!.itemId);
     if (!target) return null;
-    const composition = s.inspect.compositionId ? compositionOfItem(s.scene, target.id) : null;
-    if (!composition) {
+    if (!s.inspect.compositionId) {
       const size = itemDims(target, dims);
       return size ? dimensionsInCm(size).join(' × ') : null;
     }
-    const memberIds = new Set(composition.modules.map((m) => m.itemId));
-    const sizes = s.scene.items.filter((item) => memberIds.has(item.id)).map((item) => itemDims(item, dims));
-    const known = sizes.filter((size): size is NonNullable<typeof size> => size !== undefined);
-    if (known.length === 0) return null;
-    // Members of one group share an orientation in practice; the label is the sum of widths over the deepest and tallest.
+    // The union AABB of the members' oriented boxes (as the inspect fit sees it), so an L-shaped or turned group reads right.
+    const subject = s.room ? inspectSubject(s.scene, s.room, dims, s.inspect, runFade(s.room, s.scene, s.templates)) : null;
+    if (!subject) return null;
     return dimensionsInCm({
-      width: known.reduce((sum, size) => sum + size.width, 0),
-      depth: Math.max(...known.map((size) => size.depth)),
-      height: Math.max(...known.map((size) => size.height)),
+      width: subject.box.max[0] - subject.box.min[0],
+      depth: subject.box.max[2] - subject.box.min[2],
+      height: subject.box.max[1] - subject.box.min[1],
     }).join(' × ');
   });
   if (!text) return null;

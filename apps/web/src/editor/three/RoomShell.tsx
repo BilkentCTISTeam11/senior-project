@@ -55,7 +55,7 @@ import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
 import { registerOpeningGlass, useOpeningGlass } from './glazedOpenings';
 import { inspectFade, SHELL_FADE_PRIORITY, shellFade } from './shellFade';
-import { inspectShellTreatment, inspectSubject } from './inspectRigPlan';
+import { type InspectShellTreatment, inspectShellTreatment, inspectSubject } from './inspectRigPlan';
 import { CeilingKornis } from './CeilingKornis';
 import { WallRail } from './WallRail';
 import { CeilingHolePreview } from './CeilingHolePreview';
@@ -65,6 +65,7 @@ import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfac
 import { surfaceMaps } from './surfaceTextures';
 import { isPaintProduct, PAINT_NORMAL_SCALE, usePaintRelief } from './paintRelief';
 import { dimsOf, useEditorStore } from '../editor.store';
+import { runFade } from '../runs';
 import { selectCeilingHoles } from '../ceilingHoleSelectors';
 import { ceilingPlaneGeometry } from './ceilingHoleGeometry';
 import { arcVisible } from './doorArc';
@@ -1043,9 +1044,10 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   // (box, own walls, member ids) is derived from the scene, never from a mesh, and recomputed only when what it reads changes.
   const inspect = useEditorStore((s) => s.inspect);
   const inspectProducts = useEditorStore((s) => s.products);
+  const inspectTemplates = useEditorStore((s) => s.templates);
   const inspected = useMemo(
-    () => (inspect ? inspectSubject(scene, room, dimsOf(inspectProducts), inspect) : null),
-    [inspect?.itemId, inspect?.compositionId, scene, room, inspectProducts], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (inspect ? inspectSubject(scene, room, dimsOf(inspectProducts), inspect, runFade(room, scene, inspectTemplates)) : null),
+    [inspect?.itemId, inspect?.compositionId, scene, room, inspectProducts, inspectTemplates], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const inspectedIds = useMemo(() => (inspected ? new Set(inspected.itemIds) : null), [inspected]);
   useEffect(
@@ -1083,6 +1085,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const floorVisibility = useRef(true);
   const ceilingVisibility = useRef(true);
   const ceilingAlpha = useRef(1);
+  const treatmentCache = useRef<{ subject: unknown; walls: unknown; x: number; y: number; z: number; treatment: InspectShellTreatment } | null>(null);
 
   useFrame((_, delta) => {
     const base = cameraMode === 'DOLLHOUSE' ? 0.85 : 1;
@@ -1103,10 +1106,17 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     // ledge 10 cm under the slab rim's top. It fades back in once the camera is back below it.
     ceilingVisibility.current = ceilingVisible(cam.y, room.ceilingHeight, ceilingVisibility.current);
     // INS-00 3.8: the inspect treatment of this camera position, or null (not inspecting; the store holds ORBIT while it does).
-    const treatment =
-      inspected && cameraMode === 'ORBIT'
-        ? inspectShellTreatment(inspected, [cam.x, cam.y, cam.z], walls, room.ceilingHeight)
-        : null;
+    // Recomputed only when the camera or the subject changed: no per-frame allocation while the camera rests.
+    let treatment: InspectShellTreatment | null = null;
+    if (inspected && cameraMode === 'ORBIT') {
+      const cached = treatmentCache.current;
+      if (cached && cached.subject === inspected && cached.walls === walls && cached.x === cam.x && cached.y === cam.y && cached.z === cam.z)
+        treatment = cached.treatment;
+      else {
+        treatment = inspectShellTreatment(inspected, [cam.x, cam.y, cam.z], walls, room.ceilingHeight);
+        treatmentCache.current = { subject: inspected, walls, x: cam.x, y: cam.y, z: cam.z, treatment };
+      }
+    }
     inspectFade.ids = treatment && inspectedIds ? inspectedIds : NO_INSPECTED_ITEMS;
     if (!ceilingVisibility.current || treatment?.hideCeiling) {
       ceilingAlpha.current = 0;
@@ -1161,8 +1171,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
 
     if (treatment) {
       // The segment test replaces the camera-facing fade: a wall is shown unless the camera sees the item through it.
-      const cut = new Set(treatment.cutWalls);
-      wallVisibility.current = walls.map((w) => !cut.has(w.index));
+      const visibility = wallVisibility.current;
+      for (const w of walls) visibility[w.index] = !treatment.cutWalls.includes(w.index);
     } else if (cameraMode !== 'TOP_DOWN' && cameraMode !== 'WALKTHROUGH') {
       wallVisibility.current = nextWallVisibility(walls, { x: cam.x, z: cam.z }, wallVisibility.current);
     }

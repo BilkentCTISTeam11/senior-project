@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { PerspectiveCamera } from 'three';
 import { itemDims, placedItemRotationY } from '@keyif/scene-engine';
 import { dimsOf, useEditorStore } from '../editor.store';
+import { runFade } from '../runs';
 import { boxCenter, itemBox, type InspectBox, type Vec3, type ViewOffset } from './inspectCamera';
 import { type OtherBox, occluderSet } from './inspectOcclusion';
 import { inspectSubject } from './inspectRigPlan';
@@ -33,9 +34,10 @@ export function InspectController() {
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
   const products = useEditorStore((s) => s.products);
+  const templates = useEditorStore((s) => s.templates);
   const subject = useMemo(
-    () => (inspect && scene && room ? inspectSubject(scene, room, dimsOf(products), inspect) : null),
-    [inspect?.itemId, inspect?.compositionId, scene, room, products], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (inspect && scene && room ? inspectSubject(scene, room, dimsOf(products), inspect, runFade(room, scene, templates)) : null),
+    [inspect?.itemId, inspect?.compositionId, scene, room, products, templates], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const others = useMemo<OtherBox[]>(() => {
     if (!subject || !scene || !room) return [];

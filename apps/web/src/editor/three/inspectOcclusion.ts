@@ -5,6 +5,10 @@ export { INSPECT_OCCLUDER_ALPHA as OCCLUDER_ALPHA } from './shellFade';
 /** An occluder leaves the set only when it no longer overlaps the target rect grown by `max(10 %, 8 px)` on each side. */
 export const LEAVE_MARGIN_FRACTION = 0.1;
 export const LEAVE_MARGIN_MIN_PX = 8;
+/** An item already in the set stays while its nearest depth is under the target centre's depth times this (depth hysteresis). */
+export const DEPTH_HOLD_FACTOR = 1.1;
+/** A floor item whose top is within this of the target's base (a rug, a support) is never an occluder. */
+export const BASE_TOLERANCE = 0.05;
 
 export interface OcclusionCamera {
   /** The camera position and the point it looks at (the orbit target, the item's box centre). */
@@ -33,33 +37,46 @@ function orbitOf(position: Vec3, target: Vec3): OrbitState {
 
 interface Projected {
   rect: PixelRect;
-  /** The nearest depth of the corners that are in front of the camera. */
+  /** The nearest depth of the box in front of the camera. */
   nearest: number;
 }
 
-/** The screen rect and nearest depth of the corners of `box` in front of the camera, or null when none is (wholly behind). */
+const lerp3 = (a: Vec3, b: Vec3, t: number): Vec3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+/**
+ * The screen rect and nearest depth of the part of `box` in front of the near plane, or null when none is (wholly behind). An edge
+ * that crosses the near plane is clipped to it, so a box around or beside the camera yields the rect of what is really visible
+ * rather than a rect that covers everything.
+ */
 function projectBox(box: InspectBox, orbit: OrbitState, camera: OcclusionCamera): Projected | null {
+  const corners = boxCorners(box);
+  const projected = corners.map((corner) => projectPoint(corner, orbit, camera.fov, camera.canvas, camera.offset));
   let left = Infinity;
   let top = Infinity;
   let right = -Infinity;
   let bottom = -Infinity;
   let nearest = Infinity;
-  let behind = false;
-  for (const corner of boxCorners(box)) {
-    const p = projectPoint(corner, orbit, camera.fov, camera.canvas, camera.offset);
-    if (p.depth < INSPECT_NEAR) {
-      behind = true;
-      continue;
-    }
+  const include = (p: { x: number; y: number; depth: number }) => {
     left = Math.min(left, p.x);
     right = Math.max(right, p.x);
     top = Math.min(top, p.y);
     bottom = Math.max(bottom, p.y);
     nearest = Math.min(nearest, p.depth);
-  }
+  };
+  projected.forEach((p) => {
+    if (p.depth >= INSPECT_NEAR) include(p);
+  });
+  for (let i = 0; i < 8; i++)
+    for (let bit = 1; bit < 8; bit <<= 1) {
+      const j = i | bit;
+      if (j === i) continue;
+      const a = projected[i]!;
+      const b = projected[j]!;
+      if (a.depth >= INSPECT_NEAR === b.depth >= INSPECT_NEAR) continue;
+      const t = (INSPECT_NEAR - a.depth) / (b.depth - a.depth);
+      include(projectPoint(lerp3(corners[i]!, corners[j]!, t), orbit, camera.fov, camera.canvas, camera.offset));
+    }
   if (nearest === Infinity) return null;
-  // A box that crosses the camera plane fills the view on that side: it covers the target's side of the screen.
-  if (behind) return { rect: { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }, nearest: INSPECT_NEAR };
   return { rect: { left, top, right, bottom }, nearest };
 }
 
@@ -96,9 +113,12 @@ export function occluderSet(
   if (target) {
     const leaveRect = grown(target.rect);
     for (const other of others) {
+      // Something at or under the target's base (a rug, the support it stands on) cannot hide it.
+      if (other.box.max[1] <= targetBox.min[1] + BASE_TOLERANCE) continue;
+      const held = previous.has(other.id);
       const projected = projectBox(other.box, orbit, camera);
-      if (!projected || projected.nearest >= centre.depth) continue;
-      if (overlaps(projected.rect, previous.has(other.id) ? leaveRect : target.rect)) next.add(other.id);
+      if (!projected || projected.nearest >= centre.depth * (held ? DEPTH_HOLD_FACTOR : 1)) continue;
+      if (overlaps(projected.rect, held ? leaveRect : target.rect)) next.add(other.id);
     }
   }
   if (next.size === previous.size && [...next].every((id) => previous.has(id))) return previous;

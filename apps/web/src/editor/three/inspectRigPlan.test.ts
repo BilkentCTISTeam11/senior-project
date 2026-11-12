@@ -24,6 +24,23 @@ describe('inspectSubject own walls', () => {
   });
 });
 
+describe('inspectSubject own walls of run members (CV3-03d)', () => {
+  const member = { ...placed('m', 'WALL', 2, 0.9, 0.3), runId: 'r' } as PlacedItem; // a run member carries only runId
+  const fade = (roomWall: number | undefined) => ({
+    walls: new Map<string, number>(roomWall === undefined ? [] : [['m', roomWall]]),
+    layout: { runs: new Map(), memberOf: new Map([['m', 'r']]) },
+  });
+  const subject = (f: ReturnType<typeof fade> | null) =>
+    inspectSubject({ ...emptyScene('r'), items: [member] }, room, dims, { itemId: 'm', compositionId: null }, f);
+
+  it('takes the room wall of the run frame, with no wallIndex on the item', () => {
+    expect(subject(fade(2))!.ownWalls).toEqual([2]);
+  });
+  it('a member on an interior-wall face owns no room wall (a face index is never a room wall)', () => {
+    expect(subject(fade(undefined))!.ownWalls).toEqual([]);
+  });
+});
+
 describe('inspectShellTreatment', () => {
   const floor = subjectOf(placed('b', 'FLOOR', 2, 0, 1.5));
   it('inside the room: nothing is cut, the ceiling stays', () => {

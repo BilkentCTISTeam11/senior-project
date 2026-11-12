@@ -57,4 +57,38 @@ describe('occluderSet (R1)', () => {
     expect(held).toBeGreaterThan(0);
     expect(occluderSet(none, target, others, cameraAt((50 * Math.PI) / 180)).size).toBe(0);
   });
+
+  it('depth hysteresis: a lateral item at nearly the target depth does not flicker as the camera sweeps (few set changes)', () => {
+    // Beside the target, at about its depth: the overlap and the depth comparison both hover around their thresholds.
+    const others = [{ id: 'side', box: box(0.55, 0.15) }];
+    let set = none;
+    let changes = 0;
+    for (let tenth = 0; tenth <= 900; tenth++) {
+      const next = occluderSet(set, target, others, cameraAt((tenth / 10) * (Math.PI / 180)));
+      if (next !== set) changes++;
+      set = next;
+    }
+    expect(changes).toBeLessThanOrEqual(4);
+  });
+
+  it('a box that crosses the camera plane is clipped to it: a box beside the camera does not cover the target', () => {
+    // It runs from in front of the camera to behind it, two metres to the side: part of it is behind the camera, none on the target.
+    const beside = { id: 'beside', box: { min: [2, 0, 1], max: [4, 0.9, 5] } as InspectBox };
+    const camera = cameraAt(0, 3);
+    expect(camera.position[2]).toBeGreaterThan(2.5);
+    expect(camera.position[2]).toBeLessThan(5); // so the box straddles the camera plane
+    expect(occluderSet(none, target, [beside], camera).size).toBe(0);
+  });
+
+  it('a box that wholly surrounds the camera still hides what is in front of it', () => {
+    const camera = cameraAt(0, 3);
+    const around = { id: 'around', box: { min: [-5, 0, 0.5], max: [5, 2, 6] } as InspectBox };
+    expect(occluderSet(none, target, [around], camera).has('around')).toBe(true);
+  });
+
+  it('a rug or support at the target base is never an occluder, a tall item in the same place is', () => {
+    const rug = { id: 'rug', box: box(0, 0.6, 1.2, 0.01) };
+    const tall = { id: 'tall', box: box(0, 1.2) };
+    expect([...occluderSet(none, target, [rug, tall], cameraAt(0, 3, 1.5))]).toEqual(['tall']);
+  });
 });
