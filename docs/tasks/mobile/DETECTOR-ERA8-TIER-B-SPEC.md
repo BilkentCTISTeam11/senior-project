@@ -162,3 +162,12 @@ still needed; keep synthetic images in a separate source tag so it can be switch
 
 **Evaluation.** A small real held-out set of business-site images is required before any quality claim; public
 val and synthetic val do not establish it.
+
+## 13. Decision 2026-11-12: V3Det dropped
+
+The owner dropped V3Det. Reasons: it adds at most a few hundred boxes per class, 8 of 15 classes have no category,
+and its image licences cannot be checked without a Flickr API key, which needs Flickr Pro and, for commercial
+use, prior Flickr approval. The three downloaded annotation files (about 352 MB) were deleted from
+`~/renoda/data/public/meta/downloads/v3det/` on ai-server at the owner's request. Sections 7, 10 and 11 stay as the
+record of what was found (the sha256 values identify the files if they are ever fetched again). Era8 public
+sources are now Open Images, licence-filtered LVIS, Wikimedia Commons and synthetic renders.
