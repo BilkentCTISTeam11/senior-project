@@ -50,42 +50,63 @@
 
 /* Renoda AI panel header: warm sand/copper into soft sage, with a pale glow behind the room illustration. Text on it is
    ink-950/ink-900/ink-700 (>= 7:1 on every stop). Light theme only; the app has no dark mode. */
-.ai-panel-hero {
-  background:
-    radial-gradient(60% 90% at 86% 100%, color-mix(in srgb, white 70%, transparent) 0%, transparent 70%),
-    radial-gradient(45% 70% at 0% 0%, color-mix(in srgb, var(--color-accent-100) 90%, white) 0%, transparent 75%),
-    linear-gradient(120deg, color-mix(in srgb, var(--color-copper-100) 85%, white) 0%, var(--color-copper-100) 35%,
-      color-mix(in srgb, var(--color-copper-100) 40%, var(--color-emerald-100)) 65%,
-      color-mix(in srgb, var(--color-emerald-100) 55%, var(--color-emerald-400)) 100%);
-}
 
 /* Chat surface: warm off-white with a fine dot grid (drafting-paper feel), a soft sage glow at the bottom where the
    composer sits, and the dots fading out at the top so the header stays clean. Decorative only; text sits on its own bubbles. */
-/* The panel toolbar (History / New chat) continues the hero gradient and melts into the chat surface colour below. */
-.ai-panel-toolbar {
-  background:
-    linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--color-copper-100) 22%, white) 100%),
+/* One continuous Renoda AI surface: the shell carries the copper -> sage gradient at the top, fading softly (no edge) into
+   the warm off-white chat colour below the illustration. Hero, toolbar and chat are transparent on top of it. */
+.ai-panel-shell {
+  --ai-surface: color-mix(in srgb, var(--color-copper-100) 22%, white);
+  background-color: var(--ai-surface);
+  background-image:
+    linear-gradient(to bottom, transparent 0, transparent 9rem, var(--ai-surface) 19rem),
+    radial-gradient(60% 18rem at 86% 9rem, color-mix(in srgb, white 60%, transparent) 0%, transparent 70%),
     linear-gradient(120deg, color-mix(in srgb, var(--color-copper-100) 85%, white) 0%, var(--color-copper-100) 35%,
       color-mix(in srgb, var(--color-copper-100) 40%, var(--color-emerald-100)) 65%,
-      color-mix(in srgb, var(--color-emerald-100) 55%, var(--color-emerald-400)) 100%);
+      color-mix(in srgb, var(--color-emerald-100) 55%, var(--color-emerald-400)) 100%),
+    radial-gradient(70% 40% at 100% 100%, color-mix(in srgb, var(--color-emerald-100) 55%, transparent) 0%, transparent 70%);
+  background-repeat: no-repeat;
+  background-size: 100% 19rem, 100% 19rem, 100% 19rem, 100% 100%;
 }
+.ai-panel-hero { background: transparent; }
 
-.ai-chat-surface {
-  background-color: color-mix(in srgb, var(--color-copper-100) 22%, white);
-  background-image:
-    radial-gradient(70% 45% at 100% 100%, color-mix(in srgb, var(--color-emerald-100) 55%, transparent) 0%, transparent 70%),
-    radial-gradient(60% 40% at 0% 0%, color-mix(in srgb, var(--color-copper-100) 60%, transparent) 0%, transparent 70%);
-}
+/* Fine dot grid on the toolbar and the chat (same 16 px grid; the 64 px toolbar keeps both grids aligned). The toolbar's dots
+   fade in from the top so they start softly under the illustration. */
+.ai-panel-toolbar,
+.ai-chat-surface { position: relative; }
+.ai-panel-toolbar > * { position: relative; z-index: 1; }
+.ai-panel-toolbar::before,
 .ai-chat-surface::before {
   content: '';
   position: absolute;
   inset: 0;
   pointer-events: none;
   background-image: radial-gradient(circle, color-mix(in srgb, var(--color-ink-950) 16%, transparent) 1px, transparent 1.4px);
-  background-size: 18px 18px;
-  background-position: 9px 9px;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 20px, black calc(100% - 24px), transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0, black 20px, black calc(100% - 24px), transparent 100%);
+  background-size: 16px 16px;
+  background-position: 8px 8px;
+}
+.ai-panel-toolbar::before {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, black 100%);
+}
+.ai-chat-surface::before {
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent 100%);
+}
+
+/* Sent message rises from the composer like a bubble; the reply fades in just after. */
+@keyframes chat-send-in {
+  0% { opacity: 0; transform: translateY(28px) scale(0.92); transform-origin: 100% 100%; }
+  60% { opacity: 1; transform: translateY(-3px) scale(1.01); transform-origin: 100% 100%; }
+  100% { opacity: 1; transform: none; transform-origin: 100% 100%; }
+}
+@keyframes chat-reply-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-send-in > div { animation: chat-send-in 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both; transform-origin: 100% 100%; }
+  .chat-reply-in { animation: chat-reply-in 360ms ease-out 120ms both; }
 }
 
 html,

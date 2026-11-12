@@ -123,7 +123,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   };
-  const body = <div ref={content} data-testid="ai-panel" onKeyDown={trap} className={`flex min-h-0 flex-col overflow-hidden bg-ink-50 font-sans text-ink-950 ${wide ? 'h-full' : 'h-[min(76dvh,52rem)]'}`}>
+  const body = <div ref={content} data-testid="ai-panel" onKeyDown={trap} className={`ai-panel-shell flex min-h-0 flex-col overflow-hidden font-sans text-ink-950 ${wide ? 'h-full' : 'h-[min(76dvh,52rem)]'}`}>
     <header className="ai-panel-hero relative shrink-0 overflow-hidden">
       <div className={`relative z-10 flex items-center gap-2 px-3 ${compact ? 'min-h-[4.5rem] py-2' : 'pt-3'}`}>
         {view !== 'home' && <button type="button" aria-label={t('editor.aiPanel.back')} className={iconButton} onClick={() => show('home')}><span className={iconDisc}><ArrowLeft className="size-5" aria-hidden /></span></button>}
