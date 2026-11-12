@@ -433,6 +433,30 @@ describe('Assistant', () => {
     expect(map?.textContent).toContain('Üniversiteler Mah.');
     expect(map?.querySelector('a[href="/map?vendor=nova"]')).not.toBeNull();
   });
+  it('uses the branded user bubble while preserving its shape and send animation', async () => {
+    await mount();
+    await click('Find comfortable sofas');
+    const article = container.querySelector('[data-role="user"]')!;
+    const bubble = article.querySelector('div')!;
+    expect(article.className).toContain('chat-send-in');
+    expect(bubble.className).toContain('bg-emerald-600');
+    expect(bubble.className).toContain('text-white');
+    expect(bubble.className).toContain('rounded-br-md');
+    expect(bubble.className).toContain('shadow-sm');
+    await emit('done', { messageId: 'a1' }, true);
+  });
+  it('keeps user-bubble product links and list markers white, with default links unchanged', async () => {
+    const text = '1. [chair](/p/oak-chair)\n- **Good**';
+    await mount(<ChatText variant="user" products={[product]} text={text} />);
+    expect(container.querySelector('a')?.className).toContain('text-white');
+    expect(container.querySelector('a')?.className).toContain('decoration-white');
+    expect(container.querySelector('a')?.getAttribute('href')).toBe('/p/oak-chair');
+    expect(container.querySelector('ol')?.className).toContain('marker:text-white');
+    expect(container.querySelector('ul')?.className).toContain('marker:text-white');
+    await mount(<ChatText products={[product]} text={text} />);
+    expect(container.querySelector('a')?.className).toContain('text-emerald-600');
+  });
+
   it('renders numbered lists as an ordered list', async () => {
     await mount(<ChatText products={[]} text={'1. First\n2. Second\n- bullet'} />);
     expect(container.querySelectorAll('ol > li')).toHaveLength(2);

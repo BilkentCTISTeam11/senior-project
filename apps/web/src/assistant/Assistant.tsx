@@ -803,8 +803,8 @@ function AssistantSession({
               row.role === 'user' ? (
                 <article key={row.id} data-role="user" className={`flex justify-end ${row.fresh ? 'chat-send-in' : ''}`}>
                   <p className="sr-only">{t('assistant.you')}</p>
-                  <div className="max-w-[85%] rounded-2xl rounded-br-md bg-ink-100 px-4 py-2.5 text-[15px] leading-relaxed text-ink-950">
-                    <ChatText text={row.text} products={row.products} />
+                  <div className="max-w-[85%] rounded-2xl rounded-br-md bg-emerald-600 px-4 py-2.5 text-[15px] leading-relaxed text-white shadow-sm">
+                    <ChatText text={row.text} products={row.products} variant="user" />
                   </div>
                 </article>
               ) : (
