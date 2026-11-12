@@ -12,7 +12,25 @@ import { clipConvex } from './structureOpenings';
 
 /** The room fields the ceiling surface depends on. */
 export type CeilingRoomLike = Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingAreas'> &
-  Partial<Pick<RoomDocument, 'ceilingFrame'>>;
+  Partial<Pick<RoomDocument, 'ceilingFrame'>> &
+  CeilingMembersField;
+
+/**
+ * CV2-23 C0b: the part of a ceiling member (a beam or duct under the slab) the height surface needs. Local and
+ * type-level only: `RoomDocument` has no `ceilingMembers` yet (the schema arrives in C6a, which replaces this with
+ * `Pick<RoomDocument, 'ceilingMembers'>`). `outline` is the plan outline in room coordinates, `drop` the metres the
+ * member hangs below `ceilingHeight`.
+ */
+export interface CeilingMemberLike {
+  id: string;
+  outline: readonly Vec2[];
+  drop: number;
+}
+
+/** The optional member field every room type that feeds the ceiling surface must be able to carry. */
+export interface CeilingMembersField {
+  ceilingMembers?: readonly CeilingMemberLike[];
+}
 
 /**
  * LV-5e-m1b: a planar ceiling face lower than (or at the edge of) the main ceiling, in room
@@ -22,8 +40,10 @@ export type CeilingRoomLike = Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight
 export interface CeilingFace {
   outline: Vec2[];
   y: number[];
-  source: 'AREA' | 'FRAME';
+  source: 'AREA' | 'FRAME' | 'MEMBER';
   areaId?: string;
+  /** Set on a `'MEMBER'` face: the id of the member it stands for. */
+  memberId?: string;
   kind: 'FLAT' | 'SLOPE';
   /**
    * Set on the single face that stands for a frame with no open centre (the legacy rule lowers the
@@ -66,6 +86,65 @@ export function ceilingFaces(room: CeilingRoomLike): CeilingFace[] {
   });
   return faces;
 }
+
+/**
+ * One flat face per ceiling member (`source: 'MEMBER'`, `y = ceilingHeight - drop`). Returns `[]` when the room has no
+ * members, which is every real room until the schema field lands (C6a). Hanging walls are not members (v1). The plan
+ * outline is used as given (clipping it to the floor polygon comes with the schema step).
+ */
+export function obstructionFaces(room: CeilingRoomLike): CeilingFace[] {
+  const members = room.ceilingMembers;
+  if (!members?.length) return [];
+  return members.map((m) => {
+    const outline = ensureCounterClockwise(m.outline.map((p) => [p[0], p[1]] as Vec2));
+    const y = room.ceilingHeight - m.drop;
+    return { outline, y: outline.map(() => y), source: 'MEMBER', memberId: m.id, kind: 'FLAT' };
+  });
+}
+
+/**
+ * The HEIGHT surface: `ceilingFaces(room)` plus the member faces. `ceilingFaces` stays the mesh-only list. With no
+ * members this returns the `ceilingFaces` array itself (same identity, nothing allocated).
+ *
+ * Memoised in a separate cache. The key is the identity of the `ceilingFaces(room)` result (which already tracks the
+ * floor polygon, areas, frame and height), the `ceilingMembers` array, `ceilingHeight` and `floorPolygon`, so changing an
+ * area while keeping the members never returns stale faces. The returned array must not be mutated.
+ */
+export function ceilingSurfaceFaces(room: CeilingRoomLike): CeilingFace[] {
+  const base = ceilingFaces(room);
+  const members = room.ceilingMembers;
+  if (!members?.length) return base;
+  const cached = surfaceCache.get(room);
+  if (
+    cached &&
+    cached.base === base &&
+    cached.members === members &&
+    cached.height === room.ceilingHeight &&
+    cached.floorPolygon === room.floorPolygon
+  ) {
+    return cached.faces;
+  }
+  const faces = [...base, ...obstructionFaces(room)];
+  surfaceCache.set(room, {
+    base,
+    members,
+    height: room.ceilingHeight,
+    floorPolygon: room.floorPolygon,
+    faces,
+  });
+  return faces;
+}
+
+const surfaceCache = new WeakMap<
+  object,
+  {
+    base: CeilingFace[];
+    members: NonNullable<CeilingRoomLike['ceilingMembers']>;
+    height: number;
+    floorPolygon: CeilingRoomLike['floorPolygon'];
+    faces: CeilingFace[];
+  }
+>();
 
 /**
  * Memo per room object. An entry is reused only while the room's `floorPolygon`, `ceilingAreas`,
@@ -271,7 +350,7 @@ export function clipFacesToFootprint(faces: readonly CeilingFace[], corners: rea
 export function minCeilingOverFootprint(room: CeilingRoomLike, corners: readonly Vec2[]): number {
   let min = room.ceilingHeight;
   if (corners.length < 3) return min;
-  const faces = ceilingFaces(room);
+  const faces = ceilingSurfaceFaces(room);
   for (const { face, polygon } of clipFacesToFootprint(faces, corners)) {
     for (const [x, z] of polygon) min = Math.min(min, faceHeightAt(face, x, z));
   }
