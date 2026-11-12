@@ -1556,7 +1556,7 @@ enum DetectorModelLicence {
 
 /// M9-1a §5: on-device detector models (an Apple Archive of the .mlpackage in the private bucket), registered only by the
 /// register CLI (src/scripts/detector-register.ts). Versions are immutable. At most one row is active (partial unique index
-/// detector_models_one_active); CHECKs keep the version, digests and storage key in shape (migration 20261112131000).
+/// detector_models_one_active); CHECKs keep the version, digests and storage key in shape (migration 20261111131000).
 model DetectorModel {
   id               String               @id @default(uuid(7))
   /// ^[a-z0-9][a-z0-9.-]{0,63}$; part of the storage key and the phone's cache path.
@@ -1573,7 +1573,7 @@ model DetectorModel {
   runId            String               @map("run_id")
   trainingExport   String               @map("training_export")
   /// M9-1g: Core ML compute units the phone must load THIS model with (all | cpuAndGPU | cpuOnly | cpuAndNeuralEngine); null = the
-  /// phone's own default (`all`). Immutable with the version; CHECK in migration 20261112136000.
+  /// phone's own default (`all`). Immutable with the version; CHECK in migration 20261111136000.
   computeUnits     String?              @map("compute_units")
   licenceStatus    DetectorModelLicence @default(INTERNAL_TEST_ONLY) @map("licence_status")
   active           Boolean              @default(false)
@@ -1585,7 +1585,7 @@ model DetectorModel {
 /// M9-1b3: live object crops a ROOM_DETECTOR test account uploads after saving a room (CON-12 test exception). The JPEG
 /// lives in the private bucket at storage_key (u/<user>/rooms/<room>/crops/<objectRef>/<index>.jpg); a row exists only while
 /// that object does (listing == rows). Purged with the room, the account, the flag and a 30-day retention sweep
-/// (migration 20261112132000_room_object_crops repeats the shape rules as CHECKs).
+/// (migration 20261111132000_room_object_crops repeats the shape rules as CHECKs).
 model RoomObjectCrop {
   id         String   @id @default(uuid(7))
   roomId     String   @map("room_id")
