@@ -53,6 +53,14 @@ export {
   type SeatingReason,
 } from './seatingArchetypes';
 export {
+  BEDROOM_BED,
+  BEDROOM_NIGHTSTAND,
+  BEDROOM_WARDROBE,
+  evaluateBedroomLayout,
+  hasBedroomBed,
+  type BedroomEvaluation,
+} from './bedroomScoring';
+export {
   DINING_CHAIR,
   DINING_RUG,
   DINING_TABLE,

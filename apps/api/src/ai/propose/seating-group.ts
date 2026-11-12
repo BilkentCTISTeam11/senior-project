@@ -1,4 +1,4 @@
-import { diningArchetypesWithReasons, evaluateDiningLayout, evaluateSeatingLayout, seatingArchetypesWithReasons, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate } from '@keyif/scene-engine';
+import { BEDROOM_BED, BEDROOM_NIGHTSTAND, BEDROOM_WARDROBE, diningArchetypesWithReasons, evaluateBedroomLayout, evaluateDiningLayout, hasBedroomBed, evaluateSeatingLayout, seatingArchetypesWithReasons, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 
 /**
@@ -41,6 +41,8 @@ export interface SeatingRecord {
   /** Informational codes of the committed dining candidate (TABLE_AGAINST_WALL, PULLOUT_TIGHT, ...); never a fallback. */
   notes?: string[];
   attempts?: { rank: number; reason?: string }[];
+  /** AI-29 step 3c: the bedroom input-vs-result gate (per-term costs of the input and today's result, margin, who was committed). */
+  bedroom?: GateVerdict & { margin: number; committed: 'input' | 'solver' };
 }
 
 /** Candidates tried in total (best plus alternatives) when a rest-solve fails; each extra attempt is one more relations (A5) call. */
@@ -59,7 +61,15 @@ export interface SeatingPlan {
   gate?: (layouts: GateLayout[]) => GateVerdict;
   /** Dining only: the group members at their INPUT poses, committed when the gate keeps the input layout. */
   inputGroup?: PlacedItem[];
+  /** AI-29 step 3c (bedroom, rearrange only): no generator, only the input-vs-result gate with the bedroom scoring. */
+  bedroom?: { gate: (layouts: GateLayout[]) => GateVerdict; inputGroup: PlacedItem[] };
 }
+
+/**
+ * AI-29 step 3c: the input bedroom layout is kept when it is valid and its bedroom cost is not worse than today's solver result by more
+ * than this many points (ties go to the input). 1 point is a mild defect; one value for every scene.
+ */
+export const BEDROOM_INPUT_MARGIN = 1;
 
 /**
  * ALREADY_GOOD gate: when the current layout is valid under the generator's own hard gates and its cost is within this many points of the
@@ -130,7 +140,11 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
     costs: roundAll(c.costs), metrics: roundAll(c.metrics),
   });
   const detail = { proposals: generation.proposals, rejected: generation.rejected, candidates: generation.candidates.slice(0, top).map(trace) };
-  if (!generation.candidates.length) return fallback(generation.reasons[0] ?? 'NO_FEASIBLE_CANDIDATE', { reasons: generation.reasons, ...detail });
+  if (!generation.candidates.length) {
+    const none = fallback(generation.reasons[0] ?? 'NO_FEASIBLE_CANDIDATE', { reasons: generation.reasons, ...detail });
+    const bedroom = planBedroomGate(args, input);
+    return bedroom ? { ...none, bedroom } : none;
+  }
   // Any generator reason code (TV_WALL_MOVED, NEEDS_SECOND_ZONE, ...) is a fallback: today's path, the reason recorded.
   if (generation.reasons.length) return fallback(generation.reasons[0]!, { reasons: generation.reasons, ...detail });
   const best = generation.candidates[0]!;
@@ -160,6 +174,37 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
     ...(alternatives.length ? { alternatives } : {}),
     record: { ...base, outcome: 'COMMITTED', reasons: [], tvWallKept: !best.moved, committedIds: [...ids].sort(), ...detail },
   };
+}
+
+/** Bedroom input-vs-result gate: only when a bed is among the requested items and nothing else (seating, table) drives a group. */
+function planBedroomGate(args: SeatingPlanArgs, input: LayoutInput): SeatingPlan['bedroom'] | undefined {
+  const slugOf = (r: LayoutRequest) => args.products.get(r.productId)?.categorySlug ?? '';
+  if (!args.requests.some((r) => slugOf(r) === BEDROOM_BED) || !(args.allowMoveManual ?? true)) return undefined;
+  if (!hasBedroomBed(input, args.working.items)) return undefined;
+  const members = new Set([BEDROOM_BED, BEDROOM_NIGHTSTAND, BEDROOM_WARDROBE]);
+  const ids = new Set(args.requests.filter((r) => members.has(slugOf(r))).map((r) => r.itemId));
+  const inputGroup = args.working.items.filter((i) => ids.has(i.id));
+  if (!inputGroup.some((i) => args.products.get(i.productId)?.categorySlug === BEDROOM_BED)) return undefined;
+  const gate = (layouts: GateLayout[]): GateVerdict => {
+    const evaluations: GateVerdict['evaluations'] = [];
+    let reference: number | undefined;
+    for (const { label, items } of layouts) {
+      try {
+        const ev = evaluateBedroomLayout(input, items);
+        if (!ev) continue;
+        if (label === 'solver') reference = ev.score;
+        evaluations.push({ label, valid: ev.valid, score: round(ev.score), diff: 0, costs: roundAll(ev.costs) });
+      } catch { /* an unscorable layout is simply not kept */ }
+    }
+    const solver = evaluations.find((e) => e.label === 'solver');
+    const base = reference ?? 0;
+    for (const e of evaluations) e.diff = round(e.score - base);
+    const inp = evaluations.find((e) => e.label === 'input');
+    // Keep the valid input unless it is worse than the solver result by more than the margin; no valid solver result: a valid input.
+    const keep = !!inp && inp.valid && (!solver || !solver.valid || inp.score <= solver.score + BEDROOM_INPUT_MARGIN);
+    return { good: keep, label: keep ? 'input' : null, evaluations };
+  };
+  return { gate, inputGroup };
 }
 
 function planDiningGroup(args: SeatingPlanArgs, base: { flag: true; requested: SeatingIntent; intent: 'tv' | 'conversation' }, fallback: (reason: string, extra?: Partial<SeatingRecord>) => SeatingPlan): SeatingPlan {

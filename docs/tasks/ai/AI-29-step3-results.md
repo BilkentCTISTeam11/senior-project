@@ -166,3 +166,42 @@ Owner rule = proposal produced, the lamp (fits) is placed, every unplaced item h
 - The argument is a necessary-condition test for the room; it never says a layout exists. Items that fit individually but not together are only caught by the footprint-area check (needs the sum to exceed free floor minus 0.6 m2), so a tight room can still end with the solver's own plain `NO_SPACE_FOUND` explanation rather than a claim. Rooms with fixed items stored as wall/ceiling items, raised areas and captured objects are not obstacles in the argument (lenient).
 - Playwright screenshots of the r1 sheet (a-cannot-fit, b-cannot-fit; written by the implementing agent, not an owner rating): the "Not placed, and why" block with the EN and TR sentence renders above the plans; the Result plan shows an empty 1.5 x 2 m room with the door swing and the lamp mid-floor, just in front of the swing arc; the Input plan shows the bed far larger than the room. The sheet header still says FAIL for both scenes (mandatory list above).
 - The service-level change is covered by unit tests with a mocked baseline, not by a live request.
+
+---
+
+# AI-29 step 3c results (flag `AI_SEATING_GROUPS`): bedroom input-vs-result gate
+
+Run `ai29-step3c-r1` (ref `ai29-step3b-r1`), base HEAD 2617abb9, same 25 scenes, arms A/B/C. Sheet: `out/placement-bench/ai29-step3c-r1/index.html`; per-scene bedroom trace in its `results.json` (`seatingTraces[].seating.bedroom`).
+Owner feedback (r2/r1 sheets): a-bedroom "the INPUT layout is better than the RESULT".
+
+## Diagnosis (real pipeline, Playwright screenshots of the 3b sheet)
+
+a-bedroom (4.2 x 4.8 m, bed + 2 nightstands + wardrobe, rearrange). The flag-on path was `NO_SEATING` -> ghost-fix solve only. Input vs result:
+- bed: z 3.71 -> 3.73 (head against the south wall, centred on x 2.1: unchanged in substance); nightstands: still flanking the headboard at gap 0.05, symmetric (their ids swapped sides, 2.28 m of "movement" each, visually identical);
+- wardrobe (west wall, rotated 90 deg): z 2.30 -> 2.00, i.e. 0.3 m toward the door. Distance to the (enlarged) door swing: input 0.35 m, result 0.05 m. This is the only visible defect of the result: the wardrobe sits against the door arc. Front clearance to the bed is 0.58 m (input) vs 0.60 m (result), so the "wardrobe front 0.6 m" rule does not favour the input (it slightly favours the result); headboard wall, flanking, symmetry, side access (both sides free) and window are equal. Not a missing group: the solver result is valid but needlessly moved a wardrobe that was fine.
+Conclusion: no bedroom candidate generator needed (the input was already good and valid); a scoring gate is enough.
+
+## What was built
+
+- `packages/scene-engine/src/layout/bedroomScoring.ts` (pure, scoring only, exported `evaluateBedroomLayout`): hard gates = real `validateScene` (skipWalkway) + every solid inside the room and non-overlapping (the validator tolerates overlaps) + walkway raster >= 0.6 m (door swing and opening frames come from `validateScene`). Cost terms (points): `headboard` (head edge off a wall, headboard span in front of a door/window), `nightstand` (gap to bed side > 0.1 m, head end off the bed head, all on one side), `symmetry` (nightstand distances from the bed axis, bed off the middle of its wall), `sideAccess` (0.6 x 0.9 m strip beside the bed foot: both free 0, one 1.5, none 8), `wardrobeFront` (< 0.6 m free), `windowBlock` (shared function), `doorCrowd` (bedroom item within 0.3 m of the enlarged door swing; added after the diagnosis, general, not tuned to a scene).
+- `seating-group.ts`: for a rearrange with a single bed among the requested items and no seating or dining group, `planSeatingGroup` still returns the NO_SEATING fallback record and attaches `bedroom: { gate, inputGroup }`. Gate: keep the INPUT when it is valid and `inputScore <= solverScore + BEDROOM_INPUT_MARGIN` (1.0 point = one mild defect, ties to the input, chosen before the bench, one value for all scenes); a missing or invalid solver result keeps a valid input; an invalid input never wins.
+- `pipeline.ts` `bedroomGate`: runs today's flag-on result (ghost fix) first, scores `input` and `solver`; when the input is kept, its bed/nightstand/wardrobe poses are committed as fixed (same rest-solve as `INPUT_KEPT` for dining; a lost moved item falls back to today's result); otherwise today's result is returned untouched. Trace: `seating.bedroom { evaluations[{score, valid, diff, costs per term}], margin, committed: 'input' | 'solver' }`. No generator, no extra model call unless the input is kept (one rest-solve, like dining). Flag off: nothing runs (byte-identical to F0, 25/25 identical). FULL_ROOM unchanged (no input layout; from-scratch bedrooms are not gated).
+- Tests: `packages/scene-engine/src/layout/bedroomScoring.test.ts` (6 tests, 0.4 s), `apps/api/test/placement-bench/step3c.spec.ts` (3, 1.4 s). Also green: `seating-group.spec.ts`, `seating-gate.spec.ts`, `pipeline.spec.ts` (192). scene-engine rebuilt; scene-engine and api typecheck and eslint of touched files clean.
+
+## Result
+
+| Scene | Input score | Solver score | Committed |
+|---|---:|---:|---|
+| a-bedroom | 0.20 (wardrobeFront 0.20) | 2.50 (doorCrowd 2.50) | input (INPUT_KEPT): all four poses equal the input |
+| a-small-bedroom | 1.50 (sideAccess, one side) | 0.00 | solver (unchanged) |
+
+- Scenes changed C vs ref (`ai29-step3b-r1`): a-bedroom only. The 17 direct-use or owner-rated scenes other than a-bedroom: identical item poses to the ref (living, b-bedroom, b-small-bedroom, a-small-bedroom, dining scenes, cannot-fit scenes). Owner-rated direct-use scenes changed C vs ref: none.
+- Mandatory pass A 22/25, B 23/25, C 23/25 (unchanged). New BLOCKs 0/0/0. Window-blocked seats A 1, C 1. Determinism: all arm C scenes replay identically. Flag off vs stored F0 baseline: 25 compared, all identical.
+- Visual read (Playwright, implementing agent, not an owner rating): the a-bedroom Result plan is now the Input plan (wardrobe 0.35 m from the door arc, bed against the south wall flanked by two nightstands, both bed sides free, window clear).
+
+## Caveats
+
+- The result is now identical to the input, so the "rearrange" of a-bedroom is a no-op: the system says nothing changed because nothing needed to. If the owner expects an actual improvement for this scene (the small-fix rating), a generator would be needed; the input has no scored defect above 0.2.
+- `doorCrowd` is the term that separates input and result; the owner's own reason may differ (e.g. the wardrobe moved at all). The strict 0.6 m wardrobe-front rule marginally favours the result (0.60 vs 0.58), so the 0.2 point that term charges the input is real but small.
+- a-small-bedroom is kept at the solver result only because the margin is 1.0: its input scores 1.5 (one-sided access) vs 0. A margin of 5 (the dining value) would flip it; I did not tune for that, but the scene is on the edge.
+- Bench traces redact the `label` key (existing `captureSafe` behaviour); the input score is the first evaluation, the solver score the second.

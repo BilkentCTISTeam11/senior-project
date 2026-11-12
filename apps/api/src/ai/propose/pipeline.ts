@@ -32,7 +32,7 @@ import {
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
 import { promptText, safeNote, unmetOf } from './sanitize';
 import { retargetSeats } from './seat-retarget';
-import { ALREADY_GOOD_MARGIN, MAX_SEATING_ATTEMPTS, planSeatingGroup, resolveIntent, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingRecord } from './seating-group';
+import { ALREADY_GOOD_MARGIN, BEDROOM_INPUT_MARGIN, MAX_SEATING_ATTEMPTS, planSeatingGroup, resolveIntent, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingPlan, type SeatingRecord } from './seating-group';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
@@ -1157,6 +1157,7 @@ export class ProposalPipeline {
     if (plan.record.outcome === 'GENERATOR_OFF') return { ...(await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true })), seating: plan.record };
     // AI-29 step 3a: every other no-group outcome (NO_SEATING for a bedroom or office, a generator reason code, an error) keeps the ghost
     // fix: the OLD poses of the moved items must not act as obstacles for their own new poses (arm B behaviour, not today's plain path).
+    if (!plan.committed && plan.bedroom) return this.bedroomGate(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, plan.bedroom, plan.record);
     if (!plan.committed) return { ...(await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true })), seating: plan.record };
     // ALREADY_GOOD: today's layout (the input, or what today's solver makes of it) that already scores within the margin of the best
     // generated group is kept. The result is exactly arm A's (flag-off) result; the generator then does not touch the room.
@@ -1205,6 +1206,40 @@ export class ProposalPipeline {
     const reason = attempts[0]!.reason!;
     preSolveUnplaced.push(...todayPre);
     return { ...today, seating: { ...plan.record, outcome: 'FALLBACK', fallbackReason: reason, reasons: [reason], tvWallKept: undefined, committedIds: undefined, attempts } };
+  }
+
+  /**
+   * AI-29 step 3c (rearrange of a bedroom, flag on): today's flag-on result (ghost fix) and the input layout are both scored with the
+   * bedroom cost and hard gates. A valid input whose cost is not worse than the result's by more than `BEDROOM_INPUT_MARGIN` is kept:
+   * its poses of the bed, nightstands and wardrobe are committed as they are and the ordinary solver places only the rest. Otherwise
+   * (or when the rest-solve loses a moved item) today's result is returned unchanged. No generator, no extra model call unless kept.
+   */
+  private async bedroomGate(
+    runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
+    brief: Brief | null, preSolveUnplaced: PreUnplaced[], bedroom: NonNullable<SeatingPlan['bedroom']>, record: SeatingRecord,
+  ): Promise<SolvedArrangement> {
+    const todayPre: typeof preSolveUnplaced = [];
+    const today = await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, todayPre, { ghostFixOnly: true });
+    const verdict = bedroom.gate([
+      { label: 'input', items: input.working.items },
+      ...(today.result.status === 'COMPLETE' || today.result.status === 'PARTIAL' ? [{ label: 'solver', items: today.result.scene.items }] : []),
+    ]);
+    const keepToday = (): SolvedArrangement => {
+      preSolveUnplaced.push(...todayPre);
+      return { ...today, seating: { ...record, bedroom: { ...verdict, margin: BEDROOM_INPUT_MARGIN, committed: 'solver' } } };
+    };
+    if (!verdict.good) return keepToday();
+    const committedIds = new Set(bedroom.inputGroup.map((i) => i.id));
+    const baseScene = withCommitted(input.working, bedroom.inputGroup);
+    const committedRows = baseScene.items.filter((i) => committedIds.has(i.id)).map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
+    const pre: typeof preSolveUnplaced = [];
+    const rest = instances.filter((i) => !committedIds.has(i.requestId));
+    const solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent: record.intent });
+    const lost = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT'
+      || solved.result.unplaced.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved)) || pre.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved));
+    if (lost) return keepToday();
+    preSolveUnplaced.push(...pre);
+    return { ...solved, committedIds: [...committedIds], seating: { ...record, notes: [...(record.notes ?? []), 'INPUT_KEPT'], bedroom: { ...verdict, margin: BEDROOM_INPUT_MARGIN, committed: 'input' } } };
   }
 
   /**
