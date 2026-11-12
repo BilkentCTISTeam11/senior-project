@@ -75,6 +75,19 @@ function modularWorstCase(): SceneDocument {
   return SceneDocumentSchema.parse({ ...base, items: [...base.items.slice(4), ...members], compositions });
 }
 
+/**
+ * MOD-7 7b: the MOD-1a worst case with 2 posed (free) members per composition, each still carrying its `attach` (the
+ * schema alone allows both; validation refuses it), so the record is strictly larger than any valid one. Poses unrounded.
+ */
+function freeModulesWorstCase(): SceneDocument {
+  const scene = modularWorstCase();
+  const compositions = scene.compositions!.map((comp) => ({
+    ...comp,
+    modules: comp.modules.map((m, i) => (i >= 6 ? { ...m, pose: { x: float(-5), z: float(4), rotationY: float(2) } } : m)),
+  }));
+  return SceneDocumentSchema.parse({ ...scene, compositions });
+}
+
 const bodyOf = (scene: SceneDocument) =>
   Buffer.byteLength(JSON.stringify({ scene, baseVersion: 123, name: 'x'.repeat(80), autosave: true }));
 
@@ -106,6 +119,15 @@ describe('MOD-1a design save payload', () => {
   // target 0.9 × 196,608 = 176,947 B, so 3,223 B headroom. Over it: lower the caps first (MOD-00 §4.5).
   it('stays under 90 % of the design body limit with 4 × 8 compositions', () => {
     const bytes = bodyOf(modularWorstCase());
+    expect(bytes).toBeLessThanOrEqual(Math.floor(LIMIT));
+  });
+
+  // MOD-7 7b: 4 compositions × 2 posed members add ~0.6 kB, inside the 3,223 B headroom above.
+  it('MOD-7 7b: stays under 90 % of the design body limit with 2 posed members in each of the 4 compositions', () => {
+    const scene = freeModulesWorstCase();
+    expect(scene.compositions!.flatMap((c) => c.modules).filter((m) => m.pose !== undefined)).toHaveLength(8);
+    const bytes = bodyOf(scene);
+    expect(bytes - bodyOf(modularWorstCase())).toBeLessThan(800);
     expect(bytes).toBeLessThanOrEqual(Math.floor(LIMIT));
   });
 });

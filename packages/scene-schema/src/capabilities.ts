@@ -6,7 +6,7 @@
  */
 import { isLegacyBaseboard, type SceneDocument } from './index';
 
-export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1'] as const;
+export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1'] as const;
 export type SceneCapability = (typeof SCENE_CAPABILITIES)[number];
 
 /** The server and web feature flags that gate new or changed scene content, one per feature (MOD-1a §2.3). */
@@ -17,6 +17,7 @@ export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFla
   'custom-furniture-v1': 'CUSTOM_FURNITURE_ENABLED',
   'custom-furniture-v2': 'CUSTOM_FURNITURE_ENABLED',
   'modular-v1': 'MODULAR_ENABLED',
+  'modular-v2': 'MODULAR_ENABLED',
   'recess-ceiling-v1': 'RECESS_ENABLED',
   'item-params-v1': 'ITEM_PARAMS_ENABLED',
   'item-host-v1': 'ITEM_PARAMS_ENABLED',
@@ -39,6 +40,8 @@ export const SCENE_CAPABILITIES_HEADER = 'X-Scene-Capabilities';
  * CV2-21: `curtain-layers-v1` when a curtain rail has `layers` (an older client would strip the key on save).
  * CV2-25a1: `skirting-v1` when the baseboard has any of `profile`, `productId`, `variantId`, `matchFloor`, `wallOverrides`
  * (an older client strips them; a plain `{key, height, thickness}` baseboard needs nothing).
+ * MOD-7 7b: `modular-v2` when a composition module has a `pose` (a free member such as an ottoman); such a scene needs both
+ * modular keys.
  */
 export function requiredSceneCapabilities(
   scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'>,
@@ -50,6 +53,7 @@ export function requiredSceneCapabilities(
       (item) => item.config !== undefined || item.runId !== undefined || item.slot !== undefined || item.runOffset !== undefined,
     );
   const modular = (scene.compositions?.length ?? 0) > 0 || scene.items.some((item) => item.compositionId !== undefined);
+  const posed = modular && (scene.compositions?.some((c) => c.modules.some((m) => m.pose !== undefined)) ?? false);
   const recessCeiling = scene.items.some((item) => recessedCeilingItemIds.has(item.id));
   const params = scene.items.some((item) => item.params !== undefined);
   const host = scene.items.some((item) => item.host !== undefined);
@@ -60,6 +64,7 @@ export function requiredSceneCapabilities(
     ...(custom ? (['custom-furniture-v1'] as const) : []),
     ...(worktop ? (['custom-furniture-v2'] as const) : []),
     ...(modular ? (['modular-v1'] as const) : []),
+    ...(posed ? (['modular-v2'] as const) : []),
     ...(recessCeiling ? (['recess-ceiling-v1'] as const) : []),
     ...(params ? (['item-params-v1'] as const) : []),
     ...(host ? (['item-host-v1'] as const) : []),

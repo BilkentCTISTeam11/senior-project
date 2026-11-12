@@ -130,6 +130,8 @@ export const SCENE_FEATURE_CHECKS = {
   // CV3-04: `custom-furniture-v2` (worktops) is CV3 content too; the CV3 check covers it (run once, see below).
   'custom-furniture-v2': 'assertCustomFurniture',
   'modular-v1': 'assertModular',
+  // MOD-7 7b: free members (`pose`) are modular content too; the same check covers them (run once, see `assertFeatures`).
+  'modular-v2': 'assertModular',
   // CV2-04g: `recess-ceiling-v1` needs the catalogue to know which items are recessed ceiling guests, so its client check runs
   // after `catalogFor` (`assertRecessCeilingCapability`); the flag rule needs no write-time check (with RECESS_ENABLED off
   // no item resolves a depth, so no content can be new or changed).

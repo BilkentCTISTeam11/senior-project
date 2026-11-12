@@ -525,6 +525,21 @@ describe('modular compositions (MOD-1a §5)', () => {
     }
   });
 
+  it('MOD-7 7b: a free member (pose) needs modular-v2: 409 SCENE_CAPABILITY_REQUIRED with modular-v1 only, stored or submitted', async () => {
+    const posed = (): SceneDocument => {
+      const scene = sofa();
+      const c = scene.compositions![0]!;
+      return { ...scene, compositions: [{ ...c, modules: [c.modules[0]!, { itemId: 'k1', moduleKey: 'seat', pose: { x: 0.9, z: 0.8, rotationY: 0 } }] }] };
+    };
+    for (const [stored, submitted] of [[posed(), plain], [plain, posed()]] as const) {
+      const { service, update } = setup(stored, { modular: true, catalog });
+      expect(await refusal(save(service, submitted, MOD))).toMatchObject({ status: 409, code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['modular-v2'] } });
+      expect(await codeOf(service.check('u', 'd', submitted, MOD))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(await codeOf(service.check('u', 'd', submitted, new Set(['modular-v1', 'modular-v2'])))).not.toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
   it('flag off: a new or structurally changed composition is 422 FEATURE_DISABLED {feature: modular-v1} on save and check', async () => {
     const { service, update } = setup(plain, { catalog });
     const disabled = { status: 422, code: 'FEATURE_DISABLED', details: { feature: 'modular-v1' } };

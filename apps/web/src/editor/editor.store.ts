@@ -157,6 +157,7 @@ import {
   compositionBounds,
   layoutComposition,
   diffForReconfigure,
+  reanchorComposition,
   findCompositionSpot,
   modularBaselineOf,
   moveComposition,
@@ -2273,8 +2274,11 @@ function planReconfigure(compositionId: string, draft: CompositionDraft, extra?:
   // The anchor keeps its transform; if its module goes, the first surviving module becomes the anchor where it stands.
   const anchorId = kept.has(old.anchorItemId) ? old.anchorItemId : chainOrder(diff.comp).find((m) => kept.has(m.itemId))?.itemId;
   const anchorItem = anchorId ? pose(anchorId) : undefined;
+  // MOD-7 7b: the draft's free members are posed in the draft anchor's frame; a different kept anchor re-bases them.
+  const reanchored = anchorId ? reanchorComposition(diff.comp, rev, anchorId) : null;
+  if (reanchored && !reanchored.ok) return { ok: false, reason: 'editor.modular.layoutFailed' };
   const comp: Composition = {
-    ...diff.comp,
+    ...(reanchored?.comp ?? diff.comp),
     ...(anchorId && anchorItem
       ? {
           anchorItemId: anchorId,

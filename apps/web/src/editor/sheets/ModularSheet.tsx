@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { compositionFromChain, compositionToChain, type CompositionDraft } from '@keyif/scene-engine';
+import { compositionFreeModules, compositionFromChain, compositionToChain, withFreeModules, type CompositionDraft } from '@keyif/scene-engine';
 import { encodeComposeDraft } from '@keyif/scene-schema';
 import { Button } from '../../components/ui/Button';
 import { fetchModularById, fetchModularByProduct, fetchModularBySlug, type ModularPublicView } from '../../configurator/modular.api';
@@ -144,13 +144,18 @@ export function ModularSheet({ request }: { request: ModularSheetRequest }) {
     }
     if (!group?.rev || data.system.id !== group.comp.systemId) return { error: 'editor.modular.sheetUnavailable' };
     const chain = compositionToChain(group.comp, group.rev);
-    const built = chain ? compositionFromChain(data.rev, chain, group.comp.finishKey, data.mapping, ids) : null;
-    if (!built?.ok) return { error: 'editor.modular.layoutFailed' };
+    // MOD-7 7b: the free members (ottomans) are not in the chain; they are added back where they stood relative to the sofa.
+    const free = compositionFreeModules(group.comp, group.rev);
+    const built = chain && free ? compositionFromChain(data.rev, chain, group.comp.finishKey, data.mapping, ids) : null;
+    const withFree = built?.ok ? withFreeModules(built.comp, data.rev, free!, data.mapping, ids) : null;
+    if (!built?.ok || !withFree) return { error: 'editor.modular.layoutFailed' };
+    const dropped = built.dropped.length + withFree.dropped.length;
+    const fallbacks = [...built.fallbacks, ...withFree.fallbacks];
     return {
       data,
       init: {
-        draft: built.comp,
-        ...(built.dropped.length || built.fallbacks.length ? { notice: { kind: 'restored' as const, dropped: built.dropped.length, fallbacks: built.fallbacks } } : {}),
+        draft: withFree.comp,
+        ...(dropped || fallbacks.length ? { notice: { kind: 'restored' as const, dropped, fallbacks } } : {}),
       },
     };
   }, [query.data, request, group]);

@@ -259,8 +259,10 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * scene that holds a recessed ceiling spot. CV2-21: `curtain-layers-v1` (rail `layers` round-trip; the layer UI itself is gated by
  * `features.curtainLayers`, so declaring it is safe with the flag off). CV2-25a1: `skirting-v1` (baseboard `profile`, `productId`,
  * `variantId`, `matchFloor`, `wallOverrides` round-trip through the schema; the skirting UI is gated by `features.skirting`).
+ * MOD-7 7b: this build keeps free modules (`pose`) through every group edit and reconfigure, so it declares `modular-v2`;
+ * an older bundle opens such a design read-only.
  */
-export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1'];
+export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1'];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
 export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'>) =>

@@ -17,6 +17,13 @@ export const ModularOptionIdSchema = ConfigOptionIdSchema;
 export const MODULAR_LIMITS = {
   /** Modules, finishes and presets per revision. */
   modules: 16,
+  /** MOD-7 7b: free (posed) members per composition; they count toward `maxModules` too. */
+  freeModules: 2,
+  /**
+   * MOD-7 7b: |x| and |z| bound of a free member's pose, metres (in the anchor's frame). Covers the widest group:
+   * 8 modules × 3 m footprint + an ottoman in front (< 28 m), so a re-base never needs to clamp.
+   */
+  pose: 30,
   finishes: 48,
   presets: 16,
   connectorsPerModule: 2,
@@ -128,6 +135,14 @@ export type ModularSystemRevPayload = z.infer<typeof ModularSystemRevPayloadSche
 
 const sceneId = z.string().min(1).max(64);
 
+const poseCoordinate = z.number().finite().min(-MODULAR_LIMITS.pose).max(MODULAR_LIMITS.pose);
+
+/** MOD-7 7b: a free member's pose in the anchor's frame; the engine helpers write it rounded to 1 mm, angle in (−π, π]. */
+export const CompositionPoseSchema = z
+  .object({ x: poseCoordinate, z: poseCoordinate, rotationY: z.number().finite().min(-2 * Math.PI).max(2 * Math.PI) })
+  .strict();
+export type CompositionPose = z.infer<typeof CompositionPoseSchema>;
+
 /** One module of a placed composition: the member item, its module key, an optional finish override and its join. */
 export const CompositionModuleSchema = z
   .object({
@@ -135,11 +150,17 @@ export const CompositionModuleSchema = z
     moduleKey: ModularOptionIdSchema,
     /** Per-module override (D9); absent = the composition's `finishKey`. */
     finishKey: ModularOptionIdSchema.optional(),
-    /** Absent = the chain head. */
+    /** Absent = the chain head (or a free member, which has a `pose` instead). */
     attach: z
       .object({ toItemId: sceneId, toConnector: ModularOptionIdSchema, connector: ModularOptionIdSchema })
       .strict()
       .optional(),
+    /**
+     * MOD-7 7b: a free module (OTTOMAN, `free: true`) is placed by a pose instead of a join, in the ANCHOR's local frame
+     * (+Z = the front), metres and radians. A posed member never has `attach`; the rules are `validateScene`'s. Needs the
+     * `modular-v2` scene capability.
+     */
+    pose: CompositionPoseSchema.optional(),
   })
   .strict();
 export type CompositionModule = z.infer<typeof CompositionModuleSchema>;

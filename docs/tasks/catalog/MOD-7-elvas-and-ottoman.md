@@ -55,7 +55,7 @@ stays for modules that have other finishes but not this one. Applies to every sy
 
 ## 3. Part 7b — free modules (OTTOMAN)
 ### 3.1 Data model (scene-schema)
-- `CompositionModule.pose?: { x: number; z: number; rotationY: number }` — required `rotationY`; x, z bounded to ±6 m and
+- `CompositionModule.pose?: { x: number; z: number; rotationY: number }` — required `rotationY`; x, z bounded to ±30 m (review: covers 8 × 3 m + an ottoman; re-bases refuse instead of clamping) and
   rounded to 1 mm; **in the anchor's local frame** (+Z = front, `modular.ts:8`).
 - Structural (catalogue-free, `chainShape` `compositions.ts:305`): a posed member has no `attach`, is not the anchor,
   is not `modules[0]` (the BFS starts there), at least one member is joined, at most **2** posed members. Violations →
@@ -67,7 +67,9 @@ stays for modules that have other finishes but not this one. Applies to every sy
   `SCENE_CAPABILITY_FLAGS` → `MODULAR_ENABLED`, `requiredSceneCapabilities` adds v2 when any module has a pose);
   `designs.service.ts:128` `SCENE_FEATURE_CHECKS`; `sharing.service.ts:212`; web `SUPPORTED_SCENE_CAPABILITIES`
   (`editor.api.ts:258`). Old web builds open such designs read-only; `CompositionModuleSchema` is `.strict()`, so stale
-  clients fail to parse rather than drop the pose. Mobile does not parse compositions.
+  clients fail to parse rather than drop the pose. Mobile does not parse compositions. **Correction (review):** an old web
+  build does not know `pose`, so it opens such a design editable, shows the BLOCK and every save gets 409 (EditorPage handles
+  it); it is not read-only.
 
 ### 3.2 Engine (`compositions.ts`)
 - **One branch in `layoutComposition` (`:359`)**: a posed member is placed at anchor transform ∘ pose. Bounds,
@@ -102,7 +104,10 @@ stays for modules that have other finishes but not this one. Applies to every sy
    to it is closed by the console. **Rollback:** once a CONSOLE revision is saved, an older API drops it
    (`modularCatalogOf`) and its compositions become `SYSTEM_UNKNOWN` — do not author CONSOLE on live before 7c ships.
 1. **7a-1** openEnd ALLOW. 2. **7a-2** notice. 3. **7a-3** local Elvas + smoke.
-4. **7b-1** schema + capability + engine + web capability declaration **together**, including anchor re-base and
+4. **7b-1** (done, see commit) schema + capability + engine + web capability declaration **together**. **Rollback / release:**
+   do not author a free module on live before 7b-1 **and** 7b-2 ship (without 7b-2 the configurator strip and `?compose=`
+   do not show the ottoman, and picking another preset drops it); once a design holds a pose, an older API's strict
+   `CompositionModuleSchema` fails to parse it., including anchor re-base and
    reconfigure keeping free members (so the editor never loses an ottoman).
 5. **7b-2** configurator (Puf ekle, placement buttons, codec). 6. **7b-3** editor (pose drag, guard rows).
 Each part: implementation → independent review → checks one at a time → commit.
