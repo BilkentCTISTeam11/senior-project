@@ -743,10 +743,10 @@ function AssistantSession({
           {header?.actions}
         </div>
       </HeaderElement>
-      <div className="relative min-h-0 flex-1">
+      <div className="ai-chat-surface relative min-h-0 flex-1">
         <div
           ref={log}
-          className="absolute inset-0 overflow-y-auto overscroll-contain"
+          className="absolute inset-0 z-[1] overflow-y-auto overscroll-contain"
           role="log"
           aria-live="polite"
           aria-label={t('assistant.messages')}
@@ -1022,7 +1022,7 @@ function AssistantSession({
         {showJump && panel?.view !== 'home' && (
           <button
             type="button"
-            className={`absolute bottom-3 left-1/2 inline-flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 text-xs font-medium text-ink-900 shadow-sm hover:bg-ink-50 ${focusRing}`}
+            className={`absolute bottom-3 left-1/2 z-[2] inline-flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 text-xs font-medium text-ink-900 shadow-sm hover:bg-ink-50 ${focusRing}`}
             onClick={() => {
               const box = log.current;
               if (box) box.scrollTop = box.scrollHeight;
@@ -1037,7 +1037,7 @@ function AssistantSession({
       </div>
       {allowed && (
         <form
-          className="shrink-0 border-t border-ink-100 bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 md:border-t-0"
+          className="shrink-0 border-t border-ink-100 bg-white/85 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-sm md:border-t-0"
           onSubmit={(event) => void send(event)}
         >
           <div className="mx-auto w-full max-w-2xl">

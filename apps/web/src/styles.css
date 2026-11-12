@@ -59,6 +59,26 @@
       color-mix(in srgb, var(--color-emerald-100) 55%, var(--color-emerald-400)) 100%);
 }
 
+/* Chat surface: warm off-white with a fine dot grid (drafting-paper feel), a soft sage glow at the bottom where the
+   composer sits, and the dots fading out at the top so the header stays clean. Decorative only; text sits on its own bubbles. */
+.ai-chat-surface {
+  background-color: color-mix(in srgb, var(--color-copper-100) 22%, white);
+  background-image:
+    radial-gradient(70% 45% at 100% 100%, color-mix(in srgb, var(--color-emerald-100) 55%, transparent) 0%, transparent 70%),
+    radial-gradient(60% 40% at 0% 0%, color-mix(in srgb, var(--color-copper-100) 60%, transparent) 0%, transparent 70%);
+}
+.ai-chat-surface::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--color-ink-950) 16%, transparent) 1px, transparent 1.4px);
+  background-size: 18px 18px;
+  background-position: 9px 9px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 72px, black calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, black 72px, black calc(100% - 24px), transparent 100%);
+}
+
 html,
 body,
 #root {
