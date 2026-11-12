@@ -7,6 +7,7 @@ import { hashPassword } from '../../src/auth/password';
 import { seedRoomTemplates } from '../../src/bootstrap/roomTemplates';
 import { recessHostSlugs } from '../scripts/genCategoryRecess';
 import { softHostRules, type SoftHostRules } from '../scripts/genCategorySoftHost';
+import { softHostRulesV2To } from '../scripts/genCategorySoftHostV2';
 import { RETIRED_CATEGORY_SUCCESSORS } from './retired-categories';
 import { readFile, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -410,6 +411,11 @@ export async function seedCategories(
   console.log(`categories: ${categories.length} upserted`);
 }
 
+/** CV2-24: the dev-seed soft-host rules = v1, then the v2 `to` row of each v2 host wins (what the v2 migration leaves on a migrated database). */
+export function softHostRulesMerged(): SoftHostRules {
+  return { ...softHostRules(), ...softHostRulesV2To() };
+}
+
 /**
  * CV2-07a: a placement rule for every non-material leaf from the catalog-manifest role table (C7).
  * Create-only like migration 20261024100000_catalog_placement_rules, which runs first, so on a
@@ -424,7 +430,7 @@ export async function seedPlacementRules(
   ids: ReadonlyMap<string, string>,
   roleTable: unknown = JSON.parse(readFileSync(categoryRolesPath, 'utf8')),
   recessHosts: ReadonlySet<string> = new Set(recessHostSlugs()),
-  softHosts: SoftHostRules = softHostRules(),
+  softHosts: SoftHostRules = softHostRulesMerged(),
 ): Promise<void> {
   const roles = CategoryRolesSchema.parse(roleTable);
   const parents = new Set(categories.map((c) => c.parentSlug));
