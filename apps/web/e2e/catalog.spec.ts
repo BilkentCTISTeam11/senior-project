@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 /** Runs against the seeded dev database (`pnpm seed`). */
 test.describe('discovery: catalog, search, product, vendor, map', () => {
@@ -10,7 +10,8 @@ test.describe('discovery: catalog, search, product, vendor, map', () => {
     expect(await cards.count()).toBeGreaterThanOrEqual(8);
     const vendors = new Set(await cards.locator('p.text-xs').allTextContents());
     expect(vendors.size).toBeGreaterThanOrEqual(2);
-    await page.getByRole('button', { name: 'Aydınlatma' }).click();
+    // exact: the left filter column also lists "Aydınlatma".
+    await page.getByRole('button', { name: 'Aydınlatma', exact: true }).first().click();
     await expect(cards.first()).toBeVisible();
     // The previous, unfiltered list stays on screen until the filtered query returns: poll, don't sample.
     await expect.poll(() => cards.count()).toBeLessThan(10);
@@ -21,7 +22,7 @@ test.describe('discovery: catalog, search, product, vendor, map', () => {
     const cards = page.locator('a[href^="/p/"]');
     await expect(cards.first()).toBeVisible();
     const before = await cards.count();
-    await page.getByRole('button', { name: 'Yapı Elemanları' }).click();
+    await page.getByRole('button', { name: 'Yapı Elemanları', exact: true }).first().click();
     await expect(cards.first()).toBeVisible();
     // The previous, unfiltered list stays on screen until the filtered query returns: poll, don't sample.
     await expect.poll(() => cards.count()).toBeLessThan(before);
@@ -36,9 +37,8 @@ test.describe('discovery: catalog, search, product, vendor, map', () => {
 
     await page.goto('/search');
     await page.keyboard.press('Escape'); // close the autofocused search box's suggestions panel
-    await page.getByRole('button', { name: /Filtre/ }).click();
-    await page.getByRole('button', { name: '3D modeli olanlar' }).click();
-    await page.getByRole('button', { name: 'Uygula' }).click();
+    // The filter column applies a checkbox at once.
+    await (await openFilters(page)).getByText('3D modeli olanlar').click();
     await expect(page).toHaveURL(/has3d=true/);
     // Wait until the result count reflects the filtered query (previous results stay on screen while loading).
     const expected = (await (await page.request.get('/api/v1/products?has3d=true&pageSize=24')).json()) as { total: number; items: unknown[] };
@@ -79,3 +79,12 @@ test.describe('discovery: catalog, search, product, vendor, map', () => {
     await expect(results.getByRole('link', { name: 'Yol tarifi al' }).first()).toBeVisible();
   });
 });
+
+/** The listing filters: the left column from md up, the "Filtrele" sheet on phones. */
+async function openFilters(page: Page) {
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page.getByRole('button', { name: /^Filtrele/ }).click();
+    return page.getByRole('dialog', { name: 'Filtreler' });
+  }
+  return page.getByRole('complementary', { name: 'Filtreler' });
+}

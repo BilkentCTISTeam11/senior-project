@@ -11,7 +11,7 @@
  */
 import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { ceilingFrameOpenPolygon } from './ceilingAreas';
-import { railMount, CURTAIN_RAIL_STANDOFF } from './curtainRails';
+import { effectiveLayers, railLayerStandoff, railMount } from './curtainRails';
 import { CEILING_EDGE_THICKNESS } from './extrude';
 import { distancePointToSegment, footprintCorners, placedItemRotationY } from './geometry';
 import { itemDims } from './itemDims';
@@ -371,22 +371,28 @@ function circleOverlapsPolygon(
   return inside || distance < radius - RECESS_OVERLAP_EPSILON;
 }
 
-/** A ceiling-mounted curtain rail's rod as a segment (the rod runs `CURTAIN_RAIL_STANDOFF` in front of its wall). */
-function ceilingRailSegments(
+/**
+ * A ceiling-mounted curtain rail's tracks as segments: one per layer (CV2-21 R2; a rail without `layers` is the single track), each
+ * running `railLayerStandoff(rail, k)` in front of its wall, so the recess-overlap and clearance rules see the front tracks too.
+ */
+export function ceilingRailSegments(
   room: CeilingRoom,
   scene: Pick<SceneDocument, 'curtainRails'>,
-): { id: string; segment: Segment }[] {
+): { id: string; layer: number; segment: Segment }[] {
   const walls = wallsOf(room.floorPolygon);
-  const out: { id: string; segment: Segment }[] = [];
+  const out: { id: string; layer: number; segment: Segment }[] = [];
   for (const rail of scene.curtainRails ?? []) {
     if (railMount(rail) !== 'CEILING') continue;
     const wall = walls[rail.wallIndex];
     if (!wall) continue;
-    const at = (a: number): Vec2 => [
-      wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * CURTAIN_RAIL_STANDOFF,
-      wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * CURTAIN_RAIL_STANDOFF,
-    ];
-    out.push({ id: rail.id, segment: [at(rail.offset), at(rail.offset + rail.length)] });
+    effectiveLayers(rail).forEach((_layer, k) => {
+      const standoff = railLayerStandoff(rail, k);
+      const at = (a: number): Vec2 => [
+        wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * standoff,
+        wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * standoff,
+      ];
+      out.push({ id: rail.id, layer: k, segment: [at(rail.offset), at(rail.offset + rail.length)] });
+    });
   }
   return out;
 }
@@ -451,7 +457,10 @@ export function ceilingRecessIssues(
       } else overlap = circleOverlapsPolygon(cx, cz, radius, other.corners);
       if (overlap) block([g.id, other.id].sort(), 'recess-overlap');
     }
+    // CV2-21: a layered rail has several tracks; the guest is reported once per rail, not once per track.
+    const hitRails = new Set<string>();
     for (const { id, segment } of rails) {
+      if (hitRails.has(id)) continue;
       const [a, b] = segment;
       if (distancePointToSegment([cx, cz], a, b) >= radius - RECESS_OVERLAP_EPSILON) continue;
       // Same plane: the plane at the rod's nearest point to the circle centre.
@@ -461,6 +470,7 @@ export function ceilingRecessIssues(
       const t =
         len2 === 0 ? 0 : Math.max(0, Math.min(1, ((cx - a[0]) * abx + (cz - a[1]) * abz) / len2));
       if (planeOf(a[0] + abx * t, a[1] + abz * t) !== plane) continue;
+      hitRails.add(id);
       block([g.id], 'recess-overlap', { railId: id });
     }
   }

@@ -1,0 +1,421 @@
+{
+  "schemaVersion": 1,
+  "revision": "cv2-22-tree-1",
+  "note": "CV2-22 frozen taxonomy (spec rev 3.1, sections 2 and 4.1): the single source of the 28 new slugs (2 roots, 6 sector groups, 20 leaves), parents, names, room types, roles, anchors (default first), carries_items, soft hosts and the optional origin rules of the four CV2-24 bedding leaves. M1 (room types), M2 (20261110120100_catalog_cv222_tree, W0b), the CV2-22 overlay data files and their tests are generated from or checked against this file. No price fields (importer price bands are deferred) and no existing-leaf rules (the two widenings are catalog-cv222-widening-v1.json). Never edit after release; add a v2 file instead.",
+  "categories": [
+    {
+      "slug": "ticari-mekan",
+      "parentSlug": null,
+      "name": "Ticari Mekan",
+      "nameEn": "Commercial Spaces",
+      "sortOrder": 18,
+      "roomTypes": [],
+      "leaf": null
+    },
+    {
+      "slug": "muzik",
+      "parentSlug": null,
+      "name": "Müzik",
+      "nameEn": "Music",
+      "sortOrder": 19,
+      "roomTypes": [],
+      "leaf": null
+    },
+    {
+      "slug": "karsilama-banko",
+      "parentSlug": "ticari-mekan",
+      "name": "Banko ve Karşılama",
+      "nameEn": "Counters & Reception",
+      "sortOrder": 0,
+      "roomTypes": [],
+      "leaf": null
+    },
+    {
+      "slug": "kafe-restoran",
+      "parentSlug": "ticari-mekan",
+      "name": "Kafe ve Restoran",
+      "nameEn": "Café & Restaurant",
+      "sortOrder": 1,
+      "roomTypes": [],
+      "leaf": null
+    },
+    {
+      "slug": "magaza-perakende",
+      "parentSlug": "ticari-mekan",
+      "name": "Mağaza ve Perakende",
+      "nameEn": "Retail & Stores",
+      "sortOrder": 2,
+      "roomTypes": [],
+      "leaf": null
+    },
+    {
+      "slug": "spor-salonu",
+      "parentSlug": "ticari-mekan",
+      "name": "Spor Salonu",
+      "nameEn": "Gym & Fitness",
+      "sortOrder": 3,
+      "roomTypes": [],
+      "leaf": null
+    },
+    {
+      "slug": "klinik-bakim",
+      "parentSlug": "ticari-mekan",
+      "name": "Klinik ve Bakım",
+      "nameEn": "Clinic & Salon Care",
+      "sortOrder": 4,
+      "roomTypes": [],
+      "leaf": null
+    },
+    {
+      "slug": "depo-lojistik",
+      "parentSlug": "ticari-mekan",
+      "name": "Depo ve Lojistik",
+      "nameEn": "Warehouse & Logistics",
+      "sortOrder": 5,
+      "roomTypes": [],
+      "leaf": null
+    },
+    {
+      "slug": "banko-kasa",
+      "parentSlug": "karsilama-banko",
+      "name": "Banko ve Kasa",
+      "nameEn": "Counters & Checkouts",
+      "sortOrder": 0,
+      "roomTypes": ["HOSPITALITY", "RETAIL", "CLINIC", "GYM", "OFFICE"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["FLOOR"],
+        "defaultFixture": "NONE",
+        "carriesItems": true,
+        "softHost": null
+      }
+    },
+    {
+      "slug": "banket",
+      "parentSlug": "kafe-restoran",
+      "name": "Banket",
+      "nameEn": "Banquettes",
+      "sortOrder": 0,
+      "roomTypes": ["HOSPITALITY", "DINING"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["FLOOR"],
+        "defaultFixture": "NONE",
+        "carriesItems": false,
+        "softHost": {
+          "guests": ["kirlent"],
+          "seatFraction": 0.45
+        }
+      }
+    },
+    {
+      "slug": "magaza-rafi",
+      "parentSlug": "magaza-perakende",
+      "name": "Mağaza Rafı",
+      "nameEn": "Retail Shelving",
+      "sortOrder": 0,
+      "roomTypes": ["RETAIL"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["FLOOR", "WALL"],
+        "defaultFixture": "NONE",
+        "carriesItems": true,
+        "softHost": null
+      }
+    },
+    {
+      "slug": "manken",
+      "parentSlug": "magaza-perakende",
+      "name": "Manken",
+      "nameEn": "Mannequins",
+      "sortOrder": 1,
+      "roomTypes": ["RETAIL"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["FLOOR"],
+        "defaultFixture": "NONE",
+        "carriesItems": false,
+        "softHost": null
+      }
+    },
+    {
+      "slug": "kardiyo-aleti",
+      "parentSlug": "spor-salonu",
+      "name": "Kardiyo Aleti",
+      "nameEn": "Cardio Machines",
+      "sortOrder": 0,
+      "roomTypes": ["GYM"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["FLOOR"],
+        "defaultFixture": "NONE",
+        "carriesItems": false,
+        "softHost": null
+      }
+    },
+    {
+      "slug": "guc-aleti",
+      "parentSlug": "spor-salonu",
+      "name": "Güç ve Ağırlık Aleti",
+      "nameEn": "Strength Machines",
+      "sortOrder": 1,
+      "roomTypes": ["GYM"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["FLOOR"],
+        "defaultFixture": "NONE",
+        "carriesItems": false,
+        "softHost": null
+      }
+    },
+    {
+      "slug": "tedavi-koltugu",
+      "parentSlug": "klinik-bakim",
+      "name": "Muayene ve Bakım Koltuğu",
+      "nameEn": "Treatment Chairs",
+      "sortOrder": 0,
+      "roomTypes": ["CLINIC"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["FLOOR"],
+        "defaultFixture": "NONE",
+        "carriesItems": false,
+        "softHost": null
+      }
+    },
+    {
+      "slug": "tedavi-yatagi",
+      "parentSlug": "klinik-bakim",
+      "name": "Muayene ve Masaj Yatağı",
+      "nameEn": "Treatment Beds",
+      "sortOrder": 1,
+      "roomTypes": ["CLINIC"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["FLOOR"],
+        "defaultFixture": "NONE",
+        "carriesItems": false,
+        "softHost": null
+      }
+    },
+    {
+      "slug": "palet-rafi",
+      "parentSlug": "depo-lojistik",
+      "name": "Palet Rafı",
+      "nameEn": "Pallet Racking",
+      "sortOrder": 0,
+      "roomTypes": ["WAREHOUSE"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["FLOOR"],
+        "defaultFixture": "NONE",
+        "carriesItems": false,
+        "softHost": null
+      }
+    },
+    {
+      "slug": "piyano",
+      "parentSlug": "muzik",
+      "name": "Piyano",
+      "nameEn": "Pianos",
+      "sortOrder": 0,
+      "roomTypes": ["LIVING", "SCHOOL", "HOSPITALITY"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["FLOOR"],
+        "defaultFixture": "NONE",
+        "carriesItems": true,
+        "softHost": null
+      }
+    },
+    {
+      "slug": "muzik-aletleri",
+      "parentSlug": "muzik",
+      "name": "Müzik Aletleri",
+      "nameEn": "Musical Instruments",
+      "sortOrder": 1,
+      "roomTypes": ["LIVING", "SCHOOL", "KIDS", "STUDY"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["FLOOR"],
+        "defaultFixture": "NONE",
+        "carriesItems": false,
+        "softHost": null
+      }
+    },
+    {
+      "slug": "priz-anahtar",
+      "parentSlug": "yapi-elemanlari",
+      "name": "Priz ve Anahtar",
+      "nameEn": "Sockets & Switches",
+      "sortOrder": 6,
+      "roomTypes": [
+        "LIVING",
+        "DINING",
+        "KITCHEN",
+        "BEDROOM",
+        "KIDS",
+        "BATHROOM",
+        "WC",
+        "HALLWAY",
+        "STUDY",
+        "LAUNDRY",
+        "OUTDOOR",
+        "OFFICE",
+        "RETAIL",
+        "HOSPITALITY",
+        "GYM",
+        "CLINIC",
+        "SCHOOL",
+        "WAREHOUSE"
+      ],
+      "leaf": {
+        "role": "object",
+        "anchors": ["WALL"],
+        "defaultFixture": "NONE",
+        "carriesItems": false,
+        "softHost": null
+      }
+    },
+    {
+      "slug": "kepenk",
+      "parentSlug": "yapi-elemanlari",
+      "name": "Kepenk ve Panjur",
+      "nameEn": "Roller Shutters",
+      "sortOrder": 5,
+      "roomTypes": ["RETAIL", "WAREHOUSE", "HOSPITALITY"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["WALL"],
+        "defaultFixture": "NONE",
+        "carriesItems": false,
+        "softHost": null
+      }
+    },
+    {
+      "slug": "evrak-dolabi",
+      "parentSlug": "ofis",
+      "name": "Evrak Dolabı",
+      "nameEn": "Filing Cabinets",
+      "sortOrder": 2,
+      "roomTypes": ["OFFICE", "STUDY", "SCHOOL", "CLINIC"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["FLOOR"],
+        "defaultFixture": "NONE",
+        "carriesItems": true,
+        "softHost": null
+      }
+    },
+    {
+      "slug": "soyunma-dolabi",
+      "parentSlug": "depolama",
+      "name": "Soyunma Dolabı",
+      "nameEn": "Lockers",
+      "sortOrder": 7,
+      "roomTypes": ["GYM", "SCHOOL", "OFFICE", "CLINIC", "WAREHOUSE"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["FLOOR"],
+        "defaultFixture": "NONE",
+        "carriesItems": false,
+        "softHost": null
+      }
+    },
+    {
+      "slug": "yuksek-tavan-armaturu",
+      "parentSlug": "aydinlatma",
+      "name": "Yüksek Tavan Armatürü",
+      "nameEn": "High-Bay Lights",
+      "sortOrder": 10,
+      "roomTypes": ["GYM", "WAREHOUSE", "SCHOOL", "RETAIL"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["CEILING"],
+        "defaultFixture": "PENDANT",
+        "carriesItems": false,
+        "softHost": null
+      }
+    },
+    {
+      "slug": "yastik",
+      "parentSlug": "dekorasyon",
+      "name": "Yastık",
+      "nameEn": "Pillows",
+      "sortOrder": 10,
+      "roomTypes": ["BEDROOM", "KIDS", "HOSPITALITY"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["SURFACE"],
+        "defaultFixture": "NONE",
+        "carriesItems": false,
+        "softHost": null,
+        "originRules": {
+          "surface": {
+            "renoda-fixture": "bottom-centre"
+          }
+        }
+      }
+    },
+    {
+      "slug": "yorgan-nevresim",
+      "parentSlug": "dekorasyon",
+      "name": "Yorgan ve Nevresim",
+      "nameEn": "Duvets & Duvet Covers",
+      "sortOrder": 11,
+      "roomTypes": ["BEDROOM", "KIDS", "HOSPITALITY"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["SURFACE"],
+        "defaultFixture": "NONE",
+        "carriesItems": false,
+        "softHost": null,
+        "originRules": {
+          "surface": {
+            "renoda-fixture": "bottom-centre"
+          }
+        }
+      }
+    },
+    {
+      "slug": "yatak-ortusu",
+      "parentSlug": "dekorasyon",
+      "name": "Yatak Örtüsü ve Pike",
+      "nameEn": "Bedspreads & Quilts",
+      "sortOrder": 12,
+      "roomTypes": ["BEDROOM", "KIDS", "HOSPITALITY"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["SURFACE"],
+        "defaultFixture": "NONE",
+        "carriesItems": false,
+        "softHost": null,
+        "originRules": {
+          "surface": {
+            "renoda-fixture": "bottom-centre"
+          }
+        }
+      }
+    },
+    {
+      "slug": "battaniye",
+      "parentSlug": "dekorasyon",
+      "name": "Battaniye ve Şal",
+      "nameEn": "Blankets & Throws",
+      "sortOrder": 13,
+      "roomTypes": ["LIVING", "BEDROOM", "KIDS", "HOSPITALITY"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["SURFACE"],
+        "defaultFixture": "NONE",
+        "carriesItems": false,
+        "softHost": null,
+        "originRules": {
+          "surface": {
+            "renoda-fixture": "bottom-centre"
+          }
+        }
+      }
+    }
+  ]
+}

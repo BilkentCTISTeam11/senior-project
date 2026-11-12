@@ -1,4 +1,4 @@
-import { Html, Line, OrbitControls, OrthographicCamera, Stage } from '@react-three/drei';
+import { Environment, Html, Line, OrbitControls, OrthographicCamera, Stage } from '@react-three/drei';
 import { Canvas, useThree } from '@react-three/fiber';
 import { Suspense, useMemo } from 'react';
 import { type Object3D } from 'three';
@@ -77,15 +77,35 @@ function Scene({ members, rect, register }: { members: PreviewMember[]; rect: Pr
   );
 }
 
-/** Orthographic view straight down (the MOD-0 gap check against the 1 cm rule), +Z at the bottom of the screen. */
-function TopCamera({ rect }: { rect: PreviewRect | null }) {
-  const size = useThree((s) => s.size);
+/** Shared framing for the orthographic camera and its orbit target. */
+export function topViewFrame(rect: PreviewRect | null, size: { width: number; height: number }): { target: [number, number, number]; zoom: number } {
   const cx = rect ? (rect.minX + rect.maxX) / 2 : 0;
   const cz = rect ? (rect.minZ + rect.maxZ) / 2 : 0;
   const w = rect ? rect.maxX - rect.minX : 2;
   const d = rect ? rect.maxZ - rect.minZ : 2;
-  const zoom = Math.min(size.width / (w * 1.4), size.height / (d * 1.4));
-  return <OrthographicCamera makeDefault position={[cx, 20, cz]} up={[0, 0, -1]} zoom={zoom} near={0.1} far={60} onUpdate={(c) => c.lookAt(cx, 0, cz)} />;
+  return { target: [cx, 0, cz], zoom: Math.min(size.width / (w * 1.4), size.height / (d * 1.4)) };
+}
+
+/** Orthographic view straight down, +Z at the bottom of the screen. */
+function TopCamera({ frame }: { frame: ReturnType<typeof topViewFrame> }) {
+  const [cx, , cz] = frame.target;
+  return <OrthographicCamera makeDefault position={[cx, 20, cz]} up={[0, 0, -1]} zoom={frame.zoom} near={0.1} far={60} onUpdate={(c) => c.lookAt(...frame.target)} />;
+}
+
+function TopView({ rect }: { rect: PreviewRect | null }) {
+  const size = useThree((s) => s.size);
+  const frame = topViewFrame(rect, size);
+  const [cx, , cz] = frame.target;
+  // Equal rectangle values must not re-apply a target and undo the user's pan.
+  const target = useMemo<[number, number, number]>(() => [cx, 0, cz], [cx, cz]);
+  return (
+    <>
+      <Environment preset="city" />
+      <ambientLight intensity={0.2} />
+      <TopCamera frame={{ target, zoom: frame.zoom }} />
+      <OrbitControls makeDefault target={target} enablePan enableRotate={false} minDistance={0.4} maxDistance={20} />
+    </>
+  );
 }
 
 export { createModelRegistry, disposeTree };
@@ -100,21 +120,21 @@ export default function ModularPresetCanvas({ members, rect, top }: { members: P
   const scene = <Scene members={members} rect={rect} register={register} />;
   return (
     <Canvas shadows={false} camera={{ position: [2.4, 1.8, 2.8], fov: 40 }} className="size-full" dpr={[1, 1.5]}>
-      <Suspense fallback={null}>
+      <Suspense key={top ? 'top' : 'perspective'} fallback={null}>
         {top ? (
           <>
-            <ambientLight intensity={1.2} />
-            <directionalLight position={[2, 10, 2]} intensity={1.2} />
-            <TopCamera rect={rect} />
+            <TopView rect={rect} />
             {scene}
           </>
         ) : (
-          <Stage environment="city" intensity={0.6} shadows={false} adjustCamera={1.4}>
-            {scene}
-          </Stage>
+          <>
+            <Stage environment="city" intensity={0.6} shadows={false} adjustCamera={1.4}>
+              {scene}
+            </Stage>
+            <OrbitControls makeDefault enablePan={false} enableRotate minDistance={0.4} maxDistance={20} />
+          </>
         )}
       </Suspense>
-      <OrbitControls makeDefault enablePan={top} enableRotate={!top} minDistance={0.4} maxDistance={20} />
     </Canvas>
   );
 }

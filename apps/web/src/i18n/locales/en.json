@@ -113,6 +113,10 @@
   },
   "placement": {
     "choose": "Choose where to place {{name}}",
+    "chooseComposition_one": "Choose a room for the {{name}} ({{count}} module)",
+    "chooseComposition_other": "Choose a room for the {{name}} ({{count}} modules)",
+    "systemSofa": "{{system}} sofa",
+    "sofa": "modular sofa",
     "product": "this product",
     "here": "Place here",
     "viewPlans": "View plans",
@@ -508,6 +512,14 @@
         "error": "Upload failed; use a JPEG, PNG or WebP file up to 8 MB."
       }
     },
+    "curtain": {
+      "label": "Curtain type",
+      "help": "Used in the editor to order curtains on the rod layers and for daylight.",
+      "placeholder": "Select",
+      "SHEER": "Sheer (tül)",
+      "DRAPE": "Drape (fon)",
+      "BLACKOUT": "Blackout (karartma)"
+    },
     "validation": {
       "name": "Product name must be 2–140 characters.",
       "description": "Description can be up to 4000 characters.",
@@ -519,6 +531,7 @@
       "variantsLimit": "You can add up to 24 options.",
       "variant": "Name and value are required; price difference must be a number.",
       "photoRequired": "Add at least one photo before publishing. Your draft was saved.",
+      "curtainType": "Select the curtain type.",
       "bundleMembersRequired": "A bundle needs at least one piece."
     },
     "tabs": {
@@ -1199,6 +1212,18 @@
         "activeProducts": "Live products",
         "previousTakedowns": "Earlier take-downs",
         "rejectedAssets": "Rejected 3D",
+        "curtain": {
+          "title": "Curtain type",
+          "help": "Used in the editor to order curtains on the rod layers and for daylight. The change is audited; the product does not return to the review queue.",
+          "none": "Not set",
+          "SHEER": "Sheer (tül)",
+          "DRAPE": "Drape (fon)",
+          "BLACKOUT": "Blackout (karartma)",
+          "save": "Save",
+          "saved": "Curtain type saved.",
+          "failed": "The curtain type could not be saved.",
+          "invalid": "This product is not in the curtain category, so no curtain type can be set."
+        },
         "previewTitle": "Product preview",
         "vendorPage": "Open vendor page",
         "noImage": "No image",
@@ -2738,6 +2763,17 @@
     "noStoresInCity": "No stores in {{city}} yet — showing all products.",
     "home": {
       "explore": "Explore"
+    },
+    "filters": {
+      "showMore": "{{count}} more",
+      "showLess": "Show less",
+      "open": "Filter",
+      "clearAll": "Clear filters",
+      "remove": "Remove the {{label}} filter",
+      "done": "Show results",
+      "price": "{{min}} – {{max}} TRY",
+      "priceFrom": "{{min}} TRY and up",
+      "priceTo": "Up to {{max}} TRY"
     }
   },
   "catalog": {
@@ -2751,12 +2787,19 @@
     "loadMoreError": "More products could not be loaded.",
     "back": "Back",
     "notFound": "Product not found.",
+    "noResultsFor": "No products found for “{{q}}”.",
+    "noResultsForMountable": "No wall-mountable products found for “{{q}}”.",
+    "clearSearch": "Clear search",
     "noPhoto": "No photo",
     "has3d": "3D model available",
     "bundleBadge": "{{count}} pieces",
     "bundleContents": "This set includes {{count}} pieces",
     "mountable": "Wall-mountable",
     "breadcrumb": "Category path",
+    "categoryMenu": {
+      "open": "Categories",
+      "seeAll": "All {{name}}"
+    },
     "equivalents": {
       "source": "Replacement list",
       "similar": "Similar products",
@@ -2828,7 +2871,20 @@
     "empty": "You haven't saved any products yet.",
     "browse": "Browse the catalog",
     "added": "Saved to favorites",
-    "removed": "Removed from favorites"
+    "removed": "Removed from favorites",
+    "count_one": "{{count}} product",
+    "count_other": "{{count}} products",
+    "searchPlaceholder": "Search my favorites",
+    "clearSearch": "Clear search",
+    "noMatch": "No favorite matches “{{q}}”.",
+    "noMatchCategory": "No favorites in this category.",
+    "showAll": "Show all favorites",
+    "sorts": {
+      "recent": "Recently added",
+      "price_asc": "Price: low to high",
+      "price_desc": "Price: high to low",
+      "name": "Name: A–Z"
+    }
   },
   "search": {
     "filter": "Filter",
@@ -2859,7 +2915,12 @@
     "sortBy": "Sort: {{sort}}",
     "apply": "Apply",
     "history": "Recent searches",
-    "popular": "Popular searches"
+    "popular": "Popular searches",
+    "resultsFor": "Results for “{{q}}”",
+    "searchFor": "Search for “{{q}}”",
+    "productsTitle": "Products",
+    "didYouMeanShort": "Did you mean:",
+    "noResults": "No results."
   },
   "map": {
     "title": "Stores",
@@ -3250,10 +3311,12 @@
     "brightness": "Brightness",
     "brightnessFor": "{{name}} brightness",
     "colorTemperature": "Colour temperature",
-    "presetColor": "Preset",
+    "presetColor": "Scene default",
     "warm": "Warm 2700 K",
     "neutral": "Neutral 4000 K",
     "cool": "Cool 5500 K",
+    "cct3000": "3000 K",
+    "cct6500": "Cool 6500 K",
     "lightingNote": "Light changes with the exterior light and the chosen fixture; this is not a photometric simulation.",
     "variant": "Option",
     "noVariants": "This product has no vendor-defined options.",
@@ -3302,7 +3365,23 @@
     "rotateLeft": "Rotate left",
     "rotateRight": "Rotate right",
     "rotationAngle": "Rotation angle (degrees)",
-    "spotAngle": "Spot cone angle (degrees)",
+    "beamAngle": "Beam angle (degrees)",
+    "beamCaption": "Beam angle",
+    "beamNarrow": "Narrow {{deg}}°",
+    "beamMedium": "Medium {{deg}}°",
+    "beamWide": "Wide {{deg}}°",
+    "beamPlain": "{{deg}}°",
+    "opticLabel": "Optic",
+    "optic": {
+      "none": "None",
+      "OPAL": "Opal / soft",
+      "SPREAD": "Spread lens",
+      "HONEYCOMB": "Honeycomb",
+      "OVAL": "Oval lens",
+      "WASH": "Wall washer"
+    },
+    "opticWashFar": "The wall washer needs the spot to be within 90 cm of a wall",
+    "opticNotAccepted": "The previous beam angle/optic is not available on this product; removed.",
     "heightFromFloor": "Bottom height above floor (cm)",
     "dragHeight": "Drag item height",
     "dragToolbar": "Drag toolbar",
@@ -3667,6 +3746,10 @@
       "WALL_TOO_SHORT": "This item ({{width}} m) is wider than its wall ({{length}} m). It was kept; lengthen the wall or move the item to another wall.",
       "UNKNOWN_PRODUCT": "This product is no longer available.",
       "CURTAIN_NOT_ON_RAIL": "A curtain can only hang from a ceiling korniş or a wall rail. Add one from the window's card first.",
+      "CURTAIN_LAYER_DUPLICATE": "The same curtain is attached to two layers.",
+      "CURTAIN_LAYER_STALE": "The curtain of this layer was not found; the layer counts as empty.",
+      "CURTAIN_LAYER_UNASSIGNED": "This curtain is not attached to a layer.",
+      "CURTAIN_LAYER_TIGHT": "The curtains on these layers are too thick and may touch each other.",
       "CURTAIN_LEGACY_ANCHOR": "This curtain was saved before curtains had to hang from a korniş or a rail. Move it onto a ceiling korniş or a wall rail, or delete it.",
       "TOO_TALL_FOR_ROOM": "This item ({{heightCm}} cm) is taller than the room ({{ceilingCm}} cm); the design can't be saved like this. Remove it, choose a lower product or raise the ceiling.",
       "CEILING_ITEM_LOW": "This ceiling item hangs {{bottomCm}} cm above the floor, lower than {{minCm}} cm; people may bump into it. Shorten its drop in the 'Drop' field of the selection toolbar, or drag the handle.",
@@ -3894,7 +3977,46 @@
       "confirm": "Remove",
       "has": "This window has a korniş or a rail.",
       "needRail": "A curtain can only hang from a korniş or a rail. Add a ceiling korniş or a wall rail from the window's card first.",
-      "only": "A curtain can only hang from a korniş or a rail, never on the floor, the ceiling or anywhere else."
+      "only": "A curtain can only hang from a korniş or a rail, never on the floor, the ceiling or anywhere else.",
+      "layers": {
+        "open": "Open",
+        "closed": "Closed",
+        "toggleOpen": "Open / close the curtain",
+        "single": "Layer",
+        "confirmRemove": "Remove curtains",
+        "recessBlockedMount": "The tracks of the korniş layers run over a recessed ceiling spot. Move the spot first.",
+        "title": "Layers",
+        "count": "Layer count",
+        "one": "Single",
+        "two": "Double",
+        "three": "Triple",
+        "front": "Front layer (towards the room)",
+        "middle": "Middle layer",
+        "back": "Back layer (next to the window)",
+        "frontShort": "Front",
+        "middleShort": "Middle",
+        "backShort": "Back",
+        "empty": "Empty",
+        "add": "Add curtain",
+        "change": "Replace",
+        "remove": "Remove",
+        "forward": "Bring forward",
+        "backward": "Send back",
+        "pickTitle": "Pick a curtain for {{layer}}",
+        "orderHint": "A tül looks best on the back layer, a drape on the front one.",
+        "full": "All layers of this korniş are taken. Add a layer or replace a curtain.",
+        "shrinkConfirm_one": "The curtain on the removed layer will be deleted too.",
+        "shrinkConfirm_other": "The {{count}} curtains on the removed layers will be deleted too.",
+        "legacyStack_one": "{{count}} curtains hang on top of each other on this korniş.",
+        "legacyStack_other": "{{count}} curtains hang on top of each other on this korniş.",
+        "split": "Split into layers",
+        "stackBack": "Keep the korniş 20–25 cm longer on each side so a drape does not cover the glass when open.",
+        "recessBlocked": "The track of the new layer runs over a recessed ceiling spot. Move the spot first.",
+        "rodLowered": "The front layer's track is under a lower ceiling area; the korniş went down {{cm}} cm.",
+        "disabled": "Layered korniş is not available in this environment yet.",
+        "layerOf": "{{layer}}: {{name}}",
+        "chips": "Curtain layer"
+      }
     },
     "slideSide": {
       "title": "Stack side",
@@ -4438,6 +4560,25 @@
       "announce_other": "{{count}} new issues: {{list}}",
       "openingLabel": "{{type}}, wall {{n}}",
       "designLabel": "Whole design"
+    },
+    "guests": {
+      "title": "On top",
+      "button": "On top",
+      "buttonCount_one": "On top, {{count}} product",
+      "buttonCount_other": "On top, {{count}} products",
+      "onHost": "On {{name}}",
+      "empty": "Nothing is on this product yet.",
+      "add": "Add on top",
+      "select": "Select {{name}}",
+      "replaceRow": "Replace {{name}}",
+      "removeRow": "Remove {{name}}",
+      "carrier": "Carrier",
+      "carrierOf": "Carrier: {{name}}",
+      "justAdded": "Just added",
+      "noSpot": "There is no free spot for a new product on top of this one. Make some room first.",
+      "notAccepted": "This product cannot be placed on the selected product.",
+      "notFound": "The selected product is no longer in the design.",
+      "limitUnknown": "Your plan has not loaded yet, try again in a moment."
     }
   },
   "messages": {
@@ -5731,7 +5872,12 @@
     "LAUNDRY": "Laundry room",
     "OUTDOOR": "Balcony/garden",
     "OFFICE": "Office",
-    "RETAIL": "Retail"
+    "RETAIL": "Retail",
+    "HOSPITALITY": "Café/Restaurant",
+    "GYM": "Gym",
+    "CLINIC": "Clinic/Care",
+    "SCHOOL": "School",
+    "WAREHOUSE": "Warehouse"
   },
   "reviews": {
     "title": {

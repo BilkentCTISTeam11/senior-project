@@ -7,6 +7,7 @@ import { CONTENT_REASONS } from '../../admin/api';
 import { AdminCard } from '../../admin/components/AdminCard';
 import { AdminPage } from '../../admin/components/AdminPage';
 import { DecisionModal } from '../../admin/components/DecisionModal';
+import { CurtainTypePanel } from '../../admin/components/CurtainTypePanel';
 import { FamilyPanel } from '../../admin/components/FamilyPanel';
 import { ErrorState } from '../../admin/components/StateViews';
 import { type ChipTone, StatusChip } from '../../admin/components/StatusChip';
@@ -81,6 +82,7 @@ export function AdminProductDetailPage() {
         <div className="space-y-6">
           <Preview product={p} />
           {p.family && <FamilyPanel currentId={p.id} family={p.family} />}
+          {p.category.slug === 'perde' && (p.kind ?? 'OBJECT') === 'OBJECT' && <CurtainTypePanel key={`${p.id}-${p.curtain?.curtainType ?? ''}`} product={p} />}
           <Checklist product={p} />
         </div>
         <div className="space-y-6">

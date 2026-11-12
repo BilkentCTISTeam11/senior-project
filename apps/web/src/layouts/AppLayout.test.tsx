@@ -9,6 +9,7 @@ import { AppLayout } from './AppLayout';
 vi.mock('../auth/auth.store', () => ({ useIsAuthenticated: () => true }));
 vi.mock('../messaging/messaging.api', () => ({ useUnreadCount: () => ({ data: { unread: 0 } }) }));
 vi.mock('../components/LocationPicker', () => ({ LocationPicker: () => null }));
+vi.mock('../components/ProfileMenu', () => ({ ProfileMenu: () => null }));
 vi.mock('../components/catalog/SearchBar', () => ({ SearchBar: () => null }));
 vi.mock('../components/ui/Toast', () => ({ ToastViewport: () => null }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));

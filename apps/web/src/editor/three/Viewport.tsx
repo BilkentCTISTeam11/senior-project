@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
 import { fixtureOn, sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
+import { groupMemberIds } from '../modularEditing';
 import { useVisibleIssueIds } from '../IssueNotices';
 import { CameraRig } from './CameraRig';
 import { clickClearsSelection } from './deselect';
@@ -24,6 +25,7 @@ import { Lights } from './Lights';
 import { captureSize, registerCapture } from '../share/image';
 import { SunHandle } from './SunHandle';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
+import { SecondFingerCancel } from './SecondFingerCancel';
 import { RendererInfoProbe, rendererOverlayEnabled } from './RendererInfoProbe';
 
 /**
@@ -96,6 +98,9 @@ function SceneContents() {
   const products = useEditorStore((s) => s.products);
   const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
   const selectedId = useEditorStore((s) => s.selectedId);
+  const selectedCompositionId = useEditorStore((s) => s.selectedCompositionId);
+  // MOD-FIX-01 B: every member of the selected group gets the thinner group outline (the tapped one keeps the primary).
+  const groupMembers = useMemo(() => groupMemberIds(scene, selectedCompositionId), [scene, selectedCompositionId]);
   const validation = useEditorStore((s) => s.aiPreviewValidation ?? s.validation);
   const mode = useEditorStore((s) => s.cameraMode);
   const sheet = useEditorStore((s) => s.sheet);
@@ -105,6 +110,7 @@ function SceneContents() {
   const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
   const selectedShell = useEditorStore((s) => s.selectedShell);
+  const inspecting = useEditorStore((s) => s.inspect !== null);
   const { invalidate } = useThree();
   useEffect(
     () => invalidate(),
@@ -112,6 +118,7 @@ function SceneContents() {
       scene,
       selectedId,
       selectedCapturedId,
+      selectedCompositionId,
       validation,
       mode,
       structureDrafts,
@@ -135,6 +142,9 @@ function SceneContents() {
   useEffect(() => invalidate(), [blocked, warned, invalidate]);
   if (!room || !shellRoom || !scene) return null;
   const editable = !readOnly && !aiLocked && mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH' && !wallPick;
+  // INS-00 3.5a: the one canvas gate. Inspect mode is view only: nothing on the canvas is picked, hovered or dragged. The selection
+  // outline, the measurements and the item toolbar keep `editable`.
+  const canvasInteractive = editable && !inspecting;
   const fixtureOverrides = new Map(
     scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
   );
@@ -142,8 +152,9 @@ function SceneContents() {
   return (
     <>
       <color attach="background" args={[sceneBackground(scene.lighting)]} />
-      <CursorController editable={editable} mode={mode} />
+      <CursorController editable={canvasInteractive} mode={mode} />
       <PointerCaptureSafetyNet />
+      <SecondFingerCancel />
       <ClickGestureTracker />
       <SurfacePicker />
       <CaptureView />
@@ -154,7 +165,7 @@ function SceneContents() {
         <CameraRig room={room} mode={mode} />
       )}
       <RoomShell room={shellRoom} scene={scene} />
-      <CapturedObjectsMesh objects={captured} editable={editable} />
+      <CapturedObjectsMesh objects={captured} editable={canvasInteractive} />
       {!readOnly && sheet === 'lighting' &&
         (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
           <SunHandle room={room} scene={scene} />
@@ -175,9 +186,11 @@ function SceneContents() {
             item={item}
             product={product}
             selected={item.id === selectedId}
+            groupSelected={groupMembers.has(item.id) && item.id !== selectedId}
             blocked={blocked.has(item.id)}
             warned={warned.has(item.id)}
             editable={editable}
+            interactive={canvasInteractive}
             {...fixtureProps(
               product,
               // CV2-16c2: "on" also follows the default-spots switch, so a switched-off default spot neither lights nor glows.
@@ -293,6 +306,7 @@ export function Viewport() {
           const s = useEditorStore.getState();
           if (
             !s.readOnly &&
+            !s.inspect && // D3: a tap on empty space does not leave inspect (it would deselect, and the reconciler would exit)
             (s.selectedId || s.selectedCapturedId || s.selectedShell) &&
             clickClearsSelection(event, s) &&
             takeClick(event)

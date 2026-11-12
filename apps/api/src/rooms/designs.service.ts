@@ -1,3 +1,4 @@
+import { curtainSpecOf } from '../catalog/curtain-spec';
 import { publicContactPrefs } from '../catalog/contact-prefs';
 import { PLACEMENT_CATEGORY_SELECT } from '../catalog/placement';
 import { assembleRecess } from '../catalog/recess';
@@ -51,6 +52,7 @@ import {
   recessFieldsOf,
   previousAnchorsOf,
   itemParamsBaselineOf,
+  changedRailLayers,
   previousSurfaceBindingsOf,
   previousOpeningProductsOf,
   type PricedProduct,
@@ -133,6 +135,8 @@ export const SCENE_FEATURE_CHECKS = {
   // CV2-16e0a: `params` and `host` share the one flag and the one check (run once, see `assertFeatures`).
   'item-params-v1': 'assertItemParams',
   'item-host-v1': 'assertItemParams',
+  // CV2-21: layered curtain rails (new or changed layers need the flag; removal-only edits never do).
+  'curtain-layers-v1': 'assertCurtainLayers',
 } as const satisfies Record<SceneCapability, string>;
 
 export interface CatalogSnapshot {
@@ -212,7 +216,7 @@ export interface DesignModularCatalogue {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; modular: boolean; itemParams: boolean };
+  features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean };
 }
 
 /**
@@ -257,6 +261,7 @@ export class DesignsService {
       customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'),
       modular: this.config.get('MODULAR_ENABLED'),
       itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
+      curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
     };
   }
 
@@ -792,6 +797,24 @@ export class DesignsService {
   }
 
   /**
+   * CV2-21 §3.1 (option a): a new or changed rail `layers` (compared by rail id with the stored scene) needs
+   * `CURTAIN_LAYERS_ENABLED`. Flag changes: a new rail with layers, layers on a rail that had none, a grown `layers`, a slot that
+   * newly names an item or a different one, a changed `open`. Not flag changes: unchanged stored layers, and every removal-only
+   * edit (clearing a slot's `itemId` or `open`, dropping a slot, removing `layers`, removing the rail), so a design with stored
+   * layers stays editable and cleanable with the flag off. Details carry the flag name as well as the capability key.
+   */
+  private assertCurtainLayers(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('CURTAIN_LAYERS_ENABLED')) return;
+    if (changedRailLayers(stored.curtainRails, scene.curtainRails)) {
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Layered curtain rails are not available yet.',
+        details: { feature: 'curtain-layers-v1', flag: 'CURTAIN_LAYERS_ENABLED' },
+      });
+    }
+  }
+
+  /**
    * MOD-1a §5: every BLOCK of the composition rules (`compositionIssues`, with the stored scene's baseline under the same
    * catalogue) refuses the save with its code, before the quota (members are free on structural validity alone), as `assertConfiguredItems` does for `CONFIG_*`. Unchanged
    * compositions only warn where the engine downgrades them (a stored composition of an unknown system included).
@@ -927,6 +950,7 @@ export class DesignsService {
           include: {
             surface: true,
             opening: true,
+            curtain: true,
             paramSpec: true,
             vendor: { select: { id: true, slug: true, companyName: true, status: true, ...PLATFORM_BINDING_SELECT } },
             category: { select: PLACEMENT_CATEGORY_SELECT },
@@ -985,6 +1009,8 @@ export class DesignsService {
         recessPlacementReason: resolved.recessPlacementReason,
         currentValidatedAsset: currentValidated,
         paramSpec,
+        // CV2-21 21a0: the curtain type, as on the web (`productDimsOf` uses it only in the perde leaf); no server rule depends on it.
+        curtain: curtainSpecOf(p.curtain, p.category.slug),
         // CV2-16d0c: a door/window product carries its spec, so the engine can tell it from an item and judge the fit.
         opening: p.opening
           ? { ...p.opening, stackHint: p.opening.stackHint === 'LEFT' || p.opening.stackHint === 'RIGHT' ? p.opening.stackHint : null }
