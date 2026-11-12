@@ -2,11 +2,12 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { r3f, resetR3f, setGltfPending, silenceIntrinsicWarnings } from '../test-r3f-viewer';
 import { testI18n } from '../test-i18n';
-import { view } from './modular.fixtures';
-import { buildConfiguratorData } from './modular.logic';
+import { ottomanView, view } from './modular.fixtures';
+import { buildConfiguratorData, composeParamOf } from './modular.logic';
+import { decodeComposeDraft } from '@keyif/scene-schema';
 import { ModularConfigurator } from './ModularConfigurator';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -245,4 +246,114 @@ it('removes the context-loss listener when it unmounts', async () => {
   act(() => root.unmount());
   expect(remove).toHaveBeenCalledWith('webglcontextlost', expect.any(Function));
   root = createRoot(container);
+});
+
+describe('MOD-7 7b-2: free modules (ottoman)', () => {
+  const withOttoman = buildConfiguratorData(ottomanView())!;
+  const mountOttoman = async (lng: 'tr' | 'en' = 'tr') => {
+    for (const finish of ['dove', 'linen']) setGltfPending(`/footrest-${finish}-m.glb`);
+    await mount({ data: withOttoman }, lng);
+  };
+  const freeTiles = () => qa('[data-testid^="tile-"][data-free] button[aria-pressed]');
+
+  it('shows "Puf ekle" only when the revision has a free module', async () => {
+    await mount();
+    expect(q('[data-testid^="free-add-"]')).toBeNull();
+    act(() => root.unmount());
+    root = createRoot(container);
+    await mountOttoman();
+    const add = q('[data-testid="free-add-footrest"]')!;
+    expect(add.textContent).toBe('Puf ekle');
+    expect(add.getAttribute('aria-label')).toBe('Puf ekle: Puf');
+  });
+
+  it('adds the ottoman as its own tile, priced and counted, without changing the dimensions', async () => {
+    await mountOttoman();
+    const dims = q('[data-testid="dimensions"]')!.textContent;
+    const add = q('[data-testid="free-add-footrest"]')!;
+    act(() => add.focus());
+    click(add);
+    expect(freeTiles().map((b) => b.getAttribute('aria-label'))).toEqual(['Puf, Dove']);
+    // Focus moves to the new ottoman tile; the canvas text alternative names it.
+    expect(document.activeElement).toBe(freeTiles()[0]);
+    expect(q('[role="img"]')!.getAttribute('aria-label')).toMatch(/Modüller: laf-loveseat, armless-chair, raf-loveseat, Puf\.$/);
+    expect(freeTiles()[0]!.getAttribute('aria-pressed')).toBe('true');
+    expect(q('[data-testid="total"]')!.textContent).toContain('4.000');
+    expect(q('[data-testid="module-count"]')!.textContent).toBe('toplam 4 modül');
+    expect(q('[data-testid="dimensions"]')!.textContent).toBe(dims);
+    expect(r3f.gltfRequests).toContain('/footrest-dove-m.glb');
+    // Its own finish through the module swatches.
+    click(q('[data-testid="finish-linen"]'));
+    expect(freeTiles()[0]!.getAttribute('aria-label')).toBe('Puf, Keten');
+    // The hand-off carries it.
+    click(q('[data-testid="place"]'));
+    const decoded = decodeComposeDraft(onPlace.mock.calls[0]![0].compose);
+    expect(decoded.ok && decoded.draft.o?.map((o) => [o[0], o[3]])).toEqual([['footrest', 'linen']]);
+    expect(onPlace.mock.calls[0]![0].compose).toBe(composeParamOf(onPlace.mock.calls[0]![1], withOttoman));
+  });
+
+  it('shows Sola / Öne / Sağa on the selected ottoman, moves it and nudges it with the arrow keys', async () => {
+    await mountOttoman();
+    expect(q('[data-testid="free-placement"]')).toBeNull();
+    click(q('[data-testid="free-add-footrest"]'));
+    const buttons = qa('[data-testid="free-placement"] button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Sola', 'Öne', 'Sağa']);
+    // Label in Name: the accessible name is the visible word (the group names the purpose).
+    expect(buttons.every((b) => !b.hasAttribute('aria-label'))).toBe(true);
+    expect(q('[data-testid="free-placement"]')!.getAttribute('aria-label')).toBe('Pufun yeri');
+    expect(buttons.every((b) => b.className.includes('min-h-11'))).toBe(true);
+    const poseOf = () => {
+      const decoded = decodeComposeDraft(onPlaceCompose());
+      return decoded.ok ? decoded.draft.o![0]! : null;
+    };
+    const onPlaceCompose = () => {
+      onPlace.mockReset();
+      click(q('[data-testid="place"]'));
+      return onPlace.mock.calls[0]![0].compose as string;
+    };
+    const front = poseOf()!;
+    click(q('[data-testid="free-left"]'));
+    expect(poseOf()![1]).toBeLessThan(0);
+    click(q('[data-testid="free-right"]'));
+    expect(poseOf()![1]).toBeGreaterThan(front[1]);
+    click(q('[data-testid="free-front"]'));
+    expect(poseOf()).toEqual(front);
+    const tile = freeTiles()[0]!;
+    act(() => tile.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })));
+    act(() => tile.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })));
+    const nudged = poseOf()!;
+    expect(nudged[1]).toBeCloseTo(front[1] + 0.05, 5);
+    expect(nudged[2]).toBeCloseTo(front[2] + 0.05, 5);
+    // Deselecting hides the placement buttons; a seat tile never shows them.
+    click(tile);
+    expect(q('[data-testid="free-placement"]')).toBeNull();
+    click(qa('[data-testid^="tile-"]:not([data-free]) button[aria-pressed]')[0]!);
+    expect(q('[data-testid="free-placement"]')).toBeNull();
+  });
+
+  it('removes the ottoman with its ×, and disables "Puf ekle" with the reason at the limit', async () => {
+    await mountOttoman('en');
+    click(q('[data-testid="free-add-footrest"]'));
+    click(q('[data-testid="free-add-footrest"]'));
+    expect(freeTiles()).toHaveLength(2);
+    expect(q('[data-testid="free-add-footrest"]')!.hasAttribute('disabled')).toBe(true);
+    expect(q('[data-testid="free-add-reason-footrest"]')!.textContent).toBe('The ottoman limit is reached.');
+    expect(q('[data-testid="free-add-footrest"]')!.textContent).toBe('Add ottoman');
+    click(qa('[data-testid^="tile-"][data-free] button:not([aria-pressed])')[0]!);
+    expect(freeTiles()).toHaveLength(1);
+    expect(q('[data-testid="free-add-footrest"]')!.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('keeps the last seat × off and says why while an ottoman stays', async () => {
+    await mountOttoman();
+    for (let i = 0; i < 2; i++) click(removeButtons()[removeButtons().length - 1]!);
+    expect(tiles()).toHaveLength(1);
+    expect(q('[data-testid="last-seat-reason"]')).toBeNull();
+    click(q('[data-testid="free-add-footrest"]'));
+    const seatX = qa('[data-testid^="tile-"]:not([data-free]) button:not([aria-pressed])')[0]!;
+    expect(seatX.hasAttribute('disabled')).toBe(true);
+    expect(seatX.getAttribute('title')).toBe('Pufu bırakmak için en az bir oturma modülü gerekir.');
+    expect(seatX.getAttribute('aria-describedby')).toBe('last-seat-reason');
+    expect(q('#last-seat-reason')!.textContent).toBe('Pufu bırakmak için en az bir oturma modülü gerekir.');
+  });
 });

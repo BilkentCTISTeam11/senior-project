@@ -6960,6 +6960,15 @@
       "pickerTitle": "Eklenecek modül",
       "close": "Kapat"
     },
+    "free": {
+      "add": "Puf ekle",
+      "addNamed": "Puf ekle: {{name}}",
+      "placement": "Pufun yeri",
+      "left": "Sola",
+      "front": "Öne",
+      "right": "Sağa",
+      "nudgeHint": "Ok tuşlarıyla 5 cm kaydır"
+    },
     "summary": {
       "total": "Toplam",
       "modules": "toplam {{count}} modül",
@@ -7009,7 +7018,13 @@
       "compose-system": "Paylaşılan düzen başka bir sisteme ait; hazır bir düzenle başlandı.",
       "fallback": "Bu işlem yapılamadı.",
       "from-unknown": "Bu ürün bu sistemde yok; ilk düzenle başlandı.",
-      "compose-unavailable": "Bu düzen odaya aktarılamıyor."
+      "compose-unavailable": "Bu düzen odaya aktarılamıyor.",
+      "not-free": "Bu modül serbest yerleştirilemez.",
+      "max-free": "Puf sınırına ulaşıldı.",
+      "pose": "Puf bu konuma konamıyor.",
+      "free": "Puf kanepeye bağlanamaz.",
+      "last-module-free": "Pufu bırakmak için en az bir oturma modülü gerekir.",
+      "too-far": "Puf kanepeden en fazla 2 m uzakta olabilir."
     }
   },
   "legal": {

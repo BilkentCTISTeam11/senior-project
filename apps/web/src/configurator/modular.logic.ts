@@ -1,24 +1,30 @@
 import {
+  addFreeModule,
   appendModule,
   chainOrder,
   compositionBounds,
   compositionDimensions,
+  compositionFreeModules,
   compositionFromChain,
   compositionIssues,
   compositionToChain,
   effectiveFinish,
+  FREE_MODULE_GAP,
+  isFreeMember,
   layoutComposition,
   modularCatalogOf,
   modularMappingKey,
   presetToComposition,
+  roundPose,
   selfOverlaps,
+  withFreeModules,
   type ChainFinishFallback,
   type CompositionDraft,
   type ModularCatalog,
   type ModularMapping,
   type PlacementIssue,
 } from '@keyif/scene-engine';
-import { decodeComposeDraft, encodeComposeDraft, type ModularSystemRevPayload, type PlacedItem } from '@keyif/scene-schema';
+import { decodeComposeDraft, encodeComposeDraft, type CompositionPose, type ModularSystemRevPayload, type PlacedItem } from '@keyif/scene-schema';
 import type { ModularPublicMapping, ModularPublicView } from './modular.api';
 
 /** What the configurator works from: one ACTIVE system, its current revision and the mapping the reader may see. */
@@ -239,17 +245,29 @@ export function placeProductId(comp: Comp, data: ConfiguratorData): string | nul
 /** The `?compose=` value of a draft: system, revision, group finish and the modules in chain order. */
 export function composeParamOf(comp: Comp, data: ConfiguratorData): string | null {
   const chain = compositionToChain(comp, data.rev);
-  if (!chain) return null;
+  // MOD-7 7b: free members (ottomans) as `o`, posed in the frame of the chain's first module, the turn in whole degrees.
+  const free = compositionFreeModules(comp, data.rev);
+  if (!chain || !free) return null;
   try {
     return encodeComposeDraft({
       s: data.system.id,
       r: data.system.currentRev,
       f: comp.finishKey,
       m: chain.map((c) => (c.finishKey === undefined ? [c.moduleKey] : [c.moduleKey, c.finishKey])),
+      ...(free.length
+        ? { o: free.map((e) => [e.moduleKey, e.pose.x, e.pose.z, e.finishKey ?? null, toDegrees(e.pose.rotationY)] as [string, number, number, string | null, number]) }
+        : {}),
     });
   } catch {
     return null;
   }
+}
+
+/** Radians as whole degrees in (−180, 180] (the `?compose=` turn of a free member). */
+export function toDegrees(rad: number): number {
+  const deg = Math.round((rad * 180) / Math.PI) % 360;
+  const wrapped = deg > 180 ? deg - 360 : deg <= -180 ? deg + 360 : deg;
+  return wrapped || 0;
 }
 
 /** Overall size and legs of the draft, or null when it does not lay out (the engine returns zeros then). */
@@ -276,5 +294,73 @@ export function restoreDraft(
     data.mapping,
     ids,
   );
-  return built.ok ? { ok: true, comp: built.comp, dropped: built.dropped.length, fallbacks: built.fallbacks } : built;
+  if (!built.ok) return built;
+  // MOD-7 7b: the free members go back where they stood relative to the first module; those the revision refuses are dropped.
+  const free = (draft.o ?? []).map((entry) => {
+    const [moduleKey, x, z, finishKey, deg] = entry as [string, number, number, (string | null)?, number?];
+    return { moduleKey, ...(finishKey != null ? { finishKey } : {}), pose: { x, z, rotationY: ((deg ?? 0) * Math.PI) / 180 } };
+  });
+  const withFree = withFreeModules(built.comp, data.rev, free, data.mapping, ids);
+  if (!withFree) return { ok: true, comp: built.comp, dropped: built.dropped.length + free.length, fallbacks: built.fallbacks };
+  return {
+    ok: true,
+    comp: withFree.comp,
+    dropped: built.dropped.length + withFree.dropped.length,
+    fallbacks: [...built.fallbacks, ...withFree.fallbacks],
+  };
+}
+
+// ───────────────────────────── MOD-7 7b free modules (ottoman) ─────────────────────────────
+
+export type FreeDirection = 'left' | 'front' | 'right';
+
+/** The revision's free module definitions (OTTOMAN, `free: true`), in revision order. */
+export const freeModuleDefs = (rev: ConfiguratorData['rev']) => rev.modules.filter((m) => m.free === true);
+
+/** MOD-7 7b: how far a free member may stand from the sofa (its footprint from the joined members' rectangle), metres. */
+export const FREE_MAX_DISTANCE = 2;
+
+/** The distance between the footprint of the member `itemId` and the joined members' rectangle; Infinity when the draft does not lay out. */
+export function freeDistance(comp: Comp, rev: ConfiguratorData['rev'], itemId: string): number {
+  const bounds = compositionBounds(comp, rev);
+  const box = bounds?.members.get(itemId);
+  if (!bounds || !box) return Infinity;
+  const joined = comp.modules.filter((m) => !isFreeMember(m)).flatMap((m) => bounds.members.get(m.itemId)!.corners);
+  const xs = joined.map(([x]) => x);
+  const zs = joined.map(([, z]) => z);
+  const bx = box.corners.map(([x]) => x);
+  const bz = box.corners.map(([, z]) => z);
+  const dx = Math.max(0, Math.min(...xs) - Math.max(...bx), Math.min(...bx) - Math.max(...xs));
+  const dz = Math.max(0, Math.min(...zs) - Math.max(...bz), Math.min(...bz) - Math.max(...zs));
+  return Math.hypot(dx, dz);
+}
+
+/** Whether the member `itemId` overlaps another member (or the draft does not lay out). */
+export function overlapsAny(comp: Comp, rev: ConfiguratorData['rev'], itemId: string): boolean {
+  const bounds = compositionBounds(comp, rev);
+  return !bounds || selfOverlaps(bounds).some((pair) => pair.includes(itemId));
+}
+
+/**
+ * The pose (anchor frame, unturned) that puts the free member `itemId` centred in front of the sofa (`front`, the engine's
+ * default pose) or beside the left/right end of the chain (`left`/`right`), `FREE_MODULE_GAP` from the joined members: left
+ * and right sit beyond the joined members' x extent, level with the end module, so they never overlap a joined module.
+ * Null for an unknown or joined member, or when the joined members do not lay out.
+ */
+export function freePlacement(comp: Comp, data: Pick<ConfiguratorData, 'rev' | 'mapping'>, itemId: string, direction: FreeDirection): CompositionPose | null {
+  const member = comp.modules.find((m) => m.itemId === itemId);
+  const def = member && data.rev.modules.find((m) => m.key === member.moduleKey);
+  if (!member || !def || !isFreeMember(member)) return null;
+  const joined: Comp = { ...comp, position: { x: 0, z: 0 }, rotationY: 0, modules: comp.modules.filter((m) => !isFreeMember(m)) };
+  if (direction === 'front') {
+    const added = addFreeModule(joined, data.rev, member.moduleKey, data.mapping, () => itemId);
+    return added.ok ? added.comp.modules[added.comp.modules.length - 1]!.pose! : null;
+  }
+  const bounds = compositionBounds(joined, data.rev);
+  if (!bounds) return null;
+  const path = orderedChain(joined, data.rev);
+  const end = bounds.members.get((direction === 'left' ? path[0] : path[path.length - 1])!.itemId)!;
+  const half = def.footprint.w / 2 + FREE_MODULE_GAP;
+  const x = direction === 'left' ? bounds.rect.minX - half : bounds.rect.maxX + half;
+  return roundPose({ x, z: end.cz, rotationY: 0 });
 }

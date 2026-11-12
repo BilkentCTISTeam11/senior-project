@@ -51,3 +51,10 @@ export const view = (extra: Partial<ModularPublicView> = {}): ModularPublicView 
   mapping: MODULES.flatMap(([key, , , , finishes]) => finishes.map((f) => mappingRow(key, f))),
   ...extra,
 });
+
+/** MOD-7 7b: the same system with a free `footrest` ottoman (0.93 × 0.93 m) mapped in dove and linen. */
+export const ottomanView = (): ModularPublicView =>
+  view({
+    payload: payload({ modules: [...payload().modules, { ...mod('footrest', 'OTTOMAN', 0.93, 0.93), labelTr: 'Puf', labelEn: 'Footrest', free: true as const }] }),
+    mapping: [...view().mapping, mappingRow('footrest', 'dove'), mappingRow('footrest', 'linen')],
+  });

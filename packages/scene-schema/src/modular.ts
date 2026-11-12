@@ -185,7 +185,18 @@ export type Composition = z.infer<typeof CompositionSchema>;
 /** The raw `?compose=` parameter is refused above this many characters, before anything is decoded. */
 export const COMPOSE_PARAM_MAX = 2048;
 
-/** A configurator draft in chain order: system, revision, group finish and `[moduleKey, finishKey?]` per module. */
+/** MOD-7 7b: a free member's x or z in a `?compose=` draft, metres (cm-rounded by `encodeComposeDraft`). */
+const composeCoordinate = z.number().finite().min(-MODULAR_LIMITS.pose).max(MODULAR_LIMITS.pose);
+/** MOD-7 7b: a free member's turn in a `?compose=` draft, whole degrees in (−180, 180] (omitted when 0). */
+const composeDegrees = z.number().int().min(-179).max(180);
+
+/**
+ * A configurator draft in chain order: system, revision, group finish and `[moduleKey, finishKey?]` per module.
+ * MOD-7 7b: optional `o`, the free members (ottomans) as `[moduleKey, x, z, finishKey|null?, degrees?]`, x/z (metres) and
+ * the turn (whole degrees, omitted when 0; `null` finish when only the turn is given) in the frame of the FIRST `m` module
+ * (+Z = its front), as `compositionFreeModules` lists them. Free members count toward the module cap. Links without `o`
+ * decode unchanged (no version field).
+ */
 export const ComposeDraftSchema = z
   .object({
     s: z.string().uuid(),
@@ -195,8 +206,20 @@ export const ComposeDraftSchema = z
       .array(z.union([z.tuple([ModularOptionIdSchema]), z.tuple([ModularOptionIdSchema, ModularOptionIdSchema])]))
       .min(1)
       .max(MODULAR_LIMITS.maxModules),
+    o: z
+      .array(
+        z.union([
+          z.tuple([ModularOptionIdSchema, composeCoordinate, composeCoordinate]),
+          z.tuple([ModularOptionIdSchema, composeCoordinate, composeCoordinate, ModularOptionIdSchema.nullable()]),
+          z.tuple([ModularOptionIdSchema, composeCoordinate, composeCoordinate, ModularOptionIdSchema.nullable(), composeDegrees]),
+        ]),
+      )
+      .min(1)
+      .max(MODULAR_LIMITS.freeModules)
+      .optional(),
   })
-  .strict();
+  .strict()
+  .refine((d) => d.m.length + (d.o?.length ?? 0) <= MODULAR_LIMITS.maxModules, { path: ['o'] });
 export type ComposeDraft = z.infer<typeof ComposeDraftSchema>;
 
 export type ComposeDecodeResult =
@@ -265,11 +288,24 @@ function utf8Decode(bytes: readonly number[]): string | null {
 
 /**
  * The draft as base64url JSON (no padding). The input is parsed with `ComposeDraftSchema` first (throws a `ZodError`
- * on an invalid draft), so the output is always ASCII and always decodes.
+ * on an invalid draft), so the output is always ASCII and always decodes. MOD-7 7b: `o` coordinates are rounded to 1 cm
+ * and trailing defaults (0°, then a null finish) dropped first; an empty `o` is invalid (omit it).
  */
 export function encodeComposeDraft(d: ComposeDraft): string {
-  const v = ComposeDraftSchema.parse(d);
-  const json = JSON.stringify({ s: v.s, r: v.r, f: v.f, m: v.m });
+  // MOD-7 7b: free-member coordinates are rounded to 1 cm before the schema check (no negative zero).
+  // A trailing 0° and then a trailing null finish are dropped, so links stay short.
+  const cm = (n: number) => Math.round(n * 100) / 100 || 0;
+  type Entry = [string, number, number, (string | null)?, number?];
+  const compact = (entry: NonNullable<ComposeDraft['o']>[number]) => {
+    const [k, x, z, finish, deg] = entry as Entry;
+    const out: unknown[] = [k, cm(x), cm(z), finish ?? null, deg ?? 0];
+    if (out[4] === 0) out.pop();
+    if (out.length === 4 && out[3] === null) out.pop();
+    return out;
+  };
+  const rounded = d.o ? { ...d, o: d.o.map(compact) as ComposeDraft['o'] } : d;
+  const v = ComposeDraftSchema.parse(rounded);
+  const json = JSON.stringify({ s: v.s, r: v.r, f: v.f, m: v.m, ...(v.o ? { o: v.o } : {}) });
   return base64urlEncode([...json].map((c) => c.charCodeAt(0)));
 }
 

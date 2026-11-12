@@ -58,7 +58,8 @@ type DialogState =
 function composeModuleCount(value: string | null, place: string): number | null {
   if (!place || !value || value.length > COMPOSE_PARAM_MAX) return null;
   const decoded = decodeComposeDraft(value);
-  return decoded.ok ? decoded.draft.m.length : null;
+  // MOD-7 7b: free members (ottomans, `o`) are modules of the group too, as the configurator counts them.
+  return decoded.ok ? decoded.draft.m.length + (decoded.draft.o?.length ?? 0) : null;
 }
 
 /** Screen 16 — My Rooms · saved designs [FR-ROOM-06 · FR-DSN-12 · UC-24]: one row per room, "Aç" opens the latest design. */

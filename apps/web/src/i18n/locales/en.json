@@ -6967,6 +6967,15 @@
       "pickerTitle": "Module to add",
       "close": "Close"
     },
+    "free": {
+      "add": "Add ottoman",
+      "addNamed": "Add ottoman: {{name}}",
+      "placement": "Ottoman position",
+      "left": "Left",
+      "front": "Front",
+      "right": "Right",
+      "nudgeHint": "Arrow keys move it by 5 cm"
+    },
     "summary": {
       "total": "Total",
       "modules": "{{count}} modules in total",
@@ -7016,7 +7025,13 @@
       "compose-system": "The shared layout belongs to another system; started from a ready-made layout.",
       "fallback": "That could not be done.",
       "from-unknown": "This product is not part of this system; started from the first layout.",
-      "compose-unavailable": "This layout cannot be carried to a room."
+      "compose-unavailable": "This layout cannot be carried to a room.",
+      "not-free": "This module cannot be placed freely.",
+      "max-free": "The ottoman limit is reached.",
+      "pose": "The ottoman cannot go there.",
+      "free": "An ottoman cannot be joined to the sofa.",
+      "last-module-free": "Keep at least one seat module to keep the ottoman.",
+      "too-far": "The ottoman can be at most 2 m from the sofa."
     }
   },
   "legal": {
