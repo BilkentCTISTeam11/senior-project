@@ -36,12 +36,15 @@ export interface SeatingRecord {
   gate?: GateVerdict & { margin: number; bestScore: number };
 }
 
+/** A layout to judge; `extra` are items of that layout that are not part of the plan's scene (FULL_ROOM: new items the solver placed elsewhere), judged as fixed obstacles. */
+export interface GateLayout { label: string; items: PlacedItem[]; extra?: PlacedItem[] }
+
 export interface SeatingPlan {
   record: SeatingRecord;
   /** The best candidate's items (seating, table, rug, TV unit and TV), poses to commit as fixed. */
   committed?: PlacedItem[];
   /** ALREADY_GOOD gate: score existing layouts (the input scene, today's solver result) with the generator's cost and hard gates. */
-  gate?: (layouts: { label: string; items: PlacedItem[] }[]) => GateVerdict;
+  gate?: (layouts: GateLayout[]) => GateVerdict;
 }
 
 /**
@@ -75,6 +78,8 @@ export interface SeatingPlanArgs {
   requested: SeatingIntent;
   /** False when something other than moved existing items is being placed (pins): the group logic stays out of it. */
   rearrangeOnly: boolean;
+  /** Existing MANUAL items may be moved (rearrange); false for FULL_ROOM, where only the virtual members move. Default true. */
+  allowMoveManual?: boolean;
   /** Skip the generator (arm B). */
   generator: boolean;
   /** Take only the best N candidates into the trace. */
@@ -93,7 +98,7 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
   if (!args.rearrangeOnly) return fallback('NOT_REARRANGE_ONLY');
   const input: LayoutInput = {
     room: args.room, scene: args.working, products: args.products, fixtures: args.fixtures, requests: args.requests,
-    relations: { zones: [], items: [] }, allowMoveManual: true, deviceTier: 'touch',
+    relations: { zones: [], items: [] }, allowMoveManual: args.allowMoveManual ?? true, deviceTier: 'touch',
   };
   let generation: ReturnType<typeof seatingArchetypesWithReasons>;
   try { generation = seatingArchetypesWithReasons(input, { intent: args.requested }); } catch { return fallback('GENERATOR_ERROR'); }
@@ -111,9 +116,10 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
   if (best.items.some((i) => !args.working.items.some((w) => w.id === i.id))) return fallback('UNKNOWN_MEMBER', detail);
   const gate: SeatingPlan['gate'] = (layouts) => {
     const evaluations: GateVerdict['evaluations'] = [];
-    for (const { label, items } of layouts) {
+    for (const { label, items, extra } of layouts) {
       try {
-        const ev = evaluateSeatingLayout(input, items, { intent: args.requested }, generation.candidates);
+        const judged = extra?.length ? { ...input, scene: { ...input.scene, items: [...input.scene.items, ...extra] } } : input;
+        const ev = evaluateSeatingLayout(judged, items, { intent: args.requested }, generation.candidates);
         if (ev) evaluations.push({ label, valid: ev.valid, score: round(ev.score), diff: round(ev.score - best.score), costs: roundAll(ev.costs) });
       } catch { /* an unscorable layout is simply not "already good" */ }
     }
@@ -132,3 +138,43 @@ export function withCommitted(scene: SceneDocument, committed: readonly PlacedIt
   const byId = new Map(committed.map((i) => [i.id, i]));
   return { ...scene, items: scene.items.map((item) => byId.get(item.id) ?? item) };
 }
+
+/**
+ * AI-29 step 2: FULL_ROOM (from-scratch design). The selected products are new, so the generator gets VIRTUAL PlacedItems for the
+ * floor seating, coffee table, rug, TV unit and TV (ids = request ids, origin AI, all at the room centre; the generator treats every
+ * request as movable). The TV stands on its unit (child with the unit's height) when the unit is selected as well.
+ * Only one table, one rug and one TV unit (with one TV) are taken; anything else stays with the ordinary solver.
+ */
+export interface VirtualInstance { requestId: string; productId: string; variantId: string | null; assetVersion: number; primaryAnchor: PlacedItem['anchor'] }
+
+const VIRTUAL_SEATS = new Set(['kanepe', 'moduler-kanepe', 'koltuk', 'berjer', 'puf', 'armut-koltuk']);
+const VIRTUAL_TV_UNIT = 'tv-unitesi', VIRTUAL_TV = 'televizyon';
+const byRequestId = (a: VirtualInstance, b: VirtualInstance) => (a.requestId < b.requestId ? -1 : a.requestId > b.requestId ? 1 : 0);
+
+export function virtualSeatingItems(room: RoomDocument, products: ReadonlyMap<string, ProductDims>, instances: readonly VirtualInstance[]): PlacedItem[] {
+  const xs = room.floorPolygon.map((p) => p[0]), zs = room.floorPolygon.map((p) => p[1]);
+  if (!xs.length) return [];
+  const centre = { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 };
+  const slug = (i: VirtualInstance) => products.get(i.productId)?.categorySlug ?? '';
+  const make = (i: VirtualInstance, extra: Partial<PlacedItem> = {}, y = 0): PlacedItem => ({
+    id: i.requestId, productId: i.productId, variantId: i.variantId, assetVersion: i.assetVersion, anchor: i.primaryAnchor,
+    origin: 'AI', position: { x: centre.x, y, z: centre.z }, rotationY: 0, ...extra,
+  });
+  const sorted = [...instances].sort(byRequestId);
+  const first = (category: string) => sorted.find((i) => slug(i) === category && i.primaryAnchor === 'FLOOR');
+  const seats = sorted.filter((i) => VIRTUAL_SEATS.has(slug(i)) && i.primaryAnchor === 'FLOOR');
+  const table = first('sehpa'), rug = first('hali'), unit = first(VIRTUAL_TV_UNIT);
+  const tvs = sorted.filter((i) => slug(i) === VIRTUAL_TV);
+  const items = [...seats, ...(table ? [table] : []), ...(rug ? [rug] : []), ...(unit ? [unit] : [])].map((i) => make(i));
+  if (unit) {
+    const tv = tvs.find((i) => i.primaryAnchor === 'SURFACE');
+    if (tv) items.push(make(tv, { parentItemId: unit.requestId }, products.get(unit.productId)?.height ?? 0));
+  } else {
+    const tv = tvs.find((i) => i.primaryAnchor === 'FLOOR' || i.primaryAnchor === 'WALL');
+    if (tv) items.push(make(tv));
+  }
+  return items;
+}
+
+/** The scene a FULL_ROOM plan works on: the existing scene plus the virtual members. */
+export const withVirtual = (scene: SceneDocument, virtual: readonly PlacedItem[]): SceneDocument => ({ ...scene, items: [...scene.items, ...virtual] });

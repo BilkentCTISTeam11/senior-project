@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { emptyScene } from '@keyif/scene-schema';
 import { relationsPrefix, relationsPrefixFor } from './stages/relations';
-import { planSeatingGroup, resolveIntent, seatingGeneratorEnabled, seatingGroupsEnabled } from './seating-group';
+import type { ProductDims } from '@keyif/scene-engine';
+import { RoomDocumentSchema } from '@keyif/scene-schema';
+import { planSeatingGroup, resolveIntent, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withVirtual, type VirtualInstance } from './seating-group';
 
 describe('AI-29 seating group flag and helpers', () => {
   it('is off by default and only on for 1/true/on', () => {
@@ -36,5 +38,70 @@ describe('AI-29 seating group flag and helpers', () => {
     const pins = planSeatingGroup({ ...base, rearrangeOnly: false, generator: true });
     expect(pins.record).toMatchObject({ outcome: 'FALLBACK', fallbackReason: 'NOT_REARRANGE_ONLY' });
     expect(pins.committed).toBeUndefined();
+  });
+});
+
+describe('AI-29 step 2: virtual members for FULL_ROOM', () => {
+  const dims = (categorySlug: string, width: number, depth: number, height: number, anchorType = 'FLOOR'): ProductDims => ({ productId: categorySlug, width, depth, height, categorySlug, anchorType, allowedAnchors: anchorType === 'SURFACE' ? ['SURFACE', 'FLOOR'] : [anchorType] } as ProductDims);
+  const products = new Map<string, ProductDims>([
+    ['sofa', dims('kanepe', 2.1, 0.95, 0.85)], ['chair', dims('berjer', 0.8, 0.85, 0.9)], ['table', dims('sehpa', 1, 0.6, 0.4)], ['rug', dims('hali', 2.4, 1.6, 0.02)],
+    ['unit', { ...dims('tv-unitesi', 1.4, 0.42, 0.31), carriesItems: true }], ['tv', dims('televizyon', 0.9, 0.3, 0.55, 'SURFACE')], ['lamp', dims('lambader', 0.4, 0.4, 1.6)],
+  ]);
+  const inst = (requestId: string, productId: string, primaryAnchor: VirtualInstance['primaryAnchor'] = 'FLOOR'): VirtualInstance => ({ requestId, productId, variantId: null, assetVersion: 1, primaryAnchor });
+  const room = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'TEMPLATE', originClass: 'C', floorPolygon: [[0, 0], [6, 0], [6, 5], [0, 5]], ceilingHeight: 2.6,
+    openings: [{ id: 'entry', type: 'DOOR', wallIndex: 0, offset: 0.2, width: 0.8, height: 2.05, sillHeight: 0, swing: 'INWARD_LEFT' }], capturedObjects: [], raisedAreas: [], ceilingAreas: [] });
+  const all = [inst('i-tv', 'tv', 'SURFACE'), inst('i-sofa', 'sofa'), inst('i-lamp', 'lamp'), inst('i-unit', 'unit'), inst('i-rug', 'rug'), inst('i-table', 'table'), inst('i-chair', 'chair')];
+
+  it('builds AI-origin items at the room centre for seating, table, rug, unit and TV only, with the TV hosted on its unit', () => {
+    const items = virtualSeatingItems(room, products, all);
+    expect(items.map((i) => i.id).sort()).toEqual(['i-chair', 'i-rug', 'i-sofa', 'i-table', 'i-tv', 'i-unit']);
+    for (const item of items) expect(item).toMatchObject({ origin: 'AI', rotationY: 0, position: expect.objectContaining({ x: 3, z: 2.5 }) });
+    const tv = items.find((i) => i.id === 'i-tv')!;
+    expect(tv).toMatchObject({ parentItemId: 'i-unit', anchor: 'SURFACE', position: expect.objectContaining({ y: 0.31 }) });
+    expect(items.find((i) => i.id === 'i-sofa')).toMatchObject({ productId: 'sofa', variantId: null, assetVersion: 1, anchor: 'FLOOR' });
+  });
+
+  it('is deterministic in the input order and takes one table, rug and unit', () => {
+    const extra = [...all, inst('i-table2', 'table'), inst('i-rug2', 'rug'), inst('i-unit2', 'unit')];
+    const a = virtualSeatingItems(room, products, extra), b = virtualSeatingItems(room, products, [...extra].reverse());
+    expect(a).toEqual(b);
+    expect(a.map((i) => i.id)).not.toContain('i-table2');
+    expect(a.map((i) => i.id)).not.toContain('i-rug2');
+    expect(a.map((i) => i.id)).not.toContain('i-unit2');
+  });
+
+  it('leaves a wall-mounted TV with a unit, and a TV without a unit on a floor/wall anchor, as the generator expects', () => {
+    expect(virtualSeatingItems(room, products, [inst('s', 'sofa'), inst('u', 'unit'), inst('t', 'tv', 'WALL')]).map((i) => i.id)).toEqual(['s', 'u']);
+    const lone = virtualSeatingItems(room, products, [inst('s', 'sofa'), inst('t', 'tv', 'WALL')]);
+    expect(lone.find((i) => i.id === 't')).toMatchObject({ anchor: 'WALL' });
+    expect(lone.find((i) => i.id === 't')?.parentItemId).toBeUndefined();
+    expect(virtualSeatingItems(room, products, [inst('s', 'sofa'), inst('t', 'tv', 'SURFACE')]).map((i) => i.id)).toEqual(['s']);
+  });
+
+  it('returns nothing for a room without seating furniture', () => {
+    expect(virtualSeatingItems(room, products, [inst('l', 'lamp')])).toEqual([]);
+  });
+
+  it('lets the generator commit a group for the virtual members (FULL_ROOM wiring of planSeatingGroup)', () => {
+    const virtual = virtualSeatingItems(room, products, all.filter((i) => i.requestId !== 'i-lamp'));
+    const requests = virtual.map((v) => ({ itemId: v.id, productId: v.productId, variantId: v.variantId, assetVersion: v.assetVersion, anchor: v.anchor, priority: 5, essential: true }));
+    const working = withVirtual({ ...emptyScene('00000000-0000-4000-8000-000000000001') }, virtual);
+    const plan = planSeatingGroup({ room, working, products, fixtures: new Map(), requests, requested: 'auto', rearrangeOnly: true, allowMoveManual: false, generator: true });
+    expect(plan.record.intent).toBe('tv');
+    expect(plan.record.reasons, JSON.stringify(plan.record.rejected)).toEqual([]);
+    expect(plan.record.outcome).toBe('COMMITTED');
+    expect(plan.committed?.map((i) => i.id).sort()).toEqual(virtual.map((i) => i.id).sort());
+    expect(plan.committed!.every((i) => Math.abs(Math.sin(i.rotationY * 2)) < 1e-6 || i.id === 'i-tv')).toBe(true);
+    // The generator's result is the same on a second run (deterministic replay).
+    const again = planSeatingGroup({ room, working, products, fixtures: new Map(), requests, requested: 'auto', rearrangeOnly: true, allowMoveManual: false, generator: true });
+    expect(again.committed).toEqual(plan.committed);
+  });
+
+  it('falls back with NO_SEATING when no seating was selected', () => {
+    const virtual = virtualSeatingItems(room, products, [inst('t', 'table'), inst('u', 'unit')]);
+    const requests = virtual.map((v) => ({ itemId: v.id, productId: v.productId, variantId: v.variantId, assetVersion: v.assetVersion, anchor: v.anchor, priority: 5, essential: true }));
+    const plan = planSeatingGroup({ room, working: withVirtual(emptyScene('00000000-0000-4000-8000-000000000001'), virtual), products, fixtures: new Map(), requests, requested: 'auto', rearrangeOnly: true, generator: true });
+    expect(plan.record).toMatchObject({ outcome: 'FALLBACK', fallbackReason: 'NO_SEATING' });
+    expect(plan.committed).toBeUndefined();
   });
 });

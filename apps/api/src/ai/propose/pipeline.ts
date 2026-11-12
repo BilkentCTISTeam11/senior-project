@@ -31,7 +31,7 @@ import {
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
 import { promptText, safeNote, unmetOf } from './sanitize';
 import { retargetSeats } from './seat-retarget';
-import { ALREADY_GOOD_MARGIN, planSeatingGroup, seatingGeneratorEnabled, seatingGroupsEnabled, withCommitted, type SeatingIntent, type SeatingRecord } from './seating-group';
+import { ALREADY_GOOD_MARGIN, planSeatingGroup, resolveIntent, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingRecord } from './seating-group';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
@@ -1094,7 +1094,9 @@ export class ProposalPipeline {
     brief: Brief | null, preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[],
   ): Promise<SolvedArrangement> {
     const plain = () => this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced);
-    if (!seatingGroupsEnabled() || input.mode !== 'PLACE_ONLY' || !input.allowMoveManual) return plain();
+    if (!seatingGroupsEnabled()) return plain();
+    if (input.mode === 'FULL_ROOM') return this.arrangeFullRoom(runner, input, instances, fixed, catalog, brief, preSolveUnplaced);
+    if (input.mode !== 'PLACE_ONLY' || !input.allowMoveManual) return plain();
     const movedInstances = instances.filter((i) => i.moved);
     const plan = planSeatingGroup({
       room: input.room, working: input.working, products: catalog.dims, fixtures: catalog.fixtures,
@@ -1139,6 +1141,61 @@ export class ProposalPipeline {
       const reason = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED';
       preSolveUnplaced.push(...todayPre);
       return { ...today, seating: { ...plan.record, outcome: 'FALLBACK', fallbackReason: reason, reasons: [reason], tvWallKept: undefined, committedIds: undefined } };
+    }
+    preSolveUnplaced.push(...pre);
+    return { ...solved, committedIds: [...committedIds], seating: plan.record };
+  }
+
+  /**
+   * AI-29 step 2: the group logic for a from-scratch design (FULL_ROOM). Today's path runs first (its result is the fallback and the
+   * ALREADY_GOOD gate's only candidate). The seating, table, rug, TV unit and TV that today's solver placed become VIRTUAL members of
+   * the generator's scene; the best feasible group is committed as fixed poses and the ordinary solver places the rest. Any fallback
+   * (generator reason code, lossy or blocked rest-solve) returns today's result with the reason recorded. Only called with the flag on.
+   */
+  private async arrangeFullRoom(
+    runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
+    brief: Brief | null, preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[],
+  ): Promise<SolvedArrangement> {
+    const requested = input.seatingIntent ?? 'auto';
+    const todayPre: typeof preSolveUnplaced = [];
+    const today = await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, todayPre);
+    const fallback = (reason: string, extra: Partial<SeatingRecord> = {}): SolvedArrangement => {
+      preSolveUnplaced.push(...todayPre);
+      const intent = resolveIntent(requested, instances.map((i) => i.category));
+      return { ...today, seating: { flag: true, requested, intent, outcome: 'FALLBACK', reasons: [reason], fallbackReason: reason, ...extra } };
+    };
+    if (!seatingGeneratorEnabled()) { preSolveUnplaced.push(...todayPre); return { ...today, seating: { flag: true, requested, intent: resolveIntent(requested, instances.map((i) => i.category)), outcome: 'GENERATOR_OFF', reasons: [] } }; }
+    if (today.result.status !== 'COMPLETE' && today.result.status !== 'PARTIAL') return fallback(`TODAY_${today.result.status}`);
+    const todayPlaced = new Set(today.result.placed.map((i) => i.id));
+    const members = instances.filter((i) => todayPlaced.has(i.requestId));
+    const virtual = virtualSeatingItems(input.room, catalog.dims, members.map((i) => ({
+      requestId: i.requestId, productId: i.productId, variantId: i.variantId, assetVersion: i.assetVersion, primaryAnchor: i.primaryAnchor })));
+    const virtualIds = new Set(virtual.map((v) => v.id));
+    const plan = planSeatingGroup({
+      room: input.room, working: withVirtual(input.working, virtual), products: catalog.dims, fixtures: catalog.fixtures,
+      requests: members.filter((i) => virtualIds.has(i.requestId)).map((i) => ({ itemId: i.requestId, productId: i.productId, variantId: i.variantId, assetVersion: i.assetVersion, anchor: i.primaryAnchor, ...importanceOfInstance(i) })),
+      requested, rearrangeOnly: true, allowMoveManual: false, generator: true,
+    });
+    if (!plan.committed) { preSolveUnplaced.push(...todayPre); return { ...today, seating: plan.record }; }
+    const known = new Set([...input.working.items.map((i) => i.id), ...virtualIds]);
+    const verdict = plan.gate?.([{ label: 'solver', items: today.result.scene.items, extra: today.result.scene.items.filter((i) => !known.has(i.id)) }]);
+    if (verdict?.good) {
+      preSolveUnplaced.push(...todayPre);
+      return { ...today, seating: { ...plan.record, outcome: 'ALREADY_GOOD', reasons: ['ALREADY_GOOD'], fallbackReason: 'ALREADY_GOOD',
+        gate: { ...verdict, margin: ALREADY_GOOD_MARGIN, bestScore: plan.record.candidates?.[0]?.score ?? 0 } } };
+    }
+    plan.record.gate = verdict ? { ...verdict, margin: ALREADY_GOOD_MARGIN, bestScore: plan.record.candidates?.[0]?.score ?? 0 } : undefined;
+    const committedIds = new Set(plan.committed.map((i) => i.id));
+    const baseScene: SceneDocument = { ...input.working, items: [...input.working.items, ...plan.committed] };
+    const committedRows = plan.committed.map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
+    const pre: typeof preSolveUnplaced = [];
+    const rest = instances.filter((i) => !committedIds.has(i.requestId));
+    const solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent: plan.record.intent });
+    const placedNow = new Set([...solved.result.placed.map((i) => i.id), ...committedIds]);
+    const lostItem = [...todayPlaced].some((id) => !placedNow.has(id));
+    if (solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' || lostItem) {
+      const reason = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED';
+      return fallback(reason, { ...plan.record, outcome: 'FALLBACK', reasons: [reason], fallbackReason: reason, tvWallKept: undefined, committedIds: undefined });
     }
     preSolveUnplaced.push(...pre);
     return { ...solved, committedIds: [...committedIds], seating: plan.record };
