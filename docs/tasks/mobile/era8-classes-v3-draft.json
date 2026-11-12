@@ -1,0 +1,22 @@
+{
+  "status": "draft, not applied; classes.json stays at 85 until the era8 spec is approved and data exists",
+  "append_after_index": 84,
+  "classes": [
+    "counter", "display_shelving", "display_case", "coffee_machine", "banquette", "mannequin",
+    "locker", "glass_partition", "pallet_racking", "roller_shutter", "high_bay_light",
+    "cardio_machine", "strength_machine", "treatment_chair", "treatment_bed"
+  ],
+  "prompts": [
+    "service counter", "retail display shelving", "glass display case", "coffee machine",
+    "fixed booth bench seating", "store mannequin", "locker", "glass office partition",
+    "warehouse pallet racking", "roller shutter door", "high bay light",
+    "treadmill or exercise bike", "gym strength machine", "dental or barber chair", "treatment bed"
+  ],
+  "split_parents": {
+    "display_shelving": ["shelf"], "pallet_racking": ["shelf"], "banquette": ["sofa"],
+    "locker": ["wardrobe", "cabinet"], "glass_partition": ["glass_door", "room_divider"],
+    "treatment_chair": ["armchair", "chair"], "treatment_bed": ["bed"],
+    "coffee_machine": ["small_appliance"], "high_bay_light": ["pendant_light", "ceiling_light"]
+  },
+  "note": "singleton_min_score and teacher_thresholds need per-class values after the first pre-label round; fusion_iou and long_side_px unchanged."
+}
