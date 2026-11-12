@@ -1116,7 +1116,9 @@ export class ProposalPipeline {
       { label: 'input', items: input.working.items },
       ...(today.result.status === 'COMPLETE' || today.result.status === 'PARTIAL' ? [{ label: 'solver', items: today.result.scene.items }] : []),
     ]);
-    if (verdict?.good) {
+    // AI-29 step 3a (dining): the gate kept the INPUT layout, so its group poses are committed as they are (the solver result is worse).
+    const keepInput = !!verdict?.good && verdict.label === 'input' && !!plan.inputGroup?.length;
+    if (verdict?.good && !keepInput) {
       preSolveUnplaced.push(...todayPre);
       return { ...today, seating: { ...plan.record, outcome: 'ALREADY_GOOD', reasons: ['ALREADY_GOOD'], fallbackReason: 'ALREADY_GOOD',
         gate: { ...verdict, margin: ALREADY_GOOD_MARGIN, bestScore: plan.record.candidates?.[0]?.score ?? 0 } } };
@@ -1125,7 +1127,7 @@ export class ProposalPipeline {
     plan.record.gate = gateRecord;
     // AI-29 r7: try the best candidate, then (rank order, same reason codes) up to MAX_SEATING_ATTEMPTS in total when its rest-solve fails.
     const attempts: { rank: number; reason?: string }[] = [];
-    const tries = [{ rank: 1, items: plan.committed }, ...(plan.alternatives ?? [])].slice(0, MAX_SEATING_ATTEMPTS);
+    const tries = keepInput ? [{ rank: 0, items: plan.inputGroup! }] : [{ rank: 1, items: plan.committed }, ...(plan.alternatives ?? [])].slice(0, MAX_SEATING_ATTEMPTS);
     for (const { rank, items } of tries) {
       const committedIds = new Set(items.map((i) => i.id));
       const baseScene = withCommitted(input.working, items);
@@ -1146,7 +1148,7 @@ export class ProposalPipeline {
       if (!lost) {
         attempts.push({ rank });
         preSolveUnplaced.push(...pre);
-        return { ...solved, committedIds: [...committedIds], seating: { ...plan.record, committedRank: rank, attempts } };
+        return { ...solved, committedIds: [...committedIds], seating: { ...plan.record, committedRank: rank, attempts, ...(keepInput ? { notes: [...(plan.record.notes ?? []), 'INPUT_KEPT'] } : {}) } };
       }
       attempts.push({ rank, reason: solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED' });
     }

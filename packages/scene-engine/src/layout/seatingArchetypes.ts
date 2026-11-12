@@ -733,7 +733,7 @@ const WINDOW_BLOCK_DEPTH_M = 0.5, WINDOW_BLOCK_MARGIN_M = 0.1, WINDOW_BLOCK_CELL
  * cover. Items lower than the sill (minus 10 cm) are fine. Zero when clear; up to 1 point while the covered share stays within 15%;
  * 3 points plus up to 3 more (share 15% -> 100%) beyond that. Soft: a room where every candidate blocks only ranks them.
  */
-function windowBlockCost(ctx: Ctx, items: PlacedItem[]): number {
+export function windowBlockCost(ctx: Pick<Ctx, 'input' | 'walls' | 'isSolid' | 'shapeOf'>, items: PlacedItem[]): number {
   let total = 0;
   for (const opening of ctx.input.room.openings.filter((o) => o.type === 'WINDOW')) {
     const wall = ctx.walls[opening.wallIndex];
@@ -841,7 +841,7 @@ export const SECOND_ZONE_UNUSED_M = 4.5;
 /** Two candidates count as the same layout when every item is within this distance and 15 deg (the family test uses 0.3 m). */
 const DISTINCT_M = 0.6;
 
-function pathWidth(ctx: Ctx, items: PlacedItem[], caches: Map<Vec2[], Int32Array>[]): number | undefined {
+export function pathWidth(ctx: Pick<Ctx, 'input' | 'stationary' | 'isSolid' | 'shapeOf' | 'widths' | 'grids'>, items: PlacedItem[], caches: Map<Vec2[], Int32Array>[]): number | undefined {
   const obstacles = [...ctx.stationary, ...items.filter(ctx.isSolid).map(ctx.shapeOf)];
   return ctx.widths.find((_, i) => {
     const grid = ctx.grids[i]!, mask = grid.freeMask(), cache = caches[i]!;

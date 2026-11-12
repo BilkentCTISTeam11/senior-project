@@ -61,4 +61,25 @@ describe('AI-29 step 2 FULL_ROOM seating groups', () => {
     expect(c.measurements.passed).toBe(true);
     expect(JSON.stringify(c.finalScene.items)).toBe(JSON.stringify(b.finalScene.items));
   });
+
+  it('step 3a dining: rearrange keeps a good input group (INPUT_KEPT, bunched solver result rejected), FULL_ROOM commits a symmetric group', async () => {
+    setArm('C');
+    const a = await runScene(scene('a-dining-office')), b = await runScene(scene('b-dining-office'));
+    type Rec = { outcome: string; group?: string; notes?: string[]; committedRank?: number; gate?: { evaluations: { label: string; score: number }[] } };
+    const sa = (a as { seating?: Rec }).seating!, sb = (b as { seating?: Rec }).seating!;
+    expect(sa).toMatchObject({ outcome: 'COMMITTED', group: 'dining', committedRank: 0 });
+    expect(sa.notes).toContain('INPUT_KEPT');
+    const input = new Map(a.inputScene.items.map((i) => [i.id, i]));
+    for (const id of ['item-1', 'item-2', 'item-3', 'item-4', 'item-5']) {
+      const f = a.finalScene.items.find((i) => i.id === id)!;
+      expect(f.position.x).toBeCloseTo(input.get(id)!.position.x, 6);
+      expect(f.position.z).toBeCloseTo(input.get(id)!.position.z, 6);
+    }
+    expect(a.measurements.passed).toBe(true);
+    expect(sb).toMatchObject({ outcome: 'COMMITTED', group: 'dining' });
+    expect(b.measurements.passed).toBe(true);
+    expect(b.finalScene.items).toHaveLength(6);
+    setArm('A');
+    expect((await runScene(scene('a-dining-office')) as { seating?: unknown }).seating).toBeUndefined();
+  });
 });

@@ -1,4 +1,4 @@
-import { evaluateSeatingLayout, seatingArchetypesWithReasons, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate } from '@keyif/scene-engine';
+import { diningArchetypesWithReasons, evaluateDiningLayout, evaluateSeatingLayout, seatingArchetypesWithReasons, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 
 /**
@@ -36,6 +36,10 @@ export interface SeatingRecord {
   gate?: GateVerdict & { margin: number; bestScore: number };
   /** AI-29 r7: candidate rank (1-based) whose group was committed, and the rest-solve outcome of every candidate tried (skipped ones carry the fallback reason). */
   committedRank?: number;
+  /** AI-29 step 3a: which generator ran ('seating' when absent). */
+  group?: 'seating' | 'dining';
+  /** Informational codes of the committed dining candidate (TABLE_AGAINST_WALL, PULLOUT_TIGHT, ...); never a fallback. */
+  notes?: string[];
   attempts?: { rank: number; reason?: string }[];
 }
 
@@ -53,6 +57,8 @@ export interface SeatingPlan {
   alternatives?: { rank: number; items: PlacedItem[] }[];
   /** ALREADY_GOOD gate: score existing layouts (the input scene, today's solver result) with the generator's cost and hard gates. */
   gate?: (layouts: GateLayout[]) => GateVerdict;
+  /** Dining only: the group members at their INPUT poses, committed when the gate keeps the input layout. */
+  inputGroup?: PlacedItem[];
 }
 
 /**
@@ -106,6 +112,12 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
   if (!args.generator) return { record: { ...base, outcome: 'GENERATOR_OFF', reasons: [] } };
   const fallback = (reason: string, extra: Partial<SeatingRecord> = {}): SeatingPlan => ({ record: { ...base, outcome: 'FALLBACK', reasons: [reason], fallbackReason: reason, ...extra } });
   if (!args.rearrangeOnly) return fallback('NOT_REARRANGE_ONLY');
+  // AI-29 step 3a: a dining table among the requested items routes to the dining generator (no bedroom or work archetype yet: no evidence).
+  const slugOf = (r: LayoutRequest) => args.products.get(r.productId)?.categorySlug ?? '';
+  if (args.requests.some((r) => slugOf(r) === 'yemek-masasi')) {
+    if (args.requests.some((r) => ['kanepe', 'moduler-kanepe', 'koltuk', 'berjer', 'puf', 'armut-koltuk'].includes(slugOf(r)))) return fallback('MIXED_GROUPS');
+    return planDiningGroup(args, base, fallback);
+  }
   const input: LayoutInput = {
     room: args.room, scene: args.working, products: args.products, fixtures: args.fixtures, requests: args.requests,
     relations: { zones: [], items: [] }, allowMoveManual: args.allowMoveManual ?? true, deviceTier: 'touch',
@@ -150,6 +162,51 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
   };
 }
 
+function planDiningGroup(args: SeatingPlanArgs, base: { flag: true; requested: SeatingIntent; intent: 'tv' | 'conversation' }, fallback: (reason: string, extra?: Partial<SeatingRecord>) => SeatingPlan): SeatingPlan {
+  const input: LayoutInput = {
+    room: args.room, scene: args.working, products: args.products, fixtures: args.fixtures, requests: args.requests,
+    relations: { zones: [], items: [] }, allowMoveManual: args.allowMoveManual ?? true, deviceTier: 'touch',
+  };
+  let generation: ReturnType<typeof diningArchetypesWithReasons>;
+  try { generation = diningArchetypesWithReasons(input); } catch { return fallback('GENERATOR_ERROR', { group: 'dining' }); }
+  const top = args.traceTop ?? 5;
+  const detail = {
+    group: 'dining' as const, proposals: generation.proposals, rejected: generation.rejected,
+    candidates: generation.candidates.slice(0, top).map((c, i): SeatingCandidateTrace => ({
+      rank: i + 1, archetype: c.archetype, wallIndex: c.wallIndex, score: round(c.score), walkwayWidthM: c.walkwayWidthM, moved: false,
+      costs: roundAll(c.costs), metrics: roundAll(c.metrics) })),
+  };
+  if (!generation.candidates.length) return fallback(generation.reasons[0] ?? 'NO_FEASIBLE_CANDIDATE', { reasons: generation.reasons, ...detail });
+  if (generation.reasons.length) return fallback(generation.reasons[0]!, { reasons: generation.reasons, ...detail });
+  const best = generation.candidates[0]!;
+  if (best.items.some((i) => !args.working.items.some((w) => w.id === i.id))) return fallback('UNKNOWN_MEMBER', detail);
+  // Owner rule (AI-29 step 3a): the input layout and today's solver result are both scored with the dining cost and hard gates. The
+  // keeper is the cheapest valid layout within the margin of the best candidate (ties: input, "keep what is ok"); a result is never
+  // worse than a valid input. With no keeper the best candidate is committed.
+  const gate: SeatingPlan['gate'] = (layouts) => {
+    const evaluations: GateVerdict['evaluations'] = [];
+    for (const { label, items, extra } of layouts) {
+      try {
+        const judged = extra?.length ? { ...input, scene: { ...input.scene, items: [...input.scene.items, ...extra] } } : input;
+        const ev = evaluateDiningLayout(judged, items, generation.candidates);
+        if (ev) evaluations.push({ label, valid: ev.valid, score: round(ev.score), diff: round(ev.score - best.score), costs: roundAll(ev.costs) });
+      } catch { /* an unscorable layout is simply not "already good" */ }
+    }
+    const bestBlocks = (best.costs.windowBlock ?? 0) >= WINDOW_BLOCK_SERIOUS;
+    const ok = evaluations.filter((e) => e.valid && e.diff <= ALREADY_GOOD_MARGIN && (bestBlocks || (e.costs.windowBlock ?? 0) < WINDOW_BLOCK_SERIOUS));
+    const keeper = ok.sort((x, y) => x.score - y.score || (x.label === 'input' ? -1 : y.label === 'input' ? 1 : 0))[0];
+    return { good: !!keeper, label: keeper?.label ?? null, evaluations };
+  };
+  const ids = new Set(best.items.map((i) => i.id));
+  const inputGroup = args.working.items.filter((i) => ids.has(i.id));
+  const alternatives = generation.candidates.slice(1, MAX_SEATING_ATTEMPTS).map((c, i) => ({ rank: i + 2, items: c.items }))
+    .filter((a) => a.items.every((i) => args.working.items.some((w) => w.id === i.id)));
+  return {
+    gate, inputGroup, committed: best.items, ...(alternatives.length ? { alternatives } : {}),
+    record: { ...base, outcome: 'COMMITTED', reasons: [], tvWallKept: true, committedIds: best.items.map((i) => i.id).sort(), notes: best.notes, ...detail },
+  };
+}
+
 /** The scene with the committed poses written over the moved items (everything else untouched). */
 export function withCommitted(scene: SceneDocument, committed: readonly PlacedItem[]): SceneDocument {
   const byId = new Map(committed.map((i) => [i.id, i]));
@@ -182,6 +239,10 @@ export function virtualSeatingItems(room: RoomDocument, products: ReadonlyMap<st
   const seats = sorted.filter((i) => VIRTUAL_SEATS.has(slug(i)) && i.primaryAnchor === 'FLOOR');
   const table = first('sehpa'), rug = first('hali'), unit = first(VIRTUAL_TV_UNIT);
   const tvs = sorted.filter((i) => slug(i) === VIRTUAL_TV);
+  // AI-29 step 3a: no living seating but a dining table with 2..8 chairs: the dining group (table, chairs, one rug) is virtual.
+  const dining = first('yemek-masasi');
+  const chairs = sorted.filter((i) => slug(i) === 'sandalye' && i.primaryAnchor === 'FLOOR');
+  if (!seats.length && dining && chairs.length) return [dining, ...chairs, ...(rug ? [rug] : [])].map((i) => make(i));
   const items = [...seats, ...(table ? [table] : []), ...(rug ? [rug] : []), ...(unit ? [unit] : [])].map((i) => make(i));
   if (unit) {
     const tv = tvs.find((i) => i.primaryAnchor === 'SURFACE');

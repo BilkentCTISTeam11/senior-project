@@ -52,3 +52,16 @@ export {
   type SeatingOptions,
   type SeatingReason,
 } from './seatingArchetypes';
+export {
+  DINING_CHAIR,
+  DINING_RUG,
+  DINING_TABLE,
+  MAX_DINING_CHAIRS,
+  MIN_DINING_CHAIRS,
+  diningArchetypesWithReasons,
+  evaluateDiningLayout,
+  type DiningCandidate,
+  type DiningGeneration,
+  type DiningLayoutEvaluation,
+  type DiningReason,
+} from './diningArchetypes';
