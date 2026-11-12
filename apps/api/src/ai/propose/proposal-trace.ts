@@ -1,7 +1,13 @@
 import type { SceneDocument } from '@keyif/scene-schema';
+import type { RelationsParse } from './stages/relations';
 import type { AiFeature, AiRequest, AiResult } from '../ai.types';
 
-export interface StageTrace { operationId: string; index: number; feature: AiFeature; json: unknown }
+export interface StageTrace {
+  operationId: string; index: number; feature: AiFeature; json: unknown;
+  diagnostics?: Pick<RelationsParse, 'trimmed' | 'dropped' | 'repaired'> & {
+    warnings: { code: 'SEATING_FACING_DROPPED_WITH_TV'; item: string }[];
+  };
+}
 export interface ProposalTrace {
   operationId: string;
   phase: 'start' | 'hard-check' | 'finish' | 'error' | 'seating';
@@ -52,7 +58,30 @@ export function tracedAi(
   if (!observer) return ai;
   let index = 0;
   return { generate: <T>(request: AiRequest<T>) => ai.generate({ ...request, parse: (json) => {
-    notifyTrace(observer, { operationId: request.operationId, index: ++index, feature: request.feature, json });
-    return request.parse(json);
+    const event: StageTrace = { operationId: request.operationId, index: ++index, feature: request.feature, json: structuredClone(json) };
+    try {
+      const parsed = request.parse(json);
+      if ((request.feature === 'relations' || request.feature === 'layout-repair') && parsed && typeof parsed === 'object' && 'trimmed' in parsed && 'dropped' in parsed) {
+        const result = parsed as unknown as RelationsParse;
+        const warnings: NonNullable<StageTrace['diagnostics']>['warnings'] = [];
+        // Read only the structural trusted rows already sent to A5. No extra model call or placement fallback.
+        try {
+          const block = request.messages[0]?.content[0];
+          const data = block?.type === 'text' ? JSON.parse(block.text) : {};
+          const rows = [...(data.items ?? []), ...(data.fixed ?? []), ...(data.part?.others ?? [])] as { alias?: string; category?: string }[];
+          const tv = rows.some(r => r.category === 'tv-unitesi');
+          if (tv) for (const trim of result.trimmed) {
+            if (trim.fields.includes('facing') && rows.some(r => r.alias === trim.item && ['kanepe', 'moduler-kanepe', 'koltuk', 'berjer'].includes(r.category ?? ''))
+              && !warnings.some(w => w.item === trim.item)) warnings.push({ code: 'SEATING_FACING_DROPPED_WITH_TV', item: trim.item });
+          }
+        } catch { /* missing metadata cannot affect placement or parsing */ }
+        event.diagnostics = { trimmed: result.trimmed, dropped: result.dropped, ...(result.repaired ? { repaired: result.repaired } : {}), warnings };
+      }
+      notifyTrace(observer, event);
+      return parsed;
+    } catch (error) {
+      notifyTrace(observer, event); // Failed attempts still retain their raw structural response.
+      throw error;
+    }
   } }) };
 }
