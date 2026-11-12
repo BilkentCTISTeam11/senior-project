@@ -12,7 +12,7 @@ import { fetchProductsBatch } from './editor.api';
 const context = { designId: z.string().uuid(), userId: z.string().min(1) };
 const intentSchema = z.discriminatedUnion('kind', [
   z.object({ ...context, kind: z.literal('place'), productIds: z.array(z.string().uuid()).min(1).max(6).refine((ids) => new Set(ids).size === ids.length) }),
-  z.object({ ...context, kind: z.literal('rearrange'), note: z.string().max(200).optional() }),
+  z.object({ ...context, kind: z.literal('rearrange'), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional() }),
   z.object({ ...context, kind: z.literal('replace'), itemId: z.string().min(1).max(128), productId: z.string().uuid() }),
 ]);
 type Intent = z.infer<typeof intentSchema>;
@@ -80,10 +80,13 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
       return;
     }
     if (intent.kind === 'rearrange' && !editor.scene?.items.length) { notice('assistant.design.nothingToArrange'); return; }
+    // A targeted move (items the user named in chat) moves only those items; the ids must still be in the scene the editor shows now.
+    const targets = intent.kind === 'rearrange' ? intent.moveItemIds : undefined;
+    if (targets && !targets.every((id) => editor.scene?.items.some((item) => item.id === id))) { notice('assistant.design.itemMissing'); return; }
     editor.openSheet('ai');
     const currentAi = useAiStore.getState();
     const previous = currentAi.form;
-    currentAi.setForm({ mode: 'PLACE_ONLY', pins: intent.kind === 'place' ? intent.productIds : [], moveConsent: intent.kind === 'rearrange',
+    currentAi.setForm({ mode: 'PLACE_ONLY', pins: intent.kind === 'place' ? intent.productIds : [], moveConsent: intent.kind === 'rearrange', moveItemIds: targets,
       brief: intent.kind === 'rearrange' ? intent.note?.trim() || t('assistant.design.rearrangeBrief') : t('assistant.design.brief'), min: null, max: null });
     if (!currentAi.submit()) {
       if (unresolved()) { currentAi.setForm(previous); block(intent); }

@@ -48,6 +48,14 @@ describe('buildProposeBody', () => {
     expect(build({ mode: 'PLACE_ONLY', pins }).pinnedProductIds).toHaveLength(12);
   });
 
+  it('AI-29 targeted move: moveItemIds only with PLACE_ONLY and consent, and only when non-empty', () => {
+    expect(build({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: ['a', 'b'] }).moveItemIds).toEqual(['a', 'b']);
+    expect('moveItemIds' in build({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: [] })).toBe(false);
+    expect('moveItemIds' in build({ mode: 'PLACE_ONLY', moveConsent: true })).toBe(false);
+    expect('moveItemIds' in build({ mode: 'PLACE_ONLY', moveConsent: false, moveItemIds: ['a'] })).toBe(false);
+    expect('moveItemIds' in build({ mode: 'FULL_ROOM', moveConsent: true, moveItemIds: ['a'] })).toBe(false);
+  });
+
   it('AI-14 F8: an empty price range sends no priceBand; a max alone sends min 0', () => {
     const none = build({ max: null, min: null });
     expect('priceBand' in none).toBe(false);

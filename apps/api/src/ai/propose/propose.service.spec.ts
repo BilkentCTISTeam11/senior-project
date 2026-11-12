@@ -202,6 +202,30 @@ describe('AiProposeService.propose', () => {
     expect(h.entitlements.aiProposalReceipt).not.toHaveBeenCalled();
   });
 
+  describe('AI-29 targeted move (moveItemIds)', () => {
+    const item = (id: string) => ({ id, productId: uuid(60), variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' });
+    const withItems = { ...scene, items: [item('chair-a'), item('chair-b')] } as never;
+    const move = (over: Partial<ProposeDto> = {}) => dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: withItems, ...over });
+    it('needs PLACE_ONLY with allowMoveManual, and every id must be an item of the scene, before any spend', async () => {
+      const h = make();
+      await expect(h.service.propose('u1', designId, dto({ mode: 'PLACE_ONLY', scene: withItems, pinnedProductIds: [uuid(9)], moveItemIds: ['chair-a'] }))).rejects.toMatchObject({ response: { details: { rule: 'MOVE_IDS_NEED_ALLOW_MOVE' } } });
+      await expect(h.service.propose('u1', designId, move({ moveItemIds: ['chair-a', 'ghost'] }))).rejects.toMatchObject({ response: { code: 'VALIDATION_FAILED', details: { rule: 'MOVE_ITEM_UNKNOWN' } } });
+      expect(h.leases.acquire).not.toHaveBeenCalled();
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+    });
+    it('passes the ids to the pipeline and hashes them; absent leaves the input untouched', async () => {
+      const h = make();
+      await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'] }));
+      expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'PLACE_ONLY', allowMoveManual: true, moveItemIds: ['chair-a'] }));
+      const hash = (moveItemIds?: string[]) => proposalInputHash({ designId, baseVersion: 3, scene: withItems, brief: normaliseBrief(dto().brief), priceBand: dto().priceBand!, mode: 'PLACE_ONLY', allowMoveManual: true, pinned: [], moveItemIds });
+      expect(h.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hash(['chair-a']) });
+      const whole = make();
+      await whole.service.propose('u1', designId, move());
+      expect((whole.pipeline.run.mock.calls as unknown[][])[0]![0]).not.toHaveProperty('moveItemIds');
+      expect(whole.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hash() });
+    });
+  });
+
   it('AI-14 F8: no price band is valid; the pipeline gets priceBand null and the hash records "no budget"', async () => {
     const h = make();
     const { priceBand: _band, ...noBand } = dto();

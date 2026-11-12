@@ -1,6 +1,6 @@
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
-import { floorArea, roomOpenings } from '@keyif/scene-engine';
-import { effectiveAnchor, RoomDocumentSchema } from '@keyif/scene-schema';
+import { floorArea, openingFrameFootprint, roomOpenings, wallsOf } from '@keyif/scene-engine';
+import { effectiveAnchor, RoomDocumentSchema, type RoomDocument } from '@keyif/scene-schema';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { ProductsService } from '../../catalog/products.service';
@@ -11,6 +11,7 @@ import { providerSchema } from '../provider-schema';
 import { budgetKeyOf, CATEGORY_SLUGS, DEFAULT_BUDGET_SHARE, layerOf, ROOM_TYPES } from '../propose/vocabulary';
 import type { BudgetSplit, Fit, Placement, ProductCard } from './chat.events';
 import { seatingGroupsEnabled } from '../propose/seating-group';
+import { MOVE_ITEM_IDS_MAX } from '../propose/targeted-move';
 import { untrustedData } from './tool-data';
 
 const id = z.string().uuid();
@@ -18,7 +19,11 @@ const designInput = z.object({ designId: id }).strict();
 const fitInput = designInput.extend({ productId: id });
 const rearrangeInput = designInput.extend({ note: z.string().trim().max(200).optional() });
 /** AI-29: with env AI_SEATING_GROUPS the tool also takes `intent`; without it the schema (and the model-facing definition) is unchanged. */
-const rearrangeSeatingInput = rearrangeInput.extend({ intent: z.enum(['auto', 'tv', 'conversation']).optional() });
+const rearrangeSeatingInput = rearrangeInput.extend({
+  intent: z.enum(['auto', 'tv', 'conversation']).optional(),
+  /** Targeted move: itemIds (from get_my_design) of the existing items the user named; only these move, everything else stays put. */
+  moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(MOVE_ITEM_IDS_MAX).refine((ids) => new Set(ids).size === ids.length).optional(),
+});
 const replaceInput = designInput.extend({ itemId: z.string().min(1).max(128), productId: id });
 const placementInput = designInput.extend({ productIds: z.array(id).min(1).max(6).refine((ids) => new Set(ids).size === ids.length) });
 const budgetInput = z.object({
@@ -51,7 +56,21 @@ const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
   OUTDOOR: ['bahce-mobilyasi', 'semsiye-tente', 'bitki'],
   RETAIL: ['dolap', 'yemek-masasi', 'sandalye', 'ray-spot'],
 };
+/** Targeted-move guidance, appended to the rearrange description only with AI_SEATING_GROUPS (the flag-off definition is unchanged). */
+const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveItemIds = the itemId values of ONLY those items, resolved from get_my_design (use each item\'s name, category, atM position, rotDeg and nearestDoorM to tell identical items apart, and ask one short question if it is ambiguous), and put the user\'s instruction in note (max 200 characters, name the reference item, for example "next to the other armchair"). Only the listed items move; every other item stays exactly where it is. Never use moveItemIds for tidy or fix-layout requests of the whole room, and never list items the user did not name.';
+const descriptionFor = (name: keyof typeof schemas) => (name === 'propose_rearrange' && seatingGroupsEnabled() ? descriptions[name] + TARGETED_MOVE_HINT : descriptions[name]);
 const text = (value: string, max = 160) => value.slice(0, max);
+const round = (n: number, digits = 1) => Math.round(n * 10 ** digits) / 10 ** digits;
+/** Door centres in room metres (outer-wall doors); used only to tell the model which item is "near the door". */
+function doorCentres(room: RoomDocument): { x: number; z: number }[] {
+  const walls = wallsOf([...room.floorPolygon]);
+  return (room.openings ?? []).flatMap((opening) => {
+    const wall = walls[opening.wallIndex];
+    if (opening.type !== 'DOOR' || !wall) return [];
+    const corners = openingFrameFootprint(wall, opening).corners;
+    return [{ x: corners.reduce((n, c) => n + c[0], 0) / corners.length, z: corners.reduce((n, c) => n + c[1], 0) / corners.length }];
+  });
+}
 function productCard(p: Awaited<ReturnType<ProductsService['detailForAiById']>>): ProductCard {
   return { id: p.id, slug: p.slug, name: text(p.name), price: p.price, currency: p.currency,
     vendor: text(p.vendor.companyName), category: text(p.category.name), dimsCm: { width: p.width * 100, depth: p.depth * 100, height: p.height * 100 },
@@ -63,7 +82,7 @@ export interface ChatDesignToolResult { content: string; is_error?: boolean; pla
 @Injectable()
 export class ChatDesignTools {
   readonly definitions: Tool[] = Object.entries(schemasFor()).map(([name, schema]) => ({
-    name, description: descriptions[name as keyof typeof schemas], strict: true,
+    name, description: descriptionFor(name as keyof typeof schemas), strict: true,
     input_schema: providerSchema(schema).schema as Tool['input_schema'],
   }));
   constructor(private readonly prisma: PrismaService, private readonly designs: DesignsService, private readonly products: ProductsService) {}
@@ -124,9 +143,11 @@ export class ChatDesignTools {
       const { design, room } = await this.assertOwner(userId, designId);
       if (name === 'propose_rearrange') {
         if (!design.scene.items.length) return { content: untrustedData({ error: 'NOTHING_TO_ARRANGE' }), is_error: true };
-        const { note, intent } = rearrangeSeatingInput.parse(parsed.data);
+        const { note, intent, moveItemIds } = rearrangeSeatingInput.parse(parsed.data);
         const seatingIntent = seatingGroupsEnabled() ? intent : undefined;
-        const placement: Placement = { designId, kind: 'rearrange', products: [], ...(note ? { note } : {}), ...(seatingIntent ? { seatingIntent } : {}) };
+        // A named item must be an item of this design (the model resolved it from get_my_design); never silently dropped.
+        if (moveItemIds && !moveItemIds.every((itemId) => design.scene.items.some((candidate) => candidate.id === itemId))) return { content: untrustedData({ error: 'ITEM_NOT_FOUND' }), is_error: true };
+        const placement: Placement = { designId, kind: 'rearrange', products: [], ...(note ? { note } : {}), ...(seatingIntent ? { seatingIntent } : {}), ...(moveItemIds ? { moveItemIds } : {}) };
         return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
       }
       if (name === 'propose_replace') {
@@ -152,13 +173,20 @@ export class ChatDesignTools {
       const catalogue = await this.designs.catalogFor(design.scene);
       if (name === 'get_my_design') {
         const bound = roomBounds(room);
+        // Targeted move (flag on): where each item stands (room metres, rotation in degrees, parent for items resting on another) and how
+        // far it is from the nearest door, so the model can tell "the armchair near the door" from "the other armchair".
+        const layout = seatingGroupsEnabled();
+        const doors = layout ? doorCentres(room) : [];
         const items = design.scene.items.slice(0, 40).map((item) => {
           const dims = catalogue.dims.get(item.productId);
+          const where = layout ? { atM: { x: round(item.position.x), z: round(item.position.z) }, rotDeg: Math.round((item.rotationY * 180) / Math.PI), ...(item.parentItemId ? { parentItemId: item.parentItemId } : {}),
+            ...(doors.length ? { nearestDoorM: round(Math.min(...doors.map((door) => Math.hypot(door.x - item.position.x, door.z - item.position.z)))) } : {}) } : {};
           return { itemId: item.id, productId: item.productId, name: text(catalogue.priced.get(item.productId)?.name ?? 'Unavailable product'), category: text(dims?.categorySlug ?? 'unknown'),
-            dimsCm: dims ? { width: dims.width * 100, depth: dims.depth * 100, height: dims.height * 100 } : null };
+            dimsCm: dims ? { width: dims.width * 100, depth: dims.depth * 100, height: dims.height * 100 } : null, ...where };
         });
         return { content: untrustedData({ designId, name: text(design.name), widthM: bound?.width ?? 0, depthM: bound?.depth ?? 0, ceilingM: room.ceilingHeight,
-          openingsCount: roomOpenings(room).length, items, itemCount: design.itemCount, totalTry: design.cost.total }) };
+          openingsCount: roomOpenings(room).length, ...(doors.length ? { doorsM: doors.map((door) => ({ x: round(door.x), z: round(door.z) })) } : {}),
+          items, itemCount: design.itemCount, totalTry: design.cost.total }) };
       }
       const { productId } = fitInput.parse(parsed.data);
       const product = await this.products.detailForAiById(productId);

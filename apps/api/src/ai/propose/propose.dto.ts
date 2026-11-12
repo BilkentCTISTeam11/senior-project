@@ -1,11 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayUnique, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, Min, ValidateNested,
+  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, Min, ValidateNested,
 } from 'class-validator';
 import { PROPOSE_MODES, type ProposeMode } from './propose.types';
 import { NOTE_LOCALES, type NoteLocale } from './stages/notes';
 import { SEATING_INTENTS, type SeatingIntent } from './seating-group';
+import { MOVE_ITEM_IDS_MAX } from './targeted-move';
 
 export class PriceBandDto {
   @ApiProperty({ description: 'TRY, advisory lower bound' }) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) min!: number;
@@ -40,6 +41,8 @@ export class ProposeDto {
   @IsOptional() @IsBoolean() existingSuggestions?: boolean;
   @ApiPropertyOptional({ enum: SEATING_INTENTS, description: 'AI-29: seating intent of a rearrange (auto = tv when a TV unit exists, else conversation). Read only with env AI_SEATING_GROUPS.' })
   @IsOptional() @IsIn(SEATING_INTENTS) seatingIntent?: SeatingIntent;
+  @ApiPropertyOptional({ type: [String], description: 'AI-29: targeted rearrange. Ids of the design\'s own items the user named; only these (and items resting on them) may move, every other item stays fixed. Needs mode PLACE_ONLY and allowMoveManual.' })
+  @IsOptional() @ArrayMinSize(1) @ArrayMaxSize(MOVE_ITEM_IDS_MAX) @ArrayUnique() @IsString({ each: true }) @Length(1, 128, { each: true }) moveItemIds?: string[];
 }
 
 export class AppliedDto {

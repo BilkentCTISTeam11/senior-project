@@ -45,3 +45,14 @@ describe('AI-20a existingSuggestions in the input hash', () => {
     expect(proposalInputHash({ ...base, existingSuggestions: false })).not.toBe(h);
   });
 });
+
+describe('AI-29 moveItemIds in the input hash', () => {
+  it('absent or empty hashes exactly as before; a targeted move is its own request, independent of id order', () => {
+    const h = proposalInputHash({ ...base, mode: 'PLACE_ONLY', allowMoveManual: true });
+    expect(proposalInputHash({ ...base, mode: 'PLACE_ONLY', allowMoveManual: true, moveItemIds: [] })).toBe(h);
+    const one = proposalInputHash({ ...base, mode: 'PLACE_ONLY', allowMoveManual: true, moveItemIds: ['a'] });
+    expect(one).not.toBe(h);
+    expect(proposalInputHash({ ...base, mode: 'PLACE_ONLY', allowMoveManual: true, moveItemIds: ['b', 'a'] })).toBe(proposalInputHash({ ...base, mode: 'PLACE_ONLY', allowMoveManual: true, moveItemIds: ['a', 'b'] }));
+    expect(proposalInputHash({ ...base, mode: 'PLACE_ONLY', allowMoveManual: true, moveItemIds: ['b'] })).not.toBe(one);
+  });
+});

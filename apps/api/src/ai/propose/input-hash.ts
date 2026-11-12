@@ -30,6 +30,8 @@ export interface ProposalHashInput {
   existingSuggestions?: boolean;
   /** AI-29: a non-default seating intent (flag on, rearrange); absent or auto hashes exactly as before. */
   seatingIntent?: 'auto' | 'tv' | 'conversation';
+  /** AI-29: a targeted rearrange (the items that may move); absent hashes exactly as before. */
+  moveItemIds?: readonly string[];
 }
 
 /**
@@ -50,6 +52,7 @@ export function proposalInputHash(input: ProposalHashInput): string {
     ...(input.locale && input.locale !== 'tr' ? { locale: input.locale } : {}),
     ...(input.existingSuggestions === false ? { existingSuggestions: false } : {}),
     ...(input.seatingIntent && input.seatingIntent !== 'auto' ? { seatingIntent: input.seatingIntent } : {}),
+    ...(input.moveItemIds?.length ? { moveItemIds: [...input.moveItemIds].sort() } : {}),
   };
   return createHash('sha256').update(canonicalJson(body)).digest('hex');
 }

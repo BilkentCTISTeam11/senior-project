@@ -8590,6 +8590,13 @@
             ],
             "type": "string"
           },
+          "moveItemIds": {
+            "description": "AI-29: targeted rearrange. Ids of the design's own items the user named; only these (and items resting on them) may move, every other item stays fixed. Needs mode PLACE_ONLY and allowMoveManual.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "pinnedProductIds": {
             "description": "Products the user chose (OBJECT, non-opening, non-bundle).",
             "items": {

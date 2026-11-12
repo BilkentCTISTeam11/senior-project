@@ -122,6 +122,28 @@ it('rearranges existing items with no pins and maps consent to allowMoveManual',
   const body = buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 });
   expect(body.allowMoveManual).toBe(true); expect(body.pinnedProductIds).toBeUndefined();
 });
+it('targeted move: the named items go to the form and the request body, nothing else is unlocked', async () => {
+  withItem();
+  await mount(intent('rearrange', { note: 'next to the other armchair', moveItemIds: [itemId] }));
+  expect(submit).toHaveBeenCalledOnce();
+  const form = useAiStore.getState().form;
+  expect(form).toMatchObject({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: [itemId], brief: 'next to the other armchair' });
+  const body = buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 });
+  expect(body.allowMoveManual).toBe(true); expect(body.moveItemIds).toEqual([itemId]);
+});
+it('targeted move: an item that is no longer in the scene starts nothing', async () => {
+  withItem();
+  await mount(intent('rearrange', { moveItemIds: ['gone'] }));
+  expect(submit).not.toHaveBeenCalled(); expect(useEditorStore.getState().placementNotice).toBe('assistant.design.itemMissing');
+});
+it('a plain rearrange after a targeted one clears the targets (the whole room moves as before)', async () => {
+  withItem();
+  useAiStore.setState({ form: { ...useAiStore.getState().form, mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: [itemId] } });
+  await mount(intent('rearrange', { note: 'tidy' }));
+  const form = useAiStore.getState().form;
+  expect(form.moveItemIds).toBeUndefined();
+  expect('moveItemIds' in buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 })).toBe(false);
+});
 it('does not rearrange an empty scene', async () => {
   await mount(intent('rearrange'));
   expect(submit).not.toHaveBeenCalled(); expect(useEditorStore.getState().placementNotice).toBe('assistant.design.nothingToArrange');

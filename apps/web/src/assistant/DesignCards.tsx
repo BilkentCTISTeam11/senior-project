@@ -25,7 +25,7 @@ const product = z.object({
 });
 const placementSchema = z.union([
   z.object({ designId: uuid, kind: z.literal('place').optional(), products: z.array(product).min(1).max(6) }),
-  z.object({ designId: uuid, kind: z.literal('rearrange'), products: z.tuple([]), note: z.string().max(200).optional() }),
+  z.object({ designId: uuid, kind: z.literal('rearrange'), products: z.tuple([]), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional() }),
   z.object({ designId: uuid, kind: z.literal('replace'), itemId: z.string().min(1).max(128), product, itemName: z.string().max(160).optional() }),
 ]);
 const fitSchema = z.object({
@@ -129,7 +129,7 @@ function PlacementCard({ placement, userId, onConfirm, navigate }: {
       <button className={`${ctaPrimary} w-full sm:w-auto`} onClick={() => {
         const intent: ChatPlacementIntent = { designId: placement.designId, userId, ...(placement.kind === 'replace'
           ? { kind: 'replace', itemId: placement.itemId, productId: placement.product.id }
-          : placement.kind === 'rearrange' ? { kind: 'rearrange', ...(placement.note ? { note: placement.note } : {}) }
+          : placement.kind === 'rearrange' ? { kind: 'rearrange', ...(placement.note ? { note: placement.note } : {}), ...(placement.moveItemIds?.length ? { moveItemIds: placement.moveItemIds } : {}) }
           : { kind: 'place', productIds: placement.products.map((item) => item.id) }) };
         const editor = useEditorStore.getState();
         if (location.pathname === `/editor/${placement.designId}` && editor.designId === placement.designId && editor.scene && !editor.readOnly) {

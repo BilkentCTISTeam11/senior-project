@@ -25,6 +25,7 @@ import { composeFinishes } from './compose';
 import { densityCapFor, densityDrops } from './density';
 import { rankOpeningProducts } from './opening-resize';
 import { pinnedPick, type PinnedProduct } from './pinned';
+import { targetedBriefNote, targetedMoveIds } from './targeted-move';
 import { AiProposalFailedException } from './propose.errors';
 import {
   MAX_OPENING_RESIZES, type OpeningResize, type ProposalCore, type ProposeMode, type RationaleReason, type SlotTarget, type UnplacedCause, type UnplacedCode,
@@ -172,6 +173,8 @@ export interface PipelineInput {
   existingSuggestions?: boolean;
   /** AI-29: seating intent of a rearrange; only read with env `AI_SEATING_GROUPS` (absent = auto). */
   seatingIntent?: SeatingIntent;
+  /** AI-29 targeted move: with PLACE_ONLY + allowMoveManual only these items (and the ones resting on them) may move; all others are fixed. */
+  moveItemIds?: readonly string[];
 }
 
 const CANDIDATE_LIMIT = 8;
@@ -452,7 +455,8 @@ export class ProposalPipeline {
    * not returned either.
    */
   async run(input: PipelineInput): Promise<ProposalCore> {
-    const fixedIds = input.mode === 'PLACE_ONLY' && input.allowMoveManual ? [] : input.working.items.map((i) => i.id);
+    const targeted = input.mode === 'PLACE_ONLY' && input.allowMoveManual ? targetedMoveIds(input.working.items, input.moveItemIds) : null;
+    const fixedIds = input.mode === 'PLACE_ONLY' && input.allowMoveManual ? input.working.items.filter((i) => !targeted?.has(i.id)).map((i) => i.id) : input.working.items.map((i) => i.id);
     notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'start', mode: input.mode,
       permissions: { allowMoveManual: input.allowMoveManual, pins: input.pinned.map((p) => p.id), fixedIds, lockedIds: fixedIds }, initialScene: input.working });
     const stagePorts = this.ports.observe?.stage ? { ...this.ports, ai: tracedAi(this.ports.ai, this.ports.observe.stage) } : this.ports;
@@ -482,7 +486,8 @@ export class ProposalPipeline {
     const { room, working, mode } = input;
     const pinnedPicks = input.pinned.map((p, i) => pinnedPick(p, i));
     const pinnedTotal = proposalTotal(input.roomId, room, pinnedPicks).total;
-    const moved = mode === 'PLACE_ONLY' && input.allowMoveManual ? working.items : [];
+    const targeted = mode === 'PLACE_ONLY' && input.allowMoveManual ? targetedMoveIds(working.items, input.moveItemIds) : null;
+    const moved = mode === 'PLACE_ONLY' && input.allowMoveManual ? (targeted ? working.items.filter((i) => targeted.has(i.id)) : working.items) : [];
     const movedIds = new Set(moved.map((i) => i.id));
 
     const baseCatalog = await this.ports.catalog.catalogForProductIds(working.items.map((i) => i.productId));
@@ -1175,6 +1180,11 @@ export class ProposalPipeline {
       if (instances.length === 0 && screened.removed > 0) return this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true });
     }
     const plain = () => this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced);
+    // AI-29 targeted move: the user named the items to move. The generator would re-plan the whole group (and move items the user did
+    // not name), so it never runs; the named items are solved against the fixed rest (their own old poses are no obstacle).
+    if (input.mode === 'PLACE_ONLY' && input.allowMoveManual && targetedMoveIds(input.working.items, input.moveItemIds)) {
+      return this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true });
+    }
     if (!seatingGroupsEnabled()) return plain();
     if (input.mode === 'FULL_ROOM') return this.arrangeFullRoom(runner, input, instances, fixed, catalog, brief, preSolveUnplaced);
     if (input.mode !== 'PLACE_ONLY' || !input.allowMoveManual) return plain();
@@ -1443,7 +1453,9 @@ export class ProposalPipeline {
     };
     const messageBase = () => ({
       style: brief?.style ?? [], room: roomSummary(room, { plan: true, opposite: true }), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
-      fixed: fixed.map((f) => existingItemRow(f, catalog.dims)), brief: input.brief,
+      fixed: fixed.map((f) => existingItemRow(f, catalog.dims)),
+      brief: input.mode === 'PLACE_ONLY' && input.allowMoveManual && targetedMoveIds(input.working.items, input.moveItemIds)
+        ? targetedBriefNote(input.brief, instances.filter((i) => i.moved).map((i) => i.alias)) : input.brief,
     });
     // AI-17b: above the chunk threshold A5 runs as parallel chunks (each <= 20 items, pairs kept together); otherwise unchanged.
     const chunkPlan = a5Instances.length > (this.options.relationsChunkMaxItems ?? CHUNK_MAX_ITEMS)

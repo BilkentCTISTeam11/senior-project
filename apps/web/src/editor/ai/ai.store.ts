@@ -550,7 +550,7 @@ export const useAiStore = create<AiState>()((set, get) => {
           form: {
             ...s.form,
             // Consent and the internal pins are per request and per mode.
-            ...(modeChanged ? { moveConsent: false, pins: [] } : {}),
+            ...(modeChanged ? { moveConsent: false, pins: [], moveItemIds: undefined } : {}),
             ...patch,
           },
         };
@@ -798,7 +798,7 @@ export const useAiStore = create<AiState>()((set, get) => {
         phase: 'idle',
         applied: null,
         proposal: null,
-        form: { ...s.form, mode: 'PLACE_ONLY', moveConsent: false, pins: unique.slice(0, PIN_MAX) },
+        form: { ...s.form, mode: 'PLACE_ONLY', moveConsent: false, moveItemIds: undefined, pins: unique.slice(0, PIN_MAX) },
       }));
     },
 

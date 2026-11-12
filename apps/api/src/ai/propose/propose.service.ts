@@ -61,6 +61,10 @@ export class AiProposeService {
     if (allowMoveManual && dto.mode !== 'PLACE_ONLY') {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'allowMoveManual is only valid with PLACE_ONLY.', details: { rule: 'ALLOW_MOVE_ONLY_PLACE_ONLY' } });
     }
+    const moveItemIds = dto.moveItemIds?.length ? [...dto.moveItemIds] : undefined;
+    if (moveItemIds && !allowMoveManual) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'moveItemIds needs PLACE_ONLY with allowMoveManual.', details: { rule: 'MOVE_IDS_NEED_ALLOW_MOVE' } });
+    }
     // AI-14 F8 (D1): no band is valid (no budget); a band that is sent must be a real one.
     const priceBand = dto.priceBand ? { min: dto.priceBand.min, max: dto.priceBand.max } : null;
     if (priceBand && (priceBand.min > priceBand.max || priceBand.max <= 0)) {
@@ -82,6 +86,7 @@ export class AiProposeService {
       existingSuggestions: dto.mode === 'PLACE_ONLY' ? undefined : dto.existingSuggestions,
       // AI-29: hashed only where it can change the answer (flag on, a rearrange).
       seatingIntent: seatingGroupsEnabled() && dto.mode === 'PLACE_ONLY' ? dto.seatingIntent : undefined,
+      moveItemIds,
     });
     const identity = { requestKey: dto.requestKey, inputHash };
 
@@ -95,6 +100,12 @@ export class AiProposeService {
     const stored = SceneDocumentSchema.parse(design.scene);
     const working = sent ?? stored;
     const room = await this.designs.roomDocument(design.roomId);
+    // AI-29 targeted move: an id that is not an item of the scene being rearranged is a client error, never silently dropped.
+    if (moveItemIds) {
+      const known = new Set(working.items.map((i) => i.id));
+      const unknown = moveItemIds.filter((id) => !known.has(id));
+      if (unknown.length) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'moveItemIds names an item that is not in the design.', details: { rule: 'MOVE_ITEM_UNKNOWN' } });
+    }
 
     await this.entitlements.assertUser(userId, 'ai.propose');
     // Rearranging existing items adds no placements; a full design can still be rearranged.
@@ -109,7 +120,7 @@ export class AiProposeService {
     if (dto.mode === 'PLACE_ONLY' && pinnedIds.length === 0 && !(allowMoveManual && working.items.length > 0)) {
       throw new BadRequestException({ code: 'NOTHING_TO_PLACE', message: 'Pin a product or allow moving your own items.' });
     }
-    const moved = dto.mode === 'PLACE_ONLY' && allowMoveManual ? working.items.length : 0;
+    const moved = dto.mode === 'PLACE_ONLY' && allowMoveManual ? (moveItemIds ? moveItemIds.length : working.items.length) : 0;
     // PLACE_ONLY adds exactly the pinned products; the other modes may add as many as the plan and the AI ceiling allow (AI-17: an
     // unlimited plan counts the ceiling too, not only the pinned products).
     const newItems = dto.mode === 'PLACE_ONLY' ? pinnedIds.length : maxNewItems;
@@ -159,6 +170,7 @@ export class AiProposeService {
         room, working, stored, maxNewItems, styles: await this.styles.styles(), locale, catalogueCategories: await this.styles.categories(),
         existingSuggestions: dto.existingSuggestions !== false,
         ...(seatingGroupsEnabled() && dto.seatingIntent ? { seatingIntent: dto.seatingIntent } : {}),
+        ...(moveItemIds ? { moveItemIds } : {}),
         finalChecks: async (scene) => {
           await this.designs.assertProductRules(room, scene, stored);
           await this.entitlements.assertUser(userId, 'design.place', scene.items.length);

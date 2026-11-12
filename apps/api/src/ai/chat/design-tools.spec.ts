@@ -120,6 +120,60 @@ describe('owner-scoped chat design tools', () => {
       if (before === undefined) delete process.env.AI_SEATING_GROUPS; else process.env.AI_SEATING_GROUPS = before;
     }
   });
+  it('AI-29 targeted move: moveItemIds exists only with AI_SEATING_GROUPS, must name items of the design and reaches the card', async () => {
+    const before = process.env.AI_SEATING_GROUPS;
+    const chair = (id: string, x: number, z: number) => ({ id, productId, variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY: Math.PI / 2, anchor: 'FLOOR' as const, origin: 'MANUAL' as const });
+    try {
+      delete process.env.AI_SEATING_GROUPS;
+      const off = setup();
+      off.detail.scene.items.push(chair('chair-a', 1, 1));
+      expect(JSON.stringify(off.tools.definitions.find((d) => d.name === 'propose_rearrange')!.input_schema)).not.toContain('moveItemIds');
+      expect(off.tools.definitions.find((d) => d.name === 'propose_rearrange')!.description).not.toContain('TARGETED MOVE');
+      expect((await off.tools.execute('propose_rearrange', { designId, moveItemIds: ['chair-a'] }, 'owner')).is_error).toBe(true);
+      const offGet = decode((await off.tools.execute('get_my_design', { designId }, 'owner')).content) as { items: Record<string, unknown>[] };
+      expect(offGet.items[0]).not.toHaveProperty('atM');
+
+      process.env.AI_SEATING_GROUPS = '1';
+      const on = setup();
+      on.detail.scene.items.push(chair('chair-a', 1, 1), chair('chair-b', 3, 2));
+      const definition = on.tools.definitions.find((d) => d.name === 'propose_rearrange')!;
+      expect(JSON.stringify(definition.input_schema)).toContain('moveItemIds');
+      expect(definition.description).toContain('TARGETED MOVE');
+      expect(definition.description).toContain('get_my_design');
+      const note = 'next to the other armchair';
+      const ok = await on.tools.execute('propose_rearrange', { designId, note, moveItemIds: ['chair-a'] }, 'owner');
+      expect(ok.placement).toEqual({ kind: 'rearrange', designId, products: [], note, moveItemIds: ['chair-a'] });
+      expect(decode(ok.content)).toEqual({ kind: 'placement', pending: true, placement: ok.placement });
+      // absent parameter: the card is exactly the whole-room rearrange as before
+      expect((await on.tools.execute('propose_rearrange', { designId, note }, 'owner')).placement).toEqual({ kind: 'rearrange', designId, products: [], note });
+      const unknown = await on.tools.execute('propose_rearrange', { designId, moveItemIds: ['ghost'] }, 'owner');
+      expect(unknown.is_error).toBe(true); expect(decode(unknown.content)).toEqual({ error: 'ITEM_NOT_FOUND' });
+      for (const bad of [[], ['chair-a', 'chair-a'], Array.from({ length: 9 }, (_, n) => `i${n}`), [''], 'chair-a']) {
+        expect((await on.tools.execute('propose_rearrange', { designId, moveItemIds: bad }, 'owner')).is_error).toBe(true);
+      }
+    } finally {
+      if (before === undefined) delete process.env.AI_SEATING_GROUPS; else process.env.AI_SEATING_GROUPS = before;
+    }
+  });
+  it('AI-29 targeted move: get_my_design lists positions and the distance to the nearest door (flag on) so identical items can be told apart', async () => {
+    const before = process.env.AI_SEATING_GROUPS;
+    try {
+      process.env.AI_SEATING_GROUPS = '1';
+      const { tools, detail, prisma } = setup();
+      prisma.room.findFirst.mockResolvedValue({ id: roomId, name: 'Room', document: RoomDocumentSchema.parse({ ...room(), openings: [{ id: 'd1', wallIndex: 0, type: 'DOOR', width: 1, height: 2.1, sillHeight: 0, offset: 0.4, swing: 'INWARD_LEFT' }] }) });
+      const at = (id: string, x: number, z: number, parentItemId?: string) => ({ id, productId, variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY: Math.PI, anchor: 'FLOOR' as const, origin: 'MANUAL' as const, ...(parentItemId ? { parentItemId } : {}) });
+      detail.scene.items.push(at('near', 0.9, 0.6), at('far', 3.5, 2.5), at('child', 3.5, 2.5, 'far'));
+      const out = decode((await tools.execute('get_my_design', { designId }, 'owner')).content) as { doorsM: { x: number; z: number }[]; items: { itemId: string; atM: { x: number; z: number }; rotDeg: number; nearestDoorM: number; parentItemId?: string }[] };
+      expect(out.doorsM).toHaveLength(1);
+      const byId = new Map(out.items.map((i) => [i.itemId, i]));
+      expect(byId.get('near')!.nearestDoorM).toBeLessThan(1);
+      expect(byId.get('far')!.nearestDoorM).toBeGreaterThan(3);
+      expect(byId.get('near')).toMatchObject({ atM: { x: 0.9, z: 0.6 }, rotDeg: 180 });
+      expect(byId.get('child')!.parentItemId).toBe('far');
+    } finally {
+      if (before === undefined) delete process.env.AI_SEATING_GROUPS; else process.env.AI_SEATING_GROUPS = before;
+    }
+  });
   it('refuses rearrangement of an empty design', async () => {
     const { tools, designs } = setup();
     const result = await tools.execute('propose_rearrange', { designId }, 'owner');
