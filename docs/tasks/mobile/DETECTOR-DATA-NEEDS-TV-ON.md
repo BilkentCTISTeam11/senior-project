@@ -63,3 +63,7 @@ Rules:
 5. **Pseudo-labels with review.** OWLv2 / Grounding DINO (Apache-2.0) suggest boxes, a human reviews every box, as in era7; extend from the 20 new classes to old classes with few boxes.
 
 Order of work: (a) licence filter plus coverage report (counts only, no training), (b) owner decision on the COCO/LVIS switch and priorities, (c) pseudo-label review rounds per priority class, (d) retrain and per-class AP on both sets. The era7 pass-2 completion, re-export and retrain come first; this runs after, using the same review gateway.
+
+Stairs and railings (2026-11-12): research in `DETECTOR-STAIRS-RESEARCH.md`. Candidate new class group `stairs`,
+`handrail`, `balustrade`; stair turn type (L, U, winders) stays a geometry question for the roomplan window. It fits
+step (c) of the order of work above as another priority class group, after the owner confirms the app use.
