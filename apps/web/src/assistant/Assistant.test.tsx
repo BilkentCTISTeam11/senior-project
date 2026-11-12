@@ -196,6 +196,25 @@ describe('Assistant', () => {
       headers: { Authorization: 'Bearer test-token' },
     });
   });
+  it('removes the empty reply bubble when the stream fails before any answer arrives', async () => {
+    await mount();
+    await click('Find comfortable sofas');
+    expect(container.querySelector('[data-testid="assistant-text-bubble"] .skeleton-shimmer')).not.toBeNull();
+    await emit('tier', { tier: 'balanced' });
+    await emit('error', { code: 'CHAT_FAILED' }, true);
+    expect(container.textContent).toContain('The answer could not be completed');
+    expect(container.querySelector('[data-testid="assistant-text-bubble"]')).toBeNull();
+    expect(container.querySelector('[data-role="user"]')).not.toBeNull();
+  });
+  it('keeps partial answer text in its bubble when a later stream failure occurs', async () => {
+    await mount();
+    await click('Find comfortable sofas');
+    await emit('delta', { text: 'A partial answer' });
+    await emit('error', { code: 'CHAT_FAILED' }, true);
+    expect(container.querySelector('[data-testid="assistant-text-bubble"]')?.textContent).toContain('A partial answer');
+    expect(container.textContent).toContain('The answer could not be completed');
+  });
+
   it('clears provisional text on refusal and shows the canonical answer', async () => {
     await mount();
     await click('Find comfortable sofas');
