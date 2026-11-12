@@ -183,6 +183,10 @@ jobs:
         # One disposable keyif_cv216_scratch_<8hex> database on the CI server; see apps/api/test/run-curtain-type-backfill.cjs.
         run: pnpm --filter @keyif/api test:curtain-type-backfill
 
+      - name: Soft-host rules v2 migration (CV2-24)
+        # Disposable shv2_<8hex> databases on the CI server; see apps/api/test/run-catalog-soft-host-v2.cjs.
+        run: pnpm --filter @keyif/api test:soft-host-v2
+
       - name: Apply migrations (Turkish FTS + PostGIS triggers)
         run: pnpm db:deploy
 
