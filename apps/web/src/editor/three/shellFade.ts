@@ -13,11 +13,16 @@ export const shellFade: { walls: number[]; ceiling: number } = { walls: [], ceil
  * (empty outside inspect mode). They stay at alpha 1 whatever their wall or the ceiling does, so the item under inspection
  * is never ghosted by the shell treatment.
  */
-export const inspectFade: { ids: ReadonlySet<string> } = { ids: new Set() };
+export const inspectFade: { ids: ReadonlySet<string>; occluders: ReadonlySet<string> } = { ids: new Set(), occluders: new Set() };
+
+/** The alpha an occluder of the inspected item fades to (INS-00 3.8, R1). */
+export const INSPECT_OCCLUDER_ALPHA = 0.15;
 
 /** `base` (the wall/ceiling alpha of `itemFadeAlpha`) except for an inspected item, which is always fully shown. */
 export function inspectedItemAlpha(id: string, base: number): number {
-  return inspectFade.ids.has(id) ? 1 : base;
+  if (inspectFade.ids.has(id)) return 1;
+  // R1: the occluder alpha composes with the wall/ceiling alpha by min(), through the one `applyItemFade`.
+  return inspectFade.occluders.has(id) ? Math.min(base, INSPECT_OCCLUDER_ALPHA) : base;
 }
 
 /**

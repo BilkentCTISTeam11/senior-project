@@ -133,3 +133,37 @@ describe('inspect treatment of items (INS-00 3.8)', () => {
     expect(material.version).toBe(version + 1);
   });
 });
+
+describe('occluder fade and restore (INS-00 3.8, R1)', () => {
+  it('an occluder fades to 0.15 and, once it leaves the set, every material is back exactly (glass included); needsUpdate only at the two flips', () => {
+    const solid = new MeshStandardMaterial({ opacity: 1, transparent: false, depthWrite: true });
+    const glass = new MeshStandardMaterial({ opacity: 0.3, transparent: true, depthWrite: false });
+    const group = new Group();
+    const meshes = [solid, glass].map((material) => {
+      const mesh = new Mesh(new BoxGeometry(1, 1, 1), material);
+      mesh.castShadow = true;
+      group.add(mesh);
+      return mesh;
+    });
+    const before = [solid, glass].map((m) => [m.opacity, m.transparent, m.depthWrite]);
+    const versions = [solid.version, glass.version];
+    // the item frame loop: alpha from the shell + occluder state, applied every frame
+    const frame = () => applyItemFade(group, inspectedItemAlpha('chair', 1));
+    inspectFade.occluders = new Set(['chair']);
+    try {
+      for (let i = 0; i < 100; i++) frame(); // a 100-frame orbit with the item staying an occluder
+      expect(solid.opacity).toBeCloseTo(0.15);
+      expect(glass.opacity).toBeCloseTo(0.045);
+      expect(solid.version).toBe(versions[0]! + 1); // one recompile at the start, none per frame
+      expect(glass.version).toBe(versions[1]); // already transparent
+      inspectFade.occluders = new Set();
+      frame();
+    } finally {
+      inspectFade.occluders = new Set();
+    }
+    expect([solid, glass].map((m) => [m.opacity, m.transparent, m.depthWrite])).toEqual(before);
+    expect(solid.version).toBe(versions[0]! + 2); // and one at the end
+    expect(meshes.every((m) => m.castShadow)).toBe(true);
+    expect(group.visible).toBe(true);
+  });
+});
