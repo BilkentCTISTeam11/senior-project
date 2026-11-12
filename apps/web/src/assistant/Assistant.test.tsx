@@ -161,6 +161,13 @@ describe('Assistant', () => {
     await mount();
     await click('Find comfortable sofas');
     expect(document.body.textContent).toContain('preparing an answer');
+    const bubble = container.querySelector('[data-testid="assistant-text-bubble"]')!;
+    expect(bubble.className).toContain('bg-copper-100');
+    expect(bubble.className).toContain('rounded-bl-md');
+    expect(bubble.className).toContain('max-w-[90%]');
+    expect(bubble.querySelector('.skeleton-shimmer')).not.toBeNull();
+    expect(bubble.closest('article')?.className).toContain('chat-reply-in');
+    expect(bubble.previousElementSibling?.textContent).toContain('Renoda AI');
     await emit('tool', { name: 'search_products', status: 'started' });
     expect(document.body.textContent).toContain('Searching the catalogue');
     await emit('tier', { tier: 'balanced', model: 'claude-sonnet-5-5' });
@@ -168,6 +175,10 @@ describe('Assistant', () => {
     expect(container.querySelector('strong')?.textContent).toBe('great');
     await emit('products', { items: [product] });
     expect(container.querySelector('[data-favorite="p1"]')).not.toBeNull();
+    expect(bubble.querySelector('[data-favorite="p1"]')).toBeNull();
+    expect(bubble.textContent).toContain('great');
+    expect(bubble.querySelector('.skeleton-shimmer')).toBeNull();
+    expect(bubble.textContent).not.toContain('Searching the catalogue');
     expect(container.querySelector('a[href="/p/oak-chair"]')).not.toBeNull();
     await emit('tool', { name: 'search_products', status: 'done' });
     await emit('notice', { code: 'max_tokens' });
@@ -175,6 +186,7 @@ describe('Assistant', () => {
     await emit('done', { messageId: 'a1' }, true);
     expect(document.body.textContent).toContain('299 credits');
     expect(document.body.textContent).toContain('I shortened');
+    expect(bubble.textContent).not.toContain('I shortened');
     const calls = fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'));
     expect(calls).toHaveLength(1);
     expect(calls[0]![1]).toMatchObject({

@@ -820,13 +820,13 @@ function AssistantSession({
                       </span>
                     )}
                   </p>
-                  {row.text === '' && busy && index === messages.length - 1 ? (
-                    <SkeletonLines />
-                  ) : (
-                    <div className="text-[15px] leading-relaxed text-ink-950">
+                  <div data-testid="assistant-text-bubble" className="max-w-[90%] rounded-2xl rounded-bl-md bg-copper-100 px-4 py-3 text-[15px] leading-relaxed text-ink-950 shadow-sm">
+                    {row.text === '' && busy && index === messages.length - 1 ? (
+                      <SkeletonLines />
+                    ) : (
                       <ChatText text={row.text} products={row.products} />
-                    </div>
-                  )}
+                    )}
+                  </div>
                   {row.truncated && (
                     <p className="mt-2 flex items-center gap-1.5 text-xs text-ink-700">
                       <AlertCircle aria-hidden className="size-3.5 shrink-0 text-warning-600" />
