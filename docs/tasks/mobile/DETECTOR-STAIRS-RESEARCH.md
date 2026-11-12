@@ -59,8 +59,8 @@ checks, the editor stair placement and catalogue railing products.
 Notes:
 - Open Images has stairs boxes but no railing boxes; railings would rely on Commons plus pre-labels plus review, and
   on our own home scans (the 60 store videos probably contain few stairs; check before counting on them).
-- Commons hits include museum, church and architectural-history photos; the real hit rate is unknown. "Spiral
-  staircase" also matches DNA, shells and fonts-style results.
+- Commons hits are file-search matches on the words, so they include any photo that mentions the term (for example
+  museums and churches); the real hit rate is unknown until a sample is checked.
 - Open Images "Stairs" boxes are often one box over many steps (group of); our rule is one flight per box.
 - The licence filter is the one in section 6 of the TV-on doc: CC0, CC BY, CC BY-SA, public domain only; COCO and
   LVIS switch kept. Open Images image licences here are all CC BY 2.0.
