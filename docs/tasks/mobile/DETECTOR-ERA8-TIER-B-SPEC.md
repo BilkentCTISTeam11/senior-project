@@ -86,3 +86,30 @@ home-domain val; all 60 homes are in train).
 
 Rule: only per-image CC0 / CC BY / CC BY-SA / public domain; reject unknown, NC, ND. CC BY-SA on training images is
 an open question for the lawyer pack (it concerns the model, not only the images).
+
+## 8. Wikimedia Commons candidate counts (2026-11-12, text-search hits only)
+
+Commons full-text search over files (namespace File, bitmaps), one query per term. These are **search hits, not
+verified photos of the class and not boxes**; every candidate still needs pre-labelling and review. Commons
+accepts only free licences (section 7). The API rate-limited three queries (pallet racking, roller shutter,
+high bay light); rerun them with a longer delay.
+
+| class (term) | hits | class (term) | hits |
+|---|---|---|---|
+| `display_case` (display case) | 341,681 | `mannequin` | 103,593 |
+| `counter` (retail counter) | 50,636 | `glass_partition` (glass partition office) | 25,093 |
+| `coffee_machine` (coffee machine espresso) | 22,505 | `locker` (lockers) | 9,949 |
+| `treatment_bed` (hospital bed) | 4,824 | `reception desk` | 2,983 |
+| `banquette` (banquette seating) | 2,449 | `cardio_machine` (exercise bike 2,174; treadmill 1,031) | 3,205 |
+| `treatment_chair` (dental chair 723; barber chair 387) | 1,110 | `strength_machine` (weight machine gym) | 98 |
+| `display_case` narrow (glass showcase) | 439 | massage table | 169 |
+
+Broad terms such as "display case" and "mannequin" include museum and fashion photos; expect a low class hit rate.
+
+## 9. Decisions recorded 2026-11-12
+
+- Owner: use several public sources together ("diğerlerini de kullanırız").
+- Objects365 stays out of the commercial training mix: its page says academic purpose only and forbids
+  redistribution. Using it needs a separate owner and lawyer decision; BigDetection stays out until verified.
+- V3Det needs its annotation file (size not yet known) plus Flickr per-image licence lookups; the download
+  needs explicit owner approval (filename, source and size stated first).
