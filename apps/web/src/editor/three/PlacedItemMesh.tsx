@@ -91,7 +91,7 @@ import {
   prepareFixturePart,
   syncEmissiveTint,
 } from './fixtureEmission';
-import { applyItemFade, itemFadeAlpha, shellFade } from './shellFade';
+import { applyItemFade, inspectedItemAlpha, itemFadeAlpha, shellFade } from './shellFade';
 import { isRunLocked, itemWallOf, RUN_LOCKED, runFade } from '../runs';
 import { isMultiTouchGesture, onSecondFinger } from './touchGesture';
 import {
@@ -1464,7 +1464,8 @@ export function Draggable({
   useFrame(() => {
     const g = group.current;
     if (!g) return;
-    const base = itemFadeAlpha(item, shellFade, fadeWall);
+    // INS-00 3.8: the inspected item ignores the wall and ceiling fade (a ceiling pendant stays opaque, a wall shelf stays).
+    const base = inspectedItemAlpha(item.id, itemFadeAlpha(item, shellFade, fadeWall));
     const shown = selected || hostSelected ? Math.max(0.5, base) : base;
     // CV2-21c: the curtains in front of a selected back curtain fade to a ghost so its outline is visible (render only).
     const alpha = ghosted ? Math.min(shown, CURTAIN_GHOST_ALPHA) : shown;

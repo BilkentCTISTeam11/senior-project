@@ -7,6 +7,7 @@ import { type RoomDocument } from '@keyif/scene-schema';
 import { elevationCamera } from '@keyif/scene-engine';
 import { type CameraMode, dimsOf, useEditorStore } from '../editor.store';
 import { compositionOfItem } from '../modularEditing';
+import { runFade } from '../runs';
 import {
   clampZoom,
   dollyDistance,
@@ -431,6 +432,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       room,
       dims: dimsOf(store.products),
       inspect: { itemId, compositionId: compositionOfItem(store.scene, itemId)?.id ?? null },
+      fade: runFade(store.room, store.scene, store.templates),
       current,
       currentMode,
       canvas: { width: size.width, height: size.height },
@@ -571,7 +573,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   // The box changed (rotate, variant, replace, resize) or the visible window did (canvas size, a sheet at another snap).
   const subjectKey = useEditorStore((s) => {
     if (!s.inspect || !s.scene || !room) return null;
-    return inspectSubjectKey(inspectSubject(s.scene, room, dimsOf(s.products), s.inspect));
+    return inspectSubjectKey(inspectSubject(s.scene, room, dimsOf(s.products), s.inspect, runFade(s.room, s.scene, s.templates)));
   });
   const windowKey = useEditorStore((s) => `${s.sheet !== null}|${s.sheetSnap}`);
   useEffect(() => {
