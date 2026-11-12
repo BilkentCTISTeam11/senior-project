@@ -30,6 +30,9 @@
   --color-copper-600: #a8672f;
   --color-copper-500: #c17d40;
   --color-copper-100: #f0ddc8;
+  --color-ai-bubble: #ba6c4a;
+  /* 4.66:1 on ai-bubble; ordinary ink-950 would provide only 4.35:1. */
+  --color-ai-bubble-ink: #171410;
 
   --color-success-600: #2f7a4f;
   --color-warning-600: #b7791f;

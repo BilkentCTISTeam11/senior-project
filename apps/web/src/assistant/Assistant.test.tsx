@@ -162,7 +162,8 @@ describe('Assistant', () => {
     await click('Find comfortable sofas');
     expect(document.body.textContent).toContain('preparing an answer');
     const bubble = container.querySelector('[data-testid="assistant-text-bubble"]')!;
-    expect(bubble.className).toContain('bg-copper-100');
+    expect(bubble.className).toContain('bg-ai-bubble');
+    expect(bubble.className).toContain('text-ai-bubble-ink');
     expect(bubble.className).toContain('rounded-bl-md');
     expect(bubble.className).toContain('max-w-[90%]');
     expect(bubble.querySelector('.skeleton-shimmer')).not.toBeNull();
@@ -484,6 +485,15 @@ describe('Assistant', () => {
     expect(container.querySelector('form')?.className).toContain('bg-white/85');
     expect(container.querySelector('form')?.className).toContain('border-t');
     expect(container.querySelector('form p.mt-2')?.className).toContain('text-ink-500');
+  });
+
+  it('keeps assistant-bubble product links and list markers dark on the brand copper', async () => {
+    await mount(<ChatText variant="assistant" products={[product]} text={'1. [chair](/p/oak-chair)\n- **Good**'} />);
+    expect(container.querySelector('a')?.className).toContain('text-ai-bubble-ink');
+    expect(container.querySelector('a')?.className).toContain('decoration-ai-bubble-ink');
+    expect(container.querySelector('a')?.getAttribute('href')).toBe('/p/oak-chair');
+    expect(container.querySelector('ol')?.className).toContain('marker:text-ai-bubble-ink');
+    expect(container.querySelector('ul')?.className).toContain('marker:text-ai-bubble-ink');
   });
 
   it('renders numbered lists as an ordered list', async () => {

@@ -14,8 +14,9 @@ export function stripIds(text: string): string {
 }
 
 /** Markdown-lite without HTML: only links to products grounded in the response's cards are clickable. */
-export function ChatText({ text, products, variant = 'default' }: { text: string; products: ProductCard[]; variant?: 'default' | 'user' }) {
+export function ChatText({ text, products, variant = 'default' }: { text: string; products: ProductCard[]; variant?: 'default' | 'user' | 'assistant' }) {
   const user = variant === 'user';
+  const assistant = variant === 'assistant';
   function inline(value: string): ReactNode[] {
     return value.split(/(\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^\s)]+\))/g).map((part, index) => {
       if (part.startsWith('**') && part.endsWith('**'))
@@ -29,7 +30,7 @@ export function ChatText({ text, products, variant = 'default' }: { text: string
         return product ? (
           <Link
             key={index}
-            className={`font-medium underline underline-offset-2 ${user ? 'text-white decoration-white hover:decoration-white' : 'text-emerald-600 decoration-emerald-600/40 hover:decoration-emerald-600'}`}
+            className={`font-medium underline underline-offset-2 ${user ? 'text-white decoration-white hover:decoration-white' : assistant ? 'text-ai-bubble-ink decoration-ai-bubble-ink hover:decoration-ai-bubble-ink' : 'text-emerald-600 decoration-emerald-600/40 hover:decoration-emerald-600'}`}
             to={`/p/${encodeURIComponent(product.slug)}`}
           >
             {match[1]}
@@ -56,11 +57,11 @@ export function ChatText({ text, products, variant = 'default' }: { text: string
       }
       blocks.push(
         ordered ? (
-          <ol className={`ml-5 list-decimal space-y-1 ${user ? 'marker:text-white' : 'marker:text-ink-500'}`} key={`list-${i}`}>
+          <ol className={`ml-5 list-decimal space-y-1 ${user ? 'marker:text-white' : assistant ? 'marker:text-ai-bubble-ink' : 'marker:text-ink-500'}`} key={`list-${i}`}>
             {items}
           </ol>
         ) : (
-          <ul className={`ml-5 list-disc space-y-1 ${user ? 'marker:text-white' : 'marker:text-emerald-500'}`} key={`list-${i}`}>
+          <ul className={`ml-5 list-disc space-y-1 ${user ? 'marker:text-white' : assistant ? 'marker:text-ai-bubble-ink' : 'marker:text-emerald-500'}`} key={`list-${i}`}>
             {items}
           </ul>
         ),
