@@ -5931,6 +5931,7 @@ const state: EditorState = {
       past: past.slice(0, -1),
       future: [scene, ...get().future].slice(0, UNDO_DEPTH),
       dirty: true,
+      lastChangeAt: Date.now(),
       validation: validateEditorScene(room, prev, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline),
     });
   },
@@ -5946,6 +5947,7 @@ const state: EditorState = {
       future: future.slice(1),
       past: [...get().past, scene].slice(-UNDO_DEPTH),
       dirty: true,
+      lastChangeAt: Date.now(),
       validation: validateEditorScene(room, next, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline),
     });
   },
@@ -5977,7 +5979,8 @@ const state: EditorState = {
       };
     }),
   adoptDesignVersion: (version) => set({ version }),
-  setName: (name) => set({ name, dirty: true }),
+  // The idle autosave restarts on every edit, the name and undo/redo included (FR-DSN-11).
+  setName: (name) => set({ name, dirty: true, lastChangeAt: Date.now() }),
   setRoom: (room, options) =>
     set((s) => {
       // Floor items follow the floor; spots and curtains follow the ceiling (task 43); wall items their wall
