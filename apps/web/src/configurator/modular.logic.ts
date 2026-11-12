@@ -317,23 +317,8 @@ export type FreeDirection = 'left' | 'front' | 'right';
 /** The revision's free module definitions (OTTOMAN, `free: true`), in revision order. */
 export const freeModuleDefs = (rev: ConfiguratorData['rev']) => rev.modules.filter((m) => m.free === true);
 
-/** MOD-7 7b: how far a free member may stand from the sofa (its footprint from the joined members' rectangle), metres. */
-export const FREE_MAX_DISTANCE = 2;
-
-/** The distance between the footprint of the member `itemId` and the joined members' rectangle; Infinity when the draft does not lay out. */
-export function freeDistance(comp: Comp, rev: ConfiguratorData['rev'], itemId: string): number {
-  const bounds = compositionBounds(comp, rev);
-  const box = bounds?.members.get(itemId);
-  if (!bounds || !box) return Infinity;
-  const joined = comp.modules.filter((m) => !isFreeMember(m)).flatMap((m) => bounds.members.get(m.itemId)!.corners);
-  const xs = joined.map(([x]) => x);
-  const zs = joined.map(([, z]) => z);
-  const bx = box.corners.map(([x]) => x);
-  const bz = box.corners.map(([, z]) => z);
-  const dx = Math.max(0, Math.min(...xs) - Math.max(...bx), Math.min(...bx) - Math.max(...xs));
-  const dz = Math.max(0, Math.min(...zs) - Math.max(...bz), Math.min(...bz) - Math.max(...zs));
-  return Math.hypot(dx, dz);
-}
+/** MOD-7 7b-3: the 2 m bound and its distance live in the engine (shared with the editor's pose drag). */
+export { FREE_MAX_DISTANCE, freeDistance } from '@keyif/scene-engine';
 
 /** Whether the member `itemId` overlaps another member (or the draft does not lay out). */
 export function overlapsAny(comp: Comp, rev: ConfiguratorData['rev'], itemId: string): boolean {

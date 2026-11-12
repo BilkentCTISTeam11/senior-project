@@ -892,6 +892,43 @@ export function moveFreeModule<T extends Composition | CompositionDraft>(comp: T
 }
 
 /**
+ * MOD-7 7b-3: `moveFreeModule` with the member's centre given in WORLD x/z (the editor's drag): the point is expressed in
+ * the anchor's frame (the group transform) and the member keeps its own turn. Same refusals as `moveFreeModule`.
+ */
+export function moveFreeModuleTo<T extends Composition | CompositionDraft>(comp: T, itemId: string, world: { x: number; z: number }): ModularEdit<T> {
+  const member = comp.modules.find((m) => m.itemId === itemId);
+  if (!member) return { ok: false, reason: 'unknown-module' };
+  if (!member.pose) return { ok: false, reason: 'not-free' };
+  const local = relativePose({ x: comp.position.x, z: comp.position.z, rotationY: comp.rotationY }, { x: world.x, z: world.z, rotationY: 0 });
+  return moveFreeModule(comp, itemId, { x: local.x, z: local.z, rotationY: member.pose.rotationY });
+}
+
+/** MOD-7 7b: how far a free member may stand from the sofa (its footprint from the joined members' rectangle), metres. */
+export const FREE_MAX_DISTANCE = 2;
+
+/**
+ * MOD-7 7b: the distance between the footprint of the member `itemId` and the axis-aligned rectangle of the joined members
+ * (configurator and editor); Infinity when the group does not lay out or `itemId` is not a member.
+ */
+export function freeDistance(
+  comp: Pick<Composition, 'anchorItemId' | 'modules' | 'position' | 'rotationY'>,
+  rev: ModularSystemRevPayload,
+  itemId: string,
+): number {
+  const bounds = compositionBounds(comp, rev);
+  const box = bounds?.members.get(itemId);
+  if (!bounds || !box) return Infinity;
+  const joined = comp.modules.filter((m) => !isFreeMember(m)).flatMap((m) => bounds.members.get(m.itemId)!.corners);
+  const xs = joined.map(([x]) => x);
+  const zs = joined.map(([, z]) => z);
+  const bx = box.corners.map(([x]) => x);
+  const bz = box.corners.map(([, z]) => z);
+  const dx = Math.max(0, Math.min(...xs) - Math.max(...bx), Math.min(...bx) - Math.max(...xs));
+  const dz = Math.max(0, Math.min(...zs) - Math.max(...bz), Math.min(...bz) - Math.max(...zs));
+  return Math.hypot(dx, dz);
+}
+
+/**
  * The modules in path order. A head with one child comes first; a head with two children sits between its children's
  * branches (the first-listed child's branch first, reversed). A shape that is not a path keeps the stored order.
  * MOD-7 7b: free (posed) members are not on the path and are left out.

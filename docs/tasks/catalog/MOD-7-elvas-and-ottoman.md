@@ -96,6 +96,9 @@ stays for modules that have other finishes but not this one. Applies to every sy
 - `removeModule` for a free member; reconfigure keeps free members; guest carry on an ottoman.
 - Arrow nudge and rotate stay group-wide. A pose commit is a new scene, so it ends a rotation series (MOD-FIX-01 D).
 - Dağıt and quota: unchanged.
+- The ottoman drag keeps the ottoman inside the room and within 2 m of the sofa (a step beyond is projected onto the
+  farthest passing point) but does **not** avoid columns or interior walls (only validation reports them), unlike a
+  joined-member drag (`avoidStructures: 'slide'`).
 
 ## 4. Parts and order
 0. **7c** `CONSOLE` module type (schema enum, `defaultConnectors` LEFT/RIGHT, admin type list, labels) — small, can

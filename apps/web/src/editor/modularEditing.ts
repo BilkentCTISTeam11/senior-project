@@ -13,7 +13,11 @@ import {
   compositionBounds,
   structureCorners,
   effectiveFinish,
+  footprintInsidePolygon,
+  FREE_MAX_DISTANCE,
+  freeDistance,
   modularMappingKey,
+  moveFreeModuleTo,
   structuralCompositionIssues,
   type ModularCatalog,
   type ModularCatalogEntry,
@@ -146,6 +150,84 @@ export function relayoutGroup(
   const record = withComposition(scene, clamp.comp);
   const laid = applyCompositionLayout(record, clamp.comp.id, rev, room);
   return { ok: true, scene: laid, comp: clamp.comp, changed: !sameTransform(before, clamp.comp) || laid !== record };
+}
+
+export type FreeMoveResult = { ok: true; comp: Composition } | { ok: false; reason: string };
+
+/** At most this many bisection steps between where the member stands and a refused target (deterministic). */
+const FREE_DRAG_BISECTIONS = 12;
+/** The bisection stops once the remaining interval is shorter than this, metres. */
+const FREE_DRAG_PRECISION = 0.002;
+
+/**
+ * MOD-7 7b-3: the group with its free member `itemId` (an ottoman) moved so its centre is at the world point `world` (the
+ * editor's drag of that member); the rest of the group does not move.
+ * - Room: the member's own footprint is kept inside the room; a point past a wall stops it at the wall
+ *   (`clampFootprintToPolygon`; the 1 mm pose rounding is given one 2 mm step back towards where the member stands).
+ *   Columns and interior walls are not avoided (validation reports them), unlike a joined-member drag.
+ * - Distance: at most `FREE_MAX_DISTANCE` from the joined members (the configurator's bound), or, for an ottoman already
+ *   beyond it (seats removed next to it), no farther than it is now, so it can always be dragged closer.
+ * - A refused target is projected: the farthest passing point between where the member stands and the (room-clamped)
+ *   target, by bisection. `too-far` / `outside` only when no point of the step passes.
+ * - An overlap with a seat is NOT refused: the validator shows it as the group's `COMPOSITION_SELF_OVERLAP` BLOCK.
+ */
+export function moveFreeMember(
+  comp: Composition,
+  rev: ModularSystemRevPayload,
+  room: Pick<RoomDocument, 'floorPolygon'>,
+  itemId: string,
+  world: { x: number; z: number },
+): FreeMoveResult {
+  const boxOf = (c: Composition) => compositionBounds(c, rev)?.members.get(itemId) ?? null;
+  const inside = (c: Composition) => {
+    const box = boxOf(c);
+    return box !== null && footprintInsidePolygon(box.corners, room.floorPolygon);
+  };
+  const from = boxOf(comp);
+  if (!from) return { ok: false, reason: 'layout' };
+  const limit = Math.max(FREE_MAX_DISTANCE, freeDistance(comp, rev, itemId)) + 0.001;
+  /** The member at `point`, stopped at the room's walls; null when it cannot stand inside the room there. */
+  const placeAt = (point: { x: number; z: number }): FreeMoveResult => {
+    const first = moveFreeModuleTo(comp, itemId, point);
+    if (!first.ok) return first;
+    if (inside(first.comp)) return first;
+    const box = boxOf(first.comp);
+    if (!box) return { ok: false, reason: 'layout' };
+    const clamped = clampFootprintToPolygon(box, room.floorPolygon);
+    const tries = [{ x: clamped.cx, z: clamped.cz }];
+    const length = Math.hypot(from.cx - clamped.cx, from.cz - clamped.cz);
+    if (length > 1e-9)
+      tries.push({ x: clamped.cx + ((from.cx - clamped.cx) / length) * 0.002, z: clamped.cz + ((from.cz - clamped.cz) / length) * 0.002 });
+    for (const at of tries) {
+      const edit = moveFreeModuleTo(comp, itemId, at);
+      if (edit.ok && inside(edit.comp)) return edit;
+    }
+    return { ok: false, reason: 'outside' };
+  };
+  const passes = (point: { x: number; z: number }): FreeMoveResult => {
+    const placed = placeAt(point);
+    if (!placed.ok) return placed;
+    return freeDistance(placed.comp, rev, itemId) > limit ? { ok: false, reason: 'too-far' } : placed;
+  };
+  const direct = passes(world);
+  if (direct.ok || !['too-far', 'outside'].includes(direct.reason)) return direct;
+  // Project: bisect between where the member stands and the target (after the room clamp when it has one).
+  const clampedTarget = placeAt(world);
+  const targetBox = clampedTarget.ok ? boxOf(clampedTarget.comp) : null;
+  const target = targetBox ? { x: targetBox.cx, z: targetBox.cz } : world;
+  let lo = 0;
+  let hi = 1;
+  let best: FreeMoveResult | null = null;
+  const span = Math.hypot(target.x - from.cx, target.z - from.cz);
+  for (let i = 0; i < FREE_DRAG_BISECTIONS && (hi - lo) * span > FREE_DRAG_PRECISION; i++) {
+    const t = (lo + hi) / 2;
+    const step = passes({ x: from.cx + (target.x - from.cx) * t, z: from.cz + (target.z - from.cz) * t });
+    if (step.ok) {
+      lo = t;
+      best = step;
+    } else hi = t;
+  }
+  return best ?? direct;
 }
 
 /**

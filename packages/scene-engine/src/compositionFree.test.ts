@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { rectangularRoomPolygon, type Composition, type CompositionModule, type PlacedItem, type RoomDocument } from '@keyif/scene-schema';
 import {
+  FREE_MAX_DISTANCE,
   FREE_MODULE_GAP,
   addFreeModule,
   applyCompositionLayout,
@@ -21,10 +22,12 @@ import {
   compositionToChain,
   diffForReconfigure,
   findCompositionSpot,
+  freeDistance,
   layoutComposition,
   modularMappingKey,
   moveComposition,
   moveFreeModule,
+  moveFreeModuleTo,
   reanchorComposition,
   removeModule,
   rotateComposition,
@@ -211,6 +214,29 @@ describe('MOD-7 7b-1 helpers', () => {
     expect(moved.ok && moved.comp.modules.at(-1)!.pose).toEqual({ x: 0.123, z: 30, rotationY: Math.PI });
     expect(moveFreeModule(sofa(), 'm1', { x: 0, z: 0, rotationY: 0 })).toEqual({ ok: false, reason: 'not-free' });
     expect(moveFreeModule(sofa(), 'o1', { x: Number.NaN, z: 0, rotationY: 0 })).toEqual({ ok: false, reason: 'pose' });
+  });
+
+  it('moveFreeModuleTo puts the member centre at a world point of a turned group and keeps its own turn (7b-3)', () => {
+    const comp = sofa([ottoman('o1', { x: 0.5, z: 1.6, rotationY: 0.3 })], { position: { x: 2, z: 1.5 }, rotationY: 0.7 });
+    const moved = moveFreeModuleTo(comp, 'o1', { x: 3.1, z: 3.4 });
+    if (!moved.ok) throw new Error(moved.reason);
+    expectSame(world(moved.comp, 'o1'), { x: 3.1, z: 3.4, rotationY: 1.0 });
+    expect(moveFreeModuleTo(comp, 'm1', { x: 0, z: 0 })).toEqual({ ok: false, reason: 'not-free' });
+    expect(moveFreeModuleTo(comp, 'nope', { x: 0, z: 0 })).toEqual({ ok: false, reason: 'unknown-module' });
+    expect(moveFreeModuleTo(comp, 'o1', { x: Number.NaN, z: 0 })).toEqual({ ok: false, reason: 'pose' });
+  });
+
+  it('freeDistance measures the ottoman footprint from the joined members rectangle', () => {
+    const base = sofa([], { position: { x: 0, z: 0 } });
+    const added = addFreeModule(base, rev, 'footrest', mapping, () => 'o1');
+    if (!added.ok) throw new Error(added.reason);
+    expect(freeDistance(added.comp, rev, 'o1')).toBeCloseTo(FREE_MODULE_GAP, 3);
+    const pose = added.comp.modules.at(-1)!.pose!;
+    const far = moveFreeModule(added.comp, 'o1', { ...pose, z: pose.z + 1 });
+    if (!far.ok) throw new Error(far.reason);
+    expect(freeDistance(far.comp, rev, 'o1')).toBeCloseTo(FREE_MODULE_GAP + 1, 2);
+    expect(freeDistance(far.comp, rev, 'nope')).toBe(Infinity);
+    expect(FREE_MAX_DISTANCE).toBe(2);
   });
 
   it('removeModule: a free member just leaves; the last joined one stays; the head goes without leaving a posed modules[0]', () => {

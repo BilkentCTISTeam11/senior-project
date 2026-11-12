@@ -159,6 +159,7 @@ import {
   diffForReconfigure,
   reanchorComposition,
   findCompositionSpot,
+  isFreeMember,
   modularBaselineOf,
   moveComposition,
   normaliseAngle,
@@ -222,6 +223,7 @@ import {
   finishForPick,
   groupAccess,
   isSyncError,
+  moveFreeMember,
   reclampGroups,
   relayoutGroup,
   syncMemberProducts,
@@ -2079,6 +2081,48 @@ function transformGroup(
     { transient: options.transient ?? store.dragging },
   );
   if (failure) return failGroup(failure, failure === 'outside' ? 'editor.modular.outside' : 'editor.modular.layoutFailed');
+  return { ok: true, value: undefined };
+}
+
+/**
+ * MOD-7 7b-3 (MOD-7 §3.4): the drag of a free member (ottoman) moves only its pose, so its centre follows the pointer at
+ * `world` (`moveFreeMember`: kept inside the room, at most `FREE_MAX_DISTANCE` from the sofa, a step beyond projected onto
+ * the farthest passing point); the joined members stay and the guests on the ottoman ride with it (`applyCompositionLayout`).
+ * Mid-drag steps are transient (`setDragging(false)` makes the one undo entry, `cancelDrag` restores the start); a refused
+ * step leaves the ottoman where it last was and names the reason at the drop unless a later step passes. Like any commit it ends a rotation series (MOD-FIX-01 D). An overlap with a seat is allowed
+ * and shows as the existing `COMPOSITION_SELF_OVERLAP` BLOCK, which the save refuses as for every BLOCK.
+ */
+function movePose(itemId: string, world: { x: number; z: number }): ModularResult {
+  const store = useEditorStore.getState();
+  const { scene, room } = store;
+  if (!scene || !room) return { ok: false, reason: 'NOT_FOUND' };
+  const comp = compositionOfItem(scene, itemId);
+  if (!comp) return failGroup(CONFIGURE_GROUP);
+  const access = groupAccess(scene, store.modularCatalog, comp, { enabled: store.modularEnabled });
+  if (!access.canLayout || !access.rev) return failGroup('READ_ONLY', 'editor.modular.readOnlyGroup');
+  const rev = access.rev;
+  const moved = moveFreeMember(comp, rev, room, itemId, world);
+  if (!moved.ok)
+    return failGroup(
+      moved.reason,
+      moved.reason === 'too-far'
+        ? 'configurator.reasons.too-far'
+        : moved.reason === 'outside'
+          ? 'editor.modular.outside'
+          : 'editor.modular.layoutFailed',
+    );
+  // The notice at the drop reflects where the drag ends: a passing step forgets an earlier refused one.
+  if (store.dragging) {
+    refusedDragNotice = null;
+    refusedDragParams = null;
+  }
+  const before = comp.modules.find((m) => m.itemId === itemId)?.pose;
+  const after = moved.comp.modules.find((m) => m.itemId === itemId)?.pose;
+  if (before && after && before.x === after.x && before.z === after.z && before.rotationY === after.rotationY)
+    return { ok: true, value: undefined };
+  store.commit((s) => applyCompositionLayout(withComposition(s, moved.comp), comp.id, rev, room), {
+    transient: store.dragging,
+  });
   return { ok: true, value: undefined };
 }
 
@@ -4914,8 +4958,15 @@ const state: EditorState = {
     // (`setDragging`); a drop that moves nothing changes nothing.
     const member = get().scene?.items.find((i) => i.id === id);
     if (claimsGroup(member)) {
-      if (!member || !compositionOfItem(get().scene, id)) {
+      const comp = compositionOfItem(get().scene, id);
+      if (!member || !comp) {
         notifyGroup(CONFIGURE_GROUP);
+        return;
+      }
+      // MOD-7 7b-3: a free member (ottoman) moves on its own, by its pose; a joined member moves the whole group. `snap` is
+      // ignored for both (no wall snap of a member; the ottoman only stops at the walls).
+      if (comp.modules.some((m) => m.itemId === id && isFreeMember(m))) {
+        movePose(id, { x: position.x, z: position.z });
         return;
       }
       const dx = position.x - member.position.x;
@@ -6540,7 +6591,12 @@ const state: EditorState = {
     if (!edited.ok)
       return failGroup(
         edited.reason,
-        edited.reason === 'last-module' ? 'editor.modular.lastModule' : edited.reason === 'rechain' ? 'editor.modular.rechain' : 'editor.modular.layoutFailed',
+        edited.reason === 'last-module'
+          ? // MOD-7 7b-3: the last seat cannot go while an ottoman remains (the configurator's wording).
+            group.comp.modules.some(isFreeMember)
+            ? 'configurator.reasons.last-module-free'
+            : 'editor.modular.lastModule'
+          : edited.reason === 'rechain' ? 'editor.modular.rechain' : 'editor.modular.layoutFailed',
       );
     const removed = removedWithGuests(scene, [itemId]);
     let failure: 'layout' | 'outside' | null = null;
