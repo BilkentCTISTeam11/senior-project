@@ -17,9 +17,10 @@ const mocks = vi.hoisted(() => ({
   design: {} as { data?: unknown },
   room: {} as { data?: unknown },
   modularCatalogue: vi.fn(async (): Promise<unknown> => null),
+  navigate: vi.fn(),
 }));
 vi.mock('./useOpeningsPersist', () => ({ useApplyOpeningProduct: () => vi.fn() }));
-vi.mock('react-router', () => ({ useParams: () => ({ designId: 'd' }), useNavigate: () => vi.fn() }));
+vi.mock('react-router', () => ({ useParams: () => ({ designId: 'd' }), useNavigate: () => mocks.navigate }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
   useTranslation: () => ({ t: (key: string) => key }),
@@ -98,6 +99,49 @@ describe('EditorPage SCENE_CAPABILITY_REQUIRED', () => {
     act(() => useEditorStore.setState({ dirty: true, lastChangeAt: Date.now() + 1 }));
     await act(async () => vi.advanceTimersByTime(3 * 60 * 1000));
     expect(mocks.mutateAsync).toHaveBeenCalledTimes(3);
+  });
+  it('autosaves 10 s after the last edit, and each edit restarts the wait (ClickUp z8tj1hf692)', async () => {
+    mocks.mutateAsync.mockResolvedValue({ version: 2, scene: useEditorStore.getState().scene });
+    act(() => useEditorStore.setState({ dirty: true, lastChangeAt: Date.now() }));
+    await act(async () => vi.advanceTimersByTime(9_000));
+    act(() => useEditorStore.setState({ lastChangeAt: Date.now() + 1 }));
+    await act(async () => vi.advanceTimersByTime(9_000));
+    expect(mocks.mutateAsync).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTime(1_000));
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(mocks.mutateAsync.mock.calls[0]![0]).toMatchObject({ autosave: true });
+  });
+  it('renaming, undo and redo each schedule the autosave', async () => {
+    mocks.mutateAsync.mockImplementation(async () => ({ version: 2, scene: useEditorStore.getState().scene }));
+    act(() => useEditorStore.getState().setName('Yeni ad'));
+    await act(async () => vi.advanceTimersByTime(10_000));
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(mocks.mutateAsync.mock.calls[0]![0]).toMatchObject({ name: 'Yeni ad', autosave: true });
+    const scene = useEditorStore.getState().scene!;
+    act(() => useEditorStore.setState({ past: [scene], future: [], dirty: false }));
+    act(() => useEditorStore.getState().undo());
+    await act(async () => vi.advanceTimersByTime(10_000));
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(2);
+    act(() => useEditorStore.setState({ dirty: false }));
+    act(() => useEditorStore.getState().redo());
+    await act(async () => vi.advanceTimersByTime(10_000));
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(3);
+  });
+  it('an autosave over the plan quota shows the message and stops autosave instead of leaving for the plans page', async () => {
+    mocks.navigate.mockReset();
+    mocks.mutateAsync.mockRejectedValueOnce(new ApiError({ statusCode: 403, code: 'QUOTA_EXCEEDED', message: 'x' }));
+    act(() => useEditorStore.setState({ dirty: true, lastChangeAt: Date.now() }));
+    await act(async () => vi.advanceTimersByTime(10_000));
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(mocks.shell.props!.saveError).toBe('apiErrors.QUOTA_EXCEEDED');
+    act(() => useEditorStore.setState({ lastChangeAt: Date.now() + 1 }));
+    await act(async () => vi.advanceTimersByTime(60_000));
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
+    // Kaydet still takes the user to the plans page.
+    mocks.mutateAsync.mockRejectedValueOnce(new ApiError({ statusCode: 403, code: 'QUOTA_EXCEEDED', message: 'x' }));
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    expect(mocks.navigate).toHaveBeenCalledWith('/plans', { state: { reason: 'quota' } });
   });
 });
 
