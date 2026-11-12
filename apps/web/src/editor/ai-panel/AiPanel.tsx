@@ -17,26 +17,10 @@ import { useAiPanelStore } from './ai-panel.store';
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600';
 const iconButton = `inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-950 hover:bg-ink-50 ${focus}`;
 
-/** Flat, decorative room illustration: only existing theme colours, no remote asset or generated image. */
+/** User-requested textured render of the same sofa, plant, lamp and window composition. */
 function RoomIllustration({ compact }: { compact: boolean }) {
-  return <svg aria-hidden="true" viewBox="0 0 200 190" className={`pointer-events-none absolute bottom-0 right-0 ${compact ? 'h-28 w-32 opacity-40' : 'h-44 w-44'}`}>
-    <path d="M0 151h200v39H0z" className="fill-accent-100" />
-    <ellipse cx="98" cy="170" rx="75" ry="12" className="fill-copper-100" />
-    <rect x="112" y="22" width="54" height="82" rx="27" className="fill-ink-50 stroke-copper-500" strokeWidth="2" />
-    <path d="M139 22v82m-27-41h54" className="stroke-copper-500" strokeWidth="2" />
-    <rect x="30" y="35" width="37" height="29" rx="2" className="fill-ink-950" />
-    <rect x="35" y="40" width="27" height="19" className="fill-accent-100" />
-    <circle cx="48" cy="49" r="6" className="fill-accent-500" />
-    <rect x="35" y="105" width="105" height="44" rx="12" className="fill-emerald-600" />
-    <rect x="25" y="125" width="126" height="30" rx="11" className="fill-emerald-500" />
-    <path d="M42 154v10m92-10v10m47-72v67" className="stroke-ink-950" strokeWidth="4" />
-    <path d="m168 92 6-20h14l5 20z" className="fill-copper-500" />
-    <ellipse cx="181" cy="161" rx="12" ry="4" className="fill-ink-950" />
-    <rect x="4" y="134" width="22" height="20" rx="3" className="fill-copper-600" />
-    <circle cx="15" cy="116" r="12" className="fill-emerald-600" />
-    <circle cx="8" cy="128" r="8" className="fill-emerald-500" />
-    <circle cx="23" cy="128" r="8" className="fill-emerald-500" />
-  </svg>;
+  return <img aria-hidden="true" alt="" src="/images/assistant-room.webp" draggable={false}
+    className={`pointer-events-none absolute bottom-0 right-0 object-contain object-right-bottom ${compact ? 'h-24 w-32 opacity-50' : 'h-44 w-52'}`} />;
 }
 
 function ProposalStrip() {
@@ -138,7 +122,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   };
   const body = <div ref={content} data-testid="ai-panel" onKeyDown={trap} className={`flex min-h-0 flex-col overflow-hidden bg-ink-50 font-sans text-ink-950 ${wide ? 'h-full' : 'h-[min(76dvh,52rem)]'}`}>
-    <header className={`relative shrink-0 overflow-hidden bg-copper-100 ${compact ? 'min-h-24' : 'min-h-56'}`}>
+    <header className={`relative shrink-0 overflow-hidden bg-copper-100 ${compact ? 'min-h-24' : 'min-h-36 sm:min-h-56'}`}>
       <RoomIllustration compact={compact} />
       <div className="relative z-10 flex items-center gap-2 px-4 pt-3">
         {view !== 'home' && <button type="button" aria-label={t('editor.aiPanel.back')} className={iconButton} onClick={() => show('home')}><ArrowLeft className="size-5" aria-hidden /></button>}
@@ -146,7 +130,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
         <h2 id="ai-panel-heading" className="min-w-0 flex-1 text-sm font-semibold">{t('editor.aiPanel.title')}</h2>
         {wide && <button ref={close} type="button" aria-label={t('common.close')} className={`${iconButton} bg-ink-50`} onClick={onClose}><X className="size-5" aria-hidden /></button>}
       </div>
-      {!compact && <div className="relative z-10 max-w-[66%] px-5 pb-5 pt-4"><p aria-hidden className="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-700">{t('editor.aiPanel.eyebrow')}</p><p className="text-[27px] font-bold leading-tight tracking-tight">{t('editor.aiPanel.homeTitle')}</p><p className="mt-2 text-xs leading-5">{t('editor.aiPanel.subtitle')}</p></div>}
+      {!compact && <div className="relative z-10 max-w-[66%] px-5 pb-5 pt-4"><p aria-hidden className="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-700">{t('editor.aiPanel.eyebrow')}</p><p className="text-xl font-bold sm:text-[27px] leading-tight tracking-tight">{t('editor.aiPanel.homeTitle')}</p><p className="mt-2 text-xs leading-5">{t('editor.aiPanel.subtitle')}</p></div>}
     </header>
     <ProposalStrip />
     <div hidden={view === 'proposal'} className="min-h-0 flex-1">
