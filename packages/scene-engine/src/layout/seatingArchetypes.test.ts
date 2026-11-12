@@ -179,6 +179,23 @@ describe('AI-27b deterministic seating archetypes', () => {
     expect(validateScene(input.room, sceneOf(input, candidate!), input.products).ok).toBe(true);
   });
 
+  it('new groups in shallow rooms can shift the TV towards a wall end without blocking a window', () => {
+    const input = inputOf(['sofa', 'wing', 'coffee', 'tvstand']);
+    input.room.floorPolygon = [[0, 0], [2.8, 0], [2.8, 6], [0, 6]];
+    input.room.openings = [];
+    // Virtual, uncommitted TV: no current wall to preserve.
+    const tv = input.scene.items.find(i => i.id === 'tvstand')!;
+    tv.position = { x: 1.4, y: 0, z: 3 };
+    const candidates = seatingArchetypesWithReasons(input, { limit: 32 }).candidates;
+    const endInset = input.products.get('tvstand')!.width / 2 + 0.35;
+    const shifted = candidates.filter(c => c.items.some(i => i.id === 'tvstand'
+      && (Math.abs(i.position.z - endInset) < 1e-6 || Math.abs(i.position.z - (6 - endInset)) < 1e-6)));
+    expect(shifted.length).toBeGreaterThan(0);
+    expect(shifted.every(c => (c.costs.windowBlock ?? 0) === 0)).toBe(true);
+    expect(shifted.every(c => c.walkwayWidthM >= 0.6)).toBe(true);
+    expect(shifted.every(c => validateScene(input.room, sceneOf(input, c), input.products).ok)).toBe(true);
+  });
+
   it('a fixed focal is preserved by the pure generator', () => {
     const input = inputOf(['sofa', 'coffee', 'tvstand']);
     input.requests = input.requests.filter((r) => r.itemId !== 'tvstand');

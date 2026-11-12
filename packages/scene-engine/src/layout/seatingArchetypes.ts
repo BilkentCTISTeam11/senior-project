@@ -103,6 +103,8 @@ interface Focal {
   current: boolean;
   /** Distance of the unit front from the wall plane, and the focal position along the wall. */
   front: number; u0: number;
+  /** End-wall TV shift in a shallow room; permits a balanced group to remain slightly off the TV axis. */
+  edgeShift?: boolean;
   /** TV diagonal (m) when the focal is a TV. */
   diag?: number; isTv: boolean; halfWidth?: number;
 }
@@ -179,10 +181,15 @@ function focalCandidatesRaw(input: LayoutInput, members: Member[], options: Seat
       if (!movable && (Math.abs(depth - m.dims.depth / 2) > 0.15 || Math.cos(placedItemRotationY(m.item, input.room.floorPolygon) - angle) < 0.999)) continue;
       const onWall = Math.abs(depth - m.dims.depth / 2) < 0.15 && along >= 0 && along <= wall.length;
       // A movable unit: centred on every wall, plus its current spot on its current wall (keeps an off-centre unit where it is).
-      const spots: { along: number; preference: number; current?: boolean }[] = movable
+      const crossDepth = rayDistance(input.room.floorPolygon, at(wall, wall.length / 2, 0.01), wall.inwardNormal);
+      const shallow = crossDepth < 3 && wall.length > crossDepth * 1.5;
+      const endInset = m.dims.width / 2 + 0.35;
+      const spots: { along: number; preference: number; current?: boolean; edgeShift?: boolean }[] = movable
         ? [{ along: wall.length / 2, preference: onWall ? 0.2 : 8 }, ...(onWall && Math.abs(along - wall.length / 2) > 0.05 ? [{ along, preference: 0 }] : []),
           // Off-centre spots keep the group clear of a window or door that faces the centred group (narrow rooms).
-          ...(wall.length > m.dims.width + 2.2 ? [0.3, 0.7].map((k) => ({ along: wall.length * k, preference: 8.1 })) : [])]
+          ...(wall.length > m.dims.width + 2.2 ? [0.3, 0.7].map((k) => ({ along: wall.length * k, preference: 8.1 })) : []),
+          // Preserve a saved TV's current wall/spot; new groups may use either end of a long wall in a shallow room.
+          ...(shallow && !onWall && wall.length > 2 * endInset ? [endInset, wall.length - endInset].map((along) => ({ along, preference: 8.1, edgeShift: true })) : [])]
         : [{ along, preference: 0 }];
       for (const spot of spots) {
         const point = movable ? at(wall, spot.along, m.dims.depth / 2 + 0.03) : old;
@@ -204,7 +211,7 @@ function focalCandidatesRaw(input: LayoutInput, members: Member[], options: Seat
           }, rotationY: placedItemRotationY(child.item, input.room.floorPolygon) + delta });
         }
         result.push({ wall, point, angle, items, front: movable ? m.dims.depth + 0.03 : depth + m.dims.depth / 2,
-          u0: dot([point[0] - wall.start[0], point[1] - wall.start[1]], wall.dir), diag, isTv: true, halfWidth: m.dims.width / 2, preference: spot.preference, current: !movable || onWall });
+          u0: dot([point[0] - wall.start[0], point[1] - wall.start[1]], wall.dir), diag, isTv: true, halfWidth: m.dims.width / 2, preference: spot.preference, current: !movable || onWall, ...(shallow && Math.min(spot.along, wall.length - spot.along) <= endInset + 1e-6 ? { edgeShift: true } : {}) });
       }
     }
   }
@@ -570,7 +577,8 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
       costs.coffee += gap < 0.35 - 1e-6 ? (0.35 - gap) * 8 : gap <= 0.5 ? 0 : wide ? (gap <= 0.9 ? (gap - 0.5) : 0.4 + (gap - 0.9) * 6) : (gap - 0.5) * 2.5 + (gap > 0.9 ? (gap - 0.9) * 3 : 0);
     }
     metrics.coffeeGapMinM = gaps.length ? Math.min(...gaps) : 0; metrics.coffeeGapMaxM = gaps.length ? Math.max(...gaps) : 0;
-    costs.axis = W.axis * 5 * Math.max(0, Math.abs(T.u) - 0.05);
+    const axisWeight = F.edgeShift && freeD < 3 && groupD / freeD > 0.8 ? 0.25 : 1;
+    costs.axis = axisWeight * W.axis * 5 * Math.max(0, Math.abs(T.u) - 0.05);
     // ---- rug: the best of the two turns; front legs of every seat, whole table, never larger than the group + 0.3 m
     if (ctx.rug) {
       let best = Infinity, bestTurn: 0 | 1 = 0, bestRule = 0;
@@ -605,7 +613,9 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
   }
   // ---- balance about the focal axis (visual weight = area * (0.6 + H/2))
   const wTotal = seats.reduce((s, r) => s + r.weight, 0) + (T ? T.hu * T.hv * 4 : 0), wU = seats.reduce((s, r) => s + r.weight * r.u, 0) + (T ? T.hu * T.hv * 4 * T.u : 0);
-  costs.balance = 2 * Math.max(0, Math.abs(wU / (wTotal || 1)) - 0.1);
+  // In a shallow end-shifted group, balance around the group centre rather than requiring the TV to bisect it.
+  const balanceAxis = F.edgeShift && freeD < 3 && groupD / freeD > 0.8 ? centre[0] : 0;
+  costs.balance = 2 * Math.max(0, Math.abs(wU / (wTotal || 1) - balanceAxis) - 0.1);
   // ---- float-vs-wall
   let placement = 0;
   const backGaps: number[] = [];
