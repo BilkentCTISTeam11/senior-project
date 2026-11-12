@@ -123,3 +123,15 @@ Change (generator only, flag-off untouched): new soft cost term `windowBlock` in
 - Flag off is byte-identical to the stored F0 baseline (12/12 compared, no differences). Arm C is deterministic. Seating outcomes are the same as r1 in all 12 scenes.
 - Changed vs r1 (arm C): only b-narrow. All other 11 scenes have identical item poses, including the other 5 owner-rated direct-use scenes. b-wide (the only scene where today's flag-off path blocks a window) has no blocked seat in C in both r1 and r2.
 - b-narrow (screenshot of `out/placement-bench/ai29-step2-r2/index.html`, compared with r1): the group is mirrored. r1 had the sofa on the window (east) wall in front of the window; r2 has the sofa on the west wall facing east, the TV unit (low, under the sill) on the window wall, berjer south. Nothing taller than the sill stands in front of the window. Coffee gaps 0.42 / 0.39 and sofa-to-TV 1.39 m are unchanged, so `noGoodFocalSeat` still fires (1.39 m is below 1.5 m) and the upper half of the room is still empty. Caveats: the TV unit now clips the lower window edge and the TV wall is a window wall (existing `focalWall` glare cost, 1.5 points, was accepted by the ranking). Whether the owner now rates it direct-use is not known; this is a picture-based expectation, not a rating.
+
+## r3 (run `ai29-step2-r3`): try the next candidate when the rest-solve fails
+
+Same change as step 1 r7 (see `AI-29-step1-results.md`, section r7): up to 3 candidates in total on `BASELINE_BLOCKED`, `INVALID_INPUT` or a lost item, in `arrangeFullRoom` too; trace has `committedRank` and `attempts`. At most 2 extra relations (A5) calls per proposal, only when an attempt fails.
+
+| Arm | Mandatory | BLOCKs | coffeeOutsideComfort | noGoodFocalSeat | windowBlockedSeats |
+|---|---:|---:|---:|---:|---|
+| A (flag off) r3 | 11/12 | 0 | 3 | 0 | 1 (b-wide) |
+| C r3 | 11/12 | 0 | 2 | 1 | 0 |
+
+- Flag off is byte-identical to the stored F0 baseline (12/12 compared, no differences). Arm C is deterministic.
+- Changed vs r2 (arm C): none, all 12 scenes have identical item poses. Every COMMITTED scene commits rank 1 (`attempts [{1}]`), so no FULL_ROOM scene exercises the new path in the bench (it is covered by the pipeline unit test on b-owner). Fallback rate unchanged: 0 of 8 living scenes.

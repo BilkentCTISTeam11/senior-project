@@ -385,3 +385,20 @@ Same change as step 2 r2 (see `AI-29-step2-results.md`, section r2): soft `windo
 - **a-narrow regressed**: r5 COMMITTED (coffee gaps 0.35 / 0.35, seat-to-TV 2.55 m / 11 deg, one seat blocked 1) is now FALLBACK `REST_SOLVE_BASELINE_BLOCKED`: the new top candidate (windowBlock 0.32, i.e. it clips the window edge) cannot be completed by the rest-solve, and the pipeline falls back to today's path (seat-to-TV 4.70 m, `noGoodFocalSeat`). The pipeline only tries the best candidate; trying the next candidate on a blocked rest-solve would likely fix it but is not part of this change. A-flow fallback rate is now 1/9 = 11%.
 - The B-flow scenes that differ from r5 (b-owner, b-narrow, b-wide, b-partly-furnished) are the step 2 results; the b-wide blocked seat of r5 is gone because step 2 handles it.
 - Rating sheet: `out/placement-bench/ai29-step1c-r6/index.html`.
+
+## r7 (run `ai29-step1c-r7`): try the next candidate when the rest-solve fails
+
+Change: when the rest-solve of the committed candidate is `BASELINE_BLOCKED`, `INVALID_INPUT` or loses a moved item, the pipeline tries the next feasible candidate in rank order, 3 candidates in total (same reason codes, no per-scene tuning), in both `arrangeAndSolve` (rearrange) and `arrangeFullRoom`. Only after all tried candidates fail does it fall back to today's path (fallback reason = the first candidate's reason). `planSeatingGroup` exposes the next candidates' items as `alternatives` (rank 2, 3); the trace record gets `committedRank` and `attempts` (`[{rank, reason?}]`, skipped ones carry the reason). Flag off: nothing of this runs. Cost: every extra attempt is one more rest-solve with its relations (A5) call, so at most 2 extra A5 calls per proposal (cap 3 attempts; a blocked attempt in the rearrange wrapper already re-solved once with the other moved items removed, so the worst case is 6 solver runs instead of 2, only in the failing case). In the bench only a-narrow needed an extra attempt.
+
+| Arm / run | Mandatory | BLOCKs | coffeeOutsideComfort (living) | noGoodFocalSeat (living) | windowBlockedSeats |
+|---|---:|---:|---:|---|---|
+| A r7 (flag off) | 22/25 | 0 | 6 | 6 | 1 (b-wide) |
+| B r7 | 23/25 | 0 | 6 | 6 | 1 (b-wide) |
+| C r7 | 22/25 | 0 | 6 | 1 (b-narrow) | 1 (a-narrow) |
+
+- Flag off is byte-identical to the stored F0 baseline (25/25 compared, no differences). Arm C is deterministic.
+- Changed vs r6 (arm C): only **a-narrow**. All 24 other scenes have identical item poses.
+- Fallback rate (A-flow living, arm C): 0 of 9 FALLBACK (r6: 1/9 = 11%). a-narrow is now COMMITTED with `committedRank = 2`, attempts `[{1, REST_SOLVE_BASELINE_BLOCKED}, {2}]`. Every other COMMITTED scene commits rank 1.
+- a-narrow (screenshot of `out/placement-bench/ai29-step1c-r7/index.html`): sofa centred in the room facing the TV unit, coffee table north of it, berjer on the window (east) wall side. Coffee gaps 0.35 / 0.35, seat-to-TV 3.3 m / 9 deg (r6 fallback 4.70 m, r5 2.55 m), `noGoodFocalSeat` no longer fires (r6: fired). Rank 2 has the same windowBlock cost as rank 1 (0.317, a clip of the window edge), and the bench metric `windowBlockedSeats` counts the berjer as overlapping the window span: 1 blocked seat, as in r5, 0 in r6 only because r6 fell back. So windowBlockedSeats C goes 0 -> 1 through this scene; the owner should judge whether the berjer at the window is acceptable.
+- Mandatory unchanged (22/25, the same 3 scenes as r6). Rating sheet: `out/placement-bench/ai29-step1c-r7/index.html`.
+- Tests: `test/placement-bench/seating-attempts.spec.ts` (candidate 2 used when candidate 1's rest-solve is blocked, fallback only after 3 failures, for rearrange and FULL_ROOM, through the real pipeline with the solver step forced), `src/ai/propose/seating-gate.spec.ts` (windowBlock >= 3 is not ALREADY_GOOD while the best candidate has less; decided by cost when every candidate blocks).

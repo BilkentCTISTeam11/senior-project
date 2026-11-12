@@ -31,7 +31,7 @@ import {
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
 import { promptText, safeNote, unmetOf } from './sanitize';
 import { retargetSeats } from './seat-retarget';
-import { ALREADY_GOOD_MARGIN, planSeatingGroup, resolveIntent, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingRecord } from './seating-group';
+import { ALREADY_GOOD_MARGIN, MAX_SEATING_ATTEMPTS, planSeatingGroup, resolveIntent, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingRecord } from './seating-group';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
@@ -1121,29 +1121,36 @@ export class ProposalPipeline {
     }
     const gateRecord = verdict ? { ...verdict, margin: ALREADY_GOOD_MARGIN, bestScore: plan.record.candidates?.[0]?.score ?? 0 } : undefined;
     plan.record.gate = gateRecord;
-    const committedIds = new Set(plan.committed.map((i) => i.id));
-    const baseScene = withCommitted(input.working, plan.committed);
-    const committedRows = baseScene.items.filter((i) => committedIds.has(i.id)).map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
-    const pre: typeof preSolveUnplaced = [];
-    const rest = instances.filter((i) => !committedIds.has(i.requestId));
-    let solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent: plan.record.intent });
-    if (solved.result.status === 'BASELINE_BLOCKED') {
-      // The other moved items still stand at their OLD poses in the base scene and may block the baseline check against the new
-      // group: solve again with them absent (pure requests); one that is then not placed is caught below and falls back.
-      const away = new Set(rest.filter((i) => i.moved).map((i) => i.requestId));
-      pre.length = 0;
-      solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre,
-        { baseScene: { ...baseScene, items: baseScene.items.filter((i) => !away.has(i.id)) }, intent: plan.record.intent });
+    // AI-29 r7: try the best candidate, then (rank order, same reason codes) up to MAX_SEATING_ATTEMPTS in total when its rest-solve fails.
+    const attempts: { rank: number; reason?: string }[] = [];
+    const tries = [{ rank: 1, items: plan.committed }, ...(plan.alternatives ?? [])].slice(0, MAX_SEATING_ATTEMPTS);
+    for (const { rank, items } of tries) {
+      const committedIds = new Set(items.map((i) => i.id));
+      const baseScene = withCommitted(input.working, items);
+      const committedRows = baseScene.items.filter((i) => committedIds.has(i.id)).map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
+      const pre: typeof preSolveUnplaced = [];
+      const rest = instances.filter((i) => !committedIds.has(i.requestId));
+      let solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent: plan.record.intent });
+      if (solved.result.status === 'BASELINE_BLOCKED') {
+        // The other moved items still stand at their OLD poses in the base scene and may block the baseline check against the new
+        // group: solve again with them absent (pure requests); one that is then not placed is caught below and falls back.
+        const away = new Set(rest.filter((i) => i.moved).map((i) => i.requestId));
+        pre.length = 0;
+        solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre,
+          { baseScene: { ...baseScene, items: baseScene.items.filter((i) => !away.has(i.id)) }, intent: plan.record.intent });
+      }
+      const lost = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT'
+        || solved.result.unplaced.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved)) || pre.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved));
+      if (!lost) {
+        attempts.push({ rank });
+        preSolveUnplaced.push(...pre);
+        return { ...solved, committedIds: [...committedIds], seating: { ...plan.record, committedRank: rank, attempts } };
+      }
+      attempts.push({ rank, reason: solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED' });
     }
-    const lost = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT'
-      || solved.result.unplaced.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved)) || pre.some((u) => instances.some((i) => i.requestId === u.itemId && i.moved));
-    if (lost) {
-      const reason = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED';
-      preSolveUnplaced.push(...todayPre);
-      return { ...today, seating: { ...plan.record, outcome: 'FALLBACK', fallbackReason: reason, reasons: [reason], tvWallKept: undefined, committedIds: undefined } };
-    }
-    preSolveUnplaced.push(...pre);
-    return { ...solved, committedIds: [...committedIds], seating: plan.record };
+    const reason = attempts[0]!.reason!;
+    preSolveUnplaced.push(...todayPre);
+    return { ...today, seating: { ...plan.record, outcome: 'FALLBACK', fallbackReason: reason, reasons: [reason], tvWallKept: undefined, committedIds: undefined, attempts } };
   }
 
   /**
@@ -1185,20 +1192,26 @@ export class ProposalPipeline {
         gate: { ...verdict, margin: ALREADY_GOOD_MARGIN, bestScore: plan.record.candidates?.[0]?.score ?? 0 } } };
     }
     plan.record.gate = verdict ? { ...verdict, margin: ALREADY_GOOD_MARGIN, bestScore: plan.record.candidates?.[0]?.score ?? 0 } : undefined;
-    const committedIds = new Set(plan.committed.map((i) => i.id));
-    const baseScene: SceneDocument = { ...input.working, items: [...input.working.items, ...plan.committed] };
-    const committedRows = plan.committed.map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
-    const pre: typeof preSolveUnplaced = [];
-    const rest = instances.filter((i) => !committedIds.has(i.requestId));
-    const solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent: plan.record.intent });
-    const placedNow = new Set([...solved.result.placed.map((i) => i.id), ...committedIds]);
-    const lostItem = [...todayPlaced].some((id) => !placedNow.has(id));
-    if (solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' || lostItem) {
-      const reason = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED';
-      return fallback(reason, { ...plan.record, outcome: 'FALLBACK', reasons: [reason], fallbackReason: reason, tvWallKept: undefined, committedIds: undefined });
+    const attempts: { rank: number; reason?: string }[] = [];
+    const tries = [{ rank: 1, items: plan.committed }, ...(plan.alternatives ?? [])].slice(0, MAX_SEATING_ATTEMPTS);
+    for (const { rank, items } of tries) {
+      const committedIds = new Set(items.map((i) => i.id));
+      const baseScene: SceneDocument = { ...input.working, items: [...input.working.items, ...items] };
+      const committedRows = items.map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
+      const pre: typeof preSolveUnplaced = [];
+      const rest = instances.filter((i) => !committedIds.has(i.requestId));
+      const solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent: plan.record.intent });
+      const placedNow = new Set([...solved.result.placed.map((i) => i.id), ...committedIds]);
+      const lostItem = [...todayPlaced].some((id) => !placedNow.has(id));
+      if (!(solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' || lostItem)) {
+        attempts.push({ rank });
+        preSolveUnplaced.push(...pre);
+        return { ...solved, committedIds: [...committedIds], seating: { ...plan.record, committedRank: rank, attempts } };
+      }
+      attempts.push({ rank, reason: solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED' });
     }
-    preSolveUnplaced.push(...pre);
-    return { ...solved, committedIds: [...committedIds], seating: plan.record };
+    const reason = attempts[0]!.reason!;
+    return fallback(reason, { ...plan.record, outcome: 'FALLBACK', reasons: [reason], fallbackReason: reason, tvWallKept: undefined, committedIds: undefined, attempts });
   }
 
   private async arrangeAndSolveCore(

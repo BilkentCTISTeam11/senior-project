@@ -34,7 +34,13 @@ export interface SeatingRecord {
   candidates?: SeatingCandidateTrace[];
   /** The existing layout scored with the generator's cost (same hard gates), for the ALREADY_GOOD gate. */
   gate?: GateVerdict & { margin: number; bestScore: number };
+  /** AI-29 r7: candidate rank (1-based) whose group was committed, and the rest-solve outcome of every candidate tried (skipped ones carry the fallback reason). */
+  committedRank?: number;
+  attempts?: { rank: number; reason?: string }[];
 }
+
+/** Candidates tried in total (best plus alternatives) when a rest-solve fails; each extra attempt is one more relations (A5) call. */
+export const MAX_SEATING_ATTEMPTS = 3;
 
 /** A layout to judge; `extra` are items of that layout that are not part of the plan's scene (FULL_ROOM: new items the solver placed elsewhere), judged as fixed obstacles. */
 export interface GateLayout { label: string; items: PlacedItem[]; extra?: PlacedItem[] }
@@ -43,6 +49,8 @@ export interface SeatingPlan {
   record: SeatingRecord;
   /** The best candidate's items (seating, table, rug, TV unit and TV), poses to commit as fixed. */
   committed?: PlacedItem[];
+  /** The next feasible candidates (rank 2, 3) in rank order, tried only when the rest-solve of the best one fails (AI-29 r7). */
+  alternatives?: { rank: number; items: PlacedItem[] }[];
   /** ALREADY_GOOD gate: score existing layouts (the input scene, today's solver result) with the generator's cost and hard gates. */
   gate?: (layouts: GateLayout[]) => GateVerdict;
 }
@@ -131,9 +139,13 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
     const good = evaluations.find((e) => e.valid && e.diff <= ALREADY_GOOD_MARGIN && (bestBlocks || (e.costs.windowBlock ?? 0) < WINDOW_BLOCK_SERIOUS));
     return { good: !!good, label: good?.label ?? null, evaluations };
   };
+  const alternatives = generation.candidates.slice(1, MAX_SEATING_ATTEMPTS)
+    .map((c, i) => ({ rank: i + 2, items: c.items }))
+    .filter((a) => a.items.every((i) => args.working.items.some((w) => w.id === i.id)));
   return {
     gate,
     committed: best.items,
+    ...(alternatives.length ? { alternatives } : {}),
     record: { ...base, outcome: 'COMMITTED', reasons: [], tvWallKept: !best.moved, committedIds: [...ids].sort(), ...detail },
   };
 }
