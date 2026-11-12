@@ -228,9 +228,24 @@ describe('ceilingRecessHostAt: the six region fixtures of CV2-04g §2', () => {
     expect(ceilingRecessHostAt(room, 2, 3).planeKey).toBe('area:0');
   });
 
-  it('3 overlapping areas: the overlap belongs to the first area and B edges inside A are not boundaries', () => {
-    const a = area('a', 2, 2, 3, 3, 0.2);
-    const room = baseRoom({ ceilingAreas: [a, area('b', 4, 4, 3, 3, 0.3)] });
+  it('3b where areas overlap, the lower one owns the overlap whatever the order, and a free outline decides by its polygon', () => {
+    const room = baseRoom({ ceilingAreas: [area('a', 2, 2, 3, 3, 0.2), area('b', 4, 4, 3, 3, 0.3)] });
+    expect(ceilingRecessHostAt(room, 4.5, 4.5).planeKey).toBe('area:1');
+    expect(ceilingRecessHostAt(room, 3, 3).planeKey).toBe('area:0');
+    // A triangle outline (LV-5c): the bounding rectangle is not the area.
+    const triangle = { ...area('t', 1, 1, 2, 2, 0.2), polygon: [[1, 1], [3, 1], [1, 3]] as [number, number][] };
+    const free = baseRoom({ ceilingAreas: [triangle] });
+    expect(ceilingRecessHostAt(free, 1.5, 1.5).planeKey).toBe('area:0');
+    expect(ceilingRecessHostAt(free, 2.8, 2.8).planeKey).toBe('flat');
+    expect(ceilingRecessHostAt(free, 1.5, 1.5).planeY).toBeCloseTo(ceilingElevationAt(free, 1.5, 1.5), 12);
+    expect(ceilingRecessHostAt(free, 2.8, 2.8).planeY).toBeCloseTo(ceilingElevationAt(free, 2.8, 2.8), 12);
+  });
+
+  // Merge with LV-5e-m1b: where areas overlap the LOWEST one wins (as `ceilingElevationAt` now does), not the first. A is the
+  // deeper drop here, so the overlap still belongs to A (the first area) and the assertions below keep their meaning.
+  it('3 overlapping areas: the overlap belongs to the lowest area (here the first) and B edges inside A are not boundaries', () => {
+    const a = area('a', 2, 2, 3, 3, 0.3);
+    const room = baseRoom({ ceilingAreas: [a, area('b', 4, 4, 3, 3, 0.2)] });
     expect(ceilingRecessHostAt(room, 4.5, 4.5).planeKey).toBe('area:0');
     expect(ceilingRecessHostAt(room, 6, 6).planeKey).toBe('area:1');
     const b = ceilingRecessHostAt(room, 6, 6);

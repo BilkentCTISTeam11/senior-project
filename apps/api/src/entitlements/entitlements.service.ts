@@ -94,7 +94,7 @@ export class EntitlementsService {
     db: Prisma.TransactionClient,
   ): Promise<UserEntitlements> {
     const [rooms, designs] = await Promise.all([
-      db.room.count({ where: { userId, deletedAt: null } }),
+      this.countRoomUnits(userId, db),
       db.design.count({ where: { userId, deletedAt: null } }),
     ]);
     const plan = sub.plan;
@@ -147,6 +147,20 @@ export class EntitlementsService {
         return;
       }
     }
+  }
+
+  /**
+   * P3-quota §3: the room-create quota check inside the caller's transaction. Takes the user lock (held to commit, so two
+   * first-room creates of one user cannot both pass), counts the user's units and throws the same QUOTA_EXCEEDED as
+   * `assertUser('room.create')`. A create that adds a room to a home that already has a live room skips this call.
+   * Lock order across the API: home lock first, then this user lock.
+   */
+  async assertRoomCreate(userId: string, tx: Prisma.TransactionClient): Promise<void> {
+    await this.withUserLock(userId, tx, async (db) => {
+      const sub = await this.activeSubscription(userId, db);
+      const used = await this.countRoomUnits(userId, db);
+      this.check('room.create', { used: used + 1, limit: sub.plan.roomQuota });
+    });
   }
 
   /** The `ai.propose` check on entitlements already read (AI-12 F5: the propose lease reuses one in-lease `forUser`). */
@@ -293,6 +307,19 @@ export class EntitlementsService {
   private check(action: string, line: QuotaLine): void {
     if (line.limit !== null && line.used > line.limit)
       throw new QuotaExceededException(action, line);
+  }
+
+  /**
+   * P3-quota §2: `rooms.used` counts homes, not rooms: the distinct homes that hold a live room of the user, plus every
+   * live room without a home space (legacy rows). User-owned rooms are never templates (templates have no owner), the
+   * filter is kept for safety. Uses rooms_user_id_idx and the unique home_spaces.room_id.
+   */
+  private async countRoomUnits(userId: string, db: Prisma.TransactionClient): Promise<number> {
+    const [row] = await db.$queryRaw<{ n: number }[]>`
+      SELECT count(DISTINCT COALESCE(s.home_id, r.id))::int AS n
+        FROM rooms r LEFT JOIN home_spaces s ON s.room_id = r.id
+       WHERE r.user_id = ${userId} AND r.deleted_at IS NULL AND r.is_template = false`;
+    return row?.n ?? 0;
   }
 
   private async activeSubscription(userId: string, db: Prisma.TransactionClient, now = new Date(), attempt = 0): Promise<

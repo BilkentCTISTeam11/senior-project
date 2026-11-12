@@ -10,4 +10,5 @@ export function isCurrentConsent(row: { textVersion: number | null; withdrawnAt:
 }
 
 export const CAPTURE_COLOR_CONSENT_VERSION = 3;
-export const CAPTURE_CONSENT_LATEST_VERSION = 3;
+/** v4 (P3-2): the consent text also covers home-scan geometry waiting on the phone for up to 14 days. */
+export const CAPTURE_CONSENT_LATEST_VERSION = 4;

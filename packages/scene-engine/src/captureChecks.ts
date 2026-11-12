@@ -6,7 +6,8 @@ import {
   type RoomDocument,
   type Vec2,
 } from '@keyif/scene-schema';
-import { ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingAreaOutline, ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingFaces } from './ceilingSurface';
 import { floorElevationAt } from './raisedAreas';
 import { offsetPolygon } from './offset';
 import { footprintCorners, footprintInsidePolygon } from './geometry';
@@ -125,14 +126,13 @@ function openingCeiling(
     start[1] + dir[1] * (offset + t),
   ];
   const a = point(0);
-  const polygons: Vec2[][] = room.ceilingAreas.map((area) => [
-    [area.x, area.z],
-    [area.x + area.width, area.z],
-    [area.x + area.width, area.z + area.depth],
-    [area.x, area.z + area.depth],
-  ]);
+  const polygons: Vec2[][] = room.ceilingAreas.map((area) => ceilingAreaOutline(area));
   const open = room.ceilingFrame && ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);
   if (open) polygons.push(open);
+  // LV-5e-m1b: with a transition, the flat remainder, slope and frame-ring boundaries are cuts too.
+  if (room.ceilingAreas.some((a) => a.transition) || room.ceilingFrame?.transition) {
+    for (const face of ceilingFaces(room)) polygons.push(face.outline);
+  }
   const cuts = [0, width];
   for (const polygon of polygons)
     for (let i = 0; i < polygon.length; i++) {

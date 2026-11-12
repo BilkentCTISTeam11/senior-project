@@ -817,6 +817,19 @@ describe('wall pick purpose (task 50-B)', () => {
     expect(draft!.offset + draft!.width / 2).toBeCloseTo(1.5);
   });
 
+  it('P3-2g-i: picking a hanging wall for an opening stays in pick mode with the hanging reason and adds nothing', () => {
+    reset();
+    const room = useEditorStore.getState().room!;
+    useEditorStore.setState({
+      room: { ...room, structures: [{ id: 'beam', kind: 'WALL', shape: 'RECT', x: 2, z: 1, width: 2, depth: 0.1, rotationY: 0, drop: 0.4 }] },
+    });
+    useEditorStore.getState().startWallPick({ kind: 'opening', type: 'DOOR' });
+    useEditorStore.getState().finishStructurePick('beam', 1);
+    expect(useEditorStore.getState()).toMatchObject({ wallPick: true, openingPickFailed: 'hanging', draftOpeningId: null });
+    expect(useEditorStore.getState().room?.structureOpenings ?? []).toHaveLength(0);
+    expect(useEditorStore.getState().addStructureOpeningDraft('beam', 'DOOR')).toBeNull();
+  });
+
   it('flags an opening pick on a wall with no room, and cancel returns to the openings sheet', () => {
     reset();
     useEditorStore.getState().startWallPick({ kind: 'opening', type: 'DOOR' });

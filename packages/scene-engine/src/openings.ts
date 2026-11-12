@@ -5,9 +5,25 @@ export interface WallSpan {
   width: number;
 }
 
+/**
+ * The one along-wall overlap tolerance (metres), shared by the API's OPENING_OVERLAP check and the
+ * mobile capture review, so a span the phone accepts is never rejected by the server (P3-2f §3.0).
+ */
+export const OPENING_OVERLAP_EPSILON = 1e-6;
+
 /** True when two openings on the same wall overlap along it; touching edge-to-edge is fine. */
-export function openingsOverlap(a: WallSpan, b: WallSpan, epsilon = 1e-6): boolean {
+export function openingsOverlap(a: WallSpan, b: WallSpan, epsilon = OPENING_OVERLAP_EPSILON): boolean {
   return a.offset < b.offset + b.width - epsilon && b.offset < a.offset + a.width - epsilon;
+}
+
+/** True only when both horizontal and vertical aperture intervals overlap. */
+export function apertureRectanglesOverlap(
+  a: WallSpan & { sillHeight?: number; height: number },
+  b: WallSpan & { sillHeight?: number; height: number },
+  epsilon = OPENING_OVERLAP_EPSILON,
+): boolean {
+  const ay = a.sillHeight ?? 0, by = b.sillHeight ?? 0;
+  return openingsOverlap(a, b, epsilon) && ay < by + b.height - epsilon && by < ay + a.height - epsilon;
 }
 
 /** Clearance kept between an opening and its wall's ends (and its neighbours) when placing one. */
@@ -98,7 +114,7 @@ export function validateOpeningResize(params: {
   wallLength: number;
   ceilingHeight: number;
   /** Other openings already on the same wall (not this one). */
-  siblings: readonly WallSpan[];
+  siblings: readonly (WallSpan & { sillHeight?: number; height?: number })[];
 }): OpeningResizeError | null {
   const { offset, width, height, sillHeight, wallLength, ceilingHeight, siblings } = params;
   const inRange = (v: number, min: number, max: number) =>
@@ -108,12 +124,12 @@ export function validateOpeningResize(params: {
     offset < 0 ||
     !inRange(width, 0.3, 6) ||
     !inRange(height, 0.3, 6) ||
-    !inRange(sillHeight, 0, 3)
+    !inRange(sillHeight, 0, ceilingHeight)
   ) {
     return 'RANGE';
   }
   if (offset + width > wallLength + 1e-6) return 'TOO_WIDE';
   if (sillHeight + height > ceilingHeight + 1e-6) return 'TOO_TALL';
-  if (siblings.some((s) => openingsOverlap({ offset, width }, s))) return 'OVERLAP';
+  if (siblings.some((s) => s.height === undefined ? openingsOverlap({ offset, width }, s) : apertureRectanglesOverlap({ offset, width, sillHeight, height }, { ...s, height: s.height }))) return 'OVERLAP';
   return null;
 }

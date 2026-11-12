@@ -136,6 +136,9 @@ export interface RoomView {
   area: number;
   ceilingHeight: number;
   designCount: number;
+  /** P3-6i: the home and space this room belongs to (null for a standalone room; absent on older payloads). */
+  homeId?: string | null;
+  spaceId?: string | null;
   document: RoomDocument;
   updatedAt: string;
 }

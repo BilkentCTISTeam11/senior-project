@@ -44,9 +44,11 @@ test('door and window defaults are centred and capped to wall minus 0.1m', () =>
 test('validates all opening dimensions, wall indices, offsets and swings', () => {
   expect(validateOpenings(rect, [door])).toEqual([]);
   expect(validateOpenings(rect, Array.from({ length: 21 }, (_, i) => ({ ...door, id: String(i) })))).toHaveLength(21);
-  const invalid: Partial<RoomOpening>[] = [{ width: 0.2 }, { width: 6.1 }, { height: 0.2 }, { height: 6.1 }, { sillHeight: -1 }, { sillHeight: 3.1 }, { wallIndex: 9 }, { wallIndex: 0.5 }, { offset: -1 }, { offset: 4 }, { width: NaN }, { swing: 'NONE' }];
+  const invalid: Partial<RoomOpening>[] = [{ width: 0.2 }, { width: 6.1 }, { height: 0.2 }, { height: 6.1 }, { sillHeight: -1 }, { wallIndex: 9 }, { wallIndex: 0.5 }, { offset: -1 }, { offset: 4 }, { width: NaN }, { swing: 'NONE' }];
   for (const patch of invalid) expect(validateOpenings(rect, [{ ...door, ...patch }])).toEqual(['door']);
   expect(validateOpenings(rect, [{ ...door, offset: 3.3 }])).toEqual([]);
+  // E22g: a measured elevated bottom is no longer capped at 3 m.
+  expect(validateOpenings(rect, [{ ...door, sillHeight: 3.1 }])).toEqual([]);
 });
 test('maps local and server edge errors safely', () => {
   const bowtie: Vec2[] = [[1, 1], [5, 5], [1, 5], [5, 1]];

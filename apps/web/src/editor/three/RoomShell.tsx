@@ -35,6 +35,11 @@ import {
   wallsOf,
   barnRailBoxes,
   SLIDING_TRACK,
+  applyStairwellCut,
+  cutCeilingForStairwell,
+  EMPTY_ROOM_STAIR_VIEW,
+  stairwellWarn,
+  type RoomStairView,
 } from '@keyif/scene-engine';
 import { DEFAULT_CEILING_KEY, materialByKey, resolveCeilingKey } from '../materials';
 import { fittedOpeningIds, isSlidingDoor, resolveOpeningFinish, resolveOpeningProduct, type ResolvedOpeningFinish } from '../openings';
@@ -547,7 +552,8 @@ function applyAlpha(group: Group, alpha: number, modeBase = 1): void {
  * Walls are hidden by camera *direction*, re-evaluated every frame while orbiting: whichever wall
  * the user turns the camera behind fades out (IKEA-Kreativ style), the others fade back in.
  */
-export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
+/** `stairView` (P3-6i) must already pass the stale-frame rule (`useEditorHomeStairs`); without it the shell is drawn as before. */
+export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { room: RoomDocument; scene: SceneDocument; stairView?: RoomStairView }) {
   const products = useEditorStore((s) => s.products);
   const fittedOf = (o: RoomOpening | StructureOpening) => resolveOpeningProduct(scene, o, products);
   const openingFinishes = scene.openings;
@@ -555,10 +561,15 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const floorSurface = resolveSurface(scene.floor, products, 'FLOOR');
   const ceilingSurface = resolveSurface(surfaceRef(scene, 'CEILING'), products, 'CEILING');
   const geometry = useMemo(() => extrudeRoom(room), [room]);
+  // P3-6i: a stairwell cuts the floor (same object back without rings). The UNCUT `geometry.floor` stays the base of the
+  // room's own ceiling and its shadow caster; the cut floor feeds the floor, its underside, the overlays and its caster.
+  const cut = useMemo(() => applyStairwellCut(geometry, room, stairView.floorRings), [geometry, room, stairView.floorRings]);
   const floorGeo = useMemo(() => toGeometry(geometry.floor), [geometry]);
+  const cutFloorGeo = useMemo(() => (cut === geometry ? floorGeo : toGeometry(cut.floor)), [cut, geometry, floorGeo]);
+  const floorHoleSidesGeo = useMemo(() => (cut.floorHoleSides ? toGeometry(cut.floorHoleSides) : null), [cut]);
   // Task 14: the floor/ceiling slab's own thickness — underside, topside, and perimeter edge.
   // Paper-thin outside this (dollhouse/exterior view) before this task; interior look is unchanged.
-  const floorBottomGeo = useMemo(() => toGeometry(geometry.floorBottom), [geometry]);
+  const floorBottomGeo = useMemo(() => toGeometry(cut.floorBottom), [cut]);
   const floorEdgeGeo = useMemo(() => toGeometry(geometry.floorEdge), [geometry]);
   const ceilingTopGeo = useMemo(() => toGeometry(geometry.ceilingTop), [geometry]);
   // 61-G: the ceiling slab's 10 cm edge along the inner wall lines, `floorEdge`'s counterpart.
@@ -584,8 +595,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       })),
     [geometry],
   );
-  const raisedTopGeos = useMemo(() => geometry.raisedTops.map(toGeometry), [geometry]);
-  const raisedRiserGeos = useMemo(() => geometry.raisedRisers.map(toGeometry), [geometry]);
+  const raisedTopGeos = useMemo(() => cut.raisedTops.map(toGeometry), [cut]);
+  const raisedRiserGeos = useMemo(() => cut.raisedRisers.map(toGeometry), [cut]);
   const droppedCeilingTopGeos = useMemo(
     () => geometry.droppedCeilingTops.map(toGeometry),
     [geometry],
@@ -637,7 +648,40 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     document.documentElement.dataset.ceilingHoles = String(holeCount);
     return () => void delete document.documentElement.dataset.ceilingHoles;
   }, [holeCount]);
-  const flatCeilingGeo = holeGeos.get('flat') ?? floorGeo;
+  // P3-6i: dev-only, like the engine's stairwell fallbacks: the ceiling stays uncut over a stair because recess holes own it.
+  const ceilingRingCount = stairView.ceilingRings.length;
+  useEffect(() => {
+    if (import.meta.env.DEV && holeCount > 0 && ceilingRingCount > 0) stairwellWarn('ceiling left uncut under a stair: the room has recessed ceiling holes');
+  }, [holeCount, ceilingRingCount]);
+  // P3-6i: the lower room's ceiling under a stair. All or nothing (dropped area, frame, slope: inside the engine; recess holes: here).
+  const ceilingCut = useMemo(
+    () => (holeCount > 0 ? null : cutCeilingForStairwell(room, stairView.ceilingRings)),
+    [room, stairView.ceilingRings, holeCount],
+  );
+  const ceilingCutGeos = useMemo(
+    () =>
+      ceilingCut && {
+        // The mesh sits at `ceilingHeight`; the engine's ceiling plane is already at that height in room coordinates.
+        ceiling: toGeometry(ceilingCut.ceiling).translate(0, -room.ceilingHeight, 0),
+        slabTop: toGeometry(ceilingCut.slabTop),
+        holeSides: toGeometry(ceilingCut.holeSides),
+      },
+    [ceilingCut, room.ceilingHeight],
+  );
+  useEffect(
+    () => () => {
+      if (cutFloorGeo !== floorGeo) cutFloorGeo.dispose();
+      floorHoleSidesGeo?.dispose();
+    },
+    [cutFloorGeo, floorGeo, floorHoleSidesGeo],
+  );
+  useEffect(
+    () => () => {
+      if (ceilingCutGeos) Object.values(ceilingCutGeos).forEach((geo) => geo.dispose());
+    },
+    [ceilingCutGeos],
+  );
+  const flatCeilingGeo = holeGeos.get('flat') ?? ceilingCutGeos?.ceiling ?? floorGeo;
   const frameHoleGeo = holeGeos.get('frame') ?? null;
   const ceilingFrameRiserGeos = useMemo(
     () => geometry.ceilingFrameRisers.map(toGeometry),
@@ -1010,6 +1054,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const cornerAlphas = useRef<number[]>([]);
   const wallVisibility = useRef<boolean[]>(walls.map(() => true));
   const floorMesh = useRef<Mesh | null>(null);
+  const floorHoleSidesMesh = useRef<Mesh | null>(null);
   const raisedTopMeshes = useRef<(Mesh | null)[]>([]);
   const raisedRiserMeshes = useRef<(Mesh | null)[]>([]);
   const droppedCeilingTopMeshes = useRef<(Mesh | null)[]>([]);
@@ -1018,6 +1063,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const ceilingFrameRiserMeshes = useRef<(Mesh | null)[]>([]);
   const ceilingMesh = useRef<Mesh | null>(null);
   const ceilingEdgeMesh = useRef<Mesh | null>(null);
+  const ceilingHoleSidesMesh = useRef<Mesh | null>(null);
   const floorVisibility = useRef(true);
   const ceilingVisibility = useRef(true);
   const ceilingAlpha = useRef(1);
@@ -1027,6 +1073,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     const cam = camera.position;
     floorVisibility.current = surfaceVisible(cam.y, 0, 'above', floorVisibility.current);
     if (floorMesh.current) floorMesh.current.visible = floorVisibility.current;
+    // P3-6i: the stairwell's hole sides belong to the floor; they go with it when the camera is below.
+    if (floorHoleSidesMesh.current) floorHoleSidesMesh.current.visible = floorVisibility.current;
     raisedTopMeshes.current.forEach((mesh) => {
       if (mesh) mesh.visible = floorVisibility.current;
     });
@@ -1045,7 +1093,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       ceilingAlpha.current = Math.abs(ceilingNext - 1) < 0.005 ? 1 : ceilingNext;
     }
     // 61-G: the slab's inner edge goes with the ceiling plane it belongs to.
-    for (const mesh of [ceilingMesh.current, ceilingEdgeMesh.current]) {
+    for (const mesh of [ceilingMesh.current, ceilingEdgeMesh.current, ceilingHoleSidesMesh.current]) {
       if (!mesh) continue;
       const material = mesh.material as Material & { opacity: number };
       mesh.visible = ceilingAlpha.current > 0.02;
@@ -1123,13 +1171,13 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     <group>
       <mesh
         ref={floorMesh}
-        geometry={floorGeo}
+        geometry={cutFloorGeo}
         receiveShadow
         {...(interactive ? floorShell : {})}
       >
         <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} />
       </mesh>
-      <SurfaceTransitionOverlay geometry={floorGeo} materialKey={scene.floor.key} />
+      <SurfaceTransitionOverlay geometry={cutFloorGeo} materialKey={scene.floor.key} />
       <FloorOutline polygon={room.floorPolygon} />
       <CeilingOutline polygon={room.floorPolygon} height={room.ceilingHeight} />
       {/*
@@ -1144,6 +1192,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       <mesh geometry={floorEdgeGeo} receiveShadow raycast={() => null}>
         <meshStandardMaterial color={materialByKey(scene.floor.key).color} roughness={0.9} />
       </mesh>
+      {floorHoleSidesGeo && (
+        <mesh ref={floorHoleSidesMesh} name="shell-floor-hole-sides" geometry={floorHoleSidesGeo} receiveShadow raycast={() => null}>
+          <meshStandardMaterial color={materialByKey(scene.floor.key).color} roughness={0.9} side={DoubleSide} />
+        </mesh>
+      )}
       {raisedTopGeos.map((geo, index) => (
         <group key={`raised-top-${index}`}>
           <mesh
@@ -1262,6 +1315,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
         )}
       </mesh>
+      {ceilingCutGeos && (
+        <mesh ref={ceilingHoleSidesMesh} name="shell-ceiling-hole-sides" geometry={ceilingCutGeos.holeSides} receiveShadow raycast={() => null}>
+          <meshStandardMaterial color={ceilingColor} roughness={0.9} side={DoubleSide} transparent />
+        </mesh>
+      )}
       <CeilingKornis room={room} rails={scene.curtainRails} />
       <CeilingHolePreview room={room} scene={scene} />
       {/*
@@ -1666,11 +1724,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           siblings of the fading groups above, not children of them, so a faded wall or hidden
           ceiling still blocks the sun; the visible surfaces above stay non-casting. */}
       <group>
-        <ShadowCaster geometry={floorGeo} />
+        <ShadowCaster geometry={cutFloorGeo} />
         <ShadowCaster geometry={floorBottomGeo} />
         <ShadowCaster geometry={floorEdgeGeo} />
-        <ShadowCaster geometry={floorGeo} position={[0, room.ceilingHeight, 0]} />
-        <ShadowCaster geometry={ceilingTopGeo} />
+        <ShadowCaster geometry={ceilingCutGeos?.ceiling ?? floorGeo} position={[0, room.ceilingHeight, 0]} />
+        <ShadowCaster geometry={ceilingCutGeos?.slabTop ?? ceilingTopGeo} />
         {fittedCasters.map(({ key, ...caster }) => (
           <FittedOpeningCaster key={`shadow-fitted-opening-${key}`} {...caster} />
         ))}

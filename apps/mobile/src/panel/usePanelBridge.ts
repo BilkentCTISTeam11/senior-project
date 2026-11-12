@@ -5,10 +5,16 @@ import i18n from '../i18n';
 import { toast } from '../ui';
 import { parseWebToHost, type HostToWeb, type WebToHost } from '../editor/protocol';
 import { useHostBridge } from '../embed/useHostBridge';
-import { createPanelActions, type PanelPrefix } from './model';
+import { createPanelActions, type PanelScope } from './model';
 
-export function usePanelBridge(prefix: PanelPrefix, send: (message: HostToWeb) => void, options: {
-  reload: () => void; close: () => void; fail: () => void;
+export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) => void, options: {
+  reload: () => void; close: () => void; fail: () => void; homeRoomSelected?: (spaceId: string, action: 'design' | 'menu') => void;
+  /** P3-6g: the 3D embed showed draft revision `rev`. */
+  onDraftApplied?: (rev: number) => void;
+  /** The 3B camera azimuth (radians, camera-to-target direction on XZ): the stair arrows follow the screen. */
+  onCameraAzimuth?: (azimuth: number) => void;
+  /** P3-6h: the draft stair is dragged in 3B; `point` is the pointer's ray on the stair's floor plane, home metres `[x, z]` (raw pointer). */
+  onStairDrag?: (point: [number, number], phase: 'start' | 'move' | 'end' | 'cancel') => void;
 }) {
   const callbacks = useRef({ send, options });
   useEffect(() => { callbacks.current = { send, options }; }, [send, options]);
@@ -40,6 +46,10 @@ export function usePanelBridge(prefix: PanelPrefix, send: (message: HostToWeb) =
   }, [prefix]);
   const onPageMessage = useCallback((message: WebToHost) => {
     if (message.type === 'nav') { cancelBack(); void actions.current?.nav(message.path); }
+    else if (message.type === 'homeRoom/selected') callbacks.current.options.homeRoomSelected?.(message.spaceId, message.action ?? 'menu');
+    else if (message.type === 'homeStair/draftApplied') callbacks.current.options.onDraftApplied?.(message.rev);
+    else if (message.type === 'homeStair/camera') callbacks.current.options.onCameraAzimuth?.(message.azimuth);
+    else if (message.type === 'homeStair/drag') callbacks.current.options.onStairDrag?.(message.point, message.phase);
     else if (message.type === 'error') callbacks.current.options.fail();
   }, [cancelBack]);
   const onAuthError = useCallback(() => callbacks.current.options.fail(), []);

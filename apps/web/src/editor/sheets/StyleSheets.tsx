@@ -22,10 +22,11 @@ import {
   validateOpeningResize,
   wallsOf,
 } from '@keyif/scene-engine';
-import { type MaterialRef, type RoomOpening } from '@keyif/scene-schema';
+import { kindAllowed, type MaterialRef, type RoomOpening } from '@keyif/scene-schema';
 import {
   type AnyOpening,
   inInteriorWall,
+  inOuterWall,
   openingPickErrorText,
   type OpeningProductPatch,
   useApplyOpeningProduct,
@@ -868,7 +869,7 @@ function OpeningsTab() {
     }
     const width = fromCm(draft.width);
     const height = fromCm(draft.height);
-    const sillHeight = o.type === 'WINDOW' ? fromCm(draft.sillHeight) : 0;
+    const sillHeight = o.type === 'WINDOW' ? fromCm(draft.sillHeight) : o.sillHeight;
     const problem = validateOpeningResize({
       offset: o.offset,
       width,
@@ -1019,7 +1020,11 @@ function OpeningsTab() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-[13px] font-semibold">
-                    {activeOpeningId === o.id && <span aria-hidden>✓ </span>}{t(`editor.openingTypes.${o.type}`)} {counters[o.type]}
+                    {activeOpeningId === o.id && <span aria-hidden>✓ </span>}
+                    {inOuterWall(o) && o.kind && kindAllowed(o.kind, o.type)
+                      ? t(`editor.openingKinds.${o.kind}`)
+                      : t(`editor.openingTypes.${o.type}`)}{' '}
+                    {counters[o.type]}
                     <span className="font-normal text-ink-500">
                       {' '}
                       · {hostLabel(o)}

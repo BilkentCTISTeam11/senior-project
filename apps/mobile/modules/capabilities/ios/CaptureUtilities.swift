@@ -1,12 +1,37 @@
 import Foundation
+#if DEBUG && canImport(RoomPlan)
+import RoomPlan
+#endif
 
 // Shared with Quick Look; no ObjectCapture SDK symbols are referenced on the simulator.
-enum CapabilityOperation { case room, ar, objectCapture, reconstruction }
+enum CapabilityOperation {
+  case room, ar, objectCapture, reconstruction, homeCapture
+  #if DEBUG
+  case multiRoomProbe
+  #endif
+}
 
 // Cancellation may target its own operation, but may never interrupt a different one.
 func permitsCapabilityEntry(_ active: CapabilityOperation?, cancelling: CapabilityOperation? = nil) -> Bool {
   active == nil || (cancelling != nil && active == cancelling)
 }
+
+#if DEBUG && canImport(RoomPlan)
+/// Numeric RoomPlan capture-error code for dev probes (0 = none/unknown). Shared by RoomCaptureHost
+/// and the multi-room probe; moved unchanged from RoomCaptureHost.probeRoomPlanCode.
+func roomPlanCaptureErrorCode(_ error: Error?) -> Int {
+  guard let error = error as? RoomCaptureSession.CaptureError else { return 0 }
+  switch error {
+  case .exceedSceneSizeLimit: return 1
+  case .deviceTooHot: return 2
+  case .worldTrackingFailure: return 3
+  case .invalidARConfiguration: return 4
+  case .deviceNotSupported: return 5
+  case .internalError: return 6
+  @unknown default: return 0
+  }
+}
+#endif
 
 func captureUUID(_ value: String) throws -> UUID {
   guard let id = UUID(uuidString: value) else { throw CaptureFileError.notFound }
@@ -252,3 +277,17 @@ func fitRoomWalls(_ matches: [RoomWallMatch]) -> RoomRigidFit? {
   guard values.allSatisfy({ $0.isFinite }) else { return nil }
   return RoomRigidFit(yaw: yaw, translationX: tx, translationY: ty, translationZ: tz, rms: values[4])
 }
+
+#if DEBUG
+/// Process physical memory footprint (bytes) for dev probes; shared by the multi-room and level probes.
+func capturePhysFootprint() -> UInt64? {
+  var info = task_vm_info_data_t()
+  var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+  let result = withUnsafeMutablePointer(to: &info) {
+    $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+      task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+    }
+  }
+  return result == KERN_SUCCESS ? info.phys_footprint : nil
+}
+#endif

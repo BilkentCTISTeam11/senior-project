@@ -8,7 +8,7 @@ import { memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffe
 import { useTranslation } from 'react-i18next';
 import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
 import { Box3, Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
-import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
+import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import {
   alongWall,
   backFaceMidpoint,
@@ -44,6 +44,7 @@ import { FloatingSelectionToolbar } from '../FloatingSelectionToolbar';
 import { focusEditorMenu } from '../capturedAccessibility';
 import { availableVariants, hasFamily } from '../variants';
 import { type EditorProduct } from '../editor.api';
+import { type CeilingItemLike, lowestCeilingOverItem } from '../lowestCeilingOverItem';
 import { dimsOf, recessNoHostKey, surfaceGrabPlaneY, surfaceRepickAvailable, useEditorStore } from '../editor.store';
 import { selectRecessCutouts, selectRecessPreview } from '../recessSelectors';
 import { isTouchFirst } from '../../lib/device';
@@ -255,7 +256,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
           item={props.item}
           product={props.product}
           localCeiling={localCeilingOver(room, props.item, geometricSize(props.product))}
-          ceilingHeight={ceilingElevationAt(room, props.item.position.x, props.item.position.z)}
+          ceilingHeight={rodCeiling(room, props.item)}
         />
       )}
       {props.item.anchor === 'CEILING' && props.selected && dragging && (
@@ -567,6 +568,16 @@ function RotationAngleInput({ item }: { item: PlacedItem }) {
   );
 }
 
+/** The suspension rod reaches the ceiling above the item's CENTRE; the height limit uses the footprint (see maxHeightUnder). */
+export function rodCeiling(room: RoomDocument, item: PlacedItem): number {
+  return ceilingElevationAt(room, item.position.x, item.position.z);
+}
+
+/** The highest base an item may have: under the lowest ceiling over its footprint (LV-5e). */
+export function maxHeightUnder(room: RoomDocument, item: CeilingItemLike, size: { width: number; depth: number; height: number }): number {
+  return Math.max(0, lowestCeilingOverItem(room, item, size) - size.height);
+}
+
 function HeightInput({ item, product }: { item: PlacedItem; product: EditorProduct }) {
   const { t } = useTranslation();
   const room = useEditorStore((s) => s.room);
@@ -575,6 +586,18 @@ function HeightInput({ item, product }: { item: PlacedItem; product: EditorProdu
   const input = useRef<HTMLInputElement>(null);
   const edited = useRef(false);
   const size = geometricSize(product);
+  const { x, z } = item.position;
+  const { rotationY, anchor, wallIndex } = item;
+  const { width, depth, height } = size;
+  // Keyed on what the footprint minimum depends on, so a drag elsewhere does not recompute it.
+  const maxCm = useMemo(
+    () =>
+      room
+        ? maxHeightUnder(room, { anchor, rotationY, wallIndex, position: { x, z } }, { width, depth, height }) * 100
+        : 0,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [x, z, rotationY, anchor, wallIndex, width, depth, height, room?.floorPolygon, room?.ceilingAreas, room?.ceilingFrame, room?.ceilingHeight],
+  );
 
   useEffect(() => {
     if (document.activeElement !== input.current) setDraft(displayCentimetres(item.position.y));
@@ -601,13 +624,7 @@ function HeightInput({ item, product }: { item: PlacedItem; product: EditorProdu
         inputMode="decimal"
         step="any"
         min={0}
-        max={
-          Math.max(
-            0,
-            (room ? ceilingElevationAt(room, item.position.x, item.position.z) : size.height) -
-              size.height,
-          ) * 100
-        }
+        max={maxCm}
         aria-label={t('editor.heightFromFloor')}
         title={t('editor.heightFromFloor')}
         value={draft}

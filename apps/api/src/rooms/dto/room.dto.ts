@@ -28,10 +28,81 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
-  ROOM_CEILING_MIN, ROOM_CEILING_MAX, AnchorTypeSchema, CapturedObjectSourceSchema, WALL_ID_PATTERN,
-  type AnchorType, type CapturedObjectSource,
+  ROOM_CEILING_MIN, ROOM_CEILING_MAX, AnchorTypeSchema, CapturedObjectSourceSchema, OpeningCaptureConfidenceSchema,
+  OpeningKindSchema, WALL_ID_PATTERN, type AnchorType, type CapturedObjectSource, type OpeningCaptureConfidence, type OpeningKind,
 } from '@keyif/scene-schema';
 import { CapabilityClass, OpeningType, SwingDirection } from '../../generated/prisma/client';
+
+/**
+ * LV-5e: how the drop is made. Absent = a vertical riser. CHAMFER: inclined face of horizontal width `run` (m) along
+ * every free edge. FULL: one plane to the farthest point (split areas and the frame only). `null` on input clears it.
+ */
+const CEILING_TRANSITION_SCHEMA: SchemaObject = {
+  nullable: true,
+  oneOf: [
+    {
+      type: 'object',
+      required: ['kind', 'run'],
+      properties: { kind: { type: 'string', enum: ['CHAMFER'] }, run: { type: 'number', minimum: 0 } },
+    },
+    { type: 'object', required: ['kind'], properties: { kind: { type: 'string', enum: ['FULL'] } } },
+  ],
+};
+
+/**
+ * LV-5c: one dropped-ceiling area. `polygon` is the true outline (room coordinates, CCW) and `split` a
+ * straight ceiling step (line a-b, `side` = sign of cross(b - a, p - a) of the lower region). The
+ * server re-derives `polygon` and the bounding x/z/width/depth from `split`; client values are not trusted.
+ */
+const CEILING_AREA_ITEM_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
+  properties: {
+    id: { type: 'string' },
+    x: { type: 'number' },
+    z: { type: 'number' },
+    width: { type: 'number' },
+    depth: { type: 'number' },
+    elevation: { type: 'number' },
+    polygon: {
+      type: 'array',
+      minItems: 3,
+      maxItems: 64,
+      items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+    },
+    split: {
+      type: 'object',
+      nullable: true, // input only: `null` makes the area a plain rectangle (LV-4m-2)
+      required: ['a', 'b', 'side'],
+      properties: {
+        a: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+        b: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+        side: { type: 'number', enum: [1, -1] },
+      },
+    },
+    transition: CEILING_TRANSITION_SCHEMA,
+  },
+};
+
+/**
+ * LV-4m-2: the raised floor area. Same `polygon`/`split` as the ceiling item (the raised side is the one on `side` of
+ * the line a-b). The server re-derives `polygon` and the bounding rectangle from `split`; `split: null` on input makes
+ * the area a plain rectangle. A raised `polygon` without `split` is rejected.
+ */
+const RAISED_AREA_ITEM_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
+  properties: {
+    id: { type: 'string' },
+    x: { type: 'number' },
+    z: { type: 'number' },
+    width: { type: 'number' },
+    depth: { type: 'number' },
+    elevation: { type: 'number' },
+    polygon: CEILING_AREA_ITEM_SCHEMA.properties!.polygon!,
+    split: CEILING_AREA_ITEM_SCHEMA.properties!.split!,
+  },
+};
 
 export class OpeningInputDto {
   @ApiPropertyOptional({
@@ -50,7 +121,6 @@ export class OpeningInputDto {
   @IsOptional()
   @IsNumber()
   @Min(0)
-  @Max(3)
   sillHeight?: number;
   @ApiProperty({ description: 'distance from the wall start, metres' })
   @IsNumber()
@@ -60,6 +130,23 @@ export class OpeningInputDto {
   @IsOptional()
   @IsEnum(SwingDirection)
   swing?: SwingDirection;
+  @ApiPropertyOptional({
+    enum: OpeningKindSchema.options,
+    enumName: 'OpeningKind',
+    description:
+      'P3-2f finer kind; must be allowed for `type` (else 400 OPENING_KIND_INVALID). Omitted on a PATCH: the stored ' +
+      'kind of the same id is kept while it fits the type. `null` is rejected.',
+  })
+  @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
+  @IsEnum(OpeningKindSchema.enum)
+  kind?: OpeningKind;
+  @ApiPropertyOptional({
+    enum: OpeningCaptureConfidenceSchema.options,
+    description: "RoomPlan's confidence; stored only on the capture create paths, ignored elsewhere and on PATCH.",
+  })
+  @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
+  @IsIn(OpeningCaptureConfidenceSchema.options)
+  captureConfidence?: OpeningCaptureConfidence;
 }
 
 /** Task 50-E: a door/window in an interior wall (`RoomDocument.structureOpenings`). */
@@ -78,7 +165,6 @@ export class StructureOpeningInputDto {
   @IsOptional()
   @IsNumber()
   @Min(0)
-  @Max(3)
   sillHeight?: number;
   @ApiProperty({ description: "distance from the interior wall's start end (local −X), metres" })
   @IsNumber()
@@ -88,6 +174,23 @@ export class StructureOpeningInputDto {
   @IsOptional()
   @IsEnum(SwingDirection)
   swing?: SwingDirection;
+  @ApiPropertyOptional({
+    enum: OpeningKindSchema.options,
+    enumName: 'OpeningKind',
+    description:
+      'P3-2g finer kind, as for `openings`: must be allowed for `type` (else 400 OPENING_KIND_INVALID). Omitted on a ' +
+      'PATCH: the stored kind of the same id is kept while it fits the type. `null` is rejected.',
+  })
+  @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
+  @IsIn(OpeningKindSchema.options)
+  kind?: OpeningKind;
+  @ApiPropertyOptional({
+    enum: OpeningCaptureConfidenceSchema.options,
+    description: "RoomPlan's confidence; stored only on the capture create paths, ignored elsewhere and on PATCH.",
+  })
+  @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
+  @IsIn(OpeningCaptureConfidenceSchema.options)
+  captureConfidence?: OpeningCaptureConfidence;
 }
 
 /** OpenAPI shape of one `RoomDocument.structures` item; the service validates it with the zod schema. */
@@ -112,6 +215,15 @@ const STRUCTURE_ITEM_SCHEMA: SchemaObject = {
     },
     depth: { type: 'number', description: 'metres; the thickness of an interior wall' },
     rotationY: { type: 'number', default: 0 },
+    drop: {
+      type: 'number',
+      description:
+        'P3-2g-i: WALL only. Present = the wall hangs from the ceiling: metres down from the flat ceilingHeight, ' +
+        '0.10–0.90, and the underside must keep the minimum headroom over any raised floor below it (else 400 STRUCTURE_DROP_*). ' +
+        'A hanging wall takes no openings.',
+      minimum: 0.1,
+      maximum: 0.9,
+    },
   },
 };
 
@@ -134,39 +246,17 @@ class RoomBaseDto {
   @Type(() => OpeningInputDto)
   openings?: OpeningInputDto[];
   @ApiPropertyOptional({
-    description: 'At most one axis-aligned raised floor rectangle, in metres',
+    description: 'At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)',
     type: 'array',
-    items: {
-      type: 'object',
-      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
-      properties: {
-        id: { type: 'string' },
-        x: { type: 'number' },
-        z: { type: 'number' },
-        width: { type: 'number' },
-        depth: { type: 'number' },
-        elevation: { type: 'number' },
-      },
-    },
+    items: RAISED_AREA_ITEM_SCHEMA,
   })
   @Allow()
   raisedAreas?: unknown;
   @ApiPropertyOptional({
     description:
-      'At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops',
+      'At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops',
     type: 'array',
-    items: {
-      type: 'object',
-      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
-      properties: {
-        id: { type: 'string' },
-        x: { type: 'number' },
-        z: { type: 'number' },
-        width: { type: 'number' },
-        depth: { type: 'number' },
-        elevation: { type: 'number' },
-      },
-    },
+    items: CEILING_AREA_ITEM_SCHEMA,
   })
   @Allow()
   ceilingAreas?: unknown;
@@ -178,6 +268,7 @@ class RoomBaseDto {
     properties: {
       width: { type: 'number' },
       elevation: { type: 'number' },
+      transition: CEILING_TRANSITION_SCHEMA as never, // decorator metadata type has no oneOf/nullable
     },
   })
   @Allow()
@@ -224,6 +315,13 @@ export class CreateFromTemplateDto {
   @IsOptional() @IsEnum(CapabilityClass) originClass?: CapabilityClass;
 }
 
+/** P3-2g-f §12 A2: show or hide one captured object (never deleted). */
+export class CapturedObjectVisibilityDto {
+  @ApiProperty({ description: 'id of a captured object of the room' }) @IsString() @Length(1, 100) id!: string;
+  // The raw value: implicit conversion would turn the string "false" into true.
+  @ApiProperty() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() visible!: boolean;
+}
+
 export class UpdateRoomDto {
   @ApiPropertyOptional({ format: 'date-time' }) @IsOptional() @IsISO8601() baseUpdatedAt?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 80) name?: string;
@@ -262,38 +360,16 @@ export class UpdateRoomDto {
   @Type(() => OpeningInputDto)
   openings?: OpeningInputDto[];
   @ApiPropertyOptional({
-    description: 'Replaces the raised floor rectangle (empty array removes it)',
+    description: 'Replaces the raised floor area (empty array removes it)',
     type: 'array',
-    items: {
-      type: 'object',
-      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
-      properties: {
-        id: { type: 'string' },
-        x: { type: 'number' },
-        z: { type: 'number' },
-        width: { type: 'number' },
-        depth: { type: 'number' },
-        elevation: { type: 'number' },
-      },
-    },
+    items: RAISED_AREA_ITEM_SCHEMA,
   })
   @Allow()
   raisedAreas?: unknown;
   @ApiPropertyOptional({
-    description: 'Replaces the dropped ceiling rectangle (empty array removes it)',
+    description: 'Replaces the dropped ceiling area (empty array removes it)',
     type: 'array',
-    items: {
-      type: 'object',
-      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
-      properties: {
-        id: { type: 'string' },
-        x: { type: 'number' },
-        z: { type: 'number' },
-        width: { type: 'number' },
-        depth: { type: 'number' },
-        elevation: { type: 'number' },
-      },
-    },
+    items: CEILING_AREA_ITEM_SCHEMA,
   })
   @Allow()
   ceilingAreas?: unknown;
@@ -304,6 +380,7 @@ export class UpdateRoomDto {
     properties: {
       width: { type: 'number' },
       elevation: { type: 'number' },
+      transition: CEILING_TRANSITION_SCHEMA as never, // decorator metadata type has no oneOf/nullable
     },
   })
   @Allow()
@@ -328,6 +405,18 @@ export class UpdateRoomDto {
   @ValidateNested({ each: true })
   @Type(() => StructureOpeningInputDto)
   structureOpenings?: StructureOpeningInputDto[];
+  @ApiPropertyOptional({
+    type: [CapturedObjectVisibilityDto],
+    description:
+      'P3-2g-f: shows or hides captured objects by id in the same update (e.g. an object turned into an interior wall); ' +
+      'omit to leave them unchanged. An unknown id is a 400 CAPTURED_OBJECT_NOT_FOUND.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => CapturedObjectVisibilityDto)
+  capturedObjectVisibility?: CapturedObjectVisibilityDto[];
 }
 
 
@@ -406,40 +495,18 @@ export class CapturedObjectInputDto {
  */
 export class CaptureRoomDto {
   @ApiPropertyOptional({
-    description: 'At most one axis-aligned raised floor rectangle, in metres',
+    description: 'At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)',
     type: 'array',
-    items: {
-      type: 'object',
-      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
-      properties: {
-        id: { type: 'string' },
-        x: { type: 'number' },
-        z: { type: 'number' },
-        width: { type: 'number' },
-        depth: { type: 'number' },
-        elevation: { type: 'number' },
-      },
-    },
+    items: RAISED_AREA_ITEM_SCHEMA,
   })
   @Allow()
   raisedAreas?: unknown;
 
   @ApiPropertyOptional({
     description:
-      'At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops',
+      'At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops',
     type: 'array',
-    items: {
-      type: 'object',
-      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
-      properties: {
-        id: { type: 'string' },
-        x: { type: 'number' },
-        z: { type: 'number' },
-        width: { type: 'number' },
-        depth: { type: 'number' },
-        elevation: { type: 'number' },
-      },
-    },
+    items: CEILING_AREA_ITEM_SCHEMA,
   })
   @Allow()
   ceilingAreas?: unknown;
@@ -451,6 +518,18 @@ export class CaptureRoomDto {
   })
   @Allow()
   structures?: unknown;
+  @ApiPropertyOptional({
+    type: [StructureOpeningInputDto],
+    description:
+      'P3-2g: doors/windows/passages in the interior walls of `structures`. `structureId` names a capture-local ' +
+      'structure id, remapped with the structures; an `id` is ignored (new ids are generated). `null` is rejected.',
+  })
+  @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => StructureOpeningInputDto)
+  structureOpenings?: StructureOpeningInputDto[];
 
   @ApiPropertyOptional({ type: SurfaceColorsInputDto }) @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsDefined() @ValidateNested() @Type(() => SurfaceColorsInputDto) surfaceColors?: SurfaceColorsInputDto;

@@ -1,0 +1,136 @@
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { Box, Pencil } from 'lucide-react-native';
+import { homeViewAngle, type HomePlanInput } from '@keyif/scene-engine';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { renameHome, renameHomeLevel, useHome } from '../../capture/homeCapture.api';
+import { doorLinkCount, dollhouseRoomCount, hasDollhouseRooms, levelsWithSpaces, polygonArea } from '../../capture/savedHomes';
+import { HomeStairsCard } from '../../capture/HomeStairsCard';
+import { useHomeRoomActions, useHomeWriteGuard } from '../../capture/useHomeRoomActions';
+import { HomeFloorPlan } from '../../rooms/HomeFloorPlan';
+import { HomePlacementPanel } from '../../rooms/HomePlacementPanel';
+import { useHomePlacement } from '../../rooms/useHomePlacement';
+import { usePlanScrollLock } from '../../rooms/planScrollLock';
+import { NameDialog } from '../../rooms/RoomDialogs';
+import { colors, spacing, typography } from '../../theme';
+import { announce } from '../../ui/announce';
+import { MAX_FONT_SCALE } from '../../ui/fontScale';
+import { AppBar, Button, Card, EmptyState, IconButton, Screen, Spinner } from '../../ui';
+
+type Dialog = { kind: 'home' } | { kind: 'level'; id: string; name: string };
+
+/**
+ * P3-2e E2: a saved home from `GET /homes/:id` alone (no capture ledger): floors, rooms, rename and the room actions.
+ * P3-3e C8: a home with two or more placed rooms opens the 3D overview on top of this screen the first time it has data (`?auto=1`:
+ * a load failure comes back here); the plan below stays the way back, and the 3D button reopens the overview.
+ */
+export default function HomeScreen() {
+  const { t, i18n } = useTranslation();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const home = useHome(id);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const data = home.data;
+  // The plan is drawn aligned to the walls: one angle per home.
+  const viewAngle = useMemo(() => (data ? homeViewAngle(data as unknown as HomePlanInput) : 0), [data?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const roomActions = useHomeRoomActions(data);
+  const placement = useHomePlacement(data, viewAngle);
+  // The level tab the plan shows, so the layout mode opens on it.
+  const [planLevel, setPlanLevel] = useState<string | null>(null);
+  // P3-3d: leaving the screen (AppBar back, swipe back) with unplaced changes asks first.
+  const navigation = useNavigation();
+  const leaving = useRef(false);
+  const { dirty, discard, active } = placement;
+  const cancelLayout = placement.panel?.onCancel;
+  useEffect(() => {
+    if (!dirty) return;
+    return navigation.addListener('beforeRemove', (event) => {
+      if (leaving.current) return;
+      event.preventDefault();
+      Alert.alert(t('homes.placement.confirm.discardTitle'), undefined, [
+        { text: t('homes.placement.confirm.keep'), style: 'cancel' },
+        {
+          text: t('homes.placement.confirm.discard'), style: 'destructive', onPress: () => {
+            leaving.current = true;
+            discard();
+            // The dispatch re-enters this listener synchronously; if the action does not remove the screen after all, the next back asks again.
+            try { navigation.dispatch(event.data.action); } finally { leaving.current = false; }
+          },
+        },
+      ]);
+    });
+  }, [dirty, discard, navigation, t]);
+  // Android hardware back inside the layout mode is "Cancel" (it exits the mode, or asks first when there are changes), not "leave the screen".
+  useEffect(() => {
+    if (!active || !cancelLayout) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { cancelLayout(); return true; });
+    return () => subscription.remove();
+  }, [active, cancelLayout]);
+  const guarded = useHomeWriteGuard(id);
+  const planScroll = usePlanScrollLock();
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (!data || autoOpened.current) return;
+    autoOpened.current = true;
+    if (dollhouseRoomCount(data) >= 2) router.push(`/homes/${data.id}/3d?auto=1`);
+  }, [data]);
+
+  const header = <AppBar back title={data?.name ?? ''} actions={data ? <View style={{ flexDirection: 'row' }}>
+    {hasDollhouseRooms(data) && <IconButton accessibilityLabel={t('homes.view3d')} icon={<Box size={20} color={colors.ink[700]} />} onPress={() => router.push(`/homes/${data.id}/3d`)} />}
+    <IconButton accessibilityLabel={t('homes.renameHome')} icon={<Pencil size={20} color={colors.ink[700]} />} onPress={() => setDialog({ kind: 'home' })} />
+  </View> : undefined} />;
+  if (home.isError && !data) {
+    return <Screen padded={false}>{header}<EmptyState title={t('common.error')} body={t('homes.loadError')} action={<Button onPress={() => { void home.refetch(); }}>{t('common.retry')}</Button>} /></Screen>;
+  }
+  if (!data) return <Screen padded={false}>{header}<Spinner /></Screen>;
+
+  return <Screen padded={false}>
+    {header}
+    <ScrollView testID="home-scroll" scrollEnabled={planScroll.scrollEnabled} contentContainerStyle={{ padding: spacing.gutter, gap: spacing[5], paddingBottom: spacing[12] }}>
+      <Text style={{ color: colors.ink[500] }}>{t('homes.summary', { rooms: data.spaces.length, floors: data.levels.length })}</Text>
+      <Card testID="home-plan-card">
+        {placement.view
+          // P3-3d: the layout mode draws the draft laid over the home; one stable component, so the camera survives the switch.
+          ? <HomeFloorPlan home={placement.displayHome ?? data} viewAngle={viewAngle} onMultiTouch={planScroll.onMultiTouch} layout={placement.view}
+            levelId={placement.levelId ?? undefined} fitExtent={placement.fitExtent} onLevelChange={setPlanLevel} />
+          : <HomeFloorPlan home={data} viewAngle={viewAngle} onMultiTouch={planScroll.onMultiTouch} selectedSpaceId={roomActions.selectedSpaceId}
+            onLevelChange={setPlanLevel} onRoomPress={(spaceId) => { roomActions.openBySpaceId(spaceId); }} />}
+      </Card>
+      {placement.panel
+        ? <Card testID="home-placement-card"><HomePlacementPanel model={placement.panel} /></Card>
+        : placement.canEnter && <Button testID="home-placement-enter" variant="secondary" onPress={() => placement.enter(planLevel)}>{t('homes.placement.enter')}</Button>}
+      {!placement.active && <HomeStairsCard home={data} />}
+      {levelsWithSpaces(data, i18n.language).map(({ level, spaces }) => <View key={level.id} testID={`home-level-${level.id}`} style={{ gap: spacing[3] }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
+          <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1, color: colors.ink[950], fontSize: typography.sizes[20], fontWeight: typography.weights.semibold }}>{level.name}</Text>
+          <IconButton accessibilityLabel={t('homes.renameFloorNamed', { name: level.name })} icon={<Pencil size={20} color={colors.ink[700]} />} onPress={() => setDialog({ kind: 'level', id: level.id, name: level.name })} />
+        </View>
+        {spaces.length === 0 && <Text style={{ color: colors.ink[500] }}>{t('homes.noRooms')}</Text>}
+        {spaces.map((space) => {
+          const room = space.room;
+          const parts = [
+            space.roomType ? t(`roomType.${space.roomType}`) : null,
+            room.invalid ? null : t('homes.area', { area: polygonArea(room.floorPolygon).toFixed(1) }),
+            room.invalid ? null : t('homes.doorLinks', { count: doorLinkCount(data.connections, space.id) }),
+          ].filter(Boolean) as string[];
+          return <Card key={space.id} testID={`home-room-${space.id}`}>
+            {room.invalid
+              ? <View accessible accessibilityLabel={`${room.name}, ${t('homes.invalidRoom')}`} style={{ minHeight: 44, justifyContent: 'center', gap: spacing[1] }}>
+                <Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{room.name}</Text>
+                <Text style={{ color: colors.ink[500] }}>{t('homes.invalidRoom')}</Text>
+              </View>
+              : <Pressable accessibilityRole="button" accessibilityLabel={[room.name, ...parts].join(', ')} accessibilityHint={t('homes.roomActions', { name: room.name })} onPress={() => { roomActions.openBySpaceId(space.id); }} style={{ minHeight: 44, justifyContent: 'center', gap: spacing[1] }}>
+                <Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{room.name}</Text>
+                <Text style={{ color: colors.ink[500] }}>{parts.join(' · ')}</Text>
+              </Pressable>}
+          </Card>;
+        })}
+      </View>)}
+    </ScrollView>
+    {roomActions.element}
+    {dialog?.kind === 'home' && <NameDialog title={t('homes.renameHome')} initial={data.name} onClose={() => setDialog(null)}
+      onSave={(name) => guarded(async () => { await renameHome(data.id, name, data.updatedAt); announce(t('homes.renamed', { name })); }, () => setDialog(null))} />}
+    {dialog?.kind === 'level' && <NameDialog title={t('homes.renameFloor')} initial={dialog.name} onClose={() => setDialog(null)}
+      onSave={(name) => guarded(async () => { await renameHomeLevel(data.id, dialog.id, name, data.updatedAt); announce(t('homes.renamed', { name })); }, () => setDialog(null))} />}
+  </Screen>;
+}
