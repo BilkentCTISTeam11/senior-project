@@ -114,7 +114,7 @@ export async function runLiveChatEval(): Promise<{ records: TurnRecord[]; stoppe
     const execute = tools.execute.bind(tools);
     tools.execute = async (...args) => {
       const output = await execute(...args);
-      const placementProducts = output.placement?.kind === 'replace' ? [output.placement.product] : output.placement?.products ?? [];
+      const placementProducts = output.placement?.kind === 'replace' ? [output.placement.product] : output.placement && 'products' in output.placement ? output.placement.products : [];
       if (!output.is_error) for (const p of [...(output.products ?? []), ...placementProducts]) {
         const actual = truth.get(p.id);
         if (actual && p.slug === actual.slug && p.price === actual.price && p.currency === actual.currency) seen.set(p.id, actual);

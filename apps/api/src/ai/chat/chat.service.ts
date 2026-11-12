@@ -24,19 +24,21 @@ import { ChatDelegate } from './delegate';
 import { ChatCommerceTools } from './commerce-tools';
 import { ChatVisualSearch } from './visual-search';
 import { prepareChatImage } from './visual-images';
+import { completeToolHistory, DETAIL_ROW_LIMIT, fitHistory, FETCH_ROW_LIMIT, omittedNote, usableRows } from './history-window';
 
 /**
- * Stored rows include every tool round (an assistant tool_use row and a user tool_result row), so a few searches used to
- * fill a 40-row cap after six questions. The conversation limit is on the user's own turns; the row cap only bounds a
- * worst case of many tool rounds per turn.
+ * Per-turn tool loop cap (was 6: a few retried or chained searches ended the turn with "Bu konuşma uzadı"). Reaching it now
+ * makes one last tool-free call that answers from what was found. The conversation itself has no turn or row cap any more:
+ * only the newest turns reach the model (history-window.ts), so a long conversation continues.
  */
-const USER_TURN_LIMIT = 20;
-const HISTORY_LIMIT = 240;
-const userTurns = (rows: readonly { role: string; content: unknown }[]) =>
-  rows.filter((row) => row.role === 'user' && Array.isArray(row.content) && (row.content as { type?: string }[]).some((block) => block?.type === 'text')).length;
-const TOOL_ROUNDS = 6;
+const TOOL_ROUNDS = 12;
+/** Output allowance of the tool-free wrap-up call, on top of the turn's normal 4000-token budget. */
+const WRAP_UP_TOKENS = 1500;
+/** A tool round that would leave less than this much of the turn's 4000 output tokens triggers the wrap-up, so a long chain never ends on max_tokens. */
+const WRAP_UP_FLOOR = 800;
+const WRAP_UP_HINT = 'The tool-call budget for this turn is used up. Do not call any more tools. Answer now from what the tools already returned: say briefly what you found or did, what is still missing, and suggest one concrete next step for the user. Never claim an action happened if it only produced a pending card.';
 const REFUSAL = 'Bu isteğe yardımcı olamıyorum. Ev, mobilya veya katalog hakkında başka bir soru sorabilirsiniz.';
-const TOO_LONG = 'Bu konuşma uzadı. Devam etmek için yeni bir konuşma başlatın.';
+const INCOMPLETE = 'Bu istek için birçok adım denedim ama net bir sonuca ulaşamadım. İsteğinizi biraz daha ayrıntılı yazarsanız kaldığımız yerden devam edebilirim.';
 const cardSchema = z.object({
   id: z.string().uuid(), slug: z.string(), name: z.string(), price: z.number(), currency: z.string(),
   vendor: z.string(), category: z.string(), dimsCm: z.object({ width: z.number(), depth: z.number(), height: z.number() }),
@@ -101,10 +103,15 @@ export function mapFromHistory(content: unknown): StoreMap | undefined {
   return found;
 }
 
+const wallFinishPaintSchema = z.discriminatedUnion('source', [
+  z.object({ source: z.literal('product'), productId: z.string().uuid(), slug: z.string().max(200), name: z.string().max(160), vendor: z.string().max(160), image: z.string().nullable(), hex: z.string().regex(/^#[0-9a-f]{6}$/), key: z.string().min(1).max(80), deltaE: z.number().finite().nonnegative() }),
+  z.object({ source: z.literal('library'), key: z.string().min(1).max(80), hex: z.string().regex(/^#[0-9a-f]{6}$/), deltaE: z.number().finite().nonnegative() }),
+]);
 const placementPayloadSchema = z.union([
   z.object({ kind: z.literal('place').optional(), designId: z.string().uuid(), products: z.array(cardSchema).min(1).max(6) }),
   z.object({ kind: z.literal('rearrange'), designId: z.string().uuid(), products: z.tuple([]), note: z.string().max(200).optional(), seatingIntent: z.enum(['auto', 'tv', 'conversation']).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
   z.object({ kind: z.literal('replace'), designId: z.string().uuid(), itemId: z.string().min(1).max(128), product: cardSchema, itemName: z.string().max(160).optional() }),
+  z.object({ kind: z.literal('wall_finish'), designId: z.string().uuid(), walls: z.array(z.number().int().min(1).max(40)).min(1).max(40), allWalls: z.boolean(), requestedHex: z.string().regex(/^#[0-9a-f]{6}$/).nullable(), paint: wallFinishPaintSchema }),
 ]);
 const designCardSchemas = {
   placement: z.union([
@@ -159,28 +166,7 @@ export function designCardsFromHistory(content: unknown): DesignCards {
   return out;
 }
 
-/** A crash must never cause unmatched tool_use blocks to be replayed or silently discarded. */
-export function completeToolHistory(messages: { role: string; content: unknown }[]): boolean {
-  let pending = new Set<string>();
-  for (const message of messages) {
-    const content = Array.isArray(message.content) ? message.content as Record<string, unknown>[] : [];
-    if (content.some((block) => !['text', 'thinking', 'redacted_thinking', 'tool_use', 'tool_result'].includes(String(block.type)))) return false;
-    const results = content.filter((block) => block.type === 'tool_result');
-    if (pending.size) {
-      if (message.role !== 'user' || results.length !== pending.size || content.length !== results.length) return false;
-      const ids = new Set(results.map((block) => block.tool_use_id));
-      if (ids.size !== pending.size || [...pending].some((id) => !ids.has(id))) return false;
-      pending = new Set();
-    } else if (results.length) return false;
-    const calls = content.filter((block) => block.type === 'tool_use');
-    if (calls.length) {
-      if (message.role !== 'assistant' || calls.some((call) => typeof call.id !== 'string')) return false;
-      pending = new Set(calls.map((call) => String(call.id)));
-      if (pending.size !== calls.length) return false;
-    }
-  }
-  return pending.size === 0;
-}
+export { completeToolHistory };
 
 @Injectable()
 export class ChatService {
@@ -226,7 +212,11 @@ export class ChatService {
   }
   async detail(userId: string, id: string) {
     const conversation = await this.owned(userId, id);
-    const rows = await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: HISTORY_LIMIT });
+    // The newest rows, in order; a window that starts mid-turn begins at its first user message.
+    const newest = await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: DETAIL_ROW_LIMIT });
+    const rows = newest.reverse();
+    const firstTurn = rows.findIndex((row) => row.role === 'user' && blocks(row.content).some((block) => block.type === 'text'));
+    rows.splice(0, Math.max(0, firstTurn));
     const products = new Map<string, ProductCard>();
     let pendingMap: StoreMap | undefined;
     let pendingDesignCards: DesignCards = {};
@@ -268,9 +258,9 @@ export class ChatService {
       const conversation = await this.owned(userId, id);
       if (dto.designId) await this.tools.assertDesignOwner(userId, dto.designId);
       const status = await this.credits.assertTurn(userId, dto.mode ?? 'auto');
-      const history = await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: HISTORY_LIMIT + 1 });
-      if (!completeToolHistory(history.map((row) => ({ role: row.role, content: row.content })))) throw new ChatError('CHAT_TOO_LONG');
-      if (history.length + 2 > HISTORY_LIMIT || userTurns(history) >= USER_TURN_LIMIT) throw new ChatError('CHAT_TOO_LONG');
+      // Newest rows only; whole turns, with a crashed (unmatched tool_use) turn skipped instead of ending the conversation.
+      const stored = (await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: FETCH_ROW_LIMIT })).reverse();
+      const history = usableRows(stored);
       await this.limits.assertUserMonthlyBudget(userId, reservation(this.config.chat.fast), status.monthlyCostCapMicroUsd);
       // Image decoding (sharp) is CPU work, so it only runs once the credit, history and budget checks have passed.
       const image = await prepareChatImage(dto.image, dto.imageConsent);
@@ -334,18 +324,28 @@ export class ChatService {
     const definitions = [...catalogueTools, ...(canUseOwnerTools ? this.commerce.definitions : []), ...(ctx.userId && ctx.image ? [this.visual.definition] : []), ...(canDelegate ? [this.delegate.definition] : [])];
     for (;;) {
       if (ctx.signal.aborted) throw new AiError('AI_ABORTED');
-      if (ctx.messages.length >= HISTORY_LIMIT) throw new ChatError('CHAT_TOO_LONG');
+      // The cap is checked before the call: with the budget used up the model answers once more, without tools, from what it has.
+      const wrapUp = rounds >= TOOL_ROUNDS || (rounds > 0 && 4000 - outputTokens < WRAP_UP_FLOOR);
       let partial = '';
       let result: AiChatResult;
       try {
         const status = ctx.userId ? await this.credits.status(ctx.userId) : undefined;
         if (status && status.remainingMicroUsd <= 0n) throw new ChatError('CHAT_CREDITS_EXHAUSTED', { currentPlan: status.currentPlan });
         if (ctx.userId && status) await this.limits.assertUserMonthlyBudget(ctx.userId, reservation(ctx.model), status.monthlyCostCapMicroUsd);
+        // Only the newest whole turns are sent; the stored conversation is never cut.
+        const window = fitHistory(ctx.messages);
+        const note = omittedNote(window);
         result = await this.ai.streamChat({
           feature: 'chat', model: ctx.model, userId: ctx.userId, operationId: ctx.operationId,
           stableSystemBlocks: CHAT_SYSTEM.length,
-          system: ctx.designId ? [...CHAT_SYSTEM, { type: 'text', text: `Verified open design context: ${ctx.designId}. Use this designId for design tools unless the user asks for another owned design.` }] : CHAT_SYSTEM, messages: ctx.messages, tools: definitions, effort: ctx.tier === 'fast' ? 'low' : 'medium',
-          maxTokens: Math.max(1, 4000 - outputTokens), lease: ctx.lease, signal: ctx.signal, maxCostMicroUsd: status?.remainingMicroUsd,
+          system: [
+            ...CHAT_SYSTEM,
+            ...(note ? [{ type: 'text' as const, text: note }] : []),
+            ...(ctx.designId ? [{ type: 'text' as const, text: `Verified open design context: ${ctx.designId}. Use this designId for design tools unless the user asks for another owned design.` }] : []),
+            ...(wrapUp ? [{ type: 'text' as const, text: WRAP_UP_HINT }] : []),
+          ], messages: window.messages, tools: definitions, effort: ctx.tier === 'fast' || wrapUp ? 'low' : 'medium',
+          ...(wrapUp ? { toolChoice: 'none' as const } : {}),
+          maxTokens: wrapUp ? WRAP_UP_TOKENS : Math.max(1, 4000 - outputTokens), lease: ctx.lease, signal: ctx.signal, maxCostMicroUsd: status?.remainingMicroUsd,
           onText: (text) => { partial += text; if (!ctx.signal.aborted) ctx.emit({ event: 'delta', data: { text } }); },
         });
       } catch (error) {
@@ -357,6 +357,14 @@ export class ChatService {
           const lastMessageId = await this.save(ctx, [{ type: 'text', text: REFUSAL }], undefined, false);
           await this.finish(ctx, lastMessageId);
           return;
+        }
+        if (wrapUp && !partial && !ctx.signal.aborted && !isFatalToolError(error)) {
+          // The extra tool-free call failed (provider error): still end with a plain answer, never a failed turn. Budget, credit,
+          // abort and chat errors stay fatal and propagate.
+          this.logger.warn({ code: 'CHAT_WRAP_UP_FAILED', rounds });
+          ctx.emit({ event: 'delta', data: { text: INCOMPLETE } });
+          const lastMessageId = await this.save(ctx, [{ type: 'text', text: INCOMPLETE }], undefined, true);
+          await this.finish(ctx, lastMessageId); return;
         }
         if (partial || ctx.signal.aborted) {
           await this.save(ctx, [{ type: 'text', text: partial || 'Yanıt kesildi.' }], undefined, true);
@@ -372,9 +380,9 @@ export class ChatService {
         const lastMessageId = await this.save(ctx, [{ type: 'text', text: REFUSAL }], result, false);
         await this.finish(ctx, lastMessageId); return;
       }
-      if (reason === 'max_tokens' || outputTokens >= 4000) {
+      if (reason === 'max_tokens' || (!wrapUp && outputTokens >= 4000)) {
         ctx.emit({ event: 'notice', data: { code: 'max_tokens' } });
-        const text = textOf(result.message.content) || 'Yanıt sınırına ulaştım. Daha kısa bir soruyla devam edebilirsiniz.';
+        const text = textOf(result.message.content) || (wrapUp ? INCOMPLETE : 'Yanıt sınırına ulaştım. Daha kısa bir soruyla devam edebilirsiniz.');
         if (!partial && text) ctx.emit({ event: 'delta', data: { text } });
         const lastMessageId = await this.save(ctx, [{ type: 'text', text }], result, true);
         ctx.emit({ event: 'products', data: { items: referencedProducts(text, products.values()) } });
@@ -383,11 +391,13 @@ export class ChatService {
       if (!['end_turn', 'tool_use'].includes(reason ?? '')) throw new ChatError('CHAT_FAILED');
       const calls = result.message.content.filter((block) => block.type === 'tool_use');
       if (reason === 'tool_use' && calls.length) {
-        if (rounds >= TOOL_ROUNDS || ctx.messages.length + 3 > HISTORY_LIMIT) {
+        if (wrapUp) {
+          // The model ignored "no tools". End the turn with a plain partial answer, never an error or a "conversation too long" text.
+          this.logger.warn({ code: 'CHAT_WRAP_UP_TOOL_CALL', rounds });
           ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
-          ctx.emit({ event: 'delta', data: { text: TOO_LONG } });
-          await this.save(ctx, [{ type: 'text', text: TOO_LONG }], result, true);
-          throw new ChatError(rounds >= TOOL_ROUNDS ? 'CHAT_FAILED' : 'CHAT_TOO_LONG');
+          ctx.emit({ event: 'delta', data: { text: INCOMPLETE } });
+          const lastMessageId = await this.save(ctx, [{ type: 'text', text: INCOMPLETE }], result, true);
+          await this.finish(ctx, lastMessageId); return;
         }
         await this.save(ctx, result.message.content, result, false);
         ctx.messages.push({ role: 'assistant', content: result.message.content });
@@ -448,6 +458,12 @@ export class ChatService {
       }
       if (calls.length) throw new ChatError('CHAT_FAILED');
       const text = textOf(result.message.content);
+      if (!text.trim() && wrapUp) {
+        ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
+        ctx.emit({ event: 'delta', data: { text: INCOMPLETE } });
+        const lastMessageId = await this.save(ctx, [{ type: 'text', text: INCOMPLETE }], result, true);
+        await this.finish(ctx, lastMessageId); return;
+      }
       if (!text.trim()) throw new ChatError('CHAT_FAILED');
       if (!partial && text) ctx.emit({ event: 'delta', data: { text } });
       const lastMessageId = await this.save(ctx, result.message.content, result, false);

@@ -112,12 +112,13 @@ describe('offline scripted chat conversations', () => {
     expect(content.match(/<\/UNTRUSTED_DATA>/g)).toHaveLength(1);
     expect(gradeGrounding(finalAnswer(h.emitted), h.facts.get('conversation-1')!, streamCards(h.emitted))).toEqual([]);
   });
-  it('stops after six real tool rounds even if the fake model keeps requesting tools', async () => {
+  it('stops after twelve real tool rounds even if the fake model keeps requesting tools, ending with a plain answer instead of an error', async () => {
     const h = harness();
-    for (let index = 0; index < 7; index++) h.scripts.push(answer([call('get_product', { id }, `t-${index}`)], 'tool_use'));
+    for (let index = 0; index < 13; index++) h.scripts.push(answer([call('get_product', { id }, `t-${index}`)], 'tool_use'));
     await h.send('conversation-1');
-    expect(h.toolCalls).toHaveBeenCalledTimes(6); expect(h.ai.streamChat).toHaveBeenCalledTimes(7);
-    expect(h.emitted.at(-1)).toEqual({ event: 'error', data: { code: 'CHAT_FAILED' } });
+    expect(h.toolCalls).toHaveBeenCalledTimes(12); expect(h.ai.streamChat).toHaveBeenCalledTimes(13);
+    expect(h.emitted.some((event) => event.event === 'error')).toBe(false); expect(h.emitted.at(-1)?.event).toBe('done');
+    expect(serialize(h.rows)).not.toContain('uzadı');
   });
   it('allows only two delegates per turn, returns the third as is_error and resets on the next human turn', async () => {
     const h = harness();

@@ -6,7 +6,7 @@ import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type * as EditorApi from './editor.api';
 import { fetchProductsBatch } from './editor.api';
-import { emptyScene } from '@keyif/scene-schema';
+import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
 import { buildProposeBody } from './ai/ai.api';
 import { useChatPlacement } from './useChatPlacement';
 import { useAuthStore } from '../auth/auth.store';
@@ -242,4 +242,44 @@ it('executes an in-panel confirmation through the same actor once without route 
   expect(useAiStore.getState().form.pins).toEqual([productId]);
   expect(useAiPanelStore.getState().intent).toBeNull();
   expect(host.querySelector('div')?.dataset.state).toBe('null');
+});
+
+const wallIntent = (extra: object = {}) => intent('wall_finish', { walls: [2], allWalls: false, paint: { source: 'library', key: 'wall/paint-forest' }, ...extra });
+const setRoom = () => useEditorStore.setState({ room: RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], ceilingHeight: 2.7 }), scene: emptyScene('room'), past: [], future: [] } as never);
+const paint = { id: productId, kind: 'SURFACE', available: true, surface: { targets: ['WALL', 'CEILING'], paintHex: '#3a5a47' }, variants: [] } as unknown as EditorApi.EditorProduct;
+it('wall finish: paints only the chosen walls with a library paint in one undoable step, without an AI run', async () => {
+  setRoom();
+  await mount(wallIntent({ walls: [2, 4] }));
+  const scene = useEditorStore.getState().scene!;
+  expect(scene.walls).toEqual([{ wallIndex: 1, material: { key: 'wall/paint-forest' } }, { wallIndex: 3, material: { key: 'wall/paint-forest' } }]);
+  expect(scene.defaultWall).toEqual(emptyScene('room').defaultWall);
+  expect(useEditorStore.getState().past).toHaveLength(1); expect(submit).not.toHaveBeenCalled(); expect(fetchProductsBatch).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.wallFinished');
+});
+it('wall finish: all walls sets the default wall and clears per-wall overrides; a product paint is fetched, registered and kept with its library fallback key', async () => {
+  setRoom();
+  useEditorStore.setState({ scene: { ...emptyScene('room'), walls: [{ wallIndex: 0, material: { key: 'wall/paint-navy' } }] } } as never);
+  vi.mocked(fetchProductsBatch).mockResolvedValue([paint]);
+  await mount(wallIntent({ walls: [1, 2, 3, 4], allWalls: true, paint: { source: 'product', productId, key: 'wall/paint-forest' } }));
+  const state = useEditorStore.getState();
+  expect(fetchProductsBatch).toHaveBeenCalledWith([productId], expect.anything());
+  expect(state.scene!.defaultWall).toEqual({ key: 'wall/paint-forest', productId }); expect(state.scene!.walls).toEqual([]);
+  expect(state.products[productId]).toBeDefined(); expect(state.placementNotice).toBe('assistant.design.wallFinished');
+});
+it('wall finish: a withdrawn paint product falls back to the library colour and says so', async () => {
+  setRoom();
+  vi.mocked(fetchProductsBatch).mockResolvedValue([{ ...paint, available: false } as EditorApi.EditorProduct]);
+  await mount(wallIntent({ walls: [1, 2, 3, 4], allWalls: true, paint: { source: 'product', productId, key: 'wall/paint-forest' } }));
+  expect(useEditorStore.getState().scene!.defaultWall).toEqual({ key: 'wall/paint-forest' });
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.wallFinishFallback');
+});
+it('wall finish: an unknown paint key, a wall that no longer exists or a pending AI proposal change nothing', async () => {
+  setRoom();
+  await mount(wallIntent({ walls: [9] }));
+  expect(useEditorStore.getState().scene).toEqual(emptyScene('room')); expect(useEditorStore.getState().placementNotice).toBe('assistant.design.wallFinishUnavailable');
+});
+it('wall finish: waits behind an unresolved AI proposal instead of editing the scene', async () => {
+  setRoom(); useAiStore.setState({ phase: 'pending' });
+  await mount(wallIntent());
+  expect(useEditorStore.getState().scene).toEqual(emptyScene('room')); expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ kind: 'wall_finish', designId });
 });

@@ -42,3 +42,37 @@ it('maps a targeted rearrange card to an intent carrying only the named item ids
   await act(async () => host!.querySelector('button')!.click());
   expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'rearrange', designId, userId: 'u', note: 'next to the other armchair', moveItemIds: ['item-a'], moveReferenceItemId: 'item-b' });
 });
+const render = async (placement: Placement) => {
+  useAuthStore.setState({ principal: { id: 'u', role: 'END_USER', email: 'u@test' } });
+  useEditorStore.setState({ designId, scene: emptyScene('r'), readOnly: false, aiPhase: 'idle' });
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+  await act(async () => root!.render(<MemoryRouter initialEntries={[`/editor/${designId}`]}><Location /><DesignCards message={{ id: 'm', role: 'assistant', text: '', products: [], placement }} /></MemoryRouter>));
+};
+it('wall-finish card shows the paint and its wall scope, applies nothing, and queues a wall_finish intent only on click', async () => {
+  const placement: Placement = { kind: 'wall_finish', designId, walls: [1, 2, 3, 4], allWalls: true, requestedHex: '#1f4d2b', paint: { source: 'product', productId, slug: 'cam', name: 'İç Cephe Boyası – Çam Yeşili', vendor: 'Boyacı', image: null, hex: '#3a5a47', key: 'wall/paint-forest', deltaE: 9.4 } };
+  await render(placement);
+  const before = locationKey;
+  expect(host!.textContent).toContain('İç Cephe Boyası – Çam Yeşili'); expect(host!.textContent).toContain('assistant.design.wallFinishAll'); expect(host!.textContent).toContain('Boyacı');
+  expect(host!.textContent).toContain('assistant.design.wallFinishClose'); // a different shade than asked: told so
+  expect((host!.querySelector('[data-testid="wall-finish-swatch"]') as HTMLElement).style.backgroundColor).toBe('rgb(58, 90, 71)');
+  expect((host!.querySelector('[data-testid="wall-finish-requested"]') as HTMLElement).style.backgroundColor).toBe('rgb(31, 77, 43)');
+  expect(useAiPanelStore.getState().intent).toBeNull(); expect(useEditorStore.getState().scene).toEqual(emptyScene('r'));
+  await act(async () => host!.querySelector('button')!.click());
+  expect(locationKey).toBe(before);
+  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'wall_finish', designId, userId: 'u', walls: [1, 2, 3, 4], allWalls: true, paint: { source: 'product', productId, key: 'wall/paint-forest' } });
+  expect(useEditorStore.getState().scene).toEqual(emptyScene('r')); // the card never edits the design itself
+});
+it('library wall-finish card names the editor paint, lists wall numbers and hides the close-match note for an exact colour', async () => {
+  await render({ kind: 'wall_finish', designId, walls: [2, 4], allWalls: false, requestedHex: '#2f4a3a', paint: { source: 'library', key: 'wall/paint-forest', hex: '#2f4a3a', deltaE: 0 } });
+  expect(host!.textContent).toContain('editor.materials.paintForest'); expect(host!.textContent).toContain('assistant.design.wallFinishWalls');
+  expect(host!.textContent).not.toContain('assistant.design.wallFinishClose'); expect(host!.querySelector('[data-testid="wall-finish-requested"]')).toBeNull();
+  await act(async () => host!.querySelector('button')!.click());
+  expect(useAiPanelStore.getState().intent?.value).toMatchObject({ kind: 'wall_finish', walls: [2, 4], allWalls: false, paint: { source: 'library', key: 'wall/paint-forest' } });
+});
+it('rejects a malformed wall-finish payload from the stream', async () => {
+  const { parsePlacement } = await import('./DesignCards');
+  const good = { kind: 'wall_finish', designId, walls: [1], allWalls: false, requestedHex: null, paint: { source: 'library', key: 'wall/paint-forest', hex: '#2f4a3a', deltaE: 0 } };
+  expect(parsePlacement(good)).toEqual(good);
+  expect(parsePlacement({ ...good, walls: [] })).toBeUndefined(); expect(parsePlacement({ ...good, paint: { source: 'library', key: 'x', hex: 'red', deltaE: 0 } })).toBeUndefined();
+  expect(parsePlacement({ ...good, designId: 'nope' })).toBeUndefined();
+});

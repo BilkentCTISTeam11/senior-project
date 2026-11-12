@@ -19,7 +19,7 @@ function setup(history: { role: string; content: unknown }[] = []) {
   const saved: Record<string, unknown>[] = [];
   const db = {
     aiConversation: { findFirst: vi.fn().mockResolvedValue({ id: 'c', title: 'Yeni konuşma' }), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
-    aiChatMessage: { findMany: vi.fn().mockResolvedValue(history), create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { saved.push(data); return { id: `m${saved.length}` }; }) },
+    aiChatMessage: { findMany: vi.fn(async (args?: { orderBy?: { createdAt?: string }[] }) => (args?.orderBy?.[0]?.createdAt === 'desc' ? [...history].reverse() : history)), create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { saved.push(data); return { id: `m${saved.length}` }; }) },
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(db)),
   };
   const status: ChatStatus = { currentPlan: { id: 'p', code: 'free', name: 'Free' }, enabled: true, tiers: ['fast', 'balanced'], creditsUsed: 1, creditsLeft: 299, dailyLeft: 29, monthlyCostCapMicroUsd: 10000000n, remainingMicroUsd: 299000n };
@@ -68,11 +68,75 @@ describe('chat agent loop', () => {
     expect(h.saved.find((row) => row.role === 'user' && Array.isArray(row.content) && row.content.some((b) => b.type === 'tool_result'))?.content).toEqual([expect.objectContaining({ is_error: true })]);
     expect(h.events.filter((e) => e.event === 'tool').map((e) => e.data)).toEqual([{ name: 'unknown', status: 'started' }, { name: 'unknown', status: 'error' }]);
   });
-  it('executes at most six tool rounds and refuses the seventh', async () => {
+  it('runs twelve tool rounds, then makes one tool-free wrap-up call that answers from what it found', async () => {
+    const h = setup(); const requests: AiChatRequest[] = [];
+    h.ai.streamChat.mockImplementation(async (request) => { requests.push(structuredClone({ ...request, onText: undefined, signal: undefined, lease: undefined })); return requests.length <= 12 ? result([call(`t${requests.length}`)], 'tool_use') : result([text('Şunu buldum; eksik olan şu.')]); });
+    await h.send();
+    expect(h.tools.execute).toHaveBeenCalledTimes(12); expect(h.ai.streamChat).toHaveBeenCalledTimes(13);
+    expect(requests.slice(0, 12).every((request) => request.toolChoice === undefined)).toBe(true);
+    const last = requests[12]!;
+    expect(last.toolChoice).toBe('none'); expect(last.tools.length).toBeGreaterThan(0); expect(last.maxTokens).toBe(1500);
+    expect(last.system.at(-1)?.text).toContain('tool-call budget');
+    expect(last.messages.at(-1)?.role).toBe('user'); expect(completeToolHistory(last.messages.map((m) => ({ role: m.role, content: m.content })))).toBe(true);
+    expect(h.saved.at(-1)).toMatchObject({ truncated: false, content: [text('Şunu buldum; eksik olan şu.')] });
+    expect(JSON.stringify(h.saved.map((row) => row.content))).not.toContain('uzadı'); expect(h.events.at(-1)?.event).toBe('done');
+    expect(h.events.some((e) => e.event === 'error')).toBe(false);
+  });
+  it('ends a turn whose wrap-up call still asks for a tool with a plain partial answer, never an error or "conversation too long"', async () => {
     const h = setup(); h.ai.streamChat.mockResolvedValue(result([call()], 'tool_use'));
     await h.send();
-    expect(h.tools.execute).toHaveBeenCalledTimes(6); expect(h.ai.streamChat).toHaveBeenCalledTimes(7);
-    expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: 'CHAT_FAILED' } });
+    expect(h.tools.execute).toHaveBeenCalledTimes(12); expect(h.ai.streamChat).toHaveBeenCalledTimes(13);
+    expect(h.events.some((e) => e.event === 'error')).toBe(false); expect(h.events.at(-1)?.event).toBe('done');
+    const answer = h.saved.at(-1)!;
+    expect(answer).toMatchObject({ role: 'assistant', truncated: true }); expect(JSON.stringify(answer.content)).toContain('net bir sonuca ulaşamadım'); expect(JSON.stringify(answer.content)).not.toContain('uzadı');
+    expect(completeToolHistory(h.saved.map((row) => ({ role: String(row.role), content: row.content })))).toBe(true);
+  });
+  it('wraps up early, before the round cap, when the turn is about to run out of output tokens (no max_tokens stop)', async () => {
+    const h = setup(); const requests: AiChatRequest[] = [];
+    h.ai.streamChat.mockImplementation(async (request) => { requests.push(structuredClone({ ...request, onText: undefined, signal: undefined, lease: undefined })); return requests.length <= 3 ? result([call(`t${requests.length}`)], 'tool_use', 1100) : result([text('Elimdekiyle yanıt.')]); });
+    await h.send();
+    expect(requests).toHaveLength(4); expect(requests[3]!.toolChoice).toBe('none'); expect(requests[3]!.effort).toBe('low');
+    expect(h.events.some((e) => e.event === 'notice' && (e.data as { code: string }).code === 'max_tokens')).toBe(false);
+    expect(h.saved.at(-1)).toMatchObject({ truncated: false, content: [text('Elimdekiyle yanıt.')] });
+  });
+  it('ends with a plain partial answer when the wrap-up call fails or returns nothing, but still propagates budget errors', async () => {
+    for (const mode of ['provider', 'empty'] as const) {
+      const h = setup(); let n = 0;
+      h.ai.streamChat.mockImplementation(async () => { n += 1; if (n <= 12) return result([call(`t${n}`)], 'tool_use'); if (mode === 'provider') throw new AiError('AI_PROVIDER_ERROR'); return result([], 'max_tokens'); });
+      await h.send();
+      expect(h.events.some((e) => e.event === 'error')).toBe(false); expect(h.events.at(-1)?.event).toBe('done');
+      expect(JSON.stringify(h.saved.at(-1)!.content)).toContain('net bir sonuca ulaşamadım'); expect(JSON.stringify(h.saved.at(-1)!.content)).not.toContain('Yanıt sınırına');
+    }
+    const budget = setup(); let m = 0;
+    budget.ai.streamChat.mockImplementation(async () => { m += 1; if (m <= 12) return result([call(`t${m}`)], 'tool_use'); throw new AiError('AI_BUDGET_EXCEEDED'); });
+    await budget.send();
+    expect(budget.events.at(-1)).toEqual({ event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } });
+  });
+  it('replays a wall-finish card from history and drops a malformed one', async () => {
+    const { designCardsFromHistory } = await import('./chat.service');
+    const placement = { kind: 'wall_finish', designId: card.id, walls: [1, 2], allWalls: false, requestedHex: '#1f4d2b', paint: { source: 'library', key: 'wall/paint-forest', hex: '#2f4a3a', deltaE: 6.2 } };
+    expect(designCardsFromHistory([{ type: 'tool_result', content: untrustedData({ kind: 'placement', pending: true, placement, exact: false }) }])).toEqual({ placement });
+    expect(designCardsFromHistory([{ type: 'tool_result', content: untrustedData({ kind: 'placement', pending: true, placement: { ...placement, walls: [] } }) }])).toEqual({});
+  });
+  it('continues a very long conversation: newest turns only reach the model, a note lists what was left out, no stop', async () => {
+    const rows = Array.from({ length: 150 }, (_, i) => [{ role: 'user', content: [text(`soru ${i}`)] }, { role: 'assistant', content: [text(`cevap ${i}`)] }]).flat();
+    const h = setup(rows); let sent: AiChatRequest | undefined;
+    h.ai.streamChat.mockImplementationOnce(async (request) => { sent = structuredClone({ ...request, onText: undefined, signal: undefined, lease: undefined }); return result(); });
+    await h.send();
+    expect(h.events.some((e) => e.event === 'error')).toBe(false); expect(h.events.at(-1)?.event).toBe('done');
+    expect(sent!.messages.length).toBeLessThanOrEqual(100); expect(sent!.messages[0]?.role).toBe('user');
+    expect(JSON.stringify(sent!.messages.at(-2))).toContain('cevap 149'); expect(JSON.stringify(sent!.messages.at(-1))).toContain('Koltuk');
+    expect(sent!.system.some((block) => block.text.includes('left out'))).toBe(true);
+    expect(sent!.system.slice(0, 1)).toHaveLength(1);
+  });
+  it('reads the newest stored rows, not the oldest, and skips a crashed turn instead of refusing the conversation', async () => {
+    const h = setup([{ role: 'user', content: [text('çöken')] }, { role: 'assistant', content: [call('lost')] }, { role: 'user', content: [text('sonraki')] }, { role: 'assistant', content: [text('tamam')] }]);
+    let sent: AiChatRequest | undefined;
+    h.ai.streamChat.mockImplementationOnce(async (request) => { sent = structuredClone({ ...request, onText: undefined, signal: undefined, lease: undefined }); return result(); });
+    await h.send();
+    expect(h.db.aiChatMessage.findMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 600 }));
+    expect(JSON.stringify(sent!.messages)).not.toContain('lost'); expect(JSON.stringify(sent!.messages)).toContain('sonraki');
+    expect(h.events.some((e) => e.event === 'error')).toBe(false);
   });
   it.each(['returned', 'thrown'])('resets provisional text before a %s refusal', async (mode) => {
     const h = setup(); h.ai.streamChat.mockImplementationOnce(async (request) => {
@@ -98,12 +162,6 @@ describe('chat agent loop', () => {
     expect(h.saved.at(-1)).toMatchObject({ truncated: true, content: [text('partial')] });
     expect(h.events.some((e) => e.event === 'done' || e.event === 'error')).toBe(false);
     expect(h.lease.release).toHaveBeenCalledOnce();
-  });
-  it.each(['length', 'unmatched'])('refuses %s history before provider calls', async (mode) => {
-    const h = setup(mode === 'length' ? Array.from({ length: 39 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: [text('old')] })) : [{ role: 'assistant', content: [call()] }]);
-    await h.send(); expect(h.ai.streamChat).not.toHaveBeenCalled();
-    expect(h.events).toEqual([{ event: 'error', data: { code: 'CHAT_TOO_LONG' } }]);
-    expect(h.saved).toHaveLength(0);
   });
   it.each(['CHAT_CREDITS_EXHAUSTED', 'CHAT_DAILY_LIMIT', 'AI_NOT_CONFIGURED'])('rejects %s before routing or model calls', async (code) => {
     const h = setup();

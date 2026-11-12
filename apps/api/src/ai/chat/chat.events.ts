@@ -23,10 +23,16 @@ export interface StoreMap {
 }
 export interface InquiryDraft { productId: string; productSlug: string; productName: string; vendorName: string; body: string }
 export interface ModularConfiguration { systemId: string; systemSlug: string; systemName: string; url: string; summary: string }
+/** The paint a wall-finish card applies: a catalogue paint product, or a paint of the editor's built-in library (`key`). */
+export type WallFinishPaint =
+  | { source: 'product'; productId: string; slug: string; name: string; vendor: string; image: string | null; hex: string; key: string; deltaE: number }
+  | { source: 'library'; key: string; hex: string; deltaE: number };
 export type Placement =
   | { designId: string; kind?: 'place'; products: ProductCard[] }
   | { designId: string; kind: 'rearrange'; products: []; note?: string; seatingIntent?: 'auto' | 'tv' | 'conversation'; moveItemIds?: string[]; moveReferenceItemId?: string }
-  | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string };
+  | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string }
+  /** Paint walls: `walls` are 1-based wall numbers as the editor shows them ("Duvar n"); `allWalls` repaints every wall and clears per-wall overrides. */
+  | { designId: string; kind: 'wall_finish'; walls: number[]; allWalls: boolean; requestedHex: string | null; paint: WallFinishPaint };
 export interface Fit { designId: string; productId: string; fits: boolean; reasons: string[] }
 export interface BudgetSplit { budgetTry: number; rows: { category: string; shareTry: number }[] }
 export type ChatEvent =

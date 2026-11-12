@@ -35,6 +35,8 @@ const requestSchema = z.object({
 
 /** Largest prompt the preflight admits; the budget guard prices a call at this size plus `maxTokens` of output. */
 const MAX_PROMPT_TOKENS = 80_000;
+/** Chat history window plus one turn of tool rounds (was 64, which a 20-turn conversation with tool rounds already exceeded). */
+const MAX_CHAT_MESSAGES = 128;
 /** Images are admitted only to one tool-free photo worker, after chat sanitation; URLs are never accepted. */
 function validWorkerImage(block: unknown): boolean {
   const parsed = z.object({ type: z.literal('image'), source: z.object({ type: z.literal('base64'), media_type: z.literal('image/jpeg'), data: z.string().min(1).max(220_000) }).strict() }).strict().safeParse(block);
@@ -110,7 +112,7 @@ export class AiClient {
       || !Array.isArray(request.system) || request.system.length < 1
       || request.system.some((block) => block.type !== 'text' || !block.text.trim())
       || (request.stableSystemBlocks !== undefined && (!Number.isInteger(request.stableSystemBlocks) || request.stableSystemBlocks < 1 || request.stableSystemBlocks > request.system.length))
-      || !Array.isArray(request.messages) || request.messages.length < 1 || request.messages.length > 64
+      || !Array.isArray(request.messages) || request.messages.length < 1 || request.messages.length > MAX_CHAT_MESSAGES
       || request.messages.some((message) => !['user', 'assistant'].includes(message.role)
         || (typeof message.content !== 'string' && (!Array.isArray(message.content) || message.content.length === 0
           || message.content.some((block) => block.type === 'image'
@@ -148,7 +150,7 @@ export class AiClient {
           effort: request.effort,
           ...(request.outputSchema ? { format: { type: 'json_schema', schema: request.outputSchema } } : {}),
         },
-        ...(tools.length ? { tools, tool_choice: { type: 'auto' } } : {}),
+        ...(tools.length ? { tools, tool_choice: { type: request.toolChoice === 'none' ? 'none' : 'auto' } } : {}),
       };
       const sdk = this.client(key, baseUrl);
       let counted: number;

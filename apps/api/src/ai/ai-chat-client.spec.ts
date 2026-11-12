@@ -141,6 +141,12 @@ describe('AiClient streaming chat boundary', () => {
     expect(mock.stream.mock.calls[0]![0]).toMatchObject({ model: 'claude-sonnet-5-5', output_config: { effort: 'medium', format: { type: 'json_schema', schema: outputSchema } } });
     expect(mock.stream.mock.calls[0]![0]).not.toHaveProperty('tool_choice');
   });
+  it('forbids a new tool call with toolChoice none while keeping the tool definitions, and admits up to 128 messages', async () => {
+    const messages = Array.from({ length: 101 }, (_, i) => ({ role: i % 2 ? 'assistant' as const : 'user' as const, content: 'x' }));
+    await client.streamChat({ ...request(), messages, toolChoice: 'none' });
+    expect(mock.stream.mock.calls[0]![0]).toMatchObject({ tool_choice: { type: 'none' }, tools: [{ name: 'search_products' }] });
+    await expect(client.streamChat({ ...request(), messages: [...messages.slice(0, 101), ...Array.from({ length: 28 }, (_, i) => ({ role: i % 2 ? 'user' as const : 'assistant' as const, content: 'x' }))] })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+  });
   it('defaults all chat environment flags and exposes typed chat config', () => {
     const names = ['AI_CHAT_ENABLED', 'AI_CHAT_ANON_ENABLED', 'AI_CHAT_MODEL_FAST', 'AI_CHAT_MODEL_BALANCED', 'AI_CHAT_MODEL_STRONG'] as const;
     const values = Object.fromEntries(names.map((name) => [name, envSchema.shape[name].parse(undefined)]));

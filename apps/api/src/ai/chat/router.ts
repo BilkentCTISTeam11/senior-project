@@ -22,6 +22,8 @@ export function scoreChat(text: string, conversationLength = 0, designId?: strin
   const t = text.toLocaleLowerCase('tr');
   const constraints = [/(fiyat|bütçe|budget|price|₺|tl\b)/, /(boyut|ölçü|geniş|dar|\bcm\b|size)/, /(renk|beyaz|siyah|mavi|colour|color)/, /(stil|modern|klasik|style)/].filter((r) => r.test(t)).length;
   if (designId && /(düzenle|yerleşim|aynısı|değiştir)/.test(t)) return 'standard';
+  // Wall paint needs the owner tools (design lookup and propose_wall_finish), which the fast tier does not have.
+  if (/(duvar|boya|badana|\bwalls?\b|\bpaint)/.test(t)) return 'standard';
   if (COMPLEX.test(t)) return 'complex';
   if (hasImage || designId || /(odama|tasarımıma|sığar mı)/.test(t)) return 'standard';
   if (t.length > 400 || constraints >= 2 || /(karşılaştır|kıyasla|compare|oda planı|salon planı|bütçeyi böl)/.test(t)) return 'standard';

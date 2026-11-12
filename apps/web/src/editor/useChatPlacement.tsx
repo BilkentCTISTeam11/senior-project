@@ -8,12 +8,15 @@ import { useAiStore } from './ai/ai.store';
 import { useEditorStore } from './editor.store';
 import { useAiPanelStore } from './ai-panel/ai-panel.store';
 import { fetchProductsBatch } from './editor.api';
+import { WALL_MATERIALS } from './materials';
 
 const context = { designId: z.string().uuid(), userId: z.string().min(1) };
 const intentSchema = z.discriminatedUnion('kind', [
   z.object({ ...context, kind: z.literal('place'), productIds: z.array(z.string().uuid()).min(1).max(6).refine((ids) => new Set(ids).size === ids.length) }),
   z.object({ ...context, kind: z.literal('rearrange'), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
   z.object({ ...context, kind: z.literal('replace'), itemId: z.string().min(1).max(128), productId: z.string().uuid() }),
+  z.object({ ...context, kind: z.literal('wall_finish'), walls: z.array(z.number().int().min(1).max(40)).min(1).max(40), allWalls: z.boolean(),
+    paint: z.discriminatedUnion('source', [z.object({ source: z.literal('product'), productId: z.string().uuid(), key: z.string().min(1).max(80) }), z.object({ source: z.literal('library'), key: z.string().min(1).max(80) })]) }),
 ]);
 type Intent = z.infer<typeof intentSchema>;
 /** Confirmation consumes navigation state once; unresolved work waits for an explicit discard before retry. */
@@ -76,6 +79,36 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
         }
         const result = current.replaceItem(intent.itemId, product);
         notice(result.ok ? 'assistant.design.replaced' : result.reason);
+      } catch { if (!run.signal.aborted && valid(intent)) notice('common.error'); }
+      return;
+    }
+    if (intent.kind === 'wall_finish') {
+      // Direct, undoable scene edit (like replace): a library key, or a catalogue paint product that is still sold for walls.
+      const wallIndexes = intent.walls.map((n) => n - 1);
+      if (!editor.room || wallIndexes.some((index) => index >= editor.room!.floorPolygon.length) || !WALL_MATERIALS.some((m) => m.key === intent.paint.key)) { notice('assistant.design.wallFinishUnavailable'); return; }
+      try {
+        let ref: { key: string; productId?: string } = { key: intent.paint.key };
+        let fallback = false;
+        if (intent.paint.source === 'product') {
+          const productId = intent.paint.productId;
+          const products = await fetchProductsBatch([productId], { signal: run.signal });
+          if (run.signal.aborted || !valid(intent)) return;
+          if (unresolved()) { block(intent); return; }
+          const refreshedAi = useAiStore.getState();
+          if (refreshedAi.phase === 'error' || refreshedAi.phase === 'applied') refreshedAi.reset();
+          const product = products.find((item) => item.id === productId);
+          if (product && product.kind === 'SURFACE' && product.available && product.surface?.targets.includes('WALL')) {
+            useEditorStore.getState().addProducts([product]);
+            ref = { key: intent.paint.key, productId };
+          } else fallback = true;
+        }
+        const current = useEditorStore.getState();
+        if (!current.scene || !current.room || wallIndexes.some((index) => index >= current.room!.floorPolygon.length)) { notice('assistant.design.wallFinishUnavailable'); return; }
+        // One undo step. "All walls" is the editor's own meaning: the default wall changes and per-wall overrides are cleared.
+        current.commit((scene) => intent.allWalls
+          ? { ...scene, defaultWall: ref, walls: [] }
+          : { ...scene, walls: [...scene.walls.filter((wall) => !wallIndexes.includes(wall.wallIndex)), ...wallIndexes.map((wallIndex) => ({ wallIndex, material: ref }))] });
+        notice(fallback ? 'assistant.design.wallFinishFallback' : 'assistant.design.wallFinished');
       } catch { if (!run.signal.aborted && valid(intent)) notice('common.error'); }
       return;
     }

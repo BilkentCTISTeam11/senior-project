@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { aiCostMicroUsd } from '../../../src/ai/ai-pricing';
 import { parseEvalDatabaseUrl, assertCurrentDatabase } from '../eval/db-guard';
 
-const tools = ['search_products', 'get_product', 'compare_products', 'vendor_locations', 'get_my_rooms', 'get_my_design', 'check_fit', 'propose_placement', 'propose_rearrange', 'propose_replace', 'plan_budget', 'delegate', 'draft_inquiry', 'configure_modular', 'visual_search'] as const;
+const tools = ['search_products', 'get_product', 'compare_products', 'vendor_locations', 'get_my_rooms', 'get_my_design', 'check_fit', 'propose_placement', 'propose_rearrange', 'propose_replace', 'propose_wall_finish', 'plan_budget', 'delegate', 'draft_inquiry', 'configure_modular', 'visual_search'] as const;
 const turnSchema = z.object({ text: z.string().min(1).max(4000), mode: z.enum(['auto', 'fast', 'balanced', 'strong']).default('auto'), photo: z.boolean().optional() }).strict();
 export const scenarioSchema = z.object({
   id: z.string().regex(/^chat-\d{2}$/), name: z.string().min(1), turns: z.array(turnSchema).min(1).max(4),

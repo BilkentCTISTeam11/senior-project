@@ -32,7 +32,7 @@ describe('chat routing', () => {
   });
 });
 
-it.each(['odama', 'tasarımıma', 'sığar mı', 'bütçeyi böl'])('routes design intent %s to standard', (text) => { expect(scoreChat(text)).toBe('standard'); });
+it.each(['odama', 'tasarımıma', 'sığar mı', 'bütçeyi böl', 'duvar rengini koyu yeşil yap', 'make the walls beige', 'salonu boya'])('routes design intent %s to standard', (text) => { expect(scoreChat(text)).toBe('standard'); });
 it('routes an open design to standard even for a greeting', () => { expect(scoreChat('Merhaba', 0, 'design')).toBe('standard'); });
 
 it.each(['Tüm odayı tasarla', 'Bütün salonu döşe', 'Plan the entire room', 'Adım adım bir salon planı yap'])('routes complete planning to strong without a classifier: %s', async (text) => {

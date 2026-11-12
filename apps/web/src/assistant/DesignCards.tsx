@@ -1,13 +1,14 @@
 import { useLocation, useNavigate } from 'react-router';
-import { AlertCircle, Check, LayoutGrid } from 'lucide-react';
+import { AlertCircle, Check, LayoutGrid, PaintRoller } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useCategoryNameBySlug } from '../catalog/categories.api';
 import { useEditorStore } from '../editor/editor.store';
 import { useAiPanelStore, type ChatPlacementIntent } from '../editor/ai-panel/ai-panel.store';
 import { useAuthStore } from '../auth/auth.store';
+import { materialByKey } from '../editor/materials';
 import { cardChip, cardShell, ctaPrimary, safeImage } from './styles';
-import type { BudgetSplit, ChatMessage, Fit, Placement } from './chat.api';
+import type { BudgetSplit, ChatMessage, Fit, Placement, WallFinishPaint } from './chat.api';
 
 const uuid = z.string().uuid();
 const product = z.object({
@@ -23,10 +24,16 @@ const product = z.object({
   styleTags: z.array(z.string()).max(10),
   image: z.string().nullable(),
 });
+const hex = z.string().regex(/^#[0-9a-f]{6}$/);
+const wallFinishPaint = z.discriminatedUnion('source', [
+  z.object({ source: z.literal('product'), productId: uuid, slug: z.string().max(200), name: z.string().max(160), vendor: z.string().max(160), image: z.string().nullable(), hex, key: z.string().min(1).max(80), deltaE: z.number().finite().nonnegative() }),
+  z.object({ source: z.literal('library'), key: z.string().min(1).max(80), hex, deltaE: z.number().finite().nonnegative() }),
+]);
 const placementSchema = z.union([
   z.object({ designId: uuid, kind: z.literal('place').optional(), products: z.array(product).min(1).max(6) }),
   z.object({ designId: uuid, kind: z.literal('rearrange'), products: z.tuple([]), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
   z.object({ designId: uuid, kind: z.literal('replace'), itemId: z.string().min(1).max(128), product, itemName: z.string().max(160).optional() }),
+  z.object({ designId: uuid, kind: z.literal('wall_finish'), walls: z.array(z.number().int().min(1).max(40)).min(1).max(40), allWalls: z.boolean(), requestedHex: hex.nullable(), paint: wallFinishPaint }),
 ]);
 const fitSchema = z.object({
   designId: uuid,
@@ -103,11 +110,64 @@ export function DesignCards({
   );
 }
 
+/** Same navigation as the placement card: straight to the open editor, or into it with the confirmed intent. */
+function handOff(intent: ChatPlacementIntent, designId: string, location: ReturnType<typeof useLocation>, navigate: ReturnType<typeof useNavigate>) {
+  const editor = useEditorStore.getState();
+  if (location.pathname === `/editor/${designId}` && editor.designId === designId && editor.scene && !editor.readOnly) {
+    editor.openSheet('ai');
+    useAiPanelStore.getState().requestPlacement(intent);
+  } else navigate(`/editor/${encodeURIComponent(designId)}`, { state: { chatPlacement: intent } });
+}
+
+/** Name of the paint on a wall-finish card: a vendor product keeps its own name; a library paint uses the editor's translated name. */
+function usePaintName(paint: WallFinishPaint): string {
+  const { t } = useTranslation();
+  return paint.source === 'product' ? paint.name : t(`editor.materials.${materialByKey(paint.key).nameKey}`);
+}
+
+function WallFinishCard({ placement, userId, onConfirm, navigate }: {
+  placement: Extract<Placement, { kind: 'wall_finish' }>; userId: string; onConfirm?: () => void; navigate: ReturnType<typeof useNavigate>;
+}) {
+  const { t } = useTranslation();
+  const location = useLocation();
+  const name = usePaintName(placement.paint);
+  const close = placement.requestedHex !== null && placement.paint.deltaE > 2.5;
+  const where = placement.allWalls ? t('assistant.design.wallFinishAll') : t('assistant.design.wallFinishWalls', { walls: placement.walls.join(', '), count: placement.walls.length });
+  return (
+    <section className={cardShell} aria-label={t('assistant.design.wallFinish')}>
+      <div className="flex items-start gap-3">
+        <span className={`${cardChip} bg-emerald-100 text-emerald-600`}><PaintRoller aria-hidden className="size-4" /></span>
+        <p className="pt-1.5 font-semibold text-ink-950">{t('assistant.design.wallFinishPending')}</p>
+      </div>
+      <div className="mt-2 flex items-center gap-3 text-ink-900">
+        {placement.requestedHex && close && <>
+          <span data-testid="wall-finish-requested" aria-hidden className="size-8 shrink-0 rounded-full border border-ink-200" style={{ backgroundColor: placement.requestedHex }} />
+          <span aria-hidden className="text-ink-500">→</span>
+        </>}
+        <span data-testid="wall-finish-swatch" aria-hidden className="size-8 shrink-0 rounded-full border border-ink-200" style={{ backgroundColor: placement.paint.hex }} />
+        <span className="min-w-0">
+          <span className="block font-medium">{name}</span>
+          <span className="block text-xs text-ink-700">{where}{placement.paint.source === 'product' ? ` · ${placement.paint.vendor}` : ''}</span>
+        </span>
+      </div>
+      {close && <p className="mt-2 text-xs text-ink-700">{t('assistant.design.wallFinishClose')}</p>}
+      <p className="my-3 text-xs text-ink-700">{t('assistant.design.wallFinishHint')}</p>
+      <button className={`${ctaPrimary} w-full sm:w-auto`} onClick={() => {
+        const intent: ChatPlacementIntent = { designId: placement.designId, userId, kind: 'wall_finish', walls: placement.walls, allWalls: placement.allWalls,
+          paint: placement.paint.source === 'product' ? { source: 'product', productId: placement.paint.productId, key: placement.paint.key } : { source: 'library', key: placement.paint.key } };
+        handOff(intent, placement.designId, location, navigate);
+        onConfirm?.();
+      }}>{t('assistant.design.wallFinishApply')}</button>
+    </section>
+  );
+}
+
 function PlacementCard({ placement, userId, onConfirm, navigate }: {
   placement: Placement; userId: string; onConfirm?: () => void; navigate: ReturnType<typeof useNavigate>;
 }) {
   const { t } = useTranslation();
   const location = useLocation();
+  if (placement.kind === 'wall_finish') return <WallFinishCard placement={placement} userId={userId} onConfirm={onConfirm} navigate={navigate} />;
   const label = placement.kind === 'rearrange' ? t('assistant.design.rearrange')
     : placement.kind === 'replace' ? t('assistant.design.replace', { from: placement.itemName ?? t('assistant.design.item'), to: placement.product.name })
     : t('assistant.design.placement');

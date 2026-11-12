@@ -4,16 +4,18 @@ import { effectiveAnchor, RoomDocumentSchema } from '@keyif/scene-schema';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { ProductsService } from '../../catalog/products.service';
+import { PUBLIC_PRODUCT_INPUT } from '../../catalog/public-where';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DesignsService } from '../../rooms/designs.service';
 import { fitsRoomAndMax, isValidSize, roomBounds } from '../candidate-fit';
 import { providerSchema } from '../provider-schema';
 import { budgetKeyOf, CATEGORY_SLUGS, DEFAULT_BUDGET_SHARE, layerOf, ROOM_TYPES } from '../propose/vocabulary';
-import type { BudgetSplit, Fit, Placement, ProductCard } from './chat.events';
+import type { BudgetSplit, Fit, Placement, ProductCard, WallFinishPaint } from './chat.events';
 import { seatingGroupsEnabled } from '../propose/seating-group';
 import { doorCentres, nearestDoorM, REFERENCE_SELECTORS, resolveReference, resolveTargets, TARGET_SELECTORS, type ResolveContext, type ResolveFailure } from '../propose/target-resolver';
 import { MOVE_ITEM_IDS_MAX } from '../propose/targeted-move';
 import { untrustedData } from './tool-data';
+import { colourToHex, deltaE, nearestPaint, parseHex, resolveWalls, WALL_SELECTORS, type CataloguePaint } from './wall-finish';
 
 const id = z.string().uuid();
 const designInput = z.object({ designId: id }).strict();
@@ -38,7 +40,16 @@ const budgetInput = z.object({
   roomType: z.enum(ROOM_TYPES),
   categories: z.array(z.enum(CATEGORY_SLUGS)).min(1).max(12).refine((values) => new Set(values).size === values.length).optional(),
 }).strict();
-const schemas = { get_my_rooms: z.object({}).strict(), get_my_design: designInput, check_fit: fitInput, propose_placement: placementInput, propose_rearrange: rearrangeInput, propose_replace: replaceInput, plan_budget: budgetInput };
+/** An empty string or empty list from the model means "not given". */
+const given = (value: unknown) => (value === '' || (Array.isArray(value) && value.length === 0) ? undefined : value);
+/** Paint walls. Which walls: selectors the server measures, and/or the editor's wall numbers. Which paint: a colour (hex or words) and/or a catalogue paint product. */
+const wallFinishInput = designInput.extend({
+  walls: z.preprocess(given, z.array(z.enum(WALL_SELECTORS)).min(1).max(4).refine((values) => new Set(values).size === values.length).optional()),
+  wallNumbers: z.preprocess(given, z.array(z.number().int().min(1).max(40)).min(1).max(8).refine((values) => new Set(values).size === values.length).optional()),
+  colour: z.preprocess(given, z.string().trim().min(1).max(40).optional()),
+  productId: z.preprocess(given, id.optional()),
+}).refine((value) => Boolean(value.walls?.length || value.wallNumbers?.length) && Boolean(value.colour || value.productId));
+const schemas = { get_my_rooms: z.object({}).strict(), get_my_design: designInput, check_fit: fitInput, propose_placement: placementInput, propose_rearrange: rearrangeInput, propose_replace: replaceInput, propose_wall_finish: wallFinishInput, plan_budget: budgetInput };
 const schemasFor = () => (seatingGroupsEnabled() ? { ...schemas, propose_rearrange: rearrangeSeatingInput } : schemas);
 const descriptions: Record<keyof typeof schemas, string> = {
   get_my_rooms: 'Read the authenticated user\'s rooms and designs, at most 20 rooms and 20 design summaries in total.',
@@ -47,6 +58,7 @@ const descriptions: Record<keyof typeof schemas, string> = {
   propose_placement: 'Offer a pending placement confirmation card for 1 to 6 public products in an owned design. This does not change the design or run an AI proposal. The user must confirm in the editor.',
   propose_rearrange: 'Offer a pending confirmation card to rearrange existing items in an owned design without adding products. Use for tidy or fix-layout requests; no design changes or proposal runs until the user confirms.',
   propose_replace: 'Offer a pending confirmation card to replace a specific existing design item with a public placeable product. Read get_my_design to obtain itemId and productId; for same as item A use A\'s productId. No replacement runs until the user confirms.',
+  propose_wall_finish: 'CHANGE WALL COLOUR / PAINT. Use this for every request to paint, recolour or change the colour of walls (for example "duvar rengini koyu yeşil yap", "make the walls beige", "TV duvarını lacivert boya"). Never say you cannot change wall colour and never ask the user to do it themselves: call this tool. It offers a pending confirmation card; the design changes only after the user applies it in the editor, so word the answer as an offer, not as done. Pass designId, the walls and the colour. walls = a list of: all (every wall), tv_wall, sofa_wall, bed_wall (the wall that item stands against), door_wall, window_wall, longest, shortest. wallNumbers = the wall numbers the editor shows ("Duvar 2" is 2); use them only when the user names a number or after a WALL_AMBIGUOUS answer. "All walls" or an unspecific "the room / the walls" means walls ["all"]. colour = the user\'s colour exactly as said (a hex like "#1f4d2b", or words like "koyu yeşil", "dark green", "açık gri"); do not translate or guess a hex. The server picks the perceptually nearest paint: a catalogue paint product when one is close, else the nearest paint of the editor\'s colour library, and returns `exact` and `paint` so you can say which paint it is and whether it is only a close match. productId (optional) = a specific paint product UUID the user chose. If the answer is WALL_AMBIGUOUS, ask the user ONE short question using wallNumber and lengthM, then call again with wallNumbers. Wallpaper, tile and floor or ceiling finishes are not handled by this tool.',
   plan_budget: 'Split a TRY budget in cents over catalogue category slugs using the existing layer shares. roomType uses the app room-type enum. No purchases or design changes.',
 };
 const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
@@ -66,6 +78,8 @@ const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
 /** Targeted-move guidance, appended to the rearrange description only with AI_SEATING_GROUPS (the flag-off definition is unchanged). */
 const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveTargets, a list of {category, selector}: category = the category value get_my_design shows for the item (berjer, kanepe, ...), selector = only (the single item of that category), all, nearest_door, farthest_door, nearest_window, farthest_window, nearest_tv or farthest_tv. Do NOT pick an itemId yourself and do not guess which of two identical items is meant: the server measures the room and resolves it. When the user says where it goes relative to another item ("next to the other armchair") also give moveReference {category, selector} (selector other = the other item of that category that is not moving). If the answer is ITEM_AMBIGUOUS, ask the user ONE short question using the candidates (atM, nearestDoorM) and call again after they answer. moveItemIds (itemId values from get_my_design) is only a fallback when no descriptor fits; when both are given the descriptor wins. ALWAYS put the user\'s instruction in note (required with moveTargets or moveItemIds, max 200 characters, name the reference item, for example "next to the other armchair"). Only the resolved items move; every other item stays exactly where it is. Never use these for tidy or fix-layout requests of the whole room, and never list items the user did not name.';
 const descriptionFor = (name: keyof typeof schemas) => (name === 'propose_rearrange' && seatingGroupsEnabled() ? descriptions[name] + TARGETED_MOVE_HINT : descriptions[name]);
+/** A paint this close to the requested colour counts as the same colour. */
+const EXACT_DELTA_E = 2.5;
 const text = (value: string, max = 160) => value.slice(0, max);
 const round = (n: number, digits = 1) => Math.round(n * 10 ** digits) / 10 ** digits;
 function productCard(p: Awaited<ReturnType<ProductsService['detailForAiById']>>): ProductCard {
@@ -75,7 +89,7 @@ function productCard(p: Awaited<ReturnType<ProductsService['detailForAiById']>>)
 }
 export interface ChatDesignToolResult { content: string; is_error?: boolean; placement?: Placement; fit?: Fit; budget?: BudgetSplit }
 
-/** Read-only owner-scoped tools; no user identity is ever accepted from a model argument. */
+/** Owner-scoped tools (reads, and propose_* tools that only prepare pending cards); no user identity is ever accepted from a model argument. */
 @Injectable()
 export class ChatDesignTools {
   private readonly logger = new Logger(ChatDesignTools.name);
@@ -84,6 +98,19 @@ export class ChatDesignTools {
     input_schema: providerSchema(schema).schema as Tool['input_schema'],
   }));
   constructor(private readonly prisma: PrismaService, private readonly designs: DesignsService, private readonly products: ProductsService) {}
+
+  /** Public wall paint products (a SURFACE product for walls with a paint colour), or just `only` when asked for one. */
+  private async wallPaints(only?: string): Promise<CataloguePaint[]> {
+    const rows = await this.prisma.product.findMany({
+      where: { ...PUBLIC_PRODUCT_INPUT, kind: 'SURFACE', ...(only ? { id: only } : {}), surface: { is: { targets: { has: 'WALL' }, paintHex: { not: null } } } },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 300,
+      select: { id: true, slug: true, name: true, vendor: { select: { companyName: true } }, surface: { select: { paintHex: true } }, images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } } },
+    });
+    return rows.flatMap((row) => {
+      const hex = parseHex(row.surface?.paintHex ?? '');
+      return hex ? [{ id: row.id, slug: row.slug, name: text(row.name), hex, vendor: text(row.vendor.companyName), image: row.images[0]?.url ?? null }] : [];
+    });
+  }
 
   async assertOwner(userId: string, designId: string) {
     const design = await this.designs.get(userId, designId);
@@ -140,6 +167,30 @@ export class ChatDesignTools {
       }
       const { designId } = designInput.parse({ designId: (parsed.data as { designId: string }).designId });
       const { design, room } = await this.assertOwner(userId, designId);
+      if (name === 'propose_wall_finish') {
+        const input = wallFinishInput.parse(parsed.data);
+        const fail = (error: string, extra: Record<string, unknown> = {}) => ({ content: untrustedData({ error, ...extra }), is_error: true });
+        const catalogue = await this.designs.catalogFor(design.scene);
+        const resolved = resolveWalls({ room, items: design.scene.items, categoryOf: (item) => catalogue.dims.get(item.productId)?.categorySlug }, { selectors: input.walls, wallNumbers: input.wallNumbers });
+        if (!resolved.ok) { const { ok: _ok, ...failure } = resolved; return fail(failure.error, failure); }
+        const requestedHex = input.colour ? colourToHex(input.colour) : null;
+        if (input.colour && !requestedHex && !input.productId) return fail('UNKNOWN_COLOUR', { hint: 'Ask the user for a hex such as #1f4d2b or a common colour name (green, blue, grey, beige ...), then call again.' });
+        const paints = await this.wallPaints(input.productId);
+        let paint: WallFinishPaint;
+        if (input.productId) {
+          const chosen = paints.find((candidate) => candidate.id === input.productId);
+          if (!chosen) return fail('PRODUCT_NOT_PAINT', { hint: 'productId must be a public wall paint product. Omit it and pass colour to let the server pick the nearest paint.' });
+          paint = nearestPaint(chosen.hex, [chosen]);
+          if (paint.source !== 'product') paint = { source: 'product', productId: chosen.id, slug: chosen.slug, name: chosen.name, vendor: chosen.vendor, image: chosen.image, hex: chosen.hex, key: paint.key, deltaE: 0 };
+        } else paint = nearestPaint(requestedHex!, paints);
+        const reference = requestedHex ?? paint.hex;
+        const distance = Math.round(deltaE(reference, paint.hex) * 10) / 10;
+        paint = { ...paint, deltaE: distance };
+        const placement: Placement = { designId, kind: 'wall_finish', walls: resolved.wallIndexes.map((index) => index + 1), allWalls: resolved.all, requestedHex, paint };
+        return { content: untrustedData({ kind: 'placement', pending: true, placement, exact: distance <= EXACT_DELTA_E, match: distance <= EXACT_DELTA_E ? 'exact' : distance <= 15 ? 'close' : 'rough',
+          paintSource: paint.source === 'product' ? 'catalogue_paint_product' : 'editor_library_paint',
+          note: 'Pending card only: the wall changes when the user applies it in the editor. The scene has no free colour, so this is the nearest available paint (deltaE: 2 = just noticeable, 10 = clearly different shade). `match` is exact, close or rough: for a rough match tell the user plainly that the shade differs and offer to pick another.' }), placement };
+      }
       if (name === 'propose_rearrange') {
         if (!design.scene.items.length) return { content: untrustedData({ error: 'NOTHING_TO_ARRANGE' }), is_error: true };
         const { note: givenNote, intent, moveItemIds: namedIds, moveTargets, moveReference, moveReferenceItemId: givenReferenceId } = rearrangeSeatingInput.parse(parsed.data);

@@ -128,6 +128,8 @@ export interface AiChatRequest {
   tools: Tool[];
   effort: 'low' | 'medium';
   maxTokens?: number;
+  /** `none` keeps the tool definitions (history may contain tool_use blocks) but forbids a new call; default `auto`. */
+  toolChoice?: 'auto' | 'none';
   lease?: AiLease;
   signal?: AbortSignal;
   /** Provisional text deltas; callers must clear them on refusal. Thinking is never exposed. */
