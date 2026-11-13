@@ -1,4 +1,5 @@
-import { pointInPolygon, type Vec2 } from '@keyif/scene-engine';
+import { pointInPolygon } from '@keyif/scene-engine';
+import type { Vec2 } from '@keyif/scene-schema';
 
 /** P3-6n: a room as the pick resolver needs it (polygon in the home frame, area in m2). */
 export interface PickRoom {
