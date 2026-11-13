@@ -28,6 +28,22 @@ this rule like any wall.
 5. **Both parts of the stair.** Shared bodies between two rooms use the same segment test (no facing rule), so interior partitions in front of the
    focus fade too.
 
+## 2b. Overlapping and coplanar walls (owner screenshot, classic 3B, Floor 1 and Ground floor, 2026-11-13)
+Observed: next to the stairwell hole one thin, very tall slab stands far above the low walls and looks as if the wall and the floor overlap.
+Cause (from the P3-6m build and the Evim data, to be confirmed by the first test of this task): P3-6m `wallLifts` leave the stair-side wall
+unclipped over the WHOLE wall mesh (the report of the build says so: only the cap is trimmed to the lifted range), and on Evim the lift hits
+two rooms (Stairs w4 and Corridor / Hall w2), which are scanned inside each other 7 cm apart (96 % overlap). So two near-coplanar full-height
+wall meshes stand side by side: z-fighting where their faces overlap and a tall slab beyond the contact range.
+Requirements:
+1. A lifted wall is full height ONLY over its u-range (+0.20 m). Implementation: the wall keeps its low-cut clip; a second mesh of the same
+   geometry is drawn for the range, clipped from below at the cut height (y ≥ cutY) and laterally by two planes (u0, u1), so the two meshes never
+   overlap (no coplanar duplicate in the low zone).
+2. Nested rooms (`nestedPairs`, P3-6n): where a wall of the larger room lies within 0.15 m of a wall of the smaller room and both are tall, only
+   the smaller room's wall is drawn tall; the larger room's wall stays at the low cut there. No two coplanar tall faces.
+3. A wall piece never stands taller than the room's ceiling height at its end, and the cap sits exactly on the cut (existing `buildWallCaps`).
+4. Test: the Evim stair with wallHandrail RIGHT, classic 3B Ground floor and Floor 1: the number of tall wall meshes in the stair area equals
+   the number of distinct wall lines (nested duplicates removed); no two tall meshes share a plane within 1 cm.
+
 ## 3. Feasibility and cost
 - Test: segment vs wall rectangle in 3D = one plane crossing + a point-in-rectangle check per wall per frame. A home of 17 rooms has ~100 wall
   groups: < 0.1 ms. Run it in a `useFrame` loop (priority −0.5 like `shellFade`), only when the camera moved (compare camera position and target
