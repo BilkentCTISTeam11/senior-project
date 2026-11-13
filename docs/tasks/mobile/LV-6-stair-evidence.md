@@ -1,9 +1,10 @@
 # LV-6 — Stair evidence from depth (spec)
 
-Status: rev 3, 2026-11-13. Rev 1 was reviewed by a software architect ("rework") and a building architect
+Status: rev 4, 2026-11-13. Rev 1 was reviewed by a software architect ("rework") and a building architect
 ("do not approve until going, winders and wording are corrected"); rev 2 applied both; the software architect's second
-pass ("approve with changes") is applied in rev 3 (§12). Written by the RoomPlan window at the owner's request; the
-LV (kot-plan) window has not reviewed it yet.
+pass ("approve with changes") is applied in rev 3; the LV (kot-plan) window's review against the grid code is applied
+in rev 4 (§12). Written by the RoomPlan window at the owner's request. Ownership agreed with the LV window: LV-6a and
+LV-6e in the RoomPlan window; LV-6p, 6b and 6c in the LV window.
 
 ## Why
 
@@ -87,10 +88,18 @@ when the person walks up while scanning. Each is a small horizontal patch at one
 | Stair width | extent across the run | note only, ±5–10 cm; never changes the suggestion in v1, never used for compliance |
 | Direction, uneven first or last riser | from the sequence | notes |
 
-Physical limits, not tunable: a 5 cm cell gives 4–5 cells across a 20–25 cm going, and the cells straddling a nosing
-hold two heights and are dropped (that is what separates the treads), leaving 2–4. A winder's narrow end (7–13 cm)
-is under 3 cells. So one tread's own depth is never a measurement; only spacings over several treads are. Glossy,
-dark and glass treads may return no depth at all.
+Physical limits, not tunable:
+- A 5 cm cell gives 4–5 cells across a 20–25 cm going. A winder's narrow end (7–13 cm) is under 3 cells. One tread's
+  own depth is never a measurement; only spacings over several treads are.
+- **The grid holds one up-facing height per cell.** Every cell that saw two heights is a mixed cell: a nosing, but
+  also the floor under an open flight or landing, the upper flight of a U above a visible under-stair void, a
+  handrail top over a tread, and a tread seen from the foot and again, drifted, on the walk-up. With only a median
+  and a MAD such a cell is lost; in a U the whole upper flight can be mixed. The DEBUG serializer therefore gets a
+  two-mode split per cell (§4 step 2, the LV window adds it before the stair scans).
+- **What a scan from the foot sees.** Up-facing means a normal within 15° of vertical, the range cut is 5 m, and a
+  tread top above the camera (about 1.4 m) is never seen: at most about 6 treads from the foot, the upper ones at
+  grazing incidence. `observed` (5 rungs) is marginal from the foot, and a derived count (k ≥ 6) needs a walk-up.
+- Glossy, dark and glass treads may return no depth at all.
 
 The accuracy figures in this spec are **targets for the probe (§8), not facts**. Thresholds marked † are set by the
 probe.
@@ -122,8 +131,14 @@ capture result's objects are in; heights relative to `floorYProcessed`.
 
 1. **Area**: boxes whose plan rectangles overlap or lie within 0.25 m of each other (rectangle to rectangle distance)
    are one stair. Its `roi` is the convex hull of those rectangles grown by 0.30 m (so the floor at the foot and the
-   landing are inside). Cells are mapped session → processed with `placement.liveToProcessed`.
-2. **Cells**: in the ROI, `upCount ≥ 6`, `upMad ≤ 15 mm`†, height from −0.05 m to the highest box top + 0.30 m.
+   landing are inside). Cells are mapped session → processed with the placement LV-1 settles on (today
+   `liveToProcessed` from the wall-centre fit; the depth-to-wall refine becomes part of it only if LV-1's G-R says so).
+2. **Cells**: in the ROI, height from −0.05 m to the highest box top + 0.30 m. A cell with `upCount ≥ 6` and
+   `upMad ≤ 15 mm`† gives its median. A cell over the MAD limit is split in two modes (2-means on the reservoir;
+   serialized as `upLowMm / upLowCount / upHighMm / upHighCount`, numbers only, on the phone only like the rest of the
+   grid); a mode with at least 6 samples and its own MAD within the limit gives a height, so one cell may give two.
+   Cells that stay unusable are counted in `mixedCells`. Python reads the serialized modes; Swift may use the
+   reservoir; both must give the same patches on the same scan (a contract test on a recorded grid).
 3. **Levels**: count-weighted histogram of the cell medians (5 mm bins, Gaussian σ 6 mm†); peaks at least 8 cm apart;
    a cell joins the nearest peak within 3 cm.
 4. **Patches**: per level, 8-connected components of at least 6 cells†. Each gives one patch:
@@ -133,7 +148,7 @@ StairEvidencePatch {
   elevation: number;   // count-weighted median of the cells, m above the room's floor
   mad: number;         // MAD of the cell medians, m
   area: number;        // cells x 0.0025, m2
-  samples: number;     // depth samples behind it
+  samples: number;     // sum of upCount of the patch's cells
   hull: Vec2[];        // convex hull of the cell centres, simplified to at most 8 vertices, counter-clockwise
   centre: Vec2;        // count-weighted centre
 }
@@ -144,7 +159,13 @@ StairEvidence {
   floorY: number;                  // floorYProcessed the elevations are relative to, m (processed frame): the normalizer checks it against its own floor
   cells: number;                   // cells in the ROI with upCount >= 6
   roiCells: number;                // cells the ROI holds (roi area / 0.0025)
-  fit: { wallPeak: number; wallMad: number; floorDelta: number };  // LV-1 G-R per-wall worst peak and MAD, and verticalCheck.floorDelta, m
+  mixedCells?: number;             // ROI cells with samples that gave no height (step 2)
+  // The scan's alignment, for the transform actually used. Worst |peak| and MAD over walls with at least 20 matches,
+  // the vertical check's floor delta (all m; LV-1's registration JSON is in cm), and the ICP's degenerate flag (a
+  // narrow hall with long parallel walls is unconstrained along the run). Optional here: LV-2 defines the capture
+  // block `architecture { version, frame: 'processed', alignment, floor?, ceiling?, stairs? }`, and `fit` and
+  // `floorY` then live once in `alignment`. LV-6b ships no top-level shape of its own.
+  fit?: { wallPeak: number; wallMad: number; floorDelta: number; degenerate?: boolean };
   extractor: string;               // e.g. "lv6-1"
 }
 ```
@@ -163,10 +184,13 @@ StairEvidence {
 
 `stairEvidenceSummary(evidence, rise) → StairEvidenceSummary`:
 
-1. **Gate**: `fit.wallPeak ≤ 0.03`, `fit.wallMad ≤ 0.03`, `|fit.floorDelta| ≤ 0.02`†. Failing: `observed: false`,
-   reason `EVIDENCE_FIT_POOR`, nothing else is read.
-2. **Floor**: patches with |elevation| ≤ 0.02 and area ≥ 0.10 m² are the room's floor (`floorSeen`).
-3. **Ladder**: rungs are numbered from the room's floor, which is **rung 0** at elevation 0 whether or not a floor
+1. **Fit**: `fitPoor` = `fit.wallPeak > 0.03`, `fit.wallMad > 0.03` or `fit.degenerate`. It does **not** stop the
+   reading: riser count, mean riser and going are spacings and do not depend on the horizontal placement. It only
+   limits the binding to a stair (§5.5) and LV-6e's hull overlap. There is no gate on `floorDelta`.
+2. **Floor and zero**: patches with |elevation| ≤ 0.05 and area ≥ 0.10 m² are the room's floor (`floorSeen`).
+   Depth is compared with depth: the ladder's zero `z0` is the largest floor patch's elevation when `floorSeen`,
+   else `fit.floorDelta`, else 0. Every elevation below is relative to `z0`.
+3. **Ladder**: rungs are numbered from the room's floor, which is **rung 0** at `z0` whether or not a floor
    patch was seen; tread tops are rungs 1, 2, …; the upper floor is rung n (n = the riser count). Search the riser
    height h in 0.10–0.25 m (1 mm steps) for the ladder `i·h` that holds the **longest chain**: consecutive rungs, each
    with a patch within ±1.5 cm† of its height, with at most one empty rung between occupied ones. Ties: the lowest
@@ -245,7 +269,9 @@ changes nothing.
 
 - `StairScanSpace.room.stairEvidence?: StairEvidence[]`; `stairSuggestionForSpace` picks the evidence with the highest
   `Σ area(flight box ∩ roi) ÷ Σ area(flight box)` over the flight boxes it reads, none when that is under 0.5, and
-  passes the summary on.
+  passes the summary on. With `fitPoor` the ROI's place cannot be trusted: the evidence is bound only when it is the
+  room's only one (then whatever its overlap); otherwise none is bound and the suggestion carries
+  `EVIDENCE_FIT_POOR`.
 - Editors: `stairScanPreview` and `applyScan` as today.
 - Seed (`stairSeed.ts`): no draft exists, so a counted or derived count replaces the `rise / 0.17` estimate and a
   measured going replaces the boxes'. The seeded stair is already saved as `source: CAPTURE` and shown as
@@ -275,8 +301,8 @@ not from a tread depth, and the short flights hold too few treads for §5.3. So 
 
 | Step | Change |
 |---|---|
-| Capture result | `CaptureResultV2.architecture?: { stairs: StairEvidence[] }` (`types.ts`), Swift encoder whitelist, contract test. Processed frame, like `objects` (this narrows LV-00 §4, which put stairs in the ARKit frame) |
-| Normalizer | applies `meta.frame {rotation, minX, minZ}` to `roi`, `hull`, `centre` exactly as to `capturedObjects`; verifies that its floor y (mean of the corner y values) equals the evidence's `floorY` within 5 mm, else drops the evidence; `floorY` is not stored |
+| Capture result | `CaptureResultV2.architecture.stairs: StairEvidence[]` inside LV-2's block (`{ version, frame: 'processed', alignment, floor?, ceiling?, stairs? }`, defined in the LV-2 spec; LV-00 §4 is amended to the processed frame and to patches instead of treads and risers). Swift encoder whitelist, contract test |
+| Normalizer | applies `meta.frame {rotation, minX, minZ}` to `roi`, `hull`, `centre` exactly as to `capturedObjects`; the native `floorY` (`PlacementRoom(processed).floor`) and the normalizer's floor (mean corner y of the largest floor) are different definitions, so the elevations are shifted by (evidence `floorY` − normalizer floor) and the evidence is dropped only when that is over 5 cm; LV-3's re-basing of the floor for sunken rooms applies the same delta; `floorY` is not stored |
 | Room document | `capturedStairEvidence` in scene-schema: strict, finite numbers, limits of §4, patches sorted by elevation, area ≥ 0, hull 3–8 vertices, unknown `version` or `extractor` family → dropped. Validated with Zod in the service (the capture DTOs carry it as an `@Allow() unknown` field, like the other capture parts; the home-capture DTO the same). **Server-owned**: written only by the capture and home-capture routes; a room PATCH that carries it is refused by `forbidNonWhitelisted` |
 | `rooms.service.ts` | `buildDocument` (private, 15 positional parameters, called from create and update) takes an options object; update passes `current.capturedStairEvidence`; it is shifted next to `shiftedCaptured` on an origin change and added to the object given to `RoomDocumentSchema.safeParse` (a non-strict `z.object`, so a key the schema lacks is stripped). Retype spreads `...current` and is safe once the schema has the field; the other document writers in the file (the second retype path, the generated-model path) are checked the same way |
 | Read | home read: a new select in the `roomGeometries` SQL next to the stairs objects, parsed with the schema and `.catch` → `room.stairEvidence` (DTO, api-client regenerated). Left out of the room editor's document read, share (`sharing.views.ts`) and export projections, each with a test |
@@ -295,7 +321,16 @@ Gate before any upload outside the owner's DEBUG phone: LV-00 decision 4 (consen
 3. Does a walk-up scan (treads seen twice, drift between passes) survive `upMad ≤ 15 mm`, and what threshold does?
 4. Centre or nosing edge for the going: which is closer to the tape.
 5. Are winder patches (narrow end 2–3 cells) usable for §6.
-6. Fit quality on a stair hall: `wallPeak`, `wallMad`, `floorDelta`.
+6. Fit quality on a stair hall: `wallPeak`, `wallMad`, `floorDelta`, `degenerate`.
+7. Mixed cells: the share of ROI cells that are mixed, per flight box, before and after the two-mode split.
+8. A walk-up scan and RoomPlan: climbing during a single-room scan pulls the upper storey into the room (extra walls
+   and floors, `story`, the normalizer's MULTIPLE_FLOORS, the floor Y, the wall fit). What do the processed room, the
+   floor Y, the fit and the boxes look like?
+9. Cell MAD against the cell's incidence angle (a filter candidate†), and stride: `level2` against `level4`
+   (`upCount ≥ 6` on a 5 cm cell needs seconds of dwell at a 64 × 48 lattice and 2 Hz).
+
+Only scans whose LV-1 G-R and G-N pass are read for the gates. LV-0b's "28–30 against 30 cm" used 2 cm bins: nothing
+sub-centimetre has been shown yet.
 
 Output: `LV-6p-results.md`, the patch JSON of each scan as engine fixtures under
 `packages/scene-engine/src/__fixtures__/` (numbers only), and the † values.
@@ -314,14 +349,15 @@ Output: `LV-6p-results.md`, the patch JSON of each scan as engine fixtures under
 The golden case is described by these numbers, not by the stored parameters (U, winders 4, column 0.4, width 1.0,
 15 risers, in a 2.99 × 1.64 m hall with the flights across the short side): those were typed by hand to look right.
 
-**Scans**: the owner's stair, DEBUG `level4`: twice from the foot, twice walking up, once with the upper landing in
-view; plus the salon (30 cm platform with a `stairs` box) as the false case.
+**Scans**: the owner's stair, DEBUG `level4` and `level2`: from the foot and walking up in each, twice, and once with
+the upper landing in view; plus the salon (30 cm platform with a `stairs` box) as the false case. The LV window adds
+these cases and the tape protocol to LV-1's run plan and its test page.
 
 | Gate | Threshold | Blocks |
 |---|---|---|
 | G6-count | a counted or derived count equals the tape's in every scan where one is offered; "not offered" is allowed, wrong is not | LV-6b |
 | G6-false | the salon platform, a flat hall, a bookcase next to a stairs box: `observed: false` | LV-6b |
-| G6-scale | β ≤ 2 % | derived counts |
+| G6-scale | β ≤ 1.5 % (0.33 cm on a 21.7 cm riser, inside the derived band and G6-rise) | derived counts |
 | G6-rise | mean interior riser within 0.3 cm of the tape's mean | LV-6b |
 | G6-going | a run's going within 2 cm of the tape | measured going (else it stays a guess) |
 | G6-repeat | scans of one stair agree on the count and within 0.5 cm on the mean riser | LV-6b |
@@ -338,6 +374,8 @@ The words "ölçüldü" and "sayıldı" are used only for what was seen; anythin
     doğrulayın."
   - ambiguous: "9 basamak görüldü, yükseklik ≈ 21 cm: 15 veya 16 basamak olabilir. Sayarak girin."
   - going: "Basamak genişliği ≈ 24 cm (düz kolda ölçüldü)." Without a run the present guess line stays.
+- A counted result needs the whole stair in one scan. In home capture rooms are scanned one by one and nobody is told
+  to climb; coaching for that is out of scope here, so expect "derived" or "ambiguous" there.
 - Before the press, when the offered count differs from the stair on screen: "Tarama 15 basamak buldu, merdivende
   19 var."
 - Notes: uneven first or last riser, rise mismatch, poor fit ("Tarama hizası zayıf, basamaklar okunmadı").
@@ -393,6 +431,15 @@ N7 dead fields removed, information reasons in `INFO_REASONS`, rung number and n
 N8 overlap measure (§5.5). Vague points for LV-6a: rung representative, empty rung, floor as rung 0, landing as one
 rung, unknown rise, fixture noise model (§5.1, §5.2, §11).
 
+LV (kot-plan) window, against `LevelGridMath.swift`, `RoomFrameProbe.swift`, `replay.py` (applied in rev 4):
+B1 one height per cell loses every mixed cell, not only nosings → two-mode split in the DEBUG serializer,
+`mixedCells`, probe question (§2, §4, §8). B2 which transform and fit numbers; the fit gate was too broad → the
+placement LV-1 settles on, `fit` for the transform used with `degenerate`, `fitPoor` limits only binding and LV-6e
+(§4, §5.1, §5.5). S1 vertical zero from the depth floor (§5.1). S2 normalizer floor: shift, drop above 5 cm (§7).
+S3 what a foot scan sees (§2). S4 walk-up scans and RoomPlan, coaching out of scope (§8, §10). S5 stride (§8, §9).
+S6 gates made consistent, β ≤ 1.5 % (§9). S7 the capture block is LV-2's (§4, §7). N1–N5 `samples`, units, the
+`--stairs` loader is the LV window's, caps kept, LV-1 run plan and LV-00 item 5 updated by the LV window.
+
 Building architect:
 1. Terms: going vs visible depth vs slab depth (§0); `depth` field removed.
 2. Winders never "measured"; a fit is labelled a fit (§6, §10).
@@ -404,8 +451,8 @@ Building architect:
 
 ## 13. Open points for the owner and the LV window
 
-1. **Who builds it.** LV is the kot-plan window's track. Proposal: LV-6a and LV-6e here (they are `stairFromScan`),
-   LV-6p, 6b, 6c in the LV window after it has reviewed this spec.
+1. **Who builds it** (agreed 2026-11-13): LV-6a and LV-6e in the RoomPlan window (they are `stairFromScan`); LV-6p,
+   6b, 6c in the LV window, which also writes the missing LV specs (LV-2 … LV-7) in its own worktree.
 2. **The probe needs the owner**: the LV-1 native build on the phone, the tape protocol of §9 (about 30 minutes) and
    six short scans.
 3. **Winders come last.** For the owner's own stair, v1 can give the riser count and riser height; the tread sizes of
