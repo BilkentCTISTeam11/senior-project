@@ -1,4 +1,5 @@
 import {
+  isSkirtingBaseboard,
   type MaterialRef,
   type OpeningFinish,
   type PlacedItem,
@@ -273,7 +274,7 @@ export function mergeAiProposal(input: MergeInput): SceneDocument {
 
   // 5: baseboard and lighting.
   const baseboard =
-    !selection.skipBaseboard && proposed.baseboard && !sameJson(proposed.baseboard, scene.baseboard)
+    !selection.skipBaseboard && proposed.baseboard && !isSkirtingBaseboard(scene.baseboard) && !sameJson(proposed.baseboard, scene.baseboard)
       ? proposed.baseboard
       : scene.baseboard;
   const itemIds = new Set(items.map((item) => item.id));

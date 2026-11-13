@@ -579,6 +579,7 @@
       "placement": "Anchors and fixtures",
       "proxyMeshes": "Proxy meshes",
       "systemSettings": "System settings",
+      "profile": "Profile settings",
       "policies": "Policies",
       "queue": "Reports & appeals",
       "messageReports": "Message reports",
@@ -1851,6 +1852,21 @@
       },
       "costs": "Unit costs",
       "costsHint": "The cost screen multiplies these prices by real usage; 0 shows no estimate."
+    },
+    "profile": {
+      "title": "Profile settings",
+      "subtitle": "Your own admin account: interface language and account security.",
+      "account": "Account",
+      "name": "Name",
+      "email": "E-mail",
+      "role": "Role",
+      "language": "Interface language",
+      "languageHint": "Your choice applies to the whole admin console at once and is saved on your account.",
+      "saved": "Language preference saved.",
+      "saveFailed": "The language changed in this browser but could not be saved on your account.",
+      "embeddedHint": "In the mobile app the interface language follows the app's language setting.",
+      "security": "Security",
+      "securityHint": "Changing your password signs you out on your other devices."
     },
     "access": {
       "readOnly": "Read-only access: you can view these screens but not change anything.",
@@ -3870,6 +3886,8 @@
       "CURTAIN_LAYER_DUPLICATE": "The same curtain is attached to two layers.",
       "CURTAIN_LAYER_STALE": "The curtain of this layer was not found; the layer counts as empty.",
       "CURTAIN_LAYER_UNASSIGNED": "This curtain is not attached to a layer.",
+      "BASEBOARD_WALL_UNRESOLVED": "A per-wall skirting setting no longer matches any wall; that wall uses the room's skirting.",
+      "BASEBOARD_PROFILE_UNKNOWN": "This skirting profile is not known to this version of the app; it is drawn flat.",
       "CURTAIN_LAYER_TIGHT": "The curtains on these layers are too thick and may touch each other.",
       "CURTAIN_LEGACY_ANCHOR": "This curtain was saved before curtains had to hang from a korniş or a rail. Move it onto a ceiling korniş or a wall rail, or delete it.",
       "TOO_TALL_FOR_ROOM": "This item ({{heightCm}} cm) is taller than the room ({{ceilingCm}} cm); the design can't be saved like this. Remove it, choose a lower product or raise the ceiling.",
@@ -6199,6 +6217,14 @@
     "accepted": "Design copied to your account"
   },
   "homes": {
+    "overlap": {
+      "pair": "{{a}} and {{b}} overlap by {{share}}%",
+      "hint": "The same place may have been scanned twice",
+      "deleteOne": "Delete one",
+      "keep": "Keep both",
+      "which": "Which one to delete?",
+      "deleteNamed": "Delete {{name}}"
+    },
     "embed": {
       "onlyThisLevel": "Only this level"
     },
@@ -6427,6 +6453,13 @@
         "notEligibleNote": "The staircase is in a room without stairs",
         "overlapWith": "This staircase overlaps {{other}}: move it first",
         "issueOverlap": "It overlaps another staircase: move it first.",
+        "issueFootprintOutside": "The stair is outside its room: move it or fit it",
+        "nestedWith": "This room was scanned inside {{other}}",
+        "solidWallN": "wall {{n}}",
+        "saveAnyway": "Save anyway ({{n}} conflicts)",
+        "solidTitle": "Save despite the conflicts?",
+        "solidBody": "The staircase collides with these solids; if you save anyway the conflict stays in the plan.",
+        "solidConfirm": "Save anyway",
         "issueRoomNotEligible": "The staircase is in a room without stairs: make the room a stair room, or move the staircase to another room.",
         "errorOverlap": "The staircase overlaps another one; move it and save again.",
         "errorRoomNotEligible": "A staircase can only start in a stair room; make the room a stair room.",
@@ -6510,6 +6543,7 @@
         "ROUND": "Round",
         "columnSize": "Column size",
         "infillKind": "Infill",
+        "infillHint": "When Well mode = Filled",
         "LOW_WALL": "Low wall",
         "FULL": "Full",
         "infillHeight": "Wall height",
@@ -6824,7 +6858,8 @@
           "upperBelow": "The upper room is recorded {{value}} m below the floor of its storey.",
           "upperAbove": "The upper room is recorded {{value}} m above the floor of its storey."
         },
-        "autoWall": "Wall detected: a wall handrail replaces the railing on the outer side."
+        "autoWall": "Wall detected: a wall handrail replaces the railing on the outer side.",
+        "noWall": "No wall: the handrail is not drawn"
       }
     },
     "openNamed": "Open home: {{name}}",

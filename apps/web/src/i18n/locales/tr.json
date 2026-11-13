@@ -578,6 +578,7 @@
       "placement": "Anchor ve fixture",
       "proxyMeshes": "Proxy mesh",
       "systemSettings": "Sistem ayarları",
+      "profile": "Profil ayarları",
       "policies": "Politikalar",
       "queue": "Raporlar & itirazlar",
       "messageReports": "Mesaj raporları",
@@ -1850,6 +1851,21 @@
       },
       "costs": "Birim maliyetler",
       "costsHint": "Maliyet ekranı bu fiyatları gerçek kullanım sayılarıyla çarpar; 0 girilirse tahmin gösterilmez."
+    },
+    "profile": {
+      "title": "Profil ayarları",
+      "subtitle": "Kendi admin hesabınız: arayüz dili ve hesap güvenliği.",
+      "account": "Hesap",
+      "name": "Ad",
+      "email": "E-posta",
+      "role": "Rol",
+      "language": "Arayüz dili",
+      "languageHint": "Seçim tüm admin arayüzüne hemen uygulanır ve hesabınıza kaydedilir.",
+      "saved": "Dil tercihi kaydedildi.",
+      "saveFailed": "Dil bu tarayıcıda değişti ama hesabınıza kaydedilemedi.",
+      "embeddedHint": "Mobil uygulamada arayüz dili uygulamanın dil ayarını izler.",
+      "security": "Güvenlik",
+      "securityHint": "Şifrenizi değiştirdiğinizde diğer cihazlardaki oturumlar kapanır."
     },
     "access": {
       "readOnly": "Salt okunur erişim: bu ekranları görebilirsiniz, değişiklik yapamazsınız.",
@@ -3869,6 +3885,8 @@
       "CURTAIN_LAYER_DUPLICATE": "Aynı perde iki katmana birden takılı.",
       "CURTAIN_LAYER_STALE": "Bu katmandaki perde bulunamadı; katman boş sayıldı.",
       "CURTAIN_LAYER_UNASSIGNED": "Bu perde bir katmana takılı değil.",
+      "BASEBOARD_WALL_UNRESOLVED": "Bu duvara ait süpürgelik ayarı artık hiçbir duvarla eşleşmiyor; o duvarda odanın süpürgeliği kullanılır.",
+      "BASEBOARD_PROFILE_UNKNOWN": "Bu süpürgelik profili uygulamanın bu sürümünde bilinmiyor; düz olarak çizilir.",
       "CURTAIN_LAYER_TIGHT": "Bu katmanlardaki perdeler çok kalın; birbirine değiyor olabilir.",
       "CURTAIN_LEGACY_ANCHOR": "Bu perde, perdelerin korniş ya da raile takılması zorunlu olmadan önce kaydedilmiş. Perdeyi bir kornişe (tavan) ya da raile (duvar) taşıyın veya silin.",
       "TOO_TALL_FOR_ROOM": "Bu ürün ({{heightCm}} cm) odadan ({{ceilingCm}} cm) yüksek; tasarım bu haliyle kaydedilemez. Ürünü kaldırın, daha alçak bir ürün seçin ya da tavanı yükseltin.",
@@ -6192,6 +6210,14 @@
     "accepted": "Tasarım hesabınıza kopyalandı"
   },
   "homes": {
+    "overlap": {
+      "pair": "{{a}} ve {{b}} %{{share}} üst üste",
+      "hint": "Aynı yer iki kez taranmış olabilir",
+      "deleteOne": "Birini sil",
+      "keep": "Yine de bırak",
+      "which": "Hangisi silinsin?",
+      "deleteNamed": "{{name}} sil"
+    },
     "embed": {
       "onlyThisLevel": "Sadece bu kat"
     },
@@ -6420,6 +6446,13 @@
         "notEligibleNote": "Merdiven, merdiveni olmayan bir odada",
         "overlapWith": "Bu merdiven {{other}} ile çakışıyor: önce taşıyın",
         "issueOverlap": "Başka bir merdivenle çakışıyor: önce taşıyın.",
+        "issueFootprintOutside": "Merdiven odasının dışında: önce taşıyın veya alana sığdırın",
+        "nestedWith": "Bu oda {{other}} ile iç içe taranmış",
+        "solidWallN": "duvar {{n}}",
+        "saveAnyway": "{{n}} çakışma var, yine de kaydet",
+        "solidTitle": "Çakışmalara rağmen kaydedilsin mi?",
+        "solidBody": "Merdiven şu katı cisimlerle çakışıyor; yine de kaydedilirse çakışma kayıt altında kalır.",
+        "solidConfirm": "Yine de kaydet",
         "issueRoomNotEligible": "Merdiven, merdiveni olmayan bir odada: odayı merdiven odası yapın ya da merdiveni başka bir odaya taşıyın.",
         "errorOverlap": "Merdiven başka bir merdivenle çakışıyor; taşıyıp yeniden kaydedin.",
         "errorRoomNotEligible": "Merdiven yalnızca merdiven odasında başlayabilir; odayı merdiven odası yapın.",
@@ -6503,6 +6536,7 @@
         "ROUND": "Yuvarlak",
         "columnSize": "Kolon boyutu",
         "infillKind": "Dolgu",
+        "infillHint": "Göz = Dolu seçilince",
         "LOW_WALL": "Alçak duvar",
         "FULL": "Tam",
         "infillHeight": "Duvar yüksekliği",
@@ -6817,7 +6851,8 @@
           "upperBelow": "Üst oda katın zemininden {{value}} m aşağıda kayıtlı.",
           "upperAbove": "Üst oda katın zemininden {{value}} m yukarıda kayıtlı."
         },
-        "autoWall": "Duvar algılandı: dış tarafa korkuluk yerine duvar tutamağı konuldu."
+        "autoWall": "Duvar algılandı: dış tarafa korkuluk yerine duvar tutamağı konuldu.",
+        "noWall": "Duvar yok: küpeşte çizilmedi"
       }
     },
     "openNamed": "Evi aç: {{name}}",

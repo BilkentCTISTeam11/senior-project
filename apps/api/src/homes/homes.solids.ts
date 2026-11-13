@@ -47,15 +47,18 @@ function solidError(check: StairSolidCheck, connectionId: string | null): Confli
 
 /**
  * E22d D3: the complete candidate stair(s) against the walls, columns and shared walls of the home, read inside the home lock
- * transaction (never from client data). 409 STAIR_GEOMETRY_CONFLICT / 422 STAIR_GEOMETRY_UNRESOLVED. A stair that has no layout
+ * transaction (never from client data). 409 STAIR_GEOMETRY_CONFLICT (skipped with `acknowledgeConflicts`) / 422 STAIR_GEOMETRY_UNRESOLVED (never skipped). A stair that has no layout
  * (spaces unplaced, params that do not parse) is left to the other rules.
  */
-export async function assertStairSolids(tx: Tx, homeId: string, candidates: readonly SolidStair[]): Promise<void> {
+export async function assertStairSolids(tx: Tx, homeId: string, candidates: readonly SolidStair[], acknowledgeConflicts = false): Promise<void> {
   if (candidates.length === 0) return;
   const check = createStairSolidChecker(await homeSolidInput(tx, homeId));
   for (const c of candidates) {
     const r = check(c);
-    if (r && r.status !== 'CLEAR') throw solidError(r, c.id);
+    if (!r || r.status === 'CLEAR') continue;
+    // P3-6n "yine de kaydet": a confirmed solid conflict the user acknowledged does not block; unresolved geometry always does.
+    if (acknowledgeConflicts && r.status === 'CONFIRMED_MODEL_INTERSECTION') continue;
+    throw solidError(r, c.id);
   }
 }
 

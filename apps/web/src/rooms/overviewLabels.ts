@@ -15,6 +15,23 @@ export interface LabelBox {
 const overlaps = (a: LabelBox, b: LabelBox): boolean => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
 
 /**
+ * P3-6n: rooms scanned inside each other (`pairs`, by id) sit at nearly one spot, so the smaller room's label would be dropped by the
+ * overlap rule below and the larger name read for both. When the two boxes of a pair overlap, the smaller one moves just under the
+ * larger one, so both stay readable. Returns new boxes (same order); a pair with a missing box is skipped.
+ */
+export function offsetNestedLabels(boxes: readonly LabelBox[], pairs: readonly { aId: string; bId: string }[]): LabelBox[] {
+  const out = boxes.map((b) => ({ ...b }));
+  const byId = new Map(out.map((b) => [b.id, b]));
+  for (const { aId, bId } of pairs) {
+    const a = byId.get(aId), b = byId.get(bId);
+    if (!a || !b || !overlaps(a, b)) continue;
+    const [big, small] = a.weight > b.weight || (a.weight === b.weight && a.id < b.id) ? [a, b] : [b, a];
+    small.y = big.y + (big.h + small.h) / 2 + 2;
+  }
+  return out;
+}
+
+/**
  * Ids of the labels that stay: larger rooms first, a label that would overlap a kept one is dropped (ties by id).
  * `onlyId` (the room stage's focused room): that label alone stays (or none when it has no box), whatever its neighbours.
  */

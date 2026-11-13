@@ -7,7 +7,7 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { ceilingAreaOutline, ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
-import { ceilingSurfaceFaces, type CeilingMembersField } from './ceilingSurface';
+import { ceilingSurfaceFaces, minCeilingOverFootprint, type CeilingMembersField } from './ceilingSurface';
 import { floorElevationAt } from './raisedAreas';
 import { offsetPolygon } from './offset';
 import { CAPTURED_PAIR_THRESHOLDS, capturedOverlapGroups, capturedPairOverlaps } from './capturedPairs';
@@ -264,9 +264,6 @@ export function captureChecks(
     rule('OBJECT_INSIDE', target, () => {
       const { x, y, z } = object.position;
       const floor = floorElevationAt(room, x, z);
-      const ceiling = ceilingElevationAt(room, x, z);
-      const anchor = effectiveAnchor(object);
-      const key = toCaptureKey(object.category, undefined, object.rawCategory);
       const corners = footprintCorners({
         cx: x,
         cz: z,
@@ -274,6 +271,10 @@ export function captureChecks(
         depth: object.depth,
         rotationY: object.rotationY,
       });
+      // CV2-23 C0c: the lowest ceiling over the object's footprint (a zero extent degenerates to the centre).
+      const ceiling = minCeilingOverFootprint(room, corners);
+      const anchor = effectiveAnchor(object);
+      const key = toCaptureKey(object.category, undefined, object.rawCategory);
       const walls = wallsOf(room.floorPolygon);
       const distance = (p: Vec2) =>
         Math.min(
@@ -322,7 +323,10 @@ export function captureChecks(
     rule('OBJECT_ANCHOR', target, () => {
       const { x, y, z } = object.position;
       const floor = floorElevationAt(room, x, z);
-      const ceiling = ceilingElevationAt(room, x, z);
+      const ceiling = minCeilingOverFootprint(
+        room,
+        footprintCorners({ cx: x, cz: z, width: object.width, depth: object.depth, rotationY: object.rotationY }),
+      );
       const anchor = effectiveAnchor(object);
       const key = toCaptureKey(object.category, undefined, object.rawCategory);
       const gap = Math.abs(ceiling - y - object.height);

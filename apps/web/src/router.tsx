@@ -31,6 +31,7 @@ import { AdminPoliciesPage } from './pages/admin/AdminPoliciesPage';
 import { AdminQueuePage } from './pages/admin/AdminQueuePage';
 import { AdminProductDetailPage } from './pages/admin/AdminProductDetailPage';
 import { AdminProductsPage } from './pages/admin/AdminProductsPage';
+import { AdminProfilePage } from './pages/admin/AdminProfilePage';
 import { AdminProxyMeshesPage } from './pages/admin/AdminProxyMeshesPage';
 import { AdminReplyQueuePage } from './pages/admin/AdminReplyQueuePage';
 import { AdminReportDetailPage } from './pages/admin/AdminReportDetailPage';
@@ -466,7 +467,8 @@ export const router = createBrowserRouter([
       { path: 'settings/policies', Component: AdminPoliciesPage },
       { path: 'settings/plans', Component: AdminPlansPage },
       { path: 'settings/costs', Component: AdminCostsPage },
-      { path: 'account/password', element: <ChangePasswordPage backTo="/admin" /> },
+      { path: 'account', Component: AdminProfilePage },
+      { path: 'account/password', element: <ChangePasswordPage backTo="/admin/account" /> },
       { path: 'users', Component: AdminCustomersPage },
       { path: 'users/admins', Component: AdminTeamPage },
     ],

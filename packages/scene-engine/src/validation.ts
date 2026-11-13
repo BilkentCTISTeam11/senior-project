@@ -59,6 +59,7 @@ import { isHangingWall, structureBottom, structureCorners } from './structures';
 import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
 import { layerOfCurtain, openingOfRail, openingTakesCurtainRail, railAt, railLayerStandoff } from './curtainRails';
+import { skirtingIssues } from './skirting/issues';
 import { curtainLayerIssues, type CurtainLayerRole } from './curtainLayers';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 import { HEADROOM_BOTTOM, isHangingItem, tallerThanRoom, verticalFit } from './ceilingFit';
@@ -341,7 +342,10 @@ export type IssueCode =
   | 'PARAM_NOT_ALLOWED'
   | 'PARAM_OUT_OF_RANGE'
   | 'PARAM_OFF_STEP'
-  | 'HOST_KIND_NOT_ALLOWED';
+  | 'HOST_KIND_NOT_ALLOWED'
+  // CV2-25a1 skirting-v1 WARNINGs (skirting/issues.ts)
+  | 'BASEBOARD_WALL_UNRESOLVED'
+  | 'BASEBOARD_PROFILE_UNKNOWN';
 
 export interface PlacementIssue {
   code: IssueCode;
@@ -1433,6 +1437,8 @@ export function validateScene(
         (slug) => CURTAIN_CATEGORIES.has(slug ?? ''),
       ),
     );
+  // CV2-25a1: skirting-v1 WARNINGs (nothing to check, and no cost, without the new baseboard fields).
+  issues.push(...skirtingIssues(room, scene));
   issues.push(...paramSpecIssues(scene, products, opt.previousItemParams));
   issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture, templates));
   // §6.3 step 7: the geometric (G) and warning (W) run issues come after the structural ones.

@@ -82,7 +82,7 @@ const lineOptions = { frontFinish: [{ id: 'oak', labelTr: 'Meşe', labelEn: 'Oak
 const setup = (
   stored: SceneDocument,
   flags: {
-    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
+    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
     currentRev?: number; productStatus?: string;
   } = {},
 ) => {
@@ -150,7 +150,9 @@ const setup = (
             ? flags.itemParams ?? false
             : key === 'CURTAIN_LAYERS_ENABLED'
               ? flags.curtainLayers ?? false
-              : false,
+              : key === 'SKIRTING_ENABLED'
+                ? flags.skirting ?? false
+                : false,
   } as unknown as AppConfigService;
   const empty = new EmptyModularCatalogProvider();
   const modular = { forScene: vi.fn(async (...args: Parameters<EmptyModularCatalogProvider['forScene']>) => flags.catalog ?? empty.forScene(...args)) };
@@ -220,10 +222,10 @@ describe('custom-furniture flag (CV3-01a Part E)', () => {
   });
 
   it('get reports features.customFurniture from the flag (false by default)', async () => {
-    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false });
-    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false, itemParams: false, curtainLayers: false });
-    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false });
-    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: true, curtainLayers: false });
+    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false });
+    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false, itemParams: false, curtainLayers: false, skirting: false });
+    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false });
+    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: true, curtainLayers: false, skirting: false });
   });
 });
 
@@ -235,7 +237,7 @@ describe('save write and limits (CV3-01a-2 review)', () => {
   });
 
   it('save returns features too, so the design cache keeps them', async () => {
-    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false });
+    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false });
   });
 
   it('refuses more than 400 items before the quota and validation (save and check)', async () => {
@@ -784,5 +786,88 @@ describe('curtain layers (CV2-21 §3.1)', () => {
     const { service } = setup(withRails(rail), { curtainLayers: true });
     for (const bad of [layered([]), layered([{}, {}, {}, {}]), layered([{ itemId: 'a' }, { itemId: 'a' }])])
       expect(await codeOf(service.check('u', 'd', bad, KEY))).toBe('400 SCENE_INVALID');
+  });
+});
+
+describe('skirting presets (CV2-25a1)', () => {
+  const KEY = new Set(['skirting-v1']);
+  const legacy = { key: 'wall/paint-white', height: 0.1 };
+  const withBoard = (baseboard?: object): SceneDocument => ({ ...emptyScene('room'), ...(baseboard ? { baseboard } : {}) } as SceneDocument);
+  const override = { wallIndex: 0, at: [0, 0], enabled: false };
+  const rich = withBoard({ ...legacy, profile: 'chamfered', matchFloor: true, wallOverrides: [override] });
+  const details = async (promise: Promise<unknown>) =>
+    promise.then(() => null, (e: { getResponse: () => { code: string; details?: unknown } }) => e.getResponse());
+
+  it('a legacy or absent baseboard needs no key and saves, flag off', async () => {
+    for (const scene of [withBoard(), withBoard(legacy), withBoard({ ...legacy, thickness: 0.02 })]) {
+      const { service, update } = setup(withBoard(legacy));
+      expect(await codeOf(save(service, scene))).toBe('OK');
+      expect(update).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('409 SCENE_CAPABILITY_REQUIRED without the key, stored or submitted, nothing written', async () => {
+    for (const [from, to] of [[withBoard(legacy), rich], [rich, withBoard(legacy)], [rich, rich]] as const) {
+      const { service, update } = setup(from, { skirting: true });
+      await expect(save(service, to)).rejects.toMatchObject({
+        response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['skirting-v1'] } },
+      });
+      expect(await codeOf(service.check('u', 'd', to))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: new or changed skirting content is 422 FEATURE_DISABLED with the flag in the details (save and check)', async () => {
+    const cases: [string, SceneDocument, SceneDocument][] = [
+      ['a profile on a legacy baseboard', withBoard(legacy), withBoard({ ...legacy, profile: 'bullnose' })],
+      ['a changed profile', withBoard({ ...legacy, profile: 'flat' }), withBoard({ ...legacy, profile: 'bullnose' })],
+      ['matchFloor', withBoard(legacy), withBoard({ ...legacy, matchFloor: true })],
+      ['a new override', rich, withBoard({ ...legacy, profile: 'chamfered', matchFloor: true, wallOverrides: [override, { wallIndex: 1, at: [1, 0], enabled: true }] })],
+      ['a changed override', rich, withBoard({ ...legacy, profile: 'chamfered', matchFloor: true, wallOverrides: [{ ...override, enabled: true }] })],
+      ['a whole new baseboard with a profile', withBoard(), withBoard({ ...legacy, profile: 'chamfered' })],
+    ];
+    for (const [label, from, to] of cases) {
+      const { service, update } = setup(from);
+      expect(await details(save(service, to, KEY)), label).toMatchObject({
+        code: 'FEATURE_DISABLED', details: { feature: 'skirting-v1', flag: 'SKIRTING_ENABLED' },
+      });
+      expect(await codeOf(service.check('u', 'd', to, KEY)), label).toBe('422 FEATURE_DISABLED');
+      expect(update, label).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: unchanged stored content and every removal-only edit are accepted', async () => {
+    const cases: [string, SceneDocument][] = [
+      ['unchanged', rich],
+      ['a new height only', withBoard({ ...legacy, height: 0.12, profile: 'chamfered', matchFloor: true, wallOverrides: [override] })],
+      ['a dropped profile', withBoard({ ...legacy, matchFloor: true, wallOverrides: [override] })],
+      ['a dropped override list', withBoard({ ...legacy, profile: 'chamfered', matchFloor: true })],
+      ['a legacy baseboard again', withBoard(legacy)],
+      ['no baseboard', withBoard()],
+    ];
+    for (const [label, to] of cases) {
+      const { service, update } = setup(rich);
+      expect(await codeOf(save(service, to, KEY)), label).toBe('OK');
+      expect(update, label).toHaveBeenCalledTimes(1);
+      expect(await codeOf(service.check('u', 'd', to, KEY)), label).toBe('OK');
+    }
+  });
+
+  it('flag on: new content saves with the key, and the read and the save say so in the features', async () => {
+    const { service, update } = setup(withBoard(legacy), { skirting: true });
+    expect(await codeOf(save(service, rich, KEY))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+    const off = await setup(rich).service.get('u', 'd');
+    expect(off.scene.baseboard).toEqual({ ...legacy, profile: 'chamfered', matchFloor: true, wallOverrides: [override] });
+    expect(off.features.skirting).toBe(false);
+    expect((await setup(rich, { skirting: true }).service.get('u', 'd')).features.skirting).toBe(true);
+  });
+
+  it('an unknown profile id parses and is kept (WARNING only), a malformed one and 257 overrides are 400 SCENE_INVALID', async () => {
+    const { service } = setup(withBoard(legacy), { skirting: true });
+    expect(await codeOf(service.check('u', 'd', withBoard({ ...legacy, profile: 'ogee' }), KEY))).toBe('OK');
+    const many = Array.from({ length: 257 }, (_, i) => ({ wallIndex: i, at: [i, 0], enabled: false }));
+    for (const bad of [{ ...legacy, profile: 'Ogee!' }, { ...legacy, profile: 'a'.repeat(25) }, { ...legacy, wallOverrides: many }])
+      expect(await codeOf(service.check('u', 'd', withBoard(bad), KEY))).toBe('400 SCENE_INVALID');
   });
 });

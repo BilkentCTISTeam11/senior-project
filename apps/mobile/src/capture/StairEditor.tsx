@@ -1,5 +1,6 @@
 import {
   createStairEditorState, homeStairs, homeViewAngle, levelFloorReference, stairEditorDirty, stairEditorDuplicatePair, stairEditorReducer, stairEditorRise, stairEditorSavePayload,
+  stairEditorOnlySolidConflicts, stairEditorSolidConflictList,
   stairEditorCanUndo, stairEditorCanUseAutoWall, stairEditorCompliance, stairEditorPlacement, stairEditorReadOnly, stairEditorStepsSum, stairEditorV2View, stairEditorValidation, stairEditorWarnings,
   nudgeFor, stairFootprintCentre, stairSpaceFloorY, stairEditorHasScan, stairScanFor, stairScanNotes, STAIR_SCAN_RISE_MISMATCH_NOTE,
   type HomePlanInput, type HomeStairsInput, type PlanBounds, type StairEditorAction, type StairEditorState, type StairPresetId, type StairWarning,
@@ -94,6 +95,28 @@ function SpacePicker({ id, title, home, selectedId, otherId, onPick, onMakeHall 
   </View>;
 }
 
+/** P3-6n: "N çakışma var, yine de kaydet?" confirm: lists the walls, columns and rails the stair runs into; the save then sends `acknowledgeConflicts`. */
+function SolidConfirmDialog({ conflicts, busy, onCancel, onConfirm }: { conflicts: { room: string; wall?: string; part: string }[]; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
+  const { t } = useTranslation();
+  const L = (k: string, o?: Record<string, unknown>) => t(`homes.stairs.editor.${k}`, o);
+  const partName = (part: string) => L(part === 'interior-wall' ? 'solidPartInterior' : part === 'column' ? 'solidPartColumn' : part === 'shared-wall' ? 'solidPartShared' : 'solidPartWall');
+  return <Modal transparent visible animationType="fade" onRequestClose={onCancel}>
+    <View testID="stair-solid-dialog" accessibilityViewIsModal style={{ flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: spacing[5] }}>
+      <View style={{ backgroundColor: colors.white, borderRadius: radii.card, padding: spacing[5], gap: spacing[3] }}>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{L('solidConfirmTitle', { count: conflicts.length })}</Text>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('solidConfirmBody')}</Text>
+        <View testID="stair-solid-list" style={{ gap: spacing[1] }}>
+          {conflicts.map((c, i) => <Text key={`${c.room}-${c.wall ?? c.part}-${i}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{'\u2022 '}{L('solidConfirmRow', { room: c.room, part: partName(c.part) })}</Text>)}
+        </View>
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: spacing[2] }}>
+          <Button testID="stair-solid-cancel" variant="ghost" disabled={busy} onPress={onCancel}>{L('cancel')}</Button>
+          <Button testID="stair-solid-confirm" loading={busy} onPress={onConfirm}>{L('solidConfirmYes')}</Button>
+        </View>
+      </View>
+    </View>
+  </Modal>;
+}
+
 function DiscardDialog({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
   const { t } = useTranslation();
   return <Modal transparent visible animationType="fade" onRequestClose={onKeep}>
@@ -169,6 +192,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [confirmSolid, setConfirmSolid] = useState(false);
   const [view, setView] = useState<'lower' | 'upper'>('lower');
   /** P3-6h: the 3B level chip, 'all' or a level id (the default is the lower level of the stair, drawn alone). */
   const [chip, setChip] = useState<string>(() => home.spaces.find((sp) => sp.id === state.lowerSpaceId)?.levelId ?? 'all');
@@ -207,7 +231,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const removing = useRef(false);
   // P3-6j: the top bar hides on a scroll down and returns on a scroll up; a dialog or a screen reader keeps it shown.
   const screenReader = useScreenReaderEnabled();
-  const bar = useHidingBar(screenReader === true || confirmDelete || confirmDiscard || align !== null || hall !== null);
+  const bar = useHidingBar(screenReader === true || confirmDelete || confirmDiscard || confirmSolid || align !== null || hall !== null);
   /** The notes summary row jumps here: the ScrollView and the y of the `stair-warnings` box inside its content. */
   const scrollRef = useRef<ScrollView | null>(null);
   const notesY = useRef<number | null>(null);
@@ -329,6 +353,10 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const judged = dragging ? throttled : state;
   const validation = useMemo(() => stairEditorValidation(judged, ctx), [judged, ctx]);
   const savePayload = useMemo(() => stairEditorSavePayload(judged, ctx), [judged, ctx]);
+  // P3-6n: only wall/column conflicts block: Save turns into "N çakışma var, yine de kaydet" and asks first.
+  const onlySolid = useMemo(() => stairEditorOnlySolidConflicts(judged, ctx), [judged, ctx]);
+  const ackPayload = useMemo(() => (onlySolid ? stairEditorSavePayload(judged, ctx, { acknowledgeConflicts: true }) : null), [onlySolid, judged, ctx]);
+  const solidList = useMemo(() => (onlySolid ? stairEditorSolidConflictList(judged, ctx) : []), [onlySolid, judged, ctx]);
   const warnings = stairEditorWarnings(state, ctx);
   const readOnly = stairEditorReadOnly(state);
   const canDrag = !readOnly && !!state.lowerSpaceId && !!state.upperSpaceId;
@@ -349,6 +377,8 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
     : '';
   const autoWall = derived?.railings?.autoWall;
   const hasAutoWall = !!autoWall && (autoWall.left || autoWall.right || autoWall.inner || autoWall.outer);
+  // P3-6m: a wall handrail was chosen on a side that stands against no wall: nothing is drawn there.
+  const noWallRail = !!derived?.railings?.paths.some((q) => q.kind === 'wall' && q.wallSupport?.supported === false);
   const metres = (n: number) => Math.abs(n).toFixed(2).replace('.', i18n.language === 'tr' ? ',' : '.');
   const spaceById = (id: string | null) => home.spaces.find((x) => x.id === id);
   const spaceName = (id: string | null) => spaceById(id)?.room.name ?? t('homes.stairs.unknownSpace');
@@ -365,7 +395,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   // The engine's payload is null while nothing changed, so the unedited estimate builds its own (same params, same spaces).
   const storedRow = state.connectionId ? home.connections.find((c) => c.id === state.connectionId && c.kind === 'STAIR') : undefined;
   const estimated = !!storedRow && isEstimatedStair(storedRow) && !readOnly;
-  const payload = savePayload
+  const payload = savePayload ?? ackPayload
     ?? (estimated && state.lowerSpaceId && state.upperSpaceId && validation.ok
       ? { params: state.draft, spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId }
       : null);
@@ -414,7 +444,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
     if (!payload || busy) return;
     setBusy(true); setError('');
     try {
-      const body = { params: payload.params as unknown as Record<string, unknown>, spaceAId: payload.spaceAId, spaceBId: payload.spaceBId, baseUpdatedAt: home.updatedAt };
+      const body = { params: payload.params as unknown as Record<string, unknown>, spaceAId: payload.spaceAId, spaceBId: payload.spaceBId, baseUpdatedAt: home.updatedAt, ...('acknowledgeConflicts' in payload && payload.acknowledgeConflicts ? { acknowledgeConflicts: true as const } : {}) };
       if (state.connectionId) await updateStair(home.id, state.connectionId, body); else await addStair(home.id, body);
       announce(t('homes.stairs.saved'));
       onClose();
@@ -424,7 +454,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
         if (mapped.kind === 'gone') gone();
         else if (mapped.kind === 'conflict') await rebase();
         else if (mapped.kind === 'downgrade') setError(L('errors.downgrade'));
-        else setError(mapped.kind === 'params' ? L('errors.params', { field: field(mapped.path[0]) }) : mapped.kind === 'floorHeight' ? L('errors.floorHeight') : mapped.kind === 'overlap' ? L('errorOverlap') : mapped.kind === 'roomNotEligible' ? L('errorRoomNotEligible') : mapped.kind === 'solid' ? L('errorSolid') : mapped.kind === 'solidUnresolved' ? L('errorSolidUnresolved') : mapped.kind === 'invalid' ? L('errors.invalid') : t('common.error'));
+        else setError(mapped.kind === 'params' ? L('errors.params', { field: field(mapped.path[0]) }) : mapped.kind === 'floorHeight' ? L('errors.floorHeight') : mapped.kind === 'overlap' ? L('errorOverlap') : mapped.kind === 'roomNotEligible' ? L('errorRoomNotEligible') : mapped.kind === 'footprintOutside' ? L('issueFootprintOutside') : mapped.kind === 'solid' ? L('errorSolid') : mapped.kind === 'solidUnresolved' ? L('errorSolidUnresolved') : mapped.kind === 'invalid' ? L('errors.invalid') : t('common.error'));
       } catch { if (mounted.current) setError(t('common.error')); }
     } finally {
       if (mounted.current) setBusy(false);
@@ -717,22 +747,24 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
             <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{mismatchText(w)}</Text>
           </View>)}
           {hasAutoWall && <Text testID="stair-info-autoWall" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('info.autoWall')}</Text>}
+          {noWallRail && <Text testID="stair-info-noWall" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('info.noWall')}</Text>}
         </View>}
         </StairDisabledContext.Provider>
         {duplicate && <Text testID="stair-duplicate" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('duplicate')}</Text>}
         {validation.issues.map((issue, n) => <Text key={`${issue.code}-${n}`} testID={`stair-issue-${issue.code}`} accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>
-          {issue.code === 'STAIR_OVERLAP' ? L('issueOverlap') : issue.code === 'STAIR_ROOM_NOT_ELIGIBLE' ? L('issueRoomNotEligible') : issue.code === 'STAIR_SOLID_CONFLICT' ? L('issueSolid', { part: L(issue.conflict?.obstaclePart === 'interior-wall' ? 'solidPartInterior' : issue.conflict?.obstaclePart === 'column' ? 'solidPartColumn' : issue.conflict?.obstaclePart === 'shared-wall' ? 'solidPartShared' : 'solidPartWall'), room: spaceName(issue.conflict?.spaceId ?? null) }) : issue.code === 'STAIR_GEOMETRY_UNRESOLVED' ? L('issueSolidUnresolved') : L(`issues.${issue.code === 'FLOOR_HEIGHT' || issue.code === 'SPACES_MISSING' || issue.code === 'RISER_LIMIT' ? issue.code : 'SCHEMA'}`, { field: field(issue.path[0]) })}
+          {issue.code === 'STAIR_OVERLAP' ? L('issueOverlap') : issue.code === 'STAIR_ROOM_NOT_ELIGIBLE' ? L('issueRoomNotEligible') : issue.code === 'STAIR_FOOTPRINT_OUTSIDE_ROOM' ? L('issueFootprintOutside') : issue.code === 'STAIR_SOLID_CONFLICT' ? L('issueSolid', { part: L(issue.conflict?.obstaclePart === 'interior-wall' ? 'solidPartInterior' : issue.conflict?.obstaclePart === 'column' ? 'solidPartColumn' : issue.conflict?.obstaclePart === 'shared-wall' ? 'solidPartShared' : 'solidPartWall'), room: spaceName(issue.conflict?.spaceId ?? null) }) : issue.code === 'STAIR_GEOMETRY_UNRESOLVED' ? L('issueSolidUnresolved') : L(`issues.${issue.code === 'FLOOR_HEIGHT' || issue.code === 'SPACES_MISSING' || issue.code === 'RISER_LIMIT' ? issue.code : 'SCHEMA'}`, { field: field(issue.path[0]) })}
         </Text>)}
         {!!error && <Text testID="stair-error" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{error}</Text>}
 
         {/* The three actions blur a focused number field on press-in: its blur applies the typed value before onPress reads the draft. */}
-        <Button testID="stair-save" block loading={busy} disabled={!payload || !(stairEditorDirty(state) || estimated)} onPressIn={dismissKeyboardOnPressIn} onPress={() => { void save(); }}>{L('save')}</Button>
+        <Button testID="stair-save" block loading={busy} disabled={!payload || !(stairEditorDirty(state) || estimated)} onPressIn={dismissKeyboardOnPressIn} onPress={() => { if (onlySolid) setConfirmSolid(true); else void save(); }}>{onlySolid ? L('saveAnyway', { count: Math.max(1, solidList.length) }) : L('save')}</Button>
         <Button testID="stair-cancel" block variant="secondary" disabled={busy} onPressIn={dismissKeyboardOnPressIn} onPress={requestClose}>{L('cancel')}</Button>
         {!isNew && <Button testID="stair-delete" block variant="dangerOutline" disabled={busy} onPressIn={dismissKeyboardOnPressIn} onPress={() => setConfirmDelete(true)}>{L('delete')}</Button>}
       </Animated.ScrollView>
       {confirmDelete && <ConfirmDialog title={t('homes.stairs.deleteConfirm')} onConfirm={remove} onClose={() => setConfirmDelete(false)} />}
       {alignOf && <AlignDialog name={alignOf.room.name} others={alignOthers} busy={busy} onCancel={() => setAlign(null)} onConfirm={() => { void alignSpace(); }} />}
       {hallOf && <HallDialog name={hallOf.room.name} busy={busy} onCancel={() => setHall(null)} onConfirm={() => { void makeHall(); }} />}
+      {confirmSolid && <SolidConfirmDialog conflicts={solidList} busy={busy} onCancel={() => setConfirmSolid(false)} onConfirm={() => { setConfirmSolid(false); void save(); }} />}
       {confirmDiscard && <DiscardDialog onKeep={() => setConfirmDiscard(false)} onDiscard={onClose} />}
       <StairKeyboardDone />
     </View>

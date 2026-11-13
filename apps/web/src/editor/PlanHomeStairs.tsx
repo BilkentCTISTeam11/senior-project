@@ -5,6 +5,8 @@ import type { Vec2 } from '@keyif/scene-schema';
 import { useEditorHomeStairs } from './useEditorHomeStairs';
 
 const STROKE = '#5b5348';
+/** P3-6m: the wall handrail is a thinner, darker line than the side rails. */
+const WALL_RAIL_STROKE = '#1f1b16';
 const pts = (ring: readonly Vec2[]) => ring.map((p) => `${p[0]},${p[1]}`).join(' ');
 
 /**
@@ -49,6 +51,9 @@ export function HomeStairsPlan({ stairs }: { stairs: readonly PlanStair[] }) {
             )}
             {s.railings.map((rl, i) => rl.length >= 2 && (
               <polyline key={`rl${i}`} data-testid="home-stair-plan-railing" points={pts(rl)} fill="none" stroke={STROKE} strokeWidth={0.02} />
+            ))}
+            {(s.wallRails ?? []).map((rl, i) => rl.length >= 2 && (
+              <polyline key={`wr${i}`} data-testid="home-stair-plan-wall-rail" points={pts(rl)} fill="none" stroke={WALL_RAIL_STROKE} strokeWidth={0.014} strokeLinecap="round" />
             ))}
             {arrow.length >= 2 && <polyline points={pts(arrow)} fill="none" stroke="#047857" strokeWidth={0.035} />}
           </g>

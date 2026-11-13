@@ -31,7 +31,7 @@ vi.mock('./HomeDollhouse', () => ({
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const turn = (poly: number[][]) => poly.map((p) => rotatePlanPoint(p as [number, number], (16 * Math.PI) / 180));
-const hall = turn([[0, 0], [3, 0], [3, 1.64], [0, 1.64]]);
+const hall = turn([[0, 0], [12, 0], [12, 8], [0, 8]]);
 const big = turn([[0, 0], [6, 0], [6, 4], [0, 4]]);
 const space = (id: string, levelId: string, name: string, poly: number[][], extra: Record<string, unknown> = {}) => ({
   id, levelId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true,

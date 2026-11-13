@@ -31,6 +31,7 @@ export * from './wallIds';
 export * from './curtainRails';
 export * from './wallSpans';
 export * from './curtainLayers';
+export * from './skirting';
 export * from './elevation';
 export * from './stairCompliance';
 
@@ -63,6 +64,7 @@ export * from './captureChecks';
 
 export * from './floorProfile';
 export * from './homePlan';
+export * from './nestedPairs';
 export * from './homeDollhouse';
 export * from './homeShell';
 export * from './homeStairs';
@@ -115,3 +117,4 @@ export * from './roomStairView';
 export * from './stairSeed';
 export * from './kitchenFromScan';
 export * from './cookies';
+export * from './wallFade';

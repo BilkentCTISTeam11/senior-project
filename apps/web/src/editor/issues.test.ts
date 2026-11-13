@@ -103,6 +103,8 @@ const ISSUE_CODES = {
   CURTAIN_LAYER_DUPLICATE: true, CURTAIN_LAYER_STALE: true, CURTAIN_LAYER_UNASSIGNED: true, CURTAIN_LAYER_TIGHT: true,
   // CV2-16e0b catalogue-dependent param rules.
   PARAM_NOT_ALLOWED: true, PARAM_OUT_OF_RANGE: true, PARAM_OFF_STEP: true, HOST_KIND_NOT_ALLOWED: true,
+  // CV2-25a1 skirting-v1 WARNINGs.
+  BASEBOARD_WALL_UNRESOLVED: true, BASEBOARD_PROFILE_UNKNOWN: true,
 } as const satisfies Record<IssueCode, true>;
 
 describe('issue texts (CV3-03c phone round 2)', () => {

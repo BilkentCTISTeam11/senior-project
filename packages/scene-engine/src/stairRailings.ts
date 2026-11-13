@@ -6,7 +6,7 @@ import { convexBetweenRings, MeshBuilder } from './meshBuilder';
 import type { ConvexSolid } from './stairConvexSolids';
 import { pointInPolygon } from './polygon';
 import type { StairFlight, StairInput, StairLayout } from './stairs';
-import { flightNosingLine, nearWallContact, type StairWallContact, type StairWallRange } from './stairWalls';
+import { flightNosingLine, nearWallContact, type StairWallContact, type StairWallRange, type StairWallSpan } from './stairWalls';
 import { stairWellGeometry, type StairWellGeometry, type WellVec3 } from './stairWellGeometry';
 
 /**
@@ -127,6 +127,11 @@ export interface RailingPath {
   /** The first / last point meets another path (the handrail box overhangs there); false = a free end (no overhang). */
   joinStart: boolean;
   joinEnd: boolean;
+  /**
+   * P3-6m, wall paths only: whether a wall stands behind the rail (`supported`) and the room walls it stands against (`spans`, when the
+   * contact faces carry rooms). A path with a wall contact given but none on its side is unsupported: the classic 3B and the plan skip it.
+   */
+  wallSupport?: { supported: boolean; spans: StairWallSpan[]; /** The brackets that hold this rail. */ brackets: RailingBracket[] };
 }
 export interface StairRailingsGeometry {
   paths: RailingPath[];
@@ -135,7 +140,7 @@ export interface StairRailingsGeometry {
   /** Everything as one mesh (lazy); null when the paths hold nothing to draw. */
   readonly mesh: MeshData | null;
   /** Plan lines: `lower` (side rails and the low-wall handrail, drawn on the lower level), `upper` (the guard). */
-  planLines: { lower: Vec2[][]; upper: Vec2[][] };
+  planLines: { lower: Vec2[][]; upper: Vec2[][]; /** P3-6m: the supported wall handrails, kept apart from the side rails. */ wall: { lower: Vec2[][]; upper: Vec2[][] } };
   balusterWidth: number;
   /**
    * P3-6h: wall sides detected by the wall contact (no side railing there, a wall handrail instead). `left` / `right` are
@@ -168,6 +173,19 @@ export interface StairRailingsInput {
 }
 
 type V3 = WellVec3;
+/** Spans of the same room wall merged into one (union of the extents). */
+function mergeSpans(spans: readonly StairWallSpan[]): StairWallSpan[] {
+  const m = new Map<string, StairWallSpan>();
+  for (const sp of spans) {
+    const k = `${sp.spaceId}:${sp.wallIndex}`;
+    const c = m.get(k);
+    if (c) {
+      c.u0 = Math.min(c.u0, sp.u0);
+      c.u1 = Math.max(c.u1, sp.u1);
+    } else m.set(k, { ...sp });
+  }
+  return [...m.values()];
+}
 const dot2 = (a: Vec2, b: Vec2) => a[0] * b[0] + a[1] * b[1];
 const leftOf = (f: StairFlight): Vec2 => [f.dir[1], -f.dir[0]];
 const at2 = (f: StairFlight, u: number, lat: number): Vec2 => [f.start[0] + u * f.dir[0] + lat * f.perp[0], f.start[1] + u * f.dir[1] + lat * f.perp[1]];
@@ -651,7 +669,7 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
     let total = 0;
     for (let i = 0; i + 1 < path.points.length; i++) total += Math.hypot(path.points[i + 1]![0] - path.points[i]![0], path.points[i + 1]![2] - path.points[i]![2]);
     const n = Math.max(2, Math.ceil(total / 1.0) + 1);
-    const margin = process.env.NOM ? 0 : total > 2 * BRACKET_END_MARGIN + 0.05 ? BRACKET_END_MARGIN : 0;
+    const margin = total > 2 * BRACKET_END_MARGIN + 0.05 ? BRACKET_END_MARGIN : 0;
     const pointAt = (distance: number): V3 => {
       let want = distance;
       for (let i = 0; i + 1 < path.points.length; i++) {
@@ -676,7 +694,7 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
   };
   if (r.wallHandrail !== 'NONE') {
     const sides: ('LEFT' | 'RIGHT')[] = r.wallHandrail === 'BOTH' ? ['LEFT', 'RIGHT'] : [r.wallHandrail];
-    for (const f of layout.flights) {
+    layout.flights.forEach((f, fi) => {
       for (const sd of sides) {
         const sgnLeft = dot2(leftOf(f), f.perp) > 0 ? 1 : -1;
         const sgn = sd === 'LEFT' ? sgnLeft : -sgnLeft;
@@ -687,11 +705,17 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
         }
         if (c.points.length < 2) continue;
         const path = makePath('wall', 'HANDRAIL', 0, c);
+        // P3-6m: an explicit wall handrail is backed by the contact ranges of its flight side (no contact given: legacy, supported).
+        const ranges = input.wallContact ? input.wallContact.flights[fi]?.[sd === 'LEFT' ? 'left' : 'right'] ?? [] : null;
+        const support = { supported: ranges === null || ranges.length > 0, spans: mergeSpans((ranges ?? []).flatMap((rg) => rg.spans ?? [])), brackets: [] as RailingBracket[] };
+        path.wallSupport = support;
         paths.push(path);
         const toWall: Vec2 = [f.perp[0] * sgn, f.perp[1] * sgn];
+        const before = brackets.length;
         addBrackets(path, () => toWall);
+        support.brackets = brackets.slice(before);
       }
-    }
+    });
   }
   // P3-6h: auto-wall: a wall handrail along every range of a side that stands against a wall.
   const autoWall = { left: false, right: false, inner: false, outer: false };
@@ -705,7 +729,10 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
       off.forEach((q, i) => c.add(q[0], rg.surface[i]! + WALL_HANDRAIL_HEIGHT, q[1], rg.surface[i]!, 'flight'));
       if (c.points.length < 2) return;
       const path = makePath('wall', 'HANDRAIL', 0, c);
+      const support = { supported: true, spans: mergeSpans(rg.spans ?? []), brackets: [] as RailingBracket[] };
+      path.wallSupport = support;
       paths.push(path);
+      const before = brackets.length;
       addBrackets(path, (x, z) => {
         let best = 0;
         let bd = Infinity;
@@ -718,6 +745,7 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
         }
         return rg.outward[best]!;
       });
+      support.brackets = brackets.slice(before);
     };
     for (const f of contact.flights) for (const rg of [...f.left, ...f.right]) wallRange(rg);
     for (const rg of [...contact.winders, ...contact.landings]) wallRange(rg);
@@ -747,6 +775,9 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
   const lower = paths
     .filter((q) => q.kind === 'inner' || q.kind === 'outer' || q.kind === 'well')
     .map((q) => q.points.map((v): Vec2 => [v[0], v[2]]).filter((v, i, a) => i === 0 || Math.hypot(v[0] - a[i - 1]![0], v[1] - a[i - 1]![1]) > 1e-9));
+  const wallLines = paths
+    .filter((q) => q.kind === 'wall' && q.wallSupport?.supported !== false)
+    .map((q) => q.points.map((v): Vec2 => [v[0], v[2]]).filter((v, i, a) => i === 0 || Math.hypot(v[0] - a[i - 1]![0], v[1] - a[i - 1]![1]) > 1e-9));
   const planUpper = upper.map((l) => l.filter((v, i, a) => i === 0 || Math.hypot(v[0] - a[i - 1]![0], v[1] - a[i - 1]![1]) > 1e-9));
   let cached: MeshData | null | undefined;
   const geometry: StairRailingsGeometry = {
@@ -757,7 +788,7 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
       if (cached === undefined) cached = railingsMesh(paths, newels, brackets);
       return cached;
     },
-    planLines: { lower, upper: planUpper },
+    planLines: { lower, upper: planUpper, wall: { lower: wallLines, upper: [] } },
     balusterWidth: BALUSTER_WIDTH,
     autoWall,
     wellRaised,

@@ -1,6 +1,6 @@
 import type { SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { footprintCorners, placedItemRotationY, polygonDistance } from '../geometry';
-import { ceilingElevationAt } from '../ceilingAreas';
+import { minCeilingOverFootprint } from '../ceilingSurface';
 import { defaultWallMountHeight } from '../mountRules';
 import { pointInPolygon, wallsOf, type WallSegment } from '../polygon';
 import { footprintOf, type ProductDims } from '../validation';
@@ -200,14 +200,22 @@ export function livingPairRetarget(
       const c = along(wall, [item.position.x, item.position.z]);
       used += inSpan(c - width / 2, c + width / 2);
     }
-    const middle = pointOn(wall, wall.length / 2);
-    const ceiling = ceilingElevationAt(input.room, middle[0], middle[1]);
+    const wallAngle = Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]);
+    // CV2-23 C0c: the ceiling over the request's own footprint at the wall's middle (it was the ceiling at that one point).
+    // The footprint sits in the room: its back face is flush with the wall (centre depth / 2 inward, as `wallMountPoint`).
+    const ceilingFor = (dims: { width: number; depth: number }) => {
+      const [cx, cz] = pointOn(wall, wall.length / 2, dims.depth / 2);
+      return minCeilingOverFootprint(
+        input.room,
+        footprintCorners({ cx, cz, width: dims.width, depth: dims.depth, rotationY: wallAngle }),
+      );
+    };
     for (const [id, r] of relations) {
       if (!requests.has(id) || exclude.includes(id) || namedWallOf(r) !== wallIndex) continue;
       const request = requests.get(id)!;
       const dims = input.products.get(request.productId);
       if (!dims) continue;
-      if (request.anchor === 'WALL' && defaultWallMountHeight(dims.categorySlug, dims.height, ceiling) + 1e-9 >= tvHeight) continue;
+      if (request.anchor === 'WALL' && defaultWallMountHeight(dims.categorySlug, dims.height, ceilingFor(dims)) + 1e-9 >= tvHeight) continue;
       used += Math.min(dims.width, hi - lo);
     }
     return hi - lo - used;

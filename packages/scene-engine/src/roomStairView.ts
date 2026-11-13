@@ -100,6 +100,7 @@ function mapPlanStair(p: PlanStair, f: (v: Vec2) => Vec2): PlanStair {
       arrow: line(p.arrow),
       labelPoint: f(p.labelPoint),
       railings: lines(p.railings),
+      ...(p.wallRails ? { wallRails: lines(p.wallRails) } : {}),
       ...(well ? { well } : {}),
     };
   }
@@ -112,6 +113,7 @@ function mapPlanStair(p: PlanStair, f: (v: Vec2) => Vec2): PlanStair {
     arrow: line(p.arrow),
     labelPoint: f(p.labelPoint),
     railings: lines(p.railings),
+    ...(p.wallRails ? { wallRails: lines(p.wallRails) } : {}),
     ...(well ? { well } : {}),
   };
 }
