@@ -295,7 +295,7 @@ describe('stairEvidenceSummary: the going of a straight run', () => {
   });
 
   it('unequal spacing is not a flight of equal treads: no going (the stair is still observed)', () => {
-    const xs = [0, 0.14, 0.54, 0.68, 1.08, 1.22];
+    const xs = [1, 1.14, 1.54, 1.68, 2.08, 2.22]; // inside the ROI, away from its boundary
     const e = bare(xs.map((x, i) => ({ ...patch(0.2 * (i + 1), [x, 1]), hull: [[x - 0.07, 0.5], [x + 0.07, 0.5], [x + 0.07, 1.5], [x - 0.07, 1.5]] as StairEvidencePatch['hull'] })));
     const s = stairEvidenceSummary(e, null);
     expect(s.observed).toBe(true);
@@ -472,5 +472,26 @@ describe('review findings (fdc35f01)', () => {
     expect(s.count).toEqual(stairEvidenceSummary(good, RISE).count);
     expect(() => stairEvidenceSummary({ ...good, patches: bad }, RISE)).not.toThrow();
     expect(() => stairEvidenceSummary(null as unknown as StairEvidence, RISE)).not.toThrow();
+  });
+});
+
+describe('the upper floor of a flight-only box (LV window, replay port)', () => {
+  // 8 risers of 0.2 m; the boxes hold only the flight, so the ROI (grown 0.30 m) shows the upper floor as a strip no bigger than a tread.
+  const tread = (i: number): StairEvidencePatch => ({ ...patch(0.2 * i, [1.5, 1 + 0.27 * i]), area: 0.24, hull: [[1.0, 0.87 + 0.27 * i], [2.0, 0.87 + 0.27 * i], [2.0, 1.13 + 0.27 * i], [1.0, 1.13 + 0.27 * i]] });
+  const roi: StairEvidence['roi'] = [[0.7, 0.4], [2.3, 0.4], [2.3, 3.33], [0.7, 3.33]];
+  const floor = patch(0, [1.5, 0.6], 0.5);
+  const strip = (zEnd: number): StairEvidencePatch => ({ ...patch(1.6, [1.5, 3.17]), area: 0.26, hull: [[1.0, 3.03], [2.0, 3.03], [2.0, zEnd], [1.0, zEnd]] });
+
+  it('a top strip cut off by the ROI is the top: counted', () => {
+    const s = stairEvidenceSummary(bare([floor, ...[1, 2, 3, 4, 5, 6, 7].map(tread), strip(3.31)], { roi }), 1.6);
+    expect(s.count).toEqual({ kind: 'counted', value: 8 });
+    expect(s.treadsSeen).toBe(7);
+  });
+
+  it('the same strip well inside the ROI is just the highest tread: not counted', () => {
+    const wide: StairEvidence['roi'] = [[0.7, 0.4], [2.3, 0.4], [2.3, 4.5], [0.7, 4.5]];
+    const s = stairEvidenceSummary(bare([floor, ...[1, 2, 3, 4, 5, 6, 7].map(tread), strip(3.29)], { roi: wide }), 1.6);
+    expect(s.count.kind).not.toBe('counted');
+    expect(s.treadsSeen).toBe(8);
   });
 });

@@ -47,6 +47,12 @@ export const STAIR_EVIDENCE_LANDING_EXTENT_RATIO = 1.6;
  * the synthetic sweep were off by one. While false a derived count is only a note.
  */
 export const STAIR_EVIDENCE_APPLY_DERIVED = false;
+/**
+ * A patch with a hull vertex this close (m) to the ROI's boundary is cut off by the ROI: a surface that goes on beyond the stair's
+ * area (the upper floor, a landing), not a tread (treads lie inside the boxes, which the ROI outgrows by 0.30 m). One and a half
+ * cells (provisional: LV-6p).
+ */
+export const STAIR_EVIDENCE_ROI_EDGE = 0.08;
 /** A patch higher than the top candidate by more than this (m) means the top is not the top. */
 export const STAIR_EVIDENCE_TOP_ABOVE_MARGIN = 0.05;
 /** The residual of the interior fit counts as at least this much, m (provisional: LV-6p). */
@@ -181,7 +187,6 @@ interface Rung {
   rung: number;
   patch: StairEvidencePatch;
   e: number;
-  loose: boolean;
 }
 interface Chain {
   rungs: Rung[];
@@ -200,7 +205,7 @@ function bestChainFor(patches: readonly { patch: StairEvidencePatch; e: number }
     if (dev > STAIR_EVIDENCE_END_RUNG_TOLERANCE + 1e-12) continue;
     const target = dev <= STAIR_EVIDENCE_RUNG_TOLERANCE + 1e-12 ? strict : loose;
     const cur = target.get(i);
-    if (!cur || p.patch.area > cur.patch.area) target.set(i, { rung: i, patch: p.patch, e: p.e, loose: target === loose });
+    if (!cur || p.patch.area > cur.patch.area) target.set(i, { rung: i, patch: p.patch, e: p.e });
   }
   const occupied = [...strict.keys()].sort((a, b) => a - b);
   if (occupied.length === 0) return null;
@@ -249,6 +254,21 @@ function ladderChain(patches: readonly { patch: StairEvidencePatch; e: number }[
     if (c && (!best || better(c, best))) best = c;
   }
   return best;
+}
+
+/** True when a hull vertex lies within `STAIR_EVIDENCE_ROI_EDGE` of the ROI's boundary (the patch is cut off by the ROI). */
+function cutByRoi(hull: readonly Vec2[], roi: readonly Vec2[]): boolean {
+  if (roi.length < 3) return false;
+  for (const q of hull)
+    for (let i = 0; i < roi.length; i++) {
+      const a = roi[i]!;
+      const b = roi[(i + 1) % roi.length]!;
+      const ab = sub(b, a);
+      const len2 = dot(ab, ab);
+      const t = len2 > 1e-12 ? Math.max(0, Math.min(1, dot(sub(q, a), ab) / len2)) : 0;
+      if (Math.hypot(q[0] - (a[0] + ab[0] * t), q[1] - (a[1] + ab[1] * t)) <= STAIR_EVIDENCE_ROI_EDGE + 1e-9) return true;
+    }
+  return false;
 }
 
 /** The least width of a point set over all directions (rotating over the hull's edge normals), m. */
@@ -382,7 +402,9 @@ export function stairEvidenceSummary(evidence: StairEvidence, rise: number | nul
   const extents = chain.map((r) => minWidth(r.patch.hull));
   const medArea = median(chain.map((r) => r.patch.area));
   const medExtent = median(extents);
-  const landing = chain.map((r, i) => r.patch.area > STAIR_EVIDENCE_LANDING_AREA_RATIO * medArea + 1e-12 || extents[i]! > STAIR_EVIDENCE_LANDING_EXTENT_RATIO * medExtent + 1e-12);
+  // ... or it is cut off by the ROI: the upper floor of a stair whose boxes hold only the flight is a strip no bigger than a tread.
+  const roi = Array.isArray(evidence?.roi) ? evidence.roi.filter((q) => Array.isArray(q) && finite(q[0]) && finite(q[1])) : [];
+  const landing = chain.map((r, i) => r.patch.area > STAIR_EVIDENCE_LANDING_AREA_RATIO * medArea + 1e-12 || extents[i]! > STAIR_EVIDENCE_LANDING_EXTENT_RATIO * medExtent + 1e-12 || cutByRoi(r.patch.hull, roi));
 
   // Rules 4 and 5.
   const treadsSeen = chain.filter((_, i) => !landing[i]).length;

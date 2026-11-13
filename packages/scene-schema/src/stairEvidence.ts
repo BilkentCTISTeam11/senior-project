@@ -47,7 +47,7 @@ export const StairEvidenceSchema = z.strictObject({
   cells: count,
   /** Cells the area holds (area / 0.0025). */
   roiCells: count,
-  /** Cells of the area that held both up-facing and other heights (mixed). Optional; moves to a block-level alignment later. */
+  /** Cells of the area that had samples but gave no height (not usable alone and not split into modes). Optional. */
   mixedCells: count.optional(),
   /**
    * LV-1 G-R per-wall worst peak and MAD, and the vertical check's floor delta, m. Optional (moves to a block-level alignment

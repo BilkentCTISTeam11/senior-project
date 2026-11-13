@@ -133,12 +133,16 @@ capture result's objects are in; heights relative to `floorYProcessed`.
    are one stair. Its `roi` is the convex hull of those rectangles grown by 0.30 m (so the floor at the foot and the
    landing are inside). Cells are mapped session → processed with the placement LV-1 settles on (today
    `liveToProcessed` from the wall-centre fit; the depth-to-wall refine becomes part of it only if LV-1's G-R says so).
-2. **Cells**: in the ROI, height from −0.05 m to the highest box top + 0.30 m. A cell with `upCount ≥ 6` and
-   `upMad ≤ 15 mm`† gives its median. A cell over the MAD limit is split in two modes (2-means on the reservoir;
-   serialized as `upLowMm / upLowCount / upHighMm / upHighCount`, numbers only, on the phone only like the rest of the
-   grid); a mode with at least 6 samples and its own MAD within the limit gives a height, so one cell may give two.
-   Cells that stay unusable are counted in `mixedCells`. Python reads the serialized modes; Swift may use the
-   reservoir; both must give the same patches on the same scan (a contract test on a recorded grid).
+2. **Cells**: in the ROI, height from −0.05 m to the highest box top + 0.30 m. A cell with `upCount ≥ 6` whose
+   reservoir is one height gives its median. A mixed cell is read through its modes: the grid writes them as sparse
+   `mixedUp {row, lowMm, lowMadMm, lowN, highMm, highMadMm, highN}` from one shared `levelModeSplit` (LV-1c §2.1:
+   reservoir of 8 or more heights with MAD over 8 mm; mixed when both sides hold at least 4 heights, their medians
+   differ by 20 mm or more and the gap is at least 6 × max(side MADs, 3 mm); numbers only, on the phone only like the
+   rest of the grid). The limits are LV-1c's, not this spec's: a synthetic walk-up with 36 mm drift lost about 2 100
+   of 2 176 ROI cells at the earlier 15 mm / 40 mm. A usable mode gives a height, so one cell may give two.
+   `mixedCells` counts the ROI cells that had samples and still gave no height (split cells are reported separately
+   by the probe). Python reads the serialized modes; Swift may use the reservoir; both must give the same patches on
+   the same scan (a contract test on a recorded grid).
 3. **Levels**: count-weighted histogram of the cell medians (5 mm bins, Gaussian σ 6 mm†); peaks at least 8 cm apart;
    a cell joins the nearest peak within 3 cm.
 4. **Patches**: per level, 8-connected components of at least 6 cells†. Each gives one patch:
@@ -155,11 +159,11 @@ StairEvidencePatch {
 StairEvidence {
   version: 1;
   roi: Vec2[];                     // the area searched (step 1), at most 16 vertices
-  patches: StairEvidencePatch[];   // by elevation, at most 60; when cut, the floor-level patches (|elevation| <= 0.03) beyond the largest two go first, then the smallest
+  patches: StairEvidencePatch[];   // by elevation, at most 60; when cut, the smallest floor-level patches (|elevation| <= 0.03) beyond the largest two go first, then the smallest of the rest
   floorY: number;                  // floorYProcessed the elevations are relative to, m (processed frame): the normalizer checks it against its own floor
   cells: number;                   // cells in the ROI with upCount >= 6
   roiCells: number;                // cells the ROI holds (roi area / 0.0025)
-  mixedCells?: number;             // ROI cells with samples that gave no height (step 2)
+  mixedCells?: number;             // ROI cells that had samples and gave no height: not usable alone, not split (step 2)
   // The scan's alignment, for the transform actually used. Worst |peak| and MAD over walls with at least 20 matches,
   // the vertical check's floor delta (all m; LV-1's registration JSON is in cm), and the ICP's degenerate flag (a
   // narrow hall with long parallel walls is unconstrained along the run). Optional here: LV-2 defines the capture
@@ -209,7 +213,10 @@ StairEvidence {
    `EVIDENCE_NOT_OBSERVED`. A landing is one rung.
 6. **Landing**: a ladder patch with area over 2.5 × the median tread area, or whose least width (its smaller plan
    dimension: a tread is wide and shallow, so this is its extent along the way up, with no direction to guess) is
-   over 1.6 × the median, is a landing: it counts as a rung, not in any going fit.
+   over 1.6 × the median, **or that is cut off by the ROI** (a hull vertex within 0.08 m† of the ROI's boundary), is
+   a landing: it counts as a rung, not in any going fit. The last case is the upper floor of a stair whose boxes hold
+   only the flight: the 0.30 m growth shows it as a strip no bigger than a tread, and without this rule nothing was
+   ever counted. Treads lie inside the boxes, at least 0.30 m from the boundary.
 7. **Top candidate**: the chain's highest rung, when it is a landing (rule 6) and no patch lies above it (an absolute
    area test made every ordinary 1.0 × 0.3 m tread a candidate). This alone does not prove the top: the mid landing of an L or U looks the same when the upper flight is out
    of view. §5.2 decides.
@@ -455,7 +462,9 @@ Build of LV-6a part 1 (rev 5): the top candidate is a landing only; the plan che
 ceiling and no direction test; a landing's extent is the patch's least width; runs tolerate 10 cm lateral and need
 5 cm RMS; derived counts are held back by `STAIR_EVIDENCE_APPLY_DERIVED` until G6-scale; `StairScanEvidence` also
 carries `goingRuns` and `goingTreads` for §5.3's L/U rule; `EVIDENCE_END_RISER_DIFFERS` is one note above 1.5 cm;
-five treads are observed, four are not. Code review of fdc35f01 (applied): unbuildable and over-40 counts refused,
+five treads are observed, four are not. From the LV window's port to `replay.py --stairs`: a patch cut off by the ROI
+is a landing (the upper floor of a flight-only box), `mixedCells` has one meaning, §4 step 2 follows LV-1c's mode
+split; end rungs are decided by position only (the engine keeps no "loose" mark). Code review of fdc35f01 (applied): unbuildable and over-40 counts refused,
 poor-fit binding needs 0.2 overlap and is always said when refused, platform boxes left out of the overlap, the
 L/U going rule is by treads only, untrusted patches never throw. Code: `packages/scene-schema/src/stairEvidence.ts`,
 `packages/scene-engine/src/stairEvidence.ts`, `stairFromScan.ts`. Part 2 (the editor lines of §10) is not built.
