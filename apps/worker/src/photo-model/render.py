@@ -1,10 +1,14 @@
 """OC-01 photo-model renders.
 
 Arguments after `--`: work dir, mode (views | masks), size in px, samples, declared width, depth, height in metres,
-and for masks a comma-separated list of yaw angles in degrees.
+then for masks a comma-separated list of yaw angles in degrees, and for views optionally a list of close-ups:
+`x,y,scale,width,height` each, separated by `;` (see `closeups.ts`, which works them out).
 
-glTF (x, y, z) is Blender (x, -z, y): the product's front (+Z in glTF) faces Blender -Y. The camera always frames the
-declared box, whose floor centre is the origin, so a built model and a reference model are framed alike.
+glTF (x, y, z) is Blender (x, -z, y): the product's front (+Z in glTF) faces Blender -Y. The six views and the masks
+frame a box of the declared size whose floor centre is the origin, so a built model and a reference model are framed
+alike. The model itself was normalised on its own bounds, which include handles that stand proud of the declared box:
+the declared box may lie a little off that origin. The overall views do not mind; a close-up is given its centre in
+this scene by the caller, who knows the offset.
 """
 import bpy, sys, os, math
 from mathutils import Vector
@@ -13,9 +17,16 @@ argv = sys.argv[sys.argv.index('--') + 1:]
 work, mode = argv[0], argv[1]
 size, samples = int(argv[2]), int(argv[3])
 width, depth, height = (float(value) for value in argv[4:7])
-yaws = [float(value) for value in argv[7].split(',')] if len(argv) > 7 else [0.0]
 if mode not in ('views', 'masks'):
     raise SystemExit('unknown mode')
+yaws = [float(value) for value in argv[7].split(',')] if mode == 'masks' and len(argv) > 7 else [0.0]
+# Close-ups: where each looks (metres to the right of the origin and above the floor), how many metres its longer
+# side covers, and its size in pixels.
+closeups = []
+if mode == 'views' and len(argv) > 7 and argv[7]:
+    for entry in argv[7].split(';'):
+        x, y, scale, wide, high = entry.split(',')
+        closeups.append((float(x), float(y), float(scale), int(wide), int(high)))
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=os.path.join(work, 'model.glb'))
@@ -162,6 +173,21 @@ if mode == 'views':
         ('back_left', -145, 16),
     ):
         render(name, camera(name, azimuth, elevation))
+    # Close-ups last, in the same studio and light: an orthographic camera straight in front of its rectangle.
+    # `ortho_scale` spans the longer side of the image (sensor fit is automatic).
+    for index, (x, y, scale, wide, high) in enumerate(closeups):
+        name = 'closeup_%d' % index
+        data = bpy.data.cameras.new(name)
+        data.type = 'ORTHO'
+        data.ortho_scale = scale
+        data.clip_start = 0.01
+        data.clip_end = max(100, ORTHO_DISTANCE * 4)
+        cam = bpy.data.objects.new(name, data)
+        scene.collection.objects.link(cam)
+        cam.location = Vector((x, -ORTHO_DISTANCE, y))
+        cam.rotation_euler = Vector((0, 1, 0)).to_track_quat('-Z', 'Y').to_euler()
+        scene.render.resolution_x, scene.render.resolution_y = wide, high
+        render(name, cam)
 else:
     # Alpha is the silhouette and the red channel is depth, both from one opaque material on everything: glass and
     # a solid door count alike. Raw values and 16 bits keep the depth linear: 0 is one radius in front of the target,

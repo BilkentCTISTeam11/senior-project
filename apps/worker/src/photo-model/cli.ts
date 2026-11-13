@@ -3,21 +3,35 @@
  *
  *   pnpm --filter @keyif/worker photo-model prepare <productDir> [--max-edge 1280] [--max 12]
  *   pnpm --filter @keyif/worker photo-model build <productDir> <draft.json> <outDir> [--no-render] [--size 640]
- *        [--samples 48] [--colour stated|sampled] [--front-photo on|off] [--swatch on|off]
+ *        [--samples 48] [--colour stated|sampled] [--front-photo on|off] [--swatch on|off] [--closeups <file.json>]
  *   pnpm --filter @keyif/worker photo-model score <built.glb> <reference.glb> <width> <depth> <height>
  *   pnpm --filter @keyif/worker photo-model render <model.glb|box> <outDir> <width> <depth> <height> [--size 640]
- *        [--samples 48]      (`box` renders a plain box of that size: the baseline a model must beat)
+ *        [--samples 48] [--closeups <file.json>] [--build-report <build.json>]
+ *        (`box` renders a plain box of that size: the baseline a model must beat)
+ *   pnpm --filter @keyif/worker photo-model looks <productDir> <rendersDir> <outDir>
  *
- * A product directory holds `spec.json`, `photos/` and optionally `video.*`. The last line on stdout is one JSON
- * object; everything else goes to stderr.
+ * A product directory holds `spec.json`, `photos/` and optionally `video.*` and `looks.json`. The last line on stdout
+ * is one JSON object; everything else goes to stderr.
+ *
+ * `--closeups` names a JSON list of at most six rectangles on the front of the model, in the draft's millimetres:
+ * `[{ "id": "band", "view": "front", "x": { "min": 0, "max": 344 }, "y": { "min": 780, "max": 1000 } }]`. Each is
+ * rendered from straight in front to `closeup-<id>.png` (see `closeups.ts`). `build` knows how far normalising moved
+ * the model and aims the cameras accordingly. `render` is given a finished file and cannot know: it takes the
+ * declared box as centred on the model and standing on the floor, unless `--build-report` names the `build.json` that
+ * was written with that model, whose bounds say how far it was moved.
+ *
+ * `looks` reads `<productDir>/looks.json` and writes `look-<id>.jpg` (photo crop beside `closeup-<id>.png` from
+ * rendersDir) and `sheet-renders.jpg` (the six overall renders) into outDir (see `looks.ts`).
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { buildPhotoModel } from './build.js';
+import { closeupFrame, normaliseShift, NO_SHIFT, parseCloseups, type Closeup } from './closeups.js';
+import { composeLooks } from './looks.js';
 import { prepareProduct, readPrepared, readProductSpec } from './prepare.js';
 import { buildParametricBox, normalizeGlb, readGlb, writeGlb } from '../glb.js';
-import { renderViews, silhouetteScore, VIEW_NAMES } from './render.js';
+import { renderViewsAndCloseups, silhouetteScore, VIEW_NAMES } from './render.js';
 import { contactSheet } from './sheet.js';
 
 const TMP_ROOT = join(tmpdir(), 'keyif-photo-model');
@@ -51,6 +65,14 @@ function choice<T extends string>(flags: Map<string, string>, name: string, valu
   return raw as T;
 }
 
+/** The regions of `--closeups`, checked against the declared size; none when the flag is absent. */
+async function closeupsOf(flags: Map<string, string>, size: { width: number; depth: number; height: number }): Promise<Closeup[]> {
+  const path = flags.get('closeups');
+  if (path === undefined) return [];
+  if (!path) throw new Error('--closeups needs a file');
+  return parseCloseups(JSON.parse(await readFile(resolve(path), 'utf8')), size);
+}
+
 async function main(): Promise<unknown> {
   const [command, ...rest] = process.argv.slice(2);
   const { positional, flags } = parse(rest);
@@ -68,19 +90,23 @@ async function main(): Promise<unknown> {
     const spec = await readProductSpec(productDir);
     const { images } = await readPrepared(productDir);
     const draft: unknown = JSON.parse(await readFile(draftPath, 'utf8'));
-    const out = await buildPhotoModel(draft, { width: spec.width, depth: spec.depth, height: spec.height }, images, {
+    const size = { width: spec.width, depth: spec.depth, height: spec.height };
+    const closeups = await closeupsOf(flags, size);
+    if (closeups.length > 0 && flags.has('no-render')) throw new Error('--closeups cannot be combined with --no-render');
+    const out = await buildPhotoModel(draft, size, images, {
       colour: choice(flags, 'colour', ['stated', 'sampled'] as const),
       frontPhoto: choice(flags, 'front-photo', ['on', 'off'] as const) === 'on',
       swatch: choice(flags, 'swatch', ['on', 'off'] as const) === 'on',
       render: flags.has('no-render')
         ? null
-        : { tmpRoot: TMP_ROOT, sizePx: integer(flags, 'size', 640, 128, 2048), samples: integer(flags, 'samples', 48, 1, 512), signal: stop.signal },
+        : { tmpRoot: TMP_ROOT, sizePx: integer(flags, 'size', 640, 128, 2048), samples: integer(flags, 'samples', 48, 1, 512), signal: stop.signal, closeups },
     });
     await mkdir(outDir, { recursive: true });
     await writeFile(join(outDir, 'build.json'), `${JSON.stringify(out.report, null, 2)}\n`);
     if (out.blueprint) await writeFile(join(outDir, 'blueprint.json'), `${JSON.stringify(out.blueprint, null, 2)}\n`);
     if (out.glb) await writeFile(join(outDir, 'model.glb'), out.glb);
     for (const [view, png] of Object.entries(out.renders)) await writeFile(join(outDir, `${view}.png`), png);
+    for (const [id, png] of Object.entries(out.closeups)) await writeFile(join(outDir, `closeup-${id}.png`), png);
     if (out.sheet) await writeFile(join(outDir, 'sheet.jpg'), out.sheet);
     if (out.renderSheet) await writeFile(join(outDir, 'renders.jpg'), out.renderSheet);
     return { command, outDir, ...out.report };
@@ -97,9 +123,17 @@ async function main(): Promise<unknown> {
     const [width, depth, height] = positional.slice(2).map(Number) as [number, number, number];
     if (![width, depth, height].every((value) => Number.isFinite(value) && value > 0)) throw new Error('width, depth and height must be positive');
     const size = { width, depth, height };
+    const closeups = await closeupsOf(flags, size);
+    // How far the model was moved when it was normalised: known only from the report of the build that wrote it.
+    const reportPath = flags.get('build-report');
+    const bounds = reportPath ? (JSON.parse(await readFile(resolve(reportPath), 'utf8')) as { bounds?: { min?: unknown; max?: unknown } | null }).bounds : null;
+    const triple = (value: unknown): value is number[] => Array.isArray(value) && value.length === 3 && value.every((item) => typeof item === 'number' && Number.isFinite(item));
+    if (reportPath !== undefined && !(bounds && triple(bounds.min) && triple(bounds.max))) throw new Error('--build-report has no bounds: give the build.json written beside the model');
+    const shift = bounds && triple(bounds.min) && triple(bounds.max) ? normaliseShift({ min: bounds.min, max: bounds.max }) : NO_SHIFT;
+    const frames = closeups.map((closeup) => closeupFrame(closeup, size, shift));
     const raw = source === 'box' ? await buildParametricBox(size) : await readFile(resolve(source));
     const glb = await writeGlb(await normalizeGlb(await readGlb(raw)));
-    const renders = await renderViews(glb, size, {
+    const { views: renders, closeups: closeupPngs } = await renderViewsAndCloseups(glb, size, frames, {
       tmpRoot: TMP_ROOT,
       sizePx: integer(flags, 'size', 640, 128, 2048),
       samples: integer(flags, 'samples', 48, 1, 512),
@@ -108,10 +142,22 @@ async function main(): Promise<unknown> {
     await mkdir(outDir, { recursive: true });
     await writeFile(join(outDir, 'model.glb'), glb);
     for (const view of VIEW_NAMES) await writeFile(join(outDir, `${view}.png`), renders[view]);
+    for (const [i, closeup] of closeups.entries()) await writeFile(join(outDir, `closeup-${closeup.id}.png`), closeupPngs[i]!);
     await writeFile(join(outDir, 'renders.jpg'), await contactSheet([VIEW_NAMES.map((view) => renders[view])]));
-    return { command, outDir, bytes: glb.length };
+    return {
+      command,
+      outDir,
+      bytes: glb.length,
+      closeups: closeups.map((closeup, i) => ({ id: closeup.id, widthPx: frames[i]!.widthPx, heightPx: frames[i]!.heightPx, shown: frames[i]!.shown })),
+      closeupOrigin: closeups.length === 0 ? null : reportPath ? 'build-report' : 'assumed-centred',
+    };
   }
-  throw new Error('Usage: photo-model prepare | build | score | render (see the header of cli.ts)');
+  if (command === 'looks' && positional.length === 3) {
+    const [productDir, rendersDir, outDir] = positional.map((p) => resolve(p)) as [string, string, string];
+    const spec = await readProductSpec(productDir);
+    return { command, outDir, ...(await composeLooks(productDir, rendersDir, outDir, { width: spec.width, depth: spec.depth, height: spec.height })) };
+  }
+  throw new Error('Usage: photo-model prepare | build | score | render | looks (see the header of cli.ts)');
 }
 
 main().then(

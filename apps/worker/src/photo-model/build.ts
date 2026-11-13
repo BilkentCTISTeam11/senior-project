@@ -13,9 +13,10 @@ import {
   type BlueprintSize,
 } from '@keyif/scene-engine/blueprint';
 import { inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from '../glb.js';
+import { closeupFrame, normaliseShift, type Closeup, type CloseupFrame } from './closeups.js';
 import { blueprintGlb } from './glb.js';
 import { rectifyQuad, sampleColour, type Quad } from './rectify.js';
-import { renderViews, VIEW_NAMES, type ViewName } from './render.js';
+import { renderViewsAndCloseups, VIEW_NAMES, type ViewName } from './render.js';
 import { swatchTile } from './swatch.js';
 import { contactSheet } from './sheet.js';
 
@@ -48,6 +49,8 @@ export interface PhotoModelBuild {
   bounds: { min: number[]; max: number[] } | null;
   /** What the production pipeline would say about the normalised model at the declared size. */
   validation: { code: string; message: string }[];
+  /** The close-ups that were rendered, and what each shows in the draft's millimetres. */
+  closeups: { id: string; widthPx: number; heightPx: number; shown: CloseupFrame['shown'] }[];
   ms: { build: number; render: number };
 }
 
@@ -57,6 +60,8 @@ export interface PhotoModelOutput {
   /** The normalised model, as the production pipeline would store it. */
   glb: Buffer | null;
   renders: Partial<Record<ViewName, Buffer>>;
+  /** One PNG per close-up that was asked for, by its id. */
+  closeups: Record<string, Buffer>;
   /** Reference photos above, renders below. */
   sheet: Buffer | null;
   /** Renders only (no vendor photo in it). */
@@ -70,7 +75,7 @@ export interface PhotoModelOptions {
   frontPhoto: boolean;
   /** Whether a material's swatch region is made into a tiling texture. */
   swatch: boolean;
-  render: { tmpRoot: string; sizePx: number; samples: number; signal?: AbortSignal } | null;
+  render: { tmpRoot: string; sizePx: number; samples: number; signal?: AbortSignal; closeups?: readonly Closeup[] } | null;
 }
 
 export async function buildPhotoModel(
@@ -80,7 +85,7 @@ export async function buildPhotoModel(
   options: PhotoModelOptions,
 ): Promise<PhotoModelOutput> {
   const started = Date.now();
-  const empty = { blueprint: null, glb: null, renders: {}, sheet: null, renderSheet: null };
+  const empty = { blueprint: null, glb: null, renders: {}, closeups: {}, sheet: null, renderSheet: null };
   const report: PhotoModelBuild = {
     ok: false,
     notes: [],
@@ -92,6 +97,7 @@ export async function buildPhotoModel(
     bytes: 0,
     bounds: null,
     validation: [],
+    closeups: [],
     ms: { build: 0, render: 0 },
   };
   const read = blueprintFromDraft(draft, size);
@@ -182,17 +188,24 @@ export async function buildPhotoModel(
   if (facts.primitivesWithoutNormals > 0) report.validation.push({ code: 'MISSING_NORMALS', message: 'A primitive has no normals.' });
   report.ok = true;
   report.ms.build = Date.now() - started;
-  if (!options.render) return { report, blueprint, glb, renders: {}, sheet: null, renderSheet: null };
+  if (!options.render) return { report, blueprint, glb, renders: {}, closeups: {}, sheet: null, renderSheet: null };
 
   const renderStarted = Date.now();
-  const renders = await renderViews(glb, size, options.render);
+  // A close-up is asked for in the draft's coordinates. The model that is rendered was moved by normalising it, so
+  // each camera is moved the same way: by the centre and the floor of the bounds the builder reported.
+  const wanted = options.render.closeups ?? [];
+  const shift = normaliseShift(build.bounds);
+  const frames = wanted.map((closeup) => closeupFrame(closeup, size, shift));
+  const { views: renders, closeups: closeupPngs } = await renderViewsAndCloseups(glb, size, frames, options.render);
   report.ms.render = Date.now() - renderStarted;
+  report.closeups = wanted.map((closeup, i) => ({ id: closeup.id, widthPx: frames[i]!.widthPx, heightPx: frames[i]!.heightPx, shown: frames[i]!.shown }));
   const row = VIEW_NAMES.map((view) => renders[view]);
   return {
     report,
     blueprint,
     glb,
     renders,
+    closeups: Object.fromEntries(wanted.map((closeup, i) => [closeup.id, closeupPngs[i]!])),
     sheet: await contactSheet([photos.slice(0, 6), row]),
     renderSheet: await contactSheet([row]),
   };

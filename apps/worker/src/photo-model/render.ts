@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import type { BlueprintSize } from '@keyif/scene-engine/blueprint';
 import { runBlenderLocal } from '../blender/runner.js';
 import { buildParametricBox, normalizeGlb, readGlb, writeGlb } from '../glb.js';
+import { closeupArgument, type CloseupFrame } from './closeups.js';
 
 export const VIEW_NAMES = ['front', 'front_left', 'front_right', 'left', 'top_front', 'back_left'] as const;
 export type ViewName = (typeof VIEW_NAMES)[number];
@@ -23,16 +24,34 @@ const sizeArgs = (size: BlueprintSize) => [String(size.width), String(size.depth
 
 /** Six perspective views of the model in a neutral studio, framed on the declared box. */
 export async function renderViews(glb: Buffer, size: BlueprintSize, options: RenderOptions): Promise<Record<ViewName, Buffer>> {
+  return (await renderViewsAndCloseups(glb, size, [], options)).views;
+}
+
+/**
+ * The six views and, in the same studio and the same Blender run, one orthographic close-up per frame (in the order
+ * given). `glb` is the normalised model; the frames already carry its offset (`closeupFrame`).
+ */
+export async function renderViewsAndCloseups(
+  glb: Buffer,
+  size: BlueprintSize,
+  frames: readonly CloseupFrame[],
+  options: RenderOptions,
+): Promise<{ views: Record<ViewName, Buffer>; closeups: Buffer[] }> {
+  // The runner's file names have no hyphen and a close-up id may: the files are numbered here and named by the caller.
+  const names = frames.map((_, index) => `closeup_${index}.png`);
   const outputs = await runBlenderLocal({
     tmpRoot: options.tmpRoot,
     script: await script(),
     inputs: { 'model.glb': glb },
-    outputs: VIEW_NAMES.map((view) => `${view}.png`),
-    args: ['views', String(options.sizePx), String(options.samples), ...sizeArgs(size)],
+    outputs: [...VIEW_NAMES.map((view) => `${view}.png`), ...names],
+    args: ['views', String(options.sizePx), String(options.samples), ...sizeArgs(size), ...(frames.length > 0 ? [closeupArgument(frames)] : [])],
     timeoutMs: options.timeoutMs ?? 900_000,
     ...(options.signal ? { signal: options.signal } : {}),
   });
-  return Object.fromEntries(VIEW_NAMES.map((view) => [view, outputs[`${view}.png`]!])) as Record<ViewName, Buffer>;
+  return {
+    views: Object.fromEntries(VIEW_NAMES.map((view) => [view, outputs[`${view}.png`]!])) as Record<ViewName, Buffer>,
+    closeups: names.map((name) => outputs[name]!),
+  };
 }
 
 const maskName = (yaw: number, view: string) => `mask_${yaw}_${view}.png`;

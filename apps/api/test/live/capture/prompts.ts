@@ -190,3 +190,88 @@ export function reviewOf(json: unknown): Review | null {
     revised: r.revised ?? null,
   };
 }
+
+/**
+ * OC-01c step A: the referee's second task. It comes after the images that follow the photos, and it is the only
+ * place that says what those images are and how the three sub-scores are judged: the shared system prompt, the first
+ * referee's task and its schema above are unchanged, because stored runs and the builder's cache depend on them.
+ */
+export const REFEREE_V2_VIEWS = ['front', 'front-left', 'front-right', 'left side', 'from above the front', 'back-left'] as const;
+
+export const refereeV2Task = (product: ProductFacts): string =>
+  [
+    'Task: score the model against the photos. There is nothing to revise and no blueprint to write. This task replaces the review format described above: answer with the object described at the end.',
+    `Product: ${product.name} (${product.category}).\n${box(product)}`,
+    [
+      'What you were given after the photos, in this order:',
+      '- One image per look. A look is one part of the product seen from near. The left half of the image is cut from one of the photos; the right half is the model\'s render of the same part, drawn from straight in front without perspective. The line before each image names the look and says what it shows. The two halves were framed by hand and the photo may be taken at an angle, so a part can sit a little differently in them: compare what is there, its kind and its size, not where it sits in the frame.',
+      `- One sheet of six overall renders of the model in a grey studio, three by two. Top row: ${REFEREE_V2_VIEWS.slice(0, 3).join(', ')}. Bottom row: ${REFEREE_V2_VIEWS.slice(3).join(', ')}.`,
+    ].join('\n'),
+    'What does not count, for any score: the studio lighting and backdrop of the renders, and what a mirror or glass reflects, in a photo or in a render. A close-up render has no perspective, so a mirror, glass or a glossy surface shows one flat tone in it: judge whether a surface is a mirror, glass or gloss, and its tint, from the overall renders. Everything else the system prompt lists as not counting against the model still does not count.',
+    'Give four scores, each a whole number from 0 to 100. Judge each sub-score on its own, from what the looks and the renders show: a model can have the right layout and the wrong materials, or the right materials on plain fronts. Do not derive one score from another.',
+    'score: the overall score, exactly as the rubric under "Reviewing a model" above defines it, with its four bands unchanged.',
+    [
+      'layout: the proportions and the silhouette, the parts the product is made of (doors, drawers, shelves, legs or plinth, top), how many there are and where they are.',
+      '- 90 and above: every part is there, in the right number and place, and the proportions are the product\'s.',
+      '- 70 to 89: the right parts in the right arrangement, with differences in size or place a customer would see.',
+      '- 50 to 69: the right kind of product, but parts are missing, extra or wrongly arranged, or the proportions are wrong.',
+      '- below 50: the arrangement is not recognisable as this product\'s.',
+    ].join('\n'),
+    [
+      'detail: what is on the parts and at their edges: frames, grooves and routed bands, recessed grips, handles, legs, edges. For each detail the photos show, ask whether the model has it, and whether it is of the right kind, the right size and in the right place. A detail on the model that the product does not have counts against it as well.',
+      '- 90 and above: every detail the photos show is on the model, of the right kind, size and place.',
+      '- 70 to 89: the details are there and of the right kind, with differences in size or place a customer would see.',
+      '- 50 to 69: some details the photos show are missing or of the wrong kind.',
+      '- below 50: most details are missing or wrong: the model is plain where the product is not.',
+    ].join('\n'),
+    [
+      'materials: for each visible surface, the kind of surface (wood, lacquer, laminate, mirror, glass, metal, fabric), its colour, its gloss and its pattern.',
+      '- 90 and above: every surface is of the right kind, colour and gloss, with the right pattern where the product has one.',
+      '- 70 to 89: the right kinds of surface, with differences in colour, gloss or pattern a customer would see.',
+      '- 50 to 69: a surface a customer looks at is of the wrong kind, or the colours are clearly off.',
+      '- below 50: most surfaces are of the wrong kind or colour.',
+    ].join('\n'),
+    'notes: at most 6 short sentences, the most important first. Each starts with "layout:", "detail:" or "materials:" and says what differs and where you see it.',
+    'Answer with one JSON object and nothing else: {"score": integer, "layout": integer, "detail": integer, "materials": integer, "notes": [string]}.',
+  ].join('\n\n');
+
+const points = { type: 'integer', description: '0 to 100.' };
+
+/**
+ * The second referee's answer as a structured output. A structured output takes no numeric or length limits, so the
+ * range of a score and the number of notes are said in the task and enforced by `refereeV2Of`.
+ */
+export const REFEREE_V2_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['score', 'layout', 'detail', 'materials', 'notes'],
+  properties: {
+    score: points,
+    layout: points,
+    detail: points,
+    materials: points,
+    notes: { type: 'array', items: { type: 'string' }, description: 'At most 6 short sentences.' },
+  },
+};
+
+export const REFEREE_V2_SCORES = ['score', 'layout', 'detail', 'materials'] as const;
+export type RefereeV2Score = (typeof REFEREE_V2_SCORES)[number];
+export const REFEREE_V2_NOTES = 6;
+
+export interface RefereeV2 extends Record<RefereeV2Score, number> {
+  notes: string[];
+}
+
+/** Reads the second referee's answer; null when any of its four scores is missing or not a number. */
+export function refereeV2Of(json: unknown): RefereeV2 | null {
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) return null;
+  const r = json as Record<string, unknown>;
+  const scores = {} as Record<RefereeV2Score, number>;
+  for (const name of REFEREE_V2_SCORES) {
+    const value = r[name];
+    if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+    scores[name] = Math.max(0, Math.min(100, Math.round(value)));
+  }
+  const notes = Array.isArray(r.notes) ? r.notes.filter((note): note is string => typeof note === 'string' && note.trim() !== '').slice(0, REFEREE_V2_NOTES) : [];
+  return { ...scores, notes };
+}
