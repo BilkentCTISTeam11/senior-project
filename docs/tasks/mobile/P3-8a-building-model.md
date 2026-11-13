@@ -1,8 +1,8 @@
 # P3-8a — Building model: buildings, building levels, homes as units (spec)
 
-Status: spec, rev 1, 2026-11-14. Part of [P3-8-00-buildings-plan.md](P3-8-00-buildings-plan.md). Assumes the owner
-takes the recommendations of P3-8-00 §3 (one owner, building quota as proposed, optional north angle); where he
-decides otherwise the sections marked **[D1]**, **[D2]**, **[D4]** change. Architect reviews pending.
+Status: spec, rev 1, 2026-11-14. Part of [P3-8-00-buildings-plan.md](P3-8-00-buildings-plan.md). The owner took the
+recommendations of P3-8-00 §3 on 2026-11-14 (one owner, a building is one unit with at most 50 homes and none on the
+free plan, an optional north angle); the sections marked **[D1]**, **[D2]**, **[D4]** follow them. Architect reviews pending.
 
 ## 1. Goal
 
