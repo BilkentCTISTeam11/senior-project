@@ -3,7 +3,7 @@
  *
  *   pnpm --filter @keyif/worker photo-model prepare <productDir> [--max-edge 1280] [--max 12]
  *   pnpm --filter @keyif/worker photo-model build <productDir> <draft.json> <outDir> [--no-render] [--size 640]
- *        [--samples 48] [--colour stated|sampled] [--front-photo off|on] [--swatch on|off]
+ *        [--samples 48] [--colour stated|sampled] [--front-photo on|off] [--swatch on|off]
  *   pnpm --filter @keyif/worker photo-model score <built.glb> <reference.glb> <width> <depth> <height>
  *   pnpm --filter @keyif/worker photo-model render <model.glb|box> <outDir> <width> <depth> <height> [--size 640]
  *        [--samples 48]      (`box` renders a plain box of that size: the baseline a model must beat)
@@ -70,7 +70,7 @@ async function main(): Promise<unknown> {
     const draft: unknown = JSON.parse(await readFile(draftPath, 'utf8'));
     const out = await buildPhotoModel(draft, { width: spec.width, depth: spec.depth, height: spec.height }, images, {
       colour: choice(flags, 'colour', ['stated', 'sampled'] as const),
-      frontPhoto: choice(flags, 'front-photo', ['off', 'on'] as const) === 'on',
+      frontPhoto: choice(flags, 'front-photo', ['on', 'off'] as const) === 'on',
       swatch: choice(flags, 'swatch', ['on', 'off'] as const) === 'on',
       render: flags.has('no-render')
         ? null

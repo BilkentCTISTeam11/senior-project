@@ -120,7 +120,16 @@ that total is other live suites of the repository, run by mistake with the first
 
 Looked at, the wardrobe is visibly closer to the product; the sofa's texture is subtle. The mechanism works on
 catalogue photos taken from a distance; a close-up of the material should give a clearer pattern. Cost 0.15–0.47 USD
-per product, ledger 5.91 USD. This increment has tests and this live check, but no independent code review yet.
+per product, ledger 5.91 USD.
+
+An independent code review of this increment (2026-11-13) found no blocker. Fixed after it: a run now records its
+surface setting in `run.json` and is continued only with the same one (a resumed cell rebuilt under another setting
+would have kept reviews of builds that no longer exist); a light material colour no longer clips the pattern at white;
+an absurd photo index no longer fails the whole blueprint; a front photo that no part asks for is reported as
+`unused`; the patch is read as raw pixels instead of through a second JPEG; a part that shows the front photo never
+takes a tile; the CLI's two surface flags both default to `on`. Left as it is: the tile's mean is matched in sRGB
+values, not linear light, so a very high-contrast pattern reads slightly lighter from afar than the plain colour.
+The wardrobe rebuilt from its stored draft looks as before.
 
 ## G1 decision (owner, 2026-11-13)
 

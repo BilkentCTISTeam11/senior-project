@@ -39,7 +39,8 @@ export interface PhotoModelBuild {
   notes: string[];
   issues: BlueprintIssue[];
   colours: ColourChoice[];
-  frontPhoto: 'none' | 'off' | 'used' | 'rejected';
+  /** `unused`: the draft gave a front photo, but no part that can show one asked for it. */
+  frontPhoto: 'none' | 'off' | 'used' | 'unused' | 'rejected';
   /** Materials that asked for a pattern from a photo, and what became of each. */
   swatches: { material: string; outcome: 'used' | 'off' | 'reflective' | 'no-photo' | 'too-small'; repeat: number | null; photoColour: string | null }[];
   triangles: number;
@@ -143,7 +144,11 @@ export async function buildPhotoModel(
   report.bounds = build.bounds;
   if (texture) {
     if (build.groups.some((group) => group.photo)) report.frontPhoto = 'used';
-    else texture = undefined;
+    else {
+      texture = undefined;
+      blueprint.frontPhoto = null;
+      report.frontPhoto = 'unused';
+    }
   }
 
   const swatches = new Map<string, { jpeg: Buffer; repeat: number }>();

@@ -118,6 +118,11 @@ describe('OC-01 photo-model GLB', () => {
     expect(textured.map((m) => m.getName())).toEqual(['melamine_0_photo']);
     const size = doc.getRoot().listTextures()[0]!.getSize()!;
     expect(size).toEqual([Math.round((1024 * 1.5) / 2.1), 1024]);
+    // A front photo that no part asks for is reported as such, and is not carried in the blueprint.
+    const nobody = await buildPhotoModel({ ...BLUEPRINT_EXAMPLE_DRAFT, frontPhoto: FRONT_PHOTO }, SIZE, [await photo()], { ...PLAIN, frontPhoto: true });
+    expect(nobody.report).toMatchObject({ ok: true, frontPhoto: 'unused' });
+    expect(nobody.blueprint!.frontPhoto).toBeNull();
+    expect((await readGlb(nobody.glb!)).getRoot().listTextures()).toHaveLength(0);
     // A photo index that does not exist leaves a complete untextured model.
     const missing = await buildPhotoModel({ ...draft, frontPhoto: { ...FRONT_PHOTO, photo: 5 } }, SIZE, [await photo()], { ...PLAIN, frontPhoto: true });
     expect(missing.report).toMatchObject({ ok: true, frontPhoto: 'rejected' });
@@ -174,6 +179,24 @@ describe('OC-01 swatch', () => {
     // Vertical stripes became horizontal: rows differ, columns no longer do.
     expect(Math.max(...rows) - Math.min(...rows)).toBeGreaterThan(15);
     expect(await swatchTile(await striped(), [0.4, 0.4, 0.5, 0.5], 0.1, false, '#8a6a4a')).toBeNull();
+  });
+
+  it('keeps a light colour: the pattern is toned down instead of clipping at white', async () => {
+    for (const [colour, level] of [['#f0ece4', 0xf0], ['#ffffff', 0xff]] as const) {
+      const { data } = await raw((await swatchTile(await striped(), [0.25, 0, 0.75, 1], 0.4, false, colour))!.jpeg);
+      let sum = 0, low = 255;
+      for (let i = 0; i < data.length; i += 3) { sum += data[i]!; low = Math.min(low, data[i]!); }
+      // Before, the bright stripes clipped and the mean fell 11 levels short of #f0ece4.
+      expect(Math.abs(sum / (512 * 512) - level)).toBeLessThan(4);
+      // Below white there is room for a faint pattern; pure white has none.
+      if (level < 0xff) expect(level - low).toBeGreaterThan(8);
+    }
+  });
+
+  it('reads a greyscale photo', async () => {
+    const grey = await sharp(await striped()).greyscale().jpeg().toBuffer();
+    const tile = await swatchTile(grey, [0.25, 0, 0.75, 1], 0.4, false, '#8a6a4a');
+    expect((await sharp(tile!.jpeg).metadata()).channels).toBe(3);
   });
 
   it('puts the tile on the material at its real scale, and never on a reflective one', async () => {

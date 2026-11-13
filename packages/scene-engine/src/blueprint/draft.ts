@@ -178,6 +178,8 @@ const isObject = (value: unknown): value is Json => typeof value === 'object' &&
 const arrayOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const num = (value: unknown, fallback = 0): number => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+/** A photo index, kept small: a number beyond the safe integers would fail the whole blueprint, not only this reference. */
+const photoIndex = (value: unknown) => clamp(Math.round(num(value)), 0, 255);
 const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.slice(0, max) : '');
 const slug = (value: unknown, fallback: string): string => {
   const cleaned = text(value, 200)
@@ -272,10 +274,10 @@ export function blueprintFromDraft(draft: unknown, size: BlueprintSize): DraftRe
       id,
       preset: m.preset,
       color: valid ? colour : '#808080',
-      sample: s ? { photo: Math.max(0, Math.round(num(s.photo))), x: clamp(num(s.x), 0, 1), y: clamp(num(s.y), 0, 1) } : null,
+      sample: s ? { photo: photoIndex(s.photo), x: clamp(num(s.x), 0, 1), y: clamp(num(s.y), 0, 1) } : null,
       swatch:
         w && usable
-          ? { photo: Math.max(0, Math.round(num(w.photo))), rect, width: clamp(metres(w.widthMm), 0.01, 5), quarterTurn: w.quarterTurn === true }
+          ? { photo: photoIndex(w.photo), rect, width: clamp(metres(w.widthMm), 0.01, 5), quarterTurn: w.quarterTurn === true }
           : null,
     };
   });
@@ -349,7 +351,7 @@ export function blueprintFromDraft(draft: unknown, size: BlueprintSize): DraftRe
       return [num(p.x, NaN), num(p.y, NaN)];
     });
     const inside = corners.every((c) => c.every((value) => value >= -CORNER_SLACK && value <= 1 + CORNER_SLACK));
-    if (inside) frontPhoto = { photo: Math.max(0, Math.round(num(fp.photo))), corners: corners.map((c) => c.map((value) => clamp(value, 0, 1))) };
+    if (inside) frontPhoto = { photo: photoIndex(fp.photo), corners: corners.map((c) => c.map((value) => clamp(value, 0, 1))) };
     else notes.push('frontPhoto: a corner lies outside the photo, the photo is not used');
   }
 

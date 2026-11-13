@@ -32,6 +32,7 @@ import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, led
  * Knobs: CAPTURE_SPIKE_RUN (run id, default run-1), CAPTURE_SPIKE_PRODUCTS and CAPTURE_SPIKE_MODELS (comma lists),
  * CAPTURE_SPIKE_REFEREE (a model, or `none`), CAPTURE_SPIKE_ROUNDS (1-4, default 3), CAPTURE_SPIKE_EFFORT,
  * CAPTURE_SPIKE_SURFACE (`on` by default: swatches and the front photo are built and reviewed; `off` builds plain colours).
+ * The setting is written to `<run>/run.json` with the first cell; a run is continued only with the same setting.
  */
 const env = process.env;
 const ENABLED = LIVE_ENABLED && env.RUN_CAPTURE_SPIKE === '1' && Boolean(env.CAPTURE_SPIKE_DIR);
@@ -54,7 +55,8 @@ const REFEREE_EFFORT: Effort = 'medium';
 const capUsd = Number(env.CAPTURE_SPIKE_CAP_USD);
 const CAP_MICRO_USD = (env.CAPTURE_SPIKE_CAP_USD && Number.isFinite(capUsd) && capUsd >= 0 ? capUsd : 30) * 1_000_000;
 /** With surfaces on, what the model asked for is built and reviewed; a plain variant is built beside it for comparison. */
-const SURFACE = env.CAPTURE_SPIKE_SURFACE === 'off' ? ['--swatch', 'off', '--front-photo', 'off'] : ['--swatch', 'on', '--front-photo', 'on'];
+const SURFACE_SETTING = env.CAPTURE_SPIKE_SURFACE === 'off' ? 'off' : 'on';
+const SURFACE = ['--swatch', SURFACE_SETTING, '--front-photo', SURFACE_SETTING];
 /** One product × model: a blueprint call, up to four reviews, two referee calls and the builds between them. */
 const CELL_MS = 40 * 60_000;
 const BUILD_TOKENS = 24_000;
@@ -277,6 +279,24 @@ async function remembered<T>(path: string, make: () => Promise<T>): Promise<T> {
   return value;
 }
 
+/**
+ * A run has one surface setting. A resumed cell is built again but keeps its stored reviews and scores, and those
+ * describe the builds of the setting they were made with.
+ */
+function claimRun(): void {
+  const path = join(RUN_DIR, 'run.json');
+  if (existsSync(path)) {
+    const stored = (readJson(path) as { surface?: unknown }).surface;
+    if (stored !== SURFACE_SETTING)
+      throw new Error(`run ${RUN} was made with CAPTURE_SPIKE_SURFACE=${String(stored)}: continue it with that setting, or give a new CAPTURE_SPIKE_RUN`);
+    return;
+  }
+  if (existsSync(RUN_DIR) && readdirSync(RUN_DIR).length > 0)
+    throw new Error(`run ${RUN} has results but no run.json (its surface setting is unknown): give a new CAPTURE_SPIKE_RUN`);
+  mkdirSync(RUN_DIR, { recursive: true });
+  writeJson(path, { surface: SURFACE_SETTING });
+}
+
 async function runCell(session: Session, model: SpikeModel): Promise<CellResult> {
   const { dir, facts, photos, reference } = loadProduct(session.product);
   const out = join(RUN_DIR, session.product, model);
@@ -423,6 +443,8 @@ describe.skipIf(!ENABLED)('OC-01 photo-model spike', () => {
         if (!isSpikeModel(model)) throw new Error(`no price for ${model}`);
         const done = join(RUN_DIR, product, model, 'done.json');
         if (existsSync(done)) return;
+        // Before the try: a wrong setting is not this cell's failure and is not written down as one.
+        claimRun();
         const { session, stop } = open(product, model);
         try {
           const result = await runCell(session, model);
@@ -441,6 +463,7 @@ describe.skipIf(!ENABLED)('OC-01 photo-model spike', () => {
     }
     it.skipIf(!isSpikeModel(REFEREE))(`${product} × anchors`, async () => {
       if (!isSpikeModel(REFEREE) || existsSync(join(RUN_DIR, product, '_anchors', 'done.json'))) return;
+      claimRun();
       const { session, stop } = open(product, 'anchors');
       try {
         await runAnchors(session, REFEREE);

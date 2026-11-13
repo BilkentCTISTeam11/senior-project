@@ -527,6 +527,16 @@ describe('OC-01 surface', () => {
     expect(blueprintFromDraft(old, SIZE).blueprint!.materials.every((m) => m.swatch === null)).toBe(true);
   });
 
+  it('keeps the blueprint when a photo index is absurd', () => {
+    const swatch = { photo: 1e20, left: 0.2, top: 0.2, right: 0.6, bottom: 0.6, widthMm: 300, quarterTurn: false };
+    const draft = { ...withSwatch(swatch), frontPhoto: { photo: 2 ** 60, topLeft: { x: 0.2, y: 0.1 }, topRight: { x: 0.8, y: 0.1 }, bottomRight: { x: 0.8, y: 0.9 }, bottomLeft: { x: 0.2, y: 0.9 } } };
+    const made = blueprintFromDraft({ ...draft, materials: draft.materials.map((m, i) => (i === 1 ? { ...m, sample: { photo: 1e300, x: 0.5, y: 0.5 } } : m)) }, SIZE);
+    expect(made.blueprint).not.toBeNull();
+    expect(made.blueprint!.materials[0]!.swatch!.photo).toBe(255);
+    expect(made.blueprint!.materials[1]!.sample!.photo).toBe(255);
+    expect(made.blueprint!.frontPhoto!.photo).toBe(255);
+  });
+
   it('reports a swatch on a reflective material', () => {
     const glossy = blueprintFromDraft(withSwatch({ photo: 0, left: 0.2, top: 0.2, right: 0.6, bottom: 0.6, widthMm: 300, quarterTurn: false }, 'lacquer_gloss'), SIZE);
     expect(buildBlueprint(glossy.blueprint!, SIZE).issues).toEqual([

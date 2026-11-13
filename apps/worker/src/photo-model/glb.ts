@@ -46,7 +46,8 @@ export async function blueprintGlb(blueprint: Blueprint, build: BlueprintBuild, 
       .setRoughnessFactor(look.roughness)
       .setBaseColorFactor([r, g, b, look.alpha])
       .setAlphaMode(look.alpha < 1 ? 'BLEND' : 'OPAQUE');
-    const swatch = textures.swatches?.get(id);
+    // A part that shows the front photo has UVs across the whole front, not in metres: it never takes a tile.
+    const swatch = photo ? undefined : textures.swatches?.get(id);
     if (photo && texture) material.setBaseColorTexture(texture).setBaseColorFactor([1, 1, 1, 1]);
     else if (swatch) {
       // The tile already carries the material's colour, so the factor only keeps the alpha.
@@ -60,7 +61,7 @@ export async function blueprintGlb(blueprint: Blueprint, build: BlueprintBuild, 
   /** Mesh UVs are metres; a tile that repeats every `repeat` metres needs them in tiles. */
   const tiled = (uvs: Float32Array, repeat: number) => uvs.map((value) => value / repeat);
 
-  const swatchOf = (group: BlueprintBuild['groups'][number]) => (group.photo && texture ? undefined : textures.swatches?.get(group.material));
+  const swatchOf = (group: BlueprintBuild['groups'][number]) => (group.photo ? undefined : textures.swatches?.get(group.material));
   const mesh = doc.createMesh('model');
   for (const group of build.groups) {
     const accessor = (type: 'VEC2' | 'VEC3', array: Float32Array) => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);
