@@ -171,8 +171,10 @@ A pre-check never blocks a shoot: on any error the client shows "the check is no
 ### 3. Leave check (with OC-06c)
 
 After a shoot and before the vendor walks away, the selected frames are checked for missing sides and blur by
-`capture-precheck` and answered with the same advice codes. Specified with OC-06c, when frames exist. The same
-frames-only call may later give advice for scans the worker rejected, which have no renders to judge.
+`capture-precheck` and answered with the pre-check's advice codes plus the judge's `RESHOOT_SIDE_PASS` and
+`ADD_CLOSEUP` (with its part): a close-up request is what the leave check is for, and OC-06c keeps two frame slots
+for it. Specified with OC-06c, when frames exist. The same frames-only call may later give advice for scans the worker
+rejected, which have no renders to judge.
 
 ### 4. Consent (built first, shared with OC-06)
 
@@ -182,6 +184,8 @@ One write path, M9's:
    with the content the owner agreed, regenerated index.
 2. `consent.ts`: the type in `ConsentKey` and both policy records; the two `OBJECT_CAPTURE_CONSENT_*` constants go.
    `GET /users/me` keeps the sibling `objectCaptureConsent`, read from the policy; `consentRequirements` is unchanged.
+   It gains `enabled` (false while evidence storage is off) and `grantable` (false while a grant of the latest text
+   would be refused, e.g. a draft text in production), so clients hide the consent step instead of failing (OC-06e).
 3. `ConsentsService.grant` accepts the type without the `ROOM_DETECTOR` gate and without a prerequisite; `withdraw`
    for it runs the locked withdrawal and expires the user's evidence sets in the same transaction (and never purges
    objects); `CaptureEvidenceService.withdrawConsent` becomes "expire the sets of a user".
