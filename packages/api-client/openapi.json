@@ -5431,7 +5431,8 @@
               "DETECTOR",
               "OBJECT_PHOTOS",
               "OBJECT_PHOTOS_GEN",
-              "TRAINING"
+              "TRAINING",
+              "OBJECT_CAPTURE"
             ],
             "type": "string"
           }
@@ -8412,18 +8413,45 @@
       },
       "ObjectCaptureConsentResponse": {
         "properties": {
+          "enabled": {
+            "description": "False while evidence storage is off; the client then hides the consent step and sends no frames",
+            "type": "boolean"
+          },
+          "grantable": {
+            "description": "False while a grant of the latest text would be refused (no text; in production a draft or a text not yet in effect)",
+            "type": "boolean"
+          },
           "latest": {
-            "description": "Current OBJECT_CAPTURE text version",
+            "description": "Current OBJECT_CAPTURE text version (the only one that can be granted)",
             "type": "integer"
           },
           "required": {
-            "description": "Oldest OBJECT_CAPTURE text version an upload may carry",
+            "description": "Oldest OBJECT_CAPTURE text version an active grant needs for an evidence upload",
             "type": "integer"
           }
         },
         "required": [
           "required",
-          "latest"
+          "latest",
+          "enabled",
+          "grantable"
+        ],
+        "type": "object"
+      },
+      "ObjectCaptureWithdrawResponse": {
+        "properties": {
+          "expiredSets": {
+            "description": "Live photo sets of the caller that this call expired.",
+            "type": "integer"
+          },
+          "withdrawn": {
+            "description": "False when there was no active consent (a repeat); nothing was recorded.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "withdrawn",
+          "expiredSets"
         ],
         "type": "object"
       },
@@ -26345,6 +26373,110 @@
         ]
       }
     },
+    "/api/v1/vendor/consents/object-capture/grant": {
+      "post": {
+        "operationId": "VendorConsentsController_grant_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantConsentDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantedConsentResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED (unknown version or locale, hash mismatch), CONSENT_OUTDATED, CONSENT_TEXT_NOT_APPROVED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VENDOR_NOT_APPROVED, VENDOR_MEMBERSHIP_ENDED, ROLE_FORBIDDEN."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Grant OBJECT_CAPTURE consent (scan photos kept beside a scan and sent to the AI check) for the latest text. Idempotent. Approved vendors only; production refuses a draft text (CONSENT_TEXT_NOT_APPROVED)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/consents/object-capture/withdraw": {
+      "post": {
+        "operationId": "VendorConsentsController_withdraw_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectCaptureWithdrawResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Withdraw OBJECT_CAPTURE consent. Every live photo set the caller uploaded expires at once (the evidence sweep deletes the photos). Repeating it is fine. Allowed for every vendor status",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendor/documents": {
       "get": {
         "operationId": "VendorDocumentsController_list_v1",
@@ -27996,9 +28128,6 @@
                     "format": "uuid",
                     "type": "string"
                   },
-                  "consentVersion": {
-                    "type": "integer"
-                  },
                   "frames": {
                     "items": {
                       "format": "binary",
@@ -28010,7 +28139,6 @@
                 },
                 "required": [
                   "assetId",
-                  "consentVersion",
                   "frames"
                 ],
                 "type": "object"
@@ -28036,7 +28164,7 @@
             "bearer": []
           }
         ],
-        "summary": "Keep 1–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels) beside a scan. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, EVIDENCE_ASSET_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 EVIDENCE_ASSET_APPROVED, EVIDENCE_LIMIT (20 sets per product); 503 EVIDENCE_STORAGE_UNAVAILABLE",
+        "summary": "Keep 1–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels) beside a scan. Needs the caller's current OBJECT_CAPTURE consent (POST vendor/consents/object-capture/grant); the set records its version. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, EVIDENCE_ASSET_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 EVIDENCE_ASSET_APPROVED, EVIDENCE_LIMIT (20 sets per product); 503 EVIDENCE_STORAGE_UNAVAILABLE",
         "tags": [
           "vendor"
         ]

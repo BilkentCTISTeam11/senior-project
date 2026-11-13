@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
+import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
 import { DetectorAccountGate } from '../capture/detector-account-gate';
 import { AppConfigService } from '../config/app-config.service';
 import { redact } from '../capture/generated-models-purge';
@@ -7,12 +8,17 @@ import { ConsentType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CONSENT_CASCADE,
+  CONSENT_LOCALES,
   CONSENT_POLICY,
   CONSENT_PREREQUISITE,
   CONSENT_TEXTS,
+  consentLockKey,
   type ConsentPolicy,
   type ConsentTexts,
   type DetectorConsentType,
+  type GrantableConsentType,
+  isTextGrantable,
+  OBJECT_CAPTURE_CONSENT,
 } from './consent';
 import { ConsentEvidenceService } from './consent-evidence.service';
 import { ConsentStateService } from './consent-state.service';
@@ -20,16 +26,31 @@ import { type GrantConsentDto } from './dto/consents.dto';
 import { TrainingPurgeService } from './training-purge';
 
 export interface GrantResult {
-  type: DetectorConsentType;
+  type: GrantableConsentType;
   textVersion: number;
   grantedAt: string;
   created: boolean;
 }
 
-const lockKey = (userId: string) => `consent:${userId}`;
+/** What `GET /users/me` says about OBJECT_CAPTURE (OC-08 part 4, OC-06 06e). */
+export interface ObjectCaptureConsentStatus {
+  required: number;
+  latest: number;
+  /** False while evidence storage is off for this process (no bucket, or the boot probe has not passed). */
+  enabled: boolean;
+  /** False while a grant of the latest text would be refused (no such text; in production a draft or a text not yet in effect). */
+  grantable: boolean;
+}
+
+export interface ObjectCaptureWithdrawal {
+  /** True when this call withdrew an active row; false when there was none (a repeat). */
+  withdrawn: boolean;
+  /** The user's live evidence sets this call expired. */
+  expiredSets: number;
+}
 
 /**
- * M9-3b: grant and withdraw of the four optional detector consents (spec M9-3 §3.2, §4, §7). Every change and its evidence row are
+ * M9-3b: grant and withdraw of the four optional detector consents (spec M9-3 §3.2, §4, §7), and of OBJECT_CAPTURE (OC-08 part 4). Every change and its evidence row are
  * one transaction; the purge runs after it (outside any transaction: it talks to storage) and never fails the withdrawal.
  */
 @Injectable()
@@ -46,11 +67,17 @@ export class ConsentsService {
     private readonly config: AppConfigService,
     @Inject(CONSENT_POLICY) private readonly policy: ConsentPolicy,
     @Inject(CONSENT_TEXTS) private readonly texts: ConsentTexts,
+    private readonly captureEvidence: CaptureEvidenceService,
   ) {}
 
-  async grant(userId: string, type: DetectorConsentType, dto: GrantConsentDto): Promise<GrantResult> {
-    // Test-only phase (Q1): the account needs the ROOM_DETECTOR flag, for every one of the four.
-    if (!(await this.gate.isFlagged(userId))) {
+  /**
+   * Grants `type` at the latest text version. The four detector types (customer route) need the ROOM_DETECTOR flag and their
+   * prerequisite; OBJECT_CAPTURE (vendor route, OC-08 part 4) needs neither. Every type gets the same checks of the version, the
+   * text's sha256 and, in production, an approved text, and the same locked write with its `consent_evidence` row.
+   */
+  async grant(userId: string, type: GrantableConsentType, dto: GrantConsentDto): Promise<GrantResult> {
+    // Test-only phase (Q1): the account needs the ROOM_DETECTOR flag, for every one of the four detector types.
+    if (type !== OBJECT_CAPTURE_CONSENT && !(await this.gate.isFlagged(userId))) {
       throw new ForbiddenException({ code: 'DETECTOR_DISABLED', message: 'The room detector is not enabled for this account.' });
     }
     const latest = this.policy.latest[type];
@@ -66,16 +93,17 @@ export class ConsentsService {
       throw new BadRequestException({ code: 'CONSENT_OUTDATED', message: 'The consent text is outdated.', details: { requiredVersion: this.state.required(type), latestVersion: latest } });
     }
     // A draft text (not approved by the lawyer, or without an effective date) is never accepted in production.
-    if (this.config.isProduction && this.texts.approved?.(type, dto.textVersion, dto.locale) === false) {
+    if (!isTextGrantable(this.texts, type, dto.textVersion, dto.locale, this.config.isProduction)) {
       throw new BadRequestException({ code: 'CONSENT_TEXT_NOT_APPROVED', message: 'This consent text is not approved yet.' });
     }
     // A purge that was left pending (a failed bucket delete, a hook that was down) is retried before a new consent opens the door
-    // again; if it still cannot finish, the grant waits (409) rather than mixing old and new data.
-    await this.finishPendingPurge(userId, type);
+    // again; if it still cannot finish, the grant waits (409) rather than mixing old and new data. OBJECT_CAPTURE has no such purge:
+    // its photos are deleted by the evidence sweep, which needs nothing from a grant.
+    if (type !== OBJECT_CAPTURE_CONSENT) await this.finishPendingPurge(userId, type);
 
     return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey(userId)}, 0))`;
-      const prerequisite = CONSENT_PREREQUISITE[type];
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${consentLockKey(userId)}, 0))`;
+      const prerequisite = type === OBJECT_CAPTURE_CONSENT ? undefined : CONSENT_PREREQUISITE[type];
       if (prerequisite && !(await this.state.isCurrent(userId, prerequisite, tx))) {
         throw new ConflictException({ code: 'CONSENT_PREREQUISITE', message: `${prerequisite} consent is required first.`, details: { requires: prerequisite } });
       }
@@ -110,6 +138,44 @@ export class ConsentsService {
     return { purge: await this.purgeObjects(userId, type, type === 'OBJECT_PHOTOS_GEN' ? { kinds: ['GEN'] } : {}, record) };
   }
 
+  /**
+   * OC-08 part 4: withdraws OBJECT_CAPTURE and, in the same transaction under the person's consent lock, expires every live
+   * evidence set that person uploaded. It never deletes an object: the evidence sweep does that for every expired set. A repeat
+   * changes nothing and records nothing (the expiry is idempotent and still runs, for sets stored before this route existed).
+   */
+  async withdrawObjectCapture(userId: string): Promise<ObjectCaptureWithdrawal> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${consentLockKey(userId)}, 0))`;
+      const active = await tx.userConsent.findMany({ where: { userId, type: ConsentType.OBJECT_CAPTURE, withdrawnAt: null }, orderBy: { grantedAt: 'asc' } });
+      if (active.length) {
+        await tx.userConsent.updateMany({ where: { id: { in: active.map((r) => r.id) } }, data: { withdrawnAt: new Date() } });
+        for (const row of active) {
+          await this.evidence.record({ userId, event: 'withdraw', type: row.type, version: row.textVersion, textSha256: row.textSha256, locale: row.locale }, tx);
+        }
+      }
+      const expiredSets = await this.captureEvidence.expireLiveSetsOfUser(tx, userId);
+      return { withdrawn: active.length > 0, expiredSets };
+    });
+  }
+
+  /**
+   * `GET /users/me` `objectCaptureConsent`: the policy's versions, whether evidence storage is on, and whether a grant of the latest
+   * text would pass the same text check `grant` makes. The text is looked up as the clients do (OC-06 06b): in the person's locale,
+   * falling back to `tr` when that locale has no text.
+   */
+  objectCaptureStatus(userLocale: string): ObjectCaptureConsentStatus {
+    const type = OBJECT_CAPTURE_CONSENT;
+    const latest = this.policy.latest[type];
+    const own = (CONSENT_LOCALES as readonly string[]).includes(userLocale) && this.texts.sha256(type, latest, userLocale) !== undefined;
+    const locale = own ? userLocale : 'tr';
+    return {
+      required: this.policy.required[type],
+      latest,
+      enabled: this.captureEvidence.enabled,
+      grantable: isTextGrantable(this.texts, type, latest, locale, this.config.isProduction),
+    };
+  }
+
   /** The old `POST /users/me/consents/capture/withdraw`: the CAPTURE row, then the same purge as OBJECT_PHOTOS (§4). */
   async withdrawCapture(userId: string): Promise<void> {
     const held = (await this.prisma.userConsent.count({ where: { userId, type: ConsentType.CAPTURE } })) > 0;
@@ -121,7 +187,7 @@ export class ConsentsService {
   /** Returns true when at least one active row was withdrawn by this call. */
   private async withdrawRows(userId: string, types: ConsentType[]): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey(userId)}, 0))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${consentLockKey(userId)}, 0))`;
       const active = await tx.userConsent.findMany({ where: { userId, type: { in: types }, withdrawnAt: null }, orderBy: { grantedAt: 'asc' } });
       if (!active.length) return false;
       const at = new Date();

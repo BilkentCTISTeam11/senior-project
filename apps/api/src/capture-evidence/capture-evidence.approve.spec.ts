@@ -8,6 +8,8 @@ import type { AuthUser } from '../auth/auth.types';
 import type { PrismaService } from '../prisma/prisma.service';
 import { EvidenceStorage } from '../storage/evidence-storage.service';
 import type { StorageService } from '../storage/storage.service';
+import { DEFAULT_CONSENT_POLICY } from '../users/consent';
+import { ConsentPolicyModule } from '../users/consent-policy.module';
 import { CaptureEvidenceModule } from './capture-evidence.module';
 import { CaptureEvidenceService } from './capture-evidence.service';
 
@@ -39,7 +41,7 @@ function fixture(target: Row) {
   };
   const prisma = { $transaction: async <T>(fn: (t: typeof tx) => Promise<T>) => fn(tx) } as unknown as PrismaService;
   const audit = { record: vi.fn(async () => undefined) } as unknown as AuditService;
-  const service = new CaptureEvidenceService(prisma, {} as EvidenceStorage, audit);
+  const service = new CaptureEvidenceService(prisma, {} as EvidenceStorage, audit, DEFAULT_CONSENT_POLICY);
   const controller = new AdminAssetsController(prisma, audit, { presignReviewGet: vi.fn() } as unknown as StorageService, service);
   return { controller, expired, order };
 }
@@ -79,6 +81,8 @@ describe('OC-05 wiring: the approve hook cannot be silently absent in the app', 
     expect(Reflect.getMetadata(GLOBAL_MODULE_METADATA, CaptureEvidenceModule)).toBe(true);
     expect(Reflect.getMetadata(MODULE_METADATA.EXPORTS, CaptureEvidenceModule)).toEqual([CaptureEvidenceService]);
     expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, CaptureEvidenceModule)).toContain(EvidenceStorage);
+    // OC-08 part 4: the upload reads the OBJECT_CAPTURE versions from the consent policy, which is not global.
+    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, CaptureEvidenceModule)).toEqual([ConsentPolicyModule]);
     // AppModule is read as text: importing it would load and validate the environment (ConfigModule.forRoot).
     const app = readFileSync(resolve(__dirname, '../app.module.ts'), 'utf8');
     expect(app).toMatch(/import \{ CaptureEvidenceModule \} from '\.\/capture-evidence\/capture-evidence\.module';/);

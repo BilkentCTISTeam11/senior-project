@@ -38,5 +38,21 @@
     "sha256": "6681671d508dc84a144b7bac61cb43fd1ce063e7c2b39a8774e45ebe12dafb0a",
     "effectiveAt": null,
     "draft": true
+  },
+  {
+    "type": "OBJECT_CAPTURE",
+    "version": 1,
+    "locale": "tr",
+    "sha256": "bf96ecc8929cfb742565438ee76e0bed9e59d4ccabb45705997b22547621c596",
+    "effectiveAt": null,
+    "draft": true
+  },
+  {
+    "type": "OBJECT_CAPTURE",
+    "version": 1,
+    "locale": "en",
+    "sha256": "06de9bbc5f5bf1e8775d2da1fa19d14f12be557778c790d5ef7309cb72ac6514",
+    "effectiveAt": null,
+    "draft": true
   }
 ]

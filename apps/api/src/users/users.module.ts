@@ -8,10 +8,12 @@ import { ConsentsController } from './consents.controller';
 import { ConsentsService } from './consents.service';
 import { TRAINING_PURGE_HOOK, noTrainingStore, TrainingPurgeService } from './training-purge';
 import { UsersController } from './users.controller';
+import { VendorConsentsController } from './vendor-consents.controller';
 
 @Module({
   imports: [CaptureModule, ReviewsModule, ConsentPolicyModule],
-  controllers: [UsersController, ConsentsController],
+  // CaptureEvidenceService (OBJECT_CAPTURE withdrawal, `enabled`) comes from the global CaptureEvidenceModule.
+  controllers: [UsersController, ConsentsController, VendorConsentsController],
   providers: [
     AccountDeletionService,
     ConsentEvidenceService,

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { CONSENT_CASCADE, CONSENT_PREREQUISITE, DEFAULT_CONSENT_POLICY, DETECTOR_CONSENT_TYPES, isConsentRowCurrent, legalConsentTexts } from './consent';
+import { getLegalDocument } from '@keyif/legal';
+import { CONSENT_CASCADE, CONSENT_PREREQUISITE, DEFAULT_CONSENT_POLICY, DETECTOR_CONSENT_TYPES, isConsentRowCurrent, isDetectorConsentType, isTextGrantable, legalConsentTexts } from './consent';
 
 const row = (textVersion: number | null, withdrawnAt: Date | null = null) => ({ textVersion, withdrawnAt });
 
 describe('consent policy (M9-3b)', () => {
   it('has a required and a latest version for every type, latest never below required', () => {
-    for (const type of ['CAPTURE', ...DETECTOR_CONSENT_TYPES] as const) {
+    for (const type of ['CAPTURE', ...DETECTOR_CONSENT_TYPES, 'OBJECT_CAPTURE'] as const) {
       expect(DEFAULT_CONSENT_POLICY.required[type]).toBeGreaterThanOrEqual(1);
       expect(DEFAULT_CONSENT_POLICY.latest[type]).toBeGreaterThanOrEqual(DEFAULT_CONSENT_POLICY.required[type]);
     }
@@ -33,5 +34,26 @@ describe('consent policy (M9-3b)', () => {
       expect(legalConsentTexts.sha256(type, 2, 'tr')).toBeUndefined();
       expect(legalConsentTexts.sha256(type, 1, 'en')).toBeUndefined();
     }
+  });
+
+  it('OC-08 part 4: OBJECT_CAPTURE is v1 required and latest, outside the detector types (no customer route, prerequisite or cascade)', () => {
+    expect(DEFAULT_CONSENT_POLICY.required.OBJECT_CAPTURE).toBe(1);
+    expect(DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE).toBe(1);
+    expect(isDetectorConsentType('OBJECT_CAPTURE')).toBe(false);
+    expect(Object.keys(CONSENT_PREREQUISITE)).not.toContain('OBJECT_CAPTURE');
+    expect(Object.keys(CONSENT_CASCADE)).not.toContain('OBJECT_CAPTURE');
+    expect(isConsentRowCurrent('OBJECT_CAPTURE', row(1), 1)).toBe(true);
+    expect(isConsentRowCurrent('OBJECT_CAPTURE', row(null), 1)).toBe(false);
+  });
+  it('OC-08 part 4: the shipped OBJECT_CAPTURE text exists in tr and en at the latest version and is a draft (not grantable in production)', () => {
+    const latest = DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE;
+    for (const locale of ['tr', 'en']) {
+      expect(legalConsentTexts.sha256('OBJECT_CAPTURE', latest, locale)).toBe(getLegalDocument('OBJECT_CAPTURE', latest, locale)?.sha256);
+      expect(legalConsentTexts.sha256('OBJECT_CAPTURE', latest, locale)).toMatch(/^[0-9a-f]{64}$/);
+      expect(legalConsentTexts.approved?.('OBJECT_CAPTURE', latest, locale)).toBe(false);
+      expect(isTextGrantable(legalConsentTexts, 'OBJECT_CAPTURE', latest, locale, true)).toBe(false);
+      expect(isTextGrantable(legalConsentTexts, 'OBJECT_CAPTURE', latest, locale, false)).toBe(true);
+    }
+    expect(isTextGrantable(legalConsentTexts, 'OBJECT_CAPTURE', latest + 1, 'tr', false)).toBe(false);
   });
 });

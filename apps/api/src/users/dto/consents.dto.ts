@@ -25,7 +25,7 @@ export class GrantConsentDto {
 }
 
 export class GrantedConsentResponse {
-  @ApiProperty({ enum: ['DETECTOR', 'OBJECT_PHOTOS', 'OBJECT_PHOTOS_GEN', 'TRAINING'] }) type!: string;
+  @ApiProperty({ enum: ['DETECTOR', 'OBJECT_PHOTOS', 'OBJECT_PHOTOS_GEN', 'TRAINING', 'OBJECT_CAPTURE'] }) type!: string;
   @ApiProperty({ type: 'integer' }) textVersion!: number;
   @ApiProperty({ type: String, format: 'date-time' }) grantedAt!: string;
   @ApiProperty({ type: Boolean, description: 'False when an active grant of this version (or a newer one) already existed; nothing was written.' }) created!: boolean;
@@ -34,4 +34,10 @@ export class GrantedConsentResponse {
 export class WithdrawConsentResponse {
   @ApiProperty({ type: String, enum: ['done', 'pending'], description: '`pending`: something could not be deleted yet; the retention sweep retries and a repeat of this call is safe.' })
   purge!: 'done' | 'pending';
+}
+
+/** OC-08 part 4: the OBJECT_CAPTURE withdrawal. Nothing is pending: the evidence sweep deletes every expired set's photos. */
+export class ObjectCaptureWithdrawResponse {
+  @ApiProperty({ type: Boolean, description: 'False when there was no active consent (a repeat); nothing was recorded.' }) withdrawn!: boolean;
+  @ApiProperty({ type: 'integer', description: 'Live photo sets of the caller that this call expired.' }) expiredSets!: number;
 }

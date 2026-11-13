@@ -74,7 +74,7 @@ below).
   on the root (`pipeline.ts` L136 to L145), then runs the Blender analysis, then creates the repair child (L329 to
   L372). This happens only with `SCAN_REPAIR_VERSION=v2` (the default is `v1`, `config.ts` L48) and Blender on.
 - **Evidence API (OC-05):** `POST /api/v1/vendor/products/:productId/capture-evidence`, multipart: `assetId` (the root
-  scan), `consentVersion`, 1 to 12 files in `frames`, each a baseline JPEG of at most 2 MB and 25 megapixels; the
+  scan) and 1 to 12 files in `frames` (`consentVersion` until 08a, which removed it), each a baseline JPEG of at most 2 MB and 25 megapixels; the
   server applies and strips the EXIF orientation and resizes to 1280 px. A newer upload for the same asset replaces
   the earlier set, so resending is safe. A rejected root that has a repair child stays eligible;
   `EVIDENCE_ASSET_INVALID` is only for a child or a non-scan id, and an approved child gives
@@ -231,8 +231,8 @@ and pending evidence receipt on the phone that was recorded for this user.
 
 **Evidence upload fields:** under OC-08 part 4 the text's sha256 and locale travel with the grant, never with the
 frames. The review's note that adding them to the evidence multipart would reach the interceptor's cap of 4 fields
-therefore does not arise. The phone sends the fields the route requires after 08a (today `assetId`, `consentVersion`
-and `frames`).
+therefore does not arise. Since 08a the route takes `assetId` and `frames` only: it requires the
+user's current grant and records its version itself; a client that still sends `consentVersion` gets 400.
 
 ### 06c. Evidence frames
 

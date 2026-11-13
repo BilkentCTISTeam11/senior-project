@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -13,7 +14,7 @@ import { AuditService } from '../audit/audit.service';
 import { ConsentType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EVIDENCE_MAX_FRAMES, EvidenceStorage } from '../storage/evidence-storage.service';
-import { isAcceptedObjectCaptureVersion, OBJECT_CAPTURE_CONSENT_LATEST_VERSION, OBJECT_CAPTURE_CONSENT_REQUIRED_VERSION } from '../users/consent';
+import { CONSENT_POLICY, consentLockKey, type ConsentPolicy, isConsentRowCurrent } from '../users/consent';
 import { LIVE_EVIDENCE } from './evidence-sql';
 import { DecoderBusyError, FrameRejectedError, type ProcessedFrame, processFrame } from './evidence-frames';
 
@@ -52,7 +53,6 @@ export interface EvidenceUpload {
   productId: string;
   assetId: string;
   userId: string;
-  consentVersion: number;
   frames: Buffer[];
 }
 
@@ -73,33 +73,40 @@ export class CaptureEvidenceService {
     private readonly prisma: PrismaService,
     private readonly storage: EvidenceStorage,
     private readonly audit: AuditService,
+    @Inject(CONSENT_POLICY) private readonly policy: ConsentPolicy,
   ) {}
 
   get enabled(): boolean {
     return this.storage.enabled;
   }
 
-  /** The consent version must be within required … latest. */
-  assertConsentVersion(version: number | undefined): number {
-    if (version === undefined) {
-      throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_REQUIRED', message: 'Consent to keep the scan photos is required.', details: { requiredVersion: OBJECT_CAPTURE_CONSENT_REQUIRED_VERSION, latestVersion: OBJECT_CAPTURE_CONSENT_LATEST_VERSION } });
+  /**
+   * OC-08 part 4: the uploader's current OBJECT_CAPTURE consent, granted on `vendor/consents/object-capture` (the upload never
+   * writes one). Always enforced. Returns the version the set records: the newest active row's.
+   */
+  private async consentVersionOf(db: Pick<Prisma.TransactionClient, 'userConsent'>, userId: string): Promise<number> {
+    const required = this.policy.required.OBJECT_CAPTURE;
+    const details = { requiredVersion: required, latestVersion: this.policy.latest.OBJECT_CAPTURE };
+    const rows = await db.userConsent.findMany({ where: { userId, type: ConsentType.OBJECT_CAPTURE, withdrawnAt: null }, select: { textVersion: true, withdrawnAt: true } });
+    if (rows.length === 0) {
+      throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_REQUIRED', message: 'Consent to keep the scan photos is required.', details });
     }
-    if (!isAcceptedObjectCaptureVersion(version)) {
-      throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', message: 'The consent text shown is not an accepted version.', details: { requiredVersion: OBJECT_CAPTURE_CONSENT_REQUIRED_VERSION, latestVersion: OBJECT_CAPTURE_CONSENT_LATEST_VERSION } });
+    const current = rows.filter((row) => isConsentRowCurrent('OBJECT_CAPTURE', row, required));
+    if (current.length === 0) {
+      throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', message: 'The consent given is for an older text; it has to be given again.', details });
     }
-    return version;
+    return Math.max(...current.map((row) => row.textVersion!));
   }
 
   /**
    * §4 order of writes, so that no object exists without a row:
    *  0. every frame is processed (one at a time) before anything is written; a bad frame refuses the whole request;
-   *  1. one transaction under the product lock, then the asset lock: re-check, expire the asset's earlier set, the product
-   *     limit, the consent, the row (frames empty, under the upload lease);
+   *  1. one transaction under the product lock, then the asset lock, then the uploader's consent lock: re-check, the consent
+   *     (read, never written), expire the asset's earlier set, the product limit, the row (frames empty, under the upload lease);
    *  2. the objects;
    *  3. `frames` filled and the lease released. A failure in 2 or 3 expires the row: the sweep removes what was written.
    */
   async upload(input: EvidenceUpload): Promise<{ id: string; frames: number; expiresAt: string }> {
-    const consentVersion = this.assertConsentVersion(input.consentVersion);
     if (input.frames.length < 1 || input.frames.length > EVIDENCE_MAX_FRAMES) {
       throw new BadRequestException({ code: 'FRAMES_COUNT', message: `Attach 1–${EVIDENCE_MAX_FRAMES} photos in the "frames" field.` });
     }
@@ -129,7 +136,7 @@ export class CaptureEvidenceService {
       }
     }
 
-    const row = await this.prisma.$transaction((tx) => this.insertUnderLocks(tx, input, consentVersion, processed.length));
+    const row = await this.prisma.$transaction((tx) => this.insertUnderLocks(tx, input, processed.length));
 
     const started = Date.now();
     let stored: { expires_at: Date; live: boolean } | undefined;
@@ -153,7 +160,10 @@ export class CaptureEvidenceService {
     return { id: row.id, frames: processed.length, expiresAt: stored.expires_at.toISOString() };
   }
 
-  /** Unlocked: the product is the vendor's and live, the asset an eligible root scan. Refuses before any frame is decoded. */
+  /**
+   * Unlocked: the product is the vendor's and live, the asset an eligible root scan, the uploader's consent current. Refuses before
+   * any frame is decoded.
+   */
   private async preCheck(input: EvidenceUpload): Promise<void> {
     const [product] = await this.prisma.$queryRaw<{ vendor_id: string; deleted_at: Date | null; kind: string }[]>`
       SELECT vendor_id, deleted_at, kind FROM products WHERE id = ${input.productId}`;
@@ -161,9 +171,10 @@ export class CaptureEvidenceService {
     const [asset] = await this.prisma.$queryRaw<AssetRow[]>`
       SELECT id, status, tier, repair_source_asset_id FROM assets_3d WHERE id = ${input.assetId} AND product_id = ${input.productId}`;
     await assertEligibleAsset(this.prisma, asset);
+    await this.consentVersionOf(this.prisma, input.userId);
   }
 
-  private async insertUnderLocks(tx: Prisma.TransactionClient, input: EvidenceUpload, consentVersion: number, frameCount: number) {
+  private async insertUnderLocks(tx: Prisma.TransactionClient, input: EvidenceUpload, frameCount: number) {
     if (!(await lockObjectProduct(tx, input.productId))) throw notFound();
     const [product] = await tx.$queryRaw<{ vendor_id: string; deleted_at: Date | null }[]>`
       SELECT vendor_id, deleted_at FROM products WHERE id = ${input.productId}`;
@@ -180,6 +191,11 @@ export class CaptureEvidenceService {
       SELECT id, status, tier, repair_source_asset_id FROM assets_3d
       WHERE id = ${input.assetId} AND product_id = ${input.productId} FOR UPDATE`;
     const eligible = await assertEligibleAsset(tx, asset);
+    // The consent lock that grant and withdrawal take: a withdrawal either commits before this read (the upload is refused) or
+    // waits for this transaction and then expires the new set. Taken before the first capture_evidence statement, so this
+    // transaction never holds an evidence row while it waits (no deadlock with the withdrawal, which locks those rows).
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${consentLockKey(input.userId)}, 0))`;
+    const consentVersion = await this.consentVersionOf(tx, input.userId);
     // One live set per asset: the earlier one goes.
     await tx.$executeRaw`
       UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
@@ -189,10 +205,6 @@ export class CaptureEvidenceService {
       WHERE product_id = ${input.productId} AND purged_at IS NULL AND expires_at > now()`;
     if ((counted?.live ?? 0) >= EVIDENCE_PRODUCT_LIMIT) {
       throw new ConflictException({ code: 'EVIDENCE_LIMIT', message: `A product keeps at most ${EVIDENCE_PRODUCT_LIMIT} photo sets at a time.`, details: { limit: EVIDENCE_PRODUCT_LIMIT } });
-    }
-    const consents = await tx.userConsent.findMany({ where: { userId: input.userId, type: ConsentType.OBJECT_CAPTURE, withdrawnAt: null }, select: { textVersion: true } });
-    if (!consents.some((c) => (c.textVersion ?? 0) >= consentVersion)) {
-      await tx.userConsent.create({ data: { userId: input.userId, type: ConsentType.OBJECT_CAPTURE, textVersion: consentVersion } });
     }
     const id = randomUUID();
     // createdAt and expiresAt from the database clock, in one statement.
@@ -248,17 +260,14 @@ export class CaptureEvidenceService {
   }
 
   /**
-   * §3 withdrawal of OBJECT_CAPTURE consent: marks the consent withdrawn and expires every unpurged set the user uploaded, in one
-   * transaction. The vendor-facing endpoint belongs to OC-06.
+   * OC-08 part 4: expires every live set the user uploaded, inside the caller's transaction (the OBJECT_CAPTURE withdrawal in
+   * `ConsentsService`, which holds the user's consent lock and writes the consent change). Sets of other users are untouched.
+   * Objects are never deleted here: the sweep does that. Returns the number of sets expired; a repeat expires none.
    */
-  async withdrawConsent(userId: string): Promise<{ expired: number }> {
-    return this.prisma.$transaction(async (tx) => {
-      await tx.userConsent.updateMany({ where: { userId, type: ConsentType.OBJECT_CAPTURE, withdrawnAt: null }, data: { withdrawnAt: new Date() } });
-      const expired = await tx.$executeRaw`
-        UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
-        WHERE uploaded_by_id = ${userId} AND purged_at IS NULL AND expires_at > now()`;
-      return { expired };
-    });
+  async expireLiveSetsOfUser(tx: Pick<Prisma.TransactionClient, '$executeRaw'>, userId: string): Promise<number> {
+    return tx.$executeRaw`
+      UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
+      WHERE uploaded_by_id = ${userId} AND purged_at IS NULL AND expires_at > now()`;
   }
 
   /**

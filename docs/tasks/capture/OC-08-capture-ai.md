@@ -197,8 +197,14 @@ One write path, M9's:
 6. A way for clients to get the text and its hash (decided with OC-06: an endpoint that serves the current text, or
    the package in the client).
 
-No schema migration. No client calls the evidence route yet, so nothing breaks; rows written by OC-05's tests are
-withdrawn by a line of SQL in the release notes.
+No schema migration. No client calls the evidence route yet, so nothing breaks. Rows written by the old upload path
+(a version, no `text_sha256`) would still count as current, so the release that ships 08a runs, after a backup:
+`UPDATE user_consents SET withdrawn_at = now() WHERE type = 'OBJECT_CAPTURE' AND withdrawn_at IS NULL AND
+text_sha256 IS NULL;` (production should have none: evidence writes never opened there).
+
+**Built 2026-11-14:** items 1 to 5 and the `enabled`/`grantable` flags; the texts are drafts with a marked line for
+the provider's retention, processing country and transfer basis, to be filled by the owner and the lawyer. Item 6
+(how a client gets the text) is decided in OC-06b: the client reads `@keyif/legal`.
 
 ### 5. What is sent to the provider
 

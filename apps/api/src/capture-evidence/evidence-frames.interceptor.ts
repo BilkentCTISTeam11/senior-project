@@ -18,7 +18,7 @@ export const EVIDENCE_MAX_FRAME_BYTES = 2 * 1024 * 1024;
 export const EVIDENCE_MULTIPART_LIMITS = {
   files: EVIDENCE_MAX_FRAMES,
   fileSize: EVIDENCE_MAX_FRAME_BYTES,
-  /** assetId and consentVersion, with room for nothing else of note. */
+  /** assetId, with room for nothing else of note (the consent is no longer a form field since OC-08 part 4). */
   fields: 4,
   fieldSize: 256,
   fieldNameSize: 64,

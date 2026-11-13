@@ -42,7 +42,7 @@ describe('OC-05 evidence multipart limits', () => {
   beforeEach(() => { upload.mockClear(); service.enabled = true; });
 
   const post = (frames: number, build: (r: request.Test) => request.Test = r => r) => {
-    let r = request(app.getHttpServer()).post(`/vendor/products/${productId}/capture-evidence`).field('assetId', assetId).field('consentVersion', '1');
+    let r = request(app.getHttpServer()).post(`/vendor/products/${productId}/capture-evidence`).field('assetId', assetId);
     r = build(r);
     for (let i = 0; i < frames; i++) r = r.attach('frames', frame, `f${i}.jpg`);
     return r;
@@ -51,7 +51,14 @@ describe('OC-05 evidence multipart limits', () => {
   it('passes 1 and 12 frames to the service', async () => {
     expect((await post(1).expect(201)).body).toMatchObject({ frames: 1 });
     expect((await post(12).expect(201)).body).toMatchObject({ frames: 12 });
-    expect(upload.mock.calls[1]![0]).toMatchObject({ assetId, consentVersion: 1 });
+    expect(upload.mock.calls[1]![0]).toMatchObject({ assetId, userId: 'u' });
+    expect(upload.mock.calls[1]![0]).not.toHaveProperty('consentVersion');
+  });
+
+  it('OC-08 part 4: the former consentVersion field is an unknown field (400 VALIDATION_FAILED), the handler is never reached', async () => {
+    const res = await post(1, r => r.field('consentVersion', '1')).expect(400);
+    expect(res.body.code).toBe('VALIDATION_FAILED');
+    expect(upload).not.toHaveBeenCalled();
   });
 
   it('0 frames reaches the handler, which answers FRAMES_COUNT through the service', async () => {
@@ -94,7 +101,7 @@ describe('OC-05 evidence multipart limits', () => {
 
   it('a 3 MB frame (over the 2 MB limit): 413 PAYLOAD_TOO_LARGE', async () => {
     expect(EVIDENCE_MAX_FRAME_BYTES).toBe(2 * 1024 * 1024);
-    const res = await request(app.getHttpServer()).post(`/vendor/products/${productId}/capture-evidence`).field('assetId', assetId).field('consentVersion', '1').attach('frames', Buffer.alloc(3 * 1024 * 1024, 7), 'big.jpg').expect(413);
+    const res = await request(app.getHttpServer()).post(`/vendor/products/${productId}/capture-evidence`).field('assetId', assetId).attach('frames', Buffer.alloc(3 * 1024 * 1024, 7), 'big.jpg').expect(413);
     expect(res.body.code).toBe('PAYLOAD_TOO_LARGE');
     expect(upload).not.toHaveBeenCalled();
   });
@@ -102,7 +109,7 @@ describe('OC-05 evidence multipart limits', () => {
   it('a 5 MB frame: 413 PAYLOAD_TOO_LARGE before the handler', async () => {
     const big = Buffer.alloc(5 * 1024 * 1024, 7);
     expect(big.length).toBeGreaterThan(EVIDENCE_MAX_FRAME_BYTES);
-    const res = await request(app.getHttpServer()).post(`/vendor/products/${productId}/capture-evidence`).field('assetId', assetId).field('consentVersion', '1').attach('frames', big, 'big.jpg').expect(413);
+    const res = await request(app.getHttpServer()).post(`/vendor/products/${productId}/capture-evidence`).field('assetId', assetId).attach('frames', big, 'big.jpg').expect(413);
     expect(res.body).toMatchObject({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE' });
     expect(upload).not.toHaveBeenCalled();
   });

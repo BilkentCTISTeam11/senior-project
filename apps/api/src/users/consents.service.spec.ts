@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_CONSENT_POLICY, type ConsentPolicy, type ConsentTexts, type DetectorConsentType, isConsentRowCurrent } from './consent';
+import { DEFAULT_CONSENT_POLICY, type ConsentPolicy, type ConsentTexts, type DetectorConsentType, type GrantableConsentType, isConsentRowCurrent } from './consent';
 import { ConsentsService } from './consents.service';
 import { TrainingPurgeService } from './training-purge';
 
@@ -8,10 +8,21 @@ const SHA = (c: string) => c.repeat(64);
 interface Row { id: string; userId: string; type: string; textVersion: number | null; textSha256: string | null; locale: string | null; client: string | null; grantedAt: Date; withdrawnAt: Date | null }
 
 /** In-memory consent table + recording evidence/purge fakes. */
-function harness(over: { flagged?: boolean; production?: boolean; approved?: boolean; policy?: ConsentPolicy; texts?: Record<string, string>; purge?: 'done' | 'pending' | 'throw'; hook?: 'done' | 'pending' | 'throw' } = {}) {
+interface EvidenceSet { id: string; uploadedBy: string; live: boolean }
+const DEFAULT_TEXTS: Record<string, string> = {
+  'DETECTOR:1:tr': SHA('a'), 'OBJECT_PHOTOS:1:tr': SHA('b'), 'OBJECT_PHOTOS_GEN:1:tr': SHA('c'), 'TRAINING:1:tr': SHA('d'),
+  'OBJECT_CAPTURE:1:tr': SHA('5'), 'OBJECT_CAPTURE:1:en': SHA('6'),
+};
+
+function harness(over: {
+  flagged?: boolean; production?: boolean; approved?: boolean | ((type: string, version: number, locale: string) => boolean); policy?: ConsentPolicy;
+  texts?: Record<string, string>; purge?: 'done' | 'pending' | 'throw'; hook?: 'done' | 'pending' | 'throw'; evidenceEnabled?: boolean;
+} = {}) {
   const rows: Row[] = [];
   let n = 0;
   const events: { event: string; type?: string | null; version?: number | null }[] = [];
+  /** For each evidence row: written through the transaction client ('tx'), another client, or none (the default client). */
+  const clients: string[] = [];
   const stored: { event: string; type: string | null; at: number }[] = [];
   const policy = over.policy ?? DEFAULT_CONSENT_POLICY;
   const where = (w: { userId: string; type?: string | { in: string[] }; withdrawnAt?: null; textVersion?: { gte: number } }) => (r: Row) =>
@@ -19,13 +30,16 @@ function harness(over: { flagged?: boolean; production?: boolean; approved?: boo
     (w.type === undefined || (typeof w.type === 'string' ? r.type === w.type : w.type.in.includes(r.type))) &&
     (w.withdrawnAt === undefined || r.withdrawnAt === null) &&
     (w.textVersion === undefined || (r.textVersion ?? 0) >= w.textVersion.gte);
+  // The interactive transaction gets its own client object, so a test can tell "in the transaction" from "beside it".
+  let inTx = false;
+  const locks: unknown[] = [];
   const db = {
-    $executeRaw: vi.fn(async () => 0),
+    $executeRaw: vi.fn(async (_strings: TemplateStringsArray, ...values: unknown[]) => { locks.push(values[0]); return 0; }),
     consentEvidence: {
       findFirst: vi.fn(async ({ where: w }: { where: { event: { in: string[] }; type?: { in: string[] } } }) =>
         [...stored].reverse().find((e) => w.event.in.includes(e.event) && (!w.type || (e.type !== null && w.type.in.includes(e.type)))) ?? null),
     },
-    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => { inTx = true; try { return await fn(tx); } finally { inTx = false; } }),
     userConsent: {
       count: vi.fn(async ({ where: w }) => rows.filter(where(w)).length),
       findFirst: vi.fn(async ({ where: w }) => rows.filter(where(w)).sort((a, b) => b.grantedAt.getTime() - a.grantedAt.getTime())[0] ?? null),
@@ -34,21 +48,38 @@ function harness(over: { flagged?: boolean; production?: boolean; approved?: boo
       updateMany: vi.fn(async ({ where: w, data }) => { const hit = rows.filter((r) => w.id.in.includes(r.id)); hit.forEach((r) => Object.assign(r, data)); return { count: hit.length }; }),
     },
   };
+  const tx = { $executeRaw: db.$executeRaw, consentEvidence: db.consentEvidence, userConsent: db.userConsent };
   const state = {
     required: (type: DetectorConsentType | 'CAPTURE') => policy.required[type],
     isCurrent: vi.fn(async (userId: string, type: string) => rows.some((r) => r.userId === userId && r.type === type && isConsentRowCurrent(type as never, r, policy.required[type as DetectorConsentType]))),
   };
-  const evidence = { record: vi.fn(async (e: { event: string; type?: string | null; version?: number | null }) => { events.push({ event: e.event, type: e.type, version: e.version }); stored.push({ event: e.event, type: e.type ?? null, at: stored.length }); }), userHashes: () => ['h1'] };
+  const evidence = { record: vi.fn(async (e: { event: string; type?: string | null; version?: number | null }, client?: unknown) => { events.push({ event: e.event, type: e.type, version: e.version }); clients.push(client === tx ? 'tx' : client === undefined ? 'none' : 'other'); stored.push({ event: e.event, type: e.type ?? null, at: stored.length }); }), userHashes: () => ['h1'] };
   const gate = { isFlagged: vi.fn(async () => over.flagged ?? true) };
   const crops = { purgeUserBestEffort: vi.fn(async (_user: string, _opts: object) => (over.purge === 'throw' ? undefined : { purge: over.purge ?? 'done' })) };
   const config = { isProduction: over.production ?? false };
   const hook = { purgeTrainingItems: vi.fn(async () => { if (over.hook === 'throw') throw new Error('hook down'); return over.hook ?? 'done'; }) };
   const training = new TrainingPurgeService(db as never, evidence as never, hook);
-  const texts: ConsentTexts = { approved: () => over.approved ?? true, sha256: (type, version, locale) => (over.texts ?? { [`DETECTOR:1:tr`]: SHA('a'), [`OBJECT_PHOTOS:1:tr`]: SHA('b'), [`OBJECT_PHOTOS_GEN:1:tr`]: SHA('c'), [`TRAINING:1:tr`]: SHA('d') })[`${type}:${version}:${locale}`] };
-  const service = new ConsentsService(db as never, gate as never, state as never, evidence as never, crops as never, training, config as never, policy, texts);
-  const body = (type: string, v = 1, locale: 'tr' | 'en' = 'tr', sha?: string) => ({ textVersion: v, textSha256: sha ?? ({ DETECTOR: SHA('a'), OBJECT_PHOTOS: SHA('b'), OBJECT_PHOTOS_GEN: SHA('c'), TRAINING: SHA('d') } as Record<string, string>)[type]!, locale });
-  const grant = (type: DetectorConsentType, v = 1) => service.grant(USER, type, body(type, v));
-  return { service, rows, events, crops, hook, gate, db, body, grant, state };
+  const approved = over.approved ?? true;
+  const texts: ConsentTexts = {
+    approved: (type, version, locale) => (typeof approved === 'function' ? approved(type, version, locale) : approved),
+    sha256: (type, version, locale) => (over.texts ?? DEFAULT_TEXTS)[`${type}:${version}:${locale}`],
+  };
+  // The evidence sets of OC-05 (two users), expired by the OBJECT_CAPTURE withdrawal through CaptureEvidenceService.
+  const sets: EvidenceSet[] = [];
+  const captureEvidence = {
+    enabled: over.evidenceEnabled ?? true,
+    expireLiveSetsOfUser: vi.fn(async (client: unknown, userId: string) => {
+      expect(client).toBe(tx);
+      expect(inTx).toBe(true);
+      const hit = sets.filter((x) => x.uploadedBy === userId && x.live);
+      hit.forEach((x) => { x.live = false; });
+      return hit.length;
+    }),
+  };
+  const service = new ConsentsService(db as never, gate as never, state as never, evidence as never, crops as never, training, config as never, policy, texts, captureEvidence as never);
+  const body = (type: string, v = 1, locale: 'tr' | 'en' = 'tr', sha?: string) => ({ textVersion: v, textSha256: sha ?? DEFAULT_TEXTS[`${type}:1:${locale}`]!, locale });
+  const grant = (type: GrantableConsentType, v = 1) => service.grant(USER, type, body(type, v));
+  return { service, rows, events, clients, crops, hook, gate, db, body, grant, state, sets, captureEvidence, locks, stored, config };
 }
 
 describe('ConsentsService.grant', () => {
@@ -248,5 +279,154 @@ describe('ConsentsService.withdraw', () => {
     await none.service.withdrawCapture(USER);
     expect(none.crops.purgeUserBestEffort).toHaveBeenCalled();
     expect(none.events).toHaveLength(0);
+  });
+});
+
+describe('OC-08 part 4: ConsentsService.grant for OBJECT_CAPTURE', () => {
+  it('needs neither the ROOM_DETECTOR flag nor a prerequisite; stores the row and one grant evidence row under the consent lock', async () => {
+    const h = harness({ flagged: false });
+    const result = await h.service.grant(USER, 'OBJECT_CAPTURE', { ...h.body('OBJECT_CAPTURE'), client: 'mobile' });
+    expect(result).toMatchObject({ type: 'OBJECT_CAPTURE', textVersion: 1, created: true });
+    expect(h.gate.isFlagged).not.toHaveBeenCalled();
+    expect(h.state.isCurrent).not.toHaveBeenCalled();
+    expect(h.rows).toEqual([expect.objectContaining({ type: 'OBJECT_CAPTURE', textVersion: 1, textSha256: SHA('5'), locale: 'tr', client: 'mobile', withdrawnAt: null })]);
+    expect(h.events).toEqual([{ event: 'grant', type: 'OBJECT_CAPTURE', version: 1 }]);
+    expect(h.clients).toEqual(['tx']);
+    expect(h.locks).toEqual([`consent:${USER}`]);
+  });
+  it('accepts the English text with its own hash, and is idempotent', async () => {
+    const h = harness();
+    await expect(h.service.grant(USER, 'OBJECT_CAPTURE', h.body('OBJECT_CAPTURE', 1, 'en'))).resolves.toMatchObject({ created: true });
+    await expect(h.service.grant(USER, 'OBJECT_CAPTURE', h.body('OBJECT_CAPTURE', 1, 'en'))).resolves.toMatchObject({ created: false });
+    expect(h.rows).toHaveLength(1);
+    expect(h.rows[0]).toMatchObject({ locale: 'en', textSha256: SHA('6') });
+    expect(h.events).toHaveLength(1);
+  });
+  it('never runs the crop purge of the detector types, even with one pending', async () => {
+    const h = harness({ purge: 'pending' });
+    await h.grant('DETECTOR');
+    await h.service.withdraw(USER, 'DETECTOR'); // leaves purge_pending for the detector chain
+    h.crops.purgeUserBestEffort.mockClear();
+    await expect(h.grant('OBJECT_CAPTURE')).resolves.toMatchObject({ created: true });
+    expect(h.crops.purgeUserBestEffort).not.toHaveBeenCalled();
+  });
+  it('only the latest text: an older version is CONSENT_OUTDATED, a newer one or one without a text is VALIDATION_FAILED', async () => {
+    const policy: ConsentPolicy = { required: DEFAULT_CONSENT_POLICY.required, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 2 } };
+    const h = harness({ policy, texts: { ...DEFAULT_TEXTS, 'OBJECT_CAPTURE:2:tr': SHA('7'), 'OBJECT_CAPTURE:3:tr': SHA('8') } });
+    await expect(h.grant('OBJECT_CAPTURE', 1)).rejects.toMatchObject({ status: 400, response: { code: 'CONSENT_OUTDATED', details: { latestVersion: 2 } } });
+    await expect(h.service.grant(USER, 'OBJECT_CAPTURE', { textVersion: 3, textSha256: SHA('8'), locale: 'tr' })).rejects.toMatchObject({ status: 400, response: { code: 'VALIDATION_FAILED' } });
+    await expect(h.service.grant(USER, 'OBJECT_CAPTURE', { textVersion: 2, textSha256: SHA('7'), locale: 'en' })).rejects.toMatchObject({ status: 400, response: { code: 'VALIDATION_FAILED' } });
+    expect(h.rows).toHaveLength(0);
+    await expect(h.service.grant(USER, 'OBJECT_CAPTURE', { textVersion: 2, textSha256: SHA('7'), locale: 'tr' })).resolves.toMatchObject({ created: true, textVersion: 2 });
+  });
+  it('400 VALIDATION_FAILED when the hash is not the stored text\'s (another type\'s hash included); nothing written', async () => {
+    const h = harness();
+    await expect(h.service.grant(USER, 'OBJECT_CAPTURE', h.body('OBJECT_CAPTURE', 1, 'tr', SHA('f')))).rejects.toMatchObject({ status: 400, response: { code: 'VALIDATION_FAILED' } });
+    await expect(h.service.grant(USER, 'OBJECT_CAPTURE', h.body('OBJECT_CAPTURE', 1, 'tr', SHA('6')))).rejects.toMatchObject({ status: 400, response: { code: 'VALIDATION_FAILED' } });
+    await expect(h.service.grant(USER, 'OBJECT_CAPTURE', h.body('OBJECT_CAPTURE', 1, 'tr', SHA('a')))).rejects.toMatchObject({ status: 400, response: { code: 'VALIDATION_FAILED' } });
+    expect(h.rows).toHaveLength(0);
+    expect(h.events).toHaveLength(0);
+  });
+  it('production refuses a draft text (CONSENT_TEXT_NOT_APPROVED); outside production a draft is accepted, as for the detector types', async () => {
+    let h = harness({ production: true, approved: false });
+    await expect(h.grant('OBJECT_CAPTURE')).rejects.toMatchObject({ status: 400, response: { code: 'CONSENT_TEXT_NOT_APPROVED' } });
+    expect(h.rows).toHaveLength(0);
+    expect(h.events).toHaveLength(0);
+    h = harness({ production: false, approved: false });
+    await expect(h.grant('OBJECT_CAPTURE')).resolves.toMatchObject({ created: true });
+    h = harness({ production: true, approved: true });
+    await expect(h.grant('OBJECT_CAPTURE')).resolves.toMatchObject({ created: true });
+  });
+});
+
+describe('OC-08 part 4: ConsentsService.withdrawObjectCapture', () => {
+  function withSets(h: ReturnType<typeof harness>) {
+    h.sets.push({ id: 's1', uploadedBy: USER, live: true }, { id: 's2', uploadedBy: USER, live: true }, { id: 's3', uploadedBy: USER, live: false });
+    h.sets.push({ id: 'o1', uploadedBy: 'other-user', live: true });
+  }
+
+  it('withdraws the row and expires the user\'s live sets in the same transaction, never another user\'s; no purge of any kind', async () => {
+    const h = harness();
+    await h.grant('OBJECT_CAPTURE');
+    await h.grant('DETECTOR');
+    withSets(h);
+    h.events.length = 0;
+    h.clients.length = 0;
+    h.locks.length = 0;
+    expect(await h.service.withdrawObjectCapture(USER)).toEqual({ withdrawn: true, expiredSets: 2 });
+    expect(h.db.$transaction).toHaveBeenCalledTimes(3); // two grants and this withdrawal: one transaction
+    expect(h.captureEvidence.expireLiveSetsOfUser).toHaveBeenCalledWith(expect.anything(), USER); // the harness asserts tx and inTx
+    expect(h.sets.map((x) => `${x.id}:${x.live}`)).toEqual(['s1:false', 's2:false', 's3:false', 'o1:true']);
+    expect(h.rows.find((r) => r.type === 'OBJECT_CAPTURE')!.withdrawnAt).toBeInstanceOf(Date);
+    expect(h.rows.find((r) => r.type === 'DETECTOR')!.withdrawnAt).toBeNull();
+    expect(h.events).toEqual([{ event: 'withdraw', type: 'OBJECT_CAPTURE', version: 1 }]);
+    expect(h.clients).toEqual(['tx']);
+    expect(h.locks).toEqual([`consent:${USER}`]);
+    expect(h.crops.purgeUserBestEffort).not.toHaveBeenCalled();
+    expect(h.hook.purgeTrainingItems).not.toHaveBeenCalled();
+  });
+  it('is idempotent: a repeat withdraws nothing, expires nothing and records nothing', async () => {
+    const h = harness();
+    await h.grant('OBJECT_CAPTURE');
+    withSets(h);
+    await h.service.withdrawObjectCapture(USER);
+    const n = h.events.length;
+    expect(await h.service.withdrawObjectCapture(USER)).toEqual({ withdrawn: false, expiredSets: 0 });
+    expect(h.events).toHaveLength(n);
+    expect(h.sets.find((x) => x.id === 'o1')!.live).toBe(true);
+  });
+  it('a person without an active row still has live sets expired (stored before this route) and gets no evidence row', async () => {
+    const h = harness();
+    withSets(h);
+    expect(await h.service.withdrawObjectCapture(USER)).toEqual({ withdrawn: false, expiredSets: 2 });
+    expect(h.events).toHaveLength(0);
+    expect(h.sets.find((x) => x.id === 'o1')!.live).toBe(true);
+  });
+  it('a failing expiry fails the withdrawal (one transaction: the caller sees the error, nothing is reported as done)', async () => {
+    const h = harness();
+    await h.grant('OBJECT_CAPTURE');
+    h.captureEvidence.expireLiveSetsOfUser.mockRejectedValueOnce(new Error('db down'));
+    await expect(h.service.withdrawObjectCapture(USER)).rejects.toThrow('db down');
+  });
+});
+
+describe('OC-08 part 4: ConsentsService.objectCaptureStatus (GET /users/me)', () => {
+  it('reads required and latest from the policy, and `enabled` from evidence storage', () => {
+    const policy: ConsentPolicy = { required: { ...DEFAULT_CONSENT_POLICY.required, OBJECT_CAPTURE: 2 }, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 3 } };
+    const texts = { ...DEFAULT_TEXTS, 'OBJECT_CAPTURE:3:tr': SHA('9') };
+    expect(harness({ policy, texts }).service.objectCaptureStatus('tr')).toEqual({ required: 2, latest: 3, enabled: true, grantable: true });
+    expect(harness({ evidenceEnabled: false }).service.objectCaptureStatus('tr')).toEqual({ required: 1, latest: 1, enabled: false, grantable: true });
+  });
+  it('outside production a draft text is grantable; in production only an approved one', () => {
+    expect(harness({ production: false, approved: false }).service.objectCaptureStatus('tr').grantable).toBe(true);
+    expect(harness({ production: true, approved: false }).service.objectCaptureStatus('tr').grantable).toBe(false);
+    expect(harness({ production: true, approved: true }).service.objectCaptureStatus('tr').grantable).toBe(true);
+  });
+  it('without a text at the latest version it is not grantable, in production or outside it', () => {
+    const policy: ConsentPolicy = { required: DEFAULT_CONSENT_POLICY.required, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 2 } };
+    for (const production of [false, true]) {
+      expect(harness({ policy, production }).service.objectCaptureStatus('tr').grantable).toBe(false);
+    }
+  });
+  it('agrees with grant: grantable exactly when a grant of the latest text in that locale is not refused for its text', async () => {
+    for (const production of [false, true]) {
+      for (const approved of [false, true]) {
+        const h = harness({ production, approved });
+        const grantable = h.service.objectCaptureStatus('tr').grantable;
+        const outcome = await h.grant('OBJECT_CAPTURE').then(() => true, () => false);
+        expect(outcome, `production=${production} approved=${approved}`).toBe(grantable);
+      }
+    }
+  });
+  it('looks the text up in the person\'s locale, falling back to tr when that locale has none (as the clients do)', () => {
+    const onlyTr = (_type: string, _version: number, locale: string) => locale === 'tr';
+    // An English user sees the English text, which is still a draft in production: not grantable.
+    expect(harness({ production: true, approved: onlyTr }).service.objectCaptureStatus('en').grantable).toBe(false);
+    // A locale without a text falls back to tr, which is approved.
+    expect(harness({ production: true, approved: onlyTr }).service.objectCaptureStatus('de').grantable).toBe(true);
+    // English user without an English text: tr decides.
+    const trOnlyTexts = { ...DEFAULT_TEXTS };
+    delete trOnlyTexts['OBJECT_CAPTURE:1:en'];
+    expect(harness({ production: true, approved: onlyTr, texts: trOnlyTexts }).service.objectCaptureStatus('en').grantable).toBe(true);
   });
 });

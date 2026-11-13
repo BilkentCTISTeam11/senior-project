@@ -3,7 +3,8 @@ export type LegalDocumentType =
   | 'DETECTOR'
   | 'OBJECT_PHOTOS'
   | 'OBJECT_PHOTOS_GEN'
-  | 'TRAINING';
+  | 'TRAINING'
+  | 'OBJECT_CAPTURE';
 
 export interface LegalDocumentEntry {
   type: LegalDocumentType;

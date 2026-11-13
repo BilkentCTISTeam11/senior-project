@@ -10,7 +10,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { EvidenceStorage } from '../storage/evidence-storage.service';
 import { TenantGuard } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
-import { OBJECT_CAPTURE_CONSENT_LATEST_VERSION } from '../users/consent';
+import { type ConsentPolicy, DEFAULT_CONSENT_POLICY } from '../users/consent';
 import { VendorCaptureEvidenceController, VendorCaptureEvidenceWithdrawController } from './capture-evidence.controller';
 import { CaptureEvidenceService, EVIDENCE_PRODUCT_LIMIT } from './capture-evidence.service';
 import { LIVE_EVIDENCE } from './evidence-sql';
@@ -24,13 +24,20 @@ type Ev = {
 type Product = { id: string; kind: string; vendor_id: string; deleted_at: Date | null; name: string };
 type Asset = { id: string; product_id: string; status: string; tier: string; repair_source_asset_id: string | null };
 const DAY = 86_400_000;
+/** The version the shipped policy lets a vendor grant (OC-08 part 4); the fixtures' users hold an active row of it. */
+const OC_VERSION = DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE;
 
 function fakeDb() {
   let clock = Date.parse('2026-11-13T10:00:00Z');
   const products: Product[] = [];
   const assets: Asset[] = [];
   let evidence: Ev[] = [];
-  let consents: { userId: string; type: string; textVersion: number | null; withdrawnAt: Date | null }[] = [];
+  // OC-08 part 4: both fixture users granted OBJECT_CAPTURE through the consent route; tests withdraw or replace these rows.
+  let consents: { userId: string; type: string; textVersion: number | null; withdrawnAt: Date | null }[] = [
+    { userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: OC_VERSION, withdrawnAt: null },
+    { userId: 'user-b', type: 'OBJECT_CAPTURE', textVersion: OC_VERSION, withdrawnAt: null },
+  ];
+  const consentLocks: unknown[] = [];
   const audits: unknown[] = [];
   const events: string[] = [];
   const sqlLog: string[] = [];
@@ -89,6 +96,7 @@ function fakeDb() {
   }
   async function executeRaw(strings: TemplateStringsArray, ...v: unknown[]): Promise<number> {
     const sql = sqlOf(strings); sqlLog.push(sql);
+    if (sql.startsWith('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))')) { events.push('lock:consent'); consentLocks.push(v[0]); return 1; }
     if (sql.includes('WHERE asset_id = ?')) {
       events.push('db:expire-asset');
       const rows = evidence.filter(e => e.asset_id === v[0] && e.purged_at === null && e.expires_at > clock); rows.forEach(expire); return rows.length;
@@ -103,9 +111,14 @@ function fakeDb() {
     throw new Error(`unexpected statement: ${sql}`);
   }
   const userConsent = {
-    findMany: vi.fn(async (q: { where: { userId: string; type: string } }) => consents.filter(c => c.userId === q.where.userId && c.type === q.where.type && c.withdrawnAt === null)),
-    create: vi.fn(async (q: { data: { userId: string; type: string; textVersion: number } }) => { events.push('db:consent'); consents.push({ ...q.data, withdrawnAt: null }); return q.data; }),
-    updateMany: vi.fn(async (q: { where: { userId: string; type: string }; data: { withdrawnAt: Date } }) => { const rows = consents.filter(c => c.userId === q.where.userId && c.type === q.where.type && c.withdrawnAt === null); rows.forEach(c => { c.withdrawnAt = q.data.withdrawnAt; }); return { count: rows.length }; }),
+    findMany: vi.fn(async (q: { where: { userId: string; type: string; withdrawnAt: null } }) => {
+      events.push('consent:read');
+      expect(q.where.withdrawnAt).toBeNull();
+      return structuredClone(consents.filter(c => c.userId === q.where.userId && c.type === q.where.type && c.withdrawnAt === null));
+    }),
+    // The upload must never write a consent row (OC-08 part 4): any write fails the test.
+    create: vi.fn(async () => { throw new Error('the evidence upload wrote a consent row'); }),
+    updateMany: vi.fn(async () => { throw new Error('the evidence service changed a consent row'); }),
   };
   const adminAuditLog = { create: vi.fn(async (q: { data: unknown }) => { audits.push(q.data); return q.data; }) };
   const client = {
@@ -122,8 +135,9 @@ function fakeDb() {
     }),
   };
   return {
-    prisma, products, assets, audits, events, sqlLog, vendors, hooks,
+    prisma, products, assets, audits, events, sqlLog, vendors, hooks, consentLocks,
     get evidence() { return evidence; }, get consents() { return consents; },
+    setConsents(rows: { userId: string; type: string; textVersion: number | null; withdrawnAt: Date | null }[]) { consents = rows; },
     advance(ms: number) { clock += ms; },
     product(over: Partial<Product> = {}) { const p: Product = { id: randomUUID(), kind: 'OBJECT', vendor_id: 'vendor-a', deleted_at: null, name: 'Koltuk', ...over }; products.push(p); return p; },
     asset(productId: string, over: Partial<Asset> = {}) { const a: Asset = { id: randomUUID(), product_id: productId, status: 'ADMIN_REVIEW', tier: 'TIER3_VENDOR_SCAN', repair_source_asset_id: null, ...over }; assets.push(a); return a; },
@@ -151,16 +165,16 @@ beforeAll(async () => {
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
-function setup(options: { enabled?: boolean } = {}) {
+function setup(options: { enabled?: boolean; policy?: ConsentPolicy } = {}) {
   const db = fakeDb();
   const s = fakeStorage(options.enabled ?? true);
   const audit = { record: vi.fn((entry: { actorId: string; action: string; targetType: string; targetId: string; metadata?: unknown }, tx: { adminAuditLog: { create: (q: { data: unknown }) => Promise<unknown> } }) => tx.adminAuditLog.create({ data: entry })) };
-  const service = new CaptureEvidenceService(db.prisma as unknown as PrismaService, s.storage as unknown as EvidenceStorage, audit as unknown as AuditService);
+  const service = new CaptureEvidenceService(db.prisma as unknown as PrismaService, s.storage as unknown as EvidenceStorage, audit as unknown as AuditService, options.policy ?? DEFAULT_CONSENT_POLICY);
   const product = db.product();
   const asset = db.asset(product.id);
   const user = { id: 'user-a', role: 'VENDOR_USER' } as AuthUser;
   const upload = (over: Partial<Parameters<CaptureEvidenceService['upload']>[0]> = {}) =>
-    service.upload({ vendorId: 'vendor-a', productId: product.id, assetId: asset.id, userId: user.id, consentVersion: OBJECT_CAPTURE_CONSENT_LATEST_VERSION, frames: [jpeg, png], ...over });
+    service.upload({ vendorId: 'vendor-a', productId: product.id, assetId: asset.id, userId: user.id, frames: [jpeg, png], ...over });
   return { db, ...s, audit, service, product, asset, user, upload };
 }
 
@@ -187,11 +201,14 @@ describe('OC-05 upload: order of writes', () => {
   it('writes the row first (under the product, then the asset lock), then the objects, then the frame list', async () => {
     const f = setup();
     const result = await f.upload();
-    expect(f.db.events).toEqual(['precheck:product', 'precheck:asset', 'lock:product', 'lock:asset', 'db:expire-asset', 'db:consent', 'db:insert', 'db:fill']);
+    // The consent is read (never written) unlocked before any decode, then again under the consent lock, after the asset lock
+    // and before the first capture_evidence statement.
+    expect(f.db.events).toEqual(['precheck:product', 'precheck:asset', 'consent:read', 'lock:product', 'lock:asset', 'lock:consent', 'consent:read', 'db:expire-asset', 'db:insert', 'db:fill']);
+    expect(f.db.consentLocks).toEqual(['consent:user-a']);
     expect(f.storage.putEvidence.mock.invocationCallOrder[0]).toBeGreaterThan(f.db.prisma.$transaction.mock.invocationCallOrder[0]!);
     expect(f.writes.map(w => [w.evidenceId, w.frame])).toEqual([[result.id, 0], [result.id, 1]]);
     const row = f.db.evidence[0]!;
-    expect(row).toMatchObject({ id: result.id, vendor_id: 'vendor-a', product_id: f.product.id, asset_id: f.asset.id, uploaded_by_id: 'user-a', frame_count: 2, consent_version: OBJECT_CAPTURE_CONSENT_LATEST_VERSION, purge_lease_until: null });
+    expect(row).toMatchObject({ id: result.id, vendor_id: 'vendor-a', product_id: f.product.id, asset_id: f.asset.id, uploaded_by_id: 'user-a', frame_count: 2, consent_version: OC_VERSION, purge_lease_until: null });
     expect(row.frames).toEqual([
       { width: 320, height: 240, bytes: f.writes[0]!.bytes, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) },
       { width: 200, height: 100, bytes: f.writes[1]!.bytes, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) },
@@ -257,35 +274,88 @@ describe('OC-05 upload: order of writes', () => {
   });
 });
 
-describe('OC-05 upload: consent', () => {
+describe('OC-08 part 4 upload: the consent is required, read and never written', () => {
+  const noConsentWritten = (f: ReturnType<typeof setup>) => {
+    expect(f.db.prisma.userConsent.create).not.toHaveBeenCalled();
+    expect(f.db.prisma.userConsent.updateMany).not.toHaveBeenCalled();
+  };
+
   it.each([
-    ['missing', undefined, 'OBJECT_CAPTURE_CONSENT_REQUIRED'],
-    ['too old', 0, 'OBJECT_CAPTURE_CONSENT_OUTDATED'],
-    ['too new', OBJECT_CAPTURE_CONSENT_LATEST_VERSION + 1, 'OBJECT_CAPTURE_CONSENT_OUTDATED'],
-  ])('refuses a consent version that is %s', async (_label, version, code) => {
+    ['no row at all', [] as { userId: string; type: string; textVersion: number | null; withdrawnAt: Date | null }[]],
+    ['only a withdrawn row', [{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: OC_VERSION, withdrawnAt: new Date() }]],
+    ['only another user\'s row', [{ userId: 'user-b', type: 'OBJECT_CAPTURE', textVersion: OC_VERSION, withdrawnAt: null }]],
+    ['only a row of another type', [{ userId: 'user-a', type: 'OBJECT_PHOTOS', textVersion: OC_VERSION, withdrawnAt: null }]],
+  ])('400 OBJECT_CAPTURE_CONSENT_REQUIRED with %s, before decoding a frame; no set, no object, no consent row', async (_label, rows) => {
     const f = setup();
-    expect(await rejection(f.upload({ consentVersion: version as number }))).toMatchObject({ status: 400, response: { code } });
+    f.db.setConsents(rows);
+    const error = await rejection(f.upload({ frames: [Buffer.from('not a jpeg')] }));
+    expect(error).toMatchObject({ status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_REQUIRED', details: { requiredVersion: 1, latestVersion: 1 } } });
+    expect(f.db.prisma.$transaction).not.toHaveBeenCalled();
     expect(f.db.evidence).toEqual([]);
-    expect(f.db.consents).toEqual([]);
+    expect(f.storage.putEvidence).not.toHaveBeenCalled();
+    expect(f.db.consents).toEqual(rows);
+    noConsentWritten(f);
   });
 
-  it('writes the OBJECT_CAPTURE consent once and copies the version to the row', async () => {
+  it('400 OBJECT_CAPTURE_CONSENT_OUTDATED when the only active row is below the required version', async () => {
+    const policy: ConsentPolicy = { required: { ...DEFAULT_CONSENT_POLICY.required, OBJECT_CAPTURE: 2 }, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 2 } };
+    const f = setup({ policy });
+    expect(await rejection(f.upload())).toMatchObject({ status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', details: { requiredVersion: 2, latestVersion: 2 } } });
+    f.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: null, withdrawnAt: null }]);
+    expect(await rejection(f.upload())).toMatchObject({ status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_OUTDATED' } });
+    expect(f.db.evidence).toEqual([]);
+    noConsentWritten(f);
+  });
+
+  it('copies the version of the newest current row to the set and writes no consent row, on every upload', async () => {
+    const policy: ConsentPolicy = { required: { ...DEFAULT_CONSENT_POLICY.required, OBJECT_CAPTURE: 1 }, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 2 } };
+    const f = setup({ policy });
+    const rows = [
+      { userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 1, withdrawnAt: null },
+      { userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 2, withdrawnAt: null },
+    ];
+    f.db.setConsents(structuredClone(rows));
+    await f.upload();
+    await f.upload();
+    expect(f.db.evidence.map(e => e.consent_version)).toEqual([2, 2]);
+    expect(f.db.consents).toEqual(rows);
+    noConsentWritten(f);
+  });
+
+  it('the locked re-check refuses a consent withdrawn between the cheap check and the lock (no set, no object)', async () => {
     const f = setup();
-    await f.upload();
-    await f.upload();
-    expect(f.db.consents).toEqual([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: OBJECT_CAPTURE_CONSENT_LATEST_VERSION, withdrawnAt: null }]);
-    expect(f.db.evidence.map(e => e.consent_version)).toEqual([OBJECT_CAPTURE_CONSENT_LATEST_VERSION, OBJECT_CAPTURE_CONSENT_LATEST_VERSION]);
+    f.db.hooks.onProductLock = () => { f.db.consents[0]!.withdrawnAt = new Date(); };
+    expect(await rejection(f.upload())).toMatchObject({ status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_REQUIRED' } });
+    expect(f.db.evidence).toEqual([]);
+    expect(f.storage.putEvidence).not.toHaveBeenCalled();
+    expect(f.db.events.indexOf('lock:consent')).toBeGreaterThan(f.db.events.indexOf('lock:asset'));
   });
+});
 
-  it('withdrawing the consent expires every unpurged set of that user', async () => {
+describe('OC-08 part 4: expiring the live sets of a user (the OBJECT_CAPTURE withdrawal)', () => {
+  it('expires every live set the user uploaded, inside the caller\'s transaction client, and no set of another user; a repeat expires none', async () => {
     const f = setup();
     const a = await f.upload();
     const other = f.db.asset(f.product.id);
     const b = await f.upload({ assetId: other.id });
-    expect(await f.service.withdrawConsent('user-a')).toEqual({ expired: 2 });
-    expect(f.db.consents[0]!.withdrawnAt).toBeInstanceOf(Date);
+    const productB = f.db.product({ vendor_id: 'vendor-b' });
+    const assetB = f.db.asset(productB.id);
+    const foreign = await f.service.upload({ vendorId: 'vendor-b', productId: productB.id, assetId: assetB.id, userId: 'user-b', frames: [jpeg] });
+    const viaTx: string[] = [];
+    const before = f.db.prisma.$executeRaw.mock.calls.length;
+    const tx = { $executeRaw: (strings: TemplateStringsArray, ...v: unknown[]) => { viaTx.push(strings.join('?')); return f.db.prisma.$executeRaw(strings, ...v); } };
+    expect(await f.service.expireLiveSetsOfUser(tx as never, 'user-a')).toBe(2);
+    expect(viaTx).toHaveLength(1);
+    expect(viaTx[0]).toMatch(/WHERE uploaded_by_id = \? AND purged_at IS NULL AND expires_at > now\(\)/);
+    expect(f.db.prisma.$executeRaw.mock.calls.length - before).toBe(1); // the one statement, sent through the caller's client
     await expect(f.service.readFrames(a.id)).rejects.toMatchObject({ status: 404 });
     await expect(f.service.readFrames(b.id)).rejects.toMatchObject({ status: 404 });
+    expect(await f.service.readFrames(foreign.id)).toHaveLength(1);
+    expect(f.db.evidence.find(e => e.id === foreign.id)!.expires_at).toBeGreaterThan(Date.parse('2026-11-13T10:00:00Z'));
+    expect(await f.service.expireLiveSetsOfUser(tx as never, 'user-a')).toBe(0);
+    // Expiry only: the sweep deletes objects, this never does.
+    expect(f.storage.deleteEvidence).not.toHaveBeenCalled();
+    expect(f.db.consents.every(c => c.withdrawnAt === null)).toBe(true);
   });
 });
 
@@ -493,7 +563,7 @@ describe('OC-05 controller guards', () => {
   it("answers 404 for another vendor's product and writes nothing", async () => {
     const f = setup();
     const foreign = f.db.product({ vendor_id: 'vendor-b' });
-    const error = await rejection(controller(f).upload('vendor-a', foreign.id, { assetId: f.asset.id, consentVersion: 1 }, files(1), f.user, req));
+    const error = await rejection(controller(f).upload('vendor-a', foreign.id, { assetId: f.asset.id }, files(1), f.user, req));
     expect(error).toMatchObject({ status: 404 });
     expect(f.db.prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -501,15 +571,15 @@ describe('OC-05 controller guards', () => {
   it('answers 400 for a SURFACE product and 404 for a deleted one', async () => {
     const f = setup();
     const surface = f.db.product({ kind: 'SURFACE' });
-    expect(await rejection(controller(f).upload('vendor-a', surface.id, { assetId: f.asset.id, consentVersion: 1 }, files(1), f.user, req))).toMatchObject({ status: 400, response: { code: 'SURFACE_SPEC_INVALID' } });
+    expect(await rejection(controller(f).upload('vendor-a', surface.id, { assetId: f.asset.id }, files(1), f.user, req))).toMatchObject({ status: 400, response: { code: 'SURFACE_SPEC_INVALID' } });
     const gone = f.db.product({ deleted_at: new Date() });
-    expect(await rejection(controller(f).upload('vendor-a', gone.id, { assetId: f.asset.id, consentVersion: 1 }, files(1), f.user, req))).toMatchObject({ status: 404 });
+    expect(await rejection(controller(f).upload('vendor-a', gone.id, { assetId: f.asset.id }, files(1), f.user, req))).toMatchObject({ status: 404 });
     expect(f.db.prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('uploads for an owned OBJECT product', async () => {
     const f = setup();
-    const result = await controller(f).upload('vendor-a', f.product.id, { assetId: f.asset.id, consentVersion: 1 }, files(3), f.user, req);
+    const result = await controller(f).upload('vendor-a', f.product.id, { assetId: f.asset.id }, files(3), f.user, req);
     expect(result).toMatchObject({ frames: 3 });
   });
 

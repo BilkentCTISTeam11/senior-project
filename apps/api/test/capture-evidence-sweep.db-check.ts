@@ -21,6 +21,7 @@ import type { AppConfigService } from '../src/config/app-config.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import type { EvidenceStorage } from '../src/storage/evidence-storage.service';
 import type { StorageService } from '../src/storage/storage.service';
+import { DEFAULT_CONSENT_POLICY } from '../src/users/consent';
 
 const SHARED = ['keyif', 'keyif_mobile', 'keyif_mobile_e2e', 'keyif_editor', 'keyif_catalog', 'keyif_catalog_e2e', 'postgres'];
 const run = randomUUID().slice(0, 8);
@@ -75,7 +76,7 @@ async function scan(productId: string, status = 'ADMIN_REVIEW', repairSource: st
   return id;
 }
 const upload = (s: CaptureEvidenceService, productId: string, assetId: string, frames = 2) =>
-  s.upload({ vendorId: ids.vendor, productId, assetId, userId: ids.user, consentVersion: 1, frames: Array.from({ length: frames }, () => jpeg) });
+  s.upload({ vendorId: ids.vendor, productId, assetId, userId: ids.user, frames: Array.from({ length: frames }, () => jpeg) });
 const row = async (id: string) => (await observer.query('SELECT *, expires_at <= now() AS expired FROM capture_evidence WHERE id = $1', [id])).rows[0];
 const liveOn = async (assetId: string) => (await observer.query('SELECT count(*)::int AS n FROM capture_evidence WHERE asset_id = $1 AND purged_at IS NULL AND expires_at > now()', [assetId])).rows[0].n as number;
 
@@ -100,14 +101,16 @@ beforeAll(async () => {
   await observer.query(`INSERT INTO vendor_profiles(id, user_id, company_name, slug, tax_id, plan_id, status, updated_at) VALUES ($1, $2, 'OC-05', $3, '1', $4, 'APPROVED', now())`,
     [ids.vendor, ids.user, `oc05-${run}`, ids.plan]);
   await observer.query(`INSERT INTO vendor_members(id, vendor_id, user_id, role) VALUES ($1, $2, $3, 'OWNER')`, [randomUUID(), ids.vendor, ids.user]);
+  // OC-08 part 4: the upload needs the uploader's current OBJECT_CAPTURE grant (written by the consent route, not by the upload).
+  await observer.query(`INSERT INTO user_consents(id, user_id, type, text_version) VALUES ($1, $2, 'OBJECT_CAPTURE', 1)`, [randomUUID(), ids.user]);
 
   const config = { get: () => url.href, isProduction: false, isTest: true } as unknown as AppConfigService;
   for (let i = 0; i < 3; i++) { const p = new PrismaService(config); await p.$connect(); pools.push(p); }
-  service = new CaptureEvidenceService(pools[0]!, fakeStorage('a'), new AuditService(pools[0]!));
-  otherService = new CaptureEvidenceService(pools[1]!, fakeStorage('b'), new AuditService(pools[1]!));
+  service = new CaptureEvidenceService(pools[0]!, fakeStorage('a'), new AuditService(pools[0]!), DEFAULT_CONSENT_POLICY);
+  otherService = new CaptureEvidenceService(pools[1]!, fakeStorage('b'), new AuditService(pools[1]!), DEFAULT_CONSENT_POLICY);
   sweep = new CaptureEvidenceSweep(pools[0]!, fakeStorage('sweep-a'), config);
   otherSweep = new CaptureEvidenceSweep(pools[1]!, fakeStorage('sweep-b'), config);
-  approvals = new AdminAssetsController(pools[2]!, new AuditService(pools[2]!), { presignReviewGet: async () => 'unused' } as unknown as StorageService, new CaptureEvidenceService(pools[2]!, fakeStorage('c'), new AuditService(pools[2]!)));
+  approvals = new AdminAssetsController(pools[2]!, new AuditService(pools[2]!), { presignReviewGet: async () => 'unused' } as unknown as StorageService, new CaptureEvidenceService(pools[2]!, fakeStorage('c'), new AuditService(pools[2]!), DEFAULT_CONSENT_POLICY));
   jpeg = await sharp({ create: { width: 640, height: 480, channels: 3, background: '#998877' } }).jpeg().toBuffer();
 });
 
@@ -141,7 +144,9 @@ describe('OC-05 against PostgreSQL', () => {
     expect(r.purge_lease_until).toBeNull();
     expect(r.expires_at.getTime() - r.created_at.getTime()).toBe(30 * 86_400_000);
     expect([0, 1, 2].every(f => bucket.objects.has(`${result.id}/${f}`))).toBe(true);
-    expect((await observer.query(`SELECT text_version FROM user_consents WHERE user_id = $1 AND type = 'OBJECT_CAPTURE'`, [ids.user])).rows).toEqual([{ text_version: 1 }]);
+    // The set records the grant's version; the upload wrote no consent row (still exactly the one granted in beforeAll).
+    expect(r.consent_version).toBe(1);
+    expect((await observer.query(`SELECT text_version, withdrawn_at FROM user_consents WHERE user_id = $1 AND type = 'OBJECT_CAPTURE'`, [ids.user])).rows).toEqual([{ text_version: 1, withdrawn_at: null }]);
   });
 
   it('the sweep deletes the objects first, then marks the row purged with frames emptied', async () => {

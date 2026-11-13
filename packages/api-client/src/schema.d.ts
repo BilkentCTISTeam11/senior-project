@@ -4042,6 +4042,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/consents/object-capture/grant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Grant OBJECT_CAPTURE consent (scan photos kept beside a scan and sent to the AI check) for the latest text. Idempotent. Approved vendors only; production refuses a draft text (CONSENT_TEXT_NOT_APPROVED) */
+        post: operations["VendorConsentsController_grant_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/consents/object-capture/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw OBJECT_CAPTURE consent. Every live photo set the caller uploaded expires at once (the evidence sweep deletes the photos). Repeating it is fine. Allowed for every vendor status */
+        post: operations["VendorConsentsController_withdraw_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/documents": {
         parameters: {
             query?: never;
@@ -4722,7 +4756,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Keep 1–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels) beside a scan. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, EVIDENCE_ASSET_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 EVIDENCE_ASSET_APPROVED, EVIDENCE_LIMIT (20 sets per product); 503 EVIDENCE_STORAGE_UNAVAILABLE */
+        /** Keep 1–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels) beside a scan. Needs the caller's current OBJECT_CAPTURE consent (POST vendor/consents/object-capture/grant); the set records its version. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, EVIDENCE_ASSET_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 EVIDENCE_ASSET_APPROVED, EVIDENCE_LIMIT (20 sets per product); 503 EVIDENCE_STORAGE_UNAVAILABLE */
         post: operations["VendorCaptureEvidenceController_upload_v1"];
         delete?: never;
         options?: never;
@@ -6703,7 +6737,7 @@ export interface components {
             grantedAt: string;
             textVersion: number;
             /** @enum {string} */
-            type: "DETECTOR" | "OBJECT_PHOTOS" | "OBJECT_PHOTOS_GEN" | "TRAINING";
+            type: "DETECTOR" | "OBJECT_PHOTOS" | "OBJECT_PHOTOS_GEN" | "TRAINING" | "OBJECT_CAPTURE";
         };
         HealthResponse: {
             /**
@@ -7476,10 +7510,20 @@ export interface components {
             prefs: Record<string, never>;
         };
         ObjectCaptureConsentResponse: {
-            /** @description Current OBJECT_CAPTURE text version */
+            /** @description False while evidence storage is off; the client then hides the consent step and sends no frames */
+            enabled: boolean;
+            /** @description False while a grant of the latest text would be refused (no text; in production a draft or a text not yet in effect) */
+            grantable: boolean;
+            /** @description Current OBJECT_CAPTURE text version (the only one that can be granted) */
             latest: number;
-            /** @description Oldest OBJECT_CAPTURE text version an upload may carry */
+            /** @description Oldest OBJECT_CAPTURE text version an active grant needs for an evidence upload */
             required: number;
+        };
+        ObjectCaptureWithdrawResponse: {
+            /** @description Live photo sets of the caller that this call expired. */
+            expiredSets: number;
+            /** @description False when there was no active consent (a repeat); nothing was recorded. */
+            withdrawn: boolean;
         };
         ObjectCropDeleteResponse: {
             deleted: number;
@@ -16292,6 +16336,82 @@ export interface operations {
             };
         };
     };
+    VendorConsentsController_grant_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantConsentDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantedConsentResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED (unknown version or locale, hash mismatch), CONSENT_OUTDATED, CONSENT_TEXT_NOT_APPROVED. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description VENDOR_NOT_APPROVED, VENDOR_MEMBERSHIP_ENDED, ROLE_FORBIDDEN. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    VendorConsentsController_withdraw_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectCaptureWithdrawResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     VendorDocumentsController_list_v1: {
         parameters: {
             query?: never;
@@ -17324,7 +17444,6 @@ export interface operations {
                 "multipart/form-data": {
                     /** Format: uuid */
                     assetId: string;
-                    consentVersion: number;
                     frames: string[];
                 };
             };

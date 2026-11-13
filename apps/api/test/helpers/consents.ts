@@ -17,3 +17,18 @@ export async function grantConsents(t: TestApp, token: string, types: DetectorCo
     await t.http().post(`/api/v1/users/me/consents/${type}`).set(bearer(token)).send(consentBody(type)).expect(200);
   }
 }
+
+export const OBJECT_CAPTURE_GRANT = '/api/v1/vendor/consents/object-capture/grant';
+export const OBJECT_CAPTURE_WITHDRAW = '/api/v1/vendor/consents/object-capture/withdraw';
+
+/** OC-08 part 4: the grant body for the shipped (draft) OBJECT_CAPTURE text, as the phone sends it. */
+export function objectCaptureBody(version = 1, locale: 'tr' | 'en' = 'tr') {
+  const doc = getLegalDocument('OBJECT_CAPTURE', version, locale);
+  if (!doc) throw new Error(`no OBJECT_CAPTURE v${version} ${locale} text in packages/legal`);
+  return { textVersion: version, textSha256: doc.sha256, locale, client: 'mobile' as const };
+}
+
+/** OC-08 part 4: the vendor user grants OBJECT_CAPTURE through the real route (the evidence upload needs it and never writes it). */
+export async function grantObjectCapture(t: TestApp, token: string): Promise<void> {
+  await t.http().post(OBJECT_CAPTURE_GRANT).set(bearer(token)).send(objectCaptureBody()).expect(200);
+}

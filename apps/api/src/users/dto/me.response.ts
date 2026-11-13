@@ -30,8 +30,10 @@ export class ConsentRequirementsResponse implements ConsentRequirements {
 }
 
 export class ObjectCaptureConsentResponse implements ObjectCaptureConsent {
-  @ApiProperty({ type: 'integer', description: 'Oldest OBJECT_CAPTURE text version an upload may carry' }) required!: number;
-  @ApiProperty({ type: 'integer', description: 'Current OBJECT_CAPTURE text version' }) latest!: number;
+  @ApiProperty({ type: 'integer', description: 'Oldest OBJECT_CAPTURE text version an active grant needs for an evidence upload' }) required!: number;
+  @ApiProperty({ type: 'integer', description: 'Current OBJECT_CAPTURE text version (the only one that can be granted)' }) latest!: number;
+  @ApiProperty({ type: Boolean, description: 'False while evidence storage is off; the client then hides the consent step and sends no frames' }) enabled!: boolean;
+  @ApiProperty({ type: Boolean, description: 'False while a grant of the latest text would be refused (no text; in production a draft or a text not yet in effect)' }) grantable!: boolean;
 }
 
 export class MeResponseDto implements MeResponse {
