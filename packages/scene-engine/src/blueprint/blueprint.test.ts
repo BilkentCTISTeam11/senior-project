@@ -409,7 +409,7 @@ describe('OC-01 blueprint draft', () => {
       SIZE,
     );
     const made = result.blueprint!;
-    expect(made.materials[0]).toEqual({ id: 'body_panel', preset: 'melamine', color: '#808080', sample: { photo: 2, x: 1, y: 0 } });
+    expect(made.materials[0]).toEqual({ id: 'body_panel', preset: 'melamine', color: '#808080', sample: { photo: 2, x: 1, y: 0 }, swatch: null });
     expect(made.boxes[0]).toMatchObject({ id: 'box_0', min: [-0.75, 0, -0.3], material: 'body_panel', bevel: BLUEPRINT_LIMITS.maxBevel, repeat: { count: 1, step: [0, 0, 0] }, photo: false });
     expect(made.fronts[0]).toMatchObject({ columns: [1], rows: [1], cells: [] });
     expect(made.frontPhoto).toBeNull();
@@ -506,5 +506,46 @@ describe('OC-01 review fixes', () => {
     expect(made.boxes[0]).toMatchObject({ min: [-0.75, 0, -0.3], max: [0.75, 2.1, expect.closeTo(-0.297, 9)], material: 'unknown' });
     const build = buildBlueprint(made, SIZE);
     expect(build.issues.map((i) => [i.code, i.part])).toEqual([['UNKNOWN_MATERIAL', 'panel']]);
+  });
+});
+
+describe('OC-01 surface', () => {
+  const withSwatch = (swatch: unknown, preset = 'wood_matte') => ({
+    ...BLUEPRINT_EXAMPLE_DRAFT,
+    materials: [{ id: 'body', preset, color: '#8a6a4a', sample: null, swatch }, ...BLUEPRINT_EXAMPLE_DRAFT.materials.slice(1)],
+  });
+
+  it('reads a swatch region and its real width, and drops one that is empty', () => {
+    const good = blueprintFromDraft(withSwatch({ photo: 3, left: 0.2, top: 0.1, right: 0.7, bottom: 1.4, widthMm: 350, quarterTurn: true }), SIZE);
+    expect(good.notes).toEqual([]);
+    expect(good.blueprint!.materials[0]!.swatch).toEqual({ photo: 3, rect: [0.2, 0.1, 0.7, 1], width: 0.35, quarterTurn: true });
+    const empty = blueprintFromDraft(withSwatch({ photo: 0, left: 0.5, top: 0.1, right: 0.5, bottom: 0.9, widthMm: 300, quarterTurn: false }), SIZE);
+    expect(empty.blueprint!.materials[0]!.swatch).toBeNull();
+    expect(empty.notes).toEqual(['material body: the swatch region is empty or has no width, it is not used']);
+    // A draft written before swatches existed has no such key: it reads as no swatch.
+    const old = { ...BLUEPRINT_EXAMPLE_DRAFT, materials: BLUEPRINT_EXAMPLE_DRAFT.materials.map(({ swatch: _unused, ...rest }) => rest) };
+    expect(blueprintFromDraft(old, SIZE).blueprint!.materials.every((m) => m.swatch === null)).toBe(true);
+  });
+
+  it('reports a swatch on a reflective material', () => {
+    const glossy = blueprintFromDraft(withSwatch({ photo: 0, left: 0.2, top: 0.2, right: 0.6, bottom: 0.6, widthMm: 300, quarterTurn: false }, 'lacquer_gloss'), SIZE);
+    expect(buildBlueprint(glossy.blueprint!, SIZE).issues).toEqual([
+      { code: 'SWATCH_ON_REFLECTIVE', detail: 'material "body" is reflective and never takes a pattern from a photo' },
+    ]);
+  });
+
+  it('gives every upright face of a box the height as V, in metres, so a pattern stands the same way all round', () => {
+    for (const bevel of [0, 0.02]) {
+      const mesh = roundedBoxMesh([-0.4, 0.1, -0.3], [0.4, 1.9, 0.3], bevel);
+      for (let i = 0; i < mesh.positions.length / 3; i++) {
+        const n = normalOf(mesh, i);
+        if (Math.abs(n[1]!) > 0.5) continue;
+        // Flat upright faces: V is the height above the box's bottom.
+        if (Math.max(Math.abs(n[0]!), Math.abs(n[2]!)) > 0.999) expect(mesh.uvs[i * 2 + 1]).toBeCloseTo(vertex(mesh, i)[1]! - 0.1, 5);
+      }
+    }
+    const top = splitFrontFaces(roundedBoxMesh([0, 0, 0], [2, 1, 0.5]));
+    // The front face of a 2 m wide box spans 2 m in U.
+    expect(Math.max(...Array.from({ length: top.front.uvs.length / 2 }, (_, i) => top.front.uvs[i * 2]!))).toBeCloseTo(2, 6);
   });
 });

@@ -15,15 +15,19 @@ export function linearFromHex(hex: string): [number, number, number] {
   return [channel(1), channel(3), channel(5)];
 }
 
-/**
- * Writes the GLB of `build`. `frontTexture` is the rectified front photo (JPEG); without it, photo groups use their
- * plain material, so the model is still complete.
- */
-export async function blueprintGlb(blueprint: Blueprint, build: BlueprintBuild, frontTexture?: Buffer): Promise<Buffer> {
+export interface BlueprintTextures {
+  /** The rectified front photo (JPEG). Without it, photo groups use their plain material. */
+  front?: Buffer;
+  /** Per material id, a tile (JPEG) and the metres one repeat of it covers. */
+  swatches?: ReadonlyMap<string, { jpeg: Buffer; repeat: number }>;
+}
+
+/** Writes the GLB of `build`. Textures are optional: without any, the model is complete in plain colours. */
+export async function blueprintGlb(blueprint: Blueprint, build: BlueprintBuild, textures: BlueprintTextures = {}): Promise<Buffer> {
   const doc = new Document();
   const buffer = doc.createBuffer();
-  const texture = frontTexture
-    ? doc.createTexture('front-photo').setImage(new Uint8Array(frontTexture)).setMimeType('image/jpeg')
+  const texture = textures.front
+    ? doc.createTexture('front-photo').setImage(new Uint8Array(textures.front)).setMimeType('image/jpeg')
     : null;
   const materials = new Map<string, Material>();
   const materialOf = (id: string, photo: boolean): Material => {
@@ -42,11 +46,21 @@ export async function blueprintGlb(blueprint: Blueprint, build: BlueprintBuild, 
       .setRoughnessFactor(look.roughness)
       .setBaseColorFactor([r, g, b, look.alpha])
       .setAlphaMode(look.alpha < 1 ? 'BLEND' : 'OPAQUE');
+    const swatch = textures.swatches?.get(id);
     if (photo && texture) material.setBaseColorTexture(texture).setBaseColorFactor([1, 1, 1, 1]);
+    else if (swatch) {
+      // The tile already carries the material's colour, so the factor only keeps the alpha.
+      material
+        .setBaseColorTexture(doc.createTexture(`swatch-${index}`).setImage(new Uint8Array(swatch.jpeg)).setMimeType('image/jpeg'))
+        .setBaseColorFactor([1, 1, 1, look.alpha]);
+    }
     materials.set(key, material);
     return material;
   };
+  /** Mesh UVs are metres; a tile that repeats every `repeat` metres needs them in tiles. */
+  const tiled = (uvs: Float32Array, repeat: number) => uvs.map((value) => value / repeat);
 
+  const swatchOf = (group: BlueprintBuild['groups'][number]) => (group.photo && texture ? undefined : textures.swatches?.get(group.material));
   const mesh = doc.createMesh('model');
   for (const group of build.groups) {
     const accessor = (type: 'VEC2' | 'VEC3', array: Float32Array) => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);
@@ -55,7 +69,7 @@ export async function blueprintGlb(blueprint: Blueprint, build: BlueprintBuild, 
         .createPrimitive()
         .setAttribute('POSITION', accessor('VEC3', group.mesh.positions))
         .setAttribute('NORMAL', accessor('VEC3', group.mesh.normals))
-        .setAttribute('TEXCOORD_0', accessor('VEC2', group.mesh.uvs))
+        .setAttribute('TEXCOORD_0', accessor('VEC2', swatchOf(group) ? tiled(group.mesh.uvs, swatchOf(group)!.repeat) : group.mesh.uvs))
         .setIndices(doc.createAccessor().setType('SCALAR').setArray(group.mesh.indices).setBuffer(buffer))
         .setMaterial(materialOf(group.material, group.photo)),
     );

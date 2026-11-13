@@ -76,6 +76,20 @@ export const BLUEPRINT_DRAFT_SCHEMA: Json = object({
           'A point inside a well-lit, flat area of this material. Null if no such area is visible.',
         ),
       ),
+      swatch: nullable(
+        object(
+          {
+            photo: integer('Index of the photo.'),
+            left: number('0..1 from the left edge of the photo.'),
+            top: number('0..1 from the top edge.'),
+            right: number('0..1 from the left edge.'),
+            bottom: number('0..1 from the top edge.'),
+            widthMm: integer('How wide that region is on the real product, in mm.'),
+            quarterTurn: boolean('True if the pattern must be turned a quarter on the product (grain that runs sideways).'),
+          },
+          'A region of one photo that shows only this material, flat, sharp and evenly lit, for its pattern: wood grain, weave, leather. Null for plain surfaces, for mirror, glass, chrome and gloss, and when no such region is visible.',
+        ),
+      ),
     }),
     'Every distinct surface of the product, at most 16.',
   ),
@@ -250,11 +264,19 @@ export function blueprintFromDraft(draft: unknown, size: BlueprintSize): DraftRe
     const valid = /^#[0-9a-f]{6}$/.test(colour);
     if (!valid) notes.push(`material ${id}: colour "${colour}" is not #rrggbb, grey is used`);
     const s = isObject(m.sample) ? m.sample : null;
+    const w = isObject(m.swatch) ? m.swatch : null;
+    const rect = w ? [w.left, w.top, w.right, w.bottom].map((value) => clamp(num(value, NaN), 0, 1)) : [];
+    const usable = w !== null && rect.every(Number.isFinite) && rect[2]! - rect[0]! > 0.02 && rect[3]! - rect[1]! > 0.02 && num(w.widthMm) > 0;
+    if (w && !usable) notes.push(`material ${id}: the swatch region is empty or has no width, it is not used`);
     return {
       id,
       preset: m.preset,
       color: valid ? colour : '#808080',
       sample: s ? { photo: Math.max(0, Math.round(num(s.photo))), x: clamp(num(s.x), 0, 1), y: clamp(num(s.y), 0, 1) } : null,
+      swatch:
+        w && usable
+          ? { photo: Math.max(0, Math.round(num(w.photo))), rect, width: clamp(metres(w.widthMm), 0.01, 5), quarterTurn: w.quarterTurn === true }
+          : null,
     };
   });
 

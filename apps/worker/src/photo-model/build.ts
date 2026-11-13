@@ -16,6 +16,7 @@ import { inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from '../glb
 import { blueprintGlb } from './glb.js';
 import { rectifyQuad, sampleColour, type Quad } from './rectify.js';
 import { renderViews, VIEW_NAMES, type ViewName } from './render.js';
+import { swatchTile } from './swatch.js';
 import { contactSheet } from './sheet.js';
 
 /** A sampled patch with more spread than this (0-255) is an edge, a highlight or a pattern, not a flat colour. */
@@ -39,6 +40,8 @@ export interface PhotoModelBuild {
   issues: BlueprintIssue[];
   colours: ColourChoice[];
   frontPhoto: 'none' | 'off' | 'used' | 'rejected';
+  /** Materials that asked for a pattern from a photo, and what became of each. */
+  swatches: { material: string; outcome: 'used' | 'off' | 'reflective' | 'no-photo' | 'too-small'; repeat: number | null; photoColour: string | null }[];
   triangles: number;
   bytes: number;
   bounds: { min: number[]; max: number[] } | null;
@@ -64,6 +67,8 @@ export interface PhotoModelOptions {
   colour: 'stated' | 'sampled';
   /** Whether a front photo in the draft is rectified and put on the fronts. */
   frontPhoto: boolean;
+  /** Whether a material's swatch region is made into a tiling texture. */
+  swatch: boolean;
   render: { tmpRoot: string; sizePx: number; samples: number; signal?: AbortSignal } | null;
 }
 
@@ -81,6 +86,7 @@ export async function buildPhotoModel(
     issues: [],
     colours: [],
     frontPhoto: 'none',
+    swatches: [],
     triangles: 0,
     bytes: 0,
     bounds: null,
@@ -113,26 +119,56 @@ export async function buildPhotoModel(
     report.colours.push(choice);
   }
 
-  const build = buildBlueprint(blueprint, size);
-  report.issues = build.issues;
-  report.triangles = build.triangles;
-  if (build.groups.length === 0) return { ...empty, blueprint, report };
-  report.bounds = build.bounds;
-
+  // The front photo is straightened before anything is built: if it cannot be, the blueprint is built without
+  // one, so no face is left waiting for an image that does not exist.
   let texture: Buffer | undefined;
-  if (blueprint.frontPhoto && build.groups.some((group) => group.photo)) {
+  if (blueprint.frontPhoto) {
     const photo = photos[blueprint.frontPhoto.photo];
     const aspect = size.width / size.height;
     const width = aspect >= 1 ? FRONT_TEXTURE_PX : Math.max(16, Math.round(FRONT_TEXTURE_PX * aspect));
     const height = aspect >= 1 ? Math.max(16, Math.round(FRONT_TEXTURE_PX / aspect)) : FRONT_TEXTURE_PX;
     const corners: Quad = blueprint.frontPhoto.corners;
     const rectified = photo ? await rectifyQuad(photo, corners, width, height) : null;
-    report.frontPhoto = rectified ? 'used' : 'rejected';
     if (rectified) texture = rectified;
+    else {
+      blueprint.frontPhoto = null;
+      report.frontPhoto = 'rejected';
+    }
+  }
+
+  const build = buildBlueprint(blueprint, size);
+  report.issues = build.issues;
+  report.triangles = build.triangles;
+  if (build.groups.length === 0) return { ...empty, blueprint, report };
+  report.bounds = build.bounds;
+  if (texture) {
+    if (build.groups.some((group) => group.photo)) report.frontPhoto = 'used';
+    else texture = undefined;
+  }
+
+  const swatches = new Map<string, { jpeg: Buffer; repeat: number }>();
+  for (const material of blueprint.materials) {
+    if (!material.swatch) continue;
+    const entry: PhotoModelBuild['swatches'][number] = { material: material.id, outcome: 'off', repeat: null, photoColour: null };
+    report.swatches.push(entry);
+    if (!options.swatch) continue;
+    const photo = photos[material.swatch.photo];
+    if (MATERIAL_LOOKS[material.preset].reflective) entry.outcome = 'reflective';
+    else if (!photo) entry.outcome = 'no-photo';
+    else {
+      const [left, top, right, bottom] = material.swatch.rect;
+      const tile = await swatchTile(photo, [left, top, right, bottom], material.swatch.width, material.swatch.quarterTurn, material.color);
+      entry.outcome = tile ? 'used' : 'too-small';
+      if (tile) {
+        swatches.set(material.id, { jpeg: tile.jpeg, repeat: tile.repeat });
+        entry.repeat = Math.round(tile.repeat * 1000) / 1000;
+        entry.photoColour = tile.photoColour;
+      }
+    }
   }
 
   // Normalise as the pipeline does, and judge, save and render that: what is seen is what would be stored.
-  const normalised = await normalizeGlb(await readGlb(await blueprintGlb(blueprint, build, texture)));
+  const normalised = await normalizeGlb(await readGlb(await blueprintGlb(blueprint, build, { ...(texture ? { front: texture } : {}), swatches })));
   const glb = await writeGlb(normalised);
   report.bytes = glb.length;
   const facts = await inspectGlb(normalised);

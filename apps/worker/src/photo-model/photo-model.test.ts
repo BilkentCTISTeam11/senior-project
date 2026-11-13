@@ -11,6 +11,7 @@ import { pickSpread, prepareProduct, readPrepared, readProductSpec, sharpness } 
 import { rectifyQuad, sampleColour, unitSquareTo, usableQuad, type Quad } from './rectify.js';
 import { compareMasks, renderViews, silhouetteScore, VIEW_NAMES } from './render.js';
 import { contactSheet } from './sheet.js';
+import { swatchTile } from './swatch.js';
 
 const flat = (colour: string, width = 64, height = 64) =>
   sharp({ create: { width, height, channels: 3, background: colour } }).png().toBuffer();
@@ -23,7 +24,7 @@ const photo = () =>
   )
     .jpeg({ quality: 95 })
     .toBuffer();
-const PLAIN = { colour: 'stated', frontPhoto: false, render: null } as const;
+const PLAIN = { colour: 'stated', frontPhoto: false, swatch: true, render: null } as const;
 const FRONT_PHOTO = { photo: 0, topLeft: { x: 0.25, y: 0.1 }, topRight: { x: 0.75, y: 0.1 }, bottomRight: { x: 0.75, y: 0.9 }, bottomLeft: { x: 0.25, y: 0.9 } };
 
 describe('OC-01 rectify', () => {
@@ -129,6 +130,72 @@ describe('OC-01 photo-model GLB', () => {
     expect(bad.glb).toBeNull();
     const empty = await buildPhotoModel({ ...BLUEPRINT_EXAMPLE_DRAFT, boxes: [], fronts: [] }, SIZE, [], PLAIN);
     expect(empty.report).toMatchObject({ ok: false, issues: [{ code: 'EMPTY' }] });
+  });
+});
+
+describe('OC-01 swatch', () => {
+  /** A photo with vertical stripes, brighter towards the right: a pattern under uneven light. */
+  const striped = () => {
+    const w = 400, h = 300;
+    const pixels = Buffer.alloc(w * h * 3);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const value = (Math.floor(x / 10) % 2 ? 150 : 110) * (0.7 + (0.6 * x) / w);
+      pixels.fill(Math.round(value), (y * w + x) * 3, (y * w + x) * 3 + 3);
+    }
+    return sharp(pixels, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
+  };
+  const raw = async (jpeg: Buffer) => (await sharp(jpeg).raw().toBuffer({ resolveWithObject: true }));
+
+  it('makes a seamless tile in the material\'s own colour, with the light evened out and the real scale kept', async () => {
+    const tile = (await swatchTile(await striped(), [0.25, 0, 0.75, 1], 0.4, false, '#8a6a4a'))!;
+    const { data, info } = await raw(tile.jpeg);
+    expect([info.width, info.height]).toEqual([512, 512]);
+    // The patch is 200 px wide and 300 high in the photo: its 200 px square is 0.4 m, and the tile holds it twice.
+    expect(tile.repeat).toBeCloseTo(0.8, 6);
+    const column = (x: number) => { let sum = 0; for (let y = 0; y < 512; y++) sum += data[(y * 512 + x) * 3]!; return sum / 512; };
+    const mean = (c: number) => { let sum = 0; for (let i = c; i < data.length; i += 3) sum += data[i]!; return sum / (512 * 512); };
+    // The mean is the material's colour, not the photo's grey.
+    expect(Math.abs(mean(0) - 0x8a)).toBeLessThan(4);
+    expect(Math.abs(mean(2) - 0x4a)).toBeLessThan(4);
+    // Mirrored: the two halves answer each other, so the tile meets itself at every edge.
+    for (const x of [3, 40, 120, 200]) expect(Math.abs(column(x) - column(511 - x))).toBeLessThan(3);
+    // The gradient is gone: the left and the right quarter of one half are equally bright on average.
+    const band = (from: number, to: number) => { let sum = 0; for (let x = from; x < to; x++) sum += column(x); return sum / (to - from); };
+    expect(Math.abs(band(0, 60) - band(190, 250))).toBeLessThan(6);
+    // The stripes are still there.
+    expect(Math.max(...Array.from({ length: 256 }, (_, x) => column(x))) - Math.min(...Array.from({ length: 256 }, (_, x) => column(x)))).toBeGreaterThan(15);
+  });
+
+  it('turns the pattern a quarter when asked, and refuses a patch too small to repeat', async () => {
+    const turned = (await swatchTile(await striped(), [0.25, 0, 0.75, 1], 0.4, true, '#8a6a4a'))!;
+    const { data } = await raw(turned.jpeg);
+    const row = (y: number) => { let sum = 0; for (let x = 0; x < 512; x++) sum += data[(y * 512 + x) * 3]!; return sum / 512; };
+    const rows = Array.from({ length: 256 }, (_, y) => row(y));
+    // Vertical stripes became horizontal: rows differ, columns no longer do.
+    expect(Math.max(...rows) - Math.min(...rows)).toBeGreaterThan(15);
+    expect(await swatchTile(await striped(), [0.4, 0.4, 0.5, 0.5], 0.1, false, '#8a6a4a')).toBeNull();
+  });
+
+  it('puts the tile on the material at its real scale, and never on a reflective one', async () => {
+    const swatch = { photo: 0, left: 0.25, top: 0, right: 0.75, bottom: 1, widthMm: 400, quarterTurn: false };
+    const draft = { ...BLUEPRINT_EXAMPLE_DRAFT, materials: BLUEPRINT_EXAMPLE_DRAFT.materials.map((m) => ({ ...m, swatch })) };
+    const out = await buildPhotoModel(draft, SIZE, [await striped()], PLAIN);
+    expect(out.report.swatches.map((s) => [s.material, s.outcome])).toEqual([['body', 'used'], ['mirror', 'reflective'], ['handle', 'reflective'], ['plinth', 'used']]);
+    expect(out.report.swatches[0]).toMatchObject({ repeat: 0.8, photoColour: expect.stringMatching(/^#[0-9a-f]{6}$/) });
+    expect(out.report.validation).toEqual([]);
+    const doc = await readGlb(out.glb!);
+    const body = doc.getRoot().listMaterials().find((m) => m.getName() === 'melamine_0')!;
+    expect(body.getBaseColorTexture()!.getSize()).toEqual([512, 512]);
+    expect(body.getBaseColorFactor()).toEqual([1, 1, 1, 1]);
+    expect(doc.getRoot().listMaterials().find((m) => m.getName() === 'mirror_1')!.getBaseColorTexture()).toBeNull();
+    // UVs are in tiles: the 1.5 m wide body spans 1.5 / 0.8 repeats.
+    const prim = doc.getRoot().listMeshes()[0]!.listPrimitives().find((p) => p.getMaterial() === body)!;
+    const uv = prim.getAttribute('TEXCOORD_0')!.getArray()!;
+    expect(Math.max(...Array.from({ length: uv.length / 2 }, (_, i) => uv[i * 2]!))).toBeCloseTo(1.5 / 0.8, 4);
+    // Switched off, the same draft is plain.
+    const plain = await buildPhotoModel(draft, SIZE, [await striped()], { ...PLAIN, swatch: false });
+    expect(plain.report.swatches.every((s) => s.outcome === 'off')).toBe(true);
+    expect((await readGlb(plain.glb!)).getRoot().listTextures()).toHaveLength(0);
   });
 });
 

@@ -37,7 +37,8 @@ Declare each distinct surface once and refer to it by id.
 - mirror: a mirror surface. glass_clear, glass_smoked: glass.
 - color is what the surface looks like in even daylight. Store lighting is often warm and yellowish: correct for it. Never read a colour from a highlight, a shadow or a reflection.
 - sample is a point well inside a flat, evenly lit area of that material in one photo. Give null for mirror, glass, chrome and any surface you cannot see flat.
-- Mirror, chrome, glass and high-gloss lacquer show the room, not themselves. They are always materials, never the front photo.
+- swatch gives a material its pattern: a region of one photo that shows only this material, flat, in focus and evenly lit, and how wide that region is on the real product. Use it for wood grain, veneer, weave, leather and stone. Take the largest such region you can find, clear of edges, handles, shadows and highlights; a close-up photo of the material is ideal. The program evens out the light in it, gives it the material's color and repeats it at its real scale, so the color still comes from color. Give null for plain single-colour surfaces.
+- Mirror, chrome, glass and high-gloss lacquer show the room, not themselves. They are always materials: never a swatch, never the front photo.
 
 ## The front photo (optional)
 Only when one photo shows the complete front almost straight on, unobstructed and without strong glare: give that photo's index and where the four corners of the front face of the measured box are in it. The bottom corners are on the floor under the product's outer edges, also when the product stands on legs. Then set photo to true on the fronts or boxes whose front should show it. It is worth it for wood grain, patterns and panelled fronts. For plain single-colour fronts a material is better: give null.
@@ -55,6 +56,8 @@ In uncertain, ask the vendor about things that change the model and that you cou
 After the photos you get six renders of the current model in a grey studio: front, front-left, front-right, left side, from above the front, and back-left.
 
 Judge what a customer would notice when this model stands in a room planner next to the real product's photo: overall proportions and silhouette, the number and layout of doors and drawers, legs or plinth, handles, the top, the visible materials and colours, and parts that are missing or should not be there.
+
+A pattern that is stretched, far too large or too small, or that shows something other than the material is an issue: correct the swatch region or its widthMm, or set the swatch to null.
 
 Do not count against the model: studio lighting and backdrop, details smaller than a centimetre, objects around the product in the photos, and the back and underside, which are closed flat on purpose.
 

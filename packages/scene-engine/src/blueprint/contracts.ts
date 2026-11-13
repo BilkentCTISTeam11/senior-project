@@ -90,6 +90,15 @@ export const blueprintMaterialSchema = z
     color: z.string().regex(/^#[0-9a-f]{6}$/),
     /** A well-lit point of this material in a prepared photo (normalised); code samples the colour there. */
     sample: z.object({ photo: z.number().int().min(0), x: unit, y: unit }).strict().nullable(),
+    /**
+     * A flat patch of this material in a prepared photo, to be made into a tiling texture: `rect` is left, top, right,
+     * bottom (normalised), `width` is what the patch measures across on the real product, in metres. The photo is taken
+     * upright; `quarterTurn` lays the pattern on its side.
+     */
+    swatch: z
+      .object({ photo: z.number().int().min(0), rect: z.tuple([unit, unit, unit, unit]), width: finite.min(0.01).max(5), quarterTurn: z.boolean() })
+      .strict()
+      .nullable(),
   })
   .strict();
 export type BlueprintMaterial = z.infer<typeof blueprintMaterialSchema>;
@@ -224,6 +233,7 @@ export type BlueprintIssueCode =
   | 'OFF_CENTRE'
   | 'UNKNOWN_MATERIAL'
   | 'PHOTO_ON_REFLECTIVE'
+  | 'SWATCH_ON_REFLECTIVE'
   | 'INSTANCE_LIMIT'
   | 'TRIANGLE_BUDGET'
   | 'BOUNDS_UNDERFILLED'

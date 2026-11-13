@@ -110,6 +110,18 @@ that total is other live suites of the repository, run by mistake with the first
 - **Not answered yet:** photos taken in a showroom or at home (clutter, track lights, 8–12 angles), reflective
   products (none of the six is mirror, chrome or glass), and how much the surface options close the gap.
 
+## Surface v1, first check (run `surface-1`, Opus only, three products)
+
+| Product | Plain (first run) | With surfaces | What the model did |
+| --- | --- | --- | --- |
+| Wardrobe | 78 | 86 | a swatch of the door, 300 mm wide: a vertical grain is now visible |
+| Leather sofa | 80 | 80 | a swatch of the seat, 180–250 mm: a faint leather texture |
+| Dining table | 84 | 74 | no swatch: the top is not flat in either photo; the ten points are sample noise |
+
+Looked at, the wardrobe is visibly closer to the product; the sofa's texture is subtle. The mechanism works on
+catalogue photos taken from a distance; a close-up of the material should give a clearer pattern. Cost 0.15–0.47 USD
+per product, ledger 5.91 USD. This increment has tests and this live check, but no independent code review yet.
+
 ## G1 decision (owner, 2026-11-13)
 
 Opus 5.5 is the builder from here on. The owner's own shots (showroom and home) are the next run. Which categories

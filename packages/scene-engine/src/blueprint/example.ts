@@ -13,10 +13,10 @@ export const BLUEPRINT_EXAMPLE_DRAFT = {
   summary: 'Three-door wardrobe in off-white melamine with a mirror middle door, brushed steel bar handles and a dark plinth.',
   shapeClass: 'case_goods',
   materials: [
-    { id: 'body', preset: 'melamine', color: '#e9e4da', sample: { photo: 0, x: 0.3, y: 0.45 } },
-    { id: 'mirror', preset: 'mirror', color: '#dfe3e6', sample: null },
-    { id: 'handle', preset: 'metal_brushed', color: '#b9bcc0', sample: null },
-    { id: 'plinth', preset: 'melamine', color: '#3a3836', sample: null },
+    { id: 'body', preset: 'melamine', color: '#e9e4da', sample: { photo: 0, x: 0.3, y: 0.45 }, swatch: null },
+    { id: 'mirror', preset: 'mirror', color: '#dfe3e6', sample: null, swatch: null },
+    { id: 'handle', preset: 'metal_brushed', color: '#b9bcc0', sample: null, swatch: null },
+    { id: 'plinth', preset: 'melamine', color: '#3a3836', sample: null, swatch: null },
   ],
   boxes: [
     {

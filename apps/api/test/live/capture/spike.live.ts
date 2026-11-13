@@ -30,7 +30,8 @@ import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, led
  * failed for a reason of its own writes it too, with `failure` — delete the file to try that cell again.
  *
  * Knobs: CAPTURE_SPIKE_RUN (run id, default run-1), CAPTURE_SPIKE_PRODUCTS and CAPTURE_SPIKE_MODELS (comma lists),
- * CAPTURE_SPIKE_REFEREE (a model, or `none`), CAPTURE_SPIKE_ROUNDS (1-4, default 3), CAPTURE_SPIKE_EFFORT.
+ * CAPTURE_SPIKE_REFEREE (a model, or `none`), CAPTURE_SPIKE_ROUNDS (1-4, default 3), CAPTURE_SPIKE_EFFORT,
+ * CAPTURE_SPIKE_SURFACE (`on` by default: swatches and the front photo are built and reviewed; `off` builds plain colours).
  */
 const env = process.env;
 const ENABLED = LIVE_ENABLED && env.RUN_CAPTURE_SPIKE === '1' && Boolean(env.CAPTURE_SPIKE_DIR);
@@ -52,6 +53,8 @@ const EFFORT = EFFORTS.find((effort) => effort === env.CAPTURE_SPIKE_EFFORT) ?? 
 const REFEREE_EFFORT: Effort = 'medium';
 const capUsd = Number(env.CAPTURE_SPIKE_CAP_USD);
 const CAP_MICRO_USD = (env.CAPTURE_SPIKE_CAP_USD && Number.isFinite(capUsd) && capUsd >= 0 ? capUsd : 30) * 1_000_000;
+/** With surfaces on, what the model asked for is built and reviewed; a plain variant is built beside it for comparison. */
+const SURFACE = env.CAPTURE_SPIKE_SURFACE === 'off' ? ['--swatch', 'off', '--front-photo', 'off'] : ['--swatch', 'on', '--front-photo', 'on'];
 /** One product × model: a blueprint call, up to four reviews, two referee calls and the builds between them. */
 const CELL_MS = 40 * 60_000;
 const BUILD_TOKENS = 24_000;
@@ -312,7 +315,7 @@ async function runCell(session: Session, model: SpikeModel): Promise<CellResult>
     const roundDir = join(out, `round-${round}`);
     mkdirSync(roundDir, { recursive: true });
     writeJson(join(roundDir, 'draft.json'), draft);
-    const build = await worker(['build', dir, join(roundDir, 'draft.json'), roundDir], session.signal);
+    const build = await worker(['build', dir, join(roundDir, 'draft.json'), roundDir, ...SURFACE], session.signal);
     const built = build.ok === true;
     const ms = (build.ms ?? {}) as { build?: unknown; render?: unknown };
     const row: RoundResult = {
@@ -329,7 +332,7 @@ async function runCell(session: Session, model: SpikeModel): Promise<CellResult>
       row.boxFrontDepthCm = number(box.frontDepthCm);
     }
     const last = round === ROUNDS - 1;
-    const report = { notes: build.notes, issues: build.issues, validation: build.validation, bounds: build.bounds };
+    const report = { notes: build.notes, issues: build.issues, validation: build.validation, bounds: build.bounds, swatches: build.swatches, frontPhoto: build.frontPhoto };
     // Every review is asked the same way, so the rounds share a cache; the last round is told there is nothing to revise.
     const review = built || !last
       ? await remembered<Review | null>(join(roundDir, 'review.json'), async () => {
@@ -358,10 +361,9 @@ async function runCell(session: Session, model: SpikeModel): Promise<CellResult>
   result.noteTr = reviews[result.best]?.noteTr ?? '';
   const bestDir = join(out, `round-${result.best}`);
 
-  // The same blueprint with measured colours and with the front photo: no tokens, for a person to compare.
-  const bestDraft = readJson(join(bestDir, 'draft.json')) as { frontPhoto?: unknown };
-  await optional('variant-sampled', () => worker(['build', dir, join(bestDir, 'draft.json'), join(out, 'variant-sampled'), '--colour', 'sampled'], session.signal));
-  if (bestDraft.frontPhoto) await optional('variant-photo', () => worker(['build', dir, join(bestDir, 'draft.json'), join(out, 'variant-photo'), '--front-photo', 'on'], session.signal));
+  // The same blueprint with measured colours, and without any photo on it: no tokens, for a person to compare.
+  await optional('variant-sampled', () => worker(['build', dir, join(bestDir, 'draft.json'), join(out, 'variant-sampled'), ...SURFACE, '--colour', 'sampled'], session.signal));
+  await optional('variant-plain', () => worker(['build', dir, join(bestDir, 'draft.json'), join(out, 'variant-plain'), '--swatch', 'off', '--front-photo', 'off'], session.signal));
 
   if (isSpikeModel(REFEREE)) {
     const referee = REFEREE;

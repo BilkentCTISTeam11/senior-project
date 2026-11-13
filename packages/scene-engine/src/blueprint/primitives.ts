@@ -94,7 +94,10 @@ export function roundedBoxMesh(min: Point3, max: Point3, bevel = 0): MeshData {
           }
           positions.push(point[0]! + centre[0]!, point[1]! + centre[1]!, point[2]! + centre[2]!);
           normals.push(normal[0]!, normal[1]!, normal[2]!);
-          uvs.push(va + half[a]!, vb + half[b]!);
+          // U and V are metres along the box. On an upright face V is the height, so a pattern stands the same way
+          // on the front and on the sides; on the top and the bottom V runs front to back.
+          const [uAxis, vAxis] = n === 0 ? [2, 1] : n === 1 ? [0, 2] : [0, 1];
+          uvs.push(outer[uAxis]! + half[uAxis]!, outer[vAxis]! + half[vAxis]!);
         }
       }
       const columns = la.length;

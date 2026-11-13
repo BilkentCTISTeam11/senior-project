@@ -192,6 +192,12 @@ export function buildBlueprint(blueprint: Blueprint, size: BlueprintSize): Bluep
   }
 
   const reflective = new Map(blueprint.materials.map((m) => [m.id, MATERIAL_LOOKS[m.preset].reflective]));
+  // A photo of a reflective surface shows the room: it is no more a pattern than it is a front.
+  for (const m of blueprint.materials) {
+    if (m.swatch && MATERIAL_LOOKS[m.preset].reflective) {
+      issues.push({ code: 'SWATCH_ON_REFLECTIVE', detail: `material "${m.id}" is reflective and never takes a pattern from a photo` });
+    }
+  }
   const plain = new Map<string, MeshData[]>();
   const photo = new Map<string, MeshData[]>();
   const push = (map: Map<string, MeshData[]>, material: string, mesh: MeshData) => {

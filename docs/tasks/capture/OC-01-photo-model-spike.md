@@ -118,6 +118,22 @@ The judge reads these issues. The build is deterministic.
 
 `spec.json`: `{ "name", "category", "width", "depth", "height", "notes"?, "measures"?: { "<label>": metres } }`.
 
+## Surface v1 (added 2026-11-13, after the first run)
+
+The first run built the right geometry and no surface. Two ways to put a photo on the model now exist; both are on
+in the main loop (`CAPTURE_SPIKE_SURFACE`, default `on`), so the review sees them, and a plain variant is built
+beside the best round for comparison.
+
+- **Swatch** (`materials[].swatch`, `apps/worker/src/photo-model/swatch.ts`): a region of one photo that shows only
+  that material, and its real width. The code takes the largest square in it, divides out slowly changing light,
+  sets its mean to the material's own `color`, mirrors it into a tile that repeats without a seam, and scales the
+  mesh UVs (metres) to tiles. The photo gives the pattern, the blueprint gives the colour. Refused on reflective
+  presets (`SWATCH_ON_REFLECTIVE`) and on a patch under 64 px.
+- **Front photo** (`frontPhoto`): unchanged, but it is straightened before the build; if that fails the blueprint is
+  built without it.
+- Box UVs: on every upright face V is the height, so a pattern stands the same way on the front and the sides.
+- Not built: a photo for the top face of a table, and normal or roughness maps.
+
 ## Part 3 — Live script: `apps/api/test/live/capture/`
 
 - `spike.live.ts` runs under `vitest.ai-live.config.ts` (`guard.ts`: never in CI, key from the repo `.env`, real
