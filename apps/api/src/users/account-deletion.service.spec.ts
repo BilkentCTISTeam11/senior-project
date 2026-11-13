@@ -1,0 +1,220 @@
+import { Logger } from '@nestjs/common';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AccountDeletionService } from './account-deletion.service';
+import { PerUserRateCounter } from '../rate-limit/per-user-throttle';
+
+const verifyPassword = vi.hoisted(() => vi.fn());
+vi.mock('../auth/password', () => ({ verifyPassword }));
+const lock = vi.hoisted(() => ({ locked: true, queries: [] as string[] }));
+vi.mock('pg', () => ({
+  Client: class {
+    connect = async () => undefined;
+    end = async () => undefined;
+    query = async (sql: string) => { lock.queries.push(sql.split('(')[0]!.trim()); return { rows: [{ locked: lock.locked }] }; };
+  },
+}));
+
+const USER = '0198f1a2-0000-7000-8000-000000000001';
+const OTHER = '0198f1a2-0000-7000-8000-000000000002';
+const NOW = new Date('2026-11-10T12:00:00Z');
+type Marks = Partial<Record<'sessionsRevokedAt' | 'dataPurgedAt' | 'contentRemovedAt' | 'notifiedAt' | 'anonymisedAt', Date | null>>;
+
+/** A recording stand-in for Prisma: every `model.op` call is logged; the few reads the service needs return canned rows. */
+function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; purge?: 'done' | 'pending'; training?: 'done' | 'pending'; purgeThrowsFor?: string; due?: string[]; stale?: string[]; overdueDays?: number } = {}) {
+  const calls: string[] = [];
+  const evidence: string[] = [];
+  const marks = { sessionsRevokedAt: null, dataPurgedAt: null, contentRemovedAt: null, notifiedAt: null, anonymisedAt: null, ...over.marks };
+  const user = { id: USER, role: over.role ?? 'END_USER', deletedAt: over.deletedAt ?? null, passwordHash: 'h', locale: 'tr', email: 'a@b.c', name: 'Ayşe' };
+  const canned: Record<string, unknown> = {
+    'user.findUnique': user,
+    'user.findUniqueOrThrow': user,
+    'accountDeletion.upsert': { userId: USER, hardDeleteAt: new Date(NOW.getTime() + 30 * 86_400_000), ...marks },
+    'accountDeletion.findUniqueOrThrow': { userId: USER, hardDeleteAt: new Date(NOW.getTime() + 30 * 86_400_000), ...marks },
+    'accountDeletion.updateMany': { count: 1 },
+    'productReview.findMany': [{ productId: 'p1' }, { productId: 'p1' }],
+    'storeReview.findMany': [{ vendorId: 'v1' }],
+  };
+  const seen = new Set<string>();
+  const model = (name: string) => new Proxy({}, {
+    get: (_t, op: string) => async (args?: { where?: { userId?: { gt?: string }; anonymisedAt?: unknown } }) => {
+      calls.push(`${name}.${op}`);
+      if (name === 'accountDeletion' && op === 'findMany') {
+        const ids = args?.where?.anonymisedAt === null ? (over.stale ?? []) : (over.due ?? []);
+        const fresh = ids.filter((id) => !seen.has(`${op}:${args?.where?.anonymisedAt === null}:${id}`));
+        fresh.forEach((id) => seen.add(`${op}:${args?.where?.anonymisedAt === null}:${id}`));
+        return fresh.map((userId) => ({ userId, hardDeleteAt: new Date(NOW.getTime() - (over.overdueDays ?? 0) * 86_400_000), user: { locale: 'tr' } }));
+      }
+      return canned[`${name}.${op}`] ?? { count: 1 };
+    },
+  });
+  const prisma: Record<string, unknown> = new Proxy({}, {
+    get: (_t, name: string) => {
+      if (name === '$transaction') return async (arg: unknown) => (typeof arg === 'function' ? (arg as (tx: unknown) => unknown)(prisma) : Promise.all(arg as Promise<unknown>[]));
+      return model(name);
+    },
+  });
+  const crops = {
+    purgeObjectData: vi.fn(async (id: string) => {
+      calls.push('purge');
+      if (id === over.purgeThrowsFor) throw new Error('boom');
+      return { purge: over.purge ?? 'done', crops: 0, generated: { objects: 0, cleared: 0, kept: 0, failed: 0 } };
+    }),
+  };
+  const ev = { record: vi.fn((e: { event: string }) => { evidence.push(e.event); calls.push(`evidence:${e.event}`); return Promise.resolve(); }) };
+  const reviews = { recomputeProduct: vi.fn(async () => { calls.push('recomputeProduct'); }), recomputeVendor: vi.fn(async () => { calls.push('recomputeVendor'); }) };
+  const mail = { sendAccountDeleted: vi.fn(async () => { calls.push('mail'); }) };
+  const counter = new PerUserRateCounter();
+  const training = { purge: vi.fn(async (_id: string, _reason: string) => over.training ?? 'done') };
+  const config = { get: () => 'postgresql://u:p@localhost:5432/db?schema=public' };
+  const service = new AccountDeletionService(prisma as never, config as never, crops as never, ev as never, reviews as never, mail as never, counter, training as never);
+  return { service, calls, evidence, crops, reviews, mail, counter, training };
+}
+const idx = (calls: string[], name: string) => calls.indexOf(name);
+
+beforeEach(() => {
+  verifyPassword.mockReset();
+  lock.locked = true;
+  lock.queries.length = 0;
+  vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+  vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+});
+
+describe('AccountDeletionService.request', () => {
+  it('refuses a wrong password without changing anything', async () => {
+    verifyPassword.mockResolvedValue(false);
+    const h = harness();
+    await expect(h.service.request(USER, 'nope', NOW)).rejects.toMatchObject({ response: { code: 'PASSWORD_INCORRECT' } });
+    expect(h.calls).toEqual(['user.findUnique']);
+  });
+
+  it('blocks the account after five wrong passwords (429), even for the right one, and a success starts the count again', async () => {
+    verifyPassword.mockResolvedValue(false);
+    const h = harness();
+    for (let i = 0; i < 5; i++) await expect(h.service.request(USER, 'nope', NOW)).rejects.toMatchObject({ status: 400 });
+    verifyPassword.mockResolvedValue(true);
+    await expect(h.service.request(USER, 'right', NOW)).rejects.toMatchObject({ status: 429 });
+    expect(verifyPassword).toHaveBeenCalledTimes(5); // the sixth attempt never reached the hash check
+    const fresh = harness();
+    verifyPassword.mockResolvedValueOnce(false);
+    await expect(fresh.service.request(USER, 'nope', NOW)).rejects.toMatchObject({ status: 400 });
+    verifyPassword.mockResolvedValueOnce(true);
+    await fresh.service.request(USER, 'right', NOW);
+    expect(fresh.counter.isBlocked(`account-delete-password:${USER}`, 5)).toBe(false);
+  });
+
+  it.each(['VENDOR_USER', 'ADMIN'])('refuses a %s account with 409 before asking for the password', async (role) => {
+    const h = harness({ role });
+    await expect(h.service.request(USER, 'x', NOW)).rejects.toMatchObject({ response: { code: 'ACCOUNT_DELETE_UNSUPPORTED' }, status: 409 });
+    expect(verifyPassword).not.toHaveBeenCalled();
+  });
+
+  it('refuses an account that is already deleted', async () => {
+    const h = harness({ deletedAt: NOW });
+    await expect(h.service.request(USER, 'x', NOW)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('runs sessions, purge, content, mail, anonymisation in order and writes account_deleted only after the anonymisation', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness();
+    const result = await h.service.request(USER, 'pw', NOW);
+    expect(result).toEqual({ status: 'scheduled', hardDeleteAt: '2026-12-10T00:00:00.000Z'.replace('00:00', '12:00'), purge: 'done' });
+    const order = ['refreshToken.updateMany', 'purge', 'room.updateMany', 'mail', 'user.update', 'evidence:account_deleted'].map((c) => idx(h.calls, c));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(h.evidence).toEqual(['purge_done', 'account_deleted', 'purge_request']);
+    expect(h.reviews.recomputeProduct).toHaveBeenCalledTimes(1); // two reviews of one product: counted once
+    expect(h.reviews.recomputeVendor).toHaveBeenCalledTimes(1);
+    for (const c of ['message.updateMany', 'tenantAccessLog.updateMany', 'productQuestion.updateMany', 'inquiryThread.updateMany', 'designShare.deleteMany']) expect(h.calls).toContain(c);
+  });
+
+  it('asks the training-set hook for the person (account_deleted); a pending answer is a pending purge that keeps the marker open', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const ok = harness();
+    await ok.service.request(USER, 'pw', NOW);
+    expect(ok.training.purge).toHaveBeenCalledWith(USER, 'account_deleted');
+    const pending = harness({ training: 'pending' });
+    expect((await pending.service.request(USER, 'pw', NOW)).purge).toBe('pending');
+    expect(pending.evidence).toContain('purge_pending');
+    expect(pending.evidence).not.toContain('purge_done');
+    expect(pending.calls).toContain('user.update'); // the account is still anonymised
+  });
+
+  it('records purge_pending, keeps the purge marker unset, and still anonymises', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness({ purge: 'pending' });
+    const result = await h.service.request(USER, 'pw', NOW);
+    expect(result.purge).toBe('pending');
+    expect(h.evidence).toContain('purge_pending');
+    expect(h.evidence).not.toContain('purge_done');
+    expect(h.calls).toContain('user.update');
+  });
+
+  it('a repeated request skips every finished step (purge included) and writes no second set of evidence once anonymised', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness({ marks: { sessionsRevokedAt: NOW, dataPurgedAt: NOW, contentRemovedAt: NOW, notifiedAt: NOW } });
+    await h.service.request(USER, 'pw', NOW);
+    expect(h.calls).not.toContain('refreshToken.updateMany');
+    expect(h.calls).not.toContain('purge');
+    expect(h.calls).not.toContain('room.updateMany');
+    expect(h.evidence).toEqual(['account_deleted', 'purge_request']); // the anonymisation step itself was still open
+    const done = harness({ marks: { anonymisedAt: NOW, dataPurgedAt: NOW } });
+    verifyPassword.mockResolvedValue(true);
+    await done.service.request(USER, 'pw', NOW);
+    expect(done.evidence).toEqual([]);
+  });
+});
+
+describe('AccountDeletionService.sweepHardDeletes', () => {
+  it('deletes a due shell after a clean purge, evidence first, with no interactive transaction around the storage call', async () => {
+    const h = harness({ due: [USER] });
+    expect(await h.service.sweepHardDeletes(NOW)).toEqual({ deleted: 1, deferred: 0, failed: 0, resumed: 0 });
+    expect(h.calls.filter((c) => c === 'purge' || c.startsWith('evidence') || c === 'user.delete')).toEqual(['purge', 'evidence:purge_done', 'user.delete']);
+    expect(lock.queries).toEqual(['SELECT pg_try_advisory_lock', 'SELECT pg_advisory_unlock']);
+  });
+
+  it('keeps the shell when objects are still left, so nothing is orphaned', async () => {
+    const h = harness({ due: [USER], purge: 'pending' });
+    expect(await h.service.sweepHardDeletes(NOW)).toMatchObject({ deleted: 0, deferred: 1 });
+    expect(h.calls).not.toContain('user.delete');
+  });
+
+  it('logs account_deletion.stuck at error level when the purge is still pending more than 7 days after the hard-delete date, and not before', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    await harness({ due: [USER], purge: 'pending', overdueDays: 3 }).service.sweepHardDeletes(NOW);
+    expect(error).not.toHaveBeenCalled();
+    const h = harness({ due: [USER], purge: 'pending', overdueDays: 9 });
+    expect(await h.service.sweepHardDeletes(NOW)).toMatchObject({ deleted: 0, deferred: 1 });
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ event: 'account_deletion.stuck', daysOverdue: 9 }));
+    expect(JSON.stringify(error.mock.calls)).not.toContain(USER);
+  });
+
+  it('keeps the shell while the training-set hook is still pending, and deletes it once the hook is done', async () => {
+    const pending = harness({ due: [USER], training: 'pending' });
+    expect(await pending.service.sweepHardDeletes(NOW)).toMatchObject({ deleted: 0, deferred: 1 });
+    expect(pending.calls).not.toContain('user.delete');
+    const done = harness({ due: [USER] });
+    expect(await done.service.sweepHardDeletes(NOW)).toMatchObject({ deleted: 1 });
+    expect(done.training.purge).toHaveBeenCalledWith(USER, 'account_deleted');
+  });
+
+  it('a failing account is counted and logged and does not stop the next one', async () => {
+    const h = harness({ due: [USER, OTHER], purgeThrowsFor: USER });
+    expect(await h.service.sweepHardDeletes(NOW)).toEqual({ deleted: 1, deferred: 0, failed: 1, resumed: 0 });
+    expect(h.calls.filter((c) => c === 'user.delete')).toHaveLength(1);
+  });
+
+  it('finishes a request that stopped before the anonymisation', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness({ stale: [USER] });
+    expect(await h.service.sweepHardDeletes(NOW)).toMatchObject({ resumed: 1, failed: 0 });
+    expect(h.calls).toContain('user.update');
+    expect(h.evidence).toContain('account_deleted');
+  });
+
+  it('does nothing when another process holds the lock', async () => {
+    lock.locked = false;
+    const h = harness({ due: [USER] });
+    expect(await h.service.sweepHardDeletes(NOW)).toBeNull();
+    expect(h.crops.purgeObjectData).not.toHaveBeenCalled();
+  });
+});

@@ -1,5 +1,7 @@
+import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
-import { isChatImageBodyRequest, isChatImageBodyRoute, CHAT_IMAGE_BODY_LIMIT, isDesignBodyRoute, jsonDepthExceeds, MAX_BODY_DEPTH } from './body-parsers';
+import { CHAT_IMAGE_BODY_LIMIT, configureBodyParsers, isChatImageBodyRequest, isChatImageBodyRoute, isCropBodyRoute, isDesignBodyRoute, jsonDepthExceeds, MAX_BODY_DEPTH } from './body-parsers';
 
 const id = '0198f1a2-3b4c-7d5e-8f60-123456789abc';
 
@@ -69,5 +71,83 @@ describe('chat photo JSON needs a bearer token', () => {
   it('still requires the exact route', () => {
     expect(isChatImageBodyRequest('POST', '/api/v1/chat/anonymous/messages', 'Bearer abc')).toBe(false);
     expect(isChatImageBodyRequest('GET', path, 'Bearer abc')).toBe(false);
+  });
+});
+
+describe('object crop body (M9-1b3, raw JPEG, 200 KB)', () => {
+  const room = '0198f1a2-3b4c-7d5e-8f60-123456789abc';
+  const path = `/api/v1/capture/rooms/${room}/object-crops/${room}/3`;
+  it('matches exactly PUT .../object-crops/:objectRef/:index', () => {
+    expect(isCropBodyRoute('PUT', path)).toBe(true);
+    expect(isCropBodyRoute('PUT', `/api/v1/capture/rooms/${room}/object-crops/${room}/gen/3`)).toBe(true);
+    for (const [method, p] of [
+      ['POST', path],
+      ['PUT', `/api/v1/capture/rooms/${room}/object-crops/${room}/gen`],
+      ['PUT', `/api/v1/capture/rooms/${room}/object-crops/${room}/gen/3/x`],
+      ['PUT', `/api/v1/capture/rooms/${room}/object-crops/manifest`],
+      ['PUT', `/api/v1/capture/rooms/${room}/object-crops/${room}`],
+      ['PUT', `${path}/x`],
+      ['PUT', `/api/v1/rooms/${room}/object-crops/${room}/3`],
+    ] as const) expect(isCropBodyRoute(method, p)).toBe(false);
+  });
+
+  async function withServer(run: (base: string) => Promise<void>) {
+    const express = createRequire(createRequire(__filename).resolve('@nestjs/platform-express'))('express') as () => {
+      use: (...a: unknown[]) => void; put: (p: string, h: (req: { body: unknown }, res: { json: (v: unknown) => void }) => void) => void; listen: (port: number, cb: () => void) => import('node:http').Server;
+    };
+    const app = express();
+    configureBodyParsers(app as never);
+    const echo = (req: { body: unknown }, res: { json: (v: unknown) => void }) => res.json({ buffer: Buffer.isBuffer(req.body), length: Buffer.isBuffer(req.body) ? req.body.length : -1 });
+    app.put('/api/v1/capture/rooms/:r/object-crops/:o/:i', echo);
+    app.put('/api/v1/capture/rooms/:r/object-crops/:o/gen/:i', echo);
+    const server = await new Promise<import('node:http').Server>((resolve) => { const s = app.listen(0, () => resolve(s)); });
+    try {
+      await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+    } finally {
+      server.close();
+    }
+  }
+  const send = (base: string, body: Buffer, type = 'image/jpeg', auth = true) => fetch(base + path, { method: 'PUT', headers: { 'content-type': type, ...(auth ? { authorization: 'Bearer t' } : {}) }, body: new Uint8Array(body) });
+
+  it('parses image/jpeg to a Buffer, refuses a declared or chunked body over 204 800 bytes with a JSON 413, ignores other types', async () => {
+    await withServer(async (base) => {
+      const ok = await send(base, Buffer.alloc(204_800, 1));
+      expect(await ok.json()).toEqual({ buffer: true, length: 204_800 });
+      const big = await send(base, Buffer.alloc(204_801, 1));
+      expect(big.status).toBe(413);
+      expect(await big.json()).toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
+      const other = await send(base, Buffer.from('{}'), 'application/octet-stream');
+      expect(await other.json()).toMatchObject({ buffer: false });
+      // No Content-Length (chunked): the raw parser's own limit answers 413 as well.
+      const chunked = await fetch(base + path, {
+        method: 'PUT', headers: { 'content-type': 'image/jpeg', authorization: 'Bearer t' }, duplex: 'half',
+        body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array(204_801)); c.close(); } }),
+      } as RequestInit);
+      expect(chunked.status).toBe(413);
+      expect(await chunked.json()).toMatchObject({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE' });
+      // No bearer token: refused before any body is buffered.
+      const anon = await send(base, Buffer.alloc(10, 1), 'image/jpeg', false);
+      expect(anon.status).toBe(401);
+      expect(await anon.json()).toMatchObject({ code: 'UNAUTHORIZED' });
+    });
+  });
+
+  it('GEN route: a 1 MB limit with the same bearer-first and early 413 behaviour', async () => {
+    await withServer(async (base) => {
+      const gen = base + `/api/v1/capture/rooms/${room}/object-crops/${room}/gen/2`;
+      const sendGen = (body: Buffer, auth = true) => fetch(gen, { method: 'PUT', headers: { 'content-type': 'image/jpeg', ...(auth ? { authorization: 'Bearer t' } : {}) }, body: new Uint8Array(body) });
+      expect(await (await sendGen(Buffer.alloc(1_048_576, 1))).json()).toEqual({ buffer: true, length: 1_048_576 });
+      const big = await sendGen(Buffer.alloc(1_048_577, 1));
+      expect(big.status).toBe(413);
+      expect(await big.json()).toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
+      expect((await sendGen(Buffer.alloc(10, 1), false)).status).toBe(401);
+      const chunked = await fetch(gen, {
+        method: 'PUT', headers: { 'content-type': 'image/jpeg', authorization: 'Bearer t' }, duplex: 'half',
+        body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array(1_048_577)); c.close(); } }),
+      } as RequestInit);
+      expect(chunked.status).toBe(413);
+      // MATCH is still 200 KB.
+      expect((await send(base, Buffer.alloc(204_801, 1))).status).toBe(413);
+    });
   });
 });

@@ -1687,6 +1687,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{id}/features": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the feature flags of a customer (SUPER_ADMIN); audited with the previous set */
+        put: operations["AdminUsersController_setFeatures_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{id}/suspend": {
         parameters: {
             query?: never;
@@ -2344,6 +2361,92 @@ export interface paths {
         put?: never;
         /** Confirm the e-mail address from the link sent at registration */
         post: operations["AuthController_verifyEmail_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capture/detector-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The active on-device detector model with a 300 s download link (M9-1a; accounts with ROOM_DETECTOR and capture only) */
+        get: operations["DetectorModelController_detectorModel_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capture/rooms/{roomId}/object-crops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The stored crops of one room (owner only; metadata, never the images) */
+        get: operations["ObjectCropsController_list_v1"];
+        put?: never;
+        post?: never;
+        /** Delete every crop of one room (objects and rows) */
+        delete: operations["ObjectCropsController_deleteAll_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capture/rooms/{roomId}/object-crops/manifest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the selection metadata of already uploaded crops (M9-1b3) */
+        put: operations["ObjectCropsController_manifest_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capture/rooms/{roomId}/object-crops/{objectRef}/gen/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload one generation photo as a raw JPEG (M9-1c2; at most 1 MB, index 0-3; same sha256 is a no-op) */
+        put: operations["ObjectCropsController_putGen_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capture/rooms/{roomId}/object-crops/{objectRef}/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload one object crop as a raw JPEG (M9-1b3; at most 200 KB; the same sha256 on the same index is a no-op, another one overwrites) */
+        put: operations["ObjectCropsController_put_v1"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3735,8 +3838,59 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Withdraw active room capture consent; existing rooms remain */
-        post: operations["UsersController_withdrawCapture_v1"];
+        /** Withdraw active room capture consent; existing rooms remain. The server removes crops and generated models (alias of the CAPTURE withdrawal) */
+        post: operations["ConsentsController_withdrawCapture_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/consents/{type}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Grant DETECTOR, OBJECT_PHOTOS, OBJECT_PHOTOS_GEN or TRAINING consent (M9-3b). Idempotent; test-only (ROOM_DETECTOR accounts) */
+        post: operations["ConsentsController_grant_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/consents/{type}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw one consent and the ones that depend on it (DETECTOR -> OBJECT_PHOTOS -> OBJECT_PHOTOS_GEN). The server purges crops and generated models; TRAINING calls the training-set hook */
+        post: operations["ConsentsController_withdraw_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete the current account (M9-3D): re-authenticates with the password, revokes sessions, purges crops and 3D models, anonymises the account; erased for good after 30 days */
+        post: operations["UsersController_deleteMe_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5849,6 +6003,10 @@ export interface components {
         ConnectionSource: "USER" | "CAPTURE";
         ConsentRequirementsResponse: {
             CAPTURE: number;
+            DETECTOR: number;
+            OBJECT_PHOTOS: number;
+            OBJECT_PHOTOS_GEN: number;
+            TRAINING: number;
         };
         ConsentResponse: {
             /** Format: date-time */
@@ -6371,6 +6529,24 @@ export interface components {
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
+        DeleteAccountDto: {
+            /** @description The current password (re-authentication). */
+            password: string;
+        };
+        DeleteAccountResponse: {
+            /**
+             * Format: date-time
+             * @description When the account and everything tied to it is erased for good.
+             */
+            hardDeleteAt: string;
+            /**
+             * @description `pending`: some crop or model is not deleted yet; a daily job retries.
+             * @enum {string}
+             */
+            purge: "done" | "pending";
+            /** @enum {string} */
+            status: "scheduled";
+        };
         DesignCheckResponse: {
             cost: components["schemas"]["CostResponse"];
             validation: components["schemas"]["ValidationResponse"];
@@ -6404,6 +6580,8 @@ export interface components {
             itemParams: boolean;
             /** @description MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED). */
             modular: boolean;
+            /** @description CV2-25 skirting presets are enabled in this environment (SKIRTING_ENABLED). */
+            skirting: boolean;
         };
         DesignModularCatalogueResponse: {
             systems: components["schemas"]["DesignModularSystemResponse"][];
@@ -6470,6 +6648,25 @@ export interface components {
             subtotal?: number;
             vendorId?: string;
             vendorSlug?: string;
+        };
+        DetectorModelResponse: {
+            /** @description Exact archive size in bytes (at most 64 MB). */
+            bytes: number;
+            /** @description sha256 of the model's label order; the phone compares it with the model metadata. */
+            classOrderSha256: string;
+            /**
+             * @description Core ML compute units this model must be loaded with (M9-1g). Absent: the phone default (`all`). A model that fails parity on the Neural Engine says `cpuAndGPU`.
+             * @enum {string}
+             */
+            computeUnits?: "all" | "cpuAndGPU" | "cpuOnly" | "cpuAndNeuralEngine";
+            /** Format: date-time */
+            expiresAt: string;
+            /** @description sha256 of the archive (lower-case hex); the phone verifies it before unpacking. */
+            sha256: string;
+            /** @description Presigned GET of the Apple Archive (.aar), valid until expiresAt (at most 300 s). */
+            url: string;
+            /** @example m42-2026-10-30 */
+            version: string;
         };
         DisableDto: {
             note: string;
@@ -6554,6 +6751,12 @@ export interface components {
             /** @enum {boolean} */
             favorited: true;
         };
+        FeaturesDto: {
+            /** @description The whole set; an empty list turns every feature off. Duplicates are ignored. */
+            features: components["schemas"]["UserFeature"][];
+            /** @description Why; kept on the audit record. */
+            note?: string;
+        };
         FieldDto: {
             key: string;
             label: string;
@@ -6574,6 +6777,31 @@ export interface components {
             name: string;
             termsUrl: string | null;
         };
+        GrantConsentDto: {
+            /**
+             * @description The client that sent the grant (evidence).
+             * @enum {string}
+             */
+            client?: "mobile" | "web";
+            /**
+             * @description Locale of the text shown.
+             * @enum {string}
+             */
+            locale: "tr" | "en";
+            /** @description Lower-case hex sha256 of the exact text shown (UTF-8). */
+            textSha256: string;
+            /** @description The text version the person saw. */
+            textVersion: number;
+        };
+        GrantedConsentResponse: {
+            /** @description False when an active grant of this version (or a newer one) already existed; nothing was written. */
+            created: boolean;
+            /** Format: date-time */
+            grantedAt: string;
+            textVersion: number;
+            /** @enum {string} */
+            type: "DETECTOR" | "OBJECT_PHOTOS" | "OBJECT_PHOTOS_GEN" | "TRAINING";
+        };
         HealthResponse: {
             /**
              * @description Build-time capability keys of this API image (`<name>@<version>`); the catalogue importer requires them before it attaches family siblings.
@@ -6583,6 +6811,11 @@ export interface components {
              *     ]
              */
             capabilities: string[];
+            /**
+             * @description M9-1a: whether the private bucket is configured (S3_PRIVATE_BUCKET). Off: detector model downloads answer DETECTOR_NONE.
+             * @enum {string}
+             */
+            privateStorage: "on" | "off";
             /** @enum {string} */
             status: "ok";
             /** Format: date-time */
@@ -6931,6 +7164,7 @@ export interface components {
             email: string;
             emailVerified: boolean;
             entitlements: components["schemas"]["UserEntitlementsResponse"];
+            features: components["schemas"]["UserFeature"][];
             id: string;
             locale: string;
             name: string;
@@ -7336,6 +7570,68 @@ export interface components {
         NotificationPrefsDto: {
             /** @description Channel per event: newInquiry, newMessage, criticalStock, newReview, weeklyReport */
             prefs: Record<string, never>;
+        };
+        ObjectCropDeleteResponse: {
+            deleted: number;
+        };
+        ObjectCropListResponse: {
+            crops: components["schemas"]["ObjectCropResponse"][];
+        };
+        ObjectCropManifestCropDto: {
+            index: number;
+            /**
+             * @default MATCH
+             * @enum {string}
+             */
+            kind: "MATCH" | "GEN";
+            /** @description Selection metadata from the phone manifest (at most 4 KB for MATCH, 8 KB for GEN). */
+            meta: {
+                [key: string]: unknown;
+            };
+        };
+        ObjectCropManifestDto: {
+            objects: components["schemas"]["ObjectCropManifestObjectDto"][];
+        };
+        ObjectCropManifestObjectDto: {
+            crops: components["schemas"]["ObjectCropManifestCropDto"][];
+            /** Format: uuid */
+            objectRef: string;
+        };
+        ObjectCropManifestResponse: {
+            /** @description Rows whose metadata was set; entries without a stored crop are skipped. */
+            updated: number;
+        };
+        ObjectCropResponse: {
+            azimuthBin: number;
+            bytes: number;
+            /** Format: date-time */
+            createdAt: string;
+            height: number;
+            index: number;
+            /** @enum {string} */
+            kind: "MATCH" | "GEN";
+            meta: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: uuid */
+            objectRef: string;
+            sha256: string;
+            width: number;
+        };
+        ObjectCropStoredResponse: {
+            bytes: number;
+            /** @description MATCH 0-7, GEN 0-3. */
+            index: number;
+            /** @enum {string} */
+            kind: "MATCH" | "GEN";
+            /** Format: uuid */
+            objectRef: string;
+            sha256: string;
+            /**
+             * @description unchanged: the same sha256 was already stored at this index (an idempotent retry).
+             * @enum {string}
+             */
+            status: "stored" | "unchanged";
         };
         OnboardingDto: {
             /**
@@ -8099,8 +8395,8 @@ export interface components {
             imageIds: string[];
         };
         ReplyDto: {
-            /** @description The single public reply; goes live after admin moderation */
             body: string;
+            designId?: string;
         };
         ReportDto: {
             reason: string;
@@ -8853,6 +9149,8 @@ export interface components {
             rooms: components["schemas"]["QuotaLineResponse"];
             variantsEnabled: boolean;
         };
+        /** @enum {string} */
+        UserFeature: "ROOM_DETECTOR";
         ValidateImportDto: {
             /**
              * @description field → CSV header
@@ -8970,6 +9268,13 @@ export interface components {
             note: string;
             /** @enum {string} */
             reasonCode: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
+        WithdrawConsentResponse: {
+            /**
+             * @description `pending`: something could not be deleted yet; the retention sweep retries and a repeat of this call is safe.
+             * @enum {string}
+             */
+            purge: "done" | "pending";
         };
     };
     responses: never;
@@ -11657,6 +11962,29 @@ export interface operations {
             };
         };
     };
+    AdminUsersController_setFeatures_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeaturesDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminUsersController_suspend_v1: {
         parameters: {
             query?: never;
@@ -12648,6 +12976,257 @@ export interface operations {
             };
         };
     };
+    DetectorModelController_detectorModel_v1: {
+        parameters: {
+            query?: {
+                /** @description M9-1g capability marker: comma-separated tokens the client understands. `computeUnits` means it applies the model's computeUnits. A model whose row names computeUnits is answered DETECTOR_NONE to a client without this token (older builds would run it on the Neural Engine, where it fails parity). */
+                caps?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetectorModelResponse"];
+                };
+            };
+            /** @description DETECTOR_DISABLED: no ROOM_DETECTOR flag or no capture in the plan. DETECTOR_NONE: no active model, the private store is off, or the active model needs a capability the client did not announce (`caps`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ObjectCropsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectCropListResponse"];
+                };
+            };
+            /** @description CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ObjectCropsController_deleteAll_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectCropDeleteResponse"];
+                };
+            };
+            /** @description CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ObjectCropsController_manifest_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObjectCropManifestDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectCropManifestResponse"];
+                };
+            };
+            /** @description CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ObjectCropsController_putGen_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Integer 0-3: the quadrant of the view. */
+                "X-Crop-Azimuth-Bin": string;
+            };
+            path: {
+                roomId: string;
+                objectRef: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectCropStoredResponse"];
+                };
+            };
+            /** @description CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ObjectCropsController_put_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Integer 0-7: the azimuth bin of the view. */
+                "X-Crop-Azimuth-Bin": string;
+            };
+            path: {
+                roomId: string;
+                objectRef: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectCropStoredResponse"];
+                };
+            };
+            /** @description CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     CategoriesController_tree_v1: {
         parameters: {
             query?: {
@@ -12970,7 +13549,7 @@ export interface operations {
                     "application/json": components["schemas"]["InviteAcceptedResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1 | item-params-v1 | item-host-v1 | curtain-layers-v1): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED, CURTAIN_LAYERS_ENABLED) is off in this environment */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1 | item-params-v1 | item-host-v1 | curtain-layers-v1 | skirting-v1): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED, CURTAIN_LAYERS_ENABLED, SKIRTING_ENABLED) is off in this environment */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -13166,7 +13745,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -13345,7 +13924,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -15456,7 +16035,7 @@ export interface operations {
             };
         };
     };
-    UsersController_withdrawCapture_v1: {
+    ConsentsController_withdrawCapture_v1: {
         parameters: {
             query?: never;
             header?: never;
@@ -15470,6 +16049,119 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ConsentsController_grant_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Case-insensitive. */
+                type: "DETECTOR" | "OBJECT_PHOTOS" | "OBJECT_PHOTOS_GEN" | "TRAINING";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantConsentDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantedConsentResponse"];
+                };
+            };
+            /** @description DETECTOR_DISABLED: no ROOM_DETECTOR flag. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description CONSENT_PREREQUISITE: OBJECT_PHOTOS needs DETECTOR, OBJECT_PHOTOS_GEN needs OBJECT_PHOTOS. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ConsentsController_withdraw_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Case-insensitive. */
+                type: "DETECTOR" | "OBJECT_PHOTOS" | "OBJECT_PHOTOS_GEN" | "TRAINING";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WithdrawConsentResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    UsersController_deleteMe_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteAccountDto"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteAccountResponse"];
+                };
             };
             default: {
                 headers: {

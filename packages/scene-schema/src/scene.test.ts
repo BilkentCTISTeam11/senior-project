@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LightOpticSchema, parseSceneDocument } from './index';
+import { LightOpticSchema, isLegacyBaseboard, isSkirtingBaseboard, parseSceneDocument } from './index';
 
 const legacy = {
   schemaVersion: 1,
@@ -333,5 +333,71 @@ describe('curtain rail layers (CV2-21)', () => {
       id: z.string(), wallIndex: z.number(), offset: z.number(), length: z.number(), height: z.number(), mount: z.enum(['CEILING', 'WALL']).optional(),
     });
     expect(OldRail.parse({ ...rail, layers: [{ itemId: 'a' }] })).toEqual(rail);
+  });
+});
+
+describe('scene baseboard skirting-v1 fields (CV2-25a1)', () => {
+  const old = { key: 'wall/paint-white', height: 0.1 };
+  const id = '0b9a7c1e-6f1d-4a5b-9c2e-3d4f5a6b7c8d';
+  const wall = (n: number, extra: object = {}) => ({ wallIndex: n, at: [n, 0], enabled: true, ...extra });
+  const parse = (baseboard: object) => parseSceneDocument({ ...legacy, baseboard }).baseboard;
+  const rejects = (baseboard: object) => expect(() => parseSceneDocument({ ...legacy, baseboard })).toThrow();
+
+  it('every pre-CV2-25 shape parses identical, with no new key injected', () => {
+    for (const board of [old, { ...old, thickness: 0.02 }]) {
+      const parsed = parse(board)!;
+      expect(parsed).toEqual(board);
+      expect(Object.keys(parsed).sort()).toEqual(Object.keys(board).sort());
+    }
+  });
+
+  it('round-trips profile, product, matchFloor and overrides unchanged (absent fields stay absent)', () => {
+    const rich = {
+      ...old, profile: 'chamfered', productId: id, variantId: id, matchFloor: true,
+      wallOverrides: [wall(0, { enabled: false }), wall(1), wall(2, { style: { key: 'skirting/oak', height: 0.12, profile: 'bullnose', thickness: 0.02 } })],
+    };
+    expect(parse(rich)).toEqual(rich);
+    expect(parseSceneDocument({ ...legacy, baseboard: parse(rich) }).baseboard).toEqual(rich);
+    expect('profile' in parse({ ...old, matchFloor: true })!).toBe(false);
+  });
+
+  it('profile is a bounded string: an unknown id parses and is kept (F1), a malformed one is rejected', () => {
+    expect(parse({ ...old, profile: 'ogee' })!.profile).toBe('ogee');
+    expect(parse({ ...old, wallOverrides: [wall(0, { style: { key: 'a', height: 0.1, profile: 'future-2' } })] })!.wallOverrides![0]!.style!.profile).toBe('future-2');
+    for (const profile of ['', 'Ogee', 'ogee profile', 'a'.repeat(25), 'ö', 1, null]) {
+      rejects({ ...old, profile });
+      rejects({ ...old, wallOverrides: [wall(0, { style: { key: 'a', height: 0.1, profile } })] });
+    }
+    expect(parse({ ...old, profile: 'a'.repeat(24) })!.profile).toHaveLength(24);
+  });
+
+  it('rejects a bad matchFloor, product id, and a variant without a product', () => {
+    rejects({ ...old, matchFloor: false });
+    rejects({ ...old, productId: 'not-a-uuid' });
+    rejects({ ...old, variantId: id });
+    rejects({ ...old, wallOverrides: [wall(0, { style: { key: 'a', height: 0.1, variantId: id } })] });
+  });
+
+  it('wallOverrides: cap 256, unique wallIndex, unique at, style only with enabled', () => {
+    expect(parse({ ...old, wallOverrides: Array.from({ length: 256 }, (_, i) => wall(i)) })!.wallOverrides).toHaveLength(256);
+    rejects({ ...old, wallOverrides: Array.from({ length: 257 }, (_, i) => wall(i)) });
+    rejects({ ...old, wallOverrides: [wall(0), wall(0)] });
+    rejects({ ...old, wallOverrides: [wall(0), { ...wall(1), at: [0, 0] }] });
+    rejects({ ...old, wallOverrides: [wall(0, { enabled: false, style: { key: 'a', height: 0.1 } })] });
+    rejects({ ...old, wallOverrides: [wall(-1)] });
+    rejects({ ...old, wallOverrides: [wall(0, { at: [Number.NaN, 0] })] });
+    rejects({ ...old, wallOverrides: [wall(0, { style: { key: 'a', height: 0.5 } })] });
+    expect(parse({ ...old, wallOverrides: [] })!.wallOverrides).toEqual([]);
+  });
+
+  it('isLegacyBaseboard and isSkirtingBaseboard', () => {
+    expect(isLegacyBaseboard(undefined)).toBe(true);
+    expect(isLegacyBaseboard(parse(old))).toBe(true);
+    expect(isLegacyBaseboard({ ...old, wallOverrides: [] })).toBe(true);
+    expect(isLegacyBaseboard({ ...old, wallOverrides: [{ wallIndex: 0, at: [0, 0], enabled: false }] })).toBe(false);
+    expect(isSkirtingBaseboard(undefined)).toBe(false);
+    expect(isSkirtingBaseboard(old)).toBe(false);
+    expect(isSkirtingBaseboard({ ...old, key: 'skirting/oak' })).toBe(true);
+    expect(isSkirtingBaseboard({ ...old, matchFloor: true })).toBe(true);
   });
 });

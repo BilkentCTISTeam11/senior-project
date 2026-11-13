@@ -1,9 +1,12 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Inject, Patch, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { BadRequestException, Body, Controller, Get, HttpCode, Inject, Patch, Post, Res } from '@nestjs/common';
+import { type Response } from 'express';
+import { ApiAcceptedResponse, ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsString, Length } from 'class-validator';
 import { IsIn, IsOptional, ValidateIf } from 'class-validator';
+import { REFRESH_COOKIE, REFRESH_COOKIE_PATH } from '../auth/auth.controller';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
@@ -11,9 +14,11 @@ import { ApiErrorDto } from '../common/dto/api-error.response';
 import { UserEntitlementsResponse } from '../entitlements/dto/entitlements.response';
 import { EntitlementsService, type UserEntitlements } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { ConsentType } from '../generated/prisma/client';
+import { type UserFeature } from '../generated/prisma/client';
+import { AccountDeletionService, type AccountDeletionResult } from './account-deletion.service';
+import { DeleteAccountDto, DeleteAccountResponse } from './dto/delete-account.dto';
 import { MeResponseDto } from './dto/me.response';
-import { CAPTURE_CONSENT_REQUIRED_VERSION } from './consent';
+import { CAPTURE_CONSENT_REQUIRED_VERSION, CONSENT_POLICY, type ConsentPolicy } from './consent';
 
 class OnboardingDto {
   @ApiProperty()
@@ -54,10 +59,13 @@ export interface MeResponse {
   onboardingSeenMobile: boolean;
   locale: string;
   createdAt: string;
+  /** M9-1a: per-account feature flags; a client treats a response without it as "none". */
+  features: UserFeature[];
   vendor: { id: string; status: string; companyName: string; slug: string } | null;
   entitlements: UserEntitlements;
   consents: { type: string; grantedAt: string; withdrawnAt: string | null; textVersion: number | null }[];
-  consentRequirements: { CAPTURE: number };
+  /** The text version a person's active row needs per consent type (M9-3b: the four detector types are additive). */
+  consentRequirements: { CAPTURE: number; DETECTOR: number; OBJECT_PHOTOS: number; OBJECT_PHOTOS_GEN: number; TRAINING: number };
 }
 
 /** FR-ACC-11: the profile surface — account, plan and quota status, consents. */
@@ -70,6 +78,8 @@ export class UsersController {
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
     @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
+    @Inject(CONSENT_POLICY) private readonly consentPolicy: ConsentPolicy,
+    private readonly accountDeletion: AccountDeletionService,
   ) {}
 
   @Get('me')
@@ -119,9 +129,16 @@ export class UsersController {
       onboardingSeenMobile: row.onboardingSeenMobile,
       locale: row.locale,
       createdAt: row.createdAt.toISOString(),
+      features: row.features,
       vendor: row.vendorMembership?.vendor ?? null,
       entitlements,
-      consentRequirements: { CAPTURE: this.requiredConsentVersion },
+      consentRequirements: {
+        CAPTURE: this.requiredConsentVersion,
+        DETECTOR: this.consentPolicy.required.DETECTOR,
+        OBJECT_PHOTOS: this.consentPolicy.required.OBJECT_PHOTOS,
+        OBJECT_PHOTOS_GEN: this.consentPolicy.required.OBJECT_PHOTOS_GEN,
+        TRAINING: this.consentPolicy.required.TRAINING,
+      },
       consents: row.consents.map((c) => ({
         type: c.type,
         grantedAt: c.grantedAt.toISOString(),
@@ -140,16 +157,23 @@ export class UsersController {
     await this.prisma.user.update({ where: { id: user.id }, data: dto.client === 'mobile' ? { onboardingSeenMobile: dto.seen } : { onboardingSeen: dto.seen } });
   }
 
-  @Post('me/consents/capture/withdraw')
-  @CustomerOnly()
-  @HttpCode(204)
-  @ApiOperation({ summary: 'Withdraw active room capture consent; existing rooms remain' })
-  @ApiNoContentResponse()
-  async withdrawCapture(@CurrentUser() user: AuthUser): Promise<void> {
-    await this.prisma.userConsent.updateMany({
-      where: { userId: user.id, type: ConsentType.CAPTURE, withdrawnAt: null },
-      data: { withdrawnAt: new Date() },
-    });
+  // POST, not DELETE: a body on DELETE is dropped by proxies, and the password must never travel in the URL.
+  @Post('me/delete')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(202)
+  @ApiOperation({
+    summary: 'Delete the current account (M9-3D): re-authenticates with the password, revokes sessions, purges crops and 3D models, anonymises the account; erased for good after 30 days',
+  })
+  @ApiAcceptedResponse({ type: DeleteAccountResponse })
+  async deleteMe(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: DeleteAccountDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AccountDeletionResult> {
+    const result = await this.accountDeletion.request(user.id, dto.password);
+    // The web client's refresh cookie is revoked server-side already; clear it in the browser too.
+    res.clearCookie(REFRESH_COOKIE, { path: REFRESH_COOKIE_PATH });
+    return result;
   }
 
   @Post('me/plan')

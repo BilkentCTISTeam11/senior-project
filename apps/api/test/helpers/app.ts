@@ -11,6 +11,7 @@ import { NoopMailer } from '../../src/mail/adapters';
 import { MailerPort } from '../../src/mail/mailer.port';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD } from './e2e-admin';
+import { e2eGuardProblems } from './e2e-guard';
 
 loadEnv({ path: [resolve(__dirname, '../../.env'), resolve(__dirname, '../../../../.env')], quiet: true });
 process.env.NODE_ENV = 'test';
@@ -28,6 +29,8 @@ export interface TestApp {
 
 /** Boots AppModule against DATABASE_URL; use the isolated e2e DB/Redis from docs/ops/mobile.md. */
 export async function createTestApp(overrides: { token: InjectionToken; useValue: unknown }[] = []): Promise<TestApp> {
+  const problems = e2eGuardProblems(process.env, 'global');
+  if (problems.length) throw new Error(`e2e refused (run: node test/run-e2e-m9.cjs <files>): ${problems.join('; ')}`);
   const builder = Test.createTestingModule({ imports: [AppModule] });
   for (const override of overrides) builder.overrideProvider(override.token).useValue(override.useValue);
   const moduleRef = await builder.compile();

@@ -1,6 +1,13 @@
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { layoutCaptureDirError } from './layout-capture-dir';
+import { privateStorageProblems } from './private-storage.config';
+
+/** Empty or blank counts as unset (compose passes `${X:-}` as an empty string). */
+const optionalString = z
+  .string()
+  .optional()
+  .transform((v) => v?.trim() || undefined);
 
 const bool = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
@@ -21,6 +28,12 @@ export const envSchema = z.object({
   /** CV3 custom furniture: while false, new or changed CV3 scene content is refused (422 FEATURE_DISABLED); unchanged stored content stays saveable. */
   CUSTOM_FURNITURE_ENABLED: bool.default(false),
   /**
+   * M9-3b rollout switch. While false (the default outside production; unset means true when NODE_ENV=production) the detector consent gates (model download, crop PUT, GEN photos, detector boxes
+   * in a room POST) compute their decision, log a counter (no ids) and ALLOW; grant/withdraw, evidence and the purge on withdrawal
+   * work regardless. Turn it on per environment once the phone ships the consent screens (3c).
+   */
+  DETECTOR_CONSENT_ENFORCED: bool.optional(),
+  /**
    * MOD-1a modular sofas: while false, new or structurally changed compositions are refused (422 FEATURE_DISABLED); unchanged
    * stored ones stay saveable. A moved group is unchanged for the flag rule, but it still needs a loaded system revision to
    * lay out; with no system it is refused (422 COMPOSITION_SYSTEM_UNKNOWN).
@@ -37,12 +50,27 @@ export const envSchema = z.object({
    * `layers`, removing the rail) are always allowed. Stored layers still render and validate (the geometry is data driven).
    */
   CURTAIN_LAYERS_ENABLED: bool.default(false),
+  /**
+   * CV2-25 skirting presets (`skirting-v1`): while false, new or changed skirting-v1 content on the baseboard (`profile`,
+   * `productId`, `variantId`, `matchFloor`, `wallOverrides`) is refused (422 FEATURE_DISABLED); unchanged stored content stays
+   * saveable and removal-only edits are always allowed. A client that did not declare `skirting-v1` is refused 409
+   * SCENE_CAPABILITY_REQUIRED on a design that holds such content, whatever the flag.
+   */
+  SKIRTING_ENABLED: bool.default(false),
 
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
 
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_REFRESH_SECRET: z.string().min(32),
+  /**
+   * M9-3D: key of the HMAC that pseudonymises the user id in `consent_evidence` (survives account deletion). Required in
+   * production (>= 32 chars) and never derived from another secret; development and test use a fixed dev key. Keep it for as
+   * long as evidence is kept: losing it makes old rows unlinkable to a person. Rotation: move the old value to
+   * CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS and set a new one; rows carry the id of the key that made them.
+   */
+  CONSENT_EVIDENCE_HMAC_KEY: optionalString.pipe(z.string().min(32).optional()),
+  CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS: optionalString.pipe(z.string().min(32).optional()),
   JWT_ACCESS_TTL: z.string().default('15m'),
   JWT_REFRESH_TTL: z.string().default('30d'),
 
@@ -53,6 +81,13 @@ export const envSchema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().min(1),
   S3_FORCE_PATH_STYLE: bool.default(true),
   ASSET_PUBLIC_URL: z.string().url(),
+  /**
+   * M9-1a §4, all optional: a private bucket (no public URL, no CORS, presigned reads only) and its own token. Unset bucket →
+   * the private store is off (detector downloads answer DETECTOR_NONE). Rules: config/private-storage.config.ts.
+   */
+  S3_PRIVATE_BUCKET: optionalString,
+  S3_PRIVATE_ACCESS_KEY_ID: optionalString,
+  S3_PRIVATE_SECRET_ACCESS_KEY: optionalString,
 
   MAIL_PROVIDER: z.enum(['smtp', 'resend', 'noop']).default('smtp'),
   MAIL_FROM: z.string().default('Renoda <no-reply@keyif.local>'),
@@ -107,6 +142,14 @@ export const envSchema = z.object({
 
   ADMIN_EMAIL: z.string().email().default('admin@keyif.local'),
   ADMIN_PASSWORD: z.string().min(8).default('admin12345'),
+}).superRefine((env, ctx) => {
+  for (const problem of privateStorageProblems(env)) ctx.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
+  if (env.NODE_ENV === 'production' && !env.CONSENT_EVIDENCE_HMAC_KEY) {
+    ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY'], message: 'is required in production (>= 32 characters, kept for as long as consent evidence is kept)' });
+  }
+  if (env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS && env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS === env.CONSENT_EVIDENCE_HMAC_KEY) {
+    ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS'], message: 'must differ from CONSENT_EVIDENCE_HMAC_KEY' });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;

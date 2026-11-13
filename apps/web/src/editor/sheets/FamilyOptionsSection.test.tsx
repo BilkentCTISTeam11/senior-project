@@ -256,6 +256,42 @@ it('announces the wall guard on a wall item: a deep floor sibling that also allo
   ).toContain('monte edilemeyecek kadar derin');
 });
 
+// CV2-23 C0d: a sibling's wall rule reads the lowest ceiling over the sibling's footprint at the item's position.
+const tallSibling = () =>
+  fam([
+    member({ productId: 'a', slug: 'a', label: 'Gri', selected: true }),
+    member({
+      productId: 'tall',
+      slug: 'tall',
+      label: 'Boy',
+      anchorType: 'FLOOR',
+      allowedAnchors: ['FLOOR', 'WALL'],
+      width: 1.2,
+      depth: 0.1,
+      height: 1.5,
+    }),
+  ]);
+const wallItemAt2: PlacedItem = { ...placed, anchor: 'WALL', wallIndex: 0, position: { x: 2, y: 1, z: 0.05 } };
+async function renderTall(roomOverride: RoomDocument) {
+  useEditorStore.setState({
+    room: roomOverride,
+    scene: { ...useEditorStore.getState().scene!, items: [wallItemAt2] },
+  });
+  mocks.family = { isPending: false, isError: false, refetch: vi.fn(), data: tallSibling() };
+  await render(wallItemAt2);
+}
+
+it('a room without a dropped area is unchanged: a 1.5 m sibling is allowed on the wall', async () => {
+  await renderTall(room);
+  expect(radio('Boy').getAttribute('aria-disabled')).toBeNull();
+});
+
+it('a sibling whose footprint reaches under a dropped area is refused as too tall, though the centre is outside it', async () => {
+  await renderTall({ ...room, ceilingAreas: [{ id: 'drop', x: 2.5, z: 0, width: 1.5, depth: 3, elevation: 0.7 }] });
+  expect(radio('Boy').getAttribute('aria-disabled')).toBe('true');
+  expect(document.getElementById(radio('Boy').getAttribute('aria-describedby')!)!.textContent).toContain('yüksek');
+});
+
 it('one tap fetches the present and the chosen product fresh, swaps in one step and closes', async () => {
   mocks.family = {
     isPending: false,

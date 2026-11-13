@@ -174,7 +174,7 @@ import {
 import { type AiMergeContext, type AiProposal, type AiSelection } from './ai/ai.types';
 import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposal';
 import { buildPlacedItem } from './buildPlacedItem';
-import { lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
+import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
 import { placeDecision } from './placementLimit';
 import { isHostItem, onTopSpot, showsGuestList, siblingDims } from './guests';
@@ -386,6 +386,8 @@ export interface EditorState {
   layerTarget: { railId: string; layer: number; session: number } | null;
   /** CV2-21 `features.curtainLayers` (CURTAIN_LAYERS_ENABLED): the layer controls show and write only while it is on (21c); stored layers always render and validate. */
   curtainLayersEnabled: boolean;
+  /** CV2-25 `features.skirting` (SKIRTING_ENABLED): the skirting preset controls show and write only while it is on (25d); stored skirting always renders. */
+  skirtingEnabled: boolean;
   /**
    * MOD-3b §3.1: the design-scoped modular catalogue (null = not loaded: the groups are then read-only), the product ids the
    * reader may see (what a save validates against) and the baseline of the loaded or last saved scene. `validateEditorScene`
@@ -571,6 +573,8 @@ export interface EditorState {
     templates?: TemplateCatalog;
     customFurnitureEnabled?: boolean;
     curtainLayersEnabled?: boolean;
+    /** CV2-25: `features.skirting`. */
+    skirtingEnabled?: boolean;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
     modularVisibleProductIds?: ReadonlySet<string>;
@@ -1821,12 +1825,13 @@ export function familySwapRefusal(
   if (plan.kind === 'refused') return plan.reason;
   const onWall = plan.kind === 'remount' ? plan.target === 'WALL' : item.anchor === 'WALL';
   if (onWall) {
+    const wallSize = geometricSize(product);
     const refusal = wallMountRefusal(
       product,
       product.categorySlug,
-      geometricSize(product),
-      // LV-5e: the footprint after the remount is unknown here, so the wall rule reads the centre.
-      ceilingElevationAt(room, item.position.x, item.position.z),
+      wallSize,
+      // CV2-23 C0d: the sibling's size is known, so the wall rule reads the footprint where it would hang (same as the family picker).
+      lowestCeilingForWallMount(room, item, wallSize),
       { walls: wallsOf(room.floorPolygon) },
     );
     if (!refusal.ok) return `editor.mount.${refusal.reason}`;
@@ -3568,6 +3573,7 @@ const state: EditorState = {
   templates: new Map(),
   customFurnitureEnabled: false,
   curtainLayersEnabled: false,
+  skirtingEnabled: false,
   layerTarget: null,
   modularCatalog: null,
   modularVisibleProductIds: undefined,
@@ -3713,6 +3719,7 @@ const state: EditorState = {
     templates = new Map(),
     customFurnitureEnabled = false,
     curtainLayersEnabled = false,
+    skirtingEnabled = false,
     modularCatalog = null,
     modularVisibleProductIds,
     modularEnabled = false,
@@ -3742,6 +3749,7 @@ const state: EditorState = {
       templates,
       customFurnitureEnabled,
       curtainLayersEnabled,
+      skirtingEnabled,
       modularCatalog,
       modularVisibleProductIds,
       modularBaseline,
@@ -5078,12 +5086,13 @@ const state: EditorState = {
     }
     if (anchor === 'WALL') {
       // CV2-12a wall guard: a wall the category rule grants is refused for a bed-sized, tall or stand-bound product.
+      const wallSize = geometricSize(product);
       const refusal = wallMountRefusal(
         product,
         product.categorySlug,
-        geometricSize(product),
-        // LV-5e: the footprint after the remount is unknown here, so the wall rule reads the centre.
-        ceilingElevationAt(room, item.position.x, item.position.z),
+        wallSize,
+        // CV2-23 C0d: the footprint where `mountOnWall` would put it (the same rule as the mount switch, so UI and store agree).
+        lowestCeilingForWallMount(room, item, wallSize),
       );
       if (!refusal.ok) {
         set({ placementNotice: `editor.mount.${refusal.reason}` });

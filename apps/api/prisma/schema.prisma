@@ -25,49 +25,53 @@ enum Role {
 }
 
 model User {
-  id             String   @id @default(uuid(7))
-  email          String   @unique
-  passwordHash   String   @map("password_hash")
-  role           Role     @default(END_USER)
-  name           String
-  emailVerified  Boolean  @default(false) @map("email_verified")
-  onboardingSeen Boolean  @default(false) @map("onboarding_seen") // FR-ACC-10
-  onboardingSeenMobile Boolean @default(false) @map("onboarding_seen_mobile")
-  locale         String   @default("tr")
+  id                   String        @id @default(uuid(7))
+  email                String        @unique
+  passwordHash         String        @map("password_hash")
+  role                 Role          @default(END_USER)
+  name                 String
+  emailVerified        Boolean       @default(false) @map("email_verified")
+  onboardingSeen       Boolean       @default(false) @map("onboarding_seen") // FR-ACC-10
+  onboardingSeenMobile Boolean       @default(false) @map("onboarding_seen_mobile")
+  locale               String        @default("tr")
   /// A24 (?F): SUSPENDED blocks sign-in, refresh and every request until `suspendedUntil` (null = until lifted).
-  status         UserStatus @default(ACTIVE)
-  suspendedUntil DateTime? @map("suspended_until")
-  statusReason   String?   @map("status_reason")
-  statusChangedAt DateTime? @map("status_changed_at")
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
-  deletedAt      DateTime? @map("deleted_at")
+  status               UserStatus    @default(ACTIVE)
+  suspendedUntil       DateTime?     @map("suspended_until")
+  statusReason         String?       @map("status_reason")
+  statusChangedAt      DateTime?     @map("status_changed_at")
+  /// M9-1a: per-account feature flags, set by a SUPER_ADMIN (`PUT /admin/users/:id/features`) and returned by `/me`.
+  features             UserFeature[] @default([])
+  createdAt            DateTime      @default(now()) @map("created_at")
+  updatedAt            DateTime      @updatedAt @map("updated_at")
+  deletedAt            DateTime?     @map("deleted_at")
 
-  designShares DesignShare[]
-  createdCopyInvites DesignCopyInvite[] @relation("CopyInviteCreator")
-  usedCopyInvites DesignCopyInvite[] @relation("CopyInviteUser")
-  vendorProfile VendorProfile?
-  subscriptions UserSubscription[]
-  aiConversations AiConversation[]
-  aiCalls       AiCall[]
+  designShares       DesignShare[]
+  createdCopyInvites DesignCopyInvite[]  @relation("CopyInviteCreator")
+  usedCopyInvites    DesignCopyInvite[]  @relation("CopyInviteUser")
+  vendorProfile      VendorProfile?
+  subscriptions      UserSubscription[]
+  aiConversations    AiConversation[]
+  aiCalls            AiCall[]
   aiProposalReceipts AiProposalReceipt[]
-  consents      UserConsent[]
-  tokens        UserToken[]
-  refreshTokens RefreshToken[]
-  rooms         Room[]
-  homes         Home[]
-  designs       Design[]
-  inquiries     InquiryThread[]
-  messages      Message[]
-  interactions  InteractionEvent[]
-  favorites     Favorite[]
-  productReviews ProductReview[]
-  storeReviews  StoreReview[]
-  productQuestions ProductQuestion[]
-  vendorDecisions VendorProfile[] @relation("VendorDecidedBy")
-  vendorMembership VendorMember?
-  adminMember   AdminMember?
-  messageReports MessageReport[] @relation("MessageReportReporter")
+  consents           UserConsent[]
+  accountDeletion    AccountDeletion?
+  tokens             UserToken[]
+  refreshTokens      RefreshToken[]
+  rooms              Room[]
+  homes              Home[]
+  roomObjectCrops    RoomObjectCrop[]
+  designs            Design[]
+  inquiries          InquiryThread[]
+  messages           Message[]
+  interactions       InteractionEvent[]
+  favorites          Favorite[]
+  productReviews     ProductReview[]
+  storeReviews       StoreReview[]
+  productQuestions   ProductQuestion[]
+  vendorDecisions    VendorProfile[]     @relation("VendorDecidedBy")
+  vendorMembership   VendorMember?
+  adminMember        AdminMember?
+  messageReports     MessageReport[]     @relation("MessageReportReporter")
 
   catalogImportVendor CatalogImportVendor?
 
@@ -77,6 +81,11 @@ model User {
 enum UserStatus {
   ACTIVE
   SUSPENDED
+}
+
+/// M9-1a: features turned on per account while they are tested with the team (ROOM_DETECTOR: the on-device detector).
+enum UserFeature {
+  ROOM_DETECTOR
 }
 
 /// A14: what an admin may do. Areas per role live in code (src/admin/admin-access.ts); ANALYST only reads.
@@ -167,6 +176,14 @@ enum ConsentType {
   CAPTURE
   CAMERA
   MARKETING
+  /// M9-3b: on-device object detection (T2).
+  DETECTOR
+  /// M9-3b: object crops/photos stored on the server (T3); requires DETECTOR.
+  OBJECT_PHOTOS
+  /// M9-3b: 3D model generation with the photos sent to fal.ai (T3b); requires OBJECT_PHOTOS.
+  OBJECT_PHOTOS_GEN
+  /// M9-3b: use of scans and photos to train Renoda's own models (T8); optional and independent of the others.
+  TRAINING
 }
 
 model UserConsent {
@@ -176,11 +193,57 @@ model UserConsent {
   grantedAt   DateTime    @default(now()) @map("granted_at")
   withdrawnAt DateTime?   @map("withdrawn_at")
   textVersion Int?        @map("text_version")
+  /// M9-3b: sha256 (hex) of the exact text the person saw, locale of that text and the client that sent the grant.
+  textSha256  String?     @map("text_sha256")
+  locale      String?
+  client      String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, type])
   @@map("user_consents")
+}
+
+/// M9-3D (§8): one row per account-deletion request. The steps of the flow are marked here so a failed request can be repeated
+/// and finishes where it stopped. `anonymisedAt` set means the account is a soft-deleted shell; the daily job hard-deletes the user
+/// (and this row, by cascade) once `hardDeleteAt` has passed and the object data is gone.
+model AccountDeletion {
+  userId            String    @id @map("user_id")
+  requestedAt       DateTime  @default(now()) @map("requested_at")
+  hardDeleteAt      DateTime  @map("hard_delete_at")
+  sessionsRevokedAt DateTime? @map("sessions_revoked_at")
+  dataPurgedAt      DateTime? @map("data_purged_at")
+  contentRemovedAt  DateTime? @map("content_removed_at")
+  /// The farewell e-mail was claimed (sent best effort) before the address was anonymised.
+  notifiedAt        DateTime? @map("notified_at")
+  /// Set in the same transaction as the anonymisation and the `account_deleted` evidence row.
+  anonymisedAt      DateTime? @map("anonymised_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([hardDeleteAt])
+  @@index([anonymisedAt, requestedAt])
+  @@map("account_deletions")
+}
+
+/// M9-3D (§8.3): append-only proof of consent events that outlives the account. No foreign key to users and no personal data:
+/// `user_hash` is an HMAC-SHA256 of the user id with a server secret. Events: grant, withdraw, purge_request, purge_done,
+/// purge_pending, account_deleted, training_purge_request/done/pending (CHECK in migration 20261110120000). UPDATE and TRUNCATE
+/// are refused by a trigger, DELETE only for rows older than the retention period. `key_id` names the HMAC key that made the hash
+/// (rotation: the old key stays configured as CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS so old rows can still be found).
+model ConsentEvidence {
+  id         String   @id @default(uuid(7))
+  userHash   String   @map("user_hash")
+  keyId      String   @map("key_id")
+  type       String?
+  version    Int?
+  textSha256 String?  @map("text_sha256")
+  locale     String?
+  event      String
+  at         DateTime @default(now())
+
+  @@index([userHash, at])
+  @@map("consent_evidence")
 }
 
 // ───────────────────────────── Plans & quotas (SUB) ─────────────────────────────
@@ -1256,6 +1319,7 @@ model ProductReview {
 
   @@unique([productId, userId])
   @@index([productId, createdAt])
+  @@index([userId])
   @@map("product_reviews")
 }
 
@@ -1281,6 +1345,7 @@ model StoreReview {
 
   @@unique([vendorId, userId])
   @@index([vendorId, createdAt])
+  @@index([userId])
   @@map("store_reviews")
 }
 
@@ -1344,6 +1409,7 @@ model ProductQuestion {
   answer  ProductAnswer?
 
   @@index([productId, createdAt])
+  @@index([userId])
   @@map("product_questions")
 }
 
@@ -1463,29 +1529,30 @@ enum CapabilityClass {
 }
 
 model Room {
-  id             String          @id @default(uuid(7))
-  userId         String?         @map("user_id") // null => platform template (FR-ROOM-05)
-  name           String
-  source         RoomSource
-  originClass    CapabilityClass @default(C) @map("origin_class")
-  isTemplate     Boolean         @default(false) @map("is_template")
-  templateKey    String?         @unique @map("template_key")
+  id            String             @id @default(uuid(7))
+  userId        String?            @map("user_id") // null => platform template (FR-ROOM-05)
+  name          String
+  source        RoomSource
+  originClass   CapabilityClass    @default(C) @map("origin_class")
+  isTemplate    Boolean            @default(false) @map("is_template")
+  templateKey   String?            @unique @map("template_key")
   /// Closed floor polygon [[x,z],...] in metres, counter-clockwise, Y-up world (CON-07).
-  floorPolygon   Json            @map("floor_polygon")
-  ceilingHeight  Float           @map("ceiling_height")
+  floorPolygon  Json               @map("floor_polygon")
+  ceilingHeight Float              @map("ceiling_height")
   /// Client-independent room document (scene-schema RoomDocument v1) — NFR-MNT-01.
-  document       Json
-  captureStatus  RoomCaptureStatus? @map("capture_status")
-  captureReport  Json?            @map("capture_report")
-  schemaVersion  Int             @default(1) @map("schema_version")
-  createdAt      DateTime        @default(now()) @map("created_at")
-  updatedAt      DateTime        @updatedAt @map("updated_at")
-  deletedAt      DateTime?       @map("deleted_at")
+  document      Json
+  captureStatus RoomCaptureStatus? @map("capture_status")
+  captureReport Json?              @map("capture_report")
+  schemaVersion Int                @default(1) @map("schema_version")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+  deletedAt     DateTime?          @map("deleted_at")
 
-  user     User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  openings RoomOpening[]
-  designs  Design[]
-  space    HomeSpace?
+  user        User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  openings    RoomOpening[]
+  designs     Design[]
+  objectCrops RoomObjectCrop[]
+  space       HomeSpace?
 
   @@index([userId])
   @@index([isTemplate])
@@ -1521,6 +1588,75 @@ model RoomOpening {
 
   @@index([roomId])
   @@map("room_openings")
+}
+
+/// M9-1a §5: licence state of a detector model's weights. Informational: today the gate is the account flag (ROOM_DETECTOR),
+/// so only flagged accounts receive any model; a release to real users is an owner decision, not a flip of this field.
+enum DetectorModelLicence {
+  INTERNAL_TEST_ONLY
+  CLEARED
+}
+
+/// M9-1a §5: on-device detector models (an Apple Archive of the .mlpackage in the private bucket), registered only by the
+/// register CLI (src/scripts/detector-register.ts). Versions are immutable. At most one row is active (partial unique index
+/// detector_models_one_active); CHECKs keep the version, digests and storage key in shape (migration 20261111131000).
+model DetectorModel {
+  id               String               @id @default(uuid(7))
+  /// ^[a-z0-9][a-z0-9.-]{0,63}$; part of the storage key and the phone's cache path.
+  version          String               @unique
+  /// sha256 of the archive, lower-case hex.
+  sha256           String
+  bytes            Int
+  /// models/detector/<version>.aar in the private bucket.
+  storageKey       String               @unique @map("storage_key")
+  /// sha256 of the compact JSON label list; the phone compares it with the model metadata.
+  classOrderSha256 String               @map("class_order_sha256")
+  labelsCount      Int                  @map("labels_count")
+  /// Provenance from the sidecar model.json.
+  runId            String               @map("run_id")
+  trainingExport   String               @map("training_export")
+  /// M9-1g: Core ML compute units the phone must load THIS model with (all | cpuAndGPU | cpuOnly | cpuAndNeuralEngine); null = the
+  /// phone's own default (`all`). Immutable with the version; CHECK in migration 20261111136000.
+  computeUnits     String?              @map("compute_units")
+  licenceStatus    DetectorModelLicence @default(INTERNAL_TEST_ONLY) @map("licence_status")
+  active           Boolean              @default(false)
+  createdAt        DateTime             @default(now()) @map("created_at")
+
+  @@map("detector_models")
+}
+
+/// M9-1b3: live object crops a ROOM_DETECTOR test account uploads after saving a room (CON-12 test exception). The JPEG
+/// lives in the private bucket at storage_key (u/<user>/rooms/<room>/crops/<objectRef>/<index>.jpg); a row exists only while
+/// that object does (listing == rows). Purged with the room, the account, the flag and a 30-day retention sweep
+/// (migration 20261111132000_room_object_crops repeats the shape rules as CHECKs).
+model RoomObjectCrop {
+  id         String   @id @default(uuid(7))
+  roomId     String   @map("room_id")
+  userId     String   @map("user_id")
+  /// The processed RoomPlan object id (UUID) of the phone's manifest.
+  objectRef  String   @map("object_ref")
+  /// MATCH (catalogue-match crops, index 0-7, <= 200 KB) or GEN (generation photos, index 0-3, <= 1 MB); CHECKs in the migration.
+  kind       String   @default("MATCH")
+  /// MATCH 0-7, GEN 0-3.
+  index      Int
+  sha256     String
+  bytes      Int
+  width      Int
+  height     Int
+  /// MATCH 0-7 azimuth bin; GEN 0-3 quadrant.
+  azimuthBin Int      @map("azimuth_bin")
+  storageKey String   @unique @map("storage_key")
+  /// Per-crop selection metadata from the phone manifest (score, sharpness, visibility, boxInCrop ...).
+  meta       Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, objectRef, kind, index])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("room_object_crops")
 }
 
 model Design {
@@ -1745,6 +1881,8 @@ model Message {
   reports        MessageReport[]
 
   @@index([threadId, sentAt])
+  @@index([senderId])
+  @@index([attachedDesignId])
   @@map("messages")
 }
 
@@ -1793,6 +1931,7 @@ model MessageReport {
 
   @@index([status, createdAt])
   @@index([threadId])
+  @@index([reporterId])
   @@map("message_reports")
 }
 
@@ -1856,6 +1995,7 @@ model DesignShare {
   design Design @relation(fields: [designId], references: [id], onDelete: Cascade)
   createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
   @@index([designId])
+  @@index([createdById])
   @@map("design_shares")
 }
 
@@ -1872,6 +2012,8 @@ model DesignCopyInvite {
   createdBy User @relation("CopyInviteCreator", fields: [createdById], references: [id], onDelete: Cascade)
   usedBy User? @relation("CopyInviteUser", fields: [usedById], references: [id], onDelete: SetNull)
   @@index([designId])
+  @@index([createdById])
+  @@index([usedById])
   @@map("design_copy_invites")
 }
 
