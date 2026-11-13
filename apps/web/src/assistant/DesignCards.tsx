@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router';
-import { AlertCircle, Check, DoorOpen, LayoutGrid, PaintRoller } from 'lucide-react';
+import { AlertCircle, ArrowDown, Check, DoorOpen, LayoutGrid, PaintRoller, Repeat2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useCategoryNameBySlug } from '../catalog/categories.api';
@@ -216,6 +216,43 @@ function PlacementCard({ placement, userId, onConfirm, navigate }: {
     : placement.kind === 'replace' ? t('assistant.design.replace', { from: placement.itemName ?? t('assistant.design.item'), to: placement.product.name })
     : t('assistant.design.placement');
   const products = placement.kind === 'replace' ? [placement.product] : placement.products;
+  const confirm = () => {
+        const intent: ChatPlacementIntent = { designId: placement.designId, userId, ...(placement.kind === 'replace'
+          ? { kind: 'replace', itemId: placement.itemId, productId: placement.product.id }
+          : placement.kind === 'rearrange' ? { kind: 'rearrange', ...(placement.note ? { note: placement.note } : {}), ...(placement.moveItemIds?.length ? { moveItemIds: placement.moveItemIds, ...(placement.moveReferenceItemId ? { moveReferenceItemId: placement.moveReferenceItemId } : {}) } : {}) }
+          : { kind: 'place', productIds: placement.products.map((item) => item.id) }) };
+        const editor = useEditorStore.getState();
+        if (location.pathname === `/editor/${placement.designId}` && editor.designId === placement.designId && editor.scene && !editor.readOnly) {
+          editor.openSheet('ai');
+          useAiPanelStore.getState().requestPlacement(intent);
+        } else navigate(`/editor/${encodeURIComponent(placement.designId)}`, { state: { chatPlacement: intent } });
+        onConfirm?.();
+      };
+  // Replace: a compact "now -> new" comparison and a short action; long catalogue names stay in their rows (clamped), never in the button.
+  if (placement.kind === 'replace') return (
+    <section className={cardShell} aria-label={label}>
+      <div className="flex items-center gap-3">
+        <span className={`${cardChip} bg-emerald-100 text-emerald-600`}><Repeat2 aria-hidden className="size-4" /></span>
+        <p className="font-semibold text-ink-950">{t('assistant.design.replaceTitle')}</p>
+      </div>
+      <div className="mt-3 overflow-hidden rounded-xl border border-ink-200 bg-white">
+        <div className="flex items-start gap-3 px-3 py-2.5">
+          <span className="mt-0.5 w-12 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-ink-600">{t('assistant.design.replaceCurrent')}</span>
+          <span className="line-clamp-2 min-w-0 text-sm text-ink-700" title={placement.itemName}>{placement.itemName ?? t('assistant.design.item')}</span>
+        </div>
+        <div className="relative border-t border-ink-100">
+          <span aria-hidden className="absolute -top-3 left-1/2 flex size-6 -translate-x-1/2 items-center justify-center rounded-full border border-ink-200 bg-white text-ink-600"><ArrowDown className="size-3.5" /></span>
+        </div>
+        <div className="flex items-start gap-3 bg-emerald-100/40 px-3 py-2.5">
+          <span className="mt-0.5 w-12 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-emerald-600">{t('assistant.design.replaceNew')}</span>
+          {safeImage(placement.product.image) && <img alt="" src={placement.product.image} loading="lazy" className="size-10 shrink-0 rounded-lg bg-ink-100 object-cover" />}
+          <span className="line-clamp-2 min-w-0 text-sm font-medium text-ink-950" title={placement.product.name}>{placement.product.name}</span>
+        </div>
+      </div>
+      <p className="my-3 text-xs text-ink-700">{t('assistant.design.replaceHint')}</p>
+      <button type="button" aria-label={label} className={`${ctaPrimary} w-full sm:w-auto`} onClick={confirm}>{t('assistant.design.replaceCta')}</button>
+    </section>
+  );
   return (
     <section className={cardShell} aria-label={label}>
       <div className="flex items-start gap-3">
@@ -230,18 +267,7 @@ function PlacementCard({ placement, userId, onConfirm, navigate }: {
       </ul>
       {placement.kind === 'rearrange' && placement.note && <p className="mt-2 text-sm text-ink-900">{placement.note}</p>}
       <p className="my-3 text-xs text-ink-700">{t(placement.kind === 'replace' ? 'assistant.design.replaceHint' : 'assistant.design.reviewHint')}</p>
-      <button className={`${ctaPrimary} w-full sm:w-auto`} onClick={() => {
-        const intent: ChatPlacementIntent = { designId: placement.designId, userId, ...(placement.kind === 'replace'
-          ? { kind: 'replace', itemId: placement.itemId, productId: placement.product.id }
-          : placement.kind === 'rearrange' ? { kind: 'rearrange', ...(placement.note ? { note: placement.note } : {}), ...(placement.moveItemIds?.length ? { moveItemIds: placement.moveItemIds, ...(placement.moveReferenceItemId ? { moveReferenceItemId: placement.moveReferenceItemId } : {}) } : {}) }
-          : { kind: 'place', productIds: placement.products.map((item) => item.id) }) };
-        const editor = useEditorStore.getState();
-        if (location.pathname === `/editor/${placement.designId}` && editor.designId === placement.designId && editor.scene && !editor.readOnly) {
-          editor.openSheet('ai');
-          useAiPanelStore.getState().requestPlacement(intent);
-        } else navigate(`/editor/${encodeURIComponent(placement.designId)}`, { state: { chatPlacement: intent } });
-        onConfirm?.();
-      }}>{label}</button>
+      <button className={`${ctaPrimary} w-full sm:w-auto`} onClick={confirm}>{label}</button>
     </section>
   );
 }

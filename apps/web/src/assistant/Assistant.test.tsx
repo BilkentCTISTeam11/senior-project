@@ -161,12 +161,16 @@ describe('Assistant', () => {
     await mount();
     await click('Find comfortable sofas');
     expect(document.body.textContent).toContain('preparing an answer');
+    // While waiting there is no copper bubble: only the "preparing an answer" row shimmers.
+    expect(container.querySelector('[data-testid="assistant-text-bubble"]')).toBeNull();
+    expect(container.querySelector('[role="status"] .skeleton-shimmer')).not.toBeNull();
+    await emit('delta', { text: 'Here are some sofas.' });
     const bubble = container.querySelector('[data-testid="assistant-text-bubble"]')!;
     expect(bubble.className).toContain('bg-ai-bubble');
     expect(bubble.className).toContain('text-ai-bubble-ink');
     expect(bubble.className).toContain('rounded-bl-md');
     expect(bubble.className).toContain('max-w-[90%]');
-    expect(bubble.querySelector('.skeleton-shimmer')).not.toBeNull();
+    expect(bubble.querySelector('.skeleton-shimmer')).toBeNull();
     expect(bubble.closest('article')?.className).toContain('chat-reply-in');
     expect(bubble.previousElementSibling?.textContent).toContain('Renoda AI');
     await emit('tool', { name: 'search_products', status: 'started' });
@@ -199,7 +203,7 @@ describe('Assistant', () => {
   it('removes the empty reply bubble when the stream fails before any answer arrives', async () => {
     await mount();
     await click('Find comfortable sofas');
-    expect(container.querySelector('[data-testid="assistant-text-bubble"] .skeleton-shimmer')).not.toBeNull();
+    expect(container.querySelector('[data-testid="assistant-text-bubble"]')).toBeNull();
     await emit('tier', { tier: 'balanced' });
     await emit('error', { code: 'CHAT_FAILED' }, true);
     expect(container.textContent).toContain('The answer could not be completed');
@@ -623,7 +627,7 @@ describe('design tools UI', () => {
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/propose'))).toBe(false);
     if (kind === 'rearrange') expect(container.textContent).toContain('Keep windows clear');
     else expect(container.querySelector('img[src="/sofa.jpg"]')).not.toBeNull();
-    await click(kind === 'rearrange' ? 'Arrange existing items' : 'Replace Old sofa with New sofa');
+    await click(kind === 'rearrange' ? 'Arrange existing items' : 'Replace');
     expect(confirmed).toHaveBeenCalledOnce();
     const location = JSON.parse(container.querySelector('output')!.textContent!);
     expect(location.state.chatPlacement).toEqual({ designId, userId: 'u1', ...(kind === 'rearrange'
