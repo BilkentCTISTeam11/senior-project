@@ -105,7 +105,8 @@
     for (const k of manifest.keyframes) { const f = state.frames[k]; f.exhaustive = true; f.exhaustive_classes = [...classes]; }
     await save(); state.finished = true; await save();
     const b = await (await fetch('/api/state')).json(); const Lb = b.labels.labels || b.labels;
-    return { finished: Lb.finished, frames: Object.keys(Lb.frames).length, exhaustive85: Object.values(Lb.frames).filter(f => f.exhaustive && (f.exhaustive_classes || []).length === 85).length, pending: Object.values(Lb.frames).reduce((n, f) => n + (f.pending_boxes || []).length, 0), revision: b.revision };
+    // The exhaustive count uses the page's class list (85 in era7), reported as exhaustive<N>.
+    return { finished: Lb.finished, frames: Object.keys(Lb.frames).length, ['exhaustive' + classes.length]: Object.values(Lb.frames).filter(f => f.exhaustive && (f.exhaustive_classes || []).length === classes.length).length, pending: Object.values(Lb.frames).reduce((n, f) => n + (f.pending_boxes || []).length, 0), revision: b.revision };
   }
 
   window.__E7 = { PAR, objIndex, candidates, sheet, hide, relabel, applyCandidates, clearPending, certifyAndFinish, ALLOWED };

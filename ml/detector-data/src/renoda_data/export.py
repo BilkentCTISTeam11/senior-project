@@ -665,9 +665,12 @@ def snapshot_owner(private, config, test=False, fold=None):
     era6 = explicit_scope_enabled()
     # Era7 split semantics exist once era7 is installed; a frame is rescoped only when its explicit
     # scope names all era7 classes, every other reviewed frame is stale (split parents ignored).
+    # Both are bounded to the era7 class list, so later pure-append eras never make a frame stale.
     split_era = len(CLASS_ERAS) > ERA7_INDEX
     strict = config.get('strict_scope', False) is True
-    new_names = set(all_classes[CLASS_ERAS[ERA7_INDEX]['prior_count']:]) if split_era else set()
+    era7_names = set(all_classes[:CLASS_ERAS[ERA7_INDEX]['class_count']]) if split_era else set()
+    new_names = set(all_classes[CLASS_ERAS[ERA7_INDEX]['prior_count']:
+                                CLASS_ERAS[ERA7_INDEX]['class_count']]) if split_era else set()
     classes = {c: i + 1 for i, c in enumerate(config['classes'])}
     if not set(classes) <= set(all_classes):
         raise ValueError('UnknownTrainingClass')
@@ -762,7 +765,7 @@ def snapshot_owner(private, config, test=False, fold=None):
                 continue
             stale = False
             if split_era:
-                stale = not (explicit is not None and set(all_classes) <= explicit)
+                stale = not (explicit is not None and era7_names <= explicit)
                 if stale and strict:
                     raise StaleScopeFrames('StaleScopeFrames')
                 stale_frames += stale
@@ -967,8 +970,9 @@ def write_outputs(private, stage, records, classes, splits=('train', 'val')):
 
 
 def new_class_positives(counts, classes, all_classes):
-    """Positive boxes per era7 class and source (zeros included), so a typo cannot pass silently."""
-    names = [c for c in classes if c in all_classes[CLASS_ERAS[ERA7_INDEX]['prior_count']:]]
+    """Positive boxes per class added in era7 or later, per source (zeros included), so a typo cannot pass silently."""
+    added = all_classes[CLASS_ERAS[ERA7_INDEX]['prior_count']:CLASS_ERAS[-1]['class_count']]
+    names = [c for c in classes if c in added]
     sources = sorted({s for per in counts['class_box_counts'].values() for s in per} | {
         'owner', 'openimages', 'lvis'})
     return {c: {s: sum(per.get(s, {}).get(c, 0) for per in counts['class_box_counts'].values())

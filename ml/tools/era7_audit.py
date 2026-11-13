@@ -1,7 +1,25 @@
 #!/usr/bin/env python3
-"""Counts-only audit of one era7-reviewed home against its pre-add-pending backup. Usage: era7_audit.py M02"""
-import json, sys, collections
+"""Counts-only audit of one era7-reviewed home against its pre-add-pending backup. Usage: era7_audit.py M02 [--classes PATH]"""
+import json, sys, collections, os
+def class_count():
+    """Class count from classes.json: --classes PATH, else RENODA_CLASSES, else next to this script or the repo copy."""
+    args = sys.argv[2:]
+    if args[:1] == ['--classes'] and len(args) == 2:
+        candidates = [args[1]]
+    elif args:
+        sys.exit('usage: %s CODE [--classes PATH]' % os.path.basename(sys.argv[0]))
+    elif os.environ.get('RENODA_CLASSES'):
+        candidates = [os.environ['RENODA_CLASSES']]
+    else:
+        here = os.path.dirname(os.path.abspath(__file__))
+        candidates = [os.path.join(here, 'classes.json'),
+                      os.path.join(here, '..', 'detector-data', 'src', 'renoda_data', 'classes.json')]
+    for path in candidates:
+        if os.path.isfile(path):
+            return len(json.load(open(path))['classes'])
+    sys.exit('classes.json not found; pass --classes PATH')
 code = sys.argv[1]
+NCLASSES = class_count()
 B = '/home/ulas/renoda-veri/.tmp/era7-20261110T105001Z/homes/%s/labels.pre-add-pending.json' % code
 N = '/home/ulas/renoda-veri/homes/%s/labels.json' % code
 ALLOWED = {'decoration': {'vase'}, 'table': {'side_table', 'desk', 'nightstand'}, 'cabinet': {'nightstand', 'sideboard', 'filing_cabinet'},
@@ -38,5 +56,5 @@ print(json.dumps({'code': code, 'revision': json.load(open(N)).get('revision'), 
     'deleted_boxes': len(deleted), 'class_changes': dict(changed), 'bad_changes': len(bad), 'added_by_class': dict(added), 'bad_added': badadd,
     'object_class_changes': dict(objdiff), 'box_vs_object_class_mismatch': mismatch,
     'pending_left': sum(len(f.get('pending_boxes', [])) for f in b['frames'].values()),
-    'frames': len(b['frames']), 'exhaustive85': sum(1 for f in b['frames'].values() if f.get('exhaustive') and len(f.get('exhaustive_classes', [])) == 85),
+    'frames': len(b['frames']), 'exhaustive%d' % NCLASSES: sum(1 for f in b['frames'].values() if f.get('exhaustive') and len(f.get('exhaustive_classes', [])) == NCLASSES),
     'finished': b.get('finished')}))
