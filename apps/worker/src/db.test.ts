@@ -433,7 +433,7 @@ describe('repair versions (OC-07)', () => {
       expect(statements[0]).toBe('BEGIN');
       expect(statements[1]).toMatch(/^SELECT kind FROM products .* FOR UPDATE$/);
       expect(statements[2]).toMatch(/^SELECT \* FROM assets_3d .* FOR UPDATE$/);
-      expect(statements[3]).toBe("UPDATE assets_3d SET glb_object_key = $2, glb_url = NULL, repair_metadata = COALESCE(repair_metadata, '{}'::jsonb) || $3::jsonb, updated_at = now() WHERE id = $1 AND status = 'REJECTED' AND repair_source_asset_id IS NULL");
+      expect(statements[3]).toBe("UPDATE assets_3d SET glb_object_key = $2, glb_url = NULL, repair_metadata = COALESCE(repair_metadata, '{}'::jsonb) || $3::jsonb, updated_at = now() WHERE id = $1 AND status = 'REJECTED' AND repair_source_asset_id IS NULL AND reviewed_at IS NULL");
       expect(clientQuery.mock.calls[3]![1]).toEqual(['source', 'normalized', JSON.stringify(partial.metadata)]);
       expect(statements[4]).toMatch(/^SELECT \* FROM assets_3d .* FOR UPDATE$/);
       expect(statements.findIndex(sql => sql.startsWith('INSERT'))).toBeGreaterThan(4);
@@ -453,6 +453,7 @@ describe('repair versions (OC-07)', () => {
       ['a source not rejected', { status: 'ADMIN_REVIEW' }],
       ['a repair child as source', { repair_source_asset_id: 'grandparent' }],
       ['another tier', { tier: 'TIER1_TEAM' }],
+      ['a rejection an admin made', { reviewed_at: new Date('2026-11-13T10:00:00Z') }],
     ])('refuses %s before any write', async (_name, row) => {
       const { createPartialScanChild } = await import('./db.js');
       rejected(row);

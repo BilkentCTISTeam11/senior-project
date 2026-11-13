@@ -207,10 +207,11 @@ export async function createPartialScanChild(input: RepairChildInput, partial: P
     if (product.rows[0]?.kind !== 'OBJECT') throw new AssetTargetError();
     const locked = await client.query(`SELECT * FROM assets_3d WHERE id = $1 AND product_id = $2 FOR UPDATE`, [input.sourceAssetId, input.productId]);
     const source = locked.rows[0];
-    if (!source || source.tier !== 'TIER3_VENDOR_SCAN' || source.repair_source_asset_id || source.status !== 'REJECTED') throw new AssetTargetError();
+    // Only the worker's own rejection: an admin's decision carries reviewed_at, the worker never sets it.
+    if (!source || source.tier !== 'TIER3_VENDOR_SCAN' || source.repair_source_asset_id || source.status !== 'REJECTED' || source.reviewed_at) throw new AssetTargetError();
     await client.query(`UPDATE assets_3d SET glb_object_key = $2, glb_url = NULL,
       repair_metadata = COALESCE(repair_metadata, '{}'::jsonb) || $3::jsonb, updated_at = now()
-      WHERE id = $1 AND status = 'REJECTED' AND repair_source_asset_id IS NULL`, [input.sourceAssetId, partial.normalizedInputKey, JSON.stringify(partial.metadata)]);
+      WHERE id = $1 AND status = 'REJECTED' AND repair_source_asset_id IS NULL AND reviewed_at IS NULL`, [input.sourceAssetId, partial.normalizedInputKey, JSON.stringify(partial.metadata)]);
     const { rows } = await client.query(`SELECT * FROM assets_3d WHERE id = $1 AND product_id = $2 FOR UPDATE`, [input.sourceAssetId, input.productId]);
     const child = await insertRepairChild(client, input, rows[0]);
     await client.query('COMMIT');

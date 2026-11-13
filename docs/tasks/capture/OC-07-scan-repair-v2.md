@@ -2,8 +2,8 @@
 
 Status: revision 4 (2026-11-13). 07a and 07b-1 are built: the repair itself (analysis, alignment, the back panel,
 gate, harness) and its wiring into the worker behind `SCAN_REPAIR_VERSION` (default `v1`: nothing changes until
-the owner switches it), with the size check for partial scans and owner decision D1. The wiring's SQL has run
-against a mocked database only. 07b-2, 07c and 07d are outlines. Results: [OC-07-eval.md](OC-07-eval.md).
+the owner switches it), with the size check for partial scans and owner decision D1, independently reviewed and
+run end to end with real Blender and a real database. 07b-2, 07c and 07d are outlines. Results: [OC-07-eval.md](OC-07-eval.md).
 Umbrella: [OC-00-plan.md](OC-00-plan.md). Branch `feature/object-capture`. Builds on AI-08
 (`docs/tasks/ai/AI-08-scan-repair.md`).
 
@@ -23,7 +23,7 @@ Claude makes no geometry here. The operations are code; OC-08 later lets Claude 
 | --- | --- | --- |
 | **07a** | Evaluation harness: partial scans made from complete models, repaired, measured against the original | nothing |
 | **07b-1 core** | Alignment to the declared box; closing the open back, and with it a bottom or top that the same loop runs over; gate v2 | built |
-| **07b-1 wiring** | Version plumbing in the worker, the size check in the aligned frame, owner decision D1 | built; not yet run against a real database |
+| **07b-1 wiring** | Version plumbing in the worker, the size check in the aligned frame, owner decision D1 | built and reviewed |
 | 07b-2 | A bottom or top that is open on its own, open sides, hints | a real partial scan |
 | 07c | Clean stage: floor, wall and debris removal | a real partial scan |
 | 07d | Good-half mirroring, light flattening of scanned textures | a real partial scan |
@@ -186,8 +186,15 @@ place as described. Three things go beyond the text above: the child's version i
 stored turn that no longer matches the geometry, both end the child as a terminal rejection without a retry; D1's
 metadata also carries `schemaVersion` and `before: null` (no preview is rendered for a rejected source).
 `pendingRepairJobs` selects both versions whatever the setting is, so that stored v2 children are reconciled after
-a switch back to v1; this is the one query whose text changed for v1. Not verified: the new SQL against Postgres
-(the tests mock `pg`), and Blender's docker mode.
+a switch back to v1; this is the one query whose text changed for v1.
+
+**Independent review (2026-11-13).** v1: every SQL statement and 45 differential cases of the database helpers
+are identical to the parent commit. The new statements were run on a real Postgres 16 with all migrations applied
+(a throwaway database): atomic, no duplicate child from concurrent calls, lock order as the API's. The whole path
+was run with real Blender and that database: a box with its back missing at 60 % depth, straight and turned 30°,
+ends with the source rejected, the model kept, and a v2 child repaired to `ADMIN_REVIEW` at the declared size;
+the same job run again makes no second child; a v2 child finishes under setting v1. One major fault (the unit-error
+rule above) and three minor ones were fixed. Not verified: Blender's docker mode.
 
 **Not in this part:** a child for a scan that is complete but merely turned (it stays rejected by the size check, as
 today), and any use of the stored hints.
@@ -255,15 +262,21 @@ area) and left.
 Only with `SCAN_REPAIR_VERSION=v2`, Blender on, a `TIER3_VENDOR_SCAN` root, and when `SCALE_MISMATCH` is the **only**
 issue of `validateGlb`:
 
-1. Unit errors are rejected without spending Blender time: if any extent of the scan exceeds
-   1.35 × hypot(declared width, declared depth) or its height exceeds 1.35 × the declared height.
+1. Unit errors are rejected without spending Blender time: if the scan's width or depth exceeds
+   1.35 × hypot(declared width, declared depth) (the footprint of a scan that arrived turned), or its height exceeds
+   1.35 × the declared height. (Revision 4 applied the diagonal to the height too, which refused every product
+   taller than its footprint's diagonal: wardrobes, bookcases. Found by the code review.)
 2. Otherwise analyse (v2). The scan is a **partial scan** when the alignment is certain, the analysis selects
    `cap_back`, and its aligned extents pass today's 1.35× rule in width and height, and in depth from above (a
    shallow depth is what the panel completes).
 3. A partial scan takes D1's path: the source row is set to `REJECTED` with today's `SCALE_MISMATCH` reason and
    parameters, but keeps its normalised model (`glb_object_key` set, `glb_url` null) and repair metadata
    `{ state: 'ANALYSED', analysis, partialScan: { faces: ['back'] } }`; a v2 child is created and enqueued.
-   `createRepairChild` accepts a `REJECTED` root only when its metadata carries `partialScan`.
+   `createRepairChild` accepts a `REJECTED` root only when its metadata carries `partialScan`. The transaction
+   takes only the worker's own rejection (`reviewed_at` is null): a rejection an admin made is never touched.
+   The model is written to storage before the transaction; if the transaction then fails, the object stays without
+   a row pointing at it (content-addressed, in the bucket where review sources already live; the worker has no
+   delete). Accepted.
 4. Anything else — not a partial scan, an analysis failure or timeout, Blender off, child creation failing — ends
    exactly as today: `REJECTED` with `SCALE_MISMATCH`, never `FAILED`.
 

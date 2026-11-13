@@ -69,3 +69,8 @@ export const analysisReportV2Schema = analysisReportSchema.extend({
 export type AnalysisReportV2 = z.infer<typeof analysisReportV2Schema>;
 export const repairMetricsV2Schema = z.object({ schemaVersion: z.literal(2), operations: z.array(operationV2Schema).max(8), newFaceCount: count, yaw: finite, warnings: z.array(z.object({ code: z.string().max(100), faceCount: count }).strict()).max(128) }).strict();
 export type RepairMetricsV2 = z.infer<typeof repairMetricsV2Schema>;
+/**
+ * The code of a `ConversionError` with which `repairScanV2` refuses a stored v2 analysis that the guards no longer
+ * give. Deterministic: the pipeline ends the child without a retry. One definition, so the two sides cannot drift.
+ */
+export const REPAIR_STRATEGY_MISMATCH = 'REPAIR_STRATEGY_MISMATCH';

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { blenderWorkspace, ConversionError } from '../convert.js';
-import { analysisReportSchema, analysisReportV2Schema, parseReport, repairMetricsSchema, repairMetricsV2Schema, sha256, type AnalysisReport, type AnalysisReportV2, type RepairMetrics, type RepairMetricsV2 } from './contracts.js';
+import { analysisReportSchema, analysisReportV2Schema, parseReport, repairMetricsSchema, repairMetricsV2Schema, sha256, type AnalysisReport, type AnalysisReportV2, type RepairMetrics, type RepairMetricsV2, REPAIR_STRATEGY_MISMATCH } from './contracts.js';
 import { selectStrategy, selectStrategyV2 } from './heuristic.js';
 export async function repairScan(glb: Buffer, analysis: AnalysisReport, signal?: AbortSignal): Promise<{glb:Buffer; metrics:RepairMetrics}> {
   const report = analysisReportSchema.parse(analysis);
@@ -16,8 +16,6 @@ export async function repairScan(glb: Buffer, analysis: AnalysisReport, signal?:
   return {glb:outputs['model.glb']!, metrics};
 }
 
-/** Deterministic refusal of a stored v2 analysis: the pipeline rejects the child and never retries it. */
-export const REPAIR_STRATEGY_MISMATCH = 'REPAIR_STRATEGY_MISMATCH';
 
 /**
  * OC-07 repair. repair.py reads the report's schemaVersion, so the arguments are v1's. A stored analysis whose

@@ -222,6 +222,22 @@ describe('size check for partial scans (D1)', () => {
     expect(mocks.updateAsset.mock.calls.some(([, u]) => u.status === 'FAILED' || 'glbUrl' in u || 'glbObjectKey' in u)).toBe(false);
   });
 
+  it.each([
+    // 1.35 × hypot(1.0, 0.6) = 1.574: a wardrobe is taller than its footprint's diagonal allows, and is no unit error.
+    ['a wardrobe', { width: 1.0, depth: 0.6, height: 2.0 }, { width: 1.0, depth: 0.3, height: 2.0 }],
+    ['a bookcase', { width: 0.8, depth: 0.3, height: 1.8 }, { width: 0.8, depth: 0.15, height: 1.8 }],
+  ])('%s taller than its footprint is analysed and gets its child', async (_name, tall, scanned) => {
+    mocks.getScanTarget.mockResolvedValue({ tier: 'TIER3_VENDOR_SCAN', repairSourceAssetId: null, declared: tall });
+    mocks.inspectGlb.mockResolvedValue({ size: scanned, triangleCount: 10, hasDefaultScene: true, primitivesWithoutNormals: 0 });
+    const report = v2Analysis();
+    mocks.analyseScanV2.mockResolvedValue({ ...report, declared: tall,
+      bounds: { ...report.bounds, width: scanned.width, depth: scanned.depth, height: scanned.height },
+      alignment: { ...report.alignment!, width: scanned.width, depth: scanned.depth } });
+    const result = await handleJob(sourceJob, log as never);
+    expect(mocks.analyseScanV2).toHaveBeenCalledWith(input, tall, expect.any(AbortSignal));
+    expect(result).toMatchObject({ status: 'REJECTED', repairedAssetId: 'child' });
+  });
+
   it('a failed enqueue keeps the committed child for the sweeper', async () => {
     enqueue.mockRejectedValue(new Error('Redis unavailable'));
     expect((await handleJob(sourceJob, log as never)).repairedAssetId).toBe('child');

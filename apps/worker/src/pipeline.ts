@@ -16,7 +16,7 @@ import { issueReason } from './reason.js';
 import { analyseScan, analyseScanV2 } from './repair/analyse.js';
 import { repairScan, repairScanV2 } from './repair/repair.js';
 import { renderScan } from './repair/render.js';
-import { analysisReportSchema, analysisReportV2Schema, renderManifestSchema, VIEWS, sha256, type AnalysisReport, type AnalysisReportV2 } from './repair/contracts.js';
+import { analysisReportSchema, analysisReportV2Schema, renderManifestSchema, REPAIR_STRATEGY_MISMATCH, VIEWS, sha256, type AnalysisReport, type AnalysisReportV2 } from './repair/contracts.js';
 import { assertRepairQuality, assertRepairQualityV2, RepairQualityError } from './repair/heuristic.js';
 
 const budget = {
@@ -332,9 +332,11 @@ async function partialScanChild(job: ProcessAssetJob, target: Awaited<ReturnType
       target.repairSourceAssetId || issues.length !== 1 || issues[0]!.code !== 'SCALE_MISMATCH') return undefined;
   const declared = target.declared;
   try {
-    // A unit error (centimetres, millimetres) is refused without spending Blender time.
+    // A unit error (centimetres, millimetres) is refused without spending Blender time. The declared diagonal bounds
+    // the footprint of a scan that arrived turned; the height has its own bound (a wardrobe is taller than its
+    // footprint's diagonal).
     const reach = SIZE_TOLERANCE * Math.hypot(declared.width, declared.depth);
-    if (Math.max(size.width, size.depth, size.height) > reach || size.height > SIZE_TOLERANCE * declared.height) {
+    if (Math.max(size.width, size.depth) > reach || size.height > SIZE_TOLERANCE * declared.height) {
       log.info({ assetId: job.assetId }, 'size check: unit error, not analysed as a partial scan');
       return undefined;
     }
@@ -372,8 +374,6 @@ async function partialScanChild(job: ProcessAssetJob, target: Awaited<ReturnType
   }
 }
 
-/** repair.ts refuses a stored v2 analysis the guards no longer give with this code (convert.js's error, not mocked away). */
-const REPAIR_STRATEGY_MISMATCH = 'REPAIR_STRATEGY_MISMATCH';
 
 class RepairValidationError extends Error {}
 async function processRepair(job: RepairAssetJob, log: pino.Logger): Promise<AssetJobResult> {
