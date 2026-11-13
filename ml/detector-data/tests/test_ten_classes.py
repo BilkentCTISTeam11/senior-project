@@ -130,7 +130,7 @@ def test_era7_appended_without_changing_65_class_ids_or_prompts_and_aliases_exis
         'sideboard', 'kitchen countertop', 'faucet', 'towel radiator', 'wall socket or light switch',
         'vase', 'piano', 'musical instrument', 'loudspeaker']
     source = (SOURCE / 'review.html').read_text()
-    for key in config['classes'][65:85]:
+    for key in config['classes'][65:]:
         assert re.search(r"[,{]" + key + r":'[^']+'", source), key
     for key, word in [('window', 'pencere'), ('roller_blind', 'stor'), ('roller_blind', 'jaluzi'),
                       ('desk', 'çalışma masası'), ('office_chair', 'ofis koltuğu'), ('monitor', 'monitör'),
@@ -140,5 +140,7 @@ def test_era7_appended_without_changing_65_class_ids_or_prompts_and_aliases_exis
                       ('sideboard', 'şifonyer'), ('worktop', 'tezgah'), ('faucet', 'batarya'),
                       ('faucet', 'musluk'), ('towel_radiator', 'havlupan'), ('socket_switch', 'priz'),
                       ('socket_switch', 'anahtar'), ('vase', 'vazo'), ('piano', 'piyano'),
-                      ('musical_instrument', 'müzik aleti'), ('speaker', 'hoparlör')]:
+                      ('musical_instrument', 'müzik aleti'), ('speaker', 'hoparlör'),
+                      ('stairs', 'merdiven'), ('balustrade', 'korkuluk'), ('handrail', 'küpeşte'),
+                      ('handrail', 'tırabzan')]:
         assert word in re.search(r"[,{]" + key + r":'([^']+)'", source)[1], (key, word)
