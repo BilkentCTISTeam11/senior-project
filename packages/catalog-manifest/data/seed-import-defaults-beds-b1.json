@@ -1,0 +1,77 @@
+{
+  "leaves": {
+    "yatak": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 38000,
+        "min": 8000
+      },
+      "priceUnit": "PIECE"
+    }
+  },
+  "note": "Indicative prices (TRY) for the CV2-24 B1 undressed beds (48 assets), set by the orchestrator on the owner's instruction (2026-11-13, free choice inside the bands of CV2-24-bedding-guests.md section 6). Base per look at 90x190 (kapitone 9000, ahsap mese 11000, ahsap ceviz 12500, metal 8000, dosemeli adacayi 10000) times a width factor (90 1.0, 100 1.1, 120 1.4, 140 1.85, 160 2.1, 180 2.5), rounded to 50; each price is inside its size band and strictly increases with width inside a family. productPrices is keyed by assetId.",
+  "priceRoundingTry": 50,
+  "productPrices": {
+    "yatak-ahsap-karyola-ceviz-100x200": 13750,
+    "yatak-ahsap-karyola-ceviz-120x200": 17500,
+    "yatak-ahsap-karyola-ceviz-140x190": 23100,
+    "yatak-ahsap-karyola-ceviz-160x200": 26250,
+    "yatak-ahsap-karyola-ceviz-180x200": 31250,
+    "yatak-ahsap-karyola-ceviz-90x190": 12500,
+    "yatak-ahsap-karyola-mese-100x200": 12100,
+    "yatak-ahsap-karyola-mese-120x200": 15400,
+    "yatak-ahsap-karyola-mese-140x190": 20350,
+    "yatak-ahsap-karyola-mese-160x200": 23100,
+    "yatak-ahsap-karyola-mese-180x200": 27500,
+    "yatak-ahsap-karyola-mese-90x190": 11000,
+    "yatak-baza-kapitone-antrasit-100x200": 9900,
+    "yatak-baza-kapitone-antrasit-120x200": 12600,
+    "yatak-baza-kapitone-antrasit-140x190": 16650,
+    "yatak-baza-kapitone-antrasit-160x200": 18900,
+    "yatak-baza-kapitone-antrasit-180x200": 22500,
+    "yatak-baza-kapitone-antrasit-90x190": 9000,
+    "yatak-baza-kapitone-bej-100x200": 9900,
+    "yatak-baza-kapitone-bej-120x200": 12600,
+    "yatak-baza-kapitone-bej-140x190": 16650,
+    "yatak-baza-kapitone-bej-160x200": 18900,
+    "yatak-baza-kapitone-bej-180x200": 22500,
+    "yatak-baza-kapitone-bej-90x190": 9000,
+    "yatak-baza-kapitone-gri-100x200": 9900,
+    "yatak-baza-kapitone-gri-120x200": 12600,
+    "yatak-baza-kapitone-gri-140x190": 16650,
+    "yatak-baza-kapitone-gri-160x200": 18900,
+    "yatak-baza-kapitone-gri-180x200": 22500,
+    "yatak-baza-kapitone-gri-90x190": 9000,
+    "yatak-dosemeli-cerceve-adacayi-100x200": 11000,
+    "yatak-dosemeli-cerceve-adacayi-120x200": 14000,
+    "yatak-dosemeli-cerceve-adacayi-140x190": 18500,
+    "yatak-dosemeli-cerceve-adacayi-160x200": 21000,
+    "yatak-dosemeli-cerceve-adacayi-180x200": 25000,
+    "yatak-dosemeli-cerceve-adacayi-90x190": 10000,
+    "yatak-metal-karyola-beyaz-100x200": 8800,
+    "yatak-metal-karyola-beyaz-120x200": 11200,
+    "yatak-metal-karyola-beyaz-140x190": 14800,
+    "yatak-metal-karyola-beyaz-160x200": 16800,
+    "yatak-metal-karyola-beyaz-180x200": 20000,
+    "yatak-metal-karyola-beyaz-90x190": 8000,
+    "yatak-metal-karyola-siyah-100x200": 8800,
+    "yatak-metal-karyola-siyah-120x200": 11200,
+    "yatak-metal-karyola-siyah-140x190": 14800,
+    "yatak-metal-karyola-siyah-160x200": 16800,
+    "yatak-metal-karyola-siyah-180x200": 20000,
+    "yatak-metal-karyola-siyah-90x190": 8000
+  },
+  "revision": "cv2-24-b1-beds-1",
+  "schemaVersion": 1,
+  "vendors": [
+    {
+      "description": "Renoda tarafından üretilen 3D modeller ve stüdyo görselleri.",
+      "email": "renoda-studyo@renoda.invalid",
+      "name": "Renoda Stüdyo",
+      "slug": "renoda-studyo",
+      "sources": [
+        "renoda-fixture"
+      ]
+    }
+  ]
+}
