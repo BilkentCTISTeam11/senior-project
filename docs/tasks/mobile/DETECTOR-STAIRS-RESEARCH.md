@@ -73,3 +73,28 @@ Notes:
 3. Check the 60 store videos and the owner's homes for stair frames (counts from existing labels: none are labelled).
 4. Add the three classes in the era8 round or as an era7.5 split, with its own review rules; evaluate on the owner's
    homes, not only on public val.
+
+## Licence coverage report (2026-11-13, counts only, no downloads)
+
+Owner confirmed (2026-11-13) that the detector should also learn stairs and railings. This section changes no class list.
+Source: Open Images v7 metadata on the server (all three splits), per-image `License` column.
+
+| class | boxes | images | group-of boxes | single boxes | licence of every image |
+|---|---|---|---|---|---|
+| Stairs | 6,179 | 4,700 | 2,954 | 3,225 | CC BY 2.0 (train 4,533, val 36, test 131 images) |
+| Ladder | 1,104 | 847 | 3 | 1,101 | CC BY 2.0 (train 754, val 21, test 72 images) |
+
+(The earlier 6,026 / 4,569 figure was train plus validation only; test adds the difference.)
+
+- Roughly half of the Stairs boxes are group-of (weak supervision for a detector).
+- `IsInside` is almost never set for Stairs (2 of 3,225 single boxes), so indoor stairs cannot be filtered with the metadata. Outdoor
+  and monument stairs are mixed in; the home share is unknown until sampled. `IsDepiction` marks 52 single boxes.
+- No railing, handrail or balustrade boxes exist in Open Images or LVIS, and no public stair-subtype labels (spiral, L, U) exist.
+  Those need our own labelling, Commons plus review, and a crop classifier for subtype.
+- Home-domain share: unknown (frames are not viewed; this round is not on the allowed list). The owner's 4-storey home footage
+  permission is scoped to P3; ask before reusing it for training.
+- RoomPlan side: `structure.stairs` exists in the app taxonomy (M8-03, stairs h >= 0.6 m, step below). The detector adds
+  subtype, railings and a 2D anchor; it does not replace the geometry.
+
+Open decisions for the owner: slot order (before era8, inside it, or a separate era), `tutamac` meaning (wall handrail vs bathroom
+grab bar), and fusion of the detector box with LV depth for turn type and tread count (cross-window question).
