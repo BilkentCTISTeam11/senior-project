@@ -529,7 +529,7 @@ it('the stair\'s upper part (the stairwell guard) is drawn only while its level 
     await rerender({ stage: 'level', levelId: 'l2', spaceId: null }, h);
     expect(part('upper').visible).toBe(true); // its own level is the chosen one
     expect(part('upper').position!.y).toBe(0);
-    expect(part('main').visible).toBe(true); // the ground floor shows below, dimmed
+    expect(part('main').visible).toBe(false); // the ground floor is only a cross-section below: the flight would hang under the slab
   } finally {
     stairs.withUpper = false;
   }
