@@ -147,7 +147,13 @@ export class UsersController {
         OBJECT_PHOTOS_GEN: this.consentPolicy.required.OBJECT_PHOTOS_GEN,
         TRAINING: this.consentPolicy.required.TRAINING,
       },
-      objectCaptureConsent: this.consents.objectCaptureStatus(row.locale),
+      objectCaptureConsent: (() => {
+        // `grantable` answers "would my grant be accepted": the text must be grantable and the person must be an approved
+        // vendor's member, as the grant route's guards require.
+        const status = this.consents.objectCaptureStatus(row.locale);
+        const mayGrant = row.role === 'VENDOR_USER' && row.vendorMembership?.vendor.status === 'APPROVED';
+        return { ...status, grantable: status.grantable && mayGrant };
+      })(),
       consents: row.consents.map((c) => ({
         type: c.type,
         grantedAt: c.grantedAt.toISOString(),

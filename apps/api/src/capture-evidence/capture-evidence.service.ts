@@ -87,7 +87,9 @@ export class CaptureEvidenceService {
   private async consentVersionOf(db: Pick<Prisma.TransactionClient, 'userConsent'>, userId: string): Promise<number> {
     const required = this.policy.required.OBJECT_CAPTURE;
     const details = { requiredVersion: required, latestVersion: this.policy.latest.OBJECT_CAPTURE };
-    const rows = await db.userConsent.findMany({ where: { userId, type: ConsentType.OBJECT_CAPTURE, withdrawnAt: null }, select: { textVersion: true, withdrawnAt: true } });
+    // A row without the text's hash was written by the upload itself before 08a, from a bare number the client sent: it
+    // never went through a grant, so it does not count.
+    const rows = await db.userConsent.findMany({ where: { userId, type: ConsentType.OBJECT_CAPTURE, withdrawnAt: null, textSha256: { not: null } }, select: { textVersion: true, withdrawnAt: true } });
     if (rows.length === 0) {
       throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_REQUIRED', message: 'Consent to keep the scan photos is required.', details });
     }

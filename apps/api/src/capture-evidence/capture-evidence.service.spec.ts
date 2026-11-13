@@ -26,6 +26,9 @@ type Asset = { id: string; product_id: string; status: string; tier: string; rep
 const DAY = 86_400_000;
 /** The version the shipped policy lets a vendor grant (OC-08 part 4); the fixtures' users hold an active row of it. */
 const OC_VERSION = DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE;
+/** A granted row carries the hash of the text that was shown; one without it predates 08a and is not a grant. */
+const GRANTED_SHA = 'a'.repeat(64);
+type ConsentRow = { userId: string; type: string; textVersion: number | null; withdrawnAt: Date | null; textSha256?: string | null };
 
 function fakeDb() {
   let clock = Date.parse('2026-11-13T10:00:00Z');
@@ -33,7 +36,7 @@ function fakeDb() {
   const assets: Asset[] = [];
   let evidence: Ev[] = [];
   // OC-08 part 4: both fixture users granted OBJECT_CAPTURE through the consent route; tests withdraw or replace these rows.
-  let consents: { userId: string; type: string; textVersion: number | null; withdrawnAt: Date | null }[] = [
+  let consents: ConsentRow[] = [
     { userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: OC_VERSION, withdrawnAt: null },
     { userId: 'user-b', type: 'OBJECT_CAPTURE', textVersion: OC_VERSION, withdrawnAt: null },
   ];
@@ -111,10 +114,12 @@ function fakeDb() {
     throw new Error(`unexpected statement: ${sql}`);
   }
   const userConsent = {
-    findMany: vi.fn(async (q: { where: { userId: string; type: string; withdrawnAt: null } }) => {
+    findMany: vi.fn(async (q: { where: { userId: string; type: string; withdrawnAt: null; textSha256?: { not: null } } }) => {
       events.push('consent:read');
       expect(q.where.withdrawnAt).toBeNull();
-      return structuredClone(consents.filter(c => c.userId === q.where.userId && c.type === q.where.type && c.withdrawnAt === null));
+      // The service must ask only for rows written by a grant.
+      expect(q.where.textSha256).toEqual({ not: null });
+      return structuredClone(consents.filter(c => c.userId === q.where.userId && c.type === q.where.type && c.withdrawnAt === null && (c.textSha256 === undefined ? GRANTED_SHA : c.textSha256) !== null));
     }),
     // The upload must never write a consent row (OC-08 part 4): any write fails the test.
     create: vi.fn(async () => { throw new Error('the evidence upload wrote a consent row'); }),
@@ -137,7 +142,7 @@ function fakeDb() {
   return {
     prisma, products, assets, audits, events, sqlLog, vendors, hooks, consentLocks,
     get evidence() { return evidence; }, get consents() { return consents; },
-    setConsents(rows: { userId: string; type: string; textVersion: number | null; withdrawnAt: Date | null }[]) { consents = rows; },
+    setConsents(rows: ConsentRow[]) { consents = rows; },
     advance(ms: number) { clock += ms; },
     product(over: Partial<Product> = {}) { const p: Product = { id: randomUUID(), kind: 'OBJECT', vendor_id: 'vendor-a', deleted_at: null, name: 'Koltuk', ...over }; products.push(p); return p; },
     asset(productId: string, over: Partial<Asset> = {}) { const a: Asset = { id: randomUUID(), product_id: productId, status: 'ADMIN_REVIEW', tier: 'TIER3_VENDOR_SCAN', repair_source_asset_id: null, ...over }; assets.push(a); return a; },
@@ -281,11 +286,13 @@ describe('OC-08 part 4 upload: the consent is required, read and never written',
   };
 
   it.each([
-    ['no row at all', [] as { userId: string; type: string; textVersion: number | null; withdrawnAt: Date | null }[]],
+    ['no row at all', []],
     ['only a withdrawn row', [{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: OC_VERSION, withdrawnAt: new Date() }]],
     ['only another user\'s row', [{ userId: 'user-b', type: 'OBJECT_CAPTURE', textVersion: OC_VERSION, withdrawnAt: null }]],
     ['only a row of another type', [{ userId: 'user-a', type: 'OBJECT_PHOTOS', textVersion: OC_VERSION, withdrawnAt: null }]],
-  ])('400 OBJECT_CAPTURE_CONSENT_REQUIRED with %s, before decoding a frame; no set, no object, no consent row', async (_label, rows) => {
+    // Written by the upload itself before 08a, from a number the client sent: never a grant.
+    ['only a row without the text\'s hash', [{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: OC_VERSION, withdrawnAt: null, textSha256: null }]],
+  ] as [string, ConsentRow[]][])('400 OBJECT_CAPTURE_CONSENT_REQUIRED with %s, before decoding a frame; no set, no object, no consent row', async (_label, rows) => {
     const f = setup();
     f.db.setConsents(rows);
     const error = await rejection(f.upload({ frames: [Buffer.from('not a jpeg')] }));

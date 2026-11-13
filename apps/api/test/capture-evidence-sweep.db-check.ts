@@ -102,7 +102,8 @@ beforeAll(async () => {
     [ids.vendor, ids.user, `oc05-${run}`, ids.plan]);
   await observer.query(`INSERT INTO vendor_members(id, vendor_id, user_id, role) VALUES ($1, $2, $3, 'OWNER')`, [randomUUID(), ids.vendor, ids.user]);
   // OC-08 part 4: the upload needs the uploader's current OBJECT_CAPTURE grant (written by the consent route, not by the upload).
-  await observer.query(`INSERT INTO user_consents(id, user_id, type, text_version) VALUES ($1, $2, 'OBJECT_CAPTURE', 1)`, [randomUUID(), ids.user]);
+  // With the text's hash, as the grant writes it: a row without one predates 08a and does not count.
+  await observer.query(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale) VALUES ($1, $2, 'OBJECT_CAPTURE', 1, $3, 'tr')`, [randomUUID(), ids.user, 'a'.repeat(64)]);
 
   const config = { get: () => url.href, isProduction: false, isTest: true } as unknown as AppConfigService;
   for (let i = 0; i < 3; i++) { const p = new PrismaService(config); await p.$connect(); pools.push(p); }

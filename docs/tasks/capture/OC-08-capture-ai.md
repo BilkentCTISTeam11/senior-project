@@ -198,13 +198,30 @@ One write path, M9's:
    the package in the client).
 
 No schema migration. No client calls the evidence route yet, so nothing breaks. Rows written by the old upload path
-(a version, no `text_sha256`) would still count as current, so the release that ships 08a runs, after a backup:
-`UPDATE user_consents SET withdrawn_at = now() WHERE type = 'OBJECT_CAPTURE' AND withdrawn_at IS NULL AND
-text_sha256 IS NULL;` (production should have none: evidence writes never opened there).
+(a version, no `text_sha256`) never count as a grant: the upload's check and the grant's "already granted" lookup
+both require the hash. The sets uploaded under such rows are still live, so the release that ships 08a runs, in one
+transaction after a backup (production should have none: evidence writes never opened there):
 
-**Built 2026-11-14:** items 1 to 5 and the `enabled`/`grantable` flags; the texts are drafts with a marked line for
-the provider's retention, processing country and transfer basis, to be filled by the owner and the lawyer. Item 6
-(how a client gets the text) is decided in OC-06b: the client reads `@keyif/legal`.
+```sql
+UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
+ WHERE purged_at IS NULL AND expires_at > now()
+   AND uploaded_by_id IN (SELECT user_id FROM user_consents
+                           WHERE type = 'OBJECT_CAPTURE' AND withdrawn_at IS NULL AND text_sha256 IS NULL);
+UPDATE user_consents SET withdrawn_at = now()
+ WHERE type = 'OBJECT_CAPTURE' AND withdrawn_at IS NULL AND text_sha256 IS NULL;
+```
+
+**Built 2026-11-14:** items 1 to 4 and 5 for the upload (it requires a current grant and records its version); the
+judge's half of item 5 (send a set only when its version reaches the required one) is part of 08b-1. `enabled` and
+`grantable` (the latter also false for anyone the grant route would refuse: not a member of an approved vendor). The
+texts are drafts with two marked lines: the provider's retention, processing country and transfer basis (owner and
+lawyer), and the place in the app where the consent is withdrawn, which must exist before release (OC-06b). They cover
+the pre-check and leave-check photos too (sent, not kept). A test refuses any released text that still contains a
+TODO. Item 6 (how a client gets the text) is decided in OC-06b: the client reads `@keyif/legal`.
+
+Known limit: account-level suspension refuses every route, withdrawal included; today it applies to end users only
+(admin users controller), so vendor users are not affected. If vendor users can ever be suspended, withdrawal must
+stay reachable.
 
 ### 5. What is sent to the provider
 

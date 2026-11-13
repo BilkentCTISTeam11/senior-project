@@ -11,10 +11,15 @@ import { UsersController } from './users.controller';
 
 /** OC-08 part 4: `GET /users/me` carries `objectCaptureConsent` from ConsentsService and leaves `consentRequirements` as it was. */
 describe('GET /users/me objectCaptureConsent', () => {
-  function controller(locale: string, status: { required: number; latest: number; enabled: boolean; grantable: boolean }) {
+  const approved = { vendor: { id: 'vendor-a', status: 'APPROVED', companyName: 'A', slug: 'a' } };
+  function controller(
+    locale: string,
+    status: { required: number; latest: number; enabled: boolean; grantable: boolean },
+    person: { role?: string; vendorMembership?: unknown } = {},
+  ) {
     const row = {
-      id: 'user-a', email: 'a@test.local', name: 'A', role: 'VENDOR_USER', emailVerified: true, onboardingSeen: false, onboardingSeenMobile: false,
-      locale, createdAt: new Date(0), features: [], vendorMembership: null, consents: [],
+      id: 'user-a', email: 'a@test.local', name: 'A', role: person.role ?? 'VENDOR_USER', emailVerified: true, onboardingSeen: false, onboardingSeenMobile: false,
+      locale, createdAt: new Date(0), features: [], vendorMembership: 'vendorMembership' in person ? person.vendorMembership : approved, consents: [],
     };
     const prisma = { user: { findUniqueOrThrow: vi.fn(async () => row) } };
     const entitlements = { forUser: vi.fn(async () => ({})) };
@@ -29,6 +34,18 @@ describe('GET /users/me objectCaptureConsent', () => {
     const me = await users.me({ id: 'user-a' } as AuthUser);
     expect(me.objectCaptureConsent).toEqual(status);
     expect(consents.objectCaptureStatus).toHaveBeenCalledWith('en');
+  });
+
+  it.each([
+    ['a member of a pending vendor', { vendorMembership: { vendor: { ...approved.vendor, status: 'PENDING' } } }],
+    ['a member of a suspended vendor', { vendorMembership: { vendor: { ...approved.vendor, status: 'SUSPENDED' } } }],
+    ['a vendor user who left the team', { vendorMembership: null }],
+    ['a customer', { role: 'END_USER', vendorMembership: null }],
+    ['an admin', { role: 'ADMIN', vendorMembership: null }],
+  ])('`grantable` is false for %s even when the text is grantable (the grant route would refuse them)', async (_label, person) => {
+    const { users } = controller('tr', { required: 1, latest: 1, enabled: true, grantable: true }, person);
+    const me = await users.me({ id: 'user-a' } as AuthUser);
+    expect(me.objectCaptureConsent).toEqual({ required: 1, latest: 1, enabled: true, grantable: false });
   });
 
   it('`consentRequirements` keeps exactly its five keys (no OBJECT_CAPTURE)', async () => {

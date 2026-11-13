@@ -25,8 +25,9 @@ function harness(over: {
   const clients: string[] = [];
   const stored: { event: string; type: string | null; at: number }[] = [];
   const policy = over.policy ?? DEFAULT_CONSENT_POLICY;
-  const where = (w: { userId: string; type?: string | { in: string[] }; withdrawnAt?: null; textVersion?: { gte: number } }) => (r: Row) =>
+  const where = (w: { userId: string; type?: string | { in: string[] }; withdrawnAt?: null; textVersion?: { gte: number }; textSha256?: { not: null } }) => (r: Row) =>
     r.userId === w.userId &&
+    (w.textSha256 === undefined || (r.textSha256 ?? null) !== null) &&
     (w.type === undefined || (typeof w.type === 'string' ? r.type === w.type : w.type.in.includes(r.type))) &&
     (w.withdrawnAt === undefined || r.withdrawnAt === null) &&
     (w.textVersion === undefined || (r.textVersion ?? 0) >= w.textVersion.gte);
@@ -293,6 +294,13 @@ describe('OC-08 part 4: ConsentsService.grant for OBJECT_CAPTURE', () => {
     expect(h.events).toEqual([{ event: 'grant', type: 'OBJECT_CAPTURE', version: 1 }]);
     expect(h.clients).toEqual(['tx']);
     expect(h.locks).toEqual([`consent:${USER}`]);
+  });
+  it('writes a real grant beside a row the old upload wrote (a version, no text hash): that row is not a grant', async () => {
+    const h = harness();
+    h.rows.push({ id: 'old', userId: USER, type: 'OBJECT_CAPTURE', textVersion: 1, textSha256: null, locale: null, client: null, grantedAt: new Date(1_600_000_000_000), withdrawnAt: null } as (typeof h.rows)[number]);
+    await expect(h.service.grant(USER, 'OBJECT_CAPTURE', h.body('OBJECT_CAPTURE'))).resolves.toMatchObject({ created: true });
+    expect(h.rows.filter((r) => r.type === 'OBJECT_CAPTURE' && r.textSha256 === SHA('5'))).toHaveLength(1);
+    expect(h.events).toEqual([{ event: 'grant', type: 'OBJECT_CAPTURE', version: 1 }]);
   });
   it('accepts the English text with its own hash, and is idempotent', async () => {
     const h = harness();

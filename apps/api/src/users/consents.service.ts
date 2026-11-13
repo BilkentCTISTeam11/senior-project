@@ -107,8 +107,10 @@ export class ConsentsService {
       if (prerequisite && !(await this.state.isCurrent(userId, prerequisite, tx))) {
         throw new ConflictException({ code: 'CONSENT_PREREQUISITE', message: `${prerequisite} consent is required first.`, details: { requires: prerequisite } });
       }
+      // An OBJECT_CAPTURE row without the text's hash predates 08a (the upload wrote it from a bare number): it is not a
+      // grant, so a real grant is written beside it.
       const existing = await tx.userConsent.findFirst({
-        where: { userId, type, withdrawnAt: null, textVersion: { gte: dto.textVersion } },
+        where: { userId, type, withdrawnAt: null, textVersion: { gte: dto.textVersion }, ...(type === OBJECT_CAPTURE_CONSENT ? { textSha256: { not: null } } : {}) },
         orderBy: { grantedAt: 'desc' },
       });
       if (existing) return { type, textVersion: existing.textVersion ?? dto.textVersion, grantedAt: existing.grantedAt.toISOString(), created: false };

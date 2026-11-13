@@ -43,7 +43,7 @@
     "type": "OBJECT_CAPTURE",
     "version": 1,
     "locale": "tr",
-    "sha256": "bf96ecc8929cfb742565438ee76e0bed9e59d4ccabb45705997b22547621c596",
+    "sha256": "184b3d1736591eb67b424a434e6d696c48b9e78592e6db28115e16c7369cab58",
     "effectiveAt": null,
     "draft": true
   },
@@ -51,7 +51,7 @@
     "type": "OBJECT_CAPTURE",
     "version": 1,
     "locale": "en",
-    "sha256": "06de9bbc5f5bf1e8775d2da1fa19d14f12be557778c790d5ef7309cb72ac6514",
+    "sha256": "49d6794e27c7b44e827a8f8184aacee8269c940eba7871fa8a5b04d68250cd5e",
     "effectiveAt": null,
     "draft": true
   }

@@ -93,6 +93,16 @@ describe('legal documents', () => {
     expect(listLegalVersions('OBJECT_CAPTURE', 'tr').map((e) => e.version)).toEqual([1]);
   });
 
+  // A placeholder left for the owner or the lawyer must never reach a released text: flipping `draft` alone is not enough.
+  it('has no TODO line and no [placeholder] in any approved (draft: false) text', () => {
+    for (const entry of LEGAL_INDEX.filter((e) => !e.draft)) {
+      const doc = getLegalDocument(entry.type, entry.version, entry.locale);
+      const key = `${entry.type}:v${entry.version}:${entry.locale}`;
+      expect(doc?.markdown, key).not.toMatch(/TODO\(/);
+      expect(doc?.markdown, key).not.toMatch(/\[[^\]]*\](?!\()/);
+    }
+  });
+
   // Once a version is approved (draft: false) its text is frozen. Add its sha256 here when it goes live; any later
   // edit then fails this test and must become a new version instead.
   const PINNED: Record<string, string> = {};
