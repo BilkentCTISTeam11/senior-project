@@ -47,7 +47,11 @@ export const alignmentSchema = z.object({
   yaw: finite, fit: score, runnerUpGap: nonnegative.nullable(),
   /** Extents of the scan along the aligned width and depth. */
   width: nonnegative.nullable(), depth: nonnegative.nullable(),
-  uncertain: z.boolean(), opening: z.boolean(),
+  uncertain: z.boolean(),
+  /** The front was taken from an opening: the opening is assumed to be the back. */
+  opening: z.boolean(),
+  /** A second opening of similar size looks another way; the alignment is then uncertain. */
+  rivalOpening: z.boolean(),
 }).strict();
 export const openBackSchema = z.object({ area: nonnegative, projectedArea: nonnegative, perimeter: nonnegative, maxGap: nonnegative, vertexCount: count }).strict();
 export const analysisReportV2Schema = analysisReportSchema.extend({

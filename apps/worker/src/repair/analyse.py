@@ -295,20 +295,47 @@ def opening_of(rings, declared):
     return best
 
 def alignment(bm, declared):
-    """The turn about Y that puts the scan's front at +Z and its width along X, judged by the declared footprint."""
+    """The turn about Y that puts the scan's front at +Z and its width along X.
+
+    The angle comes from the footprint's shape alone: the hull edge whose enclosing rectangle is the smallest. The
+    declared size only chooses among that rectangle's four quarter turns and says whether it fits. (Letting the
+    declared size choose the angle turns a scan that is a little narrower than declared until its width matches.)"""
     hull = convex_hull([(v.co.x, v.co.z) for v in bm.verts])
-    opening = opening_of(oriented_rings(bm), declared)
+    rings = oriented_rings(bm)
+    opening = opening_of(rings, declared)
     out = None
+    rival = False
     if opening:
         length = math.hypot(opening[2].x, opening[2].z)
         out = (opening[2].x / length, opening[2].z / length)
-    angles = {0.0}
+        # A second opening of about the same size that looks another way: which of them is the back is a guess.
+        for index, _ring, area, _edges in rings:
+            horizontal = math.hypot(area.x, area.z)
+            if (index != opening[0] and area.length >= 0.7 * opening[2].length and horizontal >= OPENING_MIN_HORIZONTAL * area.length
+                    and (area.x*out[0] + area.z*out[1]) / horizontal < 0.5):
+                rival = True
+    none = dict(yaw=0.0, fit=0.0, runnerUpGap=None, width=None, depth=None, uncertain=True, opening=opening is not None, rivalOpening=rival)
+    if len(hull) < 3:
+        return none
+    smallest = None
     for i, p in enumerate(hull):
         q = hull[(i+1) % len(hull)]
-        if math.hypot(q[0]-p[0], q[1]-p[1]) > EPS:
-            angles.add(round(math.atan2(q[1]-p[1], q[0]-p[0]) % (math.pi/2), 4))
+        length = math.hypot(q[0]-p[0], q[1]-p[1])
+        if length <= EPS:
+            continue
+        direction = ((q[0]-p[0]) / length, (q[1]-p[1]) / length)
+        along = [h[0]*direction[0] + h[1]*direction[1] for h in hull]
+        across = [-h[0]*direction[1] + h[1]*direction[0] for h in hull]
+        area = (max(along) - min(along)) * (max(across) - min(across))
+        angle = math.atan2(direction[1], direction[0]) % (math.pi/2)
+        # Among equal rectangles the one that needs the smaller turn.
+        key = (round(area, 9), min(angle, math.pi/2 - angle))
+        if smallest is None or key < smallest[0]:
+            smallest = (key, angle)
+    if smallest is None:
+        return none
     candidates = []
-    for angle in sorted(angles):
+    for angle in [smallest[1]]:
         for quarter in range(4):
             front = (math.cos(angle + quarter*math.pi/2), math.sin(angle + quarter*math.pi/2))
             across = (-front[1], front[0])
@@ -330,17 +357,17 @@ def alignment(bm, declared):
             candidates.append((cost, abs(yaw), yaw, width, depth))
     candidates.sort()
     if not candidates:
-        return dict(yaw=0.0, fit=0.0, runnerUpGap=None, width=None, depth=None, uncertain=True, opening=opening is not None)
+        return none
     best = candidates[0]
     # Without an opening a half turn is the same answer.
     period = 2*math.pi if out else math.pi
     def apart(a, b):
         d = abs(a - b) % period
-        return min(d, period - d) > math.radians(5)
+        return min(d, period - d) > math.radians(1)
     runner = next((c for c in candidates[1:] if apart(c[2], best[2])), None)
     gap = runner[0] - best[0] if runner else None
-    uncertain = best[0] > ALIGN_MAX_COST or (gap is not None and gap < ALIGN_MIN_GAP)
-    return dict(yaw=best[2], fit=max(0.0, 1 - best[0]), runnerUpGap=gap, width=best[3], depth=best[4], uncertain=uncertain, opening=opening is not None)
+    uncertain = rival or best[0] > ALIGN_MAX_COST or (gap is not None and gap < ALIGN_MIN_GAP)
+    return dict(yaw=best[2], fit=max(0.0, 1 - best[0]), runnerUpGap=gap, width=best[3], depth=best[4], uncertain=uncertain, opening=opening is not None, rivalOpening=rival)
 
 def turn(bm, yaw):
     """Turns the analysis copy about Y, so that an aligned scan faces +Z."""
@@ -401,11 +428,13 @@ def open_back(bm, declared):
     grow = 1 + BOX_GROWTH
     slack = 1e-4
     for p in ring:
-        if (abs(p.x - centre_x) > declared['width']*grow/2 + slack or p.y < floor - BOX_GROWTH*declared['height'] - slack
-                or p.y > floor + declared['height']*grow + slack or p.z < front - declared['depth']*grow - slack):
+        if (abs(p.x - centre_x) > declared['width']*grow/2 + slack or p.y > floor + declared['height']*grow + slack
+                or p.z < front - declared['depth']*grow - slack):
             return None, 'OPENING_OUTSIDE_BOX'
-    # The panel never sits in front of its ring: the further of the declared back plane and the ring's own back.
-    plane = min(front - declared['depth'], min(p.z for p in ring))
+    # The panel never sits in front of its ring: the further of the declared back plane and the ring's own back. It
+    # stays a millimetre behind the ring, so that every ring point has a sweep of its own: a ring point lying on the
+    # plane and merged into a neighbour would leave the panel's edge beside two retained edges, not on them.
+    plane = min(front - declared['depth'], min(p.z for p in ring) - 0.001)
     outline, owner = panel_outline(ring, plane, max(0.01, 0.02 * min(declared['width'], declared['height'])))
     if len(outline) < 3:
         return None, 'OPENING_TOO_SMALL'
@@ -454,6 +483,8 @@ def analyse_v2(src, declared):
             base = abs(area.y) >= 0.99*area.length and max(abs(p.y) for p in ring) <= limit
             if area.length >= 0.05 and not base:
                 report['unsupported'].append(dict(facing=facing_of(area), area=area.length))
+        # The largest first, and no more than the report may carry.
+        report['unsupported'] = sorted(report['unsupported'], key=lambda entry: -entry['area'])[:64]
         return report
     finally:
         bm.free()

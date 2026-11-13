@@ -143,57 +143,69 @@ Consequences for the plan:
 
 ## v2: alignment and the back panel (07b-1 core, 2026-11-13)
 
-Run `v2-1` (`capture-spike-data/_repair-eval/v2-1/`, same command, now with a `v2` row per case) and
+Run `v2-2` (`capture-spike-data/_repair-eval/v2-2/`, same command, now with a `v2` row per case) and
 `repair-eval scan` on the two reconstructions (`recon-1/<product>/v2/`). Code state: the commit that adds this
-section.
+section, which includes the fixes of an independent code review (one blocker, four major findings; see the spec).
+The numbers of the first version, before that review, are not kept: its alignment was biased and its cut test was
+blind on fine meshes.
+
+"Back gap" is the mean distance from the ground truth's back-facing surface to the candidate, in centimetres: a
+panel a little off its plane covers nothing at a tolerance of 1 cm but is close.
 
 ### The harness's partial scans at 180°
 
-| Product | Coverage, all | Back | Top | Bottom | Open edges | Excess m² | What v2 did |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Wardrobe | 55 → 100 | 2 → 100 | 4 → 100 | 4 → 100 | 408 → 0 | 0.00 | back panel; the sweep closed top and bottom |
-| Sofa | 58 → 83 | 6 → 13 | 95 → 96 | 4 → 92 | 586 → 233 | 1.39 | back panel; the sweep closed the bottom |
-| Nightstand | 73 → 80 | 15 → 18 | 99 → 99 | 40 → 80 | 590 → 248 | 0.37 | back panel; the sweep closed the bottom |
-| Bed | 55 → 55 | 13 → 13 | 100 | 3 → 3 | 723 → 719 | 0.00 | small holes only; openings reported and left |
-| Bookshelf | 75 → 75 | 35 → 35 | 93 | 41 → 41 | 1939 → 1900 | 0.00 | small holes only; openings reported and left |
-| Table | 70 → 70 | 51 → 51 | 100 | 35 → 35 | 968 → 932 | 0.00 | small holes only; openings reported and left |
+| Product | Coverage, all | Back | Back gap cm | Top | Bottom | Open edges | Excess m² | What v2 did |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Wardrobe | 55 → 100 | 2 → 100 | 30.3 → 0.7 | 4 → 100 | 4 → 100 | 408 → 0 | 0.00 | back panel; the sweep closed top and bottom |
+| Nightstand | 73 → 80 | 15 → 17 | 6.8 → 1.7 | 99 | 40 → 80 | 590 → 248 | 0.37 | back panel; the sweep closed the bottom |
+| Sofa | 58 → 58 | 6 → 6 | 14.5 | 95 | 4 → 4 | 586 → 580 | 0.00 | panel refused: its sweep would pass through retained surface |
+| Bed | 55 → 55 | 13 → 13 | 5.5 | 100 | 3 → 3 | 723 → 719 | 0.00 | small holes only; openings reported and left |
+| Bookshelf | 75 → 75 | 35 → 35 | 1.6 → 1.5 | 93 | 41 → 41 | 1939 → 1900 | 0.00 | small holes only; openings reported and left |
+| Table | 70 → 70 | 51 → 51 | 1.4 | 100 | 35 → 35 | 968 → 932 | 0.00 | small holes only; openings reported and left |
 
 - **The wardrobe is complete**: every face covered, no open edge, nothing added away from the ground truth. Its
   back, top and bottom were one loop; sweeping that loop straight back to the panel closed all three.
-- **Sofa and nightstand: the bottom is closed, the back panel is there but does not count.** The panel stands on
-  the declared back plane. The sofa's real back leans and curves, the nightstand's is set in by about a centimetre;
-  at the measure's tolerance of 1 cm neither is "covered", and the panel itself is the excess (1.39 and 0.37 m², the
-  size of their back faces). This is the known limit of a flat panel, visible in a number.
+- **Nightstand: bottom closed, back panel in place but not counted.** The panel stands on the declared back plane;
+  the product's own back is set in. At 1 cm tolerance it is not "covered" (17 %), and the panel is the excess
+  (0.37 m², the size of the back face); the mean distance to the back fell from 6.8 to 1.7 cm.
+- **Sofa: refused.** The loop runs from the back down over the whole underside (up to 89 cm in front of the panel).
+  Swept straight back it passes through retained surface by more than a centimetre, and the cut test refuses it.
+  Before the code review the cut test did not see this on a fine mesh, and the sofa counted as closed (bottom 92 %).
+  Whether the refusal is too strict for a sofa (legs through a bottom panel look right) is left for a real scan; on
+  the reconstructed sofa below the sweep is short and the panel is accepted.
 - **Bed, bookshelf, table: nothing closed.** Their large openings did not qualify as a missing back and are listed
   as `OPEN_FACE_UNSUPPORTED`. Why each one fails (direction, outline, size) has not been looked at; for the open
   products (bookshelf, table) a flat back would be wrong anyway.
 - At 245° and 270° the back is seen and v2 does what v1 does (small holes, a flat base). The wardrobe's top and
   bottom are then open on their own and are left: that is 07b-2.
-- No case was rejected by the v2 gate, and in no case is coverage lower than before the repair. The repair and
-  its two analyses take 1 to 6 s per case.
+- No case was rejected by the v2 gate, and in no case is coverage lower than before the repair. Every aligned case
+  is within 0.05° of the ground truth's orientation, measured where the model stands.
 
 ### The two reconstructions
 
 | | Wardrobe | Sofa |
 | --- | --- | --- |
-| Turn found | −90.4°, fit 0.975 | −88.1°, fit 0.981 |
+| Turn found | −90.4°, fit 0.975 | −88.5°, fit 0.979 |
 | Opening | 37 points, 2.31 m², up to 32 cm in front of the panel | 13 points, 0.73 m², up to 28 cm |
-| Repair | back panel, 103 new faces, colour from the texture | back panel, 37 new faces, colour from the texture |
+| Repair | back panel, 105 new faces, colour from the texture | back panel, 39 new faces, colour from the texture |
 | Open edges | 51 → 14 | 20 → 7 |
 | Size after | 1.28 × 0.52 × 1.91 m (declared 1.29 × 0.51 × 1.91) | 1.88 × 0.94 × 0.77 m (declared 1.879 × 0.921 × 0.77) |
 | Gate | passed | passed |
-| Time | 3 to 4 s | about 3 s |
+| Time | about 3 s | about 3 s |
 
-Looked at (`before-after.jpg`): both models now face the front and are closed behind. The sofa's panel is dark like
-the sofa; its sweep is faceted, because the ring has only 13 points. The wardrobe's panel is light grey: its ring
-runs along the wall- and floor-coloured surface fused to the top and bottom, and the colour is averaged along the
-ring. The crumpled wall-coloured top and a small hole next to it remain. Both are 07c's subject.
+The wardrobe's turn does not move when a wrong size is declared (1.3287 × 0.561: still −90.4°; the first version
+turned it to −88.2° to make the width match).
+
+Looked at (`before-after.jpg`, from the first version; the models differ by two faces): both models now face the
+front and are closed behind. The sofa's panel is dark like the sofa; its sweep is faceted, because the ring has only
+13 points. The wardrobe's panel is light grey: its ring runs along the wall- and floor-coloured surface fused to the
+top and bottom, and the colour is averaged along the ring. The crumpled wall-coloured top and a small hole next to
+it remain. Both are 07c's subject.
 
 There is no ground truth in the scan's own frame for these two, so they have no coverage numbers.
 
 ### Not done yet
 
 - Nothing of this runs in the worker: stored versions, the database helpers, the size check and owner decision D1
-  are the wiring part of 07b-1.
-- No independent code review of the v2 scripts yet.
+  are the wiring part of 07b-1 (designed in the spec).
 - A scan of a real product.

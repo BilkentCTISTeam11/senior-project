@@ -148,17 +148,39 @@ null) and repair metadata `partialScan: { faces }`; `createRepairChild` accepts 
 `partialScan`. The rejection reason and its parameters are today's `SCALE_MISMATCH`, so the vendor UI needs no new
 text.
 
-### Version plumbing
+### Wiring into the worker (07b-1 wiring)
 
-- `analysisReportSchema`: a union of version 1 (unchanged, frozen selection) and version 2 (adds `declared`,
-  `alignment`, `openFaces`, hints as given, `selector: 'heuristic-v2'`, operations up to 8). Metrics schema v2 beside
-  v1. `processRepair` picks operations and gate **by the stored version only**.
-- `db.ts`: the six `'heuristic-v1'` sites and the strategy whitelist accept v2; `packages/jobs` `repairJobId` and
-  `RepairAssetJob.algorithmVersion` likewise. The database needs no migration (both columns are text; the unique
-  index is on source, hash and version).
-- A stored v1 analysis and a queued v1 job give the same operations and the v1 gate as today.
-- `analyse.py` gets its mode from an explicit argument, not from the argument count.
-- The API's reader of repair metadata must return the same shape for a v2 blob (unit test in the API; no API change).
+**Which version runs.** A new setting `SCAN_REPAIR_VERSION` (`v1` | `v2`, default `v1`). With `v1` nothing changes for
+new scans. The owner switches to `v2` after it has been seen on real scans. Children already stored keep the version
+they were made with, whatever the setting says. (Blender is off on the live server until OC-02, so neither runs
+there yet.)
+
+**Contracts.** `packages/jobs`: `RepairAssetJob.algorithmVersion` is `'heuristic-v1' | 'heuristic-v2'`;
+`repairJobId(assetId, version = 'heuristic-v1')` keeps today's id for v1. The API does not read the version (checked);
+its reader of repair metadata must return the same shape for a v2 blob (one unit test in the API, no API change).
+
+**`apps/worker/src/repair`.** `analyseScanV2(glb, declared, signal)` and `repairScanV2(glb, analysis, signal)` beside
+the v1 functions, through `blenderWorkspace` as v1 (the harness's local versions stay for the evaluation).
+`repairScanV2` re-derives `selectStrategyV2` from the stored analysis and refuses a mismatch as a
+`RepairValidationError`-class outcome (deterministic, never retried), not as a plain `Error`.
+
+**`apps/worker/src/db.ts`.** The six `'heuristic-v1'` sites and the strategy whitelist take the version:
+- `createRepairChild` gets `algorithmVersion` (default v1); the allowed strategy names depend on it (v2: `cap_back`,
+  `fill_holes`, `cap_base`, `combo`); the lookup of an existing child and the insert use it;
+- `getRepairTarget` accepts either version, and still requires the job's version to equal the row's;
+- `claimRepair` and `pendingRepairJobs` accept both; `pendingRepairJobs` returns each row's own version.
+The database needs no migration (both columns are text; the unique index is on source, hash and version).
+
+**`pipeline.ts`.**
+- `scanCheckpoint` analyses with the configured version and stores that analysis; `enqueueScanChild` passes the
+  version to the child and the job.
+- `processRepair` chooses by `job.algorithmVersion` only: schema, repair function, re-analysis and gate. A v1 job
+  takes exactly today's path.
+- Previews: the child's "before" is rendered from the scan as it arrived, the "after" from the aligned model, so the
+  two differ by the turn. Known limit until OC-09; the repair metadata carries the yaw.
+
+**Not in this part:** a child for a scan that is complete but merely turned (it stays rejected by the size check, as
+today), and any use of the stored hints.
 
 ### Alignment (analysis v2, built)
 
@@ -168,12 +190,19 @@ off).
 1. Loops are oriented against their retained faces, so the vector area of a loop points out of the model through
    the hole. The **opening** is the largest loop whose vector area is at least 0.35 horizontal and at least a quarter
    of the declared back face.
-2. Yaw: for every edge direction of the footprint's convex hull, in its four quarter turns, the extents along width
-   and depth are compared with the declared ones. An extent above 1.10 × declared is infeasible (a reconstructed sofa
-   was 5.5 % deeper than declared). The cost is the misfit in width, plus the misfit in depth (a depth below declared
-   is free when there is an opening), plus, with an opening, how far the opening is from looking out of the back.
-3. The best turn is used unless its cost is above 0.30 or the runner-up (more than 5° away; without an opening a
-   half turn counts as the same answer) is within 0.03: then `ALIGNMENT_UNCERTAIN`, and no back is closed.
+2. Yaw: the **angle** comes from the footprint's shape alone: the edge of its convex hull whose enclosing rectangle
+   is the smallest. The declared size only chooses among that rectangle's four quarter turns: an extent above
+   1.10 × declared is infeasible (a reconstructed sofa was 5.5 % deeper than declared); the cost is the misfit in
+   width, plus the misfit in depth (a depth below declared is free when there is an opening), plus, with an opening,
+   how far the opening is from looking out of the back. (The first version let the declared size choose the angle
+   too; the code review showed that it then turns a scan that is a little narrower than declared until its width
+   matches, and that the gate agrees with it.)
+3. The best quarter turn is used unless its cost is above 0.30, the runner-up is within 0.03 (without an opening a
+   half turn counts as the same answer), or a second opening of at least 70 % of the first one's area looks another
+   way: then `ALIGNMENT_UNCERTAIN`, and no back is closed.
+4. The front is taken from the opening when there is one (`alignment.opening`): the opening is assumed to be the
+   back. A scan whose *front* is missing cannot be told from one whose back is missing and would come out back to
+   front; on a square footprint a missing side is taken for the back. Only a hint can decide these (07b-2).
 
 The repair checks that its geometry still gives the stored turn (within 0.5°), applies it to the objects'
 transforms and writes the model facing +Z. No source vertex is edited.
@@ -186,38 +215,53 @@ and does not cross itself. The outline is the ring seen from behind, on the pane
 than 2 % of the smaller of width and height (at least 1 cm) run together, and out-and-back spikes are dropped. Plane
 residual is not limited.
 
-- The plane is the further of the declared back plane (front extent − declared depth) and the ring's own furthest
-  point, so a panel never sits in front of its ring.
+- The plane is the further of the declared back plane (front extent − declared depth) and a millimetre behind the
+  ring's own furthest point: a panel never sits in front of its ring, and every ring point has a sweep of its own
+  (a ring point lying on the plane and merged into its neighbour left the panel's edge beside two retained edges).
 - The panel is a fan from the outline's middle when the whole outline is seen from there, otherwise a polygon
   tessellation that must use every outline edge; if neither works the operation is skipped.
 - The ring is **swept** straight back to the outline. Where the ring runs along the back rim the sweep is a narrow
   skirt. Where it runs along the floor or under the top (a scan without back and bottom is one loop, as is the
   harness's wardrobe with back, top and bottom missing) the sweep *is* the bottom or the top. This is why no loop
   splitting was needed.
-- The new surface may not cut retained surface: a pair of triangles that do not meet at a vertex and each have
-  points more than 1 cm on both sides of the other's plane refuses the operation. (v1's test also refuses mere
-  contact, which a sweep along the floor always has with the sides' bottom edges; the rim of a reconstructed scan
-  curls up to 9 mm across the sweep that starts at it.)
+- The new surface may not cut retained surface. From every retained face that meets a new triangle the retained
+  surface is followed through neighbours that stay over the triangle and within 5 cm of its plane; if it reaches
+  more than 1 cm to both sides, the operation is refused. The answer does not depend on how finely the scan is
+  tessellated. (v1's test also refuses mere contact, which a sweep along the floor always has with the sides'
+  bottom edges; the rim of a reconstructed scan curls up to 9 mm across the sweep that starts at it.)
+- Known limit: a ring edge that runs exactly front to back has a sweep of no area, so a seam of no width stays
+  along it. The surface is complete; exact boxes show it, scans do not.
 - Colour: v1's neighbouring texels, averaged along the ring.
 
 Small flat holes and a flat floor-level loop are closed by v1's `fill_holes` and `cap_base` unchanged; mirroring
 is not part of v2. Large openings that are not the back are reported (`OPEN_FACE_UNSUPPORTED`, with facing and
 area) and left.
 
-### The size check for partial scans
+### The size check for partial scans, and D1
 
-For a `TIER3_VENDOR_SCAN` that fails only `SCALE_MISMATCH`, and only when no extent exceeds 1.35 × hypot(W, D) or
-1.35 × H (a unit error is rejected without spending Blender time): analyse, then apply the rule to the **aligned**
-extents, with an axis that has an open face allowed to be shorter. Pass → D1's path. Fail, analysis failure, timeout
-or Blender off → rejected exactly as today (never `FAILED`). A complete scan that is merely turned also passes this
-aligned check and gets an align-only child; say so in the result.
+Only with `SCAN_REPAIR_VERSION=v2`, Blender on, a `TIER3_VENDOR_SCAN` root, and when `SCALE_MISMATCH` is the **only**
+issue of `validateGlb`:
 
-Blender is off on the live server until OC-02, so none of this runs there yet.
+1. Unit errors are rejected without spending Blender time: if any extent of the scan exceeds
+   1.35 × hypot(declared width, declared depth) or its height exceeds 1.35 × the declared height.
+2. Otherwise analyse (v2). The scan is a **partial scan** when the alignment is certain, the analysis selects
+   `cap_back`, and its aligned extents pass today's 1.35× rule in width and height, and in depth from above (a
+   shallow depth is what the panel completes).
+3. A partial scan takes D1's path: the source row is set to `REJECTED` with today's `SCALE_MISMATCH` reason and
+   parameters, but keeps its normalised model (`glb_object_key` set, `glb_url` null) and repair metadata
+   `{ state: 'ANALYSED', analysis, partialScan: { faces: ['back'] } }`; a v2 child is created and enqueued.
+   `createRepairChild` accepts a `REJECTED` root only when its metadata carries `partialScan`.
+4. Anything else — not a partial scan, an analysis failure or timeout, Blender off, child creation failing — ends
+   exactly as today: `REJECTED` with `SCALE_MISMATCH`, never `FAILED`.
+
+A scan that passes the size check as it is (its sides were seen to the wall) goes to `ADMIN_REVIEW` as today and
+gets its v2 child through the ordinary checkpoint.
 
 ### Gate v2 (built)
 
 Measured by the analyses of the scan before and of the model after; nothing the repair reports about itself is used.
 
+- A scan that could not be aligned was not turned and got no panel (only holes and a flat base): v1's rules judge it.
 - Topology not worse, source not shrunk, boundary reduced: as v1.
 - The model after is aligned (its own best turn is within 1° of none, or of a half turn).
 - Each dimension is at most 1.10 × declared, and no more than two points further from declared than the scan was.
@@ -227,8 +271,11 @@ Measured by the analyses of the scan before and of the model after; nothing the 
 ### Acceptance (07b-1)
 
 Done for the core (2026-11-13): unit tests of the v2 selection and gate; Blender tests on boxes built in the test
-(back missing at four turns with a ragged edge; 6 % deeper than declared; far too deep; complete; back and bottom
-missing; a side missing); the harness table with `v2`; both reconstructions; v1 fixtures and tests unchanged.
+(back missing at four turns with a ragged edge; narrower and shallower than declared with bowed sides; a rim of 64
+cells, also 6 % deeper than declared; a sheet reaching through the back plane in coarse and fine cells; front and
+back both missing; front missing; far too deep; complete; back and bottom missing; a side missing); the harness
+table with `v2`; both reconstructions; v1 fixtures and tests unchanged. An independent code review found one
+blocker and four major faults in the first version; all are fixed and each has a test.
 Open for the wiring: everything below that names the database, the pipeline or stored versions.
 
 

@@ -41,6 +41,11 @@ export class RepairQualityError extends Error {
  * boundary. Anything else is a no-op or a regression and the child is rejected.
  */
 export function assertRepairQuality(before: AnalysisReport, after: AnalysisReport): void {
+  assertUnturnedRepair(before, after);
+}
+type Measured = Pick<AnalysisReport, 'safetyLimitsHit' | 'omittedLoopCount' | 'nonManifoldEdgeCount' | 'boundaryEdgeCount' | 'branchedBoundaryCount' | 'componentCount' | 'triangleCount' | 'surfaceArea' | 'loops' | 'bounds'>;
+/** The v1 rules: for a repair that neither turns the scan nor adds a panel. */
+function assertUnturnedRepair(before: Measured, after: Measured): void {
   assertSourceKept(before, after);
   for (const dimension of ['width', 'depth', 'height'] as const) {
     if (Math.abs(after.bounds[dimension] - before.bounds[dimension]) > Math.max(0.005, before.bounds[dimension] * 0.02)) {
@@ -49,7 +54,6 @@ export function assertRepairQuality(before: AnalysisReport, after: AnalysisRepor
   }
   assertBoundaryReduced(before, after);
 }
-type Measured = Pick<AnalysisReport, 'safetyLimitsHit' | 'omittedLoopCount' | 'nonManifoldEdgeCount' | 'boundaryEdgeCount' | 'branchedBoundaryCount' | 'componentCount' | 'triangleCount' | 'surfaceArea' | 'loops'>;
 function assertSourceKept(before: Measured, after: Measured): void {
   if (after.safetyLimitsHit || after.omittedLoopCount > 0 || after.nonManifoldEdgeCount > before.nonManifoldEdgeCount ||
       after.boundaryEdgeCount > before.boundaryEdgeCount || after.branchedBoundaryCount > before.branchedBoundaryCount ||
@@ -99,10 +103,15 @@ export function selectStrategyV2(input: AnalysisReportV2): AnalysisReportV2 {
  * surface than the panels it was allowed, and have less open boundary.
  */
 export function assertRepairQualityV2(before: AnalysisReportV2, after: AnalysisReportV2): void {
-  assertSourceKept(before, after);
   const declared = before.declared;
-  if (!before.alignment || before.alignment.uncertain || !after.alignment || after.alignment.width === null || after.alignment.depth === null) {
-    throw new RepairQualityError('REPAIR_BOUNDS_CHANGED', 'the scan or the repaired model has no certain alignment');
+  // A scan that could not be aligned is not turned and gets no panel: only v1's operations ran, so v1's rules judge.
+  if (!before.alignment || before.alignment.uncertain) {
+    assertUnturnedRepair(before, after);
+    return;
+  }
+  assertSourceKept(before, after);
+  if (!after.alignment || after.alignment.width === null || after.alignment.depth === null) {
+    throw new RepairQualityError('REPAIR_BOUNDS_CHANGED', 'the repaired model has no alignment');
   }
   const turned = Math.abs(after.alignment.yaw) % Math.PI;
   if (Math.min(turned, Math.PI - turned) > REPAIR_V2_LIMITS.alignedYaw) throw new RepairQualityError('REPAIR_BOUNDS_CHANGED', 'the repaired model is not aligned');

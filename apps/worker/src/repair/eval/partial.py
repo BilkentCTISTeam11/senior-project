@@ -117,7 +117,8 @@ centre_y = (lo.y + hi.y) / 2
 cameras = []
 steps = int(math.floor(arc / CAMERA_STEP + 1e-6))
 for step in range(steps + 1):
-    angle = math.radians(-arc / 2 + step * CAMERA_STEP)
+    # Centred on the front, also for an arc that is not a whole number of steps.
+    angle = math.radians((step - steps / 2) * CAMERA_STEP)
     for height in CAMERA_HEIGHTS:
         cameras.append(Vector((centre_x + radius * math.sin(angle), centre_y - radius * math.cos(angle), lo.z + height)))
 tree = BVHTree.FromBMesh(bm, epsilon=0.0)

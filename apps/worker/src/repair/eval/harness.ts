@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { runBlenderLocal } from '../../blender/runner.js';
 import {
-  analysisReportSchema, analysisReportV2Schema, parseReport, repairMetricsSchema, repairMetricsV2Schema, sha256,
+  analysisReportSchema, analysisReportV2Schema, declaredSizeSchema, parseReport, repairMetricsSchema, repairMetricsV2Schema, sha256,
   type AnalysisReport, type AnalysisReportV2, type DeclaredSize, type RepairMetrics, type RepairMetricsV2,
 } from '../contracts.js';
 import { assertRepairQuality, assertRepairQualityV2, RepairQualityError, selectStrategy, selectStrategyV2 } from '../heuristic.js';
@@ -90,7 +90,8 @@ export async function analyseLocal(glb: Buffer, options: RunOptions): Promise<An
 }
 
 /** The v2 analysis (OC-07): alignment to the declared size and the open back, and the v2 strategy. */
-export async function analyseLocalV2(glb: Buffer, declared: DeclaredSize, options: RunOptions): Promise<AnalysisReportV2> {
+export async function analyseLocalV2(glb: Buffer, size: DeclaredSize, options: RunOptions): Promise<AnalysisReportV2> {
+  const declared = declaredSizeSchema.parse(size);
   const out = await runBlenderLocal({
     ...run(options),
     script: prelude(`['analyse-v2', _at('model.glb'), _at('analysis.json'), open(_at('declared.json')).read()]`) + (await source('../analyse.py')),
@@ -256,13 +257,16 @@ export async function runCase(product: string, model: Buffer, arc: number, yaw: 
       } else {
         v2.topology = topologyOf(ran.after);
         v2.operations = ran.metrics.operations;
-        // The repair turned the scan by its own alignment on top of the harness's yaw: undo both.
-        const turned = yaw + (ran.metrics.yaw * 180) / Math.PI;
+        // An aligned model is measured where it stands: a wrong turn must cost coverage. Without an opening a half
+        // turn is the same answer; a scan that was not aligned still carries the harness's yaw.
+        const residual = ((((yaw + (ran.metrics.yaw * 180) / Math.PI) % 360) + 540) % 360) - 180;
+        const aligned = ran.analysed.alignment && !ran.analysed.alignment.uncertain;
+        const turned = !aligned ? yaw : !ran.analysed.alignment!.opening && Math.abs(residual) > 90 ? 180 : 0;
         v2.measure = await timed('measure', () => measure(made.skin, ran.repaired!, turned, options));
         repaired.v2 = ran.repaired;
         v2.outcome = ran.rejection ? 'gate-rejected' : 'repaired';
         const left = ran.analysed.skipReasons.map((reason) => reason.code).join(', ');
-        v2.detail = ran.rejection ?? `${ran.metrics.newFaceCount} new faces${left ? `; not done: ${left}` : ''}`;
+        v2.detail = ran.rejection ?? `${ran.metrics.newFaceCount} new faces${aligned ? `, ${Math.round((turned === 180 ? Math.abs(residual) - 180 : residual) * 100) / 100}° off` : ''}${left ? `; not done: ${left}` : ''}`;
       }
     }
     candidates.push(v2);

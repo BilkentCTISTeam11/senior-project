@@ -364,32 +364,53 @@ def repair_mirror(bm, current_report, operation):
 # on a wardrobe); a panel through the body of a product is centimetres deep.
 CUT_TOLERANCE = 0.01
 
+# How far from the new surface retained surface is followed when it is asked whether it passes through.
+CUT_BAND = 0.05
+
 def cuts_retained(bm, patch, tolerance=CUT_TOLERANCE):
-    """True when a new triangle passes through retained surface: each has points on both sides of the other's plane
-    by more than the tolerance, and they do not meet at a vertex. A sweep along the floor meets the bottom edges of
-    the sides without sharing their vertices; that is contact, not a cut, and `crosses_retained` would refuse it."""
+    """True when retained surface passes through a new triangle: within the triangle's outline it reaches more than
+    the tolerance to both sides of the triangle's plane.
+
+    The retained surface is followed from each face that meets the new triangle, through neighbours that stay over
+    the triangle and near its plane, so the answer does not depend on how finely the scan is tessellated. A sweep
+    along the floor meets the bottom edges of the sides, which rise from the plane to one side only: that is
+    contact, not a cut (v1's `crosses_retained` refuses it)."""
     if not patch.triangles:
         return False
     bm.faces.ensure_lookup_table()
     retained_tree = BVHTree.FromBMesh(bm, epsilon=0.0)
     new_tree = BVHTree.FromPolygons([tuple(p) for p in patch.positions], [list(t) for t in patch.triangles], epsilon=0.0)
-    def straddles(points, origin, normal):
-        distances = [(p - origin).dot(normal) for p in points]
-        return max(distances) > tolerance and min(distances) < -tolerance
+    pairs = {}
     for old_index, new_index in retained_tree.overlap(new_tree):
-        if old_index >= len(bm.faces) or new_index >= len(patch.triangles):
+        if old_index < len(bm.faces) and new_index < len(patch.triangles):
+            pairs.setdefault(new_index, []).append(old_index)
+    for new_index, starts in pairs.items():
+        corners = [patch.positions[i] for i in patch.triangles[new_index]]
+        normal = (corners[1]-corners[0]).cross(corners[2]-corners[0])
+        if normal.length <= EPS * EPS:
             continue
-        old = bm.faces[old_index]
-        old_points = [v.co for v in old.verts]
-        new_points = [patch.positions[i] for i in patch.triangles[new_index]]
-        # Faces that meet at a ring vertex are neighbours of the new surface (as in crosses_retained).
-        if any((v.co - n).length <= 2 * EPS for v in old.verts for n in new_points):
-            continue
-        new_normal = (new_points[1]-new_points[0]).cross(new_points[2]-new_points[0])
-        if new_normal.length <= EPS * EPS or old.normal.length <= EPS:
-            continue
-        if straddles(new_points, old_points[0], old.normal) and straddles(old_points, new_points[0], new_normal.normalized()):
-            return True
+        normal.normalize()
+        def over(point):
+            return all((corners[(i+1) % 3]-corners[i]).cross(point-corners[i]).dot(normal) >= -1e-9 for i in range(3))
+        seen = set(starts)
+        queue = list(starts)
+        low = high = 0.0
+        while queue:
+            face = bm.faces[queue.pop()]
+            distances = [(v.co - corners[0]).dot(normal) for v in face.verts]
+            near = [d for v, d in zip(face.verts, distances) if abs(d) <= CUT_BAND and over(v.co - normal * d)]
+            # The faces that meet the triangle count whole; further faces only where they are over it.
+            for d in (distances if face.index in starts else near):
+                low = min(low, d)
+                high = max(high, d)
+            if low < -tolerance and high > tolerance:
+                return True
+            if near or face.index in starts:
+                for edge in face.edges:
+                    for other in edge.link_faces:
+                        if other.index not in seen:
+                            seen.add(other.index)
+                            queue.append(other.index)
     return False
 
 def repair_back(bm):

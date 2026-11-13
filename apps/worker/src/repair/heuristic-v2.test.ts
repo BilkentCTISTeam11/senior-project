@@ -14,7 +14,7 @@ const scan = (over: Partial<AnalysisReportV2> = {}): AnalysisReportV2 => ({
   loops: [loop('1')], omittedLoopCount: 0, baseCoverage: null, openBase: false,
   symmetry: { x: plane, z: plane, bestPlane: null }, safetyLimitsHit: false, selector: 'heuristic-v2', strategy: { strategy: 'none' }, operations: [], skipReasons: [],
   declared: { width: 1.29, depth: 0.51, height: 1.91 },
-  alignment: { yaw: -Math.PI / 2, fit: 0.97, runnerUpGap: 1, width: 1.28, depth: 0.52, uncertain: false, opening: true },
+  alignment: { yaw: -Math.PI / 2, fit: 0.97, runnerUpGap: 1, width: 1.28, depth: 0.52, uncertain: false, opening: true, rivalOpening: false },
   openBack: { area: 2.31, projectedArea: 2.31, perimeter: 6.3, maxGap: 0.32, vertexCount: 37 },
   unsupported: [],
   ...over,
@@ -23,7 +23,7 @@ const scan = (over: Partial<AnalysisReportV2> = {}): AnalysisReportV2 => ({
 const repaired = (over: Partial<AnalysisReportV2> = {}): AnalysisReportV2 => scan({
   bounds: { min: [-0.64, 0, -0.26], max: [0.64, 1.91, 0.26], width: 1.28, depth: 0.52, height: 1.91 },
   triangleCount: 22103, surfaceArea: 10.9, boundaryEdgeCount: 14, loops: [loop('2', { vertexCount: 14, perimeter: 0.75, area: 0.03, diameter: 0.3 })],
-  alignment: { yaw: 0, fit: 0.97, runnerUpGap: 0.4, width: 1.28, depth: 0.52, uncertain: false, opening: false }, openBack: null,
+  alignment: { yaw: 0, fit: 0.97, runnerUpGap: 0.4, width: 1.28, depth: 0.52, uncertain: false, opening: false, rivalOpening: false }, openBack: null,
   ...over,
 });
 const selected = () => selectStrategyV2(scan());
@@ -105,6 +105,18 @@ describe('OC-07 v2 gate', () => {
     const allowed = 0.4 + 1.25 * 1.29 * 1.91 + 6.3 * 0.32;
     expect(code(repaired({ surfaceArea: 8 + allowed - 0.01 }))).toBeNull();
     expect(code(repaired({ surfaceArea: 8 + allowed + 0.01 }))).toBe('REPAIR_BOUNDS_CHANGED');
+  });
+
+  it('judges a scan it could not align by the v1 rules: it was not turned and got no panel', () => {
+    // A square footprint: four turns fit equally. A small hole was filled; nothing else changed.
+    const square = selectStrategyV2(scan({ alignment: { ...scan().alignment!, uncertain: true, opening: false }, openBack: null, loops: [loop('3', { planeResidual: 0.001, simple: true, vertexCount: 4, area: 0.001, diameter: 0.04, perimeter: 0.1 })], boundaryEdgeCount: 4 }));
+    expect(square.operations).toEqual(['fill_holes']);
+    const filled = scan({ alignment: { ...scan().alignment!, uncertain: true, opening: false }, openBack: null, loops: [], boundaryEdgeCount: 0, triangleCount: 22002, surfaceArea: 8.001 });
+    expect(code(filled, square)).toBeNull();
+    expect(code({ ...filled, bounds: { ...filled.bounds, width: 0.6 } }, square)).toBe('REPAIR_BOUNDS_CHANGED');
+    expect(code({ ...filled, boundaryEdgeCount: 4, loops: square.loops }, square)).toBe('NO_IMPROVEMENT');
+    const unaligned = selectStrategyV2(scan({ alignment: null, openBack: null, loops: square.loops, boundaryEdgeCount: 4 }));
+    expect(code({ ...filled, alignment: null }, unaligned)).toBeNull();
   });
 
   it('keeps the v1 rules on topology, the source and improvement', () => {

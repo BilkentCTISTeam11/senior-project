@@ -4,9 +4,12 @@ import { FACINGS, type EvalCase } from './harness.js';
 const share = (value: number | null | undefined) => (value === null || value === undefined ? '–' : `${Math.round(value * 100)}`);
 const ratio = (value: number | null) => (value === null ? '–' : value.toFixed(2));
 
-/** One row per candidate: coverage of the ground truth in percent by facing, excess, size and open boundary. */
+/**
+ * One row per candidate: coverage of the ground truth in percent by facing, the mean distance from the ground truth's
+ * back to the candidate (a panel a little off its plane covers nothing but is close), excess, size, open boundary.
+ */
 export function evalTable(cases: readonly EvalCase[]): string {
-  const head = ['Product', 'Arc', 'Candidate', 'All', ...FACINGS.map((facing) => facing[0]!.toUpperCase() + facing.slice(1)), 'Excess m²', 'W × D × H', 'Open edges', 'Loops', 'Branched', 'Outcome'];
+  const head = ['Product', 'Arc', 'Candidate', 'All', ...FACINGS.map((facing) => facing[0]!.toUpperCase() + facing.slice(1)), 'Back gap cm', 'Excess m²', 'W × D × H', 'Open edges', 'Loops', 'Branched', 'Outcome'];
   const rows = cases.flatMap((entry) =>
     entry.candidates.map((candidate) => {
       const m = candidate.measure;
@@ -17,6 +20,7 @@ export function evalTable(cases: readonly EvalCase[]): string {
         candidate.name,
         share(m?.coverage.all),
         ...FACINGS.map((facing) => share(m?.coverage[facing])),
+        m && m.meanGap.back !== null ? (m.meanGap.back * 100).toFixed(1) : '–',
         m ? m.excessArea.toFixed(2) : '–',
         m ? m.sizeRatio.map(ratio).join(' × ') : '–',
         t ? String(t.boundaryEdges) : '–',
