@@ -579,6 +579,7 @@
       "placement": "Anchors and fixtures",
       "proxyMeshes": "Proxy meshes",
       "systemSettings": "System settings",
+      "profile": "Profile settings",
       "policies": "Policies",
       "queue": "Reports & appeals",
       "messageReports": "Message reports",
@@ -1850,6 +1851,21 @@
       },
       "costs": "Unit costs",
       "costsHint": "The cost screen multiplies these prices by real usage; 0 shows no estimate."
+    },
+    "profile": {
+      "title": "Profile settings",
+      "subtitle": "Your own admin account: interface language and account security.",
+      "account": "Account",
+      "name": "Name",
+      "email": "E-mail",
+      "role": "Role",
+      "language": "Interface language",
+      "languageHint": "Your choice applies to the whole admin console at once and is saved on your account.",
+      "saved": "Language preference saved.",
+      "saveFailed": "The language changed in this browser but could not be saved on your account.",
+      "embeddedHint": "In the mobile app the interface language follows the app's language setting.",
+      "security": "Security",
+      "securityHint": "Changing your password signs you out on your other devices."
     },
     "access": {
       "readOnly": "Read-only access: you can view these screens but not change anything.",
