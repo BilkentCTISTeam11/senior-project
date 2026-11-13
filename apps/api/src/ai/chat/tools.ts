@@ -9,15 +9,16 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { PUBLIC_PRODUCT_INPUT } from '../../catalog/public-where';
 
 const label = z.string().trim().min(1).max(120);
-const blank = (value: unknown) => (value === '' ? undefined : value);
+/** The tool is loose (no provider-enforced shape): a model that leaves out the placeholder fields still gets its filter. */
+const fillOpening = (value: unknown) => (value === '' || value === null || value === undefined ? undefined : typeof value === 'object' && !Array.isArray(value) ? { designId: '', openingId: '', kind: '', widthCm: 0, heightCm: 0, ...value } : value);
 const id = z.string().uuid();
 const search = z.object({
   query: label.optional(), category: label.optional(), priceMin: z.number().nonnegative().optional(), priceMax: z.number().nonnegative().optional(),
   colours: z.array(label).max(10).optional(), styles: z.array(label).max(10).optional(),
   maxWidthCm: z.number().positive().max(100_000).optional(), maxDepthCm: z.number().positive().max(100_000).optional(), maxHeightCm: z.number().positive().max(100_000).optional(),
   /** AI-37: only products that fit one opening. All fields required inside (the provider caps optional parameters): "" and 0 mean "not given". */
-  forOpening: z.preprocess(blank, z.object({ designId: z.string().max(40), openingId: z.string().max(64), kind: z.enum(['DOOR', 'WINDOW', '']), widthCm: z.number().min(0).max(1000), heightCm: z.number().min(0).max(1000) }).strict().optional()),
-  limit: z.number().int().min(1).max(10),
+  forOpening: z.preprocess(fillOpening, z.object({ designId: z.string().max(40), openingId: z.string().max(64), kind: z.enum(['DOOR', 'WINDOW', '']), widthCm: z.number().min(0).max(1000), heightCm: z.number().min(0).max(1000) }).strict().optional()),
+  limit: z.preprocess((value) => (value === undefined ? 5 : value), z.number().int().min(1).max(10)),
 }).strict();
 const get = z.object({ id }).strict();
 const locate = z.object({ productId: id }).strict();
@@ -55,7 +56,8 @@ export class ChatTools {
     if (this.designTools?.definitions.some((tool) => tool.name === name)) return this.designTools.execute(name, input, userId);
     if (!Object.hasOwn(schemas, name)) return { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
     const parsed = schemas[name as keyof typeof schemas].safeParse(input);
-    if (!parsed.success) return { content: untrustedData({ error: 'INVALID_TOOL_INPUT' }), is_error: true };
+    // Name the offending fields (paths only, never values) so the model can correct the call.
+    if (!parsed.success) return { content: untrustedData({ error: 'INVALID_TOOL_INPUT', fields: [...new Set(parsed.error.issues.map((issue) => issue.path.join('.') || '(root)'))].slice(0, 5) }), is_error: true };
     try {
       if (name === 'search_products') {
         const q = search.parse(parsed.data);

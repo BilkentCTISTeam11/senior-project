@@ -78,3 +78,7 @@ it.each(['giriş kapısını ahşap bir kapıyla değiştir', 'salondaki pencere
 it.each(['store opening hours', 'history of modern sofa', 'tulip table', 'storage bench', 'kapital', 'vindoo'])('AI-37 does not mistake %s for an opening request', (text) => {
   expect(scoreChat(text)).not.toBe('standard');
 });
+
+it.each(['Tüm salonu döşe, perdeler dahil', 'Plan the entire room around the window', 'komple odayı pencere ve kapıya göre tasarla'])('AI-37 keeps whole-room planning strong even when it mentions openings: %s', (text) => {
+  expect(scoreChat(text)).toBe('complex');
+});

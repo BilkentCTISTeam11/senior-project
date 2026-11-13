@@ -16,6 +16,7 @@ import { curtainedWindowIds } from '../propose/code-placed';
 import { seatingGroupsEnabled } from '../propose/seating-group';
 import { doorCentres, nearestDoorM, REFERENCE_SELECTORS, resolveReference, resolveTargets, TARGET_SELECTORS, type ResolveContext, type ResolveFailure } from '../propose/target-resolver';
 import { MOVE_ITEM_IDS_MAX } from '../propose/targeted-move';
+import { fold, relevanceWords } from './search-expansion';
 import { curtainAdvice, fitReport, isInterior, listOpenings, OPENING_WHICH, openingSpecView, resolveOpening, verdictRank, type AnyOpening, type OpeningSpecRow } from './opening-chat';
 import { untrustedData } from './tool-data';
 import { colourToHex, deltaE, nearestPaint, parseHex, resolveWalls, WALL_SELECTORS, type CataloguePaint } from './wall-finish';
@@ -173,8 +174,8 @@ export class ChatDesignTools {
         select: { id: true, slug: true, name: true, price: true, currency: true, width: true, depth: true, height: true, colours: true, styleTags: true, materials: true,
           vendor: { select: { companyName: true } }, category: { select: { name: true } }, images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } }, opening: true, curtain: true },
       });
-      const words = (q.query ?? '').toLocaleLowerCase('tr').split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 1);
-      const relevance = (row: (typeof rows)[number]) => { const hay = `${row.name} ${row.slug} ${row.colours.join(' ')} ${row.styleTags.join(' ')} ${row.materials.join(' ')}`.toLocaleLowerCase('tr'); return words.filter((word) => hay.includes(word)).length; };
+      const words = relevanceWords(q.query ?? '');
+      const relevance = (row: (typeof rows)[number]) => { const hay = fold(`${row.name} ${row.slug} ${row.colours.join(' ')} ${row.styleTags.join(' ')} ${row.materials.join(' ')}`); return words.filter((word) => hay.includes(word)).length; };
       const layers = Boolean(this.config?.get('CURTAIN_LAYERS_ENABLED'));
       const curtained = curtainMode ? curtainedWindowIds(room!, scene!, (productId) => rows.find((row) => row.id === productId)?.width ?? null, layers) : new Set<string>();
       const excluded: Record<string, number> = {};

@@ -91,7 +91,8 @@ export function resolveOpening(ctx: WallContext & { scene: Pick<SceneDocument, '
       : { ok: false, error: 'OPENING_NOT_FOUND', hint: walls.hint ?? 'Could not locate that wall; ask which wall by number.' };
     rows = rows.filter((o) => !isInterior(o) && walls.wallIndexes.includes(o.wallIndex));
   }
-  if (which === 'entrance') rows = rows.filter((o) => !isInterior(o) && o.type === 'DOOR');
+  // The scene has no entrance or balcony kind: the entrance door is a door in an outer wall that is not a doorless passage.
+  if (which === 'entrance') rows = rows.filter((o) => !isInterior(o) && o.type === 'DOOR' && o.kind !== 'PASSAGE');
   if ((which === 'largest' || which === 'smallest') && rows.length > 1) {
     const ranked = [...rows].sort((a, b) => (which === 'largest' ? b.width * b.height - a.width * a.height : a.width * a.height - b.width * b.height) || (a.id < b.id ? -1 : 1));
     if (Math.abs(ranked[0]!.width * ranked[0]!.height - ranked[1]!.width * ranked[1]!.height) < OPENING_AREA_AMBIGUITY_M2)

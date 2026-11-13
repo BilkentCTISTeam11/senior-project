@@ -190,7 +190,7 @@ function OpeningProductCard({ placement, userId, onConfirm, navigate }: {
         </span>
       </div>
       <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-ink-700">
-        <li data-testid="opening-fit">{placement.fit === 'resize' && placement.resizeTo
+        <li data-testid="opening-fit">{placement.resizeTo
           ? t('assistant.design.openingResize', { size: size(placement.resizeTo.widthCm, placement.resizeTo.heightCm) })
           : t('assistant.design.openingFits')}</li>
         {placement.sillKeptCm !== undefined && <li>{t('assistant.design.openingSillKept', { cm: cm(placement.sillKeptCm, i18n.language) })}</li>}

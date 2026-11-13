@@ -20,3 +20,10 @@ describe('chat search expansion (Turkish requests over an English-named catalogu
     expect(searchVariants({ query: 'oak' })).toHaveLength(1);
   });
 });
+
+it('AI-37: relevanceWords gives the folded query words plus the English door, window, curtain and colour words', async () => {
+  const { relevanceWords } = await import('./search-expansion');
+  expect(relevanceWords('beyaz PVC pencere')).toEqual(expect.arrayContaining(['beyaz', 'white', 'pvc', 'pencere', 'window']));
+  expect(relevanceWords('ahşap giriş kapısı')).toEqual(expect.arrayContaining(['wood', 'oak']));
+  expect(relevanceWords('tül perde')).toEqual(expect.arrayContaining(['sheer', 'curtain']));
+});

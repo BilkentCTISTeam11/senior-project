@@ -109,3 +109,18 @@ describe('AI-37 opening and curtain specs in the catalogue tools', () => {
     expect((await tools.execute('search_products', { forOpening: { designId: 'not-a-uuid', openingId: '', kind: '', widthCm: 0, heightCm: 0 }, limit: 3 }, 'owner')).is_error).toBe(true);
   });
 });
+
+it('AI-37: a partial forOpening object and a missing limit still work (the tool is loose), and invalid input names the fields', async () => {
+  const { products, prisma } = setup();
+  const designTools = { definitions: [], searchForOpening: vi.fn().mockResolvedValue({ content: untrustedData({ items: [] }) }), execute: vi.fn() };
+  const tools = new ChatTools(products as never, prisma as never, designTools as never);
+  await tools.execute('search_products', { forOpening: { designId: id, openingId: 'win-1' } }, 'owner');
+  expect(designTools.searchForOpening).toHaveBeenCalledWith('owner', expect.objectContaining({ designId: id, openingId: 'win-1', limit: 5 }));
+  await tools.execute('search_products', { forOpening: { kind: 'WINDOW', widthCm: 140, heightCm: 120 }, limit: 2 }, 'owner');
+  expect(designTools.searchForOpening).toHaveBeenLastCalledWith('owner', expect.objectContaining({ openingKind: 'WINDOW', openingWidthCm: 140, openingHeightCm: 120, limit: 2 }));
+  // an all-empty forOpening is "not given": the plain search runs
+  await tools.execute('search_products', { query: 'sofa', forOpening: { designId: '', openingId: '', kind: '', widthCm: 0, heightCm: 0 }, limit: 1 }, 'owner');
+  expect(products.list).toHaveBeenCalledOnce();
+  const invalid = await tools.execute('search_products', { query: 'sofa', limit: 99, forOpening: { kind: 'GATE' } }, 'owner');
+  expect(invalid.is_error).toBe(true); expect(JSON.parse(invalid.content.split('\n')[1]!)).toEqual({ error: 'INVALID_TOOL_INPUT', fields: ['forOpening.kind', 'limit'] });
+});

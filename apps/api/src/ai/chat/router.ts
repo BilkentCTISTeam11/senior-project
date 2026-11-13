@@ -26,9 +26,9 @@ export function scoreChat(text: string, conversationLength = 0, designId?: strin
   if (designId && /(düzenle|yerleşim|aynısı|değiştir)/.test(t)) return 'standard';
   // Wall paint needs the owner tools (design lookup and propose_wall_finish), which the fast tier does not have.
   if (/(duvar|boya|badana|\bwalls?\b|\bpaint)/.test(t)) return 'standard';
-  // Door, window and curtain requests need the owner tools too (get_my_design, propose_opening_product). \b is ASCII-only, so edges are Unicode lookarounds.
-  if (OPENING_WORDS.test(t)) return 'standard';
   if (COMPLEX.test(t)) return 'complex';
+  // Door, window and curtain requests need the owner tools too (get_my_design, propose_opening_product); whole-room planning above stays strong.
+  if (OPENING_WORDS.test(t)) return 'standard';
   if (hasImage || designId || /(odama|tasarımıma|sığar mı)/.test(t)) return 'standard';
   if (t.length > 400 || constraints >= 2 || /(karşılaştır|kıyasla|compare|oda planı|salon planı|bütçeyi böl)/.test(t)) return 'standard';
   const products = t.match(/\b(koltuk|sandalye|masa|yatak|dolap|sofa|chair|table|bed)\b/g) ?? [];

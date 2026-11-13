@@ -7112,7 +7112,7 @@
       "openingProduct": "Kapı veya pencere tak",
       "openingProductPending": "Kapı veya pencere önerisi hazır",
       "opening": { "DOOR": "Kapı", "WINDOW": "Pencere" },
-      "openingOnWall": "{{wall}}. duvardaki {{kind}}",
+      "openingOnWall": "Duvar {{wall}} · {{kind}}",
       "openingInterior": "İç duvardaki {{kind}}",
       "openingReplaces": "{{name}} yerine",
       "openingFits": "Boşluğa olduğu gibi uyuyor.",

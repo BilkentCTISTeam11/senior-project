@@ -57,6 +57,13 @@ const COLOURS: Readonly<Record<string, readonly string[]>> = {
   ceviz: ['walnut'],
 };
 
+/** AI-37: door, window and curtain words (used only to rank opening search results, not to widen the generic search). */
+const OPENING_TERMS: Readonly<Record<string, readonly string[]>> = {
+  kapi: ['door'], 'celik kapi': ['steel door'], 'balkon kapisi': ['balcony door'], 'surgulu kapi': ['sliding door'], 'ic kapi': ['interior door'],
+  pencere: ['window'], pvc: ['pvc'], ahsap: ['wood', 'wooden', 'oak', 'walnut'], aluminyum: ['aluminium', 'aluminum'],
+  tul: ['sheer', 'voile'], fon: ['drape'], karartma: ['blackout'], stor: ['blind', 'roller'], perde: ['curtain'], 'cift kanatli': ['double'], 'tek kanatli': ['single'],
+};
+
 /** Lower case with Turkish letters folded to ASCII, so "Kitaplık" and "kitaplik" meet. */
 export function fold(text: string): string {
   return text
@@ -123,4 +130,14 @@ export function searchVariants(input: { query?: string; category?: string; colou
     seen.add(key);
     return true;
   }).slice(0, 5);
+}
+
+/** Words to rank a result against a Turkish query: the query's own folded words plus every English word the colour, furniture and door/window tables give. */
+export function relevanceWords(query: string): string[] {
+  const text = ` ${fold(query)} `;
+  const words = new Set(text.split(/[^a-z0-9]+/).filter((word) => word.length > 1));
+  // Door and window words take Turkish suffixes (kapısı, pencereye): match them by prefix; colours and furniture words exactly.
+  for (const [table, prefix] of [[COLOURS, false], [TERMS, false], [OPENING_TERMS, true]] as const)
+    for (const [key, english] of Object.entries(table)) if (text.includes(prefix ? ` ${key}` : ` ${key} `)) for (const phrase of english) for (const word of phrase.split(' ')) if (word.length > 1) words.add(word);
+  return [...words];
 }

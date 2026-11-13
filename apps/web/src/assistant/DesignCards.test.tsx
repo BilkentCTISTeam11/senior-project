@@ -101,3 +101,8 @@ it('a malformed opening-product card is dropped, never rendered as a different c
   expect(parsePlacement({ ...openingPlacement(), fit: 'maybe' })).toBeUndefined();
   expect(parsePlacement({ ...openingPlacement(), opening: { id: 'x', type: 'OPENING', wallNumber: 1, widthCm: 1, heightCm: 1, sillCm: 0 } })).toBeUndefined();
 });
+
+it('opening-product card states the resize even for a within-tolerance fit (the opening still changes by a few cm)', async () => {
+  await render(openingPlacement({ fit: 'fits', resizeTo: { widthCm: 93, heightCm: 120 } }));
+  expect(host!.querySelector('[data-testid="opening-fit"]')!.textContent).toBe('assistant.design.openingResize');
+});
