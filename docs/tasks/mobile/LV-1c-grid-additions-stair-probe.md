@@ -1,0 +1,114 @@
+# LV-1c — Grid additions and the stair probe run (LV-6p) (spec)
+
+Status: rev 1, 2026-11-13. The LV window's part of `LV-6-stair-evidence.md` (rev 4, RoomPlan window, PR #143:
+§4, §8, §9) and the DEBUG additions that LV-2 §7 and LV-5a §3 ask for, so that **one native build** serves the LV-1
+run, the stair probe and the later offline steps. DEBUG only; nothing here reaches Release or the server. Specs only
+until the owner says otherwise.
+
+## 1. Why now
+
+The LV-1 code is on main but the owner has not scanned yet, and the phone needs a new native build anyway. Three
+gaps in what the grid records would force a second round of scans:
+
+1. **Mixed cells.** One reservoir per cell and direction; only its median and MAD are serialized. A cell that saw
+   two heights (a tread and the floor under an open flight, a nosing, a table over the floor, a drifted second pass)
+   is unusable offline, although the 24 raw heights were in memory.
+2. **Slopes.** The down class ends at 15° of tilt; a steeper ceiling face is stored nowhere. The owner's tray
+   ceiling has a sloped edge.
+3. **No stair case** in LV-1's run plan, and `replay.py` reads walls only, not RoomPlan's boxes.
+
+## 2. Native additions (`LevelGridMath.swift`, `RoomFrameProbe.swift`; DEBUG)
+
+### 2.1 Two modes per mixed cell
+
+- At serialization, for each direction of a cell whose reservoir MAD is over 15 mm and holds ≥ 8 heights: the split
+  of the sorted heights that maximises the between-class variance (one pass). It is a **mixed cell** when both sides
+  hold ≥ 4 heights and their medians differ by ≥ 40 mm.
+- Serialized sparsely (single-mode cells cost nothing): `grid.mixedUp` and `grid.mixedDown`, each
+  `{row: [...], lowMm: [...], lowMadMm: [...], lowN: [...], highMm: [...], highMadMm: [...], highN: [...]}` where
+  `row` indexes the cell columns and `N` counts reservoir heights (the cell's `upCount` scales them).
+- The existing columns do not change, so an old replay still reads a new scan.
+
+### 2.2 Slope class
+
+- A sample whose normal faces down with a tilt of 15°–75° from straight down goes to a third per-cell record:
+  count, a 24-height reservoir, the sum of tilts, and the sums of sin and cos of the normal's horizontal azimuth.
+  No height condition during the scan (the floor is not known yet); the ceiling band is applied offline.
+- Allocated lazily (most cells never get one). Serialized sparsely as `grid.slope {row, count, medianMm, madMm,
+  tiltDeciDeg, azimuthDeg}`; a slope sample in a cell with no up or down sample creates the cell (counted against
+  the same 120 000 cap).
+- `gridStats` gains `slopeSamples`; the `downTilt` histogram is unchanged.
+
+### 2.3 Limits and guards
+
+- The 4 MB grid cap counts the new sections; the drop order is unchanged (cells under 3 samples first, then the
+  grid). `gridBytes` stays measured on the real JSON.
+- Memory: the slope reservoirs are bounded by the cell cap; the footprint gate G-C (150 MB) is re-read on the run.
+- Cost: classification adds one branch per sample; `processMs` p95 stays under G-C's 15 ms or the slope class is
+  put behind the setup `level2` only.
+- `probe.level` (the JS summary) gains numbers only: `mixedCells`, `slopeCells`. Whitelist and contract tests
+  updated. No strings, no per-cell values across the bridge.
+- Release guard: `mixedUp`, `mixedDown`, `slopeMedianMm`, `slopeSamples` join the strings that must be absent from
+  a Release object.
+- Retention is the raw scan's (last 10 scans, 14 days, deletable in Ayarlar → Ham taramalar), on the owner's phone.
+
+## 3. `replay.py` (stdlib only, run with `python3 -I`)
+
+- **Objects loader**: RoomPlan boxes from the raw scan (category, transform, dimensions), in the processed frame.
+- **Mixed and slope sections** read into the cell table (`upLow`, `upHigh`, `slope…`); absent on old scans.
+- **`--stairs`**: LV-6 §4 as written there (ROI from the `stairs` boxes of 0.5 m and more, cells, levels, patches
+  with hulls), then a report per scan: patches by elevation, the ladder LV-6 §5.1 finds, mean interior riser,
+  counted / derived / ambiguous, going by centre and by nosing edge, mixed share per flight box before and after
+  the split, MAD against incidence, the fit numbers, and the differences to a tape file given with `--tape`.
+  `--patches-out` writes the patch JSON (numbers only) that becomes an engine fixture.
+- Tape file: a small JSON the LV window writes from the owner's numbers (risers, goings, widths, winders); it holds
+  measurements of the stair only.
+- `test_replay.py`: a synthetic straight flight, a U with a landing, a flight over a visible floor (mixed cells),
+  a walk-up with 2 cm drift.
+- `--regions` (LV-2a) and `--ceiling` (LV-5a) are later parts and reuse the loaders.
+
+## 4. Run plan (replaces the table of `LV-1-calibration-capture.md` §6)
+
+Single-room capture, detector off, phone cool at the start; the RoomPlan window freezes `apps/mobile/src` saves and
+dist rebuilds for the whole session. Raw files go to the owner's `~/Downloads` by AirDrop.
+
+| # | Case | Setup | Scans | Tape needed |
+|---|---|---|---|---|
+| L0 | The three setups are listed in the developer menu | — | — | — |
+| L1–L3 | Salon (golden): raised kitchen side 30 cm, tray ceiling with a sloped edge; look up along the walls for 20–30 s in each | `level2` | 3 | step line ends in cm from a named corner; frame border width; slope run; ceiling height in the middle |
+| L4 | Salon, comparison with LV-0b | `level4` | 1 | — |
+| L5–L6 | False-step room: flat floor, a door sill, a sofa | `level2` | 2 | — |
+| L7 | Glossy or dark floor, any room | `level2` | 1 | — |
+| S1–S2 | Stair hall (floor 1 → 2), from the foot only | `level2` | 2 | LV-6 §9 protocol, once |
+| S3–S4 | Stair hall, walking up to the top while scanning | `level2` | 2 | — |
+| S5 | Stair hall, walking up, the upper landing kept in view at the end | `level2` | 1 | — |
+| S6 | Stair hall, from the foot | `level4` | 1 | — |
+| S7 | Stair hall, walking up | `level4` | 1 | — |
+
+- 14 scans, about an hour with pauses to let the phone cool to `nominal` between scans.
+- Minimum useful set when time is short: L1–L3, L5, S1, S3, S5.
+- Already taped: the 15 risers of each flight (305.5, 290.5, 296.5 cm). Still needed for the stair: going on each
+  straight tread, nosing projection and slab depth of one tread, width at three places, each winder at the walking
+  line and at 15 cm from the inner edge, the column, the hall's interior dimensions, finishes at foot and top.
+- For each scan the owner notes: finished normally or not, and how warm the phone was.
+
+## 5. Results documents
+
+- `LV-1-calibration.md`: gates G-R, G-N, G-S, G-F, G-C, G-V (LV-1 spec §7), the chosen stride and placement.
+- `LV-6p-results.md`: the nine questions of LV-6 §8 and the gates of its §9, with the † values, sent to the RoomPlan
+  window with the patch fixtures.
+- Only scans that pass G-R and G-N are read for LV-6p.
+
+## 6. Tests (before the build)
+
+- Swift host tests: the split (bimodal, unimodal, short reservoir, equal halves), sparse sections and their byte
+  accounting, slope classification at 14°, 16°, 74°, 76°, azimuth mean across the ±180° wrap, a slope-only cell,
+  the cap with slope cells, sanitising of non-finite values.
+- Bridge and contract tests: the two new numbers, nothing else.
+- Release guard test with the new names.
+- Full mobile Jest, `tsc`, the release guards before the commit; a new Swift file would need `pod install`, so the
+  additions stay in the existing files.
+
+## 7. Out of scope
+
+The extractors themselves (LV-2, LV-5a, LV-6b), any production sampling, home capture (LV-7p), uploading anything.
