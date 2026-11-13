@@ -109,11 +109,29 @@ class Store:
                 if not frame['reviewed']:
                     raise ValueError('ExhaustiveRequiresReview')
                 frame['exhaustive_classes'] = (previous['exhaustive_classes']
-                    if previous['exhaustive'] else list(self.classes))
+                    if previous['exhaustive'] else self.certified_classes(previous))
             else:
                 frame['exhaustive_classes'] = []
         self.validate(result)
         return result
+
+    def certified_classes(self, previous):
+        """Names a fresh certification stamps on a frame.
+
+        Classes of a pure-append era after era7 are stamped only when the frame records that era's
+        class additions (add-pending tag, e.g. 'era8'), so re-certifying an untouched frame never turns
+        classes nobody looked for into negatives. Homes created in that era get the full scope from the
+        export era rules instead.
+        """
+        from . import export
+        names = list(self.classes)
+        applied = previous.get('applied_class_additions', [])
+        for index in range(export.ERA7_INDEX + 1, len(export.CLASS_ERAS)):
+            era = export.CLASS_ERAS[index]
+            if len(self.classes) >= era['class_count'] and f'era{index + 2}' not in applied:
+                withheld = set(self.classes[era['prior_count']:era['class_count']])
+                names = [c for c in names if c not in withheld]
+        return names
 
     def _remove_frame(self, key):
         found = self.frame_meta.get(key)

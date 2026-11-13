@@ -97,6 +97,8 @@
 
   // Last step of a video, only after every decision is saved: two saves (false, then true) and finished.
   async function certifyAndFinish() {
+    // Beyond era7, certifying is allowed only with the band-view rule loaded (pass-2 toolkit's assertAllViewed).
+    if (classes.length !== 85 && !(window.__E7p2 && window.__E7p2.assertAllViewed)) throw new Error('load era7_pass2_toolkit.js (assertAllViewed) before certifying under ' + classes.length + ' classes');
     if (window.__E7p2 && window.__E7p2.assertAllViewed) window.__E7p2.assertAllViewed();  // pass 2: every frame (and every band of a complex frame) must have been viewed
     for (const k of manifest.keyframes) { const f = state.frames[k]; f.pending_classes = []; f.new_classes_started = false; f.pending_boxes = []; f.reviewed = true; f.exhaustive = false; f.exhaustive_classes = []; }
     state.finished = false; await save();

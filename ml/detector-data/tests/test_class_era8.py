@@ -320,25 +320,36 @@ def test_new_class_positives_report_era7_and_era8_additions():
 
 # ---- certification: the review server writes the configured class list -----------------------
 
-def test_frame_certified_after_serving_gets_88_and_untouched_85_scope_keeps_85():
+def test_certification_stamps_88_only_where_era8_additions_were_applied():
     classes = json.loads(export.CLASSES_PATH.read_text())['classes']
     assert len(classes) == 88
     with synthetic_root() as private:
-        store = queue(private, teacher=False, frames=2)
+        store = queue(private, teacher=False, frames=3)
         store.classes = list(classes)
         labels = copy.deepcopy(store.labels)
-        for key in ('f0', 'f1'):
-            labels['frames'][key].update(reviewed=True)
-        store.write(store.compute(labels), store.revision + 1)
-        # f1 carries an era7 certification from before serving.
-        labels = copy.deepcopy(store.labels)
-        labels['frames']['f1'].update(exhaustive=True, exhaustive_classes=list(classes[:85]))
+        for key in ('f0', 'f1', 'f2'):
+            # All three carry an era7 certification from before serving; only f0 went through add-pending.
+            labels['frames'][key].update(reviewed=True, exhaustive=True, exhaustive_classes=list(classes[:85]),
+                                         applied_class_additions=['era7'])
+        labels['frames']['f0']['applied_class_additions'].append('era8')
         store.write(labels, store.revision + 1)
+        # certifyAndFinish: save exhaustive=false on every frame, then exhaustive=true.
         labels = copy.deepcopy(store.labels)
-        labels['frames']['f0']['exhaustive'] = True
+        for frame in labels['frames'].values():
+            frame.update(exhaustive=False, exhaustive_classes=[])
+        store.write(store.compute(labels), store.revision + 1)
+        labels = copy.deepcopy(store.labels)
+        for frame in labels['frames'].values():
+            frame['exhaustive'] = True
         saved = store.compute(labels)
         assert saved['frames']['f0']['exhaustive_classes'] == list(classes)
+        # Untouched 85-scope frames re-certified through false -> true keep the 85 era7 names.
         assert saved['frames']['f1']['exhaustive_classes'] == list(classes[:85])
+        assert saved['frames']['f2']['exhaustive_classes'] == list(classes[:85])
+        # A still-certified frame keeps its stored scope.
+        store.write(saved, store.revision + 1)
+        labels = copy.deepcopy(store.labels)
+        assert store.compute(labels)['frames']['f1']['exhaustive_classes'] == list(classes[:85])
 
 
 def test_review_cli_refuses_unserved_era8(state8, monkeypatch):
