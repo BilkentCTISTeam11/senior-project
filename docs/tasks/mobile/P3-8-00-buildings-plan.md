@@ -1,0 +1,84 @@
+# P3-8 — Buildings, units and the architect's output (plan)
+
+Status: plan, rev 1, 2026-11-14. Umbrella for P3-8; the parts are specified one by one. Parent:
+[P3-00-vision.md](P3-00-vision.md) §1, §4, §6, §8, §9. Written by the RoomPlan window at the owner's request ("Evet
+başla", 2026-11-14) as the first of the not-started P3 phases. Architect reviews pending.
+
+## 1. What P3-8 covers
+
+Vision §8 lists P3-8 as "Buildings and units: copy a level, apartment block, mall; architect path (§6)". That is four
+different things. They are split:
+
+| Part | Content | Spec | Depends on |
+|---|---|---|---|
+| **P3-8a** | Building model: a building with its own levels, homes as its units (flat, shop), placing a home in a building, the building view (display only) | [P3-8a-building-model.md](P3-8a-building-model.md) | P3-0, P3-3d (placement), owner decisions §3 |
+| **P3-8b** | Copy a level: a typical floor repeated (apartment block), or a level copied inside a villa | stub, §4 | P3-8a, the quota decision |
+| **P3-8c** | Architect output v1: one DXF per level of a home, a PDF sheet from it, a net area table | [P3-8c-plan-export.md](P3-8c-plan-export.md) | none of 8a/8b; a PDF route decision |
+| **P3-8d** | IFC4 export | stub, §4 | P3-8c, a licence-checked writer |
+
+P3-8c does not need buildings: it exports a home's levels and is useful on its own (an as-built survey, rölöve, of one
+flat). It can be built first. P3-8a is the larger change and carries the owner decisions.
+
+A mall is not a separate part: it is a building whose units are shops (P3-8a, unit kind).
+
+## 2. What is already decided (owner)
+
+- **Who scans a building (2026-11-04, decision 2):** buildings are captured from the **outside only**, the facade and
+  the surroundings. Common interior areas are not scanned. Each home inside comes from its own home scan.
+- **Navigation (decision 8):** building → flat → room, villa → floor → room, by zooming in, not walking. Walking inside
+  an apartment building is out.
+- **What can be edited:** room designs, at every scope. The villa and building views are **display only** (rotate and
+  zoom).
+- **Architect output (decision 3, proposal):** DXF first, a PDF made from it; IFC later.
+- **Performance (vision §4):** the building view loads shells only, never room interiors; data stays per space; the
+  100 kB body limit stays per space.
+- **Quota (2026-11-10):** a home is one unit, up to 30 rooms per home ([P3-quota-home.md](P3-quota-home.md)).
+- **Long-term fit recorded in P3-0** (`P3-0-home-model.md` §3, "Long-term fit"): a `Building` owns building levels,
+  `HomeLevel` gains an optional `buildingLevelId`, `Home` acts as the unit; additive.
+
+## 3. Owner decisions P3-8 needs (with a recommendation each)
+
+1. **Who owns a building and its homes.** `Home.userId` is one owner, and "room owner = home owner" holds (P3-0).
+   - Option A (recommended for v1): **one owner** for the building and every home in it. Fits an architect or a
+     developer working on their own project, and an owner who has several flats. Nothing of another user is ever shown.
+   - Option B: each flat owner **joins** a building another user created. Needs invitations, consent, a rule for what a
+     neighbour may see (plans of other flats are personal data under KVKK), and leaving a building. Large; later.
+   - Recommendation: A now, B as its own phase after a team and legal look.
+2. **Quota for a building.** A building of 8 flats × 30 rooms is 240 rooms. Recommendation: a building counts as one
+   unit like a home (no extra unit), with a cap of homes per building (proposal 50) and the 30-room cap per home
+   unchanged; the free plan gets no buildings. The owner sets the numbers.
+3. **What "copy a level" means first.** An apartment block's typical floor (the same flat on floors 2–8), or copying a
+   level inside a villa. They behave differently: a copy duplicates `Room` rows (quota, storage), an instance would
+   point to one flat (no copies, but edits apply to all). Recommendation: decide after P3-8a is in use; P3-8b stays a
+   stub until then.
+4. **North and location.** A plan sheet carries a north arrow (vision §6, `building-architect.md`). The model has no
+   orientation, and a real address is personal data. Recommendation: an optional north angle per home (and per
+   building) that the user sets on the plan; no address, no coordinates. Without it the sheet omits the arrow.
+5. **PDF route** (P3-8c §6): where the PDF sheet is made. Recommendation in P3-8c.
+
+## 4. Stubs
+
+**P3-8b, copy a level.** After decision 3. Questions to answer then: copy or instance; what happens to stairs whose
+upper or lower space is on the copied level; a copied level's designs; the quota; undo.
+
+**P3-8d, IFC4.** After P3-8c is in use. `IfcBuildingStorey` from levels, `IfcSpace` with net areas, `IfcWall` (not
+the deprecated `IfcWallStandardCase`), `IfcDoor`, `IfcWindow`, `IfcStair` from the parametric stairs. Writer: only a
+licence-clean one (web-ifc is MPL-2.0; IfcOpenShell is LGPL and needs review; no GPL/AGPL in the shipped app).
+
+## 5. What P3-8 does not do
+
+- It does not place separately scanned homes into a building automatically. Nothing in the scans relates flat A to
+  flat B. Placement is by hand (P3-8a), and later constrained by the exterior footprint (P3-9).
+- It does not draw a facade. The building envelope is P3-9, whose first step (the P3-1c exterior probe) has not been
+  run. Until then the building view shows the units' footprints stacked per building level, nothing invented.
+- It does not scan common areas (owner decision 2).
+- Sections and elevations (vision §6, "Drawings") are not in P3-8c v1; they come after plans are in use.
+
+## 6. Order of work
+
+1. P3-8c (plan export): independent, smallest, immediately useful to the owner and to architects.
+2. P3-8a (building model), after decisions 1, 2 and 4.
+3. P3-8b, P3-8d: stubs until their decisions.
+
+Each part: spec → software-architect and building-architect review → build with Sonnet sub-agents → review → owner
+test (phone test page) → PR on the owner's go.
