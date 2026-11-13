@@ -1,0 +1,97 @@
+# OC-07 — Evaluation baseline (07a, 2026-11-13)
+
+Spec: [OC-07-scan-repair-v2.md](OC-07-scan-repair-v2.md). Code state: the commit that adds this file. Data and contact
+sheets: `capture-spike-data/_repair-eval/baseline-1/` (outside git).
+
+    pnpm --filter @keyif/worker repair-eval <capture-spike-data> <out-dir> --arc 180,245,270 --sheets
+
+## What was run
+
+The six ABO reference models (CC BY 4.0), each turned into one fused surface of even triangles (the ground truth),
+then cut down to what 39 to 57 cameras on an arc of 180°, 245° and 270° around the front see from 0.4, 1.0 and 1.7 m.
+Two candidates are compared with the ground truth: the partial scan as it is, and today's repair of it (`v1`: the
+production analysis, strategy selection, repair script and quality gate).
+
+Coverage is the share of the ground truth's surface that has candidate surface within 1 cm, in percent, in total and
+by where the ground-truth surface faces. "Open edges", "Loops" and "Branched" come from the production analysis.
+
+## Result
+
+| Product | Arc | Candidate | All | Front | Back | Left | Right | Top | Bottom | Excess m² | W × D × H | Open edges | Loops | Branched | Outcome |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| abo-bed | 180° | unrepaired | 55 | 99 | 13 | 89 | 89 | 100 | 3 | 0.00 | 1.00 × 0.99 × 1.00 | 723 | 7 | 0 | as-is |
+| abo-bed | 180° | v1 | 55 | 99 | 13 | 89 | 89 | 100 | 3 | 0.00 | 1.00 × 0.99 × 1.00 | 719 | 6 | 0 | repaired: fill_holes: 2 new faces |
+| abo-bed | 245° | unrepaired | 63 | 99 | 93 | 90 | 90 | 100 | 4 | 0.00 | 1.00 × 1.00 × 1.00 | 447 | 10 | 0 | as-is |
+| abo-bed | 245° | v1 | 63 | 99 | 93 | 90 | 90 | 100 | 4 | 0.00 | 1.00 × 1.00 × 1.00 | 406 | 3 | 0 | repaired: fill_holes+cap_base: 27 new faces |
+| abo-bed | 270° | unrepaired | 63 | 99 | 94 | 90 | 90 | 100 | 4 | 0.00 | 1.00 × 1.00 × 1.00 | 440 | 9 | 0 | as-is |
+| abo-bed | 270° | v1 | 63 | 99 | 94 | 90 | 90 | 100 | 4 | 0.00 | 1.00 × 1.00 × 1.00 | 402 | 3 | 0 | repaired: fill_holes+cap_base: 26 new faces |
+| abo-bookshelf | 180° | unrepaired | 75 | 88 | 35 | 98 | 98 | 93 | 41 | 0.00 | 1.00 × 1.00 × 1.00 | 1939 | 32 | 0 | as-is |
+| abo-bookshelf | 180° | v1 | 75 | 88 | 35 | 98 | 98 | 93 | 41 | 0.00 | 1.00 × 1.00 × 1.00 | 1900 | 25 | 0 | repaired: fill_holes: 25 new faces |
+| abo-bookshelf | 245° | unrepaired | 82 | 88 | 100 | 98 | 98 | 95 | 44 | 0.00 | 1.00 × 1.00 × 1.00 | 776 | 13 | 0 | as-is |
+| abo-bookshelf | 245° | v1 | 82 | 88 | 100 | 98 | 98 | 95 | 44 | 0.00 | 1.00 × 1.00 × 1.00 | 768 | 11 | 0 | repaired: fill_holes: 4 new faces |
+| abo-bookshelf | 270° | unrepaired | 82 | 88 | 100 | 98 | 98 | 95 | 44 | 0.00 | 1.00 × 1.00 × 1.00 | 749 | 8 | 0 | as-is |
+| abo-bookshelf | 270° | v1 | – | – | – | – | – | – | – | – | – | – | – | – | no-strategy: MIRROR_UNCERTAIN |
+| abo-nightstand | 180° | unrepaired | 73 | 95 | 15 | 97 | 97 | 99 | 40 | 0.00 | 1.00 × 1.00 × 1.00 | 590 | 4 | 0 | as-is |
+| abo-nightstand | 180° | v1 | 73 | 95 | 15 | 97 | 97 | 99 | 40 | 0.00 | 1.00 × 1.00 × 1.00 | 584 | 4 | 0 | repaired: fill_holes: 6 new faces |
+| abo-nightstand | 245° | unrepaired | 88 | 95 | 95 | 97 | 97 | 99 | 42 | 0.00 | 1.00 × 1.00 × 1.00 | 432 | 3 | 0 | as-is |
+| abo-nightstand | 245° | v1 | – | – | – | – | – | – | – | – | – | – | – | – | no-strategy: MIRROR_UNCERTAIN |
+| abo-nightstand | 270° | unrepaired | 88 | 95 | 95 | 97 | 97 | 99 | 42 | 0.00 | 1.00 × 1.00 × 1.00 | 430 | 4 | 0 | as-is |
+| abo-nightstand | 270° | v1 | 88 | 95 | 95 | 97 | 97 | 99 | 42 | 0.00 | 1.00 × 1.00 × 1.00 | 424 | 4 | 0 | repaired: fill_holes: 6 new faces |
+| abo-sofa | 180° | unrepaired | 58 | 100 | 6 | 99 | 98 | 95 | 4 | 0.00 | 1.00 × 0.99 × 1.00 | 586 | 8 | 0 | as-is |
+| abo-sofa | 180° | v1 | 58 | 100 | 6 | 99 | 98 | 95 | 4 | 0.00 | 1.00 × 0.99 × 1.00 | 580 | 6 | 0 | repaired: fill_holes: 2 new faces |
+| abo-sofa | 245° | unrepaired | 74 | 100 | 100 | 99 | 99 | 100 | 5 | 0.00 | 1.00 × 1.00 × 1.00 | 356 | 8 | 0 | as-is |
+| abo-sofa | 245° | v1 | 74 | 100 | 100 | 99 | 99 | 100 | 5 | 0.00 | 1.00 × 1.00 × 1.00 | 344 | 5 | 0 | repaired: fill_holes: 6 new faces |
+| abo-sofa | 270° | unrepaired | 75 | 100 | 100 | 99 | 99 | 100 | 5 | 0.00 | 1.00 × 1.00 × 1.00 | 364 | 8 | 0 | as-is |
+| abo-sofa | 270° | v1 | 75 | 100 | 100 | 99 | 99 | 100 | 5 | 0.00 | 1.00 × 1.00 × 1.00 | 350 | 5 | 0 | repaired: fill_holes: 8 new faces |
+| abo-table | 180° | unrepaired | 70 | 100 | 51 | 100 | 100 | 100 | 35 | 0.00 | 1.00 × 1.00 × 1.00 | 968 | 28 | 0 | as-is |
+| abo-table | 180° | v1 | 70 | 100 | 51 | 100 | 100 | 100 | 35 | 0.00 | 1.00 × 1.00 × 1.00 | 932 | 19 | 0 | repaired: fill_holes: 18 new faces |
+| abo-table | 245° | unrepaired | 74 | 100 | 100 | 100 | 100 | 100 | 39 | 0.00 | 1.00 × 1.00 × 1.00 | 502 | 10 | 0 | as-is |
+| abo-table | 245° | v1 | 74 | 100 | 100 | 100 | 100 | 100 | 39 | 0.00 | 1.00 × 1.00 × 1.00 | 477 | 4 | 0 | repaired: mirror_z+fill_holes: 13 new faces |
+| abo-table | 270° | unrepaired | 75 | 100 | 100 | 100 | 100 | 100 | 40 | 0.00 | 1.00 × 1.00 × 1.00 | 493 | 11 | 0 | as-is |
+| abo-table | 270° | v1 | 75 | 100 | 100 | 100 | 100 | 100 | 40 | 0.00 | 1.00 × 1.00 × 1.00 | 469 | 6 | 0 | repaired: fill_holes: 14 new faces |
+| abo-wardrobe | 180° | unrepaired | 55 | 100 | 2 | 100 | 100 | 4 | 4 | 0.00 | 1.00 × 0.99 × 1.00 | 408 | 1 | 0 | as-is |
+| abo-wardrobe | 180° | v1 | – | – | – | – | – | – | – | – | – | – | – | – | no-strategy: MIRROR_UNCERTAIN |
+| abo-wardrobe | 245° | unrepaired | 86 | 100 | 100 | 100 | 100 | 7 | 6 | 0.00 | 1.00 × 1.00 × 1.00 | 359 | 2 | 0 | as-is |
+| abo-wardrobe | 245° | v1 | – | – | – | – | – | – | – | – | – | – | – | – | no-strategy: MIRROR_UNCERTAIN |
+| abo-wardrobe | 270° | unrepaired | 86 | 100 | 100 | 100 | 100 | 7 | 6 | 0.00 | 1.00 × 1.00 × 1.00 | 352 | 2 | 0 | as-is |
+| abo-wardrobe | 270° | v1 | – | – | – | – | – | – | – | – | – | – | – | – | no-strategy: MIRROR_UNCERTAIN |
+
+## What it shows
+
+1. **Today's repair changes nothing that matters.** In all 18 cases coverage after `v1` equals coverage before it,
+   to the percent. Where it acts it closes holes under 5 cm (2 to 27 new faces). In 5 of 18 cases it finds nothing
+   to do. No case was rejected by its quality gate.
+2. **A half orbit loses the back and the bottom, as expected.** At 180° the back is covered 2 to 15 % on the
+   wardrobe, the sofa, the bed and the nightstand, and the bottom 3 to 4 % on the first three. From 245° on the back
+   is seen (93 to 100 %); what stays open is the bottom, and on the wardrobe the top (4 to 7 %: it is 1.91 m tall
+   and the highest camera is at 1.7 m).
+3. **The headline case is one loop.** The wardrobe at 180° is a front and two sides: the back, the top and the
+   bottom are a single boundary loop of 408 edges. Closing "the back" alone is not possible on it; 07b-2's loop
+   splitting is what this product needs, not 07b-1's single flat face.
+4. **None of these partial scans is too shallow.** The sides are seen to the wall, so depth stays at 0.99 to 1.00 of
+   the ground truth: all would pass today's size check. The population that fails it (a scan below about 74 % of
+   the declared depth) needs a narrower arc or a real scan to appear here.
+5. Open products are scored as they are: the bookshelf's and the table's "back" and "bottom" include the undersides
+   and rear faces of shelves and tops, which no flat panel will ever cover. Their numbers are a ceiling to stay
+   under, not a gap to close.
+
+## The cut itself (exit criterion of 07a)
+
+- After the tidy step no case has a branched boundary vertex or a non-manifold edge; none was refused for topology.
+  Before it, 10 of 18 cases had 2 to 7 branched vertices; the tidy step needed 0 to 11 passes.
+- Triangles: 32 868 to 38 692 in the skin (voxel 11 to 24 mm, chosen per model to stay under 40 000), 17 931 to
+  32 750 kept.
+- One component was dropped in two sofa cases (0.003 m²).
+- Time on this Mac per case: cut 1 to 4 s, each analysis about 1 s, repair about 1 s, each measurement about 1 s.
+  The production limits are 120 s (local) and 180 s (docker).
+
+## What the harness does not model
+
+- **What Apple's reconstruction leaves where it saw nothing.** Here it is a clean open edge. A real scan may carry a
+  membrane across the gap or fused floor instead. This decides 07b-2 and 07c and is the next thing to find out.
+- A surface counts as seen when one camera sees it; a real reconstruction needs it in several photos.
+- Scanned texture, photogrammetry noise, reflective surfaces, floor and wall fragments.
+- A wall: arcs of 245° and 270° put cameras behind the product, so they describe a free-standing product that was
+  not walked around completely, not one against a wall.
+- The pipeline's normalisation between scan and repair (the harness keeps every candidate in the ground truth's
+  frame).

@@ -152,7 +152,7 @@ export default [
   {
     // OC-01: the photo-model spike and its Blender runner are pure tooling: no environment, database, queue,
     // storage or network. They must stay usable from a CLI and must not be pulled into the worker process by accident.
-    files: ['src/photo-model/**/*.ts', 'src/blender/**/*.ts'],
+    files: ['src/photo-model/**/*.ts', 'src/blender/**/*.ts', 'src/repair/eval/**/*.ts'],
     rules: {
       'no-restricted-globals': [
         'error',
