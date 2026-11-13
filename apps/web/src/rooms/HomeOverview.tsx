@@ -5,16 +5,17 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useTranslation } from 'react-i18next';
 import { BufferAttribute, Color, Plane, SRGBColorSpace, TOUCH, Vector3, DoubleSide, MeshStandardMaterial, type BufferGeometry, type Mesh, type Object3D, type PerspectiveCamera } from 'three';
 import {
-  bakeHomeLevels, homeDollhouseStairs, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable,
+  bakeHomeLevels, homeDollhouseStairs, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable, nestedPairs,
   type ColoredMeshData, type DollhouseRoomGeometry, type DollhouseRooms, type MeshData, type SharedWallBody,
 } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
+import { resolveNestedPick } from './nestedPick';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { clampTarget, easeInOut, FOV, roomWallVisibility, type CameraFrame } from './dollhouseView';
 import { buildGeos, RoomMesh, WebglBoundary, type Registry, type RoomGeos } from './HomeDollhouse';
 import type { HomeDetail } from './homes.api';
 import { overviewRooms } from './overviewHome';
-import { labelSize, pixelsPerMetre, scaleBar, visibleLabelIds, type LabelBox } from './overviewLabels';
+import { labelSize, offsetNestedLabels, pixelsPerMetre, scaleBar, visibleLabelIds, type LabelBox } from './overviewLabels';
 import {
   contextBand, initialStage, lerpStageTarget, levelsByElevation, moveDuration, overviewHomeFrom, stageTarget, stageUp,
   type OrbitLimits, type OverviewHome, type OverviewStair, type OverviewState, type StageTarget,
@@ -330,13 +331,16 @@ interface SceneProps {
   /** E22b: the caps of the lower storeys' cross-section at the chosen floor (rooms and shared bodies the band top passes through). */
   contextCaps: ContextCaps;
   labels: LabelData[];
+  /** P3-6n: the level's room pairs scanned inside each other. */
+  nestedPairs: { aId: string; bId: string }[];
   labelEls: MutableRefObject<Map<string, HTMLElement>>;
   overlayRef: RefObject<HTMLDivElement | null>;
   scaleRef: RefObject<HTMLDivElement | null>;
   preview: string | null;
   setPreview: (id: string | null, owner?: object) => void;
   onPickLevel: (levelId: string) => void;
-  onPickRoom: (spaceId: string) => void;
+  /** `point`: the home-frame ground point [x, z] of the pick's first hit (P3-6n: nested rooms resolve by it). */
+  onPickRoom: (spaceId: string, point?: [number, number]) => void;
   /** The drawn level the camera was held on while leaving for the out stage can be swapped for the baked one now. */
   onRelease: () => void;
 }
@@ -450,8 +454,14 @@ function Scene(props: SceneProps) {
         if (v.z < -1 || v.z > 1) continue;
         const px = (v.x * 0.5 + 0.5) * width;
         const py = (-v.y * 0.5 + 0.5) * height;
-        at.set(label.id, [px, py]);
         boxes.push({ id: label.id, x: px, y: py, ...labelSize(Math.max(label.name.length, label.areaText.length)), weight: label.area });
+      }
+      // P3-6n: nested rooms keep both labels (the smaller one moves under the larger); the rest follow the overlap rule.
+      const placed = offsetNestedLabels(boxes, l.nestedPairs);
+      boxes.length = 0;
+      for (const b of placed) {
+        boxes.push(b);
+        at.set(b.id, [b.x, b.y]);
       }
       // Room stage: only the focused room's label (the others sit over the stair and the neighbours); level stage: all, overlap rule.
       const st = current.current.state;
@@ -776,11 +786,19 @@ function Scene(props: SceneProps) {
     live.current.setPreview(id, e.eventObject);
   };
   const levelLeave = (e: { eventObject?: Object3D }) => live.current.setPreview(null, e.eventObject);
+  // P3-6n: the first hit of the last pointer-down (R3F fires it nearest-first, once per hit object up the tree), for roomPick.
+  const lastDown = useRef<[number, number] | null>(null);
+  const downEvent = useRef<unknown>(null);
+  const recordDown = useCallback((e: { point?: Vector3; nativeEvent?: unknown }) => {
+    if (!e.point || downEvent.current === e.nativeEvent) return;
+    downEvent.current = e.nativeEvent;
+    lastDown.current = [e.point.x, e.point.z];
+  }, []);
   const roomPick = useCallback((spaceId: string) => {
     if (swallowSettleClick()) return;
     // Only a room of the chosen storey can be picked; a retained (departing) or context room never is.
     const room = live.current.renderRooms.find((r) => r.spaceId === spaceId);
-    if (!anim.current && current.current.pickable.includes('rooms') && room?.levelId === current.current.state.levelId) live.current.onPickRoom(spaceId);
+    if (!anim.current && current.current.pickable.includes('rooms') && room?.levelId === current.current.state.levelId) live.current.onPickRoom(spaceId, lastDown.current ?? undefined);
   }, [swallowSettleClick]);
 
   const p = props;
@@ -824,7 +842,7 @@ function Scene(props: SceneProps) {
               const g = p.geos.get(room.spaceId);
               const cap = p.caps.get(room.spaceId);
               return g ? (
-                <group key={room.spaceId} name={`room-${room.spaceId}`} ref={reg(`room:${room.spaceId}`)}>
+                <group key={room.spaceId} name={`room-${room.spaceId}`} ref={reg(`room:${room.spaceId}`)} onPointerDown={recordDown}>
                   <RoomMesh room={room} geos={g} selected={false} highlight={null} onSelect={roomPick} registry={registry} />
                   {cap && (
                     <group position={[room.transform.x, room.transform.y, room.transform.z]} rotation={[0, room.transform.rotationY, 0]}>
@@ -1114,11 +1132,20 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
       }));
   }, [home, dollhouse, target.state.stage, target.state.levelId, t, fmtArea]);
 
+  const levelNested = useMemo(() => {
+    const ids = new Set(labels.map((l) => l.id));
+    return nestedPairs(home).filter((p) => ids.has(p.aId) && ids.has(p.bId));
+  }, [home, labels]);
   const onPickLevel = useCallback((levelId: string) => onStateChange({ stage: 'level', levelId, spaceId: null }), [onStateChange]);
-  const onPickRoom = useCallback((spaceId: string) => {
-    const room = overview.rooms.find((r) => r.spaceId === spaceId);
-    if (room) onStateChange({ stage: 'room', levelId: room.levelId, spaceId });
-  }, [overview, onStateChange]);
+  // P3-6n: rooms scanned inside each other: a pick inside the smaller room's outline is that room, elsewhere on the larger one.
+  const nested = useMemo(() => nestedPairs(home), [home]);
+  const onPickRoom = useCallback((picked: string, point?: [number, number]) => {
+    const first = overview.rooms.find((r) => r.spaceId === picked);
+    if (!first) return;
+    const spaceId = nested.length > 0 && point ? resolveNestedPick(picked, point, nested, homePlan(home, first.levelId).rooms) : picked;
+    const room = overview.rooms.find((r) => r.spaceId === spaceId) ?? first;
+    onStateChange({ stage: 'room', levelId: room.levelId, spaceId: room.spaceId });
+  }, [overview, onStateChange, nested, home]);
   const onError = useCallback(() => setFailed(true), []);
   const [initialCamera] = useState(() => ({ fov: FOV, near: 0.1, far: 500, position: target.frame.position }));
 
@@ -1175,6 +1202,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               contextCaps={contextCaps}
               bodies={bodies}
               labels={labels}
+              nestedPairs={levelNested}
               labelEls={labelEls}
               overlayRef={overlayRef}
               scaleRef={scaleRef}

@@ -6,6 +6,7 @@ import { Alert, BackHandler, Pressable, ScrollView, Text, View } from 'react-nat
 import { useTranslation } from 'react-i18next';
 import { renameHome, renameHomeLevel, useHome } from '../../capture/homeCapture.api';
 import { doorLinkCount, dollhouseRoomCount, hasDollhouseRooms, levelsWithSpaces, polygonArea } from '../../capture/savedHomes';
+import { HomeOverlapCard } from '../../capture/HomeOverlapCard';
 import { HomeStairsCard } from '../../capture/HomeStairsCard';
 import { useHomeRoomActions, useHomeWriteGuard } from '../../capture/useHomeRoomActions';
 import { HomeFloorPlan } from '../../rooms/HomeFloorPlan';
@@ -100,6 +101,7 @@ export default function HomeScreen() {
         ? <Card testID="home-placement-card"><HomePlacementPanel model={placement.panel} /></Card>
         : placement.canEnter && <Button testID="home-placement-enter" variant="secondary" onPress={() => placement.enter(planLevel)}>{t('homes.placement.enter')}</Button>}
       {!placement.active && <HomeStairsCard home={data} />}
+      {!placement.active && <HomeOverlapCard home={data} />}
       {levelsWithSpaces(data, i18n.language).map(({ level, spaces }) => <View key={level.id} testID={`home-level-${level.id}`} style={{ gap: spacing[3] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1, color: colors.ink[950], fontSize: typography.sizes[20], fontWeight: typography.weights.semibold }}>{level.name}</Text>

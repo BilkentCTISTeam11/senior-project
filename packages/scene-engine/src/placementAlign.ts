@@ -1,6 +1,6 @@
 import { rotateY, type Vec2 } from '@keyif/scene-schema';
 import { isDollhouseDrawable, type DollhouseSpace } from './homeDollhouse';
-import { OVERLAP_SHARE, type HomePlanConnection, type HomePlanLevel } from './homePlan';
+import { type HomePlanConnection, type HomePlanLevel } from './homePlan';
 import {
   applyPlacementDraft,
   placementPivot,
@@ -23,7 +23,8 @@ import {
   SHARED_PARALLEL_DEG,
   sharedWalls,
 } from './sharedWalls';
-import { polygonIntersectionArea, stairOverlapEntry, stairOverlaps, type StairOverlapEntry, type StairOverlapHit } from './stairOverlap';
+import { isNested, nestedPairsOfPolygons } from './nestedPairs';
+import { stairOverlapEntry, stairOverlaps, type StairOverlapEntry, type StairOverlapHit } from './stairOverlap';
 
 /**
  * P3-3d-5 (docs/tasks/mobile/P3-3d-manual-placement.md section 7), "Kaymalari duzelt": a PROPOSAL that brings the walls of
@@ -298,8 +299,7 @@ function findPairs(rooms: readonly Room[]): Pair[] {
       const a = rooms[i]!, b = rooms[j]!;
       const ha = homes[i]!, hb = homes[j]!;
       if (!boxesNear(ha.box, hb.box, SHARED_D_HINT_MAX + EPS)) continue;
-      const smaller = Math.min(a.area, b.area);
-      if (smaller > 0 && polygonIntersectionArea(ha.poly, hb.poly) > OVERLAP_SHARE * smaller) continue; // nested scans
+      if (isNested(ha.poly, hb.poly)) continue; // nested scans
       for (const wa of ha.walls) {
         for (const wb of hb.walls) {
           const cross = wa.dir[0] * wb.dir[1] - wa.dir[1] * wb.dir[0];
@@ -644,16 +644,8 @@ function roomOverlaps(input: PlacementAlignInput, levelIds: ReadonlySet<string>)
     const poly = homePolygon(r, r.pose0);
     return { poly, box: boxOf(poly) };
   });
-  const out: string[] = [];
-  for (let i = 0; i < rooms.length; i++) {
-    for (let j = i + 1; j < rooms.length; j++) {
-      const a = rooms[i]!, b = rooms[j]!;
-      if (a.levelId !== b.levelId || !boxesNear(homes[i]!.box, homes[j]!.box, 0)) continue;
-      const smaller = Math.min(a.area, b.area);
-      if (smaller > 0 && polygonIntersectionArea(homes[i]!.poly, homes[j]!.poly) > OVERLAP_SHARE * smaller) out.push(`${a.id}|${b.id}`);
-    }
-  }
-  return out;
+  const items = rooms.map((r, i) => ({ id: r.id, levelId: r.levelId, poly: homes[i]!.poly }));
+  return nestedPairsOfPolygons(items).map((p) => `${p.aId}|${p.bId}`);
 }
 
 function statsOf(input: PlacementAlignInput, levelIds: ReadonlySet<string>): PlacementAlignStats {

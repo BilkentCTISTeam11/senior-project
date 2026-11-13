@@ -11,13 +11,15 @@ import {
   RaisedAreaSchema,
   RoomOpeningSchema,
   RoomStructureSchema,
+  spaceToHome,
+  StairParamsSchema,
   StructureOpeningSchema,
   Vec2Schema,
   type RaisedArea,
   type RoomDocument,
   type Vec2,
 } from '@keyif/scene-schema';
-import { hasCapturedStairs, placementMoved, placementPoseChanged, placementStairRewrites, stairOverlapEntry, stairScanObjectsOf, type StairScanObject, stairPairOverlapArea, stairRoomEligible, STAIR_OVERLAP_MIN_AREA, type PlacementPose } from '@keyif/scene-engine';
+import { hasCapturedStairs, stairFootprintChanged, stairFootprintOutsideRoom, placementMoved, placementPoseChanged, placementStairRewrites, stairOverlapEntry, stairScanObjectsOf, type StairScanObject, stairPairOverlapArea, stairRoomEligible, STAIR_OVERLAP_MIN_AREA, type PlacementPose } from '@keyif/scene-engine';
 import { z } from 'zod';
 import {
   type ConnectionKind,
@@ -710,6 +712,7 @@ export class HomesService {
       openingBId?: string | null;
       params?: Record<string, unknown> | null;
       baseUpdatedAt?: string;
+      acknowledgeConflicts?: boolean;
     },
   ): Promise<HomeDetailView> {
     return this.prisma.$transaction(async (tx) => {
@@ -725,7 +728,7 @@ export class HomesService {
         const [a, b] = ordered(spaces, input.spaceAId, input.spaceBId!);
         input = { ...input, spaceAId: a, spaceBId: b, openingAId: input.openingAId, openingBId: input.openingBId };
         await assertStairPlacement(tx, id, null, spaces, a, b, input.params);
-        await assertStairSolids(tx, id, input.params ? [{ id: '__draft__', spaceAId: a, spaceBId: b, params: input.params }] : []);
+        await assertStairSolids(tx, id, input.params ? [{ id: '__draft__', spaceAId: a, spaceBId: b, params: input.params }] : [], input.acknowledgeConflicts === true);
       }
       const count = await tx.homeConnection.count({ where: { homeId: id } });
       if (count >= HOME_LIMITS.connections) throw limit('connections', HOME_LIMITS.connections);
@@ -766,7 +769,7 @@ export class HomesService {
     userId: string,
     id: string,
     connectionId: string,
-    input: { params?: Record<string, unknown> | null; spaceAId?: string; spaceBId?: string; baseUpdatedAt?: string },
+    input: { params?: Record<string, unknown> | null; spaceAId?: string; spaceBId?: string; baseUpdatedAt?: string; acknowledgeConflicts?: boolean },
   ): Promise<HomeDetailView> {
     return this.prisma.$transaction(async (tx) => {
       await this.lock(tx, userId, id, input.baseUpdatedAt);
@@ -794,8 +797,8 @@ export class HomesService {
       if (downgrade)
         throw new ConflictException({ code: 'STAIR_VERSION_DOWNGRADE', message: `The stored stair uses params version ${downgrade.stored}; version ${downgrade.sent} params would drop its newer fields.` });
       const [a, b] = ordered(spaces, next.spaceAId, next.spaceBId!);
-      await assertStairPlacement(tx, id, connectionId, spaces, a, b, next.params);
-      await assertStairSolids(tx, id, next.params ? [{ id: connectionId, spaceAId: a, spaceBId: b, params: next.params }] : []);
+      await assertStairPlacement(tx, id, connectionId, spaces, a, b, next.params, { params: row.params, lowerSpaceId: row.spaceAId });
+      await assertStairSolids(tx, id, next.params ? [{ id: connectionId, spaceAId: a, spaceBId: b, params: next.params }] : [], input.acknowledgeConflicts === true);
       await tx.homeConnection.update({
         where: { id: connectionId },
         data: {
@@ -846,10 +849,11 @@ async function assertStairPlacement(
   tx: Tx,
   homeId: string,
   connectionId: string | null,
-  spaces: readonly { id: string; roomId: string; kind: SpaceKind }[],
+  spaces: readonly { id: string; roomId: string; kind: SpaceKind; elevation: number; level: { elevation: number } }[],
   lowerId: string,
   upperId: string,
   params: unknown,
+  stored?: { params: unknown; lowerSpaceId: string },
 ): Promise<void> {
   const lower = spaces.find((s) => s.id === lowerId)!;
   const geometry = await roomGeometries(tx, [lower.roomId]);
@@ -864,9 +868,52 @@ async function assertStairPlacement(
     where: { homeId, kind: 'STAIR', ...(connectionId ? { id: { not: connectionId } } : {}), spaceBId: { not: null } },
     select: { id: true, spaceAId: true, spaceBId: true, params: true },
   });
-  if (others.length === 0) return;
-  const plan = await overlapPlan(tx, homeId);
-  assertNoStairOverlap(plan, { id: connectionId ?? '__draft__', spaceAId: lowerId, spaceBId: upperId, params }, others);
+  if (others.length > 0) {
+    const plan = await overlapPlan(tx, homeId);
+    assertNoStairOverlap(plan, { id: connectionId ?? '__draft__', spaceAId: lowerId, spaceBId: upperId, params }, others);
+  }
+  await assertStairFootprintInRoom(tx, lower, spaces.find((s) => s.id === upperId)!, params, stored, geometry.get(lower.roomId)?.floorPolygon ?? []);
+}
+
+/**
+ * P3-6n: 422 STAIR_FOOTPRINT_OUTSIDE_ROOM when the stair footprint (home frame) is not inside the lower space's room polygon
+ * (the engine's `stairFits` rule, 2 cm). On a PATCH (`stored`) only when the footprint changed, the lower space differs or the stored
+ * params cannot be read, so a legacy stair stays editable (railing or note changes). Floor Y = level elevation + space elevation.
+ */
+async function assertStairFootprintInRoom(
+  tx: Tx,
+  lower: { id: string; elevation: number; level: { elevation: number } },
+  upper: { elevation: number; level: { elevation: number } },
+  params: unknown,
+  stored: { params: unknown; lowerSpaceId: string } | undefined,
+  polygon: readonly Vec2[],
+): Promise<void> {
+  const parsed = StairParamsSchema.safeParse(params);
+  if (!parsed.success || polygon.length < 3) return;
+  const lowerY = lower.level.elevation + lower.elevation;
+  const upperY = upper.level.elevation + upper.elevation;
+  if (stored && stored.lowerSpaceId === lower.id) {
+    const old = StairParamsSchema.safeParse(stored.params);
+    if (old.success && !stairFootprintChanged(old.data, parsed.data, lowerY, upperY)) return;
+  }
+  const pose = await tx.homeSpace.findUnique({ where: { id: lower.id }, select: { x: true, z: true, rotationY: true } });
+  if (!pose) return;
+  const ring = polygon.map((p) => {
+    const h = spaceToHome({ ...pose, elevation: lower.elevation }, lower.level.elevation, [p[0], p[1]]);
+    return [h.x, h.z] as Vec2;
+  });
+  let outside: boolean;
+  try {
+    outside = stairFootprintOutsideRoom(parsed.data, ring, lowerY, upperY);
+  } catch {
+    return; // a stair that has no layout is left to the other rules
+  }
+  if (outside)
+    throw new UnprocessableEntityException({
+      code: 'STAIR_FOOTPRINT_OUTSIDE_ROOM',
+      message: 'The stair footprint must lie inside its lower room.',
+      details: { spaceId: lower.id },
+    });
 }
 
 type OverlapPlan = Parameters<typeof stairOverlapEntry>[0];

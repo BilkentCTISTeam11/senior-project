@@ -41,9 +41,15 @@ describe('stair editor solid conflicts (E22d D2)', () => {
     const ctx = ctxOf([column(4, 0.6)], narrow);
     const st = createStairEditorState(ctx, { lowerSpaceId: 'a', upperSpaceId: 'b' });
     const after = stairEditorReducer(st, { type: 'fit' }, ctx);
-    expect(after.fitFailed).toBe(true);
-    expect(after.fitBlockedBySolid).toBe(true);
-    expect(after.draft).toEqual(st.draft);
+    // Fit now also shrinks (split, tread, width): a variant that clears the column may be seated, and then it must be conflict free;
+    // otherwise the draft is kept and the reason says why.
+    if (after.fitFailed) {
+      expect(after.fitBlockedBySolid).toBe(true);
+      expect(after.draft).toEqual(st.draft);
+    } else {
+      expect(after.draft).not.toEqual(st.draft);
+      expect(stairEditorValidation(after, ctx).issues.map((i) => i.code)).not.toContain('STAIR_SOLID_CONFLICT');
+    }
   });
   it('Fit seats a stair on a side wall and the result is conflict free', () => {
     const ctx = ctxOf([]);

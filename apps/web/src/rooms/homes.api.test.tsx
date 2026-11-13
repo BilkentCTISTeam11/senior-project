@@ -104,9 +104,14 @@ it('stair writes use the connection routes and invalidate the homes', async () =
   expect(apiMock).toHaveBeenLastCalledWith('/homes/h1/connections', { method: 'POST', body: { kind: 'STAIR', ...body, baseUpdatedAt: 'T' } });
   await updateStair(qc, 'h1', 'c1', body, 'T');
   expect(apiMock).toHaveBeenLastCalledWith('/homes/h1/connections/c1', { method: 'PATCH', body: { ...body, baseUpdatedAt: 'T' } });
+  // P3-6n: the acknowledgement of a solid conflict travels in the body
+  await addStair(qc, 'h1', { ...body, acknowledgeConflicts: true });
+  expect(apiMock).toHaveBeenLastCalledWith('/homes/h1/connections', { method: 'POST', body: { kind: 'STAIR', ...body, acknowledgeConflicts: true } });
+  await updateStair(qc, 'h1', 'c1', { ...body, acknowledgeConflicts: true }, 'T');
+  expect(apiMock).toHaveBeenLastCalledWith('/homes/h1/connections/c1', { method: 'PATCH', body: { ...body, acknowledgeConflicts: true, baseUpdatedAt: 'T' } });
   await deleteStair(qc, 'h1', 'c1');
   expect(apiMock).toHaveBeenLastCalledWith('/homes/h1/connections/c1', { method: 'DELETE' });
-  expect(spy.mock.calls.map(([f]) => f?.queryKey)).toEqual([['homes'], ['homes'], ['homes']]);
+  expect(spy.mock.calls.map(([f]) => f?.queryKey)).toEqual([['homes'], ['homes'], ['homes'], ['homes'], ['homes']]);
 });
 
 it('updateSpace PATCHes the space transform with the stale guard and invalidates the homes; a failure does not', async () => {
@@ -135,6 +140,7 @@ it('maps stair errors', () => {
   expect(mapStairError(qc, 'h1', e(409, 'HOME_CHANGED'))).toEqual({ kind: 'changed' });
   expect(spy).toHaveBeenCalledWith({ queryKey: ['homes', 'h1'] });
   spy.mockClear();
+  expect(mapStairError(qc, 'h1', e(422, 'STAIR_FOOTPRINT_OUTSIDE_ROOM'))).toEqual({ kind: 'footprintOutside' });
   expect(mapStairError(qc, 'h1', e(404, 'NOT_FOUND'))).toEqual({ kind: 'gone' });
   expect(spy).toHaveBeenCalledWith({ queryKey: ['homes'] });
   expect(mapStairError(qc, 'h1', e(422, 'STAIR_PARAMS', { path: 'steps.2.rise' }))).toEqual({ kind: 'params', path: ['steps', 2, 'rise'] });

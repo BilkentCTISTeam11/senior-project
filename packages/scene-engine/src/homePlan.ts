@@ -9,6 +9,7 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { pointInPolygon, polygonArea, signedArea } from './polygon';
+import { NESTED_OVERLAP_SHARE, nestedPairsOfPolygons } from './nestedPairs';
 import { interiorWallAxis } from './structureOpenings';
 import { homeStairs, planStairsFor, type PlanStair } from './homeStairs';
 import type { StairScanObject } from './stairFromScan';
@@ -132,7 +133,7 @@ export interface HomePlan {
 /** Gap between the placed bounds and the strip, and between rooms stacked in it, metres. */
 export const STRIP_GAP = 1;
 /** Share of the smaller room's area that must overlap for the `overlaps` flag. */
-export const OVERLAP_SHARE = 0.3;
+export const OVERLAP_SHARE = NESTED_OVERLAP_SHARE;
 const GRID = 32;
 
 function boundsOf(points: readonly Vec2[]): PlanBounds | null {
@@ -189,22 +190,6 @@ function labelPointOf(polygon: readonly Vec2[]): Vec2 {
   return best ?? polygon[0]!;
 }
 
-/** Estimated overlap area of two polygons: 32 × 32 grid over the intersection of their bounding boxes. */
-function overlapArea(pa: readonly Vec2[], pb: readonly Vec2[]): number {
-  const a = boundsOf(pa)!, b = boundsOf(pb)!;
-  const minX = Math.max(a.minX, b.minX), maxX = Math.min(a.maxX, b.maxX);
-  const minZ = Math.max(a.minZ, b.minZ), maxZ = Math.min(a.maxZ, b.maxZ);
-  if (!(maxX > minX) || !(maxZ > minZ)) return 0;
-  let hits = 0;
-  for (let i = 0; i < GRID; i++) {
-    for (let j = 0; j < GRID; j++) {
-      const p: Vec2 = [minX + ((i + 0.5) / GRID) * (maxX - minX), minZ + ((j + 0.5) / GRID) * (maxZ - minZ)];
-      if (pointInPolygon(p, pa) && pointInPolygon(p, pb)) hits++;
-    }
-  }
-  return (hits / (GRID * GRID)) * (maxX - minX) * (maxZ - minZ);
-}
-
 /** A room is drawable when valid, with >= 3 finite vertices and, if placed, a finite position and rotation. */
 const hasPolygon = (s: HomePlanSpace) =>
   !s.room.invalid &&
@@ -239,16 +224,10 @@ export function homePlan(input: HomePlanInput, levelId: string): HomePlan {
 
   // Overlap flags between placed rooms.
   const overlaps = new Set<string>();
-  const ids = [...placedPolys.keys()];
-  for (let i = 0; i < ids.length; i++) {
-    for (let j = i + 1; j < ids.length; j++) {
-      const pa = placedPolys.get(ids[i]!)!, pb = placedPolys.get(ids[j]!)!;
-      const smaller = Math.min(polygonArea(pa), polygonArea(pb));
-      if (smaller > 0 && overlapArea(pa, pb) > OVERLAP_SHARE * smaller) {
-        overlaps.add(ids[i]!);
-        overlaps.add(ids[j]!);
-      }
-    }
+  const spaceLevel = new Map(spaces.map((s) => [s.id, s.levelId]));
+  for (const pair of nestedPairsOfPolygons([...placedPolys].map(([id, poly]) => ({ id, levelId: spaceLevel.get(id)!, poly })))) {
+    overlaps.add(pair.aId);
+    overlaps.add(pair.bId);
   }
 
   // Rooms, with the strip layout for unplaced ones.
