@@ -336,7 +336,13 @@ Gate before any upload outside the owner's DEBUG phone: LV-00 decision 4 (consen
 1. Do tread tops come out as separate patches at 5 cm cells, on the owner's stair, from the foot and walking up?
 2. Scale: Σ of the measured interior risers against the tape (β). Under 2 %: derived counts allowed. Over: only
    counted ones.
-3. Does a walk-up scan (treads seen twice, drift between passes) survive `upMad ≤ 15 mm`, and what threshold does?
+3. A walk-up scan sees each tread twice, the second time drifted. Synthetic result from the LV window's port: with a
+   15 mm drift the blurred cells pass and the stair is counted; with a 36 mm drift the cells are recovered through
+   their modes (2 175 of 2 176) but the two passes sit under the 8 cm peak separation, each tread's peak goes to one
+   pass or the other, and the rungs alternate between two ladders offset by the drift (observed, 5 of 8 treads, count
+   open). So the question is which pass a level belongs to, not whether the MAD survives. Measure the drift in the
+   owner's walk-up scans first; then choose between taking one pass per cell (needs a tick per mode in the grid, a
+   native addition) and searching the ladder with a second, offset copy.
 4. Centre or nosing edge for the going: which is closer to the tape.
 5. Are winder patches (narrow end 2–3 cells) usable for §6.
 6. Fit quality on a stair hall: `wallPeak`, `wallMad`, `floorDelta`, `degenerate`.
