@@ -14,6 +14,7 @@ it('allows only public asset prefixes, including proxies', async () => {
   expect(JSON.parse(command.input.Policy!).Statement[0].Resource).toEqual([
     'arn:aws:s3:::test/products/*',
     'arn:aws:s3:::test/proxy-meshes/*',
+    'arn:aws:s3:::test/gen/*',
   ]);
 });
 it('import uses HeadBucket only in production, even with --ensure-bucket, and in dev by default', async () => {

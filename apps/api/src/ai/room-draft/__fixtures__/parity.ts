@@ -18,7 +18,7 @@ export async function storedByCreate(draft: RoomDraft) {
   const tx = { room: { create } };
   const homes = { createForRoom: vi.fn(async () => ({ homeId: 'home-1', spaceId: 'space-1' })) };
   const prisma = { ...tx, $transaction: async (fn: (client: typeof tx) => unknown) => fn(tx) };
-  const service = new RoomsService(prisma as never, { assertUser: vi.fn(), assertRoomCreate: vi.fn() } as never, homes as never, { add: vi.fn() } as never, 3, {} as never);
+  const service = new RoomsService(prisma as never, { assertUser: vi.fn(), assertRoomCreate: vi.fn() } as never, homes as never, { add: vi.fn() } as never, 3, {} as never, {} as never, {} as never);
   if (draft.kind === 'RECT') await service.createRect('u1', draft.body as never);
   else await service.createPolygon('u1', draft.body as never);
   const data = create.mock.calls[0]![0].data;

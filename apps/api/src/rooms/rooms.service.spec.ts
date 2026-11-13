@@ -8,8 +8,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from '../users/consent';
+import { ConsentStateService } from '../users/consent-state.service';
 import { CapabilityClass, RoomSource } from '../generated/prisma/client';
 import { DesignsService } from './designs.service';
+import { ObjectCropsService } from '../capture/object-crops.service';
+const objectCrops = { purgeRoomBestEffort: vi.fn() };
 const document = RoomDocumentSchema.parse({
   schemaVersion: 1,
   source: 'CAPTURE',
@@ -49,13 +52,16 @@ const tx = {
   $executeRaw: vi.fn(),
   userConsent: { findMany: vi.fn(), create: vi.fn() },
   roomOpening: { deleteMany: vi.fn(), createMany: vi.fn() },
-  design: { aggregate: vi.fn(), findMany: vi.fn() },
+  design: { aggregate: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
 };
 const prisma = { ...tx, $transaction: vi.fn() };
 const homes = { lockRoomHome: vi.fn(), afterRoomDocument: vi.fn(), afterRoomDeleted: vi.fn(), createForRoom: vi.fn(), ensureHomeNow: vi.fn() };
+const consentState = { allows: vi.fn(), isCurrent: vi.fn(), required: vi.fn(), count: vi.fn() };
 let service: RoomsService;
 beforeEach(async () => {
   vi.resetAllMocks();
+  consentState.allows.mockResolvedValue(true);
+  consentState.required.mockReturnValue(1);
   const module = await Test.createTestingModule({
     providers: [
       RoomsService,
@@ -63,8 +69,10 @@ beforeEach(async () => {
       { provide: EntitlementsService, useValue: { assertUser: vi.fn(), assertRoomCreate: vi.fn() } },
       { provide: HomesService, useValue: homes },
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
+      { provide: ConsentStateService, useValue: consentState },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: queue },
       { provide: DesignsService, useValue: { catalogFor: vi.fn() } },
+      { provide: ObjectCropsService, useValue: objectCrops },
     ],
   }).compile();
   service = module.get(RoomsService);
@@ -165,6 +173,42 @@ it('P3-quota: a refused quota check writes no room', async () => {
   (service as unknown as { entitlements: unknown }).entitlements = { assertUser: vi.fn(), assertRoomCreate: vi.fn(async () => { throw refuse; }) };
   await expect(service.createRect('owner', { name: 'r', width: 3, depth: 4, ceilingHeight: 2.6 } as never)).rejects.toBe(refuse);
   expect(tx.room.create).not.toHaveBeenCalled();
+});
+describe('createCapture DETECTOR tripwire (M9-3b): strip, never fail', () => {
+  const capture = (source: string) => ({
+    name: 'capture', consent: true, consentVersion: 3, floorPolygon: document.floorPolygon, ceilingHeight: 3, openings: [],
+    capturedObjects: [{ category: 'seating.armchair', source, anchor: 'FLOOR', width: 0.8, depth: 0.8, height: 0.9, position: { x: 1, y: 0, z: 2 }, rotationY: 0, visible: true }],
+  });
+  beforeEach(() => {
+    tx.userConsent.findMany.mockResolvedValue([]);
+    tx.room.create.mockImplementation(async ({ data }) => ({ ...record, ...data }));
+    prisma.$transaction.mockImplementation(async (fn) => fn(tx));
+  });
+  it('a DETECTOR box without the consent is dropped and counted, never a 400: the room is saved with the other boxes', async () => {
+    consentState.allows.mockResolvedValue(false);
+    const body = capture('DETECTOR');
+    body.capturedObjects.push({ ...body.capturedObjects[0]!, source: 'MANUAL' });
+    await expect(service.createCapture('owner', body as never)).resolves.toBeTruthy();
+    expect(consentState.allows).toHaveBeenCalledWith('owner', 'DETECTOR', tx);
+    expect(tx.room.create).toHaveBeenCalledTimes(1);
+    const stored = (tx.room.create.mock.calls[0]![0].data.document as { capturedObjects: { source: string }[] }).capturedObjects;
+    expect(stored.map((o) => o.source)).toEqual(['MANUAL']);
+    expect(consentState.count).toHaveBeenCalledWith('detector_boxes_stripped', 'DETECTOR', 1);
+    expect(queue.add).toHaveBeenCalledTimes(1);
+  });
+  it('with the consent (or with enforcement off, where allows() answers true) every box is kept and nothing is counted', async () => {
+    await expect(service.createCapture('owner', capture('DETECTOR') as never)).resolves.toBeTruthy();
+    const stored = (tx.room.create.mock.calls[0]![0].data.document as { capturedObjects: { source: string }[] }).capturedObjects;
+    expect(stored.map((o) => o.source)).toEqual(['DETECTOR']);
+    expect(consentState.count).not.toHaveBeenCalled();
+  });
+  it('MANUAL and ROOMPLAN boxes never ask for the consent (the tripwire is not a guarantee)', async () => {
+    consentState.allows.mockResolvedValue(false);
+    await expect(service.createCapture('owner', capture('MANUAL') as never)).resolves.toBeTruthy();
+    await expect(service.createCapture('owner', capture('ROOMPLAN') as never)).resolves.toBeTruthy();
+    expect(consentState.allows).not.toHaveBeenCalled();
+    expect(consentState.count).not.toHaveBeenCalled();
+  });
 });
 it('a hanging queue returns the saved PENDING room within 1.5 seconds and handles late rejection', async () => {
   vi.useFakeTimers();
@@ -997,4 +1041,49 @@ it('rejects partially overlapping aperture rectangles without expanding them', a
   await expect(service.update('owner', 'room', { openings: [door, { ...door, offset: 1, sillHeight: 0.5 }] }))
     .rejects.toMatchObject({ response: { code: 'OPENING_OVERLAP' } });
   expect(tx.room.updateMany).not.toHaveBeenCalled();
+});
+it('remove purges the room\'s object crops after the soft delete (M9-1b3)', async () => {
+  const order: string[] = [];
+  prisma.$transaction.mockImplementation(async () => { order.push('delete'); return []; });
+  objectCrops.purgeRoomBestEffort.mockImplementation(async () => { order.push('purge'); });
+  tx.room.findFirst.mockResolvedValue(record);
+  await service.remove('owner', 'room');
+  expect(order).toEqual(['delete', 'purge']);
+  expect(objectCrops.purgeRoomBestEffort).toHaveBeenCalledWith('owner', 'room');
+});
+
+// M9-1c: server-owned generatedModel on a captured object.
+const GEN_KEY = 'gen/0a1b2c3d-0000-4000-8000-000000000001/0a1b2c3d-0000-4000-8000-000000000002.glb';
+const generatedSofa = {
+  id: 'sofa', category: 'seating.sofa', width: 2, depth: 1, height: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0,
+  visible: true, userCorrected: false, generatedModel: { key: GEN_KEY, source: 'SAM3D', fit: 'UNIFORM' },
+};
+const genRecord = () => ({ ...record, document: { ...document, capturedObjects: [generatedSofa] } });
+const storedDocument = () => tx.room.updateMany.mock.calls.at(-1)?.[0].data.document as { capturedObjects: { generatedModel?: unknown }[] };
+
+it('returns generatedModel.url built from the public asset URL, key kept, nothing stored', async () => {
+  (service as unknown as { storage: unknown }).storage = { publicUrlFor: (key: string) => `http://assets.test/b/${key}` };
+  tx.room.findFirst.mockResolvedValue(genRecord());
+  const view = await service.getOwned('owner', 'room');
+  expect(view.document.capturedObjects[0]?.generatedModel).toEqual({ key: GEN_KEY, source: 'SAM3D', fit: 'UNIFORM', url: `http://assets.test/b/${GEN_KEY}` });
+  expect(genRecord().document.capturedObjects[0]?.generatedModel).not.toHaveProperty('url');
+});
+it('retype to another category drops generatedModel; the same category keeps it; unrelated PATCH keeps it', async () => {
+  tx.room.findFirst.mockResolvedValue(genRecord());
+  await service.retypeCapturedObject('owner', 'room', 'sofa', 'seating.chair');
+  expect(storedDocument().capturedObjects[0]).not.toHaveProperty('generatedModel');
+  tx.room.updateMany.mockClear();
+  await service.retypeCapturedObject('owner', 'room', 'sofa', 'seating.sofa');
+  expect(tx.room.updateMany).not.toHaveBeenCalled(); // unchanged category is a no-op that keeps the object as stored
+  await service.update('owner', 'room', { ceilingHeight: 2.8 });
+  expect(storedDocument().capturedObjects[0]?.generatedModel).toEqual({ key: GEN_KEY, source: 'SAM3D', fit: 'UNIFORM' });
+});
+it('share copy and template creation drop captured objects, so generatedModel never leaves the owner', async () => {
+  const persisted: { capturedObjects: unknown[] }[] = [];
+  tx.room.create.mockImplementation(async ({ data }) => { persisted.push(data.document); return { ...record, ...data }; });
+  await service.copyDocument(tx as never, 'other', { ...genRecord(), name: 'n' } as never, new Map());
+  tx.room.findFirst.mockResolvedValue({ ...genRecord(), isTemplate: true, templateKey: 'k' });
+  await service.createFromTemplate('owner', { templateKey: 'k' } as never);
+  expect(persisted).toHaveLength(2);
+  for (const doc of persisted) expect(doc.capturedObjects).toEqual([]);
 });

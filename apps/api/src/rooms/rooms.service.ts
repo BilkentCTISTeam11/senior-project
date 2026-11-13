@@ -1,7 +1,7 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { ROOM_CAPTURE_QUEUE, ROOM_CAPTURE_JOB_OPTIONS, type ValidateRoomCaptureJob } from '@keyif/jobs';
 import { Queue } from 'bullmq';
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
 import {
   retypeCapturedObject,
   RetypeCapturedObjectError,
@@ -55,7 +55,10 @@ import { EntitlementsService } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
 import { ConsentType, CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { ObjectCropsService } from '../capture/object-crops.service';
+import { StorageService } from '../storage/storage.service';
 import { DesignsService } from './designs.service';
+import { ConsentStateService } from '../users/consent-state.service';
 import { type ApplyOpeningProductDto } from './dto/opening-product.dto';
 import { CAPTURE_COLOR_CONSENT_VERSION, CAPTURE_CONSENT_LATEST_VERSION, CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
 import {
@@ -138,6 +141,10 @@ export class RoomsService {
     @InjectQueue(ROOM_CAPTURE_QUEUE) private readonly captureQueue: Queue<ValidateRoomCaptureJob>,
     @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
     private readonly designs: DesignsService,
+    private readonly objectCrops: ObjectCropsService,
+    private readonly consentState: ConsentStateService,
+    // M9-1c: builds generatedModel.url on the way out. Optional so positional test/dev constructions keep working.
+    @Optional() private readonly storage?: StorageService,
   ) {}
 
   async listMine(userId: string): Promise<RoomView[]> {
@@ -266,9 +273,19 @@ export class RoomsService {
     if (!current && consentVersion < this.requiredConsentVersion) {
       throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'The room capture consent text is outdated.', details: { requiredVersion: this.requiredConsentVersion } });
     }
+    // M9-3b tripwire (§3.2, SHOULD 5; M9-2 §4.2: a detection never fails a scan). A detector box needs the DETECTOR consent. Without
+    // it (and only while DETECTOR_CONSENT_ENFORCED) the DETECTOR boxes are dropped from the payload and counted, and the room is
+    // saved without them; with enforcement off the gap is only counted and logged. Not a server guarantee: a modified client can
+    // send the same boxes as MANUAL. It catches bugs of our own client, nothing more.
+    let capturedObjects = dto.capturedObjects;
+    const detected = capturedObjects.filter((o) => o.source === 'DETECTOR').length;
+    if (detected > 0 && !(await this.consentState.allows(userId, 'DETECTOR', tx))) {
+      capturedObjects = capturedObjects.filter((o) => o.source !== 'DETECTOR');
+      this.consentState.count('detector_boxes_stripped', 'DETECTOR', detected);
+    }
     const highest = Math.max(0, ...active.map((row) => row.textVersion ?? LEGACY_CAPTURE_CONSENT_VERSION));
     const effective = Math.max(highest, dto.consent === true ? consentVersion : 0);
-    if ((dto.surfaceColors !== undefined || dto.capturedObjects.some((o) => o.colorHex !== undefined))
+    if ((dto.surfaceColors !== undefined || capturedObjects.some((o) => o.colorHex !== undefined))
       && effective < CAPTURE_COLOR_CONSENT_VERSION) {
       throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'Colour capture requires the updated consent text.', details: { requiredVersion: CAPTURE_COLOR_CONSENT_VERSION } });
     }
@@ -277,7 +294,7 @@ export class RoomsService {
     assertUniqueStructureIds(dto.structures);
     const captured = captureStructureIds(dto.structures, dto.structureOpenings ?? []);
     const created = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
-      dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captured.structures, dto.capturedObjects,
+      dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captured.structures, capturedObjects,
       { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome, intoLiveHome: options.intoLiveHome, structureOpeningsInput: captured.structureOpenings });
     if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
     return created;
@@ -858,6 +875,8 @@ export class RoomsService {
       if (result.count === 0) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
       if (space) await this.homes.afterRoomDeleted(tx, space, now);
     });
+    // M9-1b3: test-account object crops have no undo window; a failure here never undoes the delete (the sweep retries).
+    await this.objectCrops.purgeRoomBestEffort(userId, id);
   }
 
   // ───────────────────────── internals ─────────────────────────
@@ -1259,12 +1278,30 @@ export class RoomsService {
     });
   }
 
+  /** M9-1c: the stored `generatedModel.key` becomes a fetchable `url` (ASSET_PUBLIC_URL + key); never persisted. */
+  private withGeneratedUrls(document: RoomDocument): RoomDocument {
+    const storage = this.storage;
+    if (!document.capturedObjects.some((o) => o.generatedModel)) return document;
+    if (!storage) {
+      this.log.warn('generatedModel present but StorageService is not injected; url omitted, editor shows the proxy');
+      return document;
+    }
+    return {
+      ...document,
+      capturedObjects: document.capturedObjects.map((o) =>
+        o.generatedModel
+          ? { ...o, generatedModel: { ...o.generatedModel, url: storage.publicUrlFor(o.generatedModel.key) } }
+          : o,
+      ),
+    };
+  }
+
   private view(
     room: Room & { space?: { id: string; homeId: string } | null },
     designCount: number,
     includeReport = false,
   ): RoomView {
-    const document = RoomDocumentSchema.parse(room.document);
+    const document = this.withGeneratedUrls(RoomDocumentSchema.parse(room.document));
     const poly = document.floorPolygon;
     const area =
       Math.abs(
