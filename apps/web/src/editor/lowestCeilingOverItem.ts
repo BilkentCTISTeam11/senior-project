@@ -1,9 +1,13 @@
 import type { PlacedItem, RoomDocument } from '@keyif/scene-schema';
-import { footprintCorners, minCeilingOverFootprint, placedItemRotationY } from '@keyif/scene-engine';
+import { footprintCorners, type CeilingMembersField, minCeilingOverFootprint, placedItemRotationY } from '@keyif/scene-engine';
+
+/** CV2-23 C0b: the room fields the ceiling surface reads, including the (future) ceiling members. */
+type CeilingRoomArg = Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingAreas' | 'ceilingFrame'> &
+  CeilingMembersField;
 
 /** LV-5e: the lowest ceiling over a footprint (centre x, z; size; rotation), the same per-face minimum the validator uses. */
 export function lowestCeilingOverFootprint(
-  room: Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingAreas' | 'ceilingFrame'>,
+  room: CeilingRoomArg,
   x: number,
   z: number,
   size: { width: number; depth: number },
@@ -24,7 +28,7 @@ export type CeilingItemLike = Pick<PlacedItem, 'anchor' | 'rotationY' | 'wallInd
  * placed (a wall item takes its wall's rotation).
  */
 export function lowestCeilingOverItem(
-  room: Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingAreas' | 'ceilingFrame'>,
+  room: CeilingRoomArg,
   item: CeilingItemLike,
   size: { width: number; depth: number },
   at: { x: number; z: number } = item.position,
