@@ -1,6 +1,7 @@
 # MOD-8 — Catalogue series card and colour selector for modular systems
 
-- **Status:** spec rev 1, 2026-11-13 (Dilara's session). Owner request (Ulaş, 2026-11-11, MOD-7 §5a item 6): the modules of a
+- **Status:** spec rev 2, 2026-11-13 (Dilara's session). Rev 1 had an independent architect review (APPROVE WITH CHANGES); §6
+  is binding and overrides §1–§4 where they differ. Owner request (Ulaş, 2026-11-11, MOD-7 §5a item 6): the modules of a
   modular series are separate catalogue cards today; they must be **shown together as one card**, with a **variant (colour)
   selector**, and calling the series into the editor brings the group. This is MOD-00 D4's "series card collapse" (Later → now).
 - **Branch:** `feature/mod-8-series-card` (mod worktree, on top of `feature/mod-elvas-ottoman`); moved onto the main-based MOD-7
@@ -112,3 +113,38 @@ URL after use so a reload does not fight a later user choice. Same for the edito
 - **Paging stability:** unchanged (every order ends in the member id).
 - **Search relevance:** a series ranks by its best-matching member (same as families).
 - **Mobile:** unchanged until it opts in (later spec).
+
+## 6. Rev 2 — architect review changes (binding)
+1. **`series` only with the collapse.** `modular.series` is filled only when the series collapse is actually on
+   (`collapseSeries` and `MODULAR_ENABLED`), passed as an option to card hydration (`cardsByIds(ids, { where, series })`).
+   Every other card path keeps `series: null`: AI `candidate-query` callers of `list()`, favorites, vendor page, home rails,
+   "other from vendor", batch, detail. With the flag off the series queries are skipped entirely (byte-identical response, test).
+2. **Card-only DTO.** A card-only subclass `ProductCardModularResponse extends ProductModularResponse { series }`; batch and
+   detail keep `ProductModularResponse` unchanged in OpenAPI.
+3. **Price = matching members.** `priceMin` is the minimum over the members that MATCH the list predicate (as the family
+   block's `matches` with `where`), so it agrees with price filters and `price_asc` ordering. Copy: "Modüller ₺X'den"
+   (`catalog.series.modulesFrom`), not "…'den başlayan", so a module price is not read as a sofa price.
+4. **Member filter.** With series grouping on, the card-member filter is `(SERIES IS NOT NULL OR CARD_MEMBER_FILTER)` in both
+   `collapsedIdsSql` and `collapsedCountSql`: a module that is a non-picker family member still belongs to its series card.
+   `moduleCount` counts module keys over the same visible mapped products. Test.
+5. **Family split (documented).** When only some members of a family are modules, the mapped members go to the series card and
+   the rest stay a family card; that family card's swatches may still link to the module products' own pages. Accepted for v1
+   (no such data today); test pins the behaviour. Authoring validation is unchanged.
+6. **Web opt-in per caller.** Not in the shared `toSearchParams`/`useInfiniteProducts` default: a hook option
+   `collapseSeries`, passed only by DiscoverPage (shop grid/category), SearchPage (not written into the page URL) and the
+   editor CatalogSheet main list. OpeningProductPicker, SurfaceCatalog, SearchBar suggestions and facet queries do not send it.
+7. **Editor modes.** CatalogSheet sends `collapseSeries` only when `mode === 'add' && !addingOnTop` (where MOD-4 shows the
+   choice) and not in the "similar" view; replace mode and add-on-top still list single modules.
+8. **`?finish=`.** Applied through `initialDraft`'s loop (`configurator/modular.logic.ts`): the finish is tried across all
+   presets in order, then the default. Precedence `compose` > `from` > `finish`. The card lists only finishes that build at least
+   one preset (every chain module mapped in that finish to a visible product); `finishCount` counts the same set. The editor
+   sheet's `initialFinish` follows the same rule.
+9. **Labels.** `finishes[]` carry `labelTr` and `labelEn` (no request locale in the catalogue API); the web picks with the
+   existing `labelOf`.
+10. **Series lookup SQL:** a plain `LEFT JOIN modular_system_products ms ON ms.product_id = p.id LEFT JOIN modular_systems s ON
+    s.id = ms.system_id AND s.status = 'ACTIVE'` with `SERIES = s.id` (one system per product: no fan-out). Finishes and modules
+    come from the ACTIVE system's current revision through one shared public helper (ACTIVE ⇒ publishedRev = currentRev, as
+    `publicView`).
+11. **Known limitations (noted, not fixed):** the series card's thumbnail is the representative module's image (may be a single
+    seat); module `/p/` pages lose their listing links (no sitemap in the repo today; product pages stay reachable from the
+    configurator and direct links).
