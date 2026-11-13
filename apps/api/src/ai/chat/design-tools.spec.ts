@@ -249,13 +249,24 @@ describe('owner-scoped chat design tools', () => {
   it('offers a pending replacement for a real item, including the previous product label without mutation', async () => {
     const { tools, detail, designs, products } = setup();
     detail.scene.items.push({ id: itemId, productId: 'old-product', variantId: null, assetVersion: 1, position: { x: 0, y: 0, z: 0 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' });
-    designs.catalogFor.mockResolvedValue({ dims: new Map(), priced: new Map([['old-product', { name: 'Old sofa' }]]) });
+    designs.catalogFor.mockResolvedValue({ dims: new Map([['old-product', { width: 1.85, depth: 0.9, height: 0.8, categorySlug: 'kanepe' }]]), priced: new Map([['old-product', { productId: 'old-product', name: 'Old sofa', price: 750, currency: 'TRY', vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [] }]]) });
     const before = structuredClone(detail.scene);
     const result = await tools.execute('propose_replace', { designId, itemId, productId }, 'owner');
-    expect(result.placement).toMatchObject({ kind: 'replace', designId, itemId, itemName: 'Old sofa', product: { id: productId, dimsCm: { width: 200 } } });
+    expect(result.placement).toMatchObject({ kind: 'replace', designId, itemId, itemName: 'Old sofa', product: { id: productId, price: 1000, dimsCm: { width: 200 } }, current: { price: 750, currency: 'TRY', dimsCm: { width: 185, depth: 90, height: 80 } } });
     expect(decode(result.content)).toMatchObject({ kind: 'placement', pending: true, placement: { kind: 'replace', itemId } });
     expect(products.detailForAiById).toHaveBeenCalledWith(productId); expect(detail.scene).toEqual(before);
     expect(designs.propose).not.toHaveBeenCalled(); expect(designs.save).not.toHaveBeenCalled();
+  });
+  it('prices the current item with its variant and leaves the current block out when nothing is known', async () => {
+    const { tools, detail, designs } = setup();
+    detail.scene.items.push({ id: itemId, productId: 'old-product', variantId: 'var-1', assetVersion: 1, position: { x: 0, y: 0, z: 0 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' });
+    designs.catalogFor.mockResolvedValue({ dims: new Map(), priced: new Map([['old-product', { productId: 'old-product', name: 'Old sofa', price: 750, currency: 'TRY', vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [{ id: 'var-1', name: 'Leather', priceDelta: 250 }] }]]) });
+    const priced = await tools.execute('propose_replace', { designId, itemId, productId }, 'owner');
+    expect(priced.placement).toMatchObject({ current: { price: 1000, currency: 'TRY' } });
+    expect((priced.placement as unknown as { current: Record<string, unknown> }).current).not.toHaveProperty('dimsCm');
+    designs.catalogFor.mockResolvedValue({ dims: new Map(), priced: new Map() });
+    const unknown = await tools.execute('propose_replace', { designId, itemId, productId }, 'owner');
+    expect(unknown.placement).toMatchObject({ kind: 'replace', itemId }); expect(unknown.placement).not.toHaveProperty('current');
   });
   it.each(['surface', 'bundle', 'no-asset', 'no-current-asset', 'no-glb', 'invalid-dimensions'])('refuses an unplaceable replacement product: %s', async (kind) => {
     const { tools, detail, product } = setup();

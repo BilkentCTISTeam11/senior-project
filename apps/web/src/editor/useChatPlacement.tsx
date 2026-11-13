@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { useAuthStore } from '../auth/auth.store';
 import { useAiStore } from './ai/ai.store';
 import { useEditorStore } from './editor.store';
-import { useAiPanelStore } from './ai-panel/ai-panel.store';
+import { needsProposalView, replaceKey, useAiPanelStore } from './ai-panel/ai-panel.store';
+import { isReplaceableProduct } from './replaceFit';
 import { fetchProductsBatch } from './editor.api';
 import { effectiveFit, roomOpenings } from '@keyif/scene-engine';
 import { WALL_MATERIALS } from './materials';
@@ -22,6 +23,17 @@ const intentSchema = z.discriminatedUnion('kind', [
     paint: z.discriminatedUnion('source', [z.object({ source: z.literal('product'), productId: z.string().uuid(), key: z.string().min(1).max(80) }), z.object({ source: z.literal('library'), key: z.string().min(1).max(80) })]) }),
 ]);
 type Intent = z.infer<typeof intentSchema>;
+/** A replace is applied in place and the chat card shows its result; a blocked or refused one leaves the card pending or failed with the reason. */
+const outcomeOf = (intent: Intent, outcome: Parameters<ReturnType<typeof useAiPanelStore.getState>['setReplaceOutcome']>[1]) => {
+  if (intent.kind === 'replace') useAiPanelStore.getState().setReplaceOutcome(replaceKey(intent.designId, intent.itemId, intent.productId), outcome);
+};
+const HIGHLIGHT_MS = 1500;
+/** Brief outline on the changed item (the editor's hover outline): static, no camera move, so nothing to tone down for reduced motion. */
+function highlightItem(itemId: string) {
+  const { setHoveredItem } = useEditorStore.getState();
+  setHoveredItem(itemId);
+  setTimeout(() => { if (useEditorStore.getState().hoveredItemId === itemId) useEditorStore.getState().setHoveredItem(null); }, HIGHLIGHT_MS);
+}
 /** Confirmation consumes navigation state once; unresolved work waits for an explicit discard before retry. */
 export function useChatPlacement(designId: string | undefined, editable: boolean, applyOpeningProduct?: ApplyOpeningProduct) {
   const location = useLocation();
@@ -41,7 +53,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     if (scope.current !== nextScope) { scope.current = nextScope; queueMicrotask(() => { if (mounted.current) setBlocked(null); }); }
     mounted.current = true;
     return () => {
-      mounted.current = false; active.current?.abort(); pending.current = null;
+      mounted.current = false; active.current?.abort(); pending.current = null; useAiPanelStore.getState().clearApplying();
       const panel = useAiPanelStore.getState();
       if (panel.intent && panel.intent.value.designId === designId && panel.intent.value.userId === userId) panel.clearPlacement(panel.intent.id);
       if (panel.blockedPlacement && panel.blockedPlacement.designId === designId && panel.blockedPlacement.userId === userId) panel.setBlockedPlacement(null);
@@ -55,7 +67,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     const ai = useAiStore.getState();
     return ai.phase === 'pending' || ai.phase === 'review' || Boolean(ai.resume) || ai.resumeBlocked || useEditorStore.getState().aiPhase !== 'idle' && ai.phase !== 'error' && ai.phase !== 'applied';
   };
-  const block = (intent: Intent) => { useEditorStore.getState().openSheet('ai'); pending.current = intent; setBlocked(intent); useAiPanelStore.getState().setBlockedPlacement(intent); };
+  const block = (intent: Intent) => { outcomeOf(intent, null); if (needsProposalView(intent) || useEditorStore.getState().sheet !== 'ai') useEditorStore.getState().openSheet('ai'); pending.current = intent; setBlocked(intent); useAiPanelStore.getState().setBlockedPlacement(intent); };
   async function execute(intent: Intent) {
     if (!valid(intent)) return;
     active.current?.abort();
@@ -67,22 +79,27 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     pending.current = null; setBlocked(null); useAiPanelStore.getState().setBlockedPlacement(null);
     if (ai.phase === 'error' || ai.phase === 'applied') ai.reset();
     if (intent.kind === 'replace') {
-      if (!editor.scene?.items.some((item) => item.id === intent.itemId)) { notice('assistant.design.itemMissing'); return; }
+      const fail = (reason: string) => { notice(reason); outcomeOf(intent, { status: 'failed', reason }); };
+      outcomeOf(intent, { status: 'applying' });
+      if (!editor.scene?.items.some((item) => item.id === intent.itemId)) { fail('assistant.design.itemMissing'); return; }
       try {
         const products = await fetchProductsBatch([intent.productId], { signal: run.signal });
-        if (run.signal.aborted || !valid(intent)) return;
+        if (run.signal.aborted || !valid(intent)) { outcomeOf(intent, null); return; }
         if (unresolved()) { block(intent); return; }
         const refreshedAi = useAiStore.getState();
         if (refreshedAi.phase === 'error' || refreshedAi.phase === 'applied') refreshedAi.reset();
         const current = useEditorStore.getState();
-        if (!current.scene?.items.some((item) => item.id === intent.itemId)) { notice('assistant.design.itemMissing'); return; }
+        if (!current.scene?.items.some((item) => item.id === intent.itemId)) { fail('assistant.design.itemMissing'); return; }
         const product = products.find((item) => item.id === intent.productId);
-        if (!product || product.kind !== 'OBJECT' || product.isBundle || !product.currentValidatedAsset?.glbUrl || ![product.width, product.depth, product.height].every((n) => Number.isFinite(n) && n > 0)) {
-          notice('editor.no3dModel'); return;
-        }
+        if (!isReplaceableProduct(product)) { fail('editor.no3dModel'); return; }
+        // One undo step: the scene either side of it lets the card offer Undo for exactly this edit.
+        const before = current.scene;
         const result = current.replaceItem(intent.itemId, product);
-        notice(result.ok ? 'assistant.design.replaced' : result.reason);
-      } catch { if (!run.signal.aborted && valid(intent)) notice('common.error'); }
+        if (!result.ok) { fail(result.reason); return; }
+        notice('assistant.design.replaced');
+        outcomeOf(intent, { status: 'applied', itemId: intent.itemId, before, after: useEditorStore.getState().scene });
+        highlightItem(intent.itemId);
+      } catch { if (!run.signal.aborted && valid(intent)) { notice('common.error'); outcomeOf(intent, { status: 'failed', reason: 'common.error' }); } else outcomeOf(intent, null); }
       return;
     }
     if (intent.kind === 'opening_product') {
@@ -154,7 +171,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     if (!panelIntent || !editable) return;
     const parsed = intentSchema.safeParse(panelIntent.value);
     useAiPanelStore.getState().clearPlacement(panelIntent.id);
-    if (parsed.success) queueMicrotask(() => { if (valid(parsed.data)) void execute(parsed.data); });
+    if (parsed.success) queueMicrotask(() => { if (valid(parsed.data)) void execute(parsed.data); else outcomeOf(parsed.data, null); });
     // Same confirmed-intent executor as route handoff; the queue is cleared before execution to prevent replay.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panelIntent, editable, designId, userId]);
@@ -166,7 +183,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     void navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: Object.keys(rest).length ? rest : null });
     const raw = chatPlacement && typeof chatPlacement === 'object' ? chatPlacement as Record<string, unknown> : {};
     const intent = intentSchema.safeParse({ ...raw, kind: raw.kind ?? 'place' });
-    if (intent.success) queueMicrotask(() => { if (valid(intent.data)) void execute(intent.data); });
+    if (intent.success) queueMicrotask(() => { if (valid(intent.data)) void execute(intent.data); else outcomeOf(intent.data, null); });
     // Navigation is consumed once. Executing the queued confirmation rechecks the live identity/editor scope.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [designId, editable, location, navigate, userId]);

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { SceneDocument } from '@keyif/scene-schema';
 import { readChatResume, writeChatResume } from '../../assistant/chatResume';
 
 export type AiPanelView = 'home' | 'chat' | 'proposal';
@@ -9,7 +10,19 @@ export type ChatPlacementIntent = { userId: string; designId: string } & (
   | { kind: 'opening_product'; openingId: string; productId: string }
   | { kind: 'wall_finish'; walls: number[]; allWalls: boolean; paint: { source: 'product'; productId: string; key: string } | { source: 'library'; key: string } }
 );
+/** Where a direct "replace product" card stands. `before`/`after` are the scenes either side of the one undo step, so Undo is offered only while nothing else was edited. */
+export type ReplaceOutcome =
+  | { status: 'applying' }
+  | { status: 'applied'; itemId: string; before: SceneDocument | null; after: SceneDocument | null }
+  | { status: 'failed'; reason: string };
+export const replaceKey = (designId: string, itemId: string, productId: string) => `${designId}:${itemId}:${productId}`;
+/** Only these intents need the proposal form (the AI proposal and review); the others are applied straight in the editor and leave the panel view alone. */
+export const needsProposalView = (intent: ChatPlacementIntent) => intent.kind === 'place' || intent.kind === 'rearrange';
 interface AiPanelState {
+  /** Session-only results of replace cards, by `replaceKey`; never persisted. */
+  replaceOutcomes: Record<string, ReplaceOutcome>;
+  setReplaceOutcome: (key: string, outcome: ReplaceOutcome | null) => void;
+  clearApplying: () => void;
   view: AiPanelView;
   restoreView: (userId: string, designId: string) => boolean;
   rememberView: (userId: string, designId: string, open: boolean) => void;
@@ -29,9 +42,14 @@ export const useAiPanelStore = create<AiPanelState>((set, get) => ({
     return saved?.open ?? false;
   },
   rememberView: (userId, designId, open) => writeChatResume(userId, designId, { panel: { open, view: get().view === 'chat' ? 'chat' : 'home' } }),
-  view: 'home', intent: null, blockedPlacement: null,
+  view: 'home', intent: null, blockedPlacement: null, replaceOutcomes: {},
+  setReplaceOutcome: (key, outcome) => set((state) => {
+    const { [key]: _old, ...rest } = state.replaceOutcomes;
+    return { replaceOutcomes: outcome ? { ...rest, [key]: outcome } : rest };
+  }),
+  clearApplying: () => set((state) => ({ replaceOutcomes: Object.fromEntries(Object.entries(state.replaceOutcomes).filter(([, outcome]) => outcome.status !== 'applying')) })),
   setBlockedPlacement: (blockedPlacement) => set({ blockedPlacement }),
   show: (view) => set({ view }),
-  requestPlacement: (value) => set({ view: 'proposal', intent: { id: ++nextIntent, value } }),
+  requestPlacement: (value) => set({ ...(needsProposalView(value) ? { view: 'proposal' as const } : {}), intent: { id: ++nextIntent, value } }),
   clearPlacement: (id) => set((state) => state.intent?.id === id ? { intent: null } : {}),
 }));

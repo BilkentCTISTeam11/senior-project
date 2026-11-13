@@ -1,12 +1,13 @@
 import { useLocation, useNavigate } from 'react-router';
-import { AlertCircle, ArrowDown, Check, DoorOpen, LayoutGrid, PaintRoller, Repeat2 } from 'lucide-react';
+import { AlertCircle, Check, DoorOpen, LayoutGrid, PaintRoller } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useCategoryNameBySlug } from '../catalog/categories.api';
 import { useEditorStore } from '../editor/editor.store';
-import { useAiPanelStore, type ChatPlacementIntent } from '../editor/ai-panel/ai-panel.store';
+import { needsProposalView, useAiPanelStore, type ChatPlacementIntent } from '../editor/ai-panel/ai-panel.store';
 import { useAuthStore } from '../auth/auth.store';
 import { materialByKey } from '../editor/materials';
+import { ReplaceCard } from './ReplaceCard';
 import { cardChip, cardShell, ctaPrimary, safeImage } from './styles';
 import type { BudgetSplit, ChatMessage, Fit, Placement, WallFinishPaint } from './chat.api';
 
@@ -29,10 +30,12 @@ const wallFinishPaint = z.discriminatedUnion('source', [
   z.object({ source: z.literal('product'), productId: uuid, slug: z.string().max(200), name: z.string().max(160), vendor: z.string().max(160), image: z.string().nullable(), hex, key: z.string().min(1).max(80), deltaE: z.number().finite().nonnegative() }),
   z.object({ source: z.literal('library'), key: z.string().min(1).max(80), hex, deltaE: z.number().finite().nonnegative() }),
 ]);
+const replaceCurrent = z.object({ price: z.number().finite().nonnegative().optional(), currency: z.string().max(10).optional(),
+  dimsCm: z.object({ width: z.number().finite().positive(), depth: z.number().finite().positive(), height: z.number().finite().positive() }).optional() });
 const placementSchema = z.union([
   z.object({ designId: uuid, kind: z.literal('place').optional(), products: z.array(product).min(1).max(6) }),
   z.object({ designId: uuid, kind: z.literal('rearrange'), products: z.tuple([]), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
-  z.object({ designId: uuid, kind: z.literal('replace'), itemId: z.string().min(1).max(128), product, itemName: z.string().max(160).optional() }),
+  z.object({ designId: uuid, kind: z.literal('replace'), itemId: z.string().min(1).max(128), product, itemName: z.string().max(160).optional(), current: replaceCurrent.optional() }),
   z.object({ designId: uuid, kind: z.literal('opening_product'), opening: z.object({ id: z.string().min(1).max(64), type: z.enum(['DOOR', 'WINDOW']), wallNumber: z.number().int().min(1).max(40).nullable(), widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive(), sillCm: z.number().finite().nonnegative() }),
     product, fit: z.enum(['fits', 'resize']), resizeTo: z.object({ widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive() }).optional(), sillKeptCm: z.number().finite().nonnegative().optional(), sillSetCm: z.number().finite().nonnegative().optional(), replaces: z.string().max(160).optional() }),
   z.object({ designId: uuid, kind: z.literal('wall_finish'), walls: z.array(z.number().int().min(1).max(40)).min(1).max(40), allWalls: z.boolean(), requestedHex: hex.nullable(), paint: wallFinishPaint }),
@@ -116,7 +119,8 @@ export function DesignCards({
 function handOff(intent: ChatPlacementIntent, designId: string, location: ReturnType<typeof useLocation>, navigate: ReturnType<typeof useNavigate>) {
   const editor = useEditorStore.getState();
   if (location.pathname === `/editor/${designId}` && editor.designId === designId && editor.scene && !editor.readOnly) {
-    editor.openSheet('ai');
+    // Only the proposal form needs the AI sheet brought up (openSheet('ai') also selects the proposal view); a direct apply stays in the chat.
+    if (needsProposalView(intent)) editor.openSheet('ai');
     useAiPanelStore.getState().requestPlacement(intent);
   } else navigate(`/editor/${encodeURIComponent(designId)}`, { state: { chatPlacement: intent } });
 }
@@ -215,58 +219,36 @@ function PlacementCard({ placement, userId, onConfirm, navigate }: {
   const label = placement.kind === 'rearrange' ? t('assistant.design.rearrange')
     : placement.kind === 'replace' ? t('assistant.design.replace', { from: placement.itemName ?? t('assistant.design.item'), to: placement.product.name })
     : t('assistant.design.placement');
-  const products = placement.kind === 'replace' ? [placement.product] : placement.products;
-  const confirm = () => {
+  /** True when the intent was queued in the open editor (applied there); false when it navigates to the editor instead. */
+  const confirm = (): boolean => {
         const intent: ChatPlacementIntent = { designId: placement.designId, userId, ...(placement.kind === 'replace'
           ? { kind: 'replace', itemId: placement.itemId, productId: placement.product.id }
           : placement.kind === 'rearrange' ? { kind: 'rearrange', ...(placement.note ? { note: placement.note } : {}), ...(placement.moveItemIds?.length ? { moveItemIds: placement.moveItemIds, ...(placement.moveReferenceItemId ? { moveReferenceItemId: placement.moveReferenceItemId } : {}) } : {}) }
           : { kind: 'place', productIds: placement.products.map((item) => item.id) }) };
         const editor = useEditorStore.getState();
-        if (location.pathname === `/editor/${placement.designId}` && editor.designId === placement.designId && editor.scene && !editor.readOnly) {
-          editor.openSheet('ai');
+        const inEditor = location.pathname === `/editor/${placement.designId}` && editor.designId === placement.designId && Boolean(editor.scene) && !editor.readOnly;
+        if (inEditor) {
+          if (needsProposalView(intent)) editor.openSheet('ai');
           useAiPanelStore.getState().requestPlacement(intent);
         } else navigate(`/editor/${encodeURIComponent(placement.designId)}`, { state: { chatPlacement: intent } });
         onConfirm?.();
+        return inEditor;
       };
-  // Replace: a compact "now -> new" comparison and a short action; long catalogue names stay in their rows (clamped), never in the button.
-  if (placement.kind === 'replace') return (
-    <section className={cardShell} aria-label={label}>
-      <div className="flex items-center gap-3">
-        <span className={`${cardChip} bg-emerald-100 text-emerald-600`}><Repeat2 aria-hidden className="size-4" /></span>
-        <p className="font-semibold text-ink-950">{t('assistant.design.replaceTitle')}</p>
-      </div>
-      <div className="mt-3 overflow-hidden rounded-xl border border-ink-200 bg-white">
-        <div className="flex items-start gap-3 px-3 py-2.5">
-          <span className="mt-0.5 w-12 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-ink-600">{t('assistant.design.replaceCurrent')}</span>
-          <span className="line-clamp-2 min-w-0 text-sm text-ink-700" title={placement.itemName}>{placement.itemName ?? t('assistant.design.item')}</span>
-        </div>
-        <div className="relative border-t border-ink-100">
-          <span aria-hidden className="absolute -top-3 left-1/2 flex size-6 -translate-x-1/2 items-center justify-center rounded-full border border-ink-200 bg-white text-ink-600"><ArrowDown className="size-3.5" /></span>
-        </div>
-        <div className="flex items-start gap-3 bg-emerald-100/40 px-3 py-2.5">
-          <span className="mt-0.5 w-12 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-emerald-600">{t('assistant.design.replaceNew')}</span>
-          {safeImage(placement.product.image) && <img alt="" src={placement.product.image} loading="lazy" className="size-10 shrink-0 rounded-lg bg-ink-100 object-cover" />}
-          <span className="line-clamp-2 min-w-0 text-sm font-medium text-ink-950" title={placement.product.name}>{placement.product.name}</span>
-        </div>
-      </div>
-      <p className="my-3 text-xs text-ink-700">{t('assistant.design.replaceHint')}</p>
-      <button type="button" aria-label={label} className={`${ctaPrimary} w-full sm:w-auto`} onClick={confirm}>{t('assistant.design.replaceCta')}</button>
-    </section>
-  );
+  if (placement.kind === 'replace') return <ReplaceCard placement={placement} label={label} confirm={confirm} />;
   return (
     <section className={cardShell} aria-label={label}>
       <div className="flex items-start gap-3">
         <span className={`${cardChip} bg-emerald-100 text-emerald-600`}><LayoutGrid aria-hidden className="size-4" /></span>
-        <p className="pt-1.5 font-semibold text-ink-950">{placement.kind === 'replace' ? label : t('assistant.design.pending')}</p>
+        <p className="pt-1.5 font-semibold text-ink-950">{t('assistant.design.pending')}</p>
       </div>
       <ul className="mt-2 space-y-1 text-ink-900">
-        {products.map((item) => <li key={item.id} className="flex items-center gap-2">
+        {placement.products.map((item) => <li key={item.id} className="flex items-center gap-2">
           {safeImage(item.image) && <img alt="" src={item.image} loading="lazy" className="size-8 shrink-0 rounded-md bg-ink-100 object-cover" />}
           <span className="min-w-0">{item.name}</span>
         </li>)}
       </ul>
       {placement.kind === 'rearrange' && placement.note && <p className="mt-2 text-sm text-ink-900">{placement.note}</p>}
-      <p className="my-3 text-xs text-ink-700">{t(placement.kind === 'replace' ? 'assistant.design.replaceHint' : 'assistant.design.reviewHint')}</p>
+      <p className="my-3 text-xs text-ink-700">{t('assistant.design.reviewHint')}</p>
       <button className={`${ctaPrimary} w-full sm:w-auto`} onClick={confirm}>{label}</button>
     </section>
   );

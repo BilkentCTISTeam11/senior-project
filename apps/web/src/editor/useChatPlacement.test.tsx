@@ -11,7 +11,7 @@ import { buildProposeBody } from './ai/ai.api';
 import { useChatPlacement } from './useChatPlacement';
 import { useAuthStore } from '../auth/auth.store';
 import { useEditorStore } from './editor.store';
-import { useAiPanelStore } from './ai-panel/ai-panel.store';
+import { replaceKey, useAiPanelStore } from './ai-panel/ai-panel.store';
 import { useAiStore } from './ai/ai.store';
 
 vi.mock('./editor.api', async (original) => ({ ...(await original<typeof EditorApi>()), fetchProductsBatch: vi.fn() }));
@@ -44,8 +44,10 @@ beforeEach(() => {
       ReturnType<typeof useEditorStore.getState>['scene']
     >,
     aiPhase: 'idle',
+    sheet: null,
+    hoveredItemId: null,
   });
-  useAiPanelStore.setState({ view: 'home', intent: null, blockedPlacement: null });
+  useAiPanelStore.setState({ view: 'home', intent: null, blockedPlacement: null, replaceOutcomes: {} });
   submit = vi.fn<() => boolean>().mockReturnValue(true);
   form = useAiStore.getState().form;
   vi.spyOn(useAiStore.getState(), 'submit').mockImplementation(submit);
@@ -327,4 +329,56 @@ it('opening product: says so when the server refuses, and waits behind an unreso
   await act(async () => { root.unmount(); }); root = createRoot(host);
   await mount(openingIntent());
   expect(applyOpening).not.toHaveBeenCalled(); expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ kind: 'opening_product', designId, openingId: 'win-1' });
+});
+
+const outcome = () => useAiPanelStore.getState().replaceOutcomes[replaceKey(designId, itemId, productId)];
+it('applies a replace in place: the panel stays in the chat, the result records the one undo step, the item is outlined for 1.5 s', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  try {
+    withItem(); vi.mocked(fetchProductsBatch).mockResolvedValue([fresh]);
+    useAiPanelStore.setState({ view: 'chat', replaceOutcomes: {} });
+    const before = useEditorStore.getState().scene;
+    vi.spyOn(useEditorStore.getState(), 'replaceItem').mockImplementation((id) => {
+      useEditorStore.setState({ scene: { ...before!, items: before!.items.map((entry) => (entry.id === id ? { ...entry, productId: 'new' } : entry)) } });
+      return { ok: true, value: undefined };
+    });
+    await mount(intent('replace', { itemId, productId }));
+    expect(useAiPanelStore.getState().view).toBe('chat');
+    expect(useEditorStore.getState().sheet).not.toBe('ai');
+    expect(outcome()).toEqual({ status: 'applied', itemId, before, after: useEditorStore.getState().scene });
+    expect(outcome()).toMatchObject({ after: expect.not.objectContaining({ items: before!.items }) });
+    expect(useEditorStore.getState().hoveredItemId).toBe(itemId);
+    await act(async () => { vi.advanceTimersByTime(1499); }); expect(useEditorStore.getState().hoveredItemId).toBe(itemId);
+    await act(async () => { vi.advanceTimersByTime(2); }); expect(useEditorStore.getState().hoveredItemId).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+it('does not clear an outline another item has taken since', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  try {
+    withItem(); vi.mocked(fetchProductsBatch).mockResolvedValue([fresh]);
+    vi.spyOn(useEditorStore.getState(), 'replaceItem').mockReturnValue({ ok: true, value: undefined });
+    await mount(intent('replace', { itemId, productId }));
+    act(() => useEditorStore.getState().setHoveredItem('other'));
+    await act(async () => { vi.advanceTimersByTime(2000); }); expect(useEditorStore.getState().hoveredItemId).toBe('other');
+  } finally { vi.useRealTimers(); }
+});
+it.each([
+  ['the item is gone', () => undefined, 'assistant.design.itemMissing'],
+  ['the product has no 3D model', () => { withItem(); vi.mocked(fetchProductsBatch).mockResolvedValue([{ ...fresh, currentValidatedAsset: null } as never]); }, 'editor.no3dModel'],
+  ['the editor refuses it', () => { withItem(); vi.mocked(fetchProductsBatch).mockResolvedValue([fresh]); vi.spyOn(useEditorStore.getState(), 'replaceItem').mockReturnValue({ ok: false, reason: 'editor.replaceAnchorRefused' }); }, 'editor.replaceAnchorRefused'],
+  ['the product request fails', () => { withItem(); vi.mocked(fetchProductsBatch).mockRejectedValue(new Error('network')); }, 'common.error'],
+])('records the reason on the card when %s, and leaves the view alone', async (_name, arrange, reason) => {
+  arrange(); useAiPanelStore.setState({ view: 'chat', replaceOutcomes: {} });
+  await mount(intent('replace', { itemId, productId }));
+  expect(outcome()).toEqual({ status: 'failed', reason }); expect(useEditorStore.getState().placementNotice).toBe(reason);
+  expect(useAiPanelStore.getState().view).toBe('chat'); expect(useEditorStore.getState().hoveredItemId).toBeNull();
+});
+it('a blocked replace leaves the card pending and the user in the chat while the proposal strip asks them to decide', async () => {
+  withItem(); useAiStore.setState({ phase: 'pending' }); useAiPanelStore.setState({ view: 'chat', replaceOutcomes: {} });
+  useEditorStore.getState().openSheet('ai'); useAiPanelStore.setState({ view: 'chat' });
+  const replace = vi.spyOn(useEditorStore.getState(), 'replaceItem');
+  await mount(intent('replace', { itemId, productId }));
+  expect(replace).not.toHaveBeenCalled(); expect(outcome()).toBeUndefined();
+  expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ kind: 'replace', itemId });
+  expect(useAiPanelStore.getState().view).toBe('chat');
 });

@@ -1947,7 +1947,7 @@ const issueKey = (issue: { code: string; itemIds: string[] }) =>
   `${issue.code}|${[...issue.itemIds].sort().join(',')}`;
 
 /** Issues of `severity` that involve `itemId` and were not there before. */
-function newIssuesFor(
+export function newIssuesFor(
   before: ValidationResult,
   after: ValidationResult | null,
   itemId: string,
@@ -1956,7 +1956,7 @@ function newIssuesFor(
   return newIssuesWhere(before, after, itemId, (issue) => issue.severity === severity);
 }
 
-function newIssuesWhere(
+export function newIssuesWhere(
   before: ValidationResult,
   after: ValidationResult | null,
   itemId: string,

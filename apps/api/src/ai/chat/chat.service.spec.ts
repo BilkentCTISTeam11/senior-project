@@ -118,6 +118,14 @@ describe('chat agent loop', () => {
     expect(designCardsFromHistory([{ type: 'tool_result', content: untrustedData({ kind: 'placement', pending: true, placement, exact: false }) }])).toEqual({ placement });
     expect(designCardsFromHistory([{ type: 'tool_result', content: untrustedData({ kind: 'placement', pending: true, placement: { ...placement, walls: [] } }) }])).toEqual({});
   });
+  it('replays a replace card with the current item price and size, and drops a malformed current block', async () => {
+    const { designCardsFromHistory } = await import('./chat.service');
+    const placement = { kind: 'replace', designId: card.id, itemId: 'item-a', product: card, itemName: 'Old sofa', current: { price: 1200, currency: 'TRY', dimsCm: { width: 200, depth: 90, height: 80 } } };
+    expect(designCardsFromHistory([{ type: 'tool_result', content: untrustedData({ kind: 'placement', pending: true, placement }) }])).toEqual({ placement });
+    const { current: _current, ...legacy } = placement;
+    expect(designCardsFromHistory([{ type: 'tool_result', content: untrustedData({ kind: 'placement', pending: true, placement: legacy }) }])).toEqual({ placement: legacy });
+    expect(designCardsFromHistory([{ type: 'tool_result', content: untrustedData({ kind: 'placement', pending: true, placement: { ...placement, current: { price: -1 } } }) }])).toEqual({});
+  });
   it('continues a very long conversation: newest turns only reach the model, a note lists what was left out, no stop', async () => {
     const rows = Array.from({ length: 150 }, (_, i) => [{ role: 'user', content: [text(`soru ${i}`)] }, { role: 'assistant', content: [text(`cevap ${i}`)] }]).flat();
     const h = setup(rows); let sent: AiChatRequest | undefined;

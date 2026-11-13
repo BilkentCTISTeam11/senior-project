@@ -1,5 +1,5 @@
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
-import { floorArea, openingProductRefs, roomOpenings } from '@keyif/scene-engine';
+import { floorArea, openingProductRefs, roomOpenings, summarizeCost } from '@keyif/scene-engine';
 import { effectiveAnchor, RoomDocumentSchema, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { z } from 'zod';
@@ -11,7 +11,7 @@ import { DesignsService } from '../../rooms/designs.service';
 import { fitsRoomAndMax, isValidSize, roomBounds } from '../candidate-fit';
 import { providerSchema } from '../provider-schema';
 import { budgetKeyOf, CATEGORY_SLUGS, DEFAULT_BUDGET_SHARE, layerOf, ROOM_TYPES } from '../propose/vocabulary';
-import type { BudgetSplit, Fit, Placement, ProductCard, WallFinishPaint } from './chat.events';
+import type { BudgetSplit, Fit, Placement, ProductCard, ReplaceCurrent, WallFinishPaint } from './chat.events';
 import { curtainedWindowIds } from '../propose/code-placed';
 import { seatingGroupsEnabled } from '../propose/seating-group';
 import { doorCentres, nearestDoorM, REFERENCE_SELECTORS, resolveReference, resolveTargets, TARGET_SELECTORS, type ResolveContext, type ResolveFailure } from '../propose/target-resolver';
@@ -341,7 +341,13 @@ export class ChatDesignTools {
           return { content: untrustedData({ error: 'PRODUCT_NOT_PLACEABLE' }), is_error: true };
         const catalogue = await this.designs.catalogFor(design.scene);
         const itemName = catalogue.priced.get(item.productId)?.name;
-        const placement: Placement = { designId, kind: 'replace', itemId, product: productCard(product), ...(itemName ? { itemName: text(itemName) } : {}) };
+        // What the item is today: its priced line (list price plus its variant, by the shared cost rule) and size, so the card can show the price and size change.
+        const line = summarizeCost({ ...design.scene, items: [item] }, catalogue.priced, undefined, undefined, catalogue.dims, { runLines: false }).lines.find((candidate) => candidate.itemId === itemId);
+        const currentDims = catalogue.dims.get(item.productId);
+        const currentCurrency = catalogue.priced.get(item.productId)?.currency;
+        const current: ReplaceCurrent = { ...(line ? { price: line.unitPrice, ...(currentCurrency ? { currency: currentCurrency } : {}) } : {}),
+          ...(currentDims && [currentDims.width, currentDims.depth, currentDims.height].every((n) => Number.isFinite(n) && n > 0) ? { dimsCm: { width: round(currentDims.width * 100), depth: round(currentDims.depth * 100), height: round(currentDims.height * 100) } } : {}) };
+        const placement: Placement = { designId, kind: 'replace', itemId, product: productCard(product), ...(itemName ? { itemName: text(itemName) } : {}), ...(Object.keys(current).length ? { current } : {}) };
         return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
       }
       if (name === 'propose_opening_product') {

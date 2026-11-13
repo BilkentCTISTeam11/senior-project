@@ -30,11 +30,13 @@ export type WallFinishPaint =
 export type Placement =
   | { designId: string; kind?: 'place'; products: ProductCard[] }
   | { designId: string; kind: 'rearrange'; products: []; note?: string; seatingIntent?: 'auto' | 'tv' | 'conversation'; moveItemIds?: string[]; moveReferenceItemId?: string }
-  | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string }
+  | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string; current?: ReplaceCurrent }
   /** Paint walls: `walls` are 1-based wall numbers as the editor shows them ("Duvar n"); `allWalls` repaints every wall and clears per-wall overrides. */
   | { designId: string; kind: 'wall_finish'; walls: number[]; allWalls: boolean; requestedHex: string | null; paint: WallFinishPaint }
   /** AI-37: fit a door/window product into one opening (applied through the editor's own opening-product path). `wallNumber` is the editor's 1-based wall, null for an interior wall. */
   | { designId: string; kind: 'opening_product'; opening: OpeningRef; product: ProductCard; fit: 'fits' | 'resize'; resizeTo?: { widthCm: number; heightCm: number }; sillKeptCm?: number; sillSetCm?: number; replaces?: string };
+/** What the replaced item is today (price with its variant, size in cm), so the card can show the difference. Every field is optional: history replay and older cards lack them. */
+export interface ReplaceCurrent { price?: number; currency?: string; dimsCm?: { width: number; depth: number; height: number } }
 export interface OpeningRef { id: string; type: 'DOOR' | 'WINDOW'; wallNumber: number | null; widthCm: number; heightCm: number; sillCm: number }
 export interface Fit { designId: string; productId: string; fits: boolean; reasons: string[] }
 export interface BudgetSplit { budgetTry: number; rows: { category: string; shareTry: number }[] }

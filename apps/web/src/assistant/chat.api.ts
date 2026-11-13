@@ -51,10 +51,12 @@ export interface ModularSuggestion {
 export type WallFinishPaint =
   | { source: 'product'; productId: string; slug: string; name: string; vendor: string; image: string | null; hex: string; key: string; deltaE: number }
   | { source: 'library'; key: string; hex: string; deltaE: number };
+/** What the replaced item is today (optional; older cards and history lack it): its price with variant and its size in cm. */
+export interface ReplaceCurrent { price?: number; currency?: string; dimsCm?: { width: number; depth: number; height: number } }
 export type Placement =
   | { designId: string; kind?: 'place'; products: ProductCard[] }
   | { designId: string; kind: 'rearrange'; products: []; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string }
-  | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string }
+  | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string; current?: ReplaceCurrent }
   /** `walls` are 1-based wall numbers as the editor shows them ("Duvar n"); `allWalls` repaints every wall. */
   | { designId: string; kind: 'wall_finish'; walls: number[]; allWalls: boolean; requestedHex: string | null; paint: WallFinishPaint }
   /** A door/window product for one opening (`wallNumber` is the editor's 1-based wall, null for an interior wall); the editor re-checks the fit when it applies. */
