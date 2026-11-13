@@ -651,7 +651,7 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
     let total = 0;
     for (let i = 0; i + 1 < path.points.length; i++) total += Math.hypot(path.points[i + 1]![0] - path.points[i]![0], path.points[i + 1]![2] - path.points[i]![2]);
     const n = Math.max(2, Math.ceil(total / 1.0) + 1);
-    const margin = process.env.NOM ? 0 : total > 2 * BRACKET_END_MARGIN + 0.05 ? BRACKET_END_MARGIN : 0;
+    const margin = total > 2 * BRACKET_END_MARGIN + 0.05 ? BRACKET_END_MARGIN : 0;
     const pointAt = (distance: number): V3 => {
       let want = distance;
       for (let i = 0; i + 1 < path.points.length; i++) {
