@@ -1,8 +1,7 @@
 # OC-04 — The API's Claude client for capture: a second model, a capture budget, images
 
-Status: revision 3 (2026-11-13). **04a** (money) is built, independently reviewed and fixed, with owner decision D2
-(one shared budget) applied. **04b** (transport: images, plain-JSON answers, effort, streaming) is built; its
-independent code review and its paid live check (two calls, at most 0.05 USD) are still to come.
+Status: revision 3 (2026-11-13). **Built, both parts independently reviewed and fixed, live check passed.** 04a
+(money) carries owner decision D2 (one shared budget). 04b (transport) was run once against the real API.
 Umbrella: [OC-00-plan.md](OC-00-plan.md). Decided inputs: owner gate G1 (Opus 5.5 builds),
 [OC-01-results.md](OC-01-results.md).
 
@@ -222,8 +221,20 @@ breaks it.) Any other feature without a schema is `AI_REQUEST_INVALID`.
   as an early error; the one-expression call covers both. A test uses the SDK the wrong way on purpose and shows
   the trap is caught by the test's own detector.
 - The real SDK is exercised against a local SSE server (full answer, dropped socket, error event, hang).
-- Not verified without the live check: that the server accepts a token count with images and with an effort-only
-  `output_config`, and that counted image tokens match billed ones.
+- **Independent review (2026-11-13):** no blocker, no major fault. 3 881 old-against-new scenarios for the seven
+  existing features differ in one place only (a null request, since fixed); 41 ways a streamed call can end were
+  run with the real SDK on loopback and book what the rule says. Six minor points were fixed (a never-sent message
+  is not booked; `jsonOf` refuses an array wrapper and its comment no longer overclaims; a timer leak on a
+  synchronous throw; the live check refuses to run without an existing, writable ledger).
+- **Live check (2026-11-13, run `oc04b-transport`):** two calls through the real `AiClient`, each with one small
+  PNG. Pre-check on Haiku 5.5 with a schema: 303 prompt tokens counted, 303 billed, 18 output tokens. Schema-less
+  build on Opus 5.5 at effort `high`: 93 counted, 93 billed, 38 output tokens. Both ended normally (the stream
+  closes after the message, so the answer is not held until the deadline). Cost 0.0012 USD; ledger 5.91 USD of 30.
+  So the server accepts a token count with images and with an effort-only `output_config`, and counted image
+  tokens equal billed ones. Not shown by it: a full-size build (24 000 tokens, a dozen photos) through the client;
+  the pre-check's real output size (its 2 048 cap is still a guess).
+- Known and accepted: a server error (404, 413, 5xx) before the stream is booked at the worst case, as the rule
+  says; on Opus that is up to 0.88 USD each, so a few overloaded answers can use up a vendor's 5 USD ceiling.
 
 ### Tests (04b)
 
