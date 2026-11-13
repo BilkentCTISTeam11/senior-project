@@ -10,6 +10,8 @@ import { type CameraMode, useEditorStore } from '../editor.store';
 import { groupMemberIds } from '../modularEditing';
 import { useVisibleIssueIds } from '../IssueNotices';
 import { CameraRig } from './CameraRig';
+import { InspectController } from './InspectController';
+import { InspectDimensionsLabel } from '../InspectDimensionsLabel';
 import { clickClearsSelection } from './deselect';
 import { installClickGesture, takeClick } from './clickGesture';
 import { ShellSelectionToolbar } from '../ShellSelectionToolbar';
@@ -167,6 +169,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       ) : (
         <CameraRig room={room} mode={mode} />
       )}
+      <InspectController />
       <RoomShell room={shellRoom} scene={scene} stairView={stairView} />
       {/* P3-6i: the home's stairs (read-only, no pointer, no fade); already stale-frame checked. */}
       <HomeStairsLayer view={stairView} />
@@ -325,6 +328,7 @@ export function Viewport() {
         {rendererOverlay && <RendererInfoProbe />}
       </Canvas>
       <SelectedItemToolbar />
+      <InspectDimensionsLabel />
       <ShellSelectionToolbar />
     </div>
   );

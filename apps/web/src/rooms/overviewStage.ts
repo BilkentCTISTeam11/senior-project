@@ -99,6 +99,11 @@ export interface StairStageState {
    * (the incoming one as non-pickable context through its floor opening, the outgoing one), the others fade out.
    */
   alpha: number;
+  /**
+   * Level stage on the stair's upper level: the flight stands on the lower storey, which is only a low cross-section there, so
+   * the flight itself is not drawn (it would hang in the air under the slab); the stairwell guard on the upper floor stays.
+   */
+  mainHidden?: true;
   /** The level of the stair that is not shown while the other one is, whose connected hall is drawn as a ghost. */
   ghostLevelId: string | null;
   /** The hall room on `ghostLevelId` (when the stair names it). */
@@ -361,14 +366,17 @@ export function mergeStageParams(current: URLSearchParams, state: OverviewState)
 
 // -- Targets --------------------------------------------------------------------------------------------------------------
 
-function stairStates(home: OverviewHome, levels: Record<string, LevelStageState>, chosen: string | null): StairStageState[] {
+function stairStates(home: OverviewHome, levels: Record<string, LevelStageState>, chosen: string | null, levelStage = false): StairStageState[] {
   const shown = (id: string) => !!levels[id] && levels[id]!.visible && levels[id]!.alpha > 0;
   return (home.stairs ?? []).map((s) => {
     const lo = shown(s.lowerLevelId), up = shown(s.upperLevelId);
     const touchesChosen = chosen === null || s.lowerLevelId === chosen || s.upperLevelId === chosen;
     const drawn = (lo || up) && touchesChosen;
     const alpha = drawn ? 1 : 0;
-    if (!drawn || (lo && up)) return { connectionId: s.connectionId, drawn, alpha, ghostLevelId: null, ghostSpaceId: null };
+    if (!drawn || (lo && up)) {
+      const hidden = levelStage && drawn && chosen === s.upperLevelId;
+      return { connectionId: s.connectionId, drawn, alpha, ...(hidden ? { mainHidden: true as const } : {}), ghostLevelId: null, ghostSpaceId: null };
+    }
     return lo
       ? { connectionId: s.connectionId, drawn, alpha, ghostLevelId: s.upperLevelId, ghostSpaceId: s.upperSpaceId ?? null }
       : { connectionId: s.connectionId, drawn, alpha, ghostLevelId: s.lowerLevelId, ghostSpaceId: s.lowerSpaceId ?? null };
@@ -426,7 +434,7 @@ export function stageTarget(stage: OverviewStage, home: OverviewHome, levelId: s
     return {
       state, frame: pose, levels, levelOrder, roomDim, capsOn: false, wallMode: 'all', wallCut,
       orbit: { minPolar: 25 * DEG, maxPolar: 70 * DEG, baseAzimuth: azimuthOf(pose), minDistance: d * 0.35, maxDistance: d * 1.8 },
-      pickable: ['rooms'], stairs: stairStates(home, levels, chosen),
+      pickable: ['rooms'], stairs: stairStates(home, levels, chosen, true),
     };
   }
 
@@ -483,7 +491,7 @@ export function lerpStageTarget(a: StageTarget, b: StageTarget, t: number): Stag
     const x = a.stairs.find((s) => s.connectionId === id), y = b.stairs.find((s) => s.connectionId === id);
     if (!x || !y) { stairs.push({ ...(y ?? x!) }); continue; }
     const ghost = t < 0.5 ? x : y;
-    stairs.push({ connectionId: id, drawn: x.drawn || y.drawn, alpha: mix(x.alpha, y.alpha, t), ghostLevelId: ghost.ghostLevelId, ghostSpaceId: ghost.ghostSpaceId });
+    stairs.push({ connectionId: id, drawn: x.drawn || y.drawn, alpha: mix(x.alpha, y.alpha, t), ...(ghost.mainHidden ? { mainHidden: true as const } : {}), ghostLevelId: ghost.ghostLevelId, ghostSpaceId: ghost.ghostSpaceId });
   }
   return {
     state: b.state,

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlacedItem } from '@keyif/scene-schema';
-import { installInspectReconciler, useEditorStore, type PendingCameraPose } from './editor.store';
+import { AI_LOCK_EXEMPT, installInspectReconciler, useEditorStore, type PendingCameraPose } from './editor.store';
 import { state } from './recessTestKit';
 import { chair, loadGroup, storedGroup } from './modularStore.fixtures';
 
@@ -283,6 +283,10 @@ describe('the reconciler clears inspect on every trigger of 3.4', () => {
     state().setPendingCameraPose(null);
     expect(state().pendingCameraPose).toBeNull();
     state().setAiPhase('idle');
+  });
+
+  it('the rig bookkeeping actions are exempt from the AI editing lock', () => {
+    expect([...AI_LOCK_EXEMPT]).toEqual(expect.arrayContaining(['setInspectReturnPose', 'markInspectSwitched']));
   });
 
   it('a viewer path: the reconciler still clears a read-only editor\'s inspect, but exitInspect does not run', () => {

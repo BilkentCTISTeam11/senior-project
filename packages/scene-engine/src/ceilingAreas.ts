@@ -17,7 +17,7 @@ import {
 import { areaOutline, raisedAreaCorners } from './raisedAreas';
 import { clipConvex } from './structureOpenings';
 import { deriveSplitRegion } from './ceilingSplit';
-import { ceilingFaces, minFaceHeightAt } from './ceilingSurface';
+import { ceilingSurfaceFaces, minFaceHeightAt, type CeilingMembersField } from './ceilingSurface';
 import { outlineInsideRoomTolerant, wallCoveredIntervals } from './wallCoincidence';
 
 export type CeilingAreaIssueCode =
@@ -517,15 +517,17 @@ export function validateCeilingAreas(
  *
  * A room with no transition on any area or the frame keeps the legacy point test, boundary behaviour
  * included (inclusive rectangle test, `pointInPolygon` for outlines). With a transition the result is
- * the minimum over the faces containing the point (`ceilingFaces`), each evaluated on its own plane.
+ * the minimum over the faces containing the point (`ceilingSurfaceFaces`: faces plus ceiling members), each evaluated on its own plane.
  */
 export function ceilingElevationAt(
-  room: Pick<RoomDocument, 'ceilingHeight' | 'ceilingAreas' | 'floorPolygon' | 'ceilingFrame'>,
+  room: Pick<RoomDocument, 'ceilingHeight' | 'ceilingAreas' | 'floorPolygon' | 'ceilingFrame'> & CeilingMembersField,
   x: number,
   z: number,
 ): number {
-  if (room.ceilingAreas.some((a) => a.transition) || room.ceilingFrame?.transition) {
-    return minFaceHeightAt(ceilingFaces(room), x, z) ?? room.ceilingHeight;
+  // CV2-23 C0b: a room with a transition or with ceiling members reads the height surface; a room with neither keeps
+  // the legacy loop below untouched (same results, same cost).
+  if (room.ceilingAreas.some((a) => a.transition) || room.ceilingFrame?.transition || room.ceilingMembers?.length) {
+    return minFaceHeightAt(ceilingSurfaceFaces(room), x, z) ?? room.ceilingHeight;
   }
   let result = room.ceilingHeight;
   for (const area of room.ceilingAreas) {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useImperativeHandle, useLayoutEffect, useMemo, type Ref } from 'react';
+import { act, useImperativeHandle, useLayoutEffect, useMemo, useRef, type Ref } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { PerspectiveCamera } from 'three';
 import { OrbitControls as RealOrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -29,9 +29,15 @@ vi.mock('@react-three/drei', () => ({
   OrbitControls: (props: Record<string, unknown> & { ref?: Ref<unknown> }) => {
     const controls = useMemo(() => new RealOrbitControls(mocks.camera as PerspectiveCamera, document.createElement('div')), []);
     useImperativeHandle(props.ref, () => controls, [controls]);
+    // Like r3f's prop diffing: a prop is written to the instance only when ITS value changed since the last render, so a value
+    // the rig set imperatively is not silently re-applied (a faithful mock is what lets the limits-restore test see a leak).
+    const applied = useRef<Record<string, unknown>>({});
     useLayoutEffect(() => {
-      for (const key of ['enabled', 'enablePan', 'minDistance', 'maxDistance', 'minPolarAngle', 'maxPolarAngle', 'minAzimuthAngle', 'maxAzimuthAngle'])
+      for (const key of ['enabled', 'enablePan', 'minDistance', 'maxDistance', 'minPolarAngle', 'maxPolarAngle', 'minAzimuthAngle', 'maxAzimuthAngle']) {
+        if (key in applied.current && Object.is(applied.current[key], props[key])) continue;
+        applied.current[key] = props[key];
         (controls as unknown as Record<string, unknown>)[key] = props[key];
+      }
     });
     useLayoutEffect(() => {
       const onChange = props.onChange as () => void;
@@ -180,6 +186,23 @@ describe('inspect: exit restores the pose and the mode', () => {
     expect(camera().fov).toBeCloseTo(fov, 3);
     expect(camera().view?.enabled ?? false).toBe(false);
     expect(store().pendingCameraPose).toBeNull();
+  });
+
+  it.each(['ORBIT', 'DOLLHOUSE', 'TOP_3D', 'ELEVATION'] as const)('%s: the OrbitControls limits after exit equal the pre-inspect snapshot', (mode) => {
+    useEditorStore.setState({ cameraMode: mode });
+    mount();
+    const limits = () => {
+      const c = controls();
+      return {
+        minDistance: c.minDistance, maxDistance: c.maxDistance, minPolarAngle: c.minPolarAngle, maxPolarAngle: c.maxPolarAngle,
+        minAzimuthAngle: c.minAzimuthAngle, maxAzimuthAngle: c.maxAzimuthAngle, enablePan: c.enablePan,
+      };
+    };
+    const before = limits();
+    enter();
+    expect(limits()).not.toEqual(before); // the inspect limits really were in force
+    act(() => store().exitInspect());
+    expect(limits()).toEqual(before);
   });
 
   it.each(['ORBIT', 'DOLLHOUSE', 'TOP_3D', 'ELEVATION'] as const)('%s: with a flight both ways it lands on the saved pose', (mode) => {

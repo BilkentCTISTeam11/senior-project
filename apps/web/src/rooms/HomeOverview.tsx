@@ -577,14 +577,14 @@ function Scene(props: SceneProps) {
       const upper = objects.current.get(`stair-upper:${stair.id}`);
       const rails = objects.current.get(`stair-rails:${stair.id}`);
       if (rails) {
-        rails.visible = drawn && levelShown(stair.lowerLevelId) && stairAlpha * shell.rails > 0.001;
+        rails.visible = drawn && !st?.mainHidden && levelShown(stair.lowerLevelId) && stairAlpha * shell.rails > 0.001;
         if (rails.position) rails.position.y = lo0(tg, stair.lowerLevelId);
       }
       // Each part rides its own level: shown only while that level is, and lifted with its slide. The upper part (the stairwell
       // guard) stands on the upper floor, so it also goes as soon as that level has faded half away (no rail hanging in the air).
       const lo = tg.levels[stair.lowerLevelId], up = tg.levels[stair.upperLevelId];
       if (main) {
-        main.visible = drawn && levelShown(stair.lowerLevelId);
+        main.visible = drawn && !st?.mainHidden && levelShown(stair.lowerLevelId);
         if (main.position) main.position.y = lo?.offsetY ?? 0;
       }
       if (upper) {
