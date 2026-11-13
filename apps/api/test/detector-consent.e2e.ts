@@ -16,6 +16,8 @@ import { ALL_PHOTO_CONSENTS, consentBody, type DetectorConsent, grantConsents } 
 
 vi.hoisted(() => {
   process.env.RATE_LIMIT_ENABLED = 'false';
+  // The suite exercises the enforced gates; the environment default (unset = false outside production) must not decide that.
+  process.env.DETECTOR_CONSENT_ENFORCED = 'true';
 });
 
 /**
