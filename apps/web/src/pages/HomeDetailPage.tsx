@@ -31,6 +31,8 @@ import { useOpenRoom } from '../rooms/useOpenRoom';
 type Dialog = { kind: 'home' | 'level' | 'room'; name: string; roomId?: string } | null;
 const TABS = 'home-levels';
 const VIEWS = 'home-view';
+/** E31: the 3D view's extra level tab ("Tümü"): every level at once. A level tab shows that level alone. */
+const ALL_LEVELS = 'all-levels';
 // three.js and R3F load only when the 3D view is first opened (they stay out of the rooms chunk).
 const HomeDollhouse = lazy(() => import('../rooms/HomeDollhouse'));
 const HomeOverview = lazy(() => import('../rooms/HomeOverview'));
@@ -55,8 +57,8 @@ export function HomeDetailPage() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [seenStage, setSeenStage] = useState('');
   const designs = useDesigns();
-  /** P3-6h h2.1: "Sadece bu kat" — the 3D view draws the chosen level alone instead of it and the ones below. */
-  const [onlyLevel, setOnlyLevel] = useState(false);
+  /** E31: "Tümü" — the 3D view draws every level; otherwise the chosen level alone (the owner: two floors only when asked for). */
+  const [allLevels, setAllLevels] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
@@ -116,6 +118,9 @@ export function HomeDetailPage() {
   const hasOverview = !!overviewHome && overviewHome.rooms.length > 0;
   const view: View = pickedView === 'overview' && !hasOverview ? 'plan' : pickedView ?? (hasOverview ? 'overview' : 'plan');
   const stage = useMemo(() => (overviewHome ? parseStageParams(searchParams, overviewHome) : null), [overviewHome, searchParams]);
+  const showAll = view === '3d' && allLevels && levels.length >= 2;
+  // "Tümü": the room list names the rooms of every level, lowest first.
+  const allRooms = useMemo(() => (home && showAll ? levels.flatMap((l) => homePlan(home, l.id).rooms) : null), [home, showAll, levels]);
   // A stage change is a history entry (browser back goes one stage up); room to room replaces the entry. Other params and the router
   // state (the `place` intent can arrive in it) are kept.
   // The room menu belongs to one stage: it closes when the stage or the room changes, whatever caused it (browser back or forward too).
@@ -188,7 +193,9 @@ export function HomeDetailPage() {
     }
   };
 
-  const tabItems = levels.map((l) => ({ id: l.id, label: l.name }));
+  const listRooms = allRooms ?? plan.rooms;
+  const tabItems = [...levels.map((l) => ({ id: l.id, label: l.name })), ...(view === '3d' ? [{ id: ALL_LEVELS, label: t('homes.dollhouse.allLevels') }] : [])];
+  const tabValue = showAll ? ALL_LEVELS : levelId;
   const viewTabs = (
     <Tabs
       tabs={[
@@ -240,7 +247,7 @@ export function HomeDetailPage() {
         ) : (
           <DollhouseBoundary>
             <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
-              <HomeDollhouse home={home} levelId={levelId} levelMode={onlyLevel ? 'only' : 'upTo'} selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} />
+              <HomeDollhouse home={home} levelId={showAll ? levels[levels.length - 1]!.id : levelId} levelMode={showAll ? 'upTo' : 'only'} outerWalls="tall" selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} />
             </Suspense>
           </DollhouseBoundary>
         )}
@@ -248,11 +255,11 @@ export function HomeDetailPage() {
       {stairGone && <Alert tone="danger" className="mt-3">{t('homes.stairs.gone')}</Alert>}
       {stairCardVisible(home) && !placing && <StairsCard home={home} onAdd={() => { setStairGone(false); setStairEdit({ connectionId: null }); }} onEdit={(connectionId) => { setStairGone(false); setStairEdit({ connectionId }); }} />}
       <h2 className="mt-5 text-sm font-semibold">{t('homes.roomsHeading')}</h2>
-      {plan.rooms.length === 0 ? (
+      {listRooms.length === 0 ? (
         <p className="mt-2 text-sm text-ink-500">{t('homes.noRooms')}</p>
       ) : (
         <ul className="mt-2 divide-y divide-ink-200 rounded-xl border border-ink-200 bg-white" data-testid="home-room-list">
-          {plan.rooms.map((room) => {
+          {listRooms.map((room) => {
             const links = linkCount(room.spaceId);
             return (
               <li key={room.spaceId}>
@@ -318,7 +325,7 @@ export function HomeDetailPage() {
           <Button size="sm" variant="secondary" disabled={placing} onClick={() => openRename({ kind: 'home', name: home.name })}>
             <Edit3 className="size-4" aria-hidden />{t('homes.renameHome')}
           </Button>
-          {levels.length >= 2 && (
+          {levels.length >= 2 && !showAll && (
             <Button size="sm" variant="ghost" disabled={placing} aria-label={t('homes.renameLevelNamed', { name: level.name })} onClick={() => openRename({ kind: 'level', name: level.name })}>
               <Edit3 className="size-4" aria-hidden />{t('homes.renameLevel')}
             </Button>
@@ -344,15 +351,19 @@ export function HomeDetailPage() {
             {levels.length >= 2 ? (
               <>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                  <Tabs tabs={tabItems} value={levelId} onChange={(next) => { setPicked(next); setSelected(null); }} label={t('homes.plan.levels')} idPrefix={TABS} />
-                  {view === '3d' && (
-                    <label className="inline-flex min-h-11 items-center gap-2 text-sm text-ink-700">
-                      <input type="checkbox" role="switch" data-testid="home-only-level" checked={onlyLevel} className="size-4" onChange={(e) => setOnlyLevel(e.target.checked)} />
-                      {t('homes.dollhouse.onlyLevel')}
-                    </label>
-                  )}
+                  <Tabs
+                    tabs={tabItems}
+                    value={tabValue}
+                    onChange={(next) => {
+                      if (next === ALL_LEVELS) setAllLevels(true);
+                      else { setPicked(next); setAllLevels(false); }
+                      setSelected(null);
+                    }}
+                    label={t('homes.plan.levels')}
+                    idPrefix={TABS}
+                  />
                 </div>
-                <TabPanel idPrefix={TABS} id={levelId}>{content}</TabPanel>
+                <TabPanel idPrefix={TABS} id={tabValue}>{content}</TabPanel>
               </>
             ) : content}
           </div>

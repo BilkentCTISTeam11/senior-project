@@ -6812,7 +6812,7 @@
       "zoomIn": "Yakınlaştır",
       "zoomOut": "Uzaklaştır",
       "reset": "Görünümü sıfırla",
-      "onlyLevel": "Sadece bu kat"
+      "allLevels": "Tümü"
     },
     "overview": {
       "tab": "Genel bakış",
