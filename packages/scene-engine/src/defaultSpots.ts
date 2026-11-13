@@ -3,7 +3,9 @@
  * editor (placement, low-light warning, quota display) and the API (server-enforced quota exemption) agree by construction.
  */
 import { type FixtureLight, type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
-import { ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingFrameOpenPolygon } from './ceilingAreas';
+import { minCeilingOverFootprint } from './ceilingSurface';
+import { footprintCorners } from './geometry';
 import {
   DEFAULT_SPOT_PRODUCT_ID,
   fixtureOn,
@@ -13,6 +15,7 @@ import {
 import { placementCount } from './customFurniture';
 import { distancePointToSegment } from './geometry';
 import {
+  emittingCapturedLights,
   lightBudget,
   litIdsOf,
   resolveExterior,
@@ -345,6 +348,16 @@ export function defaultSpotStamps(
   return points.map(() => ({ on: true, intensity: 1, colorTemp: DEFAULT_SPOT_COLOR_TEMP }));
 }
 
+/** CV2-23 C0c: the height of a default spot at (x, z): it hangs from the lowest ceiling over its footprint. */
+export function defaultSpotY(room: Parameters<typeof minCeilingOverFootprint>[0], x: number, z: number): number {
+  return (
+    minCeilingOverFootprint(
+      room,
+      footprintCorners({ cx: x, cz: z, width: DEFAULT_SPOT_DIMS.width, depth: DEFAULT_SPOT_DIMS.depth, rotationY: 0 }),
+    ) - DEFAULT_SPOT_DIMS.height
+  );
+}
+
 /** CV2-16a merge simulation: do all spots get a real light (desktop budget)? */
 function allSpotsLit(room: RoomDocument, points: readonly Vec2[]): boolean {
   if (points.length === 0) return true;
@@ -354,7 +367,7 @@ function allSpotsLit(room: RoomDocument, points: readonly Vec2[]): boolean {
     productId: DEFAULT_SPOT_PRODUCT_ID,
     variantId: null,
     assetVersion: 1,
-    position: { x, y: ceilingElevationAt(room, x, z) - DEFAULT_SPOT_DIMS.height, z },
+    position: { x, y: defaultSpotY(room, x, z), z },
     rotationY: 0,
     anchor: 'CEILING' as const,
     origin: 'MANUAL' as const,
@@ -375,6 +388,7 @@ function allSpotsLit(room: RoomDocument, points: readonly Vec2[]): boolean {
       scene,
       fixtures: new Map([[DEFAULT_SPOT_PRODUCT_ID, spotDims]]),
       budget: lightBudget('desktop'),
+      capturedLights: false,
     }),
   );
   return lit.size === points.length;
@@ -571,8 +585,8 @@ export function defaultLumenOf(product: Pick<FixtureDims, 'productId' | 'fixture
  * `lumen × intensity × UF × MF / A`. Daylight is never counted. A degenerate room gives 0 (never NaN).
  */
 export function estimateIlluminance(
-  room: Pick<RoomDocument, 'floorPolygon'>,
-  scene: Pick<SceneDocument, 'items' | 'lighting'>,
+  room: Pick<RoomDocument, 'floorPolygon'> & Partial<Pick<RoomDocument, 'ceilingHeight' | 'capturedObjects'>>,
+  scene: Pick<SceneDocument, 'items' | 'lighting'> & Partial<Pick<SceneDocument, 'capturedEdits'>>,
   fixtures: ReadonlyMap<string, Pick<FixtureDims, 'productId' | 'fixtureType'>>,
   lumenOf: (product: Pick<FixtureDims, 'productId' | 'fixtureType'>) => number = defaultLumenOf,
 ): number {
@@ -586,6 +600,17 @@ export function estimateIlluminance(
       continue;
     const value = lumenOf(dims) * (overrides.get(item.id)?.intensity ?? 1);
     if (Number.isFinite(value) && value > 0) lumen += value;
+  }
+  // M9-1c2-c: the scanned lamps that are on count like placed ones (the low-light banner is off with a scanned chandelier lit).
+  if (room.capturedObjects?.length && room.ceilingHeight !== undefined) {
+    const captured = emittingCapturedLights(
+      { room: { ...room, ceilingHeight: room.ceilingHeight, capturedObjects: room.capturedObjects }, scene },
+      { respectSwitches: true },
+    );
+    for (const light of captured) {
+      const value = lumenOf({ productId: light.id, fixtureType: light.fixtureType }) * (overrides.get(light.id)?.intensity ?? 1);
+      if (Number.isFinite(value) && value > 0) lumen += value;
+    }
   }
   return (lumen * UF * MF) / area;
 }

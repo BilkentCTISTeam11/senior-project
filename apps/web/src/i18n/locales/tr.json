@@ -92,7 +92,7 @@
     "SCENE_ITEM_LIMIT": "Bu tasarımda en fazla 400 ürün olabilir.",
     "ROOM_CHANGED": "Oda başka yerde değişti; güncel hali yüklendi, tekrar dene.",
     "RETYPE_KEY_INVALID": "Bu taranan eşya için geçerli bir tür seç.",
-    "RETYPE_ANCHOR": "Bu tür, elle eklenen eşyanın yerleşimini desteklemiyor.",
+    "RETYPE_ANCHOR": "Bu tür, eklenen ya da algılanan eşyanın yerleşimini (duvar, zemin ya da tavan) desteklemiyor.",
     "CAPTURED_NOT_FOUND": "Taranan eşya bulunamadı."
   },
   "planNames": {
@@ -578,6 +578,7 @@
       "placement": "Anchor ve fixture",
       "proxyMeshes": "Proxy mesh",
       "systemSettings": "Sistem ayarları",
+      "profile": "Profil ayarları",
       "policies": "Politikalar",
       "queue": "Raporlar & itirazlar",
       "messageReports": "Mesaj raporları",
@@ -1119,6 +1120,7 @@
         "user_warn": "Kullanıcı uyarıldı",
         "user_suspend": "Kullanıcı askıya alındı",
         "user_unsuspend": "Askı kaldırıldı",
+        "user_features": "Özellikler değiştirildi",
         "message_report_view": "Mesaj raporu görüntülendi",
         "message_report_no_violation": "Mesaj raporu: ihlal yok",
         "message_report_warn": "Mesaj raporu: uyarı",
@@ -1849,6 +1851,21 @@
       },
       "costs": "Birim maliyetler",
       "costsHint": "Maliyet ekranı bu fiyatları gerçek kullanım sayılarıyla çarpar; 0 girilirse tahmin gösterilmez."
+    },
+    "profile": {
+      "title": "Profil ayarları",
+      "subtitle": "Kendi admin hesabınız: arayüz dili ve hesap güvenliği.",
+      "account": "Hesap",
+      "name": "Ad",
+      "email": "E-posta",
+      "role": "Rol",
+      "language": "Arayüz dili",
+      "languageHint": "Seçim tüm admin arayüzüne hemen uygulanır ve hesabınıza kaydedilir.",
+      "saved": "Dil tercihi kaydedildi.",
+      "saveFailed": "Dil bu tarayıcıda değişti ama hesabınıza kaydedilemedi.",
+      "embeddedHint": "Mobil uygulamada arayüz dili uygulamanın dil ayarını izler.",
+      "security": "Güvenlik",
+      "securityHint": "Şifrenizi değiştirdiğinizde diğer cihazlardaki oturumlar kapanır."
     },
     "access": {
       "readOnly": "Salt okunur erişim: bu ekranları görebilirsiniz, değişiklik yapamazsınız.",
@@ -3302,6 +3319,10 @@
     "defaultSpotsCount_one": "{{count}} tavan spotu",
     "defaultSpotsCount_other": "{{count}} tavan spotu",
     "defaultSpotsOnOff": "Varsayılan spotları aç/kapat",
+    "capturedLights": "Taranan ışıklar",
+    "capturedLightsCount_one": "{{count}} taranan ışık",
+    "capturedLightsCount_other": "{{count}} taranan ışık",
+    "capturedLightsOnOff": "Taranan ışıkları aç/kapat",
     "defaultSpotsRemove": "Varsayılan spotları kaldır",
     "defaultSpotsAdded_one": "{{count}} tavan spotu eklendi",
     "defaultSpotsAdded_other": "{{count}} tavan spotu eklendi",
@@ -3851,6 +3872,8 @@
       "ITEM_OVERLAP_WALL_FLOOR": "«{{a}}», «{{b}}» adlı mobilyanın içine ya da arkasına giriyor; daha yüksek monte edin veya mobilyayı kaydırın.",
       "CHAIR_UNDER_TABLE": "Sandalye masanın fazla altına itilmiş.",
       "CAPTURED_OVERLAP": "Bu eşya mevcut mobilyanla çakışıyor.",
+      "CAPTURED_PAIR_OVERLAP": "Taramadaki iki kutu iç içe: {{nameTrA}} ve {{nameTrB}}. Biri yanlış olabilir.",
+      "CAPTURED_PAIR_DUPLICATE": "Taramada {{nameTrA}} ve {{nameTrB}} aynı yerde duruyor. Biri fazla olabilir.",
       "WALL_PENETRATION": "Bu eşya duvarın içine giriyor.",
       "OPENING_FRAME_COLLISION": "Bu eşya bir kapı veya pencere çerçevesiyle çakışıyor.",
       "STRUCTURE_COLLISION": "Bu eşya bir kolonun veya iç duvarın içine giriyor.",
@@ -3862,6 +3885,8 @@
       "CURTAIN_LAYER_DUPLICATE": "Aynı perde iki katmana birden takılı.",
       "CURTAIN_LAYER_STALE": "Bu katmandaki perde bulunamadı; katman boş sayıldı.",
       "CURTAIN_LAYER_UNASSIGNED": "Bu perde bir katmana takılı değil.",
+      "BASEBOARD_WALL_UNRESOLVED": "Bu duvara ait süpürgelik ayarı artık hiçbir duvarla eşleşmiyor; o duvarda odanın süpürgeliği kullanılır.",
+      "BASEBOARD_PROFILE_UNKNOWN": "Bu süpürgelik profili uygulamanın bu sürümünde bilinmiyor; düz olarak çizilir.",
       "CURTAIN_LAYER_TIGHT": "Bu katmanlardaki perdeler çok kalın; birbirine değiyor olabilir.",
       "CURTAIN_LEGACY_ANCHOR": "Bu perde, perdelerin korniş ya da raile takılması zorunlu olmadan önce kaydedilmiş. Perdeyi bir kornişe (tavan) ya da raile (duvar) taşıyın veya silin.",
       "TOO_TALL_FOR_ROOM": "Bu ürün ({{heightCm}} cm) odadan ({{ceilingCm}} cm) yüksek; tasarım bu haliyle kaydedilemez. Ürünü kaldırın, daha alçak bir ürün seçin ya da tavanı yükseltin.",
@@ -3942,6 +3967,22 @@
       "DOOR_POCKET_RUN_ITEM": "Bu eşya cep kapının duvarın içinde kaydığı yerde; orada duvara bir şey sabitlenemez. Eşyayı başka bir yere alın."
     },
     "addLightingProduct": "Aydınlatma ürünü ekle",
+    "pending": {
+      "title": "Yerleştirilecekler",
+      "place": "Yerleştir",
+      "placeLabel": "{{name}} ürününü yerleştir",
+      "remove": "Kaldır",
+      "removeLabel": "{{name}} ürününü listeden kaldır",
+      "unknown": "Ürün",
+      "unavailable": "Bu ürün artık satışta değil.",
+      "failed": "Yerleştirilemedi. Tekrar dene.",
+      "needHost": "Önce bir masa/sehpa ekle",
+      "count_one": "{{count}} ürün yer bekliyor",
+      "count_other": "{{count}} ürün yer bekliyor",
+      "skipped_one": "{{count}} ürün eklenemedi (3B modeli yok, satışta değil veya plan sınırı).",
+      "skipped_other": "{{count}} ürün eklenemedi (3B modeli yok, satışta değil veya plan sınırı).",
+      "dismissSkipped": "Kapat"
+    },
     "surface": {
       "hoverHost": "Vurgulanan bir yüzey seçin",
       "noHost": "Bu ürünü koyabileceğiniz bir yüzey yok — önce masa, sehpa veya dolap ekleyin",
@@ -4766,7 +4807,20 @@
     "passwordIncorrect": "Mevcut şifre yanlış.",
     "passwordUnchanged": "Farklı bir şifre seç.",
     "deleteAccount": "Hesabı sil",
-    "deleteAccountNote": "Hesap silme talebi için destek ekibine yaz; verilerin KVKK kapsamında 30 gün içinde silinir."
+    "delete": {
+      "title": "Hesabı sil",
+      "intro": "Hesabını silersen odaların, tasarımların, odalarına bağlı nesne fotoğrafların ve oluşturulan 3D modeller, favorilerin ve paylaşım bağlantıların silinir. Hesabın hemen kapanır ve tüm oturumların sonlanır; kalan kayıtlar 30 gün içinde kalıcı olarak silinir. Bu işlem geri alınamaz.",
+      "evidenceNote": "Yasal yükümlülükler için yalnızca kimliğinle ilişkilendirilemeyen bir rıza kaydı saklanır; bu kayıtta e-posta, ad veya başka kişisel bilgi bulunmaz.",
+      "password": "Onaylamak için şifreni gir",
+      "confirm": "Hesabımın ve verilerimin kalıcı olarak silineceğini anlıyorum.",
+      "submit": "Hesabımı sil",
+      "cancel": "Vazgeç",
+      "wrongPassword": "Şifre yanlış.",
+      "unsupported": "Bu hesap türü buradan silinemez. Destek ekibiyle iletişime geç.",
+      "doneTitle": "Hesabın silindi",
+      "doneBody": "Oturumun kapatıldı. Verilerin 30 gün içinde kalıcı olarak silinecek. İstersen aynı e-posta adresiyle yeni bir hesap açabilirsin.",
+      "toHome": "Ana sayfaya dön"
+    }
   },
   "notifications": {
     "title": "Bildirimler",
@@ -6156,6 +6210,14 @@
     "accepted": "Tasarım hesabınıza kopyalandı"
   },
   "homes": {
+    "overlap": {
+      "pair": "{{a}} ve {{b}} %{{share}} üst üste",
+      "hint": "Aynı yer iki kez taranmış olabilir",
+      "deleteOne": "Birini sil",
+      "keep": "Yine de bırak",
+      "which": "Hangisi silinsin?",
+      "deleteNamed": "{{name}} sil"
+    },
     "embed": {
       "onlyThisLevel": "Sadece bu kat"
     },
@@ -6384,6 +6446,13 @@
         "notEligibleNote": "Merdiven, merdiveni olmayan bir odada",
         "overlapWith": "Bu merdiven {{other}} ile çakışıyor: önce taşıyın",
         "issueOverlap": "Başka bir merdivenle çakışıyor: önce taşıyın.",
+        "issueFootprintOutside": "Merdiven odasının dışında: önce taşıyın veya alana sığdırın",
+        "nestedWith": "Bu oda {{other}} ile iç içe taranmış",
+        "solidWallN": "duvar {{n}}",
+        "saveAnyway": "{{n}} çakışma var, yine de kaydet",
+        "solidTitle": "Çakışmalara rağmen kaydedilsin mi?",
+        "solidBody": "Merdiven şu katı cisimlerle çakışıyor; yine de kaydedilirse çakışma kayıt altında kalır.",
+        "solidConfirm": "Yine de kaydet",
         "issueRoomNotEligible": "Merdiven, merdiveni olmayan bir odada: odayı merdiven odası yapın ya da merdiveni başka bir odaya taşıyın.",
         "errorOverlap": "Merdiven başka bir merdivenle çakışıyor; taşıyıp yeniden kaydedin.",
         "errorRoomNotEligible": "Merdiven yalnızca merdiven odasında başlayabilir; odayı merdiven odası yapın.",
@@ -6467,6 +6536,7 @@
         "ROUND": "Yuvarlak",
         "columnSize": "Kolon boyutu",
         "infillKind": "Dolgu",
+        "infillHint": "Göz = Dolu seçilince",
         "LOW_WALL": "Alçak duvar",
         "FULL": "Tam",
         "infillHeight": "Duvar yüksekliği",
@@ -6781,7 +6851,8 @@
           "upperBelow": "Üst oda katın zemininden {{value}} m aşağıda kayıtlı.",
           "upperAbove": "Üst oda katın zemininden {{value}} m yukarıda kayıtlı."
         },
-        "autoWall": "Duvar algılandı: dış tarafa korkuluk yerine duvar tutamağı konuldu."
+        "autoWall": "Duvar algılandı: dış tarafa korkuluk yerine duvar tutamağı konuldu.",
+        "noWall": "Duvar yok: küpeşte çizilmedi"
       }
     },
     "openNamed": "Evi aç: {{name}}",
@@ -6914,6 +6985,19 @@
       "fallback": "Bu işlem yapılamadı.",
       "from-unknown": "Bu ürün bu sistemde yok; ilk düzenle başlandı.",
       "compose-unavailable": "Bu düzen odaya aktarılamıyor."
+    }
+  },
+  "legal": {
+    "privacy": {
+      "draftBanner": "Taslak — avukat onayı bekleniyor",
+      "version": "Sürüm {{version}}",
+      "effective": "Yürürlük tarihi: {{date}}",
+      "effectivePending": "Yürürlük tarihi: [YÜRÜRLÜK TARİHİ]",
+      "versions": "Sürümler",
+      "onlyTurkish": "Bu metin şimdilik yalnızca Türkçe yayımlanıyor.",
+      "notFoundTitle": "Bu sürüm bulunamadı",
+      "notFoundBody": "İstediğin aydınlatma metni sürümü yok.",
+      "currentLink": "Güncel aydınlatma metnini aç"
     }
   }
 }

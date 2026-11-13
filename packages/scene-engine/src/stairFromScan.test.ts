@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import evimStairBoxes from './__fixtures__/evimStairBoxes.json';
 import { StairParamsSchema, spaceToHome, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import { stairLayout } from './stairs';
+import { footprintCorners } from './geometry';
+import { polygonArea } from './polygon';
+import { polygonIntersectionArea } from './stairOverlap';
 import { defaultStairParams, stairFits } from './stairDefaults';
 import { STAIR_SHRINK_SPLIT_SPAN, STAIR_SHRINK_TREAD_FLOOR, shrinkStairToFit } from './stairShrinkToFit';
 import {
@@ -408,17 +412,24 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
     const OBJECTS = [box(1.1, 1.64, 1.31, 0.55, 0, 0.82, Math.PI), box(0.99, 1.66, 1.28, 1.83, 1.33, 1.14, -HALF_PI), box(1.07, 0.64, 0.74, 2.13, 2.18, 0.79, 0)];
     const base = { ...defaultStairParams('STRAIGHT', 3.2), riserCount: 15 };
 
-    it('is an L with winders that only fits with a 0.15 m tread (the editor minimum): not offered, TREAD_TOO_SHORT, the hall "fits" but nothing is suggested', () => {
+    it('is a U with winders around a round well, steeper than 0.20 m (0.15 m, the editor minimum), medium, noted TREAD_REDUCED: offered and fitting the hall', () => {
+      // Earlier read as an L with winders and a 0.084 m tread (the end boxes' spans taken for the flights): refused. The owner built this stair by hand as a U.
       const r = stairFromScanObjects({ objects: OBJECTS, hallPolygon: HALL, rise: 3.2, base });
-      expect(r.params).toBeNull();
-      expect(r.confidence).toBe('low');
-      expect(r.reasons).toContainEqual({ code: 'TREAD_TOO_SHORT', value: 0.15 });
-      expect(codes(r)).toContain('OUTSIDE_HALL');
-      expect(stairScanNotes(r).map((x) => x.code)).toContain('TREAD_TOO_SHORT');
+      expect(r.params).not.toBeNull();
+      expect(r.params!.type).toBe('U');
+      expect(r.params!.landing).toEqual({ kind: 'WINDERS', winderCount: expect.any(Number) });
+      expect(r.params!.landing!.winderCount).toBeGreaterThanOrEqual(3);
+      expect(r.params!.well).toMatchObject({ mode: 'COLUMN', column: { shape: 'ROUND' } });
+      expect(r.params!.width).toBeGreaterThanOrEqual(0.95);
+      expect(r.params!.width).toBeLessThanOrEqual(1.1);
+      expect(r.params!.riserCount).toBe(15);
+      expect(r.params!.treadDepth).toBeGreaterThanOrEqual(0.15);
+      expect(r.confidence).not.toBe('high');
+      expect(codes(r)).not.toContain('OUTSIDE_HALL');
+      expect(stairFits(r.params!, HALL, 0, 3.2)).toBe(true);
       const s = stairSuggestionForSpace({ x: 0, z: 0, rotationY: 0, elevation: 0, room: { floorPolygon: HALL, stairObjects: OBJECTS } }, 0, 3.2, base)!;
-      expect(s.fits).toBe(false);
-      expect(s.params).toBeNull();
-      expect(s.homeParams).toBeNull();
+      expect(s.fits).toBe(true);
+      expect(s.homeParams).not.toBeNull();
     });
 
     it('a width cut that still leaves a buildable tread is offered (WIDTH_REDUCED stays a note)', () => {
@@ -654,5 +665,70 @@ describe('stairScanNotes', () => {
     const low = stairFromScanObjects({ objects: [box(1, 3.2, 2, 1, 0, 2)], hallPolygon: rect(1, 1), rise: 2 });
     expect(stairScanNotes(low).map((r) => r.code)).toContain('OUTSIDE_HALL');
     expect(stairScanNotes(low).map((r) => r.code)).not.toContain('RISERS_ESTIMATED');
+  });
+});
+
+/**
+ * The owner's real hall (home Evim, 'Stairs', 2.994 x 1.637 m): three RoomPlan boxes A (1.10 x 1.64, rise 0..1.31, along z), C (0.99 x 1.66,
+ * 1.33..2.61, along x) and B (1.07 x 0.64, 2.18..2.92); rise 3.258. The owner built the stair by hand: a U with WINDERS (4 per quarter,
+ * 8 in all) around a round column well (0.4, gap 0.5, width 1.0, 15 risers, tread 0.15, flight split 3). The boxes are that stair's parts:
+ * A = the first flight with the first quarter of winders (88 % of A is inside the owner's footprint), C = the winder strip (97 %), B = the
+ * second quarter with the second flight (96 %). They are NOT three flights with two turns, so the end boxes' spans are not the flights' goings.
+ * The stair as stored pokes 0.076 m out of the hall; the suggestion is sized to fit it (the stored stair is the "base", as in the editor).
+ */
+describe('Evim hall stair boxes (real data)', () => {
+  const hallPolygon = evimStairBoxes.hallPolygon as Vec2[];
+  const objects = evimStairBoxes.stairs as StairScanObject[];
+  // The owner's stored stair (home frame), moved into the room frame of the hall: space x -1.407, z -0.963, rotation -1.286.
+  const stored: StairParams = {
+    version: 2, type: 'U', turn: 'LEFT', width: 1, riserCount: 15, treadDepth: 0.15, flightSplit: 3, landingDepth: 1.01, flightGap: 0.5,
+    origin: [0.6196899494476068, 0.013173604105267328], direction: -Math.PI / 2,
+    landing: { kind: 'WINDERS', winderCount: 4 }, well: { mode: 'COLUMN', column: { size: 0.4, shape: 'ROUND' } },
+  };
+  const run = (base?: StairParams) => stairFromScanObjects({ objects, hallPolygon, rise: evimStairBoxes.rise, ...(base ? { base } : {}) });
+  const boxRing = (o: StairScanObject) => footprintCorners({ cx: o.position.x, cz: o.position.z, width: o.width, depth: o.depth, rotationY: o.rotationY });
+  const share = (p: StairParams) => {
+    const fp = stairLayout(p, 0, evimStairBoxes.rise).footprint;
+    return objects.map((o) => polygonIntersectionArea(fp, boxRing(o)) / (o.width * o.depth));
+  };
+
+  it("the owner's hand-built stair overlaps the boxes: A, C and B are covered 88 / 97 / 96 %", () => {
+    const [b, a, c] = share(stored);
+    expect(a).toBeGreaterThan(0.85);
+    expect(c).toBeGreaterThan(0.95);
+    expect(b).toBeGreaterThan(0.95);
+  });
+
+  it('with the owner stair as the base (15 risers, the editor retest) it is a U on winders around a round well that fits the hall and covers the boxes', () => {
+    const r = run(stored);
+    expect(r.flights).toBe(3);
+    expect(r.riseMismatch).toBeLessThan(0.1);
+    expect(r.params).not.toBeNull();
+    const p = r.params!;
+    expect(p.type).toBe('U');
+    expect(p.landing).toEqual({ kind: 'WINDERS', winderCount: expect.any(Number) });
+    expect([3, 4]).toContain(p.landing!.winderCount);
+    expect(p.width).toBeGreaterThanOrEqual(0.95);
+    expect(p.width).toBeLessThanOrEqual(1.1);
+    expect(p.well).toMatchObject({ mode: 'COLUMN', column: { shape: 'ROUND' } });
+    expect(p.riserCount).toBe(15);
+    expect(p.turn).toBe('LEFT');
+    expect(stairFits(p, hallPolygon, 0, evimStairBoxes.rise)).toBe(true);
+    // Covered share of the boxes' union and of each box.
+    const fp = stairLayout(p, 0, evimStairBoxes.rise).footprint;
+    const parts = share(p);
+    expect(Math.min(...parts)).toBeGreaterThan(0.7);
+    expect(parts.reduce((x, y) => x + y, 0) / parts.length).toBeGreaterThan(0.8);
+    expect(polygonIntersectionArea(fp, hallPolygon) / polygonArea(fp)).toBeGreaterThan(0.99);
+    expect(r.confidence).not.toBe('high'); // the 0.15 m tread is the editor minimum
+    expect(codes(r)).toContain('TREAD_REDUCED');
+    expect(codes(r)).not.toContain('OUTSIDE_HALL');
+  });
+
+  it('without a draft (19 risers by default) the hall cannot take the stair: not offered, with the true reasons, not forced', () => {
+    const r = run();
+    expect(r.flights).toBe(3);
+    expect(r.params).toBeNull();
+    expect(codes(r)).toContain('OUTSIDE_HALL');
   });
 });

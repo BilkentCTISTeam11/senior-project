@@ -146,6 +146,8 @@ export interface StairWriteBody {
   params: unknown;
   spaceAId: string;
   spaceBId: string;
+  /** P3-6n "yine de kaydet": the API skips the solid conflict 409 STAIR_GEOMETRY_CONFLICT for this write (unresolved geometry still 422). */
+  acknowledgeConflicts?: boolean;
 }
 
 /** After a stair write the home (plan, dollhouse, card) and the lists that count its parts are refetched. */
@@ -208,6 +210,7 @@ export type StairErrorKind =
   | { kind: 'roomNotEligible' } // 422 STAIR_ROOM_NOT_ELIGIBLE (P3-6k)
   | { kind: 'solid' } // 409 STAIR_GEOMETRY_CONFLICT (E22d): the stair runs into a wall, column or other solid; not a reload
   | { kind: 'solidUnresolved' } // 422 STAIR_GEOMETRY_UNRESOLVED (E22d)
+  | { kind: 'footprintOutside' } // 422 STAIR_FOOTPRINT_OUTSIDE_ROOM (P3-6n): the footprint is not inside the lower room
   | { kind: 'invalid' } // 400 CONNECTION_INVALID
   | { kind: 'other' };
 
@@ -237,6 +240,7 @@ export function mapStairError(queryClient: QueryClient, homeId: string, error: u
   if (error.code === 'STAIR_ROOM_NOT_ELIGIBLE') return { kind: 'roomNotEligible' };
   if (error.code === 'STAIR_GEOMETRY_CONFLICT') return { kind: 'solid' };
   if (error.code === 'STAIR_GEOMETRY_UNRESOLVED') return { kind: 'solidUnresolved' };
+  if (error.code === 'STAIR_FOOTPRINT_OUTSIDE_ROOM') return { kind: 'footprintOutside' };
   if (error.code === 'CONNECTION_INVALID') return { kind: 'invalid' };
   return { kind: 'other' };
 }

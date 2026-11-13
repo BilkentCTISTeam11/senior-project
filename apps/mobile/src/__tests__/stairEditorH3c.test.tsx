@@ -57,7 +57,7 @@ const space = (id: string, levelId: string, extra: Record<string, unknown> = {},
   id, levelId, kind: 'ROOM', roomType: null, elevation: 0, rotationY: 0, x: 0, z: 0, placed: true,
   room: { id: `r-${id}`, name: id, invalid: false, floorPolygon: poly, openings: [], structures: [], structureOpenings: [], hasCapturedStairs: true }, ...extra,
 });
-const uParams = { version: 1, type: 'U', origin: [1, 1], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27, turn: 'LEFT', flightSplit: 8, landingDepth: 0.9, flightGap: 0.3 };
+const uParams = { version: 1, type: 'U', origin: [1, 2], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27, turn: 'LEFT', flightSplit: 8, landingDepth: 0.9, flightGap: 0.3 };
 const stairRow = (id: string, a: string, b: string, params: unknown = uParams) => ({ id, kind: 'STAIR', openingAId: null, openingBId: null, params, source: 'USER', spaceAId: a, spaceBId: b, stale: false });
 const levels3 = [{ id: 'l1', name: 'Ground', elevation: 0, sortOrder: 0 }, { id: 'l2', name: 'First', elevation: 2.8, sortOrder: 1 }, { id: 'l3', name: 'Second', elevation: 5.6, sortOrder: 2 }];
 const homeOf = (over: Record<string, unknown> = {}) => ({

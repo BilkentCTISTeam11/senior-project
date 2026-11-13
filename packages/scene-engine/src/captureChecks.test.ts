@@ -315,8 +315,9 @@ it('CHECK_ERROR keys identify each failing target and rule without exception tex
     'CHECK_ERROR:object:first:OBJECT_ANCHOR',
     'CHECK_ERROR:object:second:OBJECT_INSIDE',
     'CHECK_ERROR:object:second:OBJECT_ANCHOR',
+    'CHECK_ERROR:room:room:OBJECT_OVERLAP',
   ]);
-  expect(errors.map((i) => i.target.id)).toEqual(['first', 'first', 'second', 'second']);
+  expect(errors.map((i) => i.target.id)).toEqual(['first', 'first', 'second', 'second', undefined]);
   expect(JSON.stringify(errors)).not.toContain('Private scan');
 });
 it('minting wall ids (CV3-01a) does not change the room capture fingerprint', () => {

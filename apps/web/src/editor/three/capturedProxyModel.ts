@@ -125,3 +125,62 @@ export function fitCapturedProxy(
   ];
   return { scale, position };
 }
+
+/**
+ * M9-1c: which model a captured object shows. A server-built `generatedModel.url` wins over the proxy template; the proxy
+ * template (then the plain box) is also the fallback when the generated GLB fails to load.
+ */
+export type CapturedModelChoice =
+  | { kind: 'generated'; url: string; fit: 'UNIFORM' | 'BOX' }
+  | { kind: 'template' }
+  | { kind: 'box' };
+export function chooseCapturedModel(
+  object: Pick<CapturedObject, 'generatedModel'>,
+  template: unknown,
+): CapturedModelChoice {
+  const generated = object.generatedModel;
+  if (generated?.url) return { kind: 'generated', url: generated.url, fit: generated.fit };
+  return template ? { kind: 'template' } : { kind: 'box' };
+}
+
+/**
+ * Placement of a generated GLB inside the enclosing captured-yaw group. BOX stretches to the captured box (existing
+ * non-uniform fit). UNIFORM keeps the GLB's own proportions: the offline tool already scaled it uniformly to the
+ * captured box's dominant axis, so the scale is exactly 1 and only the bottom-centre translation is applied.
+ */
+export function fitGeneratedModel(
+  bounds: Box3,
+  object: Pick<CapturedObject, 'width' | 'height' | 'depth'>,
+  fit: 'UNIFORM' | 'BOX',
+) {
+  if (fit === 'BOX') return fitCapturedProxy(bounds, object);
+  const centre = bounds.getCenter(new Vector3());
+  const scale: [number, number, number] = [1, 1, 1];
+  const position: [number, number, number] = [-centre.x, -bounds.min.y, -centre.z];
+  return { scale, position };
+}
+
+/** Clone a generated GLB scene for one object: shared materials (textures are baked), no picking. */
+export function prepareGeneratedModel(source: Object3D) {
+  const bounds = new Box3().setFromObject(source);
+  const size = bounds.getSize(new Vector3());
+  if (![size.x, size.y, size.z].every((axis) => Number.isFinite(axis) && axis > 0))
+    throw new Error('Unmeasurable generated model');
+  const scene = source.clone(true);
+  scene.traverse((node) => {
+    node.raycast = noRaycast;
+    node.castShadow = false;
+  });
+  return { scene, bounds };
+}
+
+/** Dev-only load timing: a suspended component remounts, so the clock is module-level, started once per url. */
+const generatedLoadStart = new Map<string, number>();
+export function startGeneratedLoadClock(url: string): void {
+  if (!generatedLoadStart.has(url)) generatedLoadStart.set(url, performance.now());
+}
+export function generatedLoadElapsedMs(url: string): number {
+  const start = generatedLoadStart.get(url);
+  generatedLoadStart.delete(url);
+  return start === undefined ? 0 : Math.round(performance.now() - start);
+}

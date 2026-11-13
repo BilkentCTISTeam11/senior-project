@@ -624,6 +624,15 @@
     }
   },
   "homes": {
+    "overlap": {
+      "text": "{{a}} ve {{b}} %{{share}} üst üste",
+      "hint": "Aynı yer iki kez taranmış olabilir",
+      "deleteOne": "Birini sil",
+      "keep": "Yine de bırak",
+      "chooseTitle": "Hangi oda silinsin?",
+      "deleteConfirm": "{{name}} silinsin mi?",
+      "deleted": "{{name}} silindi"
+    },
     "plan": {
       "stairProjectionLegend": "Kesik çizgi: alt kattaki merdivenin izdüşümü.",
       "stairWellLegend": "Döşeme boşluğu: merdiven modelinden türetilen açıklık; taranmış bir duvar açıklığı değildir.",
@@ -851,6 +860,12 @@
         "solidPartWall": "duvar",
         "solidPartInterior": "iç duvar",
         "solidPartColumn": "kolon",
+        "issueFootprintOutside": "Merdiven odasının dışında: önce taşıyın veya alana sığdırın",
+        "saveAnyway": "{{count}} çakışma var, yine de kaydet",
+        "solidConfirmTitle": "{{count}} çakışma var, yine de kaydet?",
+        "solidConfirmBody": "Merdiven şu yerlerle çakışıyor. Kaydederseniz çakışmalar olduğu gibi kalır.",
+        "solidConfirmRow": "{{room}}: {{part}}",
+        "solidConfirmYes": "Yine de kaydet",
         "solidPartShared": "ortak duvar",
         "type": "Tür",
         "typeLabels": {
@@ -1259,7 +1274,8 @@
             "upperBelow": "Üst oda katın zemininden {{value}} m aşağıda kayıtlı.",
             "upperAbove": "Üst oda katın zemininden {{value}} m yukarıda kayıtlı."
           },
-          "autoWall": "Duvar algılandı: dış tarafa korkuluk yerine duvar tutamağı konuldu."
+          "autoWall": "Duvar algılandı: dış tarafa korkuluk yerine duvar tutamağı konuldu.",
+          "noWall": "Duvar yok: küpeşte çizilmedi"
         }
       },
       "diagram": {
@@ -1406,7 +1422,18 @@
     "notifications": "Bildirimler",
     "changePassword": "Şifre değiştir",
     "deleteAccount": "Hesabı sil",
-    "deleteAccountNote": "Hesap silme talebi için destek ekibine yaz; verilerin KVKK kapsamında 30 gün içinde silinir."
+    "delete": {
+      "title": "Hesabı sil",
+      "intro": "Hesabını silersen odaların, tasarımların, odalarına bağlı nesne fotoğrafların ve oluşturulan 3D modeller, favorilerin ve paylaşım bağlantıların silinir. Telefondaki taramalar da bu cihazdan silinir. Hesabın hemen kapanır ve tüm oturumların sonlanır; kalan kayıtlar 30 gün içinde kalıcı olarak silinir. Bu işlem geri alınamaz.",
+      "evidenceNote": "Yasal yükümlülükler için yalnızca kimliğinle ilişkilendirilemeyen bir rıza kaydı saklanır; bu kayıtta e-posta, ad veya başka kişisel bilgi bulunmaz.",
+      "password": "Onaylamak için şifreni gir",
+      "submit": "Hesabımı sil",
+      "confirm": "Hesabın ve verilerin kalıcı olarak silinecek. Bu işlem geri alınamaz. Devam edilsin mi?",
+      "confirmSubmit": "Evet, hesabımı sil",
+      "wrongPassword": "Şifre yanlış.",
+      "unsupported": "Bu hesap türü buradan silinemez. Destek ekibiyle iletişime geç.",
+      "done": "Hesabın silindi. Verilerin 30 gün içinde kalıcı olarak silinecek."
+    }
   },
   "notifications": {
     "title": "Bildirimler",
@@ -1956,7 +1983,7 @@
       "edited": "düzenlendi",
       "hidden": "gizli",
       "show": "Odada göster",
-      "suggestions": "Öneriler",
+      "suggestions": "Önerilen türler",
       "structures": "Yapı elemanları",
       "search": "Eşya türü ara",
       "restore": "Taranan türe dön",
@@ -1965,6 +1992,7 @@
       "confirm": "Doğru",
       "changed": "Tür {{name}} olarak değiştirildi",
       "manual": "Sen ekledin",
+      "detected": "Algılandı",
       "remove": "Kaldır",
       "width": "Genişlik",
       "depth": "Derinlik",
@@ -2296,7 +2324,82 @@
       "INTERIOR_WALLS_REMOVED_other": "{{count}} iç duvar kapı/pencere ile çakıştığı için kaldırıldı.",
       "SILLS_CLAMPED": "{{count}} pencere denizliği desteklenen aralığa ayarlandı.",
       "OBJECTS_DROPPED": "{{count}} mobilya bu odanın dışında olduğu veya desteklenen sınırları aştığı için çıkarıldı.",
-      "MARKS_DROPPED": "{{count}} işaretlenen eşya yerleştirilemedi. Tekrar ekle."
+      "MARKS_DROPPED": "{{count}} işaretlenen eşya yerleştirilemedi. Tekrar ekle.",
+      "DETECTED_DROPPED_one": "Algılanan {{count}} eşya odaya yerleştirilemediği için önerilmedi.",
+      "DETECTED_DROPPED_other": "Algılanan {{count}} eşya odaya yerleştirilemediği için önerilmedi."
+    },
+    "suggestions": {
+      "title": "Önerilen eşyalar ({{count}})",
+      "help": "Telefon bunları tarama sırasında algıladı. Odada olanları ekle, olmayanları kaldır. Eklemediğin öneriler kaydedilmez.",
+      "item": "{{name}}, {{size}} ({{n}}/{{total}})",
+      "legend": "Kesik bakır çizgi: öneri · uzun gri kesik çizgi: gizli",
+      "state": "öneri, henüz eklenmedi",
+      "surface": { "FLOOR": "zeminde", "WALL": "duvarda", "CEILING": "tavanda" },
+      "shown": "{{item}} planda gösteriliyor",
+      "showPlan": "Planda göster",
+      "showHint": "Planda gösterir",
+      "hideHint": "Planda göstermeyi kapatır",
+      "hidden": "{{item}} plandan gizlendi",
+      "onPlan": "planda",
+      "add": "Ekle",
+      "remove": "Kaldır",
+      "addAll": "Tümünü ekle",
+      "addLabel": "Ekle: {{item}}",
+      "removeLabel": "Kaldır: {{item}}",
+      "addAllLabel_one": "Önerilen {{count}} eşyayı ekle",
+      "addAllLabel_other": "Önerilen {{count}} eşyanın tümünü ekle",
+      "added": "{{item}} eklendi",
+      "removed": "{{item}} kaldırıldı",
+      "addedAll_one": "{{count}} önerilen eşya eklendi",
+      "addedAll_other": "{{count}} önerilen eşya eklendi"
+    },
+    "surface": {
+      "title": "Masa/raf üstü",
+      "help": "Satıra dokununca bulunduğu yerleri planda görürsün; seçtiğin ürünü odaya ekleyip sen yerleştirirsin.",
+      "cls": {
+        "decoration": "Dekor objesi", "cushion": "Kırlent", "table_lamp": "Masa lambası", "small_appliance": "Küçük ev aleti",
+        "microwave": "Mikrodalga fırın", "hob": "Ocak", "trash_can": "Çöp kovası", "box": "Kutu",
+        "security_camera": "Güvenlik kamerası", "smoke_detector": "Duman dedektörü"
+      },
+      "count": "×{{count}}",
+      "approx": "≈{{count}}",
+      "item": "{{label}} ({{n}}/{{total}})",
+      "picked": "seçilen ürün {{product}}",
+      "find": "Benzerini bul",
+      "findLabel": "Benzerini bul: {{name}}",
+      "change": "Değiştir",
+      "changeLabel": "Ürünü değiştir: {{name}}",
+      "remove": "Kaldır",
+      "removeLabel": "Kaldır: {{name}}",
+      "removed": "{{name}} listeden kaldırıldı",
+      "similarTitle": "Benzerini bul: {{name}}",
+      "similarEmpty": "Bu kategoride 3B modeli olan ürün yok.",
+      "similarEmptyBody": "Başka bir eşya seçebilir ya da bunu kaldırabilirsin.",
+      "add": "Ekle",
+      "addLabel": "Ekle: {{product}}",
+      "selected": "Seçildi",
+      "pickedAnnounce": "{{name}} için {{product}} seçildi",
+      "pickLimit": "En fazla 8 ürün seçebilirsin.",
+      "object": {
+        "table": { "on": "masanın üstünde", "beside": "masanın yanında" },
+        "sofa": { "on": "kanepenin üstünde", "beside": "kanepenin yanında" },
+        "bed": { "on": "yatağın üstünde", "beside": "yatağın yanında" },
+        "chair": { "on": "sandalyenin üstünde", "beside": "sandalyenin yanında" },
+        "storage": { "on": "dolabın üstünde", "beside": "dolabın yanında" },
+        "television": { "on": "televizyonun üstünde", "beside": "televizyonun yanında" },
+        "refrigerator": { "on": "buzdolabının üstünde", "beside": "buzdolabının yanında" },
+        "stove": { "on": "ocağın üstünde", "beside": "ocağın yanında" },
+        "oven": { "on": "fırının üstünde", "beside": "fırının yanında" },
+        "dishwasher": { "on": "bulaşık makinesinin üstünde", "beside": "bulaşık makinesinin yanında" },
+        "washerDryer": { "on": "çamaşır makinesinin üstünde", "beside": "çamaşır makinesinin yanında" },
+        "sink": { "on": "lavabonun üstünde", "beside": "lavabonun yanında" },
+        "fireplace": { "on": "şöminenin üstünde", "beside": "şöminenin yanında" },
+        "bathtub": { "on": "küvetin üstünde", "beside": "küvetin yanında" },
+        "toilet": { "on": "klozetin üstünde", "beside": "klozetin yanında" }
+      },
+      "where": { "unknown": "konumu bulunamadı", "room": "odada, eşyalardan uzakta", "object": { "on": "bir eşyanın üstünde", "beside": "bir eşyanın yanında" }, "cushion": { "bed": "yatakta", "seat": "koltuk/kanepede" } },
+      "plan": { "marked": "Plan üzerinde işaretli", "show": "Planda göster", "hide": "Planı gizle", "showLabel": "Planda göster: {{name}}", "hideLabel": "Planda gizle: {{name}}", "jump": "Plana git" },
+      "photo": { "off": "fotoğraf kapalı", "countOnly": "sayım, fotoğraf yok", "none": "fotoğraf yok" }
     },
     "errors": {
       "NO_FLOOR": "Tarama bir zemin oluşturmadı. Yeniden dene.",
@@ -2310,6 +2413,7 @@
       "TOO_HOT": "Telefonun çok ısındı. Biraz soğumasını bekle, sonra tekrar dene.",
       "TRACKING_LOST": "Tarama odayı takip edemedi. İyi ışıkta, yavaş hareket ederek tekrar dene."
     },
+    "saveOffline": "İnternet bağlantısı yok. Tarama telefonda duruyor; bağlanınca tekrar kaydet.",
     "shareRaw": "Ham taramayı paylaş",
     "native": {
       "cancel": "İptal",
@@ -2692,7 +2796,7 @@
     "confirmed_other": "{{count}} doğrulandı",
     "confirmedCapped": "Doğrulandı",
     "reportChanged": "Kontrol güncellendi; tekrar göz at.",
-    "retypeAnchor": "Bu tür, eşyayı yerleştirdiğin yere uygun değil. Uyumlu bir tür seç.",
+    "retypeAnchor": "Bu tür, eşyanın bulunduğu yüzeye (duvar, zemin ya da tavan) uygun değil. Uyumlu bir tür seç.",
     "retypeKeyInvalid": "Bu eşya türü artık kullanılamıyor. Başka bir tür seç.",
     "roomChanged": "Odan güncellendi; tekrar göz at.",
     "rescan": "Bu taramada düzeltilemiyor; gerekirse odanı yeniden tara.",
@@ -2721,11 +2825,19 @@
       "OBJECT_ANCHOR_CEILING": "{{name}}, {{ceiling}} m yükseklikteki tavandan {{gap}} cm uzakta. Türü doğru mu?",
       "OBJECT_ANCHOR_BOTH": "{{name}} merkezinin duvara uzaklığı {{wallGap}} cm; {{ceiling}} m yükseklikteki tavandan {{gap}} cm uzakta. Türü doğru mu?",
       "OBJECT_ANCHOR_WALL": "{{name}} merkezinin duvara uzaklığı {{gap}} cm. Türü doğru mu?",
+      "OBJECT_OVERLAP": "Bu iki kutu iç içe görünüyor: {{a}} ve {{b}}. Biri yanlış olabilir.",
+      "OBJECT_OVERLAP_DUPLICATE": "{{a}} ve {{b}} aynı yerde iki kez görünüyor. Biri fazla olabilir.",
+      "OBJECT_OVERLAP_CLUSTER": "Aynı türden {{count}} kutu iç içe, {{a}} ve {{b}} dahil. Bazıları fazla olabilir.",
+      "OBJECT_OVERLAP_MORE": "{{count}} iç içe kutu daha burada listelenmedi. Düzenleyicide kontrol et.",
       "SPOT_CEILING_GAP": "{{name}} tavandan {{gap}} cm uzakta.",
       "unknown": "Taramanın bir bölümünü kontrol etmen gerekiyor. Doğru görünüyor mu?"
     }
   },
   "credits": {
+    "detectorTitle": "Oda tanıma modeli",
+    "detectorIntro": "Cihaz üzerindeki oda tanıma modeli açık çalışmalara dayanır. Ad, yazar ve lisans:",
+    "detectorYolox": "YOLOX nesne tanıma kodu ve COCO ile eğitilmiş başlangıç ağırlıkları",
+    "detectorCoco": "Başlangıç ağırlıklarının eğitildiği COCO 2017 etiketleri",
     "texture": "Doku",
     "texturesTitle": "Dokular ve malzemeler",
     "textureSources": {

@@ -1,5 +1,5 @@
 import { itemDims, type FixtureDims } from '@keyif/scene-engine';
-import type { LightingPreset, MaterialRef, SceneDocument } from '@keyif/scene-schema';
+import { isSkirtingBaseboard, type LightingPreset, type MaterialRef, type SceneDocument } from '@keyif/scene-schema';
 import { candidateOf, variantIdOf, type Pick } from './budget';
 import { PLAIN_PAINT_WALL_KEYS } from './vocabulary';
 
@@ -50,11 +50,15 @@ export function composeFinishes(input: ComposeInput): SceneDocument {
     }
   }
 
-  if (input.brief.baseboard) {
-    const key = baseboardKey(scene, input.brief.tone);
-    scene.baseboard = { ...(scene.baseboard ?? {}), key, height: scene.baseboard?.height ?? DEFAULT_BASEBOARD_HEIGHT };
+  // CV2-25 §9 AI guard: a baseboard that holds any skirting-v1 field or a `skirting/*` key is the user's own choice and is left
+  // untouched (never auto-change existing items). Legacy baseboards behave exactly as before.
+  if (!isSkirtingBaseboard(scene.baseboard)) {
+    if (input.brief.baseboard) {
+      const key = baseboardKey(scene, input.brief.tone);
+      scene.baseboard = { ...(scene.baseboard ?? {}), key, height: scene.baseboard?.height ?? DEFAULT_BASEBOARD_HEIGHT };
+    }
+    if (scene.baseboard && !PLAIN_PAINT_WALL_KEYS.includes(scene.baseboard.key)) scene.baseboard = { ...scene.baseboard, key: 'wall/paint-white' };
   }
-  if (scene.baseboard && !PLAIN_PAINT_WALL_KEYS.includes(scene.baseboard.key)) scene.baseboard = { ...scene.baseboard, key: 'wall/paint-white' };
 
   const fixtureItems = scene.items.filter((i) => (itemDims(i, input.fixtures)?.fixtureType ?? 'NONE') !== 'NONE');
   const first = fixtureItems.find((i) => i.anchor === 'CEILING') ?? fixtureItems[0];

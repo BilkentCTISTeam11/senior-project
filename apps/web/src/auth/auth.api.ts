@@ -120,6 +120,17 @@ export function useChangePassword() {
   });
 }
 
+/**
+ * M9-3D: deletes the signed-in customer's account (re-authenticated with the password). The caller ends the local session
+ * (see `DeleteAccountPage`): doing it here would send the guarded page to the sign-in screen before it can navigate away.
+ */
+export function useDeleteAccount() {
+  return useMutation({
+    mutationFn: (vars: { password: string }) =>
+      api<{ status: 'scheduled'; hardDeleteAt: string; purge: 'done' | 'pending' }>('/users/me/delete', { method: 'POST', body: vars }),
+  });
+}
+
 export function useUpdateMe() {
   const qc = useQueryClient();
   return useMutation({

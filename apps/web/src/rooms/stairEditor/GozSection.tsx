@@ -16,22 +16,37 @@ export function GozSection({ d, v, request, disabled: readOnly }: SectionProps) 
   const col = well.column;
   const columnFits = (d.flightGap ?? 0) - 0.001 >= 0.1 - 1e-9; // the thinnest column is 10 cm and must stay smaller than the gap
   const inf = well.infill;
-  /** One card choice: the well mode, with the infill kind folded in (low wall / full). */
-  const wellChoice: 'OPEN' | 'COLUMN' | 'LOW_WALL' | 'FULL' = well.mode === 'INFILL' ? (inf?.kind ?? 'LOW_WALL') : well.mode;
+  /** The well mode card: open, column or filled; the infill kind (low wall / full) is its own "Dolgu" row below. */
+  const wellChoice: 'OPEN' | 'COLUMN' | 'INFILL' = well.mode;
+  const infillKind: 'LOW_WALL' | 'FULL' = inf?.kind ?? 'LOW_WALL';
   return (
     <Section id="goz" legend={e('goz')}>
       <Radios name="well" label={e('wellMode')} value={wellChoice} disabled={disabled}
         options={[
           { value: 'OPEN', ...cardOf(t, 'OPEN'), art: undefined, picture: pic('OPEN') },
           { value: 'COLUMN', ...cardOf(t, 'COLUMN'), art: undefined, picture: pic('COLUMN'), disabled: !columnFits && wellChoice !== 'COLUMN', describedBy: !columnFits && wellChoice !== 'COLUMN' && !noGap ? 'stair-column-hint' : undefined },
-          { value: 'LOW_WALL', ...cardOf(t, 'LOW_WALL'), art: undefined, picture: pic('LOW_WALL') },
-          { value: 'FULL', ...cardOf(t, 'FULL'), art: undefined, picture: pic('FULL') },
+          { value: 'INFILL', label: e('INFILL'), picture: pic('FULL') },
         ]}
-        onChange={(choice) => {
-          if (choice === 'OPEN' || choice === 'COLUMN') { request({ type: 'setWellMode', mode: choice }); return; }
+        onChange={(mode) => {
+          if (mode !== 'INFILL') { request({ type: 'setWellMode', mode }); return; }
           if (well.mode !== 'INFILL') request({ type: 'setWellMode', mode: 'INFILL' });
-          request({ type: 'setInfill', kind: choice });
+          request({ type: 'setInfill', kind: infillKind });
         }} />
+      <div data-testid="stair-infill-row" data-active={well.mode === 'INFILL' || undefined}>
+        {well.mode === 'INFILL' ? (
+          <Radios name="infill" label={e('infillKind')} value={infillKind} disabled={disabled}
+            options={[
+              { value: 'LOW_WALL', ...cardOf(t, 'LOW_WALL'), art: undefined, picture: pic('LOW_WALL') },
+              { value: 'FULL', ...cardOf(t, 'FULL'), art: undefined, picture: pic('FULL') },
+            ]}
+            onChange={(kind) => request({ type: 'setInfill', kind })} />
+        ) : (
+          <div className="space-y-1">
+            <span id="stair-infill-label" className="text-sm text-ink-700">{e('infillKind')}</span>
+            <p data-testid="stair-infill-hint" className="text-xs text-ink-500">{e('infillHint')}</p>
+          </div>
+        )}
+      </div>
       {noGap && <p data-testid="stair-no-gap" className="text-xs text-ink-500">{e('noGap')}</p>}
       {!noGap && !columnFits && wellChoice !== 'COLUMN' && <p id="stair-column-hint" data-testid="stair-column-hint" className="text-xs text-ink-500">{e('columnNeedsGap')}</p>}
       {well.mode === 'COLUMN' && col && (

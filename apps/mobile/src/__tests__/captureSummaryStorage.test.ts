@@ -140,3 +140,7 @@ describe('P3-2g-g: open plan and the interior-wall counts', () => {
     expect((await readCaptureSummaries('a'))[0]?.warnings).toEqual(warnings);
   });
 });
+it('keeps the separate DETECTED_DROPPED warning code', async () => {
+  await upsertCaptureSummary('a', { ...entry('room', 1), warnings: [{ code: 'DETECTED_DROPPED', params: { count: 3 } }, { code: 'MARKS_DROPPED', params: { count: 1 } }] });
+  expect((await readCaptureSummaries('a'))[0]?.warnings).toEqual([{ code: 'DETECTED_DROPPED', params: { count: 3 } }, { code: 'MARKS_DROPPED', params: { count: 1 } }]);
+});

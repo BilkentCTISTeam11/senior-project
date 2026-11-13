@@ -153,7 +153,9 @@ const dragBy = async (grab: [number, number], delta: [number, number]) => {
   await act(async () => { svg.dispatchEvent(ptr('pointerup', [down[0] + delta[0], down[1] + delta[1]], 0)); });
 };
 const roomPoints = () => q('home-plan-room-s-b')!.querySelector('polygon')!.getAttribute('points');
-const editHome = () => baseHome([row('c1', 's-b', 's-c', { ...params, origin: [2, 2] })]);
+// A roomy lower room (10 x 10 m): the stair is edited and dragged inside it (STAIR_FOOTPRINT_OUTSIDE_ROOM blocks a Save outside the lower room).
+const roomy = [[0, -1], [10, -1], [10, 10], [0, 10]];
+const editHome = () => baseHome([row('c1', 's-b', 's-c', { ...params, origin: [2, 2] })], [space('s-a', 'l1', 'Hall', hall, { kind: 'STAIR_HALL' }), space('s-b', 'l1', 'Salon', roomy), space('s-c', 'l2', 'Landing', roomy), space('s-d', 'l1', 'Kitchen', big)]);
 const savedOrigin = async () => { await click(q('stair-save')); return api.update.mock.calls.at(-1)![3].params.origin as [number, number]; };
 
 beforeEach(() => {
@@ -222,10 +224,10 @@ it('R rotates the stair a quarter turn (Shift+R back) when the plan is focused',
   expect(outline()).toBe(start);
 });
 
-it('the right column sticks on large screens and the 3B card is lg:h-72', async () => {
+it('the preview column is pinned at every width (bounded 45dvh block first when single column, lg sticky column) and the 3B card is lg:h-72', async () => {
   await mount(baseHome());
   const column = q('stair-right-column')!;
-  for (const c of ['lg:sticky', 'lg:top-4', 'lg:self-start', 'lg:max-h-[calc(100dvh-2rem)]', 'lg:overflow-y-auto']) expect(column.classList.contains(c), c).toBe(true);
+  for (const c of ['sticky', 'top-0', 'order-first', 'max-h-[45dvh]', 'overflow-y-auto', 'lg:top-4', 'lg:order-none', 'lg:self-start', 'lg:max-h-[calc(100dvh-2rem)]']) expect(column.classList.contains(c), c).toBe(true);
   await open3d();
   expect(q('stair-3d')!.classList.contains('lg:h-72')).toBe(true);
   expect(q('stair-3d')!.classList.contains('lg:h-96')).toBe(false);
@@ -375,12 +377,14 @@ it('the rail kind cards carry pictures, the well cards too, and the wall handrai
   expect([...q('stair-section-korkuluk')!.querySelectorAll('svg[data-railing-option="WALL"]')]).toHaveLength(1);
   await click(radio('rail-inner-BALUSTER'));
   expect(kinds('inner')).toEqual(['NONE', 'BALUSTER', 'GLASS', 'BAR', 'BALUSTER', 'TURNED']); // + the style cards
-  expect([...q('stair-section-goz')!.querySelectorAll('svg[data-well-option]')].map((n) => n.getAttribute('data-well-option'))).toEqual(['OPEN', 'COLUMN', 'LOW_WALL', 'FULL']);
+  expect([...q('stair-section-goz')!.querySelectorAll('svg[data-well-option]')].map((n) => n.getAttribute('data-well-option'))).toEqual(['OPEN', 'COLUMN', 'FULL']); // the infill kinds (low wall / full) are a separate row, shown only when the well is filled
 });
 
 it('the baluster style and the guard style controls dispatch setBalusterStyle / setGuardStyle', async () => {
-  await mount(baseHome());
+  // A U stair needs a big hall (STAIR_FOOTPRINT_OUTSIDE_ROOM); it sticks out of the wall by 0.3 m after the switch, so move it in.
+  await mount(baseHome([], [space('s-a', 'l1', 'Hall', [[0, 0], [12, 0], [12, 8], [0, 8]], { kind: 'STAIR_HALL' }), space('s-c', 'l2', 'Landing', big)]));
   await click(el.querySelector('input[name="stair-type"][value="U"]'));
+  for (let i = 0; i < 4; i++) await click(q('stair-down'));
   expect(q('stair-rail-inner-style-TURNED')).toBeNull(); // only for BALUSTER sides
   await click(radio('rail-inner-BALUSTER'));
   expect(radio('rail-inner-style-SQUARE').checked).toBe(true);

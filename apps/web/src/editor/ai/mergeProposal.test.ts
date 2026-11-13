@@ -52,6 +52,13 @@ describe('contract property (S1)', () => {
 });
 
 describe('mergeAiProposal', () => {
+  it('keeps cap:<objectId> fixture overrides and capturedLightsOn of the current scene', () => {
+    const lit = { ...current, lighting: { ...current.lighting, capturedLightsOn: false, fixtures: [{ itemId: 'cap:scan-1', on: false, intensity: 1 }, { itemId: 'gone-item', on: false, intensity: 1 }] } };
+    const merged = mergeAiProposal({ current: lit, proposal: proposalOf(), selection: selection(), room, products });
+    expect(merged.lighting.fixtures).toEqual([{ itemId: 'cap:scan-1', on: false, intensity: 1 }]);
+    expect(merged.lighting.capturedLightsOn).toBe(false);
+  });
+
   it('is pure: frozen inputs are not mutated', () => {
     const frozen = deepFreezeForTest(clone(current));
     const proposal = deepFreezeForTest(proposalOf());
@@ -141,6 +148,23 @@ describe('mergeAiProposal', () => {
     expect(merge({ skipBaseboard: true }).baseboard).toBeUndefined();
     expect(merge({ skipLightPreset: true }).lighting.preset).toBe(current.lighting.preset);
     expect(merge().baseboard).toBeDefined();
+  });
+
+  it('CV2-25 AI guard: a skirting-v1 baseboard or a skirting/* key in the current scene is never replaced by the proposal', () => {
+    const proposal = proposalOf();
+    expect(proposal.scene.baseboard).toBeDefined();
+    for (const baseboard of [
+      { key: 'wall/paint-sage', height: 0.08, profile: 'chamfered' },
+      { key: 'wall/paint-sage', height: 0.08, matchFloor: true as const },
+      { key: 'skirting/oak', height: 0.08 },
+    ]) {
+      const own = { ...clone(current), baseboard };
+      const merged = mergeAiProposal({ current: own, proposal, selection: selection(), room, products });
+      expect(merged.baseboard).toEqual(baseboard);
+    }
+    // A legacy baseboard still takes the proposal (unchanged behaviour).
+    const legacy = { ...clone(current), baseboard: { key: 'wall/paint-sage', height: 0.08 } };
+    expect(mergeAiProposal({ current: legacy, proposal, selection: selection(), room, products }).baseboard).toEqual(proposal.scene.baseboard);
   });
 
   it('fixtureItemId is the proposal value only for a kept new AI item, else the current value', () => {

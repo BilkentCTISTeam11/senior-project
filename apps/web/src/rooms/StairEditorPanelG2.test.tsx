@@ -29,7 +29,7 @@ vi.mock('./HomeDollhouse', () => ({
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const hall = [[0, 0], [3, 0], [3, 1.64], [0, 1.64]];
+const hall = [[0, 0], [12, 0], [12, 8], [0, 8]];
 const big = [[0, 0], [6, 0], [6, 4], [0, 4]];
 const space = (id: string, levelId: string, name: string, poly: number[][], extra: Record<string, unknown> = {}) => ({
   id, levelId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true,
@@ -68,7 +68,7 @@ const q = (id: string) => el.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const click = async (target: Element | null | undefined) => { await act(async () => { target!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); }); };
 const stepper = (id: string, which: 0 | 1) => q(`stair-stepper-${id}`)!.querySelectorAll('button')[which]!;
 const radio = (id: string) => q(`stair-${id}`) as HTMLInputElement;
-const toU = async () => { await click(el.querySelector('input[name="stair-type"][value="U"]')); };
+const toU = async () => { await click(el.querySelector('input[name="stair-type"][value="U"]')); for (let i = 0; i < 4; i++) await click(q('stair-down')); }; // the U sticks out of the hall's wall by 0.3 m after the switch: move it in
 const saved = () => api.add.mock.calls.at(-1)![2].params;
 
 
@@ -93,7 +93,7 @@ it('Tür / Dönüş / Göz / Korkuluk / Babalar render as radio cards with drawi
   await click(radio('type-U'));
   expect(radio('type-U').checked).toBe(true);
   expect(radio('landing-LANDING').closest('[role="radiogroup"]')!.querySelectorAll('svg[data-drawing]')).toHaveLength(2);
-  expect(q('stair-section-goz')!.querySelectorAll('svg[data-well-option]')).toHaveLength(4); // P3-6h: the well cards carry WellOptionPicture
+  expect(q('stair-section-goz')!.querySelectorAll('svg[data-well-option]')).toHaveLength(3); // P3-6h: the well cards carry WellOptionPicture
   expect(q('stair-section-korkuluk')!.querySelectorAll('svg[data-railing-option]').length).toBeGreaterThanOrEqual(4 + 4); // the rail kind cards carry RailingOptionPicture
   expect(q('stair-section-korkuluk')!.querySelectorAll('svg[data-drawing]').length).toBeGreaterThanOrEqual(4); // newel cards keep their drawings
   await click(radio('type-L'));
@@ -108,13 +108,14 @@ it('the cards dispatch: winders, the four well cards (mode + infill kind), rail 
   await click(stepper('flightGap', 1)); await click(stepper('flightGap', 1));
   await click(radio('well-COLUMN'));
   expect(radio('well-COLUMN').checked).toBe(true);
-  await click(radio('well-LOW_WALL'));
-  expect(radio('well-LOW_WALL').checked).toBe(true);
+  await click(radio('well-INFILL'));
+  expect(radio('well-INFILL').checked).toBe(true);
+  expect(radio('infill-LOW_WALL').checked).toBe(true);
   expect(radio('well-COLUMN').checked).toBe(false);
-  await click(radio('well-FULL'));
-  expect(radio('well-FULL').checked).toBe(true);
+  await click(radio('infill-FULL'));
+  expect(radio('infill-FULL').checked).toBe(true);
   expect(q('stair-stepper-infillHeight')).toBeNull();
-  await click(radio('well-LOW_WALL'));
+  await click(radio('infill-LOW_WALL'));
   expect(q('stair-stepper-infillHeight')).toBeTruthy();
   await click(radio('rail-inner-GLASS'));
   await click(radio('rail-outer-BAR'));
@@ -183,7 +184,8 @@ it('Hazır örnekler: a card per preset (spiral enabled), tap applies, Geri al u
   await click(q('stair-preset-u-winders-lowwall'));
   expect(radio('type-U').checked).toBe(true);
   expect(radio('landing-WINDERS').checked).toBe(true);
-  expect(radio('well-LOW_WALL').checked).toBe(true);
+  expect(radio('well-INFILL').checked).toBe(true);
+  expect(radio('infill-LOW_WALL').checked).toBe(true);
   expect(q('stair-announce')!.textContent).toBe('homes.stairs.editor.presetApplied');
   expect((q('stair-undo') as HTMLButtonElement).disabled).toBe(false);
   await click(q('stair-undo'));

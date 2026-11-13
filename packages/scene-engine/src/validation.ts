@@ -5,6 +5,7 @@
  */
 import {
   effectiveAnchor,
+  getCaptureKeyDef,
   toCaptureKey,
   type CapturedObject,
   type AnchorType,
@@ -51,12 +52,14 @@ import {
   type Footprint,
 } from './geometry';
 import { effectiveCapturedObjects } from './capturedEdits';
+import { capturedPairOverlaps } from './capturedPairs';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { isHangingWall, structureBottom, structureCorners } from './structures';
 import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
 import { layerOfCurtain, openingOfRail, openingTakesCurtainRail, railAt, railLayerStandoff } from './curtainRails';
+import { skirtingIssues } from './skirting/issues';
 import { curtainLayerIssues, type CurtainLayerRole } from './curtainLayers';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 import { HEADROOM_BOTTOM, isHangingItem, tallerThanRoom, verticalFit } from './ceilingFit';
@@ -241,6 +244,8 @@ export type IssueCode =
   | 'WALKWAY_CLEARANCE'
   | 'ITEM_OVERLAP'
   | 'CAPTURED_OVERLAP'
+  // M9-1d C3: two captured boxes overlap each other (no placed item involved). Advisory only.
+  | 'CAPTURED_PAIR_OVERLAP'
   | 'STRUCTURE_COLLISION'
   | 'WALL_PENETRATION'
   | 'OPENING_FRAME_COLLISION'
@@ -337,7 +342,10 @@ export type IssueCode =
   | 'PARAM_NOT_ALLOWED'
   | 'PARAM_OUT_OF_RANGE'
   | 'PARAM_OFF_STEP'
-  | 'HOST_KIND_NOT_ALLOWED';
+  | 'HOST_KIND_NOT_ALLOWED'
+  // CV2-25a1 skirting-v1 WARNINGs (skirting/issues.ts)
+  | 'BASEBOARD_WALL_UNRESOLVED'
+  | 'BASEBOARD_PROFILE_UNKNOWN';
 
 export interface PlacementIssue {
   code: IssueCode;
@@ -1429,6 +1437,8 @@ export function validateScene(
         (slug) => CURTAIN_CATEGORIES.has(slug ?? ''),
       ),
     );
+  // CV2-25a1: skirting-v1 WARNINGs (nothing to check, and no cost, without the new baseboard fields).
+  issues.push(...skirtingIssues(room, scene));
   issues.push(...paramSpecIssues(scene, products, opt.previousItemParams));
   issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture, templates));
   // §6.3 step 7: the geometric (G) and warning (W) run issues come after the structural ones.
@@ -1455,6 +1465,36 @@ export function validateScene(
     }
   }
 
+  // M9-1d C3: captured box against captured box, on the effective boxes (moves applied, hidden and replaced dropped).
+  // Advisory: scan truth must stay saveable, so this is never a BLOCK. It names no placed item (`itemIds` is empty).
+  {
+    const effective = effectiveCapturedObjects(room, scene);
+    for (const pair of capturedPairOverlaps(effective)) {
+      const small = effective[pair.small]!;
+      const other = effective[pair.other]!;
+      const [first, second] = [small, other].sort((a, b) => a.id.localeCompare(b.id));
+      const defOf = (o: typeof small) => getCaptureKeyDef(toCaptureKey(o.category, undefined, o.rawCategory));
+      issues.push({
+        code: 'CAPTURED_PAIR_OVERLAP',
+        severity: 'WARNING',
+        itemIds: [],
+        message: pair.duplicate
+          ? 'Two captured boxes sit in the same place; one may be a duplicate.'
+          : 'Two captured boxes overlap; one of them may be wrong.',
+        details: {
+          key: `${first!.id}:${second!.id}`,
+          a: small.id,
+          b: other.id,
+          sharePct: Math.round(pair.share * 100),
+          nameEnA: defOf(small)?.nameEn ?? small.category,
+          nameEnB: defOf(other)?.nameEn ?? other.category,
+          nameTrA: defOf(small)?.nameTr ?? small.category,
+          nameTrB: defOf(other)?.nameTr ?? other.category,
+          ...(pair.duplicate ? { duplicate: 1 } : {}),
+        },
+      });
+    }
+  }
   issues.push(...openingProductIssues(room, scene, polygon, products, placed, opt.previousOpeningProducts));
 
   return { ok: !issues.some((i) => i.severity === 'BLOCK'), issues, clearances };

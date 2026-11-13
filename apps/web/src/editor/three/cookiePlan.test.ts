@@ -196,3 +196,24 @@ describe('plain cone fallback (review L1)', () => {
     expect(planCookieElements([honey], 3).lights[0]!.penumbra).toBe(0.06);
   });
 });
+
+describe('merge with M9-1c2-c captured lights', () => {
+  const captured = (slot: number) => light(slot, { itemId: `cap:o${slot}`, captured: true, castShadow: false });
+  it('looks a slot up by its `slot` field (the resolved list may skip slots before the captured lights)', () => {
+    // One item light at slot 0, captured lights from slot max(1, interiorShadows = 4).
+    const resolved = [light(0), captured(4), captured(5)];
+    const plan = planCookieElements(resolved, 0);
+    expect(plan.lights.map((l) => l?.itemId)).toEqual(['i0', undefined, undefined, undefined, 'cap:o4', 'cap:o5']);
+  });
+  it('never swaps a captured light down onto a shadow element; a cookie light without a free map element degrades', () => {
+    const resolved = [oval(0), captured(4), captured(5)];
+    const plan = planCookieElements(resolved, 2);
+    expect(plan.lights.map((l) => l?.itemId)).toEqual(['i0', undefined, undefined, undefined, 'cap:o4', 'cap:o5']);
+    expect(plan.lights[0]?.cookie).toBeUndefined();
+    expect(plan.maps.map((m) => m?.kind)).toEqual([undefined, undefined, undefined, undefined, 'pad', 'pad']);
+  });
+  it('a captured light never casts in the area-light mode', () => {
+    const shadows = planShadows([light(0, { area: { width: 1, height: 1, rotationY: 0, facing: 'down' } as never }), captured(1)], { cookieSlots: 0, areaLights: true, interiorShadows: 2 });
+    expect(shadows.spot.some(Boolean) || shadows.point.some(Boolean)).toBe(false);
+  });
+});

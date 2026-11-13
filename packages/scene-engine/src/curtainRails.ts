@@ -8,6 +8,7 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
+import type { CeilingMembersField } from './ceilingSurface';
 import { WINDOW_SILL_INWARD_REACH } from './geometry';
 import { type WallSegment, wallsOf } from './polygon';
 
@@ -26,7 +27,7 @@ export const ROD_DROP = 0.04;
 /** 57-D: the lowest a wall rail goes when no window is under it. */
 export const RAIL_MIN_HEIGHT = 0.5;
 
-type RailRoom = Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingAreas' | 'ceilingFrame' | 'openings'>;
+type RailRoom = Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingAreas' | 'ceilingFrame' | 'openings'> & CeilingMembersField;
 
 /** 57-D: what holds a rail; designs saved before 57-D have none and are wall rails. */
 export function railMount(rail: Pick<CurtainRail, 'mount'>): CurtainRailMount {
@@ -105,6 +106,9 @@ export function railLocalCeiling(
   }
   const open = room.ceilingFrame ? ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame) : null;
   if (open) for (let i = 0; i < open.length; i++) edges.push([open[i]!, open[(i + 1) % open.length]!]);
+  // CV2-23 C0c: a member's outline edges change the local ceiling where the rod crosses them, like area and frame edges.
+  for (const member of room.ceilingMembers ?? [])
+    for (let i = 0; i < member.outline.length; i++) edges.push([member.outline[i]!, member.outline[(i + 1) % member.outline.length]!]);
   const eps = Math.min(0.25, 1e-4 / Math.max(rail.length, 1e-6));
   // CV2-21: one profile, one height: every layer's rod line is sampled and the lowest local ceiling wins (a rail without layers
   // is the single line at the standoff, exactly as before).

@@ -4,13 +4,13 @@
  * (absent = none); the API refuses a design write with 409 `SCENE_CAPABILITY_REQUIRED` when the stored or the
  * submitted scene needs a key the client did not declare. CV2-04 and CV2-10 add their keys here.
  */
-import type { SceneDocument } from './index';
+import { isLegacyBaseboard, type SceneDocument } from './index';
 
-export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1'] as const;
+export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1'] as const;
 export type SceneCapability = (typeof SCENE_CAPABILITIES)[number];
 
 /** The server and web feature flags that gate new or changed scene content, one per feature (MOD-1a §2.3). */
-export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'MODULAR_ENABLED' | 'RECESS_ENABLED' | 'ITEM_PARAMS_ENABLED' | 'CURTAIN_LAYERS_ENABLED';
+export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'MODULAR_ENABLED' | 'RECESS_ENABLED' | 'ITEM_PARAMS_ENABLED' | 'CURTAIN_LAYERS_ENABLED' | 'SKIRTING_ENABLED';
 
 /** The flag each capability's content is gated by; every capability has one (a test asserts it). */
 export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFlagKey>> = {
@@ -21,6 +21,7 @@ export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFla
   'item-params-v1': 'ITEM_PARAMS_ENABLED',
   'item-host-v1': 'ITEM_PARAMS_ENABLED',
   'curtain-layers-v1': 'CURTAIN_LAYERS_ENABLED',
+  'skirting-v1': 'SKIRTING_ENABLED',
 };
 
 /** Request header carrying the client's comma-separated capability keys. */
@@ -36,9 +37,11 @@ export const SCENE_CAPABILITIES_HEADER = 'X-Scene-Capabilities';
  * guests as `recessedCeilingItemIds`. The argument defaults to empty, so every existing caller is unchanged.
  * CV2-16e0a: `item-params-v1` when an item has `params`, `item-host-v1` when one has `host`.
  * CV2-21: `curtain-layers-v1` when a curtain rail has `layers` (an older client would strip the key on save).
+ * CV2-25a1: `skirting-v1` when the baseboard has any of `profile`, `productId`, `variantId`, `matchFloor`, `wallOverrides`
+ * (an older client strips them; a plain `{key, height, thickness}` baseboard needs nothing).
  */
 export function requiredSceneCapabilities(
-  scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails'>,
+  scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'>,
   recessedCeilingItemIds: ReadonlySet<string> = new Set(),
 ): SceneCapability[] {
   const custom =
@@ -51,6 +54,7 @@ export function requiredSceneCapabilities(
   const params = scene.items.some((item) => item.params !== undefined);
   const host = scene.items.some((item) => item.host !== undefined);
   const curtainLayers = scene.curtainRails?.some((rail) => rail.layers !== undefined) ?? false;
+  const skirting = !isLegacyBaseboard(scene.baseboard);
   const worktop = custom && (scene.kitchenRuns?.some((run) => run.worktop !== undefined) ?? false);
   const needed = new Set<SceneCapability>([
     ...(custom ? (['custom-furniture-v1'] as const) : []),
@@ -60,6 +64,7 @@ export function requiredSceneCapabilities(
     ...(params ? (['item-params-v1'] as const) : []),
     ...(host ? (['item-host-v1'] as const) : []),
     ...(curtainLayers ? (['curtain-layers-v1'] as const) : []),
+    ...(skirting ? (['skirting-v1'] as const) : []),
   ]);
   return SCENE_CAPABILITIES.filter((key) => needed.has(key));
 }

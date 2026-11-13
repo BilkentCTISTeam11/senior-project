@@ -8,6 +8,7 @@ import { useMe } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { CaptureNormalizationError, type CaptureProbeSetup } from '../../capture/types';
 import { captureNativeErrorCode, startCapture } from '../../capture/capture';
+import { syncDetectorModel } from '../../capture/detectorModel';
 import { captureConsentRequiredVersion, hasActiveCaptureConsent, hasCurrentCaptureConsent } from '../../capture/flow';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { sampleScan } from '../../capture/sample';
@@ -77,6 +78,11 @@ export default function Capture() {
     return () => task.cancel();
   }, [homeCue, me.data, consentPending]);
   const newestActiveConsent = me.data?.consents.find((c) => c.type === 'CAPTURE' && c.withdrawnAt === null);
+  // Flagged accounts fetch the detector model in the background; capture never waits for it.
+  // A /me refresh during a scan waits for the next one: no download, compile or warm-up alongside RoomPlan.
+  useEffect(() => {
+    if (me.data && !captureRunning.current) void syncDetectorModel(me.data);
+  }, [me.data]);
   const consentChanges: string[] = [];
   if (outdated && newestActiveConsent) {
     for (let version = (newestActiveConsent.textVersion ?? 2) + 1; version <= CAPTURE_CONSENT_TEXT_VERSION; version++) {

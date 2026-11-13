@@ -123,6 +123,16 @@ const wallDistance = (point: Vec2, polygon: readonly Vec2[]) =>
     ...polygon.map((a, i) => distancePointToSegment(point, a, polygon[(i + 1) % polygon.length]!)),
   );
 
+describe('defaultSpotLayout with a scanned lamp (M9-1c2-c)', () => {
+  it.each([[2, 3], [3, 3], [4, 4], [4, 5], [5, 6], [8, 10]])('is unchanged by a scanned chandelier in a %s x %s room', (w, d) => {
+    const lamp = {
+      id: 'c', category: 'lighting.chandelier', width: 0.6, depth: 0.6, height: 0.6,
+      position: { x: w / 2, y: 1.9, z: d / 2 }, rotationY: 0, visible: true, userCorrected: false,
+    };
+    expect(defaultSpotLayout(rect(w, d, { capturedObjects: [lamp] }))).toEqual(defaultSpotLayout(rect(w, d)));
+  });
+});
+
 describe('defaultSpotLayout (CV2-16c2 §2.1)', () => {
   // The spec's worked examples, pinned. 5×6 differs from the spec table's 0.6 m grid (1.2/1.27, not all lit after the greedy
   // merge): the 0.4 m grid (1.3/1.4) with the same 20 spots is all lit, and all-lit wins (§2.1 step 5).

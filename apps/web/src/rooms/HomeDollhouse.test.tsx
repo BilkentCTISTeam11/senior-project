@@ -4,9 +4,11 @@ import { createRoot } from 'react-dom/client';
 import { PerspectiveCamera, BufferGeometry, TOUCH, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as engine from '@keyif/scene-engine';
+import * as cutWalls from './cutWalls';
 import HomeDollhouse, { type HomeDollhouseProps } from './HomeDollhouse';
 import { HIGHLIGHT_HEX, isometricPosition } from './dollhouseView';
 import type { HomeDetail } from './homes.api';
+import evimFixture from '../../../../packages/scene-engine/src/__fixtures__/evimStairHome.json';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -26,7 +28,11 @@ vi.mock('@react-three/fiber', () => ({
 }));
 vi.mock('@keyif/scene-engine', async (importOriginal) => {
   const actual = await importOriginal<typeof engine>();
-  return { ...actual, homeDollhouseRooms: vi.fn(actual.homeDollhouseRooms), homeDollhouseStairs: vi.fn(actual.homeDollhouseStairs) };
+  return { ...actual, homeDollhouseRooms: vi.fn(actual.homeDollhouseRooms), homeDollhouseStairs: vi.fn(actual.homeDollhouseStairs), wallOccluders: vi.fn(actual.wallOccluders) };
+});
+vi.mock('./cutWalls', async (importOriginal) => {
+  const actual = await importOriginal<typeof cutWalls>();
+  return { ...actual, buildBodies: vi.fn(actual.buildBodies) };
 });
 // OrbitControls records its props and exposes a target/update pair like the real controls.
 vi.mock('@react-three/drei', async () => {
@@ -685,4 +691,213 @@ it('E22b: every visible room is cut low with a cap on its walls (all-level and s
   root = createRoot(element);
   await act(async () => { root!.render(<HomeDollhouse home={home()} levelId="l2" levelMode="only" selectedSpaceId={null} onSelect={vi.fn()} />); });
   expect(caps()).toEqual(['wall-cap-s-c']);
+});
+
+describe('P3-6m: the wall handrail and the wall behind it (classic 3B)', () => {
+  const conn = evimFixture.connections[0]!;
+  const evimHome = (wallHandrail: string | undefined, extra: Record<string, unknown> = {}) => {
+    const railings: Record<string, unknown> = {
+      inner: { kind: 'NONE', height: 1.1, spacing: 0.15, style: 'SQUARE' }, outer: { kind: 'BALUSTER', height: 1.1, spacing: 0.15, style: 'SQUARE' },
+      edgeHeight: 1.1, newel: { at: 'START', finial: 'BALL' }, stairwellGuard: true, guard: { style: 'SQUARE' },
+    };
+    if (wallHandrail !== undefined) railings.wallHandrail = wallHandrail;
+    return { ...evimFixture, ...extra, connections: [{ ...conn, params: { ...conn.params, railings } }] } as unknown as HomeDetail;
+  };
+  const upperLevel = (h: HomeDetail) => h.levels.reduce((a, l) => (l.sortOrder > a.sortOrder ? l : a)).id;
+  const clipped = (m: Element) => m.querySelector('meshStandardMaterial')!.getAttribute('clippingplanes') !== null;
+
+  const tallIds = new Set<string>([conn.spaceAId, conn.spaceBId!]);
+  const wallGroups = () => [...element.querySelectorAll('group[name^="wall-"]')];
+  const groupSpace = (g: Element) => g.getAttribute('name')!.replace(/^wall-/, '').replace(/-\d+$/, '');
+
+  it('RIGHT: the stair\'s rooms stand tall (no clip plane on their walls, no cap), the other rooms stay cut with their caps', async () => {
+    const h = evimHome('RIGHT');
+    await render(h, upperLevel(h));
+    expect(element.querySelectorAll('mesh[name^="stair-wall-rail-"]')).toHaveLength(1);
+    const tallGroups = wallGroups().filter((g) => tallIds.has(groupSpace(g)));
+    expect(tallGroups.length).toBeGreaterThan(0);
+    for (const g of tallGroups) for (const m of g.querySelectorAll('mesh:not([name^="wall-lift-"])')) expect(clipped(m)).toBe(false);
+    for (const g of wallGroups().filter((x) => !tallIds.has(groupSpace(x)))) for (const m of g.querySelectorAll('mesh')) expect(clipped(m)).toBe(true);
+    const capRooms = [...element.querySelectorAll('mesh[name^="wall-cap-"]')].map((m) => m.getAttribute('name')!.replace('wall-cap-', ''));
+    expect(capRooms.length).toBeGreaterThan(0);
+    for (const id of tallIds) expect(capRooms).not.toContain(id);
+    // A tall room has no clip plane at all, not even on its floor.
+    expect(clipped(element.querySelector(`mesh[name="floor-${conn.spaceAId}"]`)!)).toBe(false);
+  });
+  it('a lifted wall of a CUT room keeps its low-cut mesh and gets a second, ranged mesh of the same geometry (no coplanar full-height duplicate)', async () => {
+    const h = evimHome('RIGHT');
+    const cutId = h.spaces.find((s) => !tallIds.has(s.id))!.id;
+    const ctx = engine.homeDollhouseRooms(h);
+    const real = engine.homeDollhouseStairs(h, ctx, { separateWallHandrails: true, supportedWallHandrailsOnly: true });
+    const lifts = [...(real.wallLifts ?? []), { spaceId: cutId, wallIndex: 0, u0: 0.4, u1: 1.2 }];
+    vi.mocked(engine.homeDollhouseStairs).mockImplementationOnce(() => ({ ...real, wallLifts: lifts }));
+    await render(h, upperLevel(h));
+    const group = element.querySelector(`group[name="wall-${cutId}-0"]`)!;
+    const base = [...group.querySelectorAll('mesh:not([name^="wall-lift-"])')];
+    const lift = [...group.querySelectorAll('mesh[name^="wall-lift-"]')];
+    expect(base.length).toBeGreaterThan(0);
+    expect(lift).toHaveLength(base.length);
+    for (const m of [...base, ...lift]) expect(clipped(m)).toBe(true); // the base is cut low, the range is clipped from below and sideways
+    expect(group.querySelectorAll('mesh')).toHaveLength(base.length * 2);
+    // The other walls of that room have no second mesh.
+    expect(element.querySelectorAll(`group[name="wall-${cutId}-1"] mesh[name^="wall-lift-"]`)).toHaveLength(0);
+  });
+  const bodyBetween = (h: HomeDetail, aId: string, bId: string) => {
+    const ctx = engine.homeDollhouseRooms(h);
+    const room = ctx.rooms.find((r) => r.spaceId === aId)!;
+    const body = {
+      id: 'B2', levelId: room.levelId, a: { spaceId: aId, wallIndex: 0 }, b: { spaceId: bId, wallIndex: 0 },
+      polygon: [[0, 0], [1, 0], [1, 0.2], [0, 0.2]], yMin: room.transform.y, yMax: room.transform.y + room.height, thickness: 0.2, u0: 0, u1: 1, bInterval: [0, 1],
+      openings: [], confidence: 'normal', placementFlag: false, loadBearingNote: false, thickHint: false,
+    };
+    vi.mocked(engine.homeDollhouseRooms).mockImplementationOnce(() => ({ ...ctx, sharedWalls: { bodies: [body], notes: [], byRoom: new Map(), inferred: [] } }) as never);
+  };
+  it('a shared body between a tall room and a cut neighbour is NOT cut and has no cap; between two cut rooms it is cut', async () => {
+    const h = evimHome('RIGHT');
+    const groundCut = h.spaces.filter((x) => !tallIds.has(x.id) && x.levelId === h.spaces.find((y) => y.id === conn.spaceAId)!.levelId);
+    expect(groundCut.length).toBeGreaterThanOrEqual(2);
+    bodyBetween(h, conn.spaceAId, groundCut[0]!.id);
+    await render(h, upperLevel(h));
+    const tallBody = vi.mocked(cutWalls.buildBodies).mock.results.at(-1)!.value.get('B2');
+    expect(tallBody.mat.clippingPlanes ?? null).toBeNull();
+    expect(element.querySelector('mesh[name="shared-cap-B2"]')).toBeNull();
+    act(() => root!.unmount());
+    element.remove();
+    bodyBetween(h, groundCut[0]!.id, groundCut[1]!.id);
+    await render(h, upperLevel(h));
+    const cutBody = vi.mocked(cutWalls.buildBodies).mock.results.at(-1)!.value.get('B2');
+    expect(cutBody.mat.clippingPlanes).toHaveLength(1);
+  });
+  it('a shared body behind the rail is not clipped and has no cap', async () => {
+    const h = evimHome('RIGHT');
+    const ctx = engine.homeDollhouseRooms(h);
+    const first = engine.homeDollhouseStairs(h, ctx, { separateWallHandrails: true }).wallLifts![0]!;
+    const room = ctx.rooms.find((r) => r.spaceId === first.spaceId)!;
+    const body = {
+      id: 'B1', levelId: room.levelId, a: { spaceId: first.spaceId, wallIndex: first.wallIndex }, b: { spaceId: 'other', wallIndex: 0 },
+      polygon: [[0, 0], [1, 0], [1, 0.2], [0, 0.2]], yMin: room.transform.y, yMax: room.transform.y + room.height, thickness: 0.2, u0: first.u0, u1: first.u1, bInterval: [0, 1],
+      openings: [], confidence: 'normal', placementFlag: false, loadBearingNote: false, thickHint: false,
+    };
+    vi.mocked(engine.homeDollhouseRooms).mockImplementationOnce(() => ({ ...ctx, rooms: ctx.rooms.map((r) => (r === room ? { ...r, shared: { intervals: [{ wallIndex: first.wallIndex, u0: first.u0, u1: first.u1, y0: 0, y1: room.height, bodyId: 'B1', openings: [] }], inferred: [] } } : r)), sharedWalls: { bodies: [body], notes: [], byRoom: new Map(), inferred: [] } }) as never);
+    await render(h, upperLevel(h));
+    const bodyGroup = element.querySelector('group[name="shared-wall-B1"]');
+    expect(bodyGroup).not.toBeNull();
+    const visual = vi.mocked(cutWalls.buildBodies).mock.results.at(-1)!.value.get('B1');
+    expect(visual.mat.clippingPlanes ?? null).toBeNull();
+    expect(element.querySelector('mesh[name="shared-cap-B1"]')).toBeNull();
+  });
+});
+
+describe('P3-6o: walls between the camera and the focus fade (classic 3B)', () => {
+  const conn = evimFixture.connections[0]!;
+  const h = evimFixture as unknown as HomeDetail;
+  const upper = h.levels.reduce((a, l) => (l.sortOrder > a.sortOrder ? l : a)).id;
+  type FakeMat = { opacity: number; transparent: boolean; depthWrite: boolean; userData: Record<string, unknown>; needsUpdate?: boolean };
+  let frames: ((t: number) => void)[] = [];
+  let fakes: Map<string, FakeMat>;
+  const flush = (max = 60) => {
+    let t = 1000, n = 0;
+    while (frames.length > 0 && n++ < max) { const batch = frames; frames = []; t += 16; for (const f of batch) f(t); }
+    return n;
+  };
+  const idOf = (g: Element) => { const m = /^(?:wall-(.+)-(\d+)|shared-wall-(.+))$/.exec(g.getAttribute('name')!)!; return m[3] ? `body:${m[3]}` : `${m[1]}:${m[2]}`; };
+  const attachFakes = () => {
+    fakes = new Map();
+    for (const g of element.querySelectorAll('group[name^="wall-"], group[name^="shared-wall-"]')) {
+      const mat: FakeMat = { opacity: 1, transparent: false, depthWrite: true, userData: {} };
+      fakes.set(idOf(g), mat);
+      (g as unknown as { traverse: (fn: (o: unknown) => void) => void }).traverse = (fn) => fn({ material: mat });
+    }
+  };
+  const move = async (camera: [number, number, number], target: [number, number, number]) => {
+    gl.camera.position.set(...camera);
+    ctl.api!.target.set(...target);
+    await act(async () => { (ctl.props.onChange as () => void)(); });
+    flush();
+  };
+  beforeEach(() => {
+    frames = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: (t: number) => void) => frames.push(cb));
+    vi.stubGlobal('cancelAnimationFrame', () => { frames = []; });
+    gl.invalidate.mockClear();
+  });
+  /** Camera outside the longest wall of the stair's lower room, looking at the room's centre. */
+  const behindPose = () => {
+    const room = vi.mocked(engine.homeDollhouseStairs).mock.results.at(-1)!.value.rooms.find((r: engine.DollhouseRoomGeometry) => r.spaceId === conn.spaceAId) as engine.DollhouseRoomGeometry;
+    const rects = engine.roomWallRects([room]);
+    const w = rects.reduce((a, r) => (Math.hypot(r.bx - r.ax, r.bz - r.az) > Math.hypot(a.bx - a.ax, a.bz - a.az) ? r : a));
+    const cx = rects.reduce((s, r) => s + r.ax, 0) / rects.length, cz = rects.reduce((s, r) => s + r.az, 0) / rects.length;
+    const mx = (w.ax + w.bx) / 2, mz = (w.az + w.bz) / 2;
+    const d = Math.hypot(mx - cx, mz - cz);
+    const y = room.transform.y + 1.4;
+    return { wall: w.id, camera: [mx + ((mx - cx) / d) * 6, y, mz + ((mz - cz) / d) * 6] as [number, number, number], target: [cx, y, cz] as [number, number, number], above: [cx, 60, cz] as [number, number, number] };
+  };
+
+  it('camera behind a tall wall: its group goes to 0.15 by a ramp that keeps invalidating, the other groups stay 1, nothing changes while the camera rests', async () => {
+    await render(h, upper);
+    attachFakes();
+    const pose = behindPose();
+    await move(pose.above, pose.target);
+    for (const m of fakes.values()) expect(m.opacity).toBe(1);
+    const occluders = vi.mocked(engine.wallOccluders);
+    // Behind the wall: the ramp.
+    gl.camera.position.set(...pose.camera);
+    ctl.api!.target.set(...pose.target);
+    gl.invalidate.mockClear();
+    await act(async () => { (ctl.props.onChange as () => void)(); });
+    const afterChange = gl.invalidate.mock.calls.length;
+    const call = occluders.mock.calls.at(-1)![0];
+    const hit = occluders.mock.results.at(-1)!.value as Set<string>;
+    expect(hit.has(pose.wall)).toBe(true);
+    expect(frames.length).toBe(1); // the ramp is on its way: one frame requested
+    const frameCount = flush();
+    expect(frameCount).toBeGreaterThan(3); // 120 ms at 16 ms frames
+    expect(gl.invalidate.mock.calls.length - afterChange).toBe(frameCount); // every ramp frame invalidates the demand loop
+    expect(frames).toHaveLength(0);
+    for (const r of call.walls) {
+      const m = fakes.get(r.id);
+      if (m) expect(m.opacity).toBeCloseTo(hit.has(r.id) ? 0.15 : 1, 9);
+    }
+    expect(fakes.get(pose.wall)!.opacity).toBeCloseTo(0.15, 9);
+    expect(fakes.get(pose.wall)!.transparent).toBe(true);
+    expect(fakes.get(pose.wall)!.depthWrite).toBe(false);
+    // Walls of the cut rooms are never candidates: they stay 1.
+    const cutIds = [...fakes].filter(([id]) => !id.startsWith('body:') && ![conn.spaceAId, conn.spaceBId].includes(id.slice(0, id.lastIndexOf(':'))));
+    expect(cutIds.length).toBeGreaterThan(0);
+    for (const [, m] of cutIds) expect(m.opacity).toBe(1);
+    // No movement: no new occluder evaluation (the demand frame is still requested).
+    occluders.mockClear();
+    gl.invalidate.mockClear();
+    await act(async () => { (ctl.props.onChange as () => void)(); });
+    expect(occluders).not.toHaveBeenCalled();
+    expect(gl.invalidate).toHaveBeenCalled();
+    expect(frames).toHaveLength(0);
+    // Back above: opaque again.
+    await move(pose.above, pose.target);
+    expect(occluders).toHaveBeenCalledTimes(1);
+    expect(fakes.get(pose.wall)!.opacity).toBe(1);
+    expect(fakes.get(pose.wall)!.transparent).toBe(false);
+    expect(fakes.get(pose.wall)!.depthWrite).toBe(true);
+  });
+
+  it('only the tall walls are candidates; the optional fadeFocus box adds its 4 corners at mid height; changing the tall set resets every alpha to 1', async () => {
+    element = document.createElement('div');
+    document.body.appendChild(element);
+    root = createRoot(element);
+    const props = { home: h, levelId: upper, selectedSpaceId: null, onSelect: vi.fn() };
+    await act(async () => { root!.render(<HomeDollhouse {...props} fadeFocus={{ min: [0, 1, 0], max: [2, 3, 1] }} />); });
+    attachFakes();
+    const call = vi.mocked(engine.wallOccluders).mock.calls.at(-1)![0];
+    expect(call.focusPoints).toHaveLength(5);
+    expect(call.focusPoints.slice(1).every((p) => p[1] === 2)).toBe(true);
+    const spaces = new Set(call.walls.filter((w) => !w.id.startsWith('body:')).map((w) => w.id.slice(0, w.id.lastIndexOf(':'))));
+    expect([...spaces].sort()).toEqual([conn.spaceAId, conn.spaceBId].sort());
+    const pose = behindPose();
+    await move(pose.camera, pose.target);
+    expect(fakes.get(pose.wall)!.opacity).toBeCloseTo(0.15, 9);
+    // Another tall set (only the lower room of the stair): the faded wall is opaque again at once.
+    await act(async () => { root!.render(<HomeDollhouse {...props} highlightSpaceIds={{ lower: conn.spaceAId }} />); });
+    expect(fakes.get(pose.wall)!.opacity).toBe(1);
+    expect(fakes.get(pose.wall)!.transparent).toBe(false);
+  });
 });

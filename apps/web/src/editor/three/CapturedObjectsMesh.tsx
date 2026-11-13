@@ -5,7 +5,15 @@ import { pickProxyTemplate, capturedYawToGlbFront, type ProxyTemplate } from '@k
 import type { CapturedObject } from '@keyif/scene-schema';
 import { useProxyTemplates } from '../editor.api';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
-import { fitCapturedProxy, prepareCapturedProxy } from './capturedProxyModel';
+import {
+  chooseCapturedModel,
+  fitCapturedProxy,
+  fitGeneratedModel,
+  generatedLoadElapsedMs,
+  startGeneratedLoadClock,
+  prepareCapturedProxy,
+  prepareGeneratedModel,
+} from './capturedProxyModel';
 import { Edges, useGLTF } from '@react-three/drei';
 import { useEditorStore } from '../editor.store';
 import type { RoomDocument } from '@keyif/scene-schema';
@@ -102,20 +110,33 @@ export function CapturedObjectProxyView({
   const select = useEditorStore((s) => s.selectCaptured);
   const dragHandlers = useCapturedDrag(object, editable);
   const box = capturedObjectBox(object);
+  const choice = chooseCapturedModel(object, template);
+  const proxy = (
+    <ModelErrorBoundary
+      key={template ? `${template.id}:${template.glbUrl}` : 'box'}
+      fallback={<CapturedBox object={object} />}
+    >
+      <Suspense fallback={<CapturedBox object={object} />}>
+        {template ? (
+          <CapturedProxy object={object} template={template} />
+        ) : (
+          <CapturedBox object={object} />
+        )}
+      </Suspense>
+    </ModelErrorBoundary>
+  );
   return (
     <group>
-      <ModelErrorBoundary
-        key={template ? `${template.id}:${template.glbUrl}` : 'box'}
-        fallback={<CapturedBox object={object} />}
-      >
-        <Suspense fallback={<CapturedBox object={object} />}>
-          {template ? (
-            <CapturedProxy object={object} template={template} />
-          ) : (
-            <CapturedBox object={object} />
-          )}
-        </Suspense>
-      </ModelErrorBoundary>
+      {choice.kind === 'generated' ? (
+        // A generated GLB that fails to load falls back to the proxy template, then the box.
+        <ModelErrorBoundary key={choice.url} fallback={proxy}>
+          <Suspense fallback={<CapturedBox object={object} />}>
+            <CapturedGenerated object={object} url={choice.url} fit={choice.fit} />
+          </Suspense>
+        </ModelErrorBoundary>
+      ) : (
+        proxy
+      )}
       <mesh
         name={`captured-object-${object.id}`}
         position={box.position}
@@ -181,6 +202,34 @@ function CapturedProxy({ object, template }: { object: CapturedObject; template:
   );
   useEffect(() => prepared.retain(), [prepared]);
   const fit = fitCapturedProxy(prepared.bounds, object);
+  return (
+    <group
+      position={[object.position.x, object.position.y, object.position.z]}
+      rotation={[0, capturedYawToGlbFront(object.rotationY), 0]}
+    >
+      <primitive object={prepared.scene} position={fit.position} scale={fit.scale} />
+    </group>
+  );
+}
+
+function CapturedGenerated({
+  object,
+  url,
+  fit: fitMode,
+}: {
+  object: CapturedObject;
+  url: string;
+  fit: 'UNIFORM' | 'BOX';
+}) {
+  const dev = import.meta.env.DEV;
+  if (dev) startGeneratedLoadClock(url);
+  const gltf = useGLTF(url);
+  const prepared = useMemo(() => prepareGeneratedModel(gltf.scene), [gltf.scene]);
+  useEffect(() => {
+    if (dev)
+      console.debug(`[generated-model] ${object.id} ${generatedLoadElapsedMs(url)} ms ${url}`);
+  }, [dev, object.id, url]);
+  const fit = fitGeneratedModel(prepared.bounds, object, fitMode);
   return (
     <group
       position={[object.position.x, object.position.y, object.position.z]}

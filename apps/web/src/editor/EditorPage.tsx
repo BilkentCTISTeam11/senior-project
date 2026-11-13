@@ -15,6 +15,7 @@ import { useEditorDeepLink } from './useEditorDeepLink';
 import { useEditorGestureLock } from './useEditorGestureLock';
 import { useApplyOpeningProduct } from './useOpeningsPersist';
 import { useEditorIntents } from './usePlaceProduct';
+import { usePendingPlacements } from './usePendingPlacements';
 import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
 import { usePrefetchCategoryTrees } from '../catalog/categories.api';
@@ -52,6 +53,8 @@ export function EditorPage() {
   useEditorDeepLink(designId, editable);
   const [shareOpen, setShareOpen] = useState(false);
   const { notice: placeNotice, spotsAdded, dismissSpots, limit: placementLimit } = useEditorIntents(designId, editable, applyOpeningProduct);
+  // M9-1f part 2: the per-design "Yerleştirilecekler" tray and the host's one-shot `placePending` hand-off.
+  usePendingPlacements(designId, editable, placementLimit);
   // The notice goes once no default spot is left (removed, or the placement undone).
   const liveSpots = useDefaultSpotCount();
   // Task 58-A: duplicate (toolbar and Ctrl+D) reads the same plan limit as the catalogue from the store; undefined
@@ -94,6 +97,7 @@ export function EditorPage() {
           templates,
           customFurnitureEnabled: design.data!.features?.customFurniture ?? false,
           curtainLayersEnabled: design.data!.features?.curtainLayers ?? false,
+          skirtingEnabled: design.data!.features?.skirting ?? false,
           modularCatalog: modular?.catalog ?? null,
           ...(modular ? { modularVisibleProductIds: modular.visibleProductIds } : {}),
           modularEnabled: design.data!.features?.modular ?? false,

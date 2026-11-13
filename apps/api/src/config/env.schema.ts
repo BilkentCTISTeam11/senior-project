@@ -59,6 +59,13 @@ export const envSchema = z.object({
    * `layers`, removing the rail) are always allowed. Stored layers still render and validate (the geometry is data driven).
    */
   CURTAIN_LAYERS_ENABLED: bool.default(false),
+  /**
+   * CV2-25 skirting presets (`skirting-v1`): while false, new or changed skirting-v1 content on the baseboard (`profile`,
+   * `productId`, `variantId`, `matchFloor`, `wallOverrides`) is refused (422 FEATURE_DISABLED); unchanged stored content stays
+   * saveable and removal-only edits are always allowed. A client that did not declare `skirting-v1` is refused 409
+   * SCENE_CAPABILITY_REQUIRED on a design that holds such content, whatever the flag.
+   */
+  SKIRTING_ENABLED: bool.default(false),
 
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),

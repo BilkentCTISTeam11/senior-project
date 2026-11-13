@@ -29,10 +29,18 @@ export interface StairContactWall {
   a: Vec2;
   b: Vec2;
   inward: Vec2;
+  /** P3-6m: the room (space) the face belongs to. */
+  spaceId?: string;
+  /** P3-6m: the wall index of the room's wall mesh (`extrudeRoom`, counter-clockwise polygon); absent for a face without a room. */
+  wallIndex?: number;
+  /** P3-6m: true when the mesh wall runs from `b` to `a` (a clockwise polygon), so `u` of the mesh is `length - t`. */
+  reversed?: boolean;
   gaps?: readonly (readonly [number, number])[];
 }
 
 export interface StairContactRoom {
+  /** P3-6m: carried onto the faces (`StairContactWall.spaceId`). */
+  spaceId?: string;
   /** The room's floor polygon in the home frame, in its stored vertex order (an opening's `wallIndex` is the edge wallIndex to wallIndex + 1). */
   polygon: readonly Vec2[];
   /** Outer-wall openings (doors, windows): edge index, offset from the edge start, width. Their range carries no contact. */
@@ -56,14 +64,29 @@ export function stairContactWalls(rooms: readonly StairContactRoom[]): StairCont
       const dz = (b[1] - a[1]) / len;
       const inward: Vec2 = ccw ? [-dz, dx] : [dz, -dx];
       const gaps = (room.openings ?? []).filter((o) => o.wallIndex === i).map((o): [number, number] => [o.offset, o.offset + o.width]);
-      out.push({ a: [a[0], a[1]], b: [b[0], b[1]], inward, ...(gaps.length > 0 ? { gaps } : {}) });
+      out.push({
+        a: [a[0], a[1]],
+        b: [b[0], b[1]],
+        inward,
+        ...(room.spaceId !== undefined ? { spaceId: room.spaceId, wallIndex: ccw ? i : (n - 2 - i + n) % n, reversed: !ccw } : {}),
+        ...(gaps.length > 0 ? { gaps } : {}),
+      });
     }
   }
   return out;
 }
 
 /** A stretch of a stair side against a wall: a polyline along the stair edge (walking order) with the walking surface at each vertex. */
+/** P3-6m: the part of a room's wall mesh a range stands against: `u` metres from the mesh wall's start. */
+export interface StairWallSpan {
+  spaceId: string;
+  wallIndex: number;
+  u0: number;
+  u1: number;
+}
 export interface StairWallRange {
+  /** P3-6m: the room walls (index, extent along them) this range stands against; absent when the faces carry no room. */
+  spans?: StairWallSpan[];
   pts: Vec2[];
   /** Walking surface height at each point. */
   surface: number[];
@@ -224,9 +247,44 @@ function rangesOf(path: SamplePath, walls: readonly StairContactWall[]): StairWa
   const out: StairWallRange[] = [];
   for (const [s0, s1] of runs) {
     if (s1 - s0 < WALL_CONTACT_MIN_RUN - EPS) continue;
-    out.push(extract(path, cum, total, s0, s1));
+    const range = extract(path, cum, total, s0, s1);
+    const spans = spansOf(range, walls);
+    if (spans.length > 0) range.spans = spans;
+    out.push(range);
   }
   return out;
+}
+
+/** P3-6m: which room walls (and where along them) a range stands against; the same facing / tolerance / door-gap rule as `onWall`. */
+function spansOf(range: StairWallRange, walls: readonly StairContactWall[]): StairWallSpan[] {
+  const acc = new Map<string, StairWallSpan>();
+  const visit = (p: Vec2, outward: Vec2): void => {
+    let best: { w: StairContactWall; d: number; t: number } | null = null;
+    for (const w of walls) {
+      if (w.wallIndex === undefined || w.spaceId === undefined || dot2(w.inward, outward) >= FACING) continue;
+      const { d, t } = segDist(p, w.a, w.b);
+      if (d > WALL_CONTACT_TOLERANCE) continue;
+      if (w.gaps?.some((g) => t > g[0] + EPS && t < g[1] - EPS)) continue;
+      if (!best || d < best.d) best = { w, d, t };
+    }
+    if (!best) return;
+    const { w, t } = best;
+    const u = w.reversed ? Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) - t : t;
+    const key = `${w.spaceId}:${w.wallIndex}`;
+    const cur = acc.get(key);
+    if (cur) {
+      cur.u0 = Math.min(cur.u0, u);
+      cur.u1 = Math.max(cur.u1, u);
+    } else acc.set(key, { spaceId: w.spaceId!, wallIndex: w.wallIndex!, u0: u, u1: u });
+  };
+  for (let i = 0; i + 1 < range.pts.length; i++) {
+    const a = range.pts[i]!;
+    const b = range.pts[i + 1]!;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const n = Math.max(1, Math.ceil(len / WALL_CONTACT_STEP));
+    for (let k = 0; k <= n; k++) visit([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n], range.outward[i]!);
+  }
+  return [...acc.values()];
 }
 
 function extract(path: SamplePath, cum: number[], total: number, s0: number, s1: number): StairWallRange {

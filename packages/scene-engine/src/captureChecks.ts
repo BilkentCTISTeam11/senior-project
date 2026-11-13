@@ -7,13 +7,15 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { ceilingAreaOutline, ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
-import { ceilingSurfaceFaces, type CeilingMembersField } from './ceilingSurface';
+import { ceilingSurfaceFaces, minCeilingOverFootprint, type CeilingMembersField } from './ceilingSurface';
 import { floorElevationAt } from './raisedAreas';
 import { offsetPolygon } from './offset';
+import { CAPTURED_PAIR_THRESHOLDS, capturedOverlapGroups, capturedPairOverlaps } from './capturedPairs';
 import { footprintCorners, footprintInsidePolygon } from './geometry';
 import { pointInPolygon, wallsOf } from './polygon';
 
-export const CAPTURE_RULES_VERSION = 1;
+/** 2: `OBJECT_OVERLAP` (M9-1d C3). Older reports stay readable; confirmations carry over by key and fingerprint. */
+export const CAPTURE_RULES_VERSION = 2;
 export const CAPTURE_CHECK_THRESHOLDS = {
   ceilingMin: 2.3,
   ceilingMax: 4,
@@ -30,6 +32,13 @@ export const CAPTURE_CHECK_THRESHOLDS = {
   anchorTolerance: 0.15,
   spotCeilingGap: 0.1,
   maxItems: 50,
+  pairShareMin: CAPTURED_PAIR_THRESHOLDS.shareMin,
+  pairVerticalMin: CAPTURED_PAIR_THRESHOLDS.verticalMin,
+  pairContactTolerance: CAPTURED_PAIR_THRESHOLDS.contactTolerance,
+  pairFlatTolerance: CAPTURED_PAIR_THRESHOLDS.flatTolerance,
+  pairDuplicateIou: CAPTURED_PAIR_THRESHOLDS.duplicateIou,
+  pairChairInsideMax: CAPTURED_PAIR_THRESHOLDS.chairInsideMax,
+  pairMaxChecks: CAPTURED_PAIR_THRESHOLDS.maxChecks,
 } as const;
 export type CaptureStatus = 'PENDING' | 'VALIDATED' | 'NEEDS_USER' | 'REJECTED';
 export interface CaptureCheck {
@@ -169,6 +178,7 @@ export function captureChecks(
     target: CaptureCheck['target'],
     value: unknown,
     params: CaptureCheck['params'],
+    key?: string,
   ) => {
     const fp = captureFingerprint(value);
     items.push({
@@ -177,7 +187,7 @@ export function captureChecks(
       target,
       params,
       fingerprint: fp,
-      key: `${code}:${target.kind}:${target.id ?? fp}`,
+      key: key ?? `${code}:${target.kind}:${target.id ?? fp}`,
     });
   };
   // A broken rule is advisory too: never strand a capture in PENDING or expose exception text.
@@ -254,9 +264,6 @@ export function captureChecks(
     rule('OBJECT_INSIDE', target, () => {
       const { x, y, z } = object.position;
       const floor = floorElevationAt(room, x, z);
-      const ceiling = ceilingElevationAt(room, x, z);
-      const anchor = effectiveAnchor(object);
-      const key = toCaptureKey(object.category, undefined, object.rawCategory);
       const corners = footprintCorners({
         cx: x,
         cz: z,
@@ -264,6 +271,10 @@ export function captureChecks(
         depth: object.depth,
         rotationY: object.rotationY,
       });
+      // CV2-23 C0c: the lowest ceiling over the object's footprint (a zero extent degenerates to the centre).
+      const ceiling = minCeilingOverFootprint(room, corners);
+      const anchor = effectiveAnchor(object);
+      const key = toCaptureKey(object.category, undefined, object.rawCategory);
       const walls = wallsOf(room.floorPolygon);
       const distance = (p: Vec2) =>
         Math.min(
@@ -312,7 +323,10 @@ export function captureChecks(
     rule('OBJECT_ANCHOR', target, () => {
       const { x, y, z } = object.position;
       const floor = floorElevationAt(room, x, z);
-      const ceiling = ceilingElevationAt(room, x, z);
+      const ceiling = minCeilingOverFootprint(
+        room,
+        footprintCorners({ cx: x, cz: z, width: object.width, depth: object.depth, rotationY: object.rotationY }),
+      );
       const anchor = effectiveAnchor(object);
       const key = toCaptureKey(object.category, undefined, object.rawCategory);
       const gap = Math.abs(ceiling - y - object.height);
@@ -349,5 +363,46 @@ export function captureChecks(
         add('SPOT_CEILING_GAP', 'INFO', target, value, { gap });
     });
   }
+  // M9-1d C3: one check per overlapping pair, on the smaller box (a box can overlap several others, so the key names both),
+  // or one per cluster of same-category boxes. At most `pairMaxChecks` are listed, strongest overlap first; the rest is
+  // one INFO so a messy scan is not a questionnaire.
+  rule('OBJECT_OVERLAP', { kind: 'room' }, () => {
+    const objects = room.capturedObjects;
+    const geometry = (o: (typeof objects)[number]) => [
+      toCaptureKey(o.category, undefined, o.rawCategory),
+      o.id,
+      o.position,
+      o.width,
+      o.depth,
+      o.height,
+      o.rotationY,
+    ];
+    const groups = capturedOverlapGroups(objects, capturedPairOverlaps(objects)).map((group) => {
+      const first = objects[group.first]!;
+      const sorted = group.members.map((i) => objects[i]!).sort((x, y) => x.id.localeCompare(y.id));
+      const cluster = group.count > 0;
+      const key = cluster
+        ? `OBJECT_OVERLAP:object:${first.id}:cluster`
+        : `OBJECT_OVERLAP:object:${sorted[0]!.id}:${sorted[1]!.id}`;
+      return { group, key, cluster, sorted };
+    });
+    groups.sort((x, y) => y.group.share - x.group.share || x.key.localeCompare(y.key));
+    for (const { group, key, cluster, sorted } of groups.slice(0, T.pairMaxChecks))
+      add(
+        'OBJECT_OVERLAP',
+        'ASK',
+        { kind: 'object', id: objects[group.first]!.id },
+        [sorted.map(geometry), group.duplicate],
+        {
+          otherIndex: group.other,
+          sharePct: Math.round(group.share * 100),
+          ...(cluster ? { count: group.count } : {}),
+          ...(group.duplicate ? { duplicate: 1 } : {}),
+        },
+        key,
+      );
+    if (groups.length > T.pairMaxChecks)
+      add('OBJECT_OVERLAP_MORE', 'INFO', { kind: 'room' }, groups.length - T.pairMaxChecks, { count: groups.length - T.pairMaxChecks }, 'OBJECT_OVERLAP_MORE:room:room');
+  });
   return captureReport(items, previous, checkedAt);
 }

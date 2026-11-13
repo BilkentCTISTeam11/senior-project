@@ -159,6 +159,7 @@ export class SharingService {
         modular: this.config.get('MODULAR_ENABLED'),
         itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
         curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
+        skirting: this.config.get('SKIRTING_ENABLED'),
       },
     };
   }
@@ -234,6 +235,12 @@ export class SharingService {
         flag: this.config.get('CURTAIN_LAYERS_ENABLED'),
         uses: async () => needs.has('curtain-layers-v1'),
         message: 'This design uses layered curtain rails, which are not available yet.',
+      },
+      // CV2-25a1: skirting presets (profile, material product, match floor, per-wall overrides).
+      'skirting-v1': {
+        flag: this.config.get('SKIRTING_ENABLED'),
+        uses: async () => needs.has('skirting-v1'),
+        message: 'This design uses skirting presets, which are not available yet.',
       },
     };
     for (const feature of SCENE_CAPABILITIES) {

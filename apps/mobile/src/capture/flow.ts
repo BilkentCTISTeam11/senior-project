@@ -4,7 +4,8 @@ import { createDesign } from '../rooms/rooms.api';
 import { createCaptureRoom } from './capture.api';
 import { useSession } from '../auth/session';
 import { upsertCaptureSummary } from './summaryStorage';
-import { useCaptureStore } from './store';
+import { pairSavedObjects, uploadObjectCrops } from './objectCropUpload';
+import { suggestedObjectIndices, useCaptureStore } from './store';
 import { validateCapturedOpenings } from '../rooms/configurator';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
 import { stripCaptureColors } from './colors';
@@ -107,7 +108,8 @@ export function buildCapturePayload(state: CapturePayloadState, level = deriveLe
   });
   const input: CaptureRoomInput = { ...state.input, structures: interior.structures, structureOpenings: interior.structureOpenings };
   const derived = deriveRoomStructure(input, state.meta, state.typeConfirmed ?? [], state.structureOptOut ?? [], level.savedArea);
-  const convertedIds = [...derived.convertedIds, ...level.convertedIds];
+  // M9: detector suggestions the user did not add are never uploaded.
+  const convertedIds = [...derived.convertedIds, ...level.convertedIds, ...suggestedObjectIndices(state.meta, state.input.capturedObjects.length)];
   const payloadInput = state.saveColors ? state.input : stripCaptureColors(state.input);
   // P3-2g-h A3/R4: a bulkhead made a ceiling area stays as a hidden object (the home sheet's "Bu bir dolap" shows it
   // again); columns and walls made from objects, and the level's source, are removed.
@@ -311,6 +313,15 @@ export async function saveCapture(): Promise<string | null> {
       roomId = room.id;
       useCaptureStore.setState({ roomId });
       if (dropped.length) toast.show(i18n.t('capture.openings.interiorDroppedToast', { count: dropped.length }));
+      if (principalId && state.rawScanId) {
+        // M9-1b3: after the save only, flagged accounts only (checked inside), never awaited and never failing the save.
+        // Uploaded under the saved object ids; the server keeps the order of the sent objects (a converted bulkhead is
+        // sent as a hidden object, so it is kept in the pairing).
+        const sent = state.input.capturedObjects.flatMap((object, index) =>
+          convertedIds.includes(index) && !bulkheadIds.includes(index) ? [] : [{ sourceId: state.meta?.objects[index]?.sourceId, category: object.category }]);
+        const keptObjects = pairSavedObjects(sent, room.document);
+        void uploadObjectCrops({ roomId, rawScanId: state.rawScanId, ownerKey: principalId, keptObjects, ...(state.meta?.frame ? { frame: state.meta.frame } : {}) }).catch(() => {});
+      }
       if (principalId) {
         void upsertCaptureSummary(principalId, {
           roomId, savedAt: Date.now(), hints: state.hints,

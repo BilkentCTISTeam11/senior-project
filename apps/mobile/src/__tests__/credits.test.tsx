@@ -7,6 +7,7 @@ import CreditsScreen from '../app/credits';
 import { CreditLink, ProductCreditsSection, showsTextureAuthor } from '../catalog/CreditLines';
 import { groupImageCredits, isHttpUrl, isUnmodified, textureSourceCredits } from '../catalog/credits';
 import { canInquire } from '../catalog/detail';
+import { DETECTOR_MODEL_CREDITS } from '../capture/detectorCredits';
 import i18n from '../i18n';
 
 jest.mock('expo-router', () => {
@@ -78,6 +79,19 @@ it('renders nothing for a product without provenance or while loading', async ()
   useProductCredits.mockReturnValue({ data: undefined });
   const loading = await render(wrap(<ProductCreditsSection slug="x" />));
   expect(loading.queryByTestId('product-credits')).toBeNull();
+});
+
+it('M9-1g: credits the detector model (YOLOX Apache-2.0, COCO CC BY 4.0) to everyone, not only accounts with the detector', async () => {
+  useCatalogCredits.mockReturnValue({ data: { groups: [], items: [], textureGroups: [], page: 1, pageSize: 50, total: 0 }, isPending: false, isError: false });
+  const screen = await render(wrap(<CreditsScreen />));
+  expect(screen.getByTestId('credits-detector')).toBeTruthy();
+  expect(screen.getByText(i18n.t('credits.detectorTitle'))).toBeTruthy();
+  expect(screen.getByText('Megvii Technology, YOLOX')).toBeTruthy();
+  expect(screen.getByText('Apache-2.0')).toBeTruthy();
+  expect(screen.getByText('COCO Consortium, COCO 2017 annotations')).toBeTruthy();
+  expect(screen.getByText('CC BY 4.0')).toBeTruthy();
+  expect(DETECTOR_MODEL_CREDITS.map((credit) => credit.licenceUrl)).toEqual([
+    'https://github.com/Megvii-BaseDetection/YOLOX/blob/main/LICENSE', 'https://creativecommons.org/licenses/by/4.0/']);
 });
 
 it('lists licence groups and credits on the global screen, filters by source and pages', async () => {

@@ -92,7 +92,7 @@
     "SCENE_ITEM_LIMIT": "A design can hold at most 400 items.",
     "ROOM_CHANGED": "The room changed elsewhere; it was refreshed, try again.",
     "RETYPE_KEY_INVALID": "Choose a valid type for this scanned item.",
-    "RETYPE_ANCHOR": "This type does not support the manual item’s placement.",
+    "RETYPE_ANCHOR": "This type does not support where this added or detected item is placed (wall, floor or ceiling).",
     "CAPTURED_NOT_FOUND": "This scanned item could not be found."
   },
   "planNames": {
@@ -579,6 +579,7 @@
       "placement": "Anchors and fixtures",
       "proxyMeshes": "Proxy meshes",
       "systemSettings": "System settings",
+      "profile": "Profile settings",
       "policies": "Policies",
       "queue": "Reports & appeals",
       "messageReports": "Message reports",
@@ -1120,6 +1121,7 @@
         "user_warn": "User warned",
         "user_suspend": "User suspended",
         "user_unsuspend": "Suspension lifted",
+        "user_features": "Features changed",
         "message_report_view": "Message report viewed",
         "message_report_no_violation": "Message report: no violation",
         "message_report_warn": "Message report: warning",
@@ -1850,6 +1852,21 @@
       },
       "costs": "Unit costs",
       "costsHint": "The cost screen multiplies these prices by real usage; 0 shows no estimate."
+    },
+    "profile": {
+      "title": "Profile settings",
+      "subtitle": "Your own admin account: interface language and account security.",
+      "account": "Account",
+      "name": "Name",
+      "email": "E-mail",
+      "role": "Role",
+      "language": "Interface language",
+      "languageHint": "Your choice applies to the whole admin console at once and is saved on your account.",
+      "saved": "Language preference saved.",
+      "saveFailed": "The language changed in this browser but could not be saved on your account.",
+      "embeddedHint": "In the mobile app the interface language follows the app's language setting.",
+      "security": "Security",
+      "securityHint": "Changing your password signs you out on your other devices."
     },
     "access": {
       "readOnly": "Read-only access: you can view these screens but not change anything.",
@@ -3303,6 +3320,10 @@
     "defaultSpotsCount_one": "{{count}} ceiling spot",
     "defaultSpotsCount_other": "{{count}} ceiling spots",
     "defaultSpotsOnOff": "Switch default spots on/off",
+    "capturedLights": "Scanned lights",
+    "capturedLightsCount_one": "{{count}} scanned light",
+    "capturedLightsCount_other": "{{count}} scanned lights",
+    "capturedLightsOnOff": "Switch scanned lights on/off",
     "defaultSpotsRemove": "Remove default spots",
     "defaultSpotsAdded_one": "{{count}} ceiling spot added",
     "defaultSpotsAdded_other": "{{count}} ceiling spots added",
@@ -3852,6 +3873,8 @@
       "ITEM_OVERLAP_WALL_FLOOR": "“{{a}}” runs into “{{b}}”; mount it higher or move the furniture.",
       "CHAIR_UNDER_TABLE": "The chair is pushed too far under the table.",
       "CAPTURED_OVERLAP": "This item overlaps furniture you already own.",
+      "CAPTURED_PAIR_OVERLAP": "Two scanned boxes overlap: {{nameEnA}} and {{nameEnB}}. One of them may be wrong.",
+      "CAPTURED_PAIR_DUPLICATE": "{{nameEnA}} and {{nameEnB}} sit in the same place in the scan. One may be a duplicate.",
       "WALL_PENETRATION": "This item goes through the wall.",
       "OPENING_FRAME_COLLISION": "This item collides with a door or window frame.",
       "STRUCTURE_COLLISION": "This item goes into a column or interior wall.",
@@ -3863,6 +3886,8 @@
       "CURTAIN_LAYER_DUPLICATE": "The same curtain is attached to two layers.",
       "CURTAIN_LAYER_STALE": "The curtain of this layer was not found; the layer counts as empty.",
       "CURTAIN_LAYER_UNASSIGNED": "This curtain is not attached to a layer.",
+      "BASEBOARD_WALL_UNRESOLVED": "A per-wall skirting setting no longer matches any wall; that wall uses the room's skirting.",
+      "BASEBOARD_PROFILE_UNKNOWN": "This skirting profile is not known to this version of the app; it is drawn flat.",
       "CURTAIN_LAYER_TIGHT": "The curtains on these layers are too thick and may touch each other.",
       "CURTAIN_LEGACY_ANCHOR": "This curtain was saved before curtains had to hang from a korniş or a rail. Move it onto a ceiling korniş or a wall rail, or delete it.",
       "TOO_TALL_FOR_ROOM": "This item ({{heightCm}} cm) is taller than the room ({{ceilingCm}} cm); the design can't be saved like this. Remove it, choose a lower product or raise the ceiling.",
@@ -3944,6 +3969,22 @@
       "DOOR_POCKET_RUN_ITEM": "This item hangs where the pocket door slides into the wall; nothing can be fixed to that wall. Move the item."
     },
     "addLightingProduct": "Add lighting product",
+    "pending": {
+      "title": "To place",
+      "place": "Place",
+      "placeLabel": "Place {{name}}",
+      "remove": "Remove",
+      "removeLabel": "Remove {{name}} from the list",
+      "unknown": "Product",
+      "unavailable": "This product is no longer available.",
+      "failed": "Could not place it. Try again.",
+      "needHost": "Add a table or shelf first",
+      "count_one": "{{count}} product is waiting for a spot",
+      "count_other": "{{count}} products are waiting for a spot",
+      "skipped_one": "{{count}} product could not be added (no 3D model, unavailable or plan limit).",
+      "skipped_other": "{{count}} products could not be added (no 3D model, unavailable or plan limit).",
+      "dismissSkipped": "Dismiss"
+    },
     "surface": {
       "hoverHost": "Choose a highlighted surface",
       "noHost": "No supporting surface — add a table, nightstand or cabinet first",
@@ -4773,7 +4814,20 @@
     "passwordIncorrect": "Current password is incorrect.",
     "passwordUnchanged": "Choose a different password.",
     "deleteAccount": "Delete account",
-    "deleteAccountNote": "Write to support to delete your account; your data is removed within 30 days."
+    "delete": {
+      "title": "Delete account",
+      "intro": "If you delete your account, your rooms, designs, object photos linked to your rooms and generated 3D models, favourites and share links are deleted. Your account closes immediately and all your sessions end; the remaining records are erased for good within 30 days. This cannot be undone.",
+      "evidenceNote": "For legal obligations only a consent record that cannot be linked to you is kept; it contains no e-mail, name or other personal data.",
+      "password": "Enter your password to confirm",
+      "confirm": "I understand that my account and data will be deleted permanently.",
+      "submit": "Delete my account",
+      "cancel": "Cancel",
+      "wrongPassword": "The password is incorrect.",
+      "unsupported": "This account type cannot be deleted here. Contact support.",
+      "doneTitle": "Your account was deleted",
+      "doneBody": "You were signed out. Your data will be erased for good within 30 days. You can open a new account with the same e-mail address if you wish.",
+      "toHome": "Back to home"
+    }
   },
   "notifications": {
     "title": "Notifications",
@@ -6163,6 +6217,14 @@
     "accepted": "Design copied to your account"
   },
   "homes": {
+    "overlap": {
+      "pair": "{{a}} and {{b}} overlap by {{share}}%",
+      "hint": "The same place may have been scanned twice",
+      "deleteOne": "Delete one",
+      "keep": "Keep both",
+      "which": "Which one to delete?",
+      "deleteNamed": "Delete {{name}}"
+    },
     "embed": {
       "onlyThisLevel": "Only this level"
     },
@@ -6391,6 +6453,13 @@
         "notEligibleNote": "The staircase is in a room without stairs",
         "overlapWith": "This staircase overlaps {{other}}: move it first",
         "issueOverlap": "It overlaps another staircase: move it first.",
+        "issueFootprintOutside": "The stair is outside its room: move it or fit it",
+        "nestedWith": "This room was scanned inside {{other}}",
+        "solidWallN": "wall {{n}}",
+        "saveAnyway": "Save anyway ({{n}} conflicts)",
+        "solidTitle": "Save despite the conflicts?",
+        "solidBody": "The staircase collides with these solids; if you save anyway the conflict stays in the plan.",
+        "solidConfirm": "Save anyway",
         "issueRoomNotEligible": "The staircase is in a room without stairs: make the room a stair room, or move the staircase to another room.",
         "errorOverlap": "The staircase overlaps another one; move it and save again.",
         "errorRoomNotEligible": "A staircase can only start in a stair room; make the room a stair room.",
@@ -6474,6 +6543,7 @@
         "ROUND": "Round",
         "columnSize": "Column size",
         "infillKind": "Infill",
+        "infillHint": "When Well mode = Filled",
         "LOW_WALL": "Low wall",
         "FULL": "Full",
         "infillHeight": "Wall height",
@@ -6788,7 +6858,8 @@
           "upperBelow": "The upper room is recorded {{value}} m below the floor of its storey.",
           "upperAbove": "The upper room is recorded {{value}} m above the floor of its storey."
         },
-        "autoWall": "Wall detected: a wall handrail replaces the railing on the outer side."
+        "autoWall": "Wall detected: a wall handrail replaces the railing on the outer side.",
+        "noWall": "No wall: the handrail is not drawn"
       }
     },
     "openNamed": "Open home: {{name}}",
@@ -6921,6 +6992,19 @@
       "fallback": "That could not be done.",
       "from-unknown": "This product is not part of this system; started from the first layout.",
       "compose-unavailable": "This layout cannot be carried to a room."
+    }
+  },
+  "legal": {
+    "privacy": {
+      "draftBanner": "Draft — awaiting lawyer approval",
+      "version": "Version {{version}}",
+      "effective": "Effective: {{date}}",
+      "effectivePending": "Effective: [EFFECTIVE DATE]",
+      "versions": "Versions",
+      "onlyTurkish": "This text is currently published in Turkish only.",
+      "notFoundTitle": "This version was not found",
+      "notFoundBody": "The privacy notice version you asked for does not exist.",
+      "currentLink": "Open the current privacy notice"
     }
   }
 }

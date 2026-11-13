@@ -44,7 +44,7 @@ function EditorFrame({ designId, place, compose, newRoom, panel, focus }: { desi
   const send = useCallback((message: HostToWeb) => {
     frameRef.current?.contentWindow?.postMessage(message, webOrigin);
   }, []);
-  const bridge = useEditorBridge(send, { sendTokenOnReady: true });
+  const bridge = useEditorBridge(send, { sendTokenOnReady: true, designId });
   const { onMessage } = bridge;
 
   useEffect(() => {

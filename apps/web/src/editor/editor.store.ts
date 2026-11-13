@@ -150,6 +150,7 @@ import {
   defaultSpotStamps,
   lightSpecOf,
   defaultSpotItemId,
+  capturedLightId,
   isDefaultSpot,
   applyCompositionLayout,
   chainOrder,
@@ -173,9 +174,10 @@ import {
 import { type AiMergeContext, type AiProposal, type AiSelection } from './ai/ai.types';
 import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposal';
 import { buildPlacedItem } from './buildPlacedItem';
-import { lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
+import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
 import { placeDecision } from './placementLimit';
+import { type PendingPlacement, type PendingPlaceResult, newPendingId } from './pendingPlacements';
 import { isHostItem, onTopSpot, showsGuestList, siblingDims } from './guests';
 import {
   changesRunContent,
@@ -338,6 +340,20 @@ export interface EditorState {
   publicCost: CostSummary | null;
   surfacePick: SurfacePick | null;
   surfaceDragSpots: SurfaceCandidate[];
+  /**
+   * M9-1f part 2: the generic "Yerleştirilecekler" tray: products picked elsewhere (capture review, later home capture and the B1
+   * carriers) that still need a spot in this design. Persisted per design by `usePendingPlacements`, never part of the scene.
+   */
+  pendingPlacements: PendingPlacement[];
+  /** The tray chip whose host pick is open: the chip goes only when that guest is actually placed. */
+  pendingPick: { guestId: string; entryId: string } | null;
+  /** Products of the last hand-off that could not even enter the tray (no model, plan limit, unavailable); a dismissible count. */
+  pendingSkipped: number;
+  addPendingPlacements: (entries: { productId: string; source: PendingPlacement['source'] }[]) => PendingPlacement[];
+  removePendingPlacement: (id: string) => void;
+  setPendingSkipped: (count: number) => void;
+  /** Tap on a chip: places the product the way the catalogue does (a SURFACE product opens the host pick, the chip then goes on placing). */
+  placePendingPlacement: (id: string) => PendingPlaceResult;
   placementNotice: string | null;
   /** CV2-04g (S2b): the values of the current notice (valid only while `key` is the shown notice). */
   placementNoticeParams: { key: string; values: NoticeParams } | null;
@@ -385,6 +401,8 @@ export interface EditorState {
   layerTarget: { railId: string; layer: number; session: number } | null;
   /** CV2-21 `features.curtainLayers` (CURTAIN_LAYERS_ENABLED): the layer controls show and write only while it is on (21c); stored layers always render and validate. */
   curtainLayersEnabled: boolean;
+  /** CV2-25 `features.skirting` (SKIRTING_ENABLED): the skirting preset controls show and write only while it is on (25d); stored skirting always renders. */
+  skirtingEnabled: boolean;
   /**
    * MOD-3b §3.1: the design-scoped modular catalogue (null = not loaded: the groups are then read-only), the product ids the
    * reader may see (what a save validates against) and the baseline of the loaded or last saved scene. `validateEditorScene`
@@ -570,6 +588,8 @@ export interface EditorState {
     templates?: TemplateCatalog;
     customFurnitureEnabled?: boolean;
     curtainLayersEnabled?: boolean;
+    /** CV2-25: `features.skirting`. */
+    skirtingEnabled?: boolean;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
     modularVisibleProductIds?: ReadonlySet<string>;
@@ -836,6 +856,10 @@ export interface EditorState {
   restoreBuiltinSurfaces: (target: 'FLOOR' | 'WALL') => boolean;
   /** CV2-16c2: the "Varsayılan spotlar" switch; off keeps the spots placed and priced, without light or glow. One commit. */
   setDefaultSpotsOn: (on: boolean) => void;
+  /** M9-1c2-c: the design-wide switch of lights from captured objects (`lighting.capturedLightsOn`; on removes the key). One commit. */
+  setCapturedLightsOn: (on: boolean) => void;
+  /** M9-1c2-c: one captured light's own on/off, in the fixture override map under `cap:<objectId>`. One commit. */
+  setCapturedLightOn: (objectId: string, on: boolean) => void;
   /** CV2-16c2: "Varsayılan spotları kaldır": removes every default spot in one commit. */
   removeDefaultSpots: () => void;
   undo: () => void;
@@ -1814,12 +1838,13 @@ export function familySwapRefusal(
   if (plan.kind === 'refused') return plan.reason;
   const onWall = plan.kind === 'remount' ? plan.target === 'WALL' : item.anchor === 'WALL';
   if (onWall) {
+    const wallSize = geometricSize(product);
     const refusal = wallMountRefusal(
       product,
       product.categorySlug,
-      geometricSize(product),
-      // LV-5e: the footprint after the remount is unknown here, so the wall rule reads the centre.
-      ceilingElevationAt(room, item.position.x, item.position.z),
+      wallSize,
+      // CV2-23 C0d: the sibling's size is known, so the wall rule reads the footprint where it would hang (same as the family picker).
+      lowestCeilingForWallMount(room, item, wallSize),
       { walls: wallsOf(room.floorPolygon) },
     );
     if (!refusal.ok) return `editor.mount.${refusal.reason}`;
@@ -3393,6 +3418,47 @@ const state: EditorState = {
   publicCost: null,
   surfacePick: null,
   surfaceDragSpots: [],
+  pendingPlacements: [],
+  pendingPick: null,
+  pendingSkipped: 0,
+  addPendingPlacements: (entries) => {
+    const added = entries.map((entry) => ({ id: newPendingId(), productId: entry.productId, source: entry.source }));
+    if (added.length) set((s) => ({ pendingPlacements: [...s.pendingPlacements, ...added] }));
+    return added;
+  },
+  removePendingPlacement: (id) =>
+    set((s) => ({
+      pendingPlacements: s.pendingPlacements.filter((entry) => entry.id !== id),
+      pendingPick: s.pendingPick?.entryId === id ? null : s.pendingPick,
+    })),
+  setPendingSkipped: (count) => set({ pendingSkipped: count }),
+  placePendingPlacement: (id) => {
+    const { pendingPlacements, products, room, scene, readOnly, placementLimit } = get();
+    const entry = pendingPlacements.find((e) => e.id === id);
+    if (!entry) return { ok: false, reason: 'missing' };
+    const product = products[entry.productId];
+    // The backstops of `addItem` and the catalogue: a product without a model, a bundle (placed through `addBundle`, never here) or an
+    // unknown product is never placed from the tray, and a read-only design takes nothing.
+    if (!room || !scene || readOnly || !product || product.bundleMembers?.length) return { ok: false, reason: 'missing' };
+    if (product.available === false) return { ok: false, reason: 'editor.pending.unavailable' };
+    // The plan limit is not known yet: wait rather than place past a limit that may apply (like duplicate, a quiet refusal).
+    if (placementLimit === undefined) return { ok: false, reason: 'missing' };
+    const decision = placeDecision(product, countedPlacements(scene, room), placementLimit);
+    if (decision === 'no3d') return { ok: false, reason: 'editor.no3dModel' };
+    if (decision === 'quota') return { ok: false, reason: 'editor.placementLimit' };
+    const result = get().addItem(product);
+    if (!result.ok) {
+      // The chip says what is missing; the generic host notice would only repeat it.
+      if (result.reason === 'editor.surface.noHost') set({ placementNotice: null });
+      return { ok: false, reason: result.reason };
+    }
+    if (get().surfacePick?.guest.id === result.value) {
+      set({ pendingPick: { guestId: result.value, entryId: id } });
+      return { ok: true, state: 'picking' };
+    }
+    set((s) => ({ pendingPlacements: s.pendingPlacements.filter((e) => e.id !== id) }));
+    return { ok: true, state: 'placed' };
+  },
   placementNotice: null,
   placementNoticeParams: null,
   placementNoticeSeq: 0,
@@ -3403,7 +3469,7 @@ const state: EditorState = {
     if (!result.ok && result.notice) set({ placementNotice: result.notice });
     return result.ok;
   },
-  cancelSurfacePick: () => set({ surfacePick: null }),
+  cancelSurfacePick: () => set({ surfacePick: null, pendingPick: null }),
   cycleSurfaceHost: (delta) => {
     const pick = get().surfacePick;
     if (!pick) return;
@@ -3488,7 +3554,16 @@ const state: EditorState = {
     }));
     // Review m3: a refused commit (a run lock) keeps its notice and the pick.
     if (get().scene === before) return false;
-    set({ surfacePick: null, ...selectionPatch({ item: guest.id }), placementNotice: null });
+    // M9-1f part 2: a tray chip goes when its guest is placed, not when its pick opens.
+    const link = get().pendingPick;
+    set((s) => ({
+      surfacePick: null,
+      ...selectionPatch({ item: guest.id }),
+      placementNotice: null,
+      ...(link?.guestId === guest.id
+        ? { pendingPlacements: s.pendingPlacements.filter((e) => e.id !== link.entryId), pendingPick: null }
+        : {}),
+    }));
     return true;
   },
   moveSurfaceGuest: (id, origin, direction, grabOffset = { x: 0, z: 0 }, grabLift = 0) => {
@@ -3561,6 +3636,7 @@ const state: EditorState = {
   templates: new Map(),
   customFurnitureEnabled: false,
   curtainLayersEnabled: false,
+  skirtingEnabled: false,
   layerTarget: null,
   modularCatalog: null,
   modularVisibleProductIds: undefined,
@@ -3706,6 +3782,7 @@ const state: EditorState = {
     templates = new Map(),
     customFurnitureEnabled = false,
     curtainLayersEnabled = false,
+    skirtingEnabled = false,
     modularCatalog = null,
     modularVisibleProductIds,
     modularEnabled = false,
@@ -3720,6 +3797,10 @@ const state: EditorState = {
     const modularBaseline = modularBaselineFor(saved, room, modularCatalog, modularVisibleProductIds);
     set({
       surfacePick: null,
+      // The tray itself is the persisted per-design record, hydrated by `usePendingPlacements` after a load (a reload of the same
+      // design keeps it); only the open pick and the skipped count are session state of one load.
+      pendingPick: null,
+      pendingSkipped: 0,
       placementNotice: null,
       deleteTarget: null,
       readOnly,
@@ -3735,6 +3816,7 @@ const state: EditorState = {
       templates,
       customFurnitureEnabled,
       curtainLayersEnabled,
+      skirtingEnabled,
       modularCatalog,
       modularVisibleProductIds,
       modularBaseline,
@@ -5069,12 +5151,13 @@ const state: EditorState = {
     }
     if (anchor === 'WALL') {
       // CV2-12a wall guard: a wall the category rule grants is refused for a bed-sized, tall or stand-bound product.
+      const wallSize = geometricSize(product);
       const refusal = wallMountRefusal(
         product,
         product.categorySlug,
-        geometricSize(product),
-        // LV-5e: the footprint after the remount is unknown here, so the wall rule reads the centre.
-        ceilingElevationAt(room, item.position.x, item.position.z),
+        wallSize,
+        // CV2-23 C0d: the footprint where `mountOnWall` would put it (the same rule as the mount switch, so UI and store agree).
+        lowestCeilingForWallMount(room, item, wallSize),
       );
       if (!refusal.ok) {
         set({ placementNotice: `editor.mount.${refusal.reason}` });
@@ -5900,6 +5983,21 @@ const state: EditorState = {
             : {}),
         },
       };
+    }),
+  setCapturedLightsOn: (on) =>
+    get().commit((s) => {
+      if ((s.lighting.capturedLightsOn ?? true) === on) return s;
+      const { capturedLightsOn: _flag, ...lighting } = s.lighting;
+      return { ...s, lighting: on ? lighting : { ...lighting, capturedLightsOn: false } };
+    }),
+  setCapturedLightOn: (objectId, on) =>
+    get().commit((s) => {
+      const id = capturedLightId(objectId);
+      const fixtures = s.lighting.fixtures ?? [];
+      const current = fixtures.find((f) => f.itemId === id);
+      if ((current?.on ?? true) === on) return s;
+      const next = { itemId: id, intensity: 1, ...current, on };
+      return { ...s, lighting: { ...s.lighting, fixtures: [...fixtures.filter((f) => f.itemId !== id), next] } };
     }),
   removeDefaultSpots: () => {
     const scene = get().scene;
