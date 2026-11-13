@@ -4,7 +4,7 @@ import { buildBlueprint } from './build';
 import { BLUEPRINT_LIMITS, blueprintSchema, type Blueprint } from './contracts';
 import { BLUEPRINT_DRAFT_SCHEMA, blueprintFromDraft } from './draft';
 import { BLUEPRINT_EXAMPLE_DRAFT, BLUEPRINT_EXAMPLE_SIZE as SIZE } from './example';
-import { autoHandleSide, expandBlueprint, frontsGridLines } from './expand';
+import { FRAME_RECESS, HANDLE, autoHandleSide, expandBlueprint, frontPieces, frontsGridLines } from './expand';
 import {
   boxTriangleCount,
   frustumMesh,
@@ -326,7 +326,7 @@ describe('OC-01 buildBlueprint', () => {
     const many = blueprint({
       ...bare,
       boxes: Array.from({ length: 101 }, (_, i) =>
-        box(`slat${i}`, [-0.7, 0.02 * i, -0.05], [-0.69, 0.02 * i + 0.01, 0.05], { repeat: { count: 4, step: [0.3, 0, 0] } }),
+        box(`slat${i}`, [-0.7, 0.02 * i, -0.05], [-0.69, 0.02 * i + 0.01, 0.05], { repeat: { count: 12, step: [0.1, 0, 0] } }),
       ),
     });
     const capped = buildBlueprint(many, SIZE);
@@ -557,5 +557,332 @@ describe('OC-01 surface', () => {
     const top = splitFrontFaces(roundedBoxMesh([0, 0, 0], [2, 1, 0.5]));
     // The front face of a 2 m wide box spans 2 m in U.
     expect(Math.max(...Array.from({ length: top.front.uvs.length / 2 }, (_, i) => top.front.uvs[i * 2]!))).toBeCloseTo(2, 6);
+  });
+});
+
+describe('OC-01b front detail', () => {
+  const CELL = { x: [0, 0.4] as [number, number], y: [0, 2] as [number, number] };
+  const area = (pieces: { x: [number, number]; y: [number, number] }[]) => pieces.reduce((n, p) => n + (p.x[1] - p.x[0]) * (p.y[1] - p.y[0]), 0);
+
+  it('a plain front stays one slab', () => {
+    expect(frontPieces(CELL, 'door', 0.018, null, [])).toEqual([{ x: [0, 0.4], y: [0, 2], setback: 0, material: 'door' }]);
+  });
+
+  it('a framed front is four frame bars around a panel of its own material, set back', () => {
+    const pieces = frontPieces(CELL, 'glass', 0.018, { width: 0.02, material: 'alu' }, []);
+    expect(pieces).toHaveLength(5);
+    const panel = pieces.filter((p) => p.material === 'glass');
+    expect(panel).toEqual([{ x: [expect.closeTo(0.02, 9), expect.closeTo(0.38, 9)], y: [expect.closeTo(0.02, 9), expect.closeTo(1.98, 9)], setback: FRAME_RECESS, material: 'glass' }]);
+    expect(pieces.filter((p) => p.material === 'alu').every((p) => p.setback === 0)).toBe(true);
+    // The pieces tile the front: nothing missing, nothing twice.
+    expect(area(pieces)).toBeCloseTo(0.8, 9);
+  });
+
+  it('a frame too wide for the front is left out', () => {
+    expect(frontPieces(CELL, 'glass', 0.018, { width: 0.2, material: 'alu' }, [])).toEqual([{ x: [0, 0.4], y: [0, 2], setback: 0, material: 'glass' }]);
+  });
+
+  it('cuts a band across a door and a deeper grip inside it, and keeps the material unless one is named', () => {
+    const pieces = frontPieces(CELL, 'door', 0.018, null, [
+      { x: [-1, 1], y: [0.85, 0.93], depth: 0.003, material: null },
+      { x: [0.3, 0.36], y: [0.86, 0.92], depth: 0.01, material: 'metal' },
+    ]);
+    expect(area(pieces)).toBeCloseTo(0.8, 9);
+    const grip = pieces.filter((p) => p.material === 'metal');
+    expect(grip).toEqual([{ x: [expect.closeTo(0.3, 9), expect.closeTo(0.36, 9)], y: [expect.closeTo(0.86, 9), expect.closeTo(0.92, 9)], setback: 0.01, material: 'metal' }]);
+    const band = pieces.filter((p) => p.setback === 0.003);
+    expect(band.length).toBeGreaterThan(0);
+    expect(band.every((p) => p.material === 'door' && p.y[0] >= 0.85 - 1e-9 && p.y[1] <= 0.93 + 1e-9)).toBe(true);
+    // The band reaches both edges of the door, clipped to it.
+    expect(Math.min(...band.map((p) => p.x[0]))).toBeCloseTo(0, 9);
+    expect(Math.max(...band.map((p) => p.x[1]))).toBeCloseTo(0.4, 9);
+    // Above and below the band the door is whole again.
+    expect(pieces.filter((p) => p.setback === 0)).toHaveLength(2);
+  });
+
+  it('never sinks a recess through the front, and ignores one that misses it', () => {
+    const through = frontPieces(CELL, 'door', 0.018, null, [{ x: [0.1, 0.2], y: [1, 1.1], depth: 0.05, material: null }]);
+    expect(Math.max(...through.map((p) => p.setback))).toBeCloseTo(0.018 - BLUEPRINT_LIMITS.minFrontThickness, 9);
+    expect(frontPieces(CELL, 'door', 0.018, null, [{ x: [0.5, 0.9], y: [1, 1.1], depth: 0.003, material: null }])).toHaveLength(1);
+  });
+
+  it('builds framed doors with a routed band as pieces of their own part, inside the box and without issues', () => {
+    const draft = blueprint();
+    const fronts = draft.fronts[0]!;
+    fronts.frame = { width: 0.02, material: 'handle' };
+    fronts.recesses = [{ x: [-0.75, -0.25], y: [0.85, 0.93], depth: 0.003, material: null }];
+    const instances = expandBlueprint(draft);
+    const doors = instances.filter((i) => i.kind === 'box' && i.role === 'door');
+    expect(new Set(doors.map((d) => d.part))).toEqual(new Set(['doors.0.0', 'doors.1.0', 'doors.2.0']));
+    // Only the left door carries the band; the others are a frame and a panel.
+    expect(doors.filter((d) => d.part === 'doors.1.0')).toHaveLength(5);
+    expect(doors.filter((d) => d.part === 'doors.0.0').length).toBeGreaterThan(5);
+    for (const door of doors) if (door.kind === 'box') expect(door.max[2]).toBeLessThanOrEqual(fronts.zFront + 1e-9);
+    const built = buildBlueprint(draft, SIZE);
+    expect(built.issues).toEqual([]);
+    expect(built.bounds.max[0]).toBeCloseTo(0.75, 6);
+    for (const group of built.groups) expectOutward(group.mesh);
+  });
+
+  it('puts an edge profile on the opening edge of a door at the asked height and length', () => {
+    const draft = blueprint();
+    const fronts = draft.fronts[0]!;
+    fronts.handle = { ...fronts.handle, kind: 'edge', length: 0.3, height: 1.0 };
+    const instances = expandBlueprint(draft);
+    const handles = instances.filter((i) => i.role === 'handle');
+    expect(handles).toHaveLength(3);
+    const first = handles[0]!;
+    if (first.kind !== 'box') throw new Error('an edge handle is a box');
+    expect(first.max[1] - first.min[1]).toBeCloseTo(0.3, 9);
+    expect((first.max[1] + first.min[1]) / 2).toBeCloseTo(1.0, 9);
+    expect(first.max[0] - first.min[0]).toBeCloseTo(HANDLE.profileWidth, 9);
+    expect(first.max[2] - fronts.zFront).toBeCloseTo(HANDLE.profileDepth, 9);
+    // The first door of three opens at its right edge: the profile sits just inside that edge.
+    const door = instances.find((i) => i.part === 'doors.0.0')!;
+    if (door.kind !== 'box') throw new Error('a door is a box');
+    expect(door.max[0] - first.max[0]).toBeCloseTo(HANDLE.profileInset, 9);
+    expect(buildBlueprint(draft, SIZE).issues).toEqual([]);
+  });
+
+  it('a bar handle follows the asked height too, and a height outside the door falls back to the default', () => {
+    const at = (height: number) => {
+      const draft = blueprint();
+      draft.fronts[0]!.handle = { ...draft.fronts[0]!.handle, height };
+      const bar = expandBlueprint(draft).find((i) => i.role === 'handle')!;
+      if (bar.kind !== 'frustum') throw new Error('a bar is a frustum');
+      return (bar.from[1] + bar.to[1]) / 2;
+    };
+    expect(at(0.9)).toBeCloseTo(0.9, 9);
+    expect(at(5)).toBeCloseTo(at(0), 9);
+  });
+
+  it('reads frame, recesses and handle height from a draft in millimetres, and drops what is empty', () => {
+    const draft = structuredClone(BLUEPRINT_EXAMPLE_DRAFT) as unknown as { fronts: Record<string, unknown>[] };
+    draft.fronts[0]!.frame = { width: 20, material: 'handle' };
+    draft.fronts[0]!.recesses = [
+      { x: { min: 0, max: 500 }, y: { min: 850, max: 930 }, depth: 3, material: null },
+      { x: { min: 0, max: 500 }, y: { min: 850, max: 850 }, depth: 3, material: null },
+      { x: { min: 0, max: 500 }, y: { min: 100, max: 200 }, depth: 0, material: null },
+    ];
+    draft.fronts[0]!.handle = { kind: 'edge', side: 'auto', length: 300, height: 1000, material: 'handle' };
+    const result = blueprintFromDraft(draft, SIZE);
+    const fronts = result.blueprint!.fronts[0]!;
+    expect(fronts.frame).toEqual({ width: 0.02, material: 'handle' });
+    expect(fronts.recesses).toEqual([{ x: [expect.closeTo(-0.75, 9), expect.closeTo(-0.25, 9)], y: [expect.closeTo(0.85, 9), expect.closeTo(0.93, 9)], depth: 0.003, material: null }]);
+    expect(fronts.handle).toMatchObject({ kind: 'edge', length: 0.3, height: 1 });
+    expect(result.notes).toHaveLength(2);
+  });
+
+  /** No two pieces share area, and together they cover the front. */
+  const expectTiling = (pieces: { x: [number, number]; y: [number, number] }[], cell: { x: [number, number]; y: [number, number] }) => {
+    expect(area(pieces)).toBeCloseTo((cell.x[1] - cell.x[0]) * (cell.y[1] - cell.y[0]), 9);
+    pieces.forEach((a, i) =>
+      pieces.slice(i + 1).forEach((b) => {
+        const overlap = Math.min(a.x[1], b.x[1]) - Math.max(a.x[0], b.x[0]) > 1e-9 && Math.min(a.y[1], b.y[1]) - Math.max(a.y[0], b.y[0]) > 1e-9;
+        expect(overlap).toBe(false);
+      }),
+    );
+    for (const piece of pieces) {
+      expect(piece.x[1] - piece.x[0]).toBeGreaterThanOrEqual(BLUEPRINT_LIMITS.minSize - 1e-9);
+      expect(piece.y[1] - piece.y[0]).toBeGreaterThanOrEqual(BLUEPRINT_LIMITS.minSize - 1e-9);
+    }
+  };
+
+  it('where recesses overlap the deepest wins whatever the order, and the last material named is the one seen', () => {
+    const deepFirst = frontPieces(CELL, 'door', 0.018, null, [
+      { x: [0.1, 0.3], y: [1, 1.2], depth: 0.01, material: 'a' },
+      { x: [0.1, 0.3], y: [1, 1.2], depth: 0.003, material: 'b' },
+    ]);
+    const sunk = deepFirst.find((p) => p.setback > 0)!;
+    expect(sunk.setback).toBe(0.01);
+    expect(sunk.material).toBe('b');
+    expectTiling(deepFirst, CELL);
+  });
+
+  it('reads a recess whose corners are written in either order, and clips it to the front in both directions', () => {
+    const forward = frontPieces(CELL, 'door', 0.018, null, [{ x: [0.1, 0.3], y: [1, 1.2], depth: 0.003, material: null }]);
+    const backward = frontPieces(CELL, 'door', 0.018, null, [{ x: [0.3, 0.1], y: [1.2, 1], depth: 0.003, material: null }]);
+    expect(backward).toEqual(forward);
+    expect(forward.filter((p) => p.setback > 0)).toHaveLength(1);
+    const beyond = frontPieces(CELL, 'door', 0.018, null, [{ x: [0.1, 0.3], y: [1.5, 9], depth: 0.003, material: null }]);
+    expect(Math.max(...beyond.map((p) => p.y[1]))).toBeCloseTo(2, 9);
+    expectTiling(beyond, CELL);
+  });
+
+  it('keeps pieces of different materials apart even when they stand equally far back', () => {
+    const pieces = frontPieces(CELL, 'door', 0.018, null, [
+      { x: [0.1, 0.2], y: [1, 1.2], depth: 0.003, material: 'a' },
+      { x: [0.2, 0.3], y: [1, 1.2], depth: 0.003, material: 'b' },
+    ]);
+    expect(pieces.filter((p) => p.setback > 0).map((p) => p.material).sort()).toEqual(['a', 'b']);
+    expectTiling(pieces, CELL);
+  });
+
+  it('cuts no sliver: an edge next to the front edge or to another cut line lies on it', () => {
+    // The front is sized by the grid, the band was written on whole millimetres beside it.
+    const cell = { x: [0.3445, 0.686] as [number, number], y: [0, 2] as [number, number] };
+    const band = frontPieces(cell, 'door', 0.018, null, [{ x: [0.345, 0.686], y: [0.85, 0.93], depth: 0.003, material: null }]);
+    expectTiling(band, cell);
+    expect(band).toHaveLength(3);
+    // Two millimetres short of the edge is meant to reach it: no lip is left standing.
+    const lip = frontPieces(cell, 'door', 0.018, null, [{ x: [0.3465, 0.684], y: [0.85, 0.93], depth: 0.003, material: null }]);
+    expectTiling(lip, cell);
+    expect(lip).toHaveLength(3);
+    // A frame that would leave a panel thinner than a millimetre is left out.
+    expect(frontPieces({ x: [0, 0.498], y: [0, 2] }, 'glass', 0.018, { width: 0.2488, material: 'alu' }, [])).toHaveLength(1);
+    // Two lines half a millimetre apart are one line.
+    const close = frontPieces(CELL, 'door', 0.018, null, [
+      { x: [0.1, 0.2], y: [1, 1.1], depth: 0.003, material: null },
+      { x: [0.2005, 0.3], y: [1, 1.1], depth: 0.005, material: null },
+    ]);
+    expectTiling(close, CELL);
+    const draft = blueprint();
+    draft.fronts[0]!.recesses = [{ x: [-0.7495, 0.75], y: [0.85, 0.93], depth: 0.003, material: null }];
+    expect(buildBlueprint(draft, SIZE).issues).toEqual([]);
+  });
+
+  it('measures a recess on the panel of a framed front from the panel, and never sinks the panel through the front', () => {
+    const pieces = frontPieces(CELL, 'glass', 0.018, { width: 0.05, material: 'alu' }, [{ x: [0, 0.4], y: [1, 1.1], depth: 0.003, material: null }]);
+    expectTiling(pieces, CELL);
+    const onPanel = pieces.find((p) => p.material === 'glass' && p.y[0] >= 1 - 1e-9 && p.y[1] <= 1.1 + 1e-9)!;
+    expect(onPanel.setback).toBeCloseTo(FRAME_RECESS + 0.003, 9);
+    const onFrame = pieces.find((p) => p.material === 'alu' && p.y[0] >= 1 - 1e-9 && p.y[1] <= 1.1 + 1e-9)!;
+    expect(onFrame.setback).toBeCloseTo(0.003, 9);
+    const thin = frontPieces(CELL, 'glass', 0.004, { width: 0.05, material: 'alu' }, []);
+    expect(Math.max(...thin.map((p) => p.setback))).toBeCloseTo(0.004 - BLUEPRINT_LIMITS.minFrontThickness, 9);
+  });
+
+  it('runs one band across several fronts and their gaps', () => {
+    const draft = blueprint();
+    draft.fronts[0]!.recesses = [{ x: [-0.75, 0.75], y: [0.85, 0.93], depth: 0.003, material: null }];
+    const doors = expandBlueprint(draft).filter((i) => i.kind === 'box' && i.role === 'door');
+    for (const part of ['doors.0.0', 'doors.1.0', 'doors.2.0']) {
+      const pieces = doors.filter((d) => d.part === part);
+      expect(pieces).toHaveLength(3);
+      expect(pieces.every((p) => p.kind === 'box' && p.cut === true)).toBe(true);
+    }
+    expect(buildBlueprint(draft, SIZE).issues).toEqual([]);
+  });
+
+  it('keeps every piece of a front when two narrow grooves lie close together', () => {
+    const draft = blueprint();
+    draft.fronts[0]!.recesses = [
+      { x: [-0.6, -0.5985], y: [0.2, 1.8], depth: 0.001, material: null },
+      { x: [-0.597, -0.5955], y: [0.2, 1.8], depth: 0.001, material: null },
+    ];
+    const built = buildBlueprint(draft, SIZE);
+    expect(built.issues.map((i) => i.code)).not.toContain('DUPLICATE_PART');
+    expect(built.issues).toEqual([]);
+  });
+
+  it('holds many framed and grooved fronts without reaching the instance limit', () => {
+    const draft = blueprint();
+    const fronts = draft.fronts[0]!;
+    fronts.columns = Array.from({ length: 12 }, () => 1);
+    fronts.rows = [1, 1, 1];
+    fronts.cells = [];
+    fronts.frame = { width: 0.02, material: 'handle' };
+    fronts.recesses = [0.3, 1.0, 1.7].map((y) => ({ x: [-0.75, 0.75] as [number, number], y: [y, y + 0.004] as [number, number], depth: 0.002, material: null }));
+    const built = buildBlueprint(draft, SIZE);
+    expect(built.issues.map((i) => i.code)).not.toContain('INSTANCE_LIMIT');
+    expect(expandBlueprint(draft).filter((i) => i.role === 'handle')).toHaveLength(36 * 3);
+  });
+
+  it('shows the front photo on the panel of a framed front only', () => {
+    const draft = blueprint({ frontPhoto: { photo: 0, corners: [[0, 0], [1, 0], [1, 1], [0, 1]] } });
+    const fronts = draft.fronts[0]!;
+    fronts.photo = true;
+    fronts.cells = [];
+    fronts.frame = { width: 0.02, material: 'handle' };
+    const doors = expandBlueprint(draft).filter((i) => i.kind === 'box' && i.role === 'door');
+    expect(doors.filter((d) => d.kind === 'box' && d.photo).map((d) => d.material)).toEqual(['body', 'body', 'body']);
+    const built = buildBlueprint(draft, SIZE);
+    expect(built.issues.map((i) => i.code)).not.toContain('PHOTO_ON_REFLECTIVE');
+    expect(built.groups.filter((g) => g.photo).map((g) => g.material)).toEqual(['body']);
+  });
+
+  it('roots an edge handle inside the front, on the side it is asked for, with the asked length', () => {
+    const draft = blueprint();
+    const fronts = draft.fronts[0]!;
+    fronts.frame = { width: 0.01, material: 'handle' };
+    fronts.handle = { ...fronts.handle, kind: 'edge', length: 0.22, height: 0 };
+    fronts.cells = [{ column: 0, row: 0, kind: 'door', material: null, handleSide: 'left' }];
+    const instances = expandBlueprint(draft);
+    const handle = instances.find((i) => i.part === 'doors.0.0.handle')!;
+    const door = instances.find((i) => i.part === 'doors.0.0')!;
+    if (handle.kind !== 'box' || door.kind !== 'box') throw new Error('boxes');
+    expect(handle.max[1] - handle.min[1]).toBeCloseTo(0.22, 9);
+    expect(handle.min[2]).toBeLessThan(fronts.zFront - 0.003);
+    expect(handle.min[2]).toBeGreaterThan(fronts.zFront - fronts.thickness);
+    const leftEdge = Math.min(...instances.filter((i) => i.part === 'doors.0.0' && i.kind === 'box').map((i) => (i.kind === 'box' ? i.min[0] : 0)));
+    expect(handle.min[0] - leftEdge).toBeCloseTo(HANDLE.profileInset, 9);
+    expect(buildBlueprint(draft, SIZE).issues).toEqual([]);
+  });
+
+  it('lays an edge handle along the top edge of a drawer front and leaves its height alone', () => {
+    const draft = blueprint();
+    const fronts = draft.fronts[0]!;
+    fronts.kind = 'drawer';
+    fronts.cells = [];
+    fronts.handle = { ...fronts.handle, kind: 'edge', length: 0.2, height: 0.5 };
+    const instances = expandBlueprint(draft);
+    const handle = instances.find((i) => i.part === 'doors.0.0.handle')!;
+    const drawer = instances.find((i) => i.part === 'doors.0.0')!;
+    if (handle.kind !== 'box' || drawer.kind !== 'box') throw new Error('boxes');
+    expect(handle.max[0] - handle.min[0]).toBeCloseTo(0.2, 9);
+    expect(drawer.max[1] - handle.max[1]).toBeCloseTo(HANDLE.profileInset, 9);
+    // A drawer's bar stays at mid-height whatever height is asked.
+    fronts.handle = { ...fronts.handle, kind: 'bar' };
+    const bar = expandBlueprint(draft).find((i) => i.part === 'doors.0.0.handle')!;
+    if (bar.kind !== 'frustum') throw new Error('a bar');
+    expect(bar.from[1]).toBeCloseTo((drawer.min[1] + drawer.max[1]) / 2, 9);
+  });
+
+  it('treats a handle height of zero as no height, also when the fronts start below the floor', () => {
+    const draft = blueprint();
+    draft.fronts[0]!.y = [-0.01, 2.1];
+    const bar = expandBlueprint(draft).find((i) => i.role === 'handle')!;
+    if (bar.kind !== 'frustum') throw new Error('a bar');
+    expect((bar.from[1] + bar.to[1]) / 2).toBeCloseTo(HANDLE.tallDoorHeight, 9);
+  });
+
+  it('keeps the first eight usable recesses of a draft and survives junk in their place', () => {
+    const draft = structuredClone(BLUEPRINT_EXAMPLE_DRAFT) as unknown as { fronts: Record<string, unknown>[] };
+    const good = (i: number) => ({ x: { min: 100, max: 400 }, y: { min: 100 + i * 100, max: 150 + i * 100 }, depth: 3, material: null });
+    draft.fronts[0]!.recesses = [{ x: { min: 0, max: 0 }, y: { min: 0, max: 0 }, depth: 3, material: null }, ...Array.from({ length: 9 }, (_, i) => good(i))];
+    expect(blueprintFromDraft(draft, SIZE).blueprint!.fronts[0]!.recesses).toHaveLength(BLUEPRINT_LIMITS.recesses);
+    draft.fronts[0]!.recesses = [null, 'x', 7, { x: 'no', y: [], depth: 'deep', material: 3 }, { x: { min: NaN, max: 1e308 }, y: { min: -1e308, max: 5 }, depth: 1e308, material: null }];
+    draft.fronts[0]!.frame = { width: 'wide', material: null };
+    const junk = blueprintFromDraft(draft, SIZE);
+    expect(junk.blueprint).not.toBeNull();
+    expect(junk.blueprint!.fronts[0]!.frame).toBeNull();
+  });
+
+  it('expands a blueprint without the new fields exactly as before they existed', () => {
+    // The boxes and handle primitives of the worked example as the code before front detail produced them.
+    const instances = expandBlueprint(blueprint());
+    expect(instances).toHaveLength(14);
+    expect(instances.every((i) => i.kind !== 'box' || i.cut === undefined)).toBe(true);
+    const door = instances.find((i) => i.part === 'doors.0.0')!;
+    expect(door).toEqual({ kind: 'box', part: 'doors.0.0', role: 'door', min: [-0.75, 0.08, expect.closeTo(0.282, 9)], max: [expect.closeTo(-0.252, 9), 2.1, 0.3], bevel: 0, material: 'body', photo: false });
+    const bar = instances.find((i) => i.part === 'doors.0.0.handle')!;
+    expect(bar).toMatchObject({ kind: 'frustum', from: [expect.closeTo(-0.292, 9), expect.closeTo(0.9, 9), expect.closeTo(0.33, 9)], to: [expect.closeTo(-0.292, 9), expect.closeTo(1.2, 9), expect.closeTo(0.33, 9)] });
+  });
+
+  it('still reads a blueprint and a draft written before these fields existed', () => {
+    const old = structuredClone(BLUEPRINT_EXAMPLE_DRAFT) as unknown as { fronts: Record<string, unknown>[] };
+    delete old.fronts[0]!.frame;
+    delete old.fronts[0]!.recesses;
+    delete (old.fronts[0]!.handle as Record<string, unknown>).height;
+    const result = blueprintFromDraft(old, SIZE);
+    expect(result.notes).toEqual([]);
+    expect(result.blueprint!.fronts[0]).toMatchObject({ frame: null, recesses: [] });
+    const stored = JSON.parse(JSON.stringify(blueprint())) as { fronts: Record<string, unknown>[] };
+    delete stored.fronts[0]!.frame;
+    delete stored.fronts[0]!.recesses;
+    delete (stored.fronts[0]!.handle as Record<string, unknown>).height;
+    const parsed = blueprintSchema.parse(stored);
+    expect(parsed.fronts[0]!.handle.height).toBe(0);
+    expect(buildBlueprint(parsed, SIZE)).toEqual(buildBlueprint(blueprint(), SIZE));
   });
 });

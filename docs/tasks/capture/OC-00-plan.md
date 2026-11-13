@@ -30,6 +30,23 @@ possible. AI works as layers on top of deterministic code: **the model decides, 
    measurement.
 6. The NeRF pipeline for shiny products (M8 decision 15, M9-E) stays deferred.
 
+### Rules for the photo route (owner, 2026-11-13, after the first own product)
+
+The owner judged the first model of his own product (right layout, plain box) not good enough, and a model with the
+product's door frames, routed band, grips and real handles "much better". From that:
+
+7. **Likeness is the requirement, not only layout.** A model must carry what makes the product recognisable: the
+   detail of its parts, and the look of its materials and textures. A model with the right proportions and a wrong or
+   missing surface is not accepted.
+8. **The model is built in layers, with a check after each:** structure (volumes, layout, sizes), then the detail of
+   each part, then materials and textures, then a comparison against the photos region by region. Several passes are
+   fine when they give a better result.
+9. **Materials and textures are chosen deliberately.** For every visible surface the kind, the colour, the gloss and,
+   where it has one, the pattern are decided from what the photos show, and the same surface gets the same answer on
+   every run.
+10. **Close-ups are part of a shoot.** Where a part or a surface cannot be read from the overall photos, it is shot
+    from near: materials, handles, grips, edges, legs. The flow may ask the vendor for a specific close-up.
+
 ## 3. Answers to the three research questions
 
 1. **Photos/video + dimensions → model with the Claude API and a tool.** Yes for box-like furniture (wardrobe, bed

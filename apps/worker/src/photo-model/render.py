@@ -106,8 +106,26 @@ if mode == 'views':
         backdrop.inputs['Color'].default_value = (0.74, 0.74, 0.76, 1)
         rays = tree.nodes.new('ShaderNodeLightPath')
         mix = tree.nodes.new('ShaderNodeMixShader')
+        lit = background.outputs[0]
+        # A mirror in an empty studio reflects a dark void above a grey floor and reads as a two-tone brown slab. What a
+        # mirror, chrome or gloss surface reflects is therefore a room: Blender's bundled interior environment (CC0),
+        # seen by reflected rays only. Every surface has a faint reflection, so matte surfaces and the floor come out
+        # a little lighter and warmer than under the studio light alone (measured: about 5 % on a matte white box):
+        # renders made before this change are not strictly comparable with later ones.
+        interior = os.path.join(os.path.dirname(studio), 'interior.exr')
+        if os.path.exists(interior):
+            room = tree.nodes.new('ShaderNodeTexEnvironment')
+            room.image = bpy.data.images.load(interior)
+            reflected = tree.nodes.new('ShaderNodeBackground')
+            tree.links.new(room.outputs['Color'], reflected.inputs['Color'])
+            reflected.inputs['Strength'].default_value = 3.0
+            glossy = tree.nodes.new('ShaderNodeMixShader')
+            tree.links.new(rays.outputs['Is Glossy Ray'], glossy.inputs[0])
+            tree.links.new(background.outputs[0], glossy.inputs[1])
+            tree.links.new(reflected.outputs[0], glossy.inputs[2])
+            lit = glossy.outputs[0]
         tree.links.new(rays.outputs['Is Camera Ray'], mix.inputs[0])
-        tree.links.new(background.outputs[0], mix.inputs[1])
+        tree.links.new(lit, mix.inputs[1])
         tree.links.new(backdrop.outputs[0], mix.inputs[2])
         tree.links.new(mix.outputs[0], output.inputs[0])
         key_power = 14

@@ -136,9 +136,13 @@ export const BLUEPRINT_DRAFT_SCHEMA: Json = object({
       material,
       photo: boolean('True if these fronts should show the front photo.'),
       handle: object({
-        kind: oneOf(HANDLE_KINDS, 'none for handleless or recessed-grip fronts.'),
+        kind: oneOf(
+          HANDLE_KINDS,
+          'bar: a round bar on two posts. knob. edge: a slim flat profile pull that stands off the opening edge of the door. none for handleless fronts and for fronts whose grip is a recess (write that under recesses).',
+        ),
         side: oneOf(HANDLE_SIDES, 'Which edge of a door carries the handle; auto pairs doors up from the left.'),
-        length: integer('Bar length in mm; 0 for a default.'),
+        length: integer('Length of a bar or edge handle in mm, as it is on the product; 0 for a default.'),
+        height: integer('Height of the centre of a door handle above the floor in mm; 0 for a default. Drawer handles ignore it.'),
         material,
       }),
       cells: list(
@@ -150,6 +154,21 @@ export const BLUEPRINT_DRAFT_SCHEMA: Json = object({
           handleSide: nullable(oneOf(CELL_HANDLE_SIDES, 'A different handle edge for this cell, or null.')),
         }),
         'Only the cells that differ from the defaults.',
+      ),
+      frame: nullable(
+        object(
+          { width: integer('Width of the frame profile in mm, e.g. 20.'), material },
+          'Framed fronts: every front of this grid is a frame in this material around a panel of the front\'s own material (a glass or mirror door in an aluminium frame, a panelled door). Null for plain slab fronts.',
+        ),
+      ),
+      recesses: list(
+        object({
+          x: range('Left and right edge of the sunk area.'),
+          y: range('Bottom and top edge of the sunk area.'),
+          depth: integer('How deep it is sunk below the surface it is cut into, in mm: 2-4 for a routed line or band, 8-12 for a recessed grip.'),
+          material: nullable(string('A different material inside the recess (a metal grip cup), or null to keep the front\'s.')),
+        }),
+        'Shallow sunk areas on these fronts, in the same mm as everything else: a routed groove or band across a door, a recessed grip, a sunk panel. One entry may run across several fronts. Empty for flat fronts. At most 8.',
       ),
     }),
     'Grids of doors and drawer fronts. Use one grid per group of fronts that share their rows.',
@@ -321,8 +340,34 @@ export function blueprintFromDraft(draft: unknown, size: BlueprintSize): DraftRe
         handleSide: c.handleSide ?? null,
       }))
       .filter((c) => c.column >= 0 && c.column < columns.length && c.row >= 0 && c.row < rows.length);
+    const id = partId(f.id, `fronts_${i}`);
+    const frameWidth = isObject(f.frame) ? metres(f.frame.width) : 0;
+    if (isObject(f.frame) && frameWidth <= 0) notes.push(`fronts ${id}: the frame has no width, the fronts are built plain`);
+    const frame = isObject(f.frame) && frameWidth > 0 ? { width: clamp(frameWidth, BLUEPRINT_LIMITS.minSize, 0.3), material: materialRef(f.frame.material) } : null;
+    // A recess is cut where it is written: its edges are not snapped onto the faces of the box.
+    const recesses = cut(
+      arrayOf(f.recesses)
+        .filter(isObject)
+        .map((r) => {
+        const rx = isObject(r.x) ? r.x : {};
+        const ry = isObject(r.y) ? r.y : {};
+          return {
+            x: [along(rx.min, 0, 'none'), along(rx.max, 0, 'none')],
+            y: [along(ry.min, 1, 'none'), along(ry.max, 1, 'none')],
+            depth: clamp(metres(r.depth), 0, 0.05),
+            material: r.material === null || r.material === undefined ? null : materialRef(r.material),
+          };
+        })
+        .filter((r) => {
+          const usable = r.depth > 0 && Math.abs(r.x[1]! - r.x[0]!) >= BLUEPRINT_LIMITS.minSize && Math.abs(r.y[1]! - r.y[0]!) >= BLUEPRINT_LIMITS.minSize;
+          if (!usable) notes.push(`fronts ${id}: a recess without depth or area is left out`);
+          return usable;
+        }),
+      BLUEPRINT_LIMITS.recesses,
+      'recesses',
+    );
     return {
-      id: partId(f.id, `fronts_${i}`),
+      id,
       x: span(f.x, 0),
       y: span(f.y, 1),
       zFront: along(f.zFront, 2, 'high'),
@@ -337,9 +382,12 @@ export function blueprintFromDraft(draft: unknown, size: BlueprintSize): DraftRe
         kind: handle.kind,
         side: handle.side,
         length: clamp(metres(handle.length), 0, 3),
+        height: clamp(metres(handle.height), 0, 4),
         material: materialRef(handle.material),
       },
       cells,
+      frame,
+      recesses,
     };
   });
 

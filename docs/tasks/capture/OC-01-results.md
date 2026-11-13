@@ -136,6 +136,54 @@ The wardrobe rebuilt from its stored draft looks as before.
 Opus 5.5 is the builder from here on. The owner's own shots (showroom and home) are the next run. Which categories
 the photo route opens for is decided after that run.
 
+## The owner's first product: a mirrored six-door wardrobe (runs `owner-1a`, `owner-1b`, 2026-11-13)
+
+Eight phone photos from a showroom (sent through a messenger, 960 x 1280 after preparation), declared size
+2064 x 574 x 2160 mm, Opus as builder, two samples. The same product failed completely on the scan route (see
+`OC-07-eval.md`, "Mirrored wardrobe").
+
+| Sample | Rounds | Reviewer | Referee (plain box 25) | Cost USD | Time |
+| --- | --- | --- | --- | --- | --- |
+| owner-1a | 1 | 86, accept | 84 | 0.35 (photos cached for the first time) | 57 s |
+| owner-1b | 1 | 86, accept | 78 | 0.15 | 60 s |
+
+Both samples: six equal doors, the four mirror doors in the middle as `mirror` with a bronze tint, the two outer doors
+and the body in white gloss lacquer, a 40 to 50 mm plinth, total depth exact, a bar handle on each mirror door on the
+edge where the real ones are. Nothing was taken from the photos as a texture, which is right for mirror and gloss.
+
+Looked at, and judged by the owner: **not good enough.** The layout is right but the model is a white box with four
+brown slabs. Beside the manufacturer's catalogue pictures of this wardrobe the missing things are the slim metal frame
+around each glass door, the routed band with a recessed grip on the outer doors, and the long flat edge handles (the
+model has short round bars). The reviewer named two of the three and accepted anyway, because the prompt told it not
+to count small details. The mirror also looks dark brown in the grey render studio; that is the studio, not the
+material. Follow-up: `OC-01b-front-detail.md`.
+
+### After front detail (runs `owner-3a`, `owner-3b`, same photos, same day)
+
+| Sample | Rounds | Reviewer | Referee | Cost USD | Time |
+| --- | --- | --- | --- | --- | --- |
+| owner-3a | 2 | 86, accept | 80 | 0.57 (system prompt cached anew) | 153 s |
+| owner-3b | 1 | 87, accept | 87 | 0.22 | 97 s |
+
+Without being told about this product, both samples now write three groups of fronts: the mirror doors in a 10 to 15 mm
+brushed-metal frame with edge handles (180 to 200 mm long, centre at 1070 to 1100 mm), and each white door with a
+routed band, a recessed square grip and a vertical routed line near its outer edge, which the hand-written reference
+had missed. Looked at, the model reads as this wardrobe; the owner judged a hand-written blueprint with the same
+parts "much better" than the first run, and the model's own is on a par with it.
+
+What still differs: the routed lines are faint in white under soft light (2 to 3 mm deep, the photos show them as
+crisp lines); one sample chose matte lacquer and one gloss for the same doors; the reviewer raised only minor points
+and the second round of sample a changed little. The referee scores (80, 87 against 84, 78 before) do not show the
+gain a person sees: the referee, too, weighs layout over detail.
+
+A first attempt (`owner-2a`, 0.39 USD) ran against a stale build of the engine package and is void: the worker and the
+API read `@keyif/scene-engine` from `dist`, so the package must be rebuilt after a change to the blueprint code.
+Ledger after these runs: 7.73 USD of 30.
+
+The owner's direction after seeing it: build in layers with a check after each (structure, then the detail of each
+part, then materials, then a comparison against the photos), and choose materials and textures as deliberately as in
+the catalogue-photo runs. That is the next step of the spike before it becomes OC-08 and OC-10.
+
 ## Next
 
 1. The owner's showroom and home shots, same procedure, Opus as builder, two samples per product for the noise.

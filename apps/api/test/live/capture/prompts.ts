@@ -22,6 +22,10 @@ The photos may come from a store under spotlights, a room display or a workshop.
 - boxes: every panel, slab, block and cushion, given by its left-bottom-back corner (min) and its right-top-front corner (max). bevel rounds the edges: 0 for furniture panels, 5 to 10 for softened edges, 30 to 60 for cushions and upholstery.
 - cylinders: legs, rails and poles, given by the two ends of the axis and a radius at each end. Different radii make a tapered leg, a slanted axis a splayed one, and section "square" a four-sided leg whose radius is half its side. A leg's axis is inset from the box faces by its radius.
 - fronts: a grid of doors and drawer fronts on the front of a body. You give the area the grid covers and the relative column widths and row heights; the program sizes the fronts, leaves the gaps and adds the handles. Use one entry per group that shares its rows: a row of drawers under two doors is two entries.
+- What makes a front recognisable belongs in the blueprint, in the fronts entry:
+  - frame: doors that are a frame around a panel, such as glass or mirror in a slim aluminium frame, or a panelled wooden door. The fronts' material is the panel, frame.material the frame.
+  - recesses: what is routed or sunk into the fronts: a groove or a band that runs across a door, a recessed grip, a sunk panel. Give each as the rectangle it covers, in the same millimetres as the fronts, and how deep it is sunk below the surface it is cut into. One rectangle may run across several fronts of the entry; it is cut into each front it covers, not into the gaps.
+  - handle: the kind that is on the product (a round bar on posts, a knob, or "edge", the slim flat profile on the opening edge of a door), its real length, and for doors the height of its centre above the floor. Doors that open by a recessed grip have handle kind "none" and the grip as a recess. When doors of one row differ (plain outer doors, framed glass doors between them), write them as separate fronts entries: the program leaves no gap between two entries, so leave the gap yourself between their x ranges, and give the handle side of each door there, because "auto" pairs doors up only inside one entry.
 - mirror: write one leg and mirror it "xz" instead of writing four; write one arm and mirror it "x". A mirrored part must not also be written out by hand.
 - repeat: slats, shelves, rungs.
 - Parts that touch share a face exactly: the top of a plinth is the bottom of the body. Parts must not overlap in one plane. Fronts are skins about 18 mm thick, so put a solid body box behind every group of fronts, from the back (z = 0) to zFront minus the thickness.
@@ -59,7 +63,9 @@ Judge what a customer would notice when this model stands in a room planner next
 
 A pattern that is stretched, far too large or too small, or that shows something other than the material is an issue: correct the swatch region or its widthMm, or set the swatch to null.
 
-Do not count against the model: studio lighting and backdrop, details smaller than a centimetre, objects around the product in the photos, and the back and underside, which are closed flat on purpose.
+What makes the fronts recognisable counts: a frame around glass or mirror, a routed band, a recessed grip, the kind, length and height of the handles. When the photos show such a detail and the model lacks it or has it in the wrong place, that is an issue, with the fix as a frame, a recess or a handle setting.
+
+Do not count against the model: studio lighting and backdrop, what a mirror or glass reflects, details the blueprint has no part for (hinges, screws, logos, edge banding), objects around the product in the photos, and the back and underside, which are closed flat on purpose.
 
 score, 0 to 100:
 - 90 and above: a customer would take it for this exact product.

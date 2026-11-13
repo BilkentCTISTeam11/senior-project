@@ -161,7 +161,8 @@ export function buildBlueprint(blueprint: Blueprint, size: BlueprintSize): Bluep
     }
     if (moved) once({ code: 'PART_CLAMPED', part: instance.part, detail: 'reached outside the declared box and was cut back' });
     // The same primitive written twice (both legs listed and mirrored too) is built once.
-    const twin = kept.find((other) => sameInstance(other, next));
+    const piece = next.kind === 'box' && next.cut === true;
+    const twin = kept.find((other) => !(piece && other.kind === 'box' && other.cut === true && other.part === next.part) && sameInstance(other, next));
     if (twin) {
       once({ code: 'DUPLICATE_PART', part: instance.part, detail: `repeats ${twin.part === instance.part ? 'itself' : `"${twin.part}"`}; built once` });
       continue;

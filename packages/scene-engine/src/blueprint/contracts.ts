@@ -17,9 +17,18 @@ export const BLUEPRINT_LIMITS = {
   /** Columns or rows of one `fronts` grid. */
   gridLines: 12,
   cells: 64,
+  /** Recessed areas of one `fronts` grid. */
+  recesses: 8,
+  /** A recess leaves at least this much of the front's thickness. */
+  minFrontThickness: 0.002,
+  /** An edge of a frame or a recess this close to the edge of its front is on it. */
+  frontEdgeSnap: 0.003,
   repeatCount: 32,
-  /** Primitive instances after `fronts`, `repeat` and `mirror` are expanded. */
-  instances: 400,
+  /**
+   * Primitive instances after `fronts`, `repeat` and `mirror` are expanded. A framed front is five boxes and every
+   * recess adds a few, so the bound that matters is the triangle budget; this one only stops a runaway repeat.
+   */
+  instances: 1200,
   /** The asset budget (`ASSET_MAX_TRIANGLES`). */
   triangles: 50_000,
   /** Thinner or shorter than this, a primitive is dropped. */
@@ -145,7 +154,7 @@ export type BlueprintCylinder = z.infer<typeof blueprintCylinderSchema>;
 
 export const FRONT_KINDS = ['door', 'drawer'] as const;
 export const CELL_KINDS = ['door', 'drawer', 'open'] as const;
-export const HANDLE_KINDS = ['none', 'bar', 'knob'] as const;
+export const HANDLE_KINDS = ['none', 'bar', 'knob', 'edge'] as const;
 export const HANDLE_SIDES = ['auto', 'left', 'right', 'center'] as const;
 export const CELL_HANDLE_SIDES = ['left', 'right', 'center'] as const;
 
@@ -153,11 +162,25 @@ export const blueprintHandleSchema = z
   .object({
     kind: z.enum(HANDLE_KINDS),
     side: z.enum(HANDLE_SIDES),
-    /** Bar length; 0 picks a default. */
+    /** Bar or edge-profile length; 0 picks a default. */
     length: finite.min(0).max(3),
+    /** Height of a door handle's centre above the floor; 0 picks a default. */
+    height: finite.min(0).max(4).default(0),
     material: id,
   })
   .strict();
+
+/** A framed front: a border of `width` in `material` around a panel of the front's own material, set slightly back. */
+export const blueprintFrameSchema = z.object({ width: finite.positive().max(0.3), material: id }).strict();
+
+/**
+ * A shallow sunk area of the fronts it overlaps, in the blueprint's own coordinates: a routed groove or band, a recessed
+ * grip, a sunk panel. `material` null keeps what is there.
+ */
+export const blueprintRecessSchema = z
+  .object({ x: vec2, y: vec2, depth: finite.positive().max(0.05), material: id.nullable() })
+  .strict();
+export type BlueprintRecess = z.infer<typeof blueprintRecessSchema>;
 
 export const blueprintCellSchema = z
   .object({
@@ -189,6 +212,9 @@ export const blueprintFrontsSchema = z
     photo: z.boolean(),
     handle: blueprintHandleSchema,
     cells: z.array(blueprintCellSchema).max(BLUEPRINT_LIMITS.cells),
+    // Added after the first blueprints were stored: absent means a plain slab front.
+    frame: blueprintFrameSchema.nullable().default(null),
+    recesses: z.array(blueprintRecessSchema).max(BLUEPRINT_LIMITS.recesses).default([]),
   })
   .strict();
 export type BlueprintFronts = z.infer<typeof blueprintFrontsSchema>;
