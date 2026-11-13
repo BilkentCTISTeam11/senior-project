@@ -3,7 +3,8 @@ import type * as ReactI18next from 'react-i18next';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defaultStairParams } from '@keyif/scene-engine';
 import type * as HomesApi from './homes.api';
 import type { HomeDetail } from './homes.api';
 import { StairEditorPanel, type StairEditorCloseReason } from './StairEditorPanel';
@@ -128,4 +129,36 @@ it('an unrecognised layout: the button stays (off) and the reason is shown', asy
   expect(q('stair-scan-none')!.textContent).toContain('homes.stairs.editor.scan.none');
   expect((q('stair-scan-apply') as HTMLButtonElement).disabled).toBe(true);
   expect(q('stair-scan-applied')).toBeNull();
+});
+
+describe('a winder turn in a short hall (the owner-like stair hall, an existing 15-riser stair)', () => {
+  const HALL = [[0, 0], [2.99, 0], [2.99, 0.19], [2.66, 0.19], [2.66, 1.64], [0, 1.64]];
+  const TURN = [box(1.1, 1.64, 1.31, 0.55, 0, 0.82, Math.PI), box(0.99, 1.66, 1.28, 1.83, 1.33, 1.14, -HALF_PI), box(1.07, 0.64, 0.74, 2.13, 2.18, 0.79, 0)];
+  const turnHome = () => ({
+    ...scanned(TURN, HALL),
+    levels: [{ id: 'l1', name: 'Ground', elevation: 0, sortOrder: 0 }, { id: 'l2', name: 'First', elevation: 3.2, sortOrder: 1 }],
+    connections: [{ id: 'c1', kind: 'STAIR', openingAId: null, openingBId: null, params: { ...defaultStairParams('STRAIGHT', 3.2), riserCount: 15, origin: [0.2, 0.3] }, source: 'USER', spaceAId: 's-a', spaceBId: 's-b', stale: false }],
+  }) as unknown as HomeDetail;
+
+  it('the button is on at the stair\'s own riser count (the default 19 would refuse the reading), and the press says the tread depth is a guess', async () => {
+    await mount(turnHome(), 'c1');
+    expect((q('stair-scan-apply') as HTMLButtonElement).disabled).toBe(false);
+    expect(q('stair-scan-none')).toBeNull();
+    await click(q('stair-scan-apply'));
+    expect(q('stair-scan-applied')).not.toBeNull();
+    expect(q('stair-scan-tread-estimated')!.textContent).toBe('homes.stairs.editor.scan.treadEstimated');
+    expect(q('stair-scan-reasons')?.textContent ?? '').not.toContain('TREAD_ESTIMATED');
+  });
+
+  it('a new stair there (19 risers by default) is not offered: the reading follows the draft\'s riser count', async () => {
+    await mount(turnHome());
+    expect((q('stair-scan-apply') as HTMLButtonElement).disabled).toBe(true);
+    expect(q('stair-scan-none')).not.toBeNull();
+  });
+
+  it('a suggestion with a measured-looking tread (the L of two boxes) shows no guess line', async () => {
+    await mount(scanned(L_BOXES));
+    await click(q('stair-scan-apply'));
+    expect(q('stair-scan-tread-estimated')).toBeNull();
+  });
 });
