@@ -165,3 +165,7 @@ Commons residential candidates (2026-11-13, partial; the API rate-limited at the
 staircases; Stair handrails 43 files with Interior and Exterior subcategories; Dog-leg staircases 11 files; Modernist staircases 1 file;
 Stair landings 152 files (mostly chateau/museum). Candidate residential roots to count and sample next: Wooden/Metal/Concrete staircases,
 Interior stair handrails, Dog-leg staircases, Balustrades by material. Rerun with longer delays.
+
+Commons residential roots (2026-11-13, depth 2, image files, licence string): Wooden staircases 77 (77 ok), Metal staircases 64 (62 ok), Concrete staircases 60 (60 ok),
+Interior stair handrails 156 (153 ok), Dog-leg staircases 10 (10 ok), Balustrades by material 381 (376 ok). Total about 750 candidate files before any relevance
+check, far smaller than the broad walk (about 10,000) but closer to home scenes. Gives a small, cleaner pool; handrail and balustrade each in the low hundreds.
