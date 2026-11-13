@@ -8,7 +8,13 @@ import { applyRunPoses } from './runs/layout';
 import { CATALOG, lineDims, lineMember as m, partsOf, partsOfRun } from './runs/parts.testkit';
 import { dims as runDims, faced, member, rectRoom, run, sceneOf, templates } from './runs/runs.testkit';
 import { wallsOf } from './polygon';
+import { livingPairRetarget } from './layout/livingPair';
 import { solveLayout } from './layout/solve';
+import { layoutCandidates } from './layout/candidates';
+import { effectiveRelations } from './layout/effective';
+import { LayoutRelationsSchema } from './layout/relations';
+import { defaultWallMountHeight } from './mountRules';
+import { defaultSpotY, DEFAULT_SPOT_DIMS } from './defaultSpots';
 import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
 import { type ProductDims } from './validation';
 
@@ -124,8 +130,86 @@ describe('layout candidates: a ceiling item hangs from the lowest ceiling over i
   it('member-less rooms: y + height is the footprint minimum (flat room = ceiling height)', () => {
     expect(check(room()).position.y).toBeCloseTo(2.5);
   });
-  it('with a dropped area and with a test-only member', () => {
-    check(room({ ceilingAreas: [{ id: 'a', x: 0.5, z: 0.5, width: 1, depth: 1, elevation: 0.4 }] }));
-    check(withMembers(room(), [{ id: 'b', outline: box(1.9, 0, 2.1, 4), drop: 0.3 }]) as RoomDocument);
+  it('a member footprint the centre point misses: a strip beside the centre still lowers the pendant (fails on the point read)', () => {
+    // 1 x 1 m room, 0.6 m pendant: every valid centre has its footprint over x 0.42..0.46, but no centre sits on it.
+    const tiny = withMembers(RoomDocumentSchema.parse({ schemaVersion: 1, source: 'TEMPLATE', originClass: 'C', floorPolygon: box(0, 0, 1, 1), ceilingHeight: 2.8 }), [
+      { id: 'b', outline: box(0.42, 0, 0.46, 1), drop: 0.5 },
+    ]) as RoomDocument;
+    const placed = check(tiny);
+    expect(placed.position.y + 0.3).toBeCloseTo(2.3, 9);
+  });
+  it('a dropped area the footprint reaches but the centre does not', () => {
+    const r = room({ floorPolygon: box(0, 0, 1, 1), ceilingAreas: [{ id: 'a', x: 0.42, z: 0, width: 0.04, depth: 1, elevation: 0.5 }] });
+    expect(check(r).position.y + 0.3).toBeCloseTo(2.3, 9);
+  });
+});
+
+describe('layout candidates: the wall-mount default height reads the footprint at the wall point', () => {
+  const art: ProductDims = { productId: 'art', categorySlug: 'tablo', width: 3.5, depth: 0.05, height: 0.6, anchorType: 'WALL' } as ProductDims;
+  it('a member crossing the wall footprint away from its centre lowers the default bottom', () => {
+    const r = withMembers(RoomDocumentSchema.parse({ schemaVersion: 1, source: 'TEMPLATE', originClass: 'C', floorPolygon: box(0, 0, 4.5, 4.5), ceilingHeight: 2.8 }), [
+      { id: 'b', outline: box(4.2, 1.8, 4.5, 1.9), drop: 1.2 },
+    ]) as RoomDocument;
+    // The solver later re-pins every candidate's y, so the candidate generator is read directly.
+    const input = {
+      room: r,
+      scene: emptyScene('room'),
+      products: new Map([['art', art]]),
+      fixtures: new Map(),
+      requests: [{ itemId: 'art', productId: 'art', variantId: null, assetVersion: 1, anchor: 'WALL' as const }],
+      relations: { items: [{ item: 'art', against: { wallIndex: 1 } }] },
+    };
+    const relations = LayoutRelationsSchema.parse(input.relations);
+    const relation = effectiveRelations(input, relations).get('art')!;
+    const ys = new Set<number>();
+    for (const c of layoutCandidates(input, input.scene, input.requests[0]!, relation, relations)) {
+      const p = c.item.position;
+      const fp = footprintCorners({ cx: p.x, cz: p.z, width: 3.5, depth: 0.05, rotationY: c.item.rotationY });
+      ys.add(Math.round(Math.min(defaultWallMountHeight('tablo', 0.6, minCeilingOverFootprint(r, fp)), 99) * 1e6) / 1e6);
+      expect(p.y).toBeCloseTo(defaultWallMountHeight('tablo', 0.6, minCeilingOverFootprint(r, fp)), 9);
+    }
+    // Every candidate's footprint spans z 1.8..1.9 (the room is 4.5 m, the tablo 3.5 m), so each hangs at 1.0 (1.2 on the point read).
+    expect([...ys]).toEqual([1]);
+  });
+});
+
+describe('livingPair: wall-mounted request height reads the footprint inset from the wall middle', () => {
+  const roomOf = (members: readonly CeilingMemberLike[]) =>
+    withMembers(RoomDocumentSchema.parse({ schemaVersion: 1, source: 'TEMPLATE', originClass: 'C', ceilingHeight: 2.8, floorPolygon: box(0, 0, 4.5, 4.5) }), members) as RoomDocument;
+  const art: ProductDims = { productId: 'art', categorySlug: 'tablo', width: 3.5, depth: 0.05, height: 0.6, anchorType: 'WALL' } as ProductDims;
+  const sofa = { productId: 'sofa', categorySlug: 'kanepe', width: 2, depth: 0.9, height: 0.8, anchorType: 'FLOOR' } as ProductDims;
+  const tv = { productId: 'tv', categorySlug: 'tv-unitesi', width: 1.6, depth: 0.45, height: 1.1, anchorType: 'FLOOR' } as ProductDims;
+  const req = (id: string, anchor: 'FLOOR' | 'WALL' = 'FLOOR') => ({ itemId: id, productId: id, variantId: null, assetVersion: 1, anchor });
+  const option = (room: RoomDocument) =>
+    livingPairRetarget({
+      room,
+      scene: emptyScene('p'),
+      products: new Map([sofa, tv, art].map((p) => [p.productId, p])),
+      requests: [req('sofa'), req('tv'), req('art', 'WALL')],
+      relations: { items: [{ item: 'sofa', against: { wallIndex: 3 }, facing: 'tv' }, { item: 'tv', against: { wallIndex: 2 }, facing: 'sofa' }, { item: 'art', against: { wallIndex: 1 } }], zones: [] },
+    } as never).changes[0]!.option;
+  it('member-less: the tablo (bottom 1.2) is above the 1.1 m unit, so the unit moves to the wall across (a)', () => {
+    expect(option(roomOf([]))).toBe('a');
+  });
+  it('a member over the tablo footprint but not the wall middle drops its default bottom below the unit: the free length is gone', () => {
+    // Wall 1 (x = 4.5): members at z 1.8..1.9 are 0.35 m from the middle (z 2.25); 1.2 m drop leaves 1.6 m: bottom 1.0 < 1.1.
+    expect(option(roomOf([{ id: 'b', outline: box(4.2, 1.8, 4.5, 1.9), drop: 1.2 }]))).not.toBe('a');
+  });
+});
+
+describe('defaultSpots: the spot hangs from the lowest ceiling over its footprint', () => {
+  const room = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'TEMPLATE', originClass: 'C', floorPolygon: box(0, 0, 5, 4), ceilingHeight: 2.7 });
+  const h = DEFAULT_SPOT_DIMS.height;
+  it('member-less flat room: ceiling height minus the spot height', () => {
+    expect(defaultSpotY(room, 2, 2)).toBeCloseTo(2.7 - h, 9);
+  });
+  it('a dropped area the 0.1 m footprint reaches but the centre does not', () => {
+    const r = { ...room, ceilingAreas: [{ id: 'a', x: 1, z: 0, width: 2, depth: 4, elevation: 0.4 }] } as RoomDocument;
+    expect(defaultSpotY(r, 0.97, 2)).toBeCloseTo(2.3 - h, 9);
+    expect(defaultSpotY(r, 0.8, 2)).toBeCloseTo(2.7 - h, 9);
+  });
+  it('a test-only member', () => {
+    const r = withMembers(room, [{ id: 'b', outline: box(2.4, 0, 2.6, 4), drop: 0.3 }]) as RoomDocument;
+    expect(defaultSpotY(r, 2.37, 2)).toBeCloseTo(2.4 - h, 9);
   });
 });

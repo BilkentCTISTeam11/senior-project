@@ -12,7 +12,7 @@ import {
 import { cn } from '../../lib/cn';
 import { type EditorProduct } from '../editor.api';
 import { allowedAnchorsOf, recessNoHostKey, surfaceRepickAvailable, useEditorStore } from '../editor.store';
-import { lowestCeilingOverItem } from '../lowestCeilingOverItem';
+import { lowestCeilingForWallMount } from '../lowestCeilingOverItem';
 
 type MountAnchor = 'FLOOR' | 'WALL' | 'SURFACE';
 type DisabledCause =
@@ -98,7 +98,7 @@ export function MountSwitch({ item, product }: { item: PlacedItem; product: Edit
           product.categorySlug,
           size,
           // CV2-23 C0d: the lowest ceiling over the item's footprint (its size is known here).
-          lowestCeilingOverItem(room, item, size),
+          lowestCeilingForWallMount(room, item, size),
         )
       : { ok: true as const };
   const causeFor = (anchor: MountAnchor): DisabledCause | null =>

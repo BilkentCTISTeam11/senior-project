@@ -214,6 +214,30 @@ describe('mount switch in the selection toolbar', () => {
       show([item({ position: { x: 1, y: 0, z: 1.5 } })], [mirror], 'ORBIT', dropped);
       expect(radio('editor.mount.wall').getAttribute('aria-disabled')).toBeNull();
     });
+    it('a floor item is judged where the remount puts it (the wall point, the wall rotation), not at its floor pose', () => {
+      // The 1.2 m mirror stands at x = 3 facing -x (its back to the x = 4 wall), under a dropped strip x 2.5..3.5 only.
+      // On the floor its footprint is under the strip; hung on the x = 4 wall it is clear of it.
+      const strip: RoomDocument = {
+        ...room,
+        ceilingAreas: [{ id: 'drop', x: 2.5, z: 0, width: 1, depth: 3, elevation: 0.7 }],
+      };
+      show([item({ position: { x: 3, y: 0, z: 1.5 }, rotationY: -Math.PI / 2 })], [mirror], 'ORBIT', strip);
+      expect(radio('editor.mount.wall').getAttribute('aria-disabled')).toBeNull();
+      // Store parity: the store's own guard (`setItemAnchor`) agrees with the switch; it mounts instead of refusing.
+      act(() => radio('editor.mount.wall').click());
+      expect(useEditorStore.getState().scene!.items[0]!.anchor).toBe('WALL');
+      // And the other way: a floor pose clear of the strip whose wall point is under it is refused.
+      const nearStrip: RoomDocument = {
+        ...room,
+        ceilingAreas: [{ id: 'drop', x: 3.6, z: 0, width: 0.4, depth: 3, elevation: 0.7 }],
+      };
+      show([item({ position: { x: 3.3, y: 0, z: 1.5 }, rotationY: -Math.PI / 2 })], [mirror], 'ORBIT', nearStrip);
+      expect(radio('editor.mount.wall').getAttribute('aria-disabled')).toBe('true');
+      // Store parity: the store refuses the same remount with the same reason (called directly, as a disabled button never fires).
+      expect(useEditorStore.getState().setItemAnchor('item', 'WALL')).toBe(false);
+      expect(useEditorStore.getState().placementNotice).toBe('editor.mount.tooTall');
+      expect(useEditorStore.getState().scene!.items[0]!.anchor).toBe('FLOOR');
+    });
     it('a test-only ceiling member over the footprint is seen too', () => {
       const withMember = {
         ...room,

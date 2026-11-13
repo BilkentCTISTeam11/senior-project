@@ -200,14 +200,16 @@ export function livingPairRetarget(
       const c = along(wall, [item.position.x, item.position.z]);
       used += inSpan(c - width / 2, c + width / 2);
     }
-    const middle = pointOn(wall, wall.length / 2);
     const wallAngle = Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]);
     // CV2-23 C0c: the ceiling over the request's own footprint at the wall's middle (it was the ceiling at that one point).
-    const ceilingFor = (dims: { width: number; depth: number }) =>
-      minCeilingOverFootprint(
+    // The footprint sits in the room: its back face is flush with the wall (centre depth / 2 inward, as `wallMountPoint`).
+    const ceilingFor = (dims: { width: number; depth: number }) => {
+      const [cx, cz] = pointOn(wall, wall.length / 2, dims.depth / 2);
+      return minCeilingOverFootprint(
         input.room,
-        footprintCorners({ cx: middle[0], cz: middle[1], width: dims.width, depth: dims.depth, rotationY: wallAngle }),
+        footprintCorners({ cx, cz, width: dims.width, depth: dims.depth, rotationY: wallAngle }),
       );
+    };
     for (const [id, r] of relations) {
       if (!requests.has(id) || exclude.includes(id) || namedWallOf(r) !== wallIndex) continue;
       const request = requests.get(id)!;
