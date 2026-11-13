@@ -33,6 +33,11 @@ const schema = z.object({
   BLENDER_DOCKER_IMAGE: z.string().default('keyif-blender:latest'),
   /** Runner mode: the socket the worker listens on, in a directory only the worker can write to. */
   BLENDER_SOCKET_PATH: z.string().startsWith('/').default('/run/keyif-blender/blender.sock'),
+  /**
+   * Runner mode: the secret the Blender container presents on every connection to the socket (32 to 256 characters,
+   * `openssl rand -hex 32`). Both containers get it from the deployment's env file; checked below, only in runner mode.
+   */
+  BLENDER_RUNNER_TOKEN: z.string().optional(),
   /** Runner mode: Blender's --threads (match the container's cpus). */
   BLENDER_THREADS: z.coerce.number().int().min(1).max(16).default(2),
   /** Wall-clock budget of one repair job. It covers up to five serialized Blender launches (repair, re-analysis, two renders, USDZ) and any wait behind other Blender work. */
@@ -44,6 +49,14 @@ const schema = z.object({
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
   ROOM_CAPTURE_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   WORKER_TMP_DIR: z.string().default('./tmp'),
+}).superRefine((env, ctx) => {
+  // Any process in the Blender container can reach the socket, so without the secret nothing tells the runner from a
+  // process a hostile file left behind. The message names the setting, never its value.
+  const length = Buffer.byteLength(env.BLENDER_RUNNER_TOKEN ?? '', 'utf8');
+  if (env.BLENDER_MODE === 'runner' && (length < 32 || length > 256)) {
+    ctx.addIssue({ code: 'custom', path: ['BLENDER_RUNNER_TOKEN'],
+      message: 'must be set to 32 to 256 characters when BLENDER_MODE is runner (make one with: openssl rand -hex 32)' });
+  }
 });
 
 export type WorkerConfig = z.infer<typeof schema>;

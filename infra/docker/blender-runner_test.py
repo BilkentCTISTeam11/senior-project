@@ -43,6 +43,8 @@ except BaseException:
     sys.exit(1)
 '''
 PRELUDE = 'import os, sys, json, time\nA = sys.argv[sys.argv.index("--") + 1:]\n'
+# A test value, never a real secret.
+TOKEN = 'unit-test-token-0123456789abcdefghijklmnop'
 
 
 class Recorder:
@@ -208,6 +210,314 @@ def bad_headers(good):
     ]
 
 
+# --- what a job leaves behind: kernel objects, shared mounts, the state file ---------------------------------------
+
+SYSV_FILES = {
+    'shm': '       key      shmid perms                  size  cpid  lpid nattch   uid   gid  cuid  cgid      atime'
+           '      dtime      ctime                   rss                  swap\n'
+           '         0          3  1600            314572800    17    17      0 10002 10002 10002 10002 1763000000'
+           ' 1763000000 1763000000             314572800                     0\n'
+           '  12648430         32  1600                 4096    18    18      0 10002 10002 10002 10002 1763000000'
+           ' 1763000000 1763000000                  4096                     0\n',
+    'sem': '       key      semid perms      nsems   uid   gid  cuid  cgid      otime      ctime\n'
+           '      1507          5  1600          1 10002 10002 10002 10002          0 1763000000\n',
+    'msg': '       key      msqid perms      cbytes       qnum lspid lrpid   uid   gid  cuid  cgid      stime'
+           '      rtime      ctime\n'
+           '     15957          7  1600           0          0     0     0 10002 10002 10002 10002          0'
+           '          0 1763000000\n',
+}
+
+
+class FakeLibc:
+    """Stands in for libc on a fake /proc/sysvipc directory: IPC_RMID drops the row, except for ids in `stuck`."""
+
+    def __init__(self, proc_dir, stuck=()):
+        self.proc_dir = proc_dir
+        self.stuck = set(stuck)
+        self.calls = []
+
+    def _remove(self, kind, ident):
+        if (kind, ident) in self.stuck:
+            return -1
+        path = os.path.join(self.proc_dir, kind)
+        with open(path) as f:
+            rows = f.read().splitlines()
+        with open(path, 'w') as f:
+            f.write('\n'.join([rows[0]] + [r for r in rows[1:] if int(r.split()[1]) != ident]) + '\n')
+        return 0
+
+    def shmctl(self, ident, cmd, buf):
+        self.calls.append(('shmctl', ident, cmd, buf))
+        return self._remove('shm', ident)
+
+    def semctl(self, ident, num, cmd):
+        self.calls.append(('semctl', ident, num, cmd))
+        return self._remove('sem', ident)
+
+    def msgctl(self, ident, cmd, buf):
+        self.calls.append(('msgctl', ident, cmd, buf))
+        return self._remove('msg', ident)
+
+
+class ReclaimTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='oc02-ipc-')
+        self.proc = os.path.join(self.dir, 'sysvipc')
+        os.mkdir(self.proc)
+        for name, text in SYSV_FILES.items():
+            with open(os.path.join(self.proc, name), 'w') as f:
+                f.write(text)
+        self.shm = os.path.join(self.dir, 'shm')
+        self.mqueue = os.path.join(self.dir, 'mqueue')
+        os.mkdir(self.shm)
+        os.mkdir(self.mqueue)
+
+    def tearDown(self):
+        for root, dirs, _files in os.walk(self.dir):
+            for d in dirs:
+                os.chmod(os.path.join(root, d), 0o700)
+        shutil.rmtree(self.dir)
+
+    def test_every_sysv_object_is_removed_with_ipc_rmid(self):
+        libc = FakeLibc(self.proc)
+        self.assertEqual(runner.sysv_ids(os.path.join(self.proc, 'shm')), [3, 32])
+        self.assertEqual(runner.remove_sysv_objects(self.proc, libc), [])
+        self.assertEqual(libc.calls, [('shmctl', 3, 0, None), ('shmctl', 32, 0, None), ('semctl', 5, 0, 0),
+                                      ('msgctl', 7, 0, None)])
+        self.assertEqual(runner.IPC_RMID, 0)
+        for name in SYSV_FILES:
+            self.assertEqual(runner.sysv_ids(os.path.join(self.proc, name)), [], name)
+
+    def test_an_object_that_stays_is_reported(self):
+        libc = FakeLibc(self.proc, stuck=[('shm', 32), ('msg', 7)])
+        self.assertEqual(runner.remove_sysv_objects(self.proc, libc), ['System V shm 32', 'System V msg 7'])
+        self.assertEqual(len(libc.calls), 4, 'the other objects are still removed')
+
+    def test_a_missing_list_is_nothing_and_an_unreadable_one_is_reported(self):
+        os.unlink(os.path.join(self.proc, 'msg'))
+        with open(os.path.join(self.proc, 'sem'), 'w') as f:
+            f.write('header\nnot a row\n')
+        left = runner.remove_sysv_objects(self.proc, FakeLibc(self.proc))
+        self.assertEqual(len(left), 1)
+        self.assertIn('System V sem list unreadable', left[0])
+        self.assertEqual(runner.remove_sysv_objects(os.path.join(self.dir, 'no-such-proc'), FakeLibc(self.proc)), [])
+
+    def fill(self, root):
+        outside = os.path.join(self.dir, 'outside')
+        os.makedirs(os.path.join(outside, 'kept'), exist_ok=True)
+        with open(os.path.join(outside, 'kept', 'file'), 'w') as f:
+            f.write('must survive')
+        with open(os.path.join(root, 'ballast'), 'wb') as f:
+            f.write(b'\x01' * 4096)
+        os.symlink(outside, os.path.join(root, 'link-to-a-directory'))
+        os.symlink(os.path.join(outside, 'kept', 'file'), os.path.join(root, 'link-to-a-file'))
+        os.mkfifo(os.path.join(root, 'fifo'))
+        os.makedirs(os.path.join(root, 'locked', 'deep'))
+        with open(os.path.join(root, 'locked', 'deep', 'f'), 'w') as f:
+            f.write('x')
+        os.chmod(os.path.join(root, 'locked', 'deep'), 0)
+        os.chmod(os.path.join(root, 'locked'), 0)
+        os.mkdir(os.path.join(root, runner.STATE_FILE))
+        with open(os.path.join(root, runner.STATE_FILE, 'ballast'), 'w') as f:
+            f.write('x')
+        return outside
+
+    def test_shared_mounts_are_emptied_without_following_links(self):
+        for root in (self.shm, self.mqueue):
+            outside = self.fill(root)
+            self.assertTrue(runner.empty_directory(root))
+            self.assertEqual(os.listdir(root), [])
+            with open(os.path.join(outside, 'kept', 'file')) as f:
+                self.assertEqual(f.read(), 'must survive')
+        self.assertTrue(runner.empty_directory(os.path.join(self.dir, 'not-mounted')), 'a missing mount is skipped')
+
+    def test_a_tree_deeper_than_any_path_or_recursion_limit_is_removed(self):
+        # A job nests directories by walking down, so the tree is deeper than Python's recursion limit and its full
+        # path is longer than the kernel takes. One level is closed to its owner as well.
+        root = os.path.join(self.dir, 'deep-root')
+        os.mkdir(root)
+        outside = os.path.join(self.dir, 'outside-deep')
+        os.mkdir(outside)
+        with open(os.path.join(outside, 'kept'), 'w') as f:
+            f.write('must survive')
+        depth = 3000
+        self.assertGreater(depth, sys.getrecursionlimit())
+        fd = os.open(root, os.O_RDONLY)
+        try:
+            for level in range(depth):
+                os.mkdir('d', dir_fd=fd)
+                if level % 500 == 0:
+                    with open(os.open('file', os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=fd), 'w') as f:
+                        f.write('x')
+                    os.symlink(outside, 'link', dir_fd=fd)
+                child = os.open('d', os.O_RDONLY, dir_fd=fd)
+                os.close(fd)
+                fd = child
+            with open(os.open('bottom', os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=fd), 'w') as f:
+                f.write('x')
+        finally:
+            os.close(fd)
+        os.chmod(os.path.join(root, 'd'), 0)
+        self.assertTrue(runner.empty_directory(root))
+        self.assertEqual(os.listdir(root), [])
+        with open(os.path.join(outside, 'kept')) as f:
+            self.assertEqual(f.read(), 'must survive')
+        runner.remove_tree(root)
+        self.assertFalse(os.path.exists(root))
+
+    def test_reclaim_reports_what_it_could_not_free(self):
+        self.fill(self.shm)
+        with open(os.path.join(self.mqueue, 'left-by-a-job'), 'w') as f:
+            f.write('x')
+        libc = FakeLibc(self.proc)
+        dirs = (self.shm, self.mqueue, os.path.join(self.dir, 'not-mounted'))
+        self.assertEqual(runner.reclaim_kernel_objects(self.proc, dirs, libc), [])
+        self.assertEqual((os.listdir(self.shm), os.listdir(self.mqueue)), ([], []))
+        self.assertEqual(len(libc.calls), 4)
+        # Something that cannot be removed (here: a directory this user may not write to) is named, not ignored.
+        with open(os.path.join(self.mqueue, 'stays'), 'w') as f:
+            f.write('x')
+        os.chmod(self.mqueue, 0o500)
+        try:
+            if os.geteuid() != 0:
+                self.assertEqual(runner.reclaim_kernel_objects(self.proc, dirs, libc), [self.mqueue + ' is not empty'])
+        finally:
+            os.chmod(self.mqueue, 0o700)
+
+    def test_the_runner_reclaims_only_as_init_of_a_container(self):
+        calls = Recorder()
+        original = runner.reclaim_kernel_objects
+        runner.reclaim_kernel_objects = lambda *args: calls(*args) or []
+        try:
+            work = os.path.join(self.dir, 'work')
+            os.mkdir(work)
+            r = runner.Runner(os.path.join(self.dir, 's'), work, 'blender', TOKEN.encode())
+            r.reclaim()
+            r.cleanup()
+        finally:
+            runner.reclaim_kernel_objects = original
+        self.assertEqual(calls.calls, [], 'this test process is not PID 1: /dev/shm and the IPC namespace are not ours')
+        with open(RUNNER_PATH) as f:
+            source = f.read()
+        self.assertEqual(source.count('reclaim_kernel_objects(SYSV_PROC, SHARED_DIRS)'), 1)
+        guard = source.index('if not may_kill_all():\n            return\n        left = reclaim_kernel_objects(')
+        self.assertGreater(guard, 0)
+        # Per job the order is: kill and reap, reclaim, and only then read outputs.
+        job = source[source.index('    def run_job('):source.index('    def reclaim(')]
+        self.assertLess(job.index('teardown_processes(proc)'), job.index('self.reclaim()'))
+        self.assertLess(job.index('self.reclaim()'), job.index('read_output('))
+
+
+class StateFileTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='oc02-state-')
+        self.work = os.path.join(self.dir, 'work')
+        os.mkdir(self.work)
+        self.runner = runner.Runner(os.path.join(self.dir, 's'), self.work, 'blender', TOKEN.encode())
+        self.state = os.path.join(self.work, runner.STATE_FILE)
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def health(self):
+        return subprocess.run([sys.executable, '-I', RUNNER_PATH, '--health', '--work-root', self.work],
+                              capture_output=True, timeout=10)
+
+    def test_a_state_path_replaced_by_a_directory_is_removed_and_rewritten(self):
+        self.runner.set_state('connected')
+        self.assertEqual(self.health().returncode, 0)
+        outside = os.path.join(self.dir, 'outside')
+        os.mkdir(outside)
+        # What a job can do: the state file's name, and its temporary name, become directories full of ballast.
+        os.unlink(self.state)
+        for name in (runner.STATE_FILE, runner.STATE_FILE + '.tmp'):
+            os.mkdir(os.path.join(self.work, name))
+            with open(os.path.join(self.work, name, 'ballast'), 'wb') as f:
+                f.write(b'\x01' * 65536)
+            os.symlink(outside, os.path.join(self.work, name, 'link'))
+        self.assertEqual(self.health().returncode, 1)
+        self.runner.cleanup()
+        self.assertEqual(os.listdir(self.work), [], 'no name is exempt from the cleanup')
+        self.assertTrue(os.path.isdir(outside))
+        self.runner.set_state('connected')
+        self.assertEqual(os.listdir(self.work), [runner.STATE_FILE])
+        self.assertTrue(stat.S_ISREG(os.lstat(self.state).st_mode))
+        health = self.health()
+        self.assertEqual((health.returncode, health.stdout), (0, b'connected\n'))
+
+    def test_a_state_that_cannot_be_written_stops_the_runner(self):
+        os.mkdir(self.state)   # without a cleanup in between
+        with open(os.path.join(self.state, 'f'), 'w') as f:
+            f.write('x')
+        with self.assertRaises(SystemExit) as stopped:
+            self.runner.set_state('waiting')
+        self.assertEqual(stopped.exception.code, runner.EXIT_UNCLEAN)
+        self.assertNotEqual(runner.EXIT_UNCLEAN, 0)
+
+    def test_health_reads_only_a_small_regular_file(self):
+        target = os.path.join(self.dir, 'target')
+        with open(target, 'w') as f:
+            f.write('connected')
+        def write(text):
+            with open(self.state, 'w') as f:
+                f.write(text)
+
+        cases = {
+            'a link': lambda: os.symlink(target, self.state),
+            'a fifo': lambda: os.mkfifo(self.state),
+            'a directory': lambda: os.mkdir(self.state),
+            'too large': lambda: write('connected' + ' ' * 4096),
+            'unknown': lambda: write('healthy'),
+            'waiting': lambda: write('waiting'),
+        }
+        self.assertEqual(self.health().returncode, 1, 'missing')
+        for name, make in cases.items():
+            make()
+            started = time.monotonic()
+            health = self.health()
+            self.assertEqual(health.returncode, 1, name)
+            self.assertLess(time.monotonic() - started, 5, name)
+            self.assertIn(health.stdout, (b'', b'waiting\n'), name)
+            runner.remove_tree(self.state)
+        for state in ('connected', 'busy'):
+            self.runner.set_state(state)
+            self.assertEqual(self.health().returncode, 0, state)
+
+
+class TokenTest(unittest.TestCase):
+    def test_the_token_is_taken_out_of_the_environment(self):
+        env = {runner.TOKEN_ENV: TOKEN, 'OTHER': 'x'}
+        self.assertEqual(runner.take_token(env), TOKEN.encode())
+        self.assertEqual(env, {'OTHER': 'x'})
+
+    def test_a_missing_short_or_long_token_is_refused(self):
+        for value in (None, '', 'x' * 31, 'x' * 257):
+            env = {} if value is None else {runner.TOKEN_ENV: value}
+            self.assertIsNone(runner.take_token(env), repr(value)[:20])
+            self.assertNotIn(runner.TOKEN_ENV, env)
+        self.assertEqual((runner.TOKEN_MIN, runner.TOKEN_MAX), (32, 256))
+        self.assertEqual(runner.take_token({runner.TOKEN_ENV: 'x' * 32}), b'x' * 32)
+        self.assertEqual(runner.take_token({runner.TOKEN_ENV: 'x' * 256}), b'x' * 256)
+
+    def test_the_child_environment_is_built_from_scratch(self):
+        os.environ[runner.TOKEN_ENV] = TOKEN
+        try:
+            env = runner.child_environment('/tmp/job/tmp')
+        finally:
+            del os.environ[runner.TOKEN_ENV]
+        self.assertEqual(env, {'PATH': runner.CHILD_PATH, 'HOME': '/nonexistent', 'TMPDIR': '/tmp/job/tmp'})
+        with open(RUNNER_PATH) as f:
+            source = f.read()
+        # Blender is started in exactly one place, with that environment and no inherited descriptors.
+        self.assertEqual(source.count('subprocess.Popen('), 1)
+        self.assertIn('env = child_environment(tmp)', source)
+        self.assertIn('subprocess.Popen(argv, cwd=job_dir, env=env,', source)
+        self.assertIn('close_fds=True', source)
+        # Non-dumpable before anything else, the --health path included.
+        main = source[source.index('def main('):]
+        self.assertLess(main.index('set_nondumpable()'), main.index('argparse.ArgumentParser('))
+
+
 # --- the runner as a process ---------------------------------------------------------------------------------------
 
 class RunnerProcessTest(unittest.TestCase):
@@ -226,6 +536,7 @@ class RunnerProcessTest(unittest.TestCase):
         self.listener.listen(4)
         self.log = open(os.path.join(self.dir, 'runner.log'), 'wb')
         env = dict(os.environ, KEYIF_SECRET='must-not-reach-blender')
+        env[runner.TOKEN_ENV] = TOKEN
         self.proc = subprocess.Popen([sys.executable, '-I', RUNNER_PATH, '--socket', self.sock_path, '--work-root',
                                       self.work, '--blender', self.fake, '--retry-seconds', '0.05'],
                                      stdout=self.log, stderr=self.log, env=env)
@@ -255,10 +566,12 @@ class RunnerProcessTest(unittest.TestCase):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def accept(self, timeout=10.0):
+        """The runner's next connection; its first frame must be the hello with the token."""
         self.listener.settimeout(timeout)
         conn, _ = self.listener.accept()
         conn.settimeout(30)
         self.conns.append(conn)
+        self.assertEqual(self.read_frame(conn, b'H'), TOKEN.encode())
         return conn
 
     def send_job(self, conn, script, data=b'input-bytes', **header):
@@ -339,6 +652,9 @@ with open(A[1], 'w') as f: json.dump(info, f)
         self.assertEqual(info['env']['HOME'], '/nonexistent')
         self.assertTrue(info['env']['TMPDIR'].startswith(info['cwd']))
         self.assertNotIn('KEYIF_SECRET', info['env'])
+        # The token reaches neither Blender's environment nor its command line.
+        self.assertNotIn(runner.TOKEN_ENV, info['env'])
+        self.assertNotIn(TOKEN, json.dumps(info))
         # The directory is gone before the next job; the runner is ready for it on the same connection.
         self.send_job(conn, 'open(A[1], "w").write("{}")\n')
         self.assertEqual(self.read_result(conn)[1], {'analysis.json': b'{}'})
@@ -533,6 +849,49 @@ open(A[1], 'w').write(json.dumps(seen))
         # (Apple's /usr/bin/python3, as the fake Blender, makes a `nonexistent` directory from HOME; Blender does not.)
         self.assertEqual(sorted(set(seen['cwd']) - {'nonexistent'}), ['convert.py', 'model.glb', 'tmp'])
 
+    def test_a_state_file_replaced_by_a_directory_does_not_survive_the_job(self):
+        conn = self.accept()
+        first = '''
+root = os.path.dirname(os.getcwd())
+state = os.path.join(root, %r)
+os.unlink(state)
+for name in (state, state + '.tmp'):
+    os.mkdir(name)
+    open(os.path.join(name, 'ballast'), 'wb').write(b'\\x01' * 65536)
+open(A[1], 'w').write('{}')
+''' % runner.STATE_FILE
+        self.send_job(conn, first)
+        self.assertEqual(self.read_result(conn)[1], {'analysis.json': b'{}'})
+        second = '''
+root = os.path.dirname(os.getcwd())
+state = os.path.join(root, %r)
+seen = dict(root=sorted(os.listdir(root)), regular=os.path.isfile(state) and not os.path.islink(state),
+            content=open(state).read() if os.path.isfile(state) else None, me=os.path.basename(os.getcwd()))
+open(A[1], 'w').write(json.dumps(seen))
+''' % runner.STATE_FILE
+        self.send_job(conn, second)
+        seen = json.loads(self.read_result(conn)[1]['analysis.json'])
+        self.assertEqual(seen['root'], sorted([runner.STATE_FILE, seen['me']]))
+        self.assertEqual((seen['regular'], seen['content']), (True, 'busy'))
+        health = [sys.executable, '-I', RUNNER_PATH, '--health', '--work-root', self.work]
+        end = time.monotonic() + 5
+        while subprocess.run(health, capture_output=True).returncode != 0 and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertEqual(subprocess.run(health, capture_output=True).stdout, b'connected\n')
+        self.assertEqual(self.work_entries(), [])
+
+    def test_every_connection_starts_with_the_hello(self):
+        first = self.accept()
+        first.close()
+        second = self.accept(timeout=5)
+        # Nothing follows the hello until a job arrives.
+        second.settimeout(0.3)
+        with self.assertRaises(socket.timeout):
+            second.recv(1)
+        second.settimeout(30)
+        self.send_job(second, 'open(A[1], "w").write("{}")\n')
+        self.assertEqual(self.read_result(second)[1], {'analysis.json': b'{}'})
+
     def test_reconnect_and_health(self):
         conn = self.accept()
         health = [sys.executable, '-I', RUNNER_PATH, '--health', '--work-root', self.work]
@@ -552,10 +911,35 @@ class StartupTest(unittest.TestCase):
         d = tempfile.mkdtemp(prefix='oc02-st-')
         try:
             r = subprocess.run([sys.executable, '-I', RUNNER_PATH, '--socket', os.path.join(d, 's'), '--work-root', d],
-                               capture_output=True, timeout=10)
+                               capture_output=True, timeout=10, env=dict(os.environ, **{runner.TOKEN_ENV: TOKEN}))
             self.assertEqual(r.returncode, 2)
             self.assertIn(b'must not exist', r.stderr)
         finally:
+            shutil.rmtree(d)
+
+    def test_refuses_to_start_without_a_token(self):
+        d = tempfile.mkdtemp(prefix='oc02-st-')
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            listener.bind(os.path.join(d, 's'))
+            listener.listen(1)
+            listener.settimeout(0.5)
+            short = 'too-short-secret-0123456789'
+            for value in (None, '', short, 'x' * 257):
+                env = {k: v for k, v in os.environ.items() if k != runner.TOKEN_ENV}
+                if value is not None:
+                    env[runner.TOKEN_ENV] = value
+                work = os.path.join(d, 'work')
+                r = subprocess.run([sys.executable, '-I', RUNNER_PATH, '--socket', os.path.join(d, 's'), '--work-root',
+                                    work], capture_output=True, timeout=10, env=env)
+                self.assertEqual(r.returncode, 2, repr(value)[:20])
+                self.assertIn(b'BLENDER_RUNNER_TOKEN must be set to 32 to 256 bytes; refusing to start', r.stderr)
+                self.assertNotIn(short.encode(), r.stderr)
+                self.assertFalse(os.path.exists(work), 'nothing is touched before the token is checked')
+                with self.assertRaises(socket.timeout):
+                    listener.accept()
+        finally:
+            listener.close()
             shutil.rmtree(d)
 
 

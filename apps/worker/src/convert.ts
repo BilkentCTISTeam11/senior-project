@@ -172,11 +172,12 @@ let runnerHost: Promise<BlenderRunnerHost> | undefined;
 /**
  * BLENDER_MODE=runner (OC-02): bind the Blender socket once per process. The worker calls this at start so the runner
  * container connects (and reports healthy) before the first job; a job calls it too. A failed bind is retried by the
- * next job. A second process (the USDZ backfill) cannot take the worker's socket and gets a BlenderInfrastructureError.
+ * next job. Only a connection that presents BLENDER_RUNNER_TOKEN is the runner (runner-link.ts). A second process (the USDZ backfill) cannot take the worker's socket and gets a BlenderInfrastructureError.
  */
 export function startBlenderRunner(log: (message: string) => void = message => console.info(message)): Promise<BlenderRunnerHost> {
   if (!runnerHost) {
-    runnerHost = BlenderRunnerHost.listen({ socketPath: config.BLENDER_SOCKET_PATH, log });
+    // config.ts requires the token in runner mode; listen() refuses a missing or short one as a plumbing error.
+    runnerHost = BlenderRunnerHost.listen({ socketPath: config.BLENDER_SOCKET_PATH, token: config.BLENDER_RUNNER_TOKEN ?? '', log });
     runnerHost.catch(() => { runnerHost = undefined; });
   }
   return runnerHost;

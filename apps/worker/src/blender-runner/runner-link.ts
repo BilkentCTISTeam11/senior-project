@@ -2,14 +2,24 @@
  * OC-02: the worker's side of the Blender runner socket (`BLENDER_MODE=runner`).
  *
  * The worker listens on a Unix socket; the runner (infra/docker/blender-runner.py, in the locked-down `blender`
- * container) connects and runs one job at a time. Only one runner connection is kept; every other connection is
- * closed at once. Frames in both directions are `kind (1 ASCII byte) | length (uint32 BE) | payload`, and every
- * length is checked against the cap of the frame expected next before a byte of it is buffered. The runner is less
- * trusted than the worker (it runs Blender on uploads), so everything read from it is bounded and typed here.
+ * container) connects and runs one job at a time. Frames in both directions are `kind (1 ASCII byte) | length
+ * (uint32 BE) | payload`, and every length is checked against the cap of the frame expected next before a byte of it
+ * is buffered. The runner is less trusted than the worker (it runs Blender on uploads), so everything read from it
+ * is bounded and typed here.
+ *
+ * Who is the runner: any process in the Blender container can connect (a process a hostile file left behind lives
+ * until the runner's kill-all reaches it), so a connection is nobody until it proves it knows BLENDER_RUNNER_TOKEN.
+ * The first frame of every connection must be a hello (`H`) carrying that secret, within a short deadline. Until
+ * then the connection is "pending": it is sent nothing and is never the runner. A wrong token, another first frame,
+ * an oversized frame or a missed deadline closes it; at most RUNNER_LIMITS.pendingConnections are pending at a time
+ * and any further one is closed at once. One authenticated connection is held. A second authenticated connection
+ * replaces it only when no job is running on it (the runner keeps one connection, so the held one is stale);
+ * during a job the newcomer is closed and the runner asks again.
  *
  * Node built-ins only and erasable TypeScript only, no relative imports: infra/docker/blender-runner-it.sh runs this
  * file with plain Node (type stripping) in a container on the socket volume.
  */
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { chmod, lstat, unlink } from 'node:fs/promises';
 import { connect, createServer, type Server, type Socket } from 'node:net';
 import { dirname } from 'node:path';
@@ -40,6 +50,10 @@ export const RUNNER_LIMITS = {
   stderrChars: 4096,
   timeoutSeconds: { min: 1, max: 600 },
   threads: { min: 1, max: 16 },
+  /** BLENDER_RUNNER_TOKEN in bytes; the upper bound is also the cap of the hello frame. See blender-runner.py. */
+  tokenBytes: { min: 32, max: 256 },
+  /** Connections that have not presented the token yet; any further one is closed at once. */
+  pendingConnections: 8,
 } as const;
 
 /** The same caps as the other modes apply to each output. */
@@ -69,6 +83,10 @@ export interface RunnerResult {
 
 export interface RunnerHostOptions {
   socketPath: string;
+  /** BLENDER_RUNNER_TOKEN: the secret a connection must present in its first frame to be the runner. Never logged. */
+  token: string;
+  /** How long a new connection has to present the token before it is closed. */
+  helloTimeoutMs?: number;
   /** How long a job waits for a runner to be connected. */
   connectWaitMs?: number;
   /** Added to the job's own timeout for transfer and teardown before the worker gives up on the runner. */
@@ -210,23 +228,42 @@ interface ActiveJob {
   lost: () => void;
 }
 
+/** A connection that has not presented the token yet: what it sent so far (bounded) and its deadline. */
+interface PendingConnection {
+  buffered: Buffer;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const HELLO = 'H';
+const sha256 = (value: Buffer) => createHash('sha256').update(value).digest();
+
 /** Owns the socket; one per process. */
 export class BlenderRunnerHost {
   private readonly server: Server;
-  private readonly options: Required<RunnerHostOptions>;
+  private readonly options: Required<Omit<RunnerHostOptions, 'token'>>;
+  /** Only the digest of the token is kept; hellos are compared against it in constant time. */
+  private readonly tokenDigest: Buffer;
+  private readonly pending = new Map<Socket, PendingConnection>();
+  private refusals = 0;
+  private refusalLoggedAt = 0;
   private runner: Socket | null = null;
   private active: ActiveJob | null = null;
   private waiters = new Set<() => void>();
   private closed = false;
 
-  private constructor(server: Server, options: RunnerHostOptions) {
+  private constructor(server: Server, { token, ...options }: RunnerHostOptions) {
     this.server = server;
-    this.options = { connectWaitMs: 30_000, jobMarginMs: 120_000, log: () => {}, ...options };
+    this.tokenDigest = sha256(Buffer.from(token, 'utf8'));
+    this.options = { connectWaitMs: 30_000, jobMarginMs: 120_000, helloTimeoutMs: 2_000, log: () => {}, ...options };
     server.on('connection', socket => this.accept(socket));
   }
 
   /** Binds the socket. Refuses a directory others could write to, and a socket another live process listens on. */
   static async listen(options: RunnerHostOptions): Promise<BlenderRunnerHost> {
+    const { min, max } = RUNNER_LIMITS.tokenBytes;
+    const tokenBytes = typeof options.token === 'string' ? Buffer.byteLength(options.token, 'utf8') : 0;
+    // Plumbing, not the file's fault: without a usable secret no connection could ever be the runner.
+    if (tokenBytes < min || tokenBytes > max) throw new BlenderInfrastructureError(`BLENDER_RUNNER_TOKEN must be ${min} to ${max} bytes long`);
     const path = options.socketPath;
     const dir = await lstat(dirname(path)).catch((err: unknown) => {
       throw new BlenderInfrastructureError(`Blender socket directory ${dirname(path)} is missing`, { cause: err });
@@ -236,7 +273,8 @@ export class BlenderRunnerHost {
       throw new BlenderInfrastructureError(`Blender socket directory ${dirname(path)} must be a directory of this user that nobody else can write to`);
     }
     const server = createServer({ allowHalfOpen: false, pauseOnConnect: false });
-    server.maxConnections = 8;
+    // A backstop only: the pending cap below is what bounds connections that have not said hello.
+    server.maxConnections = RUNNER_LIMITS.pendingConnections + 2;
     try {
       await bind(server, path);
     } catch (err) {
@@ -256,29 +294,95 @@ export class BlenderRunnerHost {
 
   get connected(): boolean { return this.runner !== null; }
 
+  /** A new connection is pending: nothing is sent to it and it is not the runner until its hello checks out. */
   private accept(socket: Socket): void {
-    if (this.closed || this.runner) {
-      this.options.log(this.closed ? 'Blender runner connection after close refused' : 'second Blender runner connection refused');
-      socket.destroy();
+    socket.on('error', () => {});
+    if (this.closed || this.pending.size >= RUNNER_LIMITS.pendingConnections) {
+      this.refuse(socket, this.closed ? 'the host is closed' : 'too many connections are waiting to say hello');
       return;
     }
-    this.runner = socket;
-    this.options.log('Blender runner connected');
+    // The verdict waits one more turn of the event loop: a hello that arrived while this process was busy with other
+    // work is read first, so a slow worker does not turn the real runner away.
+    const timer = setTimeout(() => setImmediate(() => {
+      if (this.pending.has(socket)) this.refuse(socket, 'no hello within the deadline');
+    }), this.options.helloTimeoutMs);
+    this.pending.set(socket, { buffered: Buffer.alloc(0), timer });
     socket.on('data', chunk => {
-      if (this.active) this.active.data(chunk);
+      const waiting = this.pending.get(socket);
+      if (waiting) this.hello(socket, waiting, chunk);
+      else if (this.runner !== socket) socket.destroy();
+      else if (this.active) this.active.data(chunk);
       else {
         // Nothing may arrive between jobs.
         this.options.log('Blender runner sent data outside a job; connection closed');
         this.drop(socket);
       }
     });
-    socket.on('error', () => {});
     socket.on('close', () => {
-      if (this.runner === socket) this.runner = null;
+      const waiting = this.pending.get(socket);
+      if (waiting) {
+        clearTimeout(waiting.timer);
+        this.pending.delete(socket);
+        return;
+      }
+      // Only the held runner connection carries a job; a connection that was refused or replaced has none to lose.
+      if (this.runner !== socket) return;
+      this.runner = null;
       this.options.log('Blender runner disconnected');
       this.active?.lost();
     });
+  }
+
+  /**
+   * The first bytes of a pending connection: exactly one hello frame carrying the token, and nothing after it. The
+   * frame's kind and length are checked as soon as they are there, and never more than one hello is buffered.
+   */
+  private hello(socket: Socket, waiting: PendingConnection, chunk: Buffer): void {
+    const cap = RUNNER_LIMITS.tokenBytes.max;
+    if (waiting.buffered.length + chunk.length > HEAD + cap) { this.refuse(socket, 'the first frame is too long for a hello'); return; }
+    const data = Buffer.concat([waiting.buffered, chunk]);
+    waiting.buffered = data;
+    if (data.length === 0) return;
+    if (String.fromCharCode(data[0]!) !== HELLO) { this.refuse(socket, 'the first frame is not a hello'); return; }
+    if (data.length < HEAD) return;
+    const length = data.readUInt32BE(1);
+    if (length > cap || data.length > HEAD + length) { this.refuse(socket, 'the first frame is too long for a hello'); return; }
+    if (data.length < HEAD + length) return;
+    // Digests of both sides, so the comparison takes the same time whatever was sent.
+    if (!timingSafeEqual(sha256(data.subarray(HEAD)), this.tokenDigest)) { this.refuse(socket, 'wrong token'); return; }
+    clearTimeout(waiting.timer);
+    this.pending.delete(socket);
+    this.admit(socket);
+  }
+
+  /** A connection that proved the secret becomes the runner, unless a job is running on the one already held. */
+  private admit(socket: Socket): void {
+    const held = this.runner;
+    if (held && !held.destroyed) {
+      if (this.active) {
+        this.options.log('Blender runner connected again during a job; the new connection is closed, the runner will ask again');
+        socket.destroy();
+        return;
+      }
+      // The runner keeps one connection, so the held one is stale; no job is running on it, so nothing is lost.
+      this.options.log('Blender runner connected again; the held connection is replaced');
+      this.runner = null;
+      held.destroy();
+    }
+    this.runner = socket;
+    this.options.log('Blender runner connected');
     for (const wake of [...this.waiters]) wake();
+  }
+
+  /** Closes a connection that is not the runner. The reason is logged at most every ten seconds (a hostile process can connect in a loop); never what was sent. */
+  private refuse(socket: Socket, why: string): void {
+    socket.destroy();
+    this.refusals += 1;
+    const now = Date.now();
+    if (now - this.refusalLoggedAt < 10_000) return;
+    this.options.log(`Blender runner connection refused: ${why}${this.refusals > 1 ? ` (${this.refusals} refused since the last message)` : ''}`);
+    this.refusals = 0;
+    this.refusalLoggedAt = now;
   }
 
   private drop(socket: Socket): void {
@@ -378,6 +482,7 @@ export class BlenderRunnerHost {
     if (this.closed) return;
     this.closed = true;
     this.runner?.destroy();
+    for (const socket of this.pending.keys()) socket.destroy();
     await new Promise<void>(resolve => this.server.close(() => resolve()));
   }
 }

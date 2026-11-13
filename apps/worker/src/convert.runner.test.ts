@@ -12,9 +12,9 @@ const paths = vi.hoisted(() => {
   const os = require('node:os') as typeof OsModule;
   const dir = fs.mkdtempSync(`${os.tmpdir()}/oc02-conv-`);
   fs.chmodSync(dir, 0o755);
-  return { dir, socket: `${dir}/blender.sock` };
+  return { dir, socket: `${dir}/blender.sock`, token: 'unit-test-token-0123456789abcdefghijklmnop' };
 });
-vi.mock('./config.js', () => ({ config: { BLENDER_MODE: 'runner', BLENDER_SOCKET_PATH: paths.socket, BLENDER_THREADS: 2,
+vi.mock('./config.js', () => ({ config: { BLENDER_MODE: 'runner', BLENDER_SOCKET_PATH: paths.socket, BLENDER_RUNNER_TOKEN: paths.token, BLENDER_THREADS: 2,
   WORKER_TMP_DIR: '/nonexistent-never-used', BLENDER_DOCKER_IMAGE: 'unused', ASSET_MAX_TRIANGLES: 50_000, ASSET_MAX_TEXTURE_PX: 2048 } }));
 import { BlenderInfrastructureError, blenderWorkspace, ConversionError, fbxToGlb, glbToUsdz, startBlenderRunner, usdzToGlb } from './convert.js';
 import { encodeFrame, FrameReader } from './blender-runner/runner-link.js';
@@ -26,6 +26,8 @@ let waiting: ((job: Job) => void)[] = [];
 async function connectRunner() {
   socket = connect(paths.socket);
   await new Promise(resolve => socket.once('connect', resolve));
+  // The first frame of every connection: without it the worker sends this connection nothing.
+  socket.write(encodeFrame('H', Buffer.from(paths.token)));
   let stage = 0;
   let current: Partial<Job> = {};
   const reader = new FrameReader(() => ({ kind: 'JSI'[stage]!, cap: 128 * 1024 * 1024 }), (kind, payload) => {

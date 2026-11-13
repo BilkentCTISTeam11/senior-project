@@ -8,6 +8,10 @@ services:
     # Lower than production's 4g so the memory-limit step is quick on a laptop VM; OC02_IT_MEM=4g tests the real value.
     mem_limit: ${OC02_IT_MEM:-2g}
     memswap_limit: ${OC02_IT_MEM:-2g}
+    environment:
+      # A fixed test value, never a real secret. The production file requires the variable for interpolation, so the
+      # script's env file carries the same value.
+      BLENDER_RUNNER_TOKEN: oc02-it-only-token-0123456789abcdefghijklmnopqrstuvwxyz
 
   it-node:
     image: ${OC02_IT_NODE_IMAGE:-node:24-slim}
@@ -20,6 +24,7 @@ services:
       - ALL
     environment:
       BLENDER_SOCKET_PATH: /run/keyif-blender/blender.sock
+      BLENDER_RUNNER_TOKEN: oc02-it-only-token-0123456789abcdefghijklmnopqrstuvwxyz
     volumes:
       - blender-socket:/run/keyif-blender
       - ..:/repo:ro

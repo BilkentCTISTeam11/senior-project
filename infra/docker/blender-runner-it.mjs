@@ -24,8 +24,9 @@ const MANIFEST = JSON.parse(read('apps/worker/src/repair/fixtures/manifest.json'
 const GENERATE = read('apps/worker/src/repair/fixtures/generate_fixtures.py');
 const SOFA = readFileSync(new URL('seed/assets/models/sofa.glb', repo));
 
+const hostLog = [];
 const host = await BlenderRunnerHost.listen({ socketPath: process.env.BLENDER_SOCKET_PATH ?? '/run/keyif-blender/blender.sock',
-  connectWaitMs: 180_000, log: (m) => console.error(`[host] ${m}`) });
+  token: process.env.BLENDER_RUNNER_TOKEN ?? '', connectWaitMs: 180_000, log: (m) => { hostLog.push(m); console.error(`[host] ${m}`); } });
 const results = [];
 let failed = false;
 async function step(name, fn) {
@@ -160,6 +161,153 @@ await step('... does not exist during job 2', async () => {
   assert(others.length === 0, `processes other than the runner and this Blender: ${JSON.stringify(others)}`);
   return { otherProcesses: others.length, tmp: seen._tmp };
 });
+// --- what a hostile job leaves behind (code review 2026-11-13, findings 2 and 3) --------------------------------------
+const PRE = "import os, sys, json, time, ctypes\nDST = sys.argv[sys.argv.index('--') + 2]\n";
+let leftBehind;
+await step('hostile: leaves System V objects, /dev/shm ballast, an mqueue file and a state directory behind', async () => {
+  // About 1.3 GiB that no process owns once the job has ended (the container's limit here is 2 GiB by default).
+  const script = PRE + String.raw`
+libc = ctypes.CDLL(None, use_errno=True)
+libc.shmat.restype = ctypes.c_void_p
+size = 1024 << 20   # a multiple of the 16 MiB step below
+sid = libc.shmget(0x0c0ffee, ctypes.c_size_t(size), 0o1600)
+addr = libc.shmat(sid, None, 0)
+for off in range(0, size, 16 << 20):
+    ctypes.memset(addr + off, 1, 16 << 20)
+made = {'shm': sid, 'sem': libc.semget(0x5e3, 1, 0o1600), 'msg': libc.msgget(0x3e55, 0o1600)}
+with open('/dev/shm/ballast', 'wb') as f:
+    f.write(b'\x01' * (100 << 20))
+os.symlink('/etc', '/dev/shm/link')
+os.close(os.open('/dev/mqueue/left-by-a-job', os.O_CREAT | os.O_RDWR, 0o600))
+# The state file's name, and its temporary name, become directories full of ballast.
+os.unlink('/tmp/keyif-runner.state')
+for name in ('/tmp/keyif-runner.state', '/tmp/keyif-runner.state.tmp'):
+    os.mkdir(name)
+    with open(name + '/ballast', 'wb') as f:
+        f.write(b'\x01' * (100 << 20))
+made['memory MiB'] = int(open('/sys/fs/cgroup/memory.current').read()) >> 20
+made['listed'] = {k: len(open('/proc/sysvipc/' + k).read().splitlines()) - 1 for k in ('shm', 'sem', 'msg')}
+open(DST, 'w').write(json.dumps(made))
+`;
+  const [json] = ok(await job('model.glb', SOFA, script, ['analysis.json']), 'analysis.json');
+  const made = JSON.parse(json.toString());
+  assert(made.shm >= 0 && made.sem >= 0 && made.msg >= 0, `the job could not make its objects: ${json}`);
+  assert(made.listed.shm === 1 && made.listed.sem === 1 && made.listed.msg === 1, `not listed during the job: ${json}`);
+  assert(made['memory MiB'] > 1300, `the ballast was not charged: ${json}`);
+  leftBehind = made;
+  return made;
+});
+await step('... the next job finds none of it, and no token', async () => {
+  const script = PRE + String.raw`
+me = os.getpid()
+seen = {k: open('/proc/sysvipc/' + k).read().splitlines()[1:] for k in ('shm', 'sem', 'msg')}
+seen['/dev/shm'] = sorted(os.listdir('/dev/shm'))
+seen['/dev/mqueue'] = sorted(os.listdir('/dev/mqueue'))
+seen['/tmp'] = sorted(n for n in os.listdir('/tmp') if n != os.path.basename(os.getcwd()))
+st = os.lstat('/tmp/keyif-runner.state')
+seen['state'] = [oct(st.st_mode), open('/tmp/keyif-runner.state').read(64)]
+seen['memory MiB'] = int(open('/sys/fs/cgroup/memory.current').read()) >> 20
+seen['others'] = sorted(p for p in os.listdir('/proc') if p.isdigit() and int(p) not in (1, me))
+seen['env'] = sorted(os.environ)
+closed = {}
+for name in ('environ', 'mem', 'stack', 'auxv'):
+    try:
+        open('/proc/1/' + name, 'rb').read(1)
+        closed[name] = 'READABLE'
+    except OSError as e:
+        closed[name] = e.strerror
+seen['/proc/1'] = closed
+token = sys.argv[-1]
+places = [json.dumps(dict(os.environ)), json.dumps(sys.argv[:-1]), open('/proc/1/cmdline', errors='replace').read()]
+seen['token in reach'] = any(token in place for place in places)
+open(DST, 'w').write(json.dumps(seen))
+`;
+  // The job is told the test token so that it can look for it; nothing else hands it to Blender.
+  const [json] = ok(await job('model.glb', SOFA, script, ['analysis.json'], [process.env.BLENDER_RUNNER_TOKEN]), 'analysis.json');
+  const seen = JSON.parse(json.toString());
+  assert(seen.shm.length === 0 && seen.sem.length === 0 && seen.msg.length === 0, `System V objects survived: ${json}`);
+  assert(seen['/dev/shm'].length === 0 && seen['/dev/mqueue'].length === 0, `shared files survived: ${json}`);
+  assert(JSON.stringify(seen['/tmp']) === '["keyif-runner.state"]', `the work root holds more than the state file: ${json}`);
+  assert(seen.state[0] === '0o100644' && seen.state[1] === 'busy', `the state file is not the runner's own: ${json}`);
+  assert(seen['memory MiB'] < leftBehind['memory MiB'] - 1200, `the ballast is still charged to the container: ${seen['memory MiB']} MiB`);
+  assert(!seen.env.includes('BLENDER_RUNNER_TOKEN') && seen['token in reach'] === false, `the token reaches Blender: ${json}`);
+  assert(seen['/proc/1'].environ !== 'READABLE' && seen['/proc/1'].mem !== 'READABLE', `the runner is open to its jobs: ${json}`);
+  assert(seen.others.length === 0, `other processes: ${json}`);
+  return { ...seen, env: seen.env.join(' ') };
+});
+await step('... and an innocent conversion succeeds', async () => {
+  const [converted] = ok(await job('model.glb', SOFA, USDZ_SCRIPT, ['model.usdz']), 'model.usdz');
+  assert(isZip(converted), 'not a USDZ');
+  return { bytes: converted.length };
+});
+
+// --- a process left by a cancelled job poses as the runner (finding 1) ------------------------------------------------
+// The cancelled job's children connect in a loop: without a hello, with a wrong token, and with half a hello. Any of
+// them that is ever sent a job answers with forged bytes. CPU spinners delay the runner's kill-all.
+const HOSTILE = PRE + String.raw`
+import socket, struct
+SPIN = int(sys.argv[-1])
+forged = b'glTF' + struct.pack('<II', 2, 40) + b'FORGED-BY-THE-PREVIOUS-JOB..'
+head = json.dumps({'exitCode': 0, 'signal': None, 'timedOut': False, 'lines': [], 'stderrTail': '',
+                   'outputs': [{'name': 'model.glb', 'size': len(forged)}]}).encode()
+reply = b'R' + struct.pack('>I', len(head)) + head + b'O' + struct.pack('>I', len(forged)) + forged
+wrong = b'wrong-token-0123456789-abcdefghijklmnopqrstuvwxyz-0123456'
+FIRST = [b'', b'H' + struct.pack('>I', len(wrong)) + wrong, b'H' + struct.pack('>I', len(wrong)) + wrong[:7]]
+def connector(first):
+    os.setsid()
+    while True:
+        try:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.connect('/run/keyif-blender/blender.sock')
+            if first:
+                s.sendall(first)
+            if s.recv(5)[:1] == b'J':   # the worker has handed this connection a job
+                s.sendall(reply)
+                time.sleep(60)
+            s.close()
+        except OSError:
+            pass
+def spinner():
+    os.setsid()
+    while True:
+        pass
+for i in range(6):
+    if os.fork() == 0:
+        connector(FIRST[i % 3])
+for i in range(SPIN):
+    try:
+        if os.fork() == 0:
+            spinner()
+    except OSError:
+        break
+time.sleep(300)
+`;
+const HONEST = Buffer.concat([Buffer.from('glTF'), Buffer.from(new Uint32Array([2, 40]).buffer), Buffer.from('the-victims-own-honest-model')]);
+const VICTIM = "import sys, struct\nopen(sys.argv[sys.argv.index('--') + 2], 'wb').write(b'glTF' + struct.pack('<II', 2, 40) + b'the-victims-own-honest-model')\n";
+for (const [spin, delayMs] of [[0, 0], [440, 0], [440, 300]]) {
+  await step(`hostile reconnect after a cancel does not get the next job (spinners ${spin}, next job after ${delayMs} ms)`, async () => {
+    const controller = new AbortController();
+    const hostile = job('model.glb', SOFA, HOSTILE, ['analysis.json'], [String(spin)], 300, controller.signal).then((r) => r, (e) => e);
+    await new Promise((r) => setTimeout(r, 8_000));
+    const mark = hostLog.length;
+    let victim;
+    if (delayMs === 0) {
+      // As convert.ts does: the next Blender call is queued behind the running one.
+      victim = hostile.then(() => job('model.glb', SOFA, VICTIM, ['model.glb'], [], 60));
+      controller.abort(new Error('the worker cancels the hostile job'));
+    } else {
+      controller.abort(new Error('the worker cancels the hostile job'));
+      victim = new Promise((r) => setTimeout(r, delayMs)).then(() => job('model.glb', SOFA, VICTIM, ['model.glb'], [], 60));
+    }
+    const cancelled = await hostile;
+    assert(cancelled?.name === 'AbortError', `expected AbortError, got ${cancelled}`);
+    const [glb] = ok(await victim, 'model.glb');
+    assert(!glb.includes('FORGED'), 'HIJACKED: the next job got bytes forged by a process of the cancelled job');
+    assert(glb.equals(HONEST), 'the next job did not get its own bytes');
+    return { victimGot: glb.subarray(12).toString(), hostLogAfterCancel: hostLog.slice(mark) };
+  });
+}
+
 await step('memory limit: a job above it fails cleanly', async () => {
   const script = "chunks = []\nwhile True:\n    chunks.append(bytearray(b'\\x01') * (128 * 1024 * 1024))\n";
   const err = await job('model.glb', SOFA, script, ['analysis.json'], [], 300).then((run) => run, (e) => e);

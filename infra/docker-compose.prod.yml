@@ -114,8 +114,10 @@ services:
     environment:
       NODE_ENV: production
       # OC-02: the worker listens on a Unix socket; the `blender` service connects and runs one job at a time.
-      # No Docker socket, no BLENDER_DOCKER_IMAGE.
+      # No Docker socket, no BLENDER_DOCKER_IMAGE. BLENDER_RUNNER_TOKEN is the secret the runner must present on every
+      # connection; set here from the same interpolation as for the `blender` service, so both always get one value.
       BLENDER_MODE: runner
+      BLENDER_RUNNER_TOKEN: ${BLENDER_RUNNER_TOKEN:?set BLENDER_RUNNER_TOKEN (openssl rand -hex 32)}
       BLENDER_SOCKET_PATH: /run/keyif-blender/blender.sock
       BLENDER_THREADS: '2'
       WORKER_TMP_DIR: /work
@@ -134,6 +136,11 @@ services:
     # OC-02: Blender parses files that vendors upload. It gets one job at a time over the worker's socket and nothing
     # else: no network, no credentials (no env_file), no Docker socket, a read-only root, no capabilities. The runner is
     # PID 1 and kills every other process after each job, so do not add `init: true`.
+    #
+    # No healthcheck, and never `docker exec` into this container while the worker is up: Docker starts such a process
+    # with the container's environment, token included, under the uid Blender runs as, and a job could read it there
+    # (the runner itself is closed to that, see blender-runner.py). Whether the runner is connected is in the worker's
+    # log ("Blender runner connected", written only after the token was checked).
     image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/blender:${IMAGE_TAG:-latest}
     build:
       context: ./docker
@@ -141,6 +148,10 @@ services:
     platform: linux/amd64
     user: '10002:10002'
     command: ['/usr/local/bin/blender-python', '-I', '/opt/keyif/blender-runner.py', '--socket', '/run/keyif-blender/blender.sock', '--work-root', '/tmp']
+    environment:
+      # The only variable this service gets: the secret that tells the runner from any other process that connects to
+      # the worker's socket. Blender itself never sees it. The worker gets the same value.
+      BLENDER_RUNNER_TOKEN: ${BLENDER_RUNNER_TOKEN:?set BLENDER_RUNNER_TOKEN (openssl rand -hex 32)}
     network_mode: none
     read_only: true
     tmpfs:
@@ -159,12 +170,6 @@ services:
     cpus: 2
     volumes:
       - blender-socket:/run/keyif-blender
-    healthcheck:
-      test: ['CMD', '/usr/local/bin/blender-python', '-I', '/opt/keyif/blender-runner.py', '--health', '--work-root', '/tmp']
-      interval: 30s
-      timeout: 10s
-      start_period: 60s
-      retries: 3
     logging:
       driver: json-file
       options:

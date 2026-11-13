@@ -2,12 +2,24 @@
 
 The worker listens on the socket; this program connects to it and waits for a job. A job arrives as three frames
 (header, script, input); the runner writes script and input into a fresh directory, runs Blender headless there,
-and, once Blender has ended, kills every other process it can see, reads the outputs without following links or
-blocking and sends back a result header and the output bytes. Then it deletes the job directory and empties its
-work root. A closed connection cancels the job; the runner then tears down and reconnects.
+and, once Blender has ended, kills every other process it can see, removes what processes leave behind in the
+kernel (System V IPC objects, files in /dev/shm and /dev/mqueue), reads the outputs without following links or
+blocking and sends back a result header and the output bytes. Then it empties its work root, the state file
+included, and writes the state afresh. A closed connection cancels the job; the runner then tears down and
+reconnects. If anything cannot be removed, the runner exits instead of serving another job in that state (the
+container is started again with fresh mounts and a fresh IPC namespace).
+
+Who the runner is: any process in this container can connect to the worker's socket, so the first frame of every
+connection is a hello carrying the secret BLENDER_RUNNER_TOKEN (32 to 256 bytes). The runner takes it from its
+environment at start and refuses to start without it. Blender never gets it: its environment is built from
+scratch, and this process is non-dumpable, which closes /proc/<runner>/environ and mem to its own uid. Any other
+process started in the container from outside (`docker exec`, a Docker healthcheck) carries the container's
+environment and is open to a running job for a moment, which is why the compose service has no healthcheck and
+nobody should exec into the container while jobs can run.
 
 Frames, in both directions: one ASCII byte (the kind), a 4-byte big-endian length, the payload. Every length is
 checked against the cap of its kind before anything is read.
+  runner -> worker:  H hello (the secret), once, first on every connection
   worker -> runner:  J job header (JSON, <= 64 kB), S script (<= 1 MB), I input (<= 60 MiB)
   runner -> worker:  R result header (JSON), then one O frame per output whose size is not null, in order
 
@@ -17,7 +29,8 @@ Run by the Python inside Blender, standard library only, Python 3.9 or later:
 
 kill(-1, SIGKILL) is only ever called when this process is PID 1 on Linux, i.e. the init process of its own
 container. Anywhere else (a developer's machine, a unit test) only the process group of the Blender it started is
-signalled, and the work root must be a directory this process creates itself.
+signalled, the work root must be a directory this process creates itself, and IPC objects, /dev/shm and
+/dev/mqueue are left alone (they are not this program's there).
 """
 from __future__ import annotations
 
@@ -51,6 +64,16 @@ OUTPUTS = ('model.glb', 'model.usdz', 'analysis.json', 'metrics.json',
            'front.png', 'back.png', 'left.png', 'right.png', 'top.png', 'bottom.png')
 JOB_KEYS = frozenset(('input', 'outputs', 'args', 'timeoutSeconds', 'threads'))
 STATE_FILE = 'keyif-runner.state'
+STATES = (b'waiting', b'connected', b'busy')
+TOKEN_ENV = 'BLENDER_RUNNER_TOKEN'
+TOKEN_MIN = 32
+TOKEN_MAX = 256
+# What kill(-1) does not free: System V IPC objects and the files of these two mounts outlive their processes.
+SYSV_PROC = '/proc/sysvipc'
+SHARED_DIRS = ('/dev/shm', '/dev/mqueue')
+IPC_RMID = 0
+# The runner cannot get back to a clean state: it exits and the container is started again.
+EXIT_UNCLEAN = 70
 FRAME_HEAD = struct.Struct('>cI')
 CHILD_PATH = '/usr/local/bin:/usr/bin:/bin'
 PIPE_GRACE_SECONDS = 0.5
@@ -148,13 +171,27 @@ def teardown_processes(proc) -> None:
 
 
 def set_nondumpable() -> None:
-    """Close /proc/<runner>/mem and environ to processes of the same uid (Linux)."""
+    """Close /proc/<runner>/mem and environ (it holds the token) to processes of the same uid (Linux)."""
     if not sys.platform.startswith('linux'):
         return
     import ctypes
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.prctl(4, 0, 0, 0, 0) != 0:  # PR_SET_DUMPABLE = 4
         raise OSError(ctypes.get_errno(), 'prctl(PR_SET_DUMPABLE, 0) failed')
+    if libc.prctl(3, 0, 0, 0, 0) != 0:  # PR_GET_DUMPABLE = 3
+        raise OSError(0, 'the process is still dumpable')
+
+
+def take_token(environ=None):
+    """The secret from the environment, removed from it; None when it is missing or not TOKEN_MIN..TOKEN_MAX bytes."""
+    environ = os.environ if environ is None else environ
+    token = environ.pop(TOKEN_ENV, '').encode('utf-8', errors='surrogateescape')
+    return token if TOKEN_MIN <= len(token) <= TOKEN_MAX else None
+
+
+def child_environment(tmp: str) -> dict:
+    """Blender's whole environment, built from scratch: nothing of the runner's own (the token least of all)."""
+    return {'PATH': CHILD_PATH, 'HOME': '/nonexistent', 'TMPDIR': tmp}
 
 
 # --- frames --------------------------------------------------------------------------------------------------------
@@ -351,41 +388,135 @@ class Tail:
 
 # --- files ---------------------------------------------------------------------------------------------------------
 
+_DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | getattr(os, 'O_CLOEXEC', 0)
+
+
 def remove_tree(path: str) -> None:
-    """Remove a file or directory without following links; directories a job made unwritable are opened up first."""
+    """Remove a file or directory without following links; directories a job made unwritable are opened up first.
+
+    A job decides how deep a tree is: it can nest directories far past Python's recursion limit and, by walking down
+    with chdir, past the longest path the kernel takes. So this walks the tree with one directory handle and names
+    relative to it, never a recursion and never a full path below `path`."""
     try:
         st = os.lstat(path)
     except FileNotFoundError:
         return
-    if stat.S_ISDIR(st.st_mode):
-        try:
-            os.chmod(path, 0o700)
-        except OSError:
-            pass
-        for entry in os.scandir(path):
-            remove_tree(entry.path)
-        os.rmdir(path)
-    else:
+    if not stat.S_ISDIR(st.st_mode):
         os.unlink(path)
+        return
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+    fd = os.open(path, _DIRECTORY | os.O_NOFOLLOW)
+    below = []  # the names that lead from `path` down to the directory `fd` is
+    try:
+        while True:
+            child = None
+            with os.scandir(fd) as entries:
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        child = entry.name
+                        break
+                    os.unlink(entry.name, dir_fd=fd)
+            if child is not None:
+                try:
+                    os.chmod(child, 0o700, dir_fd=fd)
+                except OSError:
+                    pass
+                down = os.open(child, _DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                os.close(fd)
+                fd = down
+                below.append(child)
+                continue
+            if not below:
+                break
+            up = os.open('..', _DIRECTORY, dir_fd=fd)
+            os.close(fd)
+            fd = up
+            os.rmdir(below.pop(), dir_fd=fd)
+    finally:
+        os.close(fd)
+    os.rmdir(path)
 
 
-def empty_directory(root: str, keep: str) -> bool:
-    """Remove everything in root except `keep`; True when nothing else is left."""
-    for entry in os.scandir(root):
-        if entry.name == keep:
-            continue
+def empty_directory(root: str) -> bool:
+    """Remove every entry of root, whatever its name or type, without following links; True when nothing is left.
+
+    No name is exempt: a job runs under this uid and can put anything anywhere in a directory it can write to.
+    A root that does not exist has nothing in it."""
+    try:
+        entries = list(os.scandir(root))
+    except FileNotFoundError:
+        return True
+    except OSError as err:
+        log('could not list %s: %s' % (root, err))
+        return False
+    for entry in entries:
         try:
             remove_tree(entry.path)
         except OSError as err:
-            log('could not remove %s: %s' % (entry.name, err))
-    return all(name == keep for name in os.listdir(root))
+            log('could not remove %s: %s' % (entry.path, err))
+    try:
+        return not os.listdir(root)
+    except OSError:
+        return False
+
+
+# --- what processes leave behind in the kernel ---------------------------------------------------------------------
+
+def sysv_ids(path: str) -> list:
+    """The ids in one file of /proc/sysvipc: a header line, then one object per line with its id in the second
+    column. A missing file means the kernel has none of that kind."""
+    try:
+        with open(path) as f:
+            rows = f.read().splitlines()[1:]
+    except FileNotFoundError:
+        return []
+    return [int(row.split()[1]) for row in rows if row.strip()]
+
+
+def remove_sysv_objects(proc_dir: str, libc=None) -> list:
+    """Remove every System V shared memory segment, semaphore set and message queue of this IPC namespace.
+
+    They belong to this uid (only the runner and its jobs live in the namespace), so no capability is needed.
+    Returns what is still listed afterwards; the lists are read again instead of trusting return values."""
+    if libc is None:
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+    removers = (('shm', lambda ident: libc.shmctl(ident, IPC_RMID, None)),
+                ('sem', lambda ident: libc.semctl(ident, 0, IPC_RMID)),
+                ('msg', lambda ident: libc.msgctl(ident, IPC_RMID, None)))
+    left = []
+    for kind, remove in removers:
+        path = os.path.join(proc_dir, kind)
+        try:
+            for ident in sysv_ids(path):
+                remove(ident)
+            left += ['System V %s %d' % (kind, ident) for ident in sysv_ids(path)]
+        except (OSError, ValueError, IndexError) as err:
+            left.append('System V %s list unreadable (%s)' % (kind, err))
+    return left
+
+
+def reclaim_kernel_objects(proc_dir: str, dirs, libc=None) -> list:
+    """Free what outlives the processes of a job: System V IPC objects, and every file in the given mounts
+    (/dev/shm, /dev/mqueue; a missing one is skipped). Returns what could not be freed, empty when all is clean.
+
+    Only ever called with the real paths by the init process of a container (Runner.reclaim)."""
+    left = remove_sysv_objects(proc_dir, libc)
+    for path in dirs:
+        if not empty_directory(path):
+            left.append('%s is not empty' % path)
+    return left
 
 
 # --- the runner ----------------------------------------------------------------------------------------------------
 
 class Runner:
-    def __init__(self, socket_path: str, work_root: str, blender: str, retry_seconds: float = 1.0):
+    def __init__(self, socket_path: str, work_root: str, blender: str, token: bytes, retry_seconds: float = 1.0):
         self.socket_path = socket_path
+        self.token = token
         self.work_root = os.path.realpath(work_root)
         self.blender = blender
         self.retry_seconds = retry_seconds
@@ -393,6 +524,8 @@ class Runner:
         self.proc = None
 
     def set_state(self, state: str) -> None:
+        """Write the state file for --health. It is only ever written when no job is running, into a work root that
+        was emptied since the last one, so a failure means the root is not fit to serve from: the runner exits."""
         tmp = self.state_path + '.tmp'
         try:
             try:
@@ -406,7 +539,8 @@ class Runner:
                 os.close(fd)
             os.replace(tmp, self.state_path)
         except OSError as err:
-            log('could not write state: %s' % err)
+            log('could not write the state file (%s); exiting' % err)
+            sys.exit(EXIT_UNCLEAN)
 
     def connect(self):
         while True:
@@ -419,12 +553,23 @@ class Runner:
                 time.sleep(self.retry_seconds)
 
     def serve_forever(self) -> None:
+        # Nothing of an earlier life of this container may be left (a restart brings fresh mounts; this makes sure).
+        self.cleanup()
+        connected_at = None
         while True:
             self.set_state('waiting')
+            if connected_at is not None:
+                # A worker that closes the connection at once (a wrong token, a job still running on an older
+                # connection) is asked again after the usual pause, not in a tight loop.
+                time.sleep(max(0.0, self.retry_seconds - (time.monotonic() - connected_at)))
             sock = self.connect()
-            log('connected')
-            self.set_state('connected')
+            connected_at = time.monotonic()
             try:
+                # The first frame of every connection: without it the worker sends this connection nothing.
+                sock.settimeout(FRAME_TIMEOUT_SECONDS)
+                sock.sendall(frame(b'H', self.token))
+                log('connected')
+                self.set_state('connected')
                 self.serve_connection(sock)
             except ConnectionClosed:
                 log('the worker closed the connection')
@@ -467,7 +612,7 @@ class Runner:
         argv = [self.blender, '--background', '--factory-startup', '--threads', str(header['threads']),
                 '--python-exit-code', '1', '--python', script_path, '--', input_path,
                 os.path.join(job_dir, outputs[0])] + list(header['args'])
-        env = {'PATH': CHILD_PATH, 'HOME': '/nonexistent', 'TMPDIR': tmp}
+        env = child_environment(tmp)
         lines = LineCollector()
         tail = Tail(STDERR_TAIL)
         timed_out = False
@@ -517,9 +662,11 @@ class Runner:
             sel.close()
             proc.stdout.close()
             proc.stderr.close()
-            # Kill every other process (or the job's group) and reap them before any output is opened.
+            # Kill every other process (or the job's group) and reap them before any output is opened, then free what
+            # they left in the kernel: a large shared memory segment would otherwise count against the next job.
             teardown_processes(proc)
             self.proc = None
+            self.reclaim()
         lines.close()
         rc = proc.returncode
         result = {
@@ -543,35 +690,64 @@ class Runner:
                 result['outputs'].append({'name': name, 'size': None if data is None else len(data)})
         return result, payloads
 
+    def reclaim(self) -> None:
+        """As the init process of a container: free the kernel objects jobs can leave behind, or exit.
+
+        Anywhere else (a developer's machine, a unit test) the IPC namespace and /dev/shm are not this program's."""
+        if not may_kill_all():
+            return
+        left = reclaim_kernel_objects(SYSV_PROC, SHARED_DIRS)
+        if left:
+            # A restart of the container brings a fresh IPC namespace and fresh mounts.
+            log('could not reclaim: %s; exiting' % ', '.join(left[:8]))
+            sys.exit(EXIT_UNCLEAN)
+
     def cleanup(self) -> None:
-        """Kill a job still running, then delete everything in the work root but the state file."""
+        """Kill a job still running, free what it left in the kernel, then delete every entry of the work root.
+
+        The state file goes too (a job can replace it with anything); the caller writes it afresh."""
         if self.proc is not None:
             teardown_processes(self.proc)
             self.proc = None
         elif may_kill_all():
             teardown_processes(None)
-        if not empty_directory(self.work_root, STATE_FILE):
+        self.reclaim()
+        if not empty_directory(self.work_root):
             # A fresh tmpfs comes with a restart of the container; anywhere else this is a hard stop too.
             log('the work root could not be emptied; exiting')
-            sys.exit(70)
+            sys.exit(EXIT_UNCLEAN)
 
 
 def health(work_root: str) -> int:
+    """Exit status 0 when the state file says the runner is connected to the worker.
+
+    The file is opened without following a link, must be a regular file and is read up to a few bytes. Blender runs
+    under the runner's uid, so a job can forge the file while it runs; the runner rewrites it after every job.
+    Run this by hand only (`docker exec`), and not while a job of unknown origin runs: see the note on the
+    environment at the top of this file."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, 'O_CLOEXEC', 0)
     try:
-        fd = os.open(os.path.join(work_root, STATE_FILE), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open(os.path.join(work_root, STATE_FILE), flags)
     except OSError:
         return 1
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > 32:
             return 1
-        state = os.read(fd, 32)
+        state = os.read(fd, 33)
+    except OSError:
+        return 1
     finally:
         os.close(fd)
-    print(state.decode('ascii', errors='replace'))
+    if state not in STATES:
+        return 1
+    print(state.decode('ascii'))
     return 0 if state in (b'connected', b'busy') else 1
 
 
 def main(argv=None) -> int:
+    # Before anything else: this process's environment holds the token, and Blender will run under the same uid.
+    set_nondumpable()
     parser = argparse.ArgumentParser(description='Blender runner for the Keyif worker (OC-02).')
     parser.add_argument('--socket', default='/run/keyif-blender/blender.sock')
     parser.add_argument('--work-root', default='/tmp')
@@ -581,14 +757,16 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.health:
         return health(args.work_root)
+    token = take_token()
+    if token is None:
+        log('%s must be set to %d to %d bytes; refusing to start' % (TOKEN_ENV, TOKEN_MIN, TOKEN_MAX))
+        return 2
     if may_kill_all():
         # The container's init: the work root is its own tmpfs.
-        set_nondumpable()
         if not os.path.isdir(args.work_root):
             log('work root %s missing' % args.work_root)
             return 2
     else:
-        set_nondumpable()
         # Anywhere else the runner only ever empties a directory it created itself.
         try:
             os.mkdir(args.work_root, 0o700)
@@ -601,7 +779,7 @@ def main(argv=None) -> int:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    runner = Runner(args.socket, args.work_root, args.blender, args.retry_seconds)
+    runner = Runner(args.socket, args.work_root, args.blender, token, args.retry_seconds)
     try:
         runner.serve_forever()
     finally:

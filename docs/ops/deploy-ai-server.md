@@ -116,25 +116,40 @@ a migration that dropped or renamed something needs a database restore (section 
 
 **Blender on the server (OC-02, from this release on)**:
 
+0. Once, before the first deploy of this release: add `BLENDER_RUNNER_TOKEN=<value>` to `infra/.env.production`, with a
+   value from `openssl rand -hex 32` (32 to 256 characters). It is the secret the Blender container presents to the
+   worker on every connection, so that a process left behind by a hostile upload cannot pose as it. Without it
+   `infra/deploy.sh`, `infra/catalog-import.sh` and every `c …` command stop at once with `set BLENDER_RUNNER_TOKEN`
+   (nothing is changed). To change it later: edit the file and deploy again; both containers are recreated.
 1. Once: `uname -m` on the server says `x86_64` (Blender publishes Linux builds for x86-64 only).
 2. `infra/deploy.sh <ref>` builds the Blender image too (`renoda/blender:<commit>`; the first build downloads about
    380 MB, the Blender 5.2.2 tarball, and checks it against the published SHA-256). It keeps the last three builds
    like the others.
-3. After the deploy: `c ps blender` shows `healthy` (it means the runner is connected to the worker's socket; allow up
-   to a minute after start). Upload one FBX and one phone scan (USDZ); `c logs worker` shows the conversions
-   (`KEYIF_USDZ_SOURCE …` for the scan) and `c logs blender` shows `connected` and no protocol errors.
+3. After the deploy: `c ps blender` shows the container up and not restarting, `c logs worker` shows
+   `Blender runner connected` (written only after the runner presented the token) and `c logs blender` shows
+   `connected` and no protocol errors. Upload one FBX and one phone scan (USDZ); `c logs worker` shows the conversions
+   (`KEYIF_USDZ_SOURCE …` for the scan). The `blender` service has no Docker healthcheck, on purpose (below).
 4. `SCAN_REPAIR_VERSION` stays `v1` until the owner switches it.
 5. Rollback: the previous tag brings back `BLENDER_MODE: 'off'` and removes the `blender` service
    (`up --remove-orphans`).
 
 How it works: the worker listens on a Unix socket in the small tmpfs volume `blender-socket`; the `blender` container
 connects to it and runs one job at a time as uid 10002, with no network, no credentials, no Docker socket, a read-only
-root and no capabilities, and kills every process it started after each job. A dead runner fails the job as an
+root and no capabilities. After each job it kills every other process in the container, removes what they left in the
+kernel (System V IPC objects, files in `/dev/shm` and `/dev/mqueue`) and empties its `/tmp`; if it cannot, it exits and
+Docker starts the container again (a restart loop in `c ps blender` with `could not reclaim` or `could not be emptied`
+in `c logs blender` means exactly that). The worker treats a connection as the runner only after it presented
+`BLENDER_RUNNER_TOKEN`; `c logs worker` shows `Blender runner connection refused: …` (at most every ten seconds) when
+something else connects, or when the two containers were started with different values. A dead runner fails the job as an
 infrastructure error, which is retried (the asset ends `FAILED`, not `REJECTED`). The USDZ backfill cannot run in the
 worker container in this mode (the worker owns the socket). Limits to measure on the server and adjust in
 `infra/docker-compose.prod.yml`: `blender` `mem_limit`/`memswap_limit` 4 GB (its `/tmp` job tmpfs, 1 GB, counts
 against it), `cpus` 2 (keep `BLENDER_THREADS` of the worker equal), `pids_limit` 512. Do not add `init: true` to the
-`blender` service: the runner must be PID 1. The integration check, on any machine with Docker:
+`blender` service: the runner must be PID 1. **Never run `docker exec` (or `c exec`) in the `blender` container while
+the worker is up, and do not give the service a healthcheck:** Docker starts such a process with the container's
+environment, token included, under the uid Blender runs as, and a job running at that moment could read the token from
+`/proc` and then pose as the runner. (The runner itself is closed to that.) If it happened during a job of unknown
+origin, change the token and deploy again. The integration check, on any machine with Docker:
 `infra/docker/blender-runner-it.sh`.
 
 **API memory limit**: the `api` service has `mem_limit`/`memswap_limit` 1 GB (it decodes vendor images). That is a
@@ -250,5 +265,5 @@ why both hostnames are in `CORS_ORIGINS`.
 | 3D models do not load, photos do                      | bucket CORS (section 1, step 3)                                                                                                           |
 | Everybody gets "too many requests" at once            | the API sees one address for everyone: check that `c exec web cat /etc/caddy/Caddyfile` shows `client_ip_headers Cf-Connecting-Ip`        |
 | Sign-up answers 500 `No default END_USER plan seeded` | the bootstrap (4.1) was not run on this database                                                                                          |
-| FBX/USDZ uploads end `FAILED`, worker logs `No Blender runner connected` or `connection lost` | `c ps blender` (healthy?), `c logs blender`; a restart loop there usually means the memory limit was hit |
+| FBX/USDZ uploads end `FAILED`, worker logs `No Blender runner connected` or `connection lost` | `c logs worker` (`Blender runner connected`, or `connection refused: wrong token`: the two containers have different `BLENDER_RUNNER_TOKEN` values, deploy again), `c ps blender`, `c logs blender`; a restart loop there means the memory limit was hit or a job left something the runner could not remove |
 | `pnpm seed` prints "bucket policies unsupported"      | expected on R2; the custom domain makes the bucket public (development only; never run `pnpm seed` on live, see 4.2)                      |

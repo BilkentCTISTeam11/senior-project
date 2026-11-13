@@ -16,7 +16,8 @@ const m = vi.hoisted(() => {
   fs.chmodSync(dir, 0o755);
   return {
     dir,
-    config: { BLENDER_MODE: 'runner', BLENDER_SOCKET_PATH: `${dir}/blender.sock`, BLENDER_THREADS: 2, ASSET_MAX_TRIANGLES: 50_000,
+    config: { BLENDER_MODE: 'runner', BLENDER_SOCKET_PATH: `${dir}/blender.sock`, BLENDER_RUNNER_TOKEN: 'unit-test-token-0123456789abcdefghijklmnop',
+      BLENDER_THREADS: 2, ASSET_MAX_TRIANGLES: 50_000,
       ASSET_MAX_FILE_BYTES: 5_242_880, ASSET_MAX_TEXTURE_PX: 2048, MOBILE_MAX_TRIANGLES: 25_000, MOBILE_MAX_TEXTURE_PX: 1024,
       REPAIR_TASK_TIMEOUT_MS: 900_000, SCAN_CHECKPOINT_TIMEOUT_MS: 480_000, SCAN_REPAIR_VERSION: 'v1' },
     updateAsset: vi.fn(), assertObjectAssetTarget: vi.fn(), getScanTarget: vi.fn(), getRepairTarget: vi.fn(), claimRepair: vi.fn(),
@@ -36,13 +37,14 @@ vi.mock('./repair/repair.js', async () => {
 });
 import { BlenderInfrastructureError, startBlenderRunner } from './convert.js';
 import { handleJob } from './pipeline.js';
-import { FrameReader } from './blender-runner/runner-link.js';
+import { encodeFrame, FrameReader } from './blender-runner/runner-link.js';
 
 /** A runner that dies as soon as a job arrives (its container stopped, a crash, an OOM kill of the runner). */
 let runner: Socket | undefined;
 async function dyingRunner() {
   const socket = connect(m.config.BLENDER_SOCKET_PATH);
   await new Promise(resolve => socket.once('connect', resolve));
+  socket.write(encodeFrame('H', Buffer.from(m.config.BLENDER_RUNNER_TOKEN)));
   const reader = new FrameReader(() => ({ kind: 'J', cap: 1 << 24 }), () => socket.destroy());
   socket.on('data', chunk => { try { reader.push(chunk); } catch { socket.destroy(); } });
   socket.on('error', () => {});
