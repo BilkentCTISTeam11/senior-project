@@ -137,3 +137,15 @@ Footage (2026-11-13): owner's 4-storey home video (1.4 GB, sha256 77a7463f...9cb
 floor 1 to 2, floor 2 to 3), all U-shaped with winders. Not committed or uploaded elsewhere.
 
 Decision (owner, 2026-11-13): the owner's home video is a TEST-ONLY home (held-out stairs eval), never used for training.
+
+## Test home E02 and Commons walk (2026-11-13)
+
+- Owner video registered as home `E02` (kind home, role test, consent use test only, site `owner-home-stairs`, consent file in
+  `~/renoda-veri/inbox/owner-home-stairs/consent.txt`), ingested, 300 keyframes extracted (video 1210 s). The home-kind code must start
+  with `E`. `heldout_check` (video hash) passed against the other homes. Open: E01 is also an owner home (spike video, train); whether
+  E02 shows the same house is unknown, and a hash check cannot tell. If it is the same house, E02 is not an independent test: ask the owner.
+- Commons category walk (depth 3, up to 120 categories, image files only, per-image licence string): Handrails 1,979 files (1,969 permissive,
+  10 other), Balustrades 2,191 (2,170 permissive, 21 other). Stair railings and Staircases still running.
+- Domain warning: the Staircases subcategories are dominated by castles, palaces, baroque, grand and monumental stairs (plus by-country
+  and drawings). Residential variety (open-riser, floating, glass balustrade, modern interior) is a small part, so Commons alone gives
+  a domain gap for home scans. The residential designs need targeted subcategory selection plus sampling.
