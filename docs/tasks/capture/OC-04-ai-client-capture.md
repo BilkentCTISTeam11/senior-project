@@ -1,9 +1,8 @@
 # OC-04 — The API's Claude client for capture: a second model, a capture budget, images
 
-Status: revision 2 after architect review (2026-11-13). Split in two parts. **04a** (money: features, models,
-prices, budgets; fully offline) is built and committed, awaiting an independent code review. **04b** (transport:
-images, plain-JSON answers, effort, streaming, the live check) is not built. Owner decision D2 was taken on
-2026-11-13: **one shared budget** (not the separate pots 04a was first built with); the change to 04a is pending.
+Status: revision 3 (2026-11-13). **04a** (money: features, models, prices, budgets; fully offline) is built,
+independently reviewed and fixed, with owner decision D2 (one shared budget) applied. **04b** (transport: images,
+plain-JSON answers, effort, streaming, the live check) is not built.
 Umbrella: [OC-00-plan.md](OC-00-plan.md). Decided inputs: owner gate G1 (Opus 5.5 builds),
 [OC-01-results.md](OC-01-results.md).
 
@@ -114,19 +113,37 @@ capture row with a `userId` would eat a user's proposal allowance. The client ca
 contract is a verified `VendorProfile.id` (a made-up id would be recorded detached and escape the per-vendor ceiling,
 not the capture ceiling).
 
-### As built (2026-11-13)
+### As built (2026-11-13, after owner decision D2 and an independent code review)
 
+- **One shared budget (D2).** The existing features' check is the code of before OC-04, unchanged. A capture call
+  is checked against the whole-app ceiling, the capture ceiling and the vendor ceiling, at the output-only step and
+  again at the counted step. The API refuses to start when the capture ceiling is above the whole-app ceiling.
+- **Calls in flight count.** Each capture call's worst case is held in an in-process tally (one total, one per
+  vendor) from its budget check until its ledger row is written, and is added to what the other capture calls are
+  checked against. Not covered: several API processes (production runs one), and existing-feature calls in flight.
 - `capture-judge` moved to the capture set as the table says (Opus, 6 000 tokens, capture ceilings, vendor only). It
   had no caller. The other seven features are pinned byte for byte by snapshots taken before the client changed
-  (bodies, count bodies, options) and by a boundary test of the number their budget check compares.
+  (bodies, count bodies, options) and by a boundary test of the number their budget check compares; the reviewer
+  ran those snapshots against the parent commit's code and they pass.
 - Capture is off when **either** capture ceiling is 0.
-- The capture model settings accept only priced models at start (a typo stops the API from starting, existing
-  features included; an empty value counts as a typo). At call time only the requested feature's model is checked.
+- A capture call's `vendorId` must be a canonical lower-case UUID v7 (what Prisma generates for
+  `VendorProfile.id`); a padded or upper-case id would have slipped past the per-vendor ceiling.
+- `AI_MODEL` still fails closed for the existing features: they run only on the models priced for them before
+  this change (Haiku 5.5), so setting it to Opus does not move them to a model forty times the price.
+- The three capture model settings are trimmed strings and empty means the default. An unpriced value does not
+  stop the API: one error line at start names the setting, and capture calls on it fail with
+  `AI_MODEL_UNPRICED` while the existing features keep working. (The first build refused to start.)
+- The three budget settings accept at most 100 000 USD. An empty budget value is 0, which is "off", as before.
+- A capture answer that arrives without usable usage is booked at the worst case. Existing features keep their
+  earlier behaviour there (a null cost), by the "nothing changes for them" rule; it is a known gap of theirs.
+- The capture feature list and the model mapping are one typed record: adding a feature to one and not the other
+  does not compile.
 - The Opus price was checked against the `claude-api` skill's model table on 2026-11-13: 4 / 20 USD per million
   tokens, cache reads 0.20; the five-minute cache write is 1.25 × input.
-- `monthlySpendMicroUsd` keeps its date-only form (the admin costs page calls it) beside the scoped one.
-- Known and left for OC-09: the admin costs page compares all spending, capture included, with
-  `AI_MONTHLY_BUDGET_USD`, which now covers the existing features only.
+- The review found no blocker and no major fault; its eight minor points are the items above. The new sums have
+  not run against a real database.
+- **Before any caller is wired (OC-08, OC-10), 04b must be built:** through 04a alone a capture call would go out
+  non-streaming with a 30 s timeout and be cut off and booked at its worst case.
 
 ### Tests (04a)
 

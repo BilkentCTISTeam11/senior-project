@@ -17,8 +17,8 @@ export class AiUsageService {
   /**
    * Sum of billed cost in the UTC calendar month containing `now`. Rows with unknown usage carry a conservative estimate when the
    * call may have been billed (aborts, timeouts). Without a scope it sums every row (the whole-app figure of the admin costs page);
-   * OC-04: `{ features }` sums only those features, `{ exceptFeatures }` every other feature (D2: the existing features are
-   * checked against `{ exceptFeatures: AI_CAPTURE_FEATURES }`, which equals the unscoped sum while the ledger holds no capture row).
+   * This unscoped sum is what the whole-app ceiling (`AI_MONTHLY_BUDGET_USD`) is checked against, capture rows included (D2: one
+   * hard total). OC-04: `{ features }` sums only those features (the all-capture ceiling).
    */
   async monthlySpendMicroUsd(now?: Date): Promise<bigint>;
   async monthlySpendMicroUsd(scope: AiSpendScope, now?: Date): Promise<bigint>;
@@ -26,7 +26,7 @@ export class AiUsageService {
     const scope = scopeOrNow instanceof Date ? undefined : scopeOrNow;
     const now = (scopeOrNow instanceof Date ? scopeOrNow : at) ?? new Date();
     try {
-      const feature = !scope ? undefined : 'features' in scope ? { in: [...scope.features] } : { notIn: [...scope.exceptFeatures] };
+      const feature = scope ? { in: [...scope.features] } : undefined;
       const sum = await this.prisma.aiCall.aggregate({
         _sum: { costMicroUsd: true },
         where: { ...(feature ? { feature } : {}), createdAt: monthOf(now) },

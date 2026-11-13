@@ -6,10 +6,10 @@ export const AI_PRICING_VERSION = 'price-table-2026-11-03';
 /**
  * Rates are thousandths of a micro-USD per token, i.e. USD per million tokens x 1000. Cache writes are the five-minute rate.
  *
- * OC-04: the capture model settings (`AI_CAPTURE_*_MODEL`) accept only models listed here; `AI_MODEL` stays a free string and is
- * checked at call time only. Known consequence: now that Opus is priced, `AI_MODEL=claude-opus-5-5` no longer fails closed
- * (AI_MODEL_UNPRICED) and would run every existing feature at forty times the Haiku output price. No server-side fallback model
- * is enabled anywhere: the ledger prices a call by the model it requested.
+ * OC-04: pricing a model here does not let the existing features use it. They run only on AI_EXISTING_FEATURE_MODELS; any other
+ * `AI_MODEL` (Opus included) fails closed with AI_MODEL_UNPRICED at call time, as before Opus was priced. The capture model
+ * settings may name any model here; an unlisted one fails that capture call with AI_MODEL_UNPRICED. No server-side fallback
+ * model is enabled anywhere: the ledger prices a call by the model it requested.
  */
 export const AI_PRICES = {
   'claude-haiku-5-5': {
@@ -25,9 +25,15 @@ export const AI_PRICES = {
 } as const;
 export type AiPricedModel = keyof typeof AI_PRICES;
 export const AI_PRICED_MODELS = Object.keys(AI_PRICES) as [AiPricedModel, ...AiPricedModel[]];
+/** The models the existing (non-capture) features may run on: the ones priced before OC-04. `AI_MODEL` must be one of them. */
+export const AI_EXISTING_FEATURE_MODELS: readonly AiPricedModel[] = ['claude-haiku-5-5'];
+
+export function isAiModelPriced(model: string): model is AiPricedModel {
+  return Object.hasOwn(AI_PRICES, model);
+}
 
 export function assertAiModelPriced(model: string): asserts model is AiPricedModel {
-  if (!Object.hasOwn(AI_PRICES, model)) throw new AiError('AI_MODEL_UNPRICED');
+  if (!isAiModelPriced(model)) throw new AiError('AI_MODEL_UNPRICED');
 }
 
 /** Round only the final total. */

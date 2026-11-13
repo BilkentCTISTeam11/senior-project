@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AI_PRICED_MODELS, AI_PRICING_VERSION, aiCostMicroUsd } from './ai-pricing';
+import { AI_EXISTING_FEATURE_MODELS, AI_PRICED_MODELS, AI_PRICING_VERSION, aiCostMicroUsd } from './ai-pricing';
 
 describe('AI token pricing', () => {
   const cost = (inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0) =>
@@ -39,5 +39,8 @@ describe('AI token pricing', () => {
   it('OC-04: the version names the price table date, and the priced models are Haiku and Opus 5.5 only', () => {
     expect(AI_PRICING_VERSION).toBe('price-table-2026-11-03');
     expect([...AI_PRICED_MODELS].sort()).toEqual(['claude-haiku-5-5', 'claude-opus-5-5']);
+  });
+  it('OC-04: the existing features may run only on the models priced before OC-04 (Haiku 5.5)', () => {
+    expect(AI_EXISTING_FEATURE_MODELS).toEqual(['claude-haiku-5-5']);
   });
 });

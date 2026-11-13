@@ -31,7 +31,8 @@ export type AiFeature = keyof typeof AI_TOKEN_CAPS;
 
 /**
  * OC-04: the capture features, the one list the client, the usage sums and the capture code share (OC-08 adds to it). They run on
- * their own model settings, against their own ceilings (D2, proposed: two separate pots), and carry a `vendorId` and no `userId`.
+ * their own model settings, against the whole-app ceiling and their own two ceilings (D2: one hard total), and carry a
+ * `vendorId` (a canonical UUID) and no `userId`.
  */
 export const AI_CAPTURE_FEATURES = ['capture-precheck', 'capture-build', 'capture-review', 'capture-judge'] as const satisfies readonly AiFeature[];
 export type AiCaptureFeature = (typeof AI_CAPTURE_FEATURES)[number];
@@ -47,21 +48,26 @@ export interface AiModelSettings {
 }
 
 /**
+ * Which capture model setting each capture feature runs on. Keyed by the capture feature type, so a feature added to
+ * AI_CAPTURE_FEATURES without a setting here (or here without the list) is a compile error.
+ */
+export const AI_CAPTURE_MODEL_SETTING: Readonly<Record<AiCaptureFeature, keyof AiModelSettings['aiCapture']>> = {
+  'capture-precheck': 'precheckModel',
+  'capture-build': 'buildModel',
+  'capture-review': 'buildModel',
+  'capture-judge': 'judgeModel',
+};
+
+/**
  * The only feature-to-model mapping. Every existing feature runs on `AI_MODEL`; the capture settings are read only for a capture
  * feature, so a capture setting never affects an existing feature.
  */
 export function modelForFeature(feature: AiFeature, config: AiModelSettings): string {
-  switch (feature) {
-    case 'capture-precheck': return config.aiCapture.precheckModel;
-    case 'capture-build':
-    case 'capture-review': return config.aiCapture.buildModel;
-    case 'capture-judge': return config.aiCapture.judgeModel;
-    default: return config.ai.model;
-  }
+  return isCaptureFeature(feature) ? config.aiCapture[AI_CAPTURE_MODEL_SETTING[feature]] : config.ai.model;
 }
 
 /** Which ledger rows a monthly sum covers (`AiUsageService.monthlySpendMicroUsd`); none = every row. */
-export type AiSpendScope = { features: readonly AiFeature[] } | { exceptFeatures: readonly AiFeature[] };
+export type AiSpendScope = { features: readonly AiFeature[] };
 export type AiInputMessage = {
   role: 'user' | 'assistant';
   content: readonly (

@@ -1,11 +1,18 @@
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
-import { AI_PRICED_MODELS } from '../ai/ai-pricing';
+import { isAiModelPriced } from '../ai/ai-pricing';
 import { layoutCaptureDirError } from './layout-capture-dir';
 
 const bool = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
   .transform((v) => v === true || v === 'true' || v === '1');
+
+/** Largest accepted value of a monthly AI budget setting, in USD: far above any real budget, far below an unlimited one. */
+export const AI_BUDGET_MAX_USD = 100_000;
+/** A monthly USD ceiling. An empty value coerces to 0 (fail closed: blocked, or capture off). */
+const budgetUsd = (fallback: number) => z.coerce.number().finite().nonnegative().max(AI_BUDGET_MAX_USD).default(fallback);
+const captureModel = (fallback: string) => z.string().trim().optional().transform((v) => v || fallback);
+const CAPTURE_MODEL_SETTINGS = ['AI_CAPTURE_PRECHECK_MODEL', 'AI_CAPTURE_BUILD_MODEL', 'AI_CAPTURE_JUDGE_MODEL'] as const;
 
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -67,23 +74,25 @@ export const envSchema = z.object({
   /** Empty = the SDK's own default host. Deliberately NOT the SDK's ANTHROPIC_BASE_URL, so a stray env var cannot redirect the key. */
   AI_BASE_URL: z.union([z.literal(''), z.string().url()]).optional().default(''),
   /**
-   * Ceiling per UTC month for the existing (non-capture) AI features, summed from ai_calls.cost_micro_usd (AI-04 gate, S-3). 0 blocks
-   * them all. OC-04 (D2, proposed): capture rows do not count here; capture has its own ceilings below, so the most spent in a
-   * month is this plus AI_CAPTURE_MONTHLY_BUDGET_USD.
+   * Ceiling for every AI call per UTC month, capture included, summed from ai_calls.cost_micro_usd (AI-04 gate, S-3; OC-04 D2: one
+   * hard total). 0 blocks all calls. At most AI_BUDGET_MAX_USD so a typo cannot make the ceiling effectively unlimited.
    */
-  AI_MONTHLY_BUDGET_USD: z.coerce.number().finite().nonnegative().default(20),
+  AI_MONTHLY_BUDGET_USD: budgetUsd(20),
   /**
-   * OC-04 capture models. Unlike AI_MODEL these accept only a model in the price table (`AI_PRICES`), so a typo refuses the
-   * start instead of failing every capture call.
+   * OC-04 capture models: trimmed, empty = the default. Not refused at start (a bad value must not stop the API): an unpriced
+   * model is logged once at start by name and fails each capture call on it with AI_MODEL_UNPRICED.
    */
-  AI_CAPTURE_PRECHECK_MODEL: z.enum(AI_PRICED_MODELS).default('claude-haiku-5-5'),
+  AI_CAPTURE_PRECHECK_MODEL: captureModel('claude-haiku-5-5'),
   /** Model of `capture-build` and `capture-review`. */
-  AI_CAPTURE_BUILD_MODEL: z.enum(AI_PRICED_MODELS).default('claude-opus-5-5'),
-  AI_CAPTURE_JUDGE_MODEL: z.enum(AI_PRICED_MODELS).default('claude-opus-5-5'),
-  /** OC-04: ceiling per UTC month for all capture features together. 0 (the default) turns capture off: nothing is sent. */
-  AI_CAPTURE_MONTHLY_BUDGET_USD: z.coerce.number().finite().nonnegative().default(0),
+  AI_CAPTURE_BUILD_MODEL: captureModel('claude-opus-5-5'),
+  AI_CAPTURE_JUDGE_MODEL: captureModel('claude-opus-5-5'),
+  /**
+   * OC-04: ceiling per UTC month for all capture features together, inside AI_MONTHLY_BUDGET_USD (the start is refused when it is
+   * above it). 0 (the default) turns capture off: nothing is sent.
+   */
+  AI_CAPTURE_MONTHLY_BUDGET_USD: budgetUsd(0),
   /** OC-04: ceiling per UTC month for one vendor's capture features. 0 also turns capture off. */
-  AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: z.coerce.number().finite().nonnegative().default(5),
+  AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: budgetUsd(5),
   AI_LEASE_TTL_SECONDS: z.coerce.number().int().min(10).max(900).default(120),
   /** DEPRECATED (AI-12 F5): no longer read; the per-plan `aiDailyAttempts` column decides. Accepted so an old .env still boots. */
   AI_PROPOSAL_DAILY_ATTEMPTS: z.unknown().optional(),
@@ -124,6 +133,11 @@ export function deprecatedAiEnvWarning(raw: Record<string, unknown>): string | n
   return `Deprecated and ignored: ${set.join(', ')}. AI daily attempts and the per-user monthly cost cap are per plan now (admin plan screen); remove them from .env.`;
 }
 
+/** OC-04: the capture model settings (names only, never values) that name a model missing from the price table. */
+export function unpricedCaptureModelSettings(env: Pick<Env, (typeof CAPTURE_MODEL_SETTINGS)[number]>): string[] {
+  return CAPTURE_MODEL_SETTINGS.filter((name) => !isAiModelPriced(env[name]));
+}
+
 export function validateEnv(raw: Record<string, unknown>): Env {
   const result = envSchema.safeParse(raw);
   if (!result.success) {
@@ -132,6 +146,14 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   }
   const captureError = layoutCaptureDirError(result.data.AI_CAPTURE_LAYOUT_DIR, result.data.NODE_ENV);
   if (captureError) throw new Error(`Invalid environment configuration:\n  AI_CAPTURE_LAYOUT_DIR: ${captureError}`);
+  // OC-04 D2 (one hard total): the capture ceiling lies inside the whole-app ceiling.
+  if (result.data.AI_CAPTURE_MONTHLY_BUDGET_USD > result.data.AI_MONTHLY_BUDGET_USD) {
+    throw new Error('Invalid environment configuration:\n  AI_CAPTURE_MONTHLY_BUDGET_USD: must not exceed AI_MONTHLY_BUDGET_USD (one shared AI budget)');
+  }
+  const unpriced = unpricedCaptureModelSettings(result.data);
+  if (unpriced.length > 0) {
+    new Logger('Config').error(`Not a priced model: ${unpriced.join(', ')}. Capture calls on it fail with AI_MODEL_UNPRICED; the other AI features are unaffected.`);
+  }
   const deprecated = deprecatedAiEnvWarning(raw);
   if (deprecated) new Logger('Config').warn(deprecated);
   return result.data;

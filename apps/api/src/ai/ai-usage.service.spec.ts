@@ -163,21 +163,15 @@ describe('AiUsageService OC-04 capture sums', () => {
     { feature: 'capture-build', vendorId: 'v1', costMicroUsd: 80_000_000n, createdAt: at('2027-01-01T00:00:00Z') }, // next month
   ];
 
-  it('monthlySpendMicroUsd: { features } and { exceptFeatures } split the UTC month; no scope stays the whole-app sum', async () => {
+  it('monthlySpendMicroUsd: { features } sums those features over the UTC month; no scope stays the whole-app sum, capture rows included', async () => {
     const { service, aggregate } = ledger(rows);
     await expect(service.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES }, now)).resolves.toBe(654_300n);
-    await expect(service.monthlySpendMicroUsd({ exceptFeatures: AI_CAPTURE_FEATURES }, now)).resolves.toBe(30n);
     await expect(service.monthlySpendMicroUsd(now)).resolves.toBe(654_330n);
     expect(aggregate.mock.calls[0]![0].where).toEqual({ feature: { in: [...AI_CAPTURE_FEATURES] }, createdAt: { gte: at('2026-12-01T00:00:00Z'), lt: at('2027-01-01T00:00:00Z') } });
-    expect(aggregate.mock.calls[2]![0].where).toEqual({ createdAt: { gte: at('2026-12-01T00:00:00Z'), lt: at('2027-01-01T00:00:00Z') } });
+    // D2 (one hard total): the unscoped query is exactly the pre-OC-04 one.
+    expect(aggregate.mock.calls[1]![0]).toEqual({ _sum: { costMicroUsd: true }, where: { createdAt: { gte: at('2026-12-01T00:00:00Z'), lt: at('2027-01-01T00:00:00Z') } } });
     await expect(service.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES }, at('2027-01-01T00:00:00Z'))).resolves.toBe(80_000_000n);
-  });
-  it('D2: with no capture row in the ledger the existing features\' sum equals today\'s whole-app sum', async () => {
-    const { service } = ledger(rows.filter((r) => !r.feature.startsWith('capture-')));
-    const today = await service.monthlySpendMicroUsd(now);
-    expect(today).toBe(30n);
-    await expect(service.monthlySpendMicroUsd({ exceptFeatures: AI_CAPTURE_FEATURES }, now)).resolves.toBe(today);
-    await expect(service.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES }, now)).resolves.toBe(0n);
+    await expect(service.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES }, at('2026-11-30T23:59:59Z'))).resolves.toBe(7_000_000n);
   });
   it('vendorMonthlySpendMicroUsd sums one vendor\'s given features over the UTC month, other vendors and detached rows excluded', async () => {
     const { service, aggregate } = ledger(rows);
@@ -193,7 +187,6 @@ describe('AiUsageService OC-04 capture sums', () => {
     try {
       const broken = new AiUsageService({ aiCall: { aggregate: vi.fn().mockRejectedValue(new Error('secret v1')) } } as unknown as PrismaService);
       await expect(broken.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES })).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
-      await expect(broken.monthlySpendMicroUsd({ exceptFeatures: AI_CAPTURE_FEATURES })).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
       await expect(broken.vendorMonthlySpendMicroUsd('v1', AI_CAPTURE_FEATURES)).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
       expect(log).toHaveBeenLastCalledWith({ code: 'AI_ACCOUNTING_FAILED', reason: 'vendor_monthly_spend_read' });
       expect(JSON.stringify(log.mock.calls)).not.toContain('secret');
