@@ -85,6 +85,8 @@ export const STAIR_EVIDENCE_GOING_MIN = 0.1;
 export const STAIR_EVIDENCE_GOING_MAX = 0.6;
 /** Evidence of a stair is bound by this share of the stair's boxes lying inside its ROI. */
 export const STAIR_EVIDENCE_MIN_OVERLAP = 0.5;
+/** A poor-fit evidence that is the room's only one is bound when its ROI holds at least this share (its place is uncertain, not unknown). */
+export const STAIR_EVIDENCE_MIN_OVERLAP_POOR = 0.2;
 
 export type StairEvidenceCountKind = 'counted' | 'derived' | 'ambiguous' | 'none';
 export interface StairEvidenceCount {
@@ -147,12 +149,15 @@ const median = (v: number[]): number => {
   return s.length === 0 ? 0 : s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
 };
 
+/** A patch the summary can read: untrusted input (a patch that is not an object, has no hull or an oversized one) is skipped, never thrown on. */
 const patchOk = (p: StairEvidencePatch): boolean =>
-  finite(p.elevation) && finite(p.area) && p.area >= 0 && finite(p.centre[0]) && finite(p.centre[1]) && p.hull.length >= 1 && p.hull.every((q) => finite(q[0]) && finite(q[1]));
+  !!p && typeof p === 'object' && finite(p.elevation) && finite(p.area) && p.area >= 0
+  && Array.isArray(p.centre) && finite(p.centre[0]) && finite(p.centre[1])
+  && Array.isArray(p.hull) && p.hull.length >= 1 && p.hull.length <= 64 && p.hull.every((q) => Array.isArray(q) && finite(q[0]) && finite(q[1]));
 
 /** True when the evidence's registration is poor: a wall peak or MAD over the limits, or a degenerate fit. A missing fit is not poor. */
 export function stairEvidenceFitPoor(evidence: Pick<StairEvidence, 'fit'>): boolean {
-  const f = evidence.fit;
+  const f = evidence?.fit;
   if (!f) return false;
   return f.degenerate === true || !(f.wallPeak <= STAIR_EVIDENCE_WALL_PEAK_MAX) || !(f.wallMad <= STAIR_EVIDENCE_WALL_MAD_MAX);
 }
@@ -190,7 +195,7 @@ function bestChainFor(patches: readonly { patch: StairEvidencePatch; e: number }
   const loose = new Map<number, Rung>();
   for (const p of patches) {
     const i = Math.round(p.e / h);
-    if (i < 1 || i > STAIR_EVIDENCE_COUNT_MAX + 1) continue;
+    if (i < 1 || i > STAIR_EVIDENCE_COUNT_MAX) continue;
     const dev = Math.abs(p.e - i * h);
     if (dev > STAIR_EVIDENCE_END_RUNG_TOLERANCE + 1e-12) continue;
     const target = dev <= STAIR_EVIDENCE_RUNG_TOLERANCE + 1e-12 ? strict : loose;
@@ -421,7 +426,8 @@ export function stairEvidenceSummary(evidence: StairEvidence, rise: number | nul
       const n = top.rung;
       if (Math.abs(n * meanRiser - rs) <= Math.max(STAIR_EVIDENCE_COUNT_RISE_ABS, STAIR_EVIDENCE_COUNT_RISE_REL * rs) + 1e-12) {
         const everyRung = lowest.rung === 1 && chain.length === n;
-        if (floorSeen && everyRung && n >= STAIR_EVIDENCE_COUNT_MIN) {
+        const each = rs / n;
+        if (floorSeen && everyRung && n >= STAIR_EVIDENCE_COUNT_MIN && n <= STAIR_EVIDENCE_COUNT_MAX && each >= STAIR_EVIDENCE_RISER_MIN - 1e-9 && each <= STAIR_EVIDENCE_RISER_MAX + 1e-9) {
           counted = true;
           count = { kind: 'counted', value: n };
           reasons.push({ code: 'EVIDENCE_RISERS_COUNTED', value: n });

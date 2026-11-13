@@ -60,7 +60,7 @@ describe('evidence in the reading', () => {
   it('a measured going replaces the box tread of a STRAIGHT stair, said as information (not a warning)', () => {
     const plain = read();
     expect(plain.params!.treadDepth).toBeCloseTo(0.32, 2);
-    const r = read({ observed: true, going: 0.27, goingRuns: 1, goingTreads: 8 });
+    const r = read({ observed: true, going: 0.27, goingTreads: 8 });
     expect(r.params!.treadDepth).toBe(0.27);
     expect(r.reasons).toContainEqual({ code: 'EVIDENCE_GOING_USED', value: 0.27 });
     expect(r.confidence).toBe('high');
@@ -90,12 +90,29 @@ describe('evidence in the reading', () => {
     expect(codes(r)).toEqual(['EVIDENCE_NOT_OBSERVED', ...codes(plain)]);
   });
 
-  it('an L or U takes the going when two runs measured it or the runs hold at least half of its treads', () => {
+  it('a count whose riser would not be buildable (outside 0.10 to 0.25 m) is not taken, like a draft\'s', () => {
+    // rise 2 m: 6 risers are 33 cm, 30 are 6.7 cm, 41 is over the limit; 10 (20 cm) is taken.
+    const plain = read();
+    for (const riserCount of [6, 30, 41, 2]) expect(read({ observed: true, riserCount }).params!.riserCount).toBe(plain.params!.riserCount);
+    expect(read({ observed: true, riserCount: 10 }).params!.riserCount).toBe(10);
+  });
+
+  it('a raised platform box is not a flight box when the evidence is bound', () => {
+    const flight = box(1, 3.2, 2, 1, 0, 2);
+    const platform = box(2, 2, 0.6, 5, 0, 5);
+    const roi: Vec2[] = [[0.2, 0.2], [1.8, 0.2], [1.8, 3.8], [0.2, 3.8]];
+    const e: StairEvidence = { version: 1, roi, patches: [], cells: 0, roiCells: 0, extractor: 'lv6-test' };
+    // With the platform counted the ROI holds 3.2 of 7.2 m2 (under half); without it, all of the flight.
+    expect(pickStairEvidence([flight, platform], [e]).evidence).toBeNull();
+    expect(pickStairEvidence([flight, platform], [e], [{ x: 4, z: 4, width: 2, depth: 2, elevation: 0.6 }]).evidence).toBe(e);
+  });
+
+  it('an L or U takes the going when the runs hold at least half of its treads (the number of runs says nothing)', () => {
     const l = (e: StairScanEvidence) => stairFromScanObjects({ objects: L_LONG, hallPolygon: L_LONG_HALL, rise: 2.8, base: straightBase(14), evidence: e });
     // 14 risers, an L with a landing: 12 treads.
-    expect(l({ observed: true, going: 0.3, goingRuns: 1, goingTreads: 5 }).params!.treadDepth).not.toBe(0.3);
-    expect(codes(l({ observed: true, going: 0.3, goingRuns: 1, goingTreads: 5 }))).not.toContain('EVIDENCE_GOING_USED');
-    for (const e of [{ goingRuns: 1, goingTreads: 6 }, { goingRuns: 2, goingTreads: 10 }, { goingRuns: 2, goingTreads: 5 }, {}]) {
+    expect(l({ observed: true, going: 0.3, goingTreads: 5 }).params!.treadDepth).not.toBe(0.3);
+    expect(codes(l({ observed: true, going: 0.3, goingTreads: 5 }))).not.toContain('EVIDENCE_GOING_USED');
+    for (const e of [{ goingTreads: 6 }, { goingTreads: 10 }, {}]) {
       const r = l({ observed: true, going: 0.3, ...e });
       expect(r.params!.treadDepth).toBe(0.3);
       expect(r.reasons).toContainEqual({ code: 'EVIDENCE_GOING_USED', value: 0.3 });
@@ -105,7 +122,7 @@ describe('evidence in the reading', () => {
   it('a winder layout keeps its guess: no going, TREAD_ESTIMATED stays, the params are the same', () => {
     const run = (evidence?: StairScanEvidence) => stairFromScanObjects({ objects: evimObjects, hallPolygon: evimHall, rise: evimStairBoxes.rise, base: STORED, ...(evidence ? { evidence } : {}) });
     const plain = run();
-    const r = run({ observed: true, going: 0.3, goingRuns: 2, goingTreads: 12 });
+    const r = run({ observed: true, going: 0.3, goingTreads: 12 });
     expect(r.params).toEqual(plain.params);
     expect(codes(r)).toContain('TREAD_ESTIMATED');
     expect(codes(r)).not.toContain('EVIDENCE_GOING_USED');
@@ -141,7 +158,7 @@ describe('stairScanEvidenceOf: the summary as the reading takes it', () => {
     expect(stairScanEvidenceOf(derived, true).riserCount).toBe(14);
     const counted = stairEvidenceSummary(stairEvidenceFixture(S14, RISE, { seed: 1, floorPatch: true, upperFloor: true, elevSigma: 0 }), RISE);
     expect(counted.count.kind).toBe('counted');
-    expect(stairScanEvidenceOf(counted)).toMatchObject({ observed: true, riserCount: 14, going: expect.any(Number), goingRuns: 1 });
+    expect(stairScanEvidenceOf(counted)).toMatchObject({ observed: true, riserCount: 14, going: expect.any(Number), goingTreads: expect.any(Number) });
     const ambiguous = stairEvidenceSummary(stairEvidenceFixture(S14, RISE, { seed: 1, seen: (i) => i.rung <= 9, elevSigma: 0, scale: 0.97 }), RISE);
     expect(ambiguous.count.kind).toBe('ambiguous');
     const e = stairScanEvidenceOf(ambiguous);
@@ -189,18 +206,20 @@ describe('pickStairEvidence: the evidence of a stair is bound by its ROI', () =>
     expect(pickStairEvidence([{ ...boxA, visible: false }, boxB], [eA, eB]).evidence).toBe(eB);
   });
 
-  it('a poor fit: bound when it is the only evidence (whatever its ROI), refused when there are two', () => {
+  it('a poor fit: bound when it is the only evidence and its ROI still touches the boxes, refused (and said) otherwise', () => {
     const poor = (e: StairEvidence): StairEvidence => ({ ...e, fit: { wallPeak: 0.08, wallMad: 0.01, floorDelta: 0 } });
     expect(pickStairEvidence([boxA], [poor(eA)])).toMatchObject({ evidence: poor(eA), poorUnbound: false });
-    const elsewhere = pickStairEvidence([boxA], [poor(eB)]);
-    expect(elsewhere.evidence).toEqual(poor(eB));
+    // The only evidence, poor, and nowhere near the boxes: another stair's, not bound, and the poor fit is said.
+    expect(pickStairEvidence([boxA], [poor(eB)])).toMatchObject({ evidence: null, overlap: 0, poorUnbound: true });
     const two = pickStairEvidence([boxA], [poor(eA), eB]);
     expect(two.evidence).toBeNull();
     expect(two.poorUnbound).toBe(true);
     // A good candidate next to a poor one that does not match is unaffected.
     expect(pickStairEvidence([boxA], [eA, poor(eB)])).toMatchObject({ evidence: eA, poorUnbound: false });
-    // A poor one that does not overlap, next to another evidence: nothing to refuse.
-    expect(pickStairEvidence([boxA], [poor(eB), eB]).poorUnbound).toBe(false);
+    // A poor best candidate is said whenever it is not bound, also under the overlap limit.
+    expect(pickStairEvidence([boxA], [poor(eB), eB])).toMatchObject({ evidence: null, poorUnbound: true });
+    // More than two evidences: only the first two are looked at.
+    expect(pickStairEvidence([boxA], [eB, eB, eA]).evidence).toBeNull();
   });
 });
 

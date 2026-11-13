@@ -219,8 +219,9 @@ StairEvidence {
 
 ### 5.2 Riser count
 
-- **Counted**: `floorSeen`, a top candidate at rung n, every rung 1 … n occupied, and the count agreeing with the
-  home's rise: `|n·meanRiser − rise| ≤ max(0.10, 0.03·rise)`. The count is n. Reason `EVIDENCE_RISERS_COUNTED`.
+- **Counted**: `floorSeen`, a top candidate at rung n ≤ 40, every rung 1 … n occupied, the count agreeing with the
+  home's rise: `|n·meanRiser − rise| ≤ max(0.10, 0.03·rise)`, and `rise / n` buildable (0.10–0.25 m; the reading
+  refuses any other count, like a draft's). The count is n. Reason `EVIDENCE_RISERS_COUNTED`.
   A top candidate that fails the rise check is a mid landing or a wrong storey height: note
   `EVIDENCE_TOP_UNCERTAIN`, and the derived rule below applies. With no usable `rise` (unknown levels) nothing is
   counted or derived; the evidence only gives the mean riser as a note.
@@ -260,7 +261,7 @@ StairEvidence {
 - Expected error: σ_pos / √Σ(i − ī)², about ±1.6 cm at 5 treads and ±1.2 cm at 6 for ±5 cm positions. Synthetic
   (200 seeds, true going 25 cm): median 0.7 cm and p95 1.9 cm at 5 treads, 0.5 / 1.4 at 6, 0.3 / 0.9 at 8, no bias.
 - A measured going replaces the tread depth read from the boxes for STRAIGHT, and for the flights of an L or U when
-  both flights have a run or the one measured flight holds at least half the treads; clamped to the editor's limits;
+  the runs hold at least half of its treads (the number of runs says nothing: one flight can split into two); clamped to the editor's limits;
   reason `EVIDENCE_GOING_USED` (value = the going). Two runs average by tread count; differing by more than 3 cm
   lowers the confidence to medium.
 - No run: nothing changes; the present tread depth stays, with `TREAD_ESTIMATED` where it applies. In particular a
@@ -278,9 +279,10 @@ changes nothing.
 
 - `StairScanSpace.room.stairEvidence?: StairEvidence[]`; `stairSuggestionForSpace` picks the evidence with the highest
   `Σ area(flight box ∩ roi) ÷ Σ area(flight box)` over the flight boxes it reads, none when that is under 0.5, and
-  passes the summary on. With `fitPoor` the ROI's place cannot be trusted: the evidence is bound only when it is the
-  room's only one (then whatever its overlap); otherwise none is bound and the suggestion carries
-  `EVIDENCE_FIT_POOR`.
+  passes the summary on. Boxes that are raised platforms are not flight boxes; only the room's first two evidences
+  are looked at. With `fitPoor` the ROI's place is uncertain: the evidence is bound only when it is the room's only
+  one and its ROI still holds at least 0.2 of the boxes (so another stair's evidence is not taken); otherwise none is
+  bound and the suggestion carries `EVIDENCE_FIT_POOR`.
 - Editors: `stairScanPreview` and `applyScan` as today.
 - Seed (`stairSeed.ts`): no draft exists, so a counted or derived count replaces the `rise / 0.17` estimate and a
   measured going replaces the boxes'. The seeded stair is already saved as `source: CAPTURE` and shown as
@@ -453,7 +455,9 @@ Build of LV-6a part 1 (rev 5): the top candidate is a landing only; the plan che
 ceiling and no direction test; a landing's extent is the patch's least width; runs tolerate 10 cm lateral and need
 5 cm RMS; derived counts are held back by `STAIR_EVIDENCE_APPLY_DERIVED` until G6-scale; `StairScanEvidence` also
 carries `goingRuns` and `goingTreads` for §5.3's L/U rule; `EVIDENCE_END_RISER_DIFFERS` is one note above 1.5 cm;
-five treads are observed, four are not. Code: `packages/scene-schema/src/stairEvidence.ts`,
+five treads are observed, four are not. Code review of fdc35f01 (applied): unbuildable and over-40 counts refused,
+poor-fit binding needs 0.2 overlap and is always said when refused, platform boxes left out of the overlap, the
+L/U going rule is by treads only, untrusted patches never throw. Code: `packages/scene-schema/src/stairEvidence.ts`,
 `packages/scene-engine/src/stairEvidence.ts`, `stairFromScan.ts`. Part 2 (the editor lines of §10) is not built.
 
 Building architect:

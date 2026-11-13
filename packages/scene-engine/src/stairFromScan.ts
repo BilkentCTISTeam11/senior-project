@@ -1,8 +1,8 @@
 import pc from 'polygon-clipping';
-import { StairParamsSchema, spaceToHome, toCaptureKey, type StairEvidence, type StairParams, type Vec2 } from '@keyif/scene-schema';
+import { STAIR_EVIDENCE_MAX_PER_ROOM, StairParamsSchema, spaceToHome, toCaptureKey, type StairEvidence, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import { footprintCorners } from './geometry';
 import { polygonArea } from './polygon';
-import { STAIR_EVIDENCE_APPLY_DERIVED, STAIR_EVIDENCE_MIN_OVERLAP, stairEvidenceFitPoor, stairEvidenceSummary, type StairEvidenceSummary } from './stairEvidence';
+import { STAIR_EVIDENCE_APPLY_DERIVED, STAIR_EVIDENCE_MIN_OVERLAP, STAIR_EVIDENCE_MIN_OVERLAP_POOR, stairEvidenceFitPoor, stairEvidenceSummary, type StairEvidenceSummary } from './stairEvidence';
 import { raisedOutline } from './raisedAreas';
 import { STAIR_DEFAULT_TREAD, STAIR_MAX_RISERS, STAIR_MIN_RISERS, STAIR_TARGET_RISE, defaultStairParams, pointInOrNearPolygon, stairFits } from './stairDefaults';
 import { polygonIntersectionArea } from './stairOverlap';
@@ -88,7 +88,7 @@ export type StairScanReasonCode =
   /**
    * The tread depth is a guess, not a measurement (value = the guessed tread depth, m): a winder U-turn's boxes do not measure the
    * tread, and the hall was too short for a tread of `STAIR_SCAN_MIN_TREAD`, so a steeper one was taken. Shown at any confidence.
-   * LV-6 (measured treads) replaces this guess.
+   * LV-6a keeps this guess for a winder turn (wedges cannot be measured); LV-6e fits the turn to the scanned treads.
    */
   | 'TREAD_ESTIMATED'
   /** ... only the winder count / flight split was moved to make it fit. */
@@ -132,9 +132,7 @@ export interface StairScanEvidence {
   going?: number;
   /** Largest minus smallest going of the runs, m; over 0.03 lowers the confidence to medium when the going is used. */
   goingSpread?: number;
-  /** Runs the going comes from. */
-  goingRuns?: number;
-  /** Treads in those runs: an L or U takes the going when two runs measured it or the runs hold at least half of its treads. */
+  /** Treads in the runs the going comes from: an L or U takes the going when they are at least half of its treads. */
   goingTreads?: number;
   /** Reasons the evidence brings (counted, derived, ambiguous, rise differs, ...), appended to the result's reasons. */
   reasons?: StairScanReason[];
@@ -490,7 +488,8 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
     if (!ev.observed) reasons.push(...(ev.reasons && ev.reasons.length > 0 ? ev.reasons : [{ code: 'EVIDENCE_NOT_OBSERVED' as const }]));
     else {
       if (ev.reasons) reasons.push(...ev.reasons);
-      if (ev.riserCount !== undefined && Number.isInteger(ev.riserCount) && ev.riserCount >= STAIR_MIN_RISERS) observedCount = ev.riserCount;
+      // A count is taken only when its riser height is buildable, like the draft's (0.10 to 0.25 m).
+      if (ev.riserCount !== undefined && Number.isInteger(ev.riserCount) && ev.riserCount >= STAIR_MIN_RISERS && ev.riserCount <= STAIR_MAX_RISERS && rise / ev.riserCount >= 0.1 - 1e-9 && rise / ev.riserCount <= 0.25 + 1e-9) observedCount = ev.riserCount;
     }
   }
   if (rise < 0.1) return fail(n, { code: 'RISE_TOO_LOW', value: mm(rise) });
@@ -700,11 +699,11 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
       }
     } else landing = { kind: 'LANDING' };
   }
-  // LV-6: the going measured along a straight run replaces the tread the boxes give (STRAIGHT; an L or U when two runs measured it or
-  // the runs hold at least half of its treads). A stair with winders keeps its guess (wedges look like treads to the evidence, spec 5.3), and so
+  // LV-6: the going measured along a straight run replaces the tread the boxes give (STRAIGHT; an L or U when the runs hold at least
+  // half of its treads: the number of runs says nothing, one flight can split into two runs). A stair with winders keeps its guess (wedges look like treads to the evidence, spec 5.3), and so
   // does a winder turn fitted below (the reason goes with it).
   const evGoing = ev?.observed && ev.going !== undefined && finite(ev.going) && ev.going > 0 ? ev.going : undefined;
-  const goingUsed = evGoing !== undefined && landing?.kind !== 'WINDERS' && (type === 'STRAIGHT' || (ev!.goingRuns ?? 0) >= 2 || ev!.goingTreads === undefined || ev!.goingTreads * 2 >= treads - 1e-9);
+  const goingUsed = evGoing !== undefined && landing?.kind !== 'WINDERS' && (type === 'STRAIGHT' || ev!.goingTreads === undefined || ev!.goingTreads * 2 >= treads - 1e-9);
   const rawTread = goingUsed ? evGoing! : walking / treads;
   if (goingUsed) {
     reasons.push({ code: 'EVIDENCE_GOING_USED', value: mm(evGoing!) });
@@ -791,7 +790,7 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
       winderHint: landing.winderCount ?? 3, union, unionArea, keep: Object.fromEntries((['nosing', 'openRisers', 'wallSide'] as const).filter((k) => b?.[k] !== undefined).map((k) => [k, b![k]])),
     });
     if (fit) {
-      for (let k = reasons.length - 1; k >= 0; k--) if (reasons[k]!.code === 'TREAD_CLAMPED' || reasons[k]!.code === 'EVIDENCE_GOING_USED') reasons.splice(k, 1);
+      for (let k = reasons.length - 1; k >= 0; k--) if (reasons[k]!.code === 'TREAD_CLAMPED') reasons.splice(k, 1);
       params = styled(fit.params, fit.params.well);
       const parsedFit = StairParamsSchema.safeParse(params);
       if (parsedFit.success) {
@@ -950,29 +949,36 @@ export interface StairScanSuggestion extends StairScanResult {
 export function pickStairEvidence(
   objects: readonly StairScanObject[],
   evidences: readonly StairEvidence[] | undefined,
+  raisedAreas?: readonly StairScanArea[],
 ): { evidence: StairEvidence | null; overlap: number; poorUnbound: boolean } {
   type Picked = { evidence: StairEvidence | null; overlap: number; poorUnbound: boolean };
   const none: Picked = { evidence: null, overlap: 0, poorUnbound: false };
   if (!evidences || evidences.length === 0) return none;
-  const boxes = objects.filter((o) => isStairObject(o) && o.height >= STAIR_SCAN_MIN_HEIGHT && finite(o.width) && finite(o.depth) && o.width > 0 && o.depth > 0 && [o.position.x, o.position.z, o.rotationY].every(finite));
+  const list = evidences.slice(0, STAIR_EVIDENCE_MAX_PER_ROOM);
+  // The flight boxes the reading takes: a box that is a raised platform is not one.
+  const boxes = objects.filter((o) => isStairObject(o) && o.height >= STAIR_SCAN_MIN_HEIGHT && finite(o.width) && finite(o.depth) && o.width > 0 && o.depth > 0 && [o.position.x, o.position.z, o.rotationY].every(finite) && !(raisedAreas && matchesRaisedArea(o, raisedAreas)));
   const total = boxes.reduce((a, o) => a + o.width * o.depth, 0);
   if (total <= 1e-9) return none;
-  let best: Picked = none;
+  let overlap = 0;
   let bestEvidence: StairEvidence | null = null;
-  for (const e of evidences) {
-    const roi = e.roi.filter((q) => finite(q[0]) && finite(q[1]));
+  for (const e of list) {
+    const roi = Array.isArray(e?.roi) ? e.roi.filter((q) => Array.isArray(q) && finite(q[0]) && finite(q[1])) : [];
     if (roi.length < 3) continue;
     const share = boxes.reduce((a, o) => a + polygonIntersectionArea(boxRing(o), roi), 0) / total;
-    if (!bestEvidence || share > best.overlap + 1e-12) {
+    if (!bestEvidence || share > overlap + 1e-12) {
       bestEvidence = e;
-      best = { evidence: e, overlap: share, poorUnbound: false };
+      overlap = share;
     }
   }
   if (!bestEvidence) return none;
-  if (evidences.length === 1 && stairEvidenceFitPoor(bestEvidence)) return { evidence: bestEvidence, overlap: best.overlap, poorUnbound: false };
-  if (best.overlap < STAIR_EVIDENCE_MIN_OVERLAP - 1e-12) return { evidence: null, overlap: best.overlap, poorUnbound: false };
-  if (stairEvidenceFitPoor(bestEvidence)) return { evidence: null, overlap: best.overlap, poorUnbound: true };
-  return best;
+  if (stairEvidenceFitPoor(bestEvidence)) {
+    // A poor fit: its ROI may be off, so the usual overlap cannot be asked for. The room's only evidence is still bound when its ROI
+    // touches the boxes at all (the lower floor); anything else binds nothing and says so.
+    if (list.length === 1 && overlap >= STAIR_EVIDENCE_MIN_OVERLAP_POOR - 1e-12) return { evidence: bestEvidence, overlap, poorUnbound: false };
+    return { evidence: null, overlap, poorUnbound: true };
+  }
+  if (overlap < STAIR_EVIDENCE_MIN_OVERLAP - 1e-12) return { evidence: null, overlap, poorUnbound: false };
+  return { evidence: bestEvidence, overlap, poorUnbound: false };
 }
 
 /** The reading's evidence input from a summary: only a counted or derived count is a riser count; an ambiguous one is a note. */
@@ -984,7 +990,7 @@ export function stairScanEvidenceOf(summary: StairEvidenceSummary, applyDerived:
     observed: true,
     ...(count !== undefined ? { riserCount: count } : {}),
     ...(summary.meanRiser !== undefined ? { meanRiser: summary.meanRiser } : {}),
-    ...(summary.going !== undefined ? { going: summary.going, goingRuns: summary.runs.length, ...(summary.goingTreads !== undefined ? { goingTreads: summary.goingTreads } : {}) } : {}),
+    ...(summary.going !== undefined ? { going: summary.going, ...(summary.goingTreads !== undefined ? { goingTreads: summary.goingTreads } : {}) } : {}),
     ...(summary.goingSpread !== undefined ? { goingSpread: summary.goingSpread } : {}),
     reasons: summary.reasons,
   };
@@ -1001,7 +1007,7 @@ export function stairSuggestionForSpace(
   base?: StairParams,
 ): StairScanSuggestion | null {
   if (!hasStairScanObjects(space) || space.room.floorPolygon.length < 3) return null;
-  const picked = pickStairEvidence(space.room.stairObjects ?? [], space.room.stairEvidence);
+  const picked = pickStairEvidence(space.room.stairObjects ?? [], space.room.stairEvidence, space.room.raisedAreas);
   const summary = picked.evidence ? stairEvidenceSummary(picked.evidence, rise) : undefined;
   const evidence: StairScanEvidence | undefined = summary ? stairScanEvidenceOf(summary) : picked.poorUnbound ? { observed: false, reasons: [{ code: 'EVIDENCE_FIT_POOR' }] } : undefined;
   const result = stairFromScanObjects({

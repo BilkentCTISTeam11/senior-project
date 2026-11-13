@@ -431,3 +431,46 @@ describe("the owner's winder turn (U, 4 winders per quarter, round well 0.4, 15 
     }
   });
 });
+
+describe('review findings (fdc35f01)', () => {
+  it('a ladder of more than 40 rungs is never counted as 41', () => {
+    const patches: StairEvidencePatch[] = [patch(0, [1, 1], 1.2)];
+    for (let i = 1; i <= 40; i++) patches.push(patch(i * 0.1, [1, 1.3 + i * 0.25]));
+    patches.push(patch(41 * 0.1, [1, 1.3 + 41 * 0.25 + 0.5], 1.5));
+    const s = stairEvidenceSummary(bare(patches), 4.1);
+    if (s.count.kind === 'counted' || s.count.kind === 'derived') expect(s.count.value!).toBeLessThanOrEqual(40);
+    expect(s.count).not.toEqual({ kind: 'counted', value: 41 });
+  });
+
+  it('a counted stair whose riser would not be buildable for the home rise is not counted', () => {
+    // 6 rungs of 0.25 m seen whole (floor, treads, landing) but the home says 1.6 m: 26.7 cm risers. Within the 10 cm rise check, not buildable.
+    const patches: StairEvidencePatch[] = [patch(0, [1, 1], 1.2)];
+    for (let i = 1; i <= 5; i++) patches.push(patch(i * 0.25, [1, 1.3 + i * 0.28]));
+    patches.push(patch(1.5, [1, 1.3 + 6 * 0.28 + 0.4], 1.5));
+    const s = stairEvidenceSummary(bare(patches), 1.6);
+    expect(s.observed).toBe(true);
+    expect(s.count.kind).not.toBe('counted');
+  });
+
+  it('the result does not depend on the order of the patches', () => {
+    for (const seed of seeds(8)) {
+      const e = ev(U_LANDING, RISE, { seed, ...ALL });
+      const base = JSON.stringify(stairEvidenceSummary(e, RISE));
+      for (const k of [1, 2, 3]) {
+        const shuffled = e.patches.map((p, i) => ({ p, key: Math.sin((i + 1) * (seed + k) * 12.9898) })).sort((a, b) => a.key - b.key).map((x) => x.p);
+        expect(JSON.stringify(stairEvidenceSummary({ ...e, patches: shuffled }, RISE))).toBe(base);
+      }
+    }
+  });
+
+  it('untrusted patches never throw: null, a missing hull, a huge hull, a missing centre', () => {
+    const good = ev(S15, RISE, { seed: 1, ...ALL });
+    const huge = { ...good.patches[1]!, hull: Array.from({ length: 200000 }, (_, i) => [i, i] as [number, number]) };
+    const bad = [null, { elevation: 1 }, { ...good.patches[1]!, hull: undefined }, { ...good.patches[1]!, centre: undefined }, huge] as unknown as StairEvidencePatch[];
+    const s = stairEvidenceSummary({ ...good, patches: [...bad, ...good.patches] }, RISE);
+    expect(s.observed).toBe(true);
+    expect(s.count).toEqual(stairEvidenceSummary(good, RISE).count);
+    expect(() => stairEvidenceSummary({ ...good, patches: bad }, RISE)).not.toThrow();
+    expect(() => stairEvidenceSummary(null as unknown as StairEvidence, RISE)).not.toThrow();
+  });
+});
