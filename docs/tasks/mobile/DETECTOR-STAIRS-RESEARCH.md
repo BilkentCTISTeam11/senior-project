@@ -135,3 +135,5 @@ Staircases and subcategories, with per-image licence strings (still counts only)
 Footage (2026-11-13): owner's 4-storey home video (1.4 GB, sha256 77a7463f...9cbb) copied to the GPU box at
 `~/renoda-veri/inbox/owner-home-stairs/owner-home-full.MOV` (checksum matched, dir mode 700). Owner: 3 staircases (ground to floor 1,
 floor 1 to 2, floor 2 to 3), all U-shaped with winders. Not committed or uploaded elsewhere.
+
+Decision (owner, 2026-11-13): the owner's home video is a TEST-ONLY home (held-out stairs eval), never used for training.
