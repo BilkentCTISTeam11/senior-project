@@ -89,6 +89,15 @@ describe('stageTarget level', () => {
     expect(stageTarget('level', home, 'L2').stairs.map((s) => [s.connectionId, s.alpha])).toEqual([['s01', 0], ['s12', 1]]);
     expect(stageTarget('room', home, null, 'a0').stairs.map((s) => [s.connectionId, s.alpha])).toEqual([['s01', 1], ['s12', 0]]);
   });
+  it('level stage on the upper level hides the flight that would hang under the slab; the lower level and the room stage keep it', () => {
+    const top = stageTarget('level', home, 'L2').stairs;
+    expect(top.find((s) => s.connectionId === 's12')).toMatchObject({ drawn: true, mainHidden: true });
+    expect(stageTarget('level', home, 'L1').stairs.find((s) => s.connectionId === 's12')?.mainHidden).toBeUndefined();
+    expect(stageTarget('level', home, 'L1').stairs.find((s) => s.connectionId === 's01')?.mainHidden).toBe(true);
+    expect(stageTarget('level', home, 'L0').stairs.find((s) => s.connectionId === 's01')?.mainHidden).toBeUndefined();
+    expect(stageTarget('room', home, null, 'a2').stairs.find((s) => s.connectionId === 's12')?.mainHidden).toBeUndefined();
+    expect(stageTarget('out', home).stairs.some((s) => s.mainHidden)).toBe(false);
+  });
   it('turns caps off, shows every wall (no cut-away by camera angle) and picks rooms', () => {
     expect(t.capsOn).toBe(false);
     expect(t.wallMode).toBe('all');
@@ -135,7 +144,7 @@ describe('stageTarget level', () => {
   });
   it('draws stairs of the shown levels and ghosts the hall of the hidden level', () => {
     expect(t.stairs).toEqual([
-      { connectionId: 's01', drawn: true, alpha: 1, ghostLevelId: null, ghostSpaceId: null },
+      { connectionId: 's01', drawn: true, alpha: 1, mainHidden: true, ghostLevelId: null, ghostSpaceId: null }, // the flight stands on the ground floor, only a cross-section here
       { connectionId: 's12', drawn: true, alpha: 1, ghostLevelId: 'L2', ghostSpaceId: 'a2' },
     ]);
     const ground = stageTarget('level', home, 'L0');

@@ -19,7 +19,7 @@ import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
 import { HEADROOM_EPSILON, MIN_HEADROOM } from './headroom';
 import { overlapsRaisedArea } from './raisedAreas';
 import { ceilingAreaOutline, ceilingElevationAt } from './ceilingAreas';
-import { ceilingFaces, clipFacesToFootprint } from './ceilingSurface';
+import { ceilingSurfaceFaces, clipFacesToFootprint, type CeilingMembersField } from './ceilingSurface';
 
 /** Facets used for a round column's outline (collision) and its drawn cylinder. */
 export const ROUND_STRUCTURE_SEGMENTS = 24;
@@ -298,7 +298,8 @@ export function validateStructures(
  */
 export function structureWarnings(
   room: Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingAreas'> &
-    Partial<Pick<RoomDocument, 'structures' | 'ceilingFrame'>>,
+    Partial<Pick<RoomDocument, 'structures' | 'ceilingFrame'>> &
+    CeilingMembersField,
 ): StructureWarning[] {
   const warnings: StructureWarning[] = [];
   for (const s of room.structures ?? []) {
@@ -324,7 +325,9 @@ export function structureWarnings(
 
 /** Every sample over the footprint (corners, edge midpoints, an inner grid) has a ceiling dropped by at least `drop`. */
 function coveredBySamples(
-  room: Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingAreas'> & Partial<Pick<RoomDocument, 'ceilingFrame'>>,
+  room: Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingAreas'> &
+    Partial<Pick<RoomDocument, 'ceilingFrame'>> &
+    CeilingMembersField,
   s: RoomStructure,
   corners: readonly Vec2[],
 ): boolean {
@@ -351,8 +354,9 @@ function coveredBySamples(
   // LV-5e-m1b: with a slope the highest ceiling over the footprint can sit at a face kink the grid
   // misses (this is a maximum, so the footprint minimum does not apply). Add every face-footprint clip
   // vertex, pulled a hair into its piece so a boundary never picks the wrong side.
-  if (room.ceilingAreas.some((a) => a.transition) || room.ceilingFrame?.transition) {
-    for (const { polygon } of clipFacesToFootprint(ceilingFaces(room), corners)) {
+  // CV2-23 C0b: members add outline vertices the same way.
+  if (room.ceilingAreas.some((a) => a.transition) || room.ceilingFrame?.transition || room.ceilingMembers?.length) {
+    for (const { polygon } of clipFacesToFootprint(ceilingSurfaceFaces(room), corners)) {
       const cx = polygon.reduce((s, p) => s + p[0], 0) / polygon.length;
       const cz = polygon.reduce((s, p) => s + p[1], 0) / polygon.length;
       for (const [x, z] of polygon) points.push([x + (cx - x) * 1e-3, z + (cz - z) * 1e-3]);

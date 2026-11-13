@@ -7,7 +7,7 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { ceilingAreaOutline, ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
-import { ceilingFaces } from './ceilingSurface';
+import { ceilingSurfaceFaces, type CeilingMembersField } from './ceilingSurface';
 import { floorElevationAt } from './raisedAreas';
 import { offsetPolygon } from './offset';
 import { CAPTURED_PAIR_THRESHOLDS, capturedOverlapGroups, capturedPairOverlaps } from './capturedPairs';
@@ -124,7 +124,7 @@ export function captureReportView(report: CaptureReport): CaptureReport {
 }
 /** Sample each constant-height interval along the complete opening, including area/frame boundaries. */
 function openingCeiling(
-  room: RoomDocument,
+  room: RoomDocument & CeilingMembersField,
   start: Vec2,
   dir: Vec2,
   offset: number,
@@ -139,8 +139,9 @@ function openingCeiling(
   const open = room.ceilingFrame && ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);
   if (open) polygons.push(open);
   // LV-5e-m1b: with a transition, the flat remainder, slope and frame-ring boundaries are cuts too.
-  if (room.ceilingAreas.some((a) => a.transition) || room.ceilingFrame?.transition) {
-    for (const face of ceilingFaces(room)) polygons.push(face.outline);
+  // CV2-23 C0b: ceiling members are height facts, so their outlines are cuts as well.
+  if (room.ceilingAreas.some((a) => a.transition) || room.ceilingFrame?.transition || room.ceilingMembers?.length) {
+    for (const face of ceilingSurfaceFaces(room)) polygons.push(face.outline);
   }
   const cuts = [0, width];
   for (const polygon of polygons)
