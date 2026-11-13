@@ -599,17 +599,108 @@ export const DEFAULT_BASEBOARD_THICKNESS = 0.015;
 export const BASEBOARD_THICKNESS_MIN = 0.008;
 export const BASEBOARD_THICKNESS_MAX = 0.03;
 
-export const BaseboardSchema = z.object({
-  key: z.string().min(1),
-  height: z.number().finite().min(0.04).max(0.2),
-  thickness: z
-    .number()
-    .finite()
-    .min(BASEBOARD_THICKNESS_MIN)
-    .max(BASEBOARD_THICKNESS_MAX)
-    .optional(),
-});
+/**
+ * CV2-25a1 (skirting-v1): the profile id is a bounded string, not an enum (architect review 2 F1). The capability header
+ * is a feature key, not a content version, so a client that declares `skirting-v1` must still parse a design holding a
+ * profile id it does not know; the engine registry (`skirting/profiles.ts`) renders an unknown id as flat and
+ * `validateScene` warns `BASEBOARD_PROFILE_UNKNOWN`. The value is preserved on save.
+ */
+export const BASEBOARD_PROFILE_PATTERN = /^[a-z0-9-]{1,24}$/;
+/** Cap on `Baseboard.wallOverrides` (CV2-25 §3). */
+export const BASEBOARD_WALL_OVERRIDES_MAX = 256;
+
+const BaseboardProfileIdSchema = z.string().regex(BASEBOARD_PROFILE_PATTERN);
+const BaseboardThicknessSchema = z.number().finite().min(BASEBOARD_THICKNESS_MIN).max(BASEBOARD_THICKNESS_MAX);
+
+/** The skirting-v1 look fields shared by the room default and a per-wall snapshot; every one of them is optional new content. */
+const baseboardLookFields = {
+  /** Surface product as the material (same shape as `MaterialRef`); `variantId` needs `productId`. */
+  productId: z.string().uuid().optional(),
+  variantId: z.string().uuid().optional(),
+  /** Use `scene.floor`'s look; wins over `key`/`productId` when set. */
+  matchFloor: z.literal(true).optional(),
+  profile: BaseboardProfileIdSchema.optional(),
+};
+
+/** A complete per-wall style snapshot (CV2-25 §3): the default's fields, not a partial merge. */
+export const BaseboardStyleSchema = z
+  .object({
+    key: z.string().min(1),
+    ...baseboardLookFields,
+    height: z.number().finite().min(0.04).max(0.2),
+    thickness: BaseboardThicknessSchema.optional(),
+  })
+  .superRefine((style, ctx) => {
+    if (style.variantId !== undefined && style.productId === undefined)
+      ctx.addIssue({ code: 'custom', path: ['variantId'], message: 'variantId needs productId' });
+  });
+export type BaseboardStyle = z.infer<typeof BaseboardStyleSchema>;
+
+/**
+ * One per-wall skirting override. A wall is identified by `wallIndex` (a hint) plus `at`, the wall's start vertex in
+ * room-local metres on the counter-clockwise polygon (CV2-25 §3.1). `enabled: false` = no skirting on that wall;
+ * `enabled: true` without `style` inherits the room default; `style` is allowed only with `enabled: true`.
+ */
+export const BaseboardWallOverrideSchema = z
+  .object({
+    wallIndex: z.number().int().nonnegative(),
+    at: Vec2Schema,
+    enabled: z.boolean(),
+    style: BaseboardStyleSchema.optional(),
+  })
+  .superRefine((override, ctx) => {
+    if (override.style !== undefined && !override.enabled)
+      ctx.addIssue({ code: 'custom', path: ['style'], message: 'style is allowed only with enabled: true' });
+  });
+export type BaseboardWallOverride = z.infer<typeof BaseboardWallOverrideSchema>;
+
+export const BaseboardSchema = z
+  .object({
+    key: z.string().min(1),
+    height: z.number().finite().min(0.04).max(0.2),
+    thickness: BaseboardThicknessSchema.optional(),
+    // CV2-25a1 (capability `skirting-v1`): additive and optional; an absent field stays absent (no Zod default).
+    ...baseboardLookFields,
+    wallOverrides: z.array(BaseboardWallOverrideSchema).max(BASEBOARD_WALL_OVERRIDES_MAX).optional(),
+  })
+  .superRefine((board, ctx) => {
+    if (board.variantId !== undefined && board.productId === undefined)
+      ctx.addIssue({ code: 'custom', path: ['variantId'], message: 'variantId needs productId' });
+    const indices = new Set<number>();
+    const starts = new Set<string>();
+    (board.wallOverrides ?? []).forEach((override, k) => {
+      if (indices.has(override.wallIndex))
+        ctx.addIssue({ code: 'custom', path: ['wallOverrides', k, 'wallIndex'], message: 'duplicate wallIndex' });
+      indices.add(override.wallIndex);
+      const at = `${override.at[0]},${override.at[1]}`;
+      if (starts.has(at)) ctx.addIssue({ code: 'custom', path: ['wallOverrides', k, 'at'], message: 'duplicate at' });
+      starts.add(at);
+    });
+  });
 export type Baseboard = z.infer<typeof BaseboardSchema>;
+
+/**
+ * CV2-25: true when the baseboard carries none of the skirting-v1 fields (`profile`, `productId`, `variantId`,
+ * `matchFloor`, `wallOverrides`): the pre-CV2-25 `{key, height[, thickness]}` shape, rendered by the legacy builder.
+ */
+export function isLegacyBaseboard(board: Baseboard | undefined): boolean {
+  return (
+    board === undefined ||
+    (board.profile === undefined &&
+      board.productId === undefined &&
+      board.variantId === undefined &&
+      board.matchFloor === undefined &&
+      board.wallOverrides === undefined)
+  );
+}
+
+/**
+ * CV2-25 §9 AI guard: true when the baseboard holds any skirting-v1 field or a `skirting/*` colour key. The AI composer
+ * leaves such a baseboard untouched (never auto-change existing items).
+ */
+export function isSkirtingBaseboard(board: Baseboard | undefined): boolean {
+  return board !== undefined && (!isLegacyBaseboard(board) || board.key.startsWith('skirting/'));
+}
 
 export const LightingPresetSchema = z.enum(['DAYLIGHT', 'WARM_EVENING', 'COOL_WHITE', 'DIM']);
 export type LightingPreset = z.infer<typeof LightingPresetSchema>;

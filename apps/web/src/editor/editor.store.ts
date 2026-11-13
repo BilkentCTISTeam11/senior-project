@@ -385,6 +385,8 @@ export interface EditorState {
   layerTarget: { railId: string; layer: number; session: number } | null;
   /** CV2-21 `features.curtainLayers` (CURTAIN_LAYERS_ENABLED): the layer controls show and write only while it is on (21c); stored layers always render and validate. */
   curtainLayersEnabled: boolean;
+  /** CV2-25 `features.skirting` (SKIRTING_ENABLED): the skirting preset controls show and write only while it is on (25d); stored skirting always renders. */
+  skirtingEnabled: boolean;
   /**
    * MOD-3b §3.1: the design-scoped modular catalogue (null = not loaded: the groups are then read-only), the product ids the
    * reader may see (what a save validates against) and the baseline of the loaded or last saved scene. `validateEditorScene`
@@ -570,6 +572,8 @@ export interface EditorState {
     templates?: TemplateCatalog;
     customFurnitureEnabled?: boolean;
     curtainLayersEnabled?: boolean;
+    /** CV2-25: `features.skirting`. */
+    skirtingEnabled?: boolean;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
     modularVisibleProductIds?: ReadonlySet<string>;
@@ -3561,6 +3565,7 @@ const state: EditorState = {
   templates: new Map(),
   customFurnitureEnabled: false,
   curtainLayersEnabled: false,
+  skirtingEnabled: false,
   layerTarget: null,
   modularCatalog: null,
   modularVisibleProductIds: undefined,
@@ -3706,6 +3711,7 @@ const state: EditorState = {
     templates = new Map(),
     customFurnitureEnabled = false,
     curtainLayersEnabled = false,
+    skirtingEnabled = false,
     modularCatalog = null,
     modularVisibleProductIds,
     modularEnabled = false,
@@ -3735,6 +3741,7 @@ const state: EditorState = {
       templates,
       customFurnitureEnabled,
       curtainLayersEnabled,
+      skirtingEnabled,
       modularCatalog,
       modularVisibleProductIds,
       modularBaseline,

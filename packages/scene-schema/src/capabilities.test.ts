@@ -20,7 +20,7 @@ const run = KitchenRunSchema.parse({ id: 'r1', kind: 'BASE', wall: { wallId: 'w-
 
 describe('MOD-1a scene capabilities', () => {
   it('modular-v1 is appended after the CV3 keys', () => {
-    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1']);
+    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1']);
   });
 
   it('every capability has a flag', () => {
@@ -88,5 +88,35 @@ describe('CV2-21 curtain layers', () => {
     expect(
       requiredSceneCapabilities({ ...scene, items: [{ ...item, params: {} }], curtainRails: [rail, { ...rail, id: 's', layers: [{ itemId: 'c' }, {}] }] }),
     ).toEqual(['item-params-v1', 'curtain-layers-v1']);
+  });
+});
+
+describe('CV2-25a1 skirting presets', () => {
+  const scene = emptyScene('room');
+  const legacy = { key: 'wall/paint-white', height: 0.1 };
+  const wall = { wallIndex: 0, at: [0, 0] as [number, number], enabled: false };
+
+  it('is the last key and is gated by SKIRTING_ENABLED', () => {
+    expect(SCENE_CAPABILITIES.at(-1)).toBe('skirting-v1');
+    expect(SCENE_CAPABILITY_FLAGS['skirting-v1']).toBe('SKIRTING_ENABLED');
+  });
+
+  it('a missing or legacy baseboard (key, height, thickness) needs nothing', () => {
+    expect(requiredSceneCapabilities(scene)).toEqual([]);
+    expect(requiredSceneCapabilities({ ...scene, baseboard: legacy })).toEqual([]);
+    expect(requiredSceneCapabilities({ ...scene, baseboard: { ...legacy, thickness: 0.02 } })).toEqual([]);
+    expect(requiredSceneCapabilities({ ...scene, baseboard: { key: 'skirting/oak', height: 0.1 } })).toEqual([]);
+  });
+
+  it('needs skirting-v1 for any of profile, productId, matchFloor, wallOverrides (an empty list included)', () => {
+    const id = '0b9a7c1e-6f1d-4a5b-9c2e-3d4f5a6b7c8d';
+    for (const extra of [{ profile: 'flat' }, { productId: id }, { productId: id, variantId: id }, { matchFloor: true as const }, { wallOverrides: [wall] }, { wallOverrides: [] }])
+      expect(requiredSceneCapabilities({ ...scene, baseboard: { ...legacy, ...extra } }), JSON.stringify(extra)).toEqual(['skirting-v1']);
+  });
+
+  it('keeps SCENE_CAPABILITIES order after the curtain key', () => {
+    expect(
+      requiredSceneCapabilities({ ...scene, items: [{ ...item, params: {} }], curtainRails: [{ id: 'r', wallIndex: 0, offset: 1, length: 1, height: 2, layers: [{}] }], baseboard: { ...legacy, profile: 'flat' } }),
+    ).toEqual(['item-params-v1', 'curtain-layers-v1', 'skirting-v1']);
   });
 });

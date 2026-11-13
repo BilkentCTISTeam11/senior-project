@@ -31,6 +31,7 @@ export * from './wallIds';
 export * from './curtainRails';
 export * from './wallSpans';
 export * from './curtainLayers';
+export * from './skirting';
 export * from './elevation';
 export * from './stairCompliance';
 

@@ -112,6 +112,8 @@ export class DesignFeaturesResponse {
   itemParams!: boolean;
   @ApiProperty({ description: 'CV2-21 layered curtain rails are enabled in this environment (CURTAIN_LAYERS_ENABLED).' })
   curtainLayers!: boolean;
+  @ApiProperty({ description: 'CV2-25 skirting presets are enabled in this environment (SKIRTING_ENABLED).' })
+  skirting!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {
