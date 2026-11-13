@@ -75,10 +75,11 @@ function anchorsFor(ctx: ResolveContext, selector: TargetSelector | 'other', exc
  * Resolve one descriptor to item ids. `exclude` = ids that must not be picked (a reference is never one of the items being moved).
  * Nearest/farthest compares the best against the runner-up: closer than AMBIGUITY_M means the room does not tell them apart.
  */
-export function resolveDescriptor(ctx: ResolveContext, descriptor: { category: string; selector: TargetSelector | 'other' }, exclude: ReadonlySet<string> = new Set()): Resolved {
+export function resolveDescriptor(ctx: ResolveContext, descriptor: { category: string; selector: TargetSelector | 'other' }, exclude: ReadonlySet<string> = new Set(), within?: (item: PlacedItem) => boolean): Resolved {
   const category = descriptor.category.trim().toLowerCase();
   const { selector } = descriptor;
-  const pool = ctx.items.filter((i) => ctx.categoryOf(i) === category && !exclude.has(i.id));
+  // `within` narrows the candidates (an item removal on one wall); the anchors (doors, windows, TV) are still measured over the whole room.
+  const pool = ctx.items.filter((i) => ctx.categoryOf(i) === category && !exclude.has(i.id) && (!within || within(i)));
   if (!pool.length) return { ok: false, error: 'TARGET_NOT_FOUND', category, selector, categories: [...new Set(ctx.items.map((i) => ctx.categoryOf(i)).filter((c): c is string => !!c))].sort() };
   if (selector === 'all') return { ok: true, itemIds: pool.map((i) => i.id) };
   if (selector === 'only' || selector === 'other') {

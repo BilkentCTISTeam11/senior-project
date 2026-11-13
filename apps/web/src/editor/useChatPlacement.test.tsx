@@ -11,7 +11,7 @@ import { buildProposeBody } from './ai/ai.api';
 import { useChatPlacement } from './useChatPlacement';
 import { useAuthStore } from '../auth/auth.store';
 import { useEditorStore } from './editor.store';
-import { replaceKey, useAiPanelStore } from './ai-panel/ai-panel.store';
+import { removeKey, replaceKey, useAiPanelStore } from './ai-panel/ai-panel.store';
 import { useAiStore } from './ai/ai.store';
 
 vi.mock('./editor.api', async (original) => ({ ...(await original<typeof EditorApi>()), fetchProductsBatch: vi.fn() }));
@@ -381,4 +381,47 @@ it('a blocked replace leaves the card pending and the user in the chat while the
   expect(replace).not.toHaveBeenCalled(); expect(outcome()).toBeUndefined();
   expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ kind: 'replace', itemId });
   expect(useAiPanelStore.getState().view).toBe('chat');
+});
+
+const removeOutcome = () => useAiPanelStore.getState().replaceOutcomes[removeKey(designId, [itemId])];
+it('applies a remove through the editor delete: the panel stays in the chat, the result records the one undo step', async () => {
+  withItem(); useAiPanelStore.setState({ view: 'chat', replaceOutcomes: {} });
+  const before = useEditorStore.getState().scene;
+  const remove = vi.spyOn(useEditorStore.getState(), 'removeItems').mockImplementation(() => {
+    useEditorStore.setState({ scene: { ...before!, items: [] } });
+    return { ok: true, removed: 1 };
+  });
+  await mount(intent('remove', { itemIds: [itemId] }));
+  expect(remove).toHaveBeenCalledWith([itemId]); expect(submit).not.toHaveBeenCalled(); expect(fetchProductsBatch).not.toHaveBeenCalled();
+  expect(useAiPanelStore.getState().view).toBe('chat'); expect(useEditorStore.getState().sheet).not.toBe('ai');
+  expect(removeOutcome()).toEqual({ status: 'applied', itemId, before, after: useEditorStore.getState().scene });
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.removed');
+});
+it.each([
+  ['the editor refuses it', 'assistant.design.removeModular'],
+  ['the item is gone', 'assistant.design.itemMissing'],
+])('records the reason on the remove card when %s, and leaves the view alone', async (_name, reason) => {
+  withItem(); useAiPanelStore.setState({ view: 'chat', replaceOutcomes: {} });
+  vi.spyOn(useEditorStore.getState(), 'removeItems').mockReturnValue({ ok: false, reason });
+  await mount(intent('remove', { itemIds: [itemId] }));
+  expect(removeOutcome()).toEqual({ status: 'failed', reason }); expect(useEditorStore.getState().placementNotice).toBe(reason);
+  expect(useAiPanelStore.getState().view).toBe('chat');
+});
+it('a read-only editor answers nothing: the card fails with a generic reason, nothing is removed', async () => {
+  withItem(); useAiPanelStore.setState({ view: 'chat', replaceOutcomes: {} });
+  vi.spyOn(useEditorStore.getState(), 'removeItems').mockReturnValue(undefined as never);
+  await mount(intent('remove', { itemIds: [itemId] }));
+  expect(removeOutcome()).toEqual({ status: 'failed', reason: 'common.error' });
+});
+it('a blocked remove waits for the user decision and leaves the card pending', async () => {
+  withItem(); useAiStore.setState({ phase: 'pending' }); useAiPanelStore.setState({ view: 'chat', replaceOutcomes: {} });
+  const remove = vi.spyOn(useEditorStore.getState(), 'removeItems');
+  await mount(intent('remove', { itemIds: [itemId] }));
+  expect(remove).not.toHaveBeenCalled(); expect(removeOutcome()).toBeUndefined();
+  expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ kind: 'remove', itemIds: [itemId] });
+});
+it('rejects a malformed remove intent (no ids, duplicates) without touching the scene', async () => {
+  withItem(); const remove = vi.spyOn(useEditorStore.getState(), 'removeItems');
+  await mount(intent('remove', { itemIds: [] })); await mount(intent('remove', { itemIds: [itemId, itemId] }));
+  expect(remove).not.toHaveBeenCalled();
 });

@@ -26,7 +26,7 @@ function setup() {
 describe('owner-scoped chat design tools', () => {
   it('has strict schemas and blocks every design tool for anonymous chat without reading data', async () => {
     const { tools, designs, prisma } = setup();
-    expect(tools.definitions).toHaveLength(9);
+    expect(tools.definitions).toHaveLength(10);
     expect(tools.definitions.every((definition) => (definition.strict || LOOSE_TOOLS.has(definition.name)) && definition.input_schema.additionalProperties === false)).toBe(true);
     for (const tool of tools.definitions) expect(decode((await tools.execute(tool.name, {})).content)).toEqual({ error: 'NOT_FOUND' });
     expect(designs.get).not.toHaveBeenCalled(); expect(prisma.room.findMany).not.toHaveBeenCalled();

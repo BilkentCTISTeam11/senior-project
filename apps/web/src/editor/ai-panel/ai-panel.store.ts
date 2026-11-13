@@ -8,18 +8,21 @@ export type ChatPlacementIntent = { userId: string; designId: string } & (
   | { kind: 'rearrange'; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string }
   | { kind: 'replace'; itemId: string; productId: string }
   | { kind: 'opening_product'; openingId: string; productId: string }
+  | { kind: 'remove'; itemIds: string[] }
   | { kind: 'wall_finish'; walls: number[]; allWalls: boolean; paint: { source: 'product'; productId: string; key: string } | { source: 'library'; key: string } }
 );
-/** Where a direct "replace product" card stands. `before`/`after` are the scenes either side of the one undo step, so Undo is offered only while nothing else was edited. */
+/** Where a direct-apply card (replace, remove) stands. `before`/`after` are the scenes either side of the one undo step, so Undo is offered only while nothing else was edited. */
 export type ReplaceOutcome =
   | { status: 'applying' }
   | { status: 'applied'; itemId: string; before: SceneDocument | null; after: SceneDocument | null }
   | { status: 'failed'; reason: string };
 export const replaceKey = (designId: string, itemId: string, productId: string) => `${designId}:${itemId}:${productId}`;
+/** The result key of a remove card: the design and the (sorted) ids it removes, so two cards for the same items share one result. */
+export const removeKey = (designId: string, itemIds: readonly string[]) => `remove:${designId}:${[...itemIds].sort().join(',')}`;
 /** Only these intents need the proposal form (the AI proposal and review); the others are applied straight in the editor and leave the panel view alone. */
 export const needsProposalView = (intent: ChatPlacementIntent) => intent.kind === 'place' || intent.kind === 'rearrange';
 interface AiPanelState {
-  /** Session-only results of replace cards, by `replaceKey`; never persisted. */
+  /** Session-only results of replace and remove cards, by `replaceKey` / `removeKey`; never persisted. */
   replaceOutcomes: Record<string, ReplaceOutcome>;
   setReplaceOutcome: (key: string, outcome: ReplaceOutcome | null) => void;
   clearApplying: () => void;

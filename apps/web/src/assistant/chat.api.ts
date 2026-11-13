@@ -53,12 +53,16 @@ export type WallFinishPaint =
   | { source: 'library'; key: string; hex: string; deltaE: number };
 /** What the replaced item is today (optional; older cards and history lack it): its price with variant and its size in cm. */
 export interface ReplaceCurrent { price?: number; currency?: string; dimsCm?: { width: number; depth: number; height: number } }
+/** One item a remove card lists (name, picture and price as the design counts it). */
+export interface RemoveItemCard { itemId: string; name: string; image: string | null; price?: number }
 export type Placement =
   | { designId: string; kind?: 'place'; products: ProductCard[] }
   | { designId: string; kind: 'rearrange'; products: []; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string }
   | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string; current?: ReplaceCurrent }
   /** `walls` are 1-based wall numbers as the editor shows them ("Duvar n"); `allWalls` repaints every wall. */
   | { designId: string; kind: 'wall_finish'; walls: number[]; allWalls: boolean; requestedHex: string | null; paint: WallFinishPaint }
+  /** Remove existing items: `items` are the ones named, `alsoRemoved` what rests on them (the editor's delete takes those along), `saving` the design-total drop in `currency`. */
+  | { designId: string; kind: 'remove'; items: RemoveItemCard[]; alsoRemoved?: RemoveItemCard[]; saving?: number; currency?: string }
   /** A door/window product for one opening (`wallNumber` is the editor's 1-based wall, null for an interior wall); the editor re-checks the fit when it applies. */
   | { designId: string; kind: 'opening_product'; opening: { id: string; type: 'DOOR' | 'WINDOW'; wallNumber: number | null; widthCm: number; heightCm: number; sillCm: number }; product: ProductCard;
       fit: 'fits' | 'resize'; resizeTo?: { widthCm: number; heightCm: number }; sillKeptCm?: number; sillSetCm?: number; replaces?: string };

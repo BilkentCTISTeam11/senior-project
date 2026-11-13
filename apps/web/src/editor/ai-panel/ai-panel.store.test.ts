@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from 'vitest';
-import { replaceKey, useAiPanelStore, type ChatPlacementIntent } from './ai-panel.store';
+import { removeKey, replaceKey, useAiPanelStore, type ChatPlacementIntent } from './ai-panel.store';
 
 const base = { userId: 'u', designId: 'd' };
 const intents: [string, ChatPlacementIntent, 'proposal' | 'chat'][] = [
@@ -7,6 +7,7 @@ const intents: [string, ChatPlacementIntent, 'proposal' | 'chat'][] = [
   ['rearrange', { ...base, kind: 'rearrange' }, 'proposal'],
   ['replace', { ...base, kind: 'replace', itemId: 'i', productId: 'p' }, 'chat'],
   ['wall_finish', { ...base, kind: 'wall_finish', walls: [1], allWalls: false, paint: { source: 'library', key: 'k' } }, 'chat'],
+  ['remove', { ...base, kind: 'remove', itemIds: ['i'] }, 'chat'],
   ['opening_product', { ...base, kind: 'opening_product', openingId: 'o', productId: 'p' }, 'chat'],
 ];
 beforeEach(() => useAiPanelStore.setState({ view: 'chat', intent: null, replaceOutcomes: {} }));
@@ -23,4 +24,9 @@ it('keeps replace results per card, clears one, and drops only unfinished ones o
   expect(Object.keys(useAiPanelStore.getState().replaceOutcomes)).toEqual([replaceKey('d', 'b', 'p')]);
   setReplaceOutcome(replaceKey('d', 'b', 'p'), null);
   expect(useAiPanelStore.getState().replaceOutcomes).toEqual({});
+});
+it('keys a remove result by design and the sorted ids, apart from replace results', () => {
+  expect(removeKey('d', ['b', 'a'])).toBe(removeKey('d', ['a', 'b']));
+  expect(removeKey('d', ['a'])).not.toBe(removeKey('e', ['a']));
+  expect(removeKey('d', ['a'])).not.toBe(replaceKey('d', 'a', 'p'));
 });

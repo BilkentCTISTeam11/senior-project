@@ -11,11 +11,12 @@ import { DesignsService } from '../../rooms/designs.service';
 import { fitsRoomAndMax, isValidSize, roomBounds } from '../candidate-fit';
 import { providerSchema } from '../provider-schema';
 import { budgetKeyOf, CATEGORY_SLUGS, DEFAULT_BUDGET_SHARE, layerOf, ROOM_TYPES } from '../propose/vocabulary';
-import type { BudgetSplit, Fit, Placement, ProductCard, ReplaceCurrent, WallFinishPaint } from './chat.events';
+import type { BudgetSplit, Fit, Placement, ProductCard, RemoveItemCard, ReplaceCurrent, WallFinishPaint } from './chat.events';
 import { curtainedWindowIds } from '../propose/code-placed';
 import { seatingGroupsEnabled } from '../propose/seating-group';
 import { doorCentres, nearestDoorM, REFERENCE_SELECTORS, resolveReference, resolveTargets, TARGET_SELECTORS, type ResolveContext, type ResolveFailure } from '../propose/target-resolver';
 import { MOVE_ITEM_IDS_MAX } from '../propose/targeted-move';
+import { REMOVE_ITEMS_MAX, resolveRemoval, restingOn } from './remove-items';
 import { fold, relevanceWords } from './search-expansion';
 import { curtainAdvice, fitReport, isInterior, listOpenings, OPENING_WHICH, openingSpecView, resolveOpening, verdictRank, type AnyOpening, type OpeningSpecRow } from './opening-chat';
 import { untrustedData } from './tool-data';
@@ -61,7 +62,13 @@ const openingProductInput = designInput.extend({
   which: z.preprocess(given, z.enum(OPENING_WHICH).optional()),
   wallNumber: z.preprocess(given, z.number().int().min(1).max(40).optional()),
 });
-const schemas = { get_my_rooms: z.object({}).strict(), get_my_design: designInput, check_fit: fitInput, propose_placement: placementInput, propose_rearrange: rearrangeInput, propose_replace: replaceInput, propose_wall_finish: wallFinishInput, propose_opening_product: openingProductInput, plan_budget: budgetInput };
+/** Remove items. Which: descriptors the server resolves (category slug + selector, optionally one wall) and/or itemIds from get_my_design. An empty value or 0 means "not given". */
+const notGiven = (value: unknown) => (value === '' || value === null || value === 0 || (Array.isArray(value) && value.length === 0) ? undefined : value);
+const removeInput = designInput.extend({
+  targets: z.preprocess(notGiven, z.array(z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(TARGET_SELECTORS), wallNumber: z.preprocess(notGiven, z.number().int().min(1).max(40).optional()) }).strict()).min(1).max(REMOVE_ITEMS_MAX).optional()),
+  itemIds: z.preprocess(notGiven, z.array(z.string().min(1).max(128)).min(1).max(REMOVE_ITEMS_MAX).refine((ids) => new Set(ids).size === ids.length).optional()),
+}).refine((value) => Boolean(value.targets?.length || value.itemIds?.length));
+const schemas = { get_my_rooms: z.object({}).strict(), get_my_design: designInput, check_fit: fitInput, propose_placement: placementInput, propose_rearrange: rearrangeInput, propose_replace: replaceInput, propose_wall_finish: wallFinishInput, propose_opening_product: openingProductInput, propose_remove: removeInput, plan_budget: budgetInput };
 const schemasFor = () => (seatingGroupsEnabled() ? { ...schemas, propose_rearrange: rearrangeSeatingInput } : schemas);
 const descriptions: Record<keyof typeof schemas, string> = {
   get_my_rooms: 'Read the authenticated user\'s rooms and designs, at most 20 rooms and 20 design summaries in total.',
@@ -72,6 +79,7 @@ const descriptions: Record<keyof typeof schemas, string> = {
   propose_replace: 'Offer a pending confirmation card to replace a specific existing design item with a public placeable product. Read get_my_design to obtain itemId and productId; for same as item A use A\'s productId. No replacement runs until the user confirms.',
   propose_wall_finish: 'CHANGE WALL COLOUR / PAINT. Use this for every request to paint, recolour or change the colour of walls (for example "duvar rengini koyu yeşil yap", "make the walls beige", "TV duvarını lacivert boya"). Never say you cannot change wall colour and never ask the user to do it themselves: call this tool. It offers a pending confirmation card; the design changes only after the user applies it in the editor, so word the answer as an offer, not as done. Pass designId, the walls and the colour. walls = a list of: all (every wall), tv_wall, sofa_wall, bed_wall (the wall that item stands against), door_wall, window_wall, longest, shortest. wallNumbers = the wall numbers the editor shows ("Duvar 2" is 2); use them only when the user names a number or after a WALL_AMBIGUOUS answer. "All walls" or an unspecific "the room / the walls" means walls ["all"]. colour = the user\'s colour exactly as said (a hex like "#1f4d2b", or words like "koyu yeşil", "dark green", "açık gri"); do not translate or guess a hex. The server picks the perceptually nearest paint: a catalogue paint product when one is close, else the nearest paint of the editor\'s colour library, and returns `exact` and `paint` so you can say which paint it is and whether it is only a close match. productId (optional) = a specific paint product UUID the user chose. If the answer is WALL_AMBIGUOUS, ask the user ONE short question using wallNumber and lengthM, then call again with wallNumbers. Wallpaper, tile and floor or ceiling finishes are not handled by this tool.',
   propose_opening_product: 'CHANGE A DOOR OR WINDOW. Use for every request to replace, change or fit a door or window with a catalogue door/window product (for example "giriş kapısını ahşap bir kapıyla değiştir", "salondaki pencereye beyaz PVC pencere tak", "replace the front door"). Doors and windows are never free items: propose_placement and propose_replace refuse them. Pass designId, productId (a door/window product from search_products; use search_products with forOpening {designId, openingId, ...} to list only products that fit) and the opening: openingId from get_my_design, or describe it: kind (DOOR or WINDOW; defaults to the product type), which = only, entrance (the entrance door), largest, smallest, tv_wall, sofa_wall or bed_wall (the opening on that wall), wallNumber (the editor wall number). The server resolves it and answers OPENING_AMBIGUOUS with candidates when unclear: then ask ONE short question and call again with openingId. It checks the fit with the editor rule and offers a pending card; the design changes only after the user applies it, so word it as an offer. If the card says resize, tell the user the opening will be resized to the product size; a window keeps the opening\'s sill height. Undo takes the product back, not the opening size.',
+  propose_remove: 'REMOVE / DELETE items of the design (kaldır, sil, çıkar, remove, delete; "klimayı kaldır", "remove the lamp"). Never say you cannot delete: call this. Pass designId and targets [{category, selector, wallNumber}] (category = the get_my_design category of the item; wallNumber only when the user names a wall, else 0) and/or itemIds from get_my_design. The server picks the items; on ITEM_AMBIGUOUS ask ONE short question, then call again. Items resting on a removed item go too. Offers a pending card; the user presses it to remove, so word it as an offer.',
   plan_budget: 'Split a TRY budget in cents over catalogue category slugs using the existing layer shares. roomType uses the app room-type enum. No purchases or design changes.',
 };
 const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
@@ -112,7 +120,7 @@ export interface ChatDesignToolResult { content: string; is_error?: boolean; pla
  * whole turn with 400 "compiled grammar is too large" (live 2026-11-13, after propose_wall_finish was added). These large proposal
  * tools are still validated by their zod schema in `execute`, and an invalid call gets INVALID_TOOL_INPUT with the field names.
  */
-export const LOOSE_TOOLS: ReadonlySet<string> = new Set(['propose_rearrange', 'propose_wall_finish', 'propose_opening_product', 'search_products', 'plan_budget']);
+export const LOOSE_TOOLS: ReadonlySet<string> = new Set(['propose_rearrange', 'propose_wall_finish', 'propose_opening_product', 'propose_remove', 'search_products', 'plan_budget']);
 
 /** Owner-scoped tools (reads, and propose_* tools that only prepare pending cards); no user identity is ever accepted from a model argument. */
 @Injectable()
@@ -328,6 +336,40 @@ export class ChatDesignTools {
         if (moveReferenceItemId && moveItemIds?.includes(moveReferenceItemId)) return fail('REFERENCE_IS_TARGET');
         const placement: Placement = { designId, kind: 'rearrange', products: [], ...(note ? { note } : {}), ...(seatingIntent ? { seatingIntent } : {}), ...(moveItemIds ? { moveItemIds } : {}), ...(moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}) };
         return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
+      }
+      if (name === 'propose_remove') {
+        const input = removeInput.parse(parsed.data);
+        const fail = (error: string, extra: Record<string, unknown> = {}) => ({ content: untrustedData({ error, ...extra }), is_error: true });
+        if (!design.scene.items.length) return fail('NOTHING_TO_REMOVE');
+        const catalogue = await this.designs.catalogFor(design.scene);
+        const resolved = resolveRemoval({ room, items: design.scene.items, categoryOf: (item) => catalogue.dims.get(item.productId)?.categorySlug }, { itemIds: input.itemIds, targets: input.targets });
+        if (!resolved.ok) {
+          const { ok: _ok, ...failure } = resolved;
+          return fail(failure.error, { ...failure, ...(failure.error === 'ITEM_AMBIGUOUS' ? { hint: 'Ask the user one short question which one they mean, then call again. Do not guess.' }
+            : failure.error === 'ITEM_IN_MODULAR_GROUP' ? { hint: 'This is part of a modular sofa group: tell the user to remove it in the editor ("Modülü çıkar" or "Kanepeyi sil").' } : {}) });
+        }
+        const byId = new Map(design.scene.items.map((item) => [item.id, item]));
+        const roots = resolved.itemIds.map((itemId) => byId.get(itemId)!);
+        const children = restingOn(design.scene.items, resolved.itemIds);
+        const gone = new Set([...roots, ...children].map((item) => item.id));
+        // What the design costs without them, by the shared cost rule (both sums the same way, so only the removed lines differ).
+        const costOf = (items: typeof design.scene.items) => summarizeCost({ ...design.scene, items }, catalogue.priced, room, undefined, catalogue.dims, { runLines: false });
+        const before = costOf(design.scene.items);
+        const after = costOf(design.scene.items.filter((item) => !gone.has(item.id)));
+        const saving = round(before.total - after.total, 2);
+        const images = new Map<string, string>();
+        try {
+          const rows = await this.prisma.product.findMany({ where: { id: { in: [...new Set([...gone].map((itemId) => byId.get(itemId)!.productId))] } }, select: { id: true, images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } } } });
+          for (const row of rows) if (row.images[0]?.url) images.set(row.id, row.images[0].url);
+        } catch { /* a card without pictures is still correct */ }
+        const card = (item: (typeof roots)[number]): RemoveItemCard => {
+          const line = before.lines.find((candidate) => candidate.itemId === item.id);
+          return { itemId: item.id, name: text(catalogue.priced.get(item.productId)?.name ?? 'Unavailable product'), image: images.get(item.productId) ?? null, ...(line ? { price: line.unitPrice } : {}) };
+        };
+        const placement: Placement = { designId, kind: 'remove', items: roots.map(card), ...(children.length ? { alsoRemoved: children.slice(0, 40).map(card) } : {}),
+          ...(saving > 0 ? { saving, currency: before.currency } : {}) };
+        return { content: untrustedData({ kind: 'placement', pending: true, placement,
+          note: 'Pending card only: nothing is removed until the user presses the button in the editor, so word it as an offer. Say which items go' + (children.length ? ' and that alsoRemoved items resting on them go too.' : '.') }), placement };
       }
       if (name === 'propose_replace') {
         const { itemId, productId } = replaceInput.parse(parsed.data);

@@ -722,6 +722,12 @@ export interface EditorState {
   rotateItem: (id: string, deltaRadians: number) => void;
   setRotation: (id: string, radians: number) => void;
   removeItem: (id: string) => void;
+  /**
+   * Several items as ONE undo step (the chat remove card): the same plan as `removeItem` per id (guests on or in a removed item go too, a
+   * run left empty goes with its corner entry). Refused, with nothing changed, for a missing id or a member of a modular group (that
+   * one leaves through its own dialog). `removed` counts every item that left, guests included.
+   */
+  removeItems: (ids: readonly string[]) => { ok: true; removed: number } | { ok: false; reason: string };
   setVariant: (id: string, variantId: string | null) => void;
   setFloor: (material: string | MaterialRef) => void;
   setWall: (material: string | MaterialRef, wallIndex?: number) => void;
@@ -5204,14 +5210,30 @@ const state: EditorState = {
       get().removeModuleFromComposition(id);
       return;
     }
+    const result = get().removeItems([id]);
+    void result;
+  },
+  removeItems: (ids) => {
+    const current = get().scene;
+    if (!current || !ids.length) return { ok: false, reason: 'assistant.design.itemMissing' };
+    if (ids.some((id) => !current.items.some((item) => item.id === id))) return { ok: false, reason: 'assistant.design.itemMissing' };
+    if (ids.some((id) => groupOfItem(id)?.comp)) return { ok: false, reason: 'assistant.design.removeModular' };
     // CV3-03 §8.5 (m10) and review m4: guests on or in a removed item go too (transitively), and a run left empty goes
-    // with the partner's corner entry.
-    const { removed, scene: pruned } = removalPlan(current, id);
+    // with the partner's corner entry. Each id is planned on the scene the previous ones left, so the result is the union.
+    const removed = new Set<string>();
+    let pruned = current;
+    for (const id of ids) {
+      if (removed.has(id)) continue;
+      const plan = removalPlan(pruned, id);
+      for (const goneId of plan.removed) removed.add(goneId);
+      pruned = plan.scene;
+    }
     get().commit((s) => withoutItems(s.kitchenRuns ? { ...s, kitchenRuns: pruned.kitchenRuns } : s, removed));
     // The root and every removed guest: neither the selection nor the hover may point at a deleted child.
     const { selectedId, hoveredItemId } = get();
     if (selectedId && removed.has(selectedId)) set(selectionPatch(null));
     if (hoveredItemId && removed.has(hoveredItemId)) set({ hoveredItemId: null });
+    return { ok: true, removed: removed.size };
   },
   setVariant: (id, variantId) => {
     // Review M1: a variant is part of a CV3 item's identity, so with custom furniture off the server would refuse the

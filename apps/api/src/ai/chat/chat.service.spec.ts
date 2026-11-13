@@ -126,6 +126,17 @@ describe('chat agent loop', () => {
     expect(designCardsFromHistory([{ type: 'tool_result', content: untrustedData({ kind: 'placement', pending: true, placement: legacy }) }])).toEqual({ placement: legacy });
     expect(designCardsFromHistory([{ type: 'tool_result', content: untrustedData({ kind: 'placement', pending: true, placement: { ...placement, current: { price: -1 } } }) }])).toEqual({});
   });
+  it('replays a remove card with its items, what rests on them and the saving, and drops malformed ones', async () => {
+    const { designCardsFromHistory } = await import('./chat.service');
+    const placement = { kind: 'remove', designId: card.id, items: [{ itemId: 'tvu', name: 'TV unit', image: null, price: 3000 }], alsoRemoved: [{ itemId: 'tv', name: 'TV', image: 'https://img/tv.jpg', price: 12000 }], saving: 15000, currency: 'TRY' };
+    const replay = (value: unknown) => designCardsFromHistory([{ type: 'tool_result', content: untrustedData({ kind: 'placement', pending: true, placement: value }) }]);
+    expect(replay(placement)).toEqual({ placement });
+    const { alsoRemoved: _a, saving: _s, currency: _c, ...minimal } = placement;
+    expect(replay(minimal)).toEqual({ placement: minimal });
+    expect(replay({ ...placement, items: [] })).toEqual({});
+    expect(replay({ ...placement, items: Array.from({ length: 9 }, (_, i) => ({ itemId: `i${i}`, name: 'x', image: null })) })).toEqual({});
+    expect(replay({ ...placement, saving: -1 })).toEqual({});
+  });
   it('continues a very long conversation: newest turns only reach the model, a note lists what was left out, no stop', async () => {
     const rows = Array.from({ length: 150 }, (_, i) => [{ role: 'user', content: [text(`soru ${i}`)] }, { role: 'assistant', content: [text(`cevap ${i}`)] }]).flat();
     const h = setup(rows); let sent: AiChatRequest | undefined;

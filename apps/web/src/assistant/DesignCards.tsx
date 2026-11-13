@@ -7,6 +7,7 @@ import { useEditorStore } from '../editor/editor.store';
 import { needsProposalView, useAiPanelStore, type ChatPlacementIntent } from '../editor/ai-panel/ai-panel.store';
 import { useAuthStore } from '../auth/auth.store';
 import { materialByKey } from '../editor/materials';
+import { RemoveCard } from './RemoveCard';
 import { ReplaceCard } from './ReplaceCard';
 import { cardChip, cardShell, ctaPrimary, safeImage } from './styles';
 import type { BudgetSplit, ChatMessage, Fit, Placement, WallFinishPaint } from './chat.api';
@@ -32,10 +33,12 @@ const wallFinishPaint = z.discriminatedUnion('source', [
 ]);
 const replaceCurrent = z.object({ price: z.number().finite().nonnegative().optional(), currency: z.string().max(10).optional(),
   dimsCm: z.object({ width: z.number().finite().positive(), depth: z.number().finite().positive(), height: z.number().finite().positive() }).optional() });
+const removeItemCard = z.object({ itemId: z.string().min(1).max(128), name: z.string().max(160), image: z.string().nullable(), price: z.number().finite().nonnegative().optional() });
 const placementSchema = z.union([
   z.object({ designId: uuid, kind: z.literal('place').optional(), products: z.array(product).min(1).max(6) }),
   z.object({ designId: uuid, kind: z.literal('rearrange'), products: z.tuple([]), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
   z.object({ designId: uuid, kind: z.literal('replace'), itemId: z.string().min(1).max(128), product, itemName: z.string().max(160).optional(), current: replaceCurrent.optional() }),
+  z.object({ designId: uuid, kind: z.literal('remove'), items: z.array(removeItemCard).min(1).max(8), alsoRemoved: z.array(removeItemCard).max(40).optional(), saving: z.number().finite().positive().optional(), currency: z.string().max(10).optional() }),
   z.object({ designId: uuid, kind: z.literal('opening_product'), opening: z.object({ id: z.string().min(1).max(64), type: z.enum(['DOOR', 'WINDOW']), wallNumber: z.number().int().min(1).max(40).nullable(), widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive(), sillCm: z.number().finite().nonnegative() }),
     product, fit: z.enum(['fits', 'resize']), resizeTo: z.object({ widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive() }).optional(), sillKeptCm: z.number().finite().nonnegative().optional(), sillSetCm: z.number().finite().nonnegative().optional(), replaces: z.string().max(160).optional() }),
   z.object({ designId: uuid, kind: z.literal('wall_finish'), walls: z.array(z.number().int().min(1).max(40)).min(1).max(40), allWalls: z.boolean(), requestedHex: hex.nullable(), paint: wallFinishPaint }),
@@ -218,11 +221,13 @@ function PlacementCard({ placement, userId, onConfirm, navigate }: {
   if (placement.kind === 'opening_product') return <OpeningProductCard placement={placement} userId={userId} onConfirm={onConfirm} navigate={navigate} />;
   const label = placement.kind === 'rearrange' ? t('assistant.design.rearrange')
     : placement.kind === 'replace' ? t('assistant.design.replace', { from: placement.itemName ?? t('assistant.design.item'), to: placement.product.name })
+    : placement.kind === 'remove' ? t('assistant.design.remove', { names: placement.items.map((item) => item.name).join(', ') })
     : t('assistant.design.placement');
   /** True when the intent was queued in the open editor (applied there); false when it navigates to the editor instead. */
   const confirm = (): boolean => {
         const intent: ChatPlacementIntent = { designId: placement.designId, userId, ...(placement.kind === 'replace'
           ? { kind: 'replace', itemId: placement.itemId, productId: placement.product.id }
+          : placement.kind === 'remove' ? { kind: 'remove', itemIds: placement.items.map((item) => item.itemId) }
           : placement.kind === 'rearrange' ? { kind: 'rearrange', ...(placement.note ? { note: placement.note } : {}), ...(placement.moveItemIds?.length ? { moveItemIds: placement.moveItemIds, ...(placement.moveReferenceItemId ? { moveReferenceItemId: placement.moveReferenceItemId } : {}) } : {}) }
           : { kind: 'place', productIds: placement.products.map((item) => item.id) }) };
         const editor = useEditorStore.getState();
@@ -235,6 +240,7 @@ function PlacementCard({ placement, userId, onConfirm, navigate }: {
         return inEditor;
       };
   if (placement.kind === 'replace') return <ReplaceCard placement={placement} label={label} confirm={confirm} />;
+  if (placement.kind === 'remove') return <RemoveCard placement={placement} label={label} confirm={confirm} />;
   return (
     <section className={cardShell} aria-label={label}>
       <div className="flex items-start gap-3">

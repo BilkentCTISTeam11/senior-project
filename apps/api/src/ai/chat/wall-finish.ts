@@ -142,7 +142,7 @@ export type WallFailure =
 export type WallResolution = { ok: true; wallIndexes: number[]; all: boolean } | ({ ok: false } & WallFailure);
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
-function distanceToWall(point: { x: number; z: number }, wall: { start: readonly [number, number]; end: readonly [number, number] }): number {
+export function distanceToWall(point: { x: number; z: number }, wall: { start: readonly [number, number]; end: readonly [number, number] }): number {
   const [sx, sz] = wall.start; const [ex, ez] = wall.end;
   const dx = ex - sx; const dz = ez - sz;
   const t = Math.max(0, Math.min(1, ((point.x - sx) * dx + (point.z - sz) * dz) / (dx * dx + dz * dz || 1)));

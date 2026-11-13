@@ -14,6 +14,7 @@ export const CHAT_TOOL_NAMES = [
   'propose_replace',
   'propose_wall_finish',
   'propose_opening_product',
+  'propose_remove',
   'plan_budget',
   'delegate',
   'draft_inquiry',

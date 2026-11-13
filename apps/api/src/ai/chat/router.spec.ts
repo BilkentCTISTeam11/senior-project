@@ -14,6 +14,12 @@ describe('chat routing', () => {
     expect(scoreChat('Bu iki koltuğu karşılaştır')).toBe('standard');
     expect(scoreChat('Beyaz renk 200 cm genişlik bütçe 1000 TL')).toBe('standard');
   });
+  it('sends delete and remove requests to a tier with the owner tools, without catching look-alike words', () => {
+    for (const text of ['Klimayı kaldır', 'Duvarda asılan neydi Klimayı kaldır', 'lambaderi sil', 'bu koltuğu çıkar', 'remove the lamp', 'please delete the sofa', 'get rid of the rug']) expect(scoreChat(text)).toBe('standard');
+    expect(scoreChat('Merhaba')).toBe('simple');
+    expect(scoreChat('silah dolabı var mı')).not.toBe('standard');
+    expect(scoreChat('tüm odayı baştan tasarla, eskileri kaldır')).toBe('complex');
+  });
   it('does not pay for deterministic routes and honours explicit balanced', async () => {
     const { router, streamChat } = setup();
     expect(await router.choose({ text: 'Merhaba', conversationLength: 0, mode: 'auto', status, operationId: 'op' })).toMatchObject({ tier: 'fast', model: 'fast-id' });

@@ -19,6 +19,8 @@ export interface ChatRoute { tier: ChatTier; model: string; reason: string; noti
 const COMPLEX = /(?<![\p{L}\p{N}])(?:(?:tüm|bütün|komple)\s+(?:odayı|oda|salonu|salon|evi|ev)|(?:full|entire|whole)[ -]+(?:room|home)|multi[ -]step|adım adım\s+.*?(?:plan|döşe|tasarla)[\p{L}\p{N}]*)(?![\p{L}\p{N}])/u;
 /** Door, window, curtain and blind words (Turkish stems take suffixes: kapıyı, pencereye, tülü; `stor` must not match "store"). */
 const OPENING_WORDS = /(?<![\p{L}\p{N}])(?:kap[ıi](?:[ysndlmkc][\p{L}]{0,7})?|pencere[\p{L}]{0,8}|perde[\p{L}]{0,8}|kornis[\p{L}]{0,6}|t[üu]l(?:ü|e|den|de|ler|leri|[üu]n)?|stor(?:u|a|dan|da|un|lar|ları|lari)?|doors?|windows?|curtains?|blinds?)(?![\p{L}\p{N}])/u;
+/** Delete, remove and take-out words (Turkish stems take suffixes: kaldır, kaldırır mısın, sil, silsin, çıkar). `sil` alone must not match "silah" or "silgi". */
+const REMOVE_WORDS = /(?<![\p{L}\p{N}])(?:kald[ıi]r\p{L}{0,8}|sil(?:in|sin|elim|eyim|ebilir\p{L}{0,4}|mek|meni)?|[çc][ıi]kar(?:[ıi]r\p{L}{0,6}|[ıi]n|sın|alım|a)?|remov(?:e|es|ing)|delet(?:e|es|ing)|get rid of|take (?:it |that |this |them )?(?:out|away))(?![\p{L}\p{N}])/u;
 /** Deterministic evidence first; only genuinely ambiguous requests need a paid classifier. */
 export function scoreChat(text: string, conversationLength = 0, designId?: string, hasImage = false): 'simple' | 'middle' | 'standard' | 'complex' {
   const t = text.toLocaleLowerCase('tr');
@@ -27,6 +29,8 @@ export function scoreChat(text: string, conversationLength = 0, designId?: strin
   // Wall paint needs the owner tools (design lookup and propose_wall_finish), which the fast tier does not have.
   if (/(duvar|boya|badana|\bwalls?\b|\bpaint)/.test(t)) return 'standard';
   if (COMPLEX.test(t)) return 'complex';
+  // Removing an item needs the owner tools too (get_my_design, propose_remove); a short "klimayı kaldır" must not land on the fast tier.
+  if (REMOVE_WORDS.test(t)) return 'standard';
   // Door, window and curtain requests need the owner tools too (get_my_design, propose_opening_product); whole-room planning above stays strong.
   if (OPENING_WORDS.test(t)) return 'standard';
   if (hasImage || designId || /(odama|tasarımıma|sığar mı)/.test(t)) return 'standard';

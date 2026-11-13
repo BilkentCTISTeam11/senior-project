@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { useAuthStore } from '../auth/auth.store';
 import { useAiStore } from './ai/ai.store';
 import { useEditorStore } from './editor.store';
-import { needsProposalView, replaceKey, useAiPanelStore } from './ai-panel/ai-panel.store';
+import { needsProposalView, removeKey, replaceKey, useAiPanelStore } from './ai-panel/ai-panel.store';
 import { isReplaceableProduct } from './replaceFit';
 import { fetchProductsBatch } from './editor.api';
 import { effectiveFit, roomOpenings } from '@keyif/scene-engine';
@@ -18,14 +18,16 @@ const intentSchema = z.discriminatedUnion('kind', [
   z.object({ ...context, kind: z.literal('place'), productIds: z.array(z.string().uuid()).min(1).max(6).refine((ids) => new Set(ids).size === ids.length) }),
   z.object({ ...context, kind: z.literal('rearrange'), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
   z.object({ ...context, kind: z.literal('replace'), itemId: z.string().min(1).max(128), productId: z.string().uuid() }),
+  z.object({ ...context, kind: z.literal('remove'), itemIds: z.array(z.string().min(1).max(128)).min(1).max(8).refine((ids) => new Set(ids).size === ids.length) }),
   z.object({ ...context, kind: z.literal('opening_product'), openingId: z.string().min(1).max(64), productId: z.string().uuid() }),
   z.object({ ...context, kind: z.literal('wall_finish'), walls: z.array(z.number().int().min(1).max(40)).min(1).max(40), allWalls: z.boolean(),
     paint: z.discriminatedUnion('source', [z.object({ source: z.literal('product'), productId: z.string().uuid(), key: z.string().min(1).max(80) }), z.object({ source: z.literal('library'), key: z.string().min(1).max(80) })]) }),
 ]);
 type Intent = z.infer<typeof intentSchema>;
-/** A replace is applied in place and the chat card shows its result; a blocked or refused one leaves the card pending or failed with the reason. */
+/** A replace or remove is applied in place and the chat card shows its result; a blocked or refused one leaves the card pending or failed with the reason. */
 const outcomeOf = (intent: Intent, outcome: Parameters<ReturnType<typeof useAiPanelStore.getState>['setReplaceOutcome']>[1]) => {
   if (intent.kind === 'replace') useAiPanelStore.getState().setReplaceOutcome(replaceKey(intent.designId, intent.itemId, intent.productId), outcome);
+  else if (intent.kind === 'remove') useAiPanelStore.getState().setReplaceOutcome(removeKey(intent.designId, intent.itemIds), outcome);
 };
 const HIGHLIGHT_MS = 1500;
 /** Brief outline on the changed item (the editor's hover outline): static, no camera move, so nothing to tone down for reduced motion. */
@@ -100,6 +102,15 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
         outcomeOf(intent, { status: 'applied', itemId: intent.itemId, before, after: useEditorStore.getState().scene });
         highlightItem(intent.itemId);
       } catch { if (!run.signal.aborted && valid(intent)) { notice('common.error'); outcomeOf(intent, { status: 'failed', reason: 'common.error' }); } else outcomeOf(intent, null); }
+      return;
+    }
+    if (intent.kind === 'remove') {
+      // The editor's own delete (`removeItems` = `removeItem` for several ids): guests on a removed item go with it, ONE undo step, and the chat card shows the result.
+      const before = editor.scene;
+      const result = editor.removeItems(intent.itemIds);
+      if (!result?.ok) { const reason = result?.reason ?? 'common.error'; notice(reason); outcomeOf(intent, { status: 'failed', reason }); return; }
+      notice('assistant.design.removed');
+      outcomeOf(intent, { status: 'applied', itemId: intent.itemIds[0]!, before, after: useEditorStore.getState().scene });
       return;
     }
     if (intent.kind === 'opening_product') {
