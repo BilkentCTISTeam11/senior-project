@@ -1,6 +1,6 @@
 # P3-8c — Plan export: DXF per level and a net area table (spec)
 
-Status: spec, rev 2, 2026-11-14. Part of [P3-8-00-buildings-plan.md](P3-8-00-buildings-plan.md). Rev 1 was reviewed by
+Status: spec, rev 2.1, 2026-11-14 (rev 2 plus five clarifications from the orchestrator's check, §11). Part of [P3-8-00-buildings-plan.md](P3-8-00-buildings-plan.md). Rev 1 was reviewed by
 a software architect ("approve with changes") and a building architect ("do not build until layers, tolerance, outer
 walls, doors and wording are in"); both are applied here (§11).
 
@@ -36,9 +36,10 @@ It is not a measured survey, a project drawing or a permit document, and it says
 ## 3. Drawing model (one per level)
 
 A pure function in `packages/scene-engine`: `homePlanDrawing(input, levelId, options) → PlanDrawing`, a renderer-neutral
-list of layers, closed polylines, hatches, lines, arcs, texts and block inserts in **millimetres**, already turned by
-`homeViewAngle` and translated so the level's minimum corner is near (0, 0). Every level of a home uses the **same**
-rotation and translation, so levels overlay in CAD (stairs line up). The DXF writer (§5) and later the SVG/PDF sheet
+list of layers, closed polylines, hatches, lines, arcs, texts and block inserts in **millimetres**. Every level of a home
+uses the **same** rotation and translation, so levels overlay in CAD (stairs line up): the rotation is
+`homeViewAngle(input)` called **without** a level (the whole home), and the translation puts the minimum corner of all
+placed rooms of all levels near (0, 0). The DXF writer (§5) and later the SVG/PDF sheet
 (8c-2) both render it; nothing is drawn twice.
 
 | Content | Source | Entity | Layer |
@@ -67,6 +68,11 @@ with a known swing gets the leaf and a 90° arc; a door with `NONE` gets jamb ti
 and the note "açılım belirsiz" lists it. A later step lets the user flip a swing on the plan; not in 8c-1. The scanned
 width is the opening, not the clear passage; no clear-width check is claimed from it.
 
+**Doors that are not paired.** A door with no `HomeConnection` (not matched across two rooms) is drawn from its own
+room. When two unpaired doors of different rooms lie within 0.15 m of each other and differ in width by less than
+0.10 m, only the one from the room with the lower room number is drawn, and the note lists the pair as "eşlenmemiş
+kapı" so the user can match them.
+
 **Rooms excluded and flagged.** Unplaced (`placed: false`) and invalid rooms are not drawn; they are listed in the notes
 with their names and net areas. Rooms flagged `overlaps` **are drawn** and listed in the notes as overlapping (dropping
 them would remove both rooms of an open-plan pair from the record).
@@ -78,9 +84,13 @@ them would remove both rooms of an open-plan pair from the record).
   user, ideally measured at a window reveal) draws a dashed outer face on `A-WALLNME-`, marked "tahmini", and never
   changes an area. Edges the system cannot classify as outer (no shared body, no neighbour, but a shaft or an unscanned
   hall might be there) are drawn the same single-line way; nothing is offset by guess. Storage of the field: a nullable
-  `outerWallThickness` on the home, added in 8c-1's migration.
-- **Net area of a room** (`net alan`): the inner floor polygon, as today. Interior walls and columns standing inside the
-  polygon are **subtracted** (their footprints are in the plan data); the table says so.
+  `outerWallThickness` on the home, added in **8c-1's migration** (additive, one column; the deploy that carries 8c-1
+  applies it, with the usual backup).
+- **Net area of a room** (`net alan`): the inner floor polygon minus the footprints of interior walls and columns
+  standing inside it. Interior walls are in `homePlan.walls`; columns are not (`homePlan` keeps `WALL` structures only,
+  `homePlan.ts:279`), so the drawing model reads `COLUMN` structures from the room document as well and draws them
+  (hatched, `A-COLS--E-`). **One definition everywhere**: `PlanRoom.area` is changed to this net area in the same step,
+  so the home page, the plan and the export never show two numbers for one room.
 - **Groups** (subtotals): iç mekân (rooms, corridors, wet areas, storage) / açık alan (OUTDOOR: balcony, terrace, garden)
   / merdiven ve sirkülasyon (STAIR_HALL; an internal stair's footprint counted on one level only, the void above
   marked "boşluk") / toplam. Balconies are never folded into the indoor total; how they count for title-deed or permit
@@ -169,7 +179,12 @@ them would remove both rooms of an open-plan pair from the record).
 3. North arrow: 8c-2, with the north angle field (P3-8a or 8c-2's migration, whichever comes first).
 4. Fixed fixtures and per-room dimensions: 8c-3.
 
-## 11. Review record (rev 1 → rev 2)
+## 11. Review record (rev 1 → rev 2.1)
+
+Rev 2.1 (orchestrator's check before building): one rotation for all levels named (`homeViewAngle` without a level);
+unpaired doors at one spot drawn once and listed; one net-area definition for the home page and the export, columns
+read from the room document; the migration stated.
+
 
 Software architect: phone path needs a rebuild → 8c-1 is web only, phone in 8c-3 (§1, §10); "PDF from DXF" had no basis
 → one drawing model, DXF and SVG/PDF renderers (§3); DXF R2000 details (§5); `PlanDoor` drops swing that the source

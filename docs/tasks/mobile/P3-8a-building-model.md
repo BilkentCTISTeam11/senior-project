@@ -1,6 +1,6 @@
 # P3-8a — Building model: buildings, building levels, homes as units (spec)
 
-Status: spec, rev 2, 2026-11-14. Part of [P3-8-00-buildings-plan.md](P3-8-00-buildings-plan.md). The owner took the
+Status: spec, rev 2.1, 2026-11-14. Part of [P3-8-00-buildings-plan.md](P3-8-00-buildings-plan.md). The owner took the
 recommendations of P3-8-00 §3 on 2026-11-14 (one owner, a building is one unit with at most 50 homes and none on the
 free plan, an optional north angle). Rev 1 was reviewed by a software architect ("rework": locks, mapping rule, delete,
 quota, footprint cost) and a building architect (unit identity, level kinds, mezzanines, unit schedule); rev 2 is the
@@ -79,7 +79,7 @@ model BuildingLevel {
   elevation  Float                             // finished floor, building frame, m, |e| <= 500
   building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
   unitLevels BuildingUnitLevel[]
-  @@unique([buildingId, sortOrder]) @@map("building_levels")
+  @@index([buildingId]) @@map("building_levels")
 }
 
 model BuildingUnit {
@@ -108,7 +108,7 @@ model BuildingUnitLevel {
   buildingLevelId String @map("building_level_id")
   unit          BuildingUnit  @relation(fields: [homeId], references: [homeId], onDelete: Cascade)
   homeLevel     HomeLevel     @relation(fields: [homeLevelId], references: [id], onDelete: Cascade)
-  buildingLevel BuildingLevel @relation(fields: [buildingLevelId], references: [id], onDelete: Restrict)
+  buildingLevel BuildingLevel @relation(fields: [buildingLevelId], references: [id], onDelete: NoAction)
   @@index([buildingLevelId]) @@map("building_unit_levels")
 }
 ```
@@ -132,6 +132,12 @@ model BuildingUnitLevel {
   "kaldırıldı". No hook in the three delete sites.
 - **Copies**: nothing copies building data (design copies, future home copies).
 - **Limits**: 50 units per building, 40 building levels, unit numbers unique per building.
+- **Integrity**: a `BuildingUnitLevel`'s `homeId` must equal its home level's `homeId` (checked in the service on every
+  write, and by a composite foreign key `(homeLevelId, homeId)` → `home_levels (id, home_id)` with a unique index on
+  that pair). `onDelete: NoAction` on the building level (checked at the end of the statement) lets a building's hard
+  delete cascade in any order; deleting a single level with mappings is refused by the service first.
+- **Level order**: `sortOrder` is not unique in the database (a reorder writes several rows); the service rewrites the
+  whole order of a building in one transaction and checks it is a permutation.
 
 ## 5. API (web first)
 
@@ -151,7 +157,9 @@ model BuildingUnitLevel {
 that building level, from a **floor-polygon-only** query (no openings, structures or objects). Separately scanned rooms
 leave 0.10–0.40 m gaps, so the outline is closed first: offset out by 0.25 m, union (`unionMulti`), offset back. Then
 simplified to 5 cm; when more than 64 vertices remain the tolerance doubles until it fits (the vertex cap wins). The
-server keeps an in-memory cache keyed by `(homeId, home.updatedAt, levelId)`; every room write bumps `home.updatedAt`
+server keeps a per-process in-memory cache (production runs one API container, `infra/docker-compose.prod.yml`; with
+more instances each keeps its own, which stays correct because the key carries the version) keyed by
+`(homeId, home.updatedAt, levelId)`; every room write bumps `home.updatedAt`
 through `lockRoomHome`, and the key is read **before** the geometry, so a stale entry is never served as fresh. The
 `ETag` is the hash of the keys of the units on that level.
 
@@ -222,7 +230,12 @@ net alan", not a deed area).
 3. Phone building view and layout mode: after the web version is in use.
 4. Joining another user's building (owner option B): its own phase.
 
-## 12. Review record (rev 1 → rev 2)
+## 12. Review record (rev 1 → rev 2.1)
+
+Rev 2.1 (orchestrator's check): `NoAction` instead of `Restrict` so a building delete cascades in any order; no unique
+`sortOrder` (whole-order rewrite); the home of a unit level must be the unit's home (composite key); the footprint cache
+is per process. A second software-architect pass on rev 2.1 is required before building P3-8a.
+
 
 Software architect, "rework": building columns on `Home`/`HomeLevel` → own tables, no home lock, `FOR NO KEY UPDATE`,
 one global lock order (§4, §5.2); the strict mapping rule broke on capture, split levels and duplexes → monotone
