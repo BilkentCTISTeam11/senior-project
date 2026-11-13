@@ -578,6 +578,7 @@
       "placement": "Anchor ve fixture",
       "proxyMeshes": "Proxy mesh",
       "systemSettings": "Sistem ayarları",
+      "profile": "Profil ayarları",
       "policies": "Politikalar",
       "queue": "Raporlar & itirazlar",
       "messageReports": "Mesaj raporları",
@@ -1849,6 +1850,21 @@
       },
       "costs": "Birim maliyetler",
       "costsHint": "Maliyet ekranı bu fiyatları gerçek kullanım sayılarıyla çarpar; 0 girilirse tahmin gösterilmez."
+    },
+    "profile": {
+      "title": "Profil ayarları",
+      "subtitle": "Kendi admin hesabınız: arayüz dili ve hesap güvenliği.",
+      "account": "Hesap",
+      "name": "Ad",
+      "email": "E-posta",
+      "role": "Rol",
+      "language": "Arayüz dili",
+      "languageHint": "Seçim tüm admin arayüzüne hemen uygulanır ve hesabınıza kaydedilir.",
+      "saved": "Dil tercihi kaydedildi.",
+      "saveFailed": "Dil bu tarayıcıda değişti ama hesabınıza kaydedilemedi.",
+      "embeddedHint": "Mobil uygulamada arayüz dili uygulamanın dil ayarını izler.",
+      "security": "Güvenlik",
+      "securityHint": "Şifrenizi değiştirdiğinizde diğer cihazlardaki oturumlar kapanır."
     },
     "access": {
       "readOnly": "Salt okunur erişim: bu ekranları görebilirsiniz, değişiklik yapamazsınız.",
