@@ -3245,7 +3245,10 @@ function withDefaultSpots(s: SceneDocument, items: PlacedItem[], room: RoomDocum
  * `applyAiProposal` needs it), `markSaved` (a save in flight keeps the editor version current), `addProducts` (the
  * review's product batch), `setHoveredItem` and `setName` (the name is not part of the scene a proposal was made for).
  */
-export const AI_LOCK_EXEMPT = new Set(['markSaved', 'addProducts', 'setHoveredItem', 'setName', 'commit', 'setPendingCameraPose']);
+export const AI_LOCK_EXEMPT = new Set(['markSaved', 'addProducts', 'setHoveredItem', 'setName', 'commit', 'setPendingCameraPose',
+  // INS-00: the rig's own bookkeeping of the view-only inspect mode; it must land during an AI phase too (like the pending pose).
+  'setInspectReturnPose', 'markInspectSwitched',
+]);
 
 function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {
   return (...args: never[]) => readOnly() ? fallback : action(...args);

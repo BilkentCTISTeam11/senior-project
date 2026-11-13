@@ -27,6 +27,11 @@ services:
     image: renoda/api:${IMAGE_TAG:-local}
     pull_policy: never
 
+  detector-register:
+    # M9-1a: the image deploy.sh built (never pulled); started only by infra/detector-register.sh.
+    image: renoda/api:${IMAGE_TAG:-local}
+    pull_policy: never
+
   api:
     image: renoda/api:${IMAGE_TAG:-local}
     pull_policy: build

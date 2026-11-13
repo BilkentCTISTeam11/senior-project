@@ -69,7 +69,7 @@ describe('admin users and reports', () => {
     const v = await registerVendor(t, `Users ${stamp} auth`);
     emails.push(v.email);
     const id = randomUUID();
-    const routes: [method: 'get' | 'post' | 'patch', path: string][] = [
+    const routes: [method: 'get' | 'post' | 'patch' | 'put', path: string][] = [
       ['get', '/api/v1/admin/me'],
       ['get', '/api/v1/admin/admins'],
       ['get', '/api/v1/admin/admins/export.csv'],
@@ -79,6 +79,7 @@ describe('admin users and reports', () => {
       ['get', '/api/v1/admin/users'],
       ['get', '/api/v1/admin/users/counts'],
       ['post', `/api/v1/admin/users/${id}/suspend`],
+      ['put', `/api/v1/admin/users/${id}/features`],
       ['get', '/api/v1/admin/message-reports'],
       ['post', `/api/v1/admin/message-reports/${id}/decide`],
       ['get', '/api/v1/admin/queue'],
@@ -254,6 +255,58 @@ describe('admin users and reports', () => {
       // Vendors and admins are not managed here.
       await t.http().post(`/api/v1/admin/users/${vendors[0]!.id}/warn`).set(bearer(admin)).send({ reasonCode: 'SPAM', note: 'yanlış hedef' }).expect(404);
       await t.http().post(`/api/v1/admin/users/${adminId}/suspend`).set(bearer(admin)).send({ reasonCode: 'SPAM', note: 'yanlış hedef' }).expect(404);
+    });
+  });
+
+  describe('feature flags (M9-1a)', () => {
+    const put = (id: string, token: string, body: unknown) => t.http().put(`/api/v1/admin/users/${id}/features`).set(bearer(token)).send(body as object);
+
+    it('a super admin sets the whole set (deduplicated) with an audit row; /me returns it', async () => {
+      const u = await customer();
+      expect((await t.http().get('/api/v1/users/me').set(bearer(u.token)).expect(200)).body.features).toEqual([]);
+
+      expect((await put(u.id, admin, { features: ['ROOM_DETECTOR', 'ROOM_DETECTOR'], note: '  Ekip test hesabı  ' }).expect(200)).body).toEqual({ id: u.id, features: ['ROOM_DETECTOR'] });
+      expect((await t.http().get('/api/v1/users/me').set(bearer(u.token)).expect(200)).body.features).toEqual(['ROOM_DETECTOR']);
+      const on = await t.prisma.adminAuditLog.findFirstOrThrow({ where: { action: 'user.features', targetId: u.id }, orderBy: { createdAt: 'desc' } });
+      expect(on).toMatchObject({ actorId: adminId, targetType: 'user', note: 'Ekip test hesabı', metadata: { from: [], to: ['ROOM_DETECTOR'] } });
+
+      // The same set again is a no-op: no write, no audit record.
+      const before = await t.prisma.user.findUniqueOrThrow({ where: { id: u.id }, select: { updatedAt: true } });
+      expect((await put(u.id, admin, { features: ['ROOM_DETECTOR'] }).expect(200)).body).toEqual({ id: u.id, features: ['ROOM_DETECTOR'] });
+      expect((await t.prisma.user.findUniqueOrThrow({ where: { id: u.id }, select: { updatedAt: true } })).updatedAt).toEqual(before.updatedAt);
+      expect(await t.prisma.adminAuditLog.count({ where: { action: 'user.features', targetId: u.id } })).toBe(1);
+
+      expect((await put(u.id, admin, { features: [] }).expect(200)).body.features).toEqual([]);
+      expect((await t.http().get('/api/v1/users/me').set(bearer(u.token)).expect(200)).body.features).toEqual([]);
+      expect(await t.prisma.adminAuditLog.count({ where: { action: 'user.features', targetId: u.id } })).toBe(2);
+      expect(await t.prisma.adminAuditLog.findFirstOrThrow({ where: { action: 'user.features', targetId: u.id }, orderBy: { createdAt: 'desc' } })).toMatchObject({ note: null, metadata: { from: ['ROOM_DETECTOR'], to: [] } });
+    });
+
+    it('every role but SUPER_ADMIN is refused, though moderators work in the users area', async () => {
+      const u = await customer();
+      const moderator = await staff('MODERATOR', 'flags-mod');
+      await t.http().get(`/api/v1/admin/users/${u.id}`).set(bearer(moderator.token)).expect(200);
+      const others = [moderator, await staff('ANALYST', 'flags-analyst'), await staff('VENDOR_OPS', 'flags-ops'), await staff('CONTENT_EDITOR', 'flags-editor')];
+      for (const member of others) {
+        expect((await put(u.id, member.token, { features: ['ROOM_DETECTOR'] }).expect(403)).body.code).toBe('ADMIN_AREA_FORBIDDEN');
+      }
+      const row = await t.prisma.user.findUniqueOrThrow({ where: { id: u.id }, select: { features: true } });
+      expect(row.features).toEqual([]);
+      expect(await t.prisma.adminAuditLog.count({ where: { action: 'user.features', targetId: u.id } })).toBe(0);
+    });
+
+    it('validates the body and targets customers only', async () => {
+      const u = await customer();
+      for (const body of [{}, { features: 'ROOM_DETECTOR' }, { features: ['NOPE'] }, { features: [null] }, { features: [], extra: true }, { features: Array(11).fill('ROOM_DETECTOR') }, { features: [], note: 'x'.repeat(501) }]) {
+        await put(u.id, admin, body).expect(400);
+      }
+      await put('bad', admin, { features: [] }).expect(400);
+      await put(randomUUID(), admin, { features: [] }).expect(404);
+      const v = await approvedVendor('flags');
+      const vendorUser = await t.prisma.user.findUniqueOrThrow({ where: { email: v.email } });
+      await put(vendorUser.id, admin, { features: ['ROOM_DETECTOR'] }).expect(404);
+      await put(adminId, admin, { features: ['ROOM_DETECTOR'] }).expect(404);
+      expect(await t.prisma.adminAuditLog.count({ where: { action: 'user.features', targetId: { in: [u.id, vendorUser.id, adminId] } } })).toBe(0);
     });
   });
 

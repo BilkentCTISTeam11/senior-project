@@ -9,7 +9,7 @@
  * validator.
  */
 import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { minCeilingOverFootprint } from './ceilingSurface';
+import { minCeilingOverFootprint, type CeilingMembersField } from './ceilingSurface';
 import { footprintCorners, placedItemRotationY } from './geometry';
 import { geometricSize, type ProductWithBounds } from './geometricSize';
 import { effectiveProduct } from './itemDims';
@@ -27,7 +27,8 @@ export const DROP_SNAP = 0.01;
 /** Metres: a drop that rounds (to `DROP_SNAP`) to this or less snaps flush to the ceiling. */
 export const FLUSH_SNAP = 0.03;
 
-type CeilingRoom = Pick<RoomDocument, 'ceilingHeight' | 'ceilingAreas' | 'floorPolygon' | 'ceilingFrame'>;
+type CeilingRoom = Pick<RoomDocument, 'ceilingHeight' | 'ceilingAreas' | 'floorPolygon' | 'ceilingFrame'> &
+  CeilingMembersField;
 type FitItem = Pick<PlacedItem, 'position' | 'rotationY' | 'anchor'> & Partial<Pick<PlacedItem, 'wallIndex'>>;
 type FitSize = { width: number; depth: number; height: number };
 /** What the fit helpers read about a product: its bounds and the two height-rule facts. */
@@ -90,8 +91,8 @@ export function isHangingItem(item: Pick<PlacedItem, 'anchor'>, product: Omit<He
 
 const sameRoomCeiling = (a: CeilingRoom, b: CeilingRoom) =>
   a === b ||
-  JSON.stringify([a.ceilingHeight, a.ceilingAreas ?? [], a.ceilingFrame ?? null, a.floorPolygon]) ===
-    JSON.stringify([b.ceilingHeight, b.ceilingAreas ?? [], b.ceilingFrame ?? null, b.floorPolygon]);
+  JSON.stringify([a.ceilingHeight, a.ceilingAreas ?? [], a.ceilingFrame ?? null, a.floorPolygon, a.ceilingMembers ?? []]) ===
+    JSON.stringify([b.ceilingHeight, b.ceilingAreas ?? [], b.ceilingFrame ?? null, b.floorPolygon, b.ceilingMembers ?? []]);
 
 /**
  * D1/D4 (rev 2, B2): re-places every hanging item after a room edit so it keeps its drop under the new

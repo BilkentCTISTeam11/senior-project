@@ -21,6 +21,11 @@ main() {
     echo "missing $env_file: copy infra/.env.production.example and fill it in" >&2
     exit 1
   fi
+  # M9-3b: the API refuses to start in production without this key; check before migrating and replacing the running API.
+  if ! grep -Eq '^CONSENT_EVIDENCE_HMAC_KEY=[^<[:space:]]{32,}$' "$env_file"; then
+    echo "$env_file: CONSENT_EVIDENCE_HMAC_KEY is missing or shorter than 32 characters (openssl rand -base64 48)" >&2
+    exit 1
+  fi
   if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
     echo "the checkout has local changes; commit or discard them before deploying" >&2
     exit 1

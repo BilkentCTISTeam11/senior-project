@@ -5,13 +5,17 @@ export class RetypeCapturedObjectError extends Error {
   constructor(readonly code: 'RETYPE_KEY_INVALID' | 'RETYPE_ANCHOR') {
     super(
       code === 'RETYPE_ANCHOR'
-        ? 'The manual object anchor is incompatible with this type.'
+        ? 'The placed object anchor is incompatible with this type.'
         : 'Choose a live canonical captured type.',
     );
   }
 }
 
-/** Preserve a compatible effective anchor; only scans may fall back to a new default. */
+/**
+ * Preserve a compatible effective anchor; only scans may fall back to a new default. MANUAL and DETECTOR objects were
+ * placed on a surface the user (or the on-device detector) hit, so their anchor is kept or the retype is refused.
+ * Objects without a `source` are legacy RoomPlan scans and keep the scan rule.
+ */
 export function retypeCapturedObject(object: CapturedObject, key: string): CapturedObject {
   const definition = getCaptureKeyDef(key);
   const sourceRole = getCaptureKeyDef(
@@ -29,11 +33,14 @@ export function retypeCapturedObject(object: CapturedObject, key: string): Captu
   }
   if (object.category === key) return object;
   const next = { ...object, category: key, userCorrected: true };
+  // M9-1c: a generated GLB of one kind is wrong for another.
+  delete next.generatedModel;
   const anchor = effectiveAnchor(object);
   if (definition.allowedAnchors.includes(anchor)) {
     next.anchor = anchor;
   } else {
-    if (object.source === 'MANUAL') throw new RetypeCapturedObjectError('RETYPE_ANCHOR');
+    if (object.source === 'MANUAL' || object.source === 'DETECTOR')
+      throw new RetypeCapturedObjectError('RETYPE_ANCHOR');
     delete next.anchor;
   }
   return next;

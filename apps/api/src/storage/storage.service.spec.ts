@@ -25,3 +25,26 @@ describe('AI-08 private preview signing', () => {
     expect(signed).not.toHaveBeenCalled();
   });
 });
+
+describe('M9-3W purge helpers', () => {
+  const make = (send: (cmd: { input: Record<string, unknown> }) => unknown) => {
+    const service = new StorageService(config);
+    vi.spyOn(service.client, 'send').mockImplementation((async (cmd: { input: Record<string, unknown> }) => send(cmd)) as never);
+    return service;
+  };
+  it('listKeys pages through every result and only accepts a prefix that ends in a slash', async () => {
+    const calls: unknown[] = [];
+    const service = make((cmd) => {
+      calls.push(cmd.input.ContinuationToken);
+      return cmd.input.ContinuationToken ? { Contents: [{ Key: 'gen/b/2.glb' }], IsTruncated: false } : { Contents: [{ Key: 'gen/b/1.glb' }], IsTruncated: true, NextContinuationToken: 't1' };
+    });
+    expect(await service.listKeys('gen/b/')).toEqual(['gen/b/1.glb', 'gen/b/2.glb']);
+    expect(calls).toEqual([undefined, 't1']);
+    for (const bad of ['gen/b', '/gen/b/', 'gen/../b/', '']) await expect(service.listKeys(bad)).rejects.toThrow('invalid prefix');
+  });
+  it('deleteStrict throws a storage failure (delete swallows it)', async () => {
+    const service = make(() => { throw new Error('down'); });
+    await expect(service.deleteStrict('gen/a/b.glb')).rejects.toThrow('down');
+    await expect(service.delete('gen/a/b.glb')).resolves.toBeUndefined();
+  });
+});

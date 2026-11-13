@@ -2823,10 +2823,26 @@
         "properties": {
           "CAPTURE": {
             "type": "integer"
+          },
+          "DETECTOR": {
+            "type": "integer"
+          },
+          "OBJECT_PHOTOS": {
+            "type": "integer"
+          },
+          "OBJECT_PHOTOS_GEN": {
+            "type": "integer"
+          },
+          "TRAINING": {
+            "type": "integer"
           }
         },
         "required": [
-          "CAPTURE"
+          "CAPTURE",
+          "DETECTOR",
+          "OBJECT_PHOTOS",
+          "OBJECT_PHOTOS_GEN",
+          "TRAINING"
         ],
         "type": "object"
       },
@@ -4527,6 +4543,48 @@
         },
         "type": "object"
       },
+      "DeleteAccountDto": {
+        "properties": {
+          "password": {
+            "description": "The current password (re-authentication).",
+            "maxLength": 128,
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
+      "DeleteAccountResponse": {
+        "properties": {
+          "hardDeleteAt": {
+            "description": "When the account and everything tied to it is erased for good.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "purge": {
+            "description": "`pending`: some crop or model is not deleted yet; a daily job retries.",
+            "enum": [
+              "done",
+              "pending"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "scheduled"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "hardDeleteAt",
+          "purge"
+        ],
+        "type": "object"
+      },
       "DesignCheckResponse": {
         "properties": {
           "cost": {
@@ -4842,6 +4900,56 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "DetectorModelResponse": {
+        "properties": {
+          "bytes": {
+            "description": "Exact archive size in bytes (at most 64 MB).",
+            "type": "integer"
+          },
+          "classOrderSha256": {
+            "description": "sha256 of the model's label order; the phone compares it with the model metadata.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "computeUnits": {
+            "description": "Core ML compute units this model must be loaded with (M9-1g). Absent: the phone default (`all`). A model that fails parity on the Neural Engine says `cpuAndGPU`.",
+            "enum": [
+              "all",
+              "cpuAndGPU",
+              "cpuOnly",
+              "cpuAndNeuralEngine"
+            ],
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "sha256 of the archive (lower-case hex); the phone verifies it before unpacking.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "url": {
+            "description": "Presigned GET of the Apple Archive (.aar), valid until expiresAt (at most 300 s).",
+            "type": "string"
+          },
+          "version": {
+            "example": "m42-2026-10-30",
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "sha256",
+          "bytes",
+          "classOrderSha256",
+          "url",
+          "expiresAt"
+        ],
         "type": "object"
       },
       "DisableDto": {
@@ -5163,6 +5271,27 @@
         ],
         "type": "object"
       },
+      "FeaturesDto": {
+        "properties": {
+          "features": {
+            "description": "The whole set; an empty list turns every feature off. Duplicates are ignored.",
+            "items": {
+              "$ref": "#/components/schemas/UserFeature"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "note": {
+            "description": "Why; kept on the audit record.",
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "required": [
+          "features"
+        ],
+        "type": "object"
+      },
       "FieldDto": {
         "properties": {
           "key": {
@@ -5238,6 +5367,74 @@
         ],
         "type": "object"
       },
+      "GrantConsentDto": {
+        "properties": {
+          "client": {
+            "description": "The client that sent the grant (evidence).",
+            "enum": [
+              "mobile",
+              "web"
+            ],
+            "type": "string"
+          },
+          "locale": {
+            "description": "Locale of the text shown.",
+            "enum": [
+              "tr",
+              "en"
+            ],
+            "type": "string"
+          },
+          "textSha256": {
+            "description": "Lower-case hex sha256 of the exact text shown (UTF-8).",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "textVersion": {
+            "description": "The text version the person saw.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "textVersion",
+          "textSha256",
+          "locale"
+        ],
+        "type": "object"
+      },
+      "GrantedConsentResponse": {
+        "properties": {
+          "created": {
+            "description": "False when an active grant of this version (or a newer one) already existed; nothing was written.",
+            "type": "boolean"
+          },
+          "grantedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "textVersion": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "DETECTOR",
+              "OBJECT_PHOTOS",
+              "OBJECT_PHOTOS_GEN",
+              "TRAINING"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "textVersion",
+          "grantedAt",
+          "created"
+        ],
+        "type": "object"
+      },
       "HealthResponse": {
         "properties": {
           "capabilities": {
@@ -5250,6 +5447,14 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "privateStorage": {
+            "description": "M9-1a: whether the private bucket is configured (S3_PRIVATE_BUCKET). Off: detector model downloads answer DETECTOR_NONE.",
+            "enum": [
+              "on",
+              "off"
+            ],
+            "type": "string"
           },
           "status": {
             "enum": [
@@ -5265,7 +5470,8 @@
         "required": [
           "status",
           "time",
-          "capabilities"
+          "capabilities",
+          "privateStorage"
         ],
         "type": "object"
       },
@@ -6618,6 +6824,12 @@
           "entitlements": {
             "$ref": "#/components/schemas/UserEntitlementsResponse"
           },
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/UserFeature"
+            },
+            "type": "array"
+          },
           "id": {
             "type": "string"
           },
@@ -6665,6 +6877,7 @@
           "onboardingSeenMobile",
           "locale",
           "createdAt",
+          "features",
           "vendor",
           "entitlements",
           "consents",
@@ -8202,6 +8415,204 @@
         "required": [
           "required",
           "latest"
+        ],
+        "type": "object"
+      },
+      "ObjectCropDeleteResponse": {
+        "properties": {
+          "deleted": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "type": "object"
+      },
+      "ObjectCropListResponse": {
+        "properties": {
+          "crops": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectCropResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "crops"
+        ],
+        "type": "object"
+      },
+      "ObjectCropManifestCropDto": {
+        "properties": {
+          "index": {
+            "maximum": 7,
+            "minimum": 0,
+            "type": "number"
+          },
+          "kind": {
+            "default": "MATCH",
+            "enum": [
+              "MATCH",
+              "GEN"
+            ],
+            "type": "string"
+          },
+          "meta": {
+            "additionalProperties": true,
+            "description": "Selection metadata from the phone manifest (at most 4 KB for MATCH, 8 KB for GEN).",
+            "type": "object"
+          }
+        },
+        "required": [
+          "index",
+          "meta"
+        ],
+        "type": "object"
+      },
+      "ObjectCropManifestDto": {
+        "properties": {
+          "objects": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectCropManifestObjectDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "objects"
+        ],
+        "type": "object"
+      },
+      "ObjectCropManifestObjectDto": {
+        "properties": {
+          "crops": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectCropManifestCropDto"
+            },
+            "type": "array"
+          },
+          "objectRef": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "objectRef",
+          "crops"
+        ],
+        "type": "object"
+      },
+      "ObjectCropManifestResponse": {
+        "properties": {
+          "updated": {
+            "description": "Rows whose metadata was set; entries without a stored crop are skipped.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "updated"
+        ],
+        "type": "object"
+      },
+      "ObjectCropResponse": {
+        "properties": {
+          "azimuthBin": {
+            "type": "number"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "height": {
+            "type": "number"
+          },
+          "index": {
+            "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "MATCH",
+              "GEN"
+            ],
+            "type": "string"
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "objectRef": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "objectRef",
+          "kind",
+          "index",
+          "sha256",
+          "bytes",
+          "width",
+          "height",
+          "azimuthBin",
+          "meta",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "ObjectCropStoredResponse": {
+        "properties": {
+          "bytes": {
+            "type": "number"
+          },
+          "index": {
+            "description": "MATCH 0-7, GEN 0-3.",
+            "maximum": 7,
+            "minimum": 0,
+            "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "MATCH",
+              "GEN"
+            ],
+            "type": "string"
+          },
+          "objectRef": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "status": {
+            "description": "unchanged: the same sha256 was already stored at this index (an idempotent retry).",
+            "enum": [
+              "stored",
+              "unchanged"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "objectRef",
+          "kind",
+          "index",
+          "sha256",
+          "bytes",
+          "status"
         ],
         "type": "object"
       },
@@ -11063,9 +11474,11 @@
       "ReplyDto": {
         "properties": {
           "body": {
-            "description": "The single public reply; goes live after admin moderation",
-            "maxLength": 500,
-            "minLength": 10,
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "designId": {
             "type": "string"
           }
         },
@@ -13739,6 +14152,12 @@
         ],
         "type": "object"
       },
+      "UserFeature": {
+        "enum": [
+          "ROOM_DETECTOR"
+        ],
+        "type": "string"
+      },
       "ValidateImportDto": {
         "properties": {
           "mapping": {
@@ -14175,6 +14594,22 @@
         "required": [
           "reasonCode",
           "note"
+        ],
+        "type": "object"
+      },
+      "WithdrawConsentResponse": {
+        "properties": {
+          "purge": {
+            "description": "`pending`: something could not be deleted yet; the retention sweep retries and a repeat of this call is safe.",
+            "enum": [
+              "done",
+              "pending"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "purge"
         ],
         "type": "object"
       }
@@ -18776,6 +19211,45 @@
         ]
       }
     },
+    "/api/v1/admin/users/{id}/features": {
+      "put": {
+        "operationId": "AdminUsersController_setFeatures_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeaturesDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replace the feature flags of a customer (SUPER_ADMIN); audited with the previous set",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/users/{id}/suspend": {
       "post": {
         "operationId": "AdminUsersController_suspend_v1",
@@ -20361,6 +20835,423 @@
         "summary": "Confirm the e-mail address from the link sent at registration",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/capture/detector-model": {
+      "get": {
+        "operationId": "DetectorModelController_detectorModel_v1",
+        "parameters": [
+          {
+            "description": "M9-1g capability marker: comma-separated tokens the client understands. `computeUnits` means it applies the model's computeUnits. A model whose row names computeUnits is answered DETECTOR_NONE to a client without this token (older builds would run it on the Neural Engine, where it fails parity).",
+            "in": "query",
+            "name": "caps",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectorModelResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "DETECTOR_DISABLED: no ROOM_DETECTOR flag or no capture in the plan. DETECTOR_NONE: no active model, the private store is off, or the active model needs a capability the client did not announce (`caps`)."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The active on-device detector model with a 300 s download link (M9-1a; accounts with ROOM_DETECTOR and capture only)",
+        "tags": [
+          "capture"
+        ]
+      }
+    },
+    "/api/v1/capture/rooms/{roomId}/object-crops": {
+      "delete": {
+        "operationId": "ObjectCropsController_deleteAll_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectCropDeleteResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete every crop of one room (objects and rows)",
+        "tags": [
+          "capture"
+        ]
+      },
+      "get": {
+        "operationId": "ObjectCropsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectCropListResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The stored crops of one room (owner only; metadata, never the images)",
+        "tags": [
+          "capture"
+        ]
+      }
+    },
+    "/api/v1/capture/rooms/{roomId}/object-crops/manifest": {
+      "put": {
+        "operationId": "ObjectCropsController_manifest_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObjectCropManifestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectCropManifestResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the selection metadata of already uploaded crops (M9-1b3)",
+        "tags": [
+          "capture"
+        ]
+      }
+    },
+    "/api/v1/capture/rooms/{roomId}/object-crops/{objectRef}/gen/{index}": {
+      "put": {
+        "operationId": "ObjectCropsController_putGen_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "objectRef",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "description": "Integer 0-3: the quadrant of the view.",
+            "in": "header",
+            "name": "X-Crop-Azimuth-Bin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectCropStoredResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload one generation photo as a raw JPEG (M9-1c2; at most 1 MB, index 0-3; same sha256 is a no-op)",
+        "tags": [
+          "capture"
+        ]
+      }
+    },
+    "/api/v1/capture/rooms/{roomId}/object-crops/{objectRef}/{index}": {
+      "put": {
+        "operationId": "ObjectCropsController_put_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "objectRef",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "description": "Integer 0-7: the azimuth bin of the view.",
+            "in": "header",
+            "name": "X-Crop-Azimuth-Bin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectCropStoredResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload one object crop as a raw JPEG (M9-1b3; at most 200 KB; the same sha256 on the same index is a no-op, another one overwrites)",
+        "tags": [
+          "capture"
         ]
       }
     },
@@ -24628,7 +25519,7 @@
     },
     "/api/v1/users/me/consents/capture/withdraw": {
       "post": {
-        "operationId": "UsersController_withdrawCapture_v1",
+        "operationId": "ConsentsController_withdrawCapture_v1",
         "parameters": [],
         "responses": {
           "204": {
@@ -24650,7 +25541,190 @@
             "bearer": []
           }
         ],
-        "summary": "Withdraw active room capture consent; existing rooms remain",
+        "summary": "Withdraw active room capture consent; existing rooms remain. The server removes crops and generated models (alias of the CAPTURE withdrawal)",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/consents/{type}": {
+      "post": {
+        "operationId": "ConsentsController_grant_v1",
+        "parameters": [
+          {
+            "description": "Case-insensitive.",
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "DETECTOR",
+                "OBJECT_PHOTOS",
+                "OBJECT_PHOTOS_GEN",
+                "TRAINING"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantConsentDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantedConsentResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "DETECTOR_DISABLED: no ROOM_DETECTOR flag."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CONSENT_PREREQUISITE: OBJECT_PHOTOS needs DETECTOR, OBJECT_PHOTOS_GEN needs OBJECT_PHOTOS."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Grant DETECTOR, OBJECT_PHOTOS, OBJECT_PHOTOS_GEN or TRAINING consent (M9-3b). Idempotent; test-only (ROOM_DETECTOR accounts)",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/consents/{type}/withdraw": {
+      "post": {
+        "operationId": "ConsentsController_withdraw_v1",
+        "parameters": [
+          {
+            "description": "Case-insensitive.",
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "DETECTOR",
+                "OBJECT_PHOTOS",
+                "OBJECT_PHOTOS_GEN",
+                "TRAINING"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawConsentResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Withdraw one consent and the ones that depend on it (DETECTOR -> OBJECT_PHOTOS -> OBJECT_PHOTOS_GEN). The server purges crops and generated models; TRAINING calls the training-set hook",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/delete": {
+      "post": {
+        "operationId": "UsersController_deleteMe_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteAccountResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete the current account (M9-3D): re-authenticates with the password, revokes sessions, purges crops and 3D models, anonymises the account; erased for good after 30 days",
         "tags": [
           "users"
         ]

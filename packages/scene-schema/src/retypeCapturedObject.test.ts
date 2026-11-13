@@ -26,7 +26,7 @@ it('clears only incompatible scanned anchors and rejects incompatible MANUAL anc
     userCorrected: true,
   });
   expect(() => retypeCapturedObject({ ...object, source: 'MANUAL' }, 'structure.bulkhead')).toThrow(
-    'manual object anchor',
+    'placed object anchor',
   );
   expect(object.anchor).toBe('FLOOR');
 });
@@ -65,5 +65,36 @@ it('keeps a compatible implicit effective anchor explicitly, otherwise uses the 
   ).toBe('FLOOR');
   expect(() =>
     retypeCapturedObject({ ...implicit, source: 'MANUAL' }, 'structure.bulkhead'),
-  ).toThrow('manual object anchor');
+  ).toThrow('placed object anchor');
+});
+
+it('treats DETECTOR like MANUAL: a compatible anchor is kept, an incompatible one is refused', () => {
+  const detected = { ...object, source: 'DETECTOR' as const, rawCategory: undefined, category: 'seating.armchair' };
+  expect(retypeCapturedObject(detected, 'seating.sofa')).toEqual({
+    ...detected,
+    category: 'seating.sofa',
+    userCorrected: true,
+  });
+  expect(() => retypeCapturedObject(detected, 'structure.bulkhead')).toThrow('placed object anchor');
+  expect(() =>
+    retypeCapturedObject({ ...detected, anchor: undefined }, 'structure.bulkhead'),
+  ).toThrow('placed object anchor');
+});
+it('keeps the scan rule for a legacy object without source: an incompatible anchor is cleared, not refused', () => {
+  const { source: _source, ...legacy } = object;
+  expect(retypeCapturedObject(legacy, 'structure.bulkhead')).toEqual({
+    ...legacy,
+    anchor: undefined,
+    category: 'structure.bulkhead',
+    userCorrected: true,
+  });
+});
+it('M9-1c: a category change drops generatedModel; the no-op keeps the object (and the field) as is', () => {
+  const generated = CapturedObjectSchema.parse({
+    ...object,
+    category: 'seating.sofa',
+    generatedModel: { key: 'gen/0a1b2c3d-0000-4000-8000-000000000001/0a1b2c3d-0000-4000-8000-000000000002.glb', source: 'SAM3D', fit: 'UNIFORM' },
+  });
+  expect(retypeCapturedObject(generated, 'seating.chair')).not.toHaveProperty('generatedModel');
+  expect(retypeCapturedObject(generated, 'seating.sofa')).toBe(generated);
 });

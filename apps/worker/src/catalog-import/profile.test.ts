@@ -3,6 +3,7 @@ import {
   assertRehearsalInvocation,
   isLiveClass,
   REHEARSAL_MODES,
+  resolveM9CatalogTarget,
   resolveProfile,
   type ImportProfile,
 } from './profile.js';
@@ -479,5 +480,76 @@ describe('isLiveClass and the live-rehearsal profile', () => {
       'anchor_not_admitted',
     ])
       expect(cliFailure(new Error(code)).code).toBe(code);
+  });
+});
+
+describe('M9-1b m9-catalog target', () => {
+  it('builds the URL itself, ignoring DATABASE_URL, for the allowlisted database', () => {
+    const t = resolveM9CatalogTarget({ DATABASE_URL: 'postgres://x@db.example.com/keyif' });
+    expect(t).toMatchObject({
+      profile: 'm9-catalog',
+      database: 'keyif_m9_catalog',
+      port: 5432,
+      databaseUrl: 'postgresql://keyif:keyif@localhost:5432/keyif_m9_catalog',
+      bucket: '',
+      publicUrl: '',
+    });
+  });
+  it('takes only credentials from M9_CATALOG_DATABASE_URL when it names the same database on loopback', () => {
+    const t = resolveM9CatalogTarget({
+      M9_CATALOG_DATABASE_URL: 'postgresql://dev:pw@127.0.0.1:5432/keyif_m9_catalog?schema=public',
+    });
+    expect(t.databaseUrl).toBe('postgresql://dev:pw@localhost:5432/keyif_m9_catalog');
+  });
+  it.each([
+    'keyif',
+    'keyif_catalog',
+    'keyif_catalog_e2e',
+    'keyif_mobile',
+    'keyif_editor',
+    'keyif_restore_rehearsal',
+    'keyif_m9_catalog2',
+    '',
+  ])('refuses database %j', (database) => {
+    expect(() => resolveM9CatalogTarget({}, { database })).toThrow('unexpected_target');
+  });
+  it('opens keyif_m9 only with the explicit second-step flag', () => {
+    expect(() => resolveM9CatalogTarget({}, { database: 'keyif_m9' })).toThrow('unexpected_target');
+    expect(() =>
+      resolveM9CatalogTarget({}, { database: 'keyif_m9', allowRoomDb: 'keyif' }),
+    ).toThrow('unexpected_target');
+    expect(() => resolveM9CatalogTarget({}, { allowRoomDb: 'keyif_m9' })).toThrow(
+      'unexpected_target',
+    );
+    expect(
+      resolveM9CatalogTarget({}, { database: 'keyif_m9', allowRoomDb: 'keyif_m9' }).database,
+    ).toBe('keyif_m9');
+  });
+  it.each([
+    'postgresql://keyif:keyif@db.example.com:5432/keyif_m9_catalog',
+    'postgresql://keyif:keyif@localhost:5433/keyif_m9_catalog',
+    'postgresql://keyif:keyif@localhost:5432/keyif',
+    'postgresql://keyif:keyif@localhost:5432/keyif_m9_catalog?options=-csearch_path%3Dx',
+    'postgresql://keyif:keyif@localhost:5432/keyif_m9_catalog#x',
+    'not a url',
+  ])('refuses the override %s', (url) => {
+    expect(() => resolveM9CatalogTarget({ M9_CATALOG_DATABASE_URL: url })).toThrow(
+      'unexpected_target',
+    );
+  });
+  it('refuses PGOPTIONS (session settings could be injected through it)', () => {
+    expect(() =>
+      resolveM9CatalogTarget({ PGOPTIONS: '-c default_transaction_read_only=off' }),
+    ).toThrow('unexpected_target');
+    expect(() => resolveM9CatalogTarget({ PGOPTIONS: '' })).toThrow('unexpected_target');
+  });
+  it('refuses production and is not reachable through resolveProfile', () => {
+    expect(() => resolveM9CatalogTarget({ NODE_ENV: 'production' })).toThrow('unexpected_target');
+    expect(() =>
+      resolveProfile(
+        { ...env, DATABASE_URL: 'postgres://k:k@localhost:5432/keyif_m9_catalog' },
+        'm9-catalog',
+      ),
+    ).toThrow('unexpected_target');
   });
 });
