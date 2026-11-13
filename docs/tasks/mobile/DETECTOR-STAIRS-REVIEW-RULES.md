@@ -1,0 +1,37 @@
+# Stairs group: review rules (draft, 2026-11-13)
+
+Applies to `stairs`, `balustrade`, `handrail`. Same method as era7: pre-labels from OWLv2/Grounding DINO, a human reviews EVERY frame and box,
+class-specific ignore regions for doubts, frames viewed only in the review tool. Plan: `DETECTOR-STAIRS-PLAN.md`.
+
+## stairs
+- One box around the whole visible stair assembly: treads, risers, stringers/sides, and any landing (sahanlik) attached to a visible flight.
+- A landing seen with no flight attached is floor: no box.
+- U, L, dog-leg, spiral, floating, open-riser, straight: all `stairs`. Subtype is not labelled here.
+- A frame that shows only the upper or lower part: box the visible part; cut by the frame edge is allowed (same as other classes).
+- Split only when two parts are visibly not joined in this frame (one box per visible part).
+- Ladders (fixed or loft) are NOT stairs; no box and no ignore region unless unsure (then an ignore region, not a guess).
+- Steps below about 0.6 m (a single raised floor step) are not stairs (matches `structure.step` in the app taxonomy); ignore region if borderline.
+- Outdoor, garden, entrance and monumental stairs: label if they look like stairs; the dataset mix is controlled by source selection, not by the label.
+- Picture, drawing or poster of stairs: no box.
+
+## balustrade
+- The guard along a stair side, landing, gallery or void: posts/balusters plus infill (bars, glass, wire, panel).
+- Box covers the visible run of the guard, including its posts, excluding the top rail only if the rail is clearly a separate rail (see handrail).
+- Glass panel with no visible rail is a balustrade. A solid half-wall (parapet) is NOT a balustrade; no box.
+- A balcony or terrace guard is a balustrade even away from stairs (the class is the guard, not the stair).
+- Rope or wire-only guard: balustrade if it forms a guard along an edge; unsure -> ignore region.
+
+## handrail
+- The continuous rail meant to be held: wall-mounted or on top of a balustrade, along stairs or a ramp. Thin: box the visible run tight.
+- A wall-mounted rail with no balustrade is a handrail. The top rail of a balustrade is a handrail when it is a distinct profile.
+- Bathroom grab bars and horizontal towel rails are NOT handrails (no such class; no box).
+- Heavily occluded or sub-pixel rails: ignore region over the run, not a guess.
+- Trial class: kept only if the pre-agreed bar is met (AP50 >= 0.20, recall >= 0.30 @0.30 on the frozen public holdout).
+
+## Overlap and priorities
+- `balustrade` and `handrail` boxes may overlap each other and `stairs` (a stair box contains its guard side); they are separate objects.
+- Doubts: class-specific ignore region (foreground wins at IoU >= 0.3, same as era7).
+- Exhaustive scope: a frame counts as exhaustive for the stairs group only after every band of the frame was viewed; E01 and E02 are never certified for these classes in the training pool (E02 test only).
+
+## Open edge cases to settle on the first 20 real frames
+- Stair void with only a guard and no visible stair; mezzanine guards; stair under balcony; stairs seen through glass; shop escalators (not stairs).
