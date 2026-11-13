@@ -6,8 +6,9 @@ import { join, resolve, sep } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { isSpikeModel, spikeCostMicroUsd, spikeWorstCaseMicroUsd, type SpikeModel } from './pricing';
 import { jsonOf } from '../../../src/ai/ai-plain-json';
-import { blueprintTask, REFEREE_V2_SCHEMA, REFEREE_V2_VIEWS, refereeTask, refereeV2Of, refereeV2Task, repairTask, reviewOf, reviewTask, SCORE_SCHEMA, SYSTEM, type ProductFacts, type RefereeV2, type RefereeV2Score, type Review } from './prompts';
-import { closeupsOfLooks, inputsHash, looksOf, refereeCalls, rescoreCellName, RUN_ID, sceneEngineStale, scoreSpreads, sourceCells, spreadCell, type SourceCell, type Spread } from './rescore';
+import { armDraftOf, armOutcome, builderCallOf, builderInputsHash, draftDiff, experimentArms, experimentCellName, layerCell, layerCounts, medianDeltas, runSettingsMismatch, textHash, type ArmOutcome, type BuilderArm, type BuilderCall, type DraftLayer, type ExperimentArm } from './experiment';
+import { blueprintTask, detailTask, LOOKS_EVIDENCE_NOTE, REFEREE_V2_SCHEMA, REFEREE_V2_VIEWS, refereeTask, refereeV2Of, refereeV2Task, repairTask, reviewOf, reviewTask, SCORE_SCHEMA, SYSTEM, type ProductFacts, type RefereeV2, type RefereeV2Score, type Review } from './prompts';
+import { closeupsOfLooks, inputsHash, looksOf, refereeCalls, rescoreCellName, RUN_ID, sceneEngineStale, scoreSpreads, sourceCells, spreadCell, type LookRef, type SourceCell, type Spread } from './rescore';
 import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './spend';
 
 /**
@@ -46,7 +47,23 @@ import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, led
  * Each answer is stored as `referee-v2-<n>.json` with a hash of what it was made from, and a cell with a
  * `rescore.json` is skipped: to ask again, delete that file and the answers that should be asked again.
  *
- * Before anything is paid for, in either mode: the scene engine's build must not be older than its blueprint
+ * Experiment mode (OC-01c step B): with CAPTURE_SPIKE_EXPERIMENT=<run,run,...> neither of the above runs. Every cell
+ * of those earlier runs that has a `done.json` (narrowed as in the rescore mode) starts from the draft of its ROUND 0
+ * and is taken through these arms, each in `<run>/<product>/experiment/<sourceRun>/<model>/<arm>/`:
+ *   stored  the draft as it is, built with today's builder and one close-up per look (no builder call);
+ *   review  one call of the cell's model: today's review with a revision, shown the composed looks and the sheet of
+ *           renders of the stored build instead of six separate renders;
+ *   detail  one call of the cell's model with the same evidence and the detail-only task;
+ *   cheap   only with CAPTURE_SPIKE_EXPERIMENT_CHEAP_MODEL=<model>: that model's own first blueprint from the photos.
+ * An arm's answer is taken whole and built. When a review or a detail step gives no draft, one that does not build,
+ * or one that differs in nothing, the arm is `changed: false` and its scores are those of the stored build. The second
+ * referee scores every build as in the rescore mode, and `diff.json` lists every field in which an arm's draft differs
+ * from the stored one, by layer. `experiment.json` (per cell) and `experiment-summary.json` hold the result. Builder
+ * answers are stored as `answer.json` with a hash of what they were made from; a cell with an `experiment.json` is
+ * skipped. An experiment run needs a CAPTURE_SPIKE_RUN of its own, and it is continued only with the settings in its
+ * `run.json` (sources, cheap model, effort, referee, referee calls, the system prompt).
+ *
+ * Before anything is paid for, in every mode: the scene engine's build must not be older than its blueprint
  * sources (`pnpm --filter @keyif/scene-engine build`), because the worker and the prompt read the built code.
  */
 const env = process.env;
@@ -74,13 +91,20 @@ const SURFACE_SETTING = env.CAPTURE_SPIKE_SURFACE === 'off' ? 'off' : 'on';
 const SURFACE = ['--swatch', SURFACE_SETTING, '--front-photo', SURFACE_SETTING];
 /** The earlier runs whose stored drafts are scored again; empty in the ordinary mode. */
 const RESCORE = list(env.CAPTURE_SPIKE_RESCORE);
-const MODE = RESCORE.length > 0 ? 'rescore' : 'build';
+/** The earlier runs whose first answers the experiment starts from; empty in the other modes. */
+const EXPERIMENT = list(env.CAPTURE_SPIKE_EXPERIMENT);
+/** A run has one mode. Asking for two is refused before anything else runs. */
+const MODE = RESCORE.length > 0 && EXPERIMENT.length > 0 ? 'conflict' : EXPERIMENT.length > 0 ? 'experiment' : RESCORE.length > 0 ? 'rescore' : 'build';
+/** The experiment's fourth arm: a cheaper model's own first blueprint. Null: the arm is left out. */
+const CHEAP_MODEL = env.CAPTURE_SPIKE_EXPERIMENT_CHEAP_MODEL?.trim() || null;
 const REFEREE_CALLS = refereeCalls(env.CAPTURE_SPIKE_REFEREE_CALLS);
 /** Why nothing may run (the scene engine's build is older than its sources), or null. */
 const STALE = ENABLED ? sceneEngineStale(REPO) : null;
 /** One product × model: a blueprint call, up to four reviews, two referee calls and the builds between them. */
 const CELL_MS = 40 * 60_000;
 const BUILD_TOKENS = 24_000;
+/** A step after the first answer: a review or a detail step of the experiment (OC-01c, "Cost and time"). */
+const STEP_TOKENS = 12_000;
 const SCORE_TOKENS = 6_000;
 /** A review at or above this needs no further round. */
 const GOOD_ENOUGH = 90;
@@ -306,6 +330,8 @@ function loadProduct(product: string): { dir: string; facts: ProductFacts; photo
 }
 
 const sizeArgs = (facts: ProductFacts) => [String(facts.width), String(facts.depth), String(facts.height)];
+/** What a reviewer is told of a build: what the program adjusted, dropped or doubted, and how much of the box is filled. */
+const reportOf = (build: Record<string, unknown>) => ({ notes: build.notes, issues: build.issues, validation: build.validation, bounds: build.bounds, swatches: build.swatches, frontPhoto: build.frontPhoto });
 
 /** A stored answer of an earlier run, or a new one that is stored before it is used. */
 async function remembered<T>(path: string, make: () => Promise<T>): Promise<T> {
@@ -315,27 +341,38 @@ async function remembered<T>(path: string, make: () => Promise<T>): Promise<T> {
   return value;
 }
 
+/** What `run.json` holds beside the surface and the mode: the settings that decide what the run's stored answers mean. */
+const runSettings = (): Record<string, unknown> =>
+  MODE === 'experiment'
+    ? { sources: EXPERIMENT, cheapModel: CHEAP_MODEL, effort: EFFORT, referee: REFEREE, refereeEffort: REFEREE_EFFORT, refereeCalls: REFEREE_CALLS, prompts: textHash(SYSTEM) }
+    : MODE === 'rescore'
+      ? { sources: RESCORE, referee: REFEREE, refereeEffort: REFEREE_EFFORT }
+      : {};
+
 /**
  * A run has one mode and one surface setting. A resumed cell is built again but keeps its stored reviews and scores,
- * and those describe the builds of the setting they were made with. A rescore run and a build run lay their results
- * out differently and are summed up differently, so they never share a run id. Runs made before the rescore mode
- * existed have no mode in their `run.json`: they are build runs.
+ * and those describe the builds of the setting they were made with. A build run, a rescore run and an experiment run
+ * lay their results out differently and are summed up differently, so they never share a run id. Runs made before the
+ * rescore mode existed have no mode in their `run.json`: they are build runs. An experiment run is also continued only
+ * with the settings it was started with: its cells are compared with each other, and a finished cell is not asked again.
  */
 function claimRun(): void {
   const path = join(RUN_DIR, 'run.json');
   if (existsSync(path)) {
-    const stored = readJson(path) as { surface?: unknown; mode?: unknown };
+    const stored = readJson(path) as Record<string, unknown>;
     const mode = stored.mode ?? 'build';
     if (mode !== MODE)
       throw new Error(`run ${RUN} is a ${String(mode)} run and this is a ${MODE} run: give a new CAPTURE_SPIKE_RUN`);
     if (stored.surface !== SURFACE_SETTING)
       throw new Error(`run ${RUN} was made with CAPTURE_SPIKE_SURFACE=${String(stored.surface)}: continue it with that setting, or give a new CAPTURE_SPIKE_RUN`);
+    const mismatch = MODE === 'experiment' ? runSettingsMismatch(stored, runSettings()) : null;
+    if (mismatch) throw new Error(`run ${RUN} ${mismatch}: continue it with its own settings, or give a new CAPTURE_SPIKE_RUN`);
     return;
   }
   if (existsSync(RUN_DIR) && readdirSync(RUN_DIR).length > 0)
     throw new Error(`run ${RUN} has results but no run.json (its surface setting is unknown): give a new CAPTURE_SPIKE_RUN`);
   mkdirSync(RUN_DIR, { recursive: true });
-  writeJson(path, { surface: SURFACE_SETTING, mode: MODE, ...(MODE === 'rescore' ? { sources: RESCORE, referee: REFEREE, refereeEffort: REFEREE_EFFORT } : {}) });
+  writeJson(path, { surface: SURFACE_SETTING, mode: MODE, ...runSettings() });
 }
 
 async function runCell(session: Session, model: SpikeModel): Promise<CellResult> {
@@ -393,7 +430,7 @@ async function runCell(session: Session, model: SpikeModel): Promise<CellResult>
       row.boxFrontDepthCm = number(box.frontDepthCm);
     }
     const last = round === ROUNDS - 1;
-    const report = { notes: build.notes, issues: build.issues, validation: build.validation, bounds: build.bounds, swatches: build.swatches, frontPhoto: build.frontPhoto };
+    const report = reportOf(build);
     // Every review is asked the same way, so the rounds share a cache; the last round is told there is nothing to revise.
     const review = built || !last
       ? await remembered<Review | null>(join(roundDir, 'review.json'), async () => {
@@ -488,33 +525,31 @@ interface RescoreResult {
 interface StoredRefereeV2 { inputs: string; answer: RefereeV2 | null; stop: string | null; refusal: string | null }
 interface LooksOutput { looks?: { id?: unknown; file?: unknown; width?: unknown; height?: unknown }[]; sheet?: { file?: unknown; width?: unknown; height?: unknown } }
 
-/**
- * One stored draft, built again and scored by the referee with sub-scores. No builder call: the only paid calls are
- * the referee's, each stored as it arrives.
- */
-async function runRescore(session: Session, cell: SourceCell, referee: SpikeModel): Promise<RescoreResult> {
-  const { dir, facts, photos } = loadProduct(cell.product);
+/** The fixed looks of a product: the text of its `looks.json`, which goes into every hash, and what it says. */
+function productLooks(dir: string, product: string): { looksText: string; looks: LookRef[] } {
   const looksPath = join(dir, 'looks.json');
-  if (!existsSync(looksPath)) throw new Error(`${cell.product} has no looks.json: write the product's looks before it can be rescored (see photo-model/looks.ts)`);
+  if (!existsSync(looksPath)) throw new Error(`${product} has no looks.json: write the product's looks before it can be rescored (see photo-model/looks.ts)`);
   const looksText = readFileSync(looksPath, 'utf8');
-  const looks = looksOf(JSON.parse(looksText));
-  const source = join(SPIKE, cell.sourceRun, cell.product, cell.model);
-  const sourceDone = readJson(join(source, 'done.json')) as { best?: unknown; referee?: { best?: unknown } | null };
-  const sourceRound = number(sourceDone.best);
-  const draftPath = sourceRound === null ? null : join(source, `round-${sourceRound}`, 'draft.json');
-  if (sourceRound === null || !draftPath || !existsSync(draftPath)) throw new Error(`${cell.sourceRun}/${cell.product}/${cell.model} has no draft of a best round to build again`);
-  const draftText = readFileSync(draftPath, 'utf8');
+  return { looksText, looks: looksOf(JSON.parse(looksText)) };
+}
 
-  // a. Today's builder on the stored draft, with one close-up per look.
-  const out = join(RUN_DIR, cell.product, 'rescore', cell.sourceRun, cell.model);
+/**
+ * Today's builder on a draft, with one close-up render per look, into `out`. The worker's report is returned as it
+ * is: `ok` says whether there is a model.
+ */
+async function buildWithCloseups(signal: AbortSignal, productDir: string, draftText: string, out: string, looks: readonly LookRef[]): Promise<Record<string, unknown>> {
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'draft.json'), draftText);
   writeJson(join(out, 'closeups.json'), closeupsOfLooks(looks));
-  const build = await worker(['build', dir, join(out, 'draft.json'), out, ...SURFACE, '--closeups', join(out, 'closeups.json')], session.signal);
-  if (build.ok !== true) throw new Error(`the stored draft does not build today: ${JSON.stringify(build.notes ?? build.issues ?? null).slice(0, 300)}`);
+  return worker(['build', productDir, join(out, 'draft.json'), out, ...SURFACE, '--closeups', join(out, 'closeups.json')], signal);
+}
 
-  // b. Photo crop beside render close-up per look, and the six overall renders as one sheet.
-  const composed = (await worker(['looks', dir, out, out], session.signal)) as LooksOutput;
+/**
+ * The images that follow the photos when a build is looked at closely: per look the photo crop beside the render
+ * close-up of the build in `out`, and the six overall renders as one sheet. Each image is counted by its pixels.
+ */
+async function lookEvidence(signal: AbortSignal, productDir: string, out: string, looks: readonly LookRef[]): Promise<Content> {
+  const composed = (await worker(['looks', productDir, out, out], signal)) as LooksOutput;
   const size = (item: { width?: unknown; height?: unknown } | undefined) => ({ width: number(item?.width) ?? Number.NaN, height: number(item?.height) ?? Number.NaN });
   const lookBlocks = looks.flatMap((look) => {
     const made = composed.looks?.find((item) => item.id === look.id);
@@ -523,18 +558,25 @@ async function runRescore(session: Session, cell: SourceCell, referee: SpikeMode
   });
   if (composed.sheet?.file !== 'sheet-renders.jpg') throw new Error('photo-model looks did not make the sheet of renders');
   const half = REFEREE_V2_VIEWS.length / 2;
-  const content: Content = [
-    ...photoBlocks(photos),
+  return [
     ...lookBlocks,
     text(`Overall renders of the model on one sheet, three by two. Top row, left to right: ${REFEREE_V2_VIEWS.slice(0, half).join(', ')}. Bottom row, left to right: ${REFEREE_V2_VIEWS.slice(half).join(', ')}.`),
-    // The second breakpoint: the calls of one model follow each other at once and differ in nothing, so the later
-    // ones read the looks and the sheet from the cache as well as the photos.
+    // The second breakpoint: the calls of one model follow each other at once and differ in nothing before it, so
+    // the later ones read the looks and the sheet from the cache as well as the photos.
     sizedImage(readFileSync(join(out, 'sheet-renders.jpg')), size(composed.sheet), true),
-    text(refereeV2Task(facts)),
   ];
+}
 
-  // c. The referee, several times back to back. An answer made from other inputs is never taken for this cell's.
-  const inputs = inputsHash({ referee, effort: REFEREE_EFFORT, task: refereeV2Task(facts), schema: REFEREE_V2_SCHEMA, looks: looksText, draft: draftText, surface: SURFACE_SETTING, photos });
+interface Scored { inputs: string; answers: (RefereeV2 | null)[] }
+
+/**
+ * The second referee on one build, several times back to back; each answer is stored in `out` as it arrives, with a
+ * hash of what it was made from. An answer made from other inputs is never taken for this build's.
+ */
+async function refereeV2Calls(session: Session, referee: SpikeModel, product: { facts: ProductFacts; photos: Buffer[] }, evidence: Content, out: string, made: { looksText: string; draftText: string }): Promise<Scored> {
+  const task = refereeV2Task(product.facts);
+  const content: Content = [...photoBlocks(product.photos), ...evidence, text(task)];
+  const inputs = inputsHash({ referee, effort: REFEREE_EFFORT, task, schema: REFEREE_V2_SCHEMA, looks: made.looksText, draft: made.draftText, surface: SURFACE_SETTING, photos: product.photos });
   const answers: (RefereeV2 | null)[] = [];
   for (let n = 1; n <= REFEREE_CALLS; n++) {
     const path = join(out, `referee-v2-${n}.json`);
@@ -546,6 +588,33 @@ async function runRescore(session: Session, cell: SourceCell, referee: SpikeMode
       throw new Error(`${path} was made from other inputs (the looks, the draft, the photos, the task or the referee changed since): give a new CAPTURE_SPIKE_RUN`);
     answers.push(stored.answer);
   }
+  return { inputs, answers };
+}
+
+/**
+ * One stored draft, built again and scored by the referee with sub-scores. No builder call: the only paid calls are
+ * the referee's, each stored as it arrives.
+ */
+async function runRescore(session: Session, cell: SourceCell, referee: SpikeModel): Promise<RescoreResult> {
+  const { dir, facts, photos } = loadProduct(cell.product);
+  const { looksText, looks } = productLooks(dir, cell.product);
+  const source = join(SPIKE, cell.sourceRun, cell.product, cell.model);
+  const sourceDone = readJson(join(source, 'done.json')) as { best?: unknown; referee?: { best?: unknown } | null };
+  const sourceRound = number(sourceDone.best);
+  const draftPath = sourceRound === null ? null : join(source, `round-${sourceRound}`, 'draft.json');
+  if (sourceRound === null || !draftPath || !existsSync(draftPath)) throw new Error(`${cell.sourceRun}/${cell.product}/${cell.model} has no draft of a best round to build again`);
+  const draftText = readFileSync(draftPath, 'utf8');
+
+  // a. Today's builder on the stored draft, with one close-up per look.
+  const out = join(RUN_DIR, cell.product, 'rescore', cell.sourceRun, cell.model);
+  const build = await buildWithCloseups(session.signal, dir, draftText, out, looks);
+  if (build.ok !== true) throw new Error(`the stored draft does not build today: ${JSON.stringify(build.notes ?? build.issues ?? null).slice(0, 300)}`);
+
+  // b. Photo crop beside render close-up per look, and the six overall renders as one sheet.
+  const evidence = await lookEvidence(session.signal, dir, out, looks);
+
+  // c. The referee, several times back to back.
+  const { inputs, answers } = await refereeV2Calls(session, referee, { facts, photos }, evidence, out, { looksText, draftText });
 
   // d. The values, their median and their range.
   const result: RescoreResult = {
@@ -557,6 +626,156 @@ async function runRescore(session: Session, cell: SourceCell, referee: SpikeMode
     ...(({ calls, cacheReadTokens, costUsd, seconds }) => ({ calls, cacheReadTokens, costUsd, seconds }))(cellTotals(readLedger(LEDGER), RUN, cell.product, rescoreCellName(cell))),
   };
   writeJson(join(out, 'rescore.json'), result);
+  return result;
+}
+
+interface StoredBuilderAnswer { inputs: string; json: unknown; call: BuilderCall }
+
+interface ArmResult extends ArmOutcome {
+  arm: ExperimentArm;
+  /** The model that wrote this arm's draft. */
+  model: string;
+  /** The second referee's scores of `scoredBuild`; null when there is no build to score. */
+  scores: Record<RefereeV2Score, Spread> | null;
+  /** Each median minus the stored arm's: the paired difference inside this cell. */
+  vsStored: Record<RefereeV2Score, number | null>;
+  answers: (RefereeV2 | null)[];
+  /** The hash the referee's stored answers carry; null when the arm has none of its own. */
+  inputs: string | null;
+  /** How many fields differ from the stored draft, by layer (the list is in the arm's `diff.json`); null without a draft. */
+  diff: Record<DraftLayer, number> | null;
+  /** The arm's one builder call; null for the stored arm. */
+  call: BuilderCall | null;
+  /** What the review arm's answer said of the stored build. */
+  review: { score: number; verdict: string; issues: number } | null;
+  /** What today's builder said of this arm's own draft; null when no draft was built. */
+  build: { ok: boolean; issues: string[]; validation: string[]; triangles: number } | null;
+}
+
+interface ExperimentResult {
+  run: string;
+  sourceRun: string;
+  product: string;
+  model: string;
+  cheapModel: string | null;
+  effort: string;
+  referee: string;
+  refereeEffort: string;
+  refereeCalls: number;
+  looks: string[];
+  arms: ArmResult[];
+  calls: number;
+  costUsd: number;
+  seconds: number;
+}
+
+const experimentRoot = (cell: SourceCell) => join(RUN_DIR, cell.product, 'experiment', cell.sourceRun, cell.model);
+
+/**
+ * OC-01c step B. One stored cell's first answer through the arms: as stored, an unrestricted review with close looks,
+ * a detail-only step, and (when asked for) a cheaper model's own first answer. Each arm costs at most one builder
+ * call; every build is then scored by the second referee. Every paid answer is stored as it arrives.
+ */
+async function runExperiment(session: Session, cell: SourceCell, model: SpikeModel, referee: SpikeModel, cheap: SpikeModel | null): Promise<ExperimentResult> {
+  const { dir, facts, photos } = loadProduct(cell.product);
+  const { looksText, looks } = productLooks(dir, cell.product);
+  // The experiment starts from the first answer, not from the best round: the arms are what could have come next.
+  const draftPath = join(SPIKE, cell.sourceRun, cell.product, cell.model, 'round-0', 'draft.json');
+  if (!existsSync(draftPath)) throw new Error(`${cell.sourceRun}/${cell.product}/${cell.model} has no round-0 draft to start from`);
+  const storedText = readFileSync(draftPath, 'utf8');
+  const storedDraft: unknown = JSON.parse(storedText);
+  const arms = experimentArms(cheap !== null);
+  const builderArms = arms.filter((arm): arm is BuilderArm => arm !== 'stored');
+  const dirOf = (arm: ExperimentArm) => join(experimentRoot(cell), arm);
+  const sessionOf = (arm: ExperimentArm): Session => ({ ...session, cell: experimentCellName(cell, arm) });
+  const by = (arm: ExperimentArm): SpikeModel => (arm === 'cheap' && cheap ? cheap : model);
+
+  // 1. The stored draft with today's builder, and its looks. Without this build there is nothing to compare with.
+  const storedBuild = await buildWithCloseups(session.signal, dir, storedText, dirOf('stored'), looks);
+  if (storedBuild.ok !== true) throw new Error(`the stored draft does not build today: ${JSON.stringify(storedBuild.notes ?? storedBuild.issues ?? null).slice(0, 300)}`);
+  const builds: Partial<Record<ExperimentArm, Record<string, unknown>>> = { stored: storedBuild };
+  const evidence: Partial<Record<ExperimentArm, Content>> = { stored: await lookEvidence(session.signal, dir, dirOf('stored'), looks) };
+  const draftTexts: Partial<Record<ExperimentArm, string>> = { stored: storedText };
+  const report = reportOf(storedBuild);
+
+  // 2. The builder calls, back to back: the review and the detail step differ only in the task, so the second reads
+  // the photos, the looks and the sheet from the cache the first one wrote.
+  const prefix = photoBlocks(photos);
+  const closeLook: Content = [...prefix, ...evidence.stored!];
+  const requests: Record<BuilderArm, { content: Content; task: string; maxTokens: number; looks: string | null; draft: string | null }> = {
+    review: { content: closeLook, task: `${LOOKS_EVIDENCE_NOTE}\n\n${reviewTask(facts, storedDraft, report, true)}`, maxTokens: STEP_TOKENS, looks: looksText, draft: storedText },
+    detail: { content: closeLook, task: `${LOOKS_EVIDENCE_NOTE}\n\n${detailTask(facts, storedDraft, report)}`, maxTokens: STEP_TOKENS, looks: looksText, draft: storedText },
+    // Exactly the first call of the ordinary flow, by another model.
+    cheap: { content: prefix, task: blueprintTask(facts), maxTokens: BUILD_TOKENS, looks: null, draft: null },
+  };
+  const answered: Partial<Record<BuilderArm, StoredBuilderAnswer>> = {};
+  for (const arm of builderArms) {
+    const { content, task, maxTokens, looks: seenLooks, draft: seenDraft } = requests[arm];
+    const inputs = builderInputsHash({ arm, model: by(arm), effort: EFFORT, maxTokens, task, looks: seenLooks, draft: seenDraft, surface: SURFACE_SETTING, photos });
+    mkdirSync(dirOf(arm), { recursive: true });
+    const path = join(dirOf(arm), 'answer.json');
+    const stored = await remembered<StoredBuilderAnswer>(path, async () => {
+      const answer = await ask(sessionOf(arm), `experiment-${arm}`, 0, by(arm), [...content, text(task)], null, maxTokens, EFFORT);
+      return { inputs, json: answer.json, call: builderCallOf(answer.entry) };
+    });
+    if (stored.inputs !== inputs)
+      throw new Error(`${path} was made from other inputs (the looks, the stored draft, its build report, the photos, the task, the model or the effort changed since): give a new CAPTURE_SPIKE_RUN`);
+    answered[arm] = stored;
+  }
+
+  // 3. Each answer's draft, taken whole: what differs from the stored draft, and its own build and looks. No tokens.
+  const outcomes: Partial<Record<ExperimentArm, ArmOutcome>> = { stored: armOutcome('stored', { hasDraft: true, built: true, differences: 0 }) };
+  const diffs: Partial<Record<ExperimentArm, Record<DraftLayer, number>>> = {};
+  for (const arm of builderArms) {
+    const draft = armDraftOf(arm, answered[arm]!.json);
+    const differences = draft ? draftDiff(storedDraft, draft) : [];
+    if (draft) {
+      diffs[arm] = layerCounts(differences);
+      writeJson(join(dirOf(arm), 'diff.json'), { against: 'stored', counts: diffs[arm], differences });
+    }
+    // A draft that differs in nothing is the stored model: it is not built a second time.
+    if (draft && (arm === 'cheap' || differences.length > 0)) {
+      draftTexts[arm] = `${JSON.stringify(draft, null, 2)}\n`;
+      builds[arm] = await buildWithCloseups(session.signal, dir, draftTexts[arm], dirOf(arm), looks);
+      if (builds[arm].ok === true) evidence[arm] = await lookEvidence(session.signal, dir, dirOf(arm), looks);
+    }
+    outcomes[arm] = armOutcome(arm, { hasDraft: draft !== null, built: builds[arm]?.ok === true, differences: differences.length });
+  }
+
+  // 4. The referee on every build there is, the stored one first, all back to back: its calls share the photos' cache.
+  const scored: Partial<Record<ExperimentArm, Scored>> = {};
+  for (const arm of arms) {
+    if (outcomes[arm]!.scoredBuild !== arm) continue;
+    scored[arm] = await refereeV2Calls(sessionOf(arm), referee, { facts, photos }, evidence[arm]!, dirOf(arm), { looksText, draftText: draftTexts[arm]! });
+  }
+
+  // 5. Per arm: the spreads, what changed, what the call cost and what the builder said of the draft.
+  const spreads = (arm: ExperimentArm | null) => (arm && scored[arm] ? scoreSpreads(scored[arm].answers) : null);
+  const ledger = readLedger(LEDGER);
+  const totals = arms.map((arm) => cellTotals(ledger, RUN, cell.product, experimentCellName(cell, arm)));
+  const result: ExperimentResult = {
+    run: RUN, sourceRun: cell.sourceRun, product: cell.product, model: cell.model, cheapModel: cheap, effort: EFFORT, referee, refereeEffort: REFEREE_EFFORT, refereeCalls: REFEREE_CALLS,
+    looks: looks.map((look) => look.id),
+    arms: arms.map((arm): ArmResult => {
+      const outcome = outcomes[arm]!;
+      const scores = spreads(outcome.scoredBuild);
+      const answer = arm === 'stored' ? null : answered[arm]!;
+      const review = arm === 'review' ? reviewOf(answer?.json) : null;
+      const build = arm === 'stored' ? storedBuild : builds[arm];
+      return {
+        arm, model: by(arm), ...outcome, scores, vsStored: medianDeltas(scores, spreads('stored')),
+        answers: scored[arm]?.answers ?? [], inputs: scored[arm]?.inputs ?? null,
+        diff: diffs[arm] ?? null,
+        call: answer?.call ?? null,
+        review: review ? { score: review.score, verdict: review.verdict, issues: review.issues.length } : null,
+        build: build ? { ok: build.ok === true, issues: codes(build.issues), validation: codes(build.validation), triangles: number(build.triangles) ?? 0 } : null,
+      };
+    }),
+    calls: totals.reduce((sum, total) => sum + total.calls, 0),
+    costUsd: totals.reduce((sum, total) => sum + total.costUsd, 0),
+    seconds: totals.reduce((sum, total) => sum + total.seconds, 0),
+  };
+  writeJson(join(experimentRoot(cell), 'experiment.json'), result);
   return result;
 }
 
@@ -727,6 +946,88 @@ describe.skipIf(!ENABLED || STALE !== null || MODE !== 'rescore')('OC-01c rescor
         usd: result.costUsd.toFixed(3),
         sec: result.seconds,
       })),
+    );
+    printTable('OC-01 spend', [{ ledgerUsd: spentUsd.toFixed(3), capUsd: (CAP_MICRO_USD / 1e6).toFixed(2), thisRunLimitUsd: liveMaxUsd().toFixed(2) }]);
+  });
+});
+
+describe.skipIf(!ENABLED || MODE !== 'conflict')('OC-01 spike mode', () => {
+  it('is given one mode', () => {
+    throw new Error('CAPTURE_SPIKE_RESCORE and CAPTURE_SPIKE_EXPERIMENT are both set: a run has one mode');
+  });
+});
+
+const experimentCells = ENABLED && MODE === 'experiment' && existsSync(SPIKE) ? sourceCells(SPIKE, EXPERIMENT, products, env.CAPTURE_SPIKE_MODELS ? MODELS : null) : [];
+
+describe.skipIf(!ENABLED || STALE !== null || MODE !== 'experiment')('OC-01c experiment on stored first answers', () => {
+  it('keeps its data outside the repository, names runs that exist, finds cells and has a price for every model it calls', () => {
+    expect(ROOT === REPO || ROOT.startsWith(REPO + sep), `CAPTURE_SPIKE_DIR must not be inside the repository (${REPO})`).toBe(false);
+    for (const source of EXPERIMENT) {
+      expect(RUN_ID.test(source) && existsSync(join(SPIKE, source, 'run.json')), `CAPTURE_SPIKE_EXPERIMENT names ${source}, which is not a run under ${SPIKE}`).toBe(true);
+      expect(source, 'an experiment run needs a CAPTURE_SPIKE_RUN of its own, not that of a run it starts from').not.toBe(RUN);
+    }
+    expect(experimentCells.length, `no cell with a done.json in ${EXPERIMENT.join(', ')} for the chosen products and models`).toBeGreaterThan(0);
+    for (const cell of experimentCells) expect(isSpikeModel(cell.model), `no price for ${cell.model}`).toBe(true);
+    expect(isSpikeModel(REFEREE), `no price for the referee ${REFEREE}`).toBe(true);
+    if (CHEAP_MODEL !== null) expect(isSpikeModel(CHEAP_MODEL), `no price for the cheap model ${CHEAP_MODEL}`).toBe(true);
+  });
+
+  for (const cell of experimentCells) {
+    it(`${cell.sourceRun} › ${cell.product} × ${cell.model}`, async () => {
+      if (!isSpikeModel(REFEREE)) throw new Error(`no price for the referee ${REFEREE}`);
+      if (!isSpikeModel(cell.model)) throw new Error(`no price for ${cell.model}`);
+      if (CHEAP_MODEL !== null && !isSpikeModel(CHEAP_MODEL)) throw new Error(`no price for the cheap model ${CHEAP_MODEL}`);
+      if (cell.sourceRun === RUN) throw new Error('an experiment run needs a CAPTURE_SPIKE_RUN of its own');
+      if (existsSync(join(experimentRoot(cell), 'experiment.json'))) return;
+      claimRun();
+      // The session's cell name is replaced per arm; a thrown error leaves the cell open, with its paid answers on disk.
+      const { session, stop } = open(cell.product, `experiment/${cell.sourceRun}/${cell.model}`);
+      try {
+        const result = await runExperiment(session, cell, cell.model, REFEREE, CHEAP_MODEL);
+        const asked = result.arms.flatMap((arm) => arm.answers);
+        const unusable = asked.filter((answer) => answer === null).length;
+        expect(unusable, `${unusable} of ${asked.length} referee calls gave no usable answer`).toBe(0);
+      } finally {
+        stop();
+      }
+    }, CELL_MS);
+  }
+
+  afterAll(() => {
+    if (!existsSync(RUN_DIR)) return;
+    const folders = (dir: string) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => join(dir, entry.name)) : []);
+    const results = folders(RUN_DIR)
+      .flatMap((product) => folders(join(product, 'experiment')))
+      .flatMap(folders)
+      .map((cell) => join(cell, 'experiment.json'))
+      .filter((path) => existsSync(path))
+      .sort()
+      .map((path) => readJson(path) as ExperimentResult);
+    const spentUsd = ledgerMicroUsd(readLedger(LEDGER)) / 1e6;
+    writeJson(join(RUN_DIR, 'experiment-summary.json'), { run: RUN, sources: EXPERIMENT, cheapModel: CHEAP_MODEL, referee: REFEREE, refereeEffort: REFEREE_EFFORT, refereeCalls: REFEREE_CALLS, spentUsd, capUsd: CAP_MICRO_USD / 1e6, cells: results });
+    const signed = (value: number | null) => (value === null ? null : value > 0 ? `+${value}` : String(value));
+    printTable(
+      `OC-01c experiment ${RUN} (median, and the range when the calls differ; diff is structure/detail/materials/other against the stored draft)`,
+      results.flatMap((result) =>
+        result.arms.map((arm) => ({
+          source: result.sourceRun,
+          product: result.product,
+          arm: arm.arm,
+          by: arm.model.replace('claude-', ''),
+          outcome: arm.outcome,
+          changed: arm.changed,
+          scored: arm.scoredBuild,
+          score: arm.scores ? spreadCell(arm.scores.score) : null,
+          layout: arm.scores ? spreadCell(arm.scores.layout) : null,
+          detail: arm.scores ? spreadCell(arm.scores.detail) : null,
+          materials: arm.scores ? spreadCell(arm.scores.materials) : null,
+          detailVsStored: arm.arm === 'stored' ? null : signed(arm.vsStored.detail),
+          diff: layerCell(arm.diff),
+          issues: arm.build ? arm.build.issues.length + arm.build.validation.length : null,
+          outTokens: arm.call?.outputTokens ?? null,
+          callUsd: arm.call ? arm.call.costUsd.toFixed(3) : null,
+        })),
+      ),
     );
     printTable('OC-01 spend', [{ ledgerUsd: spentUsd.toFixed(3), capUsd: (CAP_MICRO_USD / 1e6).toFixed(2), thisRunLimitUsd: liveMaxUsd().toFixed(2) }]);
   });

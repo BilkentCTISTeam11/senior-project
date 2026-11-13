@@ -76,7 +76,8 @@ export const RUN_ID = /^[a-z0-9_-]{1,40}$/;
 /**
  * The cells of earlier runs that can be scored again: every `<spike>/<sourceRun>/<product>/<model>/done.json`, for the
  * given products and, when `models` is given, those models. Folders that are not a builder's cell (`_anchors`, a
- * rescore run's own `rescore`) are passed over. Runs keep the order they were asked in.
+ * rescore run's own `rescore`, an experiment run's own `experiment`) are passed over. Runs keep the order they were
+ * asked in.
  */
 export function sourceCells(spikeDir: string, sourceRuns: readonly string[], products: readonly string[], models: readonly string[] | null): SourceCell[] {
   const cells: SourceCell[] = [];
@@ -86,7 +87,7 @@ export function sourceCells(spikeDir: string, sourceRuns: readonly string[], pro
       const dir = join(spikeDir, sourceRun, product);
       if (!existsSync(dir)) continue;
       for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-        if (!entry.isDirectory() || entry.name.startsWith('_') || entry.name === 'rescore') continue;
+        if (!entry.isDirectory() || entry.name.startsWith('_') || entry.name === 'rescore' || entry.name === 'experiment') continue;
         if (models && !models.includes(entry.name)) continue;
         if (existsSync(join(dir, entry.name, 'done.json'))) cells.push({ sourceRun, product, model: entry.name });
       }
@@ -98,13 +99,18 @@ export function sourceCells(spikeDir: string, sourceRuns: readonly string[], pro
 /** The ledger's cell name of one rescored cell: its spend is counted apart from the builder's own cell. */
 export const rescoreCellName = (cell: Pick<SourceCell, 'sourceRun' | 'model'>): string => `rescore/${cell.sourceRun}/${cell.model}`;
 
-/** A hash of everything that decides what a stored referee answer means. Renders are left out: they are not bit-stable. */
-export function inputsHash(parts: { referee: string; effort: string; task: string; schema: unknown; looks: string; draft: string; surface: string; photos: readonly Buffer[] }): string {
+/** A hash of named values (in the order given) and of the photos, each photo by its own hash. */
+export function hashInputs(fields: Readonly<Record<string, unknown>>, photos: readonly Buffer[]): string {
   const hash = createHash('sha256');
-  const { photos, ...rest } = parts;
-  hash.update(JSON.stringify(rest));
+  hash.update(JSON.stringify(fields));
   for (const photo of photos) hash.update(createHash('sha256').update(photo).digest());
   return hash.digest('hex').slice(0, 24);
+}
+
+/** A hash of everything that decides what a stored referee answer means. Renders are left out: they are not bit-stable. */
+export function inputsHash(parts: { referee: string; effort: string; task: string; schema: unknown; looks: string; draft: string; surface: string; photos: readonly Buffer[] }): string {
+  const { photos, ...rest } = parts;
+  return hashInputs(rest, photos);
 }
 
 /** The sources that are newer than what was built from them (`builtMs` null: nothing was built). */

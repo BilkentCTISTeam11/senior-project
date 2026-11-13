@@ -275,3 +275,47 @@ export function refereeV2Of(json: unknown): RefereeV2 | null {
   const notes = Array.isArray(r.notes) ? r.notes.filter((note): note is string => typeof note === 'string' && note.trim() !== '').slice(0, REFEREE_V2_NOTES) : [];
   return { ...scores, notes };
 }
+
+/**
+ * OC-01c step B: two sentences that go before a builder's task when the images after the photos are the composed
+ * looks and one sheet of renders instead of the six separate renders the system prompt describes.
+ */
+export const LOOKS_EVIDENCE_NOTE = [
+  'After the photos you were given, instead of six separate renders, one image per look, a part of the product seen from near: the left half is a close-up cut from one of the photos and the right half is the current model\'s render of the same part, drawn from straight in front without perspective, so compare what is there, its kind and its size, not where it sits in the frame or what a mirror or a gloss shows.',
+  `After the looks comes one sheet of the six overall renders of the current model, three by two: top row ${REFEREE_V2_VIEWS.slice(0, 3).join(', ')}; bottom row ${REFEREE_V2_VIEWS.slice(3).join(', ')}.`,
+].join(' ');
+
+/**
+ * OC-01c step B: the detail-only step. It is given the same evidence as a review (photos, looks, sheet) and answers
+ * with a complete blueprint in which only the detail layer may differ from the given one: the experiment measures
+ * whether keeping a step to its layer helps beyond looking closely. The fields named here are the detail layer of
+ * `DRAFT_FIELD_LAYERS` in `experiment.ts`; nothing is merged or refused in code, the answer is taken whole and the
+ * diff shows whether the step kept to its layer.
+ */
+export const detailTask = (product: ProductFacts, draft: unknown, build: unknown): string =>
+  [
+    'Task: correct the detail of the model, and only its detail. This is not a review: answer with the complete blueprint object, as when you write a blueprint.',
+    facts(product),
+    [
+      'The current model was built from the blueprint below. Its layout (the parts, their sizes and places, the grid of the fronts) and its materials are settled for this step. They are not yours to change, even where you would have chosen differently.',
+      'The looks are the evidence. In each look compare the photo close-up with the model\'s render of the same part and ask what the product has there that the model lacks, has in the wrong kind, size or place, or has and should not have. Use the photos and the sheet of renders to place what a look shows. Look for:',
+      '- frames around glass or mirror, and panelled doors: whether a door is a frame around a panel, and how wide the frame\'s profile is;',
+      '- routed bands and grooves: where they run, how wide they are and how deep they are sunk, each as a recess;',
+      '- recessed grips: their place and size, each as a recess, with handle kind "none" on fronts that open by one;',
+      '- handles: their kind (bar, knob, edge or none), their length, the height of their centre above the floor and the edge of the door they are on;',
+      '- softened edges: the bevel of a top, a panel or a cushion, and the section and thickness of legs and rails.',
+      'Change a detail only when a look or a photo shows it. A detail that is already right stays exactly as it is.',
+    ].join('\n'),
+    [
+      'You may change only these fields:',
+      '- of a box: bevel;',
+      '- of a cylinder: section, radiusFrom and radiusTo;',
+      '- of a fronts entry: frame, recesses and handle, and the handleSide of a cell (when a door needs a handle side of its own and has no cell yet, add one with the entry\'s kind and material null);',
+      '- you may add or remove small parts with role "handle" (boxes or cylinders), for a handle that the handle setting of the fronts cannot make.',
+      'What you add or change refers to a material that is already in the materials list.',
+      'Everything else is copied exactly as given, value for value: summary, shapeClass, the materials list, frontPhoto and uncertain; of every box and cylinder its id, role, position (min, max, from, to), material, mirror, repeat and photo; of every fronts entry its id, x, y, zFront, thickness, columns, rows, gap, kind, material and photo, and the column, row, kind and material of its cells. If you see something wrong outside the detail, leave it: it is not part of this step.',
+    ].join('\n'),
+    `The blueprint the model was built from:\n${JSON.stringify(draft)}`,
+    `What the program reported while building it (parts it cut back, dropped or found doubtful, and how much of the box the model fills):\n${JSON.stringify(build)}`,
+    'Answer with the blueprint object: the blueprint above with your detail changes, complete, and nothing else.',
+  ].join('\n\n');
