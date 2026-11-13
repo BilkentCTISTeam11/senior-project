@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { homeDollhouse, type DollhouseInput, type DollhouseSpace } from '@keyif/scene-engine';
 import { isometricPosition, lerpFrame } from './dollhouseView';
 import {
-  contextBand, defaultLevelId, initialStage, initialState, LEVEL_ELEVATION, lerpStageTarget, levelBox, levelsByElevation, lowWallHeight, mergeStageParams, moveDuration,
+  contextBand, defaultLevelId, groundLift, initialStage, initialState, LEVEL_ELEVATION, lerpStageTarget, levelBox, levelsByElevation, lowWallHeight, mergeStageParams, moveDuration,
   normalizeState, orbitPose, overviewHomeFrom, parseStageParams, ROOM_TO_ROOM_MS, roomBoxOf, stageParams, stageTarget, stageUp, STAGE_MS,
   type OverviewBox, type OverviewHome, type OverviewState,
 } from './overviewStage';
@@ -89,14 +89,36 @@ describe('stageTarget level', () => {
     expect(stageTarget('level', home, 'L2').stairs.map((s) => [s.connectionId, s.alpha])).toEqual([['s01', 0], ['s12', 1]]);
     expect(stageTarget('room', home, null, 'a0').stairs.map((s) => [s.connectionId, s.alpha])).toEqual([['s01', 1], ['s12', 0]]);
   });
-  it('level stage on the upper level hides the flight that would hang under the slab; the lower level and the room stage keep it', () => {
-    const top = stageTarget('level', home, 'L2').stairs;
-    expect(top.find((s) => s.connectionId === 's12')).toMatchObject({ drawn: true, mainHidden: true });
-    expect(stageTarget('level', home, 'L1').stairs.find((s) => s.connectionId === 's12')?.mainHidden).toBeUndefined();
-    expect(stageTarget('level', home, 'L1').stairs.find((s) => s.connectionId === 's01')?.mainHidden).toBe(true);
-    expect(stageTarget('level', home, 'L0').stairs.find((s) => s.connectionId === 's01')?.mainHidden).toBeUndefined();
-    expect(stageTarget('room', home, null, 'a2').stairs.find((s) => s.connectionId === 's12')?.mainHidden).toBeUndefined();
-    expect(stageTarget('out', home).stairs.some((s) => s.mainHidden)).toBe(false);
+  it('E31: a stair is drawn on BOTH of its levels (the flight too, on the level it arrives on); no stage hides the flight', () => {
+    for (const [stage, level, room] of [['level', 'L2', null], ['level', 'L1', null], ['level', 'L0', null], ['room', null, 'a2'], ['room', null, 'a1'], ['out', null, null]] as const) {
+      for (const s of stageTarget(stage, home, level, room).stairs) expect('mainHidden' in s).toBe(false);
+    }
+    // Floor L2: the stair arriving from L1 is drawn (its flight shows through the stairwell); the one between L0 and L1 is not.
+    expect(stageTarget('level', home, 'L2').stairs.map((s) => [s.connectionId, s.drawn])).toEqual([['s01', false], ['s12', true]]);
+    // Floor L1: both the arriving stair (from L0) and the leaving one (to L2).
+    expect(stageTarget('level', home, 'L1').stairs.map((s) => [s.connectionId, s.drawn])).toEqual([['s01', true], ['s12', true]]);
+  });
+  it('E31: the ground plate rises to the chosen level (it stands on the ground, not in the air); outside and on the lowest level it stays', () => {
+    expect(stageTarget('out', home).groundLift).toBe(0);
+    expect(stageTarget('level', home, 'L0').groundLift).toBe(0);
+    expect(stageTarget('level', home, 'L1').groundLift).toBeCloseTo(2.8);
+    expect(stageTarget('level', home, 'L2').groundLift).toBeCloseTo(5.6);
+    expect(stageTarget('room', home, null, 'a2').groundLift).toBeCloseTo(5.6);
+    expect(stageTarget('room', home, null, 'b0').groundLift).toBe(0);
+    // The level's own lowest floor counts (a stepped room does not lift the plate above the others), never below the base.
+    const stepped: OverviewHome = { levels, rooms: [...rooms, { spaceId: 'step', levelId: 'L1', box: box(9, 0, 12, 3, 3.0) }, { spaceId: 'cellar', levelId: 'L0', box: box(9, 0, 12, 3, -0.5) }], stairs };
+    expect(groundLift(stepped, 'L1')).toBeCloseTo(2.8 + 0.5);
+    expect(groundLift(stepped, 'L0')).toBe(0);
+    // A level without rooms uses its elevation; no level, no rooms: 0.
+    expect(groundLift({ levels, rooms: rooms.filter((r) => r.levelId !== 'L2') }, 'L2')).toBeCloseTo(5.6);
+    expect(groundLift(home, null)).toBe(0);
+    expect(groundLift({ levels, rooms: [] }, 'L1')).toBe(0);
+  });
+  it('E31: the ground lift interpolates with the stage move', () => {
+    const out = stageTarget('out', home), up = stageTarget('level', home, 'L2');
+    expect(lerpStageTarget(out, up, 0.25).groundLift).toBeCloseTo(1.4);
+    expect(lerpStageTarget(up, stageTarget('level', home, 'L1'), 0.5).groundLift).toBeCloseTo(4.2);
+    expect(lerpStageTarget(out, up, 1).groundLift).toBeCloseTo(5.6);
   });
   it('turns caps off, shows every wall (no cut-away by camera angle) and picks rooms', () => {
     expect(t.capsOn).toBe(false);
@@ -144,7 +166,7 @@ describe('stageTarget level', () => {
   });
   it('draws stairs of the shown levels and ghosts the hall of the hidden level', () => {
     expect(t.stairs).toEqual([
-      { connectionId: 's01', drawn: true, alpha: 1, mainHidden: true, ghostLevelId: null, ghostSpaceId: null }, // the flight stands on the ground floor, only a cross-section here
+      { connectionId: 's01', drawn: true, alpha: 1, ghostLevelId: null, ghostSpaceId: null }, // E31: the arriving flight is drawn too (seen through the stairwell)
       { connectionId: 's12', drawn: true, alpha: 1, ghostLevelId: 'L2', ghostSpaceId: 'a2' },
     ]);
     const ground = stageTarget('level', home, 'L0');

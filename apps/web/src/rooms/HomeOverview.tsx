@@ -3,9 +3,9 @@ import { OrbitControls } from '@react-three/drei';
 import { MoreHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementRef, type MutableRefObject, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BufferAttribute, Color, Plane, SRGBColorSpace, TOUCH, Vector3, DoubleSide, MeshStandardMaterial, type BufferGeometry, type Mesh, type Object3D, type PerspectiveCamera } from 'three';
+import { BufferAttribute, Color, Plane, SRGBColorSpace, TOUCH, Vector3, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type BufferGeometry, type Mesh, type Object3D, type PerspectiveCamera } from 'three';
 import {
-  bakeHomeLevels, homeDollhouseStairs, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable, nestedPairs,
+  bakeHomeLevels, homeDollhouseStairs, homeLevelGrounds, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable, nestedPairs,
   type ColoredMeshData, type DollhouseRoomGeometry, type DollhouseRooms, type MeshData, type SharedWallBody,
 } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
@@ -71,9 +71,18 @@ interface LevelVisual {
   closing: { kind: ClosingKind; geo: BufferGeometry }[];
   outdoor: BufferGeometry | null;
 }
+/**
+ * E31: the ground under a chosen upper level: the plate (with a hole at each stairwell that arrives on the level) and the depth-only
+ * plane around it. Both are built at the base ground height and raised to the level with the stage's `groundLift`.
+ */
+export interface LevelGroundVisual {
+  plate: BufferGeometry;
+  occluder: BufferGeometry;
+}
 interface Visuals {
   levels: Map<string, LevelVisual>;
   ground: BufferGeometry | null;
+  levelGrounds: Map<string, LevelGroundVisual>;
   unplaced: number;
   all: BufferGeometry[];
 }
@@ -123,7 +132,12 @@ function buildVisuals(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[],
     }
     v.outdoor = keep(plain(l.outdoor));
   }
-  return { levels, ground: keep(shell.ground ? plain(shell.ground) : null), unplaced: shell.unplaced, all };
+  const levelGrounds = new Map<string, LevelGroundVisual>();
+  for (const g of homeLevelGrounds(home, shell)) {
+    const plate = keep(plain(g.plate)), occluder = keep(plain(g.occluder));
+    if (plate && occluder) levelGrounds.set(g.levelId, { plate, occluder });
+  }
+  return { levels, ground: keep(shell.ground ? plain(shell.ground) : null), levelGrounds, unplaced: shell.unplaced, all };
 }
 
 /** Opacity of a stair material (translucent only while it is not fully shown). */
@@ -319,6 +333,12 @@ interface SceneProps {
   visuals: Visuals;
   mats: Map<string, LevelMaterials>;
   groundMat: MeshStandardMaterial;
+  /**
+   * E31: the ground of the chosen level (null on the lowest level and outside) and its depth-only material. The base ground plate
+   * stays where it is, under the lowest floor: through the plate's stairwell hole it is the floor the stair stands on.
+   */
+  levelGround: LevelGroundVisual | null;
+  occluderMat: MeshBasicMaterial;
   stairs: StairVisual[];
   /** The level whose rooms are drawn one by one (cut-away walls, floor picking); null: every level is baked. */
   renderLevels: readonly string[];
@@ -571,6 +591,13 @@ function Scene(props: SceneProps) {
         if (y !== null) { look(o, base); if (o.position) o.position.y = y; }
       }
     });
+    // E31: the chosen level stands on the ground: its plate (and the depth-only plane around it) rides up with the stage's lift, and
+    // is not drawn at all while it lies in the base ground (outside, the lowest level).
+    const levelGround = objects.current.get('levelGround');
+    if (levelGround) {
+      levelGround.visible = tg.groundLift > 0.01;
+      if (levelGround.position) levelGround.position.y = tg.groundLift;
+    }
     const lo0 = (target: StageTarget, id: string) => target.levels[id]?.offsetY ?? 0;
     const levelShown = (id: string) => {
       const s = tg.levels[id];
@@ -587,14 +614,14 @@ function Scene(props: SceneProps) {
       const upper = objects.current.get(`stair-upper:${stair.id}`);
       const rails = objects.current.get(`stair-rails:${stair.id}`);
       if (rails) {
-        rails.visible = drawn && !st?.mainHidden && levelShown(stair.lowerLevelId) && stairAlpha * shell.rails > 0.001;
+        rails.visible = drawn && levelShown(stair.lowerLevelId) && stairAlpha * shell.rails > 0.001;
         if (rails.position) rails.position.y = lo0(tg, stair.lowerLevelId);
       }
       // Each part rides its own level: shown only while that level is, and lifted with its slide. The upper part (the stairwell
       // guard) stands on the upper floor, so it also goes as soon as that level has faded half away (no rail hanging in the air).
       const lo = tg.levels[stair.lowerLevelId], up = tg.levels[stair.upperLevelId];
       if (main) {
-        main.visible = drawn && !st?.mainHidden && levelShown(stair.lowerLevelId);
+        main.visible = drawn && levelShown(stair.lowerLevelId);
         if (main.position) main.position.y = lo?.offsetY ?? 0;
       }
       if (upper) {
@@ -665,7 +692,7 @@ function Scene(props: SceneProps) {
     applyLook(current.current);
     applyVisibility();
     syncOverlay();
-  }, [props.renderLevels, props.renderRooms, props.caps, props.bodies, props.contextCaps, props.visuals, props.stairs, props.labels, props.preview, applyLook, applyVisibility, syncOverlay]);
+  }, [props.renderLevels, props.renderRooms, props.caps, props.bodies, props.contextCaps, props.visuals, props.levelGround, props.stairs, props.labels, props.preview, applyLook, applyVisibility, syncOverlay]);
 
   useEffect(() => { syncOverlay(); }, [props.target.state.stage, syncOverlay]);
 
@@ -819,6 +846,11 @@ function Scene(props: SceneProps) {
         onEnd={() => { orbiting.current = false; }}
       />
       {p.visuals.ground && <mesh name="home-ground" geometry={p.visuals.ground} material={p.groundMat} onPointerMove={(e) => { e.stopPropagation(); p.setPreview(null); }} />}
+      {/* E31: the chosen level's own ground. The depth-only plane is drawn before everything else, so what lies under the ground shows through the stairwell hole only. */}
+      <group name="home-level-ground" ref={reg('levelGround')} visible={false}>
+        {p.levelGround && <mesh name="home-level-plate" geometry={p.levelGround.plate} material={p.groundMat} onPointerMove={(e) => { e.stopPropagation(); p.setPreview(null); }} />}
+        {p.levelGround && <mesh name="home-ground-occluder" geometry={p.levelGround.occluder} material={p.occluderMat} renderOrder={-1} />}
+      </group>
       {p.levelIds.map((id) => {
         const v = p.visuals.levels.get(id);
         const mats = p.mats.get(id);
@@ -1064,8 +1096,10 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   useEffect(() => () => { for (const set of mats.values()) for (const m of Object.values(set)) m.dispose(); }, [mats]);
   const fixed = useMemo(() => ({
     ground: new MeshStandardMaterial({ color: GROUND, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+    // Writes depth only: it hides what lies under the raised ground beside the plate and draws nothing itself (the page shows through).
+    occluder: new MeshBasicMaterial({ colorWrite: false, side: DoubleSide }),
   }), []);
-  useEffect(() => () => { fixed.ground.dispose(); }, [fixed]);
+  useEffect(() => () => { fixed.ground.dispose(); fixed.occluder.dispose(); }, [fixed]);
 
   const stairVisuals = useMemo(() => {
     const geos: BufferGeometry[] = [];
@@ -1110,6 +1144,8 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
     [home, dollhouse.rooms, renderBodies, overview, capLevel],
   );
   useEffect(() => () => disposeContextCaps(contextCaps), [contextCaps]);
+  // E31: the ground of the chosen level (kept, like the caps, while the view leaves for the outside: it sinks back with the move).
+  const levelGround = (capLevel ? visuals.levelGrounds.get(capLevel) : undefined) ?? null;
   const bodies = useMemo(() => buildBodies(renderBodies), [renderBodies]);
   useEffect(() => () => { for (const v of bodies.values()) { v.geo?.dispose(); v.mat.dispose(); v.cap?.geo.dispose(); v.cap?.mat.dispose(); } }, [bodies]);
 
@@ -1194,6 +1230,8 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               visuals={visuals}
               mats={mats}
               groundMat={fixed.ground}
+              levelGround={levelGround}
+              occluderMat={fixed.occluder}
               stairs={stairVisuals.list}
               renderLevels={renderLevels}
               renderRooms={renderRooms}
