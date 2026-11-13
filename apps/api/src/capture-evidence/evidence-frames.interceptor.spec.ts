@@ -1,6 +1,7 @@
 import { BadRequestException, type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
+import { PassThrough } from 'node:stream';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HttpExceptionFilter } from '../common/http-exception.filter';
@@ -8,7 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { TenantService } from '../tenancy/tenant.service';
 import { VendorCaptureEvidenceController } from './capture-evidence.controller';
 import { CaptureEvidenceService } from './capture-evidence.service';
-import { EVIDENCE_MAX_FRAME_BYTES } from './evidence-frames.interceptor';
+import { EVIDENCE_MAX_FRAME_BYTES, EvidenceFramesInterceptor } from './evidence-frames.interceptor';
 
 /**
  * What only the multipart interceptor enforces, through a real HTTP request (no database, no storage): the service is a spy
@@ -17,6 +18,7 @@ import { EVIDENCE_MAX_FRAME_BYTES } from './evidence-frames.interceptor';
 describe('OC-05 evidence multipart limits', () => {
   let app: INestApplication;
   const upload = vi.fn(async (input: { frames: Buffer[] }) => ({ id: randomUUID(), frames: input.frames.length, expiresAt: new Date().toISOString() }));
+  const service = { upload, enabled: true };
   const productId = randomUUID();
   const assetId = randomUUID();
   const frame = Buffer.alloc(1024, 1);
@@ -27,7 +29,7 @@ describe('OC-05 evidence multipart limits', () => {
       providers: [
         { provide: PrismaService, useValue: { product: { findFirst: async () => ({ id: productId, vendorId: 'v', kind: 'OBJECT', deletedAt: null }) } } },
         { provide: TenantService, useValue: { assertOwned: async (row: unknown) => row } },
-        { provide: CaptureEvidenceService, useValue: { upload } },
+        { provide: CaptureEvidenceService, useValue: service },
       ],
     }).compile();
     app = moduleRef.createNestApplication({ logger: false });
@@ -37,7 +39,7 @@ describe('OC-05 evidence multipart limits', () => {
     await app.init();
   });
   afterAll(async () => { await app.close(); });
-  beforeEach(() => { upload.mockClear(); });
+  beforeEach(() => { upload.mockClear(); service.enabled = true; });
 
   const post = (frames: number, build: (r: request.Test) => request.Test = r => r) => {
     let r = request(app.getHttpServer()).post(`/vendor/products/${productId}/capture-evidence`).field('assetId', assetId).field('consentVersion', '1');
@@ -65,6 +67,35 @@ describe('OC-05 evidence multipart limits', () => {
 
   it('a file in another field: 400 FRAMES_COUNT', async () => {
     expect((await post(1, r => r.attach('file', frame, 'x.glb')).expect(400)).body.code).toBe('FRAMES_COUNT');
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('evidence writes off: 503 through HTTP, the handler never reached', async () => {
+    service.enabled = false;
+    const res = await post(1).expect(503);
+    expect(res.body.code).toBe('EVIDENCE_STORAGE_UNAVAILABLE');
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('evidence writes off: the interceptor refuses without touching the request body', async () => {
+    const body = new PassThrough();
+    const read = vi.spyOn(body, 'read');
+    const on = vi.spyOn(body, 'on');
+    const pipe = vi.spyOn(body, 'pipe');
+    const context = { switchToHttp: () => ({ getRequest: () => Object.assign(body, { headers: { 'content-type': 'multipart/form-data; boundary=x' } }), getResponse: () => ({}) }) };
+    const next = { handle: vi.fn() };
+    const interceptor = new EvidenceFramesInterceptor({ enabled: false } as CaptureEvidenceService);
+    await expect(interceptor.intercept(context as never, next)).rejects.toMatchObject({ status: 503, response: { code: 'EVIDENCE_STORAGE_UNAVAILABLE' } });
+    expect(read).not.toHaveBeenCalled();
+    expect(on).not.toHaveBeenCalled();
+    expect(pipe).not.toHaveBeenCalled();
+    expect(next.handle).not.toHaveBeenCalled();
+  });
+
+  it('a 3 MB frame (over the 2 MB limit): 413 PAYLOAD_TOO_LARGE', async () => {
+    expect(EVIDENCE_MAX_FRAME_BYTES).toBe(2 * 1024 * 1024);
+    const res = await request(app.getHttpServer()).post(`/vendor/products/${productId}/capture-evidence`).field('assetId', assetId).field('consentVersion', '1').attach('frames', Buffer.alloc(3 * 1024 * 1024, 7), 'big.jpg').expect(413);
+    expect(res.body.code).toBe('PAYLOAD_TOO_LARGE');
     expect(upload).not.toHaveBeenCalled();
   });
 

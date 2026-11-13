@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type Env } from './env.schema';
+import { evidenceProbeUrlBases } from './evidence-storage';
 
 /** Typed façade over ConfigService; the only place raw env names appear. */
 @Injectable()
@@ -129,6 +130,8 @@ export class AppConfigService {
     accessKeyId: string;
     secretAccessKey: string;
     publicUrl: string;
+    /** Extra public URL bases (S3_EVIDENCE_PROBE_URLS) the start-up check also reads anonymously. */
+    probeUrlBases: string[];
   } | null {
     const bucket = this.get('S3_EVIDENCE_BUCKET');
     if (!bucket) return null;
@@ -140,6 +143,7 @@ export class AppConfigService {
       accessKeyId: this.get('S3_EVIDENCE_ACCESS_KEY_ID'),
       secretAccessKey: this.get('S3_EVIDENCE_SECRET_ACCESS_KEY'),
       publicUrl: this.get('ASSET_PUBLIC_URL'),
+      probeUrlBases: evidenceProbeUrlBases(this.get('S3_EVIDENCE_PROBE_URLS')),
     };
   }
 

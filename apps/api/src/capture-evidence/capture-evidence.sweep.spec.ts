@@ -3,10 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppConfigService } from '../config/app-config.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { EvidenceStorage } from '../storage/evidence-storage.service';
-import { CaptureEvidenceSweep } from './capture-evidence.sweep';
+import { CaptureEvidenceSweep, SWEEP_MAX_BATCHES } from './capture-evidence.sweep';
 
 /** Timer and overlap behaviour; the claim/delete/mark cycle against real SQL is test/capture-evidence-sweep.db-check.ts. */
-function setup(options: { test?: boolean; on?: boolean; batches?: string[][] } = {}) {
+function setup(options: { test?: boolean; configured?: boolean; writable?: boolean; batches?: string[][] } = {}) {
   const batches = [...(options.batches ?? [])];
   const marked: string[] = [];
   const prisma = {
@@ -14,10 +14,17 @@ function setup(options: { test?: boolean; on?: boolean; batches?: string[][] } =
       const sql = strings.join('?');
       if (sql.includes('AS overdue')) return [{ overdue: 0 }];
       return (batches.shift() ?? []).map(id => ({ id }));
+      // (an exhausted list keeps answering empty batches)
     }),
     $executeRaw: vi.fn(async (_strings: TemplateStringsArray, id: string) => { marked.push(id); return 1; }),
   };
-  const storage = { enabled: options.on ?? true, whenReady: vi.fn(async () => options.on ?? true), deleteEvidence: vi.fn(async () => undefined) };
+  const storage = {
+    configured: options.configured ?? true,
+    enabled: options.writable ?? true,
+    whenReady: vi.fn(async () => options.writable ?? true),
+    recheck: vi.fn(async () => options.writable ?? true),
+    deleteEvidence: vi.fn(async () => undefined),
+  };
   const config = { isTest: options.test ?? false } as AppConfigService;
   const sweep = new CaptureEvidenceSweep(prisma as unknown as PrismaService, storage as unknown as EvidenceStorage, config);
   return { sweep, prisma, storage, marked };
@@ -30,18 +37,53 @@ describe('OC-05 sweep scheduling', () => {
     const interval = vi.spyOn(globalThis, 'setInterval');
     f.sweep.onApplicationBootstrap();
     await Promise.resolve();
-    expect(f.storage.whenReady).not.toHaveBeenCalled();
+    expect(f.storage.recheck).not.toHaveBeenCalled();
     expect(interval).not.toHaveBeenCalled();
   });
 
-  it('starts no timer while evidence is off', async () => {
-    const f = setup({ on: false });
+  it('starts no timer only when the evidence settings are absent', async () => {
+    const f = setup({ configured: false, writable: false });
     const interval = vi.spyOn(globalThis, 'setInterval');
     f.sweep.onApplicationBootstrap();
-    await f.storage.whenReady.mock.results[0]!.value;
     await Promise.resolve();
     expect(interval).not.toHaveBeenCalled();
     expect(f.prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('settings present but writes off (start-up check failed or found the bucket public): the timer still runs and deletes, re-checking on each tick', async () => {
+    vi.useFakeTimers();
+    const f = setup({ writable: false, batches: [['0195f3a2-7c41-7d2e-9a10-3b4c5d6e7f82']] });
+    f.sweep.onApplicationBootstrap();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.storage.recheck).toHaveBeenCalledTimes(1);
+    expect(f.storage.deleteEvidence).toHaveBeenCalledTimes(12);
+    expect(f.marked).toEqual(['0195f3a2-7c41-7d2e-9a10-3b4c5d6e7f82']);
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    expect(f.storage.recheck).toHaveBeenCalledTimes(2);
+    await f.sweep.onModuleDestroy();
+  });
+
+  it('logs the overdue count even when nothing can be deleted', async () => {
+    const lines: string[] = [];
+    vi.spyOn(Logger.prototype, 'error').mockImplementation((...args: unknown[]) => { lines.push(JSON.stringify(args)); });
+    const f = setup({ configured: false });
+    f.prisma.$queryRaw.mockImplementation(async () => [{ overdue: 3 }]);
+    expect(await f.sweep.runOnce()).toEqual({ purged: 0, failed: 0, overdue: 3 });
+    expect(lines.join()).toContain('3 set(s)');
+  });
+
+  it('stops between rows on shutdown and caps the batches of one run', async () => {
+    const ids = Array.from({ length: 3 }, (_, i) => `0195f3a2-7c41-7d2e-9a10-3b4c5d6e7f9${i}`);
+    const f = setup({ batches: [ids] });
+    f.storage.deleteEvidence.mockImplementation(async () => { void f.sweep.onModuleDestroy(); });
+    expect(await f.sweep.runOnce()).toMatchObject({ purged: 1 });
+    expect(f.marked).toEqual([ids[0]]);
+
+    const g = setup({ batches: Array.from({ length: 200 }, (_, i) => [`0195f3a2-7c41-7d2e-9a10-${String(i).padStart(12, '0')}`]) });
+    g.storage.deleteEvidence.mockRejectedValue(new Error('slow store'));
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const result = await g.sweep.runOnce();
+    expect(result.failed).toBe(SWEEP_MAX_BATCHES);
   });
 
   it('when on: runs once at start and every 15 minutes, and stops on shutdown', async () => {

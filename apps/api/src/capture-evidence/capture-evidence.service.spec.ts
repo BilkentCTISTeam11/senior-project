@@ -13,6 +13,7 @@ import { TenantService } from '../tenancy/tenant.service';
 import { OBJECT_CAPTURE_CONSENT_LATEST_VERSION } from '../users/consent';
 import { VendorCaptureEvidenceController, VendorCaptureEvidenceWithdrawController } from './capture-evidence.controller';
 import { CaptureEvidenceService, EVIDENCE_PRODUCT_LIMIT } from './capture-evidence.service';
+import { LIVE_EVIDENCE } from './evidence-sql';
 
 // ───────────────────────────── an in-memory stand-in for the SQL the service sends ─────────────────────────────
 type Ev = {
@@ -33,16 +34,34 @@ function fakeDb() {
   const audits: unknown[] = [];
   const events: string[] = [];
   const sqlLog: string[] = [];
-  const live = (e: Ev) => e.purged_at === null && e.expires_at > clock && e.frames.length === e.frame_count;
+  const vendors = new Map<string, { status: string; members: string[] }>([['vendor-a', { status: 'APPROVED', members: ['user-a'] }], ['vendor-b', { status: 'APPROVED', members: ['user-b'] }]]);
+  // LIVE_EVIDENCE, as the readers' SQL states it.
+  const hooks: { onProductLock?: () => void } = {};
+  const live = (e: Ev) => {
+    const product = products.find(p => p.id === e.product_id);
+    return e.purged_at === null && e.expires_at > clock && e.vendor_id !== null && e.product_id !== null && e.asset_id !== null
+      && product !== undefined && product.deleted_at === null && e.frames.length === e.frame_count;
+  };
   const out = (e: Ev) => ({ ...e, created_at: new Date(e.created_at), expires_at: new Date(e.expires_at) });
   const expire = (e: Ev) => { e.expires_at = Math.min(e.expires_at, clock); };
   const sqlOf = (strings: TemplateStringsArray) => strings.join('?').replace(/\s+/g, ' ').trim();
 
   async function queryRaw(strings: TemplateStringsArray, ...v: unknown[]): Promise<unknown[]> {
     const sql = sqlOf(strings); sqlLog.push(sql);
-    if (sql.startsWith('SELECT kind FROM products')) { events.push('lock:product'); return products.filter(p => p.id === v[0]).map(p => ({ kind: p.kind })); }
+    if (sql.startsWith('SELECT kind FROM products')) { events.push('lock:product'); hooks.onProductLock?.(); return products.filter(p => p.id === v[0]).map(p => ({ kind: p.kind })); }
+    if (sql.startsWith('SELECT vendor_id, deleted_at, kind FROM products')) { events.push('precheck:product'); return products.filter(p => p.id === v[0]); }
     if (sql.startsWith('SELECT vendor_id, deleted_at FROM products')) return products.filter(p => p.id === v[0]);
-    if (sql.startsWith('SELECT id, status, tier, repair_source_asset_id FROM assets_3d')) { events.push('lock:asset'); return assets.filter(a => a.id === v[0] && a.product_id === v[1]); }
+    if (sql.includes('FROM vendor_profiles v')) { const vendor = vendors.get(v[1] as string); return vendor ? [{ status: vendor.status, member: vendor.members.includes(v[0] as string) }] : []; }
+    if (sql.startsWith('SELECT id, status, tier, repair_source_asset_id FROM assets_3d')) {
+      events.push(sql.includes('FOR UPDATE') ? 'lock:asset' : 'precheck:asset');
+      return assets.filter(a => a.id === v[0] && a.product_id === v[1]);
+    }
+    if (sql.includes('SET frames = ?')) {
+      events.push('db:fill');
+      const row = evidence.find(e => e.id === v[1] && e.purged_at === null); if (!row) return [];
+      row.frames = JSON.parse(v[0] as string) as unknown[]; row.purge_lease_until = null;
+      return [{ expires_at: new Date(row.expires_at), live: row.expires_at > clock }];
+    }
     if (sql.startsWith('SELECT id FROM assets_3d WHERE repair_source_asset_id')) return assets.filter(a => a.repair_source_asset_id === v[0] && a.status === 'VALIDATED');
     if (sql.includes('AS live')) return [{ live: evidence.filter(e => e.product_id === v[0] && e.purged_at === null && e.expires_at > clock).length }];
     if (sql.startsWith('INSERT INTO capture_evidence')) {
@@ -57,20 +76,19 @@ function fakeDb() {
     if (sql.includes('WHERE id = ? AND vendor_id = ? RETURNING id')) {
       const row = evidence.find(e => e.id === v[0] && e.vendor_id === v[1]); if (!row) return []; expire(row); events.push('db:withdraw'); return [{ id: row.id }];
     }
-    if (sql.includes('FROM capture_evidence') && sql.includes('COALESCE')) {
+    if (sql.includes('FROM capture_evidence e LEFT JOIN products p') && sql.includes('COALESCE')) {
+      expect(v[2]).toBe(LIVE_EVIDENCE);
       const root = assets.find(a => a.id === v[0])?.repair_source_asset_id ?? v[1];
       return evidence.filter(e => e.asset_id === root && live(e)).map(out);
     }
-    if (sql.includes('FROM capture_evidence WHERE id = ?')) return evidence.filter(e => e.id === v[0] && live(e)).map(out);
+    if (sql.includes('FROM capture_evidence e LEFT JOIN products p') && sql.includes('WHERE e.id = ?')) {
+      expect(v[1]).toBe(LIVE_EVIDENCE);
+      return evidence.filter(e => e.id === v[0] && live(e)).map(out);
+    }
     throw new Error(`unexpected query: ${sql}`);
   }
   async function executeRaw(strings: TemplateStringsArray, ...v: unknown[]): Promise<number> {
     const sql = sqlOf(strings); sqlLog.push(sql);
-    if (sql.includes('SET frames = ?')) {
-      events.push('db:fill');
-      const row = evidence.find(e => e.id === v[1] && e.purged_at === null); if (!row) return 0;
-      row.frames = JSON.parse(v[0] as string) as unknown[]; row.purge_lease_until = null; return 1;
-    }
     if (sql.includes('WHERE asset_id = ?')) {
       events.push('db:expire-asset');
       const rows = evidence.filter(e => e.asset_id === v[0] && e.purged_at === null && e.expires_at > clock); rows.forEach(expire); return rows.length;
@@ -104,7 +122,7 @@ function fakeDb() {
     }),
   };
   return {
-    prisma, products, assets, audits, events, sqlLog,
+    prisma, products, assets, audits, events, sqlLog, vendors, hooks,
     get evidence() { return evidence; }, get consents() { return consents; },
     advance(ms: number) { clock += ms; },
     product(over: Partial<Product> = {}) { const p: Product = { id: randomUUID(), kind: 'OBJECT', vendor_id: 'vendor-a', deleted_at: null, name: 'Koltuk', ...over }; products.push(p); return p; },
@@ -128,7 +146,8 @@ let jpeg: Buffer;
 let png: Buffer;
 beforeAll(async () => {
   jpeg = await sharp({ create: { width: 320, height: 240, channels: 3, background: '#a49482' } }).jpeg().toBuffer();
-  png = await sharp({ create: { width: 200, height: 100, channels: 3, background: '#556677' } }).png().toBuffer();
+  // `png` names the second frame of the fixtures; frames are JPEG only now (review item 1).
+  png = await sharp({ create: { width: 200, height: 100, channels: 3, background: '#556677' } }).jpeg().toBuffer();
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -168,7 +187,7 @@ describe('OC-05 upload: order of writes', () => {
   it('writes the row first (under the product, then the asset lock), then the objects, then the frame list', async () => {
     const f = setup();
     const result = await f.upload();
-    expect(f.db.events).toEqual(['lock:product', 'lock:asset', 'db:expire-asset', 'db:consent', 'db:insert', 'db:fill']);
+    expect(f.db.events).toEqual(['precheck:product', 'precheck:asset', 'lock:product', 'lock:asset', 'db:expire-asset', 'db:consent', 'db:insert', 'db:fill']);
     expect(f.storage.putEvidence.mock.invocationCallOrder[0]).toBeGreaterThan(f.db.prisma.$transaction.mock.invocationCallOrder[0]!);
     expect(f.writes.map(w => [w.evidenceId, w.frame])).toEqual([[result.id, 0], [result.id, 1]]);
     const row = f.db.evidence[0]!;
@@ -205,8 +224,8 @@ describe('OC-05 upload: order of writes', () => {
 
   it('a failed frame-list write also expires the row', async () => {
     const f = setup();
-    const original = f.db.prisma.$executeRaw.getMockImplementation()!;
-    f.db.prisma.$executeRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    const original = f.db.prisma.$queryRaw.getMockImplementation()!;
+    f.db.prisma.$queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       if (strings.join('?').includes('SET frames')) throw new Error('db down');
       return original(strings, ...values);
     });
@@ -333,6 +352,70 @@ describe('OC-05 upload: the asset re-check under the locks', () => {
     expect(f.db.evidence).toHaveLength(EVIDENCE_PRODUCT_LIMIT);
     // A replacement of an existing asset's set still goes through: the earlier set expires first.
     await expect(f.upload({ assetId: f.db.evidence[0]!.asset_id!, frames: [jpeg] })).resolves.toMatchObject({ frames: 1 });
+  });
+});
+
+describe('OC-05 review fixes: cheap checks first, locked re-checks, honest answers', () => {
+  it('checks the asset before decoding any frame (an approved scan with a broken frame is 409, not 400)', async () => {
+    const f = setup();
+    f.asset.status = 'VALIDATED';
+    const error = await rejection(f.upload({ frames: [Buffer.from('not a jpeg')] }));
+    expect(error).toMatchObject({ status: 409, response: { code: 'EVIDENCE_ASSET_APPROVED' } });
+    expect(f.db.events).toEqual(['precheck:product', 'precheck:asset']);
+  });
+
+  it('the locked re-check still refuses an asset approved between the pre-check and the lock', async () => {
+    const f = setup();
+    f.db.hooks.onProductLock = () => { f.asset.status = 'VALIDATED'; };
+    expect(await rejection(f.upload())).toMatchObject({ status: 409, response: { code: 'EVIDENCE_ASSET_APPROVED' } });
+    expect(f.db.evidence).toEqual([]);
+    expect(f.storage.putEvidence).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['suspended', (f: ReturnType<typeof setup>) => { f.db.vendors.get('vendor-a')!.status = 'SUSPENDED'; }, 'VENDOR_NOT_APPROVED'],
+    ['removed from the team', (f: ReturnType<typeof setup>) => { f.db.vendors.get('vendor-a')!.members = []; }, 'VENDOR_MEMBERSHIP_ENDED'],
+  ])('re-reads the vendor inside the locked transaction: a vendor %s since the guard ran is refused (403)', async (_label, change, code) => {
+    const f = setup();
+    f.db.hooks.onProductLock = () => change(f);
+    expect(await rejection(f.upload())).toMatchObject({ status: 403, response: { code } });
+    expect(f.db.evidence).toEqual([]);
+    expect(f.storage.putEvidence).not.toHaveBeenCalled();
+  });
+
+  it('answers with the stored expiry; a set expired during the object writes (an approval) is 409 EVIDENCE_EXPIRED, not 201', async () => {
+    const f = setup();
+    f.storage.putEvidence.mockImplementationOnce(async (evidenceId: string) => {
+      await f.service.expireForApprovedAsset(f.db.prisma as never, { id: f.asset.id, repairSourceAssetId: null });
+      expect(f.db.evidence.find(e => e.id === evidenceId)!.expires_at).toBeLessThanOrEqual(Date.parse('2026-11-13T10:00:00Z'));
+    });
+    expect(await rejection(f.upload())).toMatchObject({ status: 409, response: { code: 'EVIDENCE_EXPIRED' } });
+    const row = f.db.evidence[0]!;
+    expect(row.purge_lease_until).toBeNull(); // the sweep takes it (and the objects written) at once
+    expect(await f.service.forAsset(f.asset.id)).toEqual([]);
+  });
+
+  it('answers 503 EVIDENCE_BUSY when the decoder stays busy beyond its bound', async () => {
+    const f = setup();
+    const frames = await import('./evidence-frames');
+    vi.spyOn(frames.frameDecoder, 'run').mockRejectedValueOnce(new frames.DecoderBusyError());
+    expect(await rejection(f.upload())).toMatchObject({ status: 503, response: { code: 'EVIDENCE_BUSY' } });
+    expect(f.db.evidence).toEqual([]);
+  });
+
+  it.each([
+    ['its product is soft-deleted', (f: ReturnType<typeof setup>) => { f.product.deleted_at = new Date(); }],
+    ['its vendor is gone', (f: ReturnType<typeof setup>) => { f.db.evidence[0]!.vendor_id = null; }],
+    ['its product is gone', (f: ReturnType<typeof setup>) => { f.db.evidence[0]!.product_id = null; }],
+    ['its asset is gone', (f: ReturnType<typeof setup>) => { f.db.evidence[0]!.asset_id = null; }],
+  ])('readers return nothing once %s, before the sweep ran', async (_label, change) => {
+    const f = setup();
+    const set = await f.upload();
+    expect(await f.service.forAsset(f.asset.id)).toHaveLength(1);
+    change(f);
+    expect(f.db.evidence[0]!.purged_at).toBeNull();
+    if (f.db.evidence[0]!.asset_id !== null) expect(await f.service.forAsset(f.asset.id)).toEqual([]);
+    await expect(f.service.readFrames(set.id)).rejects.toMatchObject({ status: 404 });
   });
 });
 

@@ -69,6 +69,11 @@ export const envSchema = z.object({
   S3_EVIDENCE_BUCKET: z.string().trim().optional().default(''),
   S3_EVIDENCE_ACCESS_KEY_ID: z.string().trim().optional().default(''),
   S3_EVIDENCE_SECRET_ACCESS_KEY: z.string().trim().optional().default(''),
+  /**
+   * OC-05: optional, comma-separated public URL bases at which the evidence bucket could be served (its r2.dev URL, a custom
+   * domain). The start-up check also tries an anonymous read there; an empty value adds nothing.
+   */
+  S3_EVIDENCE_PROBE_URLS: z.string().trim().optional().default(''),
 
   MAIL_PROVIDER: z.enum(['smtp', 'resend', 'noop']).default('smtp'),
   MAIL_FROM: z.string().default('Renoda <no-reply@keyif.local>'),

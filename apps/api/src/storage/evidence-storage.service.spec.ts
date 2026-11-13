@@ -1,5 +1,7 @@
 import { Logger } from '@nestjs/common';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createServer, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppConfigService } from '../config/app-config.service';
 import { EvidenceStorage, EvidenceStorageError, evidenceKey, probeUrls } from './evidence-storage.service';
 import { StorageService } from './storage.service';
@@ -28,8 +30,9 @@ vi.mock('@aws-sdk/s3-request-presigner', () => ({ getSignedUrl: vi.fn(async () =
 
 const ID = '0195f3a2-7c41-7d2e-9a10-3b4c5d6e7f80';
 const main = { endpoint: 'http://localhost:9000', region: 'auto', bucket: 'keyif-assets', publicUrl: 'https://cdn.example/assets', accessKeyId: 'main-key', secretAccessKey: 'main-secret', forcePathStyle: true };
-const evidence = { endpoint: 'https://acct.r2.example', region: 'auto', forcePathStyle: true, bucket: 'keyif-evidence', accessKeyId: 'evidence-key', secretAccessKey: 'evidence-secret', publicUrl: 'https://cdn.example/assets' };
-const config = (on = true) => ({ s3: main, corsOrigins: [], evidenceStorage: on ? evidence : null }) as unknown as AppConfigService;
+const evidence = { endpoint: 'https://acct.r2.example', region: 'auto', forcePathStyle: true, bucket: 'keyif-evidence', accessKeyId: 'evidence-key', secretAccessKey: 'evidence-secret', publicUrl: 'https://cdn.example/assets', probeUrlBases: [] as string[] };
+let settings: typeof evidence = evidence;
+const config = (on = true) => ({ s3: main, corsOrigins: [], evidenceStorage: on ? settings : null }) as unknown as AppConfigService;
 
 let fetchCalls: string[];
 let lines: string[];
@@ -41,6 +44,7 @@ const evidenceClient = () => clients.find(c => c.config.credentials.accessKeyId 
 const mainClient = () => clients.find(c => c.config.credentials.accessKeyId === 'main-key')!;
 
 beforeEach(() => {
+  settings = evidence;
   clients.length = 0;
   lines = [];
   for (const level of ['log', 'warn', 'error', 'debug', 'verbose'] as const) {
@@ -106,6 +110,8 @@ describe('OC-05 evidence storage: two clients, structurally apart', () => {
     expect(clients).toHaveLength(0);
     await expect(storage.putEvidence(ID, 0, Buffer.from('x'))).rejects.toMatchObject({ operation: 'off' });
     await expect(storage.deleteEvidence(ID, 0)).rejects.toMatchObject({ operation: 'off' });
+    expect(storage.configured).toBe(false);
+    expect(await storage.recheck()).toBe(false);
     expect(fetchCalls).toEqual([]);
   });
 });
@@ -127,51 +133,115 @@ describe('OC-05 delete and error hygiene', () => {
   });
 });
 
-describe('OC-05 boot probe', () => {
-  it('both anonymous routes refused: evidence is on, the probe object is deleted, nothing is logged', async () => {
+/**
+ * The anonymous routes are served by a real local HTTP server (redirects, statuses, a late answer), with the real `fetch`. The
+ * asset domain is `/cdn/…`, the storage endpoint path-style `/s3/keyif-evidence/…`, an extra base `/dev/…`.
+ */
+describe('OC-05 start-up check', () => {
+  type Route = 'cdn' | 's3' | 'dev';
+  let server: Server;
+  let base: string;
+  let behaviour: Record<Route, (res: ServerResponse) => void>;
+  const status = (code: number) => (res: ServerResponse) => { res.statusCode = code; res.end('x'); };
+  const seen: string[] = [];
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      seen.push(req.url ?? '');
+      if (req.url?.startsWith('/landing')) return status(200)(res);
+      const route = (req.url ?? '').split('/')[1] as Route;
+      (behaviour[route] ?? status(404))(res);
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  beforeEach(() => {
+    vi.unstubAllGlobals(); // real fetch against the local server
+    seen.length = 0;
+    behaviour = { cdn: status(404), s3: status(403), dev: status(401) };
+    settings = { ...evidence, publicUrl: `${base}/cdn`, endpoint: `${base}/s3`, probeUrlBases: [`${base}/dev/`] };
+    EvidenceStorage.timeouts = { ...EvidenceStorage.timeouts, probeFetch: 300 };
+  });
+  afterEach(() => { EvidenceStorage.timeouts = { ...EvidenceStorage.timeouts, probeFetch: 5_000 }; });
+
+  it('clean 401/403/404 on every known address (asset domain, endpoint, S3_EVIDENCE_PROBE_URLS): writes on; the object is deleted', async () => {
     const storage = await ready();
     expect(storage.state).toBe('ready');
     expect(storage.enabled).toBe(true);
-    expect(fetchCalls).toHaveLength(2);
+    expect(seen.map(url => url.split('/')[1]).sort()).toEqual(['cdn', 'dev', 's3']);
+    expect(seen.find(url => url.startsWith('/s3/'))).toMatch(/^\/s3\/keyif-evidence\/evidence\/probe-/);
     const probe = evidenceClient().sent.filter(c => /^evidence\/probe-/.test(c.input.Key ?? ''));
     expect(probe.map(c => c.name)).toEqual(['PutObjectCommand', 'DeleteObjectCommand']);
-    expect(probe[0]!.input.Key).toBe(probe[1]!.input.Key);
-    expect(fetchCalls.map(url => url.endsWith(probe[0]!.input.Key!))).toEqual([true, true]);
-    expect(fetchCalls[0]!.startsWith('https://cdn.example/assets/evidence/probe-')).toBe(true);
-    expect(fetchCalls[1]!.startsWith('https://acct.r2.example/keyif-evidence/evidence/probe-')).toBe(true);
-    expect(lines).toEqual([]);
-  });
-
-  it.each(['public domain', 'storage endpoint'])('an anonymous 200 through the %s switches evidence off, logs once without a URL, deletes the probe', async (route) => {
-    answer(url => ((route === 'public domain') === url.startsWith('https://cdn.example') ? 200 : 403));
-    const storage = await ready();
-    expect(storage.enabled).toBe(false);
-    expect(storage.state).toBe('public');
-    await expect(storage.putEvidence(ID, 0, Buffer.from('x'))).rejects.toMatchObject({ operation: 'off' });
-    expect(evidenceClient().sent.map(c => c.name)).toEqual(['PutObjectCommand', 'DeleteObjectCommand']);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/anonymous read/);
-    expect(lines.join('\n')).not.toMatch(/https?:|evidence\/|keyif-evidence|cdn\.example/);
+    expect(lines[0]).toMatch(/does not prove the bucket is private/);
+    expect(lines.join('\n')).not.toMatch(/https?:|evidence\/|keyif-evidence|127\.0\.0\.1/);
   });
 
-  it('a network error or timeout on the anonymous fetch is not a 200', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('ECONNREFUSED https://cdn.example'); }));
-    expect((await ready()).enabled).toBe(true);
+  it.each<[string, Route]>([['asset domain', 'cdn'], ['storage endpoint', 's3'], ['extra probe URL', 'dev']])('a 200 through the %s → public: writes closed until a restart, deletes still work', async (_label, route) => {
+    behaviour[route] = status(200);
+    const storage = await ready();
+    expect(storage.state).toBe('public');
+    await expect(storage.putEvidence(ID, 0, Buffer.from('x'))).rejects.toMatchObject({ operation: 'closed' });
+    await expect(storage.deleteEvidence(ID, 0)).resolves.toBeUndefined();
+    behaviour[route] = status(404);
+    expect(await storage.recheck()).toBe(false); // not re-checked: public stays closed
+    expect(storage.state).toBe('public');
+    expect(lines.join('\n')).toMatch(/until a restart/);
+    expect(lines.join('\n')).not.toMatch(/https?:|evidence\/|keyif-evidence|127\.0\.0\.1/);
   });
 
-  it('a probe write that fails leaves evidence off (unreachable) and fetches nothing', async () => {
+  it('a redirect to a 200 is followed and counts as readable', async () => {
+    behaviour.cdn = (res) => { res.statusCode = 302; res.setHeader('location', '/landing/x'); res.end(); };
+    expect((await ready()).state).toBe('public');
+  });
+
+  it.each<[string, (res: ServerResponse) => void]>([
+    ['a 500', status(500)],
+    ['a 400', status(400)],
+    ['a 200 after the timeout', (res) => { setTimeout(() => { if (!res.destroyed) status(200)(res); }, 1_000); }],
+    ['a dropped connection', (res) => { res.socket?.destroy(); }],
+  ])('%s → unverified: writes stay off', async (_label, answer) => {
+    behaviour.s3 = answer;
+    const storage = await ready();
+    expect(storage.state).toBe('unverified');
+    await expect(storage.putEvidence(ID, 0, Buffer.from('x'))).rejects.toMatchObject({ operation: 'closed' });
+    await expect(storage.deleteEvidence(ID, 0)).resolves.toBeUndefined();
+    expect(lines.join('\n')).toMatch(/could not be ruled out/);
+  });
+
+  it('unverified at start, then clean: the next recheck turns writes on without a restart', async () => {
+    behaviour.dev = status(500);
+    const storage = await ready();
+    expect(storage.state).toBe('unverified');
+    behaviour.dev = status(404);
+    expect(await storage.recheck()).toBe(true);
+    expect(storage.state).toBe('ready');
+    // A recheck once ready does not probe again.
+    const puts = evidenceClient().sent.filter(c => c.name === 'PutObjectCommand').length;
+    expect(await storage.recheck()).toBe(true);
+    expect(evidenceClient().sent.filter(c => c.name === 'PutObjectCommand').length).toBe(puts);
+  });
+
+  it('unreachable at start (the check object is refused), then reachable: recheck turns writes on', async () => {
     const storage = new EvidenceStorage(config());
     evidenceClient().fail = name => (name === 'PutObjectCommand' ? new Error('InvalidAccessKeyId evidence-key') : undefined);
     expect(await storage.whenReady()).toBe(false);
     expect(storage.state).toBe('unreachable');
-    expect(fetchCalls).toEqual([]);
+    expect(seen).toEqual([]);
+    await expect(storage.deleteEvidence(ID, 0)).resolves.toBeUndefined();
     expect(lines.join('\n')).not.toMatch(/evidence-key|keyif-evidence/);
+    evidenceClient().fail = () => undefined;
+    expect(await storage.recheck()).toBe(true);
+    expect(storage.state).toBe('ready');
   });
 
-  it('virtual-hosted style puts the bucket in the host', () => {
-    expect(probeUrls({ ...evidence, forcePathStyle: false }, 'evidence/probe-x.txt')).toEqual([
+  it('builds the virtual-hosted endpoint route and the extra bases', () => {
+    expect(probeUrls({ ...evidence, forcePathStyle: false, probeUrlBases: ['https://pub-1.r2.dev', 'https://photos.example/x/'] }, 'evidence/probe-x.txt')).toEqual([
       'https://cdn.example/assets/evidence/probe-x.txt',
       'https://keyif-evidence.acct.r2.example/evidence/probe-x.txt',
+      'https://pub-1.r2.dev/evidence/probe-x.txt',
+      'https://photos.example/x/evidence/probe-x.txt',
     ]);
   });
 });

@@ -46,7 +46,9 @@ const bucket = {
 function fakeStorage(name: string) {
   return {
     enabled: true,
+    configured: true,
     whenReady: async () => true,
+    recheck: async () => true,
     putEvidence: async (id: string, frame: number, body: Buffer) => { bucket.objects.set(`${id}/${frame}`, body); },
     getEvidence: async (id: string, frame: number) => { const data = bucket.objects.get(`${id}/${frame}`); if (!data) throw new Error('missing'); return data; },
     deleteEvidence: async (id: string, frame: number) => {
@@ -97,6 +99,7 @@ beforeAll(async () => {
   await observer.query(`INSERT INTO plan_definitions(id, audience, code, name) VALUES ($1, 'VENDOR', $2, 'OC-05')`, [ids.plan, `oc05_${run}`]);
   await observer.query(`INSERT INTO vendor_profiles(id, user_id, company_name, slug, tax_id, plan_id, status, updated_at) VALUES ($1, $2, 'OC-05', $3, '1', $4, 'APPROVED', now())`,
     [ids.vendor, ids.user, `oc05-${run}`, ids.plan]);
+  await observer.query(`INSERT INTO vendor_members(id, vendor_id, user_id, role) VALUES ($1, $2, $3, 'OWNER')`, [randomUUID(), ids.vendor, ids.user]);
 
   const config = { get: () => url.href, isProduction: false, isTest: true } as unknown as AppConfigService;
   for (let i = 0; i < 3; i++) { const p = new PrismaService(config); await p.$connect(); pools.push(p); }
@@ -287,10 +290,70 @@ describe('OC-05 against PostgreSQL', () => {
     }
     const [first, second] = (await Promise.all(outcomes)) as { ok: boolean; error?: { response?: { code?: string } } }[];
     expect((await observer.query('SELECT status FROM assets_3d WHERE id = $1', [a])).rows[0].status).toBe('VALIDATED');
-    if (order === 'upload first') { expect(first!.ok).toBe(true); expect(second!.ok).toBe(true); }
+    // Upload first: its row commits, then the approval expires it, before or while the objects are written (then 409 EVIDENCE_EXPIRED).
+    if (order === 'upload first') {
+      expect(second!.ok).toBe(true);
+      expect(first!.ok || (first as { error?: { response?: { code?: string } } }).error?.response?.code === 'EVIDENCE_EXPIRED').toBe(true);
+    }
     else { expect(first!.ok).toBe(true); expect(second).toMatchObject({ ok: false, error: { response: { code: 'EVIDENCE_ASSET_APPROVED' } } }); }
     expect(await liveOn(a)).toBe(0);
     expect(await otherService.forAsset(a)).toEqual([]);
+  });
+
+  it('two uploads on one asset at once end with one live set', async () => {
+    const p = await product();
+    const a = await scan(p);
+    const results = await Promise.allSettled([upload(service, p, a), upload(otherService, p, a)]);
+    expect(results.every(r => r.status === 'fulfilled')).toBe(true);
+    expect(await liveOn(a)).toBe(1);
+    expect(await service.forAsset(a)).toHaveLength(1);
+  });
+
+  it('the 20-set product limit holds under concurrency', async () => {
+    const p = await product();
+    for (let i = 0; i < 18; i++) await upload(service, p, await scan(p), 1);
+    const assets = [await scan(p), await scan(p), await scan(p), await scan(p)];
+    const results = await Promise.allSettled(assets.map((a, i) => upload(i % 2 ? service : otherService, p, a, 1)));
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(2);
+    expect(results.filter(r => r.status === 'rejected').map(r => (r as PromiseRejectedResult).reason.response?.code)).toEqual(['EVIDENCE_LIMIT', 'EVIDENCE_LIMIT']);
+    expect((await observer.query('SELECT count(*)::int AS n FROM capture_evidence WHERE product_id = $1 AND purged_at IS NULL AND expires_at > now()', [p])).rows[0].n).toBe(20);
+  });
+
+  it('readers return nothing after the product is soft-deleted, before any sweep', async () => {
+    const p = await product();
+    const a = await scan(p);
+    const set = await upload(service, p, a);
+    await observer.query('UPDATE products SET deleted_at = now() WHERE id = $1', [p]);
+    expect((await row(set.id)).purged_at).toBeNull();
+    expect(await service.forAsset(a)).toEqual([]);
+    await expect(service.readFrames(set.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('a killed upload (frames incomplete) is taken by the sweep once its upload lease lapses, not before', async () => {
+    const p = await product();
+    const a = await scan(p);
+    const id = randomUUID();
+    await observer.query(`INSERT INTO capture_evidence(id, vendor_id, product_id, asset_id, uploaded_by_id, frame_count, consent_version, created_at, expires_at, purge_lease_until)
+      VALUES ($1, $2, $3, $4, $5, 3, 1, now(), now() + interval '30 days', now() + interval '600 seconds')`, [id, ids.vendor, p, a, ids.user]);
+    bucket.objects.set(`${id}/0`, Buffer.from('partial'));
+    await sweep.runOnce();
+    expect((await row(id)).purged_at).toBeNull(); // the upload might still be writing
+    await observer.query(`UPDATE capture_evidence SET purge_lease_until = now() - interval '1 second' WHERE id = $1`, [id]);
+    await sweep.runOnce();
+    expect((await row(id)).purged_at).not.toBeNull();
+    expect(bucket.objects.has(`${id}/0`)).toBe(false);
+  });
+
+  it('a vendor suspended since the guard ran is refused inside the transaction', async () => {
+    const p = await product();
+    const a = await scan(p);
+    await observer.query(`UPDATE vendor_profiles SET status = 'SUSPENDED' WHERE id = $1`, [ids.vendor]);
+    try {
+      await expect(upload(service, p, a)).rejects.toMatchObject({ status: 403, response: { code: 'VENDOR_NOT_APPROVED' } });
+      expect(await liveOn(a)).toBe(0);
+    } finally {
+      await observer.query(`UPDATE vendor_profiles SET status = 'APPROVED' WHERE id = $1`, [ids.vendor]);
+    }
   });
 
   it('the database refuses a 13th frame, an expiry beyond 30 days and frames on a purged row', async () => {

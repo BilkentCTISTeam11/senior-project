@@ -1,12 +1,13 @@
 import sharp from 'sharp';
 import type { Test } from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { EvidenceStorage } from '../src/storage/evidence-storage.service';
 import { adminToken, bearer, createTestApp, loginAs, registerVendor, unique, type TestApp } from './helpers/app';
 
 /**
  * OC-05 capture evidence through the whole app: what only the multipart interceptor enforces (0 and 13 frames, a 5 MB frame,
- * too many parts), the guards, and the 503 while evidence storage is off. Evidence storage is off in this suite (no
- * S3_EVIDENCE_* settings), so nothing is ever written to a bucket; the store itself is covered by the unit specs and by
+ * too many parts), the guards, and the 503 while evidence writes are off. The evidence bucket is an in-memory stand-in
+ * (EvidenceStorage overridden), so nothing is ever written to a real bucket; the sweep is covered by
  * test/capture-evidence-sweep.db-check.ts.
  */
 describe('OC-05 capture evidence upload', () => {
@@ -41,8 +42,21 @@ describe('OC-05 capture evidence upload', () => {
     return r;
   };
 
+  const objects = new Map<string, Buffer>();
+  const store = {
+    enabled: true,
+    configured: true,
+    state: 'ready',
+    whenReady: async () => true,
+    recheck: async () => true,
+    onModuleInit: () => undefined,
+    putEvidence: async (id: string, frame: number, body: Buffer) => { objects.set(`${id}/${frame}`, body); },
+    getEvidence: async (id: string, frame: number) => objects.get(`${id}/${frame}`)!,
+    deleteEvidence: async (id: string, frame: number) => { objects.delete(`${id}/${frame}`); },
+  };
+
   beforeAll(async () => {
-    t = await createTestApp();
+    t = await createTestApp([{ token: EvidenceStorage, useValue: store }]);
     admin = await adminToken(t);
     categoryId = (await t.prisma.category.create({ data: { name: `Yaprak ${stamp}`, slug: `yaprak-${stamp}`, depth: 2 } })).id;
     frame = await sharp({ create: { width: 640, height: 480, channels: 3, background: '#b8afa4' } }).jpeg().toBuffer();
@@ -75,8 +89,8 @@ describe('OC-05 capture evidence upload', () => {
     expect((await post(a, productA, 13).expect(400)).body.code).toBe('FRAMES_COUNT');
   });
 
-  it('a 5 MB frame: 413 PAYLOAD_TOO_LARGE', async () => {
-    const big = Buffer.alloc(5 * 1024 * 1024, 1);
+  it('a 3 MB frame (over 2 MB): 413 PAYLOAD_TOO_LARGE', async () => {
+    const big = Buffer.alloc(3 * 1024 * 1024, 1);
     const res = await t.http().post(`/api/v1/vendor/products/${productA}/capture-evidence`).set(bearer(a))
       .field('assetId', assetA).field('consentVersion', '1').attach('frames', big, 'big.jpg').expect(413);
     expect(res.body.code).toBe('PAYLOAD_TOO_LARGE');
@@ -91,11 +105,33 @@ describe('OC-05 capture evidence upload', () => {
     await post(a, productB, 1).expect(404);
   });
 
-  it('a valid upload while evidence storage is off: 503 EVIDENCE_STORAGE_UNAVAILABLE, nothing stored', async () => {
-    const res = await post(a, productA, 2).expect(503);
-    expect(res.body.code).toBe('EVIDENCE_STORAGE_UNAVAILABLE');
+  it('a PNG frame: 400 IMAGE_FORMAT', async () => {
+    const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#123' } }).png().toBuffer();
+    const res = await t.http().post(`/api/v1/vendor/products/${productA}/capture-evidence`).set(bearer(a))
+      .field('assetId', assetA).field('consentVersion', '1').attach('frames', png, 'f.png').expect(400);
+    expect(res.body.code).toBe('IMAGE_FORMAT');
+  });
+
+  it('a valid upload: 201 with id, count and expiry only; the owner can withdraw it (204, repeatable), another vendor cannot (404)', async () => {
+    const res = await post(a, productA, 2).expect(201);
+    expect(Object.keys(res.body).sort()).toEqual(['expiresAt', 'frames', 'id']);
+    expect(res.body.frames).toBe(2);
     expect(JSON.stringify(res.body)).not.toMatch(/evidence\/|https?:\/\//);
-    expect(await t.prisma.captureEvidence.count({ where: { productId: productA } })).toBe(0);
+    await t.http().delete(`/api/v1/vendor/capture-evidence/${res.body.id}`).set(bearer(b)).expect(404);
+    await t.http().delete(`/api/v1/vendor/capture-evidence/${res.body.id}`).set(bearer(a)).expect(204);
+    await t.http().delete(`/api/v1/vendor/capture-evidence/${res.body.id}`).set(bearer(a)).expect(204);
+  });
+
+  it('while evidence writes are off: 503 EVIDENCE_STORAGE_UNAVAILABLE, nothing stored', async () => {
+    store.enabled = false;
+    try {
+      const before = await t.prisma.captureEvidence.count({ where: { productId: productA } });
+      const res = await post(a, productA, 2).expect(503);
+      expect(res.body.code).toBe('EVIDENCE_STORAGE_UNAVAILABLE');
+      expect(await t.prisma.captureEvidence.count({ where: { productId: productA } })).toBe(before);
+    } finally {
+      store.enabled = true;
+    }
   });
 
   it('DELETE of an unknown or foreign set is 404; the route is vendor-only', async () => {

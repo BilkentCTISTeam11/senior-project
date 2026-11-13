@@ -177,6 +177,42 @@ one for ever; it now requires it to sort after the migrations it builds on.
 Still open: `infra/docker-compose.prod.yml` needs an env file that only the `api` service loads for the evidence
 key (done with OC-02, which changes that file); the vendor's way to withdraw consent (OC-06).
 
+## Security review and what changed (2026-11-13)
+
+Held up under attack, much of it on a real database: tenancy and the lock order (uploads racing approvals, eight
+uploads on one asset, thirty on one product), confidentiality of keys, links and bytes, the stripped output,
+consent, the migration and its rollback. Found and fixed:
+
+- **Memory.** One 1.3 kB AVIF of 64 megapixels cost 2.2 GB to decode; ten concurrent requests reached 3–4 GB.
+  Now: **JPEG only** (this replaces "JPEG, PNG, WebP or AVIF" above), at most 25 megapixels, no progressive JPEG,
+  all checked on the header; one decode at a time in the process (a request waits at most 10 s, then 503
+  `EVIDENCE_BUSY`); 2 MB a file (not 4). A 25-megapixel baseline JPEG costs about 42 MB to decode, measured in a
+  fresh process. The API container also gets a memory limit (with OC-02's compose change).
+- **Deleting does not depend on the start-up check.** A process whose check did not pass used to start no sweep at
+  all. Now the sweep runs whenever the settings exist and deletes in every state; writes need the check, which is
+  repeated on every sweep tick until it decides.
+- **Timeouts.** The storage client had none that took effect; one hung call stopped the sweep for good. Every call
+  now fails within a bound; tested against a server that never answers.
+- **What the start-up check shows.** It follows redirects and counts only a clean 401, 403 or 404 as "not readable
+  there"; a 200 closes writes until a restart; anything else leaves writes off and is tried again. It also reads
+  at the addresses in the new optional `S3_EVIDENCE_PROBE_URLS` (the bucket's r2.dev URL, a custom domain).
+  Passing means "no anonymous read was possible at the addresses the API knows", **not** "the bucket is private":
+  that remains the owner's setting in Cloudflare.
+- Smaller: readers apply the sweep's whole "due" rule (a soft-deleted product's set is unreadable at once); a
+  killed upload's partial set is swept when its lease lapses; evidence-off answers before reading the body, the
+  asset is checked before decoding, vendor status and membership are read again under the lock; the 201 states the
+  stored expiry or the request is 409 `EVIDENCE_EXPIRED`; the sweep stops on shutdown and caps a run.
+
+Open questions and limits after the review:
+- Approval expires the sets of the approved scan (and of the scan a repaired child came from). Sets of other,
+  earlier scans of the same product stay until their 30 days. Left so, because another scan of the product may
+  still be in review; the owner may prefer "all of the product's sets".
+- The database checks (`pnpm --filter @keyif/api test:capture-evidence-db:reviewed`, 15 cases) are run by hand
+  against a throwaway database, like the repository's other `:reviewed` checks; CI does not run them.
+- The end-to-end upload test is still not run.
+- If R2 answers an anonymous read at its S3 endpoint with a status other than 401, 403 or 404, writes stay off in
+  production: look at the first start-up log line after the deploy.
+
 ## Owner actions at deploy (evidence stays off in production until they are done)
 
 1. A new private R2 bucket with no public domain and no public development URL; its name as

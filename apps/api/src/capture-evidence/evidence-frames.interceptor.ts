@@ -5,14 +5,16 @@ import {
   Injectable,
   type NestInterceptor,
   PayloadTooLargeException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { type Request, type Response } from 'express';
 import multer from 'multer';
 import { type Observable } from 'rxjs';
 import { EVIDENCE_MAX_FRAMES } from '../storage/evidence-storage.service';
+import { CaptureEvidenceService, EVIDENCE_UNAVAILABLE } from './capture-evidence.service';
 
-/** Each frame at most 4 MB: clients downscale (and convert HEIC to JPEG) before sending. */
-export const EVIDENCE_MAX_FRAME_BYTES = 4 * 1024 * 1024;
+/** Each frame at most 2 MB: clients downscale to about 1 280 px (≈ 0.3 MB) and convert HEIC to JPEG before sending. */
+export const EVIDENCE_MAX_FRAME_BYTES = 2 * 1024 * 1024;
 export const EVIDENCE_MULTIPART_LIMITS = {
   files: EVIDENCE_MAX_FRAMES,
   fileSize: EVIDENCE_MAX_FRAME_BYTES,
@@ -50,10 +52,16 @@ export function evidenceMulterError(error: unknown): Error {
   }
 }
 
-/** Parses `frames` (memory storage, bounded) into `req.files`, mapping limit errors as above. */
+/**
+ * Parses `frames` (memory storage, bounded) into `req.files`, mapping limit errors as above. While evidence writes are off it
+ * answers 503 before reading the body at all.
+ */
 @Injectable()
 export class EvidenceFramesInterceptor implements NestInterceptor {
+  constructor(private readonly evidence: CaptureEvidenceService) {}
+
   async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
+    if (!this.evidence.enabled) throw new ServiceUnavailableException(EVIDENCE_UNAVAILABLE);
     const http = context.switchToHttp();
     const req = http.getRequest<Request>();
     const res = http.getResponse<Response>();

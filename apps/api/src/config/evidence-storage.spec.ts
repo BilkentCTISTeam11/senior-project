@@ -25,7 +25,7 @@ describe('OC-05 evidence storage settings', () => {
     const settings = facade(validateEnv({ ...base, ...evidence })).evidenceStorage;
     expect(settings).toEqual({
       endpoint: 'http://localhost:9000', region: 'auto', forcePathStyle: true, bucket: 'keyif-evidence',
-      accessKeyId: 'evidence-key', secretAccessKey: 'evidence-secret-value', publicUrl: 'http://localhost:9000/keyif-assets',
+      accessKeyId: 'evidence-key', secretAccessKey: 'evidence-secret-value', publicUrl: 'http://localhost:9000/keyif-assets', probeUrlBases: [],
     });
     expect(JSON.stringify(settings)).not.toContain('main-');
   });
@@ -57,5 +57,16 @@ describe('OC-05 evidence storage settings', () => {
     const message = refusal({ ...base, ...evidence, S3_EVIDENCE_BUCKET: 'https://cdn.example/x' });
     expect(message).toContain('S3_EVIDENCE_BUCKET: not a valid bucket name');
     expect(message).not.toContain('cdn.example');
+  });
+
+  it('S3_EVIDENCE_PROBE_URLS: comma-separated http(s) bases, trimmed, trailing slash dropped', () => {
+    const settings = facade(validateEnv({ ...base, ...evidence, S3_EVIDENCE_PROBE_URLS: ' https://pub-abc.r2.dev/ , https://photos.example/x ' })).evidenceStorage;
+    expect(settings?.probeUrlBases).toEqual(['https://pub-abc.r2.dev', 'https://photos.example/x']);
+  });
+
+  it.each(['not a url', 'ftp://files.example', 'https://u:p@pub.r2.dev', 'https://pub.r2.dev/?a=1', 'https://ok.example,javascript:alert(1)'])('S3_EVIDENCE_PROBE_URLS refuses %s, naming the setting only', (value) => {
+    const message = refusal({ ...base, ...evidence, S3_EVIDENCE_PROBE_URLS: value });
+    expect(message).toContain('S3_EVIDENCE_PROBE_URLS');
+    expect(message).not.toContain(value);
   });
 });

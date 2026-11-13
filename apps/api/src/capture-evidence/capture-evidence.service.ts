@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -13,7 +14,8 @@ import { ConsentType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EVIDENCE_MAX_FRAMES, EvidenceStorage } from '../storage/evidence-storage.service';
 import { isAcceptedObjectCaptureVersion, OBJECT_CAPTURE_CONSENT_LATEST_VERSION, OBJECT_CAPTURE_CONSENT_REQUIRED_VERSION } from '../users/consent';
-import { FrameRejectedError, type ProcessedFrame, processFrame } from './evidence-frames';
+import { LIVE_EVIDENCE } from './evidence-sql';
+import { DecoderBusyError, FrameRejectedError, type ProcessedFrame, processFrame } from './evidence-frames';
 
 /** Unexpired sets one product may hold at once. */
 export const EVIDENCE_PRODUCT_LIMIT = 20;
@@ -54,8 +56,8 @@ export interface EvidenceUpload {
   frames: Buffer[];
 }
 
-const unavailable = () =>
-  new ServiceUnavailableException({ code: 'EVIDENCE_STORAGE_UNAVAILABLE', message: 'Photo storage for scans is not available right now; the scan itself is not affected.' });
+export const EVIDENCE_UNAVAILABLE = { code: 'EVIDENCE_STORAGE_UNAVAILABLE', message: 'Photo storage for scans is not available right now; the scan itself is not affected.' };
+const unavailable = () => new ServiceUnavailableException(EVIDENCE_UNAVAILABLE);
 const notFound = () => new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
 
 /**
@@ -103,6 +105,9 @@ export class CaptureEvidenceService {
     }
     if (!this.storage.enabled) throw unavailable();
 
+    // Cheap checks before any decode (review item 7); the locked re-check below stays authoritative.
+    await this.preCheck(input);
+
     const processed: ProcessedFrame[] = [];
     for (const [index, frame] of input.frames.entries()) {
       try {
@@ -112,10 +117,14 @@ export class CaptureEvidenceService {
           const { code, reason } = error.rejection;
           throw new BadRequestException({
             code,
-            message: code === 'IMAGE_FORMAT' ? 'Photos must be JPEG, PNG, WebP or AVIF (convert HEIC to JPEG on the phone).' : 'A photo could not be read.',
+            message: code === 'IMAGE_FORMAT'
+              ? 'Photos must be JPEG (convert HEIC to JPEG on the phone).'
+              : reason === 'PROGRESSIVE' ? 'Photos must be baseline (not progressive) JPEG.'
+                : reason === 'PIXEL_LIMIT' ? 'A photo has too many pixels; downscale it on the phone.' : 'A photo could not be read.',
             details: { frame: index, reason },
           });
         }
+        if (error instanceof DecoderBusyError) throw new ServiceUnavailableException({ code: 'EVIDENCE_BUSY', message: 'Too many photos are being processed right now; try again in a moment.' });
         throw error;
       }
     }
@@ -123,21 +132,35 @@ export class CaptureEvidenceService {
     const row = await this.prisma.$transaction((tx) => this.insertUnderLocks(tx, input, consentVersion, processed.length));
 
     const started = Date.now();
+    let stored: { expires_at: Date; live: boolean } | undefined;
     try {
       for (const [frame, data] of processed.entries()) {
         if (Date.now() - started > UPLOAD_WRITE_BUDGET_MS) throw new Error('upload write budget exceeded');
         await this.storage.putEvidence(row.id, frame, data.data);
       }
       const frames: FrameRecord[] = processed.map(({ width, height, bytes, sha256 }) => ({ width, height, bytes, sha256 }));
-      const filled = await this.prisma.$executeRaw`
+      [stored] = await this.prisma.$queryRaw<{ expires_at: Date; live: boolean }[]>`
         UPDATE capture_evidence SET frames = ${JSON.stringify(frames)}::jsonb, purge_lease_until = NULL
-        WHERE id = ${row.id} AND purged_at IS NULL`;
-      if (filled !== 1) throw new Error('evidence row vanished');
+        WHERE id = ${row.id} AND purged_at IS NULL
+        RETURNING expires_at, expires_at > now() AS live`;
+      if (!stored) throw new Error('evidence row vanished');
     } catch {
       await this.expireAfterFailedWrite(row.id);
       throw unavailable();
     }
-    return { id: row.id, frames: processed.length, expiresAt: row.expiresAt.toISOString() };
+    // Expired while the objects were written (an approval, a withdrawal): the sweep removes them; nothing is kept.
+    if (!stored.live) throw new ConflictException({ code: 'EVIDENCE_EXPIRED', message: 'The scan was approved or the photos withdrawn while they were uploaded; they are not kept.' });
+    return { id: row.id, frames: processed.length, expiresAt: stored.expires_at.toISOString() };
+  }
+
+  /** Unlocked: the product is the vendor's and live, the asset an eligible root scan. Refuses before any frame is decoded. */
+  private async preCheck(input: EvidenceUpload): Promise<void> {
+    const [product] = await this.prisma.$queryRaw<{ vendor_id: string; deleted_at: Date | null; kind: string }[]>`
+      SELECT vendor_id, deleted_at, kind FROM products WHERE id = ${input.productId}`;
+    if (!product || product.kind !== 'OBJECT' || product.vendor_id !== input.vendorId || product.deleted_at !== null) throw notFound();
+    const [asset] = await this.prisma.$queryRaw<AssetRow[]>`
+      SELECT id, status, tier, repair_source_asset_id FROM assets_3d WHERE id = ${input.assetId} AND product_id = ${input.productId}`;
+    await assertEligibleAsset(this.prisma, asset);
   }
 
   private async insertUnderLocks(tx: Prisma.TransactionClient, input: EvidenceUpload, consentVersion: number, frameCount: number) {
@@ -145,23 +168,22 @@ export class CaptureEvidenceService {
     const [product] = await tx.$queryRaw<{ vendor_id: string; deleted_at: Date | null }[]>`
       SELECT vendor_id, deleted_at FROM products WHERE id = ${input.productId}`;
     if (!product || product.vendor_id !== input.vendorId || product.deleted_at !== null) throw notFound();
+    // The guard read the vendor before the body; a suspension or a removed member since then is honoured here.
+    const [standing] = await tx.$queryRaw<{ status: string; member: boolean }[]>`
+      SELECT v.status::text AS status,
+             EXISTS (SELECT 1 FROM vendor_members m WHERE m.vendor_id = v.id AND m.user_id = ${input.userId}) AS member
+      FROM vendor_profiles v WHERE v.id = ${input.vendorId}`;
+    if (!standing?.member) throw new ForbiddenException({ code: 'VENDOR_MEMBERSHIP_ENDED', message: 'You are no longer a member of this vendor team.' });
+    if (standing.status !== 'APPROVED') throw new ForbiddenException({ code: 'VENDOR_NOT_APPROVED', status: standing.status, message: 'Your vendor application has not been approved yet.' });
     // Second lock of the approve order (product, then asset).
-    const [asset] = await tx.$queryRaw<{ id: string; status: string; tier: string; repair_source_asset_id: string | null }[]>`
+    const [asset] = await tx.$queryRaw<AssetRow[]>`
       SELECT id, status, tier, repair_source_asset_id FROM assets_3d
       WHERE id = ${input.assetId} AND product_id = ${input.productId} FOR UPDATE`;
-    if (!asset) throw notFound();
-    if (asset.repair_source_asset_id !== null || asset.tier !== 'TIER3_VENDOR_SCAN') {
-      throw new BadRequestException({ code: 'EVIDENCE_ASSET_INVALID', field: 'assetId', message: 'Photos belong to an uploaded scan, not to a repaired or generated version.' });
-    }
-    const [approvedChild] = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM assets_3d WHERE repair_source_asset_id = ${asset.id} AND status = 'VALIDATED' LIMIT 1`;
-    if (!(EVIDENCE_ASSET_STATUSES as readonly string[]).includes(asset.status) || approvedChild) {
-      throw new ConflictException({ code: 'EVIDENCE_ASSET_APPROVED', message: 'This scan is already approved; its photos are no longer kept.' });
-    }
+    const eligible = await assertEligibleAsset(tx, asset);
     // One live set per asset: the earlier one goes.
     await tx.$executeRaw`
       UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
-      WHERE asset_id = ${asset.id} AND purged_at IS NULL AND expires_at > now()`;
+      WHERE asset_id = ${eligible.id} AND purged_at IS NULL AND expires_at > now()`;
     const [counted] = await tx.$queryRaw<{ live: number }[]>`
       SELECT count(*)::int AS live FROM capture_evidence
       WHERE product_id = ${input.productId} AND purged_at IS NULL AND expires_at > now()`;
@@ -176,7 +198,7 @@ export class CaptureEvidenceService {
     // createdAt and expiresAt from the database clock, in one statement.
     const [row] = await tx.$queryRaw<{ id: string; expires_at: Date }[]>`
       INSERT INTO capture_evidence (id, vendor_id, product_id, asset_id, uploaded_by_id, frame_count, frames, consent_version, created_at, expires_at, purge_lease_until)
-      VALUES (${id}, ${input.vendorId}, ${input.productId}, ${asset.id}, ${input.userId}, ${frameCount}, '[]'::jsonb, ${consentVersion}, now(), now() + interval '30 days', now() + interval '600 seconds')
+      VALUES (${id}, ${input.vendorId}, ${input.productId}, ${eligible.id}, ${input.userId}, ${frameCount}, '[]'::jsonb, ${consentVersion}, now(), now() + interval '30 days', now() + interval '600 seconds')
       RETURNING id, expires_at`;
     return { id: row!.id, expiresAt: row!.expires_at };
   }
@@ -240,15 +262,16 @@ export class CaptureEvidenceService {
   }
 
   /**
-   * §6 the live sets of a scan (a repair child resolves to its root), newest first. Expired sets are absent whether or not
-   * the sweep ran; so is a set whose objects are not all written yet.
+   * §6 the live sets of a scan (a repair child resolves to its root), newest first. A set the sweep would take (expired,
+   * owner gone, product soft-deleted, upload unfinished) is absent whether or not the sweep ran (`LIVE_EVIDENCE`).
    */
   async forAsset(assetId: string): Promise<EvidenceSet[]> {
     const rows = await this.prisma.$queryRaw<LiveRow[]>`
-      SELECT id, product_id, asset_id, frame_count, frames, consent_version, created_at, expires_at FROM capture_evidence
-      WHERE asset_id = COALESCE((SELECT repair_source_asset_id FROM assets_3d WHERE id = ${assetId}), ${assetId})
-        AND purged_at IS NULL AND expires_at > now() AND jsonb_array_length(frames) = frame_count
-      ORDER BY created_at DESC, id`;
+      SELECT e.id, e.product_id, e.asset_id, e.frame_count, e.frames, e.consent_version, e.created_at, e.expires_at
+      FROM capture_evidence e LEFT JOIN products p ON p.id = e.product_id
+      WHERE e.asset_id = COALESCE((SELECT repair_source_asset_id FROM assets_3d WHERE id = ${assetId}), ${assetId})
+        AND ${LIVE_EVIDENCE}
+      ORDER BY e.created_at DESC, e.id`;
     return rows.map(toSet);
   }
 
@@ -270,8 +293,9 @@ export class CaptureEvidenceService {
 
   private async liveSet(id: string): Promise<EvidenceSet | null> {
     const [row] = await this.prisma.$queryRaw<LiveRow[]>`
-      SELECT id, product_id, asset_id, frame_count, frames, consent_version, created_at, expires_at FROM capture_evidence
-      WHERE id = ${id} AND purged_at IS NULL AND expires_at > now() AND jsonb_array_length(frames) = frame_count`;
+      SELECT e.id, e.product_id, e.asset_id, e.frame_count, e.frames, e.consent_version, e.created_at, e.expires_at
+      FROM capture_evidence e LEFT JOIN products p ON p.id = e.product_id
+      WHERE e.id = ${id} AND ${LIVE_EVIDENCE}`;
     return row ? toSet(row) : null;
   }
 }
@@ -299,4 +323,25 @@ function toSet(row: LiveRow): EvidenceSet {
     createdAt: row.created_at,
     expiresAt: row.expires_at,
   };
+}
+
+interface AssetRow {
+  id: string;
+  status: string;
+  tier: string;
+  repair_source_asset_id: string | null;
+}
+
+/** The asset rules of §4, shared by the unlocked pre-check and the locked re-check. */
+async function assertEligibleAsset(db: Pick<Prisma.TransactionClient, '$queryRaw'>, asset: AssetRow | undefined): Promise<AssetRow> {
+  if (!asset) throw notFound();
+  if (asset.repair_source_asset_id !== null || asset.tier !== 'TIER3_VENDOR_SCAN') {
+    throw new BadRequestException({ code: 'EVIDENCE_ASSET_INVALID', field: 'assetId', message: 'Photos belong to an uploaded scan, not to a repaired or generated version.' });
+  }
+  const [approvedChild] = await db.$queryRaw<{ id: string }[]>`
+    SELECT id FROM assets_3d WHERE repair_source_asset_id = ${asset.id} AND status = 'VALIDATED' LIMIT 1`;
+  if (!(EVIDENCE_ASSET_STATUSES as readonly string[]).includes(asset.status) || approvedChild) {
+    throw new ConflictException({ code: 'EVIDENCE_ASSET_APPROVED', message: 'This scan is already approved; its photos are no longer kept.' });
+  }
+  return asset;
 }

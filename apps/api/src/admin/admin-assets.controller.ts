@@ -82,7 +82,7 @@ export class AdminAssetsController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly storage: StorageService,
-    // OC-05: required by Nest DI (no @Optional(): the app does not boot without it, see capture-evidence.di.spec.ts). Optional
+    // OC-05: required by Nest DI (no @Optional(): the app does not boot without it; pinned by capture-evidence.approve.spec.ts). Optional
     // only for TypeScript, so hand-built controllers in existing unit and db tests keep their three arguments.
     private readonly evidence?: CaptureEvidenceService,
   ) {}
