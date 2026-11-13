@@ -3862,6 +3862,8 @@
       "CURTAIN_LAYER_DUPLICATE": "Aynı perde iki katmana birden takılı.",
       "CURTAIN_LAYER_STALE": "Bu katmandaki perde bulunamadı; katman boş sayıldı.",
       "CURTAIN_LAYER_UNASSIGNED": "Bu perde bir katmana takılı değil.",
+      "BASEBOARD_WALL_UNRESOLVED": "Bu duvara ait süpürgelik ayarı artık hiçbir duvarla eşleşmiyor; o duvarda odanın süpürgeliği kullanılır.",
+      "BASEBOARD_PROFILE_UNKNOWN": "Bu süpürgelik profili uygulamanın bu sürümünde bilinmiyor; düz olarak çizilir.",
       "CURTAIN_LAYER_TIGHT": "Bu katmanlardaki perdeler çok kalın; birbirine değiyor olabilir.",
       "CURTAIN_LEGACY_ANCHOR": "Bu perde, perdelerin korniş ya da raile takılması zorunlu olmadan önce kaydedilmiş. Perdeyi bir kornişe (tavan) ya da raile (duvar) taşıyın veya silin.",
       "TOO_TALL_FOR_ROOM": "Bu ürün ({{heightCm}} cm) odadan ({{ceilingCm}} cm) yüksek; tasarım bu haliyle kaydedilemez. Ürünü kaldırın, daha alçak bir ürün seçin ya da tavanı yükseltin.",

@@ -57,6 +57,18 @@ describe('composeFinishes', () => {
     const fresh = compose(scene);
     expect(fresh.baseboard).toEqual({ key: 'wall/paint-charcoal', height: 0.1 });
   });
+  it('CV2-25 guard: a baseboard with any skirting-v1 field or a skirting/* key survives untouched, brief or not', () => {
+    const scene = emptyScene(roomId);
+    for (const baseboard of [
+      { key: 'skirting/oak', height: 0.08 },
+      { key: 'wall/paint-sage', height: 0.08, matchFloor: true as const },
+      { key: 'wall/tile-x', height: 0.06, profile: 'bullnose' },
+      { key: 'wall/paint-sage', height: 0.08, wallOverrides: [{ wallIndex: 0, at: [0, 0] as [number, number], enabled: false }] },
+    ])
+      for (const wanted of [true, false]) expect(compose({ ...scene, baseboard }, [], { ...brief, baseboard: wanted }).baseboard).toEqual(baseboard);
+    // A legacy baseboard behaves exactly as before.
+    expect(compose({ ...scene, baseboard: { key: 'wall/tile-x', height: 0.06 } }, [], { ...brief, baseboard: false }).baseboard).toEqual({ key: 'wall/paint-white', height: 0.06 });
+  });
   it('sets the lighting preset and the first placed fixture (ceiling first); layers without a slot stay untouched', () => {
     const lamp = w.product('lambader');
     const pendant = w.product('avize-sarkit');

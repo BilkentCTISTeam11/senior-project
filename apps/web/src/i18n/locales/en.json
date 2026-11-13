@@ -3863,6 +3863,8 @@
       "CURTAIN_LAYER_DUPLICATE": "The same curtain is attached to two layers.",
       "CURTAIN_LAYER_STALE": "The curtain of this layer was not found; the layer counts as empty.",
       "CURTAIN_LAYER_UNASSIGNED": "This curtain is not attached to a layer.",
+      "BASEBOARD_WALL_UNRESOLVED": "A per-wall skirting setting no longer matches any wall; that wall uses the room's skirting.",
+      "BASEBOARD_PROFILE_UNKNOWN": "This skirting profile is not known to this version of the app; it is drawn flat.",
       "CURTAIN_LAYER_TIGHT": "The curtains on these layers are too thick and may touch each other.",
       "CURTAIN_LEGACY_ANCHOR": "This curtain was saved before curtains had to hang from a korniş or a rail. Move it onto a ceiling korniş or a wall rail, or delete it.",
       "TOO_TALL_FOR_ROOM": "This item ({{heightCm}} cm) is taller than the room ({{ceilingCm}} cm); the design can't be saved like this. Remove it, choose a lower product or raise the ceiling.",
