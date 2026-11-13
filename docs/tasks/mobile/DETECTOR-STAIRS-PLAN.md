@@ -1,0 +1,61 @@
+# Detector stairs group: plan (draft for advisor review)
+
+Status: plan only, 2026-11-13. Nothing below is applied. Research: `DETECTOR-STAIRS-RESEARCH.md`. Review rules style: same as era7.
+
+## 1. Decisions already made (owner, in chat)
+- Detector learns `stairs`, `balustrade`, `handrail` (handrail = rail held while climbing; no bathroom grab bar).
+- `handrail` is a trial class: kept only if its AP clears a bar fixed before training (proposal: val AP50 >= 0.20 and recall >= 0.30 @0.30
+  on the public Commons/OI holdout; owner to confirm numbers).
+- Owner home video = test-only home `E02` (same house as training home E01, so "own-house test", not independent).
+- Frame viewing allowed in the review tool for the stairs round. Class-list slot order is not fixed (first set past its gate takes the next indices).
+
+## 2. Gates (all must hold before the class list changes)
+| gate | status |
+|---|---|
+| Independent test house (other house video, owner of that house consents) | open |
+| Commons residential subset chosen (sub-categories picked, sampled hit rate measured) | in progress |
+| Owner approves precision/recall bar for `handrail` | open |
+| Code changes in section 4 done and tested | not started |
+| Lawyer pack: CC BY-SA and COCO/LVIS items | open (not blocking labelling, blocking release) |
+
+## 3. Data plan
+1. Open Images Stairs: 3,225 single boxes usable; group-of boxes (2,954) become ignore regions or are dropped (decide in review rules).
+   No indoor flag, so a human pass is needed to drop outdoor/monumental stairs.
+2. Commons: select residential-type subcategories only (avoid castles/palaces), pre-label with OWLv2/Grounding DINO, human review of every box.
+   Handrail and balustrade come only from here and from our own homes.
+3. Home frames (60 homes + E01): re-review for the new classes with the era7 method; frames are viewed only in the review tool; E01 and E02
+   excluded for stairs classes (see research doc rule). E02 is never in training.
+4. Independent test house: other owner/friend video; same ingestion as E02 with role `test`.
+5. Subtype (spiral, L, U, open riser) is out of scope for boxes; later crop classifier if wanted.
+
+## 4. Code changes (none done)
+- `classes.json` v3 with the new names and prompts (indices after whichever set lands first; era8 draft rebases).
+- Registry entry (classes_sha256, prefix_sha256, prior_count), `CLASS_ERAS`, `snapshot_class_era` tags (hard-coded up to era7) and home coverage:
+  the snapshot requires `set(codes) == set(homes)`, which now includes E02, so the new-era snapshot must list E02 too.
+- Review toolkit: `certifyAndFinish` checks `length === 85`; parameterise to the class count.
+- Export: per-home class exclusion for E01 (verify via test: frame `exhaustive_classes` without the stairs names => federated);
+  `strict_scope` must be false or all frames re-scoped.
+- Toolkit `ALLOWED`/`SPLIT_PARENTS`: no split relations planned for stairs classes; confirm none are needed (balustrade vs railing in
+  existing `room_divider`/gate-like classes could confuse: check edge cases in review rules).
+- Licence guard in export (already a recommended open item).
+
+## 5. Review rules to write first (`DETECTOR-STAIRS-REVIEW-RULES.md`)
+- stairs: the whole flight including treads; one box per flight; landing separate or included (decide); ladders excluded (not a class yet).
+- balustrade: the guard of a stair side or landing (posts + infill); handrail on top is its own class when it is a distinct rail.
+- handrail: the continuous rail for hands (wall-mounted or on a balustrade); thin and often occluded, box tight on the visible run.
+- Edge cases: glass panel with no visible rail, rope rails, wall-mounted rail without balustrade, stair under balcony, spiral, outdoor stairs.
+
+## 6. Order of work
+1. Review rules + owner sign-off on definitions and the handrail bar.
+2. Commons residential subset + sampled hit rate (counts only).
+3. Independent test house video.
+4. Code changes + tests (no GPU).
+5. Pre-labelling, one combined home re-review round (together with era8 classes that cleared their gate by then).
+6. Export, retrain (about 5 h), per-class AP on public holdout, E02 own-house test, later the independent house.
+7. Core ML export, hand model to M9; M9 decides fusion with LV depth for turn type and tread count.
+
+## 7. Risks
+- Domain gap: Commons skews to monumental stairs; OI has outdoor stairs; mitigation is the residential subset and home re-review.
+- Handrail too thin at 640 px; mitigation: trial class with a fixed bar.
+- E02 is not independent; claims about home generalisation need the independent house.
+- Home frames hold family members/privacy: same rules as before (never copy pixels, no frames in git/chat).
