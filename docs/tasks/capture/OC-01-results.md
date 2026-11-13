@@ -207,6 +207,47 @@ wide as it is high in the frontal photo and in the catalogue cut-out, and 2064 x
 width. Until then every model of this product is too narrow, alike in all runs, and `layout` carries that. A
 pre-check that compares the declared proportions with a frontal photo belongs in OC-08.
 
+### The experiment (OC-01c step B, run `experiment-b1`, 2026-11-14)
+
+The two detailed wardrobe drafts (`owner-3a`, `owner-3b`, round 0) through four arms, each scored three times by the
+referee v2 on six looks and a sheet of renders. Median and range.
+
+| Draft | Arm | What happened | Score | Layout | Detail | Materials | Diff (structure/detail/materials/other) | Call USD |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 3a | stored | built again, no call | 84 (82-84) | 88 | 80 (78-80) | 80 (75-80) | - | - |
+| 3a | review | Opus, given the looks: accept, no revision | = stored | | | | - | 0.21 |
+| 3a | detail | Opus, detail-only task | 83 (82-85) | 88 (86-88) | 76 (76-80) | 80 | 0/17/0/0 | 0.10 |
+| 3a | cheap | Sonnet, a fresh blueprint | 84 (82-85) | 88 | 78 (72-80) | 80 (80-82) | 8/0/6/2 | 0.09 |
+| 3b | stored | built again, no call | 84 (83-84) | 88 (86-88) | 78 (78-80) | 82 (80-84) | - | - |
+| 3b | review | Opus, given the looks: accept, no revision | = stored | | | | - | 0.21 |
+| 3b | detail | Opus, detail-only task | 83 (80-84) | 88 (86-89) | 78 (72-80) | 76 (76-80) | 0/13/0/0 | 0.10 |
+| 3b | cheap | Sonnet, a fresh blueprint | 80 (78-80) | 86 (86-88) | 68 (63-70) | 78 (74-78) | 5/4/7/2 | 0.09 |
+
+The instrument held: the `stored` arm of 3b gives detail 78 (78-80) as in the rescore (78, 74-80).
+
+What it says:
+
+- **Looking closely did not change the review.** Given the photo close-ups beside the render close-ups, the
+  unrestricted review accepted both drafts with three minor points each (grip proportions, frame a little heavy,
+  plinth 15 mm high, lacquer a little glossier than modelled). It wrote no revision, so it also changed nothing outside
+  its layer.
+- **The detail-only step kept to its layer exactly** (no structure or material field changed in either draft) and made
+  sensible small corrections (a smaller grip, a thinner frame, handle length), but the referee cannot tell them apart:
+  detail 76 and 78 against 80 and 78, inside the range of three calls. Looked at, the grip is a little closer to the
+  photo; the remaining difference (a rounded square grip between two inset panels) is below what the vocabulary can
+  say or the photos show sharply.
+- **So the limit is the evidence and the vocabulary, not the flow** (the third outcome of OC-01c section B). The layer
+  merge is not built. Looks and close-up renders stay as instruments; the next test of rule 10 is real close-up photos
+  sent as files.
+- **A cheaper model:** Sonnet's own first blueprint matched Opus on one draft (detail 78 against 80) and fell behind on
+  the other (68), at 0.09 USD against 0.22 to 0.57 for Opus's first blueprints. Two samples of one product are not
+  enough to route by complexity; the owner's new shots are the test set for that.
+- **A builder fault found:** the detail arm of 3b set an 8 mm frame, and the edge handles, now rooted inside the front
+  (OC-01b review fix), then share a side plane with the frame bar: four `COPLANAR_OVERLAP` issues. To fix in the
+  builder (keep the profile clear of the frame bar's inner face).
+
+Cost of the run 1.70 USD; ledger 9.99 of 30.
+
 ## Next
 
 1. The owner's showroom and home shots, same procedure, Opus as builder, two samples per product for the noise.
