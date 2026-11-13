@@ -133,4 +133,15 @@ describe('setGroupAlpha', () => {
     setGroupAlpha(g, 1);
     expect([mat.opacity, mat.transparent, mat.depthWrite]).toEqual([1, false, true]);
   });
+  it('hides a fully faded mesh and shows only the ones it hid again', () => {
+    const g = new Group();
+    const shown = new Mesh(new BufferGeometry(), new MeshStandardMaterial());
+    const hiddenElsewhere = new Mesh(new BufferGeometry(), new MeshStandardMaterial());
+    hiddenElsewhere.visible = false;
+    g.add(shown, hiddenElsewhere);
+    setGroupAlpha(g, 0);
+    expect([shown.visible, hiddenElsewhere.visible]).toEqual([false, false]);
+    setGroupAlpha(g, 0.5);
+    expect([shown.visible, hiddenElsewhere.visible]).toEqual([true, false]);
+  });
 });

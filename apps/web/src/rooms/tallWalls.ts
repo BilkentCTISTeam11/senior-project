@@ -191,6 +191,10 @@ export function setGroupAlpha(group: Object3D, alpha: number): void {
   traverse.call(group, (o: Object3D) => {
     const m = (o as unknown as { material?: Material | Material[] }).material;
     if (!m) return;
+    // A fully faded wall is not drawn at all (no shadow, no depth); only a mesh hidden here is shown again.
+    const od = (o.userData ??= {}) as { fadeHidden?: boolean };
+    if (alpha <= 0 && o.visible) { o.visible = false; od.fadeHidden = true; }
+    else if (alpha > 0 && od.fadeHidden) { o.visible = true; delete od.fadeHidden; }
     for (const mat of Array.isArray(m) ? m : [m]) {
       const u = (mat.userData ??= {}) as { fadeBase?: { opacity: number; transparent: boolean; depthWrite: boolean } };
       u.fadeBase ??= { opacity: mat.opacity, transparent: mat.transparent, depthWrite: mat.depthWrite };

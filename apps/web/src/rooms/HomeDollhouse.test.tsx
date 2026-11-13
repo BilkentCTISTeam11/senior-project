@@ -918,7 +918,7 @@ describe('P3-6o: walls between the camera and the focus fade (classic 3B)', () =
     return { wall: w.id, camera: [mx + ((mx - cx) / d) * 6, y, mz + ((mz - cz) / d) * 6] as [number, number, number], target: [cx, y, cz] as [number, number, number], above: [cx, 60, cz] as [number, number, number] };
   };
 
-  it('camera behind a tall wall: its group goes to 0.15 by a ramp that keeps invalidating, the other groups stay 1, nothing changes while the camera rests', async () => {
+  it('camera behind a tall wall: its group goes to WALL_GHOST_ALPHA by a ramp that keeps invalidating, the other groups stay 1, nothing changes while the camera rests', async () => {
     await render(h, upper);
     attachFakes();
     const pose = behindPose();
@@ -946,9 +946,9 @@ describe('P3-6o: walls between the camera and the focus fade (classic 3B)', () =
     expect(frames).toHaveLength(0);
     for (const r of call.walls) {
       const m = fakes.get(r.id);
-      if (m) expect(m.opacity).toBeCloseTo(hit.has(r.id) ? 0.15 : 1, 9);
+      if (m) expect(m.opacity).toBeCloseTo(hit.has(r.id) ? engine.WALL_GHOST_ALPHA : 1, 9);
     }
-    expect(fakes.get(pose.wall)!.opacity).toBeCloseTo(0.15, 9);
+    expect(fakes.get(pose.wall)!.opacity).toBeCloseTo(engine.WALL_GHOST_ALPHA, 9);
     expect(fakes.get(pose.wall)!.transparent).toBe(true);
     expect(fakes.get(pose.wall)!.depthWrite).toBe(false);
     // Walls of the cut rooms with no lifted stretch are never candidates: they stay 1.
@@ -999,7 +999,7 @@ describe('P3-6o: walls between the camera and the focus fade (classic 3B)', () =
     expect(element.querySelector(`group[name="lift-${cutLift.spaceId}-${cutLift.wallIndex}"]`)).not.toBeNull();
     const pose = behindPose();
     await move(pose.camera, pose.target);
-    expect(fakes.get(pose.wall)!.opacity).toBeCloseTo(0.15, 9);
+    expect(fakes.get(pose.wall)!.opacity).toBeCloseTo(engine.WALL_GHOST_ALPHA, 9);
     const upperFaded = [...fakes].filter(([id, m]) => id.startsWith(`${conn.spaceBId}:`) && m.opacity < 1).map(([id]) => id);
     expect(upperFaded.length).toBeGreaterThan(0);
     // Another tall set (only the lower room of the stair): the walls that are no longer candidates are opaque again at once, and the
@@ -1010,7 +1010,7 @@ describe('P3-6o: walls between the camera and the focus fade (classic 3B)', () =
       expect(fakes.get(id)!.opacity).toBe(1);
       expect(fakes.get(id)!.transparent).toBe(false);
     }
-    expect(fakes.get(pose.wall)!.opacity).toBeCloseTo(0.15, 9);
+    expect(fakes.get(pose.wall)!.opacity).toBeCloseTo(engine.WALL_GHOST_ALPHA, 9);
     expect(frames).toHaveLength(0);
   });
 
@@ -1030,7 +1030,7 @@ describe('P3-6o: walls between the camera and the focus fade (classic 3B)', () =
       expect(expected.size).toBeGreaterThan(0);
       // Exactly the walls whose outer side the camera sees are open (the orbit target is inside the box: no wall stands before it
       // that is not also seen from outside); every other wall of the box, with the handrails on it, stays opaque.
-      for (const r of rects) expect(fakes.get(r.id)!.opacity, `${k}:${r.id}`).toBeCloseTo(expected.has(r.id) ? 0.15 : 1, 9);
+      for (const r of rects) expect(fakes.get(r.id)!.opacity, `${k}:${r.id}`).toBeCloseTo(expected.has(r.id) ? engine.WALL_GHOST_ALPHA : 1, 9);
       expect(open.length).toBeLessThan(rects.length);
     }
   });

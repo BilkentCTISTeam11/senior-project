@@ -77,7 +77,7 @@ describe('fadeStep', () => {
     expect(frames).toBe(8); // 120/16 = 7.5
   });
   it('honours a custom ramp', () => {
-    expect(fadeStep(1, 0.15, 50, 100)).toBeCloseTo(1 - 0.85 / 2, 10);
+    expect(fadeStep(1, WALL_GHOST_ALPHA, 50, 100)).toBeCloseTo(1 - (1 - WALL_GHOST_ALPHA) / 2, 10);
   });
 });
 

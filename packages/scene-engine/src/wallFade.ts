@@ -2,8 +2,8 @@ import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
 
 /** P3-6o: view-dependent wall fade. Pure geometry; no three.js. */
 
-/** Alpha of an occluding wall (same value as the room editor's INS-4 ghost). */
-export const WALL_GHOST_ALPHA = 0.15;
+/** Alpha of an occluding wall. Owner decision 2026-11-14: fully transparent (was 0.15, the room editor's INS-4 ghost). */
+export const WALL_GHOST_ALPHA = 0;
 /** Default ramp between opaque and ghost, ms. */
 export const WALL_FADE_RAMP_MS = 120;
 /** A camera this close (horizontally, m) to a wall inside its height range also fades it. */
