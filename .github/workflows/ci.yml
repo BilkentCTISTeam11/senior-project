@@ -58,6 +58,7 @@ env:
     ADMIN_EMAIL=admin@keyif.local
     ADMIN_PASSWORD=admin12345
     BLENDER_MODE=off
+    AI_CHAT_ENABLED=true
     WORKER_CONCURRENCY=1
     WORKER_TMP_DIR=./tmp
 

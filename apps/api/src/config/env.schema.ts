@@ -96,7 +96,7 @@ export const envSchema = z.object({
   RESEND_API_KEY: z.string().optional().default(''),
 
   MAPTILER_API_KEY: z.string().optional().default(''),
-  AI_CHAT_ENABLED: bool.default(true),
+  AI_CHAT_ENABLED: bool.default(false),
   AI_CHAT_ANON_ENABLED: bool.default(false),
   AI_CHAT_MODEL_FAST: z.string().trim().min(1).default('claude-haiku-5-5'),
   AI_CHAT_MODEL_BALANCED: z.string().trim().min(1).default('claude-sonnet-5-5'),
@@ -127,6 +127,12 @@ export const envSchema = z.object({
    */
   AI_SEATING_GROUPS: z.string().optional(),
   AI_SEATING_GENERATOR: z.string().optional(),
+  /**
+   * AI-30 Y2: the chat's targeted move (moveTargets/moveItemIds/moveReference* in propose_rearrange, the server referent resolver and the
+   * lock), read straight from process.env by `targetedMoveEnabled` like the flags above (hence a plain string, 1/true/on, default off).
+   * Independent of AI_SEATING_GROUPS, which gates only the seating generator/archetypes.
+   */
+  AI_TARGETED_MOVE: z.string().optional(),
 
   PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(3),
   PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(3),

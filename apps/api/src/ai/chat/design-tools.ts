@@ -15,7 +15,7 @@ import type { BudgetSplit, Fit, Placement, ProductCard, RemoveItemCard, ReplaceC
 import { curtainedWindowIds } from '../propose/code-placed';
 import { seatingGroupsEnabled } from '../propose/seating-group';
 import { doorCentres, nearestDoorM, REFERENCE_SELECTORS, resolveReference, resolveTargets, TARGET_SELECTORS, type ResolveContext, type ResolveFailure } from '../propose/target-resolver';
-import { MOVE_ITEM_IDS_MAX } from '../propose/targeted-move';
+import { MOVE_ITEM_IDS_MAX, targetedMoveEnabled } from '../propose/targeted-move';
 import { REMOVE_ITEMS_MAX, resolveRemoval, restingOn } from './remove-items';
 import { fold, relevanceWords } from './search-expansion';
 import { curtainAdvice, fitReport, isInterior, listOpenings, OPENING_WHICH, openingSpecView, resolveOpening, verdictRank, type AnyOpening, type OpeningSpecRow } from './opening-chat';
@@ -27,8 +27,11 @@ const designInput = z.object({ designId: id }).strict();
 const fitInput = designInput.extend({ productId: id });
 const rearrangeInput = designInput.extend({ note: z.string().trim().max(200).optional() });
 /** AI-29: with env AI_SEATING_GROUPS the tool also takes `intent`; without it the schema (and the model-facing definition) is unchanged. */
-const rearrangeSeatingInput = rearrangeInput.extend({
+const seatingFields = {
   intent: z.enum(['auto', 'tv', 'conversation']).optional(),
+};
+/** AI-30 Y2: the targeted-move fields, present in the tool schema only with env AI_TARGETED_MOVE (independent of AI_SEATING_GROUPS). */
+const targetedFields = {
   /** Targeted move, alternative to moveTargets: itemIds (from get_my_design) of the existing items the user named. */
   moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(MOVE_ITEM_IDS_MAX).refine((ids) => new Set(ids).size === ids.length).optional(),
   /** Targeted move (preferred): describe the items; the SERVER measures the room and picks them (or answers ITEM_AMBIGUOUS). All fields required: the provider caps optional parameters. */
@@ -37,7 +40,14 @@ const rearrangeSeatingInput = rearrangeInput.extend({
   moveReference: z.object({ category: z.string().trim().min(1).max(60), selector: z.enum(REFERENCE_SELECTORS) }).strict().optional(),
   /** An empty string from the model means "not given" (live test: "" made the whole call INVALID_TOOL_INPUT). */
   moveReferenceItemId: z.preprocess((value) => (typeof value === 'string' && value.trim() === '' ? undefined : value), z.string().min(1).max(128).optional()),
-});
+};
+/** Every rearrange field; used to type the parsed input (the schema the model sees is `rearrangeFor()`). */
+const rearrangeFullInput = rearrangeInput.extend({ ...seatingFields, ...targetedFields });
+/** The rearrange schema for the current flags: `intent` with AI_SEATING_GROUPS, the move fields with AI_TARGETED_MOVE, neither off. */
+const rearrangeFor = () => {
+  const seating = seatingGroupsEnabled(), targeted = targetedMoveEnabled();
+  return seating || targeted ? rearrangeInput.extend({ ...(seating ? seatingFields : {}), ...(targeted ? targetedFields : {}) }) : rearrangeInput;
+};
 const replaceInput = designInput.extend({ itemId: z.string().min(1).max(128), productId: id });
 const placementInput = designInput.extend({ productIds: z.array(id).min(1).max(6).refine((ids) => new Set(ids).size === ids.length) });
 const budgetInput = z.object({
@@ -69,7 +79,7 @@ const removeInput = designInput.extend({
   itemIds: z.preprocess(notGiven, z.array(z.string().min(1).max(128)).min(1).max(REMOVE_ITEMS_MAX).refine((ids) => new Set(ids).size === ids.length).optional()),
 }).refine((value) => Boolean(value.targets?.length || value.itemIds?.length));
 const schemas = { get_my_rooms: z.object({}).strict(), get_my_design: designInput, check_fit: fitInput, propose_placement: placementInput, propose_rearrange: rearrangeInput, propose_replace: replaceInput, propose_wall_finish: wallFinishInput, propose_opening_product: openingProductInput, propose_remove: removeInput, plan_budget: budgetInput };
-const schemasFor = () => (seatingGroupsEnabled() ? { ...schemas, propose_rearrange: rearrangeSeatingInput } : schemas);
+const schemasFor = () => ({ ...schemas, propose_rearrange: rearrangeFor() });
 const descriptions: Record<keyof typeof schemas, string> = {
   get_my_rooms: 'Read the authenticated user\'s rooms and designs, at most 20 rooms and 20 design summaries in total.',
   get_my_design: 'Read an owned design: room dimensions, every opening (id, type DOOR/WINDOW/OPENING, wallNumber as the editor shows it, size, sill and swing in metres, fitted product), at most 40 item summaries and its current TRY cost.',
@@ -96,9 +106,9 @@ const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
   OUTDOOR: ['bahce-mobilyasi', 'semsiye-tente', 'bitki'],
   RETAIL: ['dolap', 'yemek-masasi', 'sandalye', 'ray-spot'],
 };
-/** Targeted-move guidance, appended to the rearrange description only with AI_SEATING_GROUPS (the flag-off definition is unchanged). */
+/** Targeted-move guidance, appended to the rearrange description only with AI_TARGETED_MOVE (the flag-off definition is unchanged). */
 const TARGETED_MOVE_HINT = ' TARGETED MOVE: when the user names specific existing items to move (for example move the armchair near the door next to the other armchair, put the lamp in the corner, move the sofa to the window) call this with moveTargets, a list of {category, selector}: category = the category value get_my_design shows for the item (berjer, kanepe, ...), selector = only (the single item of that category), all, nearest_door, farthest_door, nearest_window, farthest_window, nearest_tv or farthest_tv. Do NOT pick an itemId yourself and do not guess which of two identical items is meant: the server measures the room and resolves it. When the user says where it goes relative to another item ("next to the other armchair") also give moveReference {category, selector} (selector other = the other item of that category that is not moving). If the answer is ITEM_AMBIGUOUS, ask the user ONE short question using the candidates (atM, nearestDoorM) and call again after they answer. moveItemIds (itemId values from get_my_design) is only a fallback when no descriptor fits; when both are given the descriptor wins. ALWAYS put the user\'s instruction in note (required with moveTargets or moveItemIds, max 200 characters, name the reference item, for example "next to the other armchair"). Only the resolved items move; every other item stays exactly where it is. Never use these for tidy or fix-layout requests of the whole room, and never list items the user did not name.';
-const descriptionFor = (name: keyof typeof schemas) => (name === 'propose_rearrange' && seatingGroupsEnabled() ? descriptions[name] + TARGETED_MOVE_HINT : descriptions[name]);
+const descriptionFor = (name: keyof typeof schemas) => (name === 'propose_rearrange' && targetedMoveEnabled() ? descriptions[name] + TARGETED_MOVE_HINT : descriptions[name]);
 /** A paint this close to the requested colour counts as the same colour. */
 const EXACT_DELTA_E = 2.5;
 const text = (value: string, max = 160) => value.slice(0, max);
@@ -294,7 +304,7 @@ export class ChatDesignTools {
       }
       if (name === 'propose_rearrange') {
         if (!design.scene.items.length) return { content: untrustedData({ error: 'NOTHING_TO_ARRANGE' }), is_error: true };
-        const { note: givenNote, intent, moveItemIds: namedIds, moveTargets, moveReference, moveReferenceItemId: givenReferenceId } = rearrangeSeatingInput.parse(parsed.data);
+        const { note: givenNote, intent, moveItemIds: namedIds, moveTargets, moveReference, moveReferenceItemId: givenReferenceId } = rearrangeFullInput.parse(parsed.data);
         const seatingIntent = seatingGroupsEnabled() ? intent : undefined;
         const fail = (error: string, extra: Record<string, unknown> = {}) => ({ content: untrustedData({ error, ...extra }), is_error: true });
         const refuse = ({ error, ...detail }: ResolveFailure) => fail(error, { ...detail, ...(error === 'ITEM_AMBIGUOUS' ? { hint: 'Ask the user one short question which one they mean, then call again. Do not guess.' } : {}) });
@@ -443,7 +453,7 @@ export class ChatDesignTools {
         const bound = roomBounds(room);
         // Targeted move (flag on): where each item stands (room metres, rotation in degrees, parent for items resting on another) and how
         // far it is from the nearest door, so the model can tell "the armchair near the door" from "the other armchair".
-        const layout = seatingGroupsEnabled();
+        const layout = targetedMoveEnabled();
         const doors = layout ? doorCentres(room) : [];
         const items = design.scene.items.slice(0, 40).map((item) => {
           const dims = catalogue.dims.get(item.productId);

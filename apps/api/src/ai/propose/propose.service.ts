@@ -20,6 +20,7 @@ import { ProposalResponseSchema, StoredProposalSchema, type ProposalCore, type P
 import { newOperationId, PROPOSE_COST_CAP_MICRO_USD } from './stage-runner';
 import { AI_MAX_NEW_ITEMS } from './slots';
 import { seatingGroupsEnabled } from './seating-group';
+import { targetedMoveEnabled } from './targeted-move';
 import { unfitFloorItemIds } from './fit-argument';
 import { StyleVocabularyService } from './style-vocabulary.service';
 
@@ -64,6 +65,11 @@ export class AiProposeService {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'allowMoveManual is only valid with PLACE_ONLY.', details: { rule: 'ALLOW_MOVE_ONLY_PLACE_ONLY' } });
     }
     const moveItemIds = dto.moveItemIds?.length ? [...dto.moveItemIds] : undefined;
+    // AI-30 Y2: the targeted move (and with it its lock) is a flag of its own. Off, a request that names items is refused, never run as a
+    // whole-room rearrange that would move everything.
+    if (moveItemIds && !targetedMoveEnabled()) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Targeted move is not enabled.', details: { rule: 'TARGETED_MOVE_DISABLED' } });
+    }
     if (moveItemIds && !allowMoveManual) {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'moveItemIds needs PLACE_ONLY with allowMoveManual.', details: { rule: 'MOVE_IDS_NEED_ALLOW_MOVE' } });
     }

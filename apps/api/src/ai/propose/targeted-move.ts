@@ -1,5 +1,13 @@
 import type { PlacedItem, SceneDocument } from '@keyif/scene-schema';
 
+/**
+ * AI-30 Y2: env `AI_TARGETED_MOVE` (default off) enables the whole targeted move: the chat tool fields (`moveTargets`, `moveItemIds`,
+ * `moveReference`, `moveReferenceItemId`), the server referent resolver (target-resolver.ts) and the lock (`enforceTargetedLock`), which the
+ * propose service only lets run for a request that carries `moveItemIds`. It is independent of `AI_SEATING_GROUPS`, which gates only the
+ * seating generator. Same reader style as `seatingGroupsEnabled`: 1/true/on.
+ */
+export const targetedMoveEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => ['1', 'true', 'on'].includes((env.AI_TARGETED_MOVE ?? '').trim().toLowerCase());
+
 /** A targeted move names a handful of items; more than this is a rearrange of the room. */
 export const MOVE_ITEM_IDS_MAX = 8;
 

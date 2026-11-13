@@ -4,7 +4,7 @@ import { FakeAi, FakeUsage, World, uuid, type Responder, type WorldProduct } fro
 import { inlineLayoutRunner, ProposalPipeline, type PipelineInput } from './pipeline';
 import * as seating from './seating-group';
 import { DEFAULT_OPTIONS } from './stage-runner';
-import { enforceTargetedLock, targetedBriefNote, targetedMoveIds } from './targeted-move';
+import { enforceTargetedLock, targetedBriefNote, targetedMoveEnabled, targetedMoveIds } from './targeted-move';
 
 vi.mock('./seating-group', async (importOriginal) => {
   const real = await importOriginal<typeof import('./seating-group')>();
@@ -106,14 +106,28 @@ describe('enforceTargetedLock (final invariant)', () => {
   });
 });
 
+describe('targetedMoveEnabled (AI-30 Y2)', () => {
+  it('is off unless AI_TARGETED_MOVE is 1/true/on, and ignores AI_SEATING_GROUPS', () => {
+    expect(targetedMoveEnabled({})).toBe(false);
+    expect(targetedMoveEnabled({ AI_SEATING_GROUPS: '1' })).toBe(false);
+    for (const on of ['1', 'true', 'on', ' ON ']) expect(targetedMoveEnabled({ AI_TARGETED_MOVE: on })).toBe(true);
+    for (const off of ['0', 'false', 'off', '']) expect(targetedMoveEnabled({ AI_TARGETED_MOVE: off })).toBe(false);
+  });
+});
+
 describe('ProposalPipeline targeted move (PLACE_ONLY + moveItemIds)', () => {
-  const before = process.env.AI_SEATING_GROUPS;
+  const before = { seating: process.env.AI_SEATING_GROUPS, targeted: process.env.AI_TARGETED_MOVE };
   beforeEach(() => { vi.mocked(seating.planSeatingGroup).mockClear(); });
-  afterEach(() => { if (before === undefined) delete process.env.AI_SEATING_GROUPS; else process.env.AI_SEATING_GROUPS = before; });
+  afterEach(() => {
+    if (before.seating === undefined) delete process.env.AI_SEATING_GROUPS; else process.env.AI_SEATING_GROUPS = before.seating;
+    if (before.targeted === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = before.targeted;
+  });
   const poseOf = (scene: SceneDocument, id: string) => JSON.stringify(scene.items.find((i) => i.id === id));
 
+  // AI-30 Y2: the targeted move and its lock run with AI_TARGETED_MOVE alone; AI_SEATING_GROUPS (on or off) changes nothing about them.
   for (const flag of ['1', undefined] as const) {
-    it(`moves only the named item, keeps every other pose identical and skips the generator (flag ${flag ?? 'off'})`, async () => {
+    it(`moves only the named item, keeps every other pose identical and skips the generator (AI_TARGETED_MOVE on, AI_SEATING_GROUPS ${flag ?? 'off'})`, async () => {
+      process.env.AI_TARGETED_MOVE = '1';
       if (flag) process.env.AI_SEATING_GROUPS = flag; else delete process.env.AI_SEATING_GROUPS;
       const { pipeline, input, scene, relationItems } = setup();
       const out = await pipeline.run(input({ moveItemIds: ['chair-a'] }));

@@ -1,5 +1,5 @@
 import { emptyScene } from '@keyif/scene-schema';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QuotaExceededException } from '../../entitlements/entitlements.service';
 import { AiHttpException } from '../ai-http';
 import { AiError } from '../ai.errors';
@@ -207,6 +207,25 @@ describe('AiProposeService.propose', () => {
     const item = (id: string) => ({ id, productId: uuid(60), variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' });
     const withItems = { ...scene, items: [item('chair-a'), item('chair-b')] } as never;
     const move = (over: Partial<ProposeDto> = {}) => dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: withItems, ...over });
+    const beforeFlag = process.env.AI_TARGETED_MOVE;
+    beforeEach(() => { process.env.AI_TARGETED_MOVE = '1'; });
+    afterEach(() => { if (beforeFlag === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = beforeFlag; });
+    it('AI-30 Y2: with AI_TARGETED_MOVE off (AI_SEATING_GROUPS on or off) a request that names items is refused before any spend; on, it runs with seating off', async () => {
+      const seatingBefore = process.env.AI_SEATING_GROUPS;
+      try {
+        delete process.env.AI_TARGETED_MOVE;
+        for (const seating of ['1', undefined]) {
+          if (seating) process.env.AI_SEATING_GROUPS = seating; else delete process.env.AI_SEATING_GROUPS;
+          const off = make();
+          await expect(off.service.propose('u1', designId, move({ moveItemIds: ['chair-a'] }))).rejects.toMatchObject({ response: { code: 'VALIDATION_FAILED', details: { rule: 'TARGETED_MOVE_DISABLED' } } });
+          expect(off.leases.acquire).not.toHaveBeenCalled(); expect(off.pipeline.run).not.toHaveBeenCalled();
+        }
+        process.env.AI_TARGETED_MOVE = '1'; delete process.env.AI_SEATING_GROUPS;
+        const on = make();
+        await on.service.propose('u1', designId, move({ moveItemIds: ['chair-a'] }));
+        expect(on.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'] }));
+      } finally { if (seatingBefore === undefined) delete process.env.AI_SEATING_GROUPS; else process.env.AI_SEATING_GROUPS = seatingBefore; }
+    });
     it('needs PLACE_ONLY with allowMoveManual, and every id must be an item of the scene, before any spend', async () => {
       const h = make();
       await expect(h.service.propose('u1', designId, dto({ mode: 'PLACE_ONLY', scene: withItems, pinnedProductIds: [uuid(9)], moveItemIds: ['chair-a'] }))).rejects.toMatchObject({ response: { details: { rule: 'MOVE_IDS_NEED_ALLOW_MOVE' } } });

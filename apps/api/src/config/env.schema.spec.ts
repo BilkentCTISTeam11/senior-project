@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { seatingGeneratorEnabled, seatingGroupsEnabled } from '../ai/propose/seating-group';
+import { targetedMoveEnabled } from '../ai/propose/targeted-move';
 import { validateEnv } from './env.schema';
 
 const BASE = {
@@ -27,5 +28,22 @@ describe('AI-29 flags survive env validation', () => {
     const env = validateEnv({ ...BASE });
     expect('AI_SEATING_GROUPS' in env).toBe(false);
     expect(seatingGroupsEnabled({ AI_SEATING_GROUPS: env.AI_SEATING_GROUPS })).toBe(false);
+  });
+});
+
+describe('AI-30 flags', () => {
+  it('AI_TARGETED_MOVE survives env validation (same plain-string style as AI_SEATING_GROUPS), default off, independent of the seating flag', () => {
+    expect('AI_TARGETED_MOVE' in validateEnv({ ...BASE })).toBe(false);
+    expect(targetedMoveEnabled({ AI_TARGETED_MOVE: validateEnv({ ...BASE }).AI_TARGETED_MOVE })).toBe(false);
+    const env = validateEnv({ ...BASE, AI_TARGETED_MOVE: '1' });
+    expect(env.AI_TARGETED_MOVE).toBe('1');
+    expect(targetedMoveEnabled({ AI_TARGETED_MOVE: env.AI_TARGETED_MOVE })).toBe(true);
+    expect(seatingGroupsEnabled({ AI_SEATING_GROUPS: env.AI_SEATING_GROUPS })).toBe(false);
+    expect(validateEnv({ ...BASE, AI_TARGETED_MOVE: 'on' }).AI_TARGETED_MOVE).toBe('on');
+  });
+  it('AI_CHAT_ENABLED defaults to false (chat ships off); an explicit true/1 turns it on', () => {
+    expect(validateEnv({ ...BASE }).AI_CHAT_ENABLED).toBe(false);
+    expect(validateEnv({ ...BASE, AI_CHAT_ENABLED: 'true' }).AI_CHAT_ENABLED).toBe(true);
+    expect(validateEnv({ ...BASE, AI_CHAT_ENABLED: '1' }).AI_CHAT_ENABLED).toBe(true);
   });
 });
