@@ -545,6 +545,14 @@ describe('MOD-1b modular systems', () => {
   });
 
   describe('ACTIVE', () => {
+    it('MOD-7 7a-4: a preset module mapped only in a non-default finish still covers the preset (mixed colours)', async () => {
+      const { id } = await bagley({ linen: true });
+      const v = await version(id);
+      // The chair now exists in Linen only: the straight preset builds with a Linen chair, so it is covered.
+      await map(id, v, [], [{ moduleKey: 'armless-chair', finishKey: 'dove' }]).expect(200);
+      await patch(id, { contentVersion: v + 1, status: 'ACTIVE' }).expect(200);
+    });
+
     it('refuses each failing precondition, then publishes; HIDDEN -> ACTIVE runs them again', async () => {
       const bare = (await create().expect(201)).body.id as string;
       expect((await patch(bare, { contentVersion: 1, status: 'ACTIVE' }).expect(422)).body.details.reasons).toEqual(['no-revision']);

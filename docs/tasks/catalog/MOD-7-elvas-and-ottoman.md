@@ -44,6 +44,13 @@ For Elvas every group-finish swap reports "N modülde yok", because each module 
 count a skipped module whose definition has exactly **one** mapped finish (it never could follow the group); the notice
 stays for modules that have other finishes but not this one. Applies to every system. Tests in the configurator.
 
+### 2.2b 7a-4 preset coverage for single-colour series (found while authoring Elvas)
+The ACTIVE precondition (`uncoveredPresets`, MOD-1b §4) required every preset module to be mapped in the **default
+(first) finish**. Elvas maps each module in one colour only (chaise lime, corner navy), so `sezlonglu`, `genis` and `l-sag`
+failed `coverage:` and the system could not be activated. Changed: a preset is covered when every chain module is mapped
+in **at least one** finish — the engine already builds such a module in its first mapped finish (`finishFor`), and the owner
+accepted mixed colours (Q5). Bagley is unaffected (every module is mapped in Dove). E2E test added.
+
 ### 2.3 7a-3 Elvas authoring on the local test env (data, no code)
 - Modules: `seat` (ARMLESS 93×100), `chaise` (CHAISE, both sides open, 93×145), `narrow-seat` (Q1), `footrest`
   (OTTOMAN, free, 93×93; after 7b and Q4).

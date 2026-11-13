@@ -155,11 +155,15 @@ interface MappingRow {
   variantId: string | null;
 }
 
-/** §4: presets whose chain is not fully mapped in the default (first) finish. */
+/**
+ * §4: presets that cannot be built: a chain module with no mapping in any finish. MOD-7 7a-4: a module mapped only in
+ * other finishes is fine — the engine builds it in its first mapped finish (`finishFor`), as for a series whose every
+ * module exists in one colour only (Elvas, owner decision 2026-11-11: mixed colours are acceptable).
+ */
 function uncoveredPresets(payload: ModularSystemRevPayload, rows: readonly Pick<MappingRow, 'moduleKey' | 'finishKey'>[]): string[] {
-  const finish = payload.finishes[0]!.key;
-  const mapped = new Set(rows.map((r) => modularMappingKey(r.moduleKey, r.finishKey)));
-  return payload.presets.filter((p) => p.chain.some((m) => !mapped.has(modularMappingKey(m, finish)))).map((p) => p.key);
+  const finishes = new Set(payload.finishes.map((f) => f.key));
+  const mappedModules = new Set(rows.filter((r) => finishes.has(r.finishKey)).map((r) => r.moduleKey));
+  return payload.presets.filter((p) => p.chain.some((m) => !mappedModules.has(m))).map((p) => p.key);
 }
 
 /** An item id minter for the preset layouts of `validate` (deterministic). */
