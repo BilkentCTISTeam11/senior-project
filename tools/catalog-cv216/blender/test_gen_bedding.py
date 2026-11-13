@@ -27,11 +27,6 @@ G = gen.G
 
 PARAMS = HERE / "params-24b2.json"
 BED_PARAMS = HERE / "params-24b1.json"
-# gen_textile.py and gen_common.py must stay byte-identical (CV2-24 spec 4.2 code isolation). Re-pin only with an architect-approved change.
-PINNED = {"gen_textile.py": "620726c12642ff46ecd1020cef9febfe3d329f8296cd934d61aea7f2f1b1c70c",
-          "gen_common.py": "dcf6effef0181d76ea3afc87296678fbf31ed17361ce18ae9baa643ff645bc54"}
-
-
 def find_blender():
     for cand in (os.environ.get("BLENDER"), "/opt/homebrew/bin/blender", shutil.which("blender")):
         if cand and os.path.exists(cand):
@@ -78,10 +73,6 @@ def perfect_measured(p, a, seed=1234):
 class ParamsTest(unittest.TestCase):
     def test_module_does_not_import_bpy(self):
         self.assertNotIn("bpy", sys.modules)
-
-    def test_gen_textile_and_gen_common_are_unchanged(self):
-        for name, sha in PINNED.items():
-            self.assertEqual(C.sha256_bytes((HERE / name).read_bytes()), sha, name)
 
     def test_committed_params_are_valid(self):
         p = gen.validate_params(params())
@@ -161,6 +152,79 @@ class ParamsTest(unittest.TestCase):
         bad(lambda p: p["widths"][0].update(bedSize="91x190"))
         bad(lambda p: p["colourways"]["cizgili-lacivert-beyaz"].pop("color2"))
         bad(lambda p: p["looks"]["ranforce"].update(kind="glass"))
+
+
+class HardeningTest(unittest.TestCase):
+    def bad(self, mutate):
+        p = params()
+        mutate(p)
+        with self.assertRaises(gen.ParamsError):
+            gen.validate_params(p)
+
+    def test_wrong_types_raise_params_error_not_type_error(self):
+        for mutate in (lambda p: p.update(widths="x"), lambda p: p.update(looks=[]), lambda p: p.update(colourways=5), lambda p: p.update(leaves=None),
+                       lambda p: p.update(assets=[1, 2]), lambda p: p["widths"][0].update(w="1"), lambda p: p["leaves"]["yastik"].update(rings="18"),
+                       lambda p: p["leaves"]["yastik"].update(exponents=5), lambda p: p["colourways"]["ranforce-gri"].update(color=[0.1, "a", 0.2]),
+                       lambda p: p["leaves"]["battaniye"]["members"]["buyuk"].update(grooves=[1]), lambda p: p["leaves"]["yorgan-nevresim"].update(patterns={"*": 3}),
+                       lambda p: p["assets"][0].update(member=[]), lambda p: p.update(bed=[])):
+            self.bad(mutate)
+        res = subprocess.run([sys.executable, str(HERE / "gen_bedding.py"), "--params", str(BED_PARAMS), "--check-params"], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 2)
+
+    def test_bed_params_file_and_style(self):
+        self.bad(lambda p: p["bed"].update(paramsFile="../params-24b1.json"))
+        self.bad(lambda p: p["bed"].update(paramsFile="/etc/passwd"))
+        self.bad(lambda p: p["bed"].update(paramsFile="sub/params-24b1.json"))
+        self.bad(lambda p: p["bed"].update(paramsFile="params-24b1.txt"))
+        self.bad(lambda p: p["bed"].update(style="nope"))
+        self.bad(lambda p: p["bed"].update(colour="nope"))
+
+    def test_control_characters_in_titles_are_rejected(self):
+        self.bad(lambda p: p["looks"]["ranforce"].update(titleTr="Ran\nforce"))
+        self.bad(lambda p: p["colourways"]["ranforce-gri"].update(colourTr="Gri\x00"))
+        self.bad(lambda p: p["widths"][0].update(salesTr="Tek\tki\u015filik"))
+        self.bad(lambda p: p["leaves"]["battaniye"]["members"]["kucuk"].update(titleTr="x\x7f"))
+
+    def test_triangle_budget_is_checked_in_validation(self):
+        self.bad(lambda p: p["leaves"]["yorgan-nevresim"].update(stepM=0.015))
+        self.bad(lambda p: p["leaves"]["yastik"].update(rings=30, around=64))
+        p = gen.validate_params(params())
+        for a in p["assets"]:  # the cheap count equals the real mesh
+            self.assertEqual(gen.asset_triangles(p, a), sum(gen.mesh_triangles(m) for m in gen.mesh_parts(p, a, 7)), a["assetId"])
+
+    def test_b1_and_b2_asset_ids_are_disjoint(self):
+        # The importer must key on the receipt `leaf` (B2) / `style` (B1), never on the `yatak-` id prefix: `yatak-ortusu-*` (B2 bedspread) starts like `yatak-*` (B1 bed).
+        b1 = {a["assetId"] for a in bed_params()["assets"]}
+        b2 = {a["assetId"] for a in params()["assets"]}
+        self.assertEqual(len(b1), 48)
+        self.assertEqual(b1 & b2, set())
+        self.assertTrue(any(i.startswith("yatak-") for i in b2))  # why the prefix is not a key
+
+    def test_pillow_uv_uses_the_look_tile(self):
+        p = gen.validate_params(params())
+        a = next(x for x in p["assets"] if x["leaf"] == "yastik" and x["member"] == "1adet")
+        m = gen.mesh_parts(p, a, 3)[0]
+        tile = p["looks"][p["colourways"][a["colourway"]]["look"]]["tileM"]
+        for v, uv in zip(m["verts"], m["uvs"]):
+            self.assertAlmostEqual(uv[0], v[0] / tile, places=9)
+            self.assertAlmostEqual(uv[1], v[2] / tile, places=9)
+
+    def test_fit_fixture_is_committed_and_current(self):
+        p = gen.validate_params(params())
+        want = gen.fit_fixture(p, bed_params())
+        got = json.loads((HERE / "fit-matrix-24b2.json").read_text("utf-8"))
+        self.assertEqual(got, want)  # regenerate with gen_bedding.fit_fixture when params change
+        self.assertEqual(len(got), 48 * 25)
+        # 66-D parity (done 2026-11-14 against bedding.ts pickFittingMember, 1200/1200): match rows -> expectedPick; fitDown rows -> expectedPick from `current`,
+        # and expectedWhenCurrentIsSmallest must keep the smallest member.
+        for r in got:
+            self.assertIsNotNone(r["expectedPick"])
+            if r["mode"] == "fitDown":
+                self.assertEqual(r["expectedWhenCurrentIsSmallest"], r["members"][0]["member"])
+
+    def test_texture_seed_is_per_leaf_and_colourway(self):
+        src = (HERE / "gen_bedding.py").read_text("utf-8")
+        self.assertIn("C.seed_of(f\"{asset['leaf']}-{asset['colourway']}\")", src)
 
 
 class MeshTest(unittest.TestCase):

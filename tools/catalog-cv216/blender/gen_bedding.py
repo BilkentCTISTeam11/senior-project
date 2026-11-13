@@ -112,6 +112,8 @@ def _int(v, where, lo, hi):
 def _str(v, where):
     if not isinstance(v, str) or not v or len(v) > 80:
         raise ParamsError(f"{where}: non-empty string expected")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in v):
+        raise ParamsError(f"{where}: control characters are not allowed")
 
 
 def _rgb(v, where):
@@ -137,6 +139,16 @@ def asset_id_of(a):
 
 
 def validate_params(p):
+    """Validates the whole params object; every malformed input (wrong types included) raises ParamsError, never TypeError / KeyError."""
+    try:
+        return _validate_params(p)
+    except ParamsError:
+        raise
+    except (TypeError, KeyError, AttributeError, ValueError, IndexError, StopIteration, OverflowError) as error:
+        raise ParamsError(f"malformed params: {type(error).__name__}: {error}") from error
+
+
+def _validate_params(p):
     _keys(p, ["blender", "set", "licence", "render", "bake", "geometry", "bed", "widths", "looks", "colourways", "leaves", "assets"], "params")
     if p["blender"] != BLENDER_VERSION:
         raise ParamsError(f"blender must be {BLENDER_VERSION}")
@@ -163,6 +175,15 @@ def validate_params(p):
         raise ParamsError("geometry.overhangFitM must be 0.02")
     _keys(p["bed"], ["paramsFile", "style", "colour"], "bed")
     _str(p["bed"]["paramsFile"], "bed.paramsFile")
+    pf = p["bed"]["paramsFile"]
+    if os.path.basename(pf) != pf or pf in (".", "..") or not pf.endswith(".json") or "\\" in pf:
+        raise ParamsError("bed.paramsFile must be a bare .json file name next to the params")
+    bed_path = os.path.join(HERE, pf)
+    if os.path.isfile(bed_path):
+        with open(bed_path, "rb") as fh:
+            bed_assets = json.loads(fh.read().decode("utf-8")).get("assets", [])
+        if not any(x.get("style") == p["bed"]["style"] and x.get("colour") == p["bed"]["colour"] for x in bed_assets):
+            raise ParamsError("bed.style / bed.colour must exist in the B1 bed params")
     # widths: the six mattress widths of the B1 beds
     if not isinstance(p["widths"], list) or len(p["widths"]) != 6:
         raise ParamsError("widths: six mattress widths expected")
@@ -320,7 +341,10 @@ def validate_params(p):
         seen.add(a["assetId"])
     if {(a["leaf"], a["colourway"], a["member"]) for a in p["assets"]} != want:
         raise ParamsError("assets: every leaf x colourway x member must be listed exactly once")
-    # the material names that actually reach the GLB are only the four leaf material names
+    for a in p["assets"]:  # pure triangle budget (grid / ring counts, no mesh built)
+        n, cap = asset_triangles(p, a), p["leaves"][a["leaf"]]["maxTriangles"]
+        if n > cap:
+            raise ParamsError(f"{a['assetId']}: {n} triangles > {cap}")
     return p
 
 
@@ -482,6 +506,14 @@ def slab_mesh(spec, seed):
     return orient({"verts": verts, "uvs": uvs, "faces": faces})
 
 
+def asset_triangles(p, a):
+    """Triangle count of one asset from the grid / ring counts alone (equals the mesh count; tested)."""
+    lv, _, _ = asset_view(p, a)
+    if lv["shape"] == "pillow":
+        return lv["members"][a["member"]] * lv["around"] * (2 + 2 * (lv["rings"] - 2))
+    return slab_triangles(slab_spec(p, a))
+
+
 def slab_triangles(spec):
     nx, nz = len(axis_grid(spec["w"], spec["step"], spec["rx"])), len(axis_grid(spec["l"], spec["step"], spec["rz"]))
     return 2 * (nx - 1) * (nz - 1) + 2 * (nx - 1) + 2 * (nz - 1)
@@ -491,7 +523,7 @@ def sp(v, e):
     return math.copysign(abs(v) ** e, v)
 
 
-def pillow_mesh(lv, seed, width, depth, height, cx=0.0):
+def pillow_mesh(lv, seed, width, depth, height, cx=0.0, tile=0.5):
     """One pillow: a squashed superellipsoid (exponents vertical / plan) with a corner pinch, a piped seam ridge at the equator, a dimpled top and a
     flat-ish underside; then normalised so the extents are EXACTLY width x depth x height with min y 0 and x / z centred at `cx`, 0."""
     rnd = random.Random(seed)
@@ -526,7 +558,6 @@ def pillow_mesh(lv, seed, width, depth, height, cx=0.0):
         for i in range(1, rings - 1):
             faces.append((ring(i) + j, ring(i) + j2, ring(i + 1) + j2, ring(i + 1) + j))
         faces.append((top, ring(rings - 1) + j, ring(rings - 1) + j2))
-    tile = 0.5
     uvs = [((v[0] - cx) / tile, v[2] / tile) for v in verts]
     return orient({"verts": verts, "uvs": uvs, "faces": faces})
 
@@ -560,12 +591,12 @@ def mesh_triangles(m):
 
 def mesh_parts(p, a, seed):
     """The meshes (design space) of one asset: one for slabs and the single pillow, two (1.42 m wide pair) for 2'li."""
-    lv, _, _ = asset_view(p, a)
+    lv, look, _ = asset_view(p, a)
     if lv["shape"] == "pillow":
         n = lv["members"][a["member"]]
         gap, w = lv["gapM"], lv["widthM"]
         centres = [0.0] if n == 1 else [-(w + gap) / 2, (w + gap) / 2]
-        return [pillow_mesh(lv, seed + k, w, lv["depthM"], lv["heightM"], c) for k, c in enumerate(centres)]
+        return [pillow_mesh(lv, seed + k, w, lv["depthM"], lv["heightM"], c, look["tileM"]) for k, c in enumerate(centres)]
     return [slab_mesh(slab_spec(p, a), seed)]
 
 
@@ -691,6 +722,26 @@ def fit_report(p, bed_params, assets=None):
                 fam = family_members(p, assets, leaf, cid)
                 pick = pick_member(fam, bed) if leaf in ("yorgan-nevresim", "yatak-ortusu") else fit_down(fam, fam[-1], bed)  # fit-down starts from the largest member
                 rows.append({"bed": f"{style}/{colour}/{size}", "leaf": leaf, "colourway": cid, "pick": pick["member"] if pick else None, "bedW": bed["w"], "bedD": bed["d"]})
+    return rows
+
+
+def fit_fixture(p, bed_params):
+    """Parity fixture for 66-D's pickFittingMember: one row per B1 bed x family with the host dims, the family members, the mode (match for duvet /
+    bedspread, fitDown for pillow / throw), the current member of the fit-down case (the largest) and the expected pick; plus the kept-small expectation."""
+    rows = []
+    for ba in bed_params["assets"]:
+        d = G.derive(bed_params, ba["style"], ba["size"])
+        bed = bed_box(bed_params, ba["style"], ba["size"])
+        for leaf in LEAVES:
+            for cid in p["leaves"][leaf]["colourways"]:
+                fam = family_members(p, p["assets"], leaf, cid)
+                match = leaf in ("yorgan-nevresim", "yatak-ortusu")
+                pick = pick_member(fam, bed) if match else fit_down(fam, fam[-1], bed)
+                small = None if match else fit_down(fam, fam[0], bed)
+                rows.append({"bed": ba["assetId"], "host": {"w": bed["w"], "d": bed["d"], "h": d["H"]}, "leaf": leaf, "colourway": cid,
+                             "mode": "match" if match else "fitDown", "members": [{"member": m["member"], "w": m["w"], "l": m["l"], "assetId": m["assetId"]} for m in fam],
+                             "current": None if match else fam[-1]["member"], "expectedPick": pick["member"] if pick else None,
+                             "expectedWhenCurrentIsSmallest": small["member"] if small else None})
     return rows
 
 
@@ -892,7 +943,7 @@ def generate_asset(p, bed_params, bed_raw, asset, directory, image_digest, param
     C.configure_cycles(p["render"], seed, 1)
     mat_name = lv["material"]
     tex_dir = os.path.join(directory, "_tex")
-    textures, bake_info = synth_textures(look, cw["color"], cw.get("color2"), seed % 100003, lv["baseColorPx"], p["bake"]["ormPx"], p["bake"]["jpegQuality"], tex_dir, mat_name)
+    textures, bake_info = synth_textures(look, cw["color"], cw.get("color2"), C.seed_of(f"{asset['leaf']}-{asset['colourway']}") % 100003, lv["baseColorPx"], p["bake"]["ormPx"], p["bake"]["jpegQuality"], tex_dir, mat_name)
     mat = T.holder_mat(mat_name)
     meshes = mesh_parts(p, asset, seed)
     for k, mesh in enumerate(meshes):

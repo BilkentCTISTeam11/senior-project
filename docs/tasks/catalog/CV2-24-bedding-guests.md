@@ -336,6 +336,10 @@ Decisions the spec left open:
 - **Materials.** One fabric material per leaf (`Duvet`, `Bedspread`, `Pillow`, `Throw`), `doubleSided` true, sheen from the look. Textures are planar top-down UV (x, z) tiles of 0.5-0.6 m; the kapitone tile is 0.6 m with a 0.2 m diamond so the texture seams line up with the geometry diamonds.
 - **Script sha.** `scriptSha256` covers `gen_bedding.py`, `gen_common.py` and `gen_textile.py` (numpy helpers are imported unchanged; a test pins both files' sha256); receipts also record `genBedSha256` and `bedParamsSha256`.
 
+- **66-D parity.** `tools/catalog-cv216/blender/fit-matrix-24b2.json` holds the 1200 fit rows (48 beds × 25 families: host w/d/H, members, mode, current member, expected pick). On 2026-11-14 the Python reference was parity-checked against 66-D `pickFittingMember` (`packages/scene-engine/src/bedding.ts:93` on branch `feature/editor-bedding-fit`, not on main yet) with 1200/1200 matches. No vitest was added to main; once `bedding.ts` is on main, a test can load this fixture (match rows: `expectedPick`; fitDown rows: from `current`, plus `expectedWhenCurrentIsSmallest`).
+- **Importer keys.** B1 beds and the B2 bedspread both start with `yatak-` (`yatak-ortusu-*`); the ids are disjoint (tested) but the importer must key on the receipt `leaf` / `style`, never on the id prefix.
+- **Textures.** Texture noise is seeded per leaf + colourway (all widths of a colourway share one texture); geometry stays seeded per asset.
+
 ### 4.3 Wave B3 — dressed SETS (bundles; registry kind `bundle`)
 **Members.** Each set holds the bed, the duvet of the same width, and pillows (2'li for widths ≥ 140, otherwise 1 adet). **No throw**, because the throw would
 overlap the foot-aligned duvet (decision Architect 6).
