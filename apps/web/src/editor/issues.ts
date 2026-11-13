@@ -17,6 +17,8 @@ export function issueText(
     recessKey ??
     (issue.code === 'ITEM_OVERLAP' && issue.details?.kind === 'chair-under-table'
       ? 'editor.issues.CHAIR_UNDER_TABLE'
+      : issue.code === 'CAPTURED_PAIR_OVERLAP' && issue.details?.duplicate
+        ? 'editor.issues.CAPTURED_PAIR_DUPLICATE'
       : issue.code === 'ITEM_OVERLAP' && issue.details?.kind === 'wall'
         ? 'editor.issues.ITEM_OVERLAP_WALL'
       : issue.code === 'ITEM_OVERLAP' && issue.details?.kind === 'wall-floor'

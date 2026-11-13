@@ -7,7 +7,7 @@ import {
   type SceneDocument,
   type WallFinish,
 } from '@keyif/scene-schema';
-import { isCurtain, type PlacementIssue, type ValidationResult, wallsOf } from '@keyif/scene-engine';
+import { CAPTURED_LIGHT_PREFIX, isCurtain, type PlacementIssue, type ValidationResult, wallsOf } from '@keyif/scene-engine';
 import { type EditorProduct } from '../editor.api';
 import { computeReplacement, hangCurtains, railCarrying } from '../editor.store';
 import { claimsGroup } from '../modularEditing';
@@ -286,7 +286,10 @@ export function mergeAiProposal(input: MergeInput): SceneDocument {
       : currentFixture && itemIds.has(currentFixture)
         ? currentFixture
         : null;
-  const fixtures = scene.lighting.fixtures?.filter((fixture) => itemIds.has(fixture.itemId));
+  const fixtures = scene.lighting.fixtures?.filter(
+    // `cap:<objectId>` overrides belong to scanned lamps (M9-1c2-c): an AI merge never drops them.
+    (fixture) => itemIds.has(fixture.itemId) || fixture.itemId.startsWith(CAPTURED_LIGHT_PREFIX),
+  );
   const lighting: SceneDocument['lighting'] = {
     ...scene.lighting,
     preset: selection.skipLightPreset ? scene.lighting.preset : proposed.lighting.preset,

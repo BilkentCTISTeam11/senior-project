@@ -92,7 +92,7 @@
     "SCENE_ITEM_LIMIT": "Bu tasarımda en fazla 400 ürün olabilir.",
     "ROOM_CHANGED": "Oda başka yerde değişti; güncel hali yüklendi, tekrar dene.",
     "RETYPE_KEY_INVALID": "Bu taranan eşya için geçerli bir tür seç.",
-    "RETYPE_ANCHOR": "Bu tür, elle eklenen eşyanın yerleşimini desteklemiyor.",
+    "RETYPE_ANCHOR": "Bu tür, eklenen ya da algılanan eşyanın yerleşimini (duvar, zemin ya da tavan) desteklemiyor.",
     "CAPTURED_NOT_FOUND": "Taranan eşya bulunamadı."
   },
   "planNames": {
@@ -1120,6 +1120,7 @@
         "user_warn": "Kullanıcı uyarıldı",
         "user_suspend": "Kullanıcı askıya alındı",
         "user_unsuspend": "Askı kaldırıldı",
+        "user_features": "Özellikler değiştirildi",
         "message_report_view": "Mesaj raporu görüntülendi",
         "message_report_no_violation": "Mesaj raporu: ihlal yok",
         "message_report_warn": "Mesaj raporu: uyarı",
@@ -3318,6 +3319,10 @@
     "defaultSpotsCount_one": "{{count}} tavan spotu",
     "defaultSpotsCount_other": "{{count}} tavan spotu",
     "defaultSpotsOnOff": "Varsayılan spotları aç/kapat",
+    "capturedLights": "Taranan ışıklar",
+    "capturedLightsCount_one": "{{count}} taranan ışık",
+    "capturedLightsCount_other": "{{count}} taranan ışık",
+    "capturedLightsOnOff": "Taranan ışıkları aç/kapat",
     "defaultSpotsRemove": "Varsayılan spotları kaldır",
     "defaultSpotsAdded_one": "{{count}} tavan spotu eklendi",
     "defaultSpotsAdded_other": "{{count}} tavan spotu eklendi",
@@ -3867,6 +3872,8 @@
       "ITEM_OVERLAP_WALL_FLOOR": "«{{a}}», «{{b}}» adlı mobilyanın içine ya da arkasına giriyor; daha yüksek monte edin veya mobilyayı kaydırın.",
       "CHAIR_UNDER_TABLE": "Sandalye masanın fazla altına itilmiş.",
       "CAPTURED_OVERLAP": "Bu eşya mevcut mobilyanla çakışıyor.",
+      "CAPTURED_PAIR_OVERLAP": "Taramadaki iki kutu iç içe: {{nameTrA}} ve {{nameTrB}}. Biri yanlış olabilir.",
+      "CAPTURED_PAIR_DUPLICATE": "Taramada {{nameTrA}} ve {{nameTrB}} aynı yerde duruyor. Biri fazla olabilir.",
       "WALL_PENETRATION": "Bu eşya duvarın içine giriyor.",
       "OPENING_FRAME_COLLISION": "Bu eşya bir kapı veya pencere çerçevesiyle çakışıyor.",
       "STRUCTURE_COLLISION": "Bu eşya bir kolonun veya iç duvarın içine giriyor.",
@@ -3960,6 +3967,22 @@
       "DOOR_POCKET_RUN_ITEM": "Bu eşya cep kapının duvarın içinde kaydığı yerde; orada duvara bir şey sabitlenemez. Eşyayı başka bir yere alın."
     },
     "addLightingProduct": "Aydınlatma ürünü ekle",
+    "pending": {
+      "title": "Yerleştirilecekler",
+      "place": "Yerleştir",
+      "placeLabel": "{{name}} ürününü yerleştir",
+      "remove": "Kaldır",
+      "removeLabel": "{{name}} ürününü listeden kaldır",
+      "unknown": "Ürün",
+      "unavailable": "Bu ürün artık satışta değil.",
+      "failed": "Yerleştirilemedi. Tekrar dene.",
+      "needHost": "Önce bir masa/sehpa ekle",
+      "count_one": "{{count}} ürün yer bekliyor",
+      "count_other": "{{count}} ürün yer bekliyor",
+      "skipped_one": "{{count}} ürün eklenemedi (3B modeli yok, satışta değil veya plan sınırı).",
+      "skipped_other": "{{count}} ürün eklenemedi (3B modeli yok, satışta değil veya plan sınırı).",
+      "dismissSkipped": "Kapat"
+    },
     "surface": {
       "hoverHost": "Vurgulanan bir yüzey seçin",
       "noHost": "Bu ürünü koyabileceğiniz bir yüzey yok — önce masa, sehpa veya dolap ekleyin",
@@ -4784,7 +4807,20 @@
     "passwordIncorrect": "Mevcut şifre yanlış.",
     "passwordUnchanged": "Farklı bir şifre seç.",
     "deleteAccount": "Hesabı sil",
-    "deleteAccountNote": "Hesap silme talebi için destek ekibine yaz; verilerin KVKK kapsamında 30 gün içinde silinir."
+    "delete": {
+      "title": "Hesabı sil",
+      "intro": "Hesabını silersen odaların, tasarımların, odalarına bağlı nesne fotoğrafların ve oluşturulan 3D modeller, favorilerin ve paylaşım bağlantıların silinir. Hesabın hemen kapanır ve tüm oturumların sonlanır; kalan kayıtlar 30 gün içinde kalıcı olarak silinir. Bu işlem geri alınamaz.",
+      "evidenceNote": "Yasal yükümlülükler için yalnızca kimliğinle ilişkilendirilemeyen bir rıza kaydı saklanır; bu kayıtta e-posta, ad veya başka kişisel bilgi bulunmaz.",
+      "password": "Onaylamak için şifreni gir",
+      "confirm": "Hesabımın ve verilerimin kalıcı olarak silineceğini anlıyorum.",
+      "submit": "Hesabımı sil",
+      "cancel": "Vazgeç",
+      "wrongPassword": "Şifre yanlış.",
+      "unsupported": "Bu hesap türü buradan silinemez. Destek ekibiyle iletişime geç.",
+      "doneTitle": "Hesabın silindi",
+      "doneBody": "Oturumun kapatıldı. Verilerin 30 gün içinde kalıcı olarak silinecek. İstersen aynı e-posta adresiyle yeni bir hesap açabilirsin.",
+      "toHome": "Ana sayfaya dön"
+    }
   },
   "notifications": {
     "title": "Bildirimler",
@@ -6932,6 +6968,19 @@
       "fallback": "Bu işlem yapılamadı.",
       "from-unknown": "Bu ürün bu sistemde yok; ilk düzenle başlandı.",
       "compose-unavailable": "Bu düzen odaya aktarılamıyor."
+    }
+  },
+  "legal": {
+    "privacy": {
+      "draftBanner": "Taslak — avukat onayı bekleniyor",
+      "version": "Sürüm {{version}}",
+      "effective": "Yürürlük tarihi: {{date}}",
+      "effectivePending": "Yürürlük tarihi: [YÜRÜRLÜK TARİHİ]",
+      "versions": "Sürümler",
+      "onlyTurkish": "Bu metin şimdilik yalnızca Türkçe yayımlanıyor.",
+      "notFoundTitle": "Bu sürüm bulunamadı",
+      "notFoundBody": "İstediğin aydınlatma metni sürümü yok.",
+      "currentLink": "Güncel aydınlatma metnini aç"
     }
   }
 }
