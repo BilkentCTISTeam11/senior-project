@@ -1,5 +1,5 @@
 import type { CurtainRail, PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
-import { ceilingElevationAt } from '../ceilingAreas';
+import { minCeilingOverFootprint } from '../ceilingSurface';
 import { autoOrderLayer, curtainLayerRole, slotOccupantRole, withCurtainInLayer } from '../curtainLayers';
 import { curtainOnRail, railAt, railForWindow, windowRailSpan } from '../curtainRails';
 import { aabbOf, distancePointToSegment, footprintCorners, placedItemRotationY } from '../geometry';
@@ -264,6 +264,17 @@ export interface CandidateRun {
  * return value reports whether the `MAX_CANDIDATES` generation bound truncated the enumeration, so the
  * solver can tell "nothing fits" (exhausted) from "stopped looking" (truncated).
  */
+/** CV2-23 C0c: the lowest ceiling over the product's footprint at (x, z) (a ceiling item hangs from the lowest face it covers). */
+function ceilingOverFootprint(
+  room: Parameters<typeof minCeilingOverFootprint>[0],
+  x: number,
+  z: number,
+  dims: { width: number; depth: number },
+  rotationY: number,
+): number {
+  return minCeilingOverFootprint(room, footprintCorners({ cx: x, cz: z, width: dims.width, depth: dims.depth, rotationY }));
+}
+
 export function* layoutCandidates(
   input: LayoutInput,
   scene: SceneDocument,
@@ -468,7 +479,7 @@ function* generate(
             position: {
               x: point[0],
               z: point[1],
-              y: ceilingElevationAt(input.room, ...point) - dims.height,
+              y: ceilingOverFootprint(input.room, point[0], point[1], dims, rotationY) - dims.height,
             },
           },
         });
@@ -617,7 +628,10 @@ function* generate(
                   : defaultWallMountHeight(
                       dims.categorySlug,
                       dims.height,
-                      ceilingElevationAt(input.room, x, z),
+                      minCeilingOverFootprint(
+                        input.room,
+                        footprintCorners(footprintOf({ ...probe, position: { x, y: 0, z } }, dims, polygon)),
+                      ),
                     );
               if (request.anchor === 'FLOOR' && offset === 0) {
                 const snap = snapFootprintToWalls(
@@ -669,7 +683,7 @@ function* generate(
         if (full()) return;
         const y =
           request.anchor === 'CEILING'
-            ? ceilingElevationAt(input.room, ...point) - dims.height
+            ? ceilingOverFootprint(input.room, point[0], point[1], dims, rotationY) - dims.height
             : floorElevationAt(input.room, ...point);
         const candidate = unique({
           item: { ...base, rotationY, position: { x: point[0], y, z: point[1] } },

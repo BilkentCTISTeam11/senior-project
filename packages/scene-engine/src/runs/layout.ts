@@ -5,7 +5,7 @@
  */
 import type { KitchenRun, PlacedItem, RoomDocument, SceneDocument, Vec3 } from '@keyif/scene-schema';
 import { footprintCorners } from '../geometry';
-import { ceilingElevationAt } from '../ceilingAreas';
+import { minCeilingOverFootprint, type CeilingMembersField } from '../ceilingSurface';
 import { floorElevationAt } from '../raisedAreas';
 import type { TemplateCatalog } from '../templateCatalog';
 import { FILLER_RANGE, POSE_EPS, RUN_EPS } from './constants';
@@ -17,7 +17,8 @@ import type { GapSuggestion, MemberPose, RunGap, RunLayout, RunMember, RunMemory
 type RunsRoom = Pick<
   RoomDocument,
   'floorPolygon' | 'walls' | 'structures' | 'raisedAreas' | 'ceilingAreas' | 'ceilingHeight' | 'ceilingFrame' | 'openings' | 'structureOpenings'
->;
+> &
+  CeilingMembersField;
 type RunsScene = Pick<SceneDocument, 'items' | 'kitchenRuns'>;
 /** Kept for the §5.2 signature: member sizes come from their own `config`, never from the product catalogue. */
 type Dims = ReadonlyMap<string, unknown> | null | undefined;
@@ -77,8 +78,8 @@ function layoutRun(
         let ceiling = Infinity;
         for (const m of known) {
           const { x, z } = centre(m);
-          for (const [px, pz] of [[x, z], ...footprintCorners({ cx: x, cz: z, width: m.width, depth: m.depth, rotationY })])
-            ceiling = Math.min(ceiling, ceilingElevationAt(room, px!, pz!));
+          // CV2-23 C0c: per member footprint, then the line minimum.
+          ceiling = Math.min(ceiling, minCeilingOverFootprint(room, footprintCorners({ cx: x, cz: z, width: m.width, depth: m.depth, rotationY })));
         }
         const top = Math.min(bottom + Math.max(...known.map((m) => m.height)), ceiling);
         for (const m of known) {

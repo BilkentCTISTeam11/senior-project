@@ -3,7 +3,9 @@
  * editor (placement, low-light warning, quota display) and the API (server-enforced quota exemption) agree by construction.
  */
 import { type FixtureLight, type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
-import { ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingFrameOpenPolygon } from './ceilingAreas';
+import { minCeilingOverFootprint } from './ceilingSurface';
+import { footprintCorners } from './geometry';
 import {
   DEFAULT_SPOT_PRODUCT_ID,
   fixtureOn,
@@ -354,7 +356,16 @@ function allSpotsLit(room: RoomDocument, points: readonly Vec2[]): boolean {
     productId: DEFAULT_SPOT_PRODUCT_ID,
     variantId: null,
     assetVersion: 1,
-    position: { x, y: ceilingElevationAt(room, x, z) - DEFAULT_SPOT_DIMS.height, z },
+    position: {
+      x,
+      // CV2-23 C0c: the lowest ceiling over the spot's footprint.
+      y:
+        minCeilingOverFootprint(
+          room,
+          footprintCorners({ cx: x, cz: z, width: DEFAULT_SPOT_DIMS.width, depth: DEFAULT_SPOT_DIMS.depth, rotationY: 0 }),
+        ) - DEFAULT_SPOT_DIMS.height,
+      z,
+    },
     rotationY: 0,
     anchor: 'CEILING' as const,
     origin: 'MANUAL' as const,
