@@ -5663,6 +5663,25 @@
       "INVITE_PENDING": "This address already has a pending invitation."
     }
   },
+  "vendorProfile": {
+    "title": "Profile settings",
+    "subtitle": "Your own vendor account: interface language and account security.",
+    "open": "Profile settings",
+    "openHint": "Interface language (TR/EN) and your account details.",
+    "back": "Team & settings",
+    "account": "Account",
+    "name": "Name",
+    "email": "Email",
+    "store": "Store",
+    "role": "Role in the store",
+    "language": "Interface language",
+    "languageHint": "The choice applies to the whole vendor panel at once and is saved on your account.",
+    "saved": "Language preference saved.",
+    "saveFailed": "The language changed in this browser but could not be saved on your account.",
+    "embeddedHint": "In the mobile app the interface language follows the app’s language setting.",
+    "security": "Security",
+    "securityHint": "Changing your password signs you out on your other devices."
+  },
   "vendorAppeal": {
     "title": "Account decision and appeal",
     "subtitle": "Review the reasons for the decision and ask for a re-assessment with documents.",
