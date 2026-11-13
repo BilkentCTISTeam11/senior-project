@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import evimStairBoxes from './__fixtures__/evimStairBoxes.json';
 import { StairParamsSchema, spaceToHome, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import { stairLayout } from './stairs';
 import { defaultStairParams, stairFits } from './stairDefaults';
@@ -654,5 +655,24 @@ describe('stairScanNotes', () => {
     const low = stairFromScanObjects({ objects: [box(1, 3.2, 2, 1, 0, 2)], hallPolygon: rect(1, 1), rise: 2 });
     expect(stairScanNotes(low).map((r) => r.code)).toContain('OUTSIDE_HALL');
     expect(stairScanNotes(low).map((r) => r.code)).not.toContain('RISERS_ESTIMATED');
+  });
+});
+
+/**
+ * The owner's real hall (home Evim, 'Stairs', 2.994 x 1.637 m): three RoomPlan boxes A (1.10 x 1.64, rise 0..1.31, along z), C (0.99 x 1.66,
+ * 1.33..2.61, along x) and B (1.07 x 0.64, 2.18..2.92); rise 3.258. The boxes' heights sum to 3.33 (rise mismatch 0.07), so they are three
+ * disjoint segments (two turns, A-C-B), not an L with a stacked duplicate: C rises 7.5 risers over 1.66 m (a tread of ~0.22 m), so it is a
+ * flight of its own, and no STRAIGHT/L/U reading at 19 risers has a going of 0.20 m in this hall. A merged "A + (C+B)" L with four
+ * winders was tried: it covers 90% of the boxes but has a 0.161 m tread and 6% of its footprint outside the hall. It stays refused with
+ * the true reason (TREAD_TOO_SHORT), not forced. A better fit needs the LV-1 mesh (real tread and riser positions).
+ */
+describe('Evim hall stair boxes (real data)', () => {
+  const run = () => stairFromScanObjects({ objects: evimStairBoxes.stairs as StairScanObject[], hallPolygon: evimStairBoxes.hallPolygon as Vec2[], rise: evimStairBoxes.rise });
+  it('reads three flights whose heights add up to the rise, and is refused for its going, not guessed', () => {
+    const r = run();
+    expect(r.flights).toBe(3);
+    expect(r.riseMismatch).toBeLessThan(0.1);
+    expect(r.params).toBeNull();
+    expect(r.reasons.map((x) => x.code)).toContain('TREAD_TOO_SHORT');
   });
 });
