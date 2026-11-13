@@ -1,6 +1,7 @@
 # OC-01c — Closer look, layers, materials: how the photo route reaches likeness
 
-Status: spec rev 2 (2026-11-13), after the architect review of rev 1 (its findings are at the end). Spike code only
+Status: spec rev 2 (2026-11-13), after the architect review of rev 1 (its findings are at the end). Step A is built
+and its check passed (`OC-01-results.md`, "The instrument"); step B is next. Spike code only
 (`apps/api/test/live/capture`, `apps/worker/src/photo-model`, `packages/scene-engine/src/blueprint`); nothing here is
 wired into the product. What proves itself becomes the flow of OC-08 and OC-10.
 

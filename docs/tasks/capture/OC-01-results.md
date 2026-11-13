@@ -184,6 +184,29 @@ The owner's direction after seeing it: build in layers with a check after each (
 part, then materials, then a comparison against the photos), and choose materials and textures as deliberately as in
 the catalogue-photo runs. That is the next step of the spike before it becomes OC-08 and OC-10.
 
+### The instrument (OC-01c step A, run `rescore-a1`, 2026-11-13)
+
+The four stored wardrobe drafts were built again with today's builder and scored by the new referee, three calls
+each, on six composed looks (photo crop beside the render close-up of the same part) and one sheet of renders.
+
+| Draft | Detail | Layout | Materials | Score | Old referee |
+| --- | --- | --- | --- | --- | --- |
+| owner-1a (plain fronts) | 38 (38-42) | 84 (80-85) | 80 (80-82) | 72 (70-72) | 84 |
+| owner-1b (plain fronts) | 42 (42-45) | 85 (80-86) | 82 (80-84) | 71 (70-72) | 78 |
+| owner-3a (front detail) | 78 (76-80) | 88 (86-88) | 80 (80-82) | 84 (82-84) | 80 |
+| owner-3b (front detail) | 78 (74-80) | 89 (87-89) | 83 (82-84) | 85 (82-85) | 87 |
+
+Median, and the range of the three calls. The `detail` sub-score separates the two pairs by about 36 points with a
+range of at most 6 inside a model, which is the check step A asked for; the old referee had the plain `owner-1a`
+above the detailed `owner-3a`. `materials` does not move, as it should not: the materials are the same. Cost 0.56
+USD for twelve calls (ledger 8.29 of 30).
+
+Found while the looks were written: the declared width does not fit the photos. The wardrobe is about 1.2 times as
+wide as it is high in the frontal photo and in the catalogue cut-out, and 2064 x 2160 mm is 0.96. With a height of
+2160 the width would be about 2600 mm. The size came from the retailer's page; the owner is asked for the real
+width. Until then every model of this product is too narrow, alike in all runs, and `layout` carries that. A
+pre-check that compares the declared proportions with a frontal photo belongs in OC-08.
+
 ## Next
 
 1. The owner's showroom and home shots, same procedure, Opus as builder, two samples per product for the noise.
