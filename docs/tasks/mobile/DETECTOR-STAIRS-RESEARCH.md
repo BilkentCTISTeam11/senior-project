@@ -160,3 +160,8 @@ Commons category walk final (depth 3, 120 categories each, image files, per-imag
 (2,170 ok), Stair railings 1,701 (1,681 ok), Staircases 4,475 (4,322 ok, 53 other, 2 lookup failures). Monumental stairs dominate Staircases.
 E02 downstream check (2026-11-13): detector-data tests 439 passed (needs RENODA_*_GIT_COMMIT env), `status` lists E02 as role test, a throwaway
 export with era7-pass2-all60.yaml gave a train.json identical to the existing export (throwaway removed). `folds verify` not run.
+
+Commons residential candidates (2026-11-13, partial; the API rate-limited at the 6th category): Staircases by material has Concrete / Metal / Stone / Wooden
+staircases; Stair handrails 43 files with Interior and Exterior subcategories; Dog-leg staircases 11 files; Modernist staircases 1 file;
+Stair landings 152 files (mostly chateau/museum). Candidate residential roots to count and sample next: Wooden/Metal/Concrete staircases,
+Interior stair handrails, Dog-leg staircases, Balustrades by material. Rerun with longer delays.
