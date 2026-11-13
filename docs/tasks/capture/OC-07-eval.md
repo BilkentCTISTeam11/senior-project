@@ -95,3 +95,48 @@ by where the ground-truth surface faces. "Open edges", "Loops" and "Branched" co
   not walked around completely, not one against a wall.
 - The pipeline's normalisation between scan and repair (the harness keeps every candidate in the ground truth's
   frame).
+
+## First reconstructions of a half orbit (2026-11-13)
+
+To see what Apple's reconstruction leaves where it saw nothing, two reference models were stood against a wall on a
+floor in Blender (both speckled, so that camera positions can be found), photographed 75 times on a 180° arc at 0.4,
+1.0 and 1.7 m, and reconstructed on this Mac with `PhotogrammetrySession` at `.reduced` detail, the detail the phone
+uses. Files, scripts and view sheets: `capture-spike-data/_repair-eval/recon-1/` (outside git). No cost.
+
+| | Wardrobe (1.29 × 0.51 × 1.91 m) | Sofa (1.879 × 0.921 × 0.77 m) |
+| --- | --- | --- |
+| Triangles, components | 21 969, one | 14 838, one |
+| Size after scaling to the declared height / width | 1.28 × 0.52 × 1.91 m | 1.879 × 0.97 × 0.77 m |
+| Boundary edges, loops | 51, two | 20, two |
+| Largest loop | 37 edges, 6.3 m round, 2.3 m² (the back face is 2.46 m²), 26 cm out of plane | 13 edges, 4.0 m round, 0.73 m² (the back face is 1.45 m²), 15 cm out of plane |
+| Branched vertices, non-manifold edges | 0, 0 | 0, 0 |
+| Today's analysis | `simple: false` for both loops; no operation | the same |
+
+Looked at (sheets `wardrobe/sheet2.jpg`, `sofa/sheet2.jpg`):
+
+- **The front and the sides are good**, with their texture, on both.
+- **The unseen back is an open edge, not a membrane**: one loop of a few long edges roughly along the rim of the back.
+  The loop-based approach of 07b fits, and its topology guards do not refuse these scans.
+- **The loop is not flat** (15 and 26 cm out of plane). Today's `simple` test fails for that reason alone, as the
+  architect review predicted; 07b-1's test on the projected ring is needed.
+- **Top and bottom are not open.** The wardrobe's unseen top is closed by a bow-tie of surface in the wall's colour,
+  its bottom by an arc in the floor's colour; the sofa's underside between the legs is closed by a sheet in the
+  floor's shadow colour. These are wrong surfaces, but they are closed: `cap_bottom` and `cap_top` have nothing to
+  cap on them, and 07c (removing fused surroundings) is what improves them.
+- **Triangles are uneven**: long edges on flat areas and along the boundary, unlike the harness's even skin.
+- The sofa is 5.5 % deeper than declared: its back edge flares outwards. An alignment rule that refuses anything
+  above 1.05 × declared would refuse it.
+
+Limits: the photos are renders, not a phone's; no LiDAR depth, so the scale is arbitrary (the phone's is metric); the
+app's own bounding box and masking are not applied; two products, one run each. What it settles is the question the
+harness could not: on this evidence Apple leaves an open back and closes top and bottom with fused surroundings.
+
+Consequences for the plan:
+
+1. 07b-1 as specified (align, close the open back at the declared plane) applies to both scans and can be built now,
+   with the alignment limit raised from 1.05 to 1.10 × declared.
+2. 07b-2's loop splitting matters less than the harness suggested: the reconstruction itself separates the back from
+   top and bottom. It stays for the case where it does not.
+3. 07c is next after 07b-1, and can start from these two scans.
+4. The same route works for the owner's shots: a slow video or 30 or more photos of a product from the front half,
+   reconstructed on this Mac.

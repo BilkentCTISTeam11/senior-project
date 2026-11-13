@@ -1,7 +1,8 @@
 # OC-07 — Scan repair v2: closing what the camera never saw
 
-Status: revision 2 after architect review (2026-11-13). 07a is specified and being built; 07b-1 is specified and
-waits for 07a (owner decision D1 was taken on 2026-11-13: option 1); 07b-2, 07c and 07d are outlines that wait for a real partial scan.
+Status: revision 2 after architect review (2026-11-13). 07a is built (baseline and two first reconstructions in
+[OC-07-eval.md](OC-07-eval.md)); 07b-1 is specified and
+waits for 07a (owner decision D1 was taken on 2026-11-13: option 1); 07b-2, 07c and 07d are outlines.
 Umbrella: [OC-00-plan.md](OC-00-plan.md). Branch `feature/object-capture`. Builds on AI-08
 (`docs/tasks/ai/AI-08-scan-repair.md`).
 
@@ -25,14 +26,17 @@ Claude makes no geometry here. The operations are code; OC-08 later lets Claude 
 | 07c | Clean stage: floor, wall and debris removal | a real partial scan |
 | 07d | Good-half mirroring, light flattening of scanned textures | a real partial scan |
 
-**Why a real scan gates 07b-2, 07c and 07d.** It is not known what Object Capture leaves where it saw nothing: an open
-edge, a membrane across the gap, or fused floor. Each needs different code. Two ways to get one without new app work:
+**What Apple's reconstruction leaves where it saw nothing** decides 07b-2, 07c and 07d. Two reconstructions of
+rendered half orbits (OC-07-eval.md) show an open back as one non-flat loop, and top and bottom closed by fused
+surroundings. That is enough to build 07b-1 and to start 07c; a scan of a real product is still needed before either
+is called done. Two ways to get one without new app work:
 
 - OC-06a on the owner's phone (the current app finishes only after a full orbit, so this needs a product one can walk
   around, shot from the front half only if the app allows finishing; to be tried);
-- **Mac reconstruction:** this Mac (Apple silicon, Xcode installed) can run Apple's `PhotogrammetrySession`, the same
-  reconstruction the phone uses, on a folder of photos or video frames. A slow 20–30 s video of one wall-standing
-  product from the front half is enough to try. Not yet tried; no cost.
+- **Mac reconstruction:** this Mac runs Apple's `PhotogrammetrySession`, the same reconstruction the phone uses, on a
+  folder of photos or video frames (tried on renders, see OC-07-eval.md). A slow 20–30 s video or 30 or more photos
+  of one wall-standing product from the front half is enough. No cost. The scale is arbitrary without the phone's
+  depth data and is set from the declared size.
 
 ## Verified code
 
@@ -162,7 +166,7 @@ Object Capture output is upright but turned about Y by an unknown angle.
 1. Loops are oriented against their retained faces (as `repair.py` `face_direction` does), so a loop has an outward
    normal.
 2. Yaw: among the edge directions of the footprint's convex hull, the rectangle whose extents fit the declared
-   width × depth in either order. Cost: an extent above 1.05 × declared is infeasible; an extent below declared is
+   width × depth in either order. Cost: an extent above 1.10 × declared is infeasible (a reconstructed sofa was 5.5 % deeper than declared); an extent below declared is
    free only on an axis that an oriented loop of at least 30 % of that face's area faces, otherwise it costs its
    shortfall. Report `yaw`, `fit` and the runner-up; when the two best differ by less than a limit, report
    `ALIGNMENT_UNCERTAIN` and allow no face operation.
