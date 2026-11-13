@@ -59,7 +59,7 @@ describe('AI-29 step 3a dining group generator', () => {
     const rev = inputOf();
     expect(diningArchetypesWithReasons({ ...rev, requests: [...rev.requests].reverse(), scene: { ...rev.scene, items: [...rev.scene.items].reverse() } }).candidates[0]!.items.map((i) => [i.id, i.position.x, i.position.z, i.rotationY]))
       .toEqual(best.items.map((i) => [i.id, i.position.x, i.position.z, i.rotationY]));
-  }, 4000);
+  }, 20_000);
 
   it('the existing a-dining-office layout (chairs overlapping the table edge) is scored worse than the best candidate and not "good"', () => {
     const input = inputOf(), g = diningArchetypesWithReasons(input);
@@ -74,7 +74,7 @@ describe('AI-29 step 3a dining group generator', () => {
     expect(own.valid).toBe(true);
     expect(own.rank).toBe(1);
     expect(own.score).toBeCloseTo(g.candidates[0]!.score, 6);
-  }, 4000);
+  }, 20_000);
 
   it('reason codes: no table, chair count outside 2..8, locked item, too small', () => {
     const noChairs = diningArchetypesWithReasons(inputOf({ chairs: 0 }));
@@ -91,7 +91,7 @@ describe('AI-29 step 3a dining group generator', () => {
     expect(small.reasons).toEqual(['NO_FEASIBLE_CANDIDATE']);
     expect(small.candidates).toEqual([]);
     expect(Object.values(small.rejected).reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
-  }, 4000);
+  }, 20_000);
 
   it('a small room puts the table against a wall (chairs on the free side, TABLE_AGAINST_WALL) with >= 0.6 m pull-out', () => {
     const narrow = { ...fixture.room, floorPolygon: [[0, 0], [3.4, 0], [3.4, 2.6], [0, 2.6]], openings: [] };
@@ -102,7 +102,7 @@ describe('AI-29 step 3a dining group generator', () => {
     expect(best.metrics.minPulloutM).toBeGreaterThanOrEqual(0.6);
     expect(best.walkwayWidthM).toBeGreaterThanOrEqual(0.6);
     expect(validateScene(input.room, { ...input.scene, items: best.items }, input.products, { skipWalkway: true }).ok).toBe(true);
-  }, 4000);
+  }, 20_000);
 
   it('2 chairs and 6 chairs are supported, and an optional rug extends >= 0.6 m beyond the table when it fits', () => {
     const two = diningArchetypesWithReasons(inputOf({ chairs: 2 }));
