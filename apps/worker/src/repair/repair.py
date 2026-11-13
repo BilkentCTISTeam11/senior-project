@@ -499,13 +499,17 @@ if report.get('schemaVersion') == 2:
             bm.free()
         difference = abs(found['yaw'] - stored['yaw']) % (2*math.pi)
         if found['uncertain'] or min(difference, 2*math.pi - difference) > math.radians(0.5):
-            raise RuntimeError('The stored alignment does not match this geometry')
-        applied_yaw = stored['yaw']
-        # A turn about glTF +Y is a turn about Blender +Z.
-        turn_matrix = Matrix.Rotation(applied_yaw, 4, 'Z')
-        for obj in bpy.context.scene.objects:
-            if obj.parent is None:
-                obj.matrix_world = turn_matrix @ obj.matrix_world
+            # The same input gives the same answer, so this is not a fault to retry: nothing is done, and the caller
+            # reads a repair without operations as 'no safe repair'.
+            warn('ALIGNMENT_MISMATCH', 0)
+            operations = []
+        else:
+            applied_yaw = stored['yaw']
+            # A turn about glTF +Y is a turn about Blender +Z.
+            turn_matrix = Matrix.Rotation(applied_yaw, 4, 'Z')
+            for obj in bpy.context.scene.objects:
+                if obj.parent is None:
+                    obj.matrix_world = turn_matrix @ obj.matrix_world
     else:
         operations = [operation for operation in operations if operation != 'cap_back']
 

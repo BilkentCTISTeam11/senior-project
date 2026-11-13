@@ -323,3 +323,204 @@ describe('repair fencing SQL text', () => {
     expect(flat(query.mock.calls[0]![0])).toMatch(/WHERE id = \$1 AND repair_source_asset_id IS NULL$/);
   });
 });
+
+/** OC-07: stored repair versions. v1 statements keep today's exact text; v2 gets its own literal from a closed map. */
+describe('repair versions (OC-07)', () => {
+  const flat = (sql: unknown) => String(sql).replace(/\s+/g, ' ').trim();
+  const hash = 'a'.repeat(64);
+  const v2Analysis = (strategy = 'cap_back') => ({ selector: 'heuristic-v2', inputHash: hash, strategy: { strategy } });
+  const childInput = (change: Record<string, unknown> = {}) => ({ sourceAssetId: 'source', productId: 'product', inputHash: hash,
+    normalizedInputKey: 'normalized', analysis: v2Analysis(), declared: { width: 1, depth: 1, height: 1 },
+    algorithmVersion: 'heuristic-v2' as const, ...change });
+  function source(row: Record<string, unknown> = {}, existing: unknown[] = []) {
+    clientQuery.mockImplementation(async (sql: string) => {
+      if (sql.startsWith('SELECT kind')) return { rows: [{ kind: 'OBJECT' }] };
+      if (sql.startsWith('SELECT *')) return { rows: [{ id: 'source', tier: 'TIER3_VENDOR_SCAN', status: 'ADMIN_REVIEW',
+        repair_source_asset_id: null, glb_object_key: 'normalized', raw_object_key: 'raw', recess_depth: null, recess_shape: null,
+        repair_metadata: {}, ...row }] };
+      if (sql.includes('SELECT id, status')) return { rows: existing };
+      return { rows: [], rowCount: 1 };
+    });
+  }
+  const inserted = () => clientQuery.mock.calls.find(([sql]) => String(sql).startsWith('INSERT'));
+  const lookup = () => clientQuery.mock.calls.find(([sql]) => String(sql).includes('SELECT id, status'));
+
+  it('creates a v2 child with the v2 version and strategy, parameters as v1', async () => {
+    const { createRepairChild } = await import('./db.js');
+    source();
+    await createRepairChild(childInput());
+    const [sql, values] = inserted()!;
+    expect(flat(sql)).toContain("'PENDING', false, $4, $5, 'heuristic-v2', $6, $7::jsonb");
+    expect(values[5]).toBe('cap_back');
+    expect(values).toHaveLength(9);
+    expect(flat(lookup()![0])).toMatch(/AND repair_algorithm_version = 'heuristic-v2'$/);
+    expect(clientQuery).toHaveBeenLastCalledWith('COMMIT');
+  });
+
+  it('keeps the v1 statements byte for byte when no version is given', async () => {
+    const { createRepairChild } = await import('./db.js');
+    source();
+    await createRepairChild(childInput({ algorithmVersion: undefined, analysis: { strategy: 'cap_base' } }));
+    expect(lookup()![0]).toBe(`SELECT id, status, repair_metadata FROM assets_3d
+      WHERE repair_source_asset_id = $1 AND repair_input_hash = $2 AND repair_algorithm_version = 'heuristic-v1'`);
+    expect(inserted()![0]).toBe(`INSERT INTO assets_3d
+      (id, product_id, tier, source_format, raw_object_key, version, status, is_current,
+       repair_source_asset_id, repair_input_hash, repair_algorithm_version, repair_strategy, repair_metadata,
+       recess_depth, recess_shape, created_at, updated_at)
+      SELECT $1, $2, 'TIER3_VENDOR_SCAN', 'GLB', $3,
+        COALESCE(MAX(version), 0) + 1, 'PENDING', false, $4, $5, 'heuristic-v1', $6, $7::jsonb, $8, $9, now(), now()
+      FROM assets_3d WHERE product_id = $2`);
+  });
+
+  it.each([
+    ['a v1 strategy for v2', { analysis: v2Analysis('mirror_x') }],
+    ['a v2 strategy for v1', { algorithmVersion: 'heuristic-v1', analysis: { strategy: { strategy: 'cap_back' } } }],
+    ['a v1 analysis for v2', { analysis: { selector: 'heuristic-v1', strategy: { strategy: 'cap_base' } } }],
+    ['a v2 analysis for v1', { algorithmVersion: undefined, analysis: v2Analysis('cap_base') }],
+    ['an unknown version', { algorithmVersion: 'heuristic-v3' }],
+  ])('refuses %s without an insert', async (_name, change) => {
+    const { createRepairChild } = await import('./db.js');
+    source();
+    await expect(createRepairChild(childInput(change as never))).rejects.toBeInstanceOf(AssetTargetError);
+    expect(inserted()).toBeUndefined();
+    expect(clientQuery).toHaveBeenLastCalledWith('ROLLBACK');
+  });
+
+  it.each(['heuristic-v1', 'heuristic-v2'] as const)('finds an existing %s child by its own version', async version => {
+    const { createRepairChild } = await import('./db.js');
+    source({}, [{ id: `existing-${version}`, status: 'PENDING', repair_metadata: { attempt: 0 } }]);
+    const child = await createRepairChild(childInput({ algorithmVersion: version }));
+    expect(child).toEqual({ id: `existing-${version}`, status: 'PENDING', repairMetadata: { attempt: 0 } });
+    expect(flat(lookup()![0])).toMatch(new RegExp(`repair_algorithm_version = '${version}'$`));
+    expect(inserted()).toBeUndefined();
+  });
+
+  it.each([
+    ['v2 with partialScan', { repair_metadata: { partialScan: { faces: ['back'] } } }, {}, true],
+    ['v2 without partialScan', { repair_metadata: { state: 'ANALYSED' } }, {}, false],
+    ['v2 with a null partialScan', { repair_metadata: { partialScan: null } }, {}, false],
+    ['v2 with no metadata', { repair_metadata: null }, {}, false],
+    ['v1 with partialScan', { repair_metadata: { partialScan: { faces: ['back'] } } }, { algorithmVersion: undefined, analysis: { strategy: 'cap_base' } }, false],
+  ])('a REJECTED root: %s', async (_name, row, change, accepted) => {
+    const { createRepairChild } = await import('./db.js');
+    source({ status: 'REJECTED', ...row });
+    const created = createRepairChild(childInput(change));
+    if (accepted) await expect(created).resolves.toMatchObject({ status: 'PENDING' });
+    else await expect(created).rejects.toBeInstanceOf(AssetTargetError);
+    expect(Boolean(inserted())).toBe(accepted);
+  });
+
+  describe('partial-scan child (D1) in one transaction', () => {
+    const partial = { normalizedInputKey: 'normalized', metadata: { schemaVersion: 1, state: 'ANALYSED', analysis: v2Analysis(), before: null, partialScan: { faces: ['back'] } } };
+    /** The source is re-read after the update, as the database would return it. */
+    function rejected(row: Record<string, unknown> = {}, insertFails = false) {
+      let updated = false;
+      clientQuery.mockImplementation(async (sql: string) => {
+        if (sql.startsWith('SELECT kind')) return { rows: [{ kind: 'OBJECT' }] };
+        if (sql.startsWith('SELECT *')) return { rows: [{ id: 'source', tier: 'TIER3_VENDOR_SCAN', status: 'REJECTED', repair_source_asset_id: null,
+          glb_object_key: updated ? 'normalized' : null, raw_object_key: 'raw', repair_metadata: updated ? partial.metadata : {}, ...row }] };
+        if (sql.startsWith('UPDATE assets_3d SET glb_object_key')) { updated = true; return { rows: [], rowCount: 1 }; }
+        if (sql.includes('SELECT id, status')) return { rows: [] };
+        if (sql.startsWith('INSERT') && insertFails) throw new Error('insert failed');
+        return { rows: [], rowCount: 1 };
+      });
+    }
+    it('locks, keeps the model key without a URL, records partialScan, inserts the v2 child, commits', async () => {
+      const { createPartialScanChild } = await import('./db.js');
+      rejected();
+      expect(await createPartialScanChild(childInput(), partial)).toMatchObject({ status: 'PENDING' });
+      const statements = clientQuery.mock.calls.map(([sql]) => flat(sql));
+      expect(statements[0]).toBe('BEGIN');
+      expect(statements[1]).toMatch(/^SELECT kind FROM products .* FOR UPDATE$/);
+      expect(statements[2]).toMatch(/^SELECT \* FROM assets_3d .* FOR UPDATE$/);
+      expect(statements[3]).toBe("UPDATE assets_3d SET glb_object_key = $2, glb_url = NULL, repair_metadata = COALESCE(repair_metadata, '{}'::jsonb) || $3::jsonb, updated_at = now() WHERE id = $1 AND status = 'REJECTED' AND repair_source_asset_id IS NULL");
+      expect(clientQuery.mock.calls[3]![1]).toEqual(['source', 'normalized', JSON.stringify(partial.metadata)]);
+      expect(statements[4]).toMatch(/^SELECT \* FROM assets_3d .* FOR UPDATE$/);
+      expect(statements.findIndex(sql => sql.startsWith('INSERT'))).toBeGreaterThan(4);
+      expect(flat(inserted()![0])).toContain("'heuristic-v2'");
+      expect(statements.at(-1)).toBe('COMMIT');
+      // The status is never touched here: the rejection was written before, exactly as today.
+      expect(statements.some(sql => /SET status/.test(sql))).toBe(false);
+    });
+    it('rolls the whole of it back when the insert fails', async () => {
+      const { createPartialScanChild } = await import('./db.js');
+      rejected({}, true);
+      await expect(createPartialScanChild(childInput(), partial)).rejects.toThrow('insert failed');
+      expect(clientQuery).toHaveBeenLastCalledWith('ROLLBACK');
+      expect(clientQuery).not.toHaveBeenCalledWith('COMMIT');
+    });
+    it.each([
+      ['a source not rejected', { status: 'ADMIN_REVIEW' }],
+      ['a repair child as source', { repair_source_asset_id: 'grandparent' }],
+      ['another tier', { tier: 'TIER1_TEAM' }],
+    ])('refuses %s before any write', async (_name, row) => {
+      const { createPartialScanChild } = await import('./db.js');
+      rejected(row);
+      await expect(createPartialScanChild(childInput(), partial)).rejects.toBeInstanceOf(AssetTargetError);
+      expect(clientQuery.mock.calls.some(([sql]) => /^(UPDATE|INSERT)/.test(String(sql)))).toBe(false);
+      expect(clientQuery).toHaveBeenLastCalledWith('ROLLBACK');
+    });
+    it.each([
+      ['a v1 child', { algorithmVersion: 'heuristic-v1' }, partial],
+      ['metadata without partialScan', {}, { ...partial, metadata: { state: 'ANALYSED' } }],
+      ['another model key', {}, { ...partial, normalizedInputKey: 'other' }],
+    ])('refuses %s without opening a transaction', async (_name, change, given) => {
+      const { createPartialScanChild } = await import('./db.js');
+      await expect(createPartialScanChild(childInput(change as never), given)).rejects.toBeInstanceOf(AssetTargetError);
+      expect(connect).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('repair target version', () => {
+    const job = (algorithmVersion: string) => ({ type: 'repair-asset' as const, assetId: 'child', productId: 'product',
+      sourceAssetId: 'source', inputHash: hash, algorithmVersion: algorithmVersion as 'heuristic-v2' });
+    function setup(rowVersion: string, analysis: Record<string, unknown>) {
+      query.mockResolvedValueOnce({ rows: [{ id: 'child', product_id: 'product', kind: 'OBJECT',
+        tier: 'TIER3_VENDOR_SCAN', status: 'PENDING', repair_source_asset_id: 'source', width: 8, depth: 8, height: 8,
+        repair_metadata: { normalizedInputKey: 'normalized', analysis, strategy: analysis.strategy, declared: { width: 1, depth: 2, height: 3 } } }] });
+      query.mockResolvedValueOnce({ rows: [{ repair_input_hash: hash, repair_algorithm_version: rowVersion,
+        repair_strategy: (analysis.strategy as { strategy: string }).strategy, source_id: 'source', product_id: 'product', tier: 'TIER3_VENDOR_SCAN',
+        repair_source_asset_id: null, glb_object_key: 'normalized' }] });
+    }
+    it('accepts a v2 job for a v2 row', async () => {
+      const { getRepairTarget } = await import('./db.js');
+      setup('heuristic-v2', v2Analysis());
+      expect((await getRepairTarget(job('heuristic-v2'))).analysis).toEqual(v2Analysis());
+    });
+    it.each([
+      ['v2 job, v1 row', 'heuristic-v2', 'heuristic-v1', v2Analysis()],
+      ['v1 job, v2 row', 'heuristic-v1', 'heuristic-v2', v2Analysis()],
+      ['v2 job and row, v1 analysis', 'heuristic-v2', 'heuristic-v2', { selector: 'heuristic-v1', inputHash: hash, strategy: { strategy: 'cap_base' } }],
+      ['v1 job and row, v2 analysis', 'heuristic-v1', 'heuristic-v1', v2Analysis('cap_base')],
+      ['unknown version', 'heuristic-v3', 'heuristic-v3', v2Analysis()],
+    ])('refuses %s', async (_name, jobVersion, rowVersion, analysis) => {
+      const { getRepairTarget } = await import('./db.js');
+      setup(rowVersion, analysis);
+      await expect(getRepairTarget(job(jobVersion))).rejects.toBeInstanceOf(AssetTargetError);
+    });
+  });
+
+  it('claims a v2 child only as v2, with the same parameters as v1', async () => {
+    const { claimRepair } = await import('./db.js');
+    query.mockResolvedValue({ rowCount: 1, rows: [{ id: 'child' }] });
+    const token = await claimRepair('child', 'heuristic-v2');
+    expect(flat(query.mock.calls[0]![0])).toContain("AND repair_algorithm_version = 'heuristic-v2' AND COALESCE");
+    expect(query.mock.calls[0]![1]).toEqual(['child', token]);
+    await claimRepair('child', 'heuristic-v1');
+    expect(flat(query.mock.calls[1]![0])).toContain("AND repair_algorithm_version = 'heuristic-v1' AND COALESCE");
+    await expect(claimRepair('child', 'heuristic-v3' as never)).rejects.toBeInstanceOf(AssetTargetError);
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+
+  it('reconciles both versions and returns each row\'s own version', async () => {
+    const { pendingRepairJobs } = await import('./db.js');
+    query.mockResolvedValueOnce({ rowCount: 0, rows: [] }).mockResolvedValueOnce({ rows: [
+      { id: 'one', product_id: 'product', repair_source_asset_id: 'source', repair_input_hash: hash, repair_algorithm_version: 'heuristic-v1' },
+      { id: 'two', product_id: 'product', repair_source_asset_id: 'source', repair_input_hash: hash, repair_algorithm_version: 'heuristic-v2' },
+    ] });
+    expect((await pendingRepairJobs(5)).map(job => [job.assetId, job.algorithmVersion])).toEqual([['one', 'heuristic-v1'], ['two', 'heuristic-v2']]);
+    const select = flat(query.mock.calls[1]![0]);
+    expect(select).toContain("repair_algorithm_version IN ('heuristic-v1', 'heuristic-v2')");
+    expect(select).toMatch(/^SELECT id, product_id, repair_source_asset_id, repair_input_hash, repair_algorithm_version FROM/);
+  });
+});

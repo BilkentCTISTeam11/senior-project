@@ -1,8 +1,9 @@
 # OC-07 — Scan repair v2: closing what the camera never saw
 
-Status: revision 3 (2026-11-13). 07a is built. Of 07b-1 the repair itself is built and measured (analysis, alignment,
-the back panel, gate, harness: "07b-1 core" below); its wiring into the worker (stored versions, the size check,
-owner decision D1) is next. 07c and 07d are outlines. Results: [OC-07-eval.md](OC-07-eval.md).
+Status: revision 4 (2026-11-13). 07a and 07b-1 are built: the repair itself (analysis, alignment, the back panel,
+gate, harness) and its wiring into the worker behind `SCAN_REPAIR_VERSION` (default `v1`: nothing changes until
+the owner switches it), with the size check for partial scans and owner decision D1. The wiring's SQL has run
+against a mocked database only. 07b-2, 07c and 07d are outlines. Results: [OC-07-eval.md](OC-07-eval.md).
 Umbrella: [OC-00-plan.md](OC-00-plan.md). Branch `feature/object-capture`. Builds on AI-08
 (`docs/tasks/ai/AI-08-scan-repair.md`).
 
@@ -22,7 +23,7 @@ Claude makes no geometry here. The operations are code; OC-08 later lets Claude 
 | --- | --- | --- |
 | **07a** | Evaluation harness: partial scans made from complete models, repaired, measured against the original | nothing |
 | **07b-1 core** | Alignment to the declared box; closing the open back, and with it a bottom or top that the same loop runs over; gate v2 | built |
-| **07b-1 wiring** | Version plumbing in the worker, the size check in the aligned frame, owner decision D1 | 07b-1 core |
+| **07b-1 wiring** | Version plumbing in the worker, the size check in the aligned frame, owner decision D1 | built; not yet run against a real database |
 | 07b-2 | A bottom or top that is open on its own, open sides, hints | a real partial scan |
 | 07c | Clean stage: floor, wall and debris removal | a real partial scan |
 | 07d | Good-half mirroring, light flattening of scanned textures | a real partial scan |
@@ -179,6 +180,15 @@ The database needs no migration (both columns are text; the unique index is on s
 - Previews: the child's "before" is rendered from the scan as it arrived, the "after" from the aligned model, so the
   two differ by the turn. Known limit until OC-09; the repair metadata carries the yaw.
 
+**As built (2026-11-13).** The setting, the two functions, the database helpers and the pipeline branch are in
+place as described. Three things go beyond the text above: the child's version is taken from the stored analysis's
+`selector`, not from the setting read again later; a v2 analysis whose strategy the guards no longer give, and a
+stored turn that no longer matches the geometry, both end the child as a terminal rejection without a retry; D1's
+metadata also carries `schemaVersion` and `before: null` (no preview is rendered for a rejected source).
+`pendingRepairJobs` selects both versions whatever the setting is, so that stored v2 children are reconciled after
+a switch back to v1; this is the one query whose text changed for v1. Not verified: the new SQL against Postgres
+(the tests mock `pg`), and Blender's docker mode.
+
 **Not in this part:** a child for a scan that is complete but merely turned (it stays rejected by the size check, as
 today), and any use of the stored hints.
 
@@ -230,7 +240,10 @@ residual is not limited.
   tessellated. (v1's test also refuses mere contact, which a sweep along the floor always has with the sides'
   bottom edges; the rim of a reconstructed scan curls up to 9 mm across the sweep that starts at it.)
 - Known limit: a ring edge that runs exactly front to back has a sweep of no area, so a seam of no width stays
-  along it. The surface is complete; exact boxes show it, scans do not.
+  along it. On the test's grid boxes the surface is complete and the gate passes. On the harness's box (a voxel skin,
+  1.0 × 0.5 × 1.2 m, back and bottom missing) the seam leaves one or two branched boundary vertices at yaw 0° and
+  30° and the gate rejects the child (`REPAIR_TOPOLOGY_WORSENED`); at 90° it passes. The rejection is safe, the
+  result is not: fixing it means giving such an edge a triangle to the neighbouring outline point (07b-2).
 - Colour: v1's neighbouring texels, averaged along the ring.
 
 Small flat holes and a flat floor-level loop are closed by v1's `fill_holes` and `cap_base` unchanged; mirroring

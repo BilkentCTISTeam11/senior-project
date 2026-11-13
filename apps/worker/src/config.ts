@@ -31,6 +31,8 @@ const schema = z.object({
   REPAIR_TASK_TIMEOUT_MS: z.coerce.number().int().min(60_000).max(3_600_000).default(900_000),
   /** Wall-clock budget of the analysis + before-preview checkpoint of a vendor scan upload. */
   SCAN_CHECKPOINT_TIMEOUT_MS: z.coerce.number().int().min(60_000).max(3_600_000).default(480_000),
+  /** Repair version for new vendor scans (OC-07): v1 today's repair, v2 turns to the declared footprint and closes an open back. Stored children keep their own version. */
+  SCAN_REPAIR_VERSION: z.enum(['v1', 'v2']).default('v1'),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
   ROOM_CAPTURE_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   WORKER_TMP_DIR: z.string().default('./tmp'),

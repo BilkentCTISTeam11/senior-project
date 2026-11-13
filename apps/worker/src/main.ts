@@ -29,7 +29,7 @@ const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
 
 const assetQueue = new Queue<AssetJob>(ASSET_QUEUE, { connection });
 setRepairEnqueuer(async job => {
-  const jobId = repairJobId(job.assetId);
+  const jobId = repairJobId(job.assetId, job.algorithmVersion);
   const existing = await assetQueue.getJob(jobId);
   if (existing) {
     const state = await existing.getState();
