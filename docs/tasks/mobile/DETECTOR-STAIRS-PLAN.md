@@ -6,6 +6,7 @@ Status: plan only, 2026-11-13. Nothing below is applied. Research: `DETECTOR-STA
 - Detector learns `stairs`, `balustrade`, `handrail` (handrail = rail held while climbing; no bathroom grab bar).
 - `handrail` is a trial class: kept only if its AP clears a bar fixed before training (proposal: val AP50 >= 0.20 and recall >= 0.30 @0.30
   on the public Commons/OI holdout; owner to confirm numbers).
+- Owner decisions 2026-11-13: handrail bar approved (AP50 >= 0.20, recall >= 0.30 @0.30 on the frozen public holdout); landing is inside the `stairs` box; E02 registration stays as recorded (option A, false-site exception accepted).
 - Owner home video = test-only home `E02` (same house as training home E01, so "own-house test", not independent).
 - Frame viewing allowed in the review tool for the stairs round. Class-list slot order is not fixed (first set past its gate takes the next indices).
 
@@ -40,7 +41,7 @@ Status: plan only, 2026-11-13. Nothing below is applied. Research: `DETECTOR-STA
 - Licence guard in export (already a recommended open item).
 
 ## 5. Review rules to write first (`DETECTOR-STAIRS-REVIEW-RULES.md`)
-- stairs: the whole flight including treads; one box per flight; landing separate or included (decide); ladders excluded (not a class yet).
+- stairs: the whole visible stair assembly as one box: treads, risers, stringers and any landing (sahanlik) attached to a visible flight (owner decision 2026-11-13: the landing is part of the stair). A landing seen with no flight attached is just floor, no box. A U or L stair seen in one frame is one box; if the view splits it into separate flights with no visible link, one box per visible part. Ladders excluded (not a class yet).
 - balustrade: the guard of a stair side or landing (posts + infill); handrail on top is its own class when it is a distinct rail.
 - handrail: the continuous rail for hands (wall-mounted or on a balustrade); thin and often occluded, box tight on the visible run.
 - Edge cases: glass panel with no visible rail, rope rails, wall-mounted rail without balustrade, stair under balcony, spiral, outdoor stairs.
