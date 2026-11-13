@@ -18,7 +18,7 @@ describe('AI-25 chat data contract', () => {
     expect(migration).toContain('REFERENCES "ai_conversations"("id") ON DELETE CASCADE');
     expect(migration).toContain('ON "ai_conversations"("user_id", "updated_at")');
     expect(migration).toContain('ON "ai_chat_messages"("conversation_id", "created_at")');
-    expect(schema).toContain('aiConversations AiConversation[]');
+    expect(schema).toMatch(/aiConversations\s+AiConversation\[\]/);
   });
 
   it('initializes only the named customer plans with the approved chat grants', () => {
