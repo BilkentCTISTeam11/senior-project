@@ -458,7 +458,7 @@ describe('homes capture', () => {
     const first = (await layout(u, homeId, desired).expect(200)).body;
     const stair = first.connections.find((x: { kind: string }) => x.kind === 'STAIR');
     expect(stair).toMatchObject({ source: 'CAPTURE', params: null });
-    const params = { version: 1, type: 'STRAIGHT', origin: [2, 4], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.25 };
+    const params = { version: 1, type: 'STRAIGHT', origin: [0.3, 0.6], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.2 }; // P3-6n: inside the 4 x 3 m lower room
     const patched = (await t.http().patch(`${api}/homes/${homeId}/connections/${stair.id}`).set(bearer(u.accessToken)).send({ params }).expect(200)).body;
     expect(patched.connections.find((x: { id: string }) => x.id === stair.id)).toMatchObject({ source: 'USER', params });
     // The lower space (ka's) is now A.

@@ -5801,6 +5801,8 @@ export interface components {
             width: number;
         };
         CreateConnectionDto: {
+            /** @description P3-6n "yine de kaydet": with true a STAIR write is not refused for the solid conflict 409 STAIR_GEOMETRY_CONFLICT (the check still runs, nothing is stored). STAIR_GEOMETRY_UNRESOLVED, STAIR_OVERLAP, STAIR_ROOM_NOT_ELIGIBLE, STAIR_FOOTPRINT_OUTSIDE_ROOM and STAIR_PARAMS stay hard. */
+            acknowledgeConflicts?: boolean;
             /**
              * Format: date-time
              * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
@@ -5810,7 +5812,7 @@ export interface components {
             /** @description Opening id in room A: openings[] or structureOpenings[] */
             openingAId?: string | null;
             openingBId?: string | null;
-            /** @description Kind-specific: STAIR takes StairParams (scene-schema, P3-6; version 1, 2 or 3, v2 adds landing/well/railings per P3-6e, v3 is only for the radial types SPIRAL and HELICAL and needs `radial` (P3-6f); invalid → 422 STAIR_PARAMS with the field path), every other kind none. Serialised size over 4096 bytes → 400 CONNECTION_INVALID (largest valid STRAIGHT stair: 40 steps with full-precision floats plus full railings, measured 3642 bytes; a U stair with every L/U field is under 1 kB). STAIR takes no openingAId/openingBId (400); the spaces are stored lower → A / upper → B by floor height. P3-6k: the lower space must be a STAIR_HALL or hold a captured stair (422 STAIR_ROOM_NOT_ELIGIBLE, details.spaceId); a stair whose footprint overlaps another STAIR of the home → 409 STAIR_OVERLAP (details.otherId) */
+            /** @description Kind-specific: STAIR takes StairParams (scene-schema, P3-6; version 1, 2 or 3, v2 adds landing/well/railings per P3-6e, v3 is only for the radial types SPIRAL and HELICAL and needs `radial` (P3-6f); invalid → 422 STAIR_PARAMS with the field path), every other kind none. Serialised size over 4096 bytes → 400 CONNECTION_INVALID (largest valid STRAIGHT stair: 40 steps with full-precision floats plus full railings, measured 3642 bytes; a U stair with every L/U field is under 1 kB). STAIR takes no openingAId/openingBId (400); the spaces are stored lower → A / upper → B by floor height. P3-6k: the lower space must be a STAIR_HALL or hold a captured stair (422 STAIR_ROOM_NOT_ELIGIBLE, details.spaceId); a stair whose footprint overlaps another STAIR of the home → 409 STAIR_OVERLAP (details.otherId); P3-6n: a footprint outside the lower room → 422 STAIR_FOOTPRINT_OUTSIDE_ROOM (details.spaceId) */
             params?: {
                 [key: string]: unknown;
             } | null;
@@ -8308,12 +8310,14 @@ export interface components {
             status?: "DRAFT" | "ACTIVE" | "HIDDEN";
         };
         UpdateConnectionDto: {
+            /** @description P3-6n "yine de kaydet": with true a STAIR write is not refused for the solid conflict 409 STAIR_GEOMETRY_CONFLICT (the check still runs, nothing is stored). STAIR_GEOMETRY_UNRESOLVED, STAIR_OVERLAP, STAIR_ROOM_NOT_ELIGIBLE, STAIR_FOOTPRINT_OUTSIDE_ROOM and STAIR_PARAMS stay hard. */
+            acknowledgeConflicts?: boolean;
             /**
              * Format: date-time
              * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
              */
             baseUpdatedAt?: string;
-            /** @description STAIR only: replaces the StairParams (null clears them); invalid → 422 STAIR_PARAMS; over 4096 bytes → 400 CONNECTION_INVALID; params of an older version than the stored one →  409 STAIR_VERSION_DOWNGRADE (except a switch from SPIRAL/HELICAL to a linear type at version 2); 422 STAIR_ROOM_NOT_ELIGIBLE and 409 STAIR_OVERLAP as on create (checked on every PATCH, so an existing overlapping or ineligible stair must be fixed to be saved). Omit to keep. */
+            /** @description STAIR only: replaces the StairParams (null clears them); invalid → 422 STAIR_PARAMS; over 4096 bytes → 400 CONNECTION_INVALID; params of an older version than the stored one →  409 STAIR_VERSION_DOWNGRADE (except a switch from SPIRAL/HELICAL to a linear type at version 2); 422 STAIR_ROOM_NOT_ELIGIBLE and 409 STAIR_OVERLAP as on create (checked on every PATCH, so an existing overlapping or ineligible stair must be fixed to be saved); 422 STAIR_FOOTPRINT_OUTSIDE_ROOM only when the PATCH changes the footprint or the lower space (a railing-only edit of a legacy stair is not blocked). Omit to keep. */
             params?: {
                 [key: string]: unknown;
             } | null;
@@ -13746,7 +13750,7 @@ export interface operations {
                     "application/json": components["schemas"]["HomeDetailResponse"];
                 };
             };
-            /** @description STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the stair runs into a wall, column or shared wall of the home (details: total and up to 5 conflicts) */
+            /** @description STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the stair runs into a wall, column or shared wall of the home (details: total and up to 5 conflicts); not raised when the body has acknowledgeConflicts true (P3-6n) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13755,7 +13759,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description E22d STAIR_GEOMETRY_UNRESOLVED: the geometry around the stair cannot be verified (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE, STAIR_FLOOR_HEIGHT */
+            /** @description E22d STAIR_GEOMETRY_UNRESOLVED: the geometry around the stair cannot be verified (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE, STAIR_FLOOR_HEIGHT; P3-6n STAIR_FOOTPRINT_OUTSIDE_ROOM (details.spaceId): the stair footprint is not inside its lower room (checked after STAIR_OVERLAP and before the solid check); STAIR_GEOMETRY_UNRESOLVED is also raised with acknowledgeConflicts */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -13810,7 +13814,7 @@ export interface operations {
                     "application/json": components["schemas"]["HomeDetailResponse"];
                 };
             };
-            /** @description HOME_CHANGED, STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the saved stair (also with unchanged params) runs into a wall, column or shared wall; an existing invalid row stays readable but must resolve the conflict to be saved */
+            /** @description HOME_CHANGED, STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the saved stair (also with unchanged params) runs into a wall, column or shared wall; an existing invalid row stays readable but must resolve the conflict to be saved, unless the body has acknowledgeConflicts true (P3-6n) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13819,7 +13823,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description E22d STAIR_GEOMETRY_UNRESOLVED (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE */
+            /** @description E22d STAIR_GEOMETRY_UNRESOLVED (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE; P3-6n STAIR_FOOTPRINT_OUTSIDE_ROOM (details.spaceId) only when the PATCH changes the footprint or the lower space (a railing-only PATCH of a legacy stair is not blocked); STAIR_GEOMETRY_UNRESOLVED is also raised with acknowledgeConflicts */
             422: {
                 headers: {
                     [name: string]: unknown;

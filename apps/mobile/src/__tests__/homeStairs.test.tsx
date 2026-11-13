@@ -520,6 +520,7 @@ describe('E22d geometry errors', () => {
   it('map to their own kinds and never to a reload', () => {
     expect(stairWriteError(new ApiError(409, 'STAIR_GEOMETRY_CONFLICT', 'x'))).toEqual({ kind: 'solid' });
     expect(stairWriteError(new ApiError(422, 'STAIR_GEOMETRY_UNRESOLVED', 'x'))).toEqual({ kind: 'solidUnresolved' });
+    expect(stairWriteError(new ApiError(422, 'STAIR_FOOTPRINT_OUTSIDE_ROOM', 'x'))).toEqual({ kind: 'footprintOutside' });
     expect(placementsWriteError(new ApiError(409, 'STAIR_GEOMETRY_CONFLICT', 'x'))).toBe('stairSolid');
     expect(placementsWriteError(new ApiError(422, 'STAIR_GEOMETRY_UNRESOLVED', 'x'))).toBe('stairSolidUnresolved');
     expect(placementsWriteError(new ApiError(409, 'HOME_CHANGED', 'x'))).toBe('changed');

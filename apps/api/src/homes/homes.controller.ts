@@ -132,8 +132,8 @@ export class HomesController {
   @Post(':id/connections')
   @ApiOperation({ summary: 'Connect two spaces (or one to outside) through openings; each opening at most once' })
   @ApiCreatedResponse({ type: HomeDetailResponse })
-  @ApiConflictResponse({ type: ErrorResponse, description: 'STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the stair runs into a wall, column or shared wall of the home (details: total and up to 5 conflicts)' })
-  @ApiUnprocessableEntityResponse({ type: ErrorResponse, description: 'E22d STAIR_GEOMETRY_UNRESOLVED: the geometry around the stair cannot be verified (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE, STAIR_FLOOR_HEIGHT' })
+  @ApiConflictResponse({ type: ErrorResponse, description: 'STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the stair runs into a wall, column or shared wall of the home (details: total and up to 5 conflicts); not raised when the body has acknowledgeConflicts true (P3-6n)' })
+  @ApiUnprocessableEntityResponse({ type: ErrorResponse, description: 'E22d STAIR_GEOMETRY_UNRESOLVED: the geometry around the stair cannot be verified (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE, STAIR_FLOOR_HEIGHT; P3-6n STAIR_FOOTPRINT_OUTSIDE_ROOM (details.spaceId): the stair footprint is not inside its lower room (checked after STAIR_OVERLAP and before the solid check); STAIR_GEOMETRY_UNRESOLVED is also raised with acknowledgeConflicts' })
   addConnection(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateConnectionDto) {
     return this.homes.addConnection(user.id, id, dto);
   }
@@ -143,8 +143,8 @@ export class HomesController {
     summary: 'Edit a STAIR connection (params and/or spaces); a CAPTURE stair becomes USER; stale baseUpdatedAt → 409 HOME_CHANGED',
   })
   @ApiOkResponse({ type: HomeDetailResponse })
-  @ApiConflictResponse({ type: ErrorResponse, description: 'HOME_CHANGED, STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the saved stair (also with unchanged params) runs into a wall, column or shared wall; an existing invalid row stays readable but must resolve the conflict to be saved' })
-  @ApiUnprocessableEntityResponse({ type: ErrorResponse, description: 'E22d STAIR_GEOMETRY_UNRESOLVED (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE' })
+  @ApiConflictResponse({ type: ErrorResponse, description: 'HOME_CHANGED, STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the saved stair (also with unchanged params) runs into a wall, column or shared wall; an existing invalid row stays readable but must resolve the conflict to be saved, unless the body has acknowledgeConflicts true (P3-6n)' })
+  @ApiUnprocessableEntityResponse({ type: ErrorResponse, description: 'E22d STAIR_GEOMETRY_UNRESOLVED (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE; P3-6n STAIR_FOOTPRINT_OUTSIDE_ROOM (details.spaceId) only when the PATCH changes the footprint or the lower space (a railing-only PATCH of a legacy stair is not blocked); STAIR_GEOMETRY_UNRESOLVED is also raised with acknowledgeConflicts' })
   updateConnection(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
