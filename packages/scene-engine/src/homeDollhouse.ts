@@ -95,9 +95,25 @@ export interface Dollhouse {
   /** P3-3f: the shared walls the rooms were built with (bodies, notes, inferred openings); absent when not asked for. */
   sharedWalls?: SharedWalls;
   stairs: DollhouseStair[];
+  /** P3-6m: the walls a wall handrail stands against; the classic 3B leaves them uncut. Absent without a supported wall rail. */
+  wallLifts?: DollhouseWallLift[];
   /** Home-frame bounds of the drawn rooms (floor polygons and heights) and stair meshes; null when none are drawn. */
   bounds: DollhouseBounds | null;
 }
+
+/**
+ * P3-6m: a stretch `u0..u1` (metres from the mesh wall's start, already widened by `WALL_LIFT_MARGIN`) of wall `wallIndex` of room `spaceId`
+ * that stays full height behind a wall handrail. `bodyId` is set when a shared body replaces that stretch of the room's wall: the body is lifted.
+ */
+export interface DollhouseWallLift {
+  spaceId: string;
+  wallIndex: number;
+  bodyId?: string;
+  u0: number;
+  u1: number;
+}
+/** The lift reaches this far beyond the rail along the wall, metres. */
+export const WALL_LIFT_MARGIN = 0.2;
 
 const finite = (n: number) => Number.isFinite(n);
 
@@ -238,7 +254,7 @@ export function homeDollhouseRooms(input: DollhouseInput, options: DollhouseOpti
  * floor. Each merge has its own try, so a failure there still renders the plain stair. Null when the stair has no
  * layout or params, the stair mesh throws, or it is empty or not finite; a non-finite `meshUpper` is dropped.
  */
-export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boolean } = {}): { mesh: MeshData; meshUpper?: MeshData; wallHandrails?: MeshData } | null {
+export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boolean; supportedWallHandrailsOnly?: boolean } = {}): { mesh: MeshData; meshUpper?: MeshData; wallHandrails?: MeshData } | null {
   if (!s.layout || !s.params) return null;
   let mesh: MeshData;
   try {
@@ -263,9 +279,12 @@ export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boo
     try {
       const guard = s.railings.paths.filter((q) => q.kind === 'guard');
       const rest = s.railings.paths.filter((q) => q.kind !== 'guard');
-      const wall = options.separateWallHandrails ? rest.filter((q) => q.kind === 'wall') : [];
+      // P3-6m: with `supportedWallHandrailsOnly` (classic 3B) a wall rail with no wall behind it is not drawn, brackets included.
+      const supportedOnly = options.separateWallHandrails && options.supportedWallHandrailsOnly;
+      const wall = options.separateWallHandrails ? rest.filter((q) => q.kind === 'wall' && !(supportedOnly && q.wallSupport?.supported === false)) : [];
       const remaining = options.separateWallHandrails ? rest.filter((q) => q.kind !== 'wall') : rest;
-      if (wall.length) wallHandrails = railingsMesh(wall, [], s.railings.brackets) ?? undefined;
+      const wallBrackets = supportedOnly ? wall.flatMap((q) => q.wallSupport?.brackets ?? []) : s.railings.brackets;
+      if (wall.length) wallHandrails = railingsMesh(wall, [], wallBrackets) ?? undefined;
       const lowerRail = !options.separateWallHandrails && guard.length === 0 ? s.railings.mesh : railingsMesh(remaining, s.railings.newels, options.separateWallHandrails ? [] : s.railings.brackets);
       if (lowerRail) mesh = mergeMeshes([mesh, lowerRail]);
       if (guard.length > 0) meshUpper = railingsMesh(guard, [], []) ?? undefined;
@@ -284,15 +303,17 @@ export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boo
  * the same object as in `roomsCtx`; a cut room is a copy (the input rooms are never mutated). `homeDollhouse` is
  * `homeDollhouseStairs(input, homeDollhouseRooms(input))`.
  */
-export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRooms, options: { separateWallHandrails?: boolean } = {}): Dollhouse {
+export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRooms, options: { separateWallHandrails?: boolean; supportedWallHandrailsOnly?: boolean } = {}): Dollhouse {
   let b = roomsCtx.bounds;
   const stairs: DollhouseStair[] = [];
+  const wallLifts: DollhouseWallLift[] = [];
   const homeStairList = homeStairs(input, (sp) => isDollhouseDrawable(sp, input.levels));
   for (const s of homeStairList) {
     if (!s.layout || !s.params) continue;
     const meshes = stairMeshes(s, options);
     if (!meshes) continue;
     const { mesh, meshUpper, wallHandrails } = meshes;
+    if (wallHandrails) wallLifts.push(...wallLiftsOf(s, roomsCtx));
     stairs.push({ connectionId: s.connectionId, lowerLevelId: s.lowerLevelId!, upperLevelId: s.upperLevelId!, lowerY: s.lowerY!, upperY: s.upperY!, mesh, ...(meshUpper ? { meshUpper } : {}), ...(wallHandrails ? { wallHandrails } : {}) });
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const pos of [mesh.positions, ...(meshUpper ? [meshUpper.positions] : []), ...(wallHandrails ? [wallHandrails.positions] : [])]) {
@@ -305,7 +326,27 @@ export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRo
     b = unionBounds(b, { minX, maxX, minZ, maxZ, minY, maxY });
   }
   const rooms = cutStairwells(roomsCtx.rooms, roomsCtx.spaces, homeStairList);
-  return { rooms, ...(roomsCtx.sharedWalls ? { sharedWalls: roomsCtx.sharedWalls } : {}), stairs, bounds: b };
+  return { rooms, ...(roomsCtx.sharedWalls ? { sharedWalls: roomsCtx.sharedWalls } : {}), stairs, ...(wallLifts.length > 0 ? { wallLifts } : {}), bounds: b };
+}
+
+/** P3-6m: the wall stretches behind the supported wall handrails of one stair, widened by the margin; plus the shared bodies that replace parts of them. */
+function wallLiftsOf(s: HomeStair, roomsCtx: DollhouseRooms): DollhouseWallLift[] {
+  const out: DollhouseWallLift[] = [];
+  for (const path of s.railings?.paths ?? []) {
+    if (path.kind !== 'wall' || !path.wallSupport?.supported) continue;
+    for (const sp of path.wallSupport.spans) {
+      const room = roomsCtx.rooms.find((r) => r.spaceId === sp.spaceId);
+      const wall = room?.walls[sp.wallIndex];
+      if (!room || !wall) continue;
+      const u0 = Math.max(0, sp.u0 - WALL_LIFT_MARGIN);
+      const u1 = Math.min(wall.length, sp.u1 + WALL_LIFT_MARGIN);
+      out.push({ spaceId: sp.spaceId, wallIndex: sp.wallIndex, u0, u1 });
+      for (const iv of room.shared?.intervals ?? []) {
+        if (iv.wallIndex === sp.wallIndex && iv.u0 < u1 && iv.u1 > u0) out.push({ spaceId: sp.spaceId, wallIndex: sp.wallIndex, bodyId: iv.bodyId, u0: Math.max(u0, iv.u0), u1: Math.min(u1, iv.u1) });
+      }
+    }
+  }
+  return out;
 }
 
 /**

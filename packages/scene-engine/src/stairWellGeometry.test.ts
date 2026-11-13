@@ -323,11 +323,29 @@ describe('review fixes (e2b)', () => {
     const g = column(U(false, { mode: 'COLUMN', column: { shape: 'SQUARE', size: 0.28 } }));
     expect([g.column!.clamped, g.column!.size]).toEqual([false, 0.28]);
   });
-  it('FULL has no top face (it would be coplanar with the upper floor)', () => {
+  it('FULL is a closed solid: top cap at the upper floor height, every edge shared by exactly two triangles (E23)', () => {
     for (const w of [false, true]) {
       const m = column(U(w, FULL)).mesh!;
-      for (let i = 0; i < m.positions.length / 3; i++) expect(m.normals[3 * i + 1]! > 0.5 && Math.abs(m.positions[3 * i + 1]! - H) < 1e-6).toBe(false);
-      expect(Math.max(...Array.from(m.positions).filter((_, i) => i % 3 === 1))).toBeCloseTo(H, 6); // side walls still reach the floor
+      const capTris = [];
+      for (let t = 0; t < m.indices.length; t += 3) {
+        const ys = [0, 1, 2].map((k) => m.positions[3 * m.indices[t + k]! + 1]!);
+        if (ys.every((y) => Math.abs(y - H) < 1e-6) && [0, 1, 2].every((k) => m.normals[3 * m.indices[t + k]! + 1]! > 0.5)) capTris.push(t);
+      }
+      expect(capTris.length).toBeGreaterThan(0);
+      const key = (i: number) => [0, 1, 2].map((k) => Math.round(m.positions[3 * i + k]! * 1e5)).join(',');
+      const edges = new Map<string, number>();
+      for (let t = 0; t < m.indices.length; t += 3) {
+        for (let k = 0; k < 3; k++) {
+          const a = key(m.indices[t + k]!);
+          const b = key(m.indices[t + ((k + 1) % 3)]!);
+          if (a === b) continue;
+          const e = a < b ? `${a}|${b}` : `${b}|${a}`;
+          edges.set(e, (edges.get(e) ?? 0) + 1);
+        }
+      }
+      // Fan triangulation adds interior diagonals (2 triangles) and polygon edges; no edge may be open (1) or over-shared.
+      expect([...edges.values()].filter((n) => n !== 2)).toEqual([]);
+      expect(Math.max(...Array.from(m.positions).filter((_, i) => i % 3 === 1))).toBeCloseTo(H, 6);
     }
   });
   for (const [turn, direction] of [['RIGHT', 0], ['LEFT', 0.7], ['RIGHT', 2.4]] as const) {

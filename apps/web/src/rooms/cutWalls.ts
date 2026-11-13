@@ -1,5 +1,5 @@
 import { DoubleSide, MeshStandardMaterial, Color, SRGBColorSpace, type BufferGeometry } from 'three';
-import { sharedBodyMesh, sharedRoomOpenings, sharedWallSkips, type DollhouseRoomGeometry, type MeshData, type SharedWallBody } from '@keyif/scene-engine';
+import { sharedBodyMesh, sharedRoomOpenings, sharedWallSkips, type DollhouseRoomGeometry, type DollhouseWallLift, type MeshData, type SharedWallBody } from '@keyif/scene-engine';
 import { toGeometry } from '../lib/meshGeometry';
 import type { HomeDetail } from './homes.api';
 import { lowWallHeight } from './overviewStage';
@@ -21,6 +21,30 @@ export interface WallCapVisual {
   mat: MeshStandardMaterial;
 }
 
+type WallSkip = ReturnType<typeof sharedWallSkips>[number];
+
+/** P3-6m: the lifted stretches of one room's own walls as cap skips (every height: the wall is not cut there). */
+function liftSkips(lifts: readonly DollhouseWallLift[], spaceId: string): WallSkip[] {
+  return lifts.filter((l) => l.spaceId === spaceId && l.bodyId === undefined).map((l) => ({ wallIndex: l.wallIndex, u0: l.u0, u1: l.u1, y0: -Infinity, y1: Infinity }));
+}
+
+/** P3-6m: what the classic 3B reads from `Dollhouse.wallLifts`: the room walls and the shared bodies that are not cut low. */
+export interface WallLiftIndex {
+  walls: ReadonlyMap<string, ReadonlySet<number>>;
+  bodies: ReadonlySet<string>;
+}
+export const NO_WALL_LIFTS: WallLiftIndex = { walls: new Map(), bodies: new Set() };
+export function indexWallLifts(lifts: readonly DollhouseWallLift[] | undefined): WallLiftIndex {
+  if (!lifts || lifts.length === 0) return NO_WALL_LIFTS;
+  const walls = new Map<string, Set<number>>();
+  const bodies = new Set<string>();
+  for (const l of lifts) {
+    if (l.bodyId !== undefined) bodies.add(l.bodyId);
+    else (walls.get(l.spaceId) ?? walls.set(l.spaceId, new Set()).get(l.spaceId)!).add(l.wallIndex);
+  }
+  return { walls, bodies };
+}
+
 /** The wall tone darkened in sRGB (a darkening of the linear value would barely show). */
 export function capColor(): Color {
   const rgb = { r: 0, g: 0, b: 0 };
@@ -32,24 +56,27 @@ export function capColor(): Color {
  * The wall caps of the drawn rooms (P3-3e §9): per room one flat mesh of the wall cross-section at the low cut, built once per room
  * geometry. Rooms with nothing to cap (no band, a full-height room) are left out. The scene moves each mesh to the animated cut.
  */
-export function buildWallCaps(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[]): Map<string, WallCapVisual> {
+export function buildWallCaps(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[], lifts: readonly DollhouseWallLift[] = [], excludeSpaceIds?: ReadonlySet<string>): Map<string, WallCapVisual> {
   const caps = new Map<string, WallCapVisual>();
   for (const room of rooms) {
-    const cap = roomCapVisual(home, room, lowWallHeight(room.height));
+    if (excludeSpaceIds?.has(room.spaceId)) continue; // P3-6o: a tall (uncut) room has no cut, so no cap
+    const cap = roomCapVisual(home, room, lowWallHeight(room.height), liftSkips(lifts, room.spaceId));
     if (cap) caps.set(room.spaceId, cap);
   }
   return caps;
 }
 
 /** The cap of one room cut `cut` metres above its floor (null: nothing to cap there). The material is the caller's to dispose. */
-function roomCapVisual(home: HomeDetail, room: DollhouseRoomGeometry, cut: number): WallCapVisual | null {
+function roomCapVisual(home: HomeDetail, room: DollhouseRoomGeometry, cut: number, lifted: readonly WallSkip[] = []): WallCapVisual | null {
   const doc = home.spaces.find((s) => s.id === room.spaceId)?.room;
   if (!doc) return null;
   // P3-3f: the cap gaps follow the openings the room was cut with (a shared wall's union openings, the hall's inferred one).
   const openings = room.shared ? sharedRoomOpenings(doc.openings, room.shared) : doc.openings;
   // The part of the band over a replaced interval is the body's cap (`bodyCapFor`), not this room's.
-  const skips = room.shared ? sharedWallSkips(room.shared) : undefined;
-  const mesh = wallCapFor(room, { openings, structures: doc.structures, structureOpenings: doc.structureOpenings, ...(skips ? { skips } : {}) }, cut);
+  // P3-6m: a wall stretch lifted behind a wall handrail stays full height, so the cut leaves no cap there.
+  const own = room.shared ? sharedWallSkips(room.shared) : [];
+  const skips = [...own, ...lifted];
+  const mesh = wallCapFor(room, { openings, structures: doc.structures, structureOpenings: doc.structureOpenings, ...(skips.length > 0 ? { skips } : {}) }, cut);
   const geo = mesh ? plain(mesh) : null;
   if (!geo) return null;
   return { geo, mat: capMaterial() };
@@ -139,8 +166,12 @@ export function buildBodies(bodies: readonly SharedWallBody[]): Map<string, Body
  * the rooms' own inner faces, each as tall as that room's cut, so cutting the body at the lower cut would leave the taller room's
  * inner face standing above it as a hollow sheet. (Clipping per room is not possible: the body is one mesh with one plane.) A room
  * with no cut entry is not on this stage; the other one's cut stands.
+ * P3-6o: `tallA`/`tallB` mark a room that is uncut (tall, full height): that side counts as +Infinity, so the taller side governs and
+ * the body stays uncut. The result is then `undefined` ("not cut", the same value the callers already treat as no clip and no cap,
+ * `cutY !== undefined && cutY < body.yMax`), also when the other side is not on this stage. Both flags default to false: unchanged.
  */
-export function bodyCutY(cutA: number | undefined, cutB: number | undefined): number | undefined {
+export function bodyCutY(cutA: number | undefined, cutB: number | undefined, tallA = false, tallB = false): number | undefined {
+  if (tallA || tallB) return undefined;
   if (cutA === undefined) return cutB;
   if (cutB === undefined) return cutA;
   return Math.max(cutA, cutB);

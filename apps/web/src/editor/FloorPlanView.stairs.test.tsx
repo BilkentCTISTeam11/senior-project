@@ -4,7 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RoomDocumentSchema, emptyScene } from '@keyif/scene-schema';
-import { roomStairView } from '@keyif/scene-engine';
+import { homeStairs, planStairsFor, roomStairView } from '@keyif/scene-engine';
+import evimFixture from '../../../../packages/scene-engine/src/__fixtures__/evimStairHome.json';
 import { FloorPlanView } from './FloorPlanView';
 import { HomeStairsPlan } from './PlanHomeStairs';
 import { useEditorStore } from './editor.store';
@@ -72,5 +73,29 @@ describe('FloorPlanView home stairs (P3-6i)', () => {
     root = createRoot(c);
     await act(async () => root.render(<svg><HomeStairsPlan stairs={[]} /></svg>));
     expect(c.querySelector('[data-testid="home-stairs-plan"]')).toBeNull();
+  });
+
+  it('P3-6m: the wall handrail is its own thinner, darker line apart from the side rails (Evim, RIGHT); none for NONE', async () => {
+    const conn = evimFixture.connections[0]!;
+    const draw = async (wallHandrail: string) => {
+      const railings = { inner: { kind: 'NONE', height: 1.1, spacing: 0.15, style: 'SQUARE' }, outer: { kind: 'BALUSTER', height: 1.1, spacing: 0.15, style: 'SQUARE' }, edgeHeight: 1.1, newel: { at: 'START', finial: 'BALL' }, stairwellGuard: true, guard: { style: 'SQUARE' }, wallHandrail };
+      const st = homeStairs({ ...evimFixture, connections: [{ ...conn, params: { ...conn.params, railings } }] } as never);
+      const planStairs = planStairsFor(st, st[0]!.lowerLevelId!);
+      const c = document.createElement('div');
+      document.body.appendChild(c);
+      root = createRoot(c);
+      await act(async () => root.render(<svg><HomeStairsPlan stairs={planStairs} /></svg>));
+      return c;
+    };
+    let c = await draw('RIGHT');
+    const wall = [...c.querySelectorAll('[data-testid="home-stair-plan-wall-rail"]')];
+    const side = [...c.querySelectorAll('[data-testid="home-stair-plan-railing"]')];
+    expect(wall.length).toBeGreaterThan(0);
+    expect(side.length).toBeGreaterThan(0);
+    expect(Number(wall[0]!.getAttribute('stroke-width'))).toBeLessThan(Number(side[0]!.getAttribute('stroke-width')));
+    expect(wall[0]!.getAttribute('stroke')).not.toBe(side[0]!.getAttribute('stroke'));
+    act(() => root.unmount());
+    c = await draw('NONE');
+    expect(c.querySelectorAll('[data-testid="home-stair-plan-wall-rail"]')).toHaveLength(0);
   });
 });
