@@ -1,8 +1,12 @@
 # P3-8 — Buildings, units and the architect's output (plan)
 
-Status: plan, rev 1, 2026-11-14. Umbrella for P3-8; the parts are specified one by one. Parent:
+Status: plan, rev 2, 2026-11-14. Umbrella for P3-8; the parts are specified one by one. Parent:
 [P3-00-vision.md](P3-00-vision.md) §1, §4, §6, §8, §9. Written by the RoomPlan window at the owner's request ("Evet
-başla", 2026-11-14) as the first of the not-started P3 phases. Architect reviews pending.
+başla", 2026-11-14) as the first of the not-started P3 phases. Rev 1 of the three documents was reviewed by a software
+architect and a building architect; rev 2 applies both (records in P3-8a §12 and P3-8c §11).
+
+**Audience.** Completed buildings whose units have been scanned: an owner with several flats, an architect or a
+developer documenting a finished building. An unbuilt development has no scans and is out of scope.
 
 ## 1. What P3-8 covers
 
@@ -11,13 +15,14 @@ different things. They are split:
 
 | Part | Content | Spec | Depends on |
 |---|---|---|---|
-| **P3-8a** | Building model: a building with its own levels, homes as its units (flat, shop), placing a home in a building, the building view (display only) | [P3-8a-building-model.md](P3-8a-building-model.md) | P3-0, P3-3d (placement), owner decisions §3 |
+| **P3-8a** | Building model: a building with its own levels, homes as its units (flat, shop, …), the **unit schedule**, placing a home in a building by hand, the building view (display only); web first | [P3-8a-building-model.md](P3-8a-building-model.md) | P3-0, P3-3d (placement), owner decisions §3 |
 | **P3-8b** | Copy a level: a typical floor repeated (apartment block), or a level copied inside a villa | stub, §4 | P3-8a, the quota decision |
-| **P3-8c** | Architect output v1: one DXF per level of a home, a PDF sheet from it, a net area table | [P3-8c-plan-export.md](P3-8c-plan-export.md) | none of 8a/8b; a PDF route decision |
+| **P3-8c** | Architect output: **8c-1** one drawing model and a DXF per level of a home plus a net area table (web); 8c-2 the sheet (SVG/PDF, title block, north arrow); 8c-3 phone delivery, fixtures, dimensions | [P3-8c-plan-export.md](P3-8c-plan-export.md) | none of 8a/8b; the PDF route comes back at 8c-2 |
 | **P3-8d** | IFC4 export | stub, §4 | P3-8c, a licence-checked writer |
 
-P3-8c does not need buildings: it exports a home's levels and is useful on its own (an as-built survey, rölöve, of one
-flat). It can be built first. P3-8a is the larger change and carries the owner decisions.
+P3-8c does not need buildings: it exports a home's levels and is useful on its own (an as-built survey draft of one
+flat). It is built first. P3-8a is the larger change. After P3-8a is in use, P3-8b (typical floor) moves up: the
+reviews expect a developer to ask for the unit schedule and the typical floor first.
 
 A mall is not a separate part: it is a building whose units are shops (P3-8a, unit kind).
 
@@ -87,9 +92,12 @@ licence-clean one (web-ifc is MPL-2.0; IfcOpenShell is LGPL and needs review; no
 
 ## 6. Order of work
 
-1. P3-8c (plan export): independent, smallest, immediately useful to the owner and to architects.
-2. P3-8a (building model), after decisions 1, 2 and 4.
-3. P3-8b, P3-8d: stubs until their decisions.
+1. P3-8c-1 (drawing model, DXF, net area table, web): independent, smallest, immediately useful.
+2. P3-8a (building model and unit schedule, web first); the premium building quota number is still open (P3-8a §11).
+3. P3-8c-2 (sheet), then P3-8b once its decision is taken, then P3-8c-3 and P3-8d.
+
+Quota note for the owner (P3-8a §8): "a building counts as one unit" means one building of 50 homes × 30 rooms is a
+single unit; the 50-home and 30-room caps bound it.
 
 Each part: spec → software-architect and building-architect review → build with Sonnet sub-agents → review → owner
 test (phone test page) → PR on the owner's go.

@@ -1,151 +1,238 @@
 # P3-8a — Building model: buildings, building levels, homes as units (spec)
 
-Status: spec, rev 1, 2026-11-14. Part of [P3-8-00-buildings-plan.md](P3-8-00-buildings-plan.md). The owner took the
+Status: spec, rev 2, 2026-11-14. Part of [P3-8-00-buildings-plan.md](P3-8-00-buildings-plan.md). The owner took the
 recommendations of P3-8-00 §3 on 2026-11-14 (one owner, a building is one unit with at most 50 homes and none on the
-free plan, an optional north angle); the sections marked **[D1]**, **[D2]**, **[D4]** follow them. Architect reviews pending.
+free plan, an optional north angle). Rev 1 was reviewed by a software architect ("rework": locks, mapping rule, delete,
+quota, footprint cost) and a building architect (unit identity, level kinds, mezzanines, unit schedule); rev 2 is the
+rework (§12).
 
-## 1. Goal
+## 1. Goal and audience
 
-- A user creates a **building** (apartment block, residence, office, mall, villa as a one-unit building is not needed:
-  a villa stays a home).
-- The building has **building levels** (floors with a nominal elevation and storey height), including basements.
-- The user's **homes** become the building's **units** (a flat, a shop, an office), each placed on a building level at a
-  position and rotation inside the building.
-- The building view shows the units as stacked footprints per building level, rotatable and zoomable, **display only**;
-  zooming in opens a unit (the existing home overview), and from there a room (owner decision 8).
+- **Audience:** completed buildings whose flats or shops have been scanned (an owner with several flats, an architect
+  or a developer documenting a finished project). An unbuilt development has no scans and is out of scope.
+- A user creates a **building** (apartment block, residence, office, mall). A villa stays a home.
+- The building has **building levels**: basement, ground, normal floors, roof floor, terrace.
+- The user's **homes** become the building's **units** (flat, shop, office, storage, parking, common area, technical
+  room), each placed by hand on its building level(s).
+- The user gets a **unit schedule** (no, block, floor, type, net m², open-area m²) and a **building view** (stacked
+  footprints, display only) from which a unit opens in the existing home overview (owner decision 8: building → flat →
+  room by zooming).
 
 ## 2. Non-goals
 
-- Automatic placement of a unit in the building (no scan relates two homes; P3-8-00 §5).
-- A facade or roof (P3-9). The P3-1c exterior probe is not run.
-- Common areas (owner decision 2), shared stair cores, lifts between units.
-- Units owned by other users **[D1]**.
-- Copying a level (P3-8b).
+- Automatic placement of a unit (no scan relates two homes; P3-8-00 §5).
+- A facade, a roof or building dimensions (P3-9; the overview is labelled "yaklaşık yerleşim").
+- Common areas scanned (owner decision 2); shared stair cores and lifts between units.
+- Units of other users (owner decision 1).
+- Copying a level (P3-8b), a combined building plan export (by-hand placement is not survey-grade; P3-8c exports per
+  home only).
+- In v1 of this spec: phone building view and phone layout mode (web first), stacking snaps (§6).
 
 ## 3. Current state (verified, main 534f7591)
 
-- `Home { id, userId, name?, deletedAt }`, `HomeLevel { homeId, name, sortOrder, elevation, captureManaged }`,
-  `HomeSpace { homeId, levelId, roomId (unique), kind, x, z, rotationY, elevation, placed, scanPose, ... }`,
-  `HomeConnection` (`apps/api/prisma/schema.prisma:1696-1829`).
-- Home frame: metres, Y up, `home = R_y(rotationY)·local + (x, levelElevation + spaceElevation, z)` (P3-0 §2).
-- Locking: rows `FOR UPDATE` in id order when two homes are touched (`homes.service.ts`, move at :629); a room delete
-  soft-deletes its home when it was the last live space (`afterRoomDeleted`, :390).
-- Reads: the home read uses a slim SQL (`roomGeometries`, :178) for room geometry, not whole documents.
-- Quota: a home is one unit, 30 rooms per home; `assertUser('room.create')` (`entitlements.service.ts:119`).
-- P3-3d layout mode (web and phone) places spaces inside a home by hand (drag, 1° and 90° turns, snaps, undo, one
-  atomic save, 409 reconcile).
+- `Home`, `HomeLevel`, `HomeSpace`, `HomeConnection` (`apps/api/prisma/schema.prisma:1696-1829`); home limits
+  `HOME_LIMITS = { levels: 20, spaces: 200, connections: 600, rooms: 30 }` (`homes.rules.ts:7`).
+- Home locks: the general home lock is an UPDATE that bumps `Home.updatedAt` (`homes.service.ts:315-330`), so every
+  open home editor sees a 409 after it. Moving a space between homes locks both homes `FOR NO KEY UPDATE` in id order
+  (`:629-658`; `FOR UPDATE` deadlocks with design inserts through `designs.home_id`).
+- Homes are soft-deleted in three places: `sweepUser` (`:303`, bulk), `afterRoomDeleted` (`:393`, last live space) and
+  `moveSpace` (`:697`). Capture creates, deletes and re-ranks capture-managed levels
+  (`home-capture.service.ts:319, 399, 417`); users add, remove and reorder levels.
+- Quota: `rooms.used` counts **distinct live homes** (`entitlements.service.ts:317-323`); premium plans allow 10, the
+  free plan 1 (`bootstrap/plans.ts`); the room-create path is `assertRoomCreate` (`:157`).
+- `roomGeometries` (`homes.service.ts:178`) reads openings, structures and stair objects per room: too heavy for a
+  building of hundreds of rooms.
+- `offset.ts` and `unionMulti` exist in scene-engine (outline closing, §5).
+- There is no "shared home": sharing is a design-copy invite (`sharing.service.ts:337-365`); there is no home copy.
 
-## 4. Data model (Prisma, additive)
+## 4. Data model (Prisma, additive; nothing on `Home` or `HomeLevel`)
+
+Building data lives in its own tables, so a home write never touches a building row and a building write never bumps
+`Home.updatedAt` (no 409 storms in open home editors).
 
 ```prisma
-enum BuildingKind { RESIDENTIAL  COMMERCIAL  MIXED  OTHER }
-enum UnitKind     { FLAT  SHOP  OFFICE  STORAGE  OTHER }
+enum BuildingKind      { RESIDENTIAL  COMMERCIAL  MIXED  OTHER }
+enum BuildingLevelKind { BASEMENT  SEMI_BASEMENT  GROUND  NORMAL  MEZZANINE  ROOF_FLOOR  TERRACE  ATTIC }
+enum UnitKind          { FLAT  SHOP  OFFICE  STORAGE  PARKING  COMMON  TECHNICAL  OTHER }
 
 model Building {
-  id         String   @id @default(uuid(7))
-  userId     String   @map("user_id")          // [D1] one owner
+  id         String  @id @default(uuid(7))
+  userId     String  @map("user_id")
   name       String
+  blockName  String? @map("block_name")      // "A Blok"
   kind       BuildingKind @default(RESIDENTIAL)
-  northAngle Float?   @map("north_angle")      // [D4] radians, plan +z to north; null = unknown
-  createdAt, updatedAt, deletedAt               // as Home
-  user   User @relation(...onDelete: Cascade)
+  northAngle Float?  @map("north_angle")     // §7 convention
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
   levels BuildingLevel[]
-  homes  Home[]
+  units  BuildingUnit[]
   @@index([userId]) @@map("buildings")
 }
 
 model BuildingLevel {
-  id          String @id @default(uuid(7))
-  buildingId  String @map("building_id")
-  name        String                          // "Zemin", "1. Kat", "-1"
-  sortOrder   Int    @map("sort_order")       // 0 = lowest
-  elevation   Float                           // finished floor, building frame, metres, |e| <= 500
-  storeyHeight Float @map("storey_height")    // floor to floor, 2.0 .. 10.0
-  building Building @relation(...onDelete: Cascade)
-  homeLevels HomeLevel[]
-  @@index([buildingId]) @@map("building_levels")
+  id         String @id @default(uuid(7))
+  buildingId String @map("building_id")
+  name       String                            // "Zemin", "1. Kat", "-1"
+  kind       BuildingLevelKind @default(NORMAL)
+  sortOrder  Int    @map("sort_order")         // 0 = lowest
+  elevation  Float                             // finished floor, building frame, m, |e| <= 500
+  building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  unitLevels BuildingUnitLevel[]
+  @@unique([buildingId, sortOrder]) @@map("building_levels")
+}
+
+model BuildingUnit {
+  homeId     String  @id @map("home_id")        // a home is in at most one building
+  buildingId String  @map("building_id")
+  kind       UnitKind @default(FLAT)
+  unitNo     String? @map("unit_no")            // daire / kapı no, unique per building when set
+  bbNo       String? @map("bb_no")              // bağımsız bölüm no (kat irtifakı / mülkiyeti), optional
+  deedGrossArea Float? @map("deed_gross_area")  // user-typed tapu brüt alanı, m², display only
+  // Placement: home frame -> building frame. All three set or all three null (CHECK).
+  bx         Float?
+  bz         Float?
+  bRotationY Float?  @map("b_rotation_y")
+  by         Float   @default(0)                // vertical offset: building elevation of home-frame y = 0
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+  home     Home     @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  building Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  levels   BuildingUnitLevel[]
+  @@index([buildingId]) @@map("building_units")
+}
+
+model BuildingUnitLevel {
+  homeLevelId     String @id @map("home_level_id")
+  homeId          String @map("home_id")
+  buildingLevelId String @map("building_level_id")
+  unit          BuildingUnit  @relation(fields: [homeId], references: [homeId], onDelete: Cascade)
+  homeLevel     HomeLevel     @relation(fields: [homeLevelId], references: [id], onDelete: Cascade)
+  buildingLevel BuildingLevel @relation(fields: [buildingLevelId], references: [id], onDelete: Restrict)
+  @@index([buildingLevelId]) @@map("building_unit_levels")
 }
 ```
 
-Additions to existing models (all nullable, no backfill):
+(`Home` and `HomeLevel` only gain the back-relations Prisma needs; no columns.)
 
-- `Home.buildingId String?`, `Home.unitKind UnitKind?`, `Home.unitLabel String?` ("Daire 5", "B-12"),
-  `Home.northAngle Float?` **[D4]**, and the unit's placement in the building frame: `Home.bx Float?`, `Home.bz Float?`,
-  `Home.bRotationY Float?` (home frame → building frame, a rigid 2D transform; null while the unit is not placed).
-- `HomeLevel.buildingLevelId String?`: which building level a home level sits on. The home level's own `elevation`
-  stays in the home frame; the building frame elevation of a home level is the building level's `elevation`.
+**Rules** (service-validated):
+- **Level mapping**: many home levels may map to one building level (split levels, a raised area level, a mezzanine
+  inside a shop's storey); the mapping is **monotone** in `sortOrder`. A home level without a mapping is shown with a
+  warning in the building view, never blocked. Capture adding, deleting or reordering a home's levels needs no
+  building write: a deleted home level drops its row by cascade; a new one is unmapped until the user maps it.
+- **Height**: a unit's building elevation is `by + homeLevel.elevation + space.elevation`. When a mapped home level
+  differs from its building level's elevation by more than 0.10 m the view warns ("kat yüksekliği uyuşmuyor").
+  Storey height is not stored: it is `elevation[i+1] − elevation[i]`. A scanned clear height above the storey height
+  minus 0.20 m warns (slab thickness, verify the figure).
+- **Mezzanine and double height**: a building level of kind MEZZANINE may overlap the storey of the level below; a unit
+  whose spaces are taller than its storey marks the level above as void over its footprint (no overlap warning there).
+- **Deletion**: deleting a building is a **hard** delete that cascades to its units and mappings; the homes stay
+  untouched. A home that is soft-deleted (any of the three sites) is simply not read: building reads join live homes
+  (`home.deletedAt IS NULL`); its unit row stays until the next unit write removes it, and the view shows it as
+  "kaldırıldı". No hook in the three delete sites.
+- **Copies**: nothing copies building data (design copies, future home copies).
+- **Limits**: 50 units per building, 40 building levels, unit numbers unique per building.
 
-Rules (validated in the service, not only the schema):
-- A home belongs to at most one building; only a home of the building's owner can be added **[D1]**.
-- A home in a building has every live home level mapped to a **distinct** building level of that building, preserving
-  `sortOrder` (a duplex flat spans two consecutive building levels; a villa-like unit spans several).
-- Mapping changes keep the home's own data unchanged: a home in a building is still a valid home on its own.
-- `deletedAt` on a building does **not** delete its homes: they are detached (`buildingId = null`, placement cleared,
-  `buildingLevelId = null`) in the same transaction. A home's soft delete detaches it from the building.
-- Limits: at most 50 homes per building and 60 building levels **[D2]**; a building counts as one unit for the plan
-  quota; the free plan creates no building **[D2]**.
-
-## 5. API
+## 5. API (web first)
 
 | Endpoint | Does |
 |---|---|
 | `GET /buildings` | the user's buildings with level and unit counts |
-| `POST /buildings` | create with name, kind; optional first levels |
-| `GET /buildings/:id` | building, levels, units: per unit its id, name, label, kind, placement, level mapping and a **footprint** per building level (union outline of its placed spaces, home frame → building frame), never room documents (vision §4) |
-| `PATCH /buildings/:id` | name, kind, north angle; `baseUpdatedAt` for 409 like homes |
-| `POST /buildings/:id/levels`, `PATCH`, `DELETE .../levels/:levelId` | levels; deleting a level with mapped home levels is refused (409 with the units) |
-| `PUT /buildings/:id/units` | the whole unit layout in one atomic write: add or remove homes, level mapping, placement (like `PUT /homes/:id/placements`) |
+| `POST /buildings` | create (name, block, kind; optional first levels); quota check (§8) |
+| `GET /buildings/:id` | building, levels, units (home id, name, kind, unit no, bb no, placement, level mapping, live or removed) and the **unit schedule** (§6); never room documents |
+| `GET /buildings/:id/footprints?levelId=` | footprints of every placed unit on one building level, with an `ETag` (§5.1) |
+| `PATCH /buildings/:id` | name, block, kind, north angle; `baseUpdatedAt` → 409 |
+| `POST/PATCH/DELETE /buildings/:id/levels…` | levels; deleting a level with mappings is refused (409 with the units) |
+| `POST /buildings/:id/units` | add a home (409 when it is in another building; 422 when not the user's) |
+| `PATCH /buildings/:id/units/:homeId` | kind, numbers, deed area, placement, `by`, level mapping, in one write |
+| `DELETE /buildings/:id/units/:homeId` | remove the home from the building (the home stays) |
 
-- Footprint per unit and building level is computed server-side from the slim geometry read (`roomGeometries`) and
-  cached on read only (no stored copy to go stale). Size bound: at most 64 vertices per footprint after simplification
-  (5 cm), so 50 units × 60 levels stays far below the body limit; the response is paged by level when it would pass
-  500 kB (estimate in the review).
-- Locks: a unit layout write locks the building row, then the homes `FOR UPDATE` in id order; a room write keeps
-  locking only its home (a building read may see a footprint one write old; acceptable for display).
-- `GET /homes/:id` gains `building?: { id, name, unitLabel, levelMap }` so the home overview can offer "Binaya dön".
+**5.1 Footprints.** Per unit and building level: the outline of the unit's placed spaces on the home levels mapped to
+that building level, from a **floor-polygon-only** query (no openings, structures or objects). Separately scanned rooms
+leave 0.10–0.40 m gaps, so the outline is closed first: offset out by 0.25 m, union (`unionMulti`), offset back. Then
+simplified to 5 cm; when more than 64 vertices remain the tolerance doubles until it fits (the vertex cap wins). The
+server keeps an in-memory cache keyed by `(homeId, home.updatedAt, levelId)`; every room write bumps `home.updatedAt`
+through `lockRoomHome`, and the key is read **before** the geometry, so a stale entry is never served as fresh. The
+`ETag` is the hash of the keys of the units on that level.
 
-## 6. Placement of a unit (by hand)
+**5.2 Locks.** One global order: building row, then home rows in id order, then the user row. Building writes take
+`FOR NO KEY UPDATE` on the building and never lock homes, except unit add/remove, which reads the home `FOR SHARE` to
+check ownership and liveness. Home writes never lock buildings. A footprint read may be one write old; it is display
+only.
 
-- Reuses the P3-3d layout mode at building scale: units instead of rooms, drawn as their footprints on the chosen
-  building level, drag, 1° and 90° turns, nudges, undo, one atomic save (`PUT /buildings/:id/units`), 409 reconcile.
-- Snaps: unit outline to unit outline (shared party wall, 0.10–0.40 m gap accepted as a wall), unit outline to the
-  building's other units on the levels above and below (stacking: the same flat type on several floors aligns), and
-  90° grid. No snap to a facade (none exists until P3-9).
-- A unit spanning several building levels moves as one (all its levels share one transform).
-- Overlap of two units on one building level is shown and saved with a warning, like room overlaps (P3-6n spirit),
-  never silently corrected.
-- When P3-9 brings an exterior footprint, placement gains "fit inside the facade" as a constraint; not here.
+## 6. Unit schedule
 
-## 7. Views
+Per unit: Blok | Bağımsız bölüm / daire no | Kat (building levels it spans) | Tür (unit kind, and the home's room
+summary such as "3+1" from its room types) | Net m² (sum of the unit's rooms, P3-8c's definition) | Açık alan m²
+(OUTDOOR spaces) | Tapu brüt (user-typed, if any) | Not (unplaced rooms, removed, unmapped level). Totals per level and
+for the building, "ortak alanlar dahil değil". Web table, CSV download; the wording rules of P3-8c §8 apply ("taramadan
+net alan", not a deed area).
 
-- **Building overview** (web and phone): building levels as slabs, each unit's footprint extruded to its storey height
-  in a neutral colour per unit kind, unit labels; rotate and zoom; tap a unit → its home overview (existing P3-3e);
-  a level selector isolates one building level (same stage model as the home overview). Display only.
-- **My homes** list: buildings appear as their own cards with their units listed under them; a home not in a building
-  stays as today.
-- Performance: the building overview draws footprints only (one extruded polygon per unit and level, instanced
-  materials). Budget check: 50 units × 8 levels on a mid-range phone at 30 fps (vision §4) is part of the test plan.
+## 7. Placement and the building view (web)
 
-## 8. Privacy
+- Layout mode at building scale, reusing the P3-3d mechanics: units instead of rooms, drawn as their footprints on the
+  chosen building level; drag, 1° and 90° turns, nudges, undo; save per unit (`PATCH …/units/:homeId`).
+- Pivot: the unit's footprint centre on its lowest mapped level; stored as the origin-based transform. A new unit
+  starts at `bRotationY = −homeViewAngle(home)` so its walls are square to the building grid.
+- Snap: unit outline to unit outline on the same building level when the gap is 0.15–0.40 m (default 0.20 m, shown as
+  a party wall); 90° grid. Stacking snaps (align with the unit above or below) come later.
+- Overlaps of two units on one building level: shown and saved with a warning.
+- **North angle** (owner decision 4): radians, measured counter-clockwise **in plan view** from the building frame's −z
+  axis (the plan's "up") to north. Standalone homes keep their own north angle (P3-8c-2); once a home is a unit, the
+  building's angle is used and the home's is ignored.
+- Building view: building levels as slabs, units as extruded footprints in a neutral colour per unit kind, unit numbers;
+  rotate and zoom; a level selector isolates one level; tap a unit → its home overview. Labelled "yaklaşık yerleşim".
+- Budget: a synthetic 50 units × 8 levels must hold 30 fps in the web view on a mid-range laptop and be measured on a
+  phone browser (vision §4).
 
-- Single owner **[D1]**: nothing of another user is ever shown or linked.
-- No address, no coordinates; the north angle is a relative angle, not a location.
-- Share and export: a shared home does not reveal its building or sibling units; a building is not shareable in v1.
+## 8. Quota (owner decisions 1 and 2)
 
-## 9. Tests
+- `PlanDefinition.buildingQuota` (free 0, premium plans the owner's number; proposal 3) and a new user action
+  `'building.create'` checked under the user lock, after any home lock, like `assertRoomCreate`.
+- "A building counts as one unit": `rooms.used` changes from distinct homes to distinct `COALESCE(building_id, home_id)`
+  over live homes (the building id from `BuildingUnit`). Consequence the owner should see: a building of 50 homes ×
+  30 rooms is one unit, up to 1 500 rooms; the cap of 50 homes per building and 30 rooms per home bound it.
+- Removing a home from a building, or deleting a building, makes its homes count again; when that goes over the plan,
+  nothing is deleted, but creating new rooms or homes is blocked until under the limit (as a downgrade does today).
 
-- Schema and service: limits, mapping rules (distinct building levels, order kept), detach on building delete and on
-  home delete, 409 on stale `baseUpdatedAt`, a refused level delete with mapped units, the owner rule.
-- Footprint: union of placed spaces per level, simplification bound, unplaced spaces left out, home → building
-  transform (round trip).
-- API e2e: create a building, add two homes, place them on two levels, read without room documents (assert the body
-  holds no `document` key), delete the building and check the homes survive.
-- Web and phone: building overview renders the footprints, tap opens the home, layout mode save and undo.
-- Performance: synthetic 50 × 8 building on a phone and in the web overview.
+## 9. Privacy
 
-## 10. Open points
+- One owner: nothing of another user is ever shown or linked.
+- No address, no coordinates, no ada/parsel; the north angle is relative. Unit and bağımsız bölüm numbers and the deed
+  area are typed by the owner about his own property and shown only to him.
+- No building data in design sharing, exports or any copy.
 
-- **[D1] [D2] [D4]** owner decisions (P3-8-00 §3).
-- Whether a villa may also be a one-unit building (to place it on a plot later in P3-9) or the plot belongs to the home.
-- Unit areas for a developer's table (net per unit): reuse P3-8c's net area table per home; gross needs P3-9.
-- Joining a building another user created (option B): its own phase.
+## 10. Tests
+
+- Schema/service: placement all-or-nothing (CHECK), monotone many-to-one mapping, unmapped level warning, capture
+  re-ranking needs no building write, cascade on building delete with homes untouched, removed homes read as removed,
+  unit number uniqueness, add a home that is in another building (409), level delete with mappings (409), limits.
+- Locks: concurrent unit add and room move between homes, concurrent building write and home edit (no 409 on the home,
+  no deadlock), under a test that runs them in parallel.
+- Quota: building create on free (refused), the COALESCE count, removal making homes count again.
+- Footprints: closing the gaps (two rooms 0.2 m apart become one outline), vertex cap, cache invalidation by a room
+  write, ETag changes, floor-polygon-only query (assert no `document` in the response).
+- Schedule: sums, open area separate, unplaced rooms noted, the wording.
+- Web: building view, tap to home overview, layout mode save and undo, overlap warning; performance on 50 × 8.
+
+## 11. Open points
+
+1. Premium building quota number (proposal 3 per plan).
+2. Whether a villa may be a one-unit building later, so P3-9 can put it on a plot.
+3. Phone building view and layout mode: after the web version is in use.
+4. Joining another user's building (owner option B): its own phase.
+
+## 12. Review record (rev 1 → rev 2)
+
+Software architect, "rework": building columns on `Home`/`HomeLevel` → own tables, no home lock, `FOR NO KEY UPDATE`,
+one global lock order (§4, §5.2); the strict mapping rule broke on capture, split levels and duplexes → monotone
+many-to-one with `by`, unmapped is a warning, storey height derived (§4); delete at three sites, no restore → hard
+delete with cascade, reads join live homes (§4); quota contradiction → named mechanism and the COALESCE count (§8);
+footprint cost, gaps, vertex cap vs tolerance, 20 home levels, paging → floor-polygon query, gap closing, cap wins, per
+level endpoint with ETag, a defined cache (§5.1); PUT semantics, pivot, two north angles, angle convention → per unit
+endpoints, 409 rules, pivot and start rotation, one north rule (§5, §7); no shared homes exist (§3, §9); scope cut to
+web first (§2).
+Building architect: unit identity (block, daire no, bağımsız bölüm no, deed area) (§4); level kinds, derived storey
+height, mezzanine and double height, clear height check (§4); unit schedule in v1 and the audience (§1, §6); party
+wall snap 0.15–0.40 m, "yaklaşık yerleşim" (§7); north rule (§7); unit kinds for common, parking and technical (§4);
+no combined building plan export (§2).
