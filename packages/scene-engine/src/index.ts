@@ -114,3 +114,4 @@ export * from './roomStairwell';
 export * from './roomStairView';
 export * from './stairSeed';
 export * from './cookies';
+export * from './wallFade';
