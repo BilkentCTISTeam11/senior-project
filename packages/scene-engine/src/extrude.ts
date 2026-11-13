@@ -762,6 +762,7 @@ export function extrudeRoom(
   const droppedCeilingRisers: MeshData[] = [];
   // LV-5e-m1b: the ceiling tops come from the shared face list (`ceilingFaces`), so heights read by
   // validation and the meshes cannot drift apart. Only the risers are built here.
+  // CV2-23 C0b: mesh only, so this derived room deliberately carries no `ceilingMembers` (members are not drawn here).
   const lowered = ceilingFaces({
     floorPolygon: poly,
     ceilingHeight: h,
