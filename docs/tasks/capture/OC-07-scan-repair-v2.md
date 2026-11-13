@@ -1,8 +1,8 @@
 # OC-07 — Scan repair v2: closing what the camera never saw
 
-Status: revision 2 after architect review (2026-11-13). 07a is built (baseline and two first reconstructions in
-[OC-07-eval.md](OC-07-eval.md)); 07b-1 is specified and
-waits for 07a (owner decision D1 was taken on 2026-11-13: option 1); 07b-2, 07c and 07d are outlines.
+Status: revision 3 (2026-11-13). 07a is built. Of 07b-1 the repair itself is built and measured (analysis, alignment,
+the back panel, gate, harness: "07b-1 core" below); its wiring into the worker (stored versions, the size check,
+owner decision D1) is next. 07c and 07d are outlines. Results: [OC-07-eval.md](OC-07-eval.md).
 Umbrella: [OC-00-plan.md](OC-00-plan.md). Branch `feature/object-capture`. Builds on AI-08
 (`docs/tasks/ai/AI-08-scan-repair.md`).
 
@@ -21,8 +21,9 @@ Claude makes no geometry here. The operations are code; OC-08 later lets Claude 
 | Part | What | Waits for |
 | --- | --- | --- |
 | **07a** | Evaluation harness: partial scans made from complete models, repaired, measured against the original | nothing |
-| **07b-1** | Version plumbing, alignment to the declared box, the size check in the aligned frame, closing one flat open face (the back) | 07a |
-| 07b-2 | Loops that span several faces (no back *and* no bottom is one loop), the bottom of legged products, top and sides, hints | 07b-1 and a real partial scan |
+| **07b-1 core** | Alignment to the declared box; closing the open back, and with it a bottom or top that the same loop runs over; gate v2 | built |
+| **07b-1 wiring** | Version plumbing in the worker, the size check in the aligned frame, owner decision D1 | 07b-1 core |
+| 07b-2 | A bottom or top that is open on its own, open sides, hints | a real partial scan |
 | 07c | Clean stage: floor, wall and debris removal | a real partial scan |
 | 07d | Good-half mirroring, light flattening of scanned textures | a real partial scan |
 
@@ -159,35 +160,49 @@ text.
 - `analyse.py` gets its mode from an explicit argument, not from the argument count.
 - The API's reader of repair metadata must return the same shape for a v2 blob (unit test in the API; no API change).
 
-### Alignment (analysis v2)
+### Alignment (analysis v2, built)
 
-Object Capture output is upright but turned about Y by an unknown angle.
+Object Capture output is upright but turned about Y by an unknown angle (both reconstructions arrived a quarter turn
+off).
 
-1. Loops are oriented against their retained faces (as `repair.py` `face_direction` does), so a loop has an outward
-   normal.
-2. Yaw: among the edge directions of the footprint's convex hull, the rectangle whose extents fit the declared
-   width × depth in either order. Cost: an extent above 1.10 × declared is infeasible (a reconstructed sofa was 5.5 % deeper than declared); an extent below declared is
-   free only on an axis that an oriented loop of at least 30 % of that face's area faces, otherwise it costs its
-   shortfall. Report `yaw`, `fit` and the runner-up; when the two best differ by less than a limit, report
-   `ALIGNMENT_UNCERTAIN` and allow no face operation.
-3. Front: the back is the open side along depth. With no open side the half turn is left as it is.
+1. Loops are oriented against their retained faces, so the vector area of a loop points out of the model through
+   the hole. The **opening** is the largest loop whose vector area is at least 0.35 horizontal and at least a quarter
+   of the declared back face.
+2. Yaw: for every edge direction of the footprint's convex hull, in its four quarter turns, the extents along width
+   and depth are compared with the declared ones. An extent above 1.10 × declared is infeasible (a reconstructed sofa
+   was 5.5 % deeper than declared). The cost is the misfit in width, plus the misfit in depth (a depth below declared
+   is free when there is an opening), plus, with an opening, how far the opening is from looking out of the back.
+3. The best turn is used unless its cost is above 0.30 or the runner-up (more than 5° away; without an opening a
+   half turn counts as the same answer) is within 0.03: then `ALIGNMENT_UNCERTAIN`, and no back is closed.
 
-The repair applies the yaw to its working copy and its output; the child faces +Z. The before and after previews of
-the child are both rendered in the aligned frame.
+The repair checks that its geometry still gives the stored turn (within 0.5°), applies it to the objects'
+transforms and writes the model facing +Z. No source vertex is edited.
 
-### One flat open face
+### The back panel (`cap_back`, built)
 
-A loop is the **open back** when, after alignment, its outward normal is within 35° of −Z, its area projected on the
-back plane is at least 30 % of the declared back face, every point of it is inside the declared box grown by 5 %,
-and its projection on the back plane does not cross itself (tested in 2D on the projected ring, the test `repair.py`
-already applies to a cap; v1's `simple` field is left alone). Plane residual is not limited.
+The opening is the missing back when, in the aligned frame: its vector area is at least 0.35 backwards; every point
+of it is inside the declared box grown by 10 %; and its **outline** covers at least 30 % of the declared back face
+and does not cross itself. The outline is the ring seen from behind, on the panel's plane, tidied: points closer
+than 2 % of the smaller of width and height (at least 1 cm) run together, and out-and-back spikes are dropped. Plane
+residual is not limited.
 
-`cap_back`: the plane is the further of the declared back plane (front extent − declared depth) and the ring's own
-furthest point, never outside the grown box; so a cap never sits in front of its ring. Skirt and cap as `cap_base`;
-colour from the neighbouring texels; rejected when it crosses retained surface.
+- The plane is the further of the declared back plane (front extent − declared depth) and the ring's own furthest
+  point, so a panel never sits in front of its ring.
+- The panel is a fan from the outline's middle when the whole outline is seen from there, otherwise a polygon
+  tessellation that must use every outline edge; if neither works the operation is skipped.
+- The ring is **swept** straight back to the outline. Where the ring runs along the back rim the sweep is a narrow
+  skirt. Where it runs along the floor or under the top (a scan without back and bottom is one loop, as is the
+  harness's wardrobe with back, top and bottom missing) the sweep *is* the bottom or the top. This is why no loop
+  splitting was needed.
+- The new surface may not cut retained surface: a pair of triangles that do not meet at a vertex and each have
+  points more than 1 cm on both sides of the other's plane refuses the operation. (v1's test also refuses mere
+  contact, which a sweep along the floor always has with the sides' bottom edges; the rim of a reconstructed scan
+  curls up to 9 mm across the sweep that starts at it.)
+- Colour: v1's neighbouring texels, averaged along the ring.
 
-A flat floor-level loop stays `cap_base` (v1 rule wins). Anything else (a loop over two faces, a raised bottom, top,
-sides) is reported as `OPEN_FACE_UNSUPPORTED` with its facing and area, and left for 07b-2.
+Small flat holes and a flat floor-level loop are closed by v1's `fill_holes` and `cap_base` unchanged; mirroring
+is not part of v2. Large openings that are not the back are reported (`OPEN_FACE_UNSUPPORTED`, with facing and
+area) and left.
 
 ### The size check for partial scans
 
@@ -199,14 +214,23 @@ aligned check and gets an align-only child; say so in the result.
 
 Blender is off on the live server until OC-02, so none of this runs there yet.
 
-### Gate v2
+### Gate v2 (built)
 
-For a v2 child: topology not worse, source not shrunk, boundary reduced (as v1); each aligned dimension within 5 %
-of declared or no further from it than before; and, **measured by the post-repair analysis on the patch objects, not
-reported by the repair**: every new vertex that is not a copy of a ring vertex lies inside the declared box grown by
-2 %, and the new area is at most 1.25 × the declared back face plus ring perimeter × the distance from ring to plane.
+Measured by the analyses of the scan before and of the model after; nothing the repair reports about itself is used.
+
+- Topology not worse, source not shrunk, boundary reduced: as v1.
+- The model after is aligned (its own best turn is within 1° of none, or of a half turn).
+- Each dimension is at most 1.10 × declared, and no more than two points further from declared than the scan was.
+- New surface is at most 5 % of the scan's (holes), plus, for a back panel, 1.25 × the declared back face and the
+  ring's perimeter × its largest distance to the panel, plus, for a base cap, 1.21 × the declared footprint.
 
 ### Acceptance (07b-1)
+
+Done for the core (2026-11-13): unit tests of the v2 selection and gate; Blender tests on boxes built in the test
+(back missing at four turns with a ragged edge; 6 % deeper than declared; far too deep; complete; back and bottom
+missing; a side missing); the harness table with `v2`; both reconstructions; v1 fixtures and tests unchanged.
+Open for the wiring: everything below that names the database, the pipeline or stored versions.
+
 
 - Unit tests: v1 reports and jobs behave as before; v2 selection; gate v2 accepts and rejects on measured values;
   the aligned size rule (short on an open axis passes, short without an open face fails, long fails, unit error is
@@ -221,12 +245,13 @@ reported by the repair**: every new vertex that is not a copy of a ring vertex l
 
 ## 07b-2, 07c, 07d — outlines
 
-- **07b-2.** Split a loop whose oriented area lies on two or more adjacent box faces along the shared box edge, and
-  close each part on its own (a box without back and bottom is one loop of six vertices; this is the headline case).
-  Bottom of a legged product: close at the ring's own height, not at the floor (a rail's underside must not grow a
-  wall to the floor). Top and sides. Convex-hull fallback. Hints (`unseen` faces from the vendor or Claude) restrict
-  or break ties; they never allow what the geometry guards refuse.
-- **07c.** Floor, wall and debris. Designed from a real scan.
+- **07b-2.** A bottom or a top that is open on its own (not part of the back's loop): close it at the ring's own
+  height, not at the floor (a rail's underside must not grow a wall to the floor). Open sides. Hints (`unseen` faces
+  from the vendor or Claude) restrict or break ties; they never allow what the geometry guards refuse. The loop
+  splitting first planned here is not needed: the sweep closes a loop that runs over several faces.
+- **07c.** Surface fused from the wall and the floor (both reconstructions have it on top or underneath), debris. It
+  also decides the panel's colour: the wardrobe's panel came out light grey because its ring runs along wall- and
+  floor-coloured surface.
 - **07d.** Mirroring the well-lit half, flattening light in scanned textures. Designed from a real scan.
 
 ## Out of scope

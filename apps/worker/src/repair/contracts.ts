@@ -36,3 +36,32 @@ export function parseReport<T>(bytes: Buffer, schema: z.ZodType<T>): T {
   if (bytes.length > 2 * 1024 * 1024) throw new Error('Repair JSON exceeds 2 MiB');
   return schema.parse(JSON.parse(bytes.toString('utf8')));
 }
+
+// ---- OC-07 (heuristic-v2). Version 1 above is frozen: stored analyses and queued jobs of it keep their meaning. ----
+export const operationV2Schema = z.enum(['cap_back', 'fill_holes', 'cap_base']);
+export type OperationV2 = z.infer<typeof operationV2Schema>;
+export const declaredSizeSchema = z.object({ width: finite.positive(), depth: finite.positive(), height: finite.positive() }).strict();
+export type DeclaredSize = z.infer<typeof declaredSizeSchema>;
+export const alignmentSchema = z.object({
+  /** Radians about +Y that put the scan's front at +Z and its width along X. */
+  yaw: finite, fit: score, runnerUpGap: nonnegative.nullable(),
+  /** Extents of the scan along the aligned width and depth. */
+  width: nonnegative.nullable(), depth: nonnegative.nullable(),
+  uncertain: z.boolean(), opening: z.boolean(),
+}).strict();
+export const openBackSchema = z.object({ area: nonnegative, projectedArea: nonnegative, perimeter: nonnegative, maxGap: nonnegative, vertexCount: count }).strict();
+export const analysisReportV2Schema = analysisReportSchema.extend({
+  schemaVersion: z.literal(2), selector: z.literal('heuristic-v2'),
+  strategy: z.object({ strategy: z.enum(['cap_back', 'fill_holes', 'cap_base', 'combo', 'none']) }).strict(),
+  operations: z.array(operationV2Schema).max(8),
+  declared: declaredSizeSchema,
+  /** Null when the analysis stopped at its safety limits. */
+  alignment: alignmentSchema.nullable(),
+  /** The missing back in the aligned frame, when there is one this version can close. */
+  openBack: openBackSchema.nullable(),
+  /** Large openings left alone, by where they face in the aligned frame. */
+  unsupported: z.array(z.object({ facing: z.enum(VIEWS), area: nonnegative }).strict()).max(128),
+}).strict();
+export type AnalysisReportV2 = z.infer<typeof analysisReportV2Schema>;
+export const repairMetricsV2Schema = z.object({ schemaVersion: z.literal(2), operations: z.array(operationV2Schema).max(8), newFaceCount: count, yaw: finite, warnings: z.array(z.object({ code: z.string().max(100), faceCount: count }).strict()).max(128) }).strict();
+export type RepairMetricsV2 = z.infer<typeof repairMetricsV2Schema>;

@@ -9,8 +9,11 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { runBlenderLocal } from '../../blender/runner.js';
-import { analysisReportSchema, parseReport, repairMetricsSchema, sha256, type AnalysisReport, type RepairMetrics } from '../contracts.js';
-import { assertRepairQuality, RepairQualityError, selectStrategy } from '../heuristic.js';
+import {
+  analysisReportSchema, analysisReportV2Schema, parseReport, repairMetricsSchema, repairMetricsV2Schema, sha256,
+  type AnalysisReport, type AnalysisReportV2, type DeclaredSize, type RepairMetrics, type RepairMetricsV2,
+} from '../contracts.js';
+import { assertRepairQuality, assertRepairQualityV2, RepairQualityError, selectStrategy, selectStrategyV2 } from '../heuristic.js';
 
 export interface RunOptions {
   tmpRoot: string;
@@ -86,8 +89,24 @@ export async function analyseLocal(glb: Buffer, options: RunOptions): Promise<An
   return selectStrategy(report);
 }
 
-/** The production repair for an analysis; null when no operation produced a face (production's `NO_SAFE_REPAIR`). */
-export async function repairLocal(glb: Buffer, analysis: AnalysisReport, options: RunOptions): Promise<{ glb: Buffer; metrics: RepairMetrics } | null> {
+/** The v2 analysis (OC-07): alignment to the declared size and the open back, and the v2 strategy. */
+export async function analyseLocalV2(glb: Buffer, declared: DeclaredSize, options: RunOptions): Promise<AnalysisReportV2> {
+  const out = await runBlenderLocal({
+    ...run(options),
+    script: prelude(`['analyse-v2', _at('model.glb'), _at('analysis.json'), open(_at('declared.json')).read()]`) + (await source('../analyse.py')),
+    inputs: { 'model.glb': glb, 'declared.json': Buffer.from(JSON.stringify(declared)) },
+    outputs: ['analysis.json'],
+    timeoutMs: 300_000,
+  });
+  const report = parseReport(out['analysis.json']!, analysisReportV2Schema);
+  if (report.inputHash !== sha256(glb)) throw new Error('Analysis input hash mismatch');
+  return selectStrategyV2(report);
+}
+
+/** The production repair for an analysis; `glb` is null when no operation produced a face (production's `NO_SAFE_REPAIR`). */
+export async function repairLocal(glb: Buffer, analysis: AnalysisReport, options: RunOptions): Promise<{ glb: Buffer | null; metrics: RepairMetrics }>;
+export async function repairLocal(glb: Buffer, analysis: AnalysisReportV2, options: RunOptions): Promise<{ glb: Buffer | null; metrics: RepairMetricsV2 }>;
+export async function repairLocal(glb: Buffer, analysis: AnalysisReport | AnalysisReportV2, options: RunOptions): Promise<{ glb: Buffer | null; metrics: RepairMetrics | RepairMetricsV2 }> {
   const out = await runBlenderLocal({
     ...run(options),
     script:
@@ -97,8 +116,8 @@ export async function repairLocal(glb: Buffer, analysis: AnalysisReport, options
     outputs: ['repaired.glb', 'metrics.json'],
     timeoutMs: 300_000,
   });
-  const metrics = parseReport(out['metrics.json']!, repairMetricsSchema);
-  if (!metrics.newFaceCount || metrics.operations.length === 0) return null;
+  const metrics = analysis.schemaVersion === 2 ? parseReport(out['metrics.json']!, repairMetricsV2Schema) : parseReport(out['metrics.json']!, repairMetricsSchema);
+  if (!metrics.newFaceCount || metrics.operations.length === 0) return { glb: null, metrics };
   return { glb: out['repaired.glb']!, metrics };
 }
 
@@ -113,6 +132,34 @@ export async function measure(truth: Buffer, candidate: Buffer, yaw: number, opt
     timeoutMs: 300_000,
   });
   return parseReport(out['measure.json']!, measureSchema);
+}
+
+export interface V2Run {
+  analysed: AnalysisReportV2;
+  /** Null when no operation was chosen or none produced a face. */
+  repaired: Buffer | null;
+  metrics: RepairMetricsV2 | null;
+  after: AnalysisReportV2 | null;
+  /** Why the v2 gate refused the repaired model, or null. */
+  rejection: string | null;
+}
+
+/** The whole v2 path on one scan, as `processRepair` will run it: analyse, repair, analyse again, gate. */
+export async function repairV2(scan: Buffer, declared: DeclaredSize, options: RunOptions): Promise<V2Run> {
+  const analysed = await analyseLocalV2(scan, declared, options);
+  const none: V2Run = { analysed, repaired: null, metrics: null, after: null, rejection: null };
+  if (analysed.strategy.strategy === 'none') return none;
+  const fixed = await repairLocal(scan, analysed, options);
+  if (!fixed.glb) return { ...none, metrics: fixed.metrics };
+  const after = await analyseLocalV2(fixed.glb, declared, options);
+  let rejection: string | null = null;
+  try {
+    assertRepairQualityV2(analysed, after);
+  } catch (error) {
+    if (!(error instanceof RepairQualityError)) throw error;
+    rejection = error.message;
+  }
+  return { analysed, repaired: fixed.glb, metrics: fixed.metrics, after, rejection };
 }
 
 export interface Topology {
@@ -142,7 +189,7 @@ export interface EvalCase {
   seconds: { partial: number; analyse: number; repair: number; measure: number };
 }
 
-export const topologyOf = (report: AnalysisReport): Topology => ({
+export const topologyOf = (report: AnalysisReport | AnalysisReportV2): Topology => ({
   triangles: report.triangleCount,
   boundaryEdges: report.boundaryEdgeCount,
   loops: report.loops.length + report.omittedLoopCount,
@@ -157,8 +204,11 @@ export interface CaseOutput {
   repaired: Partial<Record<'v1' | 'v2', Buffer>>;
 }
 
-/** One product at one arc: the partial scan, today's repair of it, and what each covers of the ground truth. */
-export async function runCase(product: string, model: Buffer, arc: number, yaw: number, options: RunOptions): Promise<CaseOutput> {
+/**
+ * One product at one arc: the partial scan, today's repair of it and, with a declared size, the v2 repair; and what
+ * each covers of the ground truth.
+ */
+export async function runCase(product: string, model: Buffer, arc: number, yaw: number, options: RunOptions, declared?: DeclaredSize): Promise<CaseOutput> {
   const seconds = { partial: 0, analyse: 0, repair: 0, measure: 0 };
   const timed = async <T>(key: keyof typeof seconds, step: () => Promise<T>): Promise<T> => {
     const started = Date.now();
@@ -174,13 +224,16 @@ export async function runCase(product: string, model: Buffer, arc: number, yaw: 
   const v1: Candidate = { name: 'v1', outcome: 'no-strategy', detail: before.skipReasons.map((reason) => reason.code).join(', '), operations: before.operations, topology: null, measure: null };
   if (before.strategy.strategy !== 'none') {
     const fixed = await timed('repair', () => repairLocal(made.partial, before, options));
-    if (!fixed) v1.outcome = 'no-safe-repair';
-    else {
-      const after = await timed('analyse', () => analyseLocal(fixed.glb, options));
+    const fixedGlb = fixed.glb;
+    if (!fixedGlb) {
+      v1.outcome = 'no-safe-repair';
+      v1.detail = fixed.metrics.warnings.map((warning) => warning.code).join(', ');
+    } else {
+      const after = await timed('analyse', () => analyseLocal(fixedGlb, options));
       v1.topology = topologyOf(after);
       v1.operations = fixed.metrics.operations;
-      v1.measure = await timed('measure', () => measure(made.skin, fixed.glb, yaw, options));
-      repaired.v1 = fixed.glb;
+      v1.measure = await timed('measure', () => measure(made.skin, fixedGlb, yaw, options));
+      repaired.v1 = fixedGlb;
       try {
         assertRepairQuality(before, after);
         v1.outcome = 'repaired';
@@ -193,5 +246,26 @@ export async function runCase(product: string, model: Buffer, arc: number, yaw: 
     }
   }
   candidates.push(v1);
+  if (declared) {
+    const ran = await timed('repair', () => repairV2(made.partial, declared, options));
+    const v2: Candidate = { name: 'v2', outcome: 'no-strategy', detail: ran.analysed.skipReasons.map((reason) => reason.code).join(', '), operations: ran.analysed.operations, topology: null, measure: null };
+    if (ran.analysed.strategy.strategy !== 'none') {
+      if (!ran.repaired || !ran.metrics || !ran.after) {
+        v2.outcome = 'no-safe-repair';
+        v2.detail = (ran.metrics?.warnings ?? []).map((warning) => warning.code).join(', ');
+      } else {
+        v2.topology = topologyOf(ran.after);
+        v2.operations = ran.metrics.operations;
+        // The repair turned the scan by its own alignment on top of the harness's yaw: undo both.
+        const turned = yaw + (ran.metrics.yaw * 180) / Math.PI;
+        v2.measure = await timed('measure', () => measure(made.skin, ran.repaired!, turned, options));
+        repaired.v2 = ran.repaired;
+        v2.outcome = ran.rejection ? 'gate-rejected' : 'repaired';
+        const left = ran.analysed.skipReasons.map((reason) => reason.code).join(', ');
+        v2.detail = ran.rejection ?? `${ran.metrics.newFaceCount} new faces${left ? `; not done: ${left}` : ''}`;
+      }
+    }
+    candidates.push(v2);
+  }
   return { result: { product, arc, yaw, partial: made.info, candidates, seconds }, skin: made.skin, partial: made.partial, repaired };
 }

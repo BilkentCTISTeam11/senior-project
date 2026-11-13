@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildParametricBox, normalizeGlb, readGlb, writeGlb } from '../../glb.js';
 import { sha256 } from '../contracts.js';
-import { runCase, type EvalCase } from './harness.js';
+import { Document } from '@gltf-transform/core';
+import { measure, repairV2, runCase, type EvalCase } from './harness.js';
 import { evalTable, parseEvalArgs } from './table.js';
 
 describe('OC-07 evaluation arguments and table', () => {
@@ -67,6 +68,109 @@ describe.skipIf(process.env.KEYIF_BLENDER_IT !== '1')('OC-07 evaluation harness 
     const again = await runCase('box', await box(), 180, 0, run);
     expect(sha256(again.partial)).toBe(sha256(out.partial));
   }, 600_000);
+
+  const DECLARED = { width: 1.0, depth: 0.5, height: 1.2 };
+  /**
+   * A box of the declared size as a grid mesh, front at +Z, without the named faces. `yaw` turns it about Y (degrees),
+   * `ragged` pulls the points of its back edge forwards by up to that many metres, `deeper` scales its depth.
+   */
+  const gridBox = async (without: readonly string[], { yaw = 0, ragged = 0, deeper = 1 } = {}): Promise<Buffer> => {
+    const { width: w, height: h } = DECLARED;
+    const d = DECLARED.depth * deeper;
+    const n = 8;
+    const positions: number[] = [];
+    const indices: number[] = [];
+    // origin, the two edge vectors; the cross product of the edges points out of the box.
+    const faces: Record<string, [number[], number[], number[]]> = {
+      front: [[-w / 2, 0, d / 2], [w, 0, 0], [0, h, 0]],
+      back: [[w / 2, 0, -d / 2], [-w, 0, 0], [0, h, 0]],
+      right: [[w / 2, 0, d / 2], [0, 0, -d], [0, h, 0]],
+      left: [[-w / 2, 0, -d / 2], [0, 0, d], [0, h, 0]],
+      top: [[-w / 2, h, d / 2], [w, 0, 0], [0, 0, -d]],
+      bottom: [[-w / 2, 0, -d / 2], [w, 0, 0], [0, 0, d]],
+    };
+    const turn = (yaw * Math.PI) / 180;
+    for (const [name, [origin, u, v]] of Object.entries(faces)) {
+      if (without.includes(name)) continue;
+      const base = positions.length / 3;
+      for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+        const p = [0, 1, 2].map((axis) => origin[axis]! + (u[axis]! * i) / n + (v[axis]! * j) / n);
+        if (ragged && Math.abs(p[2]! + d / 2) < 1e-9) p[2] = p[2]! + ragged * (0.5 + 0.5 * Math.sin(37 * p[0]! + 91 * p[1]!));
+        positions.push(p[0]! * Math.cos(turn) + p[2]! * Math.sin(turn), p[1]!, -p[0]! * Math.sin(turn) + p[2]! * Math.cos(turn));
+      }
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const a = base + j * (n + 1) + i;
+        indices.push(a, a + 1, a + n + 2, a, a + n + 2, a + n + 1);
+      }
+    }
+    const doc = new Document();
+    const buffer = doc.createBuffer();
+    const primitive = doc.createPrimitive()
+      .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(positions)).setBuffer(buffer))
+      .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(indices)).setBuffer(buffer))
+      .setMaterial(doc.createMaterial('body').setBaseColorFactor([0.5, 0.4, 0.3, 1]));
+    doc.getRoot().setDefaultScene(doc.createScene('scene').addChild(doc.createNode('box').setMesh(doc.createMesh('box').addPrimitive(primitive))));
+    return writeGlb(doc);
+  };
+  const degrees = (radians: number) => (radians * 180) / Math.PI;
+
+  it('turns a box without a back to the declared footprint and closes the back with a panel', async () => {
+    const truth = await gridBox([]);
+    for (const yaw of [0, 30, -70, 180]) {
+      const scan = await gridBox(['back'], { yaw, ragged: 0.03 });
+      const ran = await repairV2(scan, DECLARED, run);
+      expect(ran.analysed.operations, `yaw ${yaw}: ${ran.analysed.skipReasons.map((r) => r.code).join(',')}`).toEqual(['cap_back']);
+      expect(ran.rejection, `yaw ${yaw}`).toBeNull();
+      // The repair undoes the turn: the scan and the repaired model differ by the scan's own yaw.
+      const turned = yaw + degrees(ran.metrics!.yaw);
+      expect(Math.abs(((turned + 540) % 360) - 180), `yaw ${yaw}`).toBeLessThan(1);
+      expect(ran.after).toMatchObject({ boundaryEdgeCount: 0, nonManifoldEdgeCount: 0 });
+      const before = await measure(truth, scan, yaw, run);
+      const after = await measure(truth, ran.repaired!, 0, run);
+      expect(before.coverage.back, `yaw ${yaw}`).toBeLessThan(0.2);
+      expect(after.coverage.back, `yaw ${yaw}`).toBeGreaterThan(0.95);
+      expect(after.coverage.all, `yaw ${yaw}`).toBeGreaterThan(0.95);
+      // The panel is the back: at most the ragged strip lies away from the ground truth.
+      expect(after.excessArea, `yaw ${yaw}`).toBeLessThan(0.05);
+    }
+  }, 900_000);
+
+  it('never puts the panel in front of the ring, and leaves what it cannot close', async () => {
+    // 6 % deeper than declared: the panel goes on the scan's own back, not 3 cm inside it.
+    const deep = await repairV2(await gridBox(['back'], { deeper: 1.06 }), DECLARED, run);
+    expect(deep.analysed.operations).toEqual(['cap_back']);
+    expect(deep.rejection).toBeNull();
+    expect(deep.after!.bounds.depth).toBeCloseTo(0.53, 2);
+    // Far deeper than declared: no turn fits the footprint, nothing is done.
+    const tooDeep = await repairV2(await gridBox(['back'], { deeper: 1.3 }), DECLARED, run);
+    expect(tooDeep.analysed.alignment).toMatchObject({ uncertain: true });
+    expect(tooDeep.analysed.operations).toEqual([]);
+    // A complete box: nothing to do.
+    const closed = await repairV2(await gridBox([]), DECLARED, run);
+    expect(closed.analysed).toMatchObject({ openBack: null, operations: [] });
+  }, 900_000);
+
+  it('closes a missing back and bottom together: the sweep along the floor is the bottom', async () => {
+    const truth = await gridBox([]);
+    for (const [label, options] of [['straight', {}], ['ragged', { ragged: 0.03 }], ['turned', { yaw: 40, ragged: 0.03 }]] as const) {
+      const scan = await gridBox(['back', 'bottom'], options);
+      const ran = await repairV2(scan, DECLARED, run);
+      expect(ran.analysed.operations, label).toEqual(['cap_back']);
+      expect(ran.rejection, label).toBeNull();
+      const after = await measure(truth, ran.repaired!, 0, run);
+      for (const side of ['front', 'back', 'left', 'right', 'top', 'bottom'] as const) expect(after.coverage[side], `${label} ${side}`).toBeGreaterThan(0.95);
+      expect(after.excessArea, label).toBeLessThan(0.05);
+      expect(ran.after!.bounds.depth, label).toBeCloseTo(0.5, 2);
+    }
+    // Edges that run exactly front to back leave a seam of no width (their sweep has no area); a scan's never do.
+    const turned = await repairV2(await gridBox(['back', 'bottom'], { yaw: 40, ragged: 0.03 }), DECLARED, run);
+    expect(turned.after).toMatchObject({ boundaryEdgeCount: 0, nonManifoldEdgeCount: 0 });
+    // A missing side is not a missing back: the footprint says the opening is at a side, front and back cannot be
+    // told apart, and nothing is closed.
+    const side = await repairV2(await gridBox(['left']), DECLARED, run);
+    expect(side.analysed.operations).toEqual([]);
+    expect(side.analysed.skipReasons.map((reason) => reason.code)).toContain('ALIGNMENT_UNCERTAIN');
+  }, 900_000);
 
   it('measures a turned partial in the ground truth\'s frame', async () => {
     const straight = (await runCase('box', await box(), 180, 0, run)).result.candidates[0]!.measure!;
