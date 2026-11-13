@@ -25,6 +25,8 @@ const ctx = (over: Partial<HomePlanInput> = {}): StairEditorContext => ({
   connections: [],
   ...over,
 });
+// A hall long enough for the default 16-riser stair, so tests that are not about the footprint rule stay valid (P3-6n).
+const roomy = () => ctx({ spaces: [sp('a', 'L0', 6, 2), sp('b', 'L1', 6, 2)] as unknown as HomePlanInput['spaces'] });
 const run = (s: StairEditorState, c: StairEditorContext, ...a: StairEditorAction[]) => a.reduce((st, x) => stairEditorReducer(st, x, c), s);
 const fresh = (c = ctx()) => createStairEditorState(c, { lowerSpaceId: 'a', upperSpaceId: 'b' });
 
@@ -56,7 +58,7 @@ describe('createStairEditorState', () => {
 });
 
 describe('read-only for params this reader cannot parse (P3-6e R4)', () => {
-  const c = ctx();
+  const c = roomy();
   const open = (params: unknown) => createStairEditorState(c, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params } });
   const v1 = { version: 1, type: 'STRAIGHT', origin: [0.4, 0.5], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27 };
   it('a newer version opens read-only with NEWER_VERSION; the stored row is kept untouched', () => {
@@ -183,8 +185,8 @@ describe('v2 fields in the reducer (P3-6e)', () => {
 });
 
 describe('reducer: dirty and undo to stored', () => {
-  const params = { version: 1, type: 'STRAIGHT', origin: [0.1, 0.4], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27 };
-  const c = ctx();
+  const params = { version: 1, type: 'STRAIGHT', origin: [0.1, 1], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27 };
+  const c = roomy();
   const stored = () => createStairEditorState(c, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params } });
   it('changing a value and back is not dirty; nudge back is not dirty', () => {
     const s = run(stored(), c, { type: 'setWidth', value: 1 });
@@ -258,7 +260,7 @@ describe('reducer: clamps', () => {
 });
 
 describe('reducer: steps', () => {
-  const c = ctx();
+  const c = roomy();
   it('toggle on: uniform rows, last without going; sum matches the rise', () => {
     const s = run(fresh(c), c, { type: 'toggleSteps', value: true });
     expect(s.draft.steps).toHaveLength(16);
@@ -365,7 +367,7 @@ describe('reducer: placement', () => {
     expect(s2.upperSpaceId).toBe('c');
   });
   it('setSpaces on a stored stair keeps the params', () => {
-    const params = { version: 1, type: 'STRAIGHT', origin: [0.1, 0.4], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27 };
+    const params = { version: 1, type: 'STRAIGHT', origin: [0.1, 1], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27 };
     const s = createStairEditorState(c, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params } });
     const s2 = run(s, c, { type: 'setSpaces', lowerSpaceId: 'a', upperSpaceId: 'a' });
     expect(s2.draft).toEqual(s.draft);

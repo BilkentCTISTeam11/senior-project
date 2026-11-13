@@ -80,7 +80,7 @@ export function resolveLights(
 }
 
 /** The real device tier of this session (read once, like `Lights`). */
-const sessionTier = (): DeviceTier =>
+export const sessionTier = (): DeviceTier =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? deviceTier() : 'desktop';
 
 export function useResolvedLights(
@@ -132,10 +132,11 @@ export function shadowSlotsOf(
   areaLights: boolean,
   interiorShadows: number,
 ): ReadonlySet<number> {
+  // Captured lights (M9-1c2-c) sit at slots >= interiorShadows, so they never change this set.
   if (!areaLights) return new Set(Array.from({ length: interiorShadows }, (_, slot) => slot));
   return new Set(
     resolved
-      .filter((light) => !drawnAsArea(light, true))
+      .filter((light) => !drawnAsArea(light, true) && light.captured !== true)
       .slice(0, interiorShadows)
       .map((light) => light.slot),
   );
@@ -144,3 +145,7 @@ export function shadowSlotsOf(
 /** True when a resolved light is drawn by its area light (desktop `high`): a PANEL/LINEAR light with an emitting face. */
 export const drawnAsArea = (light: ResolvedFixtureLight | undefined, areaLights: boolean) =>
   areaLights && light?.area !== undefined;
+
+/** The resolved light that drives a slot (slots can skip numbers: captured lights start after the shadow slots). */
+export const lightAtSlot = (resolved: readonly ResolvedFixtureLight[], slot: number) =>
+  resolved.find((light) => light.slot === slot);

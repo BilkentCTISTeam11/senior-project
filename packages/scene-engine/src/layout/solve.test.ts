@@ -950,6 +950,29 @@ describe('walkway and fixture diagnostics', () => {
     assertSafe(hidden);
   });
 
+  it('litFixtureItemIds lists item ids only, never cap:<objectId> of a scanned lamp', () => {
+    const base = input({
+      deviceTier: 'desktop',
+      products: new Map([['lamp', dims('lamp', { width: 0.2, depth: 0.2, height: 0.2, anchorType: 'CEILING' })]]),
+      fixtures: new Map([['lamp', { productId: 'lamp', width: 0.2, depth: 0.2, height: 0.2, anchorType: 'CEILING', fixtureType: 'PENDANT' }]]),
+      requests: [request('lamp-0', { productId: 'lamp', anchor: 'CEILING' })],
+      relations: { items: [{ item: 'lamp-0' }] },
+    });
+    const withLamp = {
+      ...base,
+      room: {
+        ...base.room,
+        capturedObjects: [
+          ...base.room.capturedObjects,
+          { id: 'scan-c', category: 'lighting.chandelier', width: 0.6, depth: 0.6, height: 0.6, position: { x: 0.8, y: 1.5, z: 0.8 }, rotationY: 0, visible: true, userCorrected: false },
+        ],
+      },
+    };
+    const result = solveLayout(withLamp);
+    expect(result.litFixtureItemIds).toEqual(['lamp-0']);
+    expect(result.litFixtureItemIds.some((id) => id.startsWith('cap:'))).toBe(false);
+  });
+
   it.each(['touch', 'desktop'] as const)(
     'reports %s light slots without deleting excess fixtures',
     (deviceTier) => {

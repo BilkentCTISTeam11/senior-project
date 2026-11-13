@@ -92,7 +92,7 @@
     "SCENE_ITEM_LIMIT": "Bu tasarımda en fazla 400 ürün olabilir.",
     "ROOM_CHANGED": "Oda başka yerde değişti; güncel hali yüklendi, tekrar dene.",
     "RETYPE_KEY_INVALID": "Bu taranan eşya için geçerli bir tür seç.",
-    "RETYPE_ANCHOR": "Bu tür, elle eklenen eşyanın yerleşimini desteklemiyor.",
+    "RETYPE_ANCHOR": "Bu tür, eklenen ya da algılanan eşyanın yerleşimini (duvar, zemin ya da tavan) desteklemiyor.",
     "CAPTURED_NOT_FOUND": "Taranan eşya bulunamadı."
   },
   "planNames": {
@@ -586,7 +586,8 @@
       "analytics": "Analitik",
       "plans": "Planlar ve limitler",
       "costs": "Maliyet ve altyapı",
-      "modularSystems": "Modüler sistemler"
+      "modularSystems": "Modüler sistemler",
+      "profile": "Profil ayarları"
     },
     "table": {
       "records": "{{count}} kayıt",
@@ -1124,7 +1125,8 @@
         "message_report_warn": "Mesaj raporu: uyarı",
         "message_report_restrict": "Görüşme kısıtlandı",
         "plan_update": "Plan limitleri değişti",
-        "asset_retry": "3D işi yeniden kuyruğa alındı"
+        "asset_retry": "3D işi yeniden kuyruğa alındı",
+        "user_features": "Özellikler değiştirildi"
       },
       "types": {
         "vendor": "vendor",
@@ -2706,6 +2708,21 @@
         "body": "{{count}} bekleyen değişiklik kaybolacak.",
         "confirm": "Sayfadan çık"
       }
+    },
+    "profile": {
+      "title": "Profil ayarları",
+      "subtitle": "Kendi admin hesabınız: arayüz dili ve hesap güvenliği.",
+      "account": "Hesap",
+      "name": "Ad",
+      "email": "E-posta",
+      "role": "Rol",
+      "language": "Arayüz dili",
+      "languageHint": "Seçim tüm admin arayüzüne hemen uygulanır ve hesabınıza kaydedilir.",
+      "saved": "Dil tercihi kaydedildi.",
+      "saveFailed": "Dil bu tarayıcıda değişti ama hesabınıza kaydedilemedi.",
+      "embeddedHint": "Mobil uygulamada arayüz dili uygulamanın dil ayarını izler.",
+      "security": "Güvenlik",
+      "securityHint": "Şifrenizi değiştirdiğinizde diğer cihazlardaki oturumlar kapanır."
     }
   },
   "common": {
@@ -3954,7 +3971,9 @@
       "DOOR_SLIDE_CLEARANCE": "Bu eşya sürgülü kapının açılma alanında; kapı tam açılamaz. Eşyayı kapının dışına alın.",
       "OPENING_SLIDE_NO_SPACE": "Sürgülü kapının kanadının toplanacağı yanında yeterli boş duvar yok (kapı genişliği kadar). Kapıyı kaydırın ya da yandaki açıklığı uzaklaştırın.",
       "OPENING_POCKET_WALL_THIN": "Bu duvar cep kapı için çok ince; en az 12,5 cm kalınlık gerekir.",
-      "DOOR_POCKET_RUN_ITEM": "Bu eşya cep kapının duvarın içinde kaydığı yerde; orada duvara bir şey sabitlenemez. Eşyayı başka bir yere alın."
+      "DOOR_POCKET_RUN_ITEM": "Bu eşya cep kapının duvarın içinde kaydığı yerde; orada duvara bir şey sabitlenemez. Eşyayı başka bir yere alın.",
+      "CAPTURED_PAIR_OVERLAP": "Taramadaki iki kutu iç içe: {{nameTrA}} ve {{nameTrB}}. Biri yanlış olabilir.",
+      "CAPTURED_PAIR_DUPLICATE": "Taramada {{nameTrA}} ve {{nameTrB}} aynı yerde duruyor. Biri fazla olabilir."
     },
     "addLightingProduct": "Aydınlatma ürünü ekle",
     "surface": {
@@ -4735,6 +4754,26 @@
       "notAccepted": "Bu ürün, seçili ürünün üstüne konamaz.",
       "notFound": "Seçili ürün artık tasarımda değil.",
       "limitUnknown": "Plan bilgisi henüz yüklenmedi, birazdan tekrar dene."
+    },
+    "capturedLights": "Taranan ışıklar",
+    "capturedLightsCount_one": "{{count}} taranan ışık",
+    "capturedLightsCount_other": "{{count}} taranan ışık",
+    "capturedLightsOnOff": "Taranan ışıkları aç/kapat",
+    "pending": {
+      "title": "Yerleştirilecekler",
+      "place": "Yerleştir",
+      "placeLabel": "{{name}} ürününü yerleştir",
+      "remove": "Kaldır",
+      "removeLabel": "{{name}} ürününü listeden kaldır",
+      "unknown": "Ürün",
+      "unavailable": "Bu ürün artık satışta değil.",
+      "failed": "Yerleştirilemedi. Tekrar dene.",
+      "needHost": "Önce bir masa/sehpa ekle",
+      "count_one": "{{count}} ürün yer bekliyor",
+      "count_other": "{{count}} ürün yer bekliyor",
+      "skipped_one": "{{count}} ürün eklenemedi (3B modeli yok, satışta değil veya plan sınırı).",
+      "skipped_other": "{{count}} ürün eklenemedi (3B modeli yok, satışta değil veya plan sınırı).",
+      "dismissSkipped": "Kapat"
     }
   },
   "messages": {
@@ -4814,7 +4853,20 @@
     "passwordIncorrect": "Mevcut şifre yanlış.",
     "passwordUnchanged": "Farklı bir şifre seç.",
     "deleteAccount": "Hesabı sil",
-    "deleteAccountNote": "Hesap silme talebi için destek ekibine yaz; verilerin KVKK kapsamında 30 gün içinde silinir."
+    "delete": {
+      "title": "Hesabı sil",
+      "intro": "Hesabını silersen odaların, tasarımların, odalarına bağlı nesne fotoğrafların ve oluşturulan 3D modeller, favorilerin ve paylaşım bağlantıların silinir. Hesabın hemen kapanır ve tüm oturumların sonlanır; kalan kayıtlar 30 gün içinde kalıcı olarak silinir. Bu işlem geri alınamaz.",
+      "evidenceNote": "Yasal yükümlülükler için yalnızca kimliğinle ilişkilendirilemeyen bir rıza kaydı saklanır; bu kayıtta e-posta, ad veya başka kişisel bilgi bulunmaz.",
+      "password": "Onaylamak için şifreni gir",
+      "confirm": "Hesabımın ve verilerimin kalıcı olarak silineceğini anlıyorum.",
+      "submit": "Hesabımı sil",
+      "cancel": "Vazgeç",
+      "wrongPassword": "Şifre yanlış.",
+      "unsupported": "Bu hesap türü buradan silinemez. Destek ekibiyle iletişime geç.",
+      "doneTitle": "Hesabın silindi",
+      "doneBody": "Oturumun kapatıldı. Verilerin 30 gün içinde kalıcı olarak silinecek. İstersen aynı e-posta adresiyle yeni bir hesap açabilirsin.",
+      "toHome": "Ana sayfaya dön"
+    }
   },
   "notifications": {
     "title": "Bildirimler",
@@ -6476,7 +6528,7 @@
         "viewUpper": "Üst kat",
         "viewLower": "Alt kat",
         "fit": "Alana sığdır",
-          "fitFailed": "Bu ölçülerle alana sığmadı; ölçüleri ve duvarları kontrol edin.",
+        "fitFailed": "Bu ölçülerle alana sığmadı; ölçüleri ve duvarları kontrol edin.",
         "left": "10 cm sola",
         "right": "10 cm sağa",
         "up": "10 cm yukarı",
@@ -6724,7 +6776,15 @@
         "alignBody": "\"{{name}}\" odasının tamamı katın zemin seviyesine taşınır ve artık taramayla güncellenmez.",
         "alignOthers": "Bu odayı kullanan diğer merdivenler:",
         "alignConfirm": "Hizala",
-        "aligned": "Oda zemine hizalandı; rıht yüksekliği güncellendi."
+        "aligned": "Oda zemine hizalandı; rıht yüksekliği güncellendi.",
+        "issueFootprintOutside": "Merdiven odasının dışında: önce taşıyın veya alana sığdırın",
+        "nestedWith": "Bu oda {{other}} ile iç içe taranmış",
+        "solidWallN": "duvar {{n}}",
+        "saveAnyway": "{{n}} çakışma var, yine de kaydet",
+        "solidTitle": "Çakışmalara rağmen kaydedilsin mi?",
+        "solidBody": "Merdiven şu katı cisimlerle çakışıyor; yine de kaydedilirse çakışma kayıt altında kalır.",
+        "solidConfirm": "Yine de kaydet",
+        "infillHint": "Göz = Dolu seçilince"
       },
       "notFit": "Merdiven bu alana sığmıyor.",
       "topEdgeOutside": "Merdivenin üst kenarı üst kat alanının dışında kalıyor.",
@@ -6829,7 +6889,8 @@
           "upperBelow": "Üst oda katın zemininden {{value}} m aşağıda kayıtlı.",
           "upperAbove": "Üst oda katın zemininden {{value}} m yukarıda kayıtlı."
         },
-        "autoWall": "Duvar algılandı: dış tarafa korkuluk yerine duvar tutamağı konuldu."
+        "autoWall": "Duvar algılandı: dış tarafa korkuluk yerine duvar tutamağı konuldu.",
+        "noWall": "Duvar yok: küpeşte çizilmedi"
       }
     },
     "openNamed": "Evi aç: {{name}}",
@@ -6879,6 +6940,14 @@
       "levelDown": "▼ {{name}}",
       "levelUpLabel": "Üst kata git: {{name}}",
       "levelDownLabel": "Alt kata git: {{name}}"
+    },
+    "overlap": {
+      "pair": "{{a}} ve {{b}} %{{share}} üst üste",
+      "hint": "Aynı yer iki kez taranmış olabilir",
+      "deleteOne": "Birini sil",
+      "keep": "Yine de bırak",
+      "which": "Hangisi silinsin?",
+      "deleteNamed": "{{name}} sil"
     }
   },
   "configurator": {
@@ -7143,7 +7212,10 @@
       "wallFinishFallback": "Boya ürünü artık satışta değil; en yakın kütüphane rengi uygulandı. Değişikliği geri alabilirsin.",
       "openingProduct": "Kapı veya pencere tak",
       "openingProductPending": "Kapı veya pencere önerisi hazır",
-      "opening": { "DOOR": "Kapı", "WINDOW": "Pencere" },
+      "opening": {
+        "DOOR": "Kapı",
+        "WINDOW": "Pencere"
+      },
       "openingOnWall": "Duvar {{wall}} · {{kind}}",
       "openingInterior": "İç duvardaki {{kind}}",
       "openingReplaces": "{{name}} yerine",
@@ -7198,6 +7270,19 @@
       "remove": "Fotoğrafı kaldır",
       "prompt": "Bu fotoğrafa benzer stilde ürünler bul",
       "placeholder": "[Fotoğraf eklendi · saklanmaz]"
+    }
+  },
+  "legal": {
+    "privacy": {
+      "draftBanner": "Taslak — avukat onayı bekleniyor",
+      "version": "Sürüm {{version}}",
+      "effective": "Yürürlük tarihi: {{date}}",
+      "effectivePending": "Yürürlük tarihi: [YÜRÜRLÜK TARİHİ]",
+      "versions": "Sürümler",
+      "onlyTurkish": "Bu metin şimdilik yalnızca Türkçe yayımlanıyor.",
+      "notFoundTitle": "Bu sürüm bulunamadı",
+      "notFoundBody": "İstediğin aydınlatma metni sürümü yok.",
+      "currentLink": "Güncel aydınlatma metnini aç"
     }
   }
 }

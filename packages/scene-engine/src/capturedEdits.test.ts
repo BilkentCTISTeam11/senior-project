@@ -186,3 +186,12 @@ it('an un-retyped item fixture validates identically to its pre-gating effective
     validateScene(historicalRoom, { ...scene, capturedEdits: undefined }, products),
   );
 });
+
+it('M9-1c: an edited captured object keeps its generatedModel', () => {
+  const generatedModel = { key: 'gen/0a1b2c3d-0000-4000-8000-000000000001/0a1b2c3d-0000-4000-8000-000000000002.glb', source: 'SAM3D' as const, fit: 'UNIFORM' as const };
+  const withModel = { ...room, capturedObjects: room.capturedObjects.map((o) => ({ ...o, generatedModel })) };
+  const scene = { ...emptyScene('room'), capturedEdits: [{ capturedId: 'a', colorHex: '#123456', move: { dx: 0.1, dz: 0, dRotationY: 0 } }] } as SceneDocument;
+  const edited = effectiveCapturedObjects(withModel, scene).find((o) => o.id === 'a');
+  expect(edited?.colorHex).toBe('#123456');
+  expect(edited?.generatedModel).toEqual(generatedModel);
+});

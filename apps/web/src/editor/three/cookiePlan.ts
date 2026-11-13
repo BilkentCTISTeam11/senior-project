@@ -24,7 +24,8 @@ export function planShadows(
   if (options.areaLights) {
     for (const light of resolved) {
       if (casters.size >= options.interiorShadows) break;
-      if (light.area !== undefined || light.slot >= firstMap) continue;
+      // M9-1c2-c: a captured light never casts (it never takes a shadow slot).
+      if (light.area !== undefined || light.captured === true || light.slot >= firstMap) continue;
       casters.add(light.slot);
     }
   } else {
@@ -34,7 +35,7 @@ export function planShadows(
   const spot = Array.from({ length: slots }, () => false);
   const point = Array.from({ length: slots }, () => false);
   for (const slot of casters) {
-    const identity = resolved[slot];
+    const identity = atSlot(resolved, slot);
     const drawnAsArea = options.areaLights && identity?.area !== undefined;
     if (!drawnAsArea && identity?.angle !== undefined) spot[slot] = true;
     else point[slot] = true;
@@ -73,7 +74,7 @@ export function planCookieElements(
   const count = Math.max(0, Math.min(slots, Math.floor(k)));
   const lights: (ResolvedFixtureLight | undefined)[] = Array.from(
     { length: slots },
-    (_, slot) => resolved[slot],
+    (_, slot) => atSlot(resolved, slot),
   );
   const maps: (CookieMap | undefined)[] = Array.from({ length: slots }, () => undefined);
   if (count === 0) {
@@ -93,15 +94,20 @@ export function planCookieElements(
   const result = lights.map((light, index) =>
     light && light.cookie && !wears.has(index) ? plain(light) : light,
   );
-  // Swap each map-less cookie light onto a free map element.
+  // Swap each map-less cookie light onto a free map element. A captured light (M9-1c2-c) is never swapped down: it could land on a
+  // shadow-casting element; without a free element the cookie light degrades to its plain cone.
   const holders = new Set([...wears].filter((index) => index >= first));
   for (const index of [...wears].filter((i) => i < first)) {
     let target = -1;
     for (let j = slots - 1; j >= first; j -= 1)
-      if (!holders.has(j)) {
+      if (!holders.has(j) && result[j]?.captured !== true) {
         target = j;
         break;
       }
+    if (target < 0) {
+      result[index] = plain(result[index]!);
+      continue;
+    }
     [result[index], result[target]] = [result[target], result[index]];
     holders.add(target);
   }
@@ -131,4 +137,12 @@ function plain(light: ResolvedFixtureLight): ResolvedFixtureLight {
   // An oval without its cookie is the plain cone of its half-angle with the ordinary soft edge (the near-hard edge needs the cookie's).
   const { penumbra: _penumbra, ...cone } = rest;
   return cone as ResolvedFixtureLight;
+}
+
+/**
+ * The light drawn by element `slot`. Merge with M9-1c2-c: `resolved` may skip slot numbers (captured lights start at
+ * max(item lights, interiorShadows)), so a slot is looked up by its `slot` field, never by array index.
+ */
+function atSlot(resolved: readonly ResolvedFixtureLight[], slot: number): ResolvedFixtureLight | undefined {
+  return resolved.find((light) => light.slot === slot);
 }

@@ -3,7 +3,7 @@ import { StairParamsSchema, spaceToHome, toCaptureKey, type StairParams, type Ve
 import { footprintCorners } from './geometry';
 import { polygonArea } from './polygon';
 import { raisedOutline } from './raisedAreas';
-import { STAIR_DEFAULT_TREAD, STAIR_MAX_RISERS, STAIR_MIN_RISERS, STAIR_TARGET_RISE, defaultStairParams, stairFits } from './stairDefaults';
+import { STAIR_DEFAULT_TREAD, STAIR_MAX_RISERS, STAIR_MIN_RISERS, STAIR_TARGET_RISE, defaultStairParams, pointInOrNearPolygon, stairFits } from './stairDefaults';
 import { polygonIntersectionArea } from './stairOverlap';
 import { stairLayout } from './stairs';
 
@@ -157,6 +157,8 @@ export const STAIR_SCAN_WINDER_MIN_RISE = 0.3;
 export const STAIR_SCAN_MIN_TREAD = 0.2;
 /** A suggestion wider than this (m) is not offered unless every flight box is at least this wide across its run. */
 export const STAIR_SCAN_MAX_WIDTH = 1.2;
+/** The editor's own lower limit of a tread depth, m. */
+const STAIR_TREAD_EDITOR_MIN = 0.15;
 const AXIS_TOWARD_BONUS = 0.15;
 const AXIS_TIE = 0.05;
 const MIN_ALONG = 0.15;
@@ -272,6 +274,118 @@ interface Run {
   len: number;
   /** The across dimension of the primary box (the stair width this flight suggests). */
   across: number;
+}
+
+interface WindersTurnInput {
+  hall: readonly Vec2[];
+  rise: number;
+  riserCount: number;
+  /** Heading of the first flight (unit) and the side the other flight lies on. */
+  h0: Vec2;
+  turn: 'LEFT' | 'RIGHT';
+  first: Flight;
+  last: Flight;
+  mid: Flight;
+  /** Width, winders per quarter turn read from the boxes the plain way. */
+  widthHint: number;
+  winderHint: number;
+  union: ReturnType<typeof pc.union> | null;
+  unionArea: number;
+  keep: Partial<StairParams>;
+}
+interface WindersTurnFit {
+  params: StairParams;
+  coverage: number;
+  widthReduced: boolean;
+  layoutAdjusted: boolean;
+}
+
+/**
+ * A U stair turning on winders around a (round) well, sized from the WHOLE turn: the three boxes of such a stair are the first
+ * flight with the first quarter of winders, the winder strip between the flights, and the second quarter with the second flight,
+ * so the end boxes' spans say nothing about the flights' going (a few treads each) or about the tread depth, only where the stair
+ * stands: the foot at the first box's lower end, the first box's side. Width, well gap, winders per quarter, flight split and
+ * tread depth are searched on a small grid for the variant that fits the hall and agrees best with the boxes' union (F1 of
+ * footprint and union). A tread of 0.20 m or more is preferred as long as it covers 80 % of the boxes; a steeper one (down to the
+ * editor's limit) is only taken when nothing with a decent tread does (the hall is short for the riser count). Null when no variant fits the hall and covers at least `STAIR_SCAN_MIN_COVERAGE` of the boxes.
+ */
+function fitWindersTurn(i: WindersTurnInput): WindersTurnFit | null {
+  if (!i.union || i.unionArea <= 1e-9) return null;
+  const perp: Vec2 = [i.h0[1], -i.h0[0]];
+  const ts: Vec2 = i.turn === 'RIGHT' ? [-perp[0], -perp[1]] : perp;
+  const ring = i.first.members.flatMap(boxRing);
+  const aMin = Math.min(...ring.map((q) => dot(q, i.h0)));
+  const lat = ring.map((q) => dot(q, ts));
+  const latMin = Math.min(...lat);
+  const latMax = Math.max(...lat);
+  const all = [i.first, i.mid, i.last].flatMap((f) => f.members.flatMap(boxRing)).map((q) => dot(q, ts));
+  const span = Math.max(...all) - Math.min(...all);
+  const direction = Math.atan2(-i.h0[1], i.h0[0]);
+
+  const w0 = clamp(cm(i.widthHint), 0.5, 1.5);
+  // The width read from the boxes, then every 5 cm below it down to 0.8 m (the owner's stairs are round widths).
+  const widths = [w0];
+  for (let w = cm(Math.floor((w0 - 1e-9) / 0.05) * 0.05); w >= 0.8 - 1e-9 && widths.length < 8; w = cm(w - 0.05)) widths.push(w);
+  const g0 = clamp(cm(span - 2 * w0), 0.2, 0.5);
+  const gaps = [...new Set([0.2, 0.3, 0.4, 0.5, g0])].sort((x, y) => x - y);
+  const q0 = clamp(Math.round(i.winderHint), 2, 4);
+  // The middle box's rise over the riser height is only a hint (the boxes' tops are rough and the end boxes hold winders too): 2..4 are all tried, the hint first.
+  const quarters = [...new Set([q0, 4, 3, 2])];
+
+  interface Cand { params: StairParams; f1: number; recall: number }
+  const evaluate = (w: number, g: number, q: number, n1: number, t: number, lo: number): Cand | null => {
+    const column = clamp(cm(g - 0.1), 0.1, 0.4);
+    const params: StairParams = {
+      version: 2, type: 'U', turn: i.turn, width: w, riserCount: i.riserCount, treadDepth: t, flightSplit: n1, flightGap: g,
+      landingDepth: clamp(w, 0.5, 3), direction,
+      origin: [i.h0[0] * aMin + ts[0] * lo, i.h0[1] * aMin + ts[1] * lo],
+      landing: { kind: 'WINDERS', winderCount: q }, well: { mode: 'COLUMN', column: { shape: 'ROUND', size: column } },
+      ...i.keep,
+    } as StairParams;
+    const fp = stairLayout(params, 0, i.rise).footprint;
+    if (fp.length < 3) return null;
+    for (let k = 0; k < fp.length; k++) {
+      const a = fp[k]!;
+      const b = fp[(k + 1) % fp.length]!;
+      if (!pointInOrNearPolygon(a, i.hall) || !pointInOrNearPolygon([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], i.hall)) return null;
+    }
+    let inter: number;
+    try {
+      inter = mpArea(pc.intersection([toRing(fp)], i.union!));
+    } catch {
+      return null;
+    }
+    const area = polygonArea(fp);
+    const recall = inter / i.unionArea;
+    const precision = area > 1e-9 ? inter / area : 0;
+    return { params, recall, f1: recall + precision > 0 ? (2 * recall * precision) / (recall + precision) : 0 };
+  };
+
+  const search = (treads: readonly number[], minRecall: number): Cand | null => {
+    let best: Cand | null = null;
+    for (const w of widths)
+      for (const g of gaps)
+        for (const q of quarters) {
+          const free = i.riserCount - 2 * q;
+          if (free < 3) continue;
+          const mid = Math.round((free - 1) / 2);
+          for (const n1 of [...new Set([mid, mid - 1, mid + 1])].filter((v) => v >= 1 && v <= free - 1))
+            for (const t of treads)
+              for (const lo of [(latMin + latMax) / 2, latMin + w / 2]) {
+                const c = evaluate(w, g, q, n1, t, lo);
+                if (c && c.recall >= minRecall - 1e-9 && (!best || c.f1 > best.f1 + 1e-9)) best = c;
+              }
+        }
+    return best;
+  };
+  // Preference: a decent tread (>= 0.20) that covers 80 % of the boxes; else any tread that does; else the same two at 70 %.
+  const comfortable = [0.27, 0.24, 0.22, 0.2];
+  const anyTread = [...comfortable, 0.18, 0.16, STAIR_TREAD_EDITOR_MIN];
+  const good = 0.8;
+  const best = search(comfortable, good) ?? search(anyTread, good) ?? search(comfortable, STAIR_SCAN_MIN_COVERAGE) ?? search(anyTread, STAIR_SCAN_MIN_COVERAGE);
+  if (!best) return null;
+  const p = best.params;
+  return { params: p, coverage: best.recall, widthReduced: p.width < w0 - 0.04, layoutAdjusted: true };
 }
 
 const rank: Record<StairScanConfidence, number> = { low: 0, medium: 1, high: 2 };
@@ -437,8 +551,12 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
   }
   // Chaining: each flight starts near where the previous one ended.
   let chain = 0;
+  const midRise = n === 3 ? flights[1]!.top - flights[1]!.bottom : 0;
   for (let i = 1; i < n; i++) {
     const gap = flights[i]!.bottom - flights[i - 1]!.top;
+    // A winder turn rises through its own box: the last box of a three-box stair that starts inside it (a negative gap no deeper
+    // than the turn's rise) is the other half of the turn, not a break in the chain.
+    if (i === 2 && midRise > STAIR_SCAN_WINDER_MIN_RISE && gap < 0 && -gap <= midRise + 0.05) continue;
     if (Math.abs(gap) > Math.abs(chain)) chain = gap;
   }
   if (Math.abs(chain) > STAIR_SCAN_CHAIN_TOLERANCE + 1e-9) {
@@ -575,13 +693,20 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
   let params: StairParams = defaultStairParams(type, rise, keep);
   if (keepSteps) params = { ...params, steps: b!.steps!.map((st) => ({ ...st })) };
   if (landing) params = { ...params, landing: landing.kind === 'WINDERS' && b?.landing?.kind === 'WINDERS' && b.landing.innerRadius !== undefined ? { ...landing, innerRadius: b.landing.innerRadius } : landing };
-  if (b && !(b.type === 'SPIRAL' || b.type === 'HELICAL')) {
-    if (b.railings !== undefined) params = { ...params, railings: b.railings };
-    const gap = params.flightGap ?? 0;
-    const w = b.well;
-    if (w && type === 'U' && gap > 0 && !(w.mode === 'COLUMN' && w.column && w.column.size >= gap - 1e-9)) params = { ...params, well: w };
-  }
-  if (params.landing !== undefined || params.well !== undefined || params.railings !== undefined) params = { ...params, version: 2 };
+  // The current draft's railings and well are kept when compatible (`wellOwn`: a well the suggestion chose itself stays unless the draft has one).
+  const styled = (p: StairParams, wellOwn?: StairParams['well']): StairParams => {
+    let out = p;
+    if (b && !(b.type === 'SPIRAL' || b.type === 'HELICAL')) {
+      if (b.railings !== undefined) out = { ...out, railings: b.railings };
+      const gap = out.flightGap ?? 0;
+      const w = b.well;
+      if (w && type === 'U' && gap > 0 && !(w.mode === 'COLUMN' && w.column && w.column.size >= gap - 1e-9)) out = { ...out, well: w };
+      else if (wellOwn) out = { ...out, well: wellOwn };
+    } else if (wellOwn) out = { ...out, well: wellOwn };
+    if (out.landing !== undefined || out.well !== undefined || out.railings !== undefined) out = { ...out, version: 2 };
+    return out;
+  };
+  params = styled(params);
 
   // 8. Placement checks: the boxes' union covered by the footprint, the footprint inside the hall. A stair that does not fit but is
   // Assess the reading without changing its dimensions to fit the hall.
@@ -622,7 +747,31 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
     }
     return { degenerate: false, coverage: share, outside };
   };
-  const a = assess(params);
+  let a = assess(params);
+  // A winder U-turn read from the end boxes' spans does not fit its hall or the boxes: size it from the whole turn instead.
+  let treadFloor = STAIR_SCAN_MIN_TREAD;
+  if (type === 'U' && mid !== null && landing?.kind === 'WINDERS' && (a.degenerate || a.outside !== null || (a.coverage !== null && a.coverage < STAIR_SCAN_MIN_COVERAGE))) {
+    const fit = fitWindersTurn({
+      hall: input.hallPolygon, rise, riserCount, h0, turn, first, last: flights[lastIdx]!, mid: flights[mid]!, widthHint: width,
+      winderHint: landing.winderCount ?? 3, union, unionArea, keep: Object.fromEntries((['nosing', 'openRisers', 'wallSide'] as const).filter((k) => b?.[k] !== undefined).map((k) => [k, b![k]])),
+    });
+    if (fit) {
+      for (let k = reasons.length - 1; k >= 0; k--) if (reasons[k]!.code === 'TREAD_CLAMPED') reasons.splice(k, 1);
+      params = styled(fit.params, fit.params.well);
+      const parsedFit = StairParamsSchema.safeParse(params);
+      if (parsedFit.success) {
+        params = parsedFit.data;
+        a = assess(params);
+        if (fit.widthReduced) reasons.push({ code: 'WIDTH_REDUCED', value: params.width });
+        if (params.treadDepth < STAIR_SCAN_MIN_TREAD - 1e-9) {
+          // The boxes do not measure the tread (the turn is most of the rise); the hall asked for a steeper one: allowed down to the editor's limit, never high.
+          treadFloor = STAIR_TREAD_EDITOR_MIN;
+          reasons.push({ code: 'TREAD_REDUCED', value: params.treadDepth });
+          lower('medium');
+        } else if (fit.layoutAdjusted) reasons.push({ code: 'LAYOUT_ADJUSTED' });
+      }
+    }
+  }
   let rankingCap: StairScanConfidence = cap;
   if (a.degenerate) {
     reasons.push({ code: 'LAYOUT_UNRECOGNISED', value: n });
@@ -645,7 +794,7 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
     }
   }
   // 9. Usability gate on the suggestion: an unbuildable-looking reading is not offered, the next-ranked one may be.
-  const tooShort = params.treadDepth < STAIR_SCAN_MIN_TREAD - 1e-9;
+  const tooShort = params.treadDepth < treadFloor - 1e-9;
   const tooWide = params.width > STAIR_SCAN_MAX_WIDTH + 1e-9 && !ends.every((i) => runs[i]!.across >= STAIR_SCAN_MAX_WIDTH - 1e-9);
   if (tooShort || tooWide) {
     reasons.push(tooShort ? { code: 'TREAD_TOO_SHORT', value: mm(params.treadDepth) } : { code: 'WIDTH_IMPLAUSIBLE', value: mm(params.width) });

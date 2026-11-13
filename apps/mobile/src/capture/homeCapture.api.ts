@@ -151,6 +151,8 @@ export type StairWriteError =
   /** E22d: 409 STAIR_GEOMETRY_CONFLICT (a wall, column or other solid is in the way; not a reload) / 422 STAIR_GEOMETRY_UNRESOLVED. */
   | { kind: 'solid' }
   | { kind: 'solidUnresolved' }
+  /** P3-6n: 422 STAIR_FOOTPRINT_OUTSIDE_ROOM (the footprint is not inside the lower room). */
+  | { kind: 'footprintOutside' }
   | { kind: 'invalid' }
   | { kind: 'gone' }
   | { kind: 'conflict' }
@@ -170,6 +172,7 @@ export function stairWriteError(error: unknown): StairWriteError {
   if (error.statusCode === 409 && error.code === 'STAIR_OVERLAP') return { kind: 'overlap' };
   if (error.statusCode === 409 && error.code === 'STAIR_GEOMETRY_CONFLICT') return { kind: 'solid' };
   if (error.statusCode === 422 && error.code === 'STAIR_GEOMETRY_UNRESOLVED') return { kind: 'solidUnresolved' };
+  if (error.statusCode === 422 && error.code === 'STAIR_FOOTPRINT_OUTSIDE_ROOM') return { kind: 'footprintOutside' };
   if (error.statusCode === 400) return { kind: 'invalid' };
   if (error.statusCode === 404) return { kind: 'gone' };
   if (error.statusCode === 409 && error.code === 'STAIR_VERSION_DOWNGRADE') return { kind: 'downgrade' };

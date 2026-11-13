@@ -624,6 +624,15 @@
     }
   },
   "homes": {
+    "overlap": {
+      "text": "{{a}} ve {{b}} %{{share}} üst üste",
+      "hint": "Aynı yer iki kez taranmış olabilir",
+      "deleteOne": "Birini sil",
+      "keep": "Yine de bırak",
+      "chooseTitle": "Hangi oda silinsin?",
+      "deleteConfirm": "{{name}} silinsin mi?",
+      "deleted": "{{name}} silindi"
+    },
     "plan": {
       "stairProjectionLegend": "Kesik çizgi: alt kattaki merdivenin izdüşümü.",
       "stairWellLegend": "Döşeme boşluğu: merdiven modelinden türetilen açıklık; taranmış bir duvar açıklığı değildir.",
@@ -851,6 +860,12 @@
         "solidPartWall": "duvar",
         "solidPartInterior": "iç duvar",
         "solidPartColumn": "kolon",
+        "issueFootprintOutside": "Merdiven odasının dışında: önce taşıyın veya alana sığdırın",
+        "saveAnyway": "{{count}} çakışma var, yine de kaydet",
+        "solidConfirmTitle": "{{count}} çakışma var, yine de kaydet?",
+        "solidConfirmBody": "Merdiven şu yerlerle çakışıyor. Kaydederseniz çakışmalar olduğu gibi kalır.",
+        "solidConfirmRow": "{{room}}: {{part}}",
+        "solidConfirmYes": "Yine de kaydet",
         "solidPartShared": "ortak duvar",
         "type": "Tür",
         "typeLabels": {
@@ -1259,7 +1274,8 @@
             "upperBelow": "Üst oda katın zemininden {{value}} m aşağıda kayıtlı.",
             "upperAbove": "Üst oda katın zemininden {{value}} m yukarıda kayıtlı."
           },
-          "autoWall": "Duvar algılandı: dış tarafa korkuluk yerine duvar tutamağı konuldu."
+          "autoWall": "Duvar algılandı: dış tarafa korkuluk yerine duvar tutamağı konuldu.",
+          "noWall": "Duvar yok: küpeşte çizilmedi"
         }
       },
       "diagram": {

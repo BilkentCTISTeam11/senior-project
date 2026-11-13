@@ -1,0 +1,3226 @@
+[
+ [],
+ [],
+ [
+  {
+   "itemId": "ch",
+   "slot": 0,
+   "fixtureType": "CHANDELIER",
+   "position": [
+    3,
+    1.9899999999999998,
+    2.5
+   ],
+   "color": "#fff2d6",
+   "intensity": 10,
+   "distance": 10,
+   "decay": 2,
+   "castShadow": true
+  },
+  {
+   "itemId": "pa",
+   "slot": 1,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 8,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 2,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 3,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "fl",
+   "slot": 4,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.5,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false
+  },
+  {
+   "itemId": "sc",
+   "slot": 5,
+   "fixtureType": "SCONCE",
+   "position": [
+    0.12,
+    1.5799999999999998,
+    2
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 4,
+   "decay": 2,
+   "castShadow": false
+  }
+ ],
+ [
+  {
+   "itemId": "ch",
+   "slot": 0,
+   "fixtureType": "CHANDELIER",
+   "position": [
+    3,
+    1.9899999999999998,
+    2.5
+   ],
+   "color": "#fff2d6",
+   "intensity": 6,
+   "distance": 10,
+   "decay": 2,
+   "castShadow": true
+  },
+  {
+   "itemId": "pa",
+   "slot": 1,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 4.800000000000001,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 2,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 3,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "fl",
+   "slot": 4,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 3.3000000000000003,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false
+  },
+  {
+   "itemId": "sc",
+   "slot": 5,
+   "fixtureType": "SCONCE",
+   "position": [
+    0.12,
+    1.5799999999999998,
+    2
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 4,
+   "decay": 2,
+   "castShadow": false
+  }
+ ],
+ [
+  {
+   "itemId": "fl",
+   "slot": 0,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.5,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true
+  },
+  {
+   "itemId": "ch",
+   "slot": 1,
+   "fixtureType": "CHANDELIER",
+   "position": [
+    3,
+    1.9899999999999998,
+    2.5
+   ],
+   "color": "#fff2d6",
+   "intensity": 10,
+   "distance": 10,
+   "decay": 2,
+   "castShadow": true
+  },
+  {
+   "itemId": "pa",
+   "slot": 2,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 8,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 3,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 4,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "sc",
+   "slot": 5,
+   "fixtureType": "SCONCE",
+   "position": [
+    0.12,
+    1.5799999999999998,
+    2
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 4,
+   "decay": 2,
+   "castShadow": false
+  }
+ ],
+ [
+  {
+   "itemId": "fl",
+   "slot": 0,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 3.3000000000000003,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true
+  },
+  {
+   "itemId": "ch",
+   "slot": 1,
+   "fixtureType": "CHANDELIER",
+   "position": [
+    3,
+    1.9899999999999998,
+    2.5
+   ],
+   "color": "#fff2d6",
+   "intensity": 6,
+   "distance": 10,
+   "decay": 2,
+   "castShadow": true
+  },
+  {
+   "itemId": "pa",
+   "slot": 2,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 4.800000000000001,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 3,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 4,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "sc",
+   "slot": 5,
+   "fixtureType": "SCONCE",
+   "position": [
+    0.12,
+    1.5799999999999998,
+    2
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 4,
+   "decay": 2,
+   "castShadow": false
+  }
+ ],
+ [
+  {
+   "itemId": "sp6",
+   "slot": 0,
+   "fixtureType": "SPOT",
+   "position": [
+    1.8,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 12.727922061357857,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.8,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp6",
+    "sp2"
+   ]
+  },
+  {
+   "itemId": "sp3",
+   "slot": 1,
+   "fixtureType": "SPOT",
+   "position": [
+    2.2,
+    2.64,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 9,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 0.8726646259971648,
+   "target": [
+    2.2,
+    0,
+    1
+   ]
+  },
+  {
+   "itemId": "sp5",
+   "slot": 2,
+   "fixtureType": "SPOT",
+   "position": [
+    1.4,
+    2.64,
+    1.4
+   ],
+   "color": "#fff2d6",
+   "intensity": 9,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1.4,
+    0,
+    1.4
+   ]
+  },
+  {
+   "itemId": "sp1",
+   "slot": 3,
+   "fixtureType": "SPOT",
+   "position": [
+    1.4,
+    2.64,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 9,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1.4,
+    0,
+    1
+   ]
+  },
+  {
+   "itemId": "sp4",
+   "slot": 4,
+   "fixtureType": "SPOT",
+   "position": [
+    1,
+    2.64,
+    1.4
+   ],
+   "color": "#fff2d6",
+   "intensity": 9,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1,
+    0,
+    1.4
+   ]
+  },
+  {
+   "itemId": "sp0",
+   "slot": 5,
+   "fixtureType": "SPOT",
+   "position": [
+    1,
+    2.64,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 9,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1,
+    0,
+    1
+   ]
+  }
+ ],
+ [
+  {
+   "itemId": "sp6",
+   "slot": 0,
+   "fixtureType": "SPOT",
+   "position": [
+    1.8,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 7.636753236814714,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.8,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp6",
+    "sp2"
+   ]
+  },
+  {
+   "itemId": "sp3",
+   "slot": 1,
+   "fixtureType": "SPOT",
+   "position": [
+    2.2,
+    2.64,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.4,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 0.8726646259971648,
+   "target": [
+    2.2,
+    0,
+    1
+   ]
+  },
+  {
+   "itemId": "sp5",
+   "slot": 2,
+   "fixtureType": "SPOT",
+   "position": [
+    1.4,
+    2.64,
+    1.4
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.4,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1.4,
+    0,
+    1.4
+   ]
+  },
+  {
+   "itemId": "sp1",
+   "slot": 3,
+   "fixtureType": "SPOT",
+   "position": [
+    1.4,
+    2.64,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.4,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1.4,
+    0,
+    1
+   ]
+  },
+  {
+   "itemId": "sp4",
+   "slot": 4,
+   "fixtureType": "SPOT",
+   "position": [
+    1,
+    2.64,
+    1.4
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.4,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1,
+    0,
+    1.4
+   ]
+  },
+  {
+   "itemId": "sp0",
+   "slot": 5,
+   "fixtureType": "SPOT",
+   "position": [
+    1,
+    2.64,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.4,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1,
+    0,
+    1
+   ]
+  }
+ ],
+ [
+  {
+   "itemId": "sp11",
+   "slot": 0,
+   "fixtureType": "SPOT",
+   "position": [
+    2.2,
+    2.64,
+    1.8
+   ],
+   "color": "#fff2d6",
+   "intensity": 9,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 0.8726646259971648,
+   "target": [
+    2.2,
+    0,
+    1.8
+   ]
+  },
+  {
+   "itemId": "sp7",
+   "slot": 1,
+   "fixtureType": "SPOT",
+   "position": [
+    2.2,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 12.727922061357857,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.2,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp7",
+    "sp3"
+   ]
+  },
+  {
+   "itemId": "sp10",
+   "slot": 2,
+   "fixtureType": "SPOT",
+   "position": [
+    1.8,
+    2.64,
+    1.8
+   ],
+   "color": "#fff2d6",
+   "intensity": 9,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1.8,
+    0,
+    1.8
+   ]
+  },
+  {
+   "itemId": "sp6",
+   "slot": 3,
+   "fixtureType": "SPOT",
+   "position": [
+    1.8,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 12.727922061357857,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.8,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp6",
+    "sp2"
+   ]
+  },
+  {
+   "itemId": "sp9",
+   "slot": 4,
+   "fixtureType": "SPOT",
+   "position": [
+    1.2,
+    2.64,
+    1.8
+   ],
+   "color": "#fff2d6",
+   "intensity": 12.727922061357857,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.2,
+    0,
+    1.8
+   ],
+   "members": [
+    "sp9",
+    "sp8"
+   ]
+  },
+  {
+   "itemId": "sp5",
+   "slot": 5,
+   "fixtureType": "SPOT",
+   "position": [
+    1.2,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 18,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.2,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp5",
+    "sp1",
+    "sp4",
+    "sp0"
+   ]
+  }
+ ],
+ [
+  {
+   "itemId": "sp11",
+   "slot": 0,
+   "fixtureType": "SPOT",
+   "position": [
+    2.2,
+    2.64,
+    1.8
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.4,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 0.8726646259971648,
+   "target": [
+    2.2,
+    0,
+    1.8
+   ]
+  },
+  {
+   "itemId": "sp7",
+   "slot": 1,
+   "fixtureType": "SPOT",
+   "position": [
+    2.2,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 7.636753236814714,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.2,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp7",
+    "sp3"
+   ]
+  },
+  {
+   "itemId": "sp10",
+   "slot": 2,
+   "fixtureType": "SPOT",
+   "position": [
+    1.8,
+    2.64,
+    1.8
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.4,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1.8,
+    0,
+    1.8
+   ]
+  },
+  {
+   "itemId": "sp6",
+   "slot": 3,
+   "fixtureType": "SPOT",
+   "position": [
+    1.8,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 7.636753236814714,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.8,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp6",
+    "sp2"
+   ]
+  },
+  {
+   "itemId": "sp9",
+   "slot": 4,
+   "fixtureType": "SPOT",
+   "position": [
+    1.2,
+    2.64,
+    1.8
+   ],
+   "color": "#fff2d6",
+   "intensity": 7.636753236814714,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.2,
+    0,
+    1.8
+   ],
+   "members": [
+    "sp9",
+    "sp8"
+   ]
+  },
+  {
+   "itemId": "sp5",
+   "slot": 5,
+   "fixtureType": "SPOT",
+   "position": [
+    1.2,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 10.8,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.2,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp5",
+    "sp1",
+    "sp4",
+    "sp0"
+   ]
+  }
+ ],
+ [
+  {
+   "itemId": "ch",
+   "slot": 0,
+   "fixtureType": "CHANDELIER",
+   "position": [
+    3,
+    1.9899999999999998,
+    2.5
+   ],
+   "color": "#fff2d6",
+   "intensity": 10,
+   "distance": 10,
+   "decay": 2,
+   "castShadow": true
+  },
+  {
+   "itemId": "sp7",
+   "slot": 1,
+   "fixtureType": "SPOT",
+   "position": [
+    1.52,
+    2.64,
+    1.32
+   ],
+   "color": "#fff2d6",
+   "intensity": 28.460498941515414,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.52,
+    0,
+    1.32
+   ],
+   "members": [
+    "sp7",
+    "sp3",
+    "sp6",
+    "sp2",
+    "sp9",
+    "sp8",
+    "sp5",
+    "sp1",
+    "sp4",
+    "sp0"
+   ]
+  },
+  {
+   "itemId": "pa",
+   "slot": 2,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 8,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 3,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 4,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "fl",
+   "slot": 5,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.5,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false
+  }
+ ],
+ [
+  {
+   "itemId": "ch",
+   "slot": 0,
+   "fixtureType": "CHANDELIER",
+   "position": [
+    3,
+    1.9899999999999998,
+    2.5
+   ],
+   "color": "#fff2d6",
+   "intensity": 6,
+   "distance": 10,
+   "decay": 2,
+   "castShadow": true
+  },
+  {
+   "itemId": "sp7",
+   "slot": 1,
+   "fixtureType": "SPOT",
+   "position": [
+    1.52,
+    2.64,
+    1.32
+   ],
+   "color": "#fff2d6",
+   "intensity": 17.076299364909246,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.52,
+    0,
+    1.32
+   ],
+   "members": [
+    "sp7",
+    "sp3",
+    "sp6",
+    "sp2",
+    "sp9",
+    "sp8",
+    "sp5",
+    "sp1",
+    "sp4",
+    "sp0"
+   ]
+  },
+  {
+   "itemId": "pa",
+   "slot": 2,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 4.800000000000001,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 3,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 4,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "fl",
+   "slot": 5,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 3.3000000000000003,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false
+  }
+ ],
+ [
+  {
+   "itemId": "pa",
+   "slot": 0,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 8,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 1,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 2,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "fl",
+   "slot": 3,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#ffb16e",
+   "intensity": 2.75,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false
+  },
+  {
+   "itemId": "sc",
+   "slot": 4,
+   "fixtureType": "SCONCE",
+   "position": [
+    0.12,
+    1.5799999999999998,
+    2
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 4,
+   "decay": 2,
+   "castShadow": false
+  }
+ ],
+ [
+  {
+   "itemId": "pa",
+   "slot": 0,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 4.800000000000001,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 1,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 2,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "fl",
+   "slot": 3,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#ffb16e",
+   "intensity": 1.6500000000000001,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false
+  },
+  {
+   "itemId": "sc",
+   "slot": 4,
+   "fixtureType": "SCONCE",
+   "position": [
+    0.12,
+    1.5799999999999998,
+    2
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 4,
+   "decay": 2,
+   "castShadow": false
+  }
+ ],
+ [],
+ [],
+ [
+  {
+   "itemId": "ch",
+   "slot": 0,
+   "fixtureType": "CHANDELIER",
+   "position": [
+    3,
+    1.9899999999999998,
+    2.5
+   ],
+   "color": "#fff2d6",
+   "intensity": 10,
+   "distance": 10,
+   "decay": 2,
+   "castShadow": true
+  },
+  {
+   "itemId": "pa",
+   "slot": 1,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 8,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 2,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 3,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "fl",
+   "slot": 4,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.5,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false
+  },
+  {
+   "itemId": "sc",
+   "slot": 5,
+   "fixtureType": "SCONCE",
+   "position": [
+    0.12,
+    1.5799999999999998,
+    2
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 4,
+   "decay": 2,
+   "castShadow": false
+  }
+ ],
+ [
+  {
+   "itemId": "ch",
+   "slot": 0,
+   "fixtureType": "CHANDELIER",
+   "position": [
+    3,
+    1.9899999999999998,
+    2.5
+   ],
+   "color": "#fff2d6",
+   "intensity": 6,
+   "distance": 10,
+   "decay": 2,
+   "castShadow": true
+  },
+  {
+   "itemId": "pa",
+   "slot": 1,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 4.800000000000001,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 2,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 3,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "fl",
+   "slot": 4,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 3.3000000000000003,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false
+  },
+  {
+   "itemId": "sc",
+   "slot": 5,
+   "fixtureType": "SCONCE",
+   "position": [
+    0.12,
+    1.5799999999999998,
+    2
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 4,
+   "decay": 2,
+   "castShadow": false
+  }
+ ],
+ [
+  {
+   "itemId": "fl",
+   "slot": 0,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.5,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true
+  },
+  {
+   "itemId": "ch",
+   "slot": 1,
+   "fixtureType": "CHANDELIER",
+   "position": [
+    3,
+    1.9899999999999998,
+    2.5
+   ],
+   "color": "#fff2d6",
+   "intensity": 10,
+   "distance": 10,
+   "decay": 2,
+   "castShadow": false
+  },
+  {
+   "itemId": "pa",
+   "slot": 2,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 8,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 3,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 4,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "sc",
+   "slot": 5,
+   "fixtureType": "SCONCE",
+   "position": [
+    0.12,
+    1.5799999999999998,
+    2
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 4,
+   "decay": 2,
+   "castShadow": false
+  }
+ ],
+ [
+  {
+   "itemId": "fl",
+   "slot": 0,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 3.3000000000000003,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true
+  },
+  {
+   "itemId": "ch",
+   "slot": 1,
+   "fixtureType": "CHANDELIER",
+   "position": [
+    3,
+    1.9899999999999998,
+    2.5
+   ],
+   "color": "#fff2d6",
+   "intensity": 6,
+   "distance": 10,
+   "decay": 2,
+   "castShadow": false
+  },
+  {
+   "itemId": "pa",
+   "slot": 2,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 4.800000000000001,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 3,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 4,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "sc",
+   "slot": 5,
+   "fixtureType": "SCONCE",
+   "position": [
+    0.12,
+    1.5799999999999998,
+    2
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 4,
+   "decay": 2,
+   "castShadow": false
+  }
+ ],
+ [
+  {
+   "itemId": "sp6",
+   "slot": 0,
+   "fixtureType": "SPOT",
+   "position": [
+    1.8,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 12.727922061357857,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.8,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp6",
+    "sp2"
+   ]
+  },
+  {
+   "itemId": "sp3",
+   "slot": 1,
+   "fixtureType": "SPOT",
+   "position": [
+    2.2,
+    2.64,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 9,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    2.2,
+    0,
+    1
+   ]
+  },
+  {
+   "itemId": "sp5",
+   "slot": 2,
+   "fixtureType": "SPOT",
+   "position": [
+    1.4,
+    2.64,
+    1.4
+   ],
+   "color": "#fff2d6",
+   "intensity": 9,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1.4,
+    0,
+    1.4
+   ]
+  },
+  {
+   "itemId": "sp1",
+   "slot": 3,
+   "fixtureType": "SPOT",
+   "position": [
+    1.4,
+    2.64,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 9,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1.4,
+    0,
+    1
+   ]
+  },
+  {
+   "itemId": "sp4",
+   "slot": 4,
+   "fixtureType": "SPOT",
+   "position": [
+    1,
+    2.64,
+    1.4
+   ],
+   "color": "#fff2d6",
+   "intensity": 9,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1,
+    0,
+    1.4
+   ]
+  },
+  {
+   "itemId": "sp0",
+   "slot": 5,
+   "fixtureType": "SPOT",
+   "position": [
+    1,
+    2.64,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 9,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1,
+    0,
+    1
+   ]
+  }
+ ],
+ [
+  {
+   "itemId": "sp6",
+   "slot": 0,
+   "fixtureType": "SPOT",
+   "position": [
+    1.8,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 7.636753236814714,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.8,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp6",
+    "sp2"
+   ]
+  },
+  {
+   "itemId": "sp3",
+   "slot": 1,
+   "fixtureType": "SPOT",
+   "position": [
+    2.2,
+    2.64,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.4,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    2.2,
+    0,
+    1
+   ]
+  },
+  {
+   "itemId": "sp5",
+   "slot": 2,
+   "fixtureType": "SPOT",
+   "position": [
+    1.4,
+    2.64,
+    1.4
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.4,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1.4,
+    0,
+    1.4
+   ]
+  },
+  {
+   "itemId": "sp1",
+   "slot": 3,
+   "fixtureType": "SPOT",
+   "position": [
+    1.4,
+    2.64,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.4,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1.4,
+    0,
+    1
+   ]
+  },
+  {
+   "itemId": "sp4",
+   "slot": 4,
+   "fixtureType": "SPOT",
+   "position": [
+    1,
+    2.64,
+    1.4
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.4,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1,
+    0,
+    1.4
+   ]
+  },
+  {
+   "itemId": "sp0",
+   "slot": 5,
+   "fixtureType": "SPOT",
+   "position": [
+    1,
+    2.64,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.4,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1,
+    0,
+    1
+   ]
+  }
+ ],
+ [
+  {
+   "itemId": "sp11",
+   "slot": 0,
+   "fixtureType": "SPOT",
+   "position": [
+    2.2,
+    2.64,
+    1.8
+   ],
+   "color": "#fff2d6",
+   "intensity": 9,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 0.8726646259971648,
+   "target": [
+    2.2,
+    0,
+    1.8
+   ]
+  },
+  {
+   "itemId": "sp7",
+   "slot": 1,
+   "fixtureType": "SPOT",
+   "position": [
+    2.2,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 12.727922061357857,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.2,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp7",
+    "sp3"
+   ]
+  },
+  {
+   "itemId": "sp10",
+   "slot": 2,
+   "fixtureType": "SPOT",
+   "position": [
+    1.8,
+    2.64,
+    1.8
+   ],
+   "color": "#fff2d6",
+   "intensity": 9,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1.8,
+    0,
+    1.8
+   ]
+  },
+  {
+   "itemId": "sp6",
+   "slot": 3,
+   "fixtureType": "SPOT",
+   "position": [
+    1.8,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 12.727922061357857,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.8,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp6",
+    "sp2"
+   ]
+  },
+  {
+   "itemId": "sp9",
+   "slot": 4,
+   "fixtureType": "SPOT",
+   "position": [
+    1.2,
+    2.64,
+    1.8
+   ],
+   "color": "#fff2d6",
+   "intensity": 12.727922061357857,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.2,
+    0,
+    1.8
+   ],
+   "members": [
+    "sp9",
+    "sp8"
+   ]
+  },
+  {
+   "itemId": "sp5",
+   "slot": 5,
+   "fixtureType": "SPOT",
+   "position": [
+    1.2,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 18,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.2,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp5",
+    "sp1",
+    "sp4",
+    "sp0"
+   ]
+  }
+ ],
+ [
+  {
+   "itemId": "sp11",
+   "slot": 0,
+   "fixtureType": "SPOT",
+   "position": [
+    2.2,
+    2.64,
+    1.8
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.4,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 0.8726646259971648,
+   "target": [
+    2.2,
+    0,
+    1.8
+   ]
+  },
+  {
+   "itemId": "sp7",
+   "slot": 1,
+   "fixtureType": "SPOT",
+   "position": [
+    2.2,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 7.636753236814714,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.2,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp7",
+    "sp3"
+   ]
+  },
+  {
+   "itemId": "sp10",
+   "slot": 2,
+   "fixtureType": "SPOT",
+   "position": [
+    1.8,
+    2.64,
+    1.8
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.4,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 0.8726646259971648,
+   "target": [
+    1.8,
+    0,
+    1.8
+   ]
+  },
+  {
+   "itemId": "sp6",
+   "slot": 3,
+   "fixtureType": "SPOT",
+   "position": [
+    1.8,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 7.636753236814714,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.8,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp6",
+    "sp2"
+   ]
+  },
+  {
+   "itemId": "sp9",
+   "slot": 4,
+   "fixtureType": "SPOT",
+   "position": [
+    1.2,
+    2.64,
+    1.8
+   ],
+   "color": "#fff2d6",
+   "intensity": 7.636753236814714,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.2,
+    0,
+    1.8
+   ],
+   "members": [
+    "sp9",
+    "sp8"
+   ]
+  },
+  {
+   "itemId": "sp5",
+   "slot": 5,
+   "fixtureType": "SPOT",
+   "position": [
+    1.2,
+    2.64,
+    1.2
+   ],
+   "color": "#fff2d6",
+   "intensity": 10.8,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.2,
+    0,
+    1.2
+   ],
+   "members": [
+    "sp5",
+    "sp1",
+    "sp4",
+    "sp0"
+   ]
+  }
+ ],
+ [
+  {
+   "itemId": "ch",
+   "slot": 0,
+   "fixtureType": "CHANDELIER",
+   "position": [
+    3,
+    1.9899999999999998,
+    2.5
+   ],
+   "color": "#fff2d6",
+   "intensity": 10,
+   "distance": 10,
+   "decay": 2,
+   "castShadow": true
+  },
+  {
+   "itemId": "sp7",
+   "slot": 1,
+   "fixtureType": "SPOT",
+   "position": [
+    1.52,
+    2.64,
+    1.32
+   ],
+   "color": "#fff2d6",
+   "intensity": 28.460498941515414,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.52,
+    0,
+    1.32
+   ],
+   "members": [
+    "sp7",
+    "sp3",
+    "sp6",
+    "sp2",
+    "sp9",
+    "sp8",
+    "sp5",
+    "sp1",
+    "sp4",
+    "sp0"
+   ]
+  },
+  {
+   "itemId": "pa",
+   "slot": 2,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 8,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 3,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 4,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "fl",
+   "slot": 5,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 5.5,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false
+  }
+ ],
+ [
+  {
+   "itemId": "ch",
+   "slot": 0,
+   "fixtureType": "CHANDELIER",
+   "position": [
+    3,
+    1.9899999999999998,
+    2.5
+   ],
+   "color": "#fff2d6",
+   "intensity": 6,
+   "distance": 10,
+   "decay": 2,
+   "castShadow": true
+  },
+  {
+   "itemId": "sp7",
+   "slot": 1,
+   "fixtureType": "SPOT",
+   "position": [
+    1.52,
+    2.64,
+    1.32
+   ],
+   "color": "#fff2d6",
+   "intensity": 17.076299364909246,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.52,
+    0,
+    1.32
+   ],
+   "members": [
+    "sp7",
+    "sp3",
+    "sp6",
+    "sp2",
+    "sp9",
+    "sp8",
+    "sp5",
+    "sp1",
+    "sp4",
+    "sp0"
+   ]
+  },
+  {
+   "itemId": "pa",
+   "slot": 2,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 4.800000000000001,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 3,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 4,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "fl",
+   "slot": 5,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 3.3000000000000003,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false
+  }
+ ],
+ [
+  {
+   "itemId": "pa",
+   "slot": 0,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 8,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 1,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 2,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "fl",
+   "slot": 3,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#ffb16e",
+   "intensity": 2.75,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false
+  },
+  {
+   "itemId": "sc",
+   "slot": 4,
+   "fixtureType": "SCONCE",
+   "position": [
+    0.12,
+    1.5799999999999998,
+    2
+   ],
+   "color": "#fff2d6",
+   "intensity": 3,
+   "distance": 4,
+   "decay": 2,
+   "castShadow": false
+  }
+ ],
+ [
+  {
+   "itemId": "pa",
+   "slot": 0,
+   "fixtureType": "PANEL",
+   "position": [
+    4,
+    2.63,
+    1
+   ],
+   "color": "#fff2d6",
+   "intensity": 4.800000000000001,
+   "distance": 7,
+   "decay": 2,
+   "castShadow": true,
+   "angle": 1.0471975511965976,
+   "target": [
+    4,
+    0,
+    1
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.6,
+    "height": 0.6,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 1,
+   "fixtureType": "LINEAR",
+   "position": [
+    1.55,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    1.55,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "li",
+   "slot": 2,
+   "fixtureType": "LINEAR",
+   "position": [
+    2.45,
+    2.63,
+    4
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 5,
+   "decay": 2,
+   "castShadow": false,
+   "angle": 1.0471975511965976,
+   "target": [
+    2.45,
+    0,
+    4
+   ],
+   "penumbra": 0.6,
+   "area": {
+    "width": 0.9,
+    "height": 1.8,
+    "rotationY": 0,
+    "facing": "down"
+   }
+  },
+  {
+   "itemId": "fl",
+   "slot": 3,
+   "fixtureType": "FLOOR_LAMP",
+   "position": [
+    1,
+    1.58,
+    1
+   ],
+   "color": "#ffb16e",
+   "intensity": 1.6500000000000001,
+   "distance": 6,
+   "decay": 2,
+   "castShadow": false
+  },
+  {
+   "itemId": "sc",
+   "slot": 4,
+   "fixtureType": "SCONCE",
+   "position": [
+    0.12,
+    1.5799999999999998,
+    2
+   ],
+   "color": "#fff2d6",
+   "intensity": 1.7999999999999998,
+   "distance": 4,
+   "decay": 2,
+   "castShadow": false
+  }
+ ]
+]

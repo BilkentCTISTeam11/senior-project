@@ -223,8 +223,9 @@ export function stairWellGeometry(layout: StairLayout, params: StairInput, lower
 
   if (w.mode === 'INFILL' && w.infill?.kind === 'FULL') {
     const mb = new MeshBuilder(base.solids);
-    // No top face: it would be coplanar with the upper floor (the opening excludes the well, so the floor ends at its edge).
-    mb.convexSlab(region, upperY, upperY - lowerY, false);
+    // E23: the top is capped at the upper floor height. It is coplanar with the upper floor, but the opening excludes the well
+    // (`exclude` below), so the floor ends at the well edge and the cap fills the hole: no z-fighting, no see-through top.
+    mb.convexSlab(region, upperY, upperY - lowerY, true);
     return { ...base, kind: 'FULL', mesh: mb.build(), outline: [region], exclude: [region], structuralNote: true };
   }
 

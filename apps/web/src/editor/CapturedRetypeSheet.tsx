@@ -50,7 +50,7 @@ export function CapturedRetypeSheet({
   const confirmationTitleId = useId();
   const pending = mutation.isPending;
   const current = toCaptureKey(object.category, undefined, object.rawCategory);
-  // Use the same pure rule as the server, including the MANUAL anchor restriction.
+  // Use the same pure rule as the server, including the MANUAL/DETECTOR anchor restriction.
   const pickable = (key: string) => {
     try {
       retypeCapturedObject(object, key);

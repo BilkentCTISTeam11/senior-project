@@ -1,0 +1,74 @@
+{
+ "note": "Evim 'Stairs' hall (STAIR_HALL, ground floor): structure.stairs boxes of the room document, room frame; rise = Floor 1 elevation 3.258 - ground 0",
+ "rise": 3.258,
+ "hallPolygon": [
+  [
+   0,
+   0
+  ],
+  [
+   2.994,
+   0
+  ],
+  [
+   2.994,
+   0.194
+  ],
+  [
+   2.664,
+   0.194
+  ],
+  [
+   2.664,
+   1.637
+  ],
+  [
+   0,
+   1.637
+  ]
+ ],
+ "stairs": [
+  {
+   "category": "structure.stairs",
+   "rawCategory": "stairs",
+   "visible": true,
+   "width": 1.0697873830795288,
+   "depth": 0.6364748477935791,
+   "height": 0.73828125,
+   "position": {
+    "x": 2.129089204324119,
+    "y": 2.1780401468276978,
+    "z": 0.7875634834367695
+   },
+   "rotationY": -2.9037836579703935e-08
+  },
+  {
+   "category": "structure.stairs",
+   "rawCategory": "stairs",
+   "visible": true,
+   "width": 1.099326252937317,
+   "depth": 1.6417421102523804,
+   "height": 1.3092957735061646,
+   "position": {
+    "x": 0.5496632533017674,
+    "y": 1.1920928955078125e-07,
+    "z": 0.8159297474135188
+   },
+   "rotationY": 3.14159251620274
+  },
+  {
+   "category": "structure.stairs",
+   "rawCategory": "stairs",
+   "visible": true,
+   "width": 0.9943281412124634,
+   "depth": 1.662463665008545,
+   "height": 1.2806507349014282,
+   "position": {
+    "x": 1.83275121753479,
+    "y": 1.3340227007865906,
+    "z": 1.1396362453033961
+   },
+   "rotationY": -1.5707963843714359
+  }
+ ]
+}

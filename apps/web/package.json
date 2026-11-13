@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "5.3.0",
+    "@keyif/legal": "workspace:*",
     "@keyif/scene-engine": "workspace:*",
     "@keyif/scene-schema": "workspace:*",
     "@react-three/drei": "10.7.8",

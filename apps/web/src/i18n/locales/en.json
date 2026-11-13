@@ -92,7 +92,7 @@
     "SCENE_ITEM_LIMIT": "A design can hold at most 400 items.",
     "ROOM_CHANGED": "The room changed elsewhere; it was refreshed, try again.",
     "RETYPE_KEY_INVALID": "Choose a valid type for this scanned item.",
-    "RETYPE_ANCHOR": "This type does not support the manual item’s placement.",
+    "RETYPE_ANCHOR": "This type does not support where this added or detected item is placed (wall, floor or ceiling).",
     "CAPTURED_NOT_FOUND": "This scanned item could not be found."
   },
   "planNames": {
@@ -587,7 +587,8 @@
       "analytics": "Analytics",
       "plans": "Plans & limits",
       "costs": "Costs & infrastructure",
-      "modularSystems": "Modular systems"
+      "modularSystems": "Modular systems",
+      "profile": "Profile settings"
     },
     "table": {
       "records": "{{count}} records",
@@ -1125,7 +1126,8 @@
         "message_report_warn": "Message report: warning",
         "message_report_restrict": "Conversation restricted",
         "plan_update": "Plan limits changed",
-        "asset_retry": "3D job queued again"
+        "asset_retry": "3D job queued again",
+        "user_features": "Features changed"
       },
       "types": {
         "vendor": "vendor",
@@ -2707,6 +2709,21 @@
         "body": "{{count}} pending change(s) will be lost.",
         "confirm": "Leave page"
       }
+    },
+    "profile": {
+      "title": "Profile settings",
+      "subtitle": "Your own admin account: interface language and account security.",
+      "account": "Account",
+      "name": "Name",
+      "email": "E-mail",
+      "role": "Role",
+      "language": "Interface language",
+      "languageHint": "Your choice applies to the whole admin console at once and is saved on your account.",
+      "saved": "Language preference saved.",
+      "saveFailed": "The language changed in this browser but could not be saved on your account.",
+      "embeddedHint": "In the mobile app the interface language follows the app's language setting.",
+      "security": "Security",
+      "securityHint": "Changing your password signs you out on your other devices."
     }
   },
   "common": {
@@ -3956,7 +3973,9 @@
       "DOOR_SLIDE_CLEARANCE": "This item is in the way of the sliding door, which cannot open fully. Move it out of the door's track.",
       "OPENING_SLIDE_NO_SPACE": "There is not enough free wall beside this sliding door for its leaf to stack into (one door width). Move the door or the opening next to it.",
       "OPENING_POCKET_WALL_THIN": "This wall is too thin for a pocket door; it needs at least 12.5 cm.",
-      "DOOR_POCKET_RUN_ITEM": "This item hangs where the pocket door slides into the wall; nothing can be fixed to that wall. Move the item."
+      "DOOR_POCKET_RUN_ITEM": "This item hangs where the pocket door slides into the wall; nothing can be fixed to that wall. Move the item.",
+      "CAPTURED_PAIR_OVERLAP": "Two scanned boxes overlap: {{nameEnA}} and {{nameEnB}}. One of them may be wrong.",
+      "CAPTURED_PAIR_DUPLICATE": "{{nameEnA}} and {{nameEnB}} sit in the same place in the scan. One may be a duplicate."
     },
     "addLightingProduct": "Add lighting product",
     "surface": {
@@ -4742,6 +4761,26 @@
       "notAccepted": "This product cannot be placed on the selected product.",
       "notFound": "The selected product is no longer in the design.",
       "limitUnknown": "Your plan has not loaded yet, try again in a moment."
+    },
+    "capturedLights": "Scanned lights",
+    "capturedLightsCount_one": "{{count}} scanned light",
+    "capturedLightsCount_other": "{{count}} scanned lights",
+    "capturedLightsOnOff": "Switch scanned lights on/off",
+    "pending": {
+      "title": "To place",
+      "place": "Place",
+      "placeLabel": "Place {{name}}",
+      "remove": "Remove",
+      "removeLabel": "Remove {{name}} from the list",
+      "unknown": "Product",
+      "unavailable": "This product is no longer available.",
+      "failed": "Could not place it. Try again.",
+      "needHost": "Add a table or shelf first",
+      "count_one": "{{count}} product is waiting for a spot",
+      "count_other": "{{count}} products are waiting for a spot",
+      "skipped_one": "{{count}} product could not be added (no 3D model, unavailable or plan limit).",
+      "skipped_other": "{{count}} products could not be added (no 3D model, unavailable or plan limit).",
+      "dismissSkipped": "Dismiss"
     }
   },
   "messages": {
@@ -4821,7 +4860,20 @@
     "passwordIncorrect": "Current password is incorrect.",
     "passwordUnchanged": "Choose a different password.",
     "deleteAccount": "Delete account",
-    "deleteAccountNote": "Write to support to delete your account; your data is removed within 30 days."
+    "delete": {
+      "title": "Delete account",
+      "intro": "If you delete your account, your rooms, designs, object photos linked to your rooms and generated 3D models, favourites and share links are deleted. Your account closes immediately and all your sessions end; the remaining records are erased for good within 30 days. This cannot be undone.",
+      "evidenceNote": "For legal obligations only a consent record that cannot be linked to you is kept; it contains no e-mail, name or other personal data.",
+      "password": "Enter your password to confirm",
+      "confirm": "I understand that my account and data will be deleted permanently.",
+      "submit": "Delete my account",
+      "cancel": "Cancel",
+      "wrongPassword": "The password is incorrect.",
+      "unsupported": "This account type cannot be deleted here. Contact support.",
+      "doneTitle": "Your account was deleted",
+      "doneBody": "You were signed out. Your data will be erased for good within 30 days. You can open a new account with the same e-mail address if you wish.",
+      "toHome": "Back to home"
+    }
   },
   "notifications": {
     "title": "Notifications",
@@ -6483,7 +6535,7 @@
         "viewUpper": "Upper level",
         "viewLower": "Lower level",
         "fit": "Fit to space",
-          "fitFailed": "These dimensions do not fit in the space; check the dimensions and walls.",
+        "fitFailed": "These dimensions do not fit in the space; check the dimensions and walls.",
         "left": "Nudge 10 cm left",
         "right": "Nudge 10 cm right",
         "up": "Nudge 10 cm up",
@@ -6731,7 +6783,15 @@
         "alignBody": "The whole room \"{{name}}\" moves to the floor level of its storey and will no longer be updated by scanning.",
         "alignOthers": "Other stairs that use this room:",
         "alignConfirm": "Align",
-        "aligned": "Room aligned to the floor; the riser height was updated."
+        "aligned": "Room aligned to the floor; the riser height was updated.",
+        "issueFootprintOutside": "The stair is outside its room: move it or fit it",
+        "nestedWith": "This room was scanned inside {{other}}",
+        "solidWallN": "wall {{n}}",
+        "saveAnyway": "Save anyway ({{n}} conflicts)",
+        "solidTitle": "Save despite the conflicts?",
+        "solidBody": "The staircase collides with these solids; if you save anyway the conflict stays in the plan.",
+        "solidConfirm": "Save anyway",
+        "infillHint": "When Well mode = Filled"
       },
       "notFit": "The stair does not fit in this space.",
       "topEdgeOutside": "The stair's top edge falls outside the upper-level space.",
@@ -6836,7 +6896,8 @@
           "upperBelow": "The upper room is recorded {{value}} m below the floor of its storey.",
           "upperAbove": "The upper room is recorded {{value}} m above the floor of its storey."
         },
-        "autoWall": "Wall detected: a wall handrail replaces the railing on the outer side."
+        "autoWall": "Wall detected: a wall handrail replaces the railing on the outer side.",
+        "noWall": "No wall: the handrail is not drawn"
       }
     },
     "openNamed": "Open home: {{name}}",
@@ -6886,6 +6947,14 @@
       "levelDown": "▼ {{name}}",
       "levelUpLabel": "Go to the level above: {{name}}",
       "levelDownLabel": "Go to the level below: {{name}}"
+    },
+    "overlap": {
+      "pair": "{{a}} and {{b}} overlap by {{share}}%",
+      "hint": "The same place may have been scanned twice",
+      "deleteOne": "Delete one",
+      "keep": "Keep both",
+      "which": "Which one to delete?",
+      "deleteNamed": "Delete {{name}}"
     }
   },
   "configurator": {
@@ -7150,7 +7219,10 @@
       "wallFinishFallback": "The paint product is no longer for sale; the nearest library colour was applied. You can undo the change.",
       "openingProduct": "Fit a door or window",
       "openingProductPending": "Door or window proposal ready",
-      "opening": { "DOOR": "Door", "WINDOW": "Window" },
+      "opening": {
+        "DOOR": "Door",
+        "WINDOW": "Window"
+      },
       "openingOnWall": "{{kind}} on wall {{wall}}",
       "openingInterior": "{{kind}} in an interior wall",
       "openingReplaces": "replaces {{name}}",
@@ -7205,6 +7277,19 @@
       "remove": "Remove photo",
       "prompt": "Find products with a similar style to this photo",
       "placeholder": "[Photo attached · not saved]"
+    }
+  },
+  "legal": {
+    "privacy": {
+      "draftBanner": "Draft — awaiting lawyer approval",
+      "version": "Version {{version}}",
+      "effective": "Effective: {{date}}",
+      "effectivePending": "Effective: [EFFECTIVE DATE]",
+      "versions": "Versions",
+      "onlyTurkish": "This text is currently published in Turkish only.",
+      "notFoundTitle": "This version was not found",
+      "notFoundBody": "The privacy notice version you asked for does not exist.",
+      "currentLink": "Open the current privacy notice"
     }
   }
 }

@@ -162,6 +162,7 @@ function StairMarks({ stair, project, text }: { stair: PlanStair; project: (p: V
       {up && stair.treadLines.map((l, i) => line(l.a, l.b, `t${i}`, l.dashed))}
       {up && stair.breakLine && <polyline points={zigzag(project(stair.breakLine[0]), project(stair.breakLine[1]))} fill="none" className="stroke-ink-950" strokeWidth={1.5} />}
       {stair.railings.map((rl, i) => rl.length >= 2 && <polyline key={`rl${i}`} data-testid={`home-plan-stair-railing-${stair.connectionId}-${i}`} points={points(rl, project)} fill="none" strokeWidth={1} className="stroke-ink-500" />)}
+      {(stair.wallRails ?? []).map((rl, i) => rl.length >= 2 && <polyline key={`wr${i}`} data-testid={`home-plan-stair-wall-rail-${stair.connectionId}-${i}`} points={points(rl, project)} fill="none" strokeWidth={0.7} strokeLinecap="round" className="stroke-ink-950" />)}
       {!up && stair.topEdge && line(stair.topEdge[0], stair.topEdge[1], 'top', false, 3)}
       {arrow.length >= 2 && <polyline points={arrow.map((p) => p.join(',')).join(' ')} fill="none" className="stroke-emerald-700" strokeWidth={2} />}
       {head && <polygon points={head} className="fill-emerald-700" />}

@@ -21,6 +21,18 @@ function tx(f: Fixture) {
 const column = { id: 'col', kind: 'COLUMN', shape: 'RECT', x: 2, z: 0.95, width: 0.4, depth: 0.4, rotationY: 0 };
 
 describe('assertStairSolids', () => {
+  it('P3-6n: acknowledgeConflicts skips the confirmed conflict but never the unresolved geometry', async () => {
+    const spaces = [space('a', 'L0'), space('b', 'L1')];
+    const cand = [{ id: 'c1', spaceAId: 'a', spaceBId: 'b', params: stair }];
+    await expect(assertStairSolids(tx({ spaces, structures: { a: [column] } }), 'h', cand)).rejects.toBeInstanceOf(ConflictException);
+    await expect(assertStairSolids(tx({ spaces, structures: { a: [column] } }), 'h', cand, true)).resolves.toBeUndefined();
+    const spaces2 = [...spaces, space('n', 'L0')];
+    const t = tx({ spaces: spaces2 }) as unknown as { homeSpace: { findMany: ReturnType<typeof vi.fn> } };
+    t.homeSpace.findMany = vi.fn(async () => spaces2.map((s) => (s.id === 'n' ? { ...s, room: { ...s.room, ceilingHeight: Number.NaN } } : s)));
+    const err = await assertStairSolids(t as never, 'h', cand, true).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(UnprocessableEntityException);
+    expect((err as UnprocessableEntityException).getResponse()).toMatchObject({ code: 'STAIR_GEOMETRY_UNRESOLVED' });
+  });
   it('passes a clear stair, 409s a column through it with bounded identifiers, and never throws for a stair without layout', async () => {
     const spaces = [space('a', 'L0'), space('b', 'L1')];
     await expect(assertStairSolids(tx({ spaces }), 'h', [{ id: '__draft__', spaceAId: 'a', spaceBId: 'b', params: stair }])).resolves.toBeUndefined();

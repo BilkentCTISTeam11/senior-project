@@ -32,6 +32,7 @@ export const STAIR_SHRINK_WINDER_SPAN = 1;
 /** Step of the translation grid a variant is slid over the hall with, m (the fit tolerance); coarser for a very large hall. */
 export const STAIR_SHRINK_GRID_STEP = 0.02;
 const MAX_GRID_POINTS = 4000;
+const AVOID_BUDGET = 40;
 /**
  * Work budget: at most this many variants are slid over the hall before the shrink gives up with null. A slide is cheap (about
  * 0.03 ms on the test halls, more for a big hall or footprint); the costly part is the share check up front (`fitStairBest`),
@@ -48,6 +49,30 @@ export interface StairShrinkResult {
   params: StairParams;
   widthReduced: boolean;
   treadReduced: boolean;
+  /** Only the flight split moved (no dimension was cut). */
+  splitChanged: boolean;
+  winderCountChanged: boolean;
+}
+
+export interface StairFitOrShrinkResult extends StairShrinkResult {
+  /** The stair with the fitted origin / direction; when `fits` is false it is the unshrunk stair at its best partial placement. */
+  fits: boolean;
+  share: number;
+}
+
+/**
+ * "Alana sığdır" with the shrink fallback: the stair as it is placed with `fitStairBest`; when it does not fit, the least-cut variant
+ * (flight split and winder count first, then tread, then width: see `shrinkStairToFit`) that fits. `avoid` refuses a candidate
+ * pose (another stair, a solid conflict). Pure.
+ */
+export function fitStairOrShrink(params: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number, avoid?: (candidate: StairParams) => boolean): StairFitOrShrinkResult {
+  const best = fitStairBest(params, polygon, lowerY, upperY, avoid);
+  const placed = { ...params, origin: best.origin, direction: best.direction };
+  const none = { widthReduced: false, treadReduced: false, splitChanged: false, winderCountChanged: false };
+  if (best.fits) return { params: placed, fits: true, share: 1, ...none };
+  const shrunk = shrinkStairToFit(params, polygon, lowerY, upperY, STAIR_SHRINK_MAX_VARIANTS, avoid);
+  if (shrunk) return { ...shrunk, fits: true, share: 1 };
+  return { params: placed, fits: false, share: best.share, ...none };
 }
 
 const cm = (v: number) => Math.round(v * 100) / 100;
@@ -69,7 +94,7 @@ function around(centre: number, span: number, lo: number, hi: number): number[] 
 }
 
 /** The variant slid over the polygon: the heading and translation nearest to `from` (heading 0 first) at which every vertex and edge midpoint is inside. */
-function placeBySliding(p: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number, hall: { x0: number; x1: number; z0: number; z1: number }, from: Vec2): StairParams | null {
+function placeBySliding(p: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number, hall: { x0: number; x1: number; z0: number; z1: number }, from: Vec2, avoid?: (candidate: StairParams) => boolean): StairParams | null {
   for (let q = 0; q < 4; q++) {
     const direction = p.direction + (q * Math.PI) / 2;
     const fp = stairLayout({ ...p, origin: [0, 0], direction }, lowerY, upperY).footprint;
@@ -90,24 +115,38 @@ function placeBySliding(p: StairParams, polygon: readonly Vec2[], lowerY: number
     const step = Math.max(STAIR_SHRINK_GRID_STEP, Math.sqrt(((tx1 - tx0) * (tz1 - tz0)) / MAX_GRID_POINTS));
     const cx = (fx0 + fx1) / 2, cz = (fz0 + fz1) / 2;
     let found: { t: Vec2; d: number } | null = null;
+    // Without `avoid` only the nearest inside translation is kept; with it (overlap / solid refusal) the inside translations are
+    // ranked by distance and tested in that order, at most AVOID_BUDGET of them per heading.
+    const inside: { t: Vec2; d: number }[] = [];
     for (let tx = tx0; tx <= tx1 + 1e-9; tx += step) {
       for (let tz = tz0; tz <= tz1 + 1e-9; tz += step) {
         const d = Math.hypot(cx + tx - from[0], cz + tz - from[1]);
-        if (found && d >= found.d) continue;
-        if (pts.every((v) => pointInOrNearPolygon([v[0] + tx, v[1] + tz], polygon))) found = { t: [tx, tz], d };
+        if (!avoid && found && d >= found.d) continue;
+        if (pts.every((v) => pointInOrNearPolygon([v[0] + tx, v[1] + tz], polygon))) {
+          if (avoid) inside.push({ t: [tx, tz], d });
+          else found = { t: [tx, tz], d };
+        }
       }
     }
-    if (found) {
-      const placed: StairParams = { ...p, direction, origin: [Math.round(found.t[0] * 1e4) / 1e4, Math.round(found.t[1] * 1e4) / 1e4] };
-      if (stairFits(placed, polygon, lowerY, upperY)) return placed;
+    const poses = avoid ? inside.sort((a, b) => a.d - b.d) : found ? [found] : [];
+    let tested = 0;
+    for (const c of poses) {
+      const placed: StairParams = { ...p, direction, origin: [Math.round(c.t[0] * 1e4) / 1e4, Math.round(c.t[1] * 1e4) / 1e4] };
+      if (!stairFits(placed, polygon, lowerY, upperY)) continue;
+      if (avoid) {
+        if (++tested > AVOID_BUDGET) break;
+        if (avoid(placed)) continue;
+      }
+      return placed;
     }
   }
   return null;
 }
 
 /** `maxVariants`: the work budget (variants slid over the hall); the default is `STAIR_SHRINK_MAX_VARIANTS`. */
-export function shrinkStairToFit(params: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number, maxVariants: number = STAIR_SHRINK_MAX_VARIANTS): StairShrinkResult | null {
+export function shrinkStairToFit(params: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number, maxVariants: number = STAIR_SHRINK_MAX_VARIANTS, avoid?: (candidate: StairParams) => boolean): StairShrinkResult | null {
   if (isRadialStairType(params.type) || polygon.length < 3 || !(upperY - lowerY >= 0.1)) return null;
+  if (avoid) return shrinkUncached(params, polygon, lowerY, upperY, maxVariants, avoid); // a callback cannot be part of the cache key
   const key = JSON.stringify([params, polygon, lowerY, upperY, maxVariants]);
   if (cache.has(key)) {
     const hit = cache.get(key)!;
@@ -121,8 +160,8 @@ export function shrinkStairToFit(params: StairParams, polygon: readonly Vec2[], 
   return result;
 }
 
-function shrinkUncached(params: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number, maxVariants: number): StairShrinkResult | null {
-  const best = fitStairBest(params, polygon, lowerY, upperY);
+function shrinkUncached(params: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number, maxVariants: number, avoid?: (candidate: StairParams) => boolean): StairShrinkResult | null {
+  const best = fitStairBest(params, polygon, lowerY, upperY, avoid);
   if (best.fits || best.share < STAIR_SHRINK_MIN_SHARE) return null;
 
   const hallArea = Math.abs(polygonArea(polygon as Vec2[]));
@@ -158,8 +197,8 @@ function shrinkUncached(params: StairParams, polygon: readonly Vec2[], lowerY: n
           if (Math.abs(polygonArea(stairLayout(parsed.data, lowerY, upperY).footprint as Vec2[])) > hallArea) continue; // cannot fit whatever the pose
           if (variants >= maxVariants) return null; // out of budget
           variants += 1;
-          const placed = placeBySliding(parsed.data, polygon, lowerY, upperY, hall, from);
-          if (placed) return { params: placed, widthReduced: width < params.width - 1e-9, treadReduced: treadDepth < params.treadDepth - 1e-9 };
+          const placed = placeBySliding(parsed.data, polygon, lowerY, upperY, hall, from, avoid);
+          if (placed) return { params: placed, widthReduced: width < params.width - 1e-9, treadReduced: treadDepth < params.treadDepth - 1e-9, splitChanged: flightSplit !== undefined && flightSplit !== baseSplit, winderCountChanged: winderCount !== baseWinders };
         }
       }
     }
