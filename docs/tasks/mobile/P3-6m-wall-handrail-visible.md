@@ -1,6 +1,6 @@
 # P3-6m — the wall handrail is visible (3B and plan), the wall beside the stair comes from the scan
 
-Status: spec, rev 1 (2026-11-13). Owner decision (E23c, 2026-11-12): the wall handrail must be visible in the 3B and in the plan,
+Status: spec, rev 2 (2026-11-13; architect review applied: planLines shape, wall strip from room edges, cut and cap handling). Owner decision (E23c, 2026-11-12): the wall handrail must be visible in the 3B and in the plan,
 and the wall beside the stair should come from the scan. Implementation after the architect review.
 
 ## 1. Today
@@ -15,32 +15,42 @@ and the wall beside the stair should come from the scan. Implementation after th
 ## 2. What changes
 
 ### 2.1 Plan
-- `planLines` gets a third list `wall` (the wall paths' polylines, lower and upper part like the other lists).
-- `HomePlanSvg` and the stair editor plan draw it as a thinner, darker line along the wall, dashed when it belongs to the upper part
-  (same convention as the other lines). Legend text in the editor: "Duvar küpeşte".
+- `StairRailingsGeometry.planLines` is `{ lower: Vec2[][]; upper: Vec2[][] }` (stairRailings.ts:138; `lower` is the filter of inner / outer /
+  well paths at :753, wall paths are excluded on purpose). Add `wall: { lower: Vec2[][]; upper: Vec2[][] }` next to it (wall paths'
+  polylines); `homeStairs.ts` (:279, :323, :339) copies it into a new `PlanStair.wallRails: Vec2[][]` (not into `railings`, which would
+  make wall rails look like side rails).
+- Drawn in `apps/web/src/editor/PlanHomeStairs.tsx` (:50, the only consumer, via FloorPlanView and the stair editor plan) as a thinner,
+  darker line than the side rails. There is no dashed convention in that component today: wall rails of the upper part use the same
+  stroke as the lower ones. Mobile has no plan consumer (it reads `railings.autoWall` only). No API contract change: stair geometry is
+  derived client-side from the stored params.
+- Editor legend text: "Duvar küpeşte".
 
-### 2.2 3B: a wall strip behind the rail
-- A rail needs a wall. Along each wall path (extent of the path ± 0.20 m) the room's wall is drawn at **full height** (to the room's
-  ceiling height, or to the rail top + 0.10 m when that is lower) instead of the low cut. Elsewhere the low-wall cut stays.
-- Implementation: `cuts` per room (HomeDollhouse `cuts` / clip planes) already clip walls at floor + low-wall height. The wall strip is
-  an extra mesh built by the engine (`homeDollhouseStairs` returns `wallStrips`: for each wall path the wall segment's polygon prism, 
-  from the scan's wall outline of the lower room = the room polygon edges the path touches, `stairWallContact`). It is drawn unclipped
-  next to the room's own low wall (no z-fight: same material, offset like the shared bodies).
-- The wall handrail mesh (`wallHandrails`) is drawn in the stair colour with the stair material in the classic 3B and in the editor
-  preview; in the overview it stays as today.
-- The scan decides the wall: strips come from the room polygon the stair stands in (`stairWallContact` already finds the contact
-  walls); no wall is invented. When the stair has no wall contact, the wall handrail is not drawn and the editor says so
-  ("Duvar yok: küpeşte çizilmedi"), as today's `Duvar algılandı` text.
+### 2.2 3B: the wall behind the rail stays full height
+- Rails need a wall. Along each wall path (its extent ± 0.20 m) the room's wall is **not cut low**; elsewhere the E22b cut stays.
+- Source of the wall: the room wall edges, not the contact ranges. `stairWallContact` returns `StairWallRange {pts, surface, outward,
+  length}` (stairWalls.ts:66) without a wall index, while `stairContactWalls` (:43) produces `StairContactWall {a, b, inward}`. Extend the
+  contact result with `wallIndex` (room polygon edge, and `bodyId` when the wall is a shared body) and the u-range along that edge.
+- Mechanism (option a): `homeDollhouseStairs` returns `wallLifts: { spaceId, wallIndex, u0, u1 }[]`. In `HomeDollhouse.tsx` the room wall
+  mesh already carries `wallIndex` (:66); for each lifted wall the clip plane (`clip: [cut.plane]`, :431) is not applied to that wall
+  mesh and the cap (`buildWallCaps`, cutWalls.ts:38) is omitted over `[u0, u1]`. No new wall mesh, so no z-fighting. Shared bodies
+  (`bodyCutY`, :443, :579) get the same treatment: a rail on a wall shared with another room lifts the body's cut.
+- The room whose wall is used is the stair's lower room (`homeStairs.ts:160` `contactRooms`); with a nested scan the strip follows that
+  room (P3-6n shows the overlap).
+- The wall handrail mesh (`wallHandrails`) is drawn with the stair material in the classic 3B and the editor preview. The overview keeps
+  its rule (rails outside only, walls cut). Room editor and API unchanged.
+- No wall contact: no rail is drawn and the editor shows the existing auto-wall info row (`StairEditorPanel.tsx:468`,
+  `StairEditor.tsx:350`) with a new key `stair.wallHandrail.noWall` ("Duvar yok: küpeşte çizilmedi").
 
 ### 2.3 What stays
 - The overview rules (rails outside only, walls cut) stay. Room editor and API unchanged.
 
 ## 3. Acceptance
-- Engine: `planLines.wall` exists for wallHandrail LEFT / RIGHT / BOTH and is empty for NONE; a wall strip per wall path with the wall's
-  start / end and height; no strip without contact.
-- Web: the 3B shows the rail and the strip for the Evim stair (stored wallHandrail RIGHT); the plan shows the dashed line; switching Yok
-  removes both; the outer posts stay in every case (regression test of `process.env` fix).
-- No change to the stair solid check obstacles (the strip is a drawing aid, the room's own wall solid already exists).
+- Engine: `planLines.wall` exists for wallHandrail LEFT / RIGHT / BOTH and is empty for NONE; `wallLifts` lists wall edge, u-range and shared
+  body id; none without contact.
+- Web: the classic 3B and the editor preview show the rail and the full-height wall beside the stair for the Evim stair (stored
+  wallHandrail RIGHT); the plan shows the wall rail; Yok removes all; outer posts stay in every case (regression of the `process.env`
+  fix); no z-fighting at the cut boundary (screenshot check); shared-body case covered by a test.
+- No change to the stair solid check obstacles.
 
-## 4. Open points
-- Wall strip across two rooms (nested scans, Evim Stairs/Corridor): the strip follows the room the stair stands in; P3-6n shows the overlap.
+## 4. Decided defaults (owner may change)
+- The lifted wall is drawn in the classic 3B and the editor preview only, not in the overview or the room view.
