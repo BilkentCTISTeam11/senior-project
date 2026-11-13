@@ -254,6 +254,14 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
     if (activeChip !== 'all' && activeChip === upperLevel) return spaceFocus(home, state.upperSpaceId);
     return stairFocus(home, { spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId });
   }, [home, activeChip, lowerLevel, upperLevel, state.lowerSpaceId, state.upperSpaceId]);
+  // P3-6o: the stair footprint box at mid-rise: walls between the camera and it fade in the 3B preview.
+  const fadeFocus = useMemo(() => {
+    const fp = stairFootprintOn(draftHome, lowerLevel, connectionId ?? DRAFT_ID);
+    if (!fp || !rise) return undefined;
+    const xs = fp.map((p) => p[0]), zs = fp.map((p) => p[1]), y = (rise.lowerY + rise.upperY) / 2;
+    return { min: [Math.min(...xs), y, Math.min(...zs)] as [number, number, number], max: [Math.max(...xs), y, Math.max(...zs)] as [number, number, number] };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftHome, lowerLevel, connectionId, rise?.lowerY, rise?.upperY]);
   const highlight = useMemo(() => ({ ...(state.lowerSpaceId ? { lower: state.lowerSpaceId } : {}), ...(state.upperSpaceId ? { upper: state.upperSpaceId } : {}) }), [state.lowerSpaceId, state.upperSpaceId]);
 
   // The plan and the 3B default camera are aligned to the walls ("the way I look at it"): one angle per home, never per draft.
@@ -711,7 +719,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                     <div data-testid="stair-3d" className="h-80 overflow-hidden rounded-xl border border-ink-200 bg-ink-50 lg:h-72">
                       <DollhouseBoundary>
                         <Suspense fallback={<p className="p-4 text-sm text-ink-500">{t('common.loading')}</p>}>
-                          {dollLevel && <HomeDollhouse home={draftHome} levelId={dollLevel} levelMode={dollMode} highlightSpaceIds={highlight} selectedSpaceId={null} onSelect={noop} fill draft={{ rev }} focus={focus ?? undefined} onCameraAzimuth={onCameraAzimuth} viewAngle={viewAngle} {...(canDrag ? { dragStairId: connectionId ?? DRAFT_ID, onStairDrag: onStairDrag3d } : {})} />}
+                          {dollLevel && <HomeDollhouse home={draftHome} levelId={dollLevel} levelMode={dollMode} highlightSpaceIds={highlight} {...(fadeFocus ? { fadeFocus } : {})} selectedSpaceId={null} onSelect={noop} fill draft={{ rev }} focus={focus ?? undefined} onCameraAzimuth={onCameraAzimuth} viewAngle={viewAngle} {...(canDrag ? { dragStairId: connectionId ?? DRAFT_ID, onStairDrag: onStairDrag3d } : {})} />}
                         </Suspense>
                       </DollhouseBoundary>
                     </div>
