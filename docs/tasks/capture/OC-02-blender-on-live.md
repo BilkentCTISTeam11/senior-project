@@ -1,11 +1,11 @@
 # OC-02 — Blender on the live server
 
-Status: revision 2 after a security review (2026-11-13). Revision 1 handed jobs to the Blender container as files
-on a shared volume; the review showed that one hostile upload could then own every later job (three blockers) and
-proposed a socket instead, which removes those faults by construction. Not built. Umbrella:
-[OC-00-plan.md](OC-00-plan.md). Branch `feature/object-capture`. Owner (2026-11-13): this window does the work (it
-is also catalog-v2 item 5, ClickUp `z8tj1hpghq`, which the catalog window leaves alone); Blender must run in Docker
-on the live server. The deploy itself is the owner's, through the SSH pane, after a go.
+Status: revision 2 (2026-11-13), **built**; an independent review of the code is still to come. Not deployed: the
+deploy is the owner's, through the SSH pane, after a go. Revision 1 handed jobs to the Blender container as files on
+a shared volume; a security review showed that one hostile upload could then own every later job and proposed a
+socket instead. Umbrella: [OC-00-plan.md](OC-00-plan.md). Branch `feature/object-capture`. Owner (2026-11-13): this
+window does the work (it is also catalog-v2 item 5, ClickUp `z8tj1hpghq`, which the catalog window leaves alone);
+Blender must run in Docker on the live server.
 
 ## Goal
 
@@ -134,6 +134,31 @@ evidence key (`S3_EVIDENCE_*`).
 
 The scripts, their arguments, the output checks, the 180 s limit, one job at a time, the error codes of Blender's
 own failures, every caller of `blenderWorkspace`, and the modes `docker`, `local`, `off`.
+
+## As built (2026-11-13)
+
+- Worker: `apps/worker/src/blender-runner/runner-link.ts` (Node built-ins only), the `runner` branch in
+  `convert.ts`, settings `BLENDER_SOCKET_PATH` and `BLENDER_THREADS`. The socket is bound when the worker starts.
+  (The module is not under `src/blender/`: the lint rule there forbids sockets for the photo-model tooling.)
+- Runner: `infra/docker/blender-runner.py`. Frames are one kind byte, a four-byte length and the payload; both
+  sides check kind and length against the cap of the frame they expect before reading anything.
+- The job header's cap is 64 kB plus room for eight full-size arguments (a repair report alone can approach
+  64 kB); this bounds what the trusted worker sends. Every cap on what the worker reads is as specified.
+- Compose: the `blender` service and the tmpfs socket volume as specified; the worker has no Docker socket; the
+  `api` service has a 1 GB memory limit (a starting value) and an optional env file of its own for the capture
+  evidence key (`infra/.env.evidence`, see `infra/.env.evidence.example`).
+- Image: Blender 5.2.2, checked against the published SHA-256; builds for linux/amd64 in about 140 s under
+  emulation on this Mac.
+
+Run on this Mac, in containers, with the compose file's hardening (`infra/docker/blender-runner-it.sh`, 58 s, all
+times emulated): no interface up but loopback, no capabilities, a read-only root, the runner is PID 1 and its
+environment is unreadable; GLB → USDZ, USDZ → GLB, FBX → GLB, the AI-08 analysis and repair, an OC-07 v2 analysis and
+repair, the six-view render (18 s), a cancel followed by a normal job, a job that leaves a detached process behind
+(gone before the next job), a job above the memory limit (killed; the next job runs). The run found one real bug,
+since fixed: right after a cancel the next job could pick up the connection that had just been closed.
+
+Not verified: the live server (its architecture, real job times, the memory limits' values); Blender's `docker`
+mode; anything on a kernel other than Docker Desktop's.
 
 ## Out of scope
 

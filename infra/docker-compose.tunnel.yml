@@ -9,7 +9,7 @@
 #  - Caddy listens on plain :80 inside the Docker network; Cloudflare terminates TLS and the
 #    tunnel carries the traffic, so no ports are opened on the host or the router;
 #  - Postgres is reachable from the host only (127.0.0.1) so the demo data can be seeded;
-#  - Blender is off: FBX uploads are rejected with a clear message, GLB/GLTF/OBJ work.
+#  - Blender runs in the locked-down `blender` service of the base file (OC-02), built here like the others.
 
 services:
   postgres:
@@ -40,12 +40,10 @@ services:
   worker:
     image: renoda/api:${IMAGE_TAG:-local}
     pull_policy: never
-    environment:
-      # The api image has no Docker CLI, so the sibling Blender container cannot be started
-      # from here (see "Known limitations" in docs/ops/deploy-ai-server.md).
-      BLENDER_MODE: 'off'
-    volumes: !override
-      - worker-tmp:/work
+
+  blender:
+    image: renoda/blender:${IMAGE_TAG:-local}
+    pull_policy: build
 
   web:
     image: renoda/web:${IMAGE_TAG:-local}

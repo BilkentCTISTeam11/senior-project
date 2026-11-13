@@ -24,9 +24,17 @@ const schema = z.object({
   ASSET_MAX_TEXTURE_PX: z.coerce.number().int().default(2048),
   MOBILE_MAX_TRIANGLES: z.coerce.number().int().positive().default(25_000),
   MOBILE_MAX_TEXTURE_PX: z.coerce.number().int().positive().default(1024),
-  /** How to reach Blender for FBX/USDZ/thumbnails: "docker" (image below), "local" (blender on PATH) or "off". */
-  BLENDER_MODE: z.enum(['docker', 'local', 'off']).default('off'),
+  /**
+   * How to reach Blender for FBX/USDZ/thumbnails: "runner" (the live composition: a locked-down Blender container connects
+   * to BLENDER_SOCKET_PATH, OC-02), "docker" (sibling container from the image below, needs the Docker socket), "local"
+   * (blender on PATH) or "off".
+   */
+  BLENDER_MODE: z.enum(['runner', 'docker', 'local', 'off']).default('off'),
   BLENDER_DOCKER_IMAGE: z.string().default('keyif-blender:latest'),
+  /** Runner mode: the socket the worker listens on, in a directory only the worker can write to. */
+  BLENDER_SOCKET_PATH: z.string().startsWith('/').default('/run/keyif-blender/blender.sock'),
+  /** Runner mode: Blender's --threads (match the container's cpus). */
+  BLENDER_THREADS: z.coerce.number().int().min(1).max(16).default(2),
   /** Wall-clock budget of one repair job. It covers up to five serialized Blender launches (repair, re-analysis, two renders, USDZ) and any wait behind other Blender work. */
   REPAIR_TASK_TIMEOUT_MS: z.coerce.number().int().min(60_000).max(3_600_000).default(900_000),
   /** Wall-clock budget of the analysis + before-preview checkpoint of a vendor scan upload. */

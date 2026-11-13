@@ -1,0 +1,26 @@
+# OC-02 integration check only (infra/docker/blender-runner-it.sh), layered on infra/docker-compose.prod.yml so the
+# `blender` service keeps exactly its hardening there. Adds the worker's socket client as `it-node` (plain Node,
+# no build of the API image) on the same socket volume.
+services:
+  blender:
+    image: ${OC02_IT_IMAGE:-oc02-blender:it}
+    pull_policy: never
+    # Lower than production's 4g so the memory-limit step is quick on a laptop VM; OC02_IT_MEM=4g tests the real value.
+    mem_limit: ${OC02_IT_MEM:-2g}
+    memswap_limit: ${OC02_IT_MEM:-2g}
+
+  it-node:
+    image: ${OC02_IT_NODE_IMAGE:-node:24-slim}
+    pull_policy: missing
+    profiles: ['it']
+    user: '10001:10001'
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    environment:
+      BLENDER_SOCKET_PATH: /run/keyif-blender/blender.sock
+    volumes:
+      - blender-socket:/run/keyif-blender
+      - ..:/repo:ro
+    command: ['node', '/repo/infra/docker/blender-runner-it.mjs']

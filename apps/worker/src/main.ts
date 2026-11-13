@@ -21,6 +21,14 @@ const log = pino({
 
 await mkdir(resolve(config.WORKER_TMP_DIR), { recursive: true });
 
+if (config.BLENDER_MODE === 'runner') {
+  // OC-02: bind the Blender socket now so the runner container connects before the first job (jobs bind it lazily too).
+  // Imported only in runner mode: nothing else in this process needs the socket.
+  void import('./convert.js').then(({ startBlenderRunner }) => startBlenderRunner(message => log.info(message)))
+    .then(() => log.info({ socket: config.BLENDER_SOCKET_PATH }, 'Blender runner socket listening'))
+    .catch((err: unknown) => log.error({ err: (err as Error).message }, 'Blender runner socket unavailable; Blender jobs will fail and be retried'));
+}
+
 if (config.BLENDER_MODE !== 'off' && !reviewBucket()) {
   log.warn('S3_REVIEW_BUCKET is not set: scan analysis still runs, but before/after review previews are skipped (they never go to the public bucket)');
 }

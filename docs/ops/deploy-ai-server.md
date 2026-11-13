@@ -53,6 +53,14 @@ The domain `renoda.app` is registered with Cloudflare Registrar, so its DNS is a
    `infra/.env.backup.example`, `chmod 640`, group `renoda-team`); only the `backup` service loads that
    file. `renoda-demo` is public through `assets.renoda.app`, so a dump there could be downloaded
    by anyone who guesses its name; the `backup` service refuses to use it or its token.
+   **Capture evidence (OC-05, optional)**: a third private bucket for the vendors' scan photos, with no custom domain,
+   public access (r2.dev) left disabled, a lifecycle rule that deletes objects under `evidence/` after 31 days and no
+   lock rule. Create its own _Object Read & Write_ token for that bucket only and put the bucket and key pair in
+   `infra/.env.evidence` (from `infra/.env.evidence.example`, `chmod 640`, group `renoda-team`) as
+   `S3_EVIDENCE_BUCKET`, `S3_EVIDENCE_ACCESS_KEY_ID`, `S3_EVIDENCE_SECRET_ACCESS_KEY` and, optionally,
+   `S3_EVIDENCE_PROBE_URLS`. Only the `api` service loads that file (`env_file` entry with `required: false`, like
+   the `backup` service's `.env.backup`); the worker, which runs Blender on vendor files, never gets the key. Without
+   the file the stack starts and evidence is off.
 4. **Resend**: add the domain `renoda.app` and let it create its DKIM/SPF records in Cloudflare
    (they live on a `send.` subdomain, so they do not clash with Email Routing). Create a
    sending-only API key. Until the domain shows _Verified_, run with `MAIL_PROVIDER=noop`.
@@ -105,6 +113,33 @@ builds. Release tags go on `main` after the PR is merged: `git tag v0.2.0 && git
 
 **Rollback**: `infra/deploy.sh <previous tag>`. Migrations only move forward; rolling back across
 a migration that dropped or renamed something needs a database restore (section 5).
+
+**Blender on the server (OC-02, from this release on)**:
+
+1. Once: `uname -m` on the server says `x86_64` (Blender publishes Linux builds for x86-64 only).
+2. `infra/deploy.sh <ref>` builds the Blender image too (`renoda/blender:<commit>`; the first build downloads about
+   380 MB, the Blender 5.2.2 tarball, and checks it against the published SHA-256). It keeps the last three builds
+   like the others.
+3. After the deploy: `c ps blender` shows `healthy` (it means the runner is connected to the worker's socket; allow up
+   to a minute after start). Upload one FBX and one phone scan (USDZ); `c logs worker` shows the conversions
+   (`KEYIF_USDZ_SOURCE …` for the scan) and `c logs blender` shows `connected` and no protocol errors.
+4. `SCAN_REPAIR_VERSION` stays `v1` until the owner switches it.
+5. Rollback: the previous tag brings back `BLENDER_MODE: 'off'` and removes the `blender` service
+   (`up --remove-orphans`).
+
+How it works: the worker listens on a Unix socket in the small tmpfs volume `blender-socket`; the `blender` container
+connects to it and runs one job at a time as uid 10002, with no network, no credentials, no Docker socket, a read-only
+root and no capabilities, and kills every process it started after each job. A dead runner fails the job as an
+infrastructure error, which is retried (the asset ends `FAILED`, not `REJECTED`). The USDZ backfill cannot run in the
+worker container in this mode (the worker owns the socket). Limits to measure on the server and adjust in
+`infra/docker-compose.prod.yml`: `blender` `mem_limit`/`memswap_limit` 4 GB (its `/tmp` job tmpfs, 1 GB, counts
+against it), `cpus` 2 (keep `BLENDER_THREADS` of the worker equal), `pids_limit` 512. Do not add `init: true` to the
+`blender` service: the runner must be PID 1. The integration check, on any machine with Docker:
+`infra/docker/blender-runner-it.sh`.
+
+**API memory limit**: the `api` service has `mem_limit`/`memswap_limit` 1 GB (it decodes vendor images). That is a
+starting value: watch `docker stats` during a few photo uploads and raise it if the API is OOM-killed
+(`c ps api` restarting, `dmesg` shows the kill).
 
 **Scene capabilities and wall ids (CV3-01a, from this release on)**: deploy the API before the web
 app, always (one `deploy.sh` run builds both from the same commit). Once any design uses a scene
@@ -196,12 +231,9 @@ why both hostnames are in `CORS_ORIGINS`.
 
 ## Known limitations
 
-- **Blender is off.** FBX uploads are rejected with a clear message; GLB, glTF and OBJ work. The
-  VPS composition mounts the Docker socket and starts Blender as a sibling container, but the api
-  image has no Docker CLI and the worker's temp directory is a named volume the sibling container
-  cannot see, so that path does not work as written. Fixing it means installing `docker-ce-cli` in
-  `api.Dockerfile`, giving the worker the host's docker group (`group_add`) and bind-mounting the
-  same host path for `WORKER_TMP_DIR` in both containers.
+- **Blender runs one job at a time.** FBX and USDZ conversions, scan analysis, repairs, previews and USDZ
+  derivatives share one Blender container (section 3, "Blender on the server"); a long queue waits. The `blender`
+  image is x86-64 only.
 - **One machine.** A power cut, a reboot for updates or a home internet outage takes the demo down;
   Cloudflare then shows a 502/1033 page.
 - **Assets are public by URL.** Everything in the bucket, including private documents that the
@@ -218,4 +250,5 @@ why both hostnames are in `CORS_ORIGINS`.
 | 3D models do not load, photos do                      | bucket CORS (section 1, step 3)                                                                                                           |
 | Everybody gets "too many requests" at once            | the API sees one address for everyone: check that `c exec web cat /etc/caddy/Caddyfile` shows `client_ip_headers Cf-Connecting-Ip`        |
 | Sign-up answers 500 `No default END_USER plan seeded` | the bootstrap (4.1) was not run on this database                                                                                          |
+| FBX/USDZ uploads end `FAILED`, worker logs `No Blender runner connected` or `connection lost` | `c ps blender` (healthy?), `c logs blender`; a restart loop there usually means the memory limit was hit |
 | `pnpm seed` prints "bucket policies unsupported"      | expected on R2; the custom domain makes the bucket public (development only; never run `pnpm seed` on live, see 4.2)                      |

@@ -1,6 +1,7 @@
 /**
  * Format conversion to GLB (FR-AST-02): OBJ via obj2gltf in-process, FBX via Blender
- * headless (Docker image in production, local binary on a dev machine, or disabled).
+ * headless (the runner container on the live server, a sibling Docker container, a local
+ * binary on a dev machine, or disabled).
  */
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -9,6 +10,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { config } from './config.js';
+import { BlenderInfrastructureError, BlenderRunnerHost } from './blender-runner/runner-link.js';
+
+export { BlenderInfrastructureError };
 
 const execFileAsync = promisify(execFile);
 
@@ -163,6 +167,42 @@ export async function glbToUsdz(glb: Buffer, signal?: AbortSignal): Promise<Buff
 export type BlenderOutput = 'model.glb' | 'model.usdz' | 'analysis.json' | 'metrics.json' | 'front.png' | 'back.png' | 'left.png' | 'right.png' | 'top.png' | 'bottom.png';
 const ALLOWED_OUTPUTS = new Set<BlenderOutput>(['model.glb','model.usdz','analysis.json','metrics.json','front.png','back.png','left.png','right.png','top.png','bottom.png']);
 let blenderTail: Promise<unknown> = Promise.resolve();
+
+let runnerHost: Promise<BlenderRunnerHost> | undefined;
+/**
+ * BLENDER_MODE=runner (OC-02): bind the Blender socket once per process. The worker calls this at start so the runner
+ * container connects (and reports healthy) before the first job; a job calls it too. A failed bind is retried by the
+ * next job. A second process (the USDZ backfill) cannot take the worker's socket and gets a BlenderInfrastructureError.
+ */
+export function startBlenderRunner(log: (message: string) => void = message => console.info(message)): Promise<BlenderRunnerHost> {
+  if (!runnerHost) {
+    runnerHost = BlenderRunnerHost.listen({ socketPath: config.BLENDER_SOCKET_PATH, log });
+    runnerHost.catch(() => { runnerHost = undefined; });
+  }
+  return runnerHost;
+}
+
+/** Runner mode: the same job, its result checked exactly as the other modes check their files. */
+async function runnerWorkspace(input: Buffer, from: string, python: string, outputs: BlenderOutput[], extraArgs: string[], signal?: AbortSignal): Promise<Partial<Record<BlenderOutput, Buffer>>> {
+  const host = await startBlenderRunner();
+  const timeoutSeconds = 180;
+  const run = await host.run({ input: `model.${from}`, outputs, args: extraArgs, timeoutSeconds, threads: config.BLENDER_THREADS,
+    script: Buffer.from(python, 'utf8'), data: input }, signal);
+  // Blender's own verdict: plain errors, as execFile gives them in the other modes (blenderConvert wraps them).
+  const stderr = run.stderrTail ? `\n${run.stderrTail}` : '';
+  if (run.timedOut) throw new Error(`Command failed: blender timed out after ${timeoutSeconds} s${stderr}`);
+  if (run.exitCode !== 0 || run.signal) throw new Error(`Command failed: blender exited with ${run.signal ?? `code ${run.exitCode}`}${stderr}`);
+  for (const line of run.lines) if (line.startsWith('KEYIF_USDZ_SOURCE ')) console.info(line);
+  const result: Partial<Record<BlenderOutput,Buffer>> = {};
+  for (const name of outputs) {
+    const bytes = run.outputs.get(name);
+    if (!bytes) throw new Error(`Invalid or oversized Blender output: ${name}`);
+    validateBlenderOutput(name, bytes);
+    result[name] = bytes;
+  }
+  return result;
+}
+
 /** Serialize external Blender processes, including source analysis and previews. */
 export async function blenderWorkspace(input: Buffer, from: string, python: string, outputs: BlenderOutput[], extraArgs: string[] = [], signal?: AbortSignal): Promise<Partial<Record<BlenderOutput, Buffer>>> {
   if (config.BLENDER_MODE === 'off') throw new ConversionError('Blender is unavailable', 'BLENDER_UNAVAILABLE', false);
@@ -170,6 +210,7 @@ export async function blenderWorkspace(input: Buffer, from: string, python: stri
   if (!['glb','fbx','usdz'].includes(from) || outputs.length === 0 || outputs.some(n => !ALLOWED_OUTPUTS.has(n)) || new Set(outputs).size !== outputs.length) throw new Error('Invalid Blender workspace contract');
   const run = blenderTail.catch(() => {}).then(async () => {
     signal?.throwIfAborted();
+    if (config.BLENDER_MODE === 'runner') return runnerWorkspace(input, from, python, outputs, extraArgs, signal);
     await mkdir(resolve(config.WORKER_TMP_DIR), { recursive: true });
     const dir = await mkdtemp(join(resolve(config.WORKER_TMP_DIR), `${from}-`));
     const containerName = `keyif-blender-${randomUUID()}`;
@@ -221,7 +262,8 @@ async function blenderConvert(input: Buffer, from: string, to: string, python: s
     const name = `model.${to}` as BlenderOutput;
     return (await blenderWorkspace(input,from,python,[name],extraArgs,signal))[name]!;
   } catch (err) {
-    if (err instanceof ConversionError) throw err;
+    // A plumbing failure is not the file's fault: it must end FAILED and be retried, never REJECTED.
+    if (err instanceof ConversionError || err instanceof BlenderInfrastructureError) throw err;
     throw new ConversionError(`${from.toUpperCase()} could not be converted to ${to.toUpperCase()}: ${(err as Error).message.split('\n')[0]}`,code);
   }
 }
