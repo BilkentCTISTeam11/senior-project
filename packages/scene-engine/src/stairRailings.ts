@@ -692,6 +692,34 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
       brackets.push({ at, toWall: toWallAt(nominal[0], nominal[2]) });
     }
   };
+  // P3-6h: one wall handrail along a contact range (a stretch of the stair edge that stands against a wall).
+  const wallRange = (rg: StairWallRange): void => {
+    const pts = rg.pts;
+    if (pts.length < 2) return;
+    const leftN: Vec2 = [-(pts[1]![1] - pts[0]![1]), pts[1]![0] - pts[0]![0]];
+    const off = offsetLeft(pts, dot2(leftN, rg.outward[0]!) > 0 ? -WALL_HANDRAIL_GAP : WALL_HANDRAIL_GAP);
+    const c = new Chain();
+    off.forEach((q, i) => c.add(q[0], rg.surface[i]! + WALL_HANDRAIL_HEIGHT, q[1], rg.surface[i]!, 'flight'));
+    if (c.points.length < 2) return;
+    const path = makePath('wall', 'HANDRAIL', 0, c);
+    const support = { supported: true, spans: mergeSpans(rg.spans ?? []), brackets: [] as RailingBracket[] };
+    path.wallSupport = support;
+    paths.push(path);
+    const before = brackets.length;
+    addBrackets(path, (x, z) => {
+      let best = 0;
+      let bd = Infinity;
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const d = segDistance([x, z], pts[i]!, pts[i + 1]!);
+        if (d < bd - 1e-9) {
+          bd = d;
+          best = i;
+        }
+      }
+      return rg.outward[best]!;
+    });
+    support.brackets = brackets.slice(before);
+  };
   if (r.wallHandrail !== 'NONE') {
     const sides: ('LEFT' | 'RIGHT')[] = r.wallHandrail === 'BOTH' ? ['LEFT', 'RIGHT'] : [r.wallHandrail];
     layout.flights.forEach((f, fi) => {
@@ -716,37 +744,16 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
         support.brackets = brackets.slice(before);
       }
     });
+    // P3-6n: the winders and the landings are the outer side of the stair (the convention of the auto-wall below), so an explicit
+    // handrail on that side also runs along their wall ranges, like the auto-wall does. Only where a wall stands behind them.
+    if (input.wallContact && !layout.radial && sides.includes(innerIsLeft ? 'RIGHT' : 'LEFT')) {
+      for (const rg of [...input.wallContact.winders, ...input.wallContact.landings]) wallRange(rg);
+    }
   }
+
   // P3-6h: auto-wall: a wall handrail along every range of a side that stands against a wall.
   const autoWall = { left: false, right: false, inner: false, outer: false };
   if (contact) {
-    const wallRange = (rg: StairWallRange): void => {
-      const pts = rg.pts;
-      if (pts.length < 2) return;
-      const leftN: Vec2 = [-(pts[1]![1] - pts[0]![1]), pts[1]![0] - pts[0]![0]];
-      const off = offsetLeft(pts, dot2(leftN, rg.outward[0]!) > 0 ? -WALL_HANDRAIL_GAP : WALL_HANDRAIL_GAP);
-      const c = new Chain();
-      off.forEach((q, i) => c.add(q[0], rg.surface[i]! + WALL_HANDRAIL_HEIGHT, q[1], rg.surface[i]!, 'flight'));
-      if (c.points.length < 2) return;
-      const path = makePath('wall', 'HANDRAIL', 0, c);
-      const support = { supported: true, spans: mergeSpans(rg.spans ?? []), brackets: [] as RailingBracket[] };
-      path.wallSupport = support;
-      paths.push(path);
-      const before = brackets.length;
-      addBrackets(path, (x, z) => {
-        let best = 0;
-        let bd = Infinity;
-        for (let i = 0; i + 1 < pts.length; i++) {
-          const d = segDistance([x, z], pts[i]!, pts[i + 1]!);
-          if (d < bd - 1e-9) {
-            bd = d;
-            best = i;
-          }
-        }
-        return rg.outward[best]!;
-      });
-      support.brackets = brackets.slice(before);
-    };
     for (const f of contact.flights) for (const rg of [...f.left, ...f.right]) wallRange(rg);
     for (const rg of [...contact.winders, ...contact.landings]) wallRange(rg);
     const left = contact.flights.some((f) => f.left.length > 0);
