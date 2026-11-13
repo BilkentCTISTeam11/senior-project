@@ -115,3 +115,4 @@ export * from './roomStairView';
 export * from './stairSeed';
 export * from './cookies';
 export * from './wallFade';
+export * from './exteriorWalls';
