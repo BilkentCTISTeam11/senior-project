@@ -66,3 +66,13 @@ Status: plan only, 2026-11-13. Nothing below is applied. Research: `DETECTOR-STA
   of normal exports). `site_id` is immutable, so the registry holds a false "different house". Recorded here on purpose; the owner must accept it
   or ask to forget E02 and keep the video as a plain file outside the registry.
 - Home frames hold family members/privacy: same rules as before (never copy pixels, no frames in git/chat).
+
+## Frozen public holdout (2026-11-14)
+- Pool: Commons residential roots (Wooden, Metal, Concrete staircases; Interior stair handrails; Dog-leg staircases; Balustrades by material), depth 2.
+  737 image files, 727 with a permissive licence string, 420 distinct authors.
+- Split by author: sha256(author) mod 4 == 0 -> test. Result: test 181 files, train 546 (no author on both sides; largest single author 18 files).
+  Test by root: Balustrades 97, Interior stair handrails 30, Metal 18, Concrete 18, Wooden 16, Dog-leg 3.
+- Frozen list (titles, roots, licence, author, split): `~/renoda-veri/ledger/stairs-commons-pool-2026-11-13.json`, mode 400,
+  sha256 4af8e078...e2e59d8e. Not in git. Nothing downloaded yet; relevance is unchecked, so the usable test count will be lower after review.
+- Rule: no image from the test split is pre-labelled together with training data or seen by a training run; Open Images and the broad Commons walk
+  are training-only and must be de-duplicated against the test titles before use.
