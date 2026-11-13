@@ -56,9 +56,10 @@ export function capColor(): Color {
  * The wall caps of the drawn rooms (P3-3e §9): per room one flat mesh of the wall cross-section at the low cut, built once per room
  * geometry. Rooms with nothing to cap (no band, a full-height room) are left out. The scene moves each mesh to the animated cut.
  */
-export function buildWallCaps(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[], lifts: readonly DollhouseWallLift[] = []): Map<string, WallCapVisual> {
+export function buildWallCaps(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[], lifts: readonly DollhouseWallLift[] = [], excludeSpaceIds?: ReadonlySet<string>): Map<string, WallCapVisual> {
   const caps = new Map<string, WallCapVisual>();
   for (const room of rooms) {
+    if (excludeSpaceIds?.has(room.spaceId)) continue; // P3-6o: a tall (uncut) room has no cut, so no cap
     const cap = roomCapVisual(home, room, lowWallHeight(room.height), liftSkips(lifts, room.spaceId));
     if (cap) caps.set(room.spaceId, cap);
   }
@@ -165,8 +166,12 @@ export function buildBodies(bodies: readonly SharedWallBody[]): Map<string, Body
  * the rooms' own inner faces, each as tall as that room's cut, so cutting the body at the lower cut would leave the taller room's
  * inner face standing above it as a hollow sheet. (Clipping per room is not possible: the body is one mesh with one plane.) A room
  * with no cut entry is not on this stage; the other one's cut stands.
+ * P3-6o: `tallA`/`tallB` mark a room that is uncut (tall, full height): that side counts as +Infinity, so the taller side governs and
+ * the body stays uncut. The result is then `undefined` ("not cut", the same value the callers already treat as no clip and no cap,
+ * `cutY !== undefined && cutY < body.yMax`), also when the other side is not on this stage. Both flags default to false: unchanged.
  */
-export function bodyCutY(cutA: number | undefined, cutB: number | undefined): number | undefined {
+export function bodyCutY(cutA: number | undefined, cutB: number | undefined, tallA = false, tallB = false): number | undefined {
+  if (tallA || tallB) return undefined;
   if (cutA === undefined) return cutB;
   if (cutB === undefined) return cutA;
   return Math.max(cutA, cutB);
