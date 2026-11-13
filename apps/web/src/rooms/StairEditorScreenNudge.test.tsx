@@ -27,7 +27,7 @@ vi.mock('./HomeDollhouse', () => ({
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const hall = [[0, 0], [3, 0], [3, 1.64], [0, 1.64]];
+const hall = [[0, 0], [12, 0], [12, 8], [0, 8]];
 const big = [[0, 0], [6, 0], [6, 4], [0, 4]];
 const space = (id: string, levelId: string, name: string, poly: number[][], extra: Record<string, unknown> = {}) => ({
   id, levelId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true,
@@ -75,6 +75,8 @@ const deg = (d: number) => (d * Math.PI) / 180;
 /** The saved origin after pressing the arrows: the difference from the baseline save. */
 const originNow = async () => { api.add.mockClear(); await click(q('stair-save')); return saved().origin as [number, number]; };
 const press = async (...ids: string[]) => { for (const id of ids) await click(q(`stair-${id}`)); };
+// The default stair hugs the hall's west and north walls (STAIR_FOOTPRINT_OUTSIDE_ROOM): move it in so a nudge towards a wall stays inside.
+const inset = async () => { await press('right', 'right', 'right', 'down', 'down', 'down'); };
 const moved = async (before: [number, number]) => { const now = await originNow(); return [Math.round((now[0] - before[0]) * 100) / 100, Math.round((now[1] - before[1]) * 100) / 100]; };
 
 it('Plan view: the arrows keep the plan axes (right +x, down +z)', async () => {
@@ -98,6 +100,7 @@ it('Plan view ignores a camera azimuth left from 3B', async () => {
 
 it('3B: the dollhouse gets the azimuth callback and the arrows follow the screen (right / up away from the viewer)', async () => {
   await mount(baseHome());
+  await inset();
   await click(tab3d());
   expect(lastProps().onCameraAzimuth).toBeTypeOf('function');
   const base = await originNow();
@@ -121,6 +124,7 @@ it('3B: the dollhouse gets the azimuth callback and the arrows follow the screen
 
 it('3B: the default 45 degree view maps like the plan, and the latest azimuth wins after an orbit', async () => {
   await mount(baseHome());
+  await inset();
   await click(tab3d());
   const base = await originNow();
   act(() => lastProps().onCameraAzimuth!(deg(-135)));

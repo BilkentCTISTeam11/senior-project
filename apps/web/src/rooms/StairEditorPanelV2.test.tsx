@@ -25,7 +25,7 @@ vi.mock('./homes.api', async (importOriginal) => ({
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const hall = [[0, 0], [3, 0], [3, 1.64], [0, 1.64]];
+const hall = [[0, 0], [12, 0], [12, 8], [0, 8]];
 const big = [[0, 0], [6, 0], [6, 4], [0, 4]];
 const space = (id: string, levelId: string, name: string, poly: number[][], extra: Record<string, unknown> = {}) => ({
   id, levelId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true,
@@ -66,7 +66,7 @@ const click = async (target: Element | null | undefined) => { await act(async ()
 const stepper = (id: string, which: 0 | 1) => q(`stair-stepper-${id}`)!.querySelectorAll('button')[which]!;
 const value = (id: string) => q(`stair-stepper-${id}`)!.querySelector('output')!.textContent;
 const radio = (id: string) => q(`stair-${id}`) as HTMLInputElement;
-const toU = async () => { await click(el.querySelector('input[name="stair-type"][value="U"]')); };
+const toU = async () => { await click(el.querySelector('input[name="stair-type"][value="U"]')); for (let i = 0; i < 4; i++) await click(q('stair-down')); }; // the U sticks out of the hall's wall by 0.3 m after the switch: move it in
 const saved = () => api.add.mock.calls.at(-1)![2].params;
 
 it('Merdiven: L/U only; winders radio, count, core radius (L) and gap (U) dispatch', async () => {
@@ -100,7 +100,9 @@ it('Göz: U with a gap only; open / column / infill controls dispatch', async ()
   expect(q('stair-section-goz')).toBeNull();
   await click(el.querySelector('input[name="stair-type"][value="L"]'));
   expect(q('stair-section-goz')).toBeNull();
-  await toU();
+  // The L re-seats the stair at the far wall; the U then stays inside the hall when moved a little back (not down as `toU` does from a straight stair).
+  await click(el.querySelector('input[name="stair-type"][value="U"]'));
+  for (let i = 0; i < 3; i++) await click(q('stair-up'));
   expect(q('stair-section-goz')).toBeTruthy();
   await click(stepper('flightGap', 1)); await click(stepper('flightGap', 1)); // room for a column
   await click(radio('well-COLUMN'));

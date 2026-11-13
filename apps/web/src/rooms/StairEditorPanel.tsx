@@ -19,6 +19,9 @@ import {
   stairEditorReducer,
   stairEditorRise,
   stairEditorSavePayload,
+  stairEditorOnlySolidConflicts,
+  stairEditorSolidConflictList,
+  nestedPairs,
   stairEditorStepsSum,
   nudgeFor, stairEditorV2View,
   stairEditorValidation,
@@ -127,7 +130,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const [announce, setAnnounceText] = useState({ n: 0, text: '' });
   const setAnnounce = (text: string) => setAnnounceText((a) => ({ n: a.n + 1, text }));
   const [expanded, setExpanded] = useState(false);
-  const [confirm, setConfirm] = useState<'discard' | 'delete' | 'align' | 'hall' | null>(null);
+  const [confirm, setConfirm] = useState<'discard' | 'delete' | 'align' | 'hall' | 'solid' | null>(null);
   /** The space the "Zemine hizala" confirm is about. */
   const [align, setAlign] = useState<string | null>(null);
   /** P3-6k: the space the "Merdiven odası yap" confirm is about. */
@@ -178,6 +181,10 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
     ?? (estimated && state.lowerSpaceId && state.upperSpaceId && stairEditorValidation(state, home).ok
       ? { params: state.draft, spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId }
       : null);
+  // P3-6n: when the ONLY blocking issues are solid conflicts, Kaydet turns into "N çakışma var, yine de kaydet" (a confirm, then the flag).
+  const solidOnly = !readOnly && stairEditorOnlySolidConflicts(state, home);
+  const ackPayload = solidOnly ? stairEditorSavePayload(state, home, { acknowledgeConflicts: true }) : null;
+  const solidList = useMemo(() => (solidOnly ? stairEditorSolidConflictList(state, home) : []), [solidOnly, state, home]);
   const v2 = useMemo(() => stairEditorV2View(state), [state]);
   const compliance = useMemo(() => stairEditorCompliance(state, home, { hasLift }), [state, home, hasLift]);
   const conflicted = conflictBase !== null && conflictBase === home.updatedAt;
@@ -193,6 +200,17 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
     const connections = connectionId && connection ? home.connections.map((c) => (c.id === connectionId ? row : c)) : [...home.connections, row];
     return { ...home, connections };
   }, [home, d, state.lowerSpaceId, state.upperSpaceId, connectionId, connection]);
+
+  // P3-6n: rooms scanned inside each other, by space id -> the other room's id (the stair editor names it next to a solid conflict).
+  const nestedWith = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const pair of nestedPairs(draftHome)) { m.set(pair.aId, pair.bId); m.set(pair.bId, pair.aId); }
+    return m;
+  }, [draftHome]);
+  const nestedLine = (spaceId: string | null | undefined) => {
+    const other = spaceId ? nestedWith.get(spaceId) : undefined;
+    return other ? t('homes.stairs.editor.nestedWith', { other: spaceName(other) }) : null;
+  };
 
   // P3-6g G1: the 3B preview follows the draft; the revision bumps 150 ms after the last change (trailing), only while 3B is open.
   const seenDraft = useRef(draftHome);
@@ -355,15 +373,17 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
     if (mapped.kind === 'changed') setConflictBase(home.updatedAt);
     setError(mapped.kind === 'other' ? { kind: 'other' } : mapped);
   };
-  const save = async () => {
-    if (!payload || busy) return;
+  const save = async (acknowledge = false) => {
+    const body = acknowledge ? ackPayload : payload;
+    if (!body || busy) return;
     setBusy(true);
     setError(null);
     try {
-      if (connectionId) await updateStair(queryClient, home.id, connectionId, payload, home.updatedAt);
-      else await addStair(queryClient, home.id, payload, home.updatedAt);
+      if (connectionId) await updateStair(queryClient, home.id, connectionId, body, home.updatedAt);
+      else await addStair(queryClient, home.id, body, home.updatedAt);
       onClose('saved');
     } catch (e) {
+      setConfirm(null);
       fail(e);
     } finally {
       setBusy(false);
@@ -438,8 +458,11 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   // P3-6k: both are errors (Save stays off): the lower room has no stairs, or another stair is in the way.
   const notEligible = !readOnly && issueCodes.includes('STAIR_ROOM_NOT_ELIGIBLE');
   const solidPart = (part: string) => t(part === 'interior-wall' ? 'homes.stairs.editor.solidPartInterior' : part === 'column' ? 'homes.stairs.editor.solidPartColumn' : part === 'shared-wall' ? 'homes.stairs.editor.solidPartShared' : 'homes.stairs.editor.solidPartWall');
+  // 'wall:2' -> 'duvar 3' (the room's walls are numbered from 1), 'shared:<id>' -> the shared wall, else what the stair runs into.
+  const solidWhere = (c: { wall?: string; part: string }) => (c.wall?.startsWith('wall:') ? t('homes.stairs.editor.solidWallN', { n: Number(c.wall.slice(5)) + 1 }) : solidPart(c.part));
   const issueText = (issue: (typeof validation.issues)[number]) => (issue.code === 'STAIR_OVERLAP' ? t('homes.stairs.editor.issueOverlap')
     : issue.code === 'STAIR_ROOM_NOT_ELIGIBLE' ? t('homes.stairs.editor.issueRoomNotEligible')
+    : issue.code === 'STAIR_FOOTPRINT_OUTSIDE_ROOM' ? t('homes.stairs.editor.issueFootprintOutside')
     : issue.code === 'STAIR_SOLID_CONFLICT' ? t('homes.stairs.editor.issueSolid', { part: solidPart(issue.conflict?.obstaclePart ?? ''), room: spaceName(issue.conflict?.spaceId ?? null) })
     : issue.code === 'STAIR_GEOMETRY_UNRESOLVED' ? t('homes.stairs.editor.issueSolidUnresolved')
     : t(`homes.stairs.issues.${issue.code}`));
@@ -470,7 +493,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   // P3-6m: a wall handrail was chosen on a side that stands against no wall: nothing is drawn there.
   const noWallRail = !!derived?.railings?.paths.some((q) => q.kind === 'wall' && q.wallSupport?.supported === false);
   const metres = (n: number) => Math.abs(n).toLocaleString(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const confirmKey = confirm === 'delete' ? 'delete' : confirm === 'align' ? 'align' : confirm === 'hall' ? 'hall' : 'discard';
+  const confirmKey = confirm === 'delete' ? 'delete' : confirm === 'align' ? 'align' : confirm === 'hall' ? 'hall' : confirm === 'solid' ? 'solid' : 'discard';
 
   return (
     <div className="fixed inset-0 z-40 overflow-y-auto bg-ink-950/40 p-4" role="dialog" aria-modal="true" aria-labelledby="stair-editor-title" data-testid="stair-editor" onKeyDown={onKeyDown}>
@@ -487,6 +510,20 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
             <div ref={confirmBoxRef} role="alertdialog" aria-modal="true" aria-labelledby="stair-confirm-title" data-testid="stair-confirm" className="mt-3 rounded-xl border border-ink-200 bg-white p-4">
               <h3 id="stair-confirm-title" className="text-sm font-semibold">{t(`homes.stairs.editor.${confirmKey}Title`, { name: hallOf ? spaceName(hallOf.id) : '' })}</h3>
               <p className="mt-1 text-sm text-ink-700">{t(`homes.stairs.editor.${confirmKey}Body`, { name: alignOf ? spaceName(alignOf.id) : hallOf ? spaceName(hallOf.id) : '' })}</p>
+              {confirm === 'solid' && (
+                <ul data-testid="stair-solid-list" className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-700">
+                  {solidList.map((c, n) => {
+                    const sp = home.spaces.filter((x) => x.room?.name === c.room);
+                    const note = nestedLine((sp.find((x) => nestedWith.has(x.id)) ?? sp[0])?.id);
+                    return (
+                      <li key={`${c.room}-${c.wall ?? c.part}-${n}`} data-testid={`stair-solid-item-${n}`}>
+                        {`${c.room}: ${solidWhere(c)}`}
+                        {note && <span className="block" data-testid={`stair-solid-nested-${n}`}>{note}</span>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
               {confirm === 'align' && alignUsers.length > 0 && (
                 <div className="mt-2 text-sm text-ink-700">
                   <p>{t('homes.stairs.editor.alignOthers')}</p>
@@ -497,7 +534,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
               )}
               <div className="mt-3 flex justify-end gap-2">
                 <Button size="sm" variant="secondary" onClick={() => setConfirm(null)}>{t(confirm === 'discard' ? 'homes.stairs.editor.keepEditing' : 'homes.stairs.editor.cancel')}</Button>
-                <Button ref={confirmRef} size="sm" data-testid="stair-confirm-yes" loading={busy} onClick={() => (confirm === 'delete' ? void remove() : confirm === 'align' ? void alignSpace() : confirm === 'hall' ? void makeHall() : onClose('cancelled'))}>
+                <Button ref={confirmRef} size="sm" data-testid="stair-confirm-yes" loading={busy} onClick={() => (confirm === 'delete' ? void remove() : confirm === 'align' ? void alignSpace() : confirm === 'hall' ? void makeHall() : confirm === 'solid' ? void save(true) : onClose('cancelled'))}>
                   {t(`homes.stairs.editor.${confirmKey}Confirm`)}
                 </Button>
               </div>
@@ -519,6 +556,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                   : error.kind === 'floorHeight' ? t('homes.stairs.errors.STAIR_FLOOR_HEIGHT')
                   : error.kind === 'overlap' ? t('homes.stairs.editor.errorOverlap')
                   : error.kind === 'roomNotEligible' ? t('homes.stairs.editor.errorRoomNotEligible')
+                  : error.kind === 'footprintOutside' ? t('homes.stairs.editor.issueFootprintOutside')
                   : error.kind === 'solid' ? t('homes.stairs.editor.errorSolid')
                   : error.kind === 'solidUnresolved' ? t('homes.stairs.editor.errorSolidUnresolved')
                   : error.kind === 'invalid' ? t('homes.stairs.errors.CONNECTION_INVALID')
@@ -710,7 +748,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                 <h3 className="text-sm font-semibold">{t('homes.stairs.editor.warningsHeading')}</h3>
                 {issueCodes.length > 0 && (
                   <ul role="alert" data-testid="stair-issues" className="mt-1 space-y-1 text-sm text-danger-700">
-                    {validation.issues.filter((i, n, all) => all.findIndex((o) => o.code === i.code && o.conflict?.obstacleId === i.conflict?.obstacleId && o.conflict?.spaceId === i.conflict?.spaceId) === n).map((issue, n) => <li key={`${issue.code}-${n}`} data-testid={`stair-issue-${issue.code}`}>{issueText(issue)}</li>)}
+                    {validation.issues.filter((i, n, all) => all.findIndex((o) => o.code === i.code && o.conflict?.obstacleId === i.conflict?.obstacleId && o.conflict?.spaceId === i.conflict?.spaceId) === n).map((issue, n) => <li key={`${issue.code}-${n}`} data-testid={`stair-issue-${issue.code}`}>{issueText(issue)}{issue.code === 'STAIR_SOLID_CONFLICT' && nestedLine(issue.conflict?.spaceId) && <span className="block text-ink-700" data-testid={`stair-issue-nested-${issue.conflict?.spaceId}`}>{nestedLine(issue.conflict?.spaceId)}</span>}</li>)}
                   </ul>
                 )}
                 <ul role="status" aria-live="polite" data-testid="stair-warnings" className="mt-1 space-y-1 text-sm text-warning-700">
@@ -756,7 +794,11 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
             </div>
             <div className="flex gap-2">
               <Button size="sm" variant="secondary" disabled={busy} data-testid="stair-cancel" onClick={requestClose}>{t('homes.stairs.editor.cancel')}</Button>
-              <Button size="sm" data-testid="stair-save" loading={busy} disabled={!payload || !dirty || conflicted || busy} onClick={() => void save()}>{t('homes.stairs.editor.save')}</Button>
+              {solidOnly && !payload ? (
+                <Button size="sm" data-testid="stair-save" data-solid-ack="true" loading={busy} disabled={!ackPayload || !dirty || conflicted || busy} onClick={() => setConfirm('solid')}>{t('homes.stairs.editor.saveAnyway', { n: solidList.length })}</Button>
+              ) : (
+                <Button size="sm" data-testid="stair-save" loading={busy} disabled={!payload || !dirty || conflicted || busy} onClick={() => void save()}>{t('homes.stairs.editor.save')}</Button>
+              )}
             </div>
           </div>
         </Card>

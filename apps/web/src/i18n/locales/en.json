@@ -6163,6 +6163,14 @@
     "accepted": "Design copied to your account"
   },
   "homes": {
+    "overlap": {
+      "pair": "{{a}} and {{b}} overlap by {{share}}%",
+      "hint": "The same place may have been scanned twice",
+      "deleteOne": "Delete one",
+      "keep": "Keep both",
+      "which": "Which one to delete?",
+      "deleteNamed": "Delete {{name}}"
+    },
     "embed": {
       "onlyThisLevel": "Only this level"
     },
@@ -6391,6 +6399,13 @@
         "notEligibleNote": "The staircase is in a room without stairs",
         "overlapWith": "This staircase overlaps {{other}}: move it first",
         "issueOverlap": "It overlaps another staircase: move it first.",
+        "issueFootprintOutside": "The stair is outside its room: move it or fit it",
+        "nestedWith": "This room was scanned inside {{other}}",
+        "solidWallN": "wall {{n}}",
+        "saveAnyway": "Save anyway ({{n}} conflicts)",
+        "solidTitle": "Save despite the conflicts?",
+        "solidBody": "The staircase collides with these solids; if you save anyway the conflict stays in the plan.",
+        "solidConfirm": "Save anyway",
         "issueRoomNotEligible": "The staircase is in a room without stairs: make the room a stair room, or move the staircase to another room.",
         "errorOverlap": "The staircase overlaps another one; move it and save again.",
         "errorRoomNotEligible": "A staircase can only start in a stair room; make the room a stair room.",

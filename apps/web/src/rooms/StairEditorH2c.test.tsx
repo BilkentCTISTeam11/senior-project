@@ -153,7 +153,9 @@ const dragBy = async (grab: [number, number], delta: [number, number]) => {
   await act(async () => { svg.dispatchEvent(ptr('pointerup', [down[0] + delta[0], down[1] + delta[1]], 0)); });
 };
 const roomPoints = () => q('home-plan-room-s-b')!.querySelector('polygon')!.getAttribute('points');
-const editHome = () => baseHome([row('c1', 's-b', 's-c', { ...params, origin: [2, 2] })]);
+// A roomy lower room (10 x 10 m): the stair is edited and dragged inside it (STAIR_FOOTPRINT_OUTSIDE_ROOM blocks a Save outside the lower room).
+const roomy = [[0, -1], [10, -1], [10, 10], [0, 10]];
+const editHome = () => baseHome([row('c1', 's-b', 's-c', { ...params, origin: [2, 2] })], [space('s-a', 'l1', 'Hall', hall, { kind: 'STAIR_HALL' }), space('s-b', 'l1', 'Salon', roomy), space('s-c', 'l2', 'Landing', roomy), space('s-d', 'l1', 'Kitchen', big)]);
 const savedOrigin = async () => { await click(q('stair-save')); return api.update.mock.calls.at(-1)![3].params.origin as [number, number]; };
 
 beforeEach(() => {
@@ -379,8 +381,10 @@ it('the rail kind cards carry pictures, the well cards too, and the wall handrai
 });
 
 it('the baluster style and the guard style controls dispatch setBalusterStyle / setGuardStyle', async () => {
-  await mount(baseHome());
+  // A U stair needs a big hall (STAIR_FOOTPRINT_OUTSIDE_ROOM); it sticks out of the wall by 0.3 m after the switch, so move it in.
+  await mount(baseHome([], [space('s-a', 'l1', 'Hall', [[0, 0], [12, 0], [12, 8], [0, 8]], { kind: 'STAIR_HALL' }), space('s-c', 'l2', 'Landing', big)]));
   await click(el.querySelector('input[name="stair-type"][value="U"]'));
+  for (let i = 0; i < 4; i++) await click(q('stair-down'));
   expect(q('stair-rail-inner-style-TURNED')).toBeNull(); // only for BALUSTER sides
   await click(radio('rail-inner-BALUSTER'));
   expect(radio('rail-inner-style-SQUARE').checked).toBe(true);

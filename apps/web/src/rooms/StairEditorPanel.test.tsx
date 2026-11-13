@@ -22,7 +22,7 @@ vi.mock('./homes.api', async (importOriginal) => ({
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const hall = [[0, 0], [3, 0], [3, 1.64], [0, 1.64]];
+const hall = [[0, 0], [12, 0], [12, 8], [0, 8]];
 const big = [[0, 0], [6, 0], [6, 4], [0, 4]];
 const space = (id: string, levelId: string, name: string, poly: number[][], extra: Record<string, unknown> = {}) => ({
   id, levelId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true,
@@ -181,10 +181,10 @@ it('a plan click moves the draft centre and the buttons nudge, rotate and fit', 
   api.add.mockClear();
   await click(q('stair-fit'));
   await click(q('stair-save'));
-  // E22e: Fit keeps a heading that is already valid: the quarter turn is already a wall seat, so the draft is left as it is (it does
-  // not jump back to the first heading, base.origin) and nothing but the pose could change.
+  // E22e: Fit keeps a heading that is already valid (in the big hall it only re-seats the pose at a wall; it does
+  // not jump back to the first heading, base.origin).
   const fitted = api.add.mock.calls[0]![2].params;
-  expect(fitted).toEqual(rotated);
+  expect(fitted.direction).toBeCloseTo(rotated.direction);
   expect(fitted.origin).not.toEqual(base.origin);
 });
 
@@ -349,14 +349,15 @@ it('spaces at the same floor height are disabled in the other picker; a duplicat
 });
 
 // Plan-only fixture (rooms without ceilingHeight): the E22d solid check is not evaluated here. With heights, a stair through a wall is blocked (see the E22d tests below).
-it('a stair that does not fit warns (not blocking) in a plan-only context', async () => {
-  await mount(baseHome());
+it('a stair that does not fit warns and (STAIR_FOOTPRINT_OUTSIDE_ROOM) cannot be saved in a plan-only context', async () => {
+  await mount(smallHall(baseHome()));
   // the hall is 3 x 1.64 m: a 4.5 m run does not fit
   for (let i = 0; i < 6; i++) await click(stepper('treadDepth', 1));
   for (let i = 0; i < 4; i++) await click(stepper('riserCount', 1));
   await click(q('stair-right'));
   expect(q('stair-warnings')!.textContent).toContain('homes.stairs.notFit');
-  expect(q('stair-save')!.hasAttribute('disabled')).toBe(false);
+  expect(q('stair-issue-STAIR_FOOTPRINT_OUTSIDE_ROOM')!.textContent).toBe('homes.stairs.editor.issueFootprintOutside');
+  expect(q('stair-save')!.hasAttribute('disabled')).toBe(true);
 });
 
 it('shows a failed Fit without changing the saved draft', async () => {
@@ -371,6 +372,7 @@ it('shows a failed Fit without changing the saved draft', async () => {
 });
 
 // ---- E22d: solid conflicts (rooms carry ceilingHeight, as the API sends them, so the engine evaluates the walls) -----------
+const smallHall = (home: HomeDetail) => { home.spaces.find((s) => s.id === 's-a')!.room!.floorPolygon = [[0, 0], [3, 0], [3, 1.64], [0, 1.64]] as never; return home; };
 const withHeights = (home: HomeDetail) => { for (const s of home.spaces) (s.room as unknown as { ceilingHeight: number }).ceilingHeight = 2.6; return home; };
 
 it('a stair through a wall or column is an error naming it, Save stays off, and a clear stair saves', async () => {
@@ -378,14 +380,14 @@ it('a stair through a wall or column is an error naming it, Save stays off, and 
   const lower = home.spaces.find((s) => s.id === 's-b')!;
   lower.room!.structures = [{ id: 'col', kind: 'COLUMN', shape: 'RECT', x: 2.5, z: 1.45, width: 0.4, depth: 0.4, rotationY: 0 }] as never;
   await mount(home, 'c1');
-  expect(q('stair-issue-STAIR_SOLID_CONFLICT')?.textContent).toBe('homes.stairs.editor.issueSolid');
+  expect(q('stair-issue-STAIR_SOLID_CONFLICT')?.textContent).toContain('homes.stairs.editor.issueSolid'); // + the nested line: the fixture's Salon and Kitchen share one polygon
   expect(q('stair-save')!.hasAttribute('disabled')).toBe(true);
   await click(q('stair-save'));
   expect(api.update).not.toHaveBeenCalled();
 });
 
 it('a stair that runs out of its room through the walls cannot be saved either', async () => {
-  const home = withHeights(baseHome());
+  const home = withHeights(smallHall(baseHome()));
   await mount(home); // the 4 m default stair in the 3 x 1.64 hall
   expect(q('stair-issue-STAIR_SOLID_CONFLICT')).toBeTruthy();
   expect(q('stair-save')!.hasAttribute('disabled')).toBe(true);
@@ -399,4 +401,83 @@ it('maps the server 409 STAIR_GEOMETRY_CONFLICT to its own message without a rel
   await click(stepper('width', 1));
   await click(q('stair-save'));
   expect(q('stair-error')?.textContent).toBe('homes.stairs.editor.errorSolid');
+});
+
+// ---- P3-6n: footprint rule reason, "N çakışma var, yine de kaydet" and the nested-rooms line ---------------------------------------
+const columnHome = (nested: boolean) => {
+  const home = withHeights(baseHome([row()]));
+  home.spaces.find((s) => s.id === 's-b')!.room!.structures = [{ id: 'col', kind: 'COLUMN', shape: 'RECT', x: 2.5, z: 1.45, width: 0.4, depth: 0.4, rotationY: 0 }] as never;
+  home.spaces.find((s) => s.id === 's-a')!.x = 20; // keep the hall's walls out of the stair
+  if (!nested) home.spaces.find((s) => s.id === 's-d')!.x = 40; // Kitchen (same polygon as the Salon) no longer overlaps it
+  return home;
+};
+
+it('a stair in a room it does not fit shows STAIR_FOOTPRINT_OUTSIDE_ROOM as a blocking issue and keeps Kaydet off', async () => {
+  await mount(smallHall(baseHome()));
+  const item = q('stair-issue-STAIR_FOOTPRINT_OUTSIDE_ROOM');
+  expect(item?.textContent).toBe('homes.stairs.editor.issueFootprintOutside');
+  expect(item!.closest('[data-testid="stair-issues"]')).toBeTruthy();
+  expect(q('stair-save')!.hasAttribute('disabled')).toBe(true);
+  expect(q('stair-save')!.getAttribute('data-solid-ack')).toBeNull(); // not a solid-only case: no "yine de kaydet"
+});
+
+it('the API 422 STAIR_FOOTPRINT_OUTSIDE_ROOM maps to the same text', async () => {
+  await mount(baseHome());
+  api.add.mockRejectedValueOnce(new ApiError({ statusCode: 422, code: 'STAIR_FOOTPRINT_OUTSIDE_ROOM', message: 'x' }));
+  await click(q('stair-save'));
+  expect(q('stair-error')?.textContent).toBe('homes.stairs.editor.issueFootprintOutside');
+});
+
+it('only solid conflicts: Kaydet becomes "N çakışma var, yine de kaydet", opens a confirm listing them, and confirming sends acknowledgeConflicts', async () => {
+  await mount(columnHome(false), 'c1');
+  await click(stepper('width', 1)); // dirty
+  const save = q('stair-save')!;
+  expect(save.getAttribute('data-solid-ack')).toBe('true');
+  expect(save.textContent).toBe('homes.stairs.editor.saveAnyway');
+  expect(save.hasAttribute('disabled')).toBe(false);
+  expect(q('stair-confirm')).toBeNull();
+  await click(save);
+  expect(api.update).not.toHaveBeenCalled();
+  const dialog = q('stair-confirm')!;
+  expect(dialog.getAttribute('role')).toBe('alertdialog');
+  expect(dialog.getAttribute('aria-modal')).toBe('true');
+  expect(q('stair-solid-list')!.querySelectorAll('li').length).toBeGreaterThan(0);
+  expect(q('stair-solid-item-0')!.textContent).toContain('Salon');
+  expect(q('stair-solid-nested-0')).toBeNull(); // not nested here
+  expect(document.activeElement).toBe(q('stair-confirm-yes')); // focus moves into the dialog
+  // Vazgeç closes it without saving
+  await click([...dialog.querySelectorAll('button')].find((b) => b.textContent === 'homes.stairs.editor.cancel'));
+  expect(q('stair-confirm')).toBeNull();
+  expect(api.update).not.toHaveBeenCalled();
+  await click(q('stair-save'));
+  await click(q('stair-confirm-yes'));
+  expect(api.update).toHaveBeenCalledTimes(1);
+  expect(api.update.mock.calls[0]![3]).toMatchObject({ acknowledgeConflicts: true });
+  expect(closed).toEqual(['saved']);
+});
+
+it('another blocking issue next to the solid conflict keeps Kaydet disabled (no "yine de kaydet")', async () => {
+  const home = columnHome(false);
+  home.spaces.find((s) => s.id === 's-a')!.x = 0;
+  smallHall(home); // the new stair does not fit the 3 x 1.64 hall: footprint rule is a hard issue
+  await mount(home);
+  expect(q('stair-issue-STAIR_FOOTPRINT_OUTSIDE_ROOM')).toBeTruthy();
+  expect(q('stair-save')!.getAttribute('data-solid-ack')).toBeNull();
+  expect(q('stair-save')!.hasAttribute('disabled')).toBe(true);
+});
+
+it('a solid conflict in a room that was scanned inside another names it, in the issue list and in the confirm', async () => {
+  await mount(columnHome(true), 'c1');
+  await click(stepper('width', 1));
+  const line = q('stair-issue-nested-s-b');
+  expect(line?.textContent).toBe('homes.stairs.editor.nestedWith');
+  await click(q('stair-save'));
+  expect(q('stair-solid-nested-0')?.textContent).toBe('homes.stairs.editor.nestedWith');
+});
+
+it('no nested line when the conflict room is not nested', async () => {
+  await mount(columnHome(false), 'c1');
+  await click(stepper('width', 1));
+  expect(q('stair-issue-STAIR_SOLID_CONFLICT')).toBeTruthy();
+  expect(el.querySelector('[data-testid^="stair-issue-nested-"]')).toBeNull();
 });

@@ -6156,6 +6156,14 @@
     "accepted": "Tasarım hesabınıza kopyalandı"
   },
   "homes": {
+    "overlap": {
+      "pair": "{{a}} ve {{b}} %{{share}} üst üste",
+      "hint": "Aynı yer iki kez taranmış olabilir",
+      "deleteOne": "Birini sil",
+      "keep": "Yine de bırak",
+      "which": "Hangisi silinsin?",
+      "deleteNamed": "{{name}} sil"
+    },
     "embed": {
       "onlyThisLevel": "Sadece bu kat"
     },
@@ -6384,6 +6392,13 @@
         "notEligibleNote": "Merdiven, merdiveni olmayan bir odada",
         "overlapWith": "Bu merdiven {{other}} ile çakışıyor: önce taşıyın",
         "issueOverlap": "Başka bir merdivenle çakışıyor: önce taşıyın.",
+        "issueFootprintOutside": "Merdiven odasının dışında: önce taşıyın veya alana sığdırın",
+        "nestedWith": "Bu oda {{other}} ile iç içe taranmış",
+        "solidWallN": "duvar {{n}}",
+        "saveAnyway": "{{n}} çakışma var, yine de kaydet",
+        "solidTitle": "Çakışmalara rağmen kaydedilsin mi?",
+        "solidBody": "Merdiven şu katı cisimlerle çakışıyor; yine de kaydedilirse çakışma kayıt altında kalır.",
+        "solidConfirm": "Yine de kaydet",
         "issueRoomNotEligible": "Merdiven, merdiveni olmayan bir odada: odayı merdiven odası yapın ya da merdiveni başka bir odaya taşıyın.",
         "errorOverlap": "Merdiven başka bir merdivenle çakışıyor; taşıyıp yeniden kaydedin.",
         "errorRoomNotEligible": "Merdiven yalnızca merdiven odasında başlayabilir; odayı merdiven odası yapın.",
