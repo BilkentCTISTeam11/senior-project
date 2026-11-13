@@ -112,6 +112,8 @@ const placementPayloadSchema = z.union([
   z.object({ kind: z.literal('rearrange'), designId: z.string().uuid(), products: z.tuple([]), note: z.string().max(200).optional(), seatingIntent: z.enum(['auto', 'tv', 'conversation']).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
   z.object({ kind: z.literal('replace'), designId: z.string().uuid(), itemId: z.string().min(1).max(128), product: cardSchema, itemName: z.string().max(160).optional() }),
   z.object({ kind: z.literal('wall_finish'), designId: z.string().uuid(), walls: z.array(z.number().int().min(1).max(40)).min(1).max(40), allWalls: z.boolean(), requestedHex: z.string().regex(/^#[0-9a-f]{6}$/).nullable(), paint: wallFinishPaintSchema }),
+  z.object({ kind: z.literal('opening_product'), designId: z.string().uuid(), opening: z.object({ id: z.string().min(1).max(64), type: z.enum(['DOOR', 'WINDOW']), wallNumber: z.number().int().min(1).max(40).nullable(), widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive(), sillCm: z.number().finite().nonnegative() }),
+    product: cardSchema, fit: z.enum(['fits', 'resize']), resizeTo: z.object({ widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive() }).optional(), sillKeptCm: z.number().finite().nonnegative().optional(), sillSetCm: z.number().finite().nonnegative().optional(), replaces: z.string().max(160).optional() }),
 ]);
 const designCardSchemas = {
   placement: z.union([

@@ -8,19 +8,22 @@ import { useAiStore } from './ai/ai.store';
 import { useEditorStore } from './editor.store';
 import { useAiPanelStore } from './ai-panel/ai-panel.store';
 import { fetchProductsBatch } from './editor.api';
+import { effectiveFit, roomOpenings } from '@keyif/scene-engine';
 import { WALL_MATERIALS } from './materials';
+import { openingFitContext, type ApplyOpeningProduct } from './newRoomDefaults';
 
 const context = { designId: z.string().uuid(), userId: z.string().min(1) };
 const intentSchema = z.discriminatedUnion('kind', [
   z.object({ ...context, kind: z.literal('place'), productIds: z.array(z.string().uuid()).min(1).max(6).refine((ids) => new Set(ids).size === ids.length) }),
   z.object({ ...context, kind: z.literal('rearrange'), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
   z.object({ ...context, kind: z.literal('replace'), itemId: z.string().min(1).max(128), productId: z.string().uuid() }),
+  z.object({ ...context, kind: z.literal('opening_product'), openingId: z.string().min(1).max(64), productId: z.string().uuid() }),
   z.object({ ...context, kind: z.literal('wall_finish'), walls: z.array(z.number().int().min(1).max(40)).min(1).max(40), allWalls: z.boolean(),
     paint: z.discriminatedUnion('source', [z.object({ source: z.literal('product'), productId: z.string().uuid(), key: z.string().min(1).max(80) }), z.object({ source: z.literal('library'), key: z.string().min(1).max(80) })]) }),
 ]);
 type Intent = z.infer<typeof intentSchema>;
 /** Confirmation consumes navigation state once; unresolved work waits for an explicit discard before retry. */
-export function useChatPlacement(designId: string | undefined, editable: boolean) {
+export function useChatPlacement(designId: string | undefined, editable: boolean, applyOpeningProduct?: ApplyOpeningProduct) {
   const location = useLocation();
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -80,6 +83,27 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
         const result = current.replaceItem(intent.itemId, product);
         notice(result.ok ? 'assistant.design.replaced' : result.reason);
       } catch { if (!run.signal.aborted && valid(intent)) notice('common.error'); }
+      return;
+    }
+    if (intent.kind === 'opening_product') {
+      // The editor's own pick-product path (`useApplyOpeningProduct`, as "Ürünle değiştir" does): the fit is recomputed here from the live room, never taken from the chat card.
+      const find = (room: typeof editor.room) => (room ? roomOpenings(room).find((candidate) => candidate.id === intent.openingId) : undefined);
+      if (!applyOpeningProduct || !find(editor.room)) { notice('assistant.design.openingMissing'); return; }
+      try {
+        const products = await fetchProductsBatch([intent.productId], { signal: run.signal });
+        if (run.signal.aborted || !valid(intent)) return;
+        if (unresolved()) { block(intent); return; }
+        const refreshedAi = useAiStore.getState();
+        if (refreshedAi.phase === 'error' || refreshedAi.phase === 'applied') refreshedAi.reset();
+        const current = useEditorStore.getState();
+        const opening = find(current.room);
+        if (!current.room || !opening) { notice('assistant.design.openingMissing'); return; }
+        const product = products.find((item) => item.id === intent.productId);
+        const fit = product?.opening && product.available !== false && product.opening.openingType === opening.type ? effectiveFit(product.opening, product, opening, openingFitContext(current.room, opening)) : null;
+        if (!product || !fit || fit.state === 'TYPE_MISMATCH' || fit.blocked) { notice('assistant.design.openingProductUnavailable'); return; }
+        await applyOpeningProduct({ openingId: opening.id, product, patch: fit.patch });
+        notice('assistant.design.openingProductApplied');
+      } catch { if (!run.signal.aborted && valid(intent)) notice('assistant.design.openingProductFailed'); }
       return;
     }
     if (intent.kind === 'wall_finish') {

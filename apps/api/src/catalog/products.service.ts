@@ -269,11 +269,15 @@ export class ProductsService {
    * search: it only reads the three tag arrays a ProductCard omits, under the same public visibility rules,
    * and an id that has since become hidden is simply absent from the result.
    */
-  async aiCandidateTagsByIds(ids: string[]): Promise<{ id: string; materials: string[]; colours: string[]; styleTags: string[] }[]> {
+  async aiCandidateTagsByIds(
+    ids: string[],
+    options: { specs?: boolean } = {},
+  ): Promise<{ id: string; materials: string[]; colours: string[]; styleTags: string[]; opening?: ProductOpeningSpec | null; curtain?: { curtainType: CurtainType } | null }[]> {
     if (ids.length === 0) return [];
     return this.prisma.product.findMany({
       where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
-      select: { id: true, materials: true, colours: true, styleTags: true },
+      // AI-37: the chat also reads a door/window/curtain spec (one join each, only when asked for).
+      select: { id: true, materials: true, colours: true, styleTags: true, ...(options.specs ? { opening: true, curtain: true } : {}) },
     });
   }
 

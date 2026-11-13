@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ChatTools, untrustedData } from './tools';
+import { LOOSE_TOOLS } from './design-tools';
 import type { ProductsService } from '../../catalog/products.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 const id = '019a1122-1234-7123-8123-123456789abc';
@@ -35,7 +36,8 @@ describe('read-only chat catalogue tools', () => {
     expect((await tools.execute('get_product', { id })).is_error).toBeUndefined();
     expect(products.detailForAiById).toHaveBeenCalledWith(id);
     expect(tools.definitions).toHaveLength(4);
-    expect(tools.definitions.every((t) => t.strict && t.input_schema.additionalProperties === false)).toBe(true);
+    expect(tools.definitions.every((t) => (t.strict || LOOSE_TOOLS.has(t.name)) && t.input_schema.additionalProperties === false)).toBe(true);
+    expect(tools.definitions.filter((t) => !t.strict).map((t) => t.name)).toEqual(['search_products']); // AI-37: the opening filter made it too big for the strict grammar
   });
   it('widens a Turkish search that finds nothing, keeping the price limit, and says so', async () => {
     const { products, tools } = setup();
@@ -74,4 +76,36 @@ it('refuses a search with neither query nor category instead of listing arbitrar
   expect(result.is_error).toBe(true);
   expect(result.content).toContain('QUERY_REQUIRED');
   expect(products.list).not.toHaveBeenCalled();
+});
+
+describe('AI-37 opening and curtain specs in the catalogue tools', () => {
+  const doorSpec = { openingType: 'DOOR', operation: 'SLIDING', slideMode: 'POCKET', clearWidth: 0.9, clearHeight: 2.1, sillHeight: null, stackHint: 'LEFT' };
+  it('search_products rows carry the opening spec and curtain type for the model, but the card events stay unchanged', async () => {
+    const { products, tools } = setup();
+    const other = { ...item, id: '019a1122-1234-7123-8123-123456789abd', slug: 'tul' };
+    products.list.mockResolvedValue({ items: [item, other], total: 2 });
+    products.aiCandidateTagsByIds.mockResolvedValue([{ id, colours: [], styleTags: [], opening: doorSpec }, { id: other.id, colours: [], styleTags: [], curtain: { curtainType: 'SHEER' } }]);
+    const result = await tools.execute('search_products', { query: 'kapı', limit: 2 });
+    expect(products.aiCandidateTagsByIds).toHaveBeenCalledWith([id, other.id], { specs: true });
+    const rows = (JSON.parse(result.content.split('\n')[1]!) as { items: Record<string, unknown>[] }).items;
+    expect(rows[0]).toMatchObject({ opening: { openingType: 'DOOR', operation: 'SLIDING', slideMode: 'POCKET', clearWidthCm: 90, clearHeightCm: 210 } });
+    expect(rows[1]).toMatchObject({ curtain: { type: 'SHEER' } });
+    expect(result.products?.[0]).not.toHaveProperty('opening'); expect(result.products?.[1]).not.toHaveProperty('curtain');
+  });
+  it('get_product exposes the opening spec and the curtain type', async () => {
+    const { products, tools } = setup();
+    products.detailForAiById.mockResolvedValue({ ...(await products.detailForAiById(id)), opening: doorSpec, curtain: { curtainType: 'BLACKOUT' } });
+    const row = JSON.parse((await tools.execute('get_product', { id })).content.split('\n')[1]!) as Record<string, unknown>;
+    expect(row).toMatchObject({ opening: { operation: 'SLIDING' }, curtain: { type: 'BLACKOUT' } });
+  });
+  it('an opening filter goes to the owner-scoped fit search with the server identity, never to the generic list', async () => {
+    const { products, prisma } = setup();
+    const designTools = { definitions: [], searchForOpening: vi.fn().mockResolvedValue({ content: untrustedData({ items: [] }) }), execute: vi.fn() };
+    const tools = new ChatTools(products as never, prisma as never, designTools as never);
+    await tools.execute('search_products', { forOpening: { designId: id, openingId: 'door-1', kind: '', widthCm: 0, heightCm: 0 }, query: 'ahşap', limit: 3 }, 'owner');
+    expect(designTools.searchForOpening).toHaveBeenCalledWith('owner', expect.objectContaining({ designId: id, openingId: 'door-1', query: 'ahşap', limit: 3 }));
+    expect(designTools.searchForOpening.mock.calls[0]![1]).not.toHaveProperty('openingKind');
+    expect(products.list).not.toHaveBeenCalled();
+    expect((await tools.execute('search_products', { forOpening: { designId: 'not-a-uuid', openingId: '', kind: '', widthCm: 0, heightCm: 0 }, limit: 3 }, 'owner')).is_error).toBe(true);
+  });
 });

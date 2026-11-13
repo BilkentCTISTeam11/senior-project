@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router';
-import { AlertCircle, Check, LayoutGrid, PaintRoller } from 'lucide-react';
+import { AlertCircle, Check, DoorOpen, LayoutGrid, PaintRoller } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useCategoryNameBySlug } from '../catalog/categories.api';
@@ -33,6 +33,8 @@ const placementSchema = z.union([
   z.object({ designId: uuid, kind: z.literal('place').optional(), products: z.array(product).min(1).max(6) }),
   z.object({ designId: uuid, kind: z.literal('rearrange'), products: z.tuple([]), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
   z.object({ designId: uuid, kind: z.literal('replace'), itemId: z.string().min(1).max(128), product, itemName: z.string().max(160).optional() }),
+  z.object({ designId: uuid, kind: z.literal('opening_product'), opening: z.object({ id: z.string().min(1).max(64), type: z.enum(['DOOR', 'WINDOW']), wallNumber: z.number().int().min(1).max(40).nullable(), widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive(), sillCm: z.number().finite().nonnegative() }),
+    product, fit: z.enum(['fits', 'resize']), resizeTo: z.object({ widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive() }).optional(), sillKeptCm: z.number().finite().nonnegative().optional(), sillSetCm: z.number().finite().nonnegative().optional(), replaces: z.string().max(160).optional() }),
   z.object({ designId: uuid, kind: z.literal('wall_finish'), walls: z.array(z.number().int().min(1).max(40)).min(1).max(40), allWalls: z.boolean(), requestedHex: hex.nullable(), paint: wallFinishPaint }),
 ]);
 const fitSchema = z.object({
@@ -162,12 +164,54 @@ function WallFinishCard({ placement, userId, onConfirm, navigate }: {
   );
 }
 
+const cm = (n: number, locale: string) => n.toLocaleString(locale, { maximumFractionDigits: 1 });
+
+/** Door/window card: names the opening, says plainly whether the opening is resized and what happens to the sill, then hands the product to the editor's own opening-product path. */
+function OpeningProductCard({ placement, userId, onConfirm, navigate }: {
+  placement: Extract<Placement, { kind: 'opening_product' }>; userId: string; onConfirm?: () => void; navigate: ReturnType<typeof useNavigate>;
+}) {
+  const { t, i18n } = useTranslation();
+  const location = useLocation();
+  const { opening, product } = placement;
+  const kind = t(`assistant.design.opening.${opening.type}`);
+  const where = opening.wallNumber ? t('assistant.design.openingOnWall', { kind, wall: opening.wallNumber }) : t('assistant.design.openingInterior', { kind });
+  const size = (w: number, h: number) => `${cm(w, i18n.language)} × ${cm(h, i18n.language)} cm`;
+  return (
+    <section className={cardShell} aria-label={t('assistant.design.openingProduct')}>
+      <div className="flex items-start gap-3">
+        <span className={`${cardChip} bg-emerald-100 text-emerald-600`}><DoorOpen aria-hidden className="size-4" /></span>
+        <p className="pt-1.5 font-semibold text-ink-950">{t('assistant.design.openingProductPending')}</p>
+      </div>
+      <div className="mt-2 flex items-center gap-2 text-ink-900">
+        {safeImage(product.image) && <img alt="" src={product.image} loading="lazy" className="size-10 shrink-0 rounded-md bg-ink-100 object-cover" />}
+        <span className="min-w-0">
+          <span className="block font-medium">{product.name}</span>
+          <span className="block text-xs text-ink-700">{where} · {size(opening.widthCm, opening.heightCm)}{placement.replaces ? ` · ${t('assistant.design.openingReplaces', { name: placement.replaces })}` : ''}</span>
+        </span>
+      </div>
+      <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-ink-700">
+        <li data-testid="opening-fit">{placement.fit === 'resize' && placement.resizeTo
+          ? t('assistant.design.openingResize', { size: size(placement.resizeTo.widthCm, placement.resizeTo.heightCm) })
+          : t('assistant.design.openingFits')}</li>
+        {placement.sillKeptCm !== undefined && <li>{t('assistant.design.openingSillKept', { cm: cm(placement.sillKeptCm, i18n.language) })}</li>}
+        {placement.sillSetCm !== undefined && <li>{t('assistant.design.openingSillSet', { cm: cm(placement.sillSetCm, i18n.language) })}</li>}
+      </ul>
+      <p className="my-3 text-xs text-ink-700">{t('assistant.design.openingHint')}</p>
+      <button className={`${ctaPrimary} w-full sm:w-auto`} onClick={() => {
+        handOff({ designId: placement.designId, userId, kind: 'opening_product', openingId: opening.id, productId: product.id }, placement.designId, location, navigate);
+        onConfirm?.();
+      }}>{t('assistant.design.openingApply')}</button>
+    </section>
+  );
+}
+
 function PlacementCard({ placement, userId, onConfirm, navigate }: {
   placement: Placement; userId: string; onConfirm?: () => void; navigate: ReturnType<typeof useNavigate>;
 }) {
   const { t } = useTranslation();
   const location = useLocation();
   if (placement.kind === 'wall_finish') return <WallFinishCard placement={placement} userId={userId} onConfirm={onConfirm} navigate={navigate} />;
+  if (placement.kind === 'opening_product') return <OpeningProductCard placement={placement} userId={userId} onConfirm={onConfirm} navigate={navigate} />;
   const label = placement.kind === 'rearrange' ? t('assistant.design.rearrange')
     : placement.kind === 'replace' ? t('assistant.design.replace', { from: placement.itemName ?? t('assistant.design.item'), to: placement.product.name })
     : t('assistant.design.placement');

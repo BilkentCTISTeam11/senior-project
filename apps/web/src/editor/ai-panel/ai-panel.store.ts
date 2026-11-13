@@ -5,6 +5,7 @@ export type ChatPlacementIntent = { userId: string; designId: string } & (
   | { kind: 'place'; productIds: string[] }
   | { kind: 'rearrange'; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string }
   | { kind: 'replace'; itemId: string; productId: string }
+  | { kind: 'opening_product'; openingId: string; productId: string }
   | { kind: 'wall_finish'; walls: number[]; allWalls: boolean; paint: { source: 'product'; productId: string; key: string } | { source: 'library'; key: string } }
 );
 interface AiPanelState {

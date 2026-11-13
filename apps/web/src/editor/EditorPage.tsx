@@ -51,7 +51,7 @@ export function EditorPage() {
   const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null && (!s.readOnly || outdatedScene));
   const editable = loaded && !outdatedScene;
   useEditorDeepLink(designId, editable);
-  const chatPlacementNotice = useChatPlacement(designId, editable);
+  const chatPlacementNotice = useChatPlacement(designId, editable, applyOpeningProduct);
   const [shareOpen, setShareOpen] = useState(false);
   const { notice: placeNotice, spotsAdded, dismissSpots, limit: placementLimit } = useEditorIntents(designId, editable, applyOpeningProduct);
   // The notice goes once no default spot is left (removed, or the placement undone).

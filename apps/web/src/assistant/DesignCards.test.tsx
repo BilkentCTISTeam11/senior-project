@@ -10,7 +10,7 @@ import { useAuthStore } from '../auth/auth.store';
 import { useEditorStore } from '../editor/editor.store';
 import { useAiPanelStore } from '../editor/ai-panel/ai-panel.store';
 import type { Placement } from './chat.api';
-vi.mock('react-i18next', async (original) => ({ ...(await original<typeof ReactI18next>()), useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', async (original) => ({ ...(await original<typeof ReactI18next>()), useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const designId = '019a1122-1234-7123-8123-123456789abc';
 const productId = '019a1122-1234-7123-8123-123456789abd';
@@ -75,4 +75,29 @@ it('rejects a malformed wall-finish payload from the stream', async () => {
   expect(parsePlacement(good)).toEqual(good);
   expect(parsePlacement({ ...good, walls: [] })).toBeUndefined(); expect(parsePlacement({ ...good, paint: { source: 'library', key: 'x', hex: 'red', deltaE: 0 } })).toBeUndefined();
   expect(parsePlacement({ ...good, designId: 'nope' })).toBeUndefined();
+});
+
+const openingPlacement = (extra: object = {}): Placement => ({ kind: 'opening_product', designId, opening: { id: 'win-1', type: 'WINDOW', wallNumber: 2, widthCm: 140, heightCm: 120, sillCm: 90 },
+  product: { id: productId, slug: 'pvc', name: 'PVC window', price: 10, currency: 'TRY', vendor: 'V', category: 'pencere', dimsCm: {}, colours: [], styleTags: [], image: null }, fit: 'fits', sillKeptCm: 90, ...extra }) as Placement;
+it('opening-product card names the opening and product, applies nothing, and queues an opening_product intent only on click', async () => {
+  await render(openingPlacement({ replaces: 'Old window' }));
+  const before = locationKey;
+  expect(host!.textContent).toContain('PVC window'); expect(host!.textContent).toContain('assistant.design.openingOnWall'); expect(host!.textContent).toContain('140 × 120 cm'); expect(host!.textContent).toContain('assistant.design.openingReplaces');
+  expect(host!.querySelector('[data-testid="opening-fit"]')!.textContent).toBe('assistant.design.openingFits'); expect(host!.textContent).toContain('assistant.design.openingSillKept');
+  expect(useAiPanelStore.getState().intent).toBeNull(); expect(useEditorStore.getState().scene).toEqual(emptyScene('r'));
+  await act(async () => host!.querySelector('button')!.click());
+  expect(locationKey).toBe(before);
+  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'opening_product', designId, userId: 'u', openingId: 'win-1', productId });
+  expect(useAiPanelStore.getState().view).toBe('proposal'); expect(useEditorStore.getState().scene).toEqual(emptyScene('r'));
+});
+it('opening-product card says the opening is resized, and a door sets its sill; an interior wall opening has no wall number', async () => {
+  await render(openingPlacement({ fit: 'resize', resizeTo: { widthCm: 180, heightCm: 120 }, sillKeptCm: undefined, sillSetCm: 5, opening: { id: 'sd-1', type: 'DOOR', wallNumber: null, widthCm: 90, heightCm: 205, sillCm: 0 } }));
+  expect(host!.querySelector('[data-testid="opening-fit"]')!.textContent).toBe('assistant.design.openingResize');
+  expect(host!.textContent).toContain('assistant.design.openingSillSet'); expect(host!.textContent).toContain('assistant.design.openingInterior'); expect(host!.textContent).not.toContain('assistant.design.openingSillKept');
+});
+it('a malformed opening-product card is dropped, never rendered as a different card', async () => {
+  const { parsePlacement } = await import('./DesignCards');
+  expect(parsePlacement(openingPlacement())).toBeDefined();
+  expect(parsePlacement({ ...openingPlacement(), fit: 'maybe' })).toBeUndefined();
+  expect(parsePlacement({ ...openingPlacement(), opening: { id: 'x', type: 'OPENING', wallNumber: 1, widthCm: 1, heightCm: 1, sillCm: 0 } })).toBeUndefined();
 });

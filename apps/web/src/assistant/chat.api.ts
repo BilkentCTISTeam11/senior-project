@@ -56,7 +56,10 @@ export type Placement =
   | { designId: string; kind: 'rearrange'; products: []; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string }
   | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string }
   /** `walls` are 1-based wall numbers as the editor shows them ("Duvar n"); `allWalls` repaints every wall. */
-  | { designId: string; kind: 'wall_finish'; walls: number[]; allWalls: boolean; requestedHex: string | null; paint: WallFinishPaint };
+  | { designId: string; kind: 'wall_finish'; walls: number[]; allWalls: boolean; requestedHex: string | null; paint: WallFinishPaint }
+  /** A door/window product for one opening (`wallNumber` is the editor's 1-based wall, null for an interior wall); the editor re-checks the fit when it applies. */
+  | { designId: string; kind: 'opening_product'; opening: { id: string; type: 'DOOR' | 'WINDOW'; wallNumber: number | null; widthCm: number; heightCm: number; sillCm: number }; product: ProductCard;
+      fit: 'fits' | 'resize'; resizeTo?: { widthCm: number; heightCm: number }; sillKeptCm?: number; sillSetCm?: number; replaces?: string };
 export interface Fit {
   designId: string;
   productId: string;

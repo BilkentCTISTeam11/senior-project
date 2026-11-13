@@ -1,8 +1,9 @@
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
-import { floorArea, roomOpenings } from '@keyif/scene-engine';
-import { effectiveAnchor, RoomDocumentSchema } from '@keyif/scene-schema';
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { floorArea, openingProductRefs, roomOpenings } from '@keyif/scene-engine';
+import { effectiveAnchor, RoomDocumentSchema, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { z } from 'zod';
+import { AppConfigService } from '../../config/app-config.service';
 import { ProductsService } from '../../catalog/products.service';
 import { PUBLIC_PRODUCT_INPUT } from '../../catalog/public-where';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -11,9 +12,11 @@ import { fitsRoomAndMax, isValidSize, roomBounds } from '../candidate-fit';
 import { providerSchema } from '../provider-schema';
 import { budgetKeyOf, CATEGORY_SLUGS, DEFAULT_BUDGET_SHARE, layerOf, ROOM_TYPES } from '../propose/vocabulary';
 import type { BudgetSplit, Fit, Placement, ProductCard, WallFinishPaint } from './chat.events';
+import { curtainedWindowIds } from '../propose/code-placed';
 import { seatingGroupsEnabled } from '../propose/seating-group';
 import { doorCentres, nearestDoorM, REFERENCE_SELECTORS, resolveReference, resolveTargets, TARGET_SELECTORS, type ResolveContext, type ResolveFailure } from '../propose/target-resolver';
 import { MOVE_ITEM_IDS_MAX } from '../propose/targeted-move';
+import { curtainAdvice, fitReport, isInterior, listOpenings, OPENING_WHICH, openingSpecView, resolveOpening, verdictRank, type AnyOpening, type OpeningSpecRow } from './opening-chat';
 import { untrustedData } from './tool-data';
 import { colourToHex, deltaE, nearestPaint, parseHex, resolveWalls, WALL_SELECTORS, type CataloguePaint } from './wall-finish';
 
@@ -49,16 +52,25 @@ const wallFinishInput = designInput.extend({
   colour: z.preprocess(given, z.string().trim().min(1).max(40).optional()),
   productId: z.preprocess(given, id.optional()),
 }).refine((value) => Boolean(value.walls?.length || value.wallNumbers?.length) && Boolean(value.colour || value.productId));
-const schemas = { get_my_rooms: z.object({}).strict(), get_my_design: designInput, check_fit: fitInput, propose_placement: placementInput, propose_rearrange: rearrangeInput, propose_replace: replaceInput, propose_wall_finish: wallFinishInput, plan_budget: budgetInput };
+/** Fit a door or window product into ONE opening. Which opening: its id from get_my_design, or a description the server resolves (kind, wall number, which). */
+const openingProductInput = designInput.extend({
+  productId: id,
+  openingId: z.preprocess(given, z.string().min(1).max(64).optional()),
+  kind: z.preprocess(given, z.enum(['DOOR', 'WINDOW']).optional()),
+  which: z.preprocess(given, z.enum(OPENING_WHICH).optional()),
+  wallNumber: z.preprocess(given, z.number().int().min(1).max(40).optional()),
+});
+const schemas = { get_my_rooms: z.object({}).strict(), get_my_design: designInput, check_fit: fitInput, propose_placement: placementInput, propose_rearrange: rearrangeInput, propose_replace: replaceInput, propose_wall_finish: wallFinishInput, propose_opening_product: openingProductInput, plan_budget: budgetInput };
 const schemasFor = () => (seatingGroupsEnabled() ? { ...schemas, propose_rearrange: rearrangeSeatingInput } : schemas);
 const descriptions: Record<keyof typeof schemas, string> = {
   get_my_rooms: 'Read the authenticated user\'s rooms and designs, at most 20 rooms and 20 design summaries in total.',
-  get_my_design: 'Read an owned design: room dimensions, openings, at most 40 item summaries and its current TRY cost.',
+  get_my_design: 'Read an owned design: room dimensions, every opening (id, type DOOR/WINDOW/OPENING, wallNumber as the editor shows it, size, sill and swing in metres, fitted product), at most 40 item summaries and its current TRY cost.',
   check_fit: 'Rough size, free-floor and door/walkway check for a public product in an owned design. This is a necessary-condition screen, never a placement guarantee.',
-  propose_placement: 'Offer a pending placement confirmation card for 1 to 6 public products in an owned design. This does not change the design or run an AI proposal. The user must confirm in the editor.',
+  propose_placement: 'Offer a pending placement confirmation card for 1 to 6 public products in an owned design. This does not change the design or run an AI proposal. The user must confirm in the editor. Never for doors or windows (use propose_opening_product). Curtains (perde) go on free windows, the server picks them.',
   propose_rearrange: 'Offer a pending confirmation card to rearrange existing items in an owned design without adding products. Use for tidy or fix-layout requests; no design changes or proposal runs until the user confirms.',
   propose_replace: 'Offer a pending confirmation card to replace a specific existing design item with a public placeable product. Read get_my_design to obtain itemId and productId; for same as item A use A\'s productId. No replacement runs until the user confirms.',
   propose_wall_finish: 'CHANGE WALL COLOUR / PAINT. Use this for every request to paint, recolour or change the colour of walls (for example "duvar rengini koyu yeşil yap", "make the walls beige", "TV duvarını lacivert boya"). Never say you cannot change wall colour and never ask the user to do it themselves: call this tool. It offers a pending confirmation card; the design changes only after the user applies it in the editor, so word the answer as an offer, not as done. Pass designId, the walls and the colour. walls = a list of: all (every wall), tv_wall, sofa_wall, bed_wall (the wall that item stands against), door_wall, window_wall, longest, shortest. wallNumbers = the wall numbers the editor shows ("Duvar 2" is 2); use them only when the user names a number or after a WALL_AMBIGUOUS answer. "All walls" or an unspecific "the room / the walls" means walls ["all"]. colour = the user\'s colour exactly as said (a hex like "#1f4d2b", or words like "koyu yeşil", "dark green", "açık gri"); do not translate or guess a hex. The server picks the perceptually nearest paint: a catalogue paint product when one is close, else the nearest paint of the editor\'s colour library, and returns `exact` and `paint` so you can say which paint it is and whether it is only a close match. productId (optional) = a specific paint product UUID the user chose. If the answer is WALL_AMBIGUOUS, ask the user ONE short question using wallNumber and lengthM, then call again with wallNumbers. Wallpaper, tile and floor or ceiling finishes are not handled by this tool.',
+  propose_opening_product: 'CHANGE A DOOR OR WINDOW. Use for every request to replace, change or fit a door or window with a catalogue door/window product (for example "giriş kapısını ahşap bir kapıyla değiştir", "salondaki pencereye beyaz PVC pencere tak", "replace the front door"). Doors and windows are never free items: propose_placement and propose_replace refuse them. Pass designId, productId (a door/window product from search_products; use search_products with forOpening {designId, openingId, ...} to list only products that fit) and the opening: openingId from get_my_design, or describe it: kind (DOOR or WINDOW; defaults to the product type), which = only, entrance (the entrance door), largest, smallest, tv_wall, sofa_wall or bed_wall (the opening on that wall), wallNumber (the editor wall number). The server resolves it and answers OPENING_AMBIGUOUS with candidates when unclear: then ask ONE short question and call again with openingId. It checks the fit with the editor rule and offers a pending card; the design changes only after the user applies it, so word it as an offer. If the card says resize, tell the user the opening will be resized to the product size; a window keeps the opening\'s sill height. Undo takes the product back, not the opening size.',
   plan_budget: 'Split a TRY budget in cents over catalogue category slugs using the existing layer shares. roomType uses the app room-type enum. No purchases or design changes.',
 };
 const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
@@ -87,6 +99,11 @@ function productCard(p: Awaited<ReturnType<ProductsService['detailForAiById']>>)
     vendor: text(p.vendor.companyName), category: text(p.category.name), dimsCm: { width: p.width * 100, depth: p.depth * 100, height: p.height * 100 },
     colours: p.colours.slice(0, 10).map((v) => text(v, 40)), styleTags: p.styleTags.slice(0, 10).map((v) => text(v, 40)), image: p.images[0]?.url ?? null };
 }
+/** A door/window product is fitted into an opening, never placed as a free item (it would be OPENING_PRODUCT_AS_ITEM on save). */
+const openingAsItem = (productId: string) => ({ content: untrustedData({ error: 'OPENING_PRODUCT_NOT_AN_ITEM', productId, hint: 'This is a door or window product: it cannot be placed or used as a free item. Call propose_opening_product with this productId and the opening (openingId from get_my_design, or kind and which).' }), is_error: true as const });
+/** The opening-filter part of search_products (tools.ts passes its validated fields). */
+export interface OpeningSearch { designId?: string; openingId?: string; openingKind?: 'DOOR' | 'WINDOW'; openingWidthCm?: number; openingHeightCm?: number; query?: string; category?: string; priceMin?: number; priceMax?: number; limit: number }
+const OPENING_SEARCH_SCAN = 150;
 export interface ChatDesignToolResult { content: string; is_error?: boolean; placement?: Placement; fit?: Fit; budget?: BudgetSplit }
 
 /**
@@ -94,7 +111,7 @@ export interface ChatDesignToolResult { content: string; is_error?: boolean; pla
  * whole turn with 400 "compiled grammar is too large" (live 2026-11-13, after propose_wall_finish was added). These large proposal
  * tools are still validated by their zod schema in `execute`, and an invalid call gets INVALID_TOOL_INPUT with the field names.
  */
-export const LOOSE_TOOLS: ReadonlySet<string> = new Set(['propose_rearrange', 'propose_wall_finish', 'plan_budget']);
+export const LOOSE_TOOLS: ReadonlySet<string> = new Set(['propose_rearrange', 'propose_wall_finish', 'propose_opening_product', 'search_products', 'plan_budget']);
 
 /** Owner-scoped tools (reads, and propose_* tools that only prepare pending cards); no user identity is ever accepted from a model argument. */
 @Injectable()
@@ -104,7 +121,7 @@ export class ChatDesignTools {
     name, description: descriptionFor(name as keyof typeof schemas), strict: !LOOSE_TOOLS.has(name),
     input_schema: providerSchema(schema).schema as Tool['input_schema'],
   }));
-  constructor(private readonly prisma: PrismaService, private readonly designs: DesignsService, private readonly products: ProductsService) {}
+  constructor(private readonly prisma: PrismaService, private readonly designs: DesignsService, private readonly products: ProductsService, @Optional() private readonly config?: AppConfigService) {}
 
   /** Public wall paint products (a SURFACE product for walls with a paint colour), or just `only` when asked for one. */
   private async wallPaints(only?: string): Promise<CataloguePaint[]> {
@@ -117,6 +134,74 @@ export class ChatDesignTools {
       const hex = parseHex(row.surface?.paintHex ?? '');
       return hex ? [{ id: row.id, slug: row.slug, name: text(row.name), hex, vendor: text(row.vendor.companyName), image: row.images[0]?.url ?? null }] : [];
     });
+  }
+
+  /**
+   * search_products with an opening filter: the public door/window products that fit ONE opening by the editor's own rule
+   * (`effectiveFit`, so the stretch tolerance is the engine's), marked `fits` or `needs_opening_resize`; for a window and the curtain
+   * category, the curtains whose width suits that window. The target is an opening of an owned design (designId + openingId, or a
+   * description) or a bare kind and size. A page of the generic search would rarely hold a fitting product, so this reads up to
+   * OPENING_SEARCH_SCAN public rows of the right opening type and classifies them all.
+   */
+  async searchForOpening(userId: string | undefined, q: OpeningSearch): Promise<{ content: string; is_error?: boolean; products?: ProductCard[] }> {
+    const fail = (error: string, extra: Record<string, unknown> = {}) => ({ content: untrustedData({ error, ...extra }), is_error: true });
+    try {
+      let room: RoomDocument | undefined;
+      let scene: SceneDocument | undefined;
+      let opening: AnyOpening;
+      if (q.designId) {
+        if (!userId) return fail('NOT_FOUND');
+        const owned = await this.assertOwner(userId, q.designId);
+        room = owned.room; scene = owned.design.scene;
+        const catalogue = await this.designs.catalogFor(scene);
+        const resolved = resolveOpening({ room, items: scene.items, categoryOf: (item) => catalogue.dims.get(item.productId)?.categorySlug, scene }, { openingId: q.openingId, kind: q.openingKind });
+        if (!resolved.ok) { const { ok: _ok, ...failure } = resolved; return fail(failure.error, failure); }
+        opening = resolved.opening;
+      } else if (q.openingKind && q.openingWidthCm && q.openingHeightCm) {
+        // No design: a bare size. No wall context, so a patch is never checked against neighbours or the ceiling.
+        opening = { id: 'size', wallIndex: 0, type: q.openingKind, width: q.openingWidthCm / 100, height: q.openingHeightCm / 100, sillHeight: q.openingKind === 'WINDOW' ? 0.9 : 0, offset: 0, swing: 'NONE' };
+      } else return fail('INVALID_TOOL_INPUT', { fields: ['designId', 'openingKind', 'openingWidthCm', 'openingHeightCm'], hint: 'Pass forOpening: designId with openingId (or kind to resolve it), or kind with widthCm and heightCm.' });
+      if (opening.type === 'OPENING') return fail('OPENING_TAKES_NO_PRODUCT', { hint: 'A plain wall opening has no door or window to fit a product into.' });
+      const type = opening.type;
+      const curtainMode = type === 'WINDOW' && q.category === 'perde';
+      if (curtainMode && (!room || !scene)) return fail('INVALID_TOOL_INPUT', { fields: ['designId'], hint: 'Curtain fit needs forOpening with designId and the window openingId.' });
+      const rows = await this.prisma.product.findMany({
+        where: { ...PUBLIC_PRODUCT_INPUT, kind: 'OBJECT', assets: { some: { isCurrent: true, status: 'VALIDATED' } },
+          ...(curtainMode ? { category: { slug: 'perde' } } : { opening: { is: { openingType: type } } }),
+          ...(q.priceMin !== undefined || q.priceMax !== undefined ? { price: { ...(q.priceMin !== undefined ? { gte: q.priceMin } : {}), ...(q.priceMax !== undefined ? { lte: q.priceMax } : {}) } } : {}) },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }], take: OPENING_SEARCH_SCAN,
+        select: { id: true, slug: true, name: true, price: true, currency: true, width: true, depth: true, height: true, colours: true, styleTags: true, materials: true,
+          vendor: { select: { companyName: true } }, category: { select: { name: true } }, images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } }, opening: true, curtain: true },
+      });
+      const words = (q.query ?? '').toLocaleLowerCase('tr').split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 1);
+      const relevance = (row: (typeof rows)[number]) => { const hay = `${row.name} ${row.slug} ${row.colours.join(' ')} ${row.styleTags.join(' ')} ${row.materials.join(' ')}`.toLocaleLowerCase('tr'); return words.filter((word) => hay.includes(word)).length; };
+      const layers = Boolean(this.config?.get('CURTAIN_LAYERS_ENABLED'));
+      const curtained = curtainMode ? curtainedWindowIds(room!, scene!, (productId) => rows.find((row) => row.id === productId)?.width ?? null, layers) : new Set<string>();
+      const excluded: Record<string, number> = {};
+      const kept: { row: (typeof rows)[number]; rank: number; fit: Record<string, unknown> }[] = [];
+      for (const row of rows) {
+        if (curtainMode) {
+          const advice = curtainAdvice(room!, scene!, row.width, curtained).find((entry) => entry.openingId === opening.id);
+          if (!advice || advice.verdict === 'NARROW' || advice.verdict === 'WALL_TOO_SHORT') { const key = advice?.verdict ?? 'WINDOW_NOT_ON_OUTER_WALL'; excluded[key] = (excluded[key] ?? 0) + 1; continue; }
+          kept.push({ row, rank: advice.verdict === 'FITS' ? 0 : 1, fit: { verdict: advice.verdict === 'FITS' ? 'fits' : 'wider_than_rail', railSpanCm: advice.railSpanCm, windowWidthCm: advice.windowWidthCm, ...(advice.hasCurtain ? { windowAlreadyHasCurtain: true } : {}) } });
+        } else if (row.opening) {
+          const report = fitReport(row.opening as OpeningSpecRow, row, opening, room);
+          if (report.verdict === 'blocked' || report.verdict === 'wrong_type') { const key = report.verdict === 'blocked' ? `blocked_${report.blocked}` : 'wrong_type'; excluded[key] = (excluded[key] ?? 0) + 1; continue; }
+          kept.push({ row, rank: verdictRank(report), fit: { verdict: report.verdict, ...(report.resizeToCm ? { openingBecomesCm: report.resizeToCm } : {}), ...(report.sillKeptCm !== undefined ? { sillKeptCm: report.sillKeptCm } : {}), ...(report.sillSetCm !== undefined ? { sillSetCm: report.sillSetCm } : {}) } });
+        }
+      }
+      kept.sort((a, b) => a.rank - b.rank || relevance(b.row) - relevance(a.row) || Number(a.row.price) - Number(b.row.price) || (a.row.id < b.row.id ? -1 : 1));
+      const top = kept.slice(0, q.limit);
+      const cards: ProductCard[] = top.map(({ row }) => ({ id: row.id, slug: row.slug, name: text(row.name), price: Number(row.price), currency: row.currency, vendor: text(row.vendor.companyName), category: text(row.category.name),
+        dimsCm: { width: row.width * 100, depth: row.depth * 100, height: row.height * 100 }, colours: row.colours.slice(0, 10).map((v) => text(v, 40)), styleTags: row.styleTags.slice(0, 10).map((v) => text(v, 40)), image: row.images[0]?.url ?? null }));
+      const items = top.map(({ row, fit }, index) => ({ ...cards[index]!, ...(row.opening ? { opening: openingSpecView(row.opening as OpeningSpecRow) } : {}), ...(row.curtain ? { curtain: { type: row.curtain.curtainType } } : {}), fit }));
+      const target = { ...(q.designId ? { openingId: opening.id, ...(isInterior(opening) ? { interiorWall: true } : { wallNumber: opening.wallIndex + 1 }) } : {}), type, widthCm: round(opening.width * 100), heightCm: round(opening.height * 100), sillCm: round(opening.sillHeight * 100) };
+      return { content: untrustedData({ forOpening: target, items, considered: rows.length, ...(Object.keys(excluded).length ? { excluded } : {}),
+        note: curtainMode ? `Only curtains whose width suits this window are listed (fits, or wider_than_rail which is still centred). Curtains hang on free windows by the proposal code: use propose_placement with the productId. Layered curtains ${layers ? 'are on' : 'need CURTAIN_LAYERS_ENABLED, which is off'}.`
+          : 'Only products that fit this opening are listed: fits (within the editor tolerance) or needs_opening_resize (the opening is resized to the product when applied). Use propose_opening_product with the productId.' }), products: cards };
+    } catch (error) {
+      return fail(error instanceof NotFoundException ? 'NOT_FOUND' : 'CATALOG_UNAVAILABLE');
+    }
   }
 
   async assertOwner(userId: string, designId: string) {
@@ -248,6 +333,7 @@ export class ChatDesignTools {
         const item = design.scene.items.find((candidate) => candidate.id === itemId);
         if (!item) return { content: untrustedData({ error: 'NOT_FOUND' }), is_error: true };
         const product = await this.products.detailForAiById(productId);
+        if (product.opening) return openingAsItem(productId);
         // A bundle expands into independent items, so it cannot replace one item. Require current validated geometry;
         // the confirmed editor replacement still checks anchor, group and collision constraints.
         if (product.kind !== 'OBJECT' || product.isBundle || !product.currentValidatedAsset || !product.asset?.glbUrl || !isValidSize(product))
@@ -257,11 +343,51 @@ export class ChatDesignTools {
         const placement: Placement = { designId, kind: 'replace', itemId, product: productCard(product), ...(itemName ? { itemName: text(itemName) } : {}) };
         return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
       }
+      if (name === 'propose_opening_product') {
+        const input = openingProductInput.parse(parsed.data);
+        const fail = (error: string, extra: Record<string, unknown> = {}) => ({ content: untrustedData({ error, ...extra }), is_error: true });
+        const product = await this.products.detailForAiById(input.productId).catch((error: unknown) => { if (error instanceof NotFoundException) return null; throw error; });
+        if (!product) return fail('PRODUCT_NOT_FOUND');
+        if (!product.opening) return fail('NOT_AN_OPENING_PRODUCT', { hint: 'productId must be a door or window product (search_products rows carry an opening spec). Furniture and curtains use propose_placement.' });
+        if (product.kind !== 'OBJECT' || !product.currentValidatedAsset || !product.asset?.glbUrl || !isValidSize(product)) return fail('PRODUCT_NOT_PLACEABLE');
+        const catalogue = await this.designs.catalogFor(design.scene);
+        const resolved = resolveOpening({ room, items: design.scene.items, categoryOf: (item) => catalogue.dims.get(item.productId)?.categorySlug, scene: design.scene },
+          { openingId: input.openingId, kind: input.kind ?? product.opening.openingType, which: input.which, wallNumber: input.wallNumber });
+        if (!resolved.ok) { const { ok: _ok, ...failure } = resolved; return fail(failure.error, failure); }
+        const opening = resolved.opening;
+        const report = fitReport(product.opening as OpeningSpecRow, product, opening, room);
+        if (report.verdict === 'wrong_type') return fail('OPENING_TYPE_MISMATCH', { productType: product.opening.openingType, openingType: opening.type, hint: opening.type === 'OPENING' ? 'A plain wall opening has no door or window to replace.' : `A ${product.opening.openingType.toLowerCase()} product cannot go into a ${opening.type.toLowerCase()} opening.` });
+        if (report.verdict === 'blocked') return fail('OPENING_FIT_BLOCKED', { reason: report.blocked, hint: 'This product cannot be fitted into that opening (it would not fit the wall or ceiling, or overlaps a neighbour). Offer a smaller one from search_products with designId and openingId.' });
+        const current = openingProductRefs(design.scene, room).find((ref) => ref.openingId === opening.id);
+        if (current?.productId === product.id && report.state === 'EXACT') return fail('ALREADY_FITTED', { hint: 'That product is already fitted in this opening.' });
+        const currentName = current ? catalogue.priced.get(current.productId)?.name : undefined;
+        const placement: Placement = { designId, kind: 'opening_product', opening: { id: opening.id, type: opening.type as 'DOOR' | 'WINDOW', wallNumber: isInterior(opening) ? null : opening.wallIndex + 1,
+          widthCm: round(opening.width * 100), heightCm: round(opening.height * 100), sillCm: round(opening.sillHeight * 100) },
+          product: productCard(product), fit: report.verdict === 'fits' ? 'fits' : 'resize', ...(report.resizeToCm ? { resizeTo: report.resizeToCm } : {}),
+          ...(report.sillKeptCm !== undefined ? { sillKeptCm: report.sillKeptCm } : {}), ...(report.sillSetCm !== undefined ? { sillSetCm: report.sillSetCm } : {}), ...(currentName ? { replaces: text(currentName) } : {}) };
+        return { content: untrustedData({ kind: 'placement', pending: true, placement, fit: report.verdict,
+          note: 'Pending card only: the door/window changes when the user applies it in the editor. ' + (report.resizeToCm ? 'The opening will be resized to the product size, so tell the user. ' : 'It fits the opening as it is. ')
+            + (report.sillKeptCm !== undefined ? 'The window keeps the opening\'s sill height. ' : report.sillSetCm !== undefined ? 'The door sets the sill to the product value. ' : '') + 'Undo takes the product back, not a changed opening size.' }), placement };
+      }
       if (name === 'propose_placement') {
         const { productIds } = placementInput.parse(parsed.data);
         const details = await Promise.all(productIds.map((productId) => this.products.detailForAiById(productId)));
+        const asOpening = details.find((product) => product.opening);
+        if (asOpening) return openingAsItem(asOpening.id);
         const placement: Placement = { designId, kind: 'place', products: details.map(productCard) };
-        return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
+        const curtains = details.filter((product) => product.categorySlug === 'perde');
+        if (!curtains.length) return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
+        // Curtains hang on windows by the proposal code, not by this tool: tell the model which windows take them and the width rule.
+        const catalogue = await this.designs.catalogFor(design.scene);
+        const layers = Boolean(this.config?.get('CURTAIN_LAYERS_ENABLED'));
+        const widthOf = (productId: string) => { const dims = catalogue.dims.get(productId); return dims?.categorySlug === 'perde' ? dims.width : null; };
+        const curtained = curtainedWindowIds(room, design.scene, widthOf, layers);
+        const advice = curtains.map((product) => ({ productId: product.id, widthCm: round(product.width * 100), windows: curtainAdvice(room, design.scene, product.width, curtained) }));
+        if (!advice[0]!.windows.length) return { content: untrustedData({ error: 'NO_WINDOW', hint: 'The room has no window on an outer wall, so a curtain has nowhere to hang. Tell the user.' }), is_error: true };
+        if (advice[0]!.windows.every((window) => window.hasCurtain))
+          return { content: untrustedData({ error: 'WINDOWS_ALREADY_CURTAINED', ...(layers ? {} : { layeredCurtains: 'CURTAIN_LAYERS_ENABLED is off, so a second layer (tül plus fon) on a window cannot be added.' }), hint: 'Every window already has a curtain. To swap one, use propose_replace with that curtain itemId from get_my_design; say plainly that adding a second layer needs the layered-curtains feature when it is off.' }), is_error: true };
+        return { content: untrustedData({ kind: 'placement', pending: true, placement, curtains: advice, layeredCurtains: layers ? 'on' : 'off',
+          note: 'Pending card only. The server hangs a curtain centred on a free window (largest first); it cannot be aimed at one window from chat. verdict: FITS, WIDER_THAN_RAIL (still centred), NARROW (leaves the glass bare at the sides: say so), WALL_TOO_SHORT. A window with hasCurtain true is skipped; a second layer on it needs CURTAIN_LAYERS_ENABLED (currently ' + (layers ? 'on' : 'off') + ').' }), placement };
       }
       const catalogue = await this.designs.catalogFor(design.scene);
       if (name === 'get_my_design') {
@@ -278,7 +404,7 @@ export class ChatDesignTools {
             dimsCm: dims ? { width: dims.width * 100, depth: dims.depth * 100, height: dims.height * 100 } : null, ...where };
         });
         return { content: untrustedData({ designId, name: text(design.name), widthM: bound?.width ?? 0, depthM: bound?.depth ?? 0, ceilingM: room.ceilingHeight,
-          openingsCount: roomOpenings(room).length, ...(doors.length ? { doorsM: doors.map((door) => ({ x: round(door.x), z: round(door.z) })) } : {}),
+          openingsCount: roomOpenings(room).length, openings: listOpenings(room, design.scene, (productId) => catalogue.priced.get(productId)?.name), ...(doors.length ? { doorsM: doors.map((door) => ({ x: round(door.x), z: round(door.z) })) } : {}),
           items, itemCount: design.itemCount, totalTry: design.cost.total }) };
       }
       const { productId } = fitInput.parse(parsed.data);

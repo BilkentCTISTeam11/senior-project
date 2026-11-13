@@ -26,8 +26,9 @@ let root: Root;
 let host: HTMLDivElement;
 let submit: ReturnType<typeof vi.fn<() => boolean>>;
 let form: ReturnType<typeof useAiStore.getState>['form'];
+const applyOpening = vi.fn<(input: { openingId: string; product: unknown; patch?: unknown }) => Promise<void>>();
 function Harness({ editable = true }: { editable?: boolean }) {
-  const notice = useChatPlacement(designId, editable);
+  const notice = useChatPlacement(designId, editable, applyOpening as never);
   const location = useLocation();
   return <div data-state={JSON.stringify(location.state)}>{notice}</div>;
 }
@@ -50,6 +51,7 @@ beforeEach(() => {
   vi.spyOn(useAiStore.getState(), 'submit').mockImplementation(submit);
   useAiStore.setState({ phase: 'idle', resume: null, resumeBlocked: false, error: null, request: null });
   vi.mocked(fetchProductsBatch).mockReset();
+  applyOpening.mockReset().mockResolvedValue();
   localStorage.clear();
 });
 afterEach(() => {
@@ -282,4 +284,47 @@ it('wall finish: waits behind an unresolved AI proposal instead of editing the s
   setRoom(); useAiStore.setState({ phase: 'pending' });
   await mount(wallIntent());
   expect(useEditorStore.getState().scene).toEqual(emptyScene('room')); expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ kind: 'wall_finish', designId });
+});
+
+const winRoom = () => RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], ceilingHeight: 2.7,
+  openings: [{ id: 'win-1', wallIndex: 1, type: 'WINDOW', width: 1.4, height: 1.2, sillHeight: 0.9, offset: 0.8, swing: 'NONE' }, { id: 'door-1', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.05, sillHeight: 0, offset: 0.5, swing: 'INWARD_LEFT' }] });
+const windowProduct = (extra: object = {}, opening: object = {}) => ({ id: productId, kind: 'OBJECT', available: true, width: 1.4, depth: 0.1, height: 1.2, isBundle: false, currentValidatedAsset: { glbUrl: '/w.glb' },
+  opening: { openingType: 'WINDOW', operation: 'TILT_TURN', sillHeight: 1.1, clearWidth: null, clearHeight: null, slideMode: null, stackHint: null, ...opening }, ...extra }) as unknown as EditorApi.EditorProduct;
+const openingIntent = (extra: object = {}) => intent('opening_product', { openingId: 'win-1', productId, ...extra });
+const setWindowRoom = () => useEditorStore.setState({ room: winRoom(), scene: emptyScene('room') } as never);
+it('opening product: refetches the product, recomputes the fit from the live room and applies through the editor opening-product path (window keeps its sill)', async () => {
+  setWindowRoom();
+  const product = windowProduct({ width: 1.8 });
+  vi.mocked(fetchProductsBatch).mockResolvedValue([product]);
+  await mount(openingIntent());
+  expect(fetchProductsBatch).toHaveBeenCalledWith([productId], expect.anything());
+  expect(applyOpening).toHaveBeenCalledOnce();
+  expect(applyOpening).toHaveBeenCalledWith({ openingId: 'win-1', product, patch: expect.objectContaining({ width: 1.8, height: 1.2, sillHeight: 0.9 }) });
+  expect(submit).not.toHaveBeenCalled(); expect(useEditorStore.getState().placementNotice).toBe('assistant.design.openingProductApplied');
+});
+it('opening product: an exact fit passes a null patch (nothing to resize)', async () => {
+  setWindowRoom(); vi.mocked(fetchProductsBatch).mockResolvedValue([windowProduct()]);
+  await mount(openingIntent());
+  expect(applyOpening).toHaveBeenCalledWith(expect.objectContaining({ openingId: 'win-1', patch: null }));
+});
+it.each([
+  ['the opening was removed since', () => openingIntent({ openingId: 'gone' }), () => windowProduct(), 'openingMissing'],
+  ['the product is withdrawn', () => openingIntent(), () => windowProduct({ available: false }), 'openingProductUnavailable'],
+  ['the product is a door but the opening a window', () => openingIntent(), () => windowProduct({}, { openingType: 'DOOR', operation: 'SINGLE_LEAF' }), 'openingProductUnavailable'],
+  ['the product has no opening spec any more', () => openingIntent(), () => windowProduct({ opening: undefined }), 'openingProductUnavailable'],
+  ['it no longer fits the live wall and ceiling', () => openingIntent(), () => windowProduct({ height: 2.2 }), 'openingProductUnavailable'],
+])('opening product: changes nothing when %s', async (_label, makeIntent, makeProduct, key) => {
+  setWindowRoom(); vi.mocked(fetchProductsBatch).mockResolvedValue([makeProduct()]);
+  await mount(makeIntent());
+  expect(applyOpening).not.toHaveBeenCalled(); expect(useEditorStore.getState().placementNotice).toBe(`assistant.design.${key}`);
+});
+it('opening product: says so when the server refuses, and waits behind an unresolved AI proposal', async () => {
+  setWindowRoom(); vi.mocked(fetchProductsBatch).mockResolvedValue([windowProduct({ width: 1.8 })]);
+  applyOpening.mockRejectedValue(new Error('409'));
+  await mount(openingIntent());
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.openingProductFailed');
+  applyOpening.mockClear(); useAiStore.setState({ phase: 'pending' });
+  await act(async () => { root.unmount(); }); root = createRoot(host);
+  await mount(openingIntent());
+  expect(applyOpening).not.toHaveBeenCalled(); expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ kind: 'opening_product', designId, openingId: 'win-1' });
 });

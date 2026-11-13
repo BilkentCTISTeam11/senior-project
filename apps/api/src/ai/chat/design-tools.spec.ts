@@ -26,7 +26,7 @@ function setup() {
 describe('owner-scoped chat design tools', () => {
   it('has strict schemas and blocks every design tool for anonymous chat without reading data', async () => {
     const { tools, designs, prisma } = setup();
-    expect(tools.definitions).toHaveLength(8);
+    expect(tools.definitions).toHaveLength(9);
     expect(tools.definitions.every((definition) => (definition.strict || LOOSE_TOOLS.has(definition.name)) && definition.input_schema.additionalProperties === false)).toBe(true);
     for (const tool of tools.definitions) expect(decode((await tools.execute(tool.name, {})).content)).toEqual({ error: 'NOT_FOUND' });
     expect(designs.get).not.toHaveBeenCalled(); expect(prisma.room.findMany).not.toHaveBeenCalled();
@@ -411,6 +411,185 @@ describe('owner-scoped chat design tools', () => {
       const { tools, prisma } = setup();
       expect(decode((await tools.execute('propose_wall_finish', { designId, walls: ['all'], colour: 'gri' })).content)).toEqual({ error: 'NOT_FOUND' });
       expect(prisma.product.findMany).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('AI-37 doors, windows and curtains (fixtures: the local catalogue has none)', () => {
+  const door = { id: 'door-1', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.05, sillHeight: 0, offset: 0.5, swing: 'INWARD_LEFT' };
+  const win1 = { id: 'win-1', wallIndex: 1, type: 'WINDOW', width: 1.4, height: 1.2, sillHeight: 0.9, offset: 0.8, swing: 'NONE' };
+  const win2 = { id: 'win-2', wallIndex: 2, type: 'WINDOW', width: 2, height: 1.3, sillHeight: 0.8, offset: 1, swing: 'NONE' };
+  const doorProduct = (extra: Record<string, unknown> = {}, opening: Record<string, unknown> = {}) => ({ id: productId, slug: 'oak-door', categorySlug: 'kapi', kind: 'OBJECT', isBundle: false, asset: { version: 1, glbUrl: '/d.glb' }, currentValidatedAsset: { version: 1 }, name: 'Oak door', price: 5000, currency: 'TRY',
+    vendor: { companyName: 'Door Co' }, category: { name: 'Kapı' }, width: 0.9, depth: 0.12, height: 2.05, anchorType: 'WALL', colours: ['oak'], styleTags: [], images: [], opening: { openingType: 'DOOR', operation: 'SINGLE_LEAF', clearWidth: null, clearHeight: null, sillHeight: null, slideMode: null, stackHint: null, ...opening }, curtain: null, ...extra });
+  const windowProduct = (extra: Record<string, unknown> = {}) => doorProduct({ slug: 'pvc-window', categorySlug: 'pencere', name: 'PVC window', width: 1.4, height: 1.2, ...extra }, { openingType: 'WINDOW', operation: 'TILT_TURN', sillHeight: 1.1 });
+  const curtainProduct = (width: number, extra: Record<string, unknown> = {}) => doorProduct({ slug: 'tul', categorySlug: 'perde', name: 'Tül', width, height: 2.5, depth: 0.1, opening: null, curtain: { curtainType: 'SHEER' }, ...extra });
+  function openingSetup(env: { curtainLayers?: boolean } = {}) {
+    const base = setup();
+    base.document.openings.push(door as never, win1 as never, win2 as never);
+    const config = { get: (key: string) => (key === 'CURTAIN_LAYERS_ENABLED' ? Boolean(env.curtainLayers) : undefined) };
+    const tools = new ChatDesignTools(base.prisma as never, base.designs as never, base.products as never, config as never);
+    base.designs.catalogFor.mockResolvedValue({ dims: new Map(), priced: new Map([['p-old', { name: 'Old door' }]]) });
+    return { ...base, tools };
+  }
+  const opening = (r: Awaited<ReturnType<ChatDesignTools['execute']>>) => (r.placement?.kind === 'opening_product' ? r.placement : undefined);
+
+  it('get_my_design lists every opening with the editor wall number, size, sill, swing and the fitted product', async () => {
+    const { tools, detail } = openingSetup();
+    (detail.scene as { openings?: unknown }).openings = [{ openingId: 'door-1', productId: 'p-old' }];
+    const rows = (decode((await tools.execute('get_my_design', { designId }, 'owner')).content) as { openings: Record<string, unknown>[] }).openings;
+    expect(rows).toEqual([
+      { id: 'door-1', type: 'DOOR', wallNumber: 1, widthM: 0.9, heightM: 2.05, sillM: 0, swing: 'INWARD_LEFT', product: { id: 'p-old', name: 'Old door' } },
+      { id: 'win-1', type: 'WINDOW', wallNumber: 2, widthM: 1.4, heightM: 1.2, sillM: 0.9 },
+      { id: 'win-2', type: 'WINDOW', wallNumber: 3, widthM: 2, heightM: 1.3, sillM: 0.8 },
+    ]);
+  });
+
+  it('propose_placement and propose_replace refuse a door or window product and point at propose_opening_product', async () => {
+    const { tools, products, detail } = openingSetup();
+    products.detailForAiById.mockResolvedValue(doorProduct());
+    const placed = await tools.execute('propose_placement', { designId, productIds: [productId] }, 'owner');
+    expect(placed.is_error).toBe(true); expect(placed.placement).toBeUndefined();
+    expect(decode(placed.content)).toMatchObject({ error: 'OPENING_PRODUCT_NOT_AN_ITEM', productId, hint: expect.stringContaining('propose_opening_product') });
+    detail.scene.items.push({ id: itemId, productId: 'old', variantId: null, assetVersion: 1, position: { x: 0, y: 0, z: 0 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' });
+    products.detailForAiById.mockResolvedValue(windowProduct());
+    const replaced = await tools.execute('propose_replace', { designId, itemId, productId }, 'owner');
+    expect(decode(replaced.content)).toMatchObject({ error: 'OPENING_PRODUCT_NOT_AN_ITEM' }); expect(replaced.placement).toBeUndefined();
+  });
+
+  it('propose_opening_product: an exact door by id gives a pending opening_product card and changes nothing', async () => {
+    const { tools, products, detail, designs } = openingSetup();
+    products.detailForAiById.mockResolvedValue(doorProduct());
+    (detail.scene as { openings?: unknown }).openings = [{ openingId: 'door-1', productId: 'p-old' }];
+    const before = structuredClone(detail.scene);
+    const result = await tools.execute('propose_opening_product', { designId, productId, openingId: 'door-1' }, 'owner');
+    expect(opening(result)).toMatchObject({ kind: 'opening_product', designId, fit: 'fits', replaces: 'Old door', opening: { id: 'door-1', type: 'DOOR', wallNumber: 1, widthCm: 90, heightCm: 205, sillCm: 0 }, product: { id: productId } });
+    expect(opening(result)?.product.dimsCm.height).toBeCloseTo(205);
+    expect(opening(result)?.resizeTo).toBeUndefined();
+    expect(decode(result.content)).toMatchObject({ kind: 'placement', pending: true, fit: 'fits' });
+    expect(detail.scene).toEqual(before); expect(designs.save).not.toHaveBeenCalled(); expect(designs.propose).not.toHaveBeenCalled();
+  });
+
+  it('resolves "the front door" and "the window on the TV wall" server-side; the kind defaults to the product type', async () => {
+    const { tools, products, detail, designs } = openingSetup();
+    products.detailForAiById.mockResolvedValue(doorProduct());
+    expect(opening(await tools.execute('propose_opening_product', { designId, productId, which: 'entrance' }, 'owner'))?.opening.id).toBe('door-1');
+    expect(opening(await tools.execute('propose_opening_product', { designId, productId }, 'owner'))?.opening.id).toBe('door-1');
+    products.detailForAiById.mockResolvedValue(windowProduct());
+    detail.scene.items.push({ id: 'tv', productId: 'p-tv', variantId: null, assetVersion: 1, position: { x: 2, y: 1, z: 3 }, rotationY: 0, anchor: 'WALL', wallIndex: 2, origin: 'MANUAL' });
+    designs.catalogFor.mockResolvedValue({ dims: new Map([['p-tv', { categorySlug: 'televizyon' }]]), priced: new Map() });
+    const result = await tools.execute('propose_opening_product', { designId, productId, which: 'tv_wall' }, 'owner');
+    expect(opening(result)).toMatchObject({ opening: { id: 'win-2', type: 'WINDOW', wallNumber: 3 } });
+  });
+
+  it('asks (OPENING_AMBIGUOUS with candidates) when several windows match', async () => {
+    const { tools, products } = openingSetup();
+    products.detailForAiById.mockResolvedValue(windowProduct());
+    const result = await tools.execute('propose_opening_product', { designId, productId }, 'owner');
+    expect(result.is_error).toBe(true); expect(result.placement).toBeUndefined();
+    expect(decode(result.content)).toMatchObject({ error: 'OPENING_AMBIGUOUS', candidates: [expect.objectContaining({ id: 'win-1', wallNumber: 2 }), expect.objectContaining({ id: 'win-2', wallNumber: 3 })] });
+    expect(opening(await tools.execute('propose_opening_product', { designId, productId, which: 'largest' }, 'owner'))?.opening.id).toBe('win-2');
+  });
+
+  it('tells a bigger product to resize the opening, and a window keeps the opening sill (spec sill is only a recommendation)', async () => {
+    const { tools, products } = openingSetup();
+    products.detailForAiById.mockResolvedValue(windowProduct({ width: 1.8 }));
+    const result = await tools.execute('propose_opening_product', { designId, productId, openingId: 'win-1' }, 'owner');
+    expect(opening(result)).toMatchObject({ fit: 'resize', resizeTo: { widthCm: 180, heightCm: 120 }, sillKeptCm: 90 });
+    expect(opening(result)?.sillSetCm).toBeUndefined();
+    expect(decode(result.content).note).toContain('resized');
+    expect(decode(result.content).note).toContain('keeps the opening');
+  });
+
+  it.each([
+    ['a non-opening product', () => ({ opening: null, categorySlug: 'kanepe' }), 'door-1', 'NOT_AN_OPENING_PRODUCT'],
+    ['a window product into a door', () => windowProduct(), 'door-1', 'OPENING_TYPE_MISMATCH'],
+    ['a product too tall for the ceiling', () => windowProduct({ height: 2.2 }), 'win-1', 'OPENING_FIT_BLOCKED'],
+    ['a product without a 3D model', () => doorProduct({ currentValidatedAsset: null }), 'door-1', 'PRODUCT_NOT_PLACEABLE'],
+    ['the product already fitted exactly', () => doorProduct(), 'door-1', 'ALREADY_FITTED'],
+    ['an unknown opening id', () => doorProduct(), 'nope', 'OPENING_NOT_FOUND'],
+  ])('refuses %s', async (_label, make, openingId, error) => {
+    const { tools, products, detail } = openingSetup();
+    products.detailForAiById.mockResolvedValue({ ...doorProduct(), ...make() });
+    if (error === 'ALREADY_FITTED') (detail.scene as { openings?: unknown }).openings = [{ openingId: 'door-1', productId }];
+    const result = await tools.execute('propose_opening_product', { designId, productId, openingId }, 'owner');
+    expect(result.is_error).toBe(true); expect(decode(result.content)).toMatchObject({ error }); expect(result.placement).toBeUndefined();
+  });
+
+  it('is owner-only, loose (provider grammar limit) and validated in execute', async () => {
+    const { tools } = openingSetup();
+    expect(LOOSE_TOOLS.has('propose_opening_product') && LOOSE_TOOLS.has('search_products')).toBe(true);
+    const definition = tools.definitions.find((tool) => tool.name === 'propose_opening_product')!;
+    expect(definition.strict).toBe(false); expect(definition.description!.length).toBeLessThan(2200);
+    expect(decode((await tools.execute('propose_opening_product', { designId, productId, openingId: 'door-1' })).content)).toEqual({ error: 'NOT_FOUND' });
+    const invalid = await tools.execute('propose_opening_product', { designId, openingId: 'door-1' }, 'owner');
+    expect(decode(invalid.content)).toMatchObject({ error: 'INVALID_TOOL_INPUT', fields: ['productId'] });
+    expect(decode((await tools.execute('propose_opening_product', { designId, productId, which: 'balcony' }, 'owner')).content)).toMatchObject({ error: 'INVALID_TOOL_INPUT' });
+  });
+
+  describe('curtains', () => {
+    it('propose_placement of a curtain adds the width rule per window and says layered curtains are off', async () => {
+      const { tools, products } = openingSetup();
+      products.detailForAiById.mockResolvedValue(curtainProduct(1.4));
+      const result = await tools.execute('propose_placement', { designId, productIds: [productId] }, 'owner');
+      expect(result.placement).toMatchObject({ kind: 'place' });
+      const body = decode(result.content) as { curtains: { widthCm: number; windows: Record<string, unknown>[] }[]; layeredCurtains: string; note: string };
+      expect(body.layeredCurtains).toBe('off'); expect(body.note).toContain('CURTAIN_LAYERS_ENABLED');
+      expect(body.curtains[0]!.windows).toEqual([
+        expect.objectContaining({ openingId: 'win-2', verdict: 'NARROW', hasCurtain: false }),
+        expect.objectContaining({ openingId: 'win-1', verdict: 'FITS', railSpanCm: 170 }),
+      ]);
+    });
+    it('refuses when the room has no window, and when every window already has a curtain (layers gated by the flag)', async () => {
+      const { tools, products, document, designs, detail } = openingSetup();
+      products.detailForAiById.mockResolvedValue(curtainProduct(1.4));
+      designs.catalogFor.mockResolvedValue({ dims: new Map([['c-1', { categorySlug: 'perde', width: 1.4 }], ['c-2', { categorySlug: 'perde', width: 2 }]]), priced: new Map() });
+      detail.scene.items.push(
+        { id: 'k1', productId: 'c-1', variantId: null, assetVersion: 1, position: { x: 3.9, y: 1.2, z: 1.5 }, rotationY: -Math.PI / 2, anchor: 'WALL', wallIndex: 1, origin: 'MANUAL' },
+        { id: 'k2', productId: 'c-2', variantId: null, assetVersion: 1, position: { x: 2, y: 1.2, z: 2.9 }, rotationY: Math.PI, anchor: 'WALL', wallIndex: 2, origin: 'MANUAL' });
+      const full = await tools.execute('propose_placement', { designId, productIds: [productId] }, 'owner');
+      expect(decode(full.content)).toMatchObject({ error: 'WINDOWS_ALREADY_CURTAINED', layeredCurtains: expect.stringContaining('CURTAIN_LAYERS_ENABLED') }); expect(full.placement).toBeUndefined();
+      document.openings = document.openings.filter((o) => o.type !== 'WINDOW');
+      expect(decode((await tools.execute('propose_placement', { designId, productIds: [productId] }, 'owner')).content)).toMatchObject({ error: 'NO_WINDOW' });
+    });
+  });
+
+  describe('search_products with an opening filter', () => {
+    const row = (id: string, name: string, width: number, height: number, extra: Record<string, unknown> = {}) => ({ id, slug: name.toLowerCase().replace(/\s+/g, '-'), name, price: 1000, currency: 'TRY', width, depth: 0.1, height, colours: ['white'], styleTags: [], materials: ['pvc'],
+      vendor: { companyName: 'V' }, category: { name: 'Pencere' }, images: [], opening: { openingType: 'WINDOW', operation: 'TILT_TURN', clearWidth: null, clearHeight: null, sillHeight: null, slideMode: null, stackHint: null }, curtain: null, ...extra });
+    it('returns only fitting windows for an opening of the design, exact first, with the resize noted, and excludes what cannot fit', async () => {
+      const { tools, prisma } = openingSetup();
+      prisma.product.findMany.mockResolvedValue([row('00000000-0000-4000-8000-000000000001', 'Wide', 1.8, 1.2), row('00000000-0000-4000-8000-000000000002', 'Exact', 1.4, 1.2), row('00000000-0000-4000-8000-000000000003', 'Tall', 1.4, 2.4),
+        row('00000000-0000-4000-8000-000000000004', 'Door', 0.9, 2.05, { opening: { openingType: 'DOOR', operation: 'SINGLE_LEAF' } })]);
+      const result = await tools.searchForOpening('owner', { designId, openingId: 'win-1', query: 'pvc', limit: 5 });
+      expect(prisma.product.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ opening: { is: { openingType: 'WINDOW' } }, status: 'ACTIVE' }) }));
+      const body = decode(result.content) as { forOpening: Record<string, unknown>; items: { name: string; fit: Record<string, unknown>; opening: Record<string, unknown> }[]; excluded: Record<string, number> };
+      expect(body.forOpening).toMatchObject({ openingId: 'win-1', type: 'WINDOW', wallNumber: 2, widthCm: 140, heightCm: 120, sillCm: 90 });
+      expect(body.items.map((item) => [item.name, item.fit.verdict])).toEqual([['Exact', 'fits'], ['Wide', 'needs_opening_resize']]);
+      expect(body.items[1]!.fit).toMatchObject({ openingBecomesCm: { widthCm: 180, heightCm: 120 }, sillKeptCm: 90 });
+      expect(body.items[0]!.opening).toMatchObject({ openingType: 'WINDOW', operation: 'TILT_TURN' });
+      expect(body.excluded).toEqual({ blocked_TOO_TALL: 1, wrong_type: 1 });
+      expect(result.products?.map((p) => p.name)).toEqual(['Exact', 'Wide']);
+    });
+    it('works from a kind and size without a design, asks when the design has several openings of the kind, and hides foreign designs', async () => {
+      const { tools, prisma, designs } = openingSetup();
+      prisma.product.findMany.mockResolvedValue([row('00000000-0000-4000-8000-000000000001', 'Exact', 1.4, 1.2)]);
+      const sized = await tools.searchForOpening(undefined, { openingKind: 'WINDOW', openingWidthCm: 140, openingHeightCm: 120, limit: 3 });
+      expect((decode(sized.content) as { items: unknown[] }).items).toHaveLength(1);
+      expect(decode((await tools.searchForOpening('owner', { designId, openingKind: 'WINDOW', limit: 3 })).content)).toMatchObject({ error: 'OPENING_AMBIGUOUS' });
+      expect(decode((await tools.searchForOpening(undefined, { designId, openingId: 'win-1', limit: 3 })).content)).toEqual({ error: 'NOT_FOUND' });
+      designs.get.mockRejectedValue(new NotFoundException());
+      expect(decode((await tools.searchForOpening('owner', { designId, openingId: 'win-1', limit: 3 })).content)).toEqual({ error: 'NOT_FOUND' });
+      expect(decode((await tools.searchForOpening(undefined, { openingKind: 'DOOR', limit: 3 })).content)).toMatchObject({ error: 'INVALID_TOOL_INPUT' });
+    });
+    it('for a window and category perde lists only curtains whose width suits that window (narrow ones are excluded)', async () => {
+      const { tools, prisma } = openingSetup();
+      const c = (id: string, name: string, width: number) => row(id, name, width, 2.5, { opening: null, curtain: { curtainType: 'SHEER' }, category: { name: 'Perde' } });
+      prisma.product.findMany.mockResolvedValue([c('00000000-0000-4000-8000-000000000011', 'Narrow', 1), c('00000000-0000-4000-8000-000000000012', 'Wide', 2.4), c('00000000-0000-4000-8000-000000000013', 'Fits', 1.6)]);
+      const result = await tools.searchForOpening('owner', { designId, openingId: 'win-1', category: 'perde', limit: 5 });
+      expect(prisma.product.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ category: { slug: 'perde' } }) }));
+      const body = decode(result.content) as { items: { name: string; curtain: { type: string }; fit: Record<string, unknown> }[]; excluded: Record<string, number>; note: string };
+      expect(body.items.map((item) => [item.name, item.fit.verdict])).toEqual([['Fits', 'fits'], ['Wide', 'wider_than_rail']]);
+      expect(body.items[0]!.curtain).toEqual({ type: 'SHEER' }); expect(body.excluded).toEqual({ NARROW: 1 }); expect(body.note).toContain('CURTAIN_LAYERS_ENABLED');
     });
   });
 });

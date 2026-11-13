@@ -9,11 +9,14 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { PUBLIC_PRODUCT_INPUT } from '../../catalog/public-where';
 
 const label = z.string().trim().min(1).max(120);
+const blank = (value: unknown) => (value === '' ? undefined : value);
 const id = z.string().uuid();
 const search = z.object({
   query: label.optional(), category: label.optional(), priceMin: z.number().nonnegative().optional(), priceMax: z.number().nonnegative().optional(),
   colours: z.array(label).max(10).optional(), styles: z.array(label).max(10).optional(),
   maxWidthCm: z.number().positive().max(100_000).optional(), maxDepthCm: z.number().positive().max(100_000).optional(), maxHeightCm: z.number().positive().max(100_000).optional(),
+  /** AI-37: only products that fit one opening. All fields required inside (the provider caps optional parameters): "" and 0 mean "not given". */
+  forOpening: z.preprocess(blank, z.object({ designId: z.string().max(40), openingId: z.string().max(64), kind: z.enum(['DOOR', 'WINDOW', '']), widthCm: z.number().min(0).max(1000), heightCm: z.number().min(0).max(1000) }).strict().optional()),
   limit: z.number().int().min(1).max(10),
 }).strict();
 const get = z.object({ id }).strict();
@@ -23,7 +26,8 @@ const schemas = { search_products: search, get_product: get, compare_products: c
 export interface ChatToolResult { content: string; is_error?: boolean; products?: ProductCard[]; map?: StoreMap; placement?: Placement; fit?: Fit; budget?: BudgetSplit; inquiry?: InquiryDraft; modular?: ModularConfiguration }
 import { untrustedData } from './tool-data';
 export { untrustedData } from './tool-data';
-import { ChatDesignTools } from './design-tools';
+import { ChatDesignTools, LOOSE_TOOLS } from './design-tools';
+import { openingSpecView, type OpeningSpecRow } from './opening-chat';
 const compactText = (s: string, max = 160): string => s.slice(0, max);
 function card(p: CatalogCard, tags?: { colours: string[]; styleTags: string[] }): ProductCard {
   return { id: p.id, slug: p.slug, name: compactText(p.name), price: p.price, currency: p.currency,
@@ -34,8 +38,8 @@ function card(p: CatalogCard, tags?: { colours: string[]; styleTags: string[] })
 @Injectable()
 export class ChatTools {
   readonly definitions: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
-    name, description: ({ search_products: 'Search publicly visible catalogue products. Always pass query words or a category slug (a call with neither is refused). Product names are mostly English and many products have no colour/style tags, so the server also tries English words, colour words in the text and the category as words, always keeping price and size limits; widenedSearch lists which of these found extra items. Put the colour in colours or the query, not both. Category is a slug (e.g. berjer, kanepe, sehpa); similar items may be filed under a neighbouring category. Dimensions are centimetres.', get_product: 'Read a public product by UUID.', compare_products: 'Compare 2 to 4 public products by UUID.', vendor_locations: 'Where can the user see or buy a product: the store addresses of its vendor. The app shows them on a small map under your answer, so describe them in one short sentence (city, district) and do not list coordinates.' })[name],
-    input_schema: providerSchema(schema).schema as Tool['input_schema'], strict: true,
+    name, description: ({ search_products: 'Search publicly visible catalogue products. Always pass query words or a category slug (a call with neither is refused). Product names are mostly English and many products have no colour/style tags, so the server also tries English words, colour words in the text and the category as words, always keeping price and size limits; widenedSearch lists which of these found extra items. Put the colour in colours or the query, not both. Category is a slug (e.g. berjer, kanepe, sehpa); similar items may be filed under a neighbouring category. Dimensions are centimetres. Door, window and curtain rows carry an opening spec (type, operation, clear size, sill) or curtain type. To list only doors/windows that fit one opening pass forOpening {designId, openingId (from get_my_design), kind, widthCm, heightCm} with "" or 0 for fields not used: designId+openingId, or designId+kind when the design has a single opening of that kind, or kind+widthCm+heightCm for a bare size; each row is marked fits or needs_opening_resize. With a window and category perde only curtains whose width suits the window are listed.', get_product: 'Read a public product by UUID.', compare_products: 'Compare 2 to 4 public products by UUID.', vendor_locations: 'Where can the user see or buy a product: the store addresses of its vendor. The app shows them on a small map under your answer, so describe them in one short sentence (city, district) and do not list coordinates.' })[name],
+    input_schema: providerSchema(schema).schema as Tool['input_schema'], strict: !LOOSE_TOOLS.has(name),
   }));
   constructor(private readonly products: ProductsService, private readonly prisma: PrismaService, @Optional() private readonly designTools?: ChatDesignTools) {}
 
@@ -56,6 +60,13 @@ export class ChatTools {
       if (name === 'search_products') {
         const q = search.parse(parsed.data);
         if (q.priceMin !== undefined && q.priceMax !== undefined && q.priceMin > q.priceMax) return { content: untrustedData({ error: 'INVALID_TOOL_INPUT' }), is_error: true };
+        if (q.forOpening && (q.forOpening.designId || q.forOpening.openingId || q.forOpening.kind || q.forOpening.widthCm || q.forOpening.heightCm)) {
+          const { designId, openingId, kind, widthCm, heightCm } = q.forOpening;
+          if (designId && !id.safeParse(designId).success) return { content: untrustedData({ error: 'INVALID_TOOL_INPUT', fields: ['forOpening.designId'] }), is_error: true };
+          if (!this.designTools) return { content: untrustedData({ error: 'NOT_FOUND' }), is_error: true };
+          return this.designTools.searchForOpening(userId, { query: q.query, category: q.category, priceMin: q.priceMin, priceMax: q.priceMax, limit: q.limit,
+            ...(designId ? { designId } : {}), ...(openingId ? { openingId } : {}), ...(kind ? { openingKind: kind } : {}), ...(widthCm ? { openingWidthCm: widthCm } : {}), ...(heightCm ? { openingHeightCm: heightCm } : {}) });
+        }
         // A bare {limit} call returned whatever the catalogue lists first (TV units for "orta sehpa"); ask for words instead.
         if (!q.query && !q.category)
           return { content: untrustedData({ error: 'QUERY_REQUIRED', hint: 'Call search_products again with query words (e.g. "orta sehpa coffee table") or a category slug.' }), is_error: true };
@@ -74,11 +85,14 @@ export class ChatTools {
           found.push(...fresh);
         }
         const limited = found.slice(0, q.limit);
-        const tags = await this.products.aiCandidateTagsByIds(limited.map((p) => p.id));
+        const tags = await this.products.aiCandidateTagsByIds(limited.map((p) => p.id), { specs: true });
         const byId = new Map(tags.map((p) => [p.id, p]));
         // The tag read repeats visibility: never return an item withdrawn between the two reads.
         const items = limited.filter((p) => byId.has(p.id)).map((p) => card(p, byId.get(p.id)));
-        return { content: untrustedData({ items, total, ...(widened.length ? { widenedSearch: [...new Set(widened)] } : {}) }), products: items };
+        // The opening or curtain spec goes to the model only, not into the card events the app parses.
+        const rows = items.map((item) => { const spec = byId.get(item.id);
+          return { ...item, ...(spec?.opening ? { opening: openingSpecView(spec.opening as OpeningSpecRow) } : {}), ...(spec?.curtain ? { curtain: { type: spec.curtain.curtainType } } : {}) }; });
+        return { content: untrustedData({ items: rows, total, ...(widened.length ? { widenedSearch: [...new Set(widened)] } : {}) }), products: items };
       }
       if (name === 'vendor_locations') {
         const { productId } = locate.parse(parsed.data);
@@ -106,6 +120,7 @@ export class ChatTools {
         colours: p.colours.slice(0, 10).map((value) => compactText(value, 40)), styleTags: p.styleTags.slice(0, 10).map((value) => compactText(value, 40)), image: p.images[0]?.url ?? null,
       }));
       const rows = details.map((p, i) => ({ ...items[i], description: compactText(p.description ?? '', 500), stock: p.stock, leadTimeDays: p.leadTimeDays, brand: p.brand ? compactText(p.brand) : null, materials: p.materials.slice(0, 10).map((value) => compactText(value, 40)),
+        ...(p.opening ? { opening: openingSpecView(p.opening as OpeningSpecRow) } : {}), ...(p.curtain ? { curtain: { type: p.curtain.curtainType } } : {}),
         variants: p.variants.slice(0, 10).map((v) => ({ name: compactText(v.name), priceDelta: v.priceDelta, available: v.available })) }));
       return { content: untrustedData(name === 'get_product' ? rows[0] : { items: rows }), products: items };
     } catch (error) {

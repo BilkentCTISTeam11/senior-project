@@ -17,6 +17,8 @@ export interface ChatRoute { tier: ChatTier; model: string; reason: string; noti
  * (otherwise "tüm odalar" or "komple evrak" would match on the prefix "tüm oda" / "komple ev").
  */
 const COMPLEX = /(?<![\p{L}\p{N}])(?:(?:tüm|bütün|komple)\s+(?:odayı|oda|salonu|salon|evi|ev)|(?:full|entire|whole)[ -]+(?:room|home)|multi[ -]step|adım adım\s+.*?(?:plan|döşe|tasarla)[\p{L}\p{N}]*)(?![\p{L}\p{N}])/u;
+/** Door, window, curtain and blind words (Turkish stems take suffixes: kapıyı, pencereye, tülü; `stor` must not match "store"). */
+const OPENING_WORDS = /(?<![\p{L}\p{N}])(?:kap[ıi](?:[ysndlmkc][\p{L}]{0,7})?|pencere[\p{L}]{0,8}|perde[\p{L}]{0,8}|kornis[\p{L}]{0,6}|t[üu]l(?:ü|e|den|de|ler|leri|[üu]n)?|stor(?:u|a|dan|da|un|lar|ları|lari)?|doors?|windows?|curtains?|blinds?)(?![\p{L}\p{N}])/u;
 /** Deterministic evidence first; only genuinely ambiguous requests need a paid classifier. */
 export function scoreChat(text: string, conversationLength = 0, designId?: string, hasImage = false): 'simple' | 'middle' | 'standard' | 'complex' {
   const t = text.toLocaleLowerCase('tr');
@@ -24,6 +26,8 @@ export function scoreChat(text: string, conversationLength = 0, designId?: strin
   if (designId && /(düzenle|yerleşim|aynısı|değiştir)/.test(t)) return 'standard';
   // Wall paint needs the owner tools (design lookup and propose_wall_finish), which the fast tier does not have.
   if (/(duvar|boya|badana|\bwalls?\b|\bpaint)/.test(t)) return 'standard';
+  // Door, window and curtain requests need the owner tools too (get_my_design, propose_opening_product). \b is ASCII-only, so edges are Unicode lookarounds.
+  if (OPENING_WORDS.test(t)) return 'standard';
   if (COMPLEX.test(t)) return 'complex';
   if (hasImage || designId || /(odama|tasarımıma|sığar mı)/.test(t)) return 'standard';
   if (t.length > 400 || constraints >= 2 || /(karşılaştır|kıyasla|compare|oda planı|salon planı|bütçeyi böl)/.test(t)) return 'standard';

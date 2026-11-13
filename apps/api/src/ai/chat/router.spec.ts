@@ -71,3 +71,10 @@ it.each(['Tüm odalar için fikir', 'komple evrak gerekir mi', 'bütün evler pa
 it.each(['tüm odayı yenile.', 'Komple salon döşe', 'BÜTÜN EVİ tasarla', '(tüm ev)', 'Whole room makeover', 'multi-step plan', 'adım adım bir ev planı çıkar'])('keeps whole-room planning complex across Turkish case and punctuation: %s', (text) => { expect(scoreChat(text)).toBe('complex'); });
 
 it.each(['şimdi düzenle', 'yerleşimi düzelt', 'ikinci koltuk birincinin aynısı olsun', 'bununla değiştir', 'tüm odayı düzenle'])('routes existing-design edit intent %s to standard', (text) => { expect(scoreChat(text, 0, 'design')).toBe('standard'); });
+
+it.each(['giriş kapısını ahşap bir kapıyla değiştir', 'salondaki pencereye beyaz PVC pencere tak', 'pencereye tül perde öner', 'storları değiştir', 'balkon kapısı', 'replace the front door', 'suggest curtains for the window', 'Kornişli perde'])('AI-37 routes door, window and curtain request %s to standard (owner tools)', (text) => {
+  expect(scoreChat(text)).toBe('standard');
+});
+it.each(['store opening hours', 'history of modern sofa', 'tulip table', 'storage bench', 'kapital', 'vindoo'])('AI-37 does not mistake %s for an opening request', (text) => {
+  expect(scoreChat(text)).not.toBe('standard');
+});
