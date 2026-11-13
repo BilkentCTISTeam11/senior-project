@@ -111,3 +111,6 @@ grab bar), and fusion of the detector box with LV depth for turn type and tread 
   (`era8-classes-v3-draft.json` has `append_after_index: 84`, not applied). Then run ONE home re-review pass for all new classes that
   have data at that time. `stairs` and `balustrade` are main classes; `handrail` is a trial kept only if its AP clears a bar fixed in advance.
 - Home-domain eval is missing; stair scenes from the owner's home would be the only meaningful held-out test.
+
+Permissions (2026-11-13, owner in chat): (1) own 4-storey home footage may be used for stairs training and a held-out home-domain
+stairs eval; (2) Claude may view frames in the review tool for the stairs round. Footage location and transfer to the GPU box: open.
