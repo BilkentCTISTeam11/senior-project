@@ -13,7 +13,12 @@ export const AI_TOKEN_CAPS = {
   selection: 8192,
   relations: 6144,
   'layout-repair': 3072,
-  'capture-judge': 1024,
+  // OC-04 capture features (see AI_CAPTURE_FEATURES). Precheck: 2048, to be measured in 04b's live check (Haiku spends most of its
+  // output on thinking). Build and review: 24 000 (a blueprint, OC-01). Judge: 6 000 (measured in OC-01: up to 1 783 used).
+  'capture-precheck': 2048,
+  'capture-build': 24_000,
+  'capture-review': 24_000,
+  'capture-judge': 6000,
   // AI-15: designer notes, one best-effort call after the proposal is finished (no retry, so first = cap). AI-16 F4: 512 -> 768
   // (1/14 live calls truncated at 512); the runner's worst-case check rises from 556 to 684 micro-USD, far below the per-proposal cap (0.02 USD then, AI-17: 0.03).
   notes: 768,
@@ -23,6 +28,40 @@ export const AI_TOKEN_CAPS = {
 } as const;
 
 export type AiFeature = keyof typeof AI_TOKEN_CAPS;
+
+/**
+ * OC-04: the capture features, the one list the client, the usage sums and the capture code share (OC-08 adds to it). They run on
+ * their own model settings, against their own ceilings (D2, proposed: two separate pots), and carry a `vendorId` and no `userId`.
+ */
+export const AI_CAPTURE_FEATURES = ['capture-precheck', 'capture-build', 'capture-review', 'capture-judge'] as const satisfies readonly AiFeature[];
+export type AiCaptureFeature = (typeof AI_CAPTURE_FEATURES)[number];
+
+export function isCaptureFeature(feature: AiFeature): feature is AiCaptureFeature {
+  return (AI_CAPTURE_FEATURES as readonly AiFeature[]).includes(feature);
+}
+
+/** The model settings `modelForFeature` reads (`AppConfigService.ai` and `.aiCapture` satisfy it). */
+export interface AiModelSettings {
+  readonly ai: { readonly model: string };
+  readonly aiCapture: { readonly precheckModel: string; readonly buildModel: string; readonly judgeModel: string };
+}
+
+/**
+ * The only feature-to-model mapping. Every existing feature runs on `AI_MODEL`; the capture settings are read only for a capture
+ * feature, so a capture setting never affects an existing feature.
+ */
+export function modelForFeature(feature: AiFeature, config: AiModelSettings): string {
+  switch (feature) {
+    case 'capture-precheck': return config.aiCapture.precheckModel;
+    case 'capture-build':
+    case 'capture-review': return config.aiCapture.buildModel;
+    case 'capture-judge': return config.aiCapture.judgeModel;
+    default: return config.ai.model;
+  }
+}
+
+/** Which ledger rows a monthly sum covers (`AiUsageService.monthlySpendMicroUsd`); none = every row. */
+export type AiSpendScope = { features: readonly AiFeature[] } | { exceptFeatures: readonly AiFeature[] };
 export type AiInputMessage = {
   role: 'user' | 'assistant';
   content: readonly (

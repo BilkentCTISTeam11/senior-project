@@ -29,6 +29,23 @@ export class AppConfigService {
     };
   }
 
+  /**
+   * OC-04: the capture features' models and ceilings, kept apart from `ai` so nothing an existing feature reads changes. The client
+   * reads it only for a capture feature.
+   */
+  get aiCapture(): {
+    precheckModel: string; buildModel: string; judgeModel: string;
+    monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint;
+  } {
+    return {
+      precheckModel: this.get('AI_CAPTURE_PRECHECK_MODEL'),
+      buildModel: this.get('AI_CAPTURE_BUILD_MODEL'),
+      judgeModel: this.get('AI_CAPTURE_JUDGE_MODEL'),
+      monthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_MONTHLY_BUDGET_USD') * 1_000_000)),
+      vendorMonthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD') * 1_000_000)),
+    };
+  }
+
   /** AI-19 F: the dev/phone layout-capture directory (validated by `validateEnv`), or null when off. */
   get layoutCaptureDir(): string | null {
     const dir = this.get('AI_CAPTURE_LAYOUT_DIR')?.trim();

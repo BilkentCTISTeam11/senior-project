@@ -1,9 +1,9 @@
 # OC-04 — The API's Claude client for capture: a second model, a capture budget, images
 
-Status: revision 2 after architect review (2026-11-13; three blockers and seven major findings in revision 1, all
-taken in). Split in two parts: **04a** (money: features, models, prices, budgets; fully offline) and **04b**
-(transport: images, plain-JSON answers, effort, streaming, the live check). One owner decision is open (D2, below);
-04a is built with the proposed answer and a test pins it, so changing it later is one constant and one test.
+Status: revision 2 after architect review (2026-11-13). Split in two parts. **04a** (money: features, models,
+prices, budgets; fully offline) is built and committed, awaiting an independent code review. **04b** (transport:
+images, plain-JSON answers, effort, streaming, the live check) is not built. One owner decision is open (D2,
+below); 04a is built with the proposed answer and a test pins it, so changing it later is one sum and its tests.
 Umbrella: [OC-00-plan.md](OC-00-plan.md). Decided inputs: owner gate G1 (Opus 5.5 builds),
 [OC-01-results.md](OC-01-results.md).
 
@@ -108,6 +108,20 @@ A capture request carries `vendorId` and no `userId`. Why: the per-user plan lim
 capture row with a `userId` would eat a user's proposal allowance. The client can check presence only: the caller
 contract is a verified `VendorProfile.id` (a made-up id would be recorded detached and escape the per-vendor ceiling,
 not the capture ceiling).
+
+### As built (2026-11-13)
+
+- `capture-judge` moved to the capture set as the table says (Opus, 6 000 tokens, capture ceilings, vendor only). It
+  had no caller. The other seven features are pinned byte for byte by snapshots taken before the client changed
+  (bodies, count bodies, options) and by a boundary test of the number their budget check compares.
+- Capture is off when **either** capture ceiling is 0.
+- The capture model settings accept only priced models at start (a typo stops the API from starting, existing
+  features included; an empty value counts as a typo). At call time only the requested feature's model is checked.
+- The Opus price was checked against the `claude-api` skill's model table on 2026-11-13: 4 / 20 USD per million
+  tokens, cache reads 0.20; the five-minute cache write is 1.25 × input.
+- `monthlySpendMicroUsd` keeps its date-only form (the admin costs page calls it) beside the scoped one.
+- Known and left for OC-09: the admin costs page compares all spending, capture included, with
+  `AI_MONTHLY_BUDGET_USD`, which now covers the existing features only.
 
 ### Tests (04a)
 

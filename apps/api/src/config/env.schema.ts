@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
+import { AI_PRICED_MODELS } from '../ai/ai-pricing';
 import { layoutCaptureDirError } from './layout-capture-dir';
 
 const bool = z
@@ -65,8 +66,24 @@ export const envSchema = z.object({
   ANTHROPIC_API_KEY: z.string().optional().default(''),
   /** Empty = the SDK's own default host. Deliberately NOT the SDK's ANTHROPIC_BASE_URL, so a stray env var cannot redirect the key. */
   AI_BASE_URL: z.union([z.literal(''), z.string().url()]).optional().default(''),
-  /** Ceiling for the whole AI feature per UTC month, summed from ai_calls.cost_micro_usd (AI-04 gate, S-3). 0 blocks all calls. */
+  /**
+   * Ceiling per UTC month for the existing (non-capture) AI features, summed from ai_calls.cost_micro_usd (AI-04 gate, S-3). 0 blocks
+   * them all. OC-04 (D2, proposed): capture rows do not count here; capture has its own ceilings below, so the most spent in a
+   * month is this plus AI_CAPTURE_MONTHLY_BUDGET_USD.
+   */
   AI_MONTHLY_BUDGET_USD: z.coerce.number().finite().nonnegative().default(20),
+  /**
+   * OC-04 capture models. Unlike AI_MODEL these accept only a model in the price table (`AI_PRICES`), so a typo refuses the
+   * start instead of failing every capture call.
+   */
+  AI_CAPTURE_PRECHECK_MODEL: z.enum(AI_PRICED_MODELS).default('claude-haiku-5-5'),
+  /** Model of `capture-build` and `capture-review`. */
+  AI_CAPTURE_BUILD_MODEL: z.enum(AI_PRICED_MODELS).default('claude-opus-5-5'),
+  AI_CAPTURE_JUDGE_MODEL: z.enum(AI_PRICED_MODELS).default('claude-opus-5-5'),
+  /** OC-04: ceiling per UTC month for all capture features together. 0 (the default) turns capture off: nothing is sent. */
+  AI_CAPTURE_MONTHLY_BUDGET_USD: z.coerce.number().finite().nonnegative().default(0),
+  /** OC-04: ceiling per UTC month for one vendor's capture features. 0 also turns capture off. */
+  AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: z.coerce.number().finite().nonnegative().default(5),
   AI_LEASE_TTL_SECONDS: z.coerce.number().int().min(10).max(900).default(120),
   /** DEPRECATED (AI-12 F5): no longer read; the per-plan `aiDailyAttempts` column decides. Accepted so an old .env still boots. */
   AI_PROPOSAL_DAILY_ATTEMPTS: z.unknown().optional(),

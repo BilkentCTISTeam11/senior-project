@@ -6,7 +6,7 @@ import { deprecatedAiEnvWarning, envSchema, validateEnv } from '../config/env.sc
 import { AppConfigService as Config } from '../config/app-config.service';
 import { AiClient } from './ai.client';
 import { AiError } from './ai.errors';
-import { AI_TOKEN_CAPS, type AiRequest } from './ai.types';
+import { AI_CAPTURE_FEATURES, AI_TOKEN_CAPS, isCaptureFeature, modelForFeature, type AiFeature, type AiRequest } from './ai.types';
 import type { AiLease, AiLeaseService } from './ai-lease.service';
 import type { AiUsageService } from './ai-usage.service';
 
@@ -418,6 +418,128 @@ describe('AiClient SDK boundary', () => {
         await new Promise((resolve) => setImmediate(resolve));
         expect(unhandled).not.toHaveBeenCalled();
       } finally { process.off('unhandledRejection', unhandled); }
+    });
+  });
+
+  describe('OC-04 04a: capture features, models and budgets', () => {
+    const OPUS_BUILD_WORST = 880_000n; // 80 000 x 5 (cache write) + 24 000 x 20 (output), USD per million tokens -> micro-USD.
+    const OPUS_BUILD_OUTPUT_ONLY = 480_000n; // 24 000 x 20.
+    let capture: { precheckModel: string; buildModel: string; judgeModel: string; monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint };
+    let captureSpend: bigint; let otherSpend: bigint; let vendorSpend: ReturnType<typeof vi.fn>;
+    let captureClient: AiClient;
+    const build = (over: Partial<AiRequest<{ value: number }>> = {}): AiRequest<{ value: number }> =>
+      ({ ...request(), feature: 'capture-build', vendorId: 'v1', maxTokens: 24_000, ...over });
+    beforeEach(() => {
+      capture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5',
+        monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n };
+      captureSpend = 0n; otherSpend = 0n;
+      // A scope-aware stand-in of the ledger sums: capture rows and the rest are separate numbers.
+      spend.mockImplementation(async (scope?: { features?: readonly string[]; exceptFeatures?: readonly string[] }) =>
+        scope && 'features' in scope ? captureSpend : scope && 'exceptFeatures' in scope ? otherSpend : captureSpend + otherSpend);
+      vendorSpend = vi.fn().mockResolvedValue(0n);
+      lease.subject = 'vendor:v1';
+      captureClient = new AiClient({ ai: config.ai, aiCapture: capture } as unknown as AppConfigService,
+        { record, monthlySpendMicroUsd: spend, vendorMonthlySpendMicroUsd: vendorSpend } as unknown as AiUsageService,
+        { acquire } as unknown as AiLeaseService);
+    });
+
+    it('maps every existing feature to AI_MODEL and each capture feature to its own setting', () => {
+      const settings = { ai: { model: 'ai-model' }, aiCapture: { precheckModel: 'pre', buildModel: 'build', judgeModel: 'judge' } };
+      for (const feature of Object.keys(AI_TOKEN_CAPS) as AiFeature[]) {
+        const expected = { 'capture-precheck': 'pre', 'capture-build': 'build', 'capture-review': 'build', 'capture-judge': 'judge' }[feature as string] ?? 'ai-model';
+        expect(modelForFeature(feature, settings)).toBe(expected);
+        expect(isCaptureFeature(feature)).toBe(expected !== 'ai-model');
+      }
+      expect([...AI_CAPTURE_FEATURES].sort()).toEqual(['capture-build', 'capture-judge', 'capture-precheck', 'capture-review']);
+      expect(AI_TOKEN_CAPS).toMatchObject({ 'capture-precheck': 2048, 'capture-build': 24_000, 'capture-review': 24_000, 'capture-judge': 6000 });
+    });
+    it('runs a capture feature on its own model through the same non-streaming path, and records that model', async () => {
+      await expect(captureClient.generate(build())).resolves.toMatchObject({ model: 'claude-opus-5-5' });
+      expect(mock.count.mock.calls[0]![0].model).toBe('claude-opus-5-5');
+      expect(mock.create.mock.calls[0]![0]).toMatchObject({ model: 'claude-opus-5-5', max_tokens: 24_000 });
+      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'capture-build', model: 'claude-opus-5-5', vendorId: 'v1' });
+      expect(acquire).toHaveBeenCalledWith('vendor:v1');
+      await captureClient.generate(build({ feature: 'capture-precheck', maxTokens: 2048 }));
+      expect(mock.create.mock.calls[1]![0].model).toBe('claude-haiku-5-5');
+    });
+    it('asserts only the requested feature\'s model: an unpriced capture model leaves the existing features working', async () => {
+      capture.precheckModel = 'claude-haku-typo'; capture.buildModel = 'claude-haku-typo'; capture.judgeModel = 'claude-haku-typo';
+      for (const feature of ['brief', 'room', 'selection', 'relations', 'layout-repair', 'notes', 'existing'] as const) {
+        await expect(captureClient.generate({ ...request(), feature })).resolves.toMatchObject({ model: 'claude-haiku-5-5' });
+      }
+      await expect(captureClient.generate(build())).rejects.toMatchObject({ code: 'AI_MODEL_UNPRICED' });
+      expect(mock.create).toHaveBeenCalledTimes(7);
+      // And the other way round: an unpriced AI_MODEL does not stop a capture feature on a priced model.
+      capture.buildModel = 'claude-opus-5-5'; config.ai.model = 'unpriced';
+      await expect(captureClient.generate(build())).resolves.toMatchObject({ model: 'claude-opus-5-5' });
+    });
+    it.each([
+      ['with a userId', { userId: 'u1' }],
+      ['without a vendorId', { vendorId: undefined }],
+    ] as const)('refuses a capture call %s as AI_REQUEST_INVALID before any lease or SDK call', async (_name, over) => {
+      for (const feature of AI_CAPTURE_FEATURES) {
+        await expect(captureClient.generate(build({ feature, maxTokens: 100, ...over }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+      }
+      expect(acquire).not.toHaveBeenCalled(); expect(mock.constructor).not.toHaveBeenCalled(); expect(mock.count).not.toHaveBeenCalled();
+    });
+    it.each(['monthlyBudgetMicroUsd', 'vendorMonthlyBudgetMicroUsd'] as const)('is off while %s is 0: refused before the key, the lease or any SDK call', async (ceiling) => {
+      capture[ceiling] = 0n; config.ai.key = '';
+      for (const feature of AI_CAPTURE_FEATURES) {
+        await expect(captureClient.generate(build({ feature, maxTokens: 100 }))).rejects.toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
+      }
+      expect(acquire).not.toHaveBeenCalled(); expect(mock.constructor).not.toHaveBeenCalled();
+      expect(mock.count).not.toHaveBeenCalled(); expect(mock.create).not.toHaveBeenCalled();
+      expect(spend).not.toHaveBeenCalled(); expect(vendorSpend).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled();
+    });
+    it.each([
+      ['the capture ceiling', 'monthlyBudgetMicroUsd'], ['the vendor ceiling', 'vendorMonthlyBudgetMicroUsd'],
+    ] as const)('step 2: %s refuses before the count against spend + an output-only worst case on the feature\'s model', async (_name, ceiling) => {
+      if (ceiling === 'monthlyBudgetMicroUsd') captureSpend = 5n; else vendorSpend.mockResolvedValue(5n);
+      capture[ceiling] = OPUS_BUILD_OUTPUT_ONLY + 5n - 1n;
+      await expect(captureClient.generate(build())).rejects.toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
+      expect(mock.count).not.toHaveBeenCalled(); expect(mock.create).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled();
+      expect(lease.release).toHaveBeenCalledOnce();
+      // At exactly the output-only worst case step 2 passes; the 100 counted prompt tokens then fail step 3.
+      capture[ceiling] = OPUS_BUILD_OUTPUT_ONLY + 5n;
+      await expect(captureClient.generate(build())).rejects.toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
+      expect(mock.count).toHaveBeenCalledOnce(); expect(mock.create).not.toHaveBeenCalled();
+    });
+    it.each([
+      ['the capture ceiling', 'monthlyBudgetMicroUsd'], ['the vendor ceiling', 'vendorMonthlyBudgetMicroUsd'],
+    ] as const)('step 3: %s refuses after the count with the counted prompt as a cache write; the Opus build worst case is exactly 880 000', async (_name, ceiling) => {
+      mock.count.mockResolvedValue({ input_tokens: 80_000 });
+      capture[ceiling] = OPUS_BUILD_WORST - 1n;
+      await expect(captureClient.generate(build())).rejects.toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
+      expect(mock.count).toHaveBeenCalledOnce(); expect(mock.create).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled();
+      expect(lease.release).toHaveBeenCalledOnce();
+      capture[ceiling] = OPUS_BUILD_WORST;
+      await expect(captureClient.generate(build())).resolves.toMatchObject({ model: 'claude-opus-5-5' });
+      expect(mock.create).toHaveBeenCalledOnce();
+    });
+    it('checks the capture sums only (all capture features, and this vendor\'s), books an aborted Opus build at 0.88 USD, and fails closed', async () => {
+      mock.count.mockResolvedValue({ input_tokens: 80_000 });
+      otherSpend = 1_000_000_000n; config.ai.monthlyBudgetMicroUsd = 0n; // the existing features' pot is spent and closed
+      mock.create.mockRejectedValue(new mock.errors.APIUserAbortError('x'));
+      await expect(captureClient.generate(build())).rejects.toMatchObject({ code: 'AI_ABORTED' });
+      expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'aborted', model: 'claude-opus-5-5', estimatedCostMicroUsd: OPUS_BUILD_WORST });
+      for (const call of spend.mock.calls) expect(call).toEqual([{ features: AI_CAPTURE_FEATURES }]);
+      for (const call of vendorSpend.mock.calls) expect(call).toEqual(['v1', AI_CAPTURE_FEATURES]);
+      expect(spend).toHaveBeenCalledTimes(2); expect(vendorSpend).toHaveBeenCalledTimes(2);
+      mock.count.mockClear();
+      vendorSpend.mockRejectedValue(new AiError('AI_ACCOUNTING_FAILED'));
+      await expect(captureClient.generate(build())).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
+      expect(mock.count).not.toHaveBeenCalled();
+    });
+    it('D2: the existing features compare the non-capture spend only and ignore the capture ceilings', async () => {
+      // Worst case for maxTokens 100 on Haiku: 10,050 micro-USD. A month full of capture rows changes nothing for them.
+      config.ai.monthlyBudgetMicroUsd = 10_050n; captureSpend = 179_000_000n; capture.monthlyBudgetMicroUsd = 0n; capture.vendorMonthlyBudgetMicroUsd = 0n;
+      for (const feature of ['brief', 'room', 'selection', 'relations', 'layout-repair', 'notes', 'existing'] as const) {
+        await expect(captureClient.generate({ ...request(), feature, userId: 'u1' })).resolves.toMatchObject({ model: 'claude-haiku-5-5' });
+      }
+      for (const call of spend.mock.calls) expect(call).toEqual([{ exceptFeatures: AI_CAPTURE_FEATURES }]);
+      expect(vendorSpend).not.toHaveBeenCalled();
+      otherSpend = 1n;
+      await expect(captureClient.generate({ ...request(), userId: 'u1' })).rejects.toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
     });
   });
 

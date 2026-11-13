@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service';
 import { AiUsageService } from './ai-usage.service';
-import type { AiCallRecord } from './ai.types';
+import { AI_CAPTURE_FEATURES, type AiCallRecord } from './ai.types';
 
 describe('AiUsageService', () => {
   const call: AiCallRecord = { operationId: 'op1', feature: 'brief', model: 'claude-haiku-5-5',
@@ -133,5 +133,70 @@ describe('AiUsageService AI-04 reads', () => {
     await expect(service.userMonthlySpendMicroUsd('u1', new Date('2026-12-31T23:59:59Z'))).resolves.toBe(99n);
     expect(aggregate.mock.calls[0]![0].where).toEqual({ userId: 'u1', createdAt: { gte: new Date('2026-12-01T00:00:00Z'), lt: new Date('2027-01-01T00:00:00Z') } });
     await expect(service.userMonthlySpendMicroUsd('u1')).resolves.toBe(0n);
+  });
+});
+
+describe('AiUsageService OC-04 capture sums', () => {
+  type Row = { feature: string; vendorId?: string; costMicroUsd: bigint | null; createdAt: Date };
+  type Where = { vendorId?: string; feature?: { in?: string[]; notIn?: string[] }; createdAt: { gte: Date; lt: Date } };
+  // An in-memory ledger that applies the `where` the service sends, so the sums are checked on rows, not on query shapes.
+  const ledger = (rows: Row[]) => {
+    const aggregate = vi.fn(async ({ where }: { where: Where }) => {
+      const hits = rows.filter((r) => r.createdAt >= where.createdAt.gte && r.createdAt < where.createdAt.lt
+        && (where.vendorId === undefined || r.vendorId === where.vendorId)
+        && (where.feature?.in === undefined || where.feature.in.includes(r.feature))
+        && (where.feature?.notIn === undefined || !where.feature.notIn.includes(r.feature)));
+      return { _sum: { costMicroUsd: hits.reduce<bigint | null>((n, r) => (r.costMicroUsd === null ? n : (n ?? 0n) + r.costMicroUsd), null) } };
+    });
+    return { service: new AiUsageService({ aiCall: { aggregate } } as unknown as PrismaService), aggregate };
+  };
+  const at = (iso: string) => new Date(iso);
+  const now = at('2026-12-31T23:59:59Z');
+  const rows: Row[] = [
+    { feature: 'brief', costMicroUsd: 10n, createdAt: at('2026-12-01T00:00:00Z') },
+    { feature: 'relations', vendorId: 'v1', costMicroUsd: 20n, createdAt: at('2026-12-15T00:00:00Z') },
+    { feature: 'capture-build', vendorId: 'v1', costMicroUsd: 300n, createdAt: at('2026-12-31T23:59:59Z') },
+    { feature: 'capture-judge', vendorId: 'v1', costMicroUsd: 4_000n, createdAt: at('2026-12-02T00:00:00Z') },
+    { feature: 'capture-review', vendorId: 'v2', costMicroUsd: 50_000n, createdAt: at('2026-12-10T00:00:00Z') },
+    { feature: 'capture-precheck', costMicroUsd: 600_000n, createdAt: at('2026-12-11T00:00:00Z') }, // detached (vendor deleted)
+    { feature: 'capture-build', vendorId: 'v1', costMicroUsd: 7_000_000n, createdAt: at('2026-11-30T23:59:59Z') }, // last month
+    { feature: 'capture-build', vendorId: 'v1', costMicroUsd: 80_000_000n, createdAt: at('2027-01-01T00:00:00Z') }, // next month
+  ];
+
+  it('monthlySpendMicroUsd: { features } and { exceptFeatures } split the UTC month; no scope stays the whole-app sum', async () => {
+    const { service, aggregate } = ledger(rows);
+    await expect(service.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES }, now)).resolves.toBe(654_300n);
+    await expect(service.monthlySpendMicroUsd({ exceptFeatures: AI_CAPTURE_FEATURES }, now)).resolves.toBe(30n);
+    await expect(service.monthlySpendMicroUsd(now)).resolves.toBe(654_330n);
+    expect(aggregate.mock.calls[0]![0].where).toEqual({ feature: { in: [...AI_CAPTURE_FEATURES] }, createdAt: { gte: at('2026-12-01T00:00:00Z'), lt: at('2027-01-01T00:00:00Z') } });
+    expect(aggregate.mock.calls[2]![0].where).toEqual({ createdAt: { gte: at('2026-12-01T00:00:00Z'), lt: at('2027-01-01T00:00:00Z') } });
+    await expect(service.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES }, at('2027-01-01T00:00:00Z'))).resolves.toBe(80_000_000n);
+  });
+  it('D2: with no capture row in the ledger the existing features\' sum equals today\'s whole-app sum', async () => {
+    const { service } = ledger(rows.filter((r) => !r.feature.startsWith('capture-')));
+    const today = await service.monthlySpendMicroUsd(now);
+    expect(today).toBe(30n);
+    await expect(service.monthlySpendMicroUsd({ exceptFeatures: AI_CAPTURE_FEATURES }, now)).resolves.toBe(today);
+    await expect(service.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES }, now)).resolves.toBe(0n);
+  });
+  it('vendorMonthlySpendMicroUsd sums one vendor\'s given features over the UTC month, other vendors and detached rows excluded', async () => {
+    const { service, aggregate } = ledger(rows);
+    await expect(service.vendorMonthlySpendMicroUsd('v1', AI_CAPTURE_FEATURES, now)).resolves.toBe(4_300n);
+    expect(aggregate.mock.calls[0]![0].where).toEqual({ vendorId: 'v1', feature: { in: [...AI_CAPTURE_FEATURES] }, createdAt: { gte: at('2026-12-01T00:00:00Z'), lt: at('2027-01-01T00:00:00Z') } });
+    await expect(service.vendorMonthlySpendMicroUsd('v2', AI_CAPTURE_FEATURES, now)).resolves.toBe(50_000n);
+    await expect(service.vendorMonthlySpendMicroUsd('v3', AI_CAPTURE_FEATURES, now)).resolves.toBe(0n);
+    await expect(service.vendorMonthlySpendMicroUsd('v1', AI_CAPTURE_FEATURES, at('2026-11-01T00:00:00Z'))).resolves.toBe(7_000_000n);
+    await expect(service.vendorMonthlySpendMicroUsd('v1', AI_CAPTURE_FEATURES, at('2027-01-31T23:59:59Z'))).resolves.toBe(80_000_000n);
+  });
+  it('both new sums fail closed as AI_ACCOUNTING_FAILED with a value-free log line', async () => {
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const broken = new AiUsageService({ aiCall: { aggregate: vi.fn().mockRejectedValue(new Error('secret v1')) } } as unknown as PrismaService);
+      await expect(broken.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES })).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
+      await expect(broken.monthlySpendMicroUsd({ exceptFeatures: AI_CAPTURE_FEATURES })).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
+      await expect(broken.vendorMonthlySpendMicroUsd('v1', AI_CAPTURE_FEATURES)).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
+      expect(log).toHaveBeenLastCalledWith({ code: 'AI_ACCOUNTING_FAILED', reason: 'vendor_monthly_spend_read' });
+      expect(JSON.stringify(log.mock.calls)).not.toContain('secret');
+    } finally { log.mockRestore(); }
   });
 });

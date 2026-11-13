@@ -6,12 +6,17 @@ import { AppConfigService } from '../config/app-config.service';
 import { parseFailureIssues } from './ai-parse-diagnostics';
 import { aiCostMicroUsd, assertAiModelPriced } from './ai-pricing';
 import { AiError, AiInvalidOutputError, AiRefusalError, AiTruncatedError } from './ai.errors';
-import { AI_TOKEN_CAPS, type AiOutcome, type AiRequest, type AiResult, type AiUsage } from './ai.types';
+import {
+  AI_CAPTURE_FEATURES, AI_TOKEN_CAPS, isCaptureFeature, modelForFeature, type AiOutcome, type AiRequest, type AiResult, type AiUsage,
+} from './ai.types';
 import { AiLeaseService } from './ai-lease.service';
 import { AiUsageService } from './ai-usage.service';
 
 const requestSchema = z.object({
-  feature: z.enum(['brief', 'room', 'selection', 'relations', 'layout-repair', 'capture-judge', 'notes', 'existing']),
+  feature: z.enum([
+    'brief', 'room', 'selection', 'relations', 'layout-repair', 'capture-judge', 'notes', 'existing',
+    'capture-precheck', 'capture-build', 'capture-review',
+  ]),
   operationId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
   userId: z.string().min(1).max(128).optional(),
   vendorId: z.string().min(1).max(128).optional(),
@@ -64,9 +69,22 @@ export class AiClient {
     if (!parsed.success || typeof request.parse !== 'function') throw new AiError('AI_REQUEST_INVALID');
     const input = parsed.data;
     if (input.maxTokens > AI_TOKEN_CAPS[input.feature]) throw new AiError('AI_REQUEST_INVALID');
+    // OC-04: a capture call is a vendor's, never a user's: the per-user plan limits sum every feature of a user, so a capture row
+    // with a userId would eat that user's proposal allowance. Only presence is checked: the caller must pass a verified
+    // VendorProfile.id (a made-up id is recorded detached and escapes the per-vendor ceiling, not the capture ceiling).
+    const capture = isCaptureFeature(input.feature);
+    if (capture && (input.userId !== undefined || input.vendorId === undefined)) throw new AiError('AI_REQUEST_INVALID');
     if (Buffer.byteLength(JSON.stringify(input), 'utf8') > 1_048_576) throw new AiError('AI_INPUT_TOO_LARGE');
-    const { key, model, baseUrl, monthlyBudgetMicroUsd } = this.config.ai;
+    // OC-04: capture is off while either capture ceiling is 0: refused before the key, the lease or any SDK request (a count
+    // would upload the photos). The capture settings are read only for a capture feature.
+    const captureLimits = capture ? this.config.aiCapture : undefined;
+    if (capture && !(captureLimits!.monthlyBudgetMicroUsd > 0n && captureLimits!.vendorMonthlyBudgetMicroUsd > 0n)) {
+      throw new AiError('AI_BUDGET_EXCEEDED');
+    }
+    const { key, baseUrl, monthlyBudgetMicroUsd } = this.config.ai;
     if (!key.trim()) throw new AiError('AI_NOT_CONFIGURED');
+    // Only the requested feature's model is asserted to be priced: a bad capture model setting never stops an existing feature.
+    const model = modelForFeature(input.feature, this.config);
     assertAiModelPriced(model);
     if (request.signal?.aborted) throw new AiError('AI_ABORTED');
     if (request.timeoutMs !== undefined && !(Number.isFinite(request.timeoutMs) && request.timeoutMs > 0)) throw new AiError('AI_REQUEST_INVALID');
@@ -79,9 +97,19 @@ export class AiClient {
     const ownLease = subject && !request.lease ? await this.leases.acquire(subject) : undefined;
     try {
       await (request.lease ?? ownLease)?.renew();
-      await this.assertWithinMonthlyBudget(model, input.maxTokens, monthlyBudgetMicroUsd);
+      let afterCount: ((countedInputTokens: number) => Promise<void>) | undefined;
+      if (capture) {
+        const vendorId = input.vendorId!;
+        const limits = captureLimits!;
+        // OC-04 capture step 2: before the count, an output-only worst case (the prompt is not known yet).
+        await this.assertWithinCaptureBudgets(vendorId, this.worstCaseCost(model, 0, input.maxTokens), limits);
+        // Step 3: after the count, the counted prompt as a cache write plus `maxTokens` of output.
+        afterCount = (counted) => this.assertWithinCaptureBudgets(vendorId, this.worstCaseCost(model, counted, input.maxTokens), limits);
+      } else {
+        await this.assertWithinMonthlyBudget(model, input.maxTokens, monthlyBudgetMicroUsd);
+      }
       if (request.signal?.aborted) throw new AiError('AI_ABORTED');
-      return await this.dispatch(request, input, { key, model, baseUrl }, endAt, request.timeoutMs === undefined ? DEFAULT_SDK_TIMEOUT_MS : Number.POSITIVE_INFINITY);
+      return await this.dispatch(request, input, { key, model, baseUrl }, endAt, request.timeoutMs === undefined ? DEFAULT_SDK_TIMEOUT_MS : Number.POSITIVE_INFINITY, afterCount);
     } finally {
       await ownLease?.release();
     }
@@ -95,11 +123,29 @@ export class AiClient {
    * to 3 (50 items) or 4 (the 64-item ceiling) calls at once under its one lease, so the bound becomes concurrent users x 3 (x 4)
    * worst-case calls. Two further gaps: a call aborted after the provider started it may still be billed before its row is
    * written, and parallel chunks of a cold proposal may each write the shared relations prefix to the cache.
+   * OC-04 (D2, proposed): this ceiling covers the existing features only, so capture rows are left out of the sum; with no capture
+   * row in the ledger the compared number is the same as before.
    */
   private async assertWithinMonthlyBudget(model: string, maxTokens: number, budget: bigint): Promise<void> {
     const worstCase = aiCostMicroUsd(model, { inputTokens: 0, outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: MAX_PROMPT_TOKENS });
-    const spent = await this.usage.monthlySpendMicroUsd();
+    const spent = await this.usage.monthlySpendMicroUsd({ exceptFeatures: AI_CAPTURE_FEATURES });
     if (spent + worstCase > budget) throw new AiError('AI_BUDGET_EXCEEDED');
+  }
+
+  /**
+   * OC-04: the capture ceilings, both checked: all capture features together this UTC month, and this vendor's capture features
+   * this UTC month. Existing-feature rows never count here (D2). Calls in flight are not yet recorded, so a ceiling can be passed
+   * by at most (vendors running at once x calls in parallel under one lease x one worst-case call); for `capture-build` on Opus at
+   * the 80K prompt limit one worst case is 0.88 USD. An aborted call is booked at its worst case, so near a ceiling the reserve
+   * refuses calls that would have fit.
+   */
+  private async assertWithinCaptureBudgets(
+    vendorId: string, worstCase: bigint, limits: { monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint },
+  ): Promise<void> {
+    const spent = await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES });
+    if (spent + worstCase > limits.monthlyBudgetMicroUsd) throw new AiError('AI_BUDGET_EXCEEDED');
+    const vendorSpent = await this.usage.vendorMonthlySpendMicroUsd(vendorId, AI_CAPTURE_FEATURES);
+    if (vendorSpent + worstCase > limits.vendorMonthlyBudgetMicroUsd) throw new AiError('AI_BUDGET_EXCEEDED');
   }
 
   private client(key: string, baseUrl: string): Anthropic {
@@ -121,6 +167,8 @@ export class AiClient {
     { key, model, baseUrl }: { key: string; model: string; baseUrl: string },
     endAt: number,
     sdkCapMs: number,
+    /** OC-04: a capture call's second budget check, run between the count and the message; never set for existing features. */
+    afterCount?: (countedInputTokens: number) => Promise<void>,
   ): Promise<AiResult<T>> {
     const sdk = this.client(key, baseUrl);
     const system = [{ type: 'text' as const, text: input.systemPrefix, cache_control: { type: 'ephemeral' as const } }];
@@ -131,6 +179,7 @@ export class AiClient {
       if (!Number.isSafeInteger(count.input_tokens) || count.input_tokens < 0) throw new AiError('AI_PROVIDER_ERROR');
       if (count.input_tokens > MAX_PROMPT_TOKENS) throw new AiError('AI_INPUT_TOO_LARGE');
       countedInputTokens = count.input_tokens;
+      if (afterCount) await afterCount(countedInputTokens);
     } catch (error) {
       throw this.mapError(error, request.signal);
     }
