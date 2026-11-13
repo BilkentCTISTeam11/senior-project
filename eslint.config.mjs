@@ -57,6 +57,21 @@ export default tseslint.config(
     rules: { '@typescript-eslint/no-explicit-any': 'off' },
   },
   {
+    // OC-02: the Blender runner's integration driver, a standalone Node script run by infra/docker/blender-runner-it.sh.
+    files: ['infra/docker/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        Buffer: 'readonly',
+        URL: 'readonly',
+        AbortController: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+      },
+    },
+  },
+  {
     // A-track catalogue asset tooling (standalone Node scripts run on the asset server, outside the workspaces):
     // Node globals, and the stylistic rules that the one-off scripts do not follow stay off for this folder only.
     files: ['tools/catalog-assets/**/*.mjs'],

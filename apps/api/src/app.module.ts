@@ -6,6 +6,7 @@ import { LoggerModule } from 'nestjs-pino';
 import { redactUrl } from './common/redact-url';
 import { AdminModule } from './admin/admin.module';
 import { AssetsModule } from './assets/assets.module';
+import { CaptureEvidenceModule } from './capture-evidence/capture-evidence.module';
 import { AuditModule } from './audit/audit.module';
 import { SettingsModule } from './settings/settings.module';
 import { AuthModule } from './auth/auth.module';
@@ -75,6 +76,7 @@ import { VendorModule } from './vendor/vendor.module';
     ConfigLinesModule,
     ModularSystemsModule,
     AssetsModule,
+    CaptureEvidenceModule,
     RoomsModule,
     HomeCaptureModule,
     CaptureModule,

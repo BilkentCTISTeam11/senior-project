@@ -78,6 +78,35 @@ describe('AI-08 review-only metadata', () => {
   });
 });
 
+describe('OC-07 v2 repair metadata', () => {
+  // A stored v2 analysis (worker contracts.ts analysisReportV2Schema) and the D1 partial-scan record on a rejected source.
+  const v2Analysis = {
+    schemaVersion: 2, selector: 'heuristic-v2', inputHash: 'a'.repeat(64), units: 'm', openBase: false, boundaryEdgeCount: 40, nonManifoldEdgeCount: 0,
+    strategy: { strategy: 'cap_back' }, operations: ['cap_back'], skipReasons: [{ code: 'OPEN_FACE_UNSUPPORTED', message: 'left 0.30 m².' }],
+    declared: { width: 1, depth: 1, height: 1 },
+    alignment: { yaw: 0.3, fit: 0.05, runnerUpGap: 0.2, width: 1, depth: 0.4, uncertain: false, opening: true, rivalOpening: false },
+    openBack: { area: 0.9, projectedArea: 0.9, perimeter: 3.6, maxGap: 0.01, vertexCount: 40 }, unsupported: [{ facing: 'left', area: 0.3 }],
+  };
+  const v1Analysis = { ...v2Analysis, schemaVersion: 1, selector: 'heuristic-v1', strategy: { strategy: 'cap_base' }, operations: ['cap_base'] };
+  for (const v of ['declared', 'alignment', 'openBack', 'unsupported'] as const) delete (v1Analysis as Record<string, unknown>)[v];
+  const storage = { presignReviewGet: vi.fn(async () => 'signed') };
+  it('returns the same shape for a v2 blob as for a v1 blob, without the v2-only fields', async () => {
+    const v1 = await repairReviewMetadata({ id: 'source', repairMetadata: { schemaVersion: 1, state: 'ANALYSED', analysis: v1Analysis, before: null } }, storage);
+    const v2 = await repairReviewMetadata({ id: 'source', repairMetadata: { schemaVersion: 1, state: 'ANALYSED', analysis: v2Analysis, before: null, partialScan: { faces: ['back'] } } }, storage);
+    expect(Object.keys(v2!).sort()).toEqual(Object.keys(v1!).sort());
+    expect(Object.keys(v2!.analysis!).sort()).toEqual(Object.keys(v1!.analysis!).sort());
+    expect(v2).toEqual({ sourceAssetId: 'source', state: 'ANALYSED', previews: {},
+      analysis: { openBase: false, strategy: { strategy: 'cap_back' }, skipReasons: v2Analysis.skipReasons, boundaryEdgeCount: 40, nonManifoldEdgeCount: 0 } });
+    for (const leaked of ['partialScan', 'alignment', 'declared', 'openBack', 'unsupported', 'yaw']) expect(JSON.stringify(v2)).not.toContain(leaked);
+  });
+  it('reads a completed v2 child as a v1 child', async () => {
+    const child = await repairReviewMetadata({ id: 'child', repairSourceAssetId: 'source', repairMetadata: { schemaVersion: 1, state: 'COMPLETED', analysis: v2Analysis,
+      afterAnalysis: v2Analysis, metrics: { schemaVersion: 2, operations: ['cap_back'], newFaceCount: 4, yaw: 0.3, warnings: [] }, before: null } }, storage);
+    expect(child).toMatchObject({ sourceAssetId: 'source', state: 'COMPLETED', analysis: { strategy: { strategy: 'cap_back' } }, previews: {} });
+    expect(JSON.stringify(child)).not.toContain('yaw');
+  });
+});
+
 describe('AI-08 transactional version allocation', () => {
   it.each(['upload', 'parametric'] as const)('%s locks the product before reading max and inserting', async operation => {
     const calls: string[] = [];

@@ -10,6 +10,7 @@ import { type CameraMode, useEditorStore } from '../editor.store';
 import { groupMemberIds } from '../modularEditing';
 import { useVisibleIssueIds } from '../IssueNotices';
 import { CameraRig } from './CameraRig';
+import { EnvironmentLifecycle } from './EnvironmentLifecycle';
 import { InspectController } from './InspectController';
 import { InspectDimensionsLabel } from '../InspectDimensionsLabel';
 import { clickClearsSelection } from './deselect';
@@ -325,6 +326,7 @@ export function Viewport() {
         }}
       >
         <SceneContents stairView={stairView} />
+        <EnvironmentLifecycle />
         {rendererOverlay && <RendererInfoProbe />}
       </Canvas>
       <SelectedItemToolbar />

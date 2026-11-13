@@ -30,6 +30,10 @@ export interface GenerateParametricJob {
   photoUrl?: string;
 }
 
+/** Repair algorithms a stored child can carry. A child keeps the version it was made with (OC-07). */
+export const REPAIR_ALGORITHM_VERSIONS = ['heuristic-v1', 'heuristic-v2'] as const;
+export type RepairAlgorithmVersion = typeof REPAIR_ALGORITHM_VERSIONS[number];
+
 /** Immutable child identity; source bytes and strategy are re-read from persisted rows. */
 export interface RepairAssetJob {
   type: 'repair-asset';
@@ -37,10 +41,11 @@ export interface RepairAssetJob {
   productId: string;
   sourceAssetId: string;
   inputHash: string;
-  algorithmVersion: 'heuristic-v1';
+  algorithmVersion: RepairAlgorithmVersion;
 }
 
-export const repairJobId = (assetId: string): string => `repair-${assetId}-heuristic-v1`;
+/** The v1 id is unchanged, so queued v1 jobs keep deduplicating against the ids they were added with. */
+export const repairJobId = (assetId: string, version: RepairAlgorithmVersion = 'heuristic-v1'): string => `repair-${assetId}-${version}`;
 export type AssetJob = ProcessAssetJob | GenerateParametricJob | RepairAssetJob;
 
 export interface AssetJobResult {

@@ -15,6 +15,12 @@ export const PARSE_FAILURE_MESSAGES: ReadonlySet<string> = new Set([
   'unknown item alias', 'unknown reference alias', 'unknown opening alias', 'unknown zone', 'unknown wall', 'relations unusable',
 ]);
 
+/**
+ * OC-04 04b: a schema-less (plain-JSON) capture answer held no readable JSON object (`jsonOf` returned null). Value-free like the
+ * rest of this closed list: it says only that no object was found, never what the text was.
+ */
+export const NO_JSON_OBJECT_ISSUE = '$:no_json_object';
+
 /** At most this many issues are reported for one failure (the rest are counted as `+N`). */
 export const MAX_REPORTED_ISSUES = 12;
 
