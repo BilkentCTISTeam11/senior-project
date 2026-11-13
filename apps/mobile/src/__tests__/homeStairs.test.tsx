@@ -38,7 +38,7 @@ function wrapper({ children }: { children: ReactNode }) {
 const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
 const fail = (status: number, code: string, details?: unknown) => ({ error: { statusCode: status, code, message: code, details }, response: { ok: false, status } });
 
-const square = [[0, 0], [6, 0], [6, 3], [0, 3]];
+const square = [[0, 0], [12, 0], [12, 6], [0, 6]];
 const space = (id: string, levelId: string, name: string, extra: Record<string, unknown> = {}) => ({
   id, levelId, kind: 'ROOM', roomType: null, elevation: 0, rotationY: 0, x: 0, z: 0, placed: true,
   room: { id: `r-${id}`, name, invalid: false, floorPolygon: square, openings: [], structures: [], structureOpenings: [], hasCapturedStairs: true }, ...extra,
@@ -370,7 +370,7 @@ describe('staircase placement preview', () => {
     await openEditorFor(screen, 'cs1');
     // The tap maps through the frozen projection of the plan as drawn before the move (340 x 272 points, zoom 1).
     const p = editorProjection();
-    const tap: [number, number] = [60, 70];
+    const tap: [number, number] = [170, 136]; // the room centre: the stair footprint must stay inside its room (P3-6n)
     const expected: [number, number] = [(tap[0] - p.origin[0]) / p.pixelsPerMetre, (tap[1] - p.origin[1]) / p.pixelsPerMetre];
     await tapPlan(tap);
     const centre = await savedCentre(screen);
@@ -382,7 +382,7 @@ describe('staircase placement preview', () => {
     await openEditorFor(screen, 'cs1');
     await fireEvent.press(screen.getByTestId('stair-plan-view-upper'));
     const p = editorProjection();
-    const tap: [number, number] = [60, 70];
+    const tap: [number, number] = [170, 136]; // the room centre: the stair footprint must stay inside its room (P3-6n)
     await tapPlan(tap);
     expect(screen.getByTestId('stair-save').props.accessibilityState.disabled).toBe(false);
     const centre = await savedCentre(screen);

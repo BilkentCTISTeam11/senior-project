@@ -627,6 +627,15 @@
     }
   },
   "homes": {
+    "overlap": {
+      "text": "{{a}} and {{b}} overlap by {{share}}%",
+      "hint": "The same place may have been scanned twice",
+      "deleteOne": "Delete one",
+      "keep": "Keep anyway",
+      "chooseTitle": "Which room should be deleted?",
+      "deleteConfirm": "Delete {{name}}?",
+      "deleted": "{{name}} deleted"
+    },
     "plan": {
       "stairProjectionLegend": "Dashed line: projection of the stairs from the floor below.",
       "stairWellLegend": "Floor opening: derived from the stair model; it is not a scanned wall opening.",
@@ -854,6 +863,12 @@
         "solidPartWall": "a wall",
         "solidPartInterior": "an interior wall",
         "solidPartColumn": "a column",
+        "issueFootprintOutside": "The staircase is outside its room: move it first or fit it to the space",
+        "saveAnyway": "{{count}} conflicts, save anyway",
+        "solidConfirmTitle": "{{count}} conflicts: save anyway?",
+        "solidConfirmBody": "The staircase runs into the following. If you save, the conflicts stay as they are.",
+        "solidConfirmRow": "{{room}}: {{part}}",
+        "solidConfirmYes": "Save anyway",
         "solidPartShared": "a shared wall",
         "type": "Type",
         "typeLabels": {
