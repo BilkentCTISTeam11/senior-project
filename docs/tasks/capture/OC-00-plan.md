@@ -47,6 +47,13 @@ product's door frames, routed band, grips and real handles "much better". From t
 10. **Close-ups are part of a shoot.** Where a part or a surface cannot be read from the overall photos, it is shot
     from near: materials, handles, grips, edges, legs. The flow may ask the vendor for a specific close-up.
 
+### Review decisions (owner, 2026-11-14, after the first AI judgements in `OC-08-results.md`)
+
+11. **An AI judgement never rejects a model.** It stays with an admin; the vendor sees the re-shoot advice at once.
+    Revisited after about 50 judged scans are compared with admin decisions.
+12. **Vendors see advice and a three-step band** (good, needs work, re-shoot), never the score.
+13. **Consent texts:** the owner approves the wording; a text leaves draft only with the lawyer's written approval.
+
 ## 3. Answers to the three research questions
 
 1. **Photos/video + dimensions → model with the Claude API and a tool.** Yes for box-like furniture (wardrobe, bed

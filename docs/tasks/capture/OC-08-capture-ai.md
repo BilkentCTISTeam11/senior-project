@@ -231,13 +231,17 @@ renders and nothing is judged). Prompts and schema carry a version constant.
 
 Any UI; auto-approval; the photo route's build job; mail or push.
 
-## For the owner (asked after 08b-0 shows real judgements)
+## Owner decisions (2026-11-14, after the results of 08b-0 in `OC-08-results.md`)
 
-1. A low judgement: the asset stays with the admin and the vendor sees the advice at once (proposed, and the
-   review's view too: one sample of an unmeasured judge should not reject anyone), or automatic rejection below a
-   threshold (to revisit after about 50 judged scans have been compared with admin decisions)?
-2. The vendor sees only the advice (proposed), perhaps with a three-step band derived in code (good, needs work,
-   re-shoot), or the number?
+1. A low judgement never rejects. The asset stays in `ADMIN_REVIEW`, an admin decides, and the vendor sees the advice
+   at once. Automatic rejection is looked at again after about 50 judged scans have been compared with admin
+   decisions.
+2. The vendor sees the advice and a three-step band derived in code (good, needs work, re-shoot), never the number.
+   The band's limits are set from the first real scans; until then the vendor sees the advice only.
+3. The `OBJECT_CAPTURE` consent text: the owner approves its wording; it leaves draft only with the lawyer's written
+   approval, like every text in `packages/legal`.
+
+Also from the results: the judged views are rendered at 512 px in production (08b-1).
 
 ## Architect review of rev 1 (2026-11-14)
 
