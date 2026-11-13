@@ -22,7 +22,7 @@ WEIGHTS = dict(frames=1, class_coverage=1, batch=0.5, class_share=0.5, rotation=
 DEFAULT_KNOWN_GROUPS = dict(GA=['M27', 'M28', 'M29', 'M30'], GB=['M38', 'M39', 'M40'],
                             GC=[f'M{n}' for n in range(50, 61)])
 COUNT_RULES = dict(min_box_px=4, exclude_origins=[])
-ERA_TAGS = {3: 'era4', 4: 'era5', 5: 'era6', 6: 'era7'}
+ERA_TAGS = {3: 'era4', 4: 'era5', 5: 'era6', 6: 'era7', 7: 'era8'}
 
 
 class FoldError(ValueError):

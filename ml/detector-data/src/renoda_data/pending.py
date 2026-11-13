@@ -18,7 +18,7 @@ from . import data, export
 from .add_new_classes import add_pending
 from .models import model_root
 
-TAGS = {'era7': export.ERA7_INDEX}
+TAGS = {'era7': export.ERA7_INDEX, 'era8': export.ERA8_INDEX}
 TEACHERS = {'dino', 'owl', 'florence'}
 
 
@@ -28,7 +28,7 @@ def new_class_range(tag):
 
 
 def teacher_config(config, tag):
-    """Prompt groups that contain only the new classes (indices 65-84 for era7)."""
+    """Prompt groups that contain only the new classes (indices 65-84 for era7, 85-87 for era8)."""
     indices = list(new_class_range(tag))
     return dict(config, groups=[indices[i:i + 6] for i in range(0, len(indices), 6)])
 

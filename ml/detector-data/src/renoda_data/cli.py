@@ -38,7 +38,7 @@ def parser():
     refuse.add_argument('--teachers', default='dino,owl')
     pending = commands.add_parser('add-pending')
     pending.add_argument('code')
-    pending.add_argument('--tag', choices=('era7',), required=True)
+    pending.add_argument('--tag', choices=('era7', 'era8'), required=True)
     pending.add_argument('--teachers', default='dino,owl')
     pending.add_argument('--dry-run', action='store_true')
     review = commands.add_parser('review')
@@ -53,7 +53,7 @@ def parser():
         export.add_argument('--config', required=True)
     era = commands.add_parser('class-era').add_subparsers(dest='era_command', required=True)
     snapshot = era.add_parser('snapshot')
-    snapshot.add_argument('--tag', choices=('era4', 'era5', 'era6', 'era7'), required=True)
+    snapshot.add_argument('--tag', choices=('era4', 'era5', 'era6', 'era7', 'era8'), required=True)
     snapshot.add_argument('codes', nargs='+')
     snapshot.add_argument('--config', help='Optional export configuration for the historical M01 override')
     fold = commands.add_parser('folds').add_subparsers(dest='folds_command', required=True)
@@ -101,8 +101,12 @@ def execute(args):
                 config = load_export_config(args.config)
             return snapshot_class_era(private, config, args.tag, args.codes)
         if args.command == 'review':
+            from .export import latest_classes
             from .review_server import serve
             data.meta(private, args.code)
+            # Review only under the served latest era: certifying writes every configured class name.
+            if config['classes'] != latest_classes()[0]:
+                raise ValueError('UnknownClassEra')
             serve(private, data.home(private, args.code), config['classes'], args.port)
             return None
         if args.command == 'status':

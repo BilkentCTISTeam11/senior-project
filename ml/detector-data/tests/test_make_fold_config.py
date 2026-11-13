@@ -49,7 +49,7 @@ def test_generates_valid_config_with_manifest_sha(package, capsys):
 def test_all_classes_idempotent_and_force(package):
     gen.main(ARGS + ['--all-classes'])
     out = package / 'configs/folds-test-f1.yaml'
-    assert len(yaml.safe_load(out.read_text())['classes']) == 85
+    assert len(yaml.safe_load(out.read_text())['classes']) == 88
     first = out.read_text()
     gen.main(ARGS + ['--all-classes'])
     assert out.read_text() == first

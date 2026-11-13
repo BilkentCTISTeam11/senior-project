@@ -21,9 +21,9 @@ def test_original_48_names_and_prompts_are_exact_prefix():
     prefix = {key: config[key][:48] for key in ('classes', 'prompts')}
     encoded = json.dumps(prefix, separators=(',', ':')).encode()
     assert hashlib.sha256(encoded).hexdigest() == PREFIX_SHA256
-    assert len(config['classes']) == len(config['prompts']) == 85
+    assert len(config['classes']) == len(config['prompts']) == 88
     assert config['classes'][48:58] == NEW_CLASSES
-    assert len(set(config['classes'])) == 85
+    assert len(set(config['classes'])) == 88
 
 
 def test_original_58_names_and_prompts_are_exact_prefix():
@@ -124,13 +124,13 @@ def test_era7_appended_without_changing_65_class_ids_or_prompts_and_aliases_exis
     prefix = {key: config[key][:65] for key in ('classes', 'prompts')}
     assert hashlib.sha256((json.dumps(dict(config, **prefix), indent=2, ensure_ascii=False) + '\n').encode()
                           ).hexdigest() == 'd31849000f0faa831a968c178f6ff6ae6bfa84c2fcf024d71dc6162f3ce47930'
-    assert config['prompts'][65:] == [
+    assert config['prompts'][65:85] == [
         'window', 'roller blind window shade', 'desk', 'office swivel chair', 'computer monitor',
         'desktop computer tower', 'printer', 'whiteboard', 'filing cabinet', 'nightstand', 'side table',
         'sideboard', 'kitchen countertop', 'faucet', 'towel radiator', 'wall socket or light switch',
         'vase', 'piano', 'musical instrument', 'loudspeaker']
     source = (SOURCE / 'review.html').read_text()
-    for key in config['classes'][65:]:
+    for key in config['classes'][65:85]:
         assert re.search(r"[,{]" + key + r":'[^']+'", source), key
     for key, word in [('window', 'pencere'), ('roller_blind', 'stor'), ('roller_blind', 'jaluzi'),
                       ('desk', 'çalışma masası'), ('office_chair', 'ofis koltuğu'), ('monitor', 'monitör'),

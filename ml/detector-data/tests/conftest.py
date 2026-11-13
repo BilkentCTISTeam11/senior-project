@@ -65,3 +65,24 @@ def historical_era6(request, monkeypatch, tmp_path):
     path.write_text(json.dumps(config, indent=2, ensure_ascii=False) + '\n')
     monkeypatch.setattr(export, 'CLASSES_PATH', path)
     monkeypatch.setattr(export, 'CLASS_ERAS', copy.deepcopy(export.CLASS_ERAS[:5]))
+
+
+@pytest.fixture(autouse=True)
+def historical_era7(request, monkeypatch, tmp_path):
+    """Era7 certifications (and add-pending/review on era7) run against the 85-class file and six eras."""
+    if request.module.__name__ not in {
+            'test_class_era7', 'test_pass2_doubts', 'test_lvis_era7_related', 'test_oi_era7_hierarchy',
+            'test_add_pending', 'test_lifecycle', 'test_review_fixes'}:
+        return
+    from renoda_data import config as class_config
+    from renoda_data import export
+    config = json.loads(export.CLASSES_PATH.read_text())
+    for key in ('classes', 'prompts'):
+        config[key] = config[key][:85]
+    path = tmp_path / 'era7' / 'classes.json'
+    path.parent.mkdir()
+    path.write_text(json.dumps(config, indent=2, ensure_ascii=False) + '\n')
+    monkeypatch.setattr(export, 'CLASSES_PATH', path)
+    monkeypatch.setattr(export, 'CLASS_ERAS', copy.deepcopy(export.CLASS_ERAS[:6]))
+    # The CLI reads classes.json next to config.py; point it at the same 85-class file.
+    monkeypatch.setattr(class_config, '__file__', str(path.with_name('config.py')))

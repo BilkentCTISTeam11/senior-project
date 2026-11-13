@@ -1,5 +1,10 @@
 # DETECTOR-ERA8 — Tier B (business spaces) spec and prerequisites
 
+> **Renumbered 2026-11-14: Tier B is now era9** (indices after 87, 88 -> 103), because the stairs group
+> (`stairs`, `balustrade`, `handrail`, indices 85-87) cleared its gate first and took era8
+> (`DETECTOR-ERA8-STAIRS-SPEC.md`). The class draft is now `era9-classes-v4-draft.json`
+> (`append_after_index: 87`). This file name is kept for history; "era8" below means Tier B.
+
 Status: **started 2026-11-12** at the owner's request. Class list, public-data coverage and prerequisites only.
 Nothing was labelled, trained or added to `classes.json`. Source plan: `DETECTOR-CLASSES-03-expansion-plan.md`
 sections 3.2 and 8 (owner-approved 2026-11-10; `display_fridge` dropped, so 15 classes).

@@ -84,7 +84,10 @@
     "vase",
     "piano",
     "musical_instrument",
-    "speaker"
+    "speaker",
+    "stairs",
+    "balustrade",
+    "handrail"
   ],
   "prompts": [
     "refrigerator",
@@ -171,7 +174,10 @@
     "vase",
     "piano",
     "musical instrument",
-    "loudspeaker"
+    "loudspeaker",
+    "staircase",
+    "stair railing balustrade",
+    "stair handrail"
   ],
   "singleton_min_score": 0.4,
   "teacher_thresholds": {

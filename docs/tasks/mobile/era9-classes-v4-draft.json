@@ -1,6 +1,6 @@
 {
-  "status": "draft, not applied; classes.json stays at 85 until the era8 spec is approved and data exists",
-  "append_after_index": 84,
+  "status": "draft, not applied; era9 (renamed from era8 v3 after the stairs group took era8, indices 85-87); applies after era8",
+  "append_after_index": 87,
   "classes": [
     "counter", "display_shelving", "display_case", "coffee_machine", "banquette", "mannequin",
     "locker", "glass_partition", "pallet_racking", "roller_shutter", "high_bay_light",
