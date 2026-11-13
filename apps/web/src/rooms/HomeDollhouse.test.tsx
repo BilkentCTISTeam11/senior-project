@@ -4,9 +4,11 @@ import { createRoot } from 'react-dom/client';
 import { PerspectiveCamera, BufferGeometry, TOUCH, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as engine from '@keyif/scene-engine';
+import * as cutWalls from './cutWalls';
 import HomeDollhouse, { type HomeDollhouseProps } from './HomeDollhouse';
 import { HIGHLIGHT_HEX, isometricPosition } from './dollhouseView';
 import type { HomeDetail } from './homes.api';
+import evimFixture from '../../../../packages/scene-engine/src/__fixtures__/evimStairHome.json';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -27,6 +29,10 @@ vi.mock('@react-three/fiber', () => ({
 vi.mock('@keyif/scene-engine', async (importOriginal) => {
   const actual = await importOriginal<typeof engine>();
   return { ...actual, homeDollhouseRooms: vi.fn(actual.homeDollhouseRooms), homeDollhouseStairs: vi.fn(actual.homeDollhouseStairs) };
+});
+vi.mock('./cutWalls', async (importOriginal) => {
+  const actual = await importOriginal<typeof cutWalls>();
+  return { ...actual, buildBodies: vi.fn(actual.buildBodies) };
 });
 // OrbitControls records its props and exposes a target/update pair like the real controls.
 vi.mock('@react-three/drei', async () => {
@@ -685,4 +691,60 @@ it('E22b: every visible room is cut low with a cap on its walls (all-level and s
   root = createRoot(element);
   await act(async () => { root!.render(<HomeDollhouse home={home()} levelId="l2" levelMode="only" selectedSpaceId={null} onSelect={vi.fn()} />); });
   expect(caps()).toEqual(['wall-cap-s-c']);
+});
+
+describe('P3-6m: the wall handrail and the wall behind it (classic 3B)', () => {
+  const conn = evimFixture.connections[0]!;
+  const evimHome = (wallHandrail: string | undefined, extra: Record<string, unknown> = {}) => {
+    const railings: Record<string, unknown> = {
+      inner: { kind: 'NONE', height: 1.1, spacing: 0.15, style: 'SQUARE' }, outer: { kind: 'BALUSTER', height: 1.1, spacing: 0.15, style: 'SQUARE' },
+      edgeHeight: 1.1, newel: { at: 'START', finial: 'BALL' }, stairwellGuard: true, guard: { style: 'SQUARE' },
+    };
+    if (wallHandrail !== undefined) railings.wallHandrail = wallHandrail;
+    return { ...evimFixture, ...extra, connections: [{ ...conn, params: { ...conn.params, railings } }] } as unknown as HomeDetail;
+  };
+  const upperLevel = (h: HomeDetail) => h.levels.reduce((a, l) => (l.sortOrder > a.sortOrder ? l : a)).id;
+  const clipped = (m: Element) => m.querySelector('meshStandardMaterial')!.getAttribute('clippingplanes') !== null;
+
+  it('RIGHT draws the rail mesh and leaves the wall behind it unclipped; the other walls stay clipped', async () => {
+    const h = evimHome('RIGHT');
+    await render(h, upperLevel(h));
+    expect(element.querySelectorAll('mesh[name^="stair-wall-rail-"]')).toHaveLength(1);
+    const lifts = vi.mocked(engine.homeDollhouseStairs).mock.results.at(-1)!.value.wallLifts as engine.DollhouseWallLift[];
+    expect(lifts.length).toBeGreaterThan(0);
+    const lifted = new Set(lifts.map((l) => `${l.spaceId}:${l.wallIndex}`));
+    const groups = [...element.querySelectorAll('group[name^="wall-"]')].filter((g) => !g.getAttribute('name')!.startsWith('wall-cap-'));
+    const liftedGroups = groups.filter((g) => lifted.has(g.getAttribute('name')!.replace('wall-', '').replace(/-(\d+)$/, ':$1')));
+    expect(liftedGroups.length).toBeGreaterThan(0);
+    for (const g of liftedGroups) for (const m of g.querySelectorAll('mesh')) expect(clipped(m)).toBe(false);
+    const others = groups.filter((g) => !liftedGroups.includes(g));
+    expect(others.length).toBeGreaterThan(0);
+    for (const g of others) for (const m of g.querySelectorAll('mesh')) expect(clipped(m)).toBe(true);
+    // The cap is kept (shorter) where the wall is cut elsewhere.
+    expect(element.querySelectorAll('mesh[name^="wall-cap-"]').length).toBeGreaterThan(0);
+  });
+  it('NONE draws no rail and clips every wall', async () => {
+    const h = evimHome('NONE');
+    await render(h, upperLevel(h));
+    expect(element.querySelectorAll('mesh[name^="stair-wall-rail-"]')).toHaveLength(0);
+    for (const g of element.querySelectorAll('group[name^="wall-"]')) for (const m of g.querySelectorAll('mesh')) expect(clipped(m)).toBe(true);
+  });
+  it('a shared body behind the rail is not clipped and has no cap', async () => {
+    const h = evimHome('RIGHT');
+    const ctx = engine.homeDollhouseRooms(h);
+    const first = engine.homeDollhouseStairs(h, ctx, { separateWallHandrails: true }).wallLifts![0]!;
+    const room = ctx.rooms.find((r) => r.spaceId === first.spaceId)!;
+    const body = {
+      id: 'B1', levelId: room.levelId, a: { spaceId: first.spaceId, wallIndex: first.wallIndex }, b: { spaceId: 'other', wallIndex: 0 },
+      polygon: [[0, 0], [1, 0], [1, 0.2], [0, 0.2]], yMin: room.transform.y, yMax: room.transform.y + room.height, thickness: 0.2, u0: first.u0, u1: first.u1, bInterval: [0, 1],
+      openings: [], confidence: 'normal', placementFlag: false, loadBearingNote: false, thickHint: false,
+    };
+    vi.mocked(engine.homeDollhouseRooms).mockImplementationOnce(() => ({ ...ctx, rooms: ctx.rooms.map((r) => (r === room ? { ...r, shared: { intervals: [{ wallIndex: first.wallIndex, u0: first.u0, u1: first.u1, y0: 0, y1: room.height, bodyId: 'B1', openings: [] }], inferred: [] } } : r)), sharedWalls: { bodies: [body], notes: [], byRoom: new Map(), inferred: [] } }) as never);
+    await render(h, upperLevel(h));
+    const bodyGroup = element.querySelector('group[name="shared-wall-B1"]');
+    expect(bodyGroup).not.toBeNull();
+    const visual = vi.mocked(cutWalls.buildBodies).mock.results.at(-1)!.value.get('B1');
+    expect(visual.mat.clippingPlanes ?? null).toBeNull();
+    expect(element.querySelector('mesh[name="shared-cap-B1"]')).toBeNull();
+  });
 });

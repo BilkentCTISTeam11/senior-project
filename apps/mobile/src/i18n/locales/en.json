@@ -1262,7 +1262,8 @@
             "upperBelow": "The upper room is recorded {{value}} m below the floor of its storey.",
             "upperAbove": "The upper room is recorded {{value}} m above the floor of its storey."
           },
-          "autoWall": "Wall detected: a wall handrail replaces the railing on the outer side."
+          "autoWall": "Wall detected: a wall handrail replaces the railing on the outer side.",
+          "noWall": "No wall: the handrail is not drawn"
         }
       },
       "diagram": {

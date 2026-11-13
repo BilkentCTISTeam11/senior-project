@@ -467,6 +467,8 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const canAutoWall = !readOnly && stairEditorCanUseAutoWall(state);
   const autoWall = derived?.railings?.autoWall;
   const hasAutoWall = !!autoWall && (autoWall.left || autoWall.right || autoWall.inner || autoWall.outer);
+  // P3-6m: a wall handrail was chosen on a side that stands against no wall: nothing is drawn there.
+  const noWallRail = !!derived?.railings?.paths.some((q) => q.kind === 'wall' && q.wallSupport?.supported === false);
   const metres = (n: number) => Math.abs(n).toLocaleString(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const confirmKey = confirm === 'delete' ? 'delete' : confirm === 'align' ? 'align' : confirm === 'hall' ? 'hall' : 'discard';
 
@@ -740,6 +742,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                       </li>
                     ))}
                     {hasAutoWall && <li data-testid="stair-info-autoWall">{t('homes.stairs.info.autoWall')}</li>}
+                    {noWallRail && <li data-testid="stair-info-noWall">{t('homes.stairs.info.noWall')}</li>}
                   </ul>
                 )}
               </div>

@@ -150,6 +150,7 @@ export function homeStairs<S extends HomePlanSpace>(
           if (!sl || !(sl.sortOrder >= la.sortOrder && sl.sortOrder < lb.sortOrder) || !usable(sp, sp.levelId)) continue;
           contactLevelIds.push(sp.levelId);
           contactRooms.push({
+            spaceId: sp.id,
             polygon: sp.room.floorPolygon.map((q): Vec2 => {
               const hp = spaceToHome(sp, sl.elevation, [q[0], q[1]]);
               return [hp.x, hp.z];
@@ -224,6 +225,8 @@ export type PlanStair =
       well?: PlanStairWell;
       /** P3-6e e3: plan lines of the side railings and a low-wall handrail (home frame polylines); empty without railings. */
       railings: Vec2[][];
+      /** P3-6m: plan lines of the wall handrails that have a wall behind them (kept apart from `railings`); empty without any. */
+      wallRails?: Vec2[][];
     }
   | {
       connectionId: string;
@@ -242,6 +245,7 @@ export type PlanStair =
       well?: PlanStairWell;
       /** P3-6e e3: plan lines of the stairwell guard on this level (home frame polylines); empty without a guard. */
       railings: Vec2[][];
+      wallRails?: Vec2[][];
     };
 
 export interface PlanStairWell {
@@ -277,6 +281,7 @@ function lowerPlanStair(s: HomeStair): PlanStair | null {
       arrow: layout.arrow,
       labelPoint: layout.arrow[0]!,
       railings: s.railings?.planLines.lower ?? [],
+      wallRails: s.railings?.planLines.wall.lower ?? [],
     };
   }
   const nosing = s.params!.nosing ?? 0;
@@ -321,6 +326,7 @@ function lowerPlanStair(s: HomeStair): PlanStair | null {
     arrow: layout.arrow,
     labelPoint: layout.arrow[0]!,
     railings: s.railings?.planLines.lower ?? [],
+    wallRails: s.railings?.planLines.wall.lower ?? [],
     ...(planWell(s, false) ? { well: planWell(s, false)! } : {}),
   };
 }
@@ -337,6 +343,7 @@ function upperPlanStair(s: HomeStair): PlanStair {
     arrow,
     labelPoint: arrow[0]!,
     railings: s.railings?.planLines.upper ?? [],
+    wallRails: s.railings?.planLines.wall.upper ?? [],
     ...(planWell(s, true) ? { well: planWell(s, true)! } : {}),
   };
 }

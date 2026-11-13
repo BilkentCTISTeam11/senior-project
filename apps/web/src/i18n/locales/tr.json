@@ -6782,7 +6782,8 @@
           "upperBelow": "Üst oda katın zemininden {{value}} m aşağıda kayıtlı.",
           "upperAbove": "Üst oda katın zemininden {{value}} m yukarıda kayıtlı."
         },
-        "autoWall": "Duvar algılandı: dış tarafa korkuluk yerine duvar tutamağı konuldu."
+        "autoWall": "Duvar algılandı: dış tarafa korkuluk yerine duvar tutamağı konuldu.",
+        "noWall": "Duvar yok: küpeşte çizilmedi"
       }
     },
     "openNamed": "Evi aç: {{name}}",

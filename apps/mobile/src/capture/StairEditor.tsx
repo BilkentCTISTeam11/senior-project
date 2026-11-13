@@ -349,6 +349,8 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
     : '';
   const autoWall = derived?.railings?.autoWall;
   const hasAutoWall = !!autoWall && (autoWall.left || autoWall.right || autoWall.inner || autoWall.outer);
+  // P3-6m: a wall handrail was chosen on a side that stands against no wall: nothing is drawn there.
+  const noWallRail = !!derived?.railings?.paths.some((q) => q.kind === 'wall' && q.wallSupport?.supported === false);
   const metres = (n: number) => Math.abs(n).toFixed(2).replace('.', i18n.language === 'tr' ? ',' : '.');
   const spaceById = (id: string | null) => home.spaces.find((x) => x.id === id);
   const spaceName = (id: string | null) => spaceById(id)?.room.name ?? t('homes.stairs.unknownSpace');
@@ -717,6 +719,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
             <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{mismatchText(w)}</Text>
           </View>)}
           {hasAutoWall && <Text testID="stair-info-autoWall" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('info.autoWall')}</Text>}
+          {noWallRail && <Text testID="stair-info-noWall" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('info.noWall')}</Text>}
         </View>}
         </StairDisabledContext.Provider>
         {duplicate && <Text testID="stair-duplicate" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('duplicate')}</Text>}
