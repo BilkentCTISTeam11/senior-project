@@ -86,7 +86,7 @@ def load_export_config(path):
         if not isinstance(config, dict):
             raise ValueError
         if set(config) - {'classes', 'owner', 'public', 'exclude_origins', 'min_box_px', 'strict_scope',
-                              'pass2_doubts'}:
+                              'pass2_doubts', 'exclude_classes_by_home'}:
             raise ValueError
         classes = config['classes']
         known = _json(Path(__file__).with_name('classes.json'))['classes']
@@ -140,6 +140,15 @@ def load_export_config(path):
         if 'pass2_doubts' in config and (not isinstance(config['pass2_doubts'], str)
                                          or not config['pass2_doubts']):
             raise ValueError
+        if 'exclude_classes_by_home' in config:
+            # {home code: [class names]}: those classes are neither negatives nor positives in that home.
+            excluded = config['exclude_classes_by_home']
+            if not isinstance(excluded, dict) or any(
+                    not isinstance(code, str) or not re.fullmatch(r'[A-Z][0-9]{2,}', code)
+                    or not isinstance(names, list) or not names or len(names) != len(set(names))
+                    or any(not isinstance(n, str) or n not in known for n in names)
+                    for code, names in excluded.items()):
+                raise ValueError
         config.setdefault('min_box_px', 4)
         if (type(config['min_box_px']) not in (int, float) or
                 not math.isfinite(config['min_box_px']) or config['min_box_px'] <= 0):

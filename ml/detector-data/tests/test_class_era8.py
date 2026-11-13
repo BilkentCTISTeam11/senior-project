@@ -253,6 +253,26 @@ def test_frame_without_85_name_scope_is_still_era7_stale(state8):
     assert snapshots['E01']['exhaustive_decision']['stale_frames'] == 1
 
 
+def test_excluded_stairs_group_in_one_home_is_neither_negative_nor_positive(state8):
+    private, config = state8
+    root, record, classes = build8(private, config, strict=True)
+    config['exclude_classes_by_home'] = {'E01': list(NEW)}
+    records, snapshots, _ = export_rows(private, config, root, record)
+    by = {r['image']['frame_id']: r for r in records}
+    stairs = classes.index('stairs') + 1
+    f6 = by['f6']
+    assert set(f6['image']['exhaustive_category_ids']) == set(range(1, 86))
+    assert stairs not in {a['category_id'] for a in f6['annotations']}
+    assert f6['image']['ignore_regions'] == [dict(bbox=[5, 40, 60, 78], category_id=stairs)]
+    assert set(by['f5']['image']['exhaustive_category_ids']) == set(range(1, 86))
+    decision = snapshots['E01']['exhaustive_decision']
+    assert (decision['excluded_classes'], decision['excluded_boxes']) == (sorted(NEW), 1)
+    assert decision['stale_frames'] == 0
+    config['exclude_classes_by_home'] = {'E01': ['not_a_class']}
+    with pytest.raises(ValueError, match='UnknownExclusionClass'):
+        export_rows(private, config, root, record)
+
+
 def test_unserved_era8_refuses_owner_export(state8):
     private, config = state8
     root, record, classes = build8(private, config)

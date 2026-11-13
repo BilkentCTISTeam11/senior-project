@@ -723,6 +723,16 @@ def snapshot_owner(private, config, test=False, fold=None):
     if not all(re.fullmatch(r'M\d{2,3}', c) for c in val_codes):
         raise ValueError('StoreValidationCodesRequired')
     records, snapshots, metadata = [], {}, {}
+    excluded_by_home = config.get('exclude_classes_by_home') or {}
+    if excluded_by_home:
+        roles = {m['code']: m['role'] for m in data.all_meta(private)}
+        if not set(excluded_by_home) <= set(roles):
+            raise ValueError('UnknownExclusionHome')
+        if any(roles[code] == 'test' for code in excluded_by_home):
+            # Test homes are never trained and are always evaluated on their full scope.
+            raise ValueError('ExclusionNamesTestHome')
+        if not {n for names in excluded_by_home.values() for n in names} <= set(all_classes):
+            raise ValueError('UnknownExclusionClass')
     doubts = doubts_sha = None
     if config.get('pass2_doubts'):
         if test:
@@ -785,6 +795,8 @@ def snapshot_owner(private, config, test=False, fold=None):
             'val' if test or role == 'calibration' or code in val_codes else 'train')
         inventory = {o['id']: o['class'] for o in labels.get('objects', [])}
         stale_frames = rescoped_frames = 0
+        excluded = set(excluded_by_home.get(code, []))
+        excluded_boxes = 0
         doubt_frames = {}
         doubt_stats = dict(sha256=doubts_sha, applied=0, skipped_positive=0, skipped_outside=0,
                          skipped_unreviewed=0)
@@ -820,6 +832,8 @@ def snapshot_owner(private, config, test=False, fold=None):
             if stale:
                 # New classes count only where explicitly certified; parents are never negatives here.
                 scope = ((exhaustive(frame_id) - new_names) | (explicit or set())) - SPLIT_PARENTS
+            # Per-home exclusion is applied last, after the explicit-scope union and stale rules.
+            scope -= excluded
             image = dict(file_name=str(image_path), width=width, height=height, source='owner',
                          code=code, site_id=meta['site_id'], frame_id=frame_id,
                          exhaustive_category_ids=sorted(classes[c] for c in scope if c in classes),
@@ -842,6 +856,10 @@ def snapshot_owner(private, config, test=False, fold=None):
                 ignored = (box['ignore'] or category is None or box['origin'] in config['exclude_origins']
                            or min(x2 - x1, y2 - y1) < config['min_box_px']
                            or (stale and box['class'] in SPLIT_PARENTS))
+                if not ignored and box['class'] in excluded:
+                    # An excluded class's positive becomes a class-specific ignore region.
+                    ignored = True
+                    excluded_boxes += 1
                 if ignored:
                     image['ignore_regions'].append(dict(bbox=bounds, category_id=category))
                     continue
@@ -863,6 +881,8 @@ def snapshot_owner(private, config, test=False, fold=None):
                                 video_sha256=fm['video_sha256']))
         if split_era:
             decision.update(stale_frames=stale_frames, rescoped_frames=rescoped_frames)
+        if excluded:
+            decision.update(excluded_classes=sorted(excluded), excluded_boxes=excluded_boxes)
     if requested != 'all-finished' and set(requested) != set(metadata):
         raise ValueError('RequestedRecordUnavailable')
     if not test and not val_codes <= set(metadata):
@@ -1071,6 +1091,11 @@ def export_dataset(private, name, config_path, test=False):
                 dropped.update({'near_duplicates_' + key: near_counts[key]
                                 for key in ('train_vs_val', 'train_vs_test', 'val_vs_test')})
             stats = dict(counts, dropped=dropped, owner_codes=len(metadata))
+            if config.get('exclude_classes_by_home'):
+                stats['excluded_class_boxes'] = {
+                    code: snapshot['exhaustive_decision'].get('excluded_boxes', 0)
+                    for code, snapshot in sorted(snapshots.items())
+                    if code in config['exclude_classes_by_home']}
             if len(CLASS_ERAS) > ERA7_INDEX:
                 stats['new_class_positives'] = new_class_positives(counts, config['classes'], all_names)
             private.write_json(stage / 'stats.json', stats)

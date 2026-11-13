@@ -512,6 +512,49 @@ class ExportTests(unittest.TestCase):
         self.assertFalse(self.private.path('.tmp', 'export-synthetic').exists())
         self.assertEqual(self.private.rows('runs.jsonl'), [])
 
+    def test_per_home_class_exclusion_turns_positives_into_ignore_regions_and_counts_them(self):
+        self.owner('E01')
+        self.owner('E02', site='e02')
+        self.config['exclude_classes_by_home'] = {'E01': ['mirror']}
+        stats = self.run_export()
+        images = {i['code']: i for i in self.read()['images']}
+        annotations = self.read()['annotations']
+        self.assertEqual(images['E01']['exhaustive_category_ids'], [2])
+        self.assertEqual(images['E01']['ignore_regions'], [dict(bbox=[10, 12, 50, 60], category_id=1)])
+        self.assertEqual({a['image_id'] for a in annotations}, {images['E02']['id']})
+        self.assertEqual(images['E02']['exhaustive_category_ids'], [1, 2])
+        self.assertEqual(stats['excluded_class_boxes'], {'E01': 1})
+        decisions = self.read('export.json')['owner_snapshots']
+        self.assertEqual(decisions['E01']['exhaustive_decision']['excluded_classes'], ['mirror'])
+        self.assertEqual(decisions['E01']['exhaustive_decision']['excluded_boxes'], 1)
+        self.assertNotIn('excluded_classes', decisions['E02']['exhaustive_decision'])
+
+    def test_per_home_class_exclusion_refuses_unknown_and_test_homes(self):
+        self.owner('E01')
+        self.owner('E02', role='test', site='e02')
+        for excluded, error in (({'E09': ['mirror']}, 'UnknownExclusionHome'),
+                                ({'E02': ['mirror']}, 'ExclusionNamesTestHome')):
+            self.config['exclude_classes_by_home'] = excluded
+            with self.assertRaisesRegex(ValueError, '^' + error + '$'):
+                self.run_export()
+            with self.assertRaisesRegex(ValueError, '^' + error + '$'):
+                self.run_export('heldout', test=True)
+        self.assertFalse(self.private.path('exports', 'synthetic').exists())
+        self.assertEqual(self.private.rows('runs.jsonl'), [])
+
+    def test_per_home_class_exclusion_config_is_validated(self):
+        from renoda_data import public_meta
+        for value in ({'E01': []}, {'E01': ['not_a_class']}, {'e01': ['mirror']}, ['E01'],
+                      {'E01': ['mirror', 'mirror']}, {'E01': 'mirror'}):
+            self.config['exclude_classes_by_home'] = value
+            self.write_config()
+            with self.assertRaisesRegex(public_meta.PublicMetadataError, '^InvalidExportConfig$'):
+                public_meta.load_export_config(self.config_path)
+        self.config['exclude_classes_by_home'] = {'E01': ['mirror', 'refrigerator']}
+        self.write_config()
+        self.assertEqual(public_meta.load_export_config(self.config_path)['exclude_classes_by_home'],
+                         {'E01': ['mirror', 'refrigerator']})
+
     def test_oi_sanity_uses_final_records_after_near_duplicate_drop(self):
         oi = self.public_record()
         oi['annotations'] = []
