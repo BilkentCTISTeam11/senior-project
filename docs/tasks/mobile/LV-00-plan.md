@@ -31,9 +31,9 @@ window. All LV commits are local; nothing is pushed.
 | LV-2 (floor extractor, `architecture` block, production sampler) | Spec written 2026-11-13; thresholds wait for the LV-1 run | `LV-2-floor-extractor.md` |
 | LV-3s (origin on areas, capture accepts `ceilingFrame`) | Spec written 2026-11-13 | `LV-3s-area-origin.md` |
 | LV-3 (floor candidate, confirm card, stairs-box veto, re-basing) | Spec written 2026-11-13 | `LV-3-floor-candidate.md` |
-| LV-4 (several raised areas, free polygons, rings) | Spec written 2026-11-13; needs decision 3b | `LV-4-multi-polygon-floors.md` |
+| LV-4 (several raised areas, free polygons, rings) | Spec written 2026-11-13; limits decided (3b) | `LV-4-multi-polygon-floors.md` |
 | LV-5a (ceiling core, tray ceiling) | Spec written 2026-11-13 | `LV-5a-tray-ceiling.md` |
-| LV-5b (bulkheads, soffits, beams) | Spec written 2026-11-13; needs decision 3b for ceilings | `LV-5b-bulkhead-beam.md` |
+| LV-5b (bulkheads, soffits, beams) | Spec written 2026-11-13; limits decided (3b) | `LV-5b-bulkhead-beam.md` |
 | LV-5c-d and LV-5e-d (straight steps and slopes from the scan) | Spec written 2026-11-13, one document | `LV-5d-ceiling-steps-slopes.md` |
 | LV-6 (stair evidence) | Spec by the RoomPlan window (rev 4, PR #143), reviewed by this window. LV-6a/6e are built there; LV-6p/6b/6c here | `LV-6-stair-evidence.md` on `fix/p3-stair-scan-estimate` |
 | LV-7 (storey heights and room offsets) | Spec written 2026-11-13; probe first | `LV-7-home-levels.md` |
@@ -152,8 +152,10 @@ plan below:
   can be re-tuned without re-scanning. Limits for the LV-1 spec: DEBUG builds only, never uploaded, stored with the raw
   scan under its retention rule (last 10 scans, 14 days), deletable from Ayarlar → Ham taramalar, and absent from
   Release (release guard).
-- 3b (N areas, polygon limits) — open; proposals in `LV-4-multi-polygon-floors.md` §3 (4 raised areas, one hole)
-  and `LV-5b-bulkhead-beam.md` §3 (6 ceiling areas). Needed before LV-4 and LV-5b.
+- 3b (N areas, polygon limits) — **decided by the owner, 2026-11-13: raise them well above any design need**
+  ("birisi özel bir tavan ya da yer tasarımı yapmak isterse sınırdan dolayı yapamaz" olmasın). Safety caps only:
+  32 raised areas and 64 ceiling areas per room, 8 holes per area, a vertex cap per room
+  (`LV-4-multi-polygon-floors.md` §3, `LV-5b-bulkhead-beam.md` §3). Scan proposals keep their own smaller numbers.
 - 4 (consent text) — open. Not needed for LV-3 (only confirmed room geometry is uploaded); needed before LV-6c
   uploads stair evidence for anyone but the owner.
 

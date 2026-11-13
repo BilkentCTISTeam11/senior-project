@@ -96,6 +96,6 @@ slope seen only from far below at a grazing angle may return no high-confidence 
 ## 7. Open points
 
 1. The owner's tape: frame border width and slope run (asked since LV-5e).
-2. Pitched ceilings with a ridge need more than one area (LV-5b's limit of six would allow two FULL splits) and a
+2. Pitched ceilings with a ridge need more than one area (LV-5b's limits allow two FULL splits) and a
    decision at CV2-23 C7; until then they are "measured, not drawable".
 3. FULL on a rectangle or polygon area is refused by the engine today; this spec does not change that.

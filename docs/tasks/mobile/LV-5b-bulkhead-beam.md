@@ -1,7 +1,7 @@
 # LV-5b — Bulkheads, soffits and beams from the scan (spec)
 
 Status: rev 1, 2026-11-13. Uses the ceiling core of `LV-5a-tray-ceiling.md` §3–§4. Needs a shared-schema change
-(several ceiling areas) agreed with the editor readers and Katalog v2 (CV2-23 ceiling types). Thresholds marked †
+(many ceiling areas; limits decided by the owner 2026-11-13) agreed with the editor readers and Katalog v2 (CV2-23 ceiling types). Thresholds marked †
 come from LV-1 and the offline step. Specs only until the owner says otherwise. After LV-5a.
 
 ## 1. Goal
@@ -22,19 +22,28 @@ its drop and outline, added by one tap.
   `recessCeiling.ts`, `extrude.ts`, lighting and curtain-rail code of Katalog v2, AI layout, web `DimensionsTab`,
   `FloorPlanView`, the 3D shell.
 
-## 3. Schema and limits (decision 3b for ceilings; owner and editor owners)
+## 3. Schema and limits (decision 3b for ceilings: owner, 2026-11-13)
 
-| Limit | Proposal |
+The owner asked for limits high enough that a custom ceiling design is never stopped by them (see
+`LV-4-multi-polygon-floors.md` §3). They are safety caps.
+
+| Limit | Value |
 |---|---|
-| Ceiling areas per room | **6** (two beams, a bulkhead, a kitchen soffit and spare) |
-| Shapes | rectangle, free polygon (≤ 64 vertices), split: as today; no holes |
-| Overlap | none; shared edges allowed; where two meet, the lower one wins at the edge |
-| With a frame | areas may lie over the band; the lowest surface wins at each point (already `minFaceHeightAt`'s rule) |
-| Minimum area | 0.25 m²; a beam: width ≥ 10 cm, length ≥ 1.0 m |
+| Ceiling areas per room | **64** (a coffered ceiling of 6 × 8 panels, beams and a border fit) |
+| Shapes | rectangle, free polygon (≤ 64 vertices), split: as today; holes as on raised areas (≤ 8 per area) |
+| Vertices per room, all ceiling outlines and holes | **2048** |
+| Overlap | allowed to **touch and to overlap**: the lowest surface wins at each point (a beam crossing a soffit, a panel inside a border) |
+| With a frame | areas may lie over the band; the lowest surface wins |
+| Minimum area | 0.02 m² for a drawn area (a 10 × 20 cm beam stub); 0.25 m²† and beam width ≥ 10 cm, length ≥ 1.0 m† for a **scan candidate** only |
 
-- `ceilingAreas` max length 1 → 6. No new field: a beam is an area whose outline is long and narrow.
-- Optional `role?: 'BULKHEAD' | 'BEAM' | 'SOFFIT'` on a ceiling area, display only (list names, AI hints); geometry
-  never depends on it.
+- `ceilingAreas` max length 1 → 64. No new geometry field for beams: a beam is an area whose outline is long and
+  narrow.
+- Overlap is allowed for ceilings (unlike floors) because "lowest wins" is well defined overhead and designs such
+  as crossing beams need it. The implementer first proves that rule in `ceilingSurface.ts` for area over area and
+  area over frame, with slopes; if a sloped area overlapping another cannot be built soundly, overlap involving a
+  `transition` is refused with a named code and the rest stays allowed.
+- Optional `role?: 'BULKHEAD' | 'BEAM' | 'SOFFIT' | 'PANEL'` on a ceiling area, display only (list names, AI hints);
+  geometry never depends on it.
 
 ## 4. Classification (normalizer, from `architecture.ceiling.patches`)
 
@@ -54,7 +63,7 @@ Applied to flat patches below `mainHeight` that are not part of a confirmed fram
    today's `deriveRoomStructure` proposal when the block is usable; without a usable block today's path stays.
 6. **Never a ceiling**: patches under 1.8 m above the floor (wall cabinets), patches wholly within 15 cm of a wall
    (door heads, cornices), patches under 0.25 m² (lamps, air conditioners), the top of an open door.
-7. Up to six candidates, largest drop × area first; each must pass `validateCeilingAreas` together with the ones
+7. Up to six **candidates** per room (a proposal limit, not a drawing limit), largest drop × area first; each must pass `validateCeilingAreas` together with the ones
    already confirmed.
 
 ## 5. What the person sees
@@ -67,14 +76,14 @@ Applied to flat patches below `mainHeight` that are not part of a confirmed fram
 
 ## 6. Engine, API, editors
 
-- `validateCeilingAreas`: N areas, pairwise overlap rule, the existing per-area checks. `ceilingFaces` already
+- `validateCeilingAreas`: up to 64 areas, the vertex cap, the existing per-area checks; overlap per §3. `ceilingFaces` already
   builds faces per area; the "lowest wins" rule is tested for area over area and area over frame.
 - Readers of §2 are walked file by file: recessed spots, ceiling lights and curtain rails must find the right face
   under several areas. Katalog v2 reviews the lighting, rail and `ceilingSurface.ts` hunks (CV2-23 touches the same
   file: agree the order of merges first).
 - API: limits in the DTO text, frame shift for N areas, stale-client guards (an older web client that sends one
   area must not delete the others: the pattern of LV-4 §6), LV-3s origin per area.
-- Web **Ölçüler → Tavan**: a list of areas (up to six) with name by role and drop, add (rectangle, polygon as
+- Web **Ölçüler → Tavan**: a scrolling list of areas (up to 64; a row highlights its area in the plan) with name by role and drop, add (rectangle, polygon as
   today, çapraz basamak), delete. Rooms with zero or one area look and save as today.
 
 ## 7. Gates
@@ -99,5 +108,5 @@ the salon's 2.75 m: that is two rooms, or one room with a soffit when scanned to
 
 ## 9. Out of scope
 
-Coffered ceilings as a pattern, vaults and domes, beams with a profile (I-beams, haunches), exposed ducts and
+A pattern tool for coffered ceilings (the limits allow drawing one area by area), vaults and domes, beams with a profile (I-beams, haunches), exposed ducts and
 pipes, anything under 1.8 m.
