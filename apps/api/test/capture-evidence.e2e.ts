@@ -78,7 +78,9 @@ describe('OC-05 capture evidence upload', () => {
   it('GET /users/me names the accepted OBJECT_CAPTURE versions beside the existing requirements', async () => {
     const me = await t.http().get('/api/v1/users/me').set(bearer(a)).expect(200);
     expect(me.body.objectCaptureConsent).toEqual({ required: 1, latest: 1 });
-    expect(Object.keys(me.body.consentRequirements)).toEqual(['CAPTURE']);
+    // `consentRequirements` is the other consents' map (CAPTURE and, since M9-3b, the four detector types): OC-05 adds nothing to it.
+    expect(Object.keys(me.body.consentRequirements)).toContain('CAPTURE');
+    expect(Object.keys(me.body.consentRequirements)).not.toContain('OBJECT_CAPTURE');
   });
 
   it('0 frames: 400 FRAMES_COUNT', async () => {
