@@ -173,7 +173,7 @@ import {
 import { type AiMergeContext, type AiProposal, type AiSelection } from './ai/ai.types';
 import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposal';
 import { buildPlacedItem } from './buildPlacedItem';
-import { lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
+import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
 import { placeDecision } from './placementLimit';
 import { isHostItem, onTopSpot, showsGuestList, siblingDims } from './guests';
@@ -1814,12 +1814,13 @@ export function familySwapRefusal(
   if (plan.kind === 'refused') return plan.reason;
   const onWall = plan.kind === 'remount' ? plan.target === 'WALL' : item.anchor === 'WALL';
   if (onWall) {
+    const wallSize = geometricSize(product);
     const refusal = wallMountRefusal(
       product,
       product.categorySlug,
-      geometricSize(product),
-      // LV-5e: the footprint after the remount is unknown here, so the wall rule reads the centre.
-      ceilingElevationAt(room, item.position.x, item.position.z),
+      wallSize,
+      // CV2-23 C0d: the sibling's size is known, so the wall rule reads the footprint where it would hang (same as the family picker).
+      lowestCeilingForWallMount(room, item, wallSize),
       { walls: wallsOf(room.floorPolygon) },
     );
     if (!refusal.ok) return `editor.mount.${refusal.reason}`;
@@ -5069,12 +5070,13 @@ const state: EditorState = {
     }
     if (anchor === 'WALL') {
       // CV2-12a wall guard: a wall the category rule grants is refused for a bed-sized, tall or stand-bound product.
+      const wallSize = geometricSize(product);
       const refusal = wallMountRefusal(
         product,
         product.categorySlug,
-        geometricSize(product),
-        // LV-5e: the footprint after the remount is unknown here, so the wall rule reads the centre.
-        ceilingElevationAt(room, item.position.x, item.position.z),
+        wallSize,
+        // CV2-23 C0d: the footprint where `mountOnWall` would put it (the same rule as the mount switch, so UI and store agree).
+        lowestCeilingForWallMount(room, item, wallSize),
       );
       if (!refusal.ok) {
         set({ placementNotice: `editor.mount.${refusal.reason}` });

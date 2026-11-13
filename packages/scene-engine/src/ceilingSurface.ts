@@ -317,6 +317,9 @@ export interface FaceClip {
   polygon: Vec2[];
 }
 
+/** Triangulation per face object (see `clipFacesToFootprint`). */
+const triangulationCache = new WeakMap<CeilingFace, ReturnType<typeof triangulate>>();
+
 /**
  * Each face clipped against a convex footprint. A face may be concave (a legacy polygon or a split
  * region), so it is triangulated first and every triangle clipped separately. Pieces with no positive
@@ -327,7 +330,9 @@ export function clipFacesToFootprint(faces: readonly CeilingFace[], corners: rea
   const footprint = ensureCounterClockwise(corners);
   const out: FaceClip[] = [];
   for (const face of faces) {
-    const tris = triangulate(face.outline);
+    // Faces are memoised per room (`ceilingFaces`), so their triangulation is too (a face's outline is never mutated).
+    let tris = triangulationCache.get(face);
+    if (!tris) triangulationCache.set(face, (tris = triangulate(face.outline)));
     for (let t = 0; t < tris.length; t += 3) {
       const tri = [face.outline[tris[t]!]!, face.outline[tris[t + 1]!]!, face.outline[tris[t + 2]!]!];
       const clipped = clipConvex(ensureCounterClockwise(tri), footprint);

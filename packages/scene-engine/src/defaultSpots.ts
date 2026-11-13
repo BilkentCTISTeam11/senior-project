@@ -3,7 +3,9 @@
  * editor (placement, low-light warning, quota display) and the API (server-enforced quota exemption) agree by construction.
  */
 import { type FixtureLight, type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
-import { ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingFrameOpenPolygon } from './ceilingAreas';
+import { minCeilingOverFootprint } from './ceilingSurface';
+import { footprintCorners } from './geometry';
 import {
   DEFAULT_SPOT_PRODUCT_ID,
   fixtureOn,
@@ -345,6 +347,16 @@ export function defaultSpotStamps(
   return points.map(() => ({ on: true, intensity: 1, colorTemp: DEFAULT_SPOT_COLOR_TEMP }));
 }
 
+/** CV2-23 C0c: the height of a default spot at (x, z): it hangs from the lowest ceiling over its footprint. */
+export function defaultSpotY(room: Parameters<typeof minCeilingOverFootprint>[0], x: number, z: number): number {
+  return (
+    minCeilingOverFootprint(
+      room,
+      footprintCorners({ cx: x, cz: z, width: DEFAULT_SPOT_DIMS.width, depth: DEFAULT_SPOT_DIMS.depth, rotationY: 0 }),
+    ) - DEFAULT_SPOT_DIMS.height
+  );
+}
+
 /** CV2-16a merge simulation: do all spots get a real light (desktop budget)? */
 function allSpotsLit(room: RoomDocument, points: readonly Vec2[]): boolean {
   if (points.length === 0) return true;
@@ -354,7 +366,7 @@ function allSpotsLit(room: RoomDocument, points: readonly Vec2[]): boolean {
     productId: DEFAULT_SPOT_PRODUCT_ID,
     variantId: null,
     assetVersion: 1,
-    position: { x, y: ceilingElevationAt(room, x, z) - DEFAULT_SPOT_DIMS.height, z },
+    position: { x, y: defaultSpotY(room, x, z), z },
     rotationY: 0,
     anchor: 'CEILING' as const,
     origin: 'MANUAL' as const,

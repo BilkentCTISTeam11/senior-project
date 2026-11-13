@@ -192,6 +192,62 @@ describe('mount switch in the selection toolbar', () => {
     expect(host.querySelector('[role="status"]')?.textContent).toBe('editor.mount.tooDeep');
   });
 
+  // CV2-23 C0d: the wall guard reads the lowest ceiling over the item's footprint, like the store's footprint readers.
+  describe('wall guard under a lowered ceiling (footprint, not centre)', () => {
+    // Footprint x 1.4..2.6 (width 1.2 at x = 2); the dropped area (ceiling 2.0) starts at x = 2.5, so the centre is outside it.
+    const mirror = product({ categorySlug: 'ayna', width: 1.2, depth: 0.1, height: 1.5 });
+    const dropped: RoomDocument = {
+      ...room,
+      ceilingAreas: [{ id: 'drop', x: 2.5, z: 0, width: 1.5, depth: 3, elevation: 0.7 }],
+    };
+    it('a room without a dropped area is unchanged: the wall option stays enabled', () => {
+      show([item()], [mirror]);
+      expect(radio('editor.mount.wall').getAttribute('aria-disabled')).toBeNull();
+    });
+    it('a footprint reaching under a dropped area refuses the wall as too tall (it was allowed on the centre)', () => {
+      show([item()], [mirror], 'ORBIT', dropped);
+      const wall = radio('editor.mount.wall');
+      expect(wall.getAttribute('aria-disabled')).toBe('true');
+      expect(wall.title).toBe('editor.mount.tooTall');
+    });
+    it('an item whose footprint is clear of the dropped area keeps the wall option', () => {
+      show([item({ position: { x: 1, y: 0, z: 1.5 } })], [mirror], 'ORBIT', dropped);
+      expect(radio('editor.mount.wall').getAttribute('aria-disabled')).toBeNull();
+    });
+    it('a floor item is judged where the remount puts it (the wall point, the wall rotation), not at its floor pose', () => {
+      // The 1.2 m mirror stands at x = 3 facing -x (its back to the x = 4 wall), under a dropped strip x 2.5..3.5 only.
+      // On the floor its footprint is under the strip; hung on the x = 4 wall it is clear of it.
+      const strip: RoomDocument = {
+        ...room,
+        ceilingAreas: [{ id: 'drop', x: 2.5, z: 0, width: 1, depth: 3, elevation: 0.7 }],
+      };
+      show([item({ position: { x: 3, y: 0, z: 1.5 }, rotationY: -Math.PI / 2 })], [mirror], 'ORBIT', strip);
+      expect(radio('editor.mount.wall').getAttribute('aria-disabled')).toBeNull();
+      // Store parity: the store's own guard (`setItemAnchor`) agrees with the switch; it mounts instead of refusing.
+      act(() => radio('editor.mount.wall').click());
+      expect(useEditorStore.getState().scene!.items[0]!.anchor).toBe('WALL');
+      // And the other way: a floor pose clear of the strip whose wall point is under it is refused.
+      const nearStrip: RoomDocument = {
+        ...room,
+        ceilingAreas: [{ id: 'drop', x: 3.6, z: 0, width: 0.4, depth: 3, elevation: 0.7 }],
+      };
+      show([item({ position: { x: 3.3, y: 0, z: 1.5 }, rotationY: -Math.PI / 2 })], [mirror], 'ORBIT', nearStrip);
+      expect(radio('editor.mount.wall').getAttribute('aria-disabled')).toBe('true');
+      // Store parity: the store refuses the same remount with the same reason (called directly, as a disabled button never fires).
+      expect(useEditorStore.getState().setItemAnchor('item', 'WALL')).toBe(false);
+      expect(useEditorStore.getState().placementNotice).toBe('editor.mount.tooTall');
+      expect(useEditorStore.getState().scene!.items[0]!.anchor).toBe('FLOOR');
+    });
+    it('a test-only ceiling member over the footprint is seen too', () => {
+      const withMember = {
+        ...room,
+        ceilingMembers: [{ id: 'm', outline: [[2.2, 0], [2.4, 0], [2.4, 3], [2.2, 3]], drop: 0.7 }],
+      } as RoomDocument;
+      show([item()], [mirror], 'ORBIT', withMember);
+      expect(radio('editor.mount.wall').getAttribute('aria-disabled')).toBe('true');
+    });
+  });
+
   it('keeps a way back for an item on a wall it is no longer allowed on: checked, "not offered", and "lower to the floor"', () => {
     const bed = product({ categorySlug: 'yatak-basligi', allowedAnchors: ['FLOOR'], mountable: false, depth: 0.1, height: 0.7 });
     show([item({ anchor: 'WALL', wallIndex: 0, position: { x: 2, y: 1.27, z: 0.05 } })], [bed]);
