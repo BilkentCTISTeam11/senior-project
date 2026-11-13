@@ -109,15 +109,18 @@ it('Göz: U with a gap only; open / column / infill controls dispatch', async ()
   await click(stepper('columnSize', 0));
   expect(Number(q('stair-stepper-columnSize')!.dataset.value)).toBeLessThan(s0);
   await click(radio('column-shape-ROUND'));
-  await click(radio('well-LOW_WALL'));
-  expect(radio('well-LOW_WALL').checked).toBe(true);
+  expect(q('stair-infill-hint')!.textContent).toBe('homes.stairs.editor.infillHint'); // the Dolgu row is labelled but empty until Göz = Dolu
+  expect(q('stair-infill-LOW_WALL')).toBeNull();
+  await click(radio('well-INFILL'));
+  expect(q('stair-infill-hint')).toBeNull();
+  expect(radio('infill-LOW_WALL').checked).toBe(true);
   const h0 = Number(q('stair-stepper-infillHeight')!.dataset.value);
   await click(stepper('infillHeight', 1));
   expect(Number(q('stair-stepper-infillHeight')!.dataset.value)).toBeCloseTo(h0 + 0.05, 5);
   await click(q('stair-infill-handrail'));
   await click(q('stair-save'));
   expect(saved().well).toMatchObject({ mode: 'INFILL', infill: { kind: 'LOW_WALL', handrailOnTop: false } });
-  await click(radio('well-FULL'));
+  await click(radio('infill-FULL'));
   expect(q('stair-stepper-infillHeight')).toBeNull();
   await click(radio('well-OPEN'));
   expect(q('stair-stepper-infillHeight')).toBeNull();
@@ -128,7 +131,7 @@ it('Göz: the Kolon radio is disabled with a reason while the gap is 10 cm or le
   await toU(); // default U gap is 0.10 m
   expect(radio('well-COLUMN').disabled).toBe(true);
   expect(q('stair-column-hint')!.textContent).toBe('homes.stairs.editor.columnNeedsGap');
-  expect(radio('well-LOW_WALL').disabled).toBe(false);
+  expect(radio('well-INFILL').disabled).toBe(false);
   await click(stepper('flightGap', 1));
   expect(radio('well-COLUMN').disabled).toBe(false);
   expect(q('stair-column-hint')).toBeNull();

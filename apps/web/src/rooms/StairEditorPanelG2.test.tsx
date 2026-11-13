@@ -93,7 +93,7 @@ it('Tür / Dönüş / Göz / Korkuluk / Babalar render as radio cards with drawi
   await click(radio('type-U'));
   expect(radio('type-U').checked).toBe(true);
   expect(radio('landing-LANDING').closest('[role="radiogroup"]')!.querySelectorAll('svg[data-drawing]')).toHaveLength(2);
-  expect(q('stair-section-goz')!.querySelectorAll('svg[data-well-option]')).toHaveLength(4); // P3-6h: the well cards carry WellOptionPicture
+  expect(q('stair-section-goz')!.querySelectorAll('svg[data-well-option]')).toHaveLength(3); // P3-6h: the well cards carry WellOptionPicture
   expect(q('stair-section-korkuluk')!.querySelectorAll('svg[data-railing-option]').length).toBeGreaterThanOrEqual(4 + 4); // the rail kind cards carry RailingOptionPicture
   expect(q('stair-section-korkuluk')!.querySelectorAll('svg[data-drawing]').length).toBeGreaterThanOrEqual(4); // newel cards keep their drawings
   await click(radio('type-L'));
@@ -108,13 +108,14 @@ it('the cards dispatch: winders, the four well cards (mode + infill kind), rail 
   await click(stepper('flightGap', 1)); await click(stepper('flightGap', 1));
   await click(radio('well-COLUMN'));
   expect(radio('well-COLUMN').checked).toBe(true);
-  await click(radio('well-LOW_WALL'));
-  expect(radio('well-LOW_WALL').checked).toBe(true);
+  await click(radio('well-INFILL'));
+  expect(radio('well-INFILL').checked).toBe(true);
+  expect(radio('infill-LOW_WALL').checked).toBe(true);
   expect(radio('well-COLUMN').checked).toBe(false);
-  await click(radio('well-FULL'));
-  expect(radio('well-FULL').checked).toBe(true);
+  await click(radio('infill-FULL'));
+  expect(radio('infill-FULL').checked).toBe(true);
   expect(q('stair-stepper-infillHeight')).toBeNull();
-  await click(radio('well-LOW_WALL'));
+  await click(radio('infill-LOW_WALL'));
   expect(q('stair-stepper-infillHeight')).toBeTruthy();
   await click(radio('rail-inner-GLASS'));
   await click(radio('rail-outer-BAR'));
@@ -183,7 +184,8 @@ it('Hazır örnekler: a card per preset (spiral enabled), tap applies, Geri al u
   await click(q('stair-preset-u-winders-lowwall'));
   expect(radio('type-U').checked).toBe(true);
   expect(radio('landing-WINDERS').checked).toBe(true);
-  expect(radio('well-LOW_WALL').checked).toBe(true);
+  expect(radio('well-INFILL').checked).toBe(true);
+  expect(radio('infill-LOW_WALL').checked).toBe(true);
   expect(q('stair-announce')!.textContent).toBe('homes.stairs.editor.presetApplied');
   expect((q('stair-undo') as HTMLButtonElement).disabled).toBe(false);
   await click(q('stair-undo'));

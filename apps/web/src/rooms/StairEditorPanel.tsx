@@ -643,7 +643,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
               <YonetmelikSection items={compliance} hasLift={hasLift} onHasLift={setHasLift} />
             </fieldset>
 
-            <div data-testid="stair-right-column" className="space-y-3 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:self-start lg:overflow-y-auto">
+            <div data-testid="stair-right-column" className="sticky top-0 z-10 order-first max-h-[45dvh] space-y-3 overflow-y-auto rounded-xl bg-ink-50 pb-2 lg:top-4 lg:z-auto lg:order-none lg:max-h-[calc(100dvh-2rem)] lg:self-start lg:pb-0">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold">{t('homes.stairs.editor.placement')}</h3>
                 {view === 'plan' && (

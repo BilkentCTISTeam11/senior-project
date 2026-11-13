@@ -6467,6 +6467,7 @@
         "ROUND": "Yuvarlak",
         "columnSize": "Kolon boyutu",
         "infillKind": "Dolgu",
+        "infillHint": "Göz = Dolu seçilince",
         "LOW_WALL": "Alçak duvar",
         "FULL": "Tam",
         "infillHeight": "Duvar yüksekliği",

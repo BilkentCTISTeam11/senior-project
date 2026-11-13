@@ -6474,6 +6474,7 @@
         "ROUND": "Round",
         "columnSize": "Column size",
         "infillKind": "Infill",
+        "infillHint": "When Well mode = Filled",
         "LOW_WALL": "Low wall",
         "FULL": "Full",
         "infillHeight": "Wall height",

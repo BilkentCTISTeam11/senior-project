@@ -222,10 +222,10 @@ it('R rotates the stair a quarter turn (Shift+R back) when the plan is focused',
   expect(outline()).toBe(start);
 });
 
-it('the right column sticks on large screens and the 3B card is lg:h-72', async () => {
+it('the preview column is pinned at every width (bounded 45dvh block first when single column, lg sticky column) and the 3B card is lg:h-72', async () => {
   await mount(baseHome());
   const column = q('stair-right-column')!;
-  for (const c of ['lg:sticky', 'lg:top-4', 'lg:self-start', 'lg:max-h-[calc(100dvh-2rem)]', 'lg:overflow-y-auto']) expect(column.classList.contains(c), c).toBe(true);
+  for (const c of ['sticky', 'top-0', 'order-first', 'max-h-[45dvh]', 'overflow-y-auto', 'lg:top-4', 'lg:order-none', 'lg:self-start', 'lg:max-h-[calc(100dvh-2rem)]']) expect(column.classList.contains(c), c).toBe(true);
   await open3d();
   expect(q('stair-3d')!.classList.contains('lg:h-72')).toBe(true);
   expect(q('stair-3d')!.classList.contains('lg:h-96')).toBe(false);
@@ -375,7 +375,7 @@ it('the rail kind cards carry pictures, the well cards too, and the wall handrai
   expect([...q('stair-section-korkuluk')!.querySelectorAll('svg[data-railing-option="WALL"]')]).toHaveLength(1);
   await click(radio('rail-inner-BALUSTER'));
   expect(kinds('inner')).toEqual(['NONE', 'BALUSTER', 'GLASS', 'BAR', 'BALUSTER', 'TURNED']); // + the style cards
-  expect([...q('stair-section-goz')!.querySelectorAll('svg[data-well-option]')].map((n) => n.getAttribute('data-well-option'))).toEqual(['OPEN', 'COLUMN', 'LOW_WALL', 'FULL']);
+  expect([...q('stair-section-goz')!.querySelectorAll('svg[data-well-option]')].map((n) => n.getAttribute('data-well-option'))).toEqual(['OPEN', 'COLUMN', 'FULL']); // the infill kinds (low wall / full) are a separate row, shown only when the well is filled
 });
 
 it('the baluster style and the guard style controls dispatch setBalusterStyle / setGuardStyle', async () => {
