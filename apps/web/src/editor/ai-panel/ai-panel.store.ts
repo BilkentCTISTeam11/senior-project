@@ -3,7 +3,8 @@ import type { SceneDocument } from '@keyif/scene-schema';
 import { readChatResume, writeChatResume } from '../../assistant/chatResume';
 
 export type AiPanelView = 'home' | 'chat' | 'proposal';
-export type ChatPlacementIntent = { userId: string; designId: string } & (
+/** `cardId` is the id of the chat message that holds the card (one card per message); wall-paint, opening, place and rearrange results are keyed by it so a later identical card starts pending. */
+export type ChatPlacementIntent = { userId: string; designId: string; cardId?: string } & (
   | { kind: 'place'; productIds: string[] }
   | { kind: 'rearrange'; note?: string; moveItemIds?: string[]; moveReferenceItemId?: string }
   | { kind: 'replace'; itemId: string; productId: string }
@@ -19,7 +20,9 @@ export type ReplaceOutcome =
 export const replaceKey = (designId: string, itemId: string, productId: string) => `${designId}:${itemId}:${productId}`;
 /** The result key of a remove card: the design and the (sorted) ids it removes, so two cards for the same items share one result. */
 export const removeKey = (designId: string, itemIds: readonly string[]) => `remove:${designId}:${[...itemIds].sort().join(',')}`;
-/** Result keys of the wall-paint, opening, place and rearrange cards: one result per distinct change in a design, shared by identical cards. */
+/** Result key of a wall-paint, opening, place or rearrange card instance (its chat message id): a later card with the same content is a new card and starts pending. */
+export const cardKey = (cardId: string) => `card:${cardId}`;
+/** Content keys of the same cards, used only when an intent carries no card id (one result per distinct change in a design). */
 export const wallFinishKey = (designId: string, allWalls: boolean, walls: readonly number[], paintKey: string, productId?: string) =>
   `wall:${designId}:${allWalls ? 'all' : [...walls].sort((a, b) => a - b).join(',')}:${paintKey}:${productId ?? ''}`;
 export const openingKey = (designId: string, openingId: string, productId: string) => `opening:${designId}:${openingId}:${productId}`;
@@ -27,6 +30,7 @@ export const placeKey = (designId: string, productIds: readonly string[]) => `pl
 export const rearrangeKey = (designId: string, note?: string, moveItemIds?: readonly string[]) => `rearrange:${designId}:${note ?? ''}:${[...(moveItemIds ?? [])].sort().join(',')}`;
 /** The result key of any intent (the editor reports its outcome under it; the card reads it). */
 export const intentKey = (intent: ChatPlacementIntent): string => {
+  if (intent.cardId && intent.kind !== 'replace' && intent.kind !== 'remove') return cardKey(intent.cardId);
   switch (intent.kind) {
     case 'replace': return replaceKey(intent.designId, intent.itemId, intent.productId);
     case 'remove': return removeKey(intent.designId, intent.itemIds);

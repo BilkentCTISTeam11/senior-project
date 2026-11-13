@@ -8,7 +8,7 @@ import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
 import { DesignCards } from './DesignCards';
 import { useAuthStore } from '../auth/auth.store';
 import { useEditorStore } from '../editor/editor.store';
-import { openingKey, placeKey, useAiPanelStore, wallFinishKey } from '../editor/ai-panel/ai-panel.store';
+import { cardKey, useAiPanelStore } from '../editor/ai-panel/ai-panel.store';
 import type { Placement } from './chat.api';
 vi.mock('react-i18next', async (original) => ({ ...(await original<typeof ReactI18next>()), useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -42,7 +42,7 @@ it('maps a targeted rearrange card to an intent carrying only the named item ids
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   await act(async () => root!.render(<MemoryRouter initialEntries={[`/editor/${designId}`]}><Location /><DesignCards message={{ id: 'm', role: 'assistant', text: '', products: [], placement }} /></MemoryRouter>));
   await act(async () => host!.querySelector('button')!.click());
-  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'rearrange', designId, userId: 'u', note: 'next to the other armchair', moveItemIds: ['item-a'], moveReferenceItemId: 'item-b' });
+  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'rearrange', cardId: 'm', designId, userId: 'u', note: 'next to the other armchair', moveItemIds: ['item-a'], moveReferenceItemId: 'item-b' });
 });
 const render = async (placement: Placement) => {
   useAuthStore.setState({ principal: { id: 'u', role: 'END_USER', email: 'u@test' } });
@@ -62,7 +62,7 @@ it('wall-finish card shows the paint and its wall scope, applies nothing, and qu
   useAiPanelStore.setState({ view: 'chat' });
   await act(async () => host!.querySelector('button')!.click());
   expect(locationKey).toBe(before); expect(useAiPanelStore.getState().view).toBe('chat'); // applied directly: the user stays in the chat
-  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'wall_finish', designId, userId: 'u', walls: [1, 2, 3, 4], allWalls: true, paint: { source: 'product', productId, key: 'wall/paint-forest' } });
+  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'wall_finish', cardId: 'm', designId, userId: 'u', walls: [1, 2, 3, 4], allWalls: true, paint: { source: 'product', productId, key: 'wall/paint-forest' } });
   expect(useEditorStore.getState().scene).toEqual(emptyScene('r')); // the card never edits the design itself
 });
 it('library wall-finish card names the editor paint, lists wall numbers and hides the close-match note for an exact colour', async () => {
@@ -91,7 +91,7 @@ it('opening-product card names the opening and product, applies nothing, and que
   expect(useAiPanelStore.getState().intent).toBeNull(); expect(useEditorStore.getState().scene).toEqual(emptyScene('r'));
   await act(async () => host!.querySelector('button')!.click());
   expect(locationKey).toBe(before);
-  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'opening_product', designId, userId: 'u', openingId: 'win-1', productId });
+  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'opening_product', cardId: 'm', designId, userId: 'u', openingId: 'win-1', productId });
   expect(useAiPanelStore.getState().view).toBe('chat'); expect(useEditorStore.getState().scene).toEqual(emptyScene('r')); // applied directly: no proposal form
 });
 it('opening-product card says the opening is resized, and a door sets its sill; an interior wall opening has no wall number', async () => {
@@ -127,7 +127,7 @@ it('wall-finish card: a double click queues one intent, the button is disabled w
   const button = host!.querySelector('button')!;
   await act(async () => { button.click(); button.click(); });
   expect(request).toHaveBeenCalledOnce();
-  expect(useAiPanelStore.getState().replaceOutcomes[wallFinishKey(designId, false, [2], 'wall/paint-forest')]).toEqual({ status: 'applying' });
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m')]).toEqual({ status: 'applying' });
   expect(host!.querySelector('button')!.disabled).toBe(true); expect(host!.textContent).toContain('assistant.design.wallFinishing');
   await act(async () => { host!.querySelector('button')!.click(); });
   expect(request).toHaveBeenCalledOnce();
@@ -136,19 +136,19 @@ it('wall-finish card: once applied it shows the result in a status with Undo for
   await render(wallPlacement());
   const before = useEditorStore.getState().scene; const after = { ...before!, walls: [{ wallIndex: 1, material: { key: 'wall/paint-forest' } }] };
   useEditorStore.setState({ scene: after, past: [before!], room: RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], ceilingHeight: 2.7 }) } as never);
-  act(() => useAiPanelStore.getState().setReplaceOutcome(wallFinishKey(designId, false, [2], 'wall/paint-forest'), { status: 'applied', itemId: '2', before, after }));
+  act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m'), { status: 'applied', itemId: '2', before, after }));
   const status = host!.querySelector('[data-testid="wall-finish-result"] [role="status"]')!;
   expect(status.textContent).toContain('assistant.design.wallFinishDone');
   const undo = [...host!.querySelectorAll('button')];
   expect(undo).toHaveLength(1); expect(undo[0]!.disabled).toBe(false); expect(undo[0]!.textContent).toBe('assistant.design.replaceUndo');
   await act(async () => { undo[0]!.click(); });
   expect(useEditorStore.getState().scene).toBe(before);
-  expect(useAiPanelStore.getState().replaceOutcomes[wallFinishKey(designId, false, [2], 'wall/paint-forest')]).toBeUndefined();
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m')]).toBeUndefined();
   expect(host!.querySelector('button')!.disabled).toBe(false); // pending again after the undo
 });
 it('wall-finish card: a failure shows the reason and the button is usable again', async () => {
   await render(wallPlacement());
-  act(() => useAiPanelStore.getState().setReplaceOutcome(wallFinishKey(designId, false, [2], 'wall/paint-forest'), { status: 'failed', reason: 'assistant.design.wallFinishUnavailable' }));
+  act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m'), { status: 'failed', reason: 'assistant.design.wallFinishUnavailable' }));
   expect(host!.querySelector('[data-testid="wall-finish-failed"]')!.textContent).toBe('assistant.design.wallFinishUnavailable');
   expect(host!.querySelector('button')!.disabled).toBe(false);
 });
@@ -160,7 +160,7 @@ it('opening-product card: a double click queues one intent, and the applied resu
   expect(request).toHaveBeenCalledOnce(); expect(host!.querySelector('button')!.disabled).toBe(true); expect(host!.textContent).toContain('assistant.design.openingApplying');
   const before = useEditorStore.getState().scene; const after = { ...before!, walls: [{ wallIndex: 0, material: { key: 'wall/paint-forest' } }] };
   useEditorStore.setState({ scene: after, past: [before!] } as never);
-  act(() => useAiPanelStore.getState().setReplaceOutcome(openingKey(designId, 'win-1', productId), { status: 'applied', itemId: 'win-1', before, after }));
+  act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m'), { status: 'applied', itemId: 'win-1', before, after }));
   expect(host!.querySelector('[data-testid="opening-result"] [role="status"]')!.textContent).toContain('assistant.design.openingDone');
   expect(host!.querySelectorAll('button')).toHaveLength(1);
 });
@@ -171,7 +171,52 @@ it('place card: a double click opens one proposal; once opened the card says so 
   const button = host!.querySelector('button')!;
   await act(async () => { button.click(); button.click(); });
   expect(request).toHaveBeenCalledOnce(); expect(host!.querySelector('button')!.disabled).toBe(true);
-  act(() => useAiPanelStore.getState().setReplaceOutcome(placeKey(designId, [productId]), { status: 'applied', itemId: '', before: null, after: null }));
+  act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m'), { status: 'applied', itemId: '', before: null, after: null }));
   expect(host!.querySelector('[data-testid="proposal-result"] [role="status"]')!.textContent).toContain('assistant.design.proposalOpened');
   expect(host!.querySelector('button')).toBeNull(); // no Undo for a proposal
+});
+
+const renderMessages = async (...messages: Array<{ id: string; placement: Placement }>) => {
+  useAuthStore.setState({ principal: { id: 'u', role: 'END_USER', email: 'u@test' } });
+  useEditorStore.setState({ designId, scene: emptyScene('r'), readOnly: false, aiPhase: 'idle' });
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+  await act(async () => root!.render(<MemoryRouter initialEntries={[`/editor/${designId}`]}><Location />{messages.map((message) => <DesignCards key={message.id} message={{ id: message.id, role: 'assistant', text: '', products: [], placement: message.placement }} />)}</MemoryRouter>));
+};
+const applied = { status: 'applied', itemId: '', before: null, after: null } as const;
+it('two identical rearrange cards in different messages: applying the first leaves the second pending', async () => {
+  const placement: Placement = { kind: 'rearrange', designId, products: [], note: 'toparla' };
+  await renderMessages({ id: 'm1', placement }, { id: 'm2', placement });
+  act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m1'), applied));
+  expect(host!.querySelectorAll('[data-testid="proposal-result"]')).toHaveLength(1);
+  const buttons = [...host!.querySelectorAll('button')];
+  expect(buttons).toHaveLength(1); expect(buttons[0]!.disabled).toBe(false);
+  await act(async () => buttons[0]!.click());
+  expect(useAiPanelStore.getState().intent?.value).toMatchObject({ kind: 'rearrange', cardId: 'm2' });
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m2')]).toEqual({ status: 'applying' });
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toEqual(applied);
+});
+it('two identical place cards in different messages do not share a result', async () => {
+  const product = { id: productId, slug: 'sofa', name: 'Sofa', price: 10, currency: 'TRY', vendor: 'V', category: 'sofa', dimsCm: {}, colours: [], styleTags: [], image: null };
+  const placement: Placement = { kind: 'place', designId, products: [product] };
+  await renderMessages({ id: 'm1', placement }, { id: 'm2', placement });
+  act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m1'), applied));
+  expect(host!.querySelectorAll('[data-testid="proposal-result"]')).toHaveLength(1); expect(host!.querySelectorAll('button')).toHaveLength(1);
+});
+it('painting the same walls green again after green then white: the later card starts pending', async () => {
+  const green = wallPlacement();
+  const white = { ...green, paint: { source: 'library', key: 'wall/paint-white', hex: '#ffffff', deltaE: 0 } } as Placement;
+  await renderMessages({ id: 'm1', placement: green }, { id: 'm2', placement: white }, { id: 'm3', placement: green });
+  act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m1'), { ...applied, itemId: '2' }));
+  expect(host!.querySelectorAll('[data-testid="wall-finish-result"]')).toHaveLength(1);
+  const buttons = [...host!.querySelectorAll('button')].filter((button) => button.textContent !== 'assistant.design.replaceUndo'); // the first card keeps its Undo
+  expect(buttons).toHaveLength(2); expect(buttons.every((button) => !button.disabled)).toBe(true);
+  await act(async () => buttons[1]!.click());
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m3')]).toEqual({ status: 'applying' });
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m2')]).toBeUndefined();
+});
+it('two identical opening cards in different messages do not share a result', async () => {
+  await renderMessages({ id: 'm1', placement: openingPlacement() }, { id: 'm2', placement: openingPlacement() });
+  act(() => useAiPanelStore.getState().setReplaceOutcome(cardKey('m1'), { ...applied, itemId: 'win-1' }));
+  expect(host!.querySelectorAll('[data-testid="opening-result"]')).toHaveLength(1);
+  expect([...host!.querySelectorAll('button')].filter((button) => button.textContent !== 'assistant.design.replaceUndo')).toHaveLength(1);
 });

@@ -7209,6 +7209,7 @@
       "openingDone": "Takıldı",
       "proposalOpening": "Açılıyor…",
       "proposalOpened": "Yapay zekâ panelinde açıldı. Orada inceleyebilirsin.",
+      "proposalFailed": "Öneri hazırlanamadı. Tekrar dene.",
       "wallFinishFallback": "Boya ürünü artık satışta değil; en yakın kütüphane rengi uygulandı. Değişikliği geri alabilirsin.",
       "openingProduct": "Kapı veya pencere tak",
       "openingProductPending": "Kapı veya pencere önerisi hazır",

@@ -134,6 +134,8 @@ export interface AiChatRequest {
   signal?: AbortSignal;
   /** Provisional text deltas; callers must clear them on refusal. Thinking is never exposed. */
   onText?: (text: string) => void;
+  /** Called when the model starts a tool call in this response, so text streamed so far is known to be scratch prose. */
+  onToolUse?: () => void;
   outputSchema?: Record<string, unknown>;
   maxCostMicroUsd?: bigint;
 }

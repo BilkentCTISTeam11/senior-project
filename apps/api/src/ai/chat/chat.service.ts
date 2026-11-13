@@ -233,12 +233,15 @@ export class ChatService {
       for (const product of productsFromHistory(row.content)) products.set(product.id, product);
       pendingMap = mapFromHistory(row.content) ?? pendingMap;
       pendingDesignCards = mergeDesignCards(pendingDesignCards, designCardsFromHistory(row.content));
+      // A tool round (an assistant row with tool_use) is private: its prose is scratch text that the live stream discarded
+      // (reset_text), so a reload must not show it either, and it does not consume the pending map or cards.
+      const terminalAssistant = row.role === 'assistant' && !blocks(row.content).some((block) => block.type === 'tool_use');
+      if (row.role === 'assistant' && !terminalAssistant) return [];
       const text = textOf(row.content);
       if (!text) return [];
-      // Only real user text and assistant text are exposed; internal tool rounds remain private. A store map belongs to
-      // the first assistant answer after the tool round that found it.
+      // Only real user text and the final assistant text are exposed. A store map belongs to the first assistant answer
+      // after the tool round that found it.
       const map = row.role === 'assistant' ? pendingMap : undefined;
-      const terminalAssistant = row.role === 'assistant' && !blocks(row.content).some((block) => block.type === 'tool_use');
       const designCards = terminalAssistant && !row.truncated && text !== REFUSAL ? pendingDesignCards : {};
       // Intermediate tool-use prose does not establish action success. Keep cards pending until a terminal answer;
       // refusal/truncation or the next real user turn drops them instead of resurrecting an unconfirmed action.
@@ -338,6 +341,8 @@ export class ChatService {
       // The cap is checked before the call: with the budget used up the model answers once more, without tools, from what it has.
       const wrapUp = rounds >= TOOL_ROUNDS || (rounds > 0 && 4000 - outputTokens < WRAP_UP_FLOOR);
       let partial = '';
+      /** True once this round started a tool call: the prose it streamed is scratch text. */
+      let toolRound = false;
       let result: AiChatResult;
       try {
         const status = ctx.userId ? await this.credits.status(ctx.userId) : undefined;
@@ -357,6 +362,7 @@ export class ChatService {
           ], messages: window.messages, tools: definitions, effort: ctx.tier === 'fast' || wrapUp ? 'low' : 'medium',
           ...(wrapUp ? { toolChoice: 'none' as const } : {}),
           maxTokens: wrapUp ? WRAP_UP_TOKENS : Math.max(1, 4000 - outputTokens), lease: ctx.lease, signal: ctx.signal, maxCostMicroUsd: status?.remainingMicroUsd,
+          onToolUse: () => { toolRound = true; },
           onText: (text) => { partial += text; if (!ctx.signal.aborted) ctx.emit({ event: 'delta', data: { text } }); },
         });
       } catch (error) {
@@ -377,8 +383,10 @@ export class ChatService {
           const lastMessageId = await this.save(ctx, [{ type: 'text', text: INCOMPLETE }], undefined, true);
           await this.finish(ctx, lastMessageId); return;
         }
-        if (partial || ctx.signal.aborted) {
-          await this.save(ctx, [{ type: 'text', text: partial || 'Yanıt kesildi.' }], undefined, true);
+        // Prose streamed in a round that was heading into a tool call is scratch text, never the visible truncated answer.
+        const visible = toolRound ? '' : partial;
+        if (visible || ctx.signal.aborted) {
+          await this.save(ctx, [{ type: 'text', text: visible || 'Yanıt kesildi.' }], undefined, true);
         }
         throw error;
       }
@@ -411,11 +419,12 @@ export class ChatService {
           await this.finish(ctx, lastMessageId); return;
         }
         // O1: prose the model streamed in a round that ends in tool_use is scratch text ("Now I'll look for ..."), not part of the
-        // answer. The client discards what it showed; the stored/replayed assistant message keeps thinking and tool_use only.
+        // answer. The client discards what it showed (reset_text) and `detail` does not show tool_use rows. The stored and replayed
+        // assistant message stays exactly as the provider returned it (thinking, text, tool_use): dropping the text block is
+        // unverified against interleaved thinking and could make the provider reject every later request.
         if (partial.trim() || blocks(result.message.content).some((block) => block.type === 'text' && block.text.trim())) ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
-        const roundContent = result.message.content.filter((block) => block.type !== 'text');
-        await this.save(ctx, roundContent, result, false);
-        ctx.messages.push({ role: 'assistant', content: roundContent });
+        await this.save(ctx, result.message.content, result, false);
+        ctx.messages.push({ role: 'assistant', content: result.message.content });
         const results: ToolResultBlockParam[] = [];
         let fatalToolError: unknown;
         for (const call of calls) {

@@ -11,7 +11,7 @@ import { buildProposeBody } from './ai/ai.api';
 import { useChatPlacement } from './useChatPlacement';
 import { useAuthStore } from '../auth/auth.store';
 import { useEditorStore } from './editor.store';
-import { openingKey, placeKey, rearrangeKey, removeKey, replaceKey, useAiPanelStore, wallFinishKey } from './ai-panel/ai-panel.store';
+import { cardKey, openingKey, placeKey, rearrangeKey, removeKey, replaceKey, useAiPanelStore, wallFinishKey } from './ai-panel/ai-panel.store';
 import { useAiStore } from './ai/ai.store';
 
 vi.mock('./editor.api', async (original) => ({ ...(await original<typeof EditorApi>()), fetchProductsBatch: vi.fn() }));
@@ -460,4 +460,29 @@ it('place and rearrange: starting the proposal marks the card opened; a refused 
   useEditorStore.setState({ scene: { items: [{ id: 'a' }] } } as never);
   await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'rearrange', designId, userId: 'u1' }));
   expect(outcomes()[rearrangeKey(designId)]).toEqual({ status: 'failed', reason: 'assistant.design.cannotStart' });
+});
+
+it('keys a place/rearrange/wall result by the card id, so identical content from another message is a different card', async () => {
+  withItem(); await mount(null);
+  await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'rearrange', designId, userId: 'u1', cardId: 'm1', note: 'toparla' }));
+  const outcomes = useAiPanelStore.getState().replaceOutcomes;
+  expect(outcomes[cardKey('m1')]).toMatchObject({ status: 'applied' });
+  expect(outcomes[rearrangeKey(designId, 'toparla')]).toBeUndefined();
+  expect(outcomes[cardKey('m2')]).toBeUndefined();
+});
+it('a place/rearrange card goes back to failed when the proposal request that it opened ends in an error', async () => {
+  await mount(null);
+  await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'place', designId, userId: 'u1', cardId: 'm1', productIds: [productId] }));
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toMatchObject({ status: 'applied' });
+  act(() => useAiStore.setState({ phase: 'pending' }));
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toMatchObject({ status: 'applied' }); // still running: stays opened
+  act(() => useAiStore.setState({ phase: 'error' }));
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toEqual({ status: 'failed', reason: 'assistant.design.proposalFailed' });
+});
+it('a proposal that reaches review keeps its card opened', async () => {
+  await mount(null);
+  await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'place', designId, userId: 'u1', cardId: 'm1', productIds: [productId] }));
+  act(() => useAiStore.setState({ phase: 'review' }));
+  act(() => useAiStore.setState({ phase: 'error' }));
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toMatchObject({ status: 'applied' });
 });

@@ -13,7 +13,7 @@ import { effectiveFit, roomOpenings } from '@keyif/scene-engine';
 import { WALL_MATERIALS } from './materials';
 import { openingFitContext, type ApplyOpeningProduct } from './newRoomDefaults';
 
-const context = { designId: z.string().uuid(), userId: z.string().min(1) };
+const context = { designId: z.string().uuid(), userId: z.string().min(1), cardId: z.string().min(1).max(128).optional() };
 const intentSchema = z.discriminatedUnion('kind', [
   z.object({ ...context, kind: z.literal('place'), productIds: z.array(z.string().uuid()).min(1).max(6).refine((ids) => new Set(ids).size === ids.length) }),
   z.object({ ...context, kind: z.literal('rearrange'), note: z.string().max(200).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
@@ -47,6 +47,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
   const mounted = useRef(false);
   const active = useRef<AbortController | null>(null);
   const pending = useRef<Intent | null>(null);
+  const watching = useRef<(() => void) | null>(null);
   const scope = useRef(`${userId ?? ''}:${designId ?? ''}`);
   const [blocked, setBlocked] = useState<Intent | null>(null);
   useEffect(() => {
@@ -54,7 +55,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     if (scope.current !== nextScope) { scope.current = nextScope; queueMicrotask(() => { if (mounted.current) setBlocked(null); }); }
     mounted.current = true;
     return () => {
-      mounted.current = false; active.current?.abort(); pending.current = null; useAiPanelStore.getState().clearApplying();
+      mounted.current = false; active.current?.abort(); watching.current?.(); watching.current = null; pending.current = null; useAiPanelStore.getState().clearApplying();
       const panel = useAiPanelStore.getState();
       if (panel.intent && panel.intent.value.designId === designId && panel.intent.value.userId === userId) panel.clearPlacement(panel.intent.id);
       if (panel.blockedPlacement && panel.blockedPlacement.designId === designId && panel.blockedPlacement.userId === userId) panel.setBlockedPlacement(null);
@@ -67,6 +68,17 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
   const unresolved = () => {
     const ai = useAiStore.getState();
     return ai.phase === 'pending' || ai.phase === 'review' || Boolean(ai.resume) || ai.resumeBlocked || useEditorStore.getState().aiPhase !== 'idle' && ai.phase !== 'error' && ai.phase !== 'applied';
+  };
+  /** The card says "opened" once the request starts; if the proposal then ends in an error, the card goes back to failed so it can be tried again. */
+  const watchProposal = (intent: Intent) => {
+    watching.current?.();
+    const stop = () => { unwatch(); if (watching.current === unwatch) watching.current = null; };
+    const unwatch = useAiStore.subscribe((state) => {
+      if (state.phase === 'pending') return;
+      if (state.phase === 'error') failedWith(intent, 'assistant.design.proposalFailed');
+      stop();
+    });
+    watching.current = unwatch;
   };
   const block = (intent: Intent) => { outcomeOf(intent, null); if (needsProposalView(intent) || useEditorStore.getState().sheet !== 'ai') useEditorStore.getState().openSheet('ai'); pending.current = intent; setBlocked(intent); useAiPanelStore.getState().setBlockedPlacement(intent); };
   async function execute(intent: Intent) {
@@ -181,7 +193,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     const previous = currentAi.form;
     currentAi.setForm({ mode: 'PLACE_ONLY', pins: intent.kind === 'place' ? intent.productIds : [], moveConsent: intent.kind === 'rearrange', moveItemIds: targets, moveReferenceItemId: targets && intent.kind === 'rearrange' ? intent.moveReferenceItemId : undefined,
       brief: intent.kind === 'rearrange' ? intent.note?.trim() || t('assistant.design.rearrangeBrief') : t('assistant.design.brief'), min: null, max: null });
-    if (currentAi.submit()) outcomeOf(intent, { status: 'applied', itemId: '', before: null, after: null });
+    if (currentAi.submit()) { outcomeOf(intent, { status: 'applied', itemId: '', before: null, after: null }); watchProposal(intent); }
     else if (unresolved()) { currentAi.setForm(previous); block(intent); }
     else { notice('assistant.design.cannotStart'); failedWith(intent, 'assistant.design.cannotStart'); }
   }

@@ -672,7 +672,7 @@ describe('design tools UI', () => {
     const location = JSON.parse(container.querySelector('output')!.textContent!);
     expect(location).toEqual({
       path: `/editor/${designId}`,
-      state: { chatPlacement: { kind: 'place', designId, productIds: [productId], userId: 'u1' } },
+      state: { chatPlacement: { kind: 'place', designId, productIds: [productId], userId: 'u1', cardId: expect.any(String) } },
     });
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/propose'))).toBe(false);
   });
@@ -692,7 +692,7 @@ describe('design tools UI', () => {
     expect(confirmed).toHaveBeenCalledOnce();
     const location = JSON.parse(container.querySelector('output')!.textContent!);
     expect(location.state.chatPlacement).toEqual({ designId, userId: 'u1', ...(kind === 'rearrange'
-      ? { kind, note: 'Keep windows clear' } : { kind, itemId: 'old-item', productId }) });
+      ? { kind, note: 'Keep windows clear', cardId: expect.any(String) } : { kind, itemId: 'old-item', productId }) });
   });
   it('opens the single editor AI entry and reuses the assistant with its design context', async () => {
     const { ToolRail } = await import('../editor/chrome/ToolRail');

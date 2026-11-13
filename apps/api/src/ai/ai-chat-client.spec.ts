@@ -104,8 +104,8 @@ describe('AiClient streaming chat boundary', () => {
     final.mockImplementation(async () => { textListener('Partial'); throw new mock.errors.APIUserAbortError('PRIVATE'); });
     await expect(client.streamChat({ ...request(), onText })).rejects.toMatchObject({ code: 'AI_ABORTED', message: 'AI_ABORTED' });
     expect(onText).toHaveBeenCalledWith('Partial'); expect(abort).toHaveBeenCalledOnce();
-    // No message_start seen: the counted prompt (100) as cache write plus the streamed characters ("Partial" -> 2 tokens), not the reservation.
-    expect(record.mock.lastCall![0]).toMatchObject({ usage: { inputTokens: 0, cacheWriteTokens: 100, outputTokens: 2 }, outcome: 'aborted' });
+    // No message_start seen: the counted prompt (100) at the plain input rate (no evidence of a cache write) plus the streamed characters ("Partial" -> 2 tokens), not the reservation.
+    expect(record.mock.lastCall![0]).toMatchObject({ usage: { inputTokens: 100, cacheWriteTokens: 0, cacheReadTokens: 0, outputTokens: 2 }, outcome: 'aborted' });
     expect(record.mock.lastCall![0]).not.toHaveProperty('estimatedCostMicroUsd');
   });
   it('Y4: an abort mid-stream books message_start input plus the streamed output, far below the reservation', async () => {
@@ -121,6 +121,51 @@ describe('AiClient streaming chat boundary', () => {
     const reservation = 2013n; // worst case for this request (see the earlier estimate expectations)
     const cost = (await import('./ai-pricing')).aiCostMicroUsd('claude-haiku-5-5', booked.usage);
     expect(cost).toBeGreaterThan(0n); expect(cost).toBeLessThan(reservation / 2n);
+  });
+  it('Y4: a stop during long thinking with few streamed characters books at least the time floor, still below the reservation', async () => {
+    let clock = 1_000; client.now = () => clock;
+    final.mockImplementation(async () => {
+      streamEventListener({ type: 'message_start', message: { usage: { input_tokens: 12, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } });
+      streamEventListener({ type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'Hmm' } });
+      clock += 30_000; // 30 s of thinking: 2400 tokens at 0.08 tok/ms
+      throw new mock.errors.APIUserAbortError('stop');
+    });
+    await expect(client.streamChat(request())).rejects.toMatchObject({ code: 'AI_ABORTED' });
+    const booked = record.mock.lastCall![0];
+    expect(booked.usage.outputTokens).toBe(2400); // far above the 1 token the characters alone give
+    expect(booked.usage.outputTokens).toBeLessThan(4000); // the call's maxTokens, i.e. the reservation's output
+    expect(booked).not.toHaveProperty('estimatedCostMicroUsd');
+    const { aiCostMicroUsd } = await import('./ai-pricing');
+    expect(aiCostMicroUsd('claude-haiku-5-5', booked.usage)).toBeLessThan(2013n);
+    expect(booked.durationMs).toBe(30_000);
+  });
+  it('Y4: the time floor never exceeds the call\'s maxTokens and the character estimate still wins when larger', async () => {
+    let clock = 0; client.now = () => clock;
+    final.mockImplementation(async () => {
+      streamEventListener({ type: 'message_start', message: { usage: { input_tokens: 12, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } });
+      clock += 600_000; // a stop after ten minutes would floor at 48000 tokens
+      throw new mock.errors.APIUserAbortError('stop');
+    });
+    await expect(client.streamChat({ ...request(), maxTokens: 1500 })).rejects.toMatchObject({ code: 'AI_ABORTED' });
+    expect(record.mock.lastCall![0].usage.outputTokens).toBe(1500);
+    final.mockImplementation(async () => {
+      streamEventListener({ type: 'message_start', message: { usage: { input_tokens: 12, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } });
+      textListener('x'.repeat(3500)); clock += 1000; // 1000 chars-estimate tokens vs a floor of 80
+      throw new mock.errors.APIUserAbortError('stop');
+    });
+    await expect(client.streamChat(request())).rejects.toMatchObject({ code: 'AI_ABORTED' });
+    expect(record.mock.lastCall![0].usage.outputTokens).toBe(1000);
+  });
+  it('tells the caller when the model starts a tool call, so earlier streamed prose is known to be scratch text', async () => {
+    const onToolUse = vi.fn();
+    final.mockImplementation(async () => {
+      streamEventListener({ type: 'content_block_start', content_block: { type: 'text', text: '' } });
+      expect(onToolUse).not.toHaveBeenCalled();
+      streamEventListener({ type: 'content_block_start', content_block: { type: 'tool_use', id: 't', name: 'search_products', input: {} } });
+      return answer;
+    });
+    await client.streamChat({ ...request(), onToolUse });
+    expect(onToolUse).toHaveBeenCalledOnce();
   });
   it('Y4: provider-reported message_delta usage beats the character estimate', async () => {
     final.mockImplementation(async () => {

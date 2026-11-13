@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from 'vitest';
-import { removeKey, replaceKey, useAiPanelStore, type ChatPlacementIntent } from './ai-panel.store';
+import { cardKey, intentKey, rearrangeKey, removeKey, replaceKey, useAiPanelStore, type ChatPlacementIntent } from './ai-panel.store';
 
 const base = { userId: 'u', designId: 'd' };
 const intents: [string, ChatPlacementIntent, 'proposal' | 'chat'][] = [
@@ -29,4 +29,13 @@ it('keys a remove result by design and the sorted ids, apart from replace result
   expect(removeKey('d', ['b', 'a'])).toBe(removeKey('d', ['a', 'b']));
   expect(removeKey('d', ['a'])).not.toBe(removeKey('e', ['a']));
   expect(removeKey('d', ['a'])).not.toBe(replaceKey('d', 'a', 'p'));
+});
+it('keys wall, opening, place and rearrange results by card id; replace and remove keep their content keys', () => {
+  const base = { designId: 'd', userId: 'u' } as const;
+  const rearrange = (cardId?: string): ChatPlacementIntent => ({ ...base, kind: 'rearrange', ...(cardId ? { cardId } : {}) });
+  expect(intentKey(rearrange('m1'))).not.toBe(intentKey(rearrange('m2')));
+  expect(intentKey(rearrange('m1'))).toBe(cardKey('m1'));
+  expect(intentKey(rearrange())).toBe(rearrangeKey('d'));
+  expect(intentKey({ ...base, cardId: 'm1', kind: 'remove', itemIds: ['a'] })).toBe(removeKey('d', ['a']));
+  expect(intentKey({ ...base, cardId: 'm1', kind: 'replace', itemId: 'a', productId: 'p' })).toBe(replaceKey('d', 'a', 'p'));
 });

@@ -53,10 +53,34 @@ describe('chat agent loop', () => {
     expect(h.events.find((e) => e.event === 'products')?.data).toEqual({ items: [card] });
     expect(h.lease.release).toHaveBeenCalledOnce();
   });
+  it('O1: the tool round is stored and replayed exactly as the provider returned it (thinking, text, tool_use); only the live stream and the reload hide the scratch prose', async () => {
+    const h = setup();
+    const thinking = { type: 'thinking', thinking: 'plan', signature: 'sig' };
+    const round = [thinking, text('Arıyorum'), call()];
+    h.ai.streamChat.mockResolvedValueOnce(result(round, 'tool_use'));
+    h.ai.streamChat.mockResolvedValueOnce(result([text(`Önerim ${card.id}`)]));
+    await h.send();
+    const toolRow = h.saved.find((row) => row.role === 'assistant' && Array.isArray(row.content) && row.content.some((b) => b.type === 'tool_use'));
+    expect(toolRow?.content).toEqual(round);
+    const replayed = h.ai.streamChat.mock.calls[1]![0].messages.at(-2)!;
+    expect(replayed).toEqual({ role: 'assistant', content: round });
+    // What is stored is shown on reload without the scratch prose, glued to nothing: only the user text and the final answer.
+    const stored = h.saved.map((row) => ({ role: String(row.role), content: row.content }));
+    const detail = await setup(stored).service.detail('u', 'c');
+    expect(detail.messages.map((m) => [m.role, m.text])).toEqual([['user', 'Koltuk'], ['assistant', `Önerim ${card.id}`]]);
+    expect(JSON.stringify(detail)).not.toContain('Arıyorum');
+  });
+  it('O1: a stop while the model is writing a tool-calling round does not save the scratch prose as the visible answer', async () => {
+    const h = setup();
+    h.ai.streamChat.mockImplementationOnce(async (request) => { request.onText?.('Şimdi arıyorum'); request.onToolUse?.(); h.abort.abort(); throw new AiError('AI_ABORTED'); });
+    await h.send();
+    expect(h.saved.at(-1)).toMatchObject({ truncated: true, content: [text('Yanıt kesildi.')] });
+    expect(JSON.stringify(h.saved.map((row) => row.content))).not.toContain('Şimdi arıyorum');
+  });
   it('returns two tool results together in one user message and reuses operation identity', async () => {
     const h = setup(); let second: AiChatRequest | undefined;
     h.ai.streamChat.mockResolvedValueOnce(result([call('one'), call('two')], 'tool_use'));
-    h.ai.streamChat.mockImplementationOnce(async (request) => { second = structuredClone({ ...request, onText: undefined, signal: undefined, lease: undefined }); return result(); });
+    h.ai.streamChat.mockImplementationOnce(async (request) => { second = structuredClone({ ...request, onText: undefined, onToolUse: undefined, signal: undefined, lease: undefined }); return result(); });
     await h.send();
     const messages = second!.messages;
     expect(messages.at(-1)?.role).toBe('user');
@@ -72,7 +96,7 @@ describe('chat agent loop', () => {
   });
   it('runs twelve tool rounds, then makes one tool-free wrap-up call that answers from what it found', async () => {
     const h = setup(); const requests: AiChatRequest[] = [];
-    h.ai.streamChat.mockImplementation(async (request) => { requests.push(structuredClone({ ...request, onText: undefined, signal: undefined, lease: undefined })); return requests.length <= 12 ? result([call(`t${requests.length}`)], 'tool_use') : result([text('Şunu buldum; eksik olan şu.')]); });
+    h.ai.streamChat.mockImplementation(async (request) => { requests.push(structuredClone({ ...request, onText: undefined, onToolUse: undefined, signal: undefined, lease: undefined })); return requests.length <= 12 ? result([call(`t${requests.length}`)], 'tool_use') : result([text('Şunu buldum; eksik olan şu.')]); });
     await h.send();
     expect(h.tools.execute).toHaveBeenCalledTimes(12); expect(h.ai.streamChat).toHaveBeenCalledTimes(13);
     expect(requests.slice(0, 12).every((request) => request.toolChoice === undefined)).toBe(true);
@@ -95,7 +119,7 @@ describe('chat agent loop', () => {
   });
   it('wraps up early, before the round cap, when the turn is about to run out of output tokens (no max_tokens stop)', async () => {
     const h = setup(); const requests: AiChatRequest[] = [];
-    h.ai.streamChat.mockImplementation(async (request) => { requests.push(structuredClone({ ...request, onText: undefined, signal: undefined, lease: undefined })); return requests.length <= 3 ? result([call(`t${requests.length}`)], 'tool_use', 1100) : result([text('Elimdekiyle yanıt.')]); });
+    h.ai.streamChat.mockImplementation(async (request) => { requests.push(structuredClone({ ...request, onText: undefined, onToolUse: undefined, signal: undefined, lease: undefined })); return requests.length <= 3 ? result([call(`t${requests.length}`)], 'tool_use', 1100) : result([text('Elimdekiyle yanıt.')]); });
     await h.send();
     expect(requests).toHaveLength(4); expect(requests[3]!.toolChoice).toBe('none'); expect(requests[3]!.effort).toBe('low');
     expect(h.events.some((e) => e.event === 'notice' && (e.data as { code: string }).code === 'max_tokens')).toBe(false);
@@ -142,7 +166,7 @@ describe('chat agent loop', () => {
   it('continues a very long conversation: newest turns only reach the model, a note lists what was left out, no stop', async () => {
     const rows = Array.from({ length: 150 }, (_, i) => [{ role: 'user', content: [text(`soru ${i}`)] }, { role: 'assistant', content: [text(`cevap ${i}`)] }]).flat();
     const h = setup(rows); let sent: AiChatRequest | undefined;
-    h.ai.streamChat.mockImplementationOnce(async (request) => { sent = structuredClone({ ...request, onText: undefined, signal: undefined, lease: undefined }); return result(); });
+    h.ai.streamChat.mockImplementationOnce(async (request) => { sent = structuredClone({ ...request, onText: undefined, onToolUse: undefined, signal: undefined, lease: undefined }); return result(); });
     await h.send();
     expect(h.events.some((e) => e.event === 'error')).toBe(false); expect(h.events.at(-1)?.event).toBe('done');
     expect(sent!.messages.length).toBeLessThanOrEqual(100); expect(sent!.messages[0]?.role).toBe('user');
@@ -153,7 +177,7 @@ describe('chat agent loop', () => {
   it('reads the newest stored rows, not the oldest, and skips a crashed turn instead of refusing the conversation', async () => {
     const h = setup([{ role: 'user', content: [text('çöken')] }, { role: 'assistant', content: [call('lost')] }, { role: 'user', content: [text('sonraki')] }, { role: 'assistant', content: [text('tamam')] }]);
     let sent: AiChatRequest | undefined;
-    h.ai.streamChat.mockImplementationOnce(async (request) => { sent = structuredClone({ ...request, onText: undefined, signal: undefined, lease: undefined }); return result(); });
+    h.ai.streamChat.mockImplementationOnce(async (request) => { sent = structuredClone({ ...request, onText: undefined, onToolUse: undefined, signal: undefined, lease: undefined }); return result(); });
     await h.send();
     expect(h.db.aiChatMessage.findMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 600 }));
     expect(JSON.stringify(sent!.messages)).not.toContain('lost'); expect(JSON.stringify(sent!.messages)).toContain('sonraki');
@@ -507,7 +531,8 @@ it.each(['refused', 'successful'])('restores commerce cards only on a terminal %
     { role: 'assistant', content: [text(ending === 'refused' ? 'Bu isteğe yardımcı olamıyorum. Ev, mobilya veya katalog hakkında başka bir soru sorabilirsiniz.' : 'Taslağı inceleyin.')] },
   ]);
   const detail = await h.service.detail('u', 'c');
-  expect(detail.messages[0]?.inquiries).toBeUndefined();
+  // The tool round's prose is not shown at all, so the cards can only ride on the terminal answer.
+  expect(detail.messages).toHaveLength(1); expect(JSON.stringify(detail)).not.toContain('Bir de kontrol ediyorum');
   if (ending === 'refused') expect(detail.messages.every((row) => !row.inquiries)).toBe(true);
   else expect(detail.messages.at(-1)?.inquiries).toEqual([inquiry]);
 });
@@ -588,7 +613,7 @@ describe('AI-30 review fixes', () => {
     expect(chatSystem(true)[0]!.text).toContain('ONE_CARD_PER_TURN');
   });
 
-  it('O1: text streamed in a tool_use round is cleared on the client and not persisted into the final answer', async () => {
+  it('O1: text streamed in a tool_use round is cleared on the client, kept in the replayed model history, and not shown as part of the final answer', async () => {
     const h = setup();
     h.ai.streamChat.mockImplementationOnce(async (request) => { request.onText?.('Now I will look for smaller coffee tables.'); return result([text('Now I will look for smaller coffee tables.'), call()], 'tool_use'); });
     h.ai.streamChat.mockImplementationOnce(async (request) => { request.onText?.('Kataloğda şunlar var.'); return result([text('Kataloğda şunlar var.')]); });
@@ -597,11 +622,10 @@ describe('AI-30 review fixes', () => {
     expect(names.slice(0, 5)).toEqual(['tier', 'delta', 'notice:reset_text', 'tool', 'tool']);
     expect(names.indexOf('notice:reset_text')).toBeLessThan(names.lastIndexOf('delta'));
     const assistantRows = h.saved.filter((row) => row.role === 'assistant');
-    expect(JSON.stringify(assistantRows[0]!.content)).not.toContain('Now I will');
-    expect(assistantRows[0]!.content).toEqual([expect.objectContaining({ type: 'tool_use' })]);
+    // Stored exactly as the provider returned it; the final answer row holds only the final text.
+    expect(assistantRows[0]!.content).toEqual([text('Now I will look for smaller coffee tables.'), expect.objectContaining({ type: 'tool_use' })]);
     expect(assistantRows[1]!.content).toEqual([text('Kataloğda şunlar var.')]);
-    // The next model call replays the tool_use round without the scratch text.
-    expect(JSON.stringify(h.ai.streamChat.mock.calls[1]![0].messages)).not.toContain('Now I will');
+    expect(h.ai.streamChat.mock.calls[1]![0].messages.at(-2)).toEqual({ role: 'assistant', content: [text('Now I will look for smaller coffee tables.'), expect.objectContaining({ type: 'tool_use' })] });
   });
   it('O1: a tool round without prose sends no reset_text', async () => {
     const h = setup();

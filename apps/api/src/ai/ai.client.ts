@@ -59,6 +59,15 @@ const DEFAULT_CALL_MS = 60_000;
 /** How long the SDK gets after the deadline or an abort to surface it by itself before the client cuts the call off. */
 const HARD_GRACE_MS = 500;
 
+/**
+ * Y4 output floor for a call stopped before the provider reported output usage. Thinking is billed but `thinking_delta` is only a
+ * summary (or absent) and `message_delta` normally arrives at the end, so streamed characters under-count a stop during long
+ * thinking. The floor books the time the model was generating at a deliberately LOW rate, 0.08 tokens/ms (80 tokens/s, below the
+ * usual speed of the chat models), so it errs towards under-charging the user, never over; it is capped by the call's own
+ * `maxTokens` (the reservation's output) and applies only when no provider-reported output was seen.
+ */
+const OUTPUT_TOKENS_PER_MS = 0.08;
+
 interface SdkCallOptions { signal: AbortSignal; timeout: number; maxRetries: 0 }
 
 @Injectable()
@@ -66,6 +75,8 @@ export class AiClient {
   private readonly logger = new Logger(AiClient.name);
   /** One SDK instance (and its connection pool) per credential/host, never rebuilt per call. */
   private sdk?: { key: string; baseUrl: string; client: Anthropic };
+  /** Monotonic clock in ms; replaceable so the abort accounting can be tested without waiting. */
+  now: () => number = () => performance.now();
 
   constructor(
     private readonly config: AppConfigService,
@@ -165,16 +176,17 @@ export class AiClient {
       const estimate = this.worstCaseCost(request.model, counted, maxTokens);
       if (request.maxCostMicroUsd !== undefined && estimate > request.maxCostMicroUsd) throw new AiChatCreditsError();
       if (request.signal?.aborted) throw new AiError('AI_ABORTED');
-      const started = performance.now();
+      const started = this.now();
       let stream: MessageStream | undefined;
       let response: Message;
       // What the stream has shown so far, so an abort can be booked at what was really used (Y4), not at the reservation.
-      const seen: { input?: AiUsage; outputTokens?: number; streamedChars: number } = { streamedChars: 0 };
+      const seen: { input?: AiUsage; outputTokens?: number; streamedChars: number; firstEventAt?: number } = { streamedChars: 0 };
       try {
         response = await this.bounded(request.signal, endAt, DEFAULT_SDK_TIMEOUT_MS, async (options) => {
           stream = sdk.messages.stream(body, options);
           // Registered before the text listener: the text listener is the one fakes keep when they track only one listener.
           stream.on('streamEvent', (event) => {
+            seen.firstEventAt ??= this.now();
             if (event.type === 'message_start') {
               const u = event.message.usage;
               seen.input = { inputTokens: u.input_tokens ?? 0, outputTokens: 0, cacheReadTokens: u.cache_read_input_tokens ?? 0, cacheWriteTokens: u.cache_creation_input_tokens ?? 0 };
@@ -186,6 +198,8 @@ export class AiClient {
                 if (typeof u.cache_read_input_tokens === 'number') seen.input.cacheReadTokens = u.cache_read_input_tokens;
                 if (typeof u.cache_creation_input_tokens === 'number') seen.input.cacheWriteTokens = u.cache_creation_input_tokens;
               }
+            } else if (event.type === 'content_block_start') {
+              if (event.content_block.type === 'tool_use') request.onToolUse?.();
             } else if (event.type === 'content_block_delta') {
               // Visible text is counted by the text listener; thinking and tool-input output is billed too.
               if (event.delta.type === 'thinking_delta') seen.streamedChars += event.delta.thinking.length;
@@ -199,22 +213,28 @@ export class AiClient {
         stream?.abort();
         const mapped = this.mapError(error, request.signal);
         // A user stop or disconnect is booked at the usage actually seen: input from message_start (cache included) plus the
-        // output streamed (provider-reported if message_delta arrived, else estimated from characters). Never zero, never the
-        // reservation. Other failures keep the conservative full estimate: their usage is unknown.
+        // output (provider-reported if message_delta arrived; else the larger of the character estimate and the time floor,
+        // capped at this call's `maxTokens`). Never zero, never above the reservation. Other failures keep the conservative
+        // full estimate: their usage is unknown.
+        const generatingMs = seen.firstEventAt === undefined ? 0 : Math.max(0, this.now() - seen.firstEventAt);
+        const timeFloor = Math.round(generatingMs * OUTPUT_TOKENS_PER_MS);
         const partial: AiUsage | undefined = mapped.code === 'AI_ABORTED' ? {
-          ...(seen.input ?? { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: counted }),
-          outputTokens: Math.max(1, seen.outputTokens ?? Math.ceil(seen.streamedChars / 3.5)),
+          // No message_start seen (the stop came before the first event): the counted prompt is booked as `inputTokens` at the
+          // plain input rate, not as a cache write. A cache write costs 1.25x or more, and with no event there is no evidence
+          // the prompt was cached at all, so the plain rate does not over-charge the user.
+          ...(seen.input ?? { inputTokens: counted, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }),
+          outputTokens: seen.outputTokens ?? Math.max(1, Math.min(maxTokens, Math.max(Math.ceil(seen.streamedChars / 3.5), timeFloor))),
         } : undefined;
         try {
           await this.usage.record({ operationId: request.operationId, userId: request.userId,
             feature: request.feature, model: request.model, usage: partial ?? null, stopReason: null,
             ...(!partial && this.mayHaveBeenBilled(mapped) ? { estimatedCostMicroUsd: estimate } : {}),
             outcome: mapped.code === 'AI_ABORTED' ? 'aborted' : 'provider_error',
-            durationMs: Math.max(0, Math.round(performance.now() - started)) });
+            durationMs: Math.max(0, Math.round(this.now() - started)) });
         } catch { this.logger.error({ code: 'AI_ACCOUNTING_FAILED', operationId: request.operationId, providerCode: mapped.code }); }
         throw mapped;
       }
-      const durationMs = Math.max(0, Math.round(performance.now() - started));
+      const durationMs = Math.max(0, Math.round(this.now() - started));
       const raw = response.usage;
       const tokens = [raw?.input_tokens, raw?.output_tokens, raw?.cache_read_input_tokens ?? 0, raw?.cache_creation_input_tokens ?? 0];
       const usage: AiUsage | null = tokens.every((n) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)

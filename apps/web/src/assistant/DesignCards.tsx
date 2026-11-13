@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useCategoryNameBySlug } from '../catalog/categories.api';
 import { useEditorStore } from '../editor/editor.store';
-import { needsProposalView, openingKey, placeKey, rearrangeKey, useAiPanelStore, wallFinishKey, type ChatPlacementIntent } from '../editor/ai-panel/ai-panel.store';
+import { cardKey, needsProposalView, useAiPanelStore, type ChatPlacementIntent } from '../editor/ai-panel/ai-panel.store';
 import { useAuthStore } from '../auth/auth.store';
 import { materialByKey } from '../editor/materials';
 import { ApplyFooter } from './ApplyFooter';
@@ -85,7 +85,7 @@ export function DesignCards({
   return (
     <div className="mt-3 space-y-3 empty:hidden">
       {message.placement && userId && (
-        <PlacementCard placement={message.placement} userId={userId} onConfirm={onPlacementConfirmed} navigate={navigate} />
+        <PlacementCard placement={message.placement} cardId={message.id} userId={userId} onConfirm={onPlacementConfirmed} navigate={navigate} />
       )}
       {message.fit && (
         <section className={cardShell} aria-label={t('assistant.design.fit')}>
@@ -138,8 +138,8 @@ function usePaintName(paint: WallFinishPaint): string {
   return paint.source === 'product' ? paint.name : t(`editor.materials.${materialByKey(paint.key).nameKey}`);
 }
 
-function WallFinishCard({ placement, userId, onConfirm, navigate }: {
-  placement: Extract<Placement, { kind: 'wall_finish' }>; userId: string; onConfirm?: () => void; navigate: ReturnType<typeof useNavigate>;
+function WallFinishCard({ placement, cardId, userId, onConfirm, navigate }: {
+  placement: Extract<Placement, { kind: 'wall_finish' }>; cardId: string; userId: string; onConfirm?: () => void; navigate: ReturnType<typeof useNavigate>;
 }) {
   const { t } = useTranslation();
   const location = useLocation();
@@ -164,9 +164,9 @@ function WallFinishCard({ placement, userId, onConfirm, navigate }: {
         </span>
       </div>
       {close && <p className="mt-2 text-xs text-ink-700">{t('assistant.design.wallFinishClose')}</p>}
-      <ApplyFooter outcomeKey={wallFinishKey(placement.designId, placement.allWalls, placement.walls, placement.paint.key, placement.paint.source === 'product' ? placement.paint.productId : undefined)} designId={placement.designId}
+      <ApplyFooter outcomeKey={cardKey(cardId)} designId={placement.designId}
         cta={t('assistant.design.wallFinishApply')} hint={t('assistant.design.wallFinishHint')} applyingKey="assistant.design.wallFinishing" doneKey="assistant.design.wallFinishDone" testId="wall-finish" undo
-        confirm={() => handOff({ designId: placement.designId, userId, kind: 'wall_finish', walls: placement.walls, allWalls: placement.allWalls,
+        confirm={() => handOff({ designId: placement.designId, userId, cardId, kind: 'wall_finish', walls: placement.walls, allWalls: placement.allWalls,
           paint: placement.paint.source === 'product' ? { source: 'product', productId: placement.paint.productId, key: placement.paint.key } : { source: 'library', key: placement.paint.key } },
           placement.designId, location, navigate, onConfirm)} />
     </section>
@@ -176,8 +176,8 @@ function WallFinishCard({ placement, userId, onConfirm, navigate }: {
 const cm = (n: number, locale: string) => n.toLocaleString(locale, { maximumFractionDigits: 1 });
 
 /** Door/window card: names the opening, says plainly whether the opening is resized and what happens to the sill, then hands the product to the editor's own opening-product path. */
-function OpeningProductCard({ placement, userId, onConfirm, navigate }: {
-  placement: Extract<Placement, { kind: 'opening_product' }>; userId: string; onConfirm?: () => void; navigate: ReturnType<typeof useNavigate>;
+function OpeningProductCard({ placement, cardId, userId, onConfirm, navigate }: {
+  placement: Extract<Placement, { kind: 'opening_product' }>; cardId: string; userId: string; onConfirm?: () => void; navigate: ReturnType<typeof useNavigate>;
 }) {
   const { t, i18n } = useTranslation();
   const location = useLocation();
@@ -205,20 +205,20 @@ function OpeningProductCard({ placement, userId, onConfirm, navigate }: {
         {placement.sillKeptCm !== undefined && <li>{t('assistant.design.openingSillKept', { cm: cm(placement.sillKeptCm, i18n.language) })}</li>}
         {placement.sillSetCm !== undefined && <li>{t('assistant.design.openingSillSet', { cm: cm(placement.sillSetCm, i18n.language) })}</li>}
       </ul>
-      <ApplyFooter outcomeKey={openingKey(placement.designId, opening.id, product.id)} designId={placement.designId}
+      <ApplyFooter outcomeKey={cardKey(cardId)} designId={placement.designId}
         cta={t('assistant.design.openingApply')} hint={t('assistant.design.openingHint')} applyingKey="assistant.design.openingApplying" doneKey="assistant.design.openingDone" testId="opening" undo
-        confirm={() => handOff({ designId: placement.designId, userId, kind: 'opening_product', openingId: opening.id, productId: product.id }, placement.designId, location, navigate, onConfirm)} />
+        confirm={() => handOff({ designId: placement.designId, userId, cardId, kind: 'opening_product', openingId: opening.id, productId: product.id }, placement.designId, location, navigate, onConfirm)} />
     </section>
   );
 }
 
-function PlacementCard({ placement, userId, onConfirm, navigate }: {
-  placement: Placement; userId: string; onConfirm?: () => void; navigate: ReturnType<typeof useNavigate>;
+function PlacementCard({ placement, cardId, userId, onConfirm, navigate }: {
+  placement: Placement; cardId: string; userId: string; onConfirm?: () => void; navigate: ReturnType<typeof useNavigate>;
 }) {
   const { t } = useTranslation();
   const location = useLocation();
-  if (placement.kind === 'wall_finish') return <WallFinishCard placement={placement} userId={userId} onConfirm={onConfirm} navigate={navigate} />;
-  if (placement.kind === 'opening_product') return <OpeningProductCard placement={placement} userId={userId} onConfirm={onConfirm} navigate={navigate} />;
+  if (placement.kind === 'wall_finish') return <WallFinishCard placement={placement} cardId={cardId} userId={userId} onConfirm={onConfirm} navigate={navigate} />;
+  if (placement.kind === 'opening_product') return <OpeningProductCard placement={placement} cardId={cardId} userId={userId} onConfirm={onConfirm} navigate={navigate} />;
   const label = placement.kind === 'rearrange' ? t('assistant.design.rearrange')
     : placement.kind === 'replace' ? t('assistant.design.replace', { from: placement.itemName ?? t('assistant.design.item'), to: placement.product.name })
     : placement.kind === 'remove' ? t('assistant.design.remove', { names: placement.items.map((item) => item.name).join(', ') })
@@ -228,8 +228,8 @@ function PlacementCard({ placement, userId, onConfirm, navigate }: {
         const intent: ChatPlacementIntent = { designId: placement.designId, userId, ...(placement.kind === 'replace'
           ? { kind: 'replace', itemId: placement.itemId, productId: placement.product.id }
           : placement.kind === 'remove' ? { kind: 'remove', itemIds: placement.items.map((item) => item.itemId) }
-          : placement.kind === 'rearrange' ? { kind: 'rearrange', ...(placement.note ? { note: placement.note } : {}), ...(placement.moveItemIds?.length ? { moveItemIds: placement.moveItemIds, ...(placement.moveReferenceItemId ? { moveReferenceItemId: placement.moveReferenceItemId } : {}) } : {}) }
-          : { kind: 'place', productIds: placement.products.map((item) => item.id) }) };
+          : placement.kind === 'rearrange' ? { kind: 'rearrange', cardId, ...(placement.note ? { note: placement.note } : {}), ...(placement.moveItemIds?.length ? { moveItemIds: placement.moveItemIds, ...(placement.moveReferenceItemId ? { moveReferenceItemId: placement.moveReferenceItemId } : {}) } : {}) }
+          : { kind: 'place', cardId, productIds: placement.products.map((item) => item.id) }) };
         const editor = useEditorStore.getState();
         const inEditor = location.pathname === `/editor/${placement.designId}` && editor.designId === placement.designId && Boolean(editor.scene) && !editor.readOnly;
         if (inEditor) {
@@ -254,7 +254,7 @@ function PlacementCard({ placement, userId, onConfirm, navigate }: {
         </li>)}
       </ul>
       {placement.kind === 'rearrange' && placement.note && <p className="mt-2 text-sm text-ink-900">{placement.note}</p>}
-      <ApplyFooter outcomeKey={placement.kind === 'rearrange' ? rearrangeKey(placement.designId, placement.note, placement.moveItemIds) : placeKey(placement.designId, placement.products.map((item) => item.id))} designId={placement.designId}
+      <ApplyFooter outcomeKey={cardKey(cardId)} designId={placement.designId}
         cta={label} hint={t('assistant.design.reviewHint')} applyingKey="assistant.design.proposalOpening" doneKey="assistant.design.proposalOpened" testId="proposal" undo={false} confirm={confirm} />
     </section>
   );
