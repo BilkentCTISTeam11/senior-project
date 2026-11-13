@@ -114,3 +114,20 @@ grab bar), and fusion of the detector box with LV depth for turn type and tread 
 
 Permissions (2026-11-13, owner in chat): (1) own 4-storey home footage may be used for stairs training and a held-out home-domain
 stairs eval; (2) Claude may view frames in the review tool for the stairs round. Footage location and transfer to the GPU box: open.
+
+## Commons coverage check (2026-11-13, metadata only, no downloads)
+
+Script: scratchpad `commons_cov.py` (API calls with delays). Search hits are word matches, not verified photos; they vary with
+phrasing, so the 2026-11-12 table above (different phrases) is not directly comparable.
+
+| query | result |
+|---|---|
+| Category files (top level only, subcategories not counted) | Staircases 565 (+22 subcats), Handrails 123 (+11), Balustrades 70 (+13), Stair railings 24 (+8); Spiral staircases 0; a few category names returned nothing (wrong name) |
+| Search hits, File namespace | staircase interior 24,188; stair handrail 13,346; handrail staircase 1,370; balustrade stairs 3,303; glass balustrade 4,805 |
+| Era8 terms rerun | pallet racking 1,114; roller shutter 4,377; high bay light 151,635 (word noise, unusable as a count) |
+| Licence of a 40-file sample per phrase (bitmap files) | 119 of 120 sampled files CC BY / CC BY-SA / CC0 / PD style; 2 non-matching strings: "OGL v1.0", "No restrictions" (need per-image check) |
+
+Reading: Commons licences are almost all permissive by policy, so licence is not the limiter. Relevance is: a handrail or balustrade
+photo set of useful size needs category walking (subcategories) plus pre-label and review, and a sample to measure the true hit
+rate. CC BY-SA still goes to the lawyer pack. Next (needs go): category-walk count of image files under Handrails, Balustrades,
+Staircases and subcategories, with per-image licence strings (still counts only).
