@@ -1,0 +1,383 @@
+{
+ "name": "boundary-m1-share",
+ "note": "M1 shares: behind 0.299 fails, 0.300 and 0.301 pass; image share 0.500 passes, 0.497 fails (1000 ROI samples; counters are integers so Swift Float and Python float64 agree)",
+ "room": {
+  "floor": 0,
+  "ceiling": 2.7,
+  "walls": [
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000A",
+    "x": 0,
+    "y": 1.35,
+    "z": 0,
+    "yaw": 0,
+    "width": 6,
+    "height": 2.7
+   }
+  ],
+  "openings": [],
+  "objects": []
+ },
+ "classes": {
+  "mirror": {
+   "key": "decor.mirror",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "painting_frame": {
+   "key": "decor.wall_art",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "air_conditioner": {
+   "key": "climate.air_conditioner",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "chandelier": {
+   "key": "lighting.chandelier",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "spotlight": {
+   "key": "lighting.spotlight",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "potted_plant": {
+   "key": "decor.plant",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "curtain": {
+   "key": "textiles.curtain",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "ceiling_light": {
+   "key": "lighting.ceiling",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  }
+ },
+ "clusters": [
+  {
+   "id": "B299",
+   "cls": "mirror",
+   "surface": "wall",
+   "position": [
+    -2.5,
+    1.4,
+    0.0
+   ],
+   "size": [
+    0.6,
+    1.0
+   ],
+   "n": 9,
+   "maxScore": 0.95,
+   "wall": 0,
+   "ev": {
+    "obs": 5,
+    "depthOk": 5,
+    "invalid": 0,
+    "roiSamples": 1000,
+    "roiBehind": 299,
+    "roiImage": 150,
+    "nearPts": 0,
+    "front": 0,
+    "views": [
+     {
+      "cam": [
+       0,
+       1.5,
+       3
+      ],
+      "ray": [
+       0.31607,
+       -0.03161,
+       -0.94821
+      ]
+     },
+     {
+      "cam": [
+       1.5,
+       1.5,
+       3.5
+      ],
+      "ray": [
+       -0.14136,
+       -0.02827,
+       -0.98955
+      ]
+     },
+     {
+      "cam": [
+       2.5,
+       1.5,
+       3
+      ],
+      "ray": [
+       -0.44701,
+       -0.0298,
+       -0.89403
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "B300",
+   "cls": "mirror",
+   "surface": "wall",
+   "position": [
+    -0.9,
+    1.4,
+    0.0
+   ],
+   "size": [
+    0.6,
+    1.0
+   ],
+   "n": 9,
+   "maxScore": 0.95,
+   "wall": 0,
+   "ev": {
+    "obs": 5,
+    "depthOk": 5,
+    "invalid": 0,
+    "roiSamples": 1000,
+    "roiBehind": 300,
+    "roiImage": 150,
+    "nearPts": 0,
+    "front": 0,
+    "views": [
+     {
+      "cam": [
+       0,
+       1.5,
+       3
+      ],
+      "ray": [
+       0.31607,
+       -0.03161,
+       -0.94821
+      ]
+     },
+     {
+      "cam": [
+       1.5,
+       1.5,
+       3.5
+      ],
+      "ray": [
+       -0.14136,
+       -0.02827,
+       -0.98955
+      ]
+     },
+     {
+      "cam": [
+       2.5,
+       1.5,
+       3
+      ],
+      "ray": [
+       -0.44701,
+       -0.0298,
+       -0.89403
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "B301",
+   "cls": "mirror",
+   "surface": "wall",
+   "position": [
+    0.9,
+    1.4,
+    0.0
+   ],
+   "size": [
+    0.6,
+    1.0
+   ],
+   "n": 9,
+   "maxScore": 0.95,
+   "wall": 0,
+   "ev": {
+    "obs": 5,
+    "depthOk": 5,
+    "invalid": 0,
+    "roiSamples": 1000,
+    "roiBehind": 301,
+    "roiImage": 151,
+    "nearPts": 0,
+    "front": 0,
+    "views": [
+     {
+      "cam": [
+       0,
+       1.5,
+       3
+      ],
+      "ray": [
+       0.31607,
+       -0.03161,
+       -0.94821
+      ]
+     },
+     {
+      "cam": [
+       1.5,
+       1.5,
+       3.5
+      ],
+      "ray": [
+       -0.14136,
+       -0.02827,
+       -0.98955
+      ]
+     },
+     {
+      "cam": [
+       2.5,
+       1.5,
+       3
+      ],
+      "ray": [
+       -0.44701,
+       -0.0298,
+       -0.89403
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "I497",
+   "cls": "mirror",
+   "surface": "wall",
+   "position": [
+    2.5,
+    1.4,
+    0.0
+   ],
+   "size": [
+    0.6,
+    1.0
+   ],
+   "n": 9,
+   "maxScore": 0.95,
+   "wall": 0,
+   "ev": {
+    "obs": 5,
+    "depthOk": 5,
+    "invalid": 0,
+    "roiSamples": 1000,
+    "roiBehind": 300,
+    "roiImage": 149,
+    "nearPts": 0,
+    "front": 0,
+    "views": [
+     {
+      "cam": [
+       0,
+       1.5,
+       3
+      ],
+      "ray": [
+       0.31607,
+       -0.03161,
+       -0.94821
+      ]
+     },
+     {
+      "cam": [
+       1.5,
+       1.5,
+       3.5
+      ],
+      "ray": [
+       -0.14136,
+       -0.02827,
+       -0.98955
+      ]
+     },
+     {
+      "cam": [
+       2.5,
+       1.5,
+       3
+      ],
+      "ray": [
+       -0.44701,
+       -0.0298,
+       -0.89403
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "B299": {
+   "reject": null,
+   "tierReasons": [
+    "noReflection"
+   ],
+   "gates": {
+    "M1": "fail"
+   }
+  },
+  "B300": {
+   "reject": null,
+   "tierReasons": [],
+   "gates": {
+    "M1": "pass"
+   }
+  },
+  "B301": {
+   "reject": null,
+   "tierReasons": [],
+   "gates": {
+    "M1": "pass"
+   }
+  },
+  "I497": {
+   "reject": null,
+   "tierReasons": [
+    "noReflection"
+   ],
+   "gates": {
+    "M1": "fail"
+   }
+  }
+ }
+}

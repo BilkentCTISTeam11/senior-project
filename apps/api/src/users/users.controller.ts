@@ -18,7 +18,7 @@ import { type UserFeature } from '../generated/prisma/client';
 import { AccountDeletionService, type AccountDeletionResult } from './account-deletion.service';
 import { DeleteAccountDto, DeleteAccountResponse } from './dto/delete-account.dto';
 import { MeResponseDto } from './dto/me.response';
-import { CAPTURE_CONSENT_REQUIRED_VERSION, CONSENT_POLICY, type ConsentPolicy } from './consent';
+import { CAPTURE_CONSENT_REQUIRED_VERSION, CONSENT_POLICY, OBJECT_CAPTURE_CONSENT_LATEST_VERSION, OBJECT_CAPTURE_CONSENT_REQUIRED_VERSION, type ConsentPolicy } from './consent';
 
 class OnboardingDto {
   @ApiProperty()
@@ -66,6 +66,8 @@ export interface MeResponse {
   consents: { type: string; grantedAt: string; withdrawnAt: string | null; textVersion: number | null }[];
   /** The text version a person's active row needs per consent type (M9-3b: the four detector types are additive). */
   consentRequirements: { CAPTURE: number; DETECTOR: number; OBJECT_PHOTOS: number; OBJECT_PHOTOS_GEN: number; TRAINING: number };
+  /** OC-05: the accepted OBJECT_CAPTURE text versions (a sibling of `consentRequirements`, whose shape clients compare as is). */
+  objectCaptureConsent: { required: number; latest: number };
 }
 
 /** FR-ACC-11: the profile surface — account, plan and quota status, consents. */
@@ -139,6 +141,7 @@ export class UsersController {
         OBJECT_PHOTOS_GEN: this.consentPolicy.required.OBJECT_PHOTOS_GEN,
         TRAINING: this.consentPolicy.required.TRAINING,
       },
+      objectCaptureConsent: { required: OBJECT_CAPTURE_CONSENT_REQUIRED_VERSION, latest: OBJECT_CAPTURE_CONSENT_LATEST_VERSION },
       consents: row.consents.map((c) => ({
         type: c.type,
         grantedAt: c.grantedAt.toISOString(),

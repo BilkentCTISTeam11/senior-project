@@ -24,6 +24,8 @@ import i18n from '../i18n';
 import { toast } from '../ui';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
+// The sign-out crop cleanup has its own suite (objectCropBoundaries.test.ts); keep these native-lookup counts raw-scan only.
+jest.mock('../capture/objectCrops', () => ({}));
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn() },
   useFocusEffect: jest.fn((callback: () => void) =>

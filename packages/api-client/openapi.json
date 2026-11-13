@@ -5191,6 +5191,29 @@
         ],
         "type": "object"
       },
+      "EvidenceUploadResponse": {
+        "properties": {
+          "expiresAt": {
+            "description": "When the photos are deleted at the latest",
+            "format": "date-time",
+            "type": "string"
+          },
+          "frames": {
+            "description": "Number of photos kept",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "frames",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
       "FamilyAxis": {
         "enum": [
           "COLOUR",
@@ -6956,6 +6979,9 @@
           "name": {
             "type": "string"
           },
+          "objectCaptureConsent": {
+            "$ref": "#/components/schemas/ObjectCaptureConsentResponse"
+          },
           "onboardingSeen": {
             "type": "boolean"
           },
@@ -6995,7 +7021,8 @@
           "vendor",
           "entitlements",
           "consents",
-          "consentRequirements"
+          "consentRequirements",
+          "objectCaptureConsent"
         ],
         "type": "object"
       },
@@ -8511,6 +8538,23 @@
         },
         "required": [
           "prefs"
+        ],
+        "type": "object"
+      },
+      "ObjectCaptureConsentResponse": {
+        "properties": {
+          "latest": {
+            "description": "Current OBJECT_CAPTURE text version",
+            "type": "integer"
+          },
+          "required": {
+            "description": "Oldest OBJECT_CAPTURE text version an upload may carry",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "required",
+          "latest"
         ],
         "type": "object"
       },
@@ -26693,6 +26737,35 @@
         ]
       }
     },
+    "/api/v1/vendor/capture-evidence/{id}": {
+      "delete": {
+        "operationId": "VendorCaptureEvidenceWithdrawController_withdraw_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Withdraw a photo set: it is deleted with the next sweep and unreadable at once. Repeating is 204; another vendor’s set is 404.",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendor/documents": {
       "get": {
         "operationId": "VendorDocumentsController_list_v1",
@@ -28317,6 +28390,74 @@
           }
         ],
         "summary": "Set the recess depth/shape of a version that waits for admin review (CV2-09a1); every other status is admin-only",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/capture-evidence": {
+      "post": {
+        "operationId": "VendorCaptureEvidenceController_upload_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "assetId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "consentVersion": {
+                    "type": "integer"
+                  },
+                  "frames": {
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "maxItems": 12,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "assetId",
+                  "consentVersion",
+                  "frames"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceUploadResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Keep 1–12 photos (JPEG, PNG, WebP or AVIF, each ≤ 4 MB) beside a scan. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, EVIDENCE_ASSET_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 EVIDENCE_ASSET_APPROVED, EVIDENCE_LIMIT (20 sets per product); 503 EVIDENCE_STORAGE_UNAVAILABLE",
         "tags": [
           "vendor"
         ]

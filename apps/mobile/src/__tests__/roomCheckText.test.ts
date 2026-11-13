@@ -1,5 +1,5 @@
 import { effectiveAnchor } from '@keyif/scene-schema';
-import { captureCheckText } from '../rooms/captureCheckText';
+import { captureCheckHighlight, captureCheckText } from '../rooms/captureCheckText';
 import i18n from '../i18n';
 import { checks, check, document } from '../test-utils/roomCheckFixtures';
 
@@ -60,4 +60,33 @@ test.each(['en', 'tr'] as const)('anchor wording follows type plus effective anc
   expect(sentence).toContain('100 cm');
   expect(sentence).toContain('60 cm');
   expect(sentence).toContain(locale === 'en' ? '2.70 m ceiling' : '2,70 m');
+});
+
+test.each(['en', 'tr'] as const)('OBJECT_OVERLAP names both boxes by category and list index; duplicates and stale indices have their own wording (%s)', async (locale) => {
+  await i18n.changeLanguage(locale);
+  const names = locale === 'en' ? ['Lamp', 'Sconce'] : ['Lamba', 'Aplik'];
+  const pair = check('OBJECT_OVERLAP', { kind: 'object', id: 'lamp' }, { otherIndex: 1, sharePct: 80 });
+  expect(captureCheckText(pair, document, i18n.t, locale, names)).toBe(locale === 'en'
+    ? 'These two boxes look nested: Lamp #1 and Sconce #2. One of them may be wrong.'
+    : 'Bu iki kutu iç içe görünüyor: Lamba #1 ve Aplik #2. Biri yanlış olabilir.');
+  expect(captureCheckText({ ...pair, params: { ...pair.params, duplicate: 1 } }, document, i18n.t, locale, names)).toBe(locale === 'en'
+    ? 'Lamp #1 and Sconce #2 appear twice in the same place. One may be extra.'
+    : 'Lamba #1 ve Aplik #2 aynı yerde iki kez görünüyor. Biri fazla olabilir.');
+  const cluster = check('OBJECT_OVERLAP', { kind: 'object', id: 'lamp' }, { otherIndex: 1, count: 3, sharePct: 50 });
+  expect(captureCheckText(cluster, document, i18n.t, locale, names)).toBe(locale === 'en'
+    ? '3 boxes of the same kind overlap, including Lamp #1 and Sconce #2. Some may be extra.'
+    : 'Aynı türden 3 kutu iç içe, Lamba #1 ve Aplik #2 dahil. Bazıları fazla olabilir.');
+  expect(captureCheckText(check('OBJECT_OVERLAP_MORE', { kind: 'room' }, { count: 11 }, { severity: 'INFO' }), document, i18n.t, locale)).toBe(locale === 'en'
+    ? '11 more overlapping boxes are not listed here. Check them in the editor.'
+    : '11 iç içe kutu daha burada listelenmedi. Düzenleyicide kontrol et.');
+  const unknown = locale === 'en' ? 'Part of this scan needs a check. Does it look right?' : 'Taramanın bir bölümünü kontrol etmen gerekiyor. Doğru görünüyor mu?';
+  expect(captureCheckText(check('OBJECT_OVERLAP', { kind: 'object', id: 'lamp' }, { otherIndex: 9 }), document, i18n.t, locale)).toBe(unknown);
+  expect(captureCheckText(check('OBJECT_OVERLAP', { kind: 'object', id: 'lamp' }), document, i18n.t, locale)).toBe(unknown);
+});
+
+test('OBJECT_OVERLAP highlights both boxes of the pair', () => {
+  const pair = check('OBJECT_OVERLAP', { kind: 'object', id: 'lamp' }, { otherIndex: 1 });
+  expect(captureCheckHighlight(pair, document)).toEqual({ highlightObjectId: 'lamp', highlightOtherObjectId: 'sconce' });
+  expect(captureCheckHighlight(pair)).toEqual({ highlightObjectId: 'lamp' });
+  expect(captureCheckHighlight(check('OBJECT_ANCHOR', { kind: 'object', id: 'lamp' }, { otherIndex: 1 }), document)).toEqual({ highlightObjectId: 'lamp' });
 });

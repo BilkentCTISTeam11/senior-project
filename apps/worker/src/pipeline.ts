@@ -5,19 +5,19 @@
  *   platform-generated placeholder, or REJECTED with a human-readable reason. The current version only changes
  *   once an asset is VALIDATED (admin approval promotes it).
  */
-import { type AssetJob, type AssetJobResult, type GenerateParametricJob, type ProcessAssetJob, type RepairAssetJob } from '@keyif/jobs';
+import { type AssetJob, type AssetJobResult, type GenerateParametricJob, type ProcessAssetJob, type RepairAlgorithmVersion, type RepairAssetJob } from '@keyif/jobs';
 import type pino from 'pino';
 import { config } from './config.js';
 import { ConversionError, fbxToGlb, fullGlbObjectKey, glbToUsdz, gltfJsonToGlb, objToGlb, mobileGlbObjectKey, usdzObjectKey, usdzToGlb } from './convert.js';
-import { assertObjectAssetTarget, pool, promoteAsset, updateAsset, getScanTarget, saveRepairMetadata, createRepairChild, getRepairTarget, claimRepair, heartbeatRepair, finishRepair, markRepairEnqueued, markRepairUnavailable } from './db.js';
-import { buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb.js';
+import { assertObjectAssetTarget, pool, promoteAsset, updateAsset, getScanTarget, saveRepairMetadata, createRepairChild, createPartialScanChild, getRepairTarget, claimRepair, heartbeatRepair, finishRepair, markRepairEnqueued, markRepairUnavailable } from './db.js';
+import { buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb, type ValidationIssue } from './glb.js';
 import { getObject, putObject, putReviewObject } from './storage.js';
 import { issueReason } from './reason.js';
-import { analyseScan } from './repair/analyse.js';
-import { repairScan } from './repair/repair.js';
+import { analyseScan, analyseScanV2 } from './repair/analyse.js';
+import { repairScan, repairScanV2 } from './repair/repair.js';
 import { renderScan } from './repair/render.js';
-import { analysisReportSchema, renderManifestSchema, VIEWS, sha256, type AnalysisReport } from './repair/contracts.js';
-import { assertRepairQuality, RepairQualityError } from './repair/heuristic.js';
+import { analysisReportSchema, analysisReportV2Schema, renderManifestSchema, REPAIR_STRATEGY_MISMATCH, VIEWS, sha256, type AnalysisReport, type AnalysisReportV2 } from './repair/contracts.js';
+import { assertRepairQuality, assertRepairQualityV2, RepairQualityError } from './repair/heuristic.js';
 
 const budget = {
   maxTriangles: config.ASSET_MAX_TRIANGLES,
@@ -145,7 +145,10 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
         processingMs: Date.now() - started,
       });
       log.info({ assetId: job.assetId, issues: issues.map((i) => i.code) }, 'asset rejected');
-      return done({ status: 'REJECTED', reason, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size });
+      // OC-07 D1: after today's rejection is stored, a too-shallow partial scan may still get a v2 child.
+      const repairedAssetId = await partialScanChild(job, sourceTarget, issues, report.size, out, log);
+      return done({ status: 'REJECTED', reason, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size,
+        ...(repairedAssetId ? { repairedAssetId } : {}) });
     }
 
     // Only a source that passed validation spends Blender time on analysis and previews.
@@ -241,7 +244,7 @@ export async function enqueueRepairJob(job: RepairAssetJob): Promise<void> {
 }
 
 async function renderManifest(assetId: string, phase: 'before' | 'after', bytes: Buffer,
-  analysis: AnalysisReport, signal: AbortSignal) {
+  analysis: Pick<AnalysisReport, 'bounds'>, signal: AbortSignal) {
   const images = await renderScan(bytes, analysis.bounds, signal);
   const entries = [];
   for (const view of VIEWS) {
@@ -256,7 +259,12 @@ async function renderManifest(assetId: string, phase: 'before' | 'after', bytes:
     cameraRevision: 'gltf-six-v1', bounds: analysis.bounds, entries });
 }
 
-type ScanCheckpoint = { analysis: AnalysisReport; before?: unknown; declared: ProcessAssetJob['declared'] };
+type ScanCheckpoint = { analysis: AnalysisReport | AnalysisReportV2; before?: unknown; declared: ProcessAssetJob['declared'] };
+/** The version new scans are analysed with (OC-07). Only an explicit v2 switches; anything else is today's v1. */
+const configuredVersion = (): RepairAlgorithmVersion => (config.SCAN_REPAIR_VERSION === 'v2' ? 'heuristic-v2' : 'heuristic-v1');
+/** A child's version is its stored analysis's, never the setting read again later. */
+const analysisVersion = (analysis: AnalysisReport | AnalysisReportV2): RepairAlgorithmVersion =>
+  (analysis.selector === 'heuristic-v2' ? 'heuristic-v2' : 'heuristic-v1');
 async function scanCheckpoint(job: ProcessAssetJob, bytes: Buffer, log: pino.Logger, target: Awaited<ReturnType<typeof getScanTarget>>): Promise<ScanCheckpoint | null> {
   // Nothing in this optional checkpoint may reject a valid uploaded source.
   try {
@@ -266,7 +274,9 @@ async function scanCheckpoint(job: ProcessAssetJob, bytes: Buffer, log: pino.Log
       return null;
     }
     const signal = AbortSignal.timeout(config.SCAN_CHECKPOINT_TIMEOUT_MS);
-    const analysis = await analyseScan(bytes, signal);
+    const analysis = configuredVersion() === 'heuristic-v2'
+      ? await analyseScanV2(bytes, target.declared, signal)
+      : await analyseScan(bytes, signal);
     if (analysis.inputHash !== sha256(bytes)) throw new Error('Analysis input hash mismatch');
     let before;
     let previewWarning;
@@ -287,14 +297,16 @@ async function scanCheckpoint(job: ProcessAssetJob, bytes: Buffer, log: pino.Log
 async function enqueueScanChild(job: ProcessAssetJob, normalizedInputKey: string, bytes: Buffer,
   checkpoint: ScanCheckpoint | null, log: pino.Logger): Promise<string | undefined> {
   if (!checkpoint || checkpoint.analysis.strategy.strategy === 'none') return undefined;
+  const algorithmVersion = analysisVersion(checkpoint.analysis);
   try {
     const child = await createRepairChild({ sourceAssetId: job.assetId, productId: job.productId,
       inputHash: sha256(bytes), normalizedInputKey, analysis: checkpoint.analysis,
-      before: checkpoint.before, declared: checkpoint.declared });
+      before: checkpoint.before, declared: checkpoint.declared,
+      ...(algorithmVersion === 'heuristic-v2' ? { algorithmVersion } : {}) });
     if (['ADMIN_REVIEW', 'VALIDATED', 'REJECTED'].includes(child.status)) return child.id;
     try {
       await enqueueRepairJob({ type: 'repair-asset', assetId: child.id, productId: job.productId,
-        sourceAssetId: job.assetId, inputHash: sha256(bytes), algorithmVersion: 'heuristic-v1' });
+        sourceAssetId: job.assetId, inputHash: sha256(bytes), algorithmVersion });
     } catch (err) { log.warn({ assetId: child.id, err }, 'repair enqueue deferred to reconciliation'); }
     return child.id;
   } catch (err) {
@@ -302,6 +314,66 @@ async function enqueueScanChild(job: ProcessAssetJob, normalizedInputKey: string
     return undefined;
   }
 }
+
+/** Today's size rule, the same ratio as validateGlb's. */
+const SIZE_TOLERANCE = 1.35;
+const sizeRatio = (a: number, b: number) => Math.max(a, b) / Math.max(1e-6, Math.min(a, b));
+
+/**
+ * OC-07 "The size check for partial scans, and D1". Runs after today's SCALE_MISMATCH rejection is stored and never
+ * throws: every outcome other than a partial scan with a committed child leaves exactly that rejection. A partial scan
+ * keeps its normalised model (key only, no public URL) and partial-scan metadata, and gets a v2 child, all in one
+ * transaction; the enqueue that follows is reconciled by the sweeper if it fails.
+ */
+async function partialScanChild(job: ProcessAssetJob, target: Awaited<ReturnType<typeof getScanTarget>>,
+  issues: ValidationIssue[], size: { width: number; depth: number; height: number }, bytes: Buffer,
+  log: pino.Logger): Promise<string | undefined> {
+  if (configuredVersion() !== 'heuristic-v2' || config.BLENDER_MODE === 'off' || target.tier !== 'TIER3_VENDOR_SCAN' ||
+      target.repairSourceAssetId || issues.length !== 1 || issues[0]!.code !== 'SCALE_MISMATCH') return undefined;
+  const declared = target.declared;
+  try {
+    // A unit error (centimetres, millimetres) is refused without spending Blender time. The declared diagonal bounds
+    // the footprint of a scan that arrived turned; the height has its own bound (a wardrobe is taller than its
+    // footprint's diagonal).
+    const reach = SIZE_TOLERANCE * Math.hypot(declared.width, declared.depth);
+    if (Math.max(size.width, size.depth) > reach || size.height > SIZE_TOLERANCE * declared.height) {
+      log.info({ assetId: job.assetId }, 'size check: unit error, not analysed as a partial scan');
+      return undefined;
+    }
+    const analysis = await analyseScanV2(bytes, declared, AbortSignal.timeout(config.SCAN_CHECKPOINT_TIMEOUT_MS));
+    if (analysis.inputHash !== sha256(bytes)) return undefined;
+    const alignment = analysis.alignment;
+    const partial = alignment !== null && !alignment.uncertain && alignment.width !== null && alignment.depth !== null &&
+      analysis.operations.includes('cap_back') &&
+      sizeRatio(alignment.width, declared.width) <= SIZE_TOLERANCE &&
+      sizeRatio(analysis.bounds.height, declared.height) <= SIZE_TOLERANCE &&
+      // Only too deep fails: a shallow depth is what the back panel completes.
+      alignment.depth / declared.depth <= SIZE_TOLERANCE;
+    if (!partial) {
+      log.info({ assetId: job.assetId, strategy: analysis.strategy.strategy, uncertain: alignment?.uncertain ?? null }, 'size check: not a partial scan; rejection stands');
+      return undefined;
+    }
+    const key = fullGlbObjectKey(job.assetId, job.productId, bytes);
+    await putObject(key, bytes, 'model/gltf-binary');
+    const inputHash = sha256(bytes);
+    const child = await createPartialScanChild(
+      { sourceAssetId: job.assetId, productId: job.productId, inputHash, normalizedInputKey: key, analysis,
+        declared, algorithmVersion: 'heuristic-v2' },
+      { normalizedInputKey: key, metadata: { schemaVersion: 1, state: 'ANALYSED', analysis, before: null, partialScan: { faces: ['back'] } } },
+    );
+    log.info({ assetId: job.assetId, repairedAssetId: child.id }, 'partial scan: source stays rejected, v2 repair child created');
+    if (['ADMIN_REVIEW', 'VALIDATED', 'REJECTED'].includes(child.status)) return child.id;
+    try {
+      await enqueueRepairJob({ type: 'repair-asset', assetId: child.id, productId: job.productId,
+        sourceAssetId: job.assetId, inputHash, algorithmVersion: 'heuristic-v2' });
+    } catch (err) { log.warn({ assetId: child.id, err }, 'repair enqueue deferred to reconciliation'); }
+    return child.id;
+  } catch (err) {
+    log.warn({ assetId: job.assetId, err }, 'partial scan check failed; the size rejection stands');
+    return undefined;
+  }
+}
+
 
 class RepairValidationError extends Error {}
 async function processRepair(job: RepairAssetJob, log: pino.Logger): Promise<AssetJobResult> {
@@ -317,7 +389,7 @@ async function processRepair(job: RepairAssetJob, log: pino.Logger): Promise<Ass
     await markRepairUnavailable(job.assetId);
     return result('FAILED', 'SKIPPED_BLENDER_UNAVAILABLE');
   }
-  const token = await claimRepair(job.assetId);
+  const token = await claimRepair(job.assetId, job.algorithmVersion);
   if (!token) return result('FAILED', 'REPAIR_NOT_CLAIMED');
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(new Error('Repair task deadline exceeded')), config.REPAIR_TASK_TIMEOUT_MS);
@@ -333,29 +405,32 @@ async function processRepair(job: RepairAssetJob, log: pino.Logger): Promise<Ass
   }, 30_000);
   heartbeat.unref();
   try {
-    const before = analysisReportSchema.parse(target.analysis);
+    // The job's version alone chooses schema, repair, re-analysis and gate; v1 is exactly the earlier path.
+    const v2 = job.algorithmVersion === 'heuristic-v2';
+    const before = v2 ? analysisReportV2Schema.parse(target.analysis) : analysisReportSchema.parse(target.analysis);
     const input = await getObject(target.normalizedInputKey, signal);
     if (sha256(input) !== job.inputHash || before.inputHash !== job.inputHash) throw new RepairValidationError('Immutable input hash mismatch');
     signal.throwIfAborted();
-    const repaired = await repairScan(input, before, signal);
+    const repaired = v2 ? await repairScanV2(input, before as AnalysisReportV2, signal) : await repairScan(input, before as AnalysisReport, signal);
     const doc = await normalizeGlb(await readGlb(repaired.glb));
     const bytes = await writeGlb(doc);
     const report = await inspectGlb(doc);
     const issues = validateGlb(report, bytes.length, budget, target.declared);
     if (issues.length) throw new RepairValidationError(issueReason(issues));
-    const after = await analyseScan(bytes, signal);
+    const after = v2 ? await analyseScanV2(bytes, (before as AnalysisReportV2).declared, signal) : await analyseScan(bytes, signal);
     if (after.inputHash !== sha256(bytes)) throw new RepairValidationError('Post-analysis hash mismatch');
-    assertRepairQuality(before, after);
+    if (v2) assertRepairQualityV2(before as AnalysisReportV2, after as AnalysisReportV2);
+    else assertRepairQuality(before as AnalysisReport, after as AnalysisReport);
     const warnings: string[] = [];
     const commonBounds = {
       min: before.bounds.min.map((v, i) => Math.min(v, after.bounds.min[i]!)),
       max: before.bounds.max.map((v, i) => Math.max(v, after.bounds.max[i]!)),
     };
-    const frame = { ...before, bounds: { ...before.bounds, ...commonBounds,
+    const frame = { bounds: { ...before.bounds, ...commonBounds,
       width: commonBounds.max[0]! - commonBounds.min[0]!,
       height: commonBounds.max[1]! - commonBounds.min[1]!,
       depth: commonBounds.max[2]! - commonBounds.min[2]!,
-    } } as AnalysisReport;
+    } } as Pick<AnalysisReport, 'bounds'>;
     let beforeManifest;
     let afterManifest;
     // Regenerate the child's comparison pair with the exact same common frame.
@@ -408,7 +483,7 @@ async function processRepair(job: RepairAssetJob, log: pino.Logger): Promise<Ass
     // Deterministic outcomes are terminal no-ops: nothing was wrong with the infrastructure, so retrying cannot help.
     const noSafeRepair = conversionCode === 'NO_SAFE_REPAIR';
     const quality = err instanceof RepairQualityError;
-    if (noSafeRepair || quality || err instanceof RepairValidationError) {
+    if (noSafeRepair || quality || err instanceof RepairValidationError || conversionCode === REPAIR_STRATEGY_MISMATCH) {
       const code = noSafeRepair ? 'NO_SAFE_REPAIR' : quality ? err.code : 'REPAIR_VALIDATION';
       const message = (err as Error).message;
       await finishRepair(job.assetId, token, { status: 'REJECTED', rejectionReason: issueReason([{ code, message }]),

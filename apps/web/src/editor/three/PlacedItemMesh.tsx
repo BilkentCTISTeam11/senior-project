@@ -33,6 +33,7 @@ import {
   RECESS_MAX_CUTOUTS,
   recessOf,
   type RecessCutout,
+  resolveExterior,
   fixtureOn,
   wallMountPoint,
   wallsOf,
@@ -78,7 +79,8 @@ import {
   touchProxySize,
   worldPerPixel,
 } from './dropHandle';
-import { editorMetalness } from './editorMaterial';
+import { applyEditorMaterial, isEditorMetal, setEditorMetalEnvIntensity } from './editorMaterial';
+import { editorEnvironment } from './editorEnvironment';
 import { applyCurtainLayer, cameraOnRoomSide, CURTAIN_GHOST_ALPHA, curtainLayerPlans, layerGhosted, yieldsTapToFront, type CurtainLayerPlan } from '../curtainLayerRender';
 import { type GlassCandidate, isGlassMaterial } from './glassMaterial';
 import { useLitFixtureIds } from './fixtureLights';
@@ -851,6 +853,7 @@ export function Model({
   layerRender?: Pick<CurtainLayerPlan, 'renderOrder' | 'foldScale' | 'open'>;
 }) {
   const gltf = useGLTF(url);
+  const { gl } = useThree();
   // CV2-21d: only a curtain with a render plan (on a layered rail) is ever split; every other model is untouched.
   const openable = layerRender !== undefined;
   const slideMode = slide?.mode;
@@ -873,6 +876,19 @@ export function Model({
     const owned: Material[] = [];
     let shared = 0;
     const glassMeshes: Object3D[] = [];
+    const metals: MeshStandardMaterial[] = [];
+    // The metals' environment is built by the first metal of the first model and cached per renderer; without a usable renderer a metal falls back.
+    let environment: Texture | null | undefined;
+    const metalEnvironment = () => {
+      if (environment === undefined) {
+        try {
+          environment = editorEnvironment(gl);
+        } catch {
+          environment = null;
+        }
+      }
+      return environment;
+    };
     cloned.traverse((o) => {
       const mesh = o as unknown as {
         isMesh?: boolean;
@@ -905,7 +921,11 @@ export function Model({
             for (const hook of ['onBeforeCompile', 'customProgramCacheKey'] as const)
               if (Object.prototype.hasOwnProperty.call(material, hook))
                 next[hook] = (material as unknown as Record<string, unknown>)[hook];
-          if (next instanceof MeshStandardMaterial) next.metalness = editorMetalness(next);
+          if (next instanceof MeshStandardMaterial && isEditorMetal(next)) {
+            const metalEnv = metalEnvironment();
+            applyEditorMaterial(next, metalEnv);
+            if (metalEnv) metals.push(next);
+          }
           if (next) owned.push(next as unknown as Material);
           else shared++;
           if (!isGlow && next?.color) tints.push({ material: next as { color: Color }, original: next.color.clone() });
@@ -922,8 +942,13 @@ export function Model({
     const glass = modelGlass(cloned, glassMeshes);
     // A sürme keeps its fixed glazed pane when open and clears a strip as wide as the travel (IN_FRAME with moving nodes only; a barn or pocket door clears the hole).
     if (rig && slideMode === 'IN_FRAME' && rig.nodes.length > 0 && glass.bounds && slideTravel !== undefined) glass.slideTravel = slideTravel;
-    return { scene: cloned, tints, owned, shared, parts, hasGlow: modelHasGlow, glass, rig, panelRig };
-  }, [gltf.scene, fixture, touch, castShadows, slideMode, slideTravel, openable]);
+    return { scene: cloned, tints, owned, shared, parts, metals, hasGlow: modelHasGlow, glass, rig, panelRig };
+  }, [gltf.scene, gl, fixture, touch, castShadows, slideMode, slideTravel, openable]);
+  // OC-03: a metal's reflection follows the day/night base light. Only a uniform changes: no re-clone, no recompile.
+  const exteriorMode = useEditorStore((s) => (s.scene ? resolveExterior(s.scene.lighting).mode : 'SUN'));
+  useLayoutEffect(() => {
+    setEditorMetalEnvIntensity(model.metals, exteriorMode);
+  }, [model, exteriorMode]);
   const emissionRef = useRef(emission);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
   const initialized = useRef<typeof model.scene | null>(null);

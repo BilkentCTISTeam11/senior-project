@@ -8,6 +8,7 @@ import UIKit
 /// utility queue owns consumption; consumers MUST NOT retain this sample or buffer.
 final class FrameSample: @unchecked Sendable {
   let ambientColorTemperature: CGFloat?
+  let ambientIntensity: CGFloat?
   let timestamp: TimeInterval
   let cameraTransform: simd_float4x4
   let intrinsics: simd_float3x3
@@ -16,9 +17,15 @@ final class FrameSample: @unchecked Sendable {
   let trackingState: ARCamera.TrackingState
   let hasSceneDepth: Bool
   let hasSmoothedSceneDepth: Bool
+  /// M9-1d B0: copies of the LiDAR depth maps (numbers only), taken only when the tap's `captureDepth` is on (the detector's shadow
+  /// mode). They live exactly as long as this sample; nothing writes, logs or sends them (CON-12).
+  let depthRaw: RoomDepthMap?
+  let depthSmoothed: RoomDepthMap?
+  let depthCopyMs: Double
 
-  init(frame: ARFrame) {
+  init(frame: ARFrame, captureDepth: Bool = false) {
     ambientColorTemperature = frame.lightEstimate?.ambientColorTemperature
+    ambientIntensity = frame.lightEstimate?.ambientIntensity
     timestamp = frame.timestamp
     cameraTransform = frame.camera.transform
     intrinsics = frame.camera.intrinsics
@@ -27,6 +34,12 @@ final class FrameSample: @unchecked Sendable {
     trackingState = frame.camera.trackingState
     hasSceneDepth = frame.sceneDepth != nil
     hasSmoothedSceneDepth = frame.smoothedSceneDepth != nil
+    if captureDepth, case .normal = frame.camera.trackingState {
+      let start = CACurrentMediaTime()
+      depthRaw = frame.sceneDepth.flatMap { RoomDepthMap.copy(depth: $0.depthMap, confidence: $0.confidenceMap) }
+      depthSmoothed = frame.smoothedSceneDepth.flatMap { RoomDepthMap.copy(depth: $0.depthMap, confidence: $0.confidenceMap) }
+      depthCopyMs = (CACurrentMediaTime() - start) * 1000
+    } else { depthRaw = nil; depthSmoothed = nil; depthCopyMs = 0 }
   }
 }
 
@@ -55,6 +68,8 @@ final class RoomFrameTap {
   private weak var session: ARSession?
   private var scanning: (() -> Bool)?
   private var running = false
+  /// M9-1d B0: asked at each tick; true only while the detector can use the copy (loaded, not busy, not refused). nil for every other consumer set.
+  var captureDepth: (() -> Bool)?
   private var lastTimestamp: TimeInterval?
   private(set) var duplicateTicks = 0
   private let configuredRate: Double
@@ -149,7 +164,7 @@ final class RoomFrameTap {
       return
     }
     lastTimestamp = frame.timestamp
-    let sample = FrameSample(frame: frame)
+    let sample = FrameSample(frame: frame, captureDepth: captureDepth?() ?? false)
     let consumers = self.consumers
     let gate = self.gate
     #if DEBUG

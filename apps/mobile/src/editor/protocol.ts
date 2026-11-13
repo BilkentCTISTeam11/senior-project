@@ -32,6 +32,15 @@ export const HostToWebSchema = z.discriminatedUnion('type', [
     mode: z.enum(['upTo', 'only']),
     focus: z.enum(['pair', 'lower', 'upper']),
   }),
+  // M9-1f part 2: the one-shot hand-off of products the user picked in the capture review. At most 8 ids and short ids: far under the raw
+  // message cap (MAX_HOST_MESSAGE_CHARS, checked in parseHostToWeb). The page handles it only for its own `designId` and once per handoffId.
+  z.object({
+    type: z.literal('placePending'),
+    designId: z.string().min(1).max(64),
+    handoffId: z.string().min(1).max(64),
+    productIds: z.array(z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)).min(1).max(8),
+    source: z.enum(['capture', 'home', 'b1']).optional(),
+  }),
 ]);
 export type HostToWeb = z.infer<typeof HostToWebSchema>;
 
@@ -77,6 +86,8 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
    */
   z.object({ type: z.literal('homeStair/drag'), phase: z.enum(['start', 'move', 'end', 'cancel']), point: z.tuple([z.number().finite(), z.number().finite()]) }),
   z.object({ type: z.literal('error'), message: z.string().max(2000) }),
+  /** M9-1f part 2: the page handled (or had already handled) this `placePending`; the app drops its pending entry. */
+  z.object({ type: z.literal('placePendingAck'), handoffId: z.string().min(1).max(64) }),
 ]);
 export type WebToHost = z.infer<typeof WebToHostSchema>;
 

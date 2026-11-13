@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiCostMicroUsd } from './ai-pricing';
+import { AI_EXISTING_FEATURE_MODELS, AI_PRICED_MODELS, AI_PRICING_VERSION, aiCostMicroUsd } from './ai-pricing';
 
 describe('AI token pricing', () => {
   const cost = (inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0) =>
@@ -67,5 +67,28 @@ describe('AI token pricing', () => {
         cacheWriteTokens: 0,
       }),
     ).toBe(400004n);
+  });
+  it('OC-04: prices Opus 5.5 at USD/M 4 input, 20 output, 5 cache write, 0.20 cache read, with no long tier', () => {
+    const opus = (inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0) =>
+      aiCostMicroUsd('claude-opus-5-5', { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens });
+    expect(opus(1_000_000)).toBe(4_000_000n);
+    expect(opus(0, 1_000_000)).toBe(20_000_000n);
+    expect(opus(0, 0, 1_000_000)).toBe(200_000n);
+    expect(opus(0, 0, 0, 1_000_000)).toBe(5_000_000n);
+    expect(opus(1000, 1000, 1000, 1000)).toBe(29_200n);
+    expect(opus(1, 0, 1)).toBe(5n); // 4.2 rounded up once
+    // The capture-build worst case: an 80K prompt as a cache write plus 24 000 output tokens.
+    expect(opus(0, 24_000, 0, 80_000)).toBe(880_000n);
+    // Above 100K prompt tokens the rate is unchanged (long = short).
+    expect(opus(0, 1000, 50_000, 50_001)).toBe(opus(0, 1000, 50_000, 50_000) + 5n);
+    // Haiku unchanged.
+    expect(cost(1000, 1000, 1000, 1000)).toBe(735n);
+  });
+  it('OC-04: the version names the price table date, and the priced models are Haiku, Opus and Sonnet 5.5 (Sonnet for the AI chat)', () => {
+    expect(AI_PRICING_VERSION).toBe('price-table-2026-11-03+sonnet-5-5-2026-11-09');
+    expect([...AI_PRICED_MODELS].sort()).toEqual(['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5']);
+  });
+  it('OC-04: the existing features may run only on the models priced before OC-04 (Haiku 5.5)', () => {
+    expect(AI_EXISTING_FEATURE_MODELS).toEqual(['claude-haiku-5-5']);
   });
 });

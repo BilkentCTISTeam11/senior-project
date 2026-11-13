@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type Env } from './env.schema';
+import { evidenceProbeUrlBases } from './evidence-storage';
 import { privateBucketCredentials, type PrivateS3Options } from './private-storage.config';
 
 export interface ConsentEvidenceKey {
@@ -46,6 +47,23 @@ export class AppConfigService {
       fast: this.get('AI_CHAT_MODEL_FAST'),
       balanced: this.get('AI_CHAT_MODEL_BALANCED'),
       strong: this.get('AI_CHAT_MODEL_STRONG'),
+    };
+  }
+
+  /**
+   * OC-04: the capture features' models and ceilings, kept apart from `ai` so nothing an existing feature reads changes. The client
+   * reads it only for a capture feature.
+   */
+  get aiCapture(): {
+    precheckModel: string; buildModel: string; judgeModel: string;
+    monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint;
+  } {
+    return {
+      precheckModel: this.get('AI_CAPTURE_PRECHECK_MODEL'),
+      buildModel: this.get('AI_CAPTURE_BUILD_MODEL'),
+      judgeModel: this.get('AI_CAPTURE_JUDGE_MODEL'),
+      monthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_MONTHLY_BUDGET_USD') * 1_000_000)),
+      vendorMonthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD') * 1_000_000)),
     };
   }
 
@@ -127,6 +145,35 @@ export class AppConfigService {
       secretAccessKey: this.get('S3_SECRET_ACCESS_KEY'),
       forcePathStyle: this.get('S3_FORCE_PATH_STYLE'),
       publicUrl: this.get('ASSET_PUBLIC_URL'),
+    };
+  }
+
+  /**
+   * OC-05: the private capture-evidence bucket and its own key pair, or null when evidence is off. Only `EvidenceStorage`
+   * reads it; the endpoint and region are the shared S3 ones (the main bucket's name and key are not included).
+   */
+  get evidenceStorage(): {
+    endpoint: string;
+    region: string;
+    forcePathStyle: boolean;
+    bucket: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+    publicUrl: string;
+    /** Extra public URL bases (S3_EVIDENCE_PROBE_URLS) the start-up check also reads anonymously. */
+    probeUrlBases: string[];
+  } | null {
+    const bucket = this.get('S3_EVIDENCE_BUCKET');
+    if (!bucket) return null;
+    return {
+      endpoint: this.get('S3_ENDPOINT'),
+      region: this.get('S3_REGION'),
+      forcePathStyle: this.get('S3_FORCE_PATH_STYLE'),
+      bucket,
+      accessKeyId: this.get('S3_EVIDENCE_ACCESS_KEY_ID'),
+      secretAccessKey: this.get('S3_EVIDENCE_SECRET_ACCESS_KEY'),
+      publicUrl: this.get('ASSET_PUBLIC_URL'),
+      probeUrlBases: evidenceProbeUrlBases(this.get('S3_EVIDENCE_PROBE_URLS')),
     };
   }
 

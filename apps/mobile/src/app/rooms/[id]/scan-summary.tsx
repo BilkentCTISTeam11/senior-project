@@ -49,7 +49,7 @@ export default function ScanSummary() {
         <Text maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityRole="header">{room.data?.name}</Text>
         <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.currentRoom')}</Text>
         <View testID="scan-summary-plan" onLayout={(event) => { layout.current.planY = event.nativeEvent.layout.y; }}>
-          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} structures={document.structures} ceilingAreas={document.ceilingAreas} raisedAreas={document.raisedAreas} objects={document.capturedObjects.filter((object) => object.visible)} {...captureCheckHighlight(selectedCheck)} /></View>
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} structures={document.structures} ceilingAreas={document.ceilingAreas} raisedAreas={document.raisedAreas} objects={document.capturedObjects.filter((object) => object.visible)} {...captureCheckHighlight(selectedCheck, document)} /></View>
         </View>
         <Text maxFontSizeMultiplier={MAX_FONT_SCALE} testID="scan-summary-counts">{t('capture.counts', { walls: document.floorPolygon.length, openings: document.openings.length, objects: document.capturedObjects.length })}</Text>
         {((document.structures?.length ?? 0) + document.ceilingAreas.length) > 0 && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} testID="scan-summary-building-parts-count">{t('capture.structure.count', { count: (document.structures?.length ?? 0) + document.ceilingAreas.length })}</Text>}
