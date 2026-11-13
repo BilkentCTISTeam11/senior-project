@@ -113,8 +113,9 @@ type CaptureInput = z.infer<typeof capturePlainJsonSchema> | z.infer<typeof capt
 type ParsedInput = ExistingInput | CaptureInput;
 
 /** Picks the schema by feature group, so nothing about images, `high` or a missing schema can reach an existing feature. */
-function parseRequest(request: AiRequest<unknown>): ParsedInput | undefined {
-  const feature = request.feature as AiFeature;
+function parseRequest(request: AiRequest<unknown> | null | undefined): ParsedInput | undefined {
+  // A missing request, or a feature that is not a capture feature name, goes to the existing schema, which refuses it.
+  const feature = request?.feature as AiFeature;
   const schema = !isCaptureFeature(feature) ? requestSchema
     : PLAIN_JSON_FEATURES.includes(feature) ? capturePlainJsonSchema : captureStructuredSchema;
   const parsed = schema.safeParse(request);
@@ -215,7 +216,7 @@ export class AiClient {
 
   async generate<T>(request: AiRequest<T>): Promise<AiResult<T>> {
     const input = parseRequest(request);
-    if (!input || typeof request.parse !== 'function') throw new AiError('AI_REQUEST_INVALID');
+    if (!input || typeof request?.parse !== 'function') throw new AiError('AI_REQUEST_INVALID');
     if (input.maxTokens > AI_TOKEN_CAPS[input.feature]) throw new AiError('AI_REQUEST_INVALID');
     // OC-04: a capture call is a vendor's, never a user's: the per-user plan limits sum every feature of a user, so a capture row
     // with a userId would eat that user's proposal allowance. Only the shape is checked here (a canonical uuid v7): the caller must
@@ -369,6 +370,9 @@ export class AiClient {
       throw this.mapError(error, request.signal);
     }
     if (request.signal?.aborted) throw new AiError('AI_ABORTED');
+    // OC-04 04b review item 1: a capture count that answered with no time left must not book a message that was never sent (an
+    // Opus build's worst case is 0.88 USD). Same test as `bounded`'s own; the existing features keep their pre-OC-04 path.
+    if (streamed && Math.floor(endAt - Date.now()) <= 0) throw new AiError('AI_TIMEOUT');
 
     const started = performance.now();
     let response;
@@ -479,10 +483,11 @@ export class AiClient {
         callerSignal.addEventListener('abort', onCallerAbort, { once: true });
       }
     });
-    const pending = run({ signal, timeout: Math.min(sdkCapMs, remaining), maxRetries: 0 });
-    // If the race is lost the request still settles later; that must not surface as an unhandled rejection.
-    pending.catch(() => undefined);
     try {
+      // Started inside the `try`, so a request that throws synchronously still clears the timers (OC-04 04b review item 5).
+      const pending = run({ signal, timeout: Math.min(sdkCapMs, remaining), maxRetries: 0 });
+      // If the race is lost the request still settles later; that must not surface as an unhandled rejection.
+      pending.catch(() => undefined);
       return await Promise.race([pending, cutoff]);
     } finally {
       for (const timer of timers) clearTimeout(timer);

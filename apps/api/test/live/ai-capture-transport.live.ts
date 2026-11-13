@@ -1,5 +1,6 @@
 import { LIVE_ENABLED, liveAi, liveConfig, liveMaxUsd, printTable } from './guard';
 import type Anthropic from '@anthropic-ai/sdk';
+import { existsSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,7 +10,7 @@ import { AiLeaseService } from '../../src/ai/ai-lease.service';
 import { aiCostMicroUsd } from '../../src/ai/ai-pricing';
 import type { AiUsageService } from '../../src/ai/ai-usage.service';
 import type { AiCallRecord, AiRequest } from '../../src/ai/ai.types';
-import { appendLedger, estimatePromptTokens, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop } from './capture/spend';
+import { appendLedger, estimatePromptTokens, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './capture/spend';
 import { MemoryLeaseStore, RecordingUsage } from './live-support';
 
 /**
@@ -32,6 +33,10 @@ import { MemoryLeaseStore, RecordingUsage } from './live-support';
  * every call appends a row to `<CAPTURE_SPIKE_DIR>/_spike/calls.jsonl` (run `oc04b-transport`), and before each call its worst
  * case is checked against that ledger's cap (CAPTURE_SPIKE_CAP_USD, default 30) and this invocation's AI_LIVE_MAX_USD (default
  * 0.10). Worst cases: about 0.0014 USD (precheck) + 0.045 USD (build) = 0.047 USD; expected about 0.03 USD or less.
+ *
+ * The ledger must already exist (a mistyped CAPTURE_SPIKE_DIR would otherwise start an empty ledger and check the cap against
+ * nothing), and before the first paid call one zero-cost probe row proves it writable (see `probeRow`). If appending a row fails
+ * after a paid call, the run stops before the next call.
  * Prints numbers and fixed labels only: never the key, a prompt or a model answer.
  */
 const env = process.env;
@@ -63,24 +68,55 @@ function redSquarePng(): Buffer {
     chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
 }
 
-/** The live ledger stand-in, plus one spike-ledger row per recorded call (success or failure), written before the spend stop. */
+const PRODUCT = 'transport-check';
+
+/**
+ * The writability probe: a row in the spike's own format with every number 0. Its readers are unaffected: `ledgerMicroUsd` adds
+ * 0 to the cap total, and `cellTotals` filters by run, product and cell, so the probe counts only in the cell
+ * (`oc04b-transport`, `transport-check`, `ledger-probe`), which no spike cell can be (a spike cell is a product folder and a
+ * model name). It has no `failed` field: that field means "may have been billed".
+ */
+const probeRow = (): LedgerEntry => ({
+  at: new Date().toISOString(), run: RUN, product: PRODUCT, cell: 'ledger-probe', model: 'none', servedBy: null, role: 'ledger-probe',
+  round: 0, stop: null, refusal: null, inputTokens: 0, outputTokens: 0, thinkingTokens: null, cacheWriteTokens: 0, cacheReadTokens: 0,
+  costMicroUsd: 0, ms: 0,
+});
+
+/**
+ * The live ledger stand-in, plus one spike-ledger row per recorded call (success or failure), written before the spend stop. A
+ * failed append is remembered (`ledgerFailure`) and rethrown: the client swallows a failing `record` on its error path, so the
+ * test loop checks the flag after every call and stops before the next one.
+ */
 class LedgeredUsage extends RecordingUsage {
   role = '';
+  ledgerFailure: string | null = null;
   override async record(call: AiCallRecord): Promise<string> {
     const cost = call.usage ? aiCostMicroUsd(call.model, call.usage) : (call.estimatedCostMicroUsd ?? 0n);
-    appendLedger(LEDGER, {
-      at: new Date().toISOString(), run: RUN, product: 'transport-check', cell: call.model, model: call.model, servedBy: null,
-      role: this.role, round: 0, stop: call.stopReason, refusal: call.outcome === 'refusal' ? 'refusal' : null,
-      inputTokens: call.usage?.inputTokens ?? 0, outputTokens: call.usage?.outputTokens ?? 0, thinkingTokens: null,
-      cacheWriteTokens: call.usage?.cacheWriteTokens ?? 0, cacheReadTokens: call.usage?.cacheReadTokens ?? 0,
-      costMicroUsd: Number(cost), ms: call.durationMs, ...(call.usage ? {} : { failed: call.outcome }),
-    });
-    return super.record(call);
+    try {
+      appendLedger(LEDGER, {
+        at: new Date().toISOString(), run: RUN, product: PRODUCT, cell: call.model, model: call.model, servedBy: null,
+        role: this.role, round: 0, stop: call.stopReason, refusal: call.outcome === 'refusal' ? 'refusal' : null,
+        inputTokens: call.usage?.inputTokens ?? 0, outputTokens: call.usage?.outputTokens ?? 0, thinkingTokens: null,
+        cacheWriteTokens: call.usage?.cacheWriteTokens ?? 0, cacheReadTokens: call.usage?.cacheReadTokens ?? 0,
+        costMicroUsd: Number(cost), ms: call.durationMs, ...(call.usage ? {} : { failed: call.outcome }),
+      });
+    } catch (error) {
+      this.ledgerFailure = `${this.role}: ${error instanceof Error ? error.message : String(error)}`;
+    }
+    // The in-memory row and the guard's invocation total are still booked, so the per-run stop sees this call.
+    const id = await super.record(call);
+    if (this.ledgerFailure) throw new SpendStop(`spike ledger append failed after a paid call (${this.ledgerFailure}); no further call is sent`);
+    return id;
   }
 }
 
 describe.skipIf(!ENABLED)('live OC-04 04b: capture transport through the real AiClient', () => {
   it('precheck (Haiku, image, schema) and a schema-less build (Opus, image, effort high) stream, count and bill consistently', async () => {
+    // Before anything that could spend: the ledger exists (no fresh ledger behind a mistyped dir) and takes a row.
+    if (!existsSync(LEDGER)) {
+      throw new Error(`live OC-04 04b: no spike ledger at ${LEDGER}. Set CAPTURE_SPIKE_DIR to the OC-01 spike's data directory (the one holding _spike/calls.jsonl); this check never starts a new ledger.`);
+    }
+    appendLedger(LEDGER, probeRow());
     const ai = liveAi();
     const config = liveConfig();
     expect(config.aiCapture.precheckModel).toBe('claude-haiku-5-5');
@@ -122,9 +158,12 @@ describe.skipIf(!ENABLED)('live OC-04 04b: capture transport through the real Ai
         invocationMicroUsd: invocationMicroUsd(env.AI_LIVE_SPEND_FILE), invocationCapMicroUsd: liveMaxUsd() * 1_000_000, reserveMicroUsd: reserve,
       });
       if (refusal) throw new SpendStop(refusal);
+      if (usage.ledgerFailure) throw new SpendStop(`spike ledger append failed (${usage.ledgerFailure}); no further call is sent`);
       usage.role = role;
       const before = counted.length;
       const outcome = await client.generate(request).then(() => 'ok', (error: unknown) => (error as { code?: string }).code ?? 'error');
+      // A failed append surfaces here even when the client swallowed it (its error path only logs a failing `record`).
+      if (usage.ledgerFailure) throw new SpendStop(`spike ledger append failed after the ${role} call (${usage.ledgerFailure}); no further call is sent`);
       const row = usage.rows.at(-1);
       const billedPrompt = row?.usage ? row.usage.inputTokens + row.usage.cacheWriteTokens + row.usage.cacheReadTokens : null;
       results.push({ role, model, outcome, counted: counted[before] ?? null, billedPrompt, output: row?.usage?.outputTokens ?? null,

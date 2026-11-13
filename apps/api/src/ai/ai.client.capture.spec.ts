@@ -99,6 +99,17 @@ describe('AiClient OC-04 04b: capture transport', () => {
       { acquire } as unknown as AiLeaseService);
   });
 
+  describe('malformed requests', () => {
+    it.each([
+      ['null', null], ['undefined', undefined],
+      ['a numeric feature', { ...build(), feature: 42 }], ['an object feature', { ...build(), feature: {} }],
+      ['an array feature', { ...build(), feature: ['capture-build'] }], ['an unknown feature', { ...build(), feature: 'capture-other' }],
+    ])('refuses %s as AI_REQUEST_INVALID (never a TypeError) before any lease or SDK call', async (_name, request) => {
+      await expect(client.generate(request as unknown as AiRequest<{ value: number }>)).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+      nothingSent();
+    });
+  });
+
   describe('streaming only for capture', () => {
     it.each(EXISTING)('%s never calls the SDK stream method: it keeps messages.create', async (feature) => {
       await expect(client.generate(existing(feature))).resolves.toMatchObject({ data: { value: 1 } });
@@ -175,6 +186,18 @@ describe('AiClient OC-04 04b: capture transport', () => {
       const sent = mock.stream.mock.calls[0]![0].messages[0].content as { cache_control?: unknown }[];
       expect(sent.map((block) => Boolean(block.cache_control))).toEqual([true, true, false, false]);
       await expect(client.generate(build({ messages: cached(3) }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+      expect(mock.stream).toHaveBeenCalledOnce();
+    });
+    it('counts the cache breakpoints over the whole request, not per message', async () => {
+      // One flag per user message, `n` user messages (with assistant turns between them).
+      const spread = (n: number): AiInputMessage[] => Array.from({ length: n }, (_, i): AiInputMessage[] => [
+        ...(i > 0 ? [{ role: 'assistant' as const, content: [text('ok')] }] : []),
+        { role: 'user', content: [jpeg({ cache: true }), text(`Turn ${i}`)] },
+      ]).flat();
+      await expect(client.generate(build({ messages: spread(2) }))).resolves.toMatchObject({ data: { value: 1 } });
+      const sent = mock.stream.mock.calls[0]![0].messages as { content: { cache_control?: unknown }[] }[];
+      expect(sent.filter((m) => m.content.some((b) => b.cache_control)).length).toBe(2);
+      await expect(client.generate(build({ messages: spread(3) }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
       expect(mock.stream).toHaveBeenCalledOnce();
     });
     it('refuses images for every existing feature and in an assistant message', async () => {
@@ -398,6 +421,46 @@ describe('AiClient OC-04 04b: capture transport', () => {
       expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'provider_error', estimatedCostMicroUsd: BUILD_WORST_AT_100 });
       expect((mock.stream.mock.calls[0]![1] as { signal: AbortSignal }).signal.aborted).toBe(true);
       expect(reserves()).toBe(0n); expect(lease.release).toHaveBeenCalledOnce();
+    });
+    it.each([0, 200])('a capture count that answers %i ms past the deadline: AI_TIMEOUT, no stream, no ledger row, reserve released', async (late) => {
+      mock.count.mockImplementation(() => new Promise((done) => setTimeout(() => done({ input_tokens: 100 }), 10_000 + late)));
+      const outcome = settle(client.generate(build({ timeoutMs: 10_000 })));
+      await vi.advanceTimersByTimeAsync(10_000 + late);
+      await expect(outcome).resolves.toBe('AI_TIMEOUT');
+      expect(mock.count).toHaveBeenCalledOnce(); expect(mock.stream).not.toHaveBeenCalled(); expect(mock.final).not.toHaveBeenCalled();
+      expect(record).not.toHaveBeenCalled(); expect(reserves()).toBe(0n); expect(lease.release).toHaveBeenCalledOnce();
+    });
+    it('pins the existing features unchanged in the same situation: no message request, but the worst-case row is still written', async () => {
+      // Haiku worst case of 100 counted tokens + 100 output: ceil(100 x 0.125 + 100 x 0.5) = 63 micro-USD.
+      mock.count.mockImplementation(() => new Promise((done) => setTimeout(() => done({ input_tokens: 100 }), 10_000)));
+      const outcome = settle(client.generate(existing('brief', { timeoutMs: 10_000 })));
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(outcome).resolves.toBe('AI_TIMEOUT');
+      expect(mock.create).not.toHaveBeenCalled();
+      expect(record).toHaveBeenCalledOnce();
+      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'brief', outcome: 'provider_error', usage: null, estimatedCostMicroUsd: 63n });
+    });
+    describe('a request that throws synchronously inside bounded', () => {
+      const boom = () => { throw new mock.errors.APIError(503); };
+      it.each([
+        ['the count (existing feature)', () => { mock.count.mockImplementation(boom); }, () => existing('brief', { timeoutMs: 5_000 }), 'AI_UNAVAILABLE', 0],
+        ['the message (existing feature)', () => { mock.create.mockImplementation(boom); }, () => existing('brief', { timeoutMs: 5_000 }), 'AI_UNAVAILABLE', 1],
+        ['the stream (capture)', () => { mock.stream.mockImplementation(boom); }, () => build({ timeoutMs: 5_000 }), 'AI_UNAVAILABLE', 1],
+      ] as const)('%s leaves no timer armed and nothing rejects later', async (_name, arrange, make, code, rows) => {
+        const unhandled = vi.fn();
+        process.on('unhandledRejection', unhandled);
+        try {
+          arrange();
+          await expect(settle(client.generate(make()))).resolves.toBe(code);
+          expect(vi.getTimerCount()).toBe(0);
+          expect(record).toHaveBeenCalledTimes(rows);
+          await vi.advanceTimersByTimeAsync(60_000);
+          vi.useRealTimers();
+          await new Promise((resolve) => setImmediate(resolve));
+          expect(unhandled).not.toHaveBeenCalled();
+          expect(reserves()).toBe(0n);
+        } finally { process.off('unhandledRejection', unhandled); }
+      });
     });
   });
 });
