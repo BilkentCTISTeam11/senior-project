@@ -1,6 +1,6 @@
 # P3-6o — walls fade when they stand between the camera and what you look at (classic home 3B and the stair editor preview)
 
-Status: spec, rev 1 (2026-11-13), for architect review. Owner input (E29/E23 screenshot of the classic home 3B, Ground floor): (1) the walls
+Status: spec, rev 2 (2026-11-13; architect review applied in §6, it overrides §2-§3 where they differ). Owner input (E29/E23 screenshot of the classic home 3B, Ground floor): (1) the walls
 around the stair area come from the scan, at full height there; (2) a wall becomes TRANSPARENT when the camera is behind it (view-dependent
 cut-away): from every angle the interior and the walls stay readable, and a wall handrail on a middle wall is never hidden by a wall in front
 of it. Reasoning: a fixed low-wall cut hides the handrail on the middle wall, a fixed tall wall blocks the view from some angles.
@@ -65,3 +65,27 @@ Requirements:
 - Web: orbiting the Evim stair preview from three sides: the wall between camera and stair ghosts, the rail on the middle wall stays visible; from
   above the full-height hall walls do not hide the stair; walls of unrelated rooms stay low; no flicker at the threshold (ramp test); frame time
   unchanged within 10 % with 60 walls (jsdom test on the pure function + manual phone check).
+
+## 6. Architect review (rev 2) - overrides earlier sections
+- **Materials (B1):** every wall mesh already has its own `meshStandardMaterial` (`RoomMesh`, HomeDollhouse.tsx:162; a wall group holds several meshes);
+  no clones. Fade = traverse the registered group and set opacity on each mesh material (the `applyItemFade` pattern: remember the original
+  opacity in `userData`, flip `transparent` only at alpha < 1 with `needsUpdate` (a real phone bug is recorded in shellFade.ts:90-93), `depthWrite=false`
+  at alpha <= 0.5). Reimplement the ~20 lines locally; HomeDollhouse must not import `editor/three/*` (keeps its chunk lean): 0.15 is a local constant.
+- **Caps (B2):** caps are ONE mesh per room outside the wall groups: only walls that are NOT cut (tall, no cap) fade; low walls (<= 0.8 m) are never
+  faded. A shared-body cap sits inside its body group and fades with `body.mat` when the body is cut.
+- **Tall rooms (B3):** dropping a room's cut needs (a) `buildWallCaps(..., excludeSpaceIds)`: no cap for a tall room, (b) `bodyCutY` treats an uncut room as
+  +Infinity so a body between a tall hall and a low neighbour is not cut low, and no body cap for it.
+- **Rail wall (B4):** the clause "skip the wall the rail is mounted on" is deleted (redundant). One focus point is not enough: sample the focus box
+  (stair footprint centre + 4 corners at mid-rise in the editor; the orbit target elsewhere); a wall is an occluder if ANY sample ray crosses it.
+- **Focus (C1):** `controls.current.target` (HomeDollhouse.tsx:237, 268) is the focus; the editor passes an optional `fadeFocus` box from StairEditorPanel.
+- **Wall rect (C4):** `room.walls[i]` (inner face, index = `parts.walls[i].wallIndex`) in home coordinates via `spaceToHome`; y = transform.y .. + room.height;
+  thickness ignored (<= 0.2 m). Shared body: polygon already in the home frame, y = yMin..yMax; fade the body, not the room's wall where the body replaces it.
+- **Frame loop:** the canvas runs `frameloop="demand"`: evaluate in `applyVisibility` (called on controls change, flyTo, reset, zoom) or a `useFrame` only
+  while a ramp runs; keep the last camera/target and a `dirty` flag (epsilon 1e-4 m); `invalidate()` every frame until all alphas reach their target.
+  Only shown rooms and bodies are candidates (`visibleRooms` / `shownBodies`).
+- **Phone risks:** transparent sort is per object centre (two faded walls may pop in order: accept or set `renderOrder`); DoubleSide with depthWrite=false can
+  stripe: keep ghost alpha fixed; flip material flags once (start/end), pre-warm the program once; cap simultaneous ghosts and measure fps.
+- **Decided defaults (owner's questions):** every stair of the shown levels makes its rooms tall on the home page 3B; in the editor preview the edited
+  stair's rooms (`highlightSpaceIds`). Ghost alpha 0.15 for walls. A camera within 0.3 m of a wall also fades that wall. A user toggle for the low cut is later.
+- **Tasks:** T1 engine `wallFade.ts` (`wallOccluders`, `fadeStep`, `roomWallRects`, `bodyWallRects`) + tests; T2 `cutWalls.ts` (Infinity cut, cap exclude set) + tests;
+  T3 `HomeDollhouse.tsx` wiring (+ one prop in StairEditorPanel); T4 tests and the phone frame-rate check. T1 and T2 in parallel, then T3, then T4.
