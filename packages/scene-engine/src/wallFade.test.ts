@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { homeDollhouseRooms } from './homeDollhouse';
 import { sharedWalls } from './sharedWalls';
 import { homeStairs } from './homeStairs';
-import { bodyWallRects, fadeStep, roomWallRects, wallOccluders, WALL_GHOST_ALPHA, type WallRect } from './wallFade';
+import { wallsOf } from './polygon';
+import { bodyWallRects, fadeStep, roomWallRects, wallOccluders, wallsFacingOut, WALL_FACING_MARGIN, WALL_GHOST_ALPHA, type WallRect } from './wallFade';
 import evim from './__fixtures__/evimStairHome.json';
 
 // A wall along x at z = 0, x 0..4, heights 0..2.5.
@@ -97,6 +98,63 @@ describe('roomWallRects', () => {
   });
 });
 
+describe('roomWallRects normals (E31)', () => {
+  const square = wallsOf([[0, 0], [4, 0], [4, 3], [0, 3]]);
+  it('walls from wallsOf carry the outward plan normal; plain segments carry none', () => {
+    const rects = roomWallRects([{ spaceId: 's', transform: { x: 0, z: 0, rotationY: 0, y: 0 }, height: 2.5, walls: square }]);
+    // Wall 0 runs along +x at z = 0, the room lies at z > 0: out is -z.
+    expect(rects[0]!.nx).toBeCloseTo(0); expect(rects[0]!.nz).toBeCloseTo(-1);
+    expect(rects[1]!.nx).toBeCloseTo(1); expect(rects[1]!.nz).toBeCloseTo(0);
+    expect(roomWallRects([{ spaceId: 's', transform: { x: 0, z: 0, rotationY: 0, y: 0 }, height: 2, walls: [{ start: [0, 0], end: [1, 0] }] }])[0]!.nx).toBeUndefined();
+  });
+  it('the normal turns with the room', () => {
+    const rects = roomWallRects([{ spaceId: 's', transform: { x: 10, z: 20, rotationY: Math.PI / 2, y: 3 }, height: 2.5, walls: square }]);
+    // rotateY(+90deg): (x, z) -> (z, -x); wall 0's outward (0, -1) becomes (-1, 0).
+    expect(rects[0]!.nx).toBeCloseTo(-1); expect(rects[0]!.nz).toBeCloseTo(0);
+    for (const r of rects) expect(Math.hypot(r.nx!, r.nz!)).toBeCloseTo(1);
+  });
+});
+
+describe('wallsFacingOut (E31)', () => {
+  const rects = roomWallRects([{ spaceId: 'r', transform: { x: 0, z: 0, rotationY: 0, y: 0 }, height: 2.5, walls: wallsOf([[0, 0], [4, 0], [4, 3], [0, 3]]) }]);
+  const facing = (camera: [number, number, number], previous?: string[]) => [...wallsFacingOut(camera, rects, previous ? new Set(previous) : undefined)].sort();
+  it('camera inside the room, or straight above it: no wall shows its outer side', () => {
+    expect(facing([2, 1.5, 1.5])).toEqual([]);
+    expect(facing([2, 30, 1.5])).toEqual([]);
+  });
+  it('camera outside one wall: that wall only; at a corner: both walls of the corner', () => {
+    expect(facing([2, 1.5, -6])).toEqual(['r:0']);
+    expect(facing([9, 4, 1.5])).toEqual(['r:1']);
+    expect(facing([9, 4, -6])).toEqual(['r:0', 'r:1']);
+    expect(facing([-5, 1, 9])).toEqual(['r:2', 'r:3']);
+  });
+  it('every orbit angle outside the room opens at least one wall and never all four', () => {
+    for (let k = 0; k < 72; k++) {
+      const a = (k / 72) * Math.PI * 2;
+      const f = facing([2 + 12 * Math.cos(a), 5, 1.5 + 12 * Math.sin(a)]);
+      expect(f.length).toBeGreaterThanOrEqual(1);
+      expect(f.length).toBeLessThanOrEqual(2);
+    }
+  });
+  it('the camera height does not matter (a wall is open from above its top too)', () => {
+    expect(facing([2, 0.1, -6])).toEqual(['r:0']);
+    expect(facing([2, 40, -6])).toEqual(['r:0']);
+  });
+  it('inside the margin the last state stands; beyond it the side decides', () => {
+    const m = WALL_FACING_MARGIN;
+    expect(facing([2, 1, -m / 2])).toEqual([]);
+    expect(facing([2, 1, -m / 2], ['r:0'])).toEqual(['r:0']);
+    expect(facing([2, 1, m / 2], ['r:0'])).toEqual(['r:0']);
+    expect(facing([2, 1, m + 0.01], ['r:0'])).toEqual([]);
+    expect(facing([2, 1, -m - 0.01])).toEqual(['r:0']);
+  });
+  it('shared bodies (no normal) and zero-length walls never face out', () => {
+    const body = bodyWallRects([{ id: 'b', polygon: [[0, 0], [4, 0], [4, 0.1], [0, 0.1]], yMin: 0, yMax: 2.5 }]);
+    expect(wallsFacingOut([2, 1, -6], body).size).toBe(0);
+    expect(wallsFacingOut([2, 1, -6], [{ id: 'z', ax: 1, az: 1, bx: 1, bz: 1, y0: 0, y1: 2, nx: 0, nz: -1 }]).size).toBe(0);
+  });
+});
+
 describe('bodyWallRects', () => {
   it('emits both long edges under body:id with yMin..yMax', () => {
     const r = bodyWallRects([{ id: 'b1', polygon: [[0, 0], [4, 0], [4, 0.1], [0, 0.1]], yMin: 3.2, yMax: 5.8 }]);
@@ -126,6 +184,18 @@ describe('Evim stair home', () => {
       if (wallOccluders({ camera: cam, focusPoints: [mid], walls }).size > 0) found = true;
     }
     expect(found).toBe(true);
+  });
+  it('E31: from every orbit angle outside the closed Stairs box at least one of its walls shows its outer side, and the far ones stay', () => {
+    const stairs = roomWallRects(rooms.rooms.filter((r) => r.spaceId === conn.spaceAId));
+    expect(stairs.every((w) => w.nx !== undefined)).toBe(true);
+    for (let k = 0; k < 36; k++) {
+      const a = (k / 36) * Math.PI * 2;
+      for (const y of [lowerY + 0.6, lowerY + 3, lowerY + 9]) {
+        const open = wallsFacingOut([cx + 12 * Math.cos(a), y, cz + 12 * Math.sin(a)], stairs);
+        expect(open.size).toBeGreaterThanOrEqual(1);
+        expect(open.size).toBeLessThan(stairs.length);
+      }
+    }
   });
   it('camera directly above the stair centre: none of the stair-hall walls', () => {
     const s = wallOccluders({ camera: [cx, lowerY + 12, cz], focusPoints: [mid], walls });

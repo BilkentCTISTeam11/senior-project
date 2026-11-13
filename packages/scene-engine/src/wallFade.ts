@@ -9,8 +9,15 @@ export const WALL_FADE_RAMP_MS = 120;
 /** A camera this close (horizontally, m) to a wall inside its height range also fades it. */
 export const WALL_NEAR_DISTANCE = 0.3;
 
-/** A vertical rectangle in home coordinates: plan segment a-b, heights y0..y1. */
-export type WallRect = { id: string; ax: number; az: number; bx: number; bz: number; y0: number; y1: number };
+/** E31: a camera this far (m, plan) beyond a wall's outer face sees its outer side; inside the band the last state stands. */
+export const WALL_FACING_MARGIN = 0.05;
+
+/**
+ * A vertical rectangle in home coordinates: plan segment a-b, heights y0..y1.
+ * E31: `nx`/`nz` is the unit plan normal pointing OUT of the wall's room (a room wall has an outer side); a shared body
+ * (the one wall between two rooms) has none.
+ */
+export type WallRect = { id: string; ax: number; az: number; bx: number; bz: number; y0: number; y1: number; nx?: number; nz?: number };
 
 type P3 = readonly [number, number, number];
 const EPS = 1e-9;
@@ -73,6 +80,28 @@ export function wallOccluders(input: {
   return out;
 }
 
+/**
+ * E31: the room editor's cut-away rule for the home views: ids of the room walls whose OUTER side the camera sees (it is more
+ * than `margin` metres beyond the wall plane, on the side away from the wall's room, in plan; the camera height does not matter).
+ * Within `margin` of the plane a wall keeps its last state (`previous`), so it does not flicker while the camera crosses the plane.
+ * Walls without a normal (shared bodies) and zero-length walls never face out.
+ */
+export function wallsFacingOut(
+  camera: readonly [number, number, number],
+  walls: readonly WallRect[],
+  previous?: ReadonlySet<string>,
+  margin: number = WALL_FACING_MARGIN,
+): Set<string> {
+  const out = new Set<string>();
+  for (const w of walls) {
+    if (w.nx === undefined || w.nz === undefined) continue;
+    if (Math.hypot(w.bx - w.ax, w.bz - w.az) < 1e-6) continue;
+    const d = w.nx * (camera[0] - w.ax) + w.nz * (camera[2] - w.az);
+    if (d > margin || (d >= -margin && previous?.has(w.id))) out.add(w.id);
+  }
+  return out;
+}
+
 /** Moves `current` toward `target` linearly, (1 - WALL_GHOST_ALPHA) per `rampMs`; returns `target` exactly once reached. */
 export function fadeStep(current: number, target: number, dtMs: number, rampMs: number = WALL_FADE_RAMP_MS): number {
   if (current === target) return target;
@@ -81,13 +110,16 @@ export function fadeStep(current: number, target: number, dtMs: number, rampMs: 
   return current - step <= target + 1e-9 ? target : current - step;
 }
 
-/** Room walls (inner face) as home-frame rectangles; ids `${spaceId}:${wallIndex}` as the web wall registry uses them. */
+/**
+ * Room walls (inner face) as home-frame rectangles; ids `${spaceId}:${wallIndex}` as the web wall registry uses them.
+ * E31: a wall that carries its `inwardNormal` (room frame, as `wallsOf` gives it) gets the outward plan normal `nx`/`nz`.
+ */
 export function roomWallRects(
   rooms: readonly {
     spaceId: string;
     transform: { x: number; z: number; rotationY: number; y: number };
     height: number;
-    walls: readonly { start: readonly [number, number]; end: readonly [number, number]; index?: number }[];
+    walls: readonly { start: readonly [number, number]; end: readonly [number, number]; index?: number; inwardNormal?: readonly [number, number] }[];
   }[],
 ): WallRect[] {
   const out: WallRect[] = [];
@@ -96,7 +128,15 @@ export function roomWallRects(
     r.walls.forEach((w, i) => {
       const a = spaceToHome(t, r.transform.y, w.start);
       const b = spaceToHome(t, r.transform.y, w.end);
-      out.push({ id: `${r.spaceId}:${w.index ?? i}`, ax: a.x, az: a.z, bx: b.x, bz: b.z, y0: r.transform.y, y1: r.transform.y + r.height });
+      const rect: WallRect = { id: `${r.spaceId}:${w.index ?? i}`, ax: a.x, az: a.z, bx: b.x, bz: b.z, y0: r.transform.y, y1: r.transform.y + r.height };
+      if (w.inwardNormal) {
+        // The normal as a direction: the image of (start + n) minus the image of start (the transform is rigid, so it stays a unit vector).
+        const tip = spaceToHome(t, r.transform.y, [w.start[0] + w.inwardNormal[0], w.start[1] + w.inwardNormal[1]]);
+        const ix = tip.x - a.x, iz = tip.z - a.z;
+        const len = Math.hypot(ix, iz);
+        if (len > 1e-9) { rect.nx = -ix / len; rect.nz = -iz / len; }
+      }
+      out.push(rect);
     });
   }
   return out;
