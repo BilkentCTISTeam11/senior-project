@@ -5,6 +5,7 @@ import { ASSET_JOB_OPTIONS, ASSET_QUEUE, type AssetJob, type AssetSourceFormat }
 import { type Queue } from 'bullmq';
 import { IsOptional, Matches } from 'class-validator';
 import { AiUsageService } from '../ai/ai-usage.service';
+import { AI_CAPTURE_FEATURES } from '../ai/ai.types';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
 import { hasRequiredDimensions, hasRequiredGeometry, isObjectProduct } from '../catalog/object-product';
@@ -120,6 +121,8 @@ export class AdminCostsController {
     // AI-04: the measured USD spend of the month (summed from ai_calls) against the AI_MONTHLY_BUDGET_USD ceiling. The
     // legacy `aiBudgetUsedPercent` below stays the TRY estimate from the A18 settings, hence the different name.
     const aiSpend = await this.aiUsage.monthlySpendMicroUsd(start);
+    // OC-08: the month's capture spend, per capture feature (the same ledger sums the capture ceilings use).
+    const captureSpend = await Promise.all(AI_CAPTURE_FEATURES.map(async (feature) => [feature, await this.aiUsage.monthlySpendMicroUsd({ features: [feature] }, start)] as const));
     const aiBudget = this.config.ai.monthlyBudgetMicroUsd;
     const count = (s: AssetStatus) => statusCounts.find((c) => c.status === s)?._count._all ?? 0;
     return {
@@ -131,6 +134,11 @@ export class AdminCostsController {
         spendMicroUsd: aiSpend.toString(),
         budgetMicroUsd: aiBudget.toString(),
         usedPercent: aiBudget > 0n ? Math.round(Number((aiSpend * 1000n) / aiBudget)) / 10 : null,
+      },
+      // OC-08: the capture features' share of the ledger above, per feature, for the same month.
+      captureLedger: {
+        spendMicroUsd: captureSpend.reduce((sum, [, spend]) => sum + spend, 0n).toString(),
+        byFeatureMicroUsd: Object.fromEntries(captureSpend.map(([feature, spend]) => [feature, spend.toString()])),
       },
       aiBudgetUsedPercent: units.aiBudget > 0 && estimate(current).ai !== null ? Math.round((estimate(current).ai! / units.aiBudget) * 1000) / 10 : null,
       trend: trend.map((u) => ({ ...u, estimate: estimate(u) })),

@@ -242,6 +242,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/assets/{id}/judge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** OC-08: ask the AI judge for a new judgement of a version under review (at most 3 a day per version; audited) */
+        post: operations["AdminAssetsController_judge_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/assets/{id}/placement": {
         parameters: {
             query?: never;
@@ -7512,7 +7529,7 @@ export interface components {
         ObjectCaptureConsentResponse: {
             /** @description False while evidence storage is off; the client then hides the consent step and sends no frames */
             enabled: boolean;
-            /** @description False while a grant of the latest text would be refused (no text; in production a draft or a text not yet in effect) */
+            /** @description False while this person's grant of the latest text would be refused: no text; in production a draft or a text not yet in effect; or the person is not a member of an approved vendor */
             grantable: boolean;
             /** @description Current OBJECT_CAPTURE text version (the only one that can be granted) */
             latest: number;
@@ -9505,6 +9522,25 @@ export interface operations {
                 "application/json": components["schemas"]["ApproveAssetDto"];
             };
         };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminAssetsController_judge_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             201: {
                 headers: {

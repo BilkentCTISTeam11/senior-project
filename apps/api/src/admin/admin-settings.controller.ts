@@ -8,6 +8,7 @@ import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
+import { CaptureJudgeService } from '../capture-ai/capture-judge.service';
 import { AppConfigService } from '../config/app-config.service';
 import { Role } from '../generated/prisma/client';
 import { NoopMailer } from '../mail/adapters';
@@ -48,6 +49,8 @@ export class AdminSettingsController {
     private readonly config: AppConfigService,
     private readonly mailer: MailerPort,
     @InjectQueue(ASSET_QUEUE) private readonly queue: Queue<AssetJob>,
+    // OC-08 08b-1: the capture judge's line on the status page. Required by Nest DI; optional only for TypeScript.
+    private readonly judgements?: CaptureJudgeService,
   ) {}
 
   @Get('settings')
@@ -84,7 +87,7 @@ export class AdminSettingsController {
   @Get('system/status')
   @ApiOperation({ summary: 'Live checks: database, job queue and worker, file storage, e-mail, search index' })
   async status(): Promise<{ checkedAt: Date; services: ServiceStatus[] }> {
-    const [db, queue, storage, search] = await Promise.all([this.database(), this.jobs(), this.files(), this.searchIndex()]);
+    const [db, queue, storage, search, judge] = await Promise.all([this.database(), this.jobs(), this.files(), this.searchIndex(), this.captureJudge()]);
     const provider = this.config.get('MAIL_PROVIDER');
     const services: ServiceStatus[] = [
       { key: 'api', state: 'ok', metrics: { minutes: Math.round(process.uptime() / 60) } },
@@ -95,6 +98,7 @@ export class AdminSettingsController {
       // probed (that would send mail), so a real provider reads "configured", not "ok".
       this.mailer instanceof NoopMailer ? { key: 'mail', state: 'not_configured' } : { key: 'mail', state: 'configured', metrics: { provider } },
       search,
+      ...(judge ? [judge] : []),
       // Not part of this platform yet; shown so the screen does not pretend otherwise.
       { key: 'webhook', state: 'not_configured' },
       { key: 'backup', state: 'not_configured' },
@@ -126,6 +130,22 @@ export class AdminSettingsController {
 
   private async files(): Promise<ServiceStatus> {
     return { key: 'storage', state: (await withTimeout(this.storage.ping()).catch(() => false)) ? 'ok' : 'down', metrics: { bucket: this.storage.bucket } };
+  }
+
+  /**
+   * OC-08: the capture judge. `not_configured` while it cannot work (switched off, a capture ceiling 0, a private bucket
+   * missing); otherwise `degraded` while any judgement has been PENDING for more than 10 minutes.
+   */
+  private async captureJudge(): Promise<ServiceStatus | null> {
+    if (!this.judgements) return null;
+    const gate = this.judgements.gate();
+    try {
+      const stalePending = await withTimeout(this.judgements.stalePendingCount());
+      const state: ServiceState = gate !== 'ON' ? 'not_configured' : stalePending > 0 ? 'degraded' : 'ok';
+      return { key: 'captureJudge', state, metrics: { gate, stalePending } };
+    } catch {
+      return { key: 'captureJudge', state: 'down', metrics: { gate } };
+    }
   }
 
   /** Live products whose search vector is missing (the trigger keeps it; a gap means the index is behind). */

@@ -17,6 +17,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { assetReviewResponse } from '../assets/vendor-assets.controller';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
+import { CaptureJudgeService } from '../capture-ai/capture-judge.service';
 
 class RejectAssetDto {
   @ApiProperty({ minLength: 3, maxLength: 500, description: 'Shown to the vendor.' })
@@ -85,6 +86,8 @@ export class AdminAssetsController {
     // OC-05: required by Nest DI (no @Optional(): the app does not boot without it; pinned by capture-evidence.approve.spec.ts). Optional
     // only for TypeScript, so hand-built controllers in existing unit and db tests keep their three arguments.
     private readonly evidence?: CaptureEvidenceService,
+    // OC-08 08b-1: the judge's admin projection and re-judge. Required by Nest DI like `evidence`; optional only for TypeScript.
+    private readonly judgements?: CaptureJudgeService,
   ) {}
 
   @Get()
@@ -115,7 +118,19 @@ export class AdminAssetsController {
       }),
       this.prisma.asset3D.count({ where }),
     ]);
-    return paged(await Promise.all(rows.map(row => assetReviewResponse(row, this.storage))), total, query);
+    // OC-08: the judgements of the whole page in one query.
+    const reviews = await this.judgements?.adminReviews(rows.map((row) => row.id));
+    return paged(await Promise.all(rows.map(async (row) => ({
+      ...await assetReviewResponse(row, this.storage),
+      ...(reviews ? { aiReview: reviews.get(row.id) ?? null } : {}),
+    }))), total, query);
+  }
+
+  @Post(':id/judge')
+  @ApiOperation({ summary: 'OC-08: ask the AI judge for a new judgement of a version under review (at most 3 a day per version; audited)' })
+  async judge(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser) {
+    if (!this.judgements) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' });
+    return { aiReview: await this.judgements.requestByAdmin(id, admin.id) };
   }
 
   @Post(':id/approve')
@@ -224,7 +239,11 @@ export class AdminAssetsController {
     const modelRequest = request?.productId === asset.productId ? { id: request.id, status: request.status } : null;
     const { rawObjectKey: _raw, glbObjectKey, glbUrl: _url, mobileGlbUrl: _mobile, ...rest } = asset;
     const previewUrl = glbObjectKey ? await this.storage.presignGet(glbObjectKey) : null;
-    return { ...await assetReviewResponse(rest, this.storage), product, previewUrl, versions, modelRequest, comparison: compareSize(asset, asset.product) };
+    const reviews = await this.judgements?.adminReviews([asset.id]);
+    return {
+      ...await assetReviewResponse(rest, this.storage), product, previewUrl, versions, modelRequest, comparison: compareSize(asset, asset.product),
+      ...(reviews ? { aiReview: reviews.get(asset.id) ?? null } : {}),
+    };
   }
 
   @Post(':id/reject')

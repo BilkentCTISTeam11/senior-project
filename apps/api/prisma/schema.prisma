@@ -75,6 +75,8 @@ model User {
   catalogImportVendor CatalogImportVendor?
   /// OC-05: capture evidence sets this user uploaded (and consented to).
   captureEvidence CaptureEvidence[]
+  /// OC-08: capture judgements this admin asked for.
+  captureJudgementsRequested CaptureJudgement[]
 
   @@map("users")
 }
@@ -1234,6 +1236,9 @@ model Asset3D {
   catalogSourceModel CatalogSourceModel?
   /// OC-05: capture evidence sets of this (root) scan.
   captureEvidence CaptureEvidence[]
+  /// OC-08: judgements of this asset, and the judgements of its lineage (it is their root).
+  captureJudgements        CaptureJudgement[] @relation("CaptureJudgementAsset")
+  captureLineageJudgements CaptureJudgement[] @relation("CaptureJudgementRoot")
 
   @@unique([repairSourceAssetId, repairInputHash, repairAlgorithmVersion], map: "assets_3d_repair_attempt_key")
   @@index([productId, isCurrent])
@@ -1269,8 +1274,89 @@ model CaptureEvidence {
   asset      Asset3D?       @relation(fields: [assetId], references: [id], onDelete: SetNull)
   uploadedBy User?          @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
 
+  /// OC-08: the judgements that were given (or asked for) on this set.
+  judgements CaptureJudgement[]
+
   @@index([assetId])
   @@map("capture_evidence")
+}
+
+enum CaptureJudgementTrigger {
+  /// Enrolled by the runner.
+  AUTO
+  /// Asked for by an admin (`POST admin/assets/:id/judge`).
+  ADMIN
+}
+
+enum CaptureJudgementStatus {
+  PENDING
+  DONE
+  SKIPPED
+  FAILED
+}
+
+enum CaptureJudgementSkipReason {
+  /// Approved, or rejected by an admin, before the judge ran.
+  ASSET_DECIDED
+  /// No longer in review, product deleted, vendor not approved, or no valid render manifest.
+  NOT_REVIEWABLE
+  /// The evidence set expired, was replaced or withdrawn, or its consent version is below the required one.
+  EVIDENCE_GONE
+  /// A root whose repair child is judged instead (one judgement per lineage).
+  SUPERSEDED
+}
+
+/// OC-08 08b-1: one judgement of one scan by the capture judge (`CaptureJudgeRunner`): enrolled PENDING, claimed under a lease,
+/// finished DONE, SKIPPED or FAILED. Scores, flaw and advice codes and a short note on the model; no personal data.
+/// Partial indexes (raw SQL, migration 20261114120000_capture_judgements): unique (asset_id) WHERE status = 'PENDING', unique
+/// (asset_id, evidence_id, prompt_version) WHERE trigger = 'AUTO', and (created_at) WHERE status = 'PENDING'.
+model CaptureJudgement {
+  id            String                      @id @default(uuid(7))
+  /// The asset judged: a root scan, or a repair child judged with its root's before renders.
+  assetId       String                      @map("asset_id")
+  /// The lineage's root scan (the asset itself for a root).
+  rootAssetId   String                      @map("root_asset_id")
+  evidenceId    String?                     @map("evidence_id")
+  trigger       CaptureJudgementTrigger
+  requestedById String?                     @map("requested_by_id")
+  status        CaptureJudgementStatus      @default(PENDING)
+  skipReason    CaptureJudgementSkipReason? @map("skip_reason")
+  /// The AiErrorCode (or INTERRUPTED, INPUTS_UNREADABLE) of a FAILED row, or of the last delayed attempt of a PENDING row.
+  failureCode   String?                     @map("failure_code")
+  promptVersion String                      @map("prompt_version")
+  /// sha256 of the call's inputs (prompt and schema version, model, evidence id, frame and render hashes, product facts).
+  inputsHash    String?                     @map("inputs_hash")
+  /// `judge-<id>`, the ledger's operation id of the call.
+  operationId   String                      @map("operation_id")
+  attempts      Int                         @default(0)
+  nextAttemptAt DateTime?                   @map("next_attempt_at")
+  leaseUntil    DateTime?                   @map("lease_until")
+  leaseToken    String?                     @map("lease_token")
+  score         Int?
+  layout        Int?
+  detail        Int?
+  materials     Int?
+  /// `[{ code, view, severity }]`.
+  flaws         Json?
+  /// `[{ code, params }]`, what the vendor sees.
+  advice        Json?
+  noteTr        String?                     @map("note_tr")
+  model         String?
+  /// The ai_calls row of the call that answered; not a foreign key (the ledger is append-only and stands alone).
+  aiCallId      String?                     @map("ai_call_id")
+  createdAt     DateTime                    @default(now()) @map("created_at")
+  finishedAt    DateTime?                   @map("finished_at")
+
+  asset       Asset3D          @relation("CaptureJudgementAsset", fields: [assetId], references: [id], onDelete: Cascade)
+  rootAsset   Asset3D          @relation("CaptureJudgementRoot", fields: [rootAssetId], references: [id], onDelete: Cascade)
+  evidence    CaptureEvidence? @relation(fields: [evidenceId], references: [id], onDelete: SetNull)
+  requestedBy User?            @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+
+  @@index([assetId, createdAt])
+  @@index([rootAssetId])
+  @@index([evidenceId])
+  @@index([createdAt])
+  @@map("capture_judgements")
 }
 
 enum ReviewStatus {

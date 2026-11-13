@@ -31,6 +31,8 @@ import { AuditService } from '../audit/audit.service';
 import { AppConfigService } from '../config/app-config.service';
 import { AssetSourceFormat, AssetStatus, AssetTier, type Prisma, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { CaptureJudgeService } from '../capture-ai/capture-judge.service';
+import { reviewManifestEntries } from '../storage/review-keys';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
@@ -40,7 +42,6 @@ import { AssetRecessDto, AssetRecessResponse } from './recess-metadata.dto';
 
 const MAX_RAW_UPLOAD = 60 * 1024 * 1024; // raw scans can be large before conversion; CON-06 applies to the output
 
-const REVIEW_VIEWS = ['front', 'back', 'left', 'right', 'top', 'bottom'] as const;
 const jsonObject = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 
@@ -53,23 +54,13 @@ export async function repairReviewMetadata(
   if (!metadata) return null;
   const previews: Record<string, unknown> = {};
   for (const phase of ['before', 'after'] as const) {
-    const manifest = jsonObject(metadata[phase]);
-    if (!manifest || manifest.schemaVersion !== 1 || manifest.phase !== phase || !Array.isArray(manifest.entries) || manifest.entries.length !== 6) continue;
-    const expectedId = phase === 'before' ? asset.repairSourceAssetId ?? asset.id : asset.id;
-    if (manifest.assetId !== expectedId || !/^[a-f0-9]{64}$/.test(String(manifest.inputHash))) continue;
-    const entries: unknown[] = manifest.entries;
-    const ordered = REVIEW_VIEWS.map(view => entries.find(entry => jsonObject(entry)?.view === view));
-    if (ordered.some((value) => {
-      const entry = jsonObject(value);
-      return !entry || entry.width !== 256 || entry.height !== 256 || entry.contentType !== 'image/png'
-        || !/^[a-f0-9]{64}$/.test(String(entry.sha256))
-        || entry.objectKey !== `review/scan-repair/${expectedId}/${phase}/${entry.sha256}-${entry.view}.png`;
-    })) continue;
+    // OC-08: the one manifest check (`review-keys.ts`), shared with the judge's read of the same objects.
+    const entries = reviewManifestEntries(asset, phase);
+    if (!entries) continue;
     try {
-      previews[phase] = await Promise.all(ordered.map(async value => {
-        const entry = jsonObject(value)!;
-        return { view: entry.view, width: 256, height: 256, contentType: 'image/png', url: await storage.presignReviewGet(entry.objectKey as string, 300) };
-      }));
+      previews[phase] = await Promise.all(entries.map(async (entry) => ({
+        view: entry.view, width: entry.width, height: entry.height, contentType: entry.contentType, url: await storage.presignReviewGet(entry.objectKey, 300),
+      })));
     } catch { /* Missing private review storage never exposes public fallback links. */ }
   }
   const analysis = jsonObject(metadata.analysis);
@@ -133,6 +124,8 @@ export class VendorAssetsController {
     private readonly config: AppConfigService,
     @InjectQueue(ASSET_QUEUE) private readonly queue: Queue<AssetJob>,
     private readonly audit: AuditService,
+    // OC-08 08b-1: the vendor projection of the judge (advice codes only). Required by Nest DI; optional only for TypeScript.
+    private readonly judgements?: CaptureJudgeService,
   ) {}
 
   @Get()
@@ -140,10 +133,13 @@ export class VendorAssetsController {
   async list(@VendorId() vendorId: string, @Param('productId', ParseUUIDPipe) productId: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const product = await this.owned(productId, vendorId, user, req);
     const assets = await this.prisma.asset3D.findMany({ where: { productId: product.id }, orderBy: { createdAt: 'desc' } });
+    // OC-08: one query for every version's judgement.
+    const reviews = await this.judgements?.vendorReviews(assets);
     return { budget: this.config.assetBudget, assets: await Promise.all(assets.map(async asset => ({
       ...await assetReviewResponse(asset, this.storage),
       repairedAssetId: assets.find(child => child.repairSourceAssetId === asset.id)?.id ?? null,
       repairedAssetStatus: assets.find(child => child.repairSourceAssetId === asset.id)?.status ?? null,
+      ...(reviews ? { aiReview: reviews.get(asset.id) ?? null } : {}),
     }))) };
   }
 
@@ -237,7 +233,11 @@ export class VendorAssetsController {
     const asset = await this.prisma.asset3D.findFirst({ where: { id: assetId, productId: product.id } });
     if (!asset) throw new BadRequestException({ code: 'NOT_FOUND', message: 'Asset not found.' });
     const child = await this.prisma.asset3D.findFirst({ where: { repairSourceAssetId: asset.id }, orderBy: { version: 'desc' }, select: { id: true, status: true } });
-    return { ...await assetReviewResponse(asset, this.storage), repairedAssetId: child?.id ?? null, repairedAssetStatus: child?.status ?? null };
+    const reviews = await this.judgements?.vendorReviews([asset]);
+    return {
+      ...await assetReviewResponse(asset, this.storage), repairedAssetId: child?.id ?? null, repairedAssetStatus: child?.status ?? null,
+      ...(reviews ? { aiReview: reviews.get(asset.id) ?? null } : {}),
+    };
   }
 
   @Post(':assetId/make-current')

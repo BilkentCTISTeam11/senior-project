@@ -8418,7 +8418,7 @@
             "type": "boolean"
           },
           "grantable": {
-            "description": "False while a grant of the latest text would be refused (no text; in production a draft or a text not yet in effect)",
+            "description": "False while this person's grant of the latest text would be refused: no text; in production a draft or a text not yet in effect; or the person is not a member of an approved vendor",
             "type": "boolean"
           },
           "latest": {
@@ -15181,6 +15181,35 @@
           }
         ],
         "summary": "Approve a version under review: it becomes VALIDATED and the product’s current model",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/judge": {
+      "post": {
+        "operationId": "AdminAssetsController_judge_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-08: ask the AI judge for a new judgement of a version under review (at most 3 a day per version; audited)",
         "tags": [
           "admin"
         ]

@@ -108,6 +108,12 @@ export interface AiRequest<T> {
    * passes it to every call; without it the client takes a short lease for this single call when `userId` is set.
    */
   lease?: AiLease;
+  /**
+   * OC-08: a capture call may run under a lease subject of its own, `vendor:<vendorId>:judge` for `'judge'`, so that a vendor's
+   * judge and its pre-check never answer each other with `AI_BUSY`. Only the lease changes: the in-process reserve and the vendor
+   * ceiling stay keyed on `vendorId`. Refused (`AI_REQUEST_INVALID`) on any other feature.
+   */
+  leaseScope?: 'judge';
 }
 
 export interface AiResult<T> {

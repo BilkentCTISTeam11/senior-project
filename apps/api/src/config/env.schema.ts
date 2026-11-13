@@ -142,6 +142,11 @@ export const envSchema = z.object({
   /** OC-04: ceiling per UTC month for one vendor's capture features. 0 also turns capture off. */
   AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: budgetUsd(5),
   AI_LEASE_TTL_SECONDS: z.coerce.number().int().min(10).max(900).default(120),
+  /**
+   * OC-08 08b-1: the capture judge's runner (`CaptureJudgeRunner`). While false (the default), or while either capture ceiling is
+   * 0, nothing is enrolled or claimed and waiting judgements stay PENDING. Needs S3_REVIEW_BUCKET (no renders, no judgement).
+   */
+  CAPTURE_JUDGE_ENABLED: bool.default(false),
   /** DEPRECATED (AI-12 F5): no longer read; the per-plan `aiDailyAttempts` column decides. Accepted so an old .env still boots. */
   AI_PROPOSAL_DAILY_ATTEMPTS: z.unknown().optional(),
   /** Distinct text-to-room drafts one user may start per UTC day, whether or not they produced a room (AI-05). */

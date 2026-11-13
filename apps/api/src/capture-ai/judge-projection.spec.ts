@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { adminAiReview, adviceOf, flawsOf, vendorAiReview } from './judge-projection';
+import type { JudgementRow } from './judge-store';
+
+/** OC-08 08b-1: the one mapper and its two projections. */
+const at = (minute: number) => new Date(Date.UTC(2026, 10, 14, 12, minute));
+function row(over: Partial<JudgementRow> = {}): JudgementRow {
+  return {
+    id: 'j1', assetId: 'a1', trigger: 'AUTO', status: 'DONE', skipReason: null, failureCode: null, promptVersion: 'judge-v1', attempts: 1,
+    nextAttemptAt: null, score: 34, layout: 40, detail: 30, materials: 28,
+    flaws: [{ code: 'HOLE', view: 'back', severity: 'major' }, { code: 'NOT_A_CODE', view: 'back', severity: 'major' }],
+    advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }, { code: 'RESHOOT_MORE_LIGHT', params: {}, score: 34, noteTr: 'leak' }, { code: 'INVENTED', params: {} }],
+    noteTr: 'Arka açık. Kişi görünüyor.', model: 'claude-opus-5-5', createdAt: at(0), finishedAt: at(1), ...over,
+  };
+}
+
+/** Every key anywhere in a JSON value. */
+function keys(value: unknown, into = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) value.forEach((item) => keys(item, into));
+  else if (value && typeof value === 'object') for (const [key, item] of Object.entries(value)) { into.add(key); keys(item, into); }
+  return into;
+}
+
+describe('vendor projection', () => {
+  it('is null when no judgement is expected', () => {
+    expect(vendorAiReview([], { status: 'ADMIN_REVIEW' })).toBeNull();
+    expect(vendorAiReview([row({ status: 'SKIPPED', skipReason: 'SUPERSEDED', score: null })], { status: 'ADMIN_REVIEW' })).toBeNull();
+    expect(vendorAiReview([row({ status: 'FAILED', failureCode: 'AI_REFUSAL', score: null })], { status: 'ADMIN_REVIEW' })).toBeNull();
+  });
+  it('is PENDING as soon as one is expected, even when an older one is done', () => {
+    expect(vendorAiReview([row({ status: 'PENDING', score: null, createdAt: at(5) }), row()], { status: 'ADMIN_REVIEW' })).toEqual({ status: 'PENDING' });
+  });
+  it('from the newest DONE row: status and advice codes with their params, and nothing else', () => {
+    const older = row({ id: 'j0', advice: [{ code: 'USE_PHOTO_ROUTE', params: {} }], createdAt: at(0) });
+    const newer = row({ id: 'j2', createdAt: at(10) });
+    const review = vendorAiReview([older, newer], { status: 'ADMIN_REVIEW' });
+    expect(review).toEqual({ status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }, { code: 'RESHOOT_MORE_LIGHT', params: {} }] });
+    const json = JSON.stringify(review);
+    expect([...keys(JSON.parse(json))].sort()).toEqual(['advice', 'code', 'params', 'part', 'status']);
+    for (const secret of ['score', 'layout', 'detail', 'materials', 'flaws', 'HOLE', 'noteTr', 'Kişi', 'skipReason', 'failureCode', 'model', 'leak', '34']) {
+      expect(json).not.toContain(secret);
+    }
+  });
+  it('the vendor JSON of a skipped or failed row has no reason in it', () => {
+    const rows = [row({ status: 'FAILED', failureCode: 'AI_PROVIDER_AUTH', createdAt: at(9) }), row({ status: 'SKIPPED', skipReason: 'EVIDENCE_GONE', createdAt: at(8) }), row()];
+    const json = JSON.stringify(vendorAiReview(rows, { status: 'ADMIN_REVIEW' }));
+    expect(json).not.toMatch(/AI_PROVIDER_AUTH|EVIDENCE_GONE|failure|skip/);
+  });
+  it('is nothing once the asset is approved', () => {
+    expect(vendorAiReview([row()], { status: 'VALIDATED' })).toBeNull();
+    expect(vendorAiReview([row({ status: 'PENDING', score: null })], { status: 'VALIDATED' })).toBeNull();
+  });
+});
+
+describe('admin projection', () => {
+  it('the newest row\'s state with the newest DONE answer: scores, flaws, advice, note', () => {
+    const review = adminAiReview([row({ id: 'j1' }), row({ id: 'j2', status: 'PENDING', trigger: 'ADMIN', score: null, attempts: 1, failureCode: 'AI_TIMEOUT', createdAt: at(10) })], 'ON');
+    expect(review).toMatchObject({
+      judgementId: 'j2', status: 'PENDING', trigger: 'ADMIN', failureCode: 'AI_TIMEOUT', waiting: null,
+      result: { judgementId: 'j1', score: 34, layout: 40, detail: 30, materials: 28, noteTr: 'Arka açık. Kişi görünüyor.', flaws: [{ code: 'HOLE', view: 'back', severity: 'major' }] },
+    });
+    expect(review?.result?.advice).toEqual([{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }, { code: 'RESHOOT_MORE_LIGHT', params: {} }]);
+  });
+  it('names skip and failure reasons', () => {
+    expect(adminAiReview([row({ status: 'SKIPPED', skipReason: 'SUPERSEDED', score: null })], 'ON')).toMatchObject({ status: 'SKIPPED', skipReason: 'SUPERSEDED', result: null });
+    expect(adminAiReview([row({ status: 'FAILED', failureCode: 'AI_REFUSAL', score: null })], 'ON')).toMatchObject({ status: 'FAILED', failureCode: 'AI_REFUSAL', result: null });
+  });
+  it('says "waiting: budget" for a PENDING row held by a ceiling, and "off" while the judge cannot work', () => {
+    const pending = row({ status: 'PENDING', score: null });
+    expect(adminAiReview([{ ...pending, failureCode: 'AI_BUDGET_EXCEEDED' }], 'ON')?.waiting).toBe('BUDGET');
+    expect(adminAiReview([pending], 'BUDGET_ZERO')?.waiting).toBe('BUDGET');
+    expect(adminAiReview([pending], 'DISABLED')?.waiting).toBe('OFF');
+    expect(adminAiReview([pending], 'ON')?.waiting).toBeNull();
+    expect(adminAiReview([row()], 'DISABLED')?.waiting).toBeNull();
+  });
+  it('is null without rows', () => {
+    expect(adminAiReview([], 'ON')).toBeNull();
+  });
+});
+
+describe('stored codes are rebuilt from the lists', () => {
+  it('drops unknown codes, views, severities and parts', () => {
+    expect(adviceOf([{ code: 'ADD_CLOSEUP', params: { part: 'WHEEL' } }, 'x', null, { code: 'ADD_CLOSEUP', params: { part: 'LEG', extra: 1 } }]))
+      .toEqual([{ code: 'ADD_CLOSEUP', params: {} }, { code: 'ADD_CLOSEUP', params: { part: 'LEG' } }]);
+    expect(flawsOf([{ code: 'HOLE', view: 'inside', severity: 'major' }, { code: 'HOLE', view: 'top', severity: 'huge' }, { code: 'HOLE', view: 'top', severity: 'minor' }]))
+      .toEqual([{ code: 'HOLE', view: 'top', severity: 'minor' }]);
+    expect(adviceOf({ not: 'an array' })).toEqual([]);
+  });
+});

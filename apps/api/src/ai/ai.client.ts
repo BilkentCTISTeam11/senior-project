@@ -253,7 +253,10 @@ export class AiClient {
 
     // S-3: at most one spending request per user (or vendor) at a time. A caller-owned lease spans a whole
     // multi-call proposal; otherwise this call takes (and always releases) its own.
-    const subject = input.userId ? `user:${input.userId}` : input.vendorId ? `vendor:${input.vendorId}` : undefined;
+    // OC-08: a capture call's own lease scope (`vendor:<id>:judge`); the reserve and the ceilings below still use `vendorId`.
+    if (request.leaseScope !== undefined && !(capture && request.leaseScope === 'judge')) throw new AiError('AI_REQUEST_INVALID');
+    const vendorSubject = request.leaseScope ? `vendor:${input.vendorId}:${request.leaseScope}` : `vendor:${input.vendorId}`;
+    const subject = input.userId ? `user:${input.userId}` : input.vendorId ? vendorSubject : undefined;
     if (request.lease && request.lease.subject !== subject) throw new AiError('AI_REQUEST_INVALID');
     const ownLease = subject && !request.lease ? await this.leases.acquire(subject) : undefined;
     // This call's capture reserve (micro-USD); released in `finally`, after the ledger row was written or the call failed.

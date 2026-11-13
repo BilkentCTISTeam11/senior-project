@@ -11,8 +11,43 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { AppConfigService } from '../config/app-config.service';
+import { isReviewObjectKey, reviewBucket, reviewKeySha256 } from './review-keys';
+
+/** OC-08: a review render is a 256 px PNG of a few dozen kB; anything above this is not one. */
+export const REVIEW_OBJECT_MAX_BYTES = 512 * 1024;
+/** OC-08: the whole read of one review render, body included. */
+export const REVIEW_READ_TIMEOUT_MS = 10_000;
+
+export type ReviewObjectErrorCode =
+  | 'REVIEW_STORAGE_UNAVAILABLE' | 'REVIEW_KEY_INVALID' | 'REVIEW_OBJECT_TOO_LARGE' | 'REVIEW_OBJECT_TIMEOUT'
+  | 'REVIEW_OBJECT_UNREADABLE' | 'REVIEW_OBJECT_MISMATCH' | 'REVIEW_OBJECT_NOT_PNG';
+
+/** Names no bucket, key or SDK detail. */
+export class ReviewObjectError extends Error {
+  constructor(readonly code: ReviewObjectErrorCode) {
+    // The presign's historical message, kept for its callers and tests.
+    super(code === 'REVIEW_STORAGE_UNAVAILABLE' || code === 'REVIEW_KEY_INVALID' ? `Private review storage unavailable or invalid review key (${code})` : code);
+    this.name = 'ReviewObjectError';
+  }
+}
+
+export interface ReviewObject {
+  data: Buffer;
+  /** From the PNG header (IHDR), not from decoding the image. */
+  width: number;
+  height: number;
+}
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** Width and height from a PNG's first chunk, which must be IHDR; null when the bytes are not a PNG. */
+export function pngSize(data: Buffer): { width: number; height: number } | null {
+  if (data.length < 24 || !data.subarray(0, 8).equals(PNG_SIGNATURE) || data.toString('ascii', 12, 16) !== 'IHDR') return null;
+  const width = data.readUInt32BE(16);
+  const height = data.readUInt32BE(20);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
 
 /**
  * S3-compatible object storage (Cloudflare R2 in production, RustFS locally).
@@ -145,11 +180,70 @@ export class StorageService implements OnModuleInit {
 
   /** Review PNGs require a separately provisioned private bucket, never the public asset route. */
   async presignReviewGet(key: string, expiresInSeconds = 300): Promise<string> {
-    const bucket = process.env.S3_REVIEW_BUCKET;
-    if (!bucket || bucket === this.bucket || !/^review\/scan-repair\/[A-Za-z0-9-]+\/(before|after)\/[a-f0-9]{64}-(front|back|left|right|top|bottom)\.png$/.test(key)) {
-      throw new Error('Private review storage unavailable or invalid review key');
-    }
+    const bucket = this.reviewTarget(key);
     return getSignedUrl(this.client, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn: Math.min(300, Math.max(1, expiresInSeconds)) });
+  }
+
+  /** OC-08: whether the private review bucket is set (and is not this public bucket). Without it no scan has renders to judge. */
+  get reviewStorageConfigured(): boolean {
+    return reviewBucket(this.bucket) !== null;
+  }
+
+  /**
+   * OC-08: one review render, read for the API's own judge call; never sent to a client. Only a key of the review layout
+   * (`review-keys.ts`, the check the presign uses) in the private review bucket, whose name carries `sha256`. The whole read,
+   * body included, is bounded by `timeoutMs`; more than 512 kB (declared or streamed) is refused; the bytes must hash to
+   * `sha256` and start with a PNG header, whose width and height are returned without decoding the image.
+   */
+  async getReviewObject(key: string, sha256: string, timeoutMs = REVIEW_READ_TIMEOUT_MS): Promise<ReviewObject> {
+    const bucket = this.reviewTarget(key);
+    if (reviewKeySha256(key) !== sha256) throw new ReviewObjectError('REVIEW_KEY_INVALID');
+    const abort = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        abort.abort();
+        reject(new ReviewObjectError('REVIEW_OBJECT_TIMEOUT'));
+      }, timeoutMs);
+    });
+    const read = (async () => {
+      const response = await this.client.send(new GetObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: abort.signal });
+      if (typeof response.ContentLength === 'number' && response.ContentLength > REVIEW_OBJECT_MAX_BYTES) throw new ReviewObjectError('REVIEW_OBJECT_TOO_LARGE');
+      const body = response.Body as AsyncIterable<Uint8Array> | undefined;
+      if (!body || typeof body[Symbol.asyncIterator] !== 'function') throw new ReviewObjectError('REVIEW_OBJECT_UNREADABLE');
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of body) {
+        size += chunk.length;
+        if (size > REVIEW_OBJECT_MAX_BYTES) throw new ReviewObjectError('REVIEW_OBJECT_TOO_LARGE');
+        chunks.push(Buffer.from(chunk));
+      }
+      return Buffer.concat(chunks, size);
+    })();
+    // The read keeps running after the deadline has won only until the abort reaches it; its late failure is not unhandled.
+    read.catch(() => undefined);
+    let data: Buffer;
+    try {
+      data = await Promise.race([read, deadline]);
+    } catch (error) {
+      if (error instanceof ReviewObjectError) throw error;
+      // Never surface an SDK error: its message can name the bucket and the key.
+      throw new ReviewObjectError(abort.signal.aborted ? 'REVIEW_OBJECT_TIMEOUT' : 'REVIEW_OBJECT_UNREADABLE');
+    } finally {
+      clearTimeout(timer);
+      abort.abort();
+    }
+    if (createHash('sha256').update(data).digest('hex') !== sha256) throw new ReviewObjectError('REVIEW_OBJECT_MISMATCH');
+    const size = pngSize(data);
+    if (!size) throw new ReviewObjectError('REVIEW_OBJECT_NOT_PNG');
+    return { data, ...size };
+  }
+
+  /** The private review bucket for a valid review key; throws otherwise (the presign's message, unchanged). */
+  private reviewTarget(key: string): string {
+    const bucket = reviewBucket(this.bucket);
+    if (!bucket || !isReviewObjectKey(key)) throw new ReviewObjectError(!bucket ? 'REVIEW_STORAGE_UNAVAILABLE' : 'REVIEW_KEY_INVALID');
+    return bucket;
   }
 
   /** Presigned PUT for large uploads (3D assets) so bytes never transit the API process. */

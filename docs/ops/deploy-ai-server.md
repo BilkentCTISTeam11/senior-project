@@ -130,6 +130,11 @@ a migration that dropped or renamed something needs a database restore (section 
    `connected` and no protocol errors. Upload one FBX and one phone scan (USDZ); `c logs worker` shows the conversions
    (`KEYIF_USDZ_SOURCE …` for the scan). The `blender` service has no Docker healthcheck, on purpose (below).
 4. `SCAN_REPAIR_VERSION` stays `v1` until the owner switches it.
+   `CAPTURE_JUDGE_ENABLED` stays `false` until the owner switches it (OC-08). The judge runs inside the API; it does
+   nothing without `S3_REVIEW_BUCKET` (for the API and the worker), capture evidence on, both capture budgets above 0 and
+   an approved `OBJECT_CAPTURE` text. `c logs api` shows why it is idle; the admin status page shows rows waiting longer
+   than 10 minutes. Migration `20261114120000_capture_judgements` (one table) ships with it; its rollback is in
+   `apps/api/prisma/rollbacks/`.
 5. Rollback: the previous tag brings back `BLENDER_MODE: 'off'` and removes the `blender` service
    (`up --remove-orphans`).
 
