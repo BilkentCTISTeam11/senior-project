@@ -2,8 +2,8 @@
 
 Status: revision 2 after architect review (2026-11-13). Split in two parts. **04a** (money: features, models,
 prices, budgets; fully offline) is built and committed, awaiting an independent code review. **04b** (transport:
-images, plain-JSON answers, effort, streaming, the live check) is not built. One owner decision is open (D2,
-below); 04a is built with the proposed answer and a test pins it, so changing it later is one sum and its tests.
+images, plain-JSON answers, effort, streaming, the live check) is not built. Owner decision D2 was taken on
+2026-11-13: **one shared budget** (not the separate pots 04a was first built with); the change to 04a is pending.
 Umbrella: [OC-00-plan.md](OC-00-plan.md). Decided inputs: owner gate G1 (Opus 5.5 builds),
 [OC-01-results.md](OC-01-results.md).
 
@@ -33,17 +33,22 @@ called for them.
 | SDK 1.3.0 (installed) | `messages.stream(body, options).finalMessage()` exists; the caller's abort reaches the stream; the SDK timeout ends at the response headers (no idle timeout); the final message carries the usage; `countTokens` accepts image blocks and an `output_config` without `format` in its types (the server's answer is unverified). An early stream error is re-thrown as an unhandled rejection unless `.finalMessage()` is called in the same expression as `.stream()`. |
 | `test/live/capture/spike.live.ts` | What worked in OC-01: streaming; no `thinking` field; the system prompt cached and a cache breakpoint on the last photo (56 % of prompt tokens were then read from cache); a label before each photo; effort `high` for the builder, `medium` for the referee; 24 000 output tokens for a blueprint, 6 000 for the referee (it used up to 1 783, of which 1 188 thinking); plain JSON for the blueprint, a schema only for the referee's score. Longest single call: Opus 52 s, Haiku 89 s. |
 
-## Owner decision D2: do capture and the existing features share one budget?
+## Owner decision D2 (taken 2026-11-13: one shared budget): do capture and the existing features share one budget?
 
 Today one ceiling covers everything. If capture rows count in it, capture can use the whole month's budget and
 room proposals are refused for the rest of the month (and an aborted Opus call books 0.88 USD at once).
 
-- **Proposed (built in 04a): two separate pots.** Existing features are checked against the spend of existing
+- Not chosen (what 04a was first built with): two separate pots. Existing features are checked against the spend of existing
   features only, with `AI_MONTHLY_BUDGET_USD` as today. Capture is checked against its own ceilings only. The most
   that can be spent in a month is the sum of the two settings; the owner sets them so that the sum is the 200 USD
   allowance (for example 20 + 180).
-- Alternative: one hard total. Then the API refuses to start unless the capture ceiling is below the whole-app
-  ceiling, and capture can still crowd out the rest up to that point.
+- **Chosen by the owner: one hard total.** `AI_MONTHLY_BUDGET_USD` is the ceiling for everything, capture
+  included, as before OC-04. The existing features are checked against all spending, exactly as before. A capture
+  call is checked against the whole-app ceiling and against its own two ceilings (all capture; one vendor), each at
+  the output-only step and at the counted step, with the capture model's worst case. The API refuses to start when
+  the capture ceiling is above the whole-app ceiling. Accepted consequence: capture can use up the month's budget
+  and the room and proposal features are then refused until the month ends; the capture ceiling is how the owner
+  limits that. The admin costs page's comparison (all spending against `AI_MONTHLY_BUDGET_USD`) is right again.
 
 ## 04a — Money (offline)
 

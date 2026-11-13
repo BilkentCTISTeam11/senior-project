@@ -13,9 +13,9 @@ approved or after 30 days. Later items read them: the pre-check and the judge (O
 The photo route's own photo sets (OC-10) reuse this store but are specified there. This item builds the store, not
 its readers.
 
-What "private" means here, exactly: no public URL and no public bucket policy. The API holds credentials that can
-read the bucket; with today's deployment so does the worker, because both load the same storage key (see Owner
-actions for the hardening).
+What "private" means here, exactly: no public URL, no public bucket policy, and a key of its own that only the API
+process holds. (The account-wide storage token that the API and the worker share today can also read every bucket
+of the account; narrowing that token is the owner's, outside this item.)
 
 ## Verified code (checked by the review on 2026-11-13)
 
@@ -36,7 +36,12 @@ actions for the hardening).
 
 ### 1. Where the photos live
 
-A bucket of their own: `S3_EVIDENCE_BUCKET`, API only (the worker never reads evidence and gets no setting).
+A bucket of their own: `S3_EVIDENCE_BUCKET`, API only (the worker never reads evidence and gets no setting), with
+credentials of its own: `S3_EVIDENCE_ACCESS_KEY_ID` and `S3_EVIDENCE_SECRET_ACCESS_KEY` (a token that can read and
+write this bucket and nothing else; the endpoint and region are the existing ones). The API builds a second S3
+client for it. All three settings are given together or not at all; given, the key must differ from the main one.
+Without them evidence is off. (The owner agreed on 2026-11-13 to create the bucket and the token; revision 2 had
+the dedicated token as optional.)
 
 - Keys are fixed by the row: `evidence/<evidenceId>/00.jpg` … `11.jpg`. The storage methods `putEvidence`,
   `getEvidence`, `deleteEvidence` take an evidence id and a frame number, build the key themselves and accept
@@ -141,12 +146,14 @@ endpoint returns frames or links in this item; whether review screens get links 
 
 ## Owner actions at deploy (evidence stays off in production until they are done)
 
-1. A new private R2 bucket with no public domain; its name as `S3_EVIDENCE_BUCKET` in the API's environment.
+1. A new private R2 bucket with no public domain and no public development URL; its name as
+   `S3_EVIDENCE_BUCKET`.
 2. A lifecycle rule on it: delete objects under `evidence/` after 31 days; **no** lock rule. This is the only limit
    that holds while the API is down or a row was lost (a database restored from yesterday's dump forgets today's
    rows, not today's objects).
-3. Recommended: a storage token of its own for this bucket, in an env file only the `api` container loads (as the
-   backups do). Until then the worker, which runs Blender on vendor files, holds a key that can read the bucket.
+3. An R2 API token of its own: object read and write, this bucket only. Its key pair goes into an env file that
+   only the `api` container loads (as the backups have theirs), as `S3_EVIDENCE_ACCESS_KEY_ID` and
+   `S3_EVIDENCE_SECRET_ACCESS_KEY`. The worker, which runs Blender on vendor files, never holds it.
 
 ## Out of scope
 
@@ -168,8 +175,9 @@ endpoint returns frames or links in this item; whether review screens get links 
 - Real `sharp` tests: a JPEG with EXIF GPS and orientation 6 comes out upright, ≤ 1 280 px, with no metadata
   segment; an interlaced PNG above the pixel limit is refused without decoding; a HEIC file is `IMAGE_FORMAT`; a
   truncated JPEG is `IMAGE_INVALID`.
-- Storage: the fixed key builder; the bucket must differ from the other two; the boot probe switches evidence off
-  when the anonymous fetch answers 200.
+- Storage: the fixed key builder; the bucket must differ from the other two and its key from the main key; the
+  three settings together or not at all; the evidence client is never used for another bucket and the main client
+  never for this one; the boot probe switches evidence off when the anonymous fetch answers 200.
 - Approve: of a root expires its evidence; of a repair child expires the root's; reject does not.
 - DELETE: own set, another vendor's (404), repeated, by a suspended vendor, for a deleted product.
 - The sweep, as a `*.db-check.ts` against a real database: deletes objects then marks the row; a failing delete
