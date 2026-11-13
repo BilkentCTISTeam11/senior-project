@@ -840,10 +840,15 @@
             "LAYOUT_ADJUSTED": "winder count or flight split moved to make it fit",
             "RISERS_ESTIMATED": "the riser count was estimated from the floor-to-floor height",
             "STEPS_DROPPED": "the per-step settings could not be kept, steps are uniform again",
-            "EVIDENCE_RISERS_REJECTED": "the measured riser heights were invalid and ignored",
-            "EVIDENCE_RISE_USED": "the measured floor-to-floor height was used",
-            "EVIDENCE_RISERS_USED": "the measured riser count was used",
-            "EVIDENCE_NOT_OBSERVED": "the measurement was not observed, only noted"
+            "EVIDENCE_RISERS_COUNTED": "the scan counted {{value}} risers",
+            "EVIDENCE_RISERS_DERIVED": "{{value}} risers were worked out from the floor-to-floor height; count them to confirm",
+            "EVIDENCE_RISERS_AMBIGUOUS": "the riser height was measured as ≈ {{cm}} cm, the riser count is not certain; count and enter it",
+            "EVIDENCE_RISE_DIFFERS": "the stair's height in the scan differs from the floor-to-floor height by {{cm}} cm",
+            "EVIDENCE_END_RISER_DIFFERS": "the first or last riser differs from the others by {{cm}} cm",
+            "EVIDENCE_TOP_UNCERTAIN": "the top landing was not seen or does not match the floor-to-floor height, the risers could not be counted",
+            "EVIDENCE_FIT_POOR": "the scan's alignment is poor, the step measurements were not used",
+            "EVIDENCE_GOING_USED": "the going was measured on a straight flight as ≈ {{cm}} cm",
+            "EVIDENCE_NOT_OBSERVED": "the steps could not be read from the scan"
           }
         },
         "hallTitle": "Mark \"{{name}}\" as a stair room?",

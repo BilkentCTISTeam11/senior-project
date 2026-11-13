@@ -82,6 +82,7 @@ export * from './screenNudge';
 export * from './stairOverlap';
 export * from './stairRoom';
 export * from './stairFromScan';
+export * from './stairEvidence';
 export * from './stairFreeSpot';
 export * from './stairFitBest';
 export { createStairSolidChecker, stairSolidCheck, type StairSolidCheck, type StairSolidConnection, type StairSolidIssue } from './stairSolidCheck';

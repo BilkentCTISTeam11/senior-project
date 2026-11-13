@@ -1,6 +1,6 @@
 # LV-6 — Stair evidence from depth (spec)
 
-Status: rev 4, 2026-11-13. Rev 1 was reviewed by a software architect ("rework") and a building architect
+Status: rev 5, 2026-11-13 (LV-6a part 1, schema and engine, is built; §12 lists what the build settled). Rev 1 was reviewed by a software architect ("rework") and a building architect
 ("do not approve until going, winders and wording are corrected"); rev 2 applied both; the software architect's second
 pass ("approve with changes") is applied in rev 3; the LV (kot-plan) window's review against the grid code is applied
 in rev 4 (§12). Written by the RoomPlan window at the owner's request. Ownership agreed with the LV window: LV-6a and
@@ -200,16 +200,18 @@ StairEvidence {
    The lowest occupied rung, when it is rung 1, and the highest occupied rung may be off by up to 3 cm (floor
    finishes): they stay in the chain and are noted (`EVIDENCE_END_RISER_DIFFERS`, value = the difference). The
    **interior rungs** are the chain without those two.
-4. **Plan check**: between consecutive occupied rungs, neither of them a landing (rule 6), the patch centres move
-   0.12–0.45 m per rung†, and the direction changes by less than 60°† per rung. A pair that includes a landing is
-   exempt. The winder limits are set by the probe: the owner's winder patches must pass this rule in a fixture, or
-   the limits are relaxed. (Stacked shelves and a 3-step podium fail this or rule 5.)
+4. **Plan check**: between consecutive occupied rungs, neither of them a landing (rule 6), no centre step is over
+   0.60 m per rung†, and the **mean** step is at least 0.12 m per rung†. A pair that includes a landing is exempt.
+   There is no direction test (winder centres turn) and no per-pair minimum (a 15 cm going with ±5 cm position noise
+   fails pair by pair; things stacked in one place stay near zero on average). The owner-like winder stair passes on
+   at least 95 of 100 noisy seeds, whole and seen up to rung 9; stacked shelves are refused (tests).
 5. **`observed`** is true with at least **5** occupied tread rungs in the chain and rule 4 holding. Else
    `EVIDENCE_NOT_OBSERVED`. A landing is one rung.
-6. **Landing**: a ladder patch with area over 2.5 × the median tread area, or extent along the run over 1.6 × the
-   median, is a landing: it counts as a rung, not in any going fit.
-7. **Top candidate**: the chain's highest rung, when it is a landing or has area ≥ 0.25 m² and no patch lies above
-   it. This alone does not prove the top: the mid landing of an L or U looks the same when the upper flight is out
+6. **Landing**: a ladder patch with area over 2.5 × the median tread area, or whose least width (its smaller plan
+   dimension: a tread is wide and shallow, so this is its extent along the way up, with no direction to guess) is
+   over 1.6 × the median, is a landing: it counts as a rung, not in any going fit.
+7. **Top candidate**: the chain's highest rung, when it is a landing (rule 6) and no patch lies above it (an absolute
+   area test made every ordinary 1.0 × 0.3 m tread a candidate). This alone does not prove the top: the mid landing of an L or U looks the same when the upper flight is out
    of view. §5.2 decides.
 8. `meanRiser` = slope of elevation against rung number, least squares over the interior rungs; `sigmaRiser` =
    `√2·σ_t / k` with σ_t the RMS residual of that fit (at least 5 mm†) and k the number of interior risers (interior
@@ -229,6 +231,10 @@ StairEvidence {
   (rise 3.258 m; 14, 15, 16 risers are 23.3, 21.7, 20.4 cm) with σ_t 5 mm and k 6, u ≈ 1.0 cm: 15 is the only
   candidate when the measured mean lies between 21.35 and 22.2 cm, about ±0.4 cm around the true value. Outside that
   band, or with a larger β, the result is ambiguous. Expect ambiguous to be common; it is the honest answer.
+- A derived count is **applied only once the probe passes G6-scale** (`STAIR_EVIDENCE_APPLY_DERIVED`, false now);
+  until then it is a note. Synthetic sweep (9 stairs × 50 seeds per case): with a rise off by ±8 cm or a scale off by
+  ±2 % no counted or derived count was wrong; with a ±5 % scale 602 of 900 derived counts were wrong, always by one
+  riser, while a counted count was never wrong. Candidates below the highest rung seen are excluded.
 - **Otherwise**: the draft's count stays (the seed keeps its estimate). The note
   `EVIDENCE_RISERS_AMBIGUOUS` gives the measured mean riser and the candidate counts ("≈ 21 cm: 15 veya 16 basamak").
 - A count that differs from the draft's is said before the press (§10).
@@ -244,12 +250,15 @@ StairEvidence {
 ### 5.3 Going of a straight run
 
 - A **run** is 5 or more consecutive ladder treads (landings excluded) whose centre steps stay within 15° of one
-  direction.
+  direction or within 10 cm of its line (the angle alone fails on ±5 cm noise), and whose nosing positions lie within
+  5 cm RMS† of a straight line. Raw patches cannot tell a winder wedge from a flight tread, so the reading never uses
+  an evidence going for a layout with winders.
 - Going = least-squares slope of the **nosing position** against the **rung number** (not the patch ordinal, so an
   empty rung does not halve it) along the run direction. The run direction is the unit vector from the lowest to the
   highest tread centre of the run; the nosing position of a patch is `min over hull vertices of dot(v, runDir)`. (The centre drifts toward the nosing as treads get
   higher and more hidden; the probe reports both and may switch this†.)
-- Expected error: σ_pos / √Σ(i − ī)², about ±1.6 cm at 5 treads and ±1.2 cm at 6 for ±5 cm positions.
+- Expected error: σ_pos / √Σ(i − ī)², about ±1.6 cm at 5 treads and ±1.2 cm at 6 for ±5 cm positions. Synthetic
+  (200 seeds, true going 25 cm): median 0.7 cm and p95 1.9 cm at 5 treads, 0.5 / 1.4 at 6, 0.3 / 0.9 at 8, no bias.
 - A measured going replaces the tread depth read from the boxes for STRAIGHT, and for the flights of an L or U when
   both flights have a run or the one measured flight holds at least half the treads; clamped to the editor's limits;
   reason `EVIDENCE_GOING_USED` (value = the going). Two runs average by tread count; differing by more than 3 cm
@@ -439,6 +448,13 @@ placement LV-1 settles on, `fit` for the transform used with `degenerate`, `fitP
 S3 what a foot scan sees (§2). S4 walk-up scans and RoomPlan, coaching out of scope (§8, §10). S5 stride (§8, §9).
 S6 gates made consistent, β ≤ 1.5 % (§9). S7 the capture block is LV-2's (§4, §7). N1–N5 `samples`, units, the
 `--stairs` loader is the LV window's, caps kept, LV-1 run plan and LV-00 item 5 updated by the LV window.
+
+Build of LV-6a part 1 (rev 5): the top candidate is a landing only; the plan check is a mean step with a 0.60 m
+ceiling and no direction test; a landing's extent is the patch's least width; runs tolerate 10 cm lateral and need
+5 cm RMS; derived counts are held back by `STAIR_EVIDENCE_APPLY_DERIVED` until G6-scale; `StairScanEvidence` also
+carries `goingRuns` and `goingTreads` for §5.3's L/U rule; `EVIDENCE_END_RISER_DIFFERS` is one note above 1.5 cm;
+five treads are observed, four are not. Code: `packages/scene-schema/src/stairEvidence.ts`,
+`packages/scene-engine/src/stairEvidence.ts`, `stairFromScan.ts`. Part 2 (the editor lines of §10) is not built.
 
 Building architect:
 1. Terms: going vs visible depth vs slab depth (§0); `depth` field removed.

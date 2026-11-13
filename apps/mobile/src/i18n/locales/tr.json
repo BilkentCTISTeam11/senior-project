@@ -837,10 +837,15 @@
             "LAYOUT_ADJUSTED": "dönel basamak sayısı veya kol bölünmesi sığması için kaydırıldı",
             "RISERS_ESTIMATED": "basamak sayısı kat yüksekliğinden tahmin edildi",
             "STEPS_DROPPED": "basamak tek tek ayarları korunamadı, düzgün basamaklara dönüldü",
-            "EVIDENCE_RISERS_REJECTED": "ölçülen basamak yükseklikleri geçersiz, yok sayıldı",
-            "EVIDENCE_RISE_USED": "ölçülen kat yüksekliği kullanıldı",
-            "EVIDENCE_RISERS_USED": "ölçülen basamak sayısı kullanıldı",
-            "EVIDENCE_NOT_OBSERVED": "ölçüm gözlenmemiş, yalnızca not edildi"
+            "EVIDENCE_RISERS_COUNTED": "taramada {{value}} basamak sayıldı",
+            "EVIDENCE_RISERS_DERIVED": "kat yüksekliğinden {{value}} basamak hesaplandı; sayarak doğrulayın",
+            "EVIDENCE_RISERS_AMBIGUOUS": "basamak yüksekliği ≈ {{cm}} cm ölçüldü, basamak sayısı kesin değil; sayarak girin",
+            "EVIDENCE_RISE_DIFFERS": "taramadaki merdiven yüksekliği kat yüksekliğinden {{cm}} cm farklı",
+            "EVIDENCE_END_RISER_DIFFERS": "ilk veya son basamağın yüksekliği diğerlerinden {{cm}} cm farklı",
+            "EVIDENCE_TOP_UNCERTAIN": "üst sahanlık görülmedi veya kat yüksekliğiyle uyuşmuyor, basamaklar sayılamadı",
+            "EVIDENCE_FIT_POOR": "tarama hizası zayıf, basamak ölçüleri kullanılmadı",
+            "EVIDENCE_GOING_USED": "basamak genişliği düz kolda ≈ {{cm}} cm ölçüldü",
+            "EVIDENCE_NOT_OBSERVED": "taramada basamaklar okunamadı"
           }
         },
         "hallTitle": "\"{{name}}\" merdiven odası olarak işaretlensin mi?",

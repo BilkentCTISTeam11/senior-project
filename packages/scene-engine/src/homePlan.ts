@@ -5,6 +5,7 @@ import {
   type RoomOpening,
   type RaisedArea,
   type RoomStructure,
+  type StairEvidence,
   type StructureOpening,
   type Vec2,
 } from '@keyif/scene-schema';
@@ -37,6 +38,8 @@ export interface HomePlanRoom {
   hasCapturedStairs?: boolean;
   /** P3-6l: the room's scanned stairs boxes (geometry and category only, room frame); absent = none. */
   stairObjects?: readonly StairScanObject[];
+  /** LV-6: the scan evidence of the room's stairs (at most two, `StairEvidence`); absent = none. */
+  stairEvidence?: readonly StairEvidence[];
   invalid: boolean;
 }
 export interface HomePlanSpace {

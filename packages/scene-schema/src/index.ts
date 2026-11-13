@@ -958,6 +958,7 @@ export * from './taxonomy/catalog';
 export * from './retypeCapturedObject';
 
 export * from './home';
+export * from './stairEvidence';
 export * from './capabilities';
 export * from './paramSpec';
 export * from './configTemplates';
