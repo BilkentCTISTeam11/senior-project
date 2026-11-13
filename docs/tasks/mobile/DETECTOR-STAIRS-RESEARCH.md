@@ -149,3 +149,9 @@ Decision (owner, 2026-11-13): the owner's home video is a TEST-ONLY home (held-o
 - Domain warning: the Staircases subcategories are dominated by castles, palaces, baroque, grand and monumental stairs (plus by-country
   and drawings). Residential variety (open-riser, floating, glass balustrade, modern interior) is a small part, so Commons alone gives
   a domain gap for home scans. The residential designs need targeted subcategory selection plus sampling.
+
+Owner answer (2026-11-13): E02 shows the SAME house as E01. Rule so E02 stays a fair test of the stairs classes: in the stairs
+re-review pass, E01 does not get stairs/balustrade/handrail certified (its frames stay out of the exhaustive scope for those classes,
+so they are federated, neither positives nor negatives) and no stairs box from E01 enters training. E02 is reported as "own-house
+test" (same house as a training home for all other classes), not as an independent home. An independent stairs test still needs
+another house. Needs a code or config check that a per-home class exclusion is supported (`exhaustive_classes` per frame suggests yes).
