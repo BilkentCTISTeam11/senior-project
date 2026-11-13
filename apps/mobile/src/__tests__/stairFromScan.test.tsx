@@ -3,6 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ReactNode } from 'react';
+import { defaultStairParams } from '@keyif/scene-engine';
 import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
 import { StairEditor } from '../capture/StairEditor';
@@ -23,7 +24,7 @@ jest.mock('../panel/PanelWebView', () => ({ PanelWebView: () => null }));
 let mockScanCalls = 0;
 jest.mock('@keyif/scene-engine', () => {
   const actual = jest.requireActual('@keyif/scene-engine');
-  return { ...actual, stairScanFor: (...args: unknown[]) => { mockScanCalls += 1; return actual.stairScanFor(...args); } };
+  return { ...actual, stairScanPreview: (...args: unknown[]) => { mockScanCalls += 1; return actual.stairScanPreview(...args); } };
 });
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -135,15 +136,45 @@ describe('Taramadaki merdivene oturt', () => {
     expect(screen.queryByTestId('stair-scan-applied')).toBeNull();
   });
 
-  it('the suggestion is computed once for the two rooms: draft changes (steppers, typed values) do not recompute it', async () => {
+  it('the suggestion is computed once for the two rooms and the riser count: other draft changes do not recompute it, a new riser count does (the reading keeps it)', async () => {
     mockScanCalls = 0;
     const screen = await open(scannedHome(L_BOXES));
     expect(mockScanCalls).toBeGreaterThan(0);
     const after = mockScanCalls;
     await press(screen, 'stair-width-inc');
-    await press(screen, 'stair-riserCount-inc');
     await press(screen, 'stair-rotate');
     await press(screen, 'stair-scan-apply');
     expect(mockScanCalls).toBe(after);
+    await press(screen, 'stair-riserCount-inc');
+    expect(mockScanCalls).toBe(after + 1);
+  });
+
+  describe('a winder turn in a short hall (the owner-like stair hall, an existing 15-riser stair)', () => {
+    const HALL = [[0, 0], [2.99, 0], [2.99, 0.19], [2.66, 0.19], [2.66, 1.64], [0, 1.64]];
+    const TURN = [box(1.1, 1.64, 1.31, 0.55, 0, 0.82, Math.PI), box(0.99, 1.66, 1.28, 1.83, 1.33, 1.14, -HALF_PI), box(1.07, 0.64, 0.74, 2.13, 2.18, 0.79, 0)];
+    const stored = { ...defaultStairParams('STRAIGHT', 3.2), riserCount: 15, origin: [0.2, 0.3] };
+    const turnHome = () => homeOf({
+      levels: [{ id: 'l1', name: 'Ground', elevation: 0, sortOrder: 0 }, { id: 'l2', name: 'First', elevation: 3.2, sortOrder: 1 }],
+      spaces: [space('s-a', 'l1', 'Hall', { kind: 'STAIR_HALL' }, { floorPolygon: HALL, hasCapturedStairs: true, stairObjects: TURN }), space('s-b', 'l2', 'Bedroom')],
+      connections: [{ id: 'c1', kind: 'STAIR', openingAId: null, openingBId: null, params: stored, source: 'USER', spaceAId: 's-a', spaceBId: 's-b', stale: false }],
+    });
+
+    it('the button is on at the stair\'s own riser count, and the press says the tread depth is a guess (own warning line, not in the reason list)', async () => {
+      const screen = await open(turnHome(), 'c1');
+      expect(screen.getByTestId('stair-scan-apply').props.accessibilityState.disabled).toBeFalsy();
+      expect(screen.queryByTestId('stair-scan-none')).toBeNull();
+      await press(screen, 'stair-scan-apply');
+      expect(screen.getByTestId('stair-scan-applied')).toBeTruthy();
+      const line = screen.getByTestId('stair-scan-tread-estimated').props.children as string;
+      expect(line).toContain('tahmini');
+      expect(line).toMatch(/\(1[5-9] cm\)/);
+      expect(JSON.stringify(screen.queryByTestId('stair-scan-reasons')?.props.children ?? '')).not.toContain('ölçülmedi');
+    });
+
+    it('a measured-looking suggestion (the L of two boxes) shows no guess line', async () => {
+      const screen = await open(scannedHome(L_BOXES));
+      await press(screen, 'stair-scan-apply');
+      expect(screen.queryByTestId('stair-scan-tread-estimated')).toBeNull();
+    });
   });
 });
