@@ -110,6 +110,11 @@ that total is other live suites of the repository, run by mistake with the first
 - **Not answered yet:** photos taken in a showroom or at home (clutter, track lights, 8–12 angles), reflective
   products (none of the six is mirror, chrome or glass), and how much the surface options close the gap.
 
+## G1 decision (owner, 2026-11-13)
+
+Opus 5.5 is the builder from here on. The owner's own shots (showroom and home) are the next run. Which categories
+the photo route opens for is decided after that run.
+
 ## Next
 
 1. The owner's showroom and home shots, same procedure, Opus as builder, two samples per product for the noise.
