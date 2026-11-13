@@ -701,12 +701,12 @@ def snapshot_owner(private, config, test=False, fold=None):
     era6 = explicit_scope_enabled()
     # Era7 split semantics exist once era7 is installed; a frame is rescoped only when its explicit
     # scope names all era7 classes, every other reviewed frame is stale (split parents ignored).
-    # Both are bounded to the era7 class list, so later pure-append eras never make a frame stale.
+    # The staleness test is bounded to the era7 class list, so later pure-append eras never make a
+    # frame stale; a stale frame drops every class added since era7 unless explicitly certified.
     split_era = len(CLASS_ERAS) > ERA7_INDEX
     strict = config.get('strict_scope', False) is True
     era7_names = set(all_classes[:CLASS_ERAS[ERA7_INDEX]['class_count']]) if split_era else set()
-    new_names = set(all_classes[CLASS_ERAS[ERA7_INDEX]['prior_count']:
-                                CLASS_ERAS[ERA7_INDEX]['class_count']]) if split_era else set()
+    new_names = set(all_classes[CLASS_ERAS[ERA7_INDEX]['prior_count']:]) if split_era else set()
     classes = {c: i + 1 for i, c in enumerate(config['classes'])}
     if not set(classes) <= set(all_classes):
         raise ValueError('UnknownTrainingClass')

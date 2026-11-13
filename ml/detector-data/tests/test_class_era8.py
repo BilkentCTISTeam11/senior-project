@@ -273,6 +273,34 @@ def test_excluded_stairs_group_in_one_home_is_neither_negative_nor_positive(stat
         export_rows(private, config, root, record)
 
 
+def test_stale_frames_never_keep_era8_classes_as_negatives(state8):
+    private, config = state8
+    root, record, classes = build8(private, config)
+    # f6 is outside the era8 frozen map (scope 88) and has no explicit scope: era7-stale.
+    record['labels']['frames']['f6'].update(exhaustive=False, exhaustive_classes=[])
+    private.write_json(root / 'labels.json', record)
+    # A home created in era8 (scope 88 everywhere) whose frames carry no explicit scope.
+    init(private, 'E02')
+    metadata = data.meta(private, 'E02')
+    metadata['created_at'] = '2026-11-03T00:00:00Z'
+    other = data.home(private, 'E02')
+    private.write_json(other / 'meta.json', metadata)
+    copied = copy.deepcopy(record)
+    for frame in copied['labels']['frames'].values():
+        frame.update(exhaustive=False, exhaustive_classes=[])
+        private.path(other / 'frames' / (frame['boxes'][0]['id'].split('-')[0] + '.jpg')).write_bytes(b'x')
+    private.write_json(other / 'labels.json', copied)
+    private.write_json(other / 'frames.json', private.read_json(root / 'frames.json'))
+    records, snapshots, _ = export.snapshot_owner(private, copy.deepcopy(config))
+    assert snapshots['E02']['exhaustive_decision']['rule'] == 'created_in_era8'
+    stale = [r for r in records if r['key'] == ('E01', 'f6') or r['image']['code'] == 'E02']
+    assert len(stale) == 8
+    added = ids_of(classes, classes[65:])
+    for row in stale:
+        assert not added & set(row['image']['exhaustive_category_ids']), row['key']
+        assert not ids_of(classes, export.SPLIT_PARENTS) & set(row['image']['exhaustive_category_ids'])
+
+
 def test_unserved_era8_refuses_owner_export(state8):
     private, config = state8
     root, record, classes = build8(private, config)
