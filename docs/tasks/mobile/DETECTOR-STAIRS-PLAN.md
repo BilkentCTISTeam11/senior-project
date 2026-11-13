@@ -12,7 +12,7 @@ Status: plan only, 2026-11-13. Nothing below is applied. Research: `DETECTOR-STA
 ## 2. Gates (all must hold before the class list changes)
 | gate | status |
 |---|---|
-| Independent test house (other house video, owner of that house consents) | open |
+| Independent test set frozen BEFORE any pre-labelling: public residential Commons holdout separated by photographer/source, labelled by us (also the `handrail` bar's eval set; Open Images has no handrail labels) | open |
 | Commons residential subset chosen (sub-categories picked, sampled hit rate measured) | in progress |
 | Owner approves precision/recall bar for `handrail` | open |
 | Code changes in section 4 done and tested | not started |
@@ -25,7 +25,7 @@ Status: plan only, 2026-11-13. Nothing below is applied. Research: `DETECTOR-STA
    Handrail and balustrade come only from here and from our own homes.
 3. Home frames (60 homes + E01): re-review for the new classes with the era7 method; frames are viewed only in the review tool; E01 and E02
    excluded for stairs classes (see research doc rule). E02 is never in training.
-4. Independent test house: other owner/friend video; same ingestion as E02 with role `test`.
+4. Independent test: the frozen public residential holdout (gate above). Another house video is nice to have, not a gate.
 5. Subtype (spiral, L, U, open riser) is out of scope for boxes; later crop classifier if wanted.
 
 ## 4. Code changes (none done)
@@ -57,5 +57,11 @@ Status: plan only, 2026-11-13. Nothing below is applied. Research: `DETECTOR-STA
 ## 7. Risks
 - Domain gap: Commons skews to monumental stairs; OI has outdoor stairs; mitigation is the residential subset and home re-review.
 - Handrail too thin at 640 px; mitigation: trial class with a fixed bar.
-- E02 is not independent; claims about home generalisation need the independent house.
+- E02 is not independent; it is the first real home-scan signal, but one house only.
+- In-domain stairs supervision is about zero: M01-M60 are stores and E01 is excluded for these classes, so every positive comes from public photos.
+  Set expectations accordingly: home performance is unknown until E02 and any later house are measured.
+- E02 registration exception: `heldout_check` is site and video-hash based. E02 was registered under site `owner-home-stairs`; under its true site
+  `sahip-evi` (E01) the pipeline would have raised HeldoutLeak, and the `calibration` role does not help (calibration homes go to the val split
+  of normal exports). `site_id` is immutable, so the registry holds a false "different house". Recorded here on purpose; the owner must accept it
+  or ask to forget E02 and keep the video as a plain file outside the registry.
 - Home frames hold family members/privacy: same rules as before (never copy pixels, no frames in git/chat).

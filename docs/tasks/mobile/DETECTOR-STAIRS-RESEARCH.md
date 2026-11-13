@@ -155,3 +155,8 @@ re-review pass, E01 does not get stairs/balustrade/handrail certified (its frame
 so they are federated, neither positives nor negatives) and no stairs box from E01 enters training. E02 is reported as "own-house
 test" (same house as a training home for all other classes), not as an independent home. An independent stairs test still needs
 another house. Needs a code or config check that a per-home class exclusion is supported (`exhaustive_classes` per frame suggests yes).
+
+Commons category walk final (depth 3, 120 categories each, image files, per-image licence string): Handrails 1,979 (1,969 ok), Balustrades 2,191
+(2,170 ok), Stair railings 1,701 (1,681 ok), Staircases 4,475 (4,322 ok, 53 other, 2 lookup failures). Monumental stairs dominate Staircases.
+E02 downstream check (2026-11-13): detector-data tests 439 passed (needs RENODA_*_GIT_COMMIT env), `status` lists E02 as role test, a throwaway
+export with era7-pass2-all60.yaml gave a train.json identical to the existing export (throwaway removed). `folds verify` not run.
