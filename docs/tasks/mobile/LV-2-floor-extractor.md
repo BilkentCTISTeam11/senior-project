@@ -1,6 +1,6 @@
 # LV-2 — Floor extractor and the `architecture` block (spec)
 
-Status: rev 1, 2026-11-13. Written before the LV-1 device run; every threshold marked † is set by that run
+Status: rev 2, 2026-11-13 (software-architect review applied, §12). Written before the LV-1 device run; every threshold marked † is set by that run
 (`LV-1-calibration.md`, gates of `LV-1-calibration-capture.md` §7) and by the offline step LV-2a. Specs only; no code
 until the owner says so. Part of `LV-00-plan.md` (row LV-2). Depends on LV-1 (code on main), feeds LV-3, LV-5a/5b/5d,
 LV-6 and LV-7.
@@ -54,30 +54,47 @@ own top level.
 
 ```ts
 CaptureArchitecture {
-  version: 1;
+  version: 1;                  // an unknown version: the whole block is ignored by the normalizer
   frame: 'processed';          // the frame of `walls`, `floors`, `objects` in the same result; metres
-  extractor: string;           // "lv2-1": family and revision; an unknown family is ignored by the normalizer
   sampling: { cell: number; stride: number; frames: number; seconds: number; reducedRateSeconds: number;
-              interrupted: boolean; cellCapHit: boolean };
+              segments: number;                   // 1 + interruptions; the block describes the last segment (§6)
+              cellCapHit: boolean };
   alignment: {
     applied: 'walls' | 'wallsRefined' | 'none';   // the app's wall fit, that fit plus the depth-to-wall refine, or no usable fit
     wallPeak: number; wallMad: number;            // worst |peak| and MAD of the signed wall distance over walls with >= 20 matches, m, for the transform applied
     matchedFraction: number;
     degenerate: boolean;                          // matched wall normals span under 30 degrees: one direction unsolved
     floorY: number;                               // processed floor Y (the mean corner Y of RoomPlan's floor)
-    floorDelta: number | null;                    // depth floor minus floorY, m; null when no depth floor was found
+    floorYSession: number;                        // the same floor in the session world (floorY minus the fit's Y translation)
+    liveToProcessedDy: number;                    // that Y translation; 0 when the room was built in the session frame (home capture)
+    floorDelta: number | null;                    // depth level nearest RoomPlan's floor, minus floorY, m; null when none within 0.5 m
   };
   floor?: CaptureFloorLevels;    // this spec, §4.1
   ceiling?: unknown;             // LV-5a / LV-5b / LV-5d
-  stairs?: unknown;              // LV-6 (StairEvidence[]; its `fit` and `floorY` are read from `alignment`)
+  stairs?: unknown;              // LV-6: StairEvidence[] (`packages/scene-schema/src/stairEvidence.ts`); its optional `fit` and `floorY` are filled from `alignment` by the normalizer
 }
 ```
 
 - **Frame.** Everything is in the processed RoomPlan frame, like the objects. This replaces `frame: 'arkitWorld'` of
   LV-00 §4. The normalizer applies its own `meta.frame {rotation, minX, minZ}` and floor shift, as for objects.
-- **Zero of heights.** Elevations in `floor` are relative to the **depth floor** (`floorY + floorDelta`), not to
-  RoomPlan's floor: depth is compared with depth (LV-00 §3 "Alignment", vertical). When no depth floor is found there
-  is no `floor` section.
+- **Zero of heights.** Elevations in `floor` are relative to the **base**: the depth level §5.5 chooses, at
+  `floorY + floor.baseOffset`. Depth is compared with depth (LV-00 §3 "Alignment", vertical). `alignment.floorDelta`
+  is only the measured offset between RoomPlan's floor and the depth level nearest to it; it is not the zero. When
+  no base is found there is no `floor` section.
+- **Sections version themselves.** Each section carries `analysis` (family and revision, e.g. `"lv2-1"`); an
+  unknown family means that section is ignored. Floor, ceiling and stairs extractors evolve separately (LV-3s
+  stores the same string in `origin.analysis`).
+- **Caps.** `levels` ≤ 6; `regions` ≤ 8, each ≤ 64 vertices, ≤ 4 holes of ≤ 32, ≤ 8 edges; `ramps` ≤ 4 of ≤ 32
+  vertices; `unknown` ≤ 8 polygons of ≤ 32 vertices; `boxChecks` ≤ 12. The serialized block is at most 64 kB; over
+  that it is dropped whole and the scan continues.
+- **Never fails a scan.** The block is sanitised (non-finite numbers) and validated as JSON on its own; if it is
+  invalid it is dropped and the capture result is delivered without it. Today's Release `completeScan` fails the
+  whole scan on invalid JSON; the block must not be able to cause that. Extraction has a time budget (300 ms†); on
+  overrun the result is delivered without the block.
+- The `floor` section needs RoomPlan's floor **polygon** (not the wall-edge fallback, whose area is meaningless);
+  without it only `levels` are reported, `unplaced: true`. Native and the normalizer must pick the same floor when
+  RoomPlan returns several (native picks by bounding-box product today, the normalizer by polygon area: LV-2d
+  aligns native to polygon area).
 - `alignment.applied = 'none'` (no wall fit, or G-R's limits† failed for this scan): `floor.levels` are still
   reported (heights do not need the horizontal fit), `floor.regions` is empty and `unplaced: true`.
 - Numbers, booleans, enums and polygons only (CON-12). No cell grid, no depth, no image, no mesh, in any build.
@@ -86,6 +103,8 @@ CaptureArchitecture {
 
 ```ts
 CaptureFloorLevels {
+  analysis: string;                 // "lv2-1"
+  baseOffset: number;               // the base (zero of the elevations below) minus alignment.floorY, m; negative after a rebase to a lower level
   noiseMad: number;                 // MAD of the base floor cells, m
   coverage: number;                 // observed share of the floor polygon outside object footprints, 0..1
   unplaced: boolean;
@@ -122,19 +141,26 @@ than 0.5 m, matched later by centre (never by index): how much of its footprint 
 Input: the grid, the placement LV-1 settles on (G-R: the app's wall fit, or that fit followed by the depth-to-wall
 refine), the processed floor polygon, walls, objects and `floorY`.
 
-1. **Cell heights.** A cell is usable with `upCount ≥ 3`† and MAD ≤ 15 mm†. A cell over the MAD limit is split in two
-   modes (2-means on its reservoir); a mode with ≥ 6 samples and its own MAD under the limit is a usable height. A
-   cell can therefore carry a low and a high height. (Python needs this from the serializer: §7.)
+**Lattice.** Extraction runs on the grid's own session-aligned 5 cm lattice. Room geometry (polygon, walls, boxes)
+is taken into the session frame with the inverse placement for the tests that need it; only the **outputs** are
+transformed to the processed frame. Cells are never resampled or rotated.
+
+1. **Cell heights.** A cell is usable with `upCount ≥ 3`† and MAD ≤ 15 mm†. A cell over the MAD limit goes through
+   the mode split of `LV-1c-grid-additions-stair-probe.md` §2.1 (one shared function, `levelModeSplit`: Swift on
+   the raw reservoir, Python on the serialized sections); each usable mode is a height. A cell can therefore carry
+   a low and a high height.
 2. **Band.** Heights from −1.2 m to +1.2 m about `floorY`. Higher up-facing surfaces are furniture tops and are not
    read.
-3. **Base floor.** Largest KDE mode (count-weighted, σ 10 mm†) of the cells inside the floor polygon within ±10 cm of
-   `floorY` → `floorDelta`. All heights are re-zeroed to it.
-4. **Levels.** KDE over the usable heights inside the polygon grown by 10 cm; a peak is a level when its cells hold
+3. **Measured offset.** After step 4, the level nearest `floorY` within ± 0.5 m gives `alignment.floorDelta` (in a
+   stepped room RoomPlan's mean-corner floor can sit between two levels, so no narrow window is used and the base
+   is not chosen here).
+4. **Levels.** KDE (count-weighted, σ 10 mm†) over the usable heights inside the polygon grown by 10 cm; a peak is a level when its cells hold
    ≥ 0.25 m²† and it lies ≥ max(3 cm, 3 × `noiseMad`)† from every stronger level. A height joins the nearest level
    within ±2.5 cm†. Differences under the minimum are counted in `belowResolution` (door sills, rugs).
-5. **Rebase.** The base is the **lowest** level holding ≥ max(1.0 m², 10 % of the observed floor)† (M8-00 item 6:
-   lowest is the base, the rest is raised). When that is not the level of step 3, elevations are re-zeroed to it and
-   `floorDelta` is updated; the normalizer then moves its floor (LV-3 §4).
+5. **Base.** The base is the **lowest** level holding ≥ max(1.0 m², 10 % of the observed floor)† (M8-00 item 6:
+   lowest is the base, the rest is raised). Elevations are zeroed to it and `floor.baseOffset` records where it
+   sits against RoomPlan's floor; when that is clearly below RoomPlan's floor the normalizer may move its floor
+   (LV-3 §4).
 6. **Regions.** Per level other than the base: 8-connected components; a gap of one **unobserved** cell is bridged
    (never a cell observed at another height); components under 0.25 m²† are dropped.
 7. **Ramps.** A band of ≥ 4 cells† whose heights rise monotonically between two levels is a ramp, reported in
@@ -163,31 +189,62 @@ Cost target: under 150 ms at Done for a 40 m² room, off the main thread, no mem
 
 ## 6. Production sampler (LV-2c)
 
-- The grid, the wall store, the fit and the extractor move out of `#if DEBUG`. The **grid serializer**, the probe
-  summary (`levelAssemble`), the setups `level2/3/4` and everything under `probe.level` stay DEBUG; the Release guard
-  (`RoomProbeReleaseGuardTests.py`) is rewritten to assert exactly that split (no `upMedianMm`, `gridDropped`,
-  `probe.level` strings in Release).
-- A production `LevelSampler` is a second `RoomFrameTap` consumer with the LV-1 rules: tracking `.normal`, one depth
-  copy per tick, no `ARFrame` retained, no delegate, touched only on the tap's serial queue, read at Done after the
-  tap is idle. Stride and rate are the values G-C chose†.
-- The grid lives in memory for the scan and is released at teardown. In Release nothing per-cell is written to disk
-  or crosses the bridge.
-- Interruption (tracking loss over 2 s, RoomPlan restart): `sampling.interrupted = true` and no `floor` section
-  (LV-1 does not merge across it).
-- Thermal: at `fair` the tap already halves; at `serious` the sampler stops and reports what it has with
+### 6.1 File split (named, because "move it out of DEBUG" is not one edit)
+
+Today `LevelGridMath.swift` and `LevelProbeMath.swift` are whole-file `#if DEBUG`; `LevelGrid` depends on
+`DepthFrameCopy`, `DepthProjection`, `levelHorizontalCos` and the padded-row copy in `LevelProbeMath.swift`;
+`serialized` and `build` are private members of `LevelGrid`; the depth copy runs on main from the tap's `tick()`
+through a DEBUG-only `observer`; `RoomFrameConsumer` receives a `FrameSample` without depth.
+
+- **`LevelCore.swift`** (new, not DEBUG): cells and reservoirs, the wall store, the fit, the depth copy types and
+  projection, the interruption tracker, `levelModeSplit`, and the extractor (`LevelExtractor.swift`, new).
+- **`LevelGridMath.swift`** (stays DEBUG): `serialized`, `build`, `levelAssemble`, `levelBridgeCopy`, histograms, the
+  probe setups. Members it needs become `internal`.
+- New Swift files need `pod install` before a device build: the RoomPlan window is told with the commit.
+- **Release guard** (`RoomProbeReleaseGuardTests.py`): two symbol lists, one that must be absent from Release
+  (serializer, probe summary, setups, `probe.level`, `upMedianMm`, `gridDropped`, `mixedUp`, `slopeMedianMm`) and
+  one now allowed (grid, wall store, fit, extractor). The object-level symbol check of 2026-11-11 is run again on
+  both builds and recorded. The `swiftc` lines of the host tests are updated.
+
+### 6.2 Depth hook
+
+- A non-DEBUG `LevelDepthHook` is called from `RoomFrameTap.tick()`: it copies the depth and confidence planes on
+  main (as the DEBUG probe does today), hands the copy to the tap's serial queue and returns. Rules as LV-1:
+  tracking `.normal`, one copy per tick, no `ARFrame` retained, no delegate; the grid is touched only on that queue
+  and read at Done after the tap is idle. Stride and rate are the values G-C chose†.
+- **Home capture** has no `RoomFrameTap`, and `HomeCaptureReleaseGuardTests.py` forbids `sceneDepth`, `ARFrame` and
+  `CVPixelBuffer` in the home files. The hook therefore lives in its own non-home file with its own small timer;
+  the home host only registers and unregisters it, and the home guard is extended to allow exactly that file.
+- In Release nothing per-cell is written to disk or crosses the bridge. The grid is released at teardown.
+
+### 6.3 Behaviour
+
+- **Interruption** (tracking loss over 2 s, RoomPlan restart): the grid is reset and sampling goes on; the block
+  describes the last segment and `sampling.segments` says how many there were. One tracking blip must not throw a
+  long scan away; coverage tells whether the last segment saw enough.
+- **Thermal**: at `fair` the tap already halves; at `serious` the hook stops and the block reports
   `reducedRateSeconds`.
-- A switch `levelCapture` (build default off; the implementer uses the mechanism that gates the detector, verified
-  in code) turns the sampler on. It goes on for the owner first, for everyone only after §8's breadth gate.
-- Home capture (`HomeCaptureHost.swift`, own `ARSession`, `stop(pauseARSession:false)` between rooms): one grid per
-  room, reset at each room start. Depth presence with the injected session is checked on the device first (LV-0b
-  measured RoomPlan's default session). Wired with the RoomPlan window.
+- **Switch.** A JS capture option `levelCapture`, set from `__DEV__ || EXPO_PUBLIC_LEVEL_CAPTURE` (the pattern of
+  `homeCapture.ts`), which native honours in Release (today native reads the `probe` and `detector` options only
+  under DEBUG; the detector's own gating is a DEBUG flag plus a podspec variable and cannot open a feature to one
+  person). Default off; on for the owner first, for everyone only after §8's breadth gate.
+- **Home capture specifics** (with the RoomPlan window):
+  - Depth with an injected session is known to work (LV-0b setups with their own session read the 28–30 cm step).
+    What is unmeasured is sampling across `stop(pauseARSession: false)` between rooms.
+  - Rooms come from `RoomBuilder`; there is no live-room mailbox, so the app's live → processed wall fit does not
+    exist there. Placement is the depth-to-wall fit against the built room alone (`alignment.applied =
+    'wallsRefined'`, `liveToProcessedDy = 0`), and G-R has never been measured for it: a home registration gate is
+    added (LV-7p, and G2-home below).
+  - The built room arrives after the next room has started. The finished room's grid is **kept until its
+    extraction is done** while a new grid collects the next room; two grids exist for a while (footprint gate
+    below).
 
-## 7. LV-1 additions needed first (DEBUG, small)
+## 7. What LV-2 needs from LV-1c
 
-- Serializer: four more columns per cell, `upLowMm`, `upLowCount`, `upHighMm`, `upHighCount` (the two modes of step
-  1; sentinel when the cell is single-mode), same for down. About +15 % grid bytes; the 4 MB cap and drop rule stay.
-- `replay.py`: an object loader (RoomPlan boxes are in the raw scan) and `--regions`.
-- These ride on the one native build that LV-1 and LV-6p need. They change no gate of LV-1.
+The mode split and its sparse serialization, the object loader of `replay.py` and the slope class are specified in
+`LV-1c-grid-additions-stair-probe.md` and ride on its native build. This spec adds `--regions` to `replay.py`
+(LV-2a). Stdlib-only Python is slow on a full grid; cells are cut to the floor polygon and band first, and minutes
+per scan are acceptable offline.
 
 ## 8. Gates
 
@@ -199,7 +256,8 @@ Cost target: under 150 ms at Done for a 40 m² room, off the main thread, no mem
 | G2-furniture | salon: no MEDIUM or HIGH region on a sofa, table, bed or TV unit | LV-2b |
 | G2-repeat | scans of one room agree: same region count, elevations within 2 cm, edges within 10 cm | LV-2b |
 | G2-parity | Swift and Python give the same regions on the synthetic fixtures (elevation 1 mm, vertices 1 cm) | LV-2d |
-| G2-cost | extraction under 150 ms; sampler within G-C | LV-2c |
+| G2-cost | extraction under 150 ms; sampler within G-C; two grids (home capture) within the 150 MB footprint | LV-2c |
+| G2-home | home capture: wall registration of the depth-to-wall fit within G-R's limits in every room of a 3-room run | the sampler in home capture |
 | G2-breadth | before the switch opens beyond the owner: 3 homes, 10 rooms, among them 2 with a real level change and 1 glossy or dark floor; zero false MEDIUM or HIGH regions | Release for everyone |
 
 Expectation stated to the owner (unchanged): about ± 3 cm for large platforms, ± 5–10 cm for edges.
@@ -226,8 +284,22 @@ Expectation stated to the owner (unchanged): about ± 3 cm for large platforms, 
 
 ## 11. Open points
 
-1. The serializer change of §7 goes into the next native build (with LV-6p). RoomPlan window does the build.
+1. The grid additions are LV-1c's and go into the next native build. RoomPlan window does the build.
 2. If G-R passes only with the refine, `alignment.applied = 'wallsRefined'` everywhere and the refine becomes part of
    the placement (also for LV-6).
 3. Whether a region's `polygon` is kept at cell resolution (stair-stepped outline) for diagonals is decided on the
    salon scans (G2-edge): the fitted `edges` are what LV-3 uses.
+
+## 12. Review record (rev 1 → rev 2, software architect)
+
+1. The sampler could not be built as written (consumers get no depth; home files may not touch depth) → a
+   non-DEBUG depth hook in its own file (§6.2).
+2. An invalid block would fail a Release scan → sanitised, dropped on its own, time budget (§4).
+3. "Move the grid out of DEBUG" hid a file split, private members, guard lists and `pod install` → named (§6.1).
+4. §7 contradicted LV-1c's split → one definition in LV-1c (§5.1, §7).
+5. The block lacked the session-frame floor → `floorYSession`, `liveToProcessedDy` (§4), for LV-7.
+6. Contract hygiene: per-section `analysis`, block `version`, `baseOffset` separate from `floorDelta`, caps, floor
+   polygon requirement, the same floor picked on both sides (§4).
+7. Base search window removed (§5.3–§5.5). 8. Lattice statement (§5). 9. Switch mechanism (§6.3).
+10. Home capture: injected-session depth is measured, the stop between rooms is not; no live fit; grid swap (§6.3).
+11. Interruption keeps the last segment instead of dropping the section (§6.3).

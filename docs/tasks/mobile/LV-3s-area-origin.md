@@ -1,6 +1,6 @@
 # LV-3s — Provenance on areas and the capture contract (spec)
 
-Status: rev 1, 2026-11-13. Schema and API step that LV-3 and LV-5a need before any app change. Independent of the
+Status: rev 2, 2026-11-13 (software-architect review applied, §10). Schema and API step that LV-3 and LV-5a need before any app change. Independent of the
 LV-1 device run. Specs only until the owner says otherwise. Part of `LV-00-plan.md` (row LV-3s, correction 4).
 
 ## 1. Goal
@@ -32,8 +32,8 @@ hand.
 AreaOriginSchema = z.object({
   source: z.enum(['SCAN', 'USER']),
   confidence: z.enum(['HIGH', 'MEDIUM', 'LOW']).optional(),   // of the scan reading; kept after a USER edit
-  scanElevation: z.number().finite().optional(),              // what the scan measured, m; never changed after capture
-  analysis: z.string().max(24).optional(),                    // extractor family and revision, e.g. "lv2-1", "m8-11"
+  scanElevation: z.number().finite().min(-5).max(5).optional(),   // what the scan measured, m; never changed after capture
+  analysis: z.string().regex(/^[a-z0-9-]{1,24}$/).optional(),     // extractor family and revision, e.g. "lv2-1", "m8-11"
 })
 ```
 
@@ -43,9 +43,13 @@ AreaOriginSchema = z.object({
 
 ## 4. Server rules
 
-1. **Capture routes** (single room and home capture): `origin` is accepted from the client only here. The server
-   keeps `source`, `confidence`, `scanElevation`, `analysis` after validation; `source` must be `SCAN` on these
-   routes (anything else → the field is dropped, not an error).
+0. **Strip step.** Once the schema knows `origin`, `buildDocument` would store whatever a client sends. So on the
+   create and PATCH routes `origin` is removed from every incoming area and from the frame **before** the schema
+   parse, in one helper with a test per route. "Ignored" below means this step.
+1. **Capture routes** (single room and home capture): `origin` is accepted from the client only here, after
+   validation. `source` may be `SCAN` (the person tapped Doğru) or `USER` (the person corrected the reading with
+   Düzelt before saving; `scanElevation` still carries the reading). The value is descriptive, not a permission:
+   nothing on the server trusts it.
 2. **Create routes** (configurator, polygon, template): a client `origin` is ignored.
 3. **Update (PATCH)**: a client `origin` is ignored. For each incoming area the server finds the stored area with the
    same `id`:
@@ -58,10 +62,16 @@ AreaOriginSchema = z.object({
    `split.a`, `split.b`, `split.side`; `polygon` vertices in order for a free polygon (a polygon the server derives
    from a `split` is not compared); `transition.kind` and `transition.run`; for the frame `width`, `elevation`,
    `transition`. A change of anything else in the room (name, ceiling height, openings, another area) flips nothing.
-5. **Re-anchoring** (`shiftIntoNewFrame`, origin change in `buildDocument`): a pure shift of the room frame is not a
-   geometry change. The comparison runs **before** the shift, in the frame the client sent.
+5. **Frames.** `update()` already brings the stored areas into the frame the client sent
+   (`storedRaisedFrames`, `storedCeilingFrames`, used by the stale-client guards). The comparison uses those same
+   values, so a room whose origin moved does not look like a geometry change.
 6. The rule lives in one helper next to the stale-client guards and runs after them (a restored `split` must not
-   count as a change).
+   count as a change). `split: null` from a client is normalised to "no split" before comparing (`stripNullSplit`
+   runs later, in `buildDocument`).
+7. **Copies.** `copyDocument` (a room copied into a design or a share copy) drops `origin`: provenance belongs to
+   the scanned room.
+8. **OpenAPI.** `RAISED_AREA_ITEM_SCHEMA`, `CEILING_AREA_ITEM_SCHEMA` and a new frame item schema in `room.dto.ts`
+   describe `origin`, so the regenerated client types can carry it on the capture routes.
 
 ## 5. Capture contract
 
@@ -78,7 +88,9 @@ AreaOriginSchema = z.object({
 - **Web editor.** `DimensionsTab` carries `origin` through its draft untouched (it is server-owned, so losing it in
   the request is harmless, but the local document must not drop it between saves). One quiet line under a scanned
   area's fields: "Taramadan ölçüldü (≈ 30 cm)" while `source` is `SCAN`; "Taramadan, elle düzeltildi (tarama: ≈ 30
-  cm)" for `USER` with a `scanElevation`. No other UI.
+  cm)" for `USER` with a `scanElevation`. Shown **only** when `analysis` names a depth extractor (`lv…`): an M8-11
+  area comes from a RoomPlan box, is known to be wrong in the owner's salon, and must not be presented as measured.
+  No other UI.
 - **Phone room plan and editor WebView**: nothing to do (the WebView is the web editor).
 - **Engine**: `origin` is ignored by validators, extrude, placement and LV-FP. A test proves a document with and
   without it renders the same geometry.
@@ -112,3 +124,10 @@ web client sends areas without it and the server keeps the stored value by rule 
 
 Provenance on walls, openings, structures and objects (objects already have `source` and `userCorrected`); showing
 confidence; any change to how areas are validated.
+
+## 10. Review record (rev 1 → rev 2, software architect)
+
+1. "Ignored" needed an explicit strip before the schema parse; capture may carry `USER` after Düzelt; bounds on
+   `scanElevation` and `analysis` (§3, §4.0–§4.1).
+2. Comparison reuses the stored frames of `update()`; `split: null`; OpenAPI item schemas; `copyDocument` (§4.5–§4.8).
+3. The "Taramadan ölçüldü" line only for depth extractors (§6).

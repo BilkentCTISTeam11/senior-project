@@ -1,6 +1,6 @@
 # LV-3 — Measured floor level: candidate and confirm card (spec)
 
-Status: rev 1, 2026-11-13. First delivery of the LV track to the person: detect, then the person confirms (owner,
+Status: rev 2, 2026-11-13 (software-architect review applied, §11). First delivery of the LV track to the person: detect, then the person confirms (owner,
 2026-10-30). Thresholds marked † come from LV-1 and LV-2a. Specs only until the owner says otherwise. Depends on LV-2
 (block), LV-3s (origin, deployed first) and LV-4m (the `split` raised area, on main). Part of `LV-00-plan.md`.
 
@@ -30,15 +30,16 @@ line within ± 10 cm of the tape; the false-step room shows no card.
 
 ## 3. Candidates (normalizer, pure TypeScript, `levels.ts` and a new `floorCandidates.ts`)
 
-Input: `result.architecture.floor` when the block's `extractor` family is known, `alignment.applied !== 'none'` and
-`sampling.interrupted` is false; else today's stairs-box path alone.
+Input: `result.architecture.floor` when the block's `version` and the section's `analysis` family are known and
+`alignment.applied !== 'none'`; else today's stairs-box path alone.
 
 1. **Transform.** Region polygons, edges, `unknown` and `boxChecks` go through the normalizer's rotation and shift,
    exactly as objects do.
 2. **Shape, in this order** (the first that fits is the representation):
    - **Split**: the region has one edge against the base whose fitted line reaches two walls (each end within
      10 cm† of a wall or its extension), and the split polygon the engine derives from that line and side
-     (`raisedOutline`, LV-4m) overlaps the measured region with IoU ≥ 0.85†. → `{split: {a, b, side},
+     (`deriveSplitRegion` in `ceilingSplit.ts`, the function the server uses) overlaps the measured region with
+     IoU ≥ 0.85†. → `{split: {a, b, side},
      elevation}`. Line ends are snapped to the wall they hit and rounded to the centimetre.
    - **Wall-attached rectangle**: the region's bounding rectangle is axis-aligned to the room (within 5°), touches
      a wall, and the region fills ≥ 0.85† of it. → today's `LevelState`.
@@ -54,24 +55,39 @@ Input: `result.architecture.floor` when the block's `extractor` family is known,
    - `boxChecks` shows its footprint observed ≥ 0.6† and flat within ± 3 cm† of the base → **vetoed**: no candidate
      and no `LEVEL_CHANGE` hint from that box. The object itself stays in the list (the person can still retype or
      hide it).
-   - a depth region overlaps the box → the depth candidate replaces the box candidate.
+   - a depth region overlaps the box → the depth candidate replaces the box candidate, and the box is marked
+     converted exactly as today's path does (`convertedIds` in `levels.ts` and `flow.ts`), so it does not stay on
+     the raised area as an object.
    - the box was not observed, or there is no usable `architecture` → today's box candidate, marked LOW.
    Boxes of 0.5 m and more are stairs, not levels (LV-6).
-7. Ramps and `belowResolution` produce no candidate. A ramp adds one information line ("Zeminde eğim var, basamak
+7. **State.** `LevelState` describes a wall-attached rectangle only. It becomes a union (`kind: 'wall' | 'split'`),
+   which touches `store.ts` (the candidate at capture start and `updateLevel`) and the card. `scanHints` is
+   evaluated once from the objects; the veto is a new input to it, not a later patch of its output.
+8. Ramps and `belowResolution` produce no candidate. A ramp adds one information line ("Zeminde eğim var, basamak
    olarak eklenmedi").
 
 ## 4. Re-basing
 
 The extractor's base is the lowest substantial level (LV-2 §5.5). When that is below RoomPlan's floor
-(`alignment.floorDelta` under −3 cm† after the rebase), the normalizer moves the room's floor down by that amount:
+(`floor.baseOffset` under −3 cm†), confirming the candidate moves the room's floor down by that amount.
 
-- `floorY` (so `meta.frame.floorY`), every object's `position.y`, window sills and opening bottoms, structure
-  heights and the stairs evidence elevations (LV-6) shift by the same delta;
-- `ceilingHeight` grows by it (walls were measured from RoomPlan's floor);
-- headroom is re-checked on the candidate.
-
-It applies only when the candidate is drawable **and** the person confirms it. Declining the candidate keeps
-RoomPlan's floor and today's numbers. A test proves the two paths give consistent documents.
+- It is **not** a shift of finished numbers. The normalizer clamps while it builds the room (sills against the
+  ceiling height, the ceiling height itself, mark heights `wy − floorY`), so a later shift would disagree with a
+  fresh normalisation, and re-running the normalizer would lose what the person edited in the review.
+- `rebaseInput(input, meta, delta)` is a pure function in the normalizer's module that produces the room as if
+  `floorY` had been lower by `delta`: object and mark heights, window sills and opening bottoms, structure heights,
+  `ceilingHeight` (+delta) with the **same clamps**, and the stair evidence's `patches[].elevation` (LV-6; `roi`,
+  `hull`, `centre` are plan coordinates and do not move). It takes the **current** input, so review edits are
+  carried. The store keeps the pre-rebase input, so **Geri al** restores it exactly.
+- Property test: for unedited rooms, `rebaseInput(normalize(raw))` equals `normalize(raw)` run with the lower
+  floor.
+- Headroom is re-checked on the candidate after the rebase.
+- It applies only when the candidate is drawable **and** the person confirms it. Declining keeps RoomPlan's floor
+  and today's numbers.
+- **Home capture.** `homeUploader` takes a room's elevation from the layout's floor Y, which is RoomPlan's floor;
+  a lowered room frame would leave `HomeSpace.elevation` wrong by `delta`. Until LV-7 defines that hand-off the
+  rebase is **off in home capture**: a region below RoomPlan's floor is shown as "ölçüldü, henüz çizilemiyor"
+  there.
 
 ## 5. What the person sees (tr; en alongside)
 
@@ -92,7 +108,9 @@ On the review screen, in place of today's card when a depth candidate exists:
   onaylanmadı" before saving.
 - Not drawable: "Zeminde 18 cm fark ölçüldü, henüz çizilemiyor. Editörde elle ekleyebilirsiniz."
 - Coverage: when a region's edge was not observed (`edges[].observed < 0.5`†) the card adds "Basamağın kenarı tam
-  taranmadı" and offers **Yeniden tara**. No live coaching in this step.
+  taranmadı. Daha doğru sonuç için odayı yeniden tarayabilirsiniz." There is no path from the review back into a
+  scan today, so no new button: the person uses the screen's existing way to discard and scan again. No live
+  coaching in this step.
 - No technical words (ızgara, güven, derinlik) anywhere.
 
 ## 6. What is sent
@@ -120,7 +138,8 @@ On the review screen, in place of today's card when a depth candidate exists:
 - **Jest, candidates**: split fit (straight, diagonal, a line ending 8 cm short of a wall), rectangle fit, neither;
   two regions (one proposed, one listed); elevation out of range; headroom failure; rebase (objects, sills, ceiling
   height, evidence); veto of a flat stairs box; depth replaces box; unobserved box keeps today's candidate;
-  `applied: 'none'` and `interrupted` fall back to today's path; unknown extractor family ignored.
+  `applied: 'none'` falls back to today's path; unknown block version or section family ignored; the rebase
+  property test and undo; rebase off in home capture; the converted box.
 - **Jest, UI** (`captureFlow.test.tsx`, a new card test): the three actions, undo, unanswered warning, LOW wording,
   not drawable line, payload with and without a candidate, key lists.
 - **API e2e**: capture with a split area and origin; reload; the editor shows the same region (round trip at 1 cm).
@@ -139,3 +158,12 @@ confirmed is uploaded, the same data as one drawn by hand.
 
 Free polygons, rings, several areas (LV-4); ceilings (LV-5a/5b/5d); stairs (LV-6); storey heights (LV-7); live
 coaching during the scan; re-reading old raw scans with a newer extractor.
+
+## 11. Review record (rev 1 → rev 2, software architect)
+
+1. Re-basing as a post-hoc shift ignored the normalizer's clamps and the marks, had no inverse, and broke
+   `HomeSpace.elevation` in home capture → `rebaseInput`, undo, off in home capture until LV-7 (§4).
+2. A depth candidate replacing a box must mark it converted; `LevelState` union; `scanHints` input; the engine
+   function is `deriveSplitRegion` (§3).
+3. No review-to-rescan path exists → a line, not a button (§5).
+4. Inputs follow LV-2 rev 2 (block `version`, section `analysis`, `baseOffset`).

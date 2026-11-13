@@ -1,6 +1,6 @@
 # LV-1c — Grid additions and the stair probe run (LV-6p) (spec)
 
-Status: rev 1, 2026-11-13. The LV window's part of `LV-6-stair-evidence.md` (rev 4, RoomPlan window, PR #143:
+Status: rev 2, 2026-11-13 (software-architect review applied, §8; the owner approved coding it: "kodla"). The LV window's part of `LV-6-stair-evidence.md` (rev 4, RoomPlan window, PR #143:
 §4, §8, §9) and the DEBUG additions that LV-2 §7 and LV-5a §3 ask for, so that **one native build** serves the LV-1
 run, the stair probe and the later offline steps. DEBUG only; nothing here reaches Release or the server. Specs only
 until the owner says otherwise.
@@ -28,15 +28,27 @@ gaps in what the grid records would force a second round of scans:
   `{row: [...], lowMm: [...], lowMadMm: [...], lowN: [...], highMm: [...], highMadMm: [...], highN: [...]}` where
   `row` indexes the cell columns and `N` counts reservoir heights (the cell's `upCount` scales them).
 - The existing columns do not change, so an old replay still reads a new scan.
+- `row` is the index into the **final kept key list of that build attempt** (the serializer may build twice, the
+  second time without cells under 3 samples); the sparse sections are built inside `build`, never before it.
+- This split is the single definition (`levelModeSplit`, a pure function): LV-2 and LV-6 use it in Swift on the raw
+  reservoir and in Python on these sections, so both see the same modes. A mode is **usable** as a cell height
+  when its scaled count (`N` / reservoir size × the cell's count) is ≥ 3† and its MAD is within the limit.
 
 ### 2.2 Slope class
 
 - A sample whose normal faces down with a tilt of 15°–75° from straight down goes to a third per-cell record:
   count, a 24-height reservoir, the sum of tilts, and the sums of sin and cos of the normal's horizontal azimuth.
   No height condition during the scan (the floor is not known yet); the ceiling band is applied offline.
-- Allocated lazily (most cells never get one). Serialized sparsely as `grid.slope {row, count, medianMm, madMm,
-  tiltDeciDeg, azimuthDeg}`; a slope sample in a cell with no up or down sample creates the cell (counted against
-  the same 120 000 cap).
+- Allocated lazily: the count and sums from the first sample, the height reservoir from the **third** (depth normals
+  at a 4 px baseline are noisy, and many cells will collect one or two stray slope samples; they cost 16 bytes, not
+  a reservoir). Serialized sparsely as `grid.slope {row, count, medianMm, madMm, tiltDeciDeg, azimuthDeg}` for cells
+  with ≥ 3 slope samples.
+- A slope sample in a cell with no up or down sample creates the cell (counted against the same 120 000 cap), but
+  only while the grid is under 80 % of the cap, so slopes cannot crowd out floor and ceiling cells.
+- `LevelGridCell.total` includes the slope count, and the range and incidence sums include slope samples; a
+  slope-only cell therefore has finite means (today's serializer divides by `total` and would write NaN).
+- The run reports the prevalence (`slopeSamples`, cells with ≥ 3) so the memory and the 4 MB cap are judged on
+  measured numbers.
 - `gridStats` gains `slopeSamples`; the `downTilt` histogram is unchanged.
 
 ### 2.3 Limits and guards
@@ -112,3 +124,11 @@ dist rebuilds for the whole session. Raw files go to the owner's `~/Downloads` b
 ## 7. Out of scope
 
 The extractors themselves (LV-2, LV-5a, LV-6b), any production sampling, home capture (LV-7p), uploading anything.
+
+## 8. Review record (rev 1 → rev 2, software architect)
+
+1. Slope-only cells divided by a zero `total` → `total` and the sums include slope samples (§2.2).
+2. Sparse `row` must index the final kept list of each build attempt (§2.1).
+3. Slope-class noise at a 4 px baseline → lazy reservoir from the third sample, 80 % rule, prevalence reported
+   (§2.2).
+4. LV-2 §7 defined a different split → this section is the single definition, shared by Swift and Python (§2.1).

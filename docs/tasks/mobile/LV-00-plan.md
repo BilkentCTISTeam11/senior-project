@@ -140,9 +140,14 @@ plan below:
    to the middle when a frame is confirmed, so the drop is not counted twice.
 6. **`origin`** (LV-3s) is server-owned, compared at centimetre precision, and uses a string `analysis` instead of
    a numeric `analysisVersion`.
-7. **Order of work when implementation is allowed:** LV-1c (native additions, then the owner's scans) → LV-2a
-   (offline, on those scans) and LV-3s (independent) → LV-2b–d → LV-3 → LV-6p results to the RoomPlan window →
-   LV-5a → LV-4 → LV-5d → LV-5b → LV-6b/6c → LV-7p → LV-7.
+7. **Order of work** (LV-1c approved for coding by the owner on 2026-11-13; the rest are specs until he says):
+   LV-1c (native additions, then the owner's scans) → LV-2a (offline, on those scans) and LV-3s (independent) →
+   LV-2b–d → LV-3 → LV-6p results to the RoomPlan window → LV-4 and LV-5b-s (list editors: they must ship before
+   any capture proposes more than one area or a frame with an area) → LV-5a → LV-5d → LV-5b-d → LV-6b/6c → LV-7p →
+   LV-7.
+8. **Reviews (2026-11-13).** A software architect reviewed LV-1c, LV-2, LV-3s, LV-3 and LV-7 (6 blocking, 11
+   should-fix); a building architect reviewed LV-4, LV-5a, LV-5b and LV-5d (4 blocking, 13 should-fix). All are
+   applied in rev 2 of each spec; each spec ends with its review record.
 
 ### Decisions still open (§9)
 
