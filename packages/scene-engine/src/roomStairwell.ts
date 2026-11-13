@@ -156,6 +156,8 @@ export function cutCeilingForStairwell(
 ): CeilingStairwellCut | null {
   if (ceilingRings.length === 0) return null;
   try {
+    // CV2-23 C0b decision (review R2): this is a cut/mesh fact, so it keeps the mesh-only `ceilingFaces`; a ceiling
+    // member does NOT refuse a stairwell cut in C0b (behaviour unchanged). Revisit with the member schema (C6).
     const faces = ceilingFaces(room);
     if (ringsOverlapOutlines(ceilingRings, faces.map((f) => f.outline))) {
       stairwellWarn('a dropped ceiling area, frame or slope meets the stairwell; the ceiling stays uncut');
