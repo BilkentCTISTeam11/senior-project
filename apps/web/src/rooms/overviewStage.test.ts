@@ -112,7 +112,20 @@ describe('stageTarget level', () => {
     // A level without rooms uses its elevation; no level, no rooms: 0.
     expect(groundLift({ levels, rooms: rooms.filter((r) => r.levelId !== 'L2') }, 'L2')).toBeCloseTo(5.6);
     expect(groundLift(home, null)).toBe(0);
+    expect(groundLift(home, 'nope')).toBe(0);
     expect(groundLift({ levels, rooms: [] }, 'L1')).toBe(0);
+    // The plate lies under the lowest INDOOR floor: a garden below the ground floor, or a low terrace on the level, changes nothing.
+    const garden: OverviewHome = { levels, rooms: [...rooms, { spaceId: 'garden', levelId: 'L0', box: box(9, 0, 15, 6, -0.4), outdoor: true }, { spaceId: 'terrace', levelId: 'L1', box: box(9, 0, 12, 3, 2.5), outdoor: true }], stairs };
+    expect(groundLift(garden, 'L1')).toBeCloseTo(2.8);
+    expect(groundLift(garden, 'L0')).toBe(0);
+  });
+  it('E31: overviewHomeFrom marks outdoor spaces (kind or room type OUTDOOR), nothing else', () => {
+    const geo = (spaceId: string, kind: string, roomType: string | null) => ({
+      spaceId, levelId: 'L0', kind, roomType, transform: { x: 0, y: 0, z: 0, rotationY: 0 }, height: 2.6,
+      walls: [[0, 0], [4, 0], [4, 3], [0, 3]].map((p2, i, all) => ({ index: i, start: p2 as [number, number], end: all[(i + 1) % 4] as [number, number], length: 1, dir: [1, 0] as [number, number], inwardNormal: [0, 1] as [number, number] })),
+    });
+    const made = overviewHomeFrom([geo('in', 'ROOM', 'LIVING'), geo('out1', 'OUTDOOR', null), geo('out2', 'ROOM', 'OUTDOOR')], levels);
+    expect(made.rooms.map((r) => [r.spaceId, r.outdoor ?? false])).toEqual([['in', false], ['out1', true], ['out2', true]]);
   });
   it('E31: the ground lift interpolates with the stage move', () => {
     const out = stageTarget('out', home), up = stageTarget('level', home, 'L2');

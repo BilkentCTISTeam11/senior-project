@@ -69,9 +69,15 @@ describe('homeLevelGrounds', () => {
     const wellArea = Math.abs(well.reduce((s, p, i) => { const q = well[(i + 1) % well.length]!; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
     expect(wellArea).toBeGreaterThan(1);
     expect(area(plate)).toBeCloseTo(area(shell.ground!) - wellArea, 2);
-    // A point inside the stairwell is not on the plate; a point beside the home is.
-    const cx = well.reduce((s, p) => s + p[0], 0) / well.length, cz = well.reduce((s, p) => s + p[1], 0) / well.length;
-    if (pointInPolygon([cx, cz], well)) expect(covers(plate, cx, cz)).toBe(false);
-    expect(covers(shell.ground!, cx, cz)).toBe(true);
+    // A point inside the stairwell is not on the plate (it is on the base plate, the floor the stair stands on).
+    let inside: [number, number] | null = null;
+    for (let i = 0; i < well.length && !inside; i++) {
+      const a = well[i]!, b = well[(i + 1) % well.length]!, c = well[(i + 2) % well.length]!;
+      const m: [number, number] = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3];
+      if (pointInPolygon(m, well)) inside = m;
+    }
+    expect(inside).not.toBeNull();
+    expect(covers(plate, inside![0], inside![1])).toBe(false);
+    expect(covers(shell.ground!, inside![0], inside![1])).toBe(true);
   });
 });

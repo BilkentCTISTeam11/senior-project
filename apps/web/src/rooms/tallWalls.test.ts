@@ -1,7 +1,7 @@
 import { Group, Mesh, MeshStandardMaterial, BufferGeometry, type Plane } from 'three';
 import { describe, expect, it } from 'vitest';
 import { wallsOf, type DollhouseRoomGeometry } from '@keyif/scene-engine';
-import { exteriorLifts, liftedWallRects, liftRangePlanes, mergeWallLifts, nestedLowWalls, setGroupAlpha, wallsCoplanar } from './tallWalls';
+import { exteriorLifts, liftedWallRects, liftRangePlanes, mergeWallLifts, nestedLowWalls, setGroupAlpha, wallsCoplanar, wholeWallLifts } from './tallWalls';
 
 const rect = (w: number, d: number, x = 0, z = 0): DollhouseRoomGeometry => {
   const pts: [number, number][] = [[0, 0], [w, 0], [w, d], [0, d]];
@@ -65,15 +65,23 @@ describe('exteriorLifts (E31)', () => {
     expect(lifts.filter((l) => l.spaceId === 'b').map((l) => l.wallIndex)).toEqual([0, 1, 2]);
     expect(lifts.every((l) => l.bodyId === undefined)).toBe(true);
   });
-  it('rooms scanned inside each other: the larger room\'s copy of the shared outer wall is left out', () => {
-    // small sits 7 cm inside big's wall 0 and wall 3; both rooms have those two sides free.
+  it('rooms scanned inside each other: only the stretch of the larger room\'s wall that the smaller room\'s wall doubles is left out', () => {
+    // small (2 x 2) sits 7 cm inside big's (6 x 4) wall 0 and wall 3; both rooms have those two sides free.
     const big = box('big', 6, 4), small = box('small', 2, 2, 0.07, 0.07);
     const lifts = exteriorLifts([big, small], [{ aId: 'big', bId: 'small', share: 1 }]);
-    const walls = (id: string) => lifts.filter((l) => l.spaceId === id).map((l) => l.wallIndex).sort();
-    expect(walls('small')).toEqual([0, 3]);
-    expect(walls('big')).toEqual([1, 2]);
-    // Without the pair both copies would stand.
-    expect(exteriorLifts([big, small], []).filter((l) => l.spaceId === 'big').map((l) => l.wallIndex).sort()).toEqual([0, 1, 2, 3]);
+    const of = (id: string) => lifts.filter((l) => l.spaceId === id).map((l) => [l.wallIndex, +l.u0.toFixed(2), +l.u1.toFixed(2)]).sort((a, b) => a[0]! - b[0]!);
+    expect(of('small').map((l) => l[0])).toEqual([0, 3]);
+    // big's wall 0 runs x 0..6: the first 2.07 m is the closet's wall, the other 3.93 m stays an outer wall of its own.
+    // big's wall 3 runs z 4..0: its last 2.07 m is doubled; the sliver beyond the closet (7 cm) is dropped.
+    expect(of('big')).toEqual([[0, 2.07, 6], [1, 0, 4], [2, 0, 6], [3, 0, 1.93]]);
+    // Without the pair both copies would stand over their whole length.
+    expect(exteriorLifts([big, small], []).filter((l) => l.spaceId === 'big').map((l) => [l.wallIndex, l.u0, l.u1])).toEqual([[0, 0, 6], [1, 0, 4], [2, 0, 6], [3, 0, 4]]);
+  });
+  it('a room scanned twice (the same walls a few centimetres apart): the larger copy keeps no outer wall there', () => {
+    const big = box('big', 2.67, 2.43), small = box('small', 2.6, 2.3, 0.03, 0.06);
+    const lifts = exteriorLifts([big, small], [{ aId: 'big', bId: 'small', share: 0.96 }]);
+    expect(lifts.filter((l) => l.spaceId === 'big')).toEqual([]);
+    expect(lifts.filter((l) => l.spaceId === 'small').map((l) => l.wallIndex).sort()).toEqual([0, 1, 2, 3]);
   });
 });
 
@@ -99,10 +107,17 @@ describe('liftedWallRects (E31)', () => {
     const rects = liftedWallRects(room, [{ spaceId: 'a', wallIndex: 0, u0: 1, u1: 2.5 }, { spaceId: 'a', wallIndex: 0, bodyId: 'b', u0: 0, u1: 1 }, { spaceId: 'other', wallIndex: 0, u0: 0, u1: 1 }]);
     expect(rects).toHaveLength(1);
     const r = rects[0]!;
-    expect(r.id).toBe('a:0');
+    expect(r.id).toBe('a:0:lift'); // a partly lifted wall: only its lifted part fades, under its own id
     expect([r.ax, r.az, r.bx, r.bz]).toEqual([1, 0, 2.5, 0]);
     expect([r.y0, r.y1]).toEqual([0, 2.6]);
     expect(r.nx).toBeCloseTo(0); expect(r.nz).toBeCloseTo(-1);
+  });
+  it('a wall lifted over its whole length fades under the wall id; wholeWallLifts names those walls', () => {
+    const room = box('a', 4, 3);
+    const lifts = [{ spaceId: 'a', wallIndex: 0, u0: 0, u1: 4 }, { spaceId: 'a', wallIndex: 1, u0: 0, u1: 2.9 }, { spaceId: 'a', wallIndex: 2, u0: 0.5, u1: 4 }, { spaceId: 'a', wallIndex: 3, bodyId: 'b', u0: 0, u1: 3 }, { spaceId: 'other', wallIndex: 3, u0: 0, u1: 3 }];
+    const whole = wholeWallLifts(room, lifts);
+    expect([...whole]).toEqual([0]);
+    expect(liftedWallRects(room, lifts, whole).map((r) => r.id)).toEqual(['a:0', 'a:1:lift', 'a:2:lift']);
   });
 });
 

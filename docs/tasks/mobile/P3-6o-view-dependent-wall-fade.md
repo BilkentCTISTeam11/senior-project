@@ -101,13 +101,19 @@ walls); "aynı editördeki gibi gördüğüm yerde saydamlaşma yapsın", for al
   (with the handrail on it) therefore never opens because a corner of the stair's axis-aligned box pokes through it. On the home page the
   box of every shown stair is used; the stair editor keeps passing its own `fadeFocus`.
 - **Candidates:** tall rooms' walls, uncut bodies, and now the lifted stretches of CUT rooms' walls (the stretch behind a wall handrail and
-  the outer walls below), each as its own rectangle under the wall's id.
+  the outer walls below), each as its own rectangle. A wall lifted over its WHOLE length fades as one piece under the wall's id and has no
+  cap (the lift takes its stretch and its corners out of the room's cap). A wall lifted over a part only keeps its low band with the cap
+  along all of it (overrides P3-6m "no cap over the lifted stretch"; the cap is pushed back in depth so it stays hidden under an opaque
+  upper part) and only its upper part fades, under `${wallId}:lift`: a low band with a cap on it never fades.
 - **Outer walls (`outerWalls="tall"`, home page only):** the stretches of the rooms' walls with no room beyond them (`exteriorWallRanges`,
-  classified on all placed rooms) are wall lifts over the low cut: full height, no cap over them (a lift that reaches a wall end takes the
-  corner out of the cap too). Where two rooms are scanned inside each other the larger room's copy of a wall is left out. The stair editor
-  preview keeps the default (`low`). Walls between rooms keep the E22b low cut.
+  classified on all placed rooms) are wall lifts over the low cut. Where two rooms are scanned inside each other, the stretch of the larger
+  room's wall that the smaller room's wall doubles is left out (the rest of that wall keeps its lift). The stair editor preview keeps the
+  default (`low`). Walls between rooms keep the E22b low cut. An OUTDOOR space (balcony, terrace) counts as a room beyond the wall today.
 - **No ramp from opaque for a new wall set:** the first evaluation after the wall set changes (mount, another level, a stair draft) sets the
-  alphas at once; the 120 ms ramp runs only on camera moves. A frame callback without a usable timestamp counts as one 60 Hz frame.
+  alphas at once, in a layout effect declared after the framing one (no opaque frame in between); the 120 ms ramp runs only on camera
+  moves. A frame callback without a usable timestamp counts as one 60 Hz frame.
+- **Known limit:** a room wall seen from its room side that stands between the camera and a stair (an L-shaped hall seen across its notch)
+  opens only when the orbit target lies behind it.
 - **Levels on the home page:** a level tab shows that level alone (`levelMode="only"`), the new "Tümü" tab every level (`upTo` on the top
   level); the "Sadece bu kat" switch is gone.
 - **Openings:** nothing is invented. A hall with no opening recorded (the Evim Stairs room) stays a closed box that opens by the rule above;

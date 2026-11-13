@@ -18,7 +18,7 @@ import { bodyCutY, buildBodies, buildWallCaps, indexWallLifts, NO_WALL_LIFTS, ty
 import { sharedWallsOf } from './overviewHome';
 import { lowWallHeight } from './overviewStage';
 import { roomTone, TONE_HEX } from './roomTone';
-import { exteriorLifts, liftedWallRects, liftRangePlanes, mergeWallLifts, nestedLowWalls, setGroupAlpha } from './tallWalls';
+import { exteriorLifts, LIFT_ID, liftedWallRects, liftRangePlanes, mergeWallLifts, nestedLowWalls, setGroupAlpha, wholeWallLifts } from './tallWalls';
 
 /**
  * P3-3c: the saved home as a dollhouse (no ceilings, camera cut-away per room). Lazy-loaded by `HomeDetailPage`, so
@@ -127,7 +127,7 @@ function WallGroup({ id, name, registry, children }: { id: string; name: string;
   return <group ref={ref} name={name}>{children}</group>;
 }
 
-export const RoomMesh = memo(function RoomMesh({ room, geos, selected, highlight, onSelect, registry, clip, wallCut, lowWalls, liftRanges }: {
+export const RoomMesh = memo(function RoomMesh({ room, geos, selected, highlight, onSelect, registry, clip, wallCut, lowWalls, liftRanges, wholeLifts }: {
   room: DollhouseRoomGeometry;
   geos: RoomGeos;
   selected: boolean;
@@ -142,6 +142,8 @@ export const RoomMesh = memo(function RoomMesh({ room, geos, selected, highlight
   lowWalls?: ReadonlySet<number>;
   /** P3-6o §2b: per wall of a cut room, the ranges where it stands full height: a second mesh per range, clipped from below and laterally. */
   liftRanges?: ReadonlyMap<number, readonly (readonly Plane[])[]>;
+  /** E31: the walls lifted over their whole length: their upper meshes stay in the wall's group (the wall fades as one piece); a partly lifted wall's upper meshes get a group of their own. */
+  wholeLifts?: ReadonlySet<number>;
 }) {
   const floorColor = selected ? SELECTED : highlight ? HIGHLIGHT_HEX[highlight].floor : TONE_HEX[roomTone(room)];
   const edgeColor = highlight ? HIGHLIGHT_HEX[highlight].edge : WALL;
@@ -170,12 +172,19 @@ export const RoomMesh = memo(function RoomMesh({ room, geos, selected, highlight
           {b.sides.map((g, j) => <mesh key={j} geometry={g}><Mat color={WALL} /></mesh>)}
         </group>
       ))}
-      {[...geos.byWall].map(([index, list]) => (
-        <WallGroup key={index} id={`${room.spaceId}:${index}`} name={`wall-${room.spaceId}-${index}`} registry={registry}>
-          {list.map((geo, i) => <mesh key={i} geometry={geo}><Mat color={WALL} {...(lowWalls?.has(index) && wallCut ? { clipPlanes: wallCut } : {})} /></mesh>)}
-          {(liftRanges?.get(index) ?? []).map((planes, r) => list.map((geo, i) => <mesh key={`lift${r}-${i}`} name={`wall-lift-${room.spaceId}-${index}-${r}`} geometry={geo}><Mat color={WALL} clipPlanes={planes} /></mesh>))}
-        </WallGroup>
-      ))}
+      {[...geos.byWall].map(([index, list]) => {
+        const lifted = (liftRanges?.get(index) ?? []).map((planes, r) => list.map((geo, i) => <mesh key={`lift${r}-${i}`} name={`wall-lift-${room.spaceId}-${index}-${r}`} geometry={geo}><Mat color={WALL} clipPlanes={planes} /></mesh>));
+        const whole = wholeLifts?.has(index) ?? false;
+        return (
+          <group key={index}>
+            <WallGroup id={`${room.spaceId}:${index}`} name={`wall-${room.spaceId}-${index}`} registry={registry}>
+              {list.map((geo, i) => <mesh key={i} geometry={geo}><Mat color={WALL} {...(lowWalls?.has(index) && wallCut ? { clipPlanes: wallCut } : {})} /></mesh>)}
+              {whole && lifted}
+            </WallGroup>
+            {!whole && lifted.length > 0 && <WallGroup id={`${room.spaceId}:${index}${LIFT_ID}`} name={`lift-${room.spaceId}-${index}`} registry={registry}>{lifted}</WallGroup>}
+          </group>
+        );
+      })}
     </group>
     </ClipContext.Provider>
   );
@@ -202,7 +211,7 @@ interface ZoomApi {
   reset: () => void;
 }
 
-function Scene({ rooms, bodies, bodyVisuals, lifts, cuts, caps, tall, lowWalls, liftRanges, fadeRects, fadeBoxes, stairs, stairGeos, geos, frame, viewAngle, bounds, selectedSpaceId, highlightSpaceIds, onSelect, onAzimuth, dragStairId, onStairDrag, reduced, apiRef }: {
+function Scene({ rooms, bodies, bodyVisuals, lifts, cuts, caps, tall, lowWalls, liftRanges, wholeLifts, fadeRects, fadeBoxes, stairs, stairGeos, geos, frame, viewAngle, bounds, selectedSpaceId, highlightSpaceIds, onSelect, onAzimuth, dragStairId, onStairDrag, reduced, apiRef }: {
   rooms: DollhouseRoomGeometry[];
   /** P3-3f: the shared wall bodies to draw (one mesh each); shown while either of the two walls they replace is. */
   bodies: SharedWallBody[];
@@ -217,6 +226,8 @@ function Scene({ rooms, bodies, bodyVisuals, lifts, cuts, caps, tall, lowWalls, 
   tall: ReadonlySet<string>;
   lowWalls: ReadonlyMap<string, ReadonlySet<number>>;
   liftRanges: ReadonlyMap<string, ReadonlyMap<number, Plane[][]>>;
+  /** E31: per cut room, the walls lifted over their whole length (they fade as one piece and have no cap). */
+  wholeLifts: ReadonlyMap<string, ReadonlySet<number>>;
   /**
    * P3-6o: the walls and bodies that may fade (tall, uncut), and the focus boxes (the stairs at mid-rise: the editor's stair, or every
    * shown stair of the home page). E31: a room wall also fades while the camera sees its outer side (`wallsFacingOut`).
@@ -345,24 +356,6 @@ function Scene({ rooms, bodies, bodyVisuals, lifts, cuts, caps, tall, lowWalls, 
     evaluateFade();
     invalidate();
   }, [evaluateFade, invalidate]);
-  // A new set of fading walls (another level, a stair draft, the tall set changed) or a moved focus box: back to opaque, then evaluated
-  // afresh in the same commit (no frame is drawn in between, so a wall that is still in front does not flash opaque).
-  const boxKey = fadeBoxes.map((b) => `${b.min.join()}|${b.max.join()}`).join(';');
-  useEffect(() => {
-    const f = fade.current;
-    evaluateFade(true);
-    return () => {
-      if (f.raf !== null) cancelAnimationFrame(f.raf);
-      f.raf = null;
-      f.last = null;
-      f.pose = null;
-      f.facing = new Set();
-      for (const id of f.alpha.keys()) applyAlpha(id, 1);
-      f.alpha.clear();
-      f.target.clear();
-    };
-  }, [fadeRects, boxKey, evaluateFade, applyAlpha]);
-
   const tween = useRef<number | null>(null);
   const cancelTween = useCallback(() => {
     if (tween.current !== null) cancelAnimationFrame(tween.current);
@@ -415,6 +408,25 @@ function Scene({ rooms, bodies, bodyVisuals, lifts, cuts, caps, tall, lowWalls, 
     mounted.current = true;
   }, [frameKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { applyVisibility(); }, [applyVisibility]);
+
+  // A new set of fading walls (another level, a stair draft, the tall set changed) or a moved focus box: back to opaque, then evaluated
+  // afresh before the next frame is drawn (a layout effect, declared after the framing one so the camera is already in place): a wall
+  // that is still in front does not flash opaque, and newly mounted wall meshes never show one opaque frame.
+  const boxKey = fadeBoxes.map((b) => `${b.min.join()}|${b.max.join()}`).join(';');
+  useLayoutEffect(() => {
+    const f = fade.current;
+    evaluateFade(true);
+    return () => {
+      if (f.raf !== null) cancelAnimationFrame(f.raf);
+      f.raf = null;
+      f.last = null;
+      f.pose = null;
+      f.facing = new Set();
+      for (const id of f.alpha.keys()) applyAlpha(id, 1);
+      f.alpha.clear();
+      f.target.clear();
+    };
+  }, [fadeRects, boxKey, evaluateFade, applyAlpha]);
 
   // Pan stays near the home: the target is clamped to its box plus 1 m, and the camera moves by the same amount.
   const onChange = useCallback(() => {
@@ -552,10 +564,11 @@ function Scene({ rooms, bodies, bodyVisuals, lifts, cuts, caps, tall, lowWalls, 
         const isTall = tall.has(room.spaceId);
         const low = lowWalls.get(room.spaceId);
         const ranges = isTall ? undefined : liftRanges.get(room.spaceId);
+        const whole = isTall ? undefined : wholeLifts.get(room.spaceId);
         const cap = caps.get(room.spaceId);
         return g ? (
           <group key={room.spaceId}>
-            <RoomMesh room={room} geos={g} selected={room.spaceId === selectedSpaceId} highlight={highlightOf(room.spaceId, highlightSpaceIds)} onSelect={onSelect} registry={registry} {...(cut && !isTall ? { clip: [cut.plane] } : {})} {...(cut && isTall && low ? { wallCut: [cut.plane], lowWalls: low } : {})} {...(ranges ? { liftRanges: ranges } : {})} />
+            <RoomMesh room={room} geos={g} selected={room.spaceId === selectedSpaceId} highlight={highlightOf(room.spaceId, highlightSpaceIds)} onSelect={onSelect} registry={registry} {...(cut && !isTall ? { clip: [cut.plane] } : {})} {...(cut && isTall && low ? { wallCut: [cut.plane], lowWalls: low } : {})} {...(ranges ? { liftRanges: ranges } : {})} {...(whole ? { wholeLifts: whole } : {})} />
             {cap && (
               <group position={[room.transform.x, room.transform.y, room.transform.z]} rotation={[0, room.transform.rotationY, 0]}>
                 <mesh name={`wall-cap-${room.spaceId}`} geometry={cap.geo} material={cap.mat} position={[0, lowWallHeight(room.height), 0]} />
@@ -737,7 +750,23 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
     const y = r.transform.y + lowWallHeight(r.height);
     return [r.spaceId, { y, plane: new Plane(new Vector3(0, -1, 0), y) }] as const;
   })), [dollhouse.rooms]);
-  const caps = useMemo(() => buildWallCaps(home, dollhouse.rooms, wallLifts, tall), [home, dollhouse.rooms, wallLifts, tall]);
+  // E31: a wall lifted over its whole length has no low stretch left: it fades as one piece and takes its stretch (and corners) out
+  // of the room's cap. A partly lifted wall keeps its low band with the cap along all of it (the lifted part above fades on its own),
+  // so a faded stretch never leaves an open wall top or a cap over a ghost. The cap is pushed back a little in depth: under an
+  // opaque lifted part it lies inside the wall and must lose against the wall faces along its edges.
+  const wholeLifts = useMemo(() => {
+    const out = new Map<string, Set<number>>();
+    for (const room of dollhouse.rooms) {
+      const whole = wholeWallLifts(room, wallLifts);
+      if (whole.size > 0) out.set(room.spaceId, whole);
+    }
+    return out;
+  }, [dollhouse.rooms, wallLifts]);
+  const caps = useMemo(() => {
+    const map = buildWallCaps(home, dollhouse.rooms, wallLifts.filter((l) => l.bodyId === undefined && wholeLifts.get(l.spaceId)?.has(l.wallIndex)), tall);
+    for (const c of map.values()) { c.mat.polygonOffset = true; c.mat.polygonOffsetFactor = 1; c.mat.polygonOffsetUnits = 1; }
+    return map;
+  }, [home, dollhouse.rooms, wallLifts, wholeLifts, tall]);
   useEffect(() => () => { for (const c of caps.values()) { c.geo.dispose(); c.mat.dispose(); } }, [caps]);
   const bodyVisuals = useMemo(() => {
     const map = buildBodies(roomsCtx.sharedWalls?.bodies ?? []);
@@ -769,19 +798,19 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
     return out;
   }, [dollhouse, cuts, tall, wallLifts]);
   // Fade candidates: tall walls (not the ones kept low), the lifted stretches of cut rooms' walls (E31) and bodies that are not cut.
-  // The low part of a wall never fades (its cap is one mesh per room, and it hides nothing).
+  // A low band with a cap on it never fades (the cap is one mesh per room, and the band hides nothing).
   const fadeRects = useMemo(() => {
     const walls = roomWallRects(shown.filter((r) => tall.has(r.spaceId))).filter((w) => {
       const at = w.id.lastIndexOf(':');
       return !lowWalls.get(w.id.slice(0, at))?.has(Number(w.id.slice(at + 1)));
     });
-    const lifted = shown.filter((r) => !tall.has(r.spaceId)).flatMap((r) => liftedWallRects(r, wallLifts));
+    const lifted = shown.filter((r) => !tall.has(r.spaceId)).flatMap((r) => liftedWallRects(r, wallLifts, wholeLifts.get(r.spaceId)));
     const open = shownBodies.filter((b) => {
       const cutY = bodyCutY(cuts.get(b.a.spaceId)?.y, cuts.get(b.b.spaceId)?.y, tall.has(b.a.spaceId), tall.has(b.b.spaceId));
       return cutY === undefined || cutY >= b.yMax - 1e-3 || lifts.bodies.has(b.id);
     });
     return [...walls, ...lifted, ...bodyWallRects(open)];
-  }, [shown, shownBodies, tall, lowWalls, cuts, lifts, wallLifts]);
+  }, [shown, shownBodies, tall, lowWalls, cuts, lifts, wallLifts, wholeLifts]);
   const fmin = fadeFocus?.min.join(), fmax = fadeFocus?.max.join();
   // The focus boxes: the editor's stair, else the box of every stair whose flight is shown (plan extent of its mesh, at mid-rise).
   const fadeBoxes = useMemo<FadeBox[]>(() => {
@@ -830,7 +859,7 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
             camera={initialCamera}
             onCreated={({ gl }) => { gl.localClippingEnabled = true; gl.domElement.addEventListener('webglcontextlost', onError, { once: true }); }}
           >
-            <Scene rooms={shown} bodies={shownBodies} bodyVisuals={bodyVisuals} lifts={lifts} cuts={cuts} caps={caps} tall={tall} lowWalls={lowWalls} liftRanges={liftRanges} fadeRects={fadeRects} fadeBoxes={fadeBoxes} stairs={shownStairs} stairGeos={stairGeos} geos={geos} frame={frame} viewAngle={viewAngle} bounds={roomsCtx.bounds} selectedSpaceId={selectedSpaceId} highlightSpaceIds={highlightSpaceIds} onSelect={onSelect} onAzimuth={onCameraAzimuth} dragStairId={dragStairId} onStairDrag={onStairDrag} reduced={reduced} apiRef={api} />
+            <Scene rooms={shown} bodies={shownBodies} bodyVisuals={bodyVisuals} lifts={lifts} cuts={cuts} caps={caps} tall={tall} lowWalls={lowWalls} liftRanges={liftRanges} wholeLifts={wholeLifts} fadeRects={fadeRects} fadeBoxes={fadeBoxes} stairs={shownStairs} stairGeos={stairGeos} geos={geos} frame={frame} viewAngle={viewAngle} bounds={roomsCtx.bounds} selectedSpaceId={selectedSpaceId} highlightSpaceIds={highlightSpaceIds} onSelect={onSelect} onAzimuth={onCameraAzimuth} dragStairId={dragStairId} onStairDrag={onStairDrag} reduced={reduced} apiRef={api} />
           </Canvas>
         </WebglBoundary>
       </div>

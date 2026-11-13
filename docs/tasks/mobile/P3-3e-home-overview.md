@@ -232,7 +232,7 @@ on a level or in another view, and needs a clear way to go one step out (level �
 
 ## 10. E31 (owner, 2026-11-13): a chosen level stands on the ground; the stair shows on both of its levels
 - "Kat seçildiğinde zeminde görünsün": in the level and room stages the ground plate rides up to the chosen level's own lowest floor
-  (`StageTarget.groundLift`, interpolated with the stage move; 0 outside and on the lowest level). The level's height above the storey
+  (`StageTarget.groundLift`, interpolated with the stage move; 0 outside and on the lowest level; indoor floors only, as the plate itself). The level's height above the storey
   below is no longer shown. The base ground plate stays under the lowest floor.
 - The raised plate has a hole at every stairwell that arrives on the level (`homeLevelGrounds`), and a far larger depth-only plane
   around it hides everything under the raised ground. So the flight of a stair that arrives on the chosen level is drawn too

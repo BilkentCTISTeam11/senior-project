@@ -724,6 +724,25 @@ describe('E31: outer walls at full height (outerWalls="tall")', () => {
     expect(element.querySelectorAll('mesh[name^="wall-lift-"]')).toHaveLength(0);
   });
 
+  it('a wall that is outer over a part only keeps its low band and the cap along all of it; its lifted part is a group of its own', async () => {
+    // s-b (2 m wide) stands behind the first half of s-a's wall 2 (no shared body: 0.45 m apart), the other half is an outer wall.
+    const h = home([space('s-a', 'l1'), space('s-b', 'l1', { z: 3.45, x: 2, room: { ...space('x', 'l1').room, id: 'room-s-b', floorPolygon: [[0, 0], [2, 0], [2, 2], [0, 2]] } })]);
+    await tall(h, 'l1');
+    expect(element.querySelector('group[name="lift-s-a-2"]')).not.toBeNull();
+    expect(element.querySelectorAll('group[name="wall-s-a-2"] mesh[name^="wall-lift-"]')).toHaveLength(0);
+    // The lifted part is clipped from below and at the end of its stretch (2 planes: the stretch reaches the wall's end).
+    for (const m of element.querySelectorAll('group[name="lift-s-a-2"] mesh')) expect(clipCount(m)).toBe(2);
+    // The walls that are outer over their whole length keep their upper meshes in the wall group.
+    expect(element.querySelector('group[name="lift-s-a-0"]')).toBeNull();
+    expect(element.querySelectorAll('group[name="wall-s-a-0"] mesh[name^="wall-lift-"]').length).toBeGreaterThan(0);
+    // The cap is there for the partly lifted wall, pushed back in depth so it loses against the wall faces above it.
+    expect(element.querySelector('mesh[name="wall-cap-s-a"]')).not.toBeNull();
+    const facing = vi.mocked(engine.wallsFacingOut).mock.calls.at(-1)![1].map((w) => w.id);
+    expect(facing).toContain('s-a:2:lift');
+    expect(facing).not.toContain('s-a:2');
+    expect(facing).toContain('s-a:0');
+  });
+
   it('a room alone has every wall at full height and no cap', async () => {
     await tall(home([space('s-a', 'l1')]), 'l1');
     expect(lifted('s-a')).toEqual(['0', '1', '2', '3']);
@@ -790,12 +809,14 @@ describe('P3-6m: the wall handrail and the wall behind it (classic 3B)', () => {
     vi.mocked(engine.homeDollhouseStairs).mockImplementationOnce(() => ({ ...real, wallLifts: lifts }));
     await render(h, upperLevel(h));
     const group = element.querySelector(`group[name="wall-${cutId}-0"]`)!;
-    const base = [...group.querySelectorAll('mesh:not([name^="wall-lift-"])')];
-    const lift = [...group.querySelectorAll('mesh[name^="wall-lift-"]')];
+    const base = [...group.querySelectorAll('mesh')];
+    // E31: a partly lifted wall's upper meshes are a group of their own (only they fade; the low band and its cap stay).
+    const liftGroup = element.querySelector(`group[name="lift-${cutId}-0"]`)!;
+    const lift = [...liftGroup.querySelectorAll('mesh[name^="wall-lift-"]')];
     expect(base.length).toBeGreaterThan(0);
+    expect(base.every((m) => !m.getAttribute('name')?.startsWith('wall-lift-'))).toBe(true);
     expect(lift).toHaveLength(base.length);
     for (const m of [...base, ...lift]) expect(clipped(m)).toBe(true); // the base is cut low, the range is clipped from below and sideways
-    expect(group.querySelectorAll('mesh')).toHaveLength(base.length * 2);
     // The other walls of that room have no second mesh.
     expect(element.querySelectorAll(`group[name="wall-${cutId}-1"] mesh[name^="wall-lift-"]`)).toHaveLength(0);
   });
@@ -965,14 +986,17 @@ describe('P3-6o: walls between the camera and the focus fade (classic 3B)', () =
     expect(boxCall.walls.every((w) => w.id.startsWith('body:'))).toBe(true);
     const call = vi.mocked(engine.wallOccluders).mock.calls.at(-2)![0];
     expect(call.focusPoints).toHaveLength(1);
-    const spaces = new Set(call.walls.filter((w) => !w.id.startsWith('body:')).map((w) => w.id.slice(0, w.id.lastIndexOf(':'))));
+    const spaces = new Set(call.walls.filter((w) => !w.id.startsWith('body:')).map((w) => w.id.replace(/:lift$/, '')).map((id) => id.slice(0, id.lastIndexOf(':'))));
     // The stair's two rooms (tall) and the cut rooms with a wall lifted behind the wall handrail (P3-6m).
     const lifted = (vi.mocked(engine.homeDollhouseStairs).mock.results.at(-1)!.value.wallLifts as engine.DollhouseWallLift[]).filter((l) => l.bodyId === undefined).map((l) => l.spaceId);
     expect([...spaces].sort()).toEqual([...new Set([conn.spaceAId, conn.spaceBId, ...lifted])].sort());
     // A lifted wall of a cut room is a candidate over its stretch only.
     const cutLift = (vi.mocked(engine.homeDollhouseStairs).mock.results.at(-1)!.value.wallLifts as engine.DollhouseWallLift[]).find((l) => l.bodyId === undefined && ![conn.spaceAId, conn.spaceBId].includes(l.spaceId))!;
-    const cutRect = call.walls.find((w) => w.id === `${cutLift.spaceId}:${cutLift.wallIndex}`)!;
+    // ... under the lifted part's own id: the low band of that wall (with the cap on it) is no candidate.
+    const cutRect = call.walls.find((w) => w.id === `${cutLift.spaceId}:${cutLift.wallIndex}:lift`)!;
     expect(Math.hypot(cutRect.bx - cutRect.ax, cutRect.bz - cutRect.az)).toBeCloseTo(cutLift.u1 - cutLift.u0, 6);
+    expect(call.walls.some((w) => w.id === `${cutLift.spaceId}:${cutLift.wallIndex}`)).toBe(false);
+    expect(element.querySelector(`group[name="lift-${cutLift.spaceId}-${cutLift.wallIndex}"]`)).not.toBeNull();
     const pose = behindPose();
     await move(pose.camera, pose.target);
     expect(fakes.get(pose.wall)!.opacity).toBeCloseTo(0.15, 9);
@@ -1002,10 +1026,12 @@ describe('P3-6o: walls between the camera and the focus fade (classic 3B)', () =
       // The orbit target is at the camera's own side of the stair (inside the home's box): the segment rule alone opens nothing here.
       await move(eye, [cx + 2.5 * Math.cos(a), 1, cz + 2.5 * Math.sin(a)]);
       const open = rects.filter((r) => fakes.get(r.id)!.opacity < 1).map((r) => r.id);
-      const expected = [...engine.wallsFacingOut(eye, rects)];
-      expect(expected.length).toBeGreaterThan(0);
-      for (const id of expected) expect(fakes.get(id)!.opacity).toBeCloseTo(0.15, 9);
-      expect(open.length).toBeLessThan(rects.length); // the far walls (with the handrails on them) stay
+      const expected = new Set(engine.wallsFacingOut(eye, rects));
+      expect(expected.size).toBeGreaterThan(0);
+      // Exactly the walls whose outer side the camera sees are open (the orbit target is inside the box: no wall stands before it
+      // that is not also seen from outside); every other wall of the box, with the handrails on it, stays opaque.
+      for (const r of rects) expect(fakes.get(r.id)!.opacity, `${k}:${r.id}`).toBeCloseTo(expected.has(r.id) ? 0.15 : 1, 9);
+      expect(open.length).toBeLessThan(rects.length);
     }
   });
 });

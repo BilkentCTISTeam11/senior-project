@@ -33,6 +33,8 @@ export interface OverviewRoom {
   spaceId: string;
   levelId: string;
   box: OverviewBox;
+  /** E31: an outdoor space (balcony, terrace, garden). The ground plate lies under the lowest INDOOR floor (`homeShellMeshes`), so `groundLift` leaves these out. */
+  outdoor?: boolean;
 }
 
 export interface OverviewStair {
@@ -179,7 +181,7 @@ export function roomBoxOf(room: Pick<DollhouseRoomGeometry, 'transform' | 'walls
 
 /** An `OverviewHome` from the dollhouse rooms (rooms without a box are left out). */
 export function overviewHomeFrom(
-  rooms: readonly Pick<DollhouseRoomGeometry, 'spaceId' | 'levelId' | 'transform' | 'walls' | 'height'>[],
+  rooms: readonly (Pick<DollhouseRoomGeometry, 'spaceId' | 'levelId' | 'transform' | 'walls' | 'height'> & Partial<Pick<DollhouseRoomGeometry, 'kind' | 'roomType'>>)[],
   levels: readonly OverviewLevel[],
   stairs: readonly OverviewStair[] = [],
   viewAngle = 0,
@@ -187,7 +189,9 @@ export function overviewHomeFrom(
   const out: OverviewRoom[] = [];
   for (const r of rooms) {
     const box = roomBoxOf(r);
-    if (box) out.push({ spaceId: r.spaceId, levelId: r.levelId, box });
+    // The engine's rule (`isOutdoorSpace`): the kind or the room type says OUTDOOR.
+    const outdoor = r.kind === 'OUTDOOR' || r.roomType === 'OUTDOOR';
+    if (box) out.push({ spaceId: r.spaceId, levelId: r.levelId, box, ...(outdoor ? { outdoor } : {}) });
   }
   return { levels: levels.map((l) => ({ id: l.id, elevation: l.elevation })), rooms: out, stairs, viewAngle };
 }
@@ -272,14 +276,18 @@ export function contextBand(home: OverviewHome, levelId: string): [number, numbe
 }
 
 /**
- * E31: how far the ground plate rises for a chosen level: from the home's lowest floor to the level's own lowest floor (never down).
- * A level without rooms uses its elevation.
+ * E31: how far the ground plate rises for a chosen level: from the home's lowest INDOOR floor (where `homeShellMeshes` lays the
+ * plate; a garden or balcony below it does not count) to the level's own lowest indoor floor, never down. A level without an indoor
+ * room uses its elevation.
  */
 export function groundLift(home: OverviewHome, levelId: string | null): number {
-  if (levelId === null || home.rooms.length === 0) return 0;
-  const base = Math.min(...home.rooms.map((r) => r.box.minY));
-  const own = levelBox(home, levelId);
-  return own && Number.isFinite(base) ? Math.max(0, own.minY - base) : 0;
+  const level = home.levels.find((l) => l.id === levelId);
+  const indoor = home.rooms.filter((r) => !r.outdoor);
+  if (!level || indoor.length === 0) return 0;
+  const base = Math.min(...indoor.map((r) => r.box.minY));
+  const own = indoor.filter((r) => r.levelId === level.id).map((r) => r.box.minY);
+  const floor = own.length > 0 ? Math.min(...own) : level.elevation - 0.1;
+  return Number.isFinite(base) && Number.isFinite(floor) ? Math.max(0, floor - base) : 0;
 }
 
 // -- State ----------------------------------------------------------------------------------------------------------------
