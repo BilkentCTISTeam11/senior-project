@@ -59,3 +59,7 @@ rules: `DETECTOR-STAIRS-REVIEW-RULES.md`. Template: era7 commit `acdc51df` and `
    map lives in `public_root/meta/results/class-map.json` outside the repo (server change at deploy time, cache rebuilds).
 7. After commit 3 every export/review is blocked until the era8 snapshot; keep commit 3 off the deployed checkout until the owner-approved
    publication; the era8 snapshot lists E02; manifest gains an `'88'` bucket.
+
+## Open note (2026-11-14 review)
+- TODO: `folds.py` fold balancing (`collect`, around :412) still counts E01 stairs-group boxes as positives; it does not
+  read `exclude_classes_by_home`. Harmless for balancing today; align it before E01 stairs boxes exist in labels.
