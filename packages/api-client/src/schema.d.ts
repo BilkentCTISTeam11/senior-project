@@ -4722,7 +4722,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Keep 1–12 photos (JPEG, PNG, WebP or AVIF, each ≤ 4 MB) beside a scan. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, EVIDENCE_ASSET_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 EVIDENCE_ASSET_APPROVED, EVIDENCE_LIMIT (20 sets per product); 503 EVIDENCE_STORAGE_UNAVAILABLE */
+        /** Keep 1–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels) beside a scan. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, EVIDENCE_ASSET_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 EVIDENCE_ASSET_APPROVED, EVIDENCE_LIMIT (20 sets per product); 503 EVIDENCE_STORAGE_UNAVAILABLE */
         post: operations["VendorCaptureEvidenceController_upload_v1"];
         delete?: never;
         options?: never;

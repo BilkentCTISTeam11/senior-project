@@ -324,3 +324,12 @@ lines about Blender in `docs/ops/deploy.md`, `README.md` and `.env.example`)
 - The teardown relies on the runner being PID 1 of its container; running the service with `init: true` would
   break it. The integration test asserts PID 1.
 - `ptrace` protection differs by kernel; the design does not rely on it (non-dumpable plus the kill-all).
+
+## First live deploy (2026-11-14)
+
+Deployed with `473e6d4c` on the ai-server (x86-64), after a manual dump, a restore rehearsal and a migration
+rehearsal on the restored copy. The Blender image was built on the host. After the deploy: the `blender` container
+is up with 0 restarts, the worker logs `Blender runner socket listening` and `Blender runner connected` (written
+only after the token check), and the runner logs `connected`. So the runner starts and authenticates on the live
+kernel. Not yet verified there: a real conversion (an FBX upload and a phone scan through the vendor panel) and the
+memory limits under a real job.

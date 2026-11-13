@@ -196,9 +196,21 @@ describe('OC-05 start-up check', () => {
     expect((await ready()).state).toBe('public');
   });
 
+  it('the 400 an R2 endpoint gives a request without credentials counts as closed: writes on', async () => {
+    // What the live storage endpoint answered on the first deploy; with only 401/403/404 as closed, evidence stayed off.
+    const r2 = '<?xml version="1.0" encoding="UTF-8"?><Error><Code>InvalidArgument</Code><Message>Authorization</Message></Error>';
+    behaviour.s3 = (res) => { res.statusCode = 400; res.setHeader('content-type', 'application/xml'); res.end(r2); };
+    const storage = await ready();
+    expect(storage.state).toBe('ready');
+    expect(storage.enabled).toBe(true);
+  });
+
   it.each<[string, (res: ServerResponse) => void]>([
     ['a 500', status(500)],
     ['a 400', status(400)],
+    ['a 400 with another error document', (res) => { res.statusCode = 400; res.end('<Error><Code>InvalidArgument</Code><Message>Unknown</Message></Error>'); }],
+    ['a 400 whose refusal comes only after two kilobytes of padding', (res) => { res.statusCode = 400; res.end(`${' '.repeat(4096)}<Error><Code>InvalidArgument</Code><Message>Authorization</Message></Error>`); }],
+    ['a 500 with the refusal document', (res) => { res.statusCode = 500; res.end('<Error><Code>InvalidArgument</Code><Message>Authorization</Message></Error>'); }],
     ['a 200 after the timeout', (res) => { setTimeout(() => { if (!res.destroyed) status(200)(res); }, 1_000); }],
     ['a dropped connection', (res) => { res.socket?.destroy(); }],
   ])('%s → unverified: writes stay off', async (_label, answer) => {
