@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { clearChatResume } from '../assistant/chatResume';
 
 export type Role = 'END_USER' | 'VENDOR_USER' | 'ADMIN';
 export type VendorStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
@@ -58,7 +59,11 @@ export const useAuthStore = create<AuthState>()(
       accessToken: null,
       principal: null,
       setTokens: ({ accessToken }) => set({ accessToken, principal: decode(accessToken) }),
-      clear: () => set({ accessToken: null, principal: null }),
+      clear: () => {
+        // D7: the chat-resume pointers (conversation and panel view) belong to the signed-in user and must not outlive the session.
+        clearChatResume();
+        set({ accessToken: null, principal: null });
+      },
     }),
     {
       name: 'keyif.auth',

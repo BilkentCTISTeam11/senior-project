@@ -4,11 +4,11 @@ import { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
-import { emptyScene } from '@keyif/scene-schema';
+import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
 import { DesignCards } from './DesignCards';
 import { useAuthStore } from '../auth/auth.store';
 import { useEditorStore } from '../editor/editor.store';
-import { useAiPanelStore } from '../editor/ai-panel/ai-panel.store';
+import { openingKey, placeKey, useAiPanelStore, wallFinishKey } from '../editor/ai-panel/ai-panel.store';
 import type { Placement } from './chat.api';
 vi.mock('react-i18next', async (original) => ({ ...(await original<typeof ReactI18next>()), useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -118,4 +118,60 @@ it('keeps the optional current-item facts of a replace card, and drops a card wh
   const { current: _current, ...legacy } = good;
   expect(parsePlacement(legacy)).toEqual(legacy);
   expect(parsePlacement({ ...good, current: { price: -1 } })).toBeUndefined();
+});
+
+const wallPlacement = (): Placement => ({ kind: 'wall_finish', designId, walls: [2], allWalls: false, requestedHex: null, paint: { source: 'library', key: 'wall/paint-forest', hex: '#3a5a47', deltaE: 0 } });
+it('wall-finish card: a double click queues one intent, the button is disabled while applying and the status is in the card', async () => {
+  await render(wallPlacement());
+  const request = vi.spyOn(useAiPanelStore.getState(), 'requestPlacement');
+  const button = host!.querySelector('button')!;
+  await act(async () => { button.click(); button.click(); });
+  expect(request).toHaveBeenCalledOnce();
+  expect(useAiPanelStore.getState().replaceOutcomes[wallFinishKey(designId, false, [2], 'wall/paint-forest')]).toEqual({ status: 'applying' });
+  expect(host!.querySelector('button')!.disabled).toBe(true); expect(host!.textContent).toContain('assistant.design.wallFinishing');
+  await act(async () => { host!.querySelector('button')!.click(); });
+  expect(request).toHaveBeenCalledOnce();
+});
+it('wall-finish card: once applied it shows the result in a status with Undo for exactly that edit, and no apply button', async () => {
+  await render(wallPlacement());
+  const before = useEditorStore.getState().scene; const after = { ...before!, walls: [{ wallIndex: 1, material: { key: 'wall/paint-forest' } }] };
+  useEditorStore.setState({ scene: after, past: [before!], room: RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], ceilingHeight: 2.7 }) } as never);
+  act(() => useAiPanelStore.getState().setReplaceOutcome(wallFinishKey(designId, false, [2], 'wall/paint-forest'), { status: 'applied', itemId: '2', before, after }));
+  const status = host!.querySelector('[data-testid="wall-finish-result"] [role="status"]')!;
+  expect(status.textContent).toContain('assistant.design.wallFinishDone');
+  const undo = [...host!.querySelectorAll('button')];
+  expect(undo).toHaveLength(1); expect(undo[0]!.disabled).toBe(false); expect(undo[0]!.textContent).toBe('assistant.design.replaceUndo');
+  await act(async () => { undo[0]!.click(); });
+  expect(useEditorStore.getState().scene).toBe(before);
+  expect(useAiPanelStore.getState().replaceOutcomes[wallFinishKey(designId, false, [2], 'wall/paint-forest')]).toBeUndefined();
+  expect(host!.querySelector('button')!.disabled).toBe(false); // pending again after the undo
+});
+it('wall-finish card: a failure shows the reason and the button is usable again', async () => {
+  await render(wallPlacement());
+  act(() => useAiPanelStore.getState().setReplaceOutcome(wallFinishKey(designId, false, [2], 'wall/paint-forest'), { status: 'failed', reason: 'assistant.design.wallFinishUnavailable' }));
+  expect(host!.querySelector('[data-testid="wall-finish-failed"]')!.textContent).toBe('assistant.design.wallFinishUnavailable');
+  expect(host!.querySelector('button')!.disabled).toBe(false);
+});
+it('opening-product card: a double click queues one intent, and the applied result offers Undo', async () => {
+  await render(openingPlacement());
+  const request = vi.spyOn(useAiPanelStore.getState(), 'requestPlacement');
+  const button = host!.querySelector('button')!;
+  await act(async () => { button.click(); button.click(); });
+  expect(request).toHaveBeenCalledOnce(); expect(host!.querySelector('button')!.disabled).toBe(true); expect(host!.textContent).toContain('assistant.design.openingApplying');
+  const before = useEditorStore.getState().scene; const after = { ...before!, walls: [{ wallIndex: 0, material: { key: 'wall/paint-forest' } }] };
+  useEditorStore.setState({ scene: after, past: [before!] } as never);
+  act(() => useAiPanelStore.getState().setReplaceOutcome(openingKey(designId, 'win-1', productId), { status: 'applied', itemId: 'win-1', before, after }));
+  expect(host!.querySelector('[data-testid="opening-result"] [role="status"]')!.textContent).toContain('assistant.design.openingDone');
+  expect(host!.querySelectorAll('button')).toHaveLength(1);
+});
+it('place card: a double click opens one proposal; once opened the card says so and cannot be applied again', async () => {
+  const product = { id: productId, slug: 'sofa', name: 'Sofa', price: 10, currency: 'TRY', vendor: 'V', category: 'sofa', dimsCm: {}, colours: [], styleTags: [], image: null };
+  await render({ kind: 'place', designId, products: [product] });
+  const request = vi.spyOn(useAiPanelStore.getState(), 'requestPlacement');
+  const button = host!.querySelector('button')!;
+  await act(async () => { button.click(); button.click(); });
+  expect(request).toHaveBeenCalledOnce(); expect(host!.querySelector('button')!.disabled).toBe(true);
+  act(() => useAiPanelStore.getState().setReplaceOutcome(placeKey(designId, [productId]), { status: 'applied', itemId: '', before: null, after: null }));
+  expect(host!.querySelector('[data-testid="proposal-result"] [role="status"]')!.textContent).toContain('assistant.design.proposalOpened');
+  expect(host!.querySelector('button')).toBeNull(); // no Undo for a proposal
 });

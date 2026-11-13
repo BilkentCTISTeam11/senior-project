@@ -19,6 +19,23 @@ export type ReplaceOutcome =
 export const replaceKey = (designId: string, itemId: string, productId: string) => `${designId}:${itemId}:${productId}`;
 /** The result key of a remove card: the design and the (sorted) ids it removes, so two cards for the same items share one result. */
 export const removeKey = (designId: string, itemIds: readonly string[]) => `remove:${designId}:${[...itemIds].sort().join(',')}`;
+/** Result keys of the wall-paint, opening, place and rearrange cards: one result per distinct change in a design, shared by identical cards. */
+export const wallFinishKey = (designId: string, allWalls: boolean, walls: readonly number[], paintKey: string, productId?: string) =>
+  `wall:${designId}:${allWalls ? 'all' : [...walls].sort((a, b) => a - b).join(',')}:${paintKey}:${productId ?? ''}`;
+export const openingKey = (designId: string, openingId: string, productId: string) => `opening:${designId}:${openingId}:${productId}`;
+export const placeKey = (designId: string, productIds: readonly string[]) => `place:${designId}:${[...productIds].sort().join(',')}`;
+export const rearrangeKey = (designId: string, note?: string, moveItemIds?: readonly string[]) => `rearrange:${designId}:${note ?? ''}:${[...(moveItemIds ?? [])].sort().join(',')}`;
+/** The result key of any intent (the editor reports its outcome under it; the card reads it). */
+export const intentKey = (intent: ChatPlacementIntent): string => {
+  switch (intent.kind) {
+    case 'replace': return replaceKey(intent.designId, intent.itemId, intent.productId);
+    case 'remove': return removeKey(intent.designId, intent.itemIds);
+    case 'opening_product': return openingKey(intent.designId, intent.openingId, intent.productId);
+    case 'wall_finish': return wallFinishKey(intent.designId, intent.allWalls, intent.walls, intent.paint.key, intent.paint.source === 'product' ? intent.paint.productId : undefined);
+    case 'place': return placeKey(intent.designId, intent.productIds);
+    case 'rearrange': return rearrangeKey(intent.designId, intent.note, intent.moveItemIds);
+  }
+};
 /** Only these intents need the proposal form (the AI proposal and review); the others are applied straight in the editor and leave the panel view alone. */
 export const needsProposalView = (intent: ChatPlacementIntent) => intent.kind === 'place' || intent.kind === 'rearrange';
 interface AiPanelState {

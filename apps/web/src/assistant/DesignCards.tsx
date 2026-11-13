@@ -4,12 +4,13 @@ import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useCategoryNameBySlug } from '../catalog/categories.api';
 import { useEditorStore } from '../editor/editor.store';
-import { needsProposalView, useAiPanelStore, type ChatPlacementIntent } from '../editor/ai-panel/ai-panel.store';
+import { needsProposalView, openingKey, placeKey, rearrangeKey, useAiPanelStore, wallFinishKey, type ChatPlacementIntent } from '../editor/ai-panel/ai-panel.store';
 import { useAuthStore } from '../auth/auth.store';
 import { materialByKey } from '../editor/materials';
+import { ApplyFooter } from './ApplyFooter';
 import { RemoveCard } from './RemoveCard';
 import { ReplaceCard } from './ReplaceCard';
-import { cardChip, cardShell, ctaPrimary, safeImage } from './styles';
+import { cardChip, cardShell, safeImage } from './styles';
 import type { BudgetSplit, ChatMessage, Fit, Placement, WallFinishPaint } from './chat.api';
 
 const uuid = z.string().uuid();
@@ -119,13 +120,16 @@ export function DesignCards({
 }
 
 /** Same navigation as the placement card: straight to the open editor, or into it with the confirmed intent. */
-function handOff(intent: ChatPlacementIntent, designId: string, location: ReturnType<typeof useLocation>, navigate: ReturnType<typeof useNavigate>) {
+function handOff(intent: ChatPlacementIntent, designId: string, location: ReturnType<typeof useLocation>, navigate: ReturnType<typeof useNavigate>, onConfirm?: () => void): boolean {
   const editor = useEditorStore.getState();
-  if (location.pathname === `/editor/${designId}` && editor.designId === designId && editor.scene && !editor.readOnly) {
+  const inEditor = location.pathname === `/editor/${designId}` && editor.designId === designId && Boolean(editor.scene) && !editor.readOnly;
+  if (inEditor) {
     // Only the proposal form needs the AI sheet brought up (openSheet('ai') also selects the proposal view); a direct apply stays in the chat.
     if (needsProposalView(intent)) editor.openSheet('ai');
     useAiPanelStore.getState().requestPlacement(intent);
   } else navigate(`/editor/${encodeURIComponent(designId)}`, { state: { chatPlacement: intent } });
+  onConfirm?.();
+  return inEditor;
 }
 
 /** Name of the paint on a wall-finish card: a vendor product keeps its own name; a library paint uses the editor's translated name. */
@@ -160,13 +164,11 @@ function WallFinishCard({ placement, userId, onConfirm, navigate }: {
         </span>
       </div>
       {close && <p className="mt-2 text-xs text-ink-700">{t('assistant.design.wallFinishClose')}</p>}
-      <p className="my-3 text-xs text-ink-700">{t('assistant.design.wallFinishHint')}</p>
-      <button className={`${ctaPrimary} w-full sm:w-auto`} onClick={() => {
-        const intent: ChatPlacementIntent = { designId: placement.designId, userId, kind: 'wall_finish', walls: placement.walls, allWalls: placement.allWalls,
-          paint: placement.paint.source === 'product' ? { source: 'product', productId: placement.paint.productId, key: placement.paint.key } : { source: 'library', key: placement.paint.key } };
-        handOff(intent, placement.designId, location, navigate);
-        onConfirm?.();
-      }}>{t('assistant.design.wallFinishApply')}</button>
+      <ApplyFooter outcomeKey={wallFinishKey(placement.designId, placement.allWalls, placement.walls, placement.paint.key, placement.paint.source === 'product' ? placement.paint.productId : undefined)} designId={placement.designId}
+        cta={t('assistant.design.wallFinishApply')} hint={t('assistant.design.wallFinishHint')} applyingKey="assistant.design.wallFinishing" doneKey="assistant.design.wallFinishDone" testId="wall-finish" undo
+        confirm={() => handOff({ designId: placement.designId, userId, kind: 'wall_finish', walls: placement.walls, allWalls: placement.allWalls,
+          paint: placement.paint.source === 'product' ? { source: 'product', productId: placement.paint.productId, key: placement.paint.key } : { source: 'library', key: placement.paint.key } },
+          placement.designId, location, navigate, onConfirm)} />
     </section>
   );
 }
@@ -203,11 +205,9 @@ function OpeningProductCard({ placement, userId, onConfirm, navigate }: {
         {placement.sillKeptCm !== undefined && <li>{t('assistant.design.openingSillKept', { cm: cm(placement.sillKeptCm, i18n.language) })}</li>}
         {placement.sillSetCm !== undefined && <li>{t('assistant.design.openingSillSet', { cm: cm(placement.sillSetCm, i18n.language) })}</li>}
       </ul>
-      <p className="my-3 text-xs text-ink-700">{t('assistant.design.openingHint')}</p>
-      <button className={`${ctaPrimary} w-full sm:w-auto`} onClick={() => {
-        handOff({ designId: placement.designId, userId, kind: 'opening_product', openingId: opening.id, productId: product.id }, placement.designId, location, navigate);
-        onConfirm?.();
-      }}>{t('assistant.design.openingApply')}</button>
+      <ApplyFooter outcomeKey={openingKey(placement.designId, opening.id, product.id)} designId={placement.designId}
+        cta={t('assistant.design.openingApply')} hint={t('assistant.design.openingHint')} applyingKey="assistant.design.openingApplying" doneKey="assistant.design.openingDone" testId="opening" undo
+        confirm={() => handOff({ designId: placement.designId, userId, kind: 'opening_product', openingId: opening.id, productId: product.id }, placement.designId, location, navigate, onConfirm)} />
     </section>
   );
 }
@@ -254,8 +254,8 @@ function PlacementCard({ placement, userId, onConfirm, navigate }: {
         </li>)}
       </ul>
       {placement.kind === 'rearrange' && placement.note && <p className="mt-2 text-sm text-ink-900">{placement.note}</p>}
-      <p className="my-3 text-xs text-ink-700">{t('assistant.design.reviewHint')}</p>
-      <button className={`${ctaPrimary} w-full sm:w-auto`} onClick={confirm}>{label}</button>
+      <ApplyFooter outcomeKey={placement.kind === 'rearrange' ? rearrangeKey(placement.designId, placement.note, placement.moveItemIds) : placeKey(placement.designId, placement.products.map((item) => item.id))} designId={placement.designId}
+        cta={label} hint={t('assistant.design.reviewHint')} applyingKey="assistant.design.proposalOpening" doneKey="assistant.design.proposalOpened" testId="proposal" undo={false} confirm={confirm} />
     </section>
   );
 }

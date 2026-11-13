@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { useAuthStore } from '../auth/auth.store';
 import { useAiStore } from './ai/ai.store';
 import { useEditorStore } from './editor.store';
-import { needsProposalView, removeKey, replaceKey, useAiPanelStore } from './ai-panel/ai-panel.store';
+import { intentKey, needsProposalView, useAiPanelStore } from './ai-panel/ai-panel.store';
 import { isReplaceableProduct } from './replaceFit';
 import { fetchProductsBatch } from './editor.api';
 import { effectiveFit, roomOpenings } from '@keyif/scene-engine';
@@ -24,11 +24,10 @@ const intentSchema = z.discriminatedUnion('kind', [
     paint: z.discriminatedUnion('source', [z.object({ source: z.literal('product'), productId: z.string().uuid(), key: z.string().min(1).max(80) }), z.object({ source: z.literal('library'), key: z.string().min(1).max(80) })]) }),
 ]);
 type Intent = z.infer<typeof intentSchema>;
-/** A replace or remove is applied in place and the chat card shows its result; a blocked or refused one leaves the card pending or failed with the reason. */
-const outcomeOf = (intent: Intent, outcome: Parameters<ReturnType<typeof useAiPanelStore.getState>['setReplaceOutcome']>[1]) => {
-  if (intent.kind === 'replace') useAiPanelStore.getState().setReplaceOutcome(replaceKey(intent.designId, intent.itemId, intent.productId), outcome);
-  else if (intent.kind === 'remove') useAiPanelStore.getState().setReplaceOutcome(removeKey(intent.designId, intent.itemIds), outcome);
-};
+/** Every card (replace, remove, wall paint, door/window, place, rearrange) shows its result in the chat; a blocked or refused one leaves the card pending or failed with the reason. */
+const outcomeOf = (intent: Intent, outcome: Parameters<ReturnType<typeof useAiPanelStore.getState>['setReplaceOutcome']>[1]) =>
+  useAiPanelStore.getState().setReplaceOutcome(intentKey(intent), outcome);
+const failedWith = (intent: Intent, reason: string) => outcomeOf(intent, { status: 'failed', reason });
 const HIGHLIGHT_MS = 1500;
 /** Brief outline on the changed item (the editor's hover outline): static, no camera move, so nothing to tone down for reduced motion. */
 function highlightItem(itemId: string) {
@@ -116,35 +115,40 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     if (intent.kind === 'opening_product') {
       // The editor's own pick-product path (`useApplyOpeningProduct`, as "Ürünle değiştir" does): the fit is recomputed here from the live room, never taken from the chat card.
       const find = (room: typeof editor.room) => (room ? roomOpenings(room).find((candidate) => candidate.id === intent.openingId) : undefined);
-      if (!applyOpeningProduct || !find(editor.room)) { notice('assistant.design.openingMissing'); return; }
+      if (!applyOpeningProduct || !find(editor.room)) { notice('assistant.design.openingMissing'); failedWith(intent, 'assistant.design.openingMissing'); return; }
+      outcomeOf(intent, { status: 'applying' });
       try {
         const products = await fetchProductsBatch([intent.productId], { signal: run.signal });
-        if (run.signal.aborted || !valid(intent)) return;
+        if (run.signal.aborted || !valid(intent)) { outcomeOf(intent, null); return; }
         if (unresolved()) { block(intent); return; }
         const refreshedAi = useAiStore.getState();
         if (refreshedAi.phase === 'error' || refreshedAi.phase === 'applied') refreshedAi.reset();
         const current = useEditorStore.getState();
         const opening = find(current.room);
-        if (!current.room || !opening) { notice('assistant.design.openingMissing'); return; }
+        if (!current.room || !opening) { notice('assistant.design.openingMissing'); failedWith(intent, 'assistant.design.openingMissing'); return; }
         const product = products.find((item) => item.id === intent.productId);
         const fit = product?.opening && product.available !== false && product.opening.openingType === opening.type ? effectiveFit(product.opening, product, opening, openingFitContext(current.room, opening)) : null;
-        if (!product || !fit || fit.state === 'TYPE_MISMATCH' || fit.blocked) { notice('assistant.design.openingProductUnavailable'); return; }
+        if (!product || !fit || fit.state === 'TYPE_MISMATCH' || fit.blocked) { notice('assistant.design.openingProductUnavailable'); failedWith(intent, 'assistant.design.openingProductUnavailable'); return; }
+        // One undo step (the scene either side of it lets the card offer Undo for exactly this edit).
+        const before = useEditorStore.getState().scene;
         await applyOpeningProduct({ openingId: opening.id, product, patch: fit.patch });
         notice('assistant.design.openingProductApplied');
-      } catch { if (!run.signal.aborted && valid(intent)) notice('assistant.design.openingProductFailed'); }
+        outcomeOf(intent, { status: 'applied', itemId: opening.id, before, after: useEditorStore.getState().scene });
+      } catch { if (!run.signal.aborted && valid(intent)) { notice('assistant.design.openingProductFailed'); failedWith(intent, 'assistant.design.openingProductFailed'); } else outcomeOf(intent, null); }
       return;
     }
     if (intent.kind === 'wall_finish') {
       // Direct, undoable scene edit (like replace): a library key, or a catalogue paint product that is still sold for walls.
       const wallIndexes = intent.walls.map((n) => n - 1);
-      if (!editor.room || wallIndexes.some((index) => index >= editor.room!.floorPolygon.length) || !WALL_MATERIALS.some((m) => m.key === intent.paint.key)) { notice('assistant.design.wallFinishUnavailable'); return; }
+      if (!editor.room || wallIndexes.some((index) => index >= editor.room!.floorPolygon.length) || !WALL_MATERIALS.some((m) => m.key === intent.paint.key)) { notice('assistant.design.wallFinishUnavailable'); failedWith(intent, 'assistant.design.wallFinishUnavailable'); return; }
+      outcomeOf(intent, { status: 'applying' });
       try {
         let ref: { key: string; productId?: string } = { key: intent.paint.key };
         let fallback = false;
         if (intent.paint.source === 'product') {
           const productId = intent.paint.productId;
           const products = await fetchProductsBatch([productId], { signal: run.signal });
-          if (run.signal.aborted || !valid(intent)) return;
+          if (run.signal.aborted || !valid(intent)) { outcomeOf(intent, null); return; }
           if (unresolved()) { block(intent); return; }
           const refreshedAi = useAiStore.getState();
           if (refreshedAi.phase === 'error' || refreshedAi.phase === 'applied') refreshedAi.reset();
@@ -155,28 +159,31 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
           } else fallback = true;
         }
         const current = useEditorStore.getState();
-        if (!current.scene || !current.room || wallIndexes.some((index) => index >= current.room!.floorPolygon.length)) { notice('assistant.design.wallFinishUnavailable'); return; }
+        if (!current.scene || !current.room || wallIndexes.some((index) => index >= current.room!.floorPolygon.length)) { notice('assistant.design.wallFinishUnavailable'); failedWith(intent, 'assistant.design.wallFinishUnavailable'); return; }
+        const before = current.scene;
         // One undo step. "All walls" is the editor's own meaning: the default wall changes and per-wall overrides are cleared.
         current.commit((scene) => intent.allWalls
           ? { ...scene, defaultWall: ref, walls: [] }
           : { ...scene, walls: [...scene.walls.filter((wall) => !wallIndexes.includes(wall.wallIndex)), ...wallIndexes.map((wallIndex) => ({ wallIndex, material: ref }))] });
         notice(fallback ? 'assistant.design.wallFinishFallback' : 'assistant.design.wallFinished');
-      } catch { if (!run.signal.aborted && valid(intent)) notice('common.error'); }
+        outcomeOf(intent, { status: 'applied', itemId: String(intent.walls[0]), before, after: useEditorStore.getState().scene });
+      } catch { if (!run.signal.aborted && valid(intent)) { notice('common.error'); failedWith(intent, 'common.error'); } else outcomeOf(intent, null); }
       return;
     }
-    if (intent.kind === 'rearrange' && !editor.scene?.items.length) { notice('assistant.design.nothingToArrange'); return; }
+    if (intent.kind === 'rearrange' && !editor.scene?.items.length) { notice('assistant.design.nothingToArrange'); failedWith(intent, 'assistant.design.nothingToArrange'); return; }
     // A targeted move (items the user named in chat) moves only those items; the ids must still be in the scene the editor shows now.
     const targets = intent.kind === 'rearrange' ? intent.moveItemIds : undefined;
-    if (targets && !targets.every((id) => editor.scene?.items.some((item) => item.id === id))) { notice('assistant.design.itemMissing'); return; }
+    if (targets && !targets.every((id) => editor.scene?.items.some((item) => item.id === id))) { notice('assistant.design.itemMissing'); failedWith(intent, 'assistant.design.itemMissing'); return; }
+    // The proposal view takes over from here, so the card's result is "opened"; a blocked or refused start puts the card back.
+    outcomeOf(intent, { status: 'applying' });
     editor.openSheet('ai');
     const currentAi = useAiStore.getState();
     const previous = currentAi.form;
     currentAi.setForm({ mode: 'PLACE_ONLY', pins: intent.kind === 'place' ? intent.productIds : [], moveConsent: intent.kind === 'rearrange', moveItemIds: targets, moveReferenceItemId: targets && intent.kind === 'rearrange' ? intent.moveReferenceItemId : undefined,
       brief: intent.kind === 'rearrange' ? intent.note?.trim() || t('assistant.design.rearrangeBrief') : t('assistant.design.brief'), min: null, max: null });
-    if (!currentAi.submit()) {
-      if (unresolved()) { currentAi.setForm(previous); block(intent); }
-      else notice('assistant.design.cannotStart');
-    }
+    if (currentAi.submit()) outcomeOf(intent, { status: 'applied', itemId: '', before: null, after: null });
+    else if (unresolved()) { currentAi.setForm(previous); block(intent); }
+    else { notice('assistant.design.cannotStart'); failedWith(intent, 'assistant.design.cannotStart'); }
   }
   useEffect(() => {
     if (!panelIntent || !editable) return;

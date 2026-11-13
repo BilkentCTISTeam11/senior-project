@@ -3,8 +3,21 @@ export interface ChatResume {
   conversationId: string | null;
   panel?: { open: boolean; view: 'home' | 'chat' };
 }
-const keyOf = (userId: string, designId?: string) =>
-  `renoda.ai.chat.v1:${JSON.stringify([userId, designId ?? null])}`;
+const PREFIX = 'renoda.ai.chat.v1:';
+const keyOf = (userId: string, designId?: string) => `${PREFIX}${JSON.stringify([userId, designId ?? null])}`;
+/** Every chat-resume entry of every user and design: called when the auth store is cleared (logout, revoked session). */
+export function clearChatResume(): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const key = sessionStorage.key(i);
+      if (key?.startsWith(PREFIX)) keys.push(key);
+    }
+    for (const key of keys) sessionStorage.removeItem(key);
+  } catch {
+    /* Storage may be blocked; there is nothing to clear then. */
+  }
+}
 export function readChatResume(userId: string, designId?: string): ChatResume {
   try {
     const value = JSON.parse(sessionStorage.getItem(keyOf(userId, designId)) ?? 'null');

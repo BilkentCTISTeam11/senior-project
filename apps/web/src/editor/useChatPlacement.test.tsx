@@ -11,7 +11,7 @@ import { buildProposeBody } from './ai/ai.api';
 import { useChatPlacement } from './useChatPlacement';
 import { useAuthStore } from '../auth/auth.store';
 import { useEditorStore } from './editor.store';
-import { removeKey, replaceKey, useAiPanelStore } from './ai-panel/ai-panel.store';
+import { openingKey, placeKey, rearrangeKey, removeKey, replaceKey, useAiPanelStore, wallFinishKey } from './ai-panel/ai-panel.store';
 import { useAiStore } from './ai/ai.store';
 
 vi.mock('./editor.api', async (original) => ({ ...(await original<typeof EditorApi>()), fetchProductsBatch: vi.fn() }));
@@ -424,4 +424,40 @@ it('rejects a malformed remove intent (no ids, duplicates) without touching the 
   withItem(); const remove = vi.spyOn(useEditorStore.getState(), 'removeItems');
   await mount(intent('remove', { itemIds: [] })); await mount(intent('remove', { itemIds: [itemId, itemId] }));
   expect(remove).not.toHaveBeenCalled();
+});
+
+const outcomes = () => useAiPanelStore.getState().replaceOutcomes;
+it('wall finish: the card gets an applied result carrying the one undo step; a missing wall fails the card with its reason', async () => {
+  setRoom();
+  const before = useEditorStore.getState().scene;
+  await mount(wallIntent({ walls: [2] }));
+  expect(outcomes()[wallFinishKey(designId, false, [2], 'wall/paint-forest')]).toEqual({ status: 'applied', itemId: '2', before, after: useEditorStore.getState().scene });
+  expect(useEditorStore.getState().past).toHaveLength(1);
+  useAiPanelStore.setState({ replaceOutcomes: {} }); await act(async () => { root.unmount(); }); root = createRoot(host);
+  await mount(wallIntent({ walls: [9] }));
+  expect(outcomes()[wallFinishKey(designId, false, [9], 'wall/paint-forest')]).toEqual({ status: 'failed', reason: 'assistant.design.wallFinishUnavailable' });
+});
+it('wall finish: a blocked paint leaves the card pending', async () => {
+  setRoom(); useAiStore.setState({ phase: 'pending' });
+  await mount(wallIntent());
+  expect(outcomes()[wallFinishKey(designId, false, [2], 'wall/paint-forest')]).toBeUndefined();
+});
+it('opening product: the card gets an applied result; a refusal fails it with the reason', async () => {
+  setWindowRoom(); vi.mocked(fetchProductsBatch).mockResolvedValue([windowProduct({ width: 1.8 })]);
+  const before = useEditorStore.getState().scene;
+  await mount(openingIntent());
+  expect(outcomes()[openingKey(designId, 'win-1', productId)]).toEqual({ status: 'applied', itemId: 'win-1', before, after: useEditorStore.getState().scene });
+  useAiPanelStore.setState({ replaceOutcomes: {} }); await act(async () => { root.unmount(); }); root = createRoot(host);
+  applyOpening.mockRejectedValue(new Error('409'));
+  await mount(openingIntent());
+  expect(outcomes()[openingKey(designId, 'win-1', productId)]).toEqual({ status: 'failed', reason: 'assistant.design.openingProductFailed' });
+});
+it('place and rearrange: starting the proposal marks the card opened; a refused start fails it', async () => {
+  await mount(null);
+  await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'place', designId, userId: 'u1', productIds: [productId] }));
+  expect(outcomes()[placeKey(designId, [productId])]).toEqual({ status: 'applied', itemId: '', before: null, after: null });
+  submit.mockReturnValue(false);
+  useEditorStore.setState({ scene: { items: [{ id: 'a' }] } } as never);
+  await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'rearrange', designId, userId: 'u1' }));
+  expect(outcomes()[rearrangeKey(designId)]).toEqual({ status: 'failed', reason: 'assistant.design.cannotStart' });
 });
