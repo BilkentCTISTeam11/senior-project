@@ -3871,6 +3871,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/capture-evidence/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Withdraw a photo set: it is deleted with the next sweep and unreadable at once. Repeating is 204; another vendor’s set is 404. */
+        delete: operations["VendorCaptureEvidenceWithdrawController_withdraw_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/documents": {
         parameters: {
             query?: never;
@@ -4540,6 +4557,23 @@ export interface paths {
         head?: never;
         /** Set the recess depth/shape of a version that waits for admin review (CV2-09a1); every other status is admin-only */
         patch: operations["VendorAssetsController_setPlacement_v1"];
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/capture-evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep 1–12 photos (JPEG, PNG, WebP or AVIF, each ≤ 4 MB) beside a scan. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, EVIDENCE_ASSET_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 EVIDENCE_ASSET_APPROVED, EVIDENCE_LIMIT (20 sets per product); 503 EVIDENCE_STORAGE_UNAVAILABLE */
+        post: operations["VendorCaptureEvidenceController_upload_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/vendor/profile": {
@@ -6356,6 +6390,17 @@ export interface components {
             /** @example 404 */
             statusCode: number;
         };
+        EvidenceUploadResponse: {
+            /**
+             * Format: date-time
+             * @description When the photos are deleted at the latest
+             */
+            expiresAt: string;
+            /** @description Number of photos kept */
+            frames: number;
+            /** Format: uuid */
+            id: string;
+        };
         /** @enum {string} */
         FamilyAxis: "COLOUR" | "SIZE" | "COLOUR_SIZE" | "OTHER" | "MATERIAL" | "COLOUR_MATERIAL" | "MATERIAL_SIZE" | "COLOUR_MATERIAL_SIZE";
         FamilyMemberResponse: {
@@ -6790,6 +6835,7 @@ export interface components {
             id: string;
             locale: string;
             name: string;
+            objectCaptureConsent: components["schemas"]["ObjectCaptureConsentResponse"];
             onboardingSeen: boolean;
             onboardingSeenMobile: boolean;
             /** @enum {string} */
@@ -7192,6 +7238,12 @@ export interface components {
         NotificationPrefsDto: {
             /** @description Channel per event: newInquiry, newMessage, criticalStock, newReview, weeklyReport */
             prefs: Record<string, never>;
+        };
+        ObjectCaptureConsentResponse: {
+            /** @description Current OBJECT_CAPTURE text version */
+            latest: number;
+            /** @description Oldest OBJECT_CAPTURE text version an upload may carry */
+            required: number;
         };
         OnboardingDto: {
             /**
@@ -15525,6 +15577,25 @@ export interface operations {
             };
         };
     };
+    VendorCaptureEvidenceWithdrawController_withdraw_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     VendorDocumentsController_list_v1: {
         parameters: {
             query?: never;
@@ -16539,6 +16610,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssetRecessResponse"];
+                };
+            };
+        };
+    };
+    VendorCaptureEvidenceController_upload_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: uuid */
+                    assetId: string;
+                    consentVersion: number;
+                    frames: string[];
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceUploadResponse"];
                 };
             };
         };

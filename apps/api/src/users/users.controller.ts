@@ -13,7 +13,7 @@ import { EntitlementsService, type UserEntitlements } from '../entitlements/enti
 import { PrismaService } from '../prisma/prisma.service';
 import { ConsentType } from '../generated/prisma/client';
 import { MeResponseDto } from './dto/me.response';
-import { CAPTURE_CONSENT_REQUIRED_VERSION } from './consent';
+import { CAPTURE_CONSENT_REQUIRED_VERSION, OBJECT_CAPTURE_CONSENT_LATEST_VERSION, OBJECT_CAPTURE_CONSENT_REQUIRED_VERSION } from './consent';
 
 class OnboardingDto {
   @ApiProperty()
@@ -58,6 +58,8 @@ export interface MeResponse {
   entitlements: UserEntitlements;
   consents: { type: string; grantedAt: string; withdrawnAt: string | null; textVersion: number | null }[];
   consentRequirements: { CAPTURE: number };
+  /** OC-05: the accepted OBJECT_CAPTURE text versions (a sibling of `consentRequirements`, whose shape clients compare as is). */
+  objectCaptureConsent: { required: number; latest: number };
 }
 
 /** FR-ACC-11: the profile surface — account, plan and quota status, consents. */
@@ -122,6 +124,7 @@ export class UsersController {
       vendor: row.vendorMembership?.vendor ?? null,
       entitlements,
       consentRequirements: { CAPTURE: this.requiredConsentVersion },
+      objectCaptureConsent: { required: OBJECT_CAPTURE_CONSENT_REQUIRED_VERSION, latest: OBJECT_CAPTURE_CONSENT_LATEST_VERSION },
       consents: row.consents.map((c) => ({
         type: c.type,
         grantedAt: c.grantedAt.toISOString(),

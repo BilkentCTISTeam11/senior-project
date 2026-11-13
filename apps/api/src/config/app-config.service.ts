@@ -117,6 +117,32 @@ export class AppConfigService {
     };
   }
 
+  /**
+   * OC-05: the private capture-evidence bucket and its own key pair, or null when evidence is off. Only `EvidenceStorage`
+   * reads it; the endpoint and region are the shared S3 ones (the main bucket's name and key are not included).
+   */
+  get evidenceStorage(): {
+    endpoint: string;
+    region: string;
+    forcePathStyle: boolean;
+    bucket: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+    publicUrl: string;
+  } | null {
+    const bucket = this.get('S3_EVIDENCE_BUCKET');
+    if (!bucket) return null;
+    return {
+      endpoint: this.get('S3_ENDPOINT'),
+      region: this.get('S3_REGION'),
+      forcePathStyle: this.get('S3_FORCE_PATH_STYLE'),
+      bucket,
+      accessKeyId: this.get('S3_EVIDENCE_ACCESS_KEY_ID'),
+      secretAccessKey: this.get('S3_EVIDENCE_SECRET_ACCESS_KEY'),
+      publicUrl: this.get('ASSET_PUBLIC_URL'),
+    };
+  }
+
   get mail(): {
     provider: Env['MAIL_PROVIDER'];
     from: string;

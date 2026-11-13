@@ -85,6 +85,7 @@ export class StorageService implements OnModuleInit {
   }
 
   async put(key: string, body: Buffer | Uint8Array, contentType: string, cacheControl = 'public, max-age=31536000, immutable'): Promise<string> {
+    assertNotEvidenceKey(key);
     await this.client.send(
       new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: contentType, CacheControl: cacheControl }),
     );
@@ -134,10 +135,16 @@ export class StorageService implements OnModuleInit {
 
   /** Presigned PUT for large uploads (3D assets) so bytes never transit the API process. */
   async presignPut(key: string, contentType: string, expiresInSeconds = 900): Promise<string> {
+    assertNotEvidenceKey(key);
     return getSignedUrl(
       this.client,
       new PutObjectCommand({ Bucket: this.bucket, Key: key, ContentType: contentType }),
       { expiresIn: expiresInSeconds },
     );
   }
+}
+
+/** OC-05: capture evidence lives only in its own private bucket (`EvidenceStorage`); this public bucket never takes that prefix. */
+function assertNotEvidenceKey(key: string): void {
+  if (key === 'evidence' || key.startsWith('evidence/')) throw new Error('The evidence prefix is not writable in the asset bucket');
 }

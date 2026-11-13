@@ -144,6 +144,39 @@ One path deletes objects: the **sweep**. Everything else sets `expiresAt` to now
 `CaptureEvidenceService.forAsset(assetId)` and `readFrames(id)` (buffers, for the API's own Claude calls). No
 endpoint returns frames or links in this item; whether review screens get links or a proxy is OC-09's.
 
+## As built (2026-11-13)
+
+Migration `20261113120000_capture_evidence` (table, the consent type `OBJECT_CAPTURE`, partial indexes, database
+CHECKs; a rollback that refuses while unpurged rows exist). Module `apps/api/src/capture-evidence/`, storage in
+`apps/api/src/storage/evidence-storage.service.ts`.
+
+Beyond the design above, to close gaps found while building:
+
+- A scan whose repair child is already approved refuses uploads too.
+- The row is inserted with a ten-minute lease that the upload clears when it ends, so that the sweep cannot purge
+  a set that is still being written; object writes stop after five minutes.
+- The sweep also takes rows whose vendor, product or asset is gone, and rows of soft-deleted products. It runs at
+  start and every 15 minutes (the design said 10).
+- A set is readable only when all its frames are recorded; `readFrames` checks each frame's hash.
+- Expiry can only move earlier.
+- The evidence client keeps its bucket and key in private fields and has no method that takes a bucket or a key;
+  the main storage service refuses the `evidence/` prefix.
+- `GET /users/me` gains `objectCaptureConsent: { required, latest }` beside the existing consent fields.
+- The boot probe does not block the start: evidence answers 503 until the probe has passed. It cannot test a
+  bucket's public development URL (the API does not know it): that stays the owner's check.
+
+Verified against a real database (a throwaway one, dropped afterwards): the migration forward, the drift check,
+the rollback and its refusals, the migration chain, and ten sweep and race checks (two sweeps over 75 rows take
+each row once; an upload racing an approval, in both orders; an expired set is unreadable while its object still
+exists). Not run: the end-to-end upload test, which needs the shared local services; the same multipart cases run
+through real HTTP in a unit test.
+
+One existing test was edited: `prisma/seed/category-soft-host-v2.test.ts` required its migration to be the last
+one for ever; it now requires it to sort after the migrations it builds on.
+
+Still open: `infra/docker-compose.prod.yml` needs an env file that only the `api` service loads for the evidence
+key (done with OC-02, which changes that file); the vendor's way to withdraw consent (OC-06).
+
 ## Owner actions at deploy (evidence stays off in production until they are done)
 
 1. A new private R2 bucket with no public domain and no public development URL; its name as

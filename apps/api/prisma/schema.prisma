@@ -69,6 +69,8 @@ model User {
   messageReports MessageReport[] @relation("MessageReportReporter")
 
   catalogImportVendor CatalogImportVendor?
+  /// OC-05: capture evidence sets this user uploaded (and consented to).
+  captureEvidence CaptureEvidence[]
 
   @@map("users")
 }
@@ -166,6 +168,8 @@ enum ConsentType {
   CAPTURE
   CAMERA
   MARKETING
+  /// OC-05: a vendor's photos kept beside a scan (capture evidence).
+  OBJECT_CAPTURE
 }
 
 model UserConsent {
@@ -372,6 +376,8 @@ model VendorProfile {
   configLines         ConfigLine[]
   /// MOD-1b: modular systems this vendor owns (for ABO, the import vendor).
   modularSystems      ModularSystem[]
+  /// OC-05: capture evidence sets of this vendor.
+  captureEvidence     CaptureEvidence[]
 
   @@index([status])
   @@map("vendor_profiles")
@@ -828,6 +834,8 @@ model Product {
   slugRedirects        ProductSlugRedirect[]
   /// MOD-1b: the modular system module × finish this product is mapped to (at most one system).
   modularMappings      ModularSystemProduct[]
+  /// OC-05: capture evidence sets kept beside this product's scans.
+  captureEvidence      CaptureEvidence[]
 
   @@index([vendorId, status])
   @@index([vendorId, sku])
@@ -1161,11 +1169,45 @@ model Asset3D {
   repairChildren Asset3D[] @relation("RepairVersions")
 
   catalogSourceModel CatalogSourceModel?
+  /// OC-05: capture evidence sets of this (root) scan.
+  captureEvidence CaptureEvidence[]
 
   @@unique([repairSourceAssetId, repairInputHash, repairAlgorithmVersion], map: "assets_3d_repair_attempt_key")
   @@index([productId, isCurrent])
   @@index([status])
   @@map("assets_3d")
+}
+
+/// OC-05: up to 12 downscaled, metadata-free photos kept beside a root scan in the private evidence bucket. The object keys
+/// follow from the id (`evidence/<id>/00.jpg` … `11.jpg`) and are never stored. Deleted only by the sweep, after `expiresAt`
+/// (30 days, or earlier on approval, replacement or withdrawal); the row stays as a record with `frames` emptied.
+/// Partial indexes (raw SQL, migration 20261113120000_capture_evidence): (expires_at) and (product_id) WHERE purged_at IS NULL.
+model CaptureEvidence {
+  id              String    @id @default(uuid(7))
+  /// All three SET NULL: the row outlives them until its objects are gone (a NULL owner makes the row due for the sweep).
+  vendorId        String?   @map("vendor_id")
+  productId       String?   @map("product_id")
+  /// The root scan (repair_source_asset_id IS NULL), never a repair child.
+  assetId         String?   @map("asset_id")
+  uploadedById    String?   @map("uploaded_by_id")
+  frameCount      Int       @map("frame_count")
+  /// `[{ width, height, bytes, sha256 }]` in key order; `[]` until the objects are written and after the purge.
+  frames          Json      @default("[]")
+  /// The OBJECT_CAPTURE consent text version the uploader accepted.
+  consentVersion  Int       @map("consent_version")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  expiresAt       DateTime  @map("expires_at")
+  purgeLeaseUntil DateTime? @map("purge_lease_until")
+  purgeAttemptAt  DateTime? @map("purge_attempt_at")
+  purgedAt        DateTime? @map("purged_at")
+
+  vendor     VendorProfile? @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  product    Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
+  asset      Asset3D?       @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  uploadedBy User?          @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([assetId])
+  @@map("capture_evidence")
 }
 
 enum ReviewStatus {

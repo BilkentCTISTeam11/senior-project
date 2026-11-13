@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { isAiModelPriced } from '../ai/ai-pricing';
+import { evidenceStorageError } from './evidence-storage';
 import { layoutCaptureDirError } from './layout-capture-dir';
 
 const bool = z
@@ -61,6 +62,13 @@ export const envSchema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().min(1),
   S3_FORCE_PATH_STYLE: bool.default(true),
   ASSET_PUBLIC_URL: z.string().url(),
+  /**
+   * OC-05 capture evidence: a private bucket of its own with a key pair of its own (endpoint and region are the S3_ ones). All
+   * three together or none; empty = evidence off (the upload answers 503). Checked in `validateEnv` (evidenceStorageError).
+   */
+  S3_EVIDENCE_BUCKET: z.string().trim().optional().default(''),
+  S3_EVIDENCE_ACCESS_KEY_ID: z.string().trim().optional().default(''),
+  S3_EVIDENCE_SECRET_ACCESS_KEY: z.string().trim().optional().default(''),
 
   MAIL_PROVIDER: z.enum(['smtp', 'resend', 'noop']).default('smtp'),
   MAIL_FROM: z.string().default('Renoda <no-reply@keyif.local>'),
@@ -150,6 +158,9 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   if (result.data.AI_CAPTURE_MONTHLY_BUDGET_USD > result.data.AI_MONTHLY_BUDGET_USD) {
     throw new Error('Invalid environment configuration:\n  AI_CAPTURE_MONTHLY_BUDGET_USD: must not exceed AI_MONTHLY_BUDGET_USD (one shared AI budget)');
   }
+  // OC-05: names settings only, never their values.
+  const evidenceError = evidenceStorageError(result.data, raw.S3_REVIEW_BUCKET);
+  if (evidenceError) throw new Error(`Invalid environment configuration:\n  ${evidenceError}`);
   const unpriced = unpricedCaptureModelSettings(result.data);
   if (unpriced.length > 0) {
     new Logger('Config').error(`Not a priced model: ${unpriced.join(', ')}. Capture calls on it fail with AI_MODEL_UNPRICED; the other AI features are unaffected.`);
