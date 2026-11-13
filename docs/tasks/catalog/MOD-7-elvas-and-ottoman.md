@@ -51,6 +51,42 @@ failed `coverage:` and the system could not be activated. Changed: a preset is c
 in **at least one** finish — the engine already builds such a module in its first mapped finish (`finishFor`), and the owner
 accepted mixed colours (Q5). Bagley is unaffected (every module is mapped in Dove). E2E test added.
 
+### 2.2c 7a-5 wall clearance for the footprint tolerance (found while placing Elvas)
+**Bug.** A mapped product may be up to 1 cm wider/deeper than its module's nominal footprint (`FOOTPRINT_TOLERANCE`, MOD-1b
+§4); the live Elvas beige seat is 93.5 cm on a 93 cm module. Every group placement step (`clampComposition`'s wall snap and
+room clamp, `findCompositionSpot`, the free-member drag `moveFreeMember`) works on the **module** footprints, but
+`validateScene` checks `ROOM_BOUNDARY` on the **product** size. A group snapped flush to a wall therefore pokes up to 5 mm
+through it → BLOCK, and the save is refused ("Bu eşyanın bir kısmı odanın dışında"). Reproduced in Node with the saved test
+design: Üçlü + footrest snapped into the room corner, seat product 2.5 mm past the x = 0 wall.
+
+**Fix (engine, `compositions.ts`).** New `MODULAR_WALL_CLEARANCE = MODULAR_FOOTPRINT_TOLERANCE / 2` (= 5 mm; a shared
+`MODULAR_FOOTPRINT_TOLERANCE = 0.01` exported from the engine, and the API's `FOOTPRINT_TOLERANCE` defined from it). A
+member product is centred on its module, so it reaches at most this far past the module footprint on each side.
+- `clampComposition`: the snap/clamp rectangle is the group's bounding rectangle **grown by the clearance on every side**; the
+  group ends 5 mm off a snapped wall. Fallback: when the grown rectangle does not fit the room, the plain rectangle is used
+  (a group that exactly fits a niche behaves as before; validation then reports any product overhang, as today).
+- `findCompositionSpot`: the room-inside test uses the grown rectangle.
+- `moveFreeMember` (web): the member's inside test and wall stop use its box grown by the clearance.
+- Not changed: validation (still exact), `layoutComposition`, stored designs (nothing re-clamps on load).
+
+**Architect review (2026-11-13): approved with changes, folded in here.**
+- The padding is per member, in the member's own axes (`compositionBounds(comp, rev, { pad })`: each member box w/d + 2·pad),
+  so rotated members (45°) are exact; the group rectangle is the rectangle of the padded boxes.
+- Columns and interior walls get the same clearance (`STRUCTURE_COLLISION` also uses product corners): the padded rectangle
+  goes to `snapFootprintToWalls`, `clampFootprintClear` and the final inside test. The "current rectangle already overlaps an
+  obstacle" (`from`) test stays on the PLAIN rectangle, so a group already flush to a column keeps its avoidance.
+- `findCompositionSpot`: padded member boxes against obstacles and the padded rectangle for the room test.
+- `reclampGroups` (web): its "still fits" test uses the same padded-with-fallback rectangle (one engine helper).
+- `snap: false` (rotate, remove-module) also clamps the padded rectangle: a group flush to a wall moves 5 mm inward once.
+  That removes a possible BLOCK and is accepted; the MOD-FIX-01 C tests are updated accordingly.
+- The web admin's `FOOTPRINT_TOLERANCE` copy (`apps/web/src/admin/modular.logic.ts`) also comes from the engine constant
+  (`0.01 + 1e-9`).
+
+**Tests.** Engine: a group whose product is 5 mm wider than its module, snapped to a wall / placed as a new group into a
+corner, validates without `ROOM_BOUNDARY`; a 45°-rotated group against a wall; a move that starts flush to a column stays
+clear of it; the niche-fit fallback; `reclampGroups` after a wall is moved to flush; an ottoman dragged into a wall stops 5 mm
+off it. Existing tests that assert a flush wall position move by the clearance.
+
 ### 2.3 7a-3 Elvas authoring on the local test env (data, no code)
 - Modules: `seat` (ARMLESS 93×100), `chaise` (CHAISE, both sides open, 93×145), `narrow-seat` (Q1), `footrest`
   (OTTOMAN, free, 93×93; after 7b and Q4).
