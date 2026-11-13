@@ -47,7 +47,9 @@ describe('chat agent loop', () => {
     h.ai.streamChat.mockImplementationOnce(async (request) => { request.onText?.('Arıyorum'); return result([call()], 'tool_use'); });
     h.ai.streamChat.mockImplementationOnce(async (request) => { request.onText?.(`Önerim ${card.id}`); return result([text(`Önerim ${card.id}`)]); });
     await h.send();
-    expect(h.events.map((e) => e.event)).toEqual(['tier', 'delta', 'tool', 'tool', 'delta', 'products', 'usage', 'done']);
+    // O1: the prose streamed before the tool round is discarded by the client (reset_text) before the tools run.
+    expect(h.events.map((e) => e.event)).toEqual(['tier', 'delta', 'notice', 'tool', 'tool', 'delta', 'products', 'usage', 'done']);
+    expect(h.events[2]).toEqual({ event: 'notice', data: { code: 'reset_text' } });
     expect(h.events.find((e) => e.event === 'products')?.data).toEqual({ items: [card] });
     expect(h.lease.release).toHaveBeenCalledOnce();
   });
@@ -536,5 +538,104 @@ describe('P2b pending edit cards', () => {
     expect(h.ai.streamChat.mock.calls[0]![0].tools).not.toContainEqual({ name });
     expect(h.tools.execute).not.toHaveBeenCalled();
     expect(JSON.stringify(h.saved.map((row) => row.content))).toContain('UNKNOWN_TOOL');
+  });
+});
+
+describe('AI-30 review fixes', () => {
+  const removeCard = { kind: 'remove', designId: card.id, items: [{ itemId: 'lamp', name: 'Lamp', image: null }] };
+  const paintCard = { kind: 'wall_finish', designId: card.id, walls: [1], allWalls: false, requestedHex: '#1f4d2b', paint: { source: 'library', key: 'wall/forest', hex: '#2f4a3a', deltaE: 3 } };
+  const balanced = (h: ReturnType<typeof setup>) => {
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    h.tools.definitionsFor.mockReturnValue([{ name: 'search_products' }, { name: 'propose_remove' }, { name: 'propose_wall_finish' }]);
+  };
+
+  it('Y1: a second propose_* in one turn is not executed and gets ONE_CARD_PER_TURN; the first card stays', async () => {
+    const h = setup(); balanced(h);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('r', 'propose_remove', { designId: card.id }), call('w', 'propose_wall_finish', { designId: card.id })], 'tool_use'));
+    h.ai.streamChat.mockResolvedValueOnce(result([text('Lambayı kaldırmayı hazırladım; duvar boyasını sonra hazırlarım.')]));
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement: removeCard }), placement: removeCard } as never);
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement: paintCard }), placement: paintCard } as never);
+    await h.send();
+    expect(h.tools.execute).toHaveBeenCalledOnce();
+    expect(h.tools.execute).toHaveBeenCalledWith('propose_remove', expect.anything(), 'u');
+    const toolResults = h.saved.find((row) => row.role === 'user' && Array.isArray(row.content) && row.content.some((b) => b.type === 'tool_result'))!.content as { tool_use_id: string; is_error?: boolean; content: string }[];
+    expect(toolResults[0]).not.toHaveProperty('is_error');
+    expect(toolResults[1]).toMatchObject({ tool_use_id: 'w', is_error: true });
+    expect(toolResults[1]!.content).toContain('ONE_CARD_PER_TURN');
+    expect(toolResults[1]!.content).toContain('Only one change card per turn. Tell the user this change will be prepared next, after they apply the current card.');
+    const placements = h.events.filter((e) => e.event === 'placement');
+    expect(placements).toEqual([{ event: 'placement', data: removeCard }]);
+    expect(h.events.filter((e) => e.event === 'tool').map((e) => e.data)).toEqual([
+      { name: 'propose_remove', status: 'started' }, { name: 'propose_remove', status: 'done' },
+      { name: 'propose_wall_finish', status: 'started' }, { name: 'propose_wall_finish', status: 'error' }]);
+  });
+  it('Y1: the limit holds across rounds, and a failed first propose_* does not use up the slot', async () => {
+    const h = setup(); balanced(h);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('r', 'propose_remove', {})], 'tool_use'));
+    h.ai.streamChat.mockResolvedValueOnce(result([call('w', 'propose_wall_finish', {})], 'tool_use'));
+    h.ai.streamChat.mockResolvedValueOnce(result([call('w2', 'propose_wall_finish', {})], 'tool_use'));
+    h.ai.streamChat.mockResolvedValueOnce(result([text('Tamam.')]));
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ error: 'ITEM_AMBIGUOUS' }), is_error: true } as never);
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement: paintCard }), placement: paintCard } as never);
+    await h.send();
+    expect(h.tools.execute).toHaveBeenCalledTimes(2); // error did not take the slot; the paint card did; the third call was refused
+    expect(h.events.filter((e) => e.event === 'placement')).toEqual([{ event: 'placement', data: paintCard }]);
+    expect(JSON.stringify(h.saved.map((row) => row.content))).toContain('ONE_CARD_PER_TURN');
+  });
+  it('Y1: the prompt carries the one-card rule', async () => {
+    const { chatSystem } = await import('./chat.prompt');
+    expect(chatSystem(true)[0]!.text).toMatch(/at most one propose_\* tool per user message/);
+    expect(chatSystem(true)[0]!.text).toContain('ONE_CARD_PER_TURN');
+  });
+
+  it('O1: text streamed in a tool_use round is cleared on the client and not persisted into the final answer', async () => {
+    const h = setup();
+    h.ai.streamChat.mockImplementationOnce(async (request) => { request.onText?.('Now I will look for smaller coffee tables.'); return result([text('Now I will look for smaller coffee tables.'), call()], 'tool_use'); });
+    h.ai.streamChat.mockImplementationOnce(async (request) => { request.onText?.('Kataloğda şunlar var.'); return result([text('Kataloğda şunlar var.')]); });
+    await h.send();
+    const names = h.events.map((e) => (e.event === 'notice' ? `notice:${(e.data as { code: string }).code}` : e.event));
+    expect(names.slice(0, 5)).toEqual(['tier', 'delta', 'notice:reset_text', 'tool', 'tool']);
+    expect(names.indexOf('notice:reset_text')).toBeLessThan(names.lastIndexOf('delta'));
+    const assistantRows = h.saved.filter((row) => row.role === 'assistant');
+    expect(JSON.stringify(assistantRows[0]!.content)).not.toContain('Now I will');
+    expect(assistantRows[0]!.content).toEqual([expect.objectContaining({ type: 'tool_use' })]);
+    expect(assistantRows[1]!.content).toEqual([text('Kataloğda şunlar var.')]);
+    // The next model call replays the tool_use round without the scratch text.
+    expect(JSON.stringify(h.ai.streamChat.mock.calls[1]![0].messages)).not.toContain('Now I will');
+  });
+  it('O1: a tool round without prose sends no reset_text', async () => {
+    const h = setup();
+    h.ai.streamChat.mockResolvedValueOnce(result([call()], 'tool_use'));
+    await h.send();
+    expect(h.events.some((e) => e.event === 'notice' && (e.data as { code: string }).code === 'reset_text')).toBe(false);
+  });
+
+  it.each([['AI_BUSY', 'CHAT_BUSY'], ['AI_RATE_LIMITED', 'CHAT_RATE_LIMITED'], ['AI_TIMEOUT', 'CHAT_TIMEOUT'], ['AI_PROVIDER_ERROR', 'CHAT_FAILED'], ['AI_UNAVAILABLE', 'CHAT_FAILED']] as const)('O6: %s becomes SSE error %s', async (code, expected) => {
+    const h = setup(); h.ai.streamChat.mockRejectedValue(new AiError(code));
+    await h.send();
+    expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: expected } });
+  });
+  it('O6: a busy lease at turn start reports CHAT_BUSY', async () => {
+    const h = setup(); h.leases.acquire.mockRejectedValue(new AiError('AI_BUSY'));
+    await h.send();
+    expect(h.events).toEqual([{ event: 'error', data: { code: 'CHAT_BUSY' } }]);
+  });
+
+  it('O7: without design tools (fast tier) the prompt sends design changes to Balanced mode instead of promising them', async () => {
+    const { chatSystem } = await import('./chat.prompt');
+    const withTools = chatSystem(true)[0]!.text; const without = chatSystem(false)[0]!.text;
+    expect(withTools).toContain('Never say you cannot delete products');
+    expect(without).not.toContain('Never say you cannot delete products');
+    expect(without).not.toContain('propose_remove'); expect(without).not.toContain('get_my_design');
+    expect(without).toContain('Balanced mode'); expect(without).toContain('Do not search the catalogue to carry out a design change');
+    expect(without).toContain('Only products returned by the catalogue tools exist.');
+    const h = setup(); await h.send(); // fast tier
+    expect(h.ai.streamChat.mock.calls[0]![0].system[0]!.text).toContain('Balanced mode');
+    const b = setup(); balanced(b); await b.send();
+    expect(b.ai.streamChat.mock.calls[0]![0].system[0]!.text).toContain('Never say you cannot delete products');
+  });
+  it('O7: anonymous visitors get the no-design-tools prompt', async () => {
+    const h = setup(); await h.service.anonymous({ text: 'Hi' }, h.emit, h.abort.signal);
+    expect(h.ai.streamChat.mock.calls[0]![0].system[0]!.text).toContain('Balanced mode');
   });
 });

@@ -16,6 +16,15 @@ describe('chat search expansion (Turkish requests over an English-named catalogu
     expect(variants.map((v) => v.reason)).toEqual(['as_given', 'colour_in_text', 'category_as_words', 'category_as_words']);
     expect(variants.slice(2).map((v) => v.query)).toEqual(['accent chair beige', 'armchair beige']);
   });
+  it('D5: prototype keys from the model are plain words, never inherited functions', () => {
+    for (const key of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(() => searchVariants({ category: key })).not.toThrow();
+      expect(searchVariants({ category: key })).toHaveLength(1);
+      const variants = searchVariants({ colours: [key] });
+      expect(JSON.stringify(variants)).not.toContain('function');
+      expect(variants.find((v) => v.reason === 'colour_in_text')?.query).toBe(key.toLowerCase());
+    }
+  });
   it('adds nothing for an English request without known words', () => {
     expect(searchVariants({ query: 'oak' })).toHaveLength(1);
   });

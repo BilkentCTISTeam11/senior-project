@@ -35,6 +35,7 @@ describe('AiClient streaming chat boundary', () => {
   let acquire: ReturnType<typeof vi.fn>;
   let answer: ReturnType<typeof message>;
   let textListener: (text: string) => void;
+  let streamEventListener: (event: unknown) => void;
   let final: ReturnType<typeof vi.fn>;
   let abort: ReturnType<typeof vi.fn>;
   beforeEach(() => {
@@ -47,7 +48,7 @@ describe('AiClient streaming chat boundary', () => {
     acquire = vi.fn().mockResolvedValue({ subject: 'user:u1', renew, release });
     answer = message(); final = vi.fn().mockImplementation(async () => { textListener('Answer'); return answer; });
     abort = vi.fn();
-    mock.stream.mockImplementation(() => ({ on: (_event: string, listener: typeof textListener) => { textListener = listener; }, finalMessage: final, abort }));
+    mock.stream.mockImplementation(() => ({ on: (event: string, listener: never) => { if (event === 'text') textListener = listener; else if (event === 'streamEvent') streamEventListener = listener; }, finalMessage: final, abort }));
     client = new AiClient({ ai: { key: 'fake', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 20_000_000n },
       chat: { fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5' } } as never,
     { record, monthlySpendMicroUsd: spend } as never, { acquire } as never);
@@ -103,7 +104,33 @@ describe('AiClient streaming chat boundary', () => {
     final.mockImplementation(async () => { textListener('Partial'); throw new mock.errors.APIUserAbortError('PRIVATE'); });
     await expect(client.streamChat({ ...request(), onText })).rejects.toMatchObject({ code: 'AI_ABORTED', message: 'AI_ABORTED' });
     expect(onText).toHaveBeenCalledWith('Partial'); expect(abort).toHaveBeenCalledOnce();
-    expect(record.mock.lastCall![0]).toMatchObject({ usage: null, estimatedCostMicroUsd: 2013n, outcome: 'aborted' });
+    // No message_start seen: the counted prompt (100) as cache write plus the streamed characters ("Partial" -> 2 tokens), not the reservation.
+    expect(record.mock.lastCall![0]).toMatchObject({ usage: { inputTokens: 0, cacheWriteTokens: 100, outputTokens: 2 }, outcome: 'aborted' });
+    expect(record.mock.lastCall![0]).not.toHaveProperty('estimatedCostMicroUsd');
+  });
+  it('Y4: an abort mid-stream books message_start input plus the streamed output, far below the reservation', async () => {
+    final.mockImplementation(async () => {
+      streamEventListener({ type: 'message_start', message: { usage: { input_tokens: 12, output_tokens: 1, cache_read_input_tokens: 5000, cache_creation_input_tokens: 40 } } });
+      for (const piece of ['Merhaba, ', 'size ', 'yardımcı ', 'olayım.']) { streamEventListener({ type: 'content_block_delta', delta: { type: 'text_delta', text: piece } }); textListener(piece); }
+      throw new mock.errors.APIUserAbortError('stop');
+    });
+    await expect(client.streamChat(request())).rejects.toMatchObject({ code: 'AI_ABORTED' });
+    const booked = record.mock.lastCall![0];
+    expect(booked).toMatchObject({ outcome: 'aborted', usage: { inputTokens: 12, cacheReadTokens: 5000, cacheWriteTokens: 40, outputTokens: Math.ceil(30 / 3.5) } });
+    expect(booked).not.toHaveProperty('estimatedCostMicroUsd');
+    const reservation = 2013n; // worst case for this request (see the earlier estimate expectations)
+    const cost = (await import('./ai-pricing')).aiCostMicroUsd('claude-haiku-5-5', booked.usage);
+    expect(cost).toBeGreaterThan(0n); expect(cost).toBeLessThan(reservation / 2n);
+  });
+  it('Y4: provider-reported message_delta usage beats the character estimate', async () => {
+    final.mockImplementation(async () => {
+      streamEventListener({ type: 'message_start', message: { usage: { input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } });
+      textListener('x'.repeat(700));
+      streamEventListener({ type: 'message_delta', usage: { output_tokens: 33, input_tokens: null, cache_read_input_tokens: null, cache_creation_input_tokens: null } });
+      throw new mock.errors.APIUserAbortError('stop');
+    });
+    await expect(client.streamChat(request())).rejects.toMatchObject({ code: 'AI_ABORTED' });
+    expect(record.mock.lastCall![0]).toMatchObject({ usage: { inputTokens: 10, outputTokens: 33 } });
   });
   it('does not estimate explicitly rejected provider requests', async () => {
     final.mockRejectedValue(new mock.errors.BadRequestError('PRIVATE'));
@@ -150,9 +177,10 @@ describe('AiClient streaming chat boundary', () => {
   it('defaults all chat environment flags and exposes typed chat config', () => {
     const names = ['AI_CHAT_ENABLED', 'AI_CHAT_ANON_ENABLED', 'AI_CHAT_MODEL_FAST', 'AI_CHAT_MODEL_BALANCED', 'AI_CHAT_MODEL_STRONG'] as const;
     const values = Object.fromEntries(names.map((name) => [name, envSchema.shape[name].parse(undefined)]));
-    expect(new AppConfigService({ get: (name: string) => values[name] } as never).chat).toEqual({ enabled: true, anonEnabled: false,
+    expect(new AppConfigService({ get: (name: string) => values[name] } as never).chat).toEqual({ enabled: false, anonEnabled: false,
       fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5' });
     expect(envSchema.shape.AI_CHAT_ENABLED.parse('false')).toBe(false);
+    expect(envSchema.shape.AI_CHAT_ENABLED.parse('true')).toBe(true);
     expect(() => envSchema.shape.AI_CHAT_MODEL_FAST.parse(' ')).toThrow();
   });
   it('admits exactly one bounded base64 JPEG only to a tool-free worker', async () => {

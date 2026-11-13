@@ -18,6 +18,8 @@ export class ChatMessageDto {
   @Transform(({ obj }: { obj: Record<string, unknown> }) => obj.imageConsent)
   @IsOptional() @IsBoolean() imageConsent?: boolean;
   @ApiProperty({ minLength: 1, maxLength: 4000 })
+  // D6: the global pipe's implicit conversion would turn {"text": 5} into "5" and start a paid turn; keep the raw value so @IsString rejects it.
+  @Transform(({ obj }: { obj: Record<string, unknown> }) => obj.text)
   @IsString() @Length(1, 4000) text!: string;
   @ApiPropertyOptional({ format: 'uuid', description: 'Open design context, validated against the authenticated owner.' })
   @IsOptional() @IsUUID() designId?: string;
@@ -30,6 +32,7 @@ export class ChatPageDto {
 export class AnonymousHistoryDto {
   @ApiProperty({ enum: ['user', 'assistant'] }) @IsIn(['user', 'assistant']) role!: 'user' | 'assistant';
   @ApiProperty({ minLength: 1, maxLength: 32000, description: 'User history is limited to 4000 characters; assistant history to 32000.' })
+  @Transform(({ obj }: { obj: Record<string, unknown> }) => obj.text)
   @IsString() @Length(1, 32000)
   @ValidateBy({ name: 'historyTextLength', validator: { validate: (value: unknown, args) => typeof value === 'string' && value.length <= ((args?.object as AnonymousHistoryDto).role === 'assistant' ? 32000 : 4000) } })
   text!: string;

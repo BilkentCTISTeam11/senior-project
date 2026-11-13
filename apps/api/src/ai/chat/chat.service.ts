@@ -17,7 +17,7 @@ import type { AiChatResult } from '../ai.types';
 import { ChatCreditsService } from './credits.service';
 import { ChatError, type ChatEvent, type ChatTier, type ProductCard, type StoreMap, type Placement, type Fit, type BudgetSplit, type InquiryDraft, type ModularConfiguration } from './chat.events';
 import { type AnonymousChatDto, type ChatMessageDto } from './chat.dto';
-import { CHAT_SYSTEM } from './chat.prompt';
+import { chatSystem } from './chat.prompt';
 import { ChatRouter } from './router';
 import { ChatTools, untrustedData } from './tools';
 import { ChatDelegate } from './delegate';
@@ -140,6 +140,9 @@ const designCardSchemas = {
 /** A turn keeps every inquiry draft its tools prepared, up to this many. */
 const INQUIRY_CARD_LIMIT = 3;
 type DesignCards = { placement?: Placement; fit?: Fit; budget?: BudgetSplit; inquiries?: InquiryDraft[]; modular?: ModularConfiguration };
+const ONE_CARD_HINT = 'Only one change card per turn. Tell the user this change will be prepared next, after they apply the current card.';
+/** A change card (the single placement slot) already exists in this turn. */
+const cardTaken = (cards: DesignCards) => cards.placement !== undefined;
 /** Later single cards replace earlier ones; inquiry drafts accumulate. */
 function mergeDesignCards(base: DesignCards, next: DesignCards): DesignCards {
   const inquiries = [...(base.inquiries ?? []), ...(next.inquiries ?? [])].slice(0, INQUIRY_CARD_LIMIT);
@@ -327,6 +330,8 @@ export class ChatService {
     const canDelegate = canUseOwnerTools;
     const publicTools = new Set(['search_products', 'get_product', 'compare_products', 'vendor_locations']);
     const catalogueTools = this.tools.definitionsFor(canUseOwnerTools ? ctx.userId : undefined).filter((tool) => canUseOwnerTools || publicTools.has(tool.name));
+    // Same condition as the design tools above: without them the prompt says design changes need Balanced mode (O7).
+    const system = chatSystem(canUseOwnerTools);
     const definitions = [...catalogueTools, ...(canUseOwnerTools ? this.commerce.definitions : []), ...(ctx.userId && ctx.image ? [this.visual.definition] : []), ...(canDelegate ? [this.delegate.definition] : [])];
     for (;;) {
       if (ctx.signal.aborted) throw new AiError('AI_ABORTED');
@@ -343,9 +348,9 @@ export class ChatService {
         const note = omittedNote(window);
         result = await this.ai.streamChat({
           feature: 'chat', model: ctx.model, userId: ctx.userId, operationId: ctx.operationId,
-          stableSystemBlocks: CHAT_SYSTEM.length,
+          stableSystemBlocks: system.length,
           system: [
-            ...CHAT_SYSTEM,
+            ...system,
             ...(note ? [{ type: 'text' as const, text: note }] : []),
             ...(ctx.designId ? [{ type: 'text' as const, text: `Verified open design context: ${ctx.designId}. Use this designId for design tools unless the user asks for another owned design.` }] : []),
             ...(wrapUp ? [{ type: 'text' as const, text: WRAP_UP_HINT }] : []),
@@ -405,8 +410,12 @@ export class ChatService {
           const lastMessageId = await this.save(ctx, [{ type: 'text', text: INCOMPLETE }], result, true);
           await this.finish(ctx, lastMessageId); return;
         }
-        await this.save(ctx, result.message.content, result, false);
-        ctx.messages.push({ role: 'assistant', content: result.message.content });
+        // O1: prose the model streamed in a round that ends in tool_use is scratch text ("Now I'll look for ..."), not part of the
+        // answer. The client discards what it showed; the stored/replayed assistant message keeps thinking and tool_use only.
+        if (partial.trim() || blocks(result.message.content).some((block) => block.type === 'text' && block.text.trim())) ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
+        const roundContent = result.message.content.filter((block) => block.type !== 'text');
+        await this.save(ctx, roundContent, result, false);
+        ctx.messages.push({ role: 'assistant', content: roundContent });
         const results: ToolResultBlockParam[] = [];
         let fatalToolError: unknown;
         for (const call of calls) {
@@ -434,6 +443,9 @@ export class ChatService {
                 delegated += 1;
                 output = await this.delegate.execute(call.input, { userId: ctx.userId, operationId: ctx.operationId, lease: ctx.lease, signal: ctx.signal });
               }
+            } else if (call.name.startsWith('propose_') && cardTaken(turnCards)) {
+              // Y1: one change card per turn. The first card stays; this call is not executed.
+              output = { content: untrustedData({ error: 'ONE_CARD_PER_TURN', hint: ONE_CARD_HINT }), is_error: true };
             } else {
               output = await this.tools.execute(call.name, call.input, ctx.userId);
             }
@@ -526,7 +538,9 @@ export class ChatService {
     if (error instanceof NotFoundException) return { event: 'error', data: { code: 'NOT_FOUND' } };
     if (error instanceof ChatError) return { event: 'error', data: { code: error.code, ...error.details } } as ChatEvent;
     if (error instanceof AiError) {
-      const code = error.code === 'AI_BUDGET_EXCEEDED' || error.code === 'AI_NOT_CONFIGURED' ? error.code : error.code === 'AI_INPUT_TOO_LARGE' ? 'CHAT_TOO_LONG' : 'CHAT_FAILED';
+      const code = error.code === 'AI_BUDGET_EXCEEDED' || error.code === 'AI_NOT_CONFIGURED' ? error.code
+        : error.code === 'AI_INPUT_TOO_LARGE' ? 'CHAT_TOO_LONG'
+        : error.code === 'AI_BUSY' ? 'CHAT_BUSY' : error.code === 'AI_RATE_LIMITED' ? 'CHAT_RATE_LIMITED' : error.code === 'AI_TIMEOUT' ? 'CHAT_TIMEOUT' : 'CHAT_FAILED';
       return { event: 'error', data: { code } };
     }
     return { event: 'error', data: { code: 'CHAT_FAILED' } };

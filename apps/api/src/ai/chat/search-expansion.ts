@@ -78,6 +78,11 @@ export function fold(text: string): string {
     .trim();
 }
 
+/** Own-property lookup: model-supplied keys such as "constructor" or "__proto__" must never reach Object.prototype. */
+function own(table: Readonly<Record<string, readonly string[]>>, key: string): readonly string[] | undefined {
+  return Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
 function translate(text: string, table: Readonly<Record<string, readonly string[]>>): { english: string[]; rest: string } {
   let rest = ` ${fold(text)} `;
   const english: string[] = [];
@@ -107,7 +112,7 @@ export interface SearchVariant {
  */
 export function searchVariants(input: { query?: string; category?: string; colours?: readonly string[] }): SearchVariant[] {
   const out: SearchVariant[] = [{ query: input.query, category: true, tags: true, reason: 'as_given' }];
-  const colourWords = (input.colours ?? []).flatMap((c) => COLOURS[fold(c)] ?? [fold(c)]);
+  const colourWords = (input.colours ?? []).flatMap((c) => own(COLOURS, fold(c)) ?? [fold(c)]);
   const queryColours = input.query ? translate(input.query, COLOURS) : { english: [], rest: '' };
   const queryTerms = translate(queryColours.rest || input.query || '', TERMS);
   const colours = [...new Set([...colourWords, ...queryColours.english])];
@@ -120,7 +125,7 @@ export function searchVariants(input: { query?: string; category?: string; colou
       out.push({ query: words(alt, colours[0]), category: false, tags: false, reason: 'english' });
   }
   if (input.category) {
-    const fromCategory = TERMS[fold(input.category).replace(/-/g, ' ')] ?? [];
+    const fromCategory = own(TERMS, fold(input.category).replace(/-/g, ' ')) ?? [];
     for (const term of fromCategory) out.push({ query: words(term, colours[0]), category: false, tags: false, reason: 'category_as_words' });
   }
   const seen = new Set<string>();

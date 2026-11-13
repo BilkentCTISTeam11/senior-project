@@ -168,20 +168,47 @@ export class AiClient {
       const started = performance.now();
       let stream: MessageStream | undefined;
       let response: Message;
+      // What the stream has shown so far, so an abort can be booked at what was really used (Y4), not at the reservation.
+      const seen: { input?: AiUsage; outputTokens?: number; streamedChars: number } = { streamedChars: 0 };
       try {
         response = await this.bounded(request.signal, endAt, DEFAULT_SDK_TIMEOUT_MS, async (options) => {
           stream = sdk.messages.stream(body, options);
-          stream.on('text', (text) => request.onText?.(text));
+          // Registered before the text listener: the text listener is the one fakes keep when they track only one listener.
+          stream.on('streamEvent', (event) => {
+            if (event.type === 'message_start') {
+              const u = event.message.usage;
+              seen.input = { inputTokens: u.input_tokens ?? 0, outputTokens: 0, cacheReadTokens: u.cache_read_input_tokens ?? 0, cacheWriteTokens: u.cache_creation_input_tokens ?? 0 };
+            } else if (event.type === 'message_delta') {
+              const u = event.usage;
+              if (typeof u.output_tokens === 'number') seen.outputTokens = u.output_tokens;
+              if (seen.input) {
+                if (typeof u.input_tokens === 'number') seen.input.inputTokens = u.input_tokens;
+                if (typeof u.cache_read_input_tokens === 'number') seen.input.cacheReadTokens = u.cache_read_input_tokens;
+                if (typeof u.cache_creation_input_tokens === 'number') seen.input.cacheWriteTokens = u.cache_creation_input_tokens;
+              }
+            } else if (event.type === 'content_block_delta') {
+              // Visible text is counted by the text listener; thinking and tool-input output is billed too.
+              if (event.delta.type === 'thinking_delta') seen.streamedChars += event.delta.thinking.length;
+              else if (event.delta.type === 'input_json_delta') seen.streamedChars += event.delta.partial_json.length;
+            }
+          });
+          stream.on('text', (text) => { seen.streamedChars += text.length; request.onText?.(text); });
           return stream.finalMessage();
         });
       } catch (error) {
         stream?.abort();
         const mapped = this.mapError(error, request.signal);
-        // A snapshot is incomplete until message_delta supplies final output usage. Book the conservative full estimate.
+        // A user stop or disconnect is booked at the usage actually seen: input from message_start (cache included) plus the
+        // output streamed (provider-reported if message_delta arrived, else estimated from characters). Never zero, never the
+        // reservation. Other failures keep the conservative full estimate: their usage is unknown.
+        const partial: AiUsage | undefined = mapped.code === 'AI_ABORTED' ? {
+          ...(seen.input ?? { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: counted }),
+          outputTokens: Math.max(1, seen.outputTokens ?? Math.ceil(seen.streamedChars / 3.5)),
+        } : undefined;
         try {
           await this.usage.record({ operationId: request.operationId, userId: request.userId,
-            feature: request.feature, model: request.model, usage: null, stopReason: null,
-            ...(this.mayHaveBeenBilled(mapped) ? { estimatedCostMicroUsd: estimate } : {}),
+            feature: request.feature, model: request.model, usage: partial ?? null, stopReason: null,
+            ...(!partial && this.mayHaveBeenBilled(mapped) ? { estimatedCostMicroUsd: estimate } : {}),
             outcome: mapped.code === 'AI_ABORTED' ? 'aborted' : 'provider_error',
             durationMs: Math.max(0, Math.round(performance.now() - started)) });
         } catch { this.logger.error({ code: 'AI_ACCOUNTING_FAILED', operationId: request.operationId, providerCode: mapped.code }); }
