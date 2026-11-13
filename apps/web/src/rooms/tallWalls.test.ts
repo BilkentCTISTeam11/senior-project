@@ -1,7 +1,7 @@
 import { Group, Mesh, MeshStandardMaterial, BufferGeometry, type Plane } from 'three';
 import { describe, expect, it } from 'vitest';
-import type { DollhouseRoomGeometry } from '@keyif/scene-engine';
-import { liftRangePlanes, nestedLowWalls, setGroupAlpha, wallsCoplanar } from './tallWalls';
+import { wallsOf, type DollhouseRoomGeometry } from '@keyif/scene-engine';
+import { exteriorLifts, liftedWallRects, liftRangePlanes, mergeWallLifts, nestedLowWalls, setGroupAlpha, wallsCoplanar } from './tallWalls';
 
 const rect = (w: number, d: number, x = 0, z = 0): DollhouseRoomGeometry => {
   const pts: [number, number][] = [[0, 0], [w, 0], [w, d], [0, d]];
@@ -49,6 +49,60 @@ describe('nestedLowWalls', () => {
     expect(wallsCoplanar(a, { ...a, id: 'b', az: 0.3, bz: 0.3 })).toBe(false);
     expect(wallsCoplanar(a, { ...a, id: 'b', ax: 5, bx: 8 })).toBe(false);
     expect(wallsCoplanar(a, { id: 'b', ax: 0, az: 0.1, bx: 0, bz: 3, y0: 0, y1: 2 })).toBe(false);
+  });
+});
+
+/** A w x d room at (x, z) with real wall normals. */
+const box = (spaceId: string, w: number, d: number, x = 0, z = 0): DollhouseRoomGeometry => ({
+  spaceId, roomId: 'x', levelId: 'l', kind: 'ROOM', roomType: null, transform: { x, y: 0, z, rotationY: 0 }, height: 2.6,
+  walls: wallsOf([[0, 0], [w, 0], [w, d], [0, d]]), parts: {} as never,
+}) as unknown as DollhouseRoomGeometry;
+
+describe('exteriorLifts (E31)', () => {
+  it('the outer walls of two rooms side by side are lifted over their whole length, the walls between them are not', () => {
+    const lifts = exteriorLifts([box('a', 4, 3), box('b', 4, 3, 4.2)], []);
+    expect(lifts.filter((l) => l.spaceId === 'a').map((l) => [l.wallIndex, l.u0, l.u1])).toEqual([[0, 0, 4], [2, 0, 4], [3, 0, 3]]);
+    expect(lifts.filter((l) => l.spaceId === 'b').map((l) => l.wallIndex)).toEqual([0, 1, 2]);
+    expect(lifts.every((l) => l.bodyId === undefined)).toBe(true);
+  });
+  it('rooms scanned inside each other: the larger room\'s copy of the shared outer wall is left out', () => {
+    // small sits 7 cm inside big's wall 0 and wall 3; both rooms have those two sides free.
+    const big = box('big', 6, 4), small = box('small', 2, 2, 0.07, 0.07);
+    const lifts = exteriorLifts([big, small], [{ aId: 'big', bId: 'small', share: 1 }]);
+    const walls = (id: string) => lifts.filter((l) => l.spaceId === id).map((l) => l.wallIndex).sort();
+    expect(walls('small')).toEqual([0, 3]);
+    expect(walls('big')).toEqual([1, 2]);
+    // Without the pair both copies would stand.
+    expect(exteriorLifts([big, small], []).filter((l) => l.spaceId === 'big').map((l) => l.wallIndex).sort()).toEqual([0, 1, 2, 3]);
+  });
+});
+
+describe('mergeWallLifts (E31)', () => {
+  it('merges overlapping stretches of one wall, keeps separate ones and body lifts', () => {
+    const merged = mergeWallLifts([
+      { spaceId: 'a', wallIndex: 0, u0: 1, u1: 2 },
+      { spaceId: 'a', wallIndex: 0, u0: 0, u1: 1.5 },
+      { spaceId: 'a', wallIndex: 0, u0: 3, u1: 4 },
+      { spaceId: 'a', wallIndex: 1, u0: 0, u1: 1 },
+      { spaceId: 'a', wallIndex: 0, bodyId: 'b', u0: 0, u1: 1 },
+    ]);
+    expect(merged.filter((l) => l.bodyId === undefined && l.wallIndex === 0).map((l) => [l.u0, l.u1])).toEqual([[0, 2], [3, 4]]);
+    expect(merged.filter((l) => l.wallIndex === 1)).toHaveLength(1);
+    expect(merged.filter((l) => l.bodyId === 'b')).toHaveLength(1);
+    expect(mergeWallLifts([])).toEqual([]);
+  });
+});
+
+describe('liftedWallRects (E31)', () => {
+  it('one rectangle per lifted stretch, trimmed to it, with the wall id and its outward normal', () => {
+    const room = box('a', 4, 3);
+    const rects = liftedWallRects(room, [{ spaceId: 'a', wallIndex: 0, u0: 1, u1: 2.5 }, { spaceId: 'a', wallIndex: 0, bodyId: 'b', u0: 0, u1: 1 }, { spaceId: 'other', wallIndex: 0, u0: 0, u1: 1 }]);
+    expect(rects).toHaveLength(1);
+    const r = rects[0]!;
+    expect(r.id).toBe('a:0');
+    expect([r.ax, r.az, r.bx, r.bz]).toEqual([1, 0, 2.5, 0]);
+    expect([r.y0, r.y1]).toEqual([0, 2.6]);
+    expect(r.nx).toBeCloseTo(0); expect(r.nz).toBeCloseTo(-1);
   });
 });
 

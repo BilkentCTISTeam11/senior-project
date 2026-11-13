@@ -1,5 +1,5 @@
 import { Plane, Vector3, type Material, type Object3D } from 'three';
-import { roomWallRects, type DollhouseRoomGeometry, type DollhouseWallLift, type NestedPair, type WallRect } from '@keyif/scene-engine';
+import { exteriorWallRanges, roomWallRects, type DollhouseRoomGeometry, type DollhouseWallLift, type NestedPair, type WallRect } from '@keyif/scene-engine';
 
 /**
  * P3-6o: helpers of the classic 3B wall fade. Pure geometry plus the local material helper (nothing is imported from
@@ -35,20 +35,77 @@ export function wallsCoplanar(a: WallRect, b: WallRect, distance = NESTED_WALL_D
   return Math.min(la, Math.max(u0, u1)) - Math.max(0, Math.min(u0, u1)) > MIN_OVERLAP;
 }
 
-/**
- * P3-6o §2b: where two tall rooms are scanned inside each other, a wall of the LARGER room that lies in the plane of a wall of the
- * smaller one keeps the low cut (only the smaller room's wall stands tall there). Returns the ids (`${spaceId}:${wallIndex}`).
- */
-export function nestedLowWalls(rooms: readonly DollhouseRoomGeometry[], pairs: readonly NestedPair[], tall: ReadonlySet<string>): Set<string> {
+/** Rooms scanned inside each other: the walls of the LARGER room of each pair that lie in the plane of a wall of the smaller one (the same physical wall, scanned twice). */
+function nestedDuplicateWalls(rooms: readonly DollhouseRoomGeometry[], pairs: readonly NestedPair[], only?: ReadonlySet<string>): Set<string> {
   const out = new Set<string>();
   const byId = new Map(rooms.map((r) => [r.spaceId, r]));
   for (const p of pairs) {
-    if (!tall.has(p.aId) || !tall.has(p.bId)) continue;
+    if (only && (!only.has(p.aId) || !only.has(p.bId))) continue;
     const ra = byId.get(p.aId), rb = byId.get(p.bId);
     if (!ra || !rb) continue;
     const [large, small] = areaOf(ra) >= areaOf(rb) ? [ra, rb] : [rb, ra];
     const smallRects = roomWallRects([small]);
     for (const l of roomWallRects([large])) if (smallRects.some((s) => wallsCoplanar(l, s))) out.add(l.id);
+  }
+  return out;
+}
+
+/**
+ * P3-6o §2b: where two tall rooms are scanned inside each other, a wall of the LARGER room that lies in the plane of a wall of the
+ * smaller one keeps the low cut (only the smaller room's wall stands tall there). Returns the ids (`${spaceId}:${wallIndex}`).
+ */
+export function nestedLowWalls(rooms: readonly DollhouseRoomGeometry[], pairs: readonly NestedPair[], tall: ReadonlySet<string>): Set<string> {
+  return nestedDuplicateWalls(rooms, pairs, tall);
+}
+
+/**
+ * E31: the outer walls of the home as wall lifts (`exteriorWallRanges` over ALL the placed rooms): the classic 3B draws them at full
+ * height and fades the ones whose outer side the camera sees. Where two rooms are scanned inside each other the larger room's
+ * copy of a wall is left out (the smaller room's wall carries it), so no two tall faces stand a few centimetres apart.
+ */
+export function exteriorLifts(rooms: readonly DollhouseRoomGeometry[], pairs: readonly NestedPair[]): DollhouseWallLift[] {
+  const ranges = exteriorWallRanges(rooms);
+  if (pairs.length === 0) return ranges;
+  const duplicates = nestedDuplicateWalls(rooms, pairs);
+  return ranges.filter((r) => !duplicates.has(`${r.spaceId}:${r.wallIndex}`));
+}
+
+/** The lifts of a room's own walls with overlapping stretches of one wall merged (a rail's stretch on an outer wall); body lifts pass through. */
+export function mergeWallLifts(lifts: readonly DollhouseWallLift[]): DollhouseWallLift[] {
+  const out: DollhouseWallLift[] = lifts.filter((l) => l.bodyId !== undefined);
+  const byWall = new Map<string, DollhouseWallLift[]>();
+  for (const l of lifts) {
+    if (l.bodyId !== undefined) continue;
+    const key = `${l.spaceId}:${l.wallIndex}`;
+    (byWall.get(key) ?? byWall.set(key, []).get(key)!).push(l);
+  }
+  for (const list of byWall.values()) {
+    const sorted = [...list].sort((a, b) => a.u0 - b.u0);
+    let cur = { ...sorted[0]! };
+    for (const l of sorted.slice(1)) {
+      if (l.u0 <= cur.u1 + 1e-6) cur.u1 = Math.max(cur.u1, l.u1);
+      else { out.push(cur); cur = { ...l }; }
+    }
+    out.push(cur);
+  }
+  return out;
+}
+
+/**
+ * E31: the fade rectangles of a CUT room: one per lifted stretch of its own walls (same id as the wall, so the whole wall group
+ * fades), trimmed to the stretch. The low part of a wall hides nothing and is no candidate.
+ */
+export function liftedWallRects(room: DollhouseRoomGeometry, lifts: readonly DollhouseWallLift[]): WallRect[] {
+  const out: WallRect[] = [];
+  const rects = roomWallRects([room]);
+  for (const l of lifts) {
+    if (l.spaceId !== room.spaceId || l.bodyId !== undefined) continue;
+    const rect = rects.find((r) => r.id === `${room.spaceId}:${l.wallIndex}`);
+    if (!rect) continue;
+    const len = Math.hypot(rect.bx - rect.ax, rect.bz - rect.az);
+    if (len < 1e-6) continue;
+    const dx = (rect.bx - rect.ax) / len, dz = (rect.bz - rect.az) / len;
+    out.push({ ...rect, ax: rect.ax + dx * l.u0, az: rect.az + dz * l.u0, bx: rect.ax + dx * l.u1, bz: rect.az + dz * l.u1 });
   }
   return out;
 }

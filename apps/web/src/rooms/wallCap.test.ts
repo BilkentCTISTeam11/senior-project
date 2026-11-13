@@ -155,3 +155,21 @@ it('P3-3f: the band is left out over an interval a shared body replaces at the c
   // a door in the same wall is no extra gap inside the skipped part
   expect(area(rectRoom, { ...skip({}), openings: [opening(1, 1, 0.9, 0, 2.1)] })).toBeCloseTo(whole - 3 * T, 6);
 });
+
+it('E31: a skip with `corners` that reaches a wall end takes the corner square with it; without the flag, or short of the end, the corner stays', () => {
+  const whole = area(rectRoom, none);
+  const skip = (over: object) => ({ ...none, skips: [{ wallIndex: 1, u0: 0, u1: 3, y0: -Infinity, y1: Infinity, ...over }] });
+  // East wall (x = 4), its whole length: the strip and both corner squares go.
+  expect(area(rectRoom, skip({ corners: true }))).toBeCloseTo(whole - 3 * T - 2 * T * T, 6);
+  expect(area(rectRoom, skip({}))).toBeCloseTo(whole - 3 * T, 6);
+  // Reaching one end only: one corner.
+  expect(area(rectRoom, skip({ corners: true, u0: 1 }))).toBeCloseTo(whole - 2 * T - T * T, 6);
+  expect(area(rectRoom, skip({ corners: true, u0: 1, u1: 2 }))).toBeCloseTo(whole - 1 * T, 6);
+  // The neighbouring walls keep their own band: a point of the south wall's band next to the corner is still capped.
+  const mesh = wallCapFor(rectRoom, skip({ corners: true }), 0.65)!;
+  expect(coversPoint(mesh, 3.9, -T / 2)).toBe(true);
+  expect(coversPoint(mesh, 4 + T / 2, -T / 2)).toBe(false);
+  // Every wall lifted: nothing is left to cap.
+  const all = { ...none, skips: [0, 1, 2, 3].map((wallIndex) => ({ wallIndex, u0: 0, u1: wallIndex % 2 === 0 ? 4 : 3, y0: -Infinity, y1: Infinity, corners: true })) };
+  expect(wallCapFor(rectRoom, all, 0.65)).toBeNull();
+});
