@@ -502,6 +502,16 @@ class ExportTests(unittest.TestCase):
         self.assertFalse(self.private.path('.tmp', 'export-synthetic').exists())
         self.assertEqual(self.private.rows('runs.jsonl'), [])
 
+    def test_non_commercial_public_licence_refuses_before_publication_or_ledger(self):
+        lvis = self.public_record('lvis', split='val', key='nc')
+        lvis['attribution']['licence'] = 'http://creativecommons.org/licenses/by-nc-sa/2.0/'
+        self.cache['records'] = [self.public_record(), lvis]
+        with self.assertRaisesRegex(ValueError, '^DisallowedLicence$'):
+            self.run_export()
+        self.assertFalse(self.private.path('exports', 'synthetic').exists())
+        self.assertFalse(self.private.path('.tmp', 'export-synthetic').exists())
+        self.assertEqual(self.private.rows('runs.jsonl'), [])
+
     def test_oi_sanity_uses_final_records_after_near_duplicate_drop(self):
         oi = self.public_record()
         oi['annotations'] = []

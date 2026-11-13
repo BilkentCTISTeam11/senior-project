@@ -52,6 +52,48 @@ class StaleScopeFrames(ValueError):
     """strict_scope: a reviewed frame was not re-reviewed under all era7 classes."""
 
 
+class DisallowedLicence(ValueError):
+    """A public row's licence is not CC0, public domain or CC BY / CC BY-SA (any version)."""
+
+
+# Exact licence strings of the production public manifest (OI, and LVIS by COCO licence id), plus COCO id 8.
+KNOWN_LICENCES = {
+    'https://creativecommons.org/licenses/by/2.0/': 'cc-by',  # Open Images
+    'http://creativecommons.org/licenses/by/2.0/': 'cc-by',  # COCO licence id 4
+    'http://creativecommons.org/licenses/by-sa/2.0/': 'cc-by-sa',  # COCO licence id 5
+    'http://flickr.com/commons/usage/': 'pd',  # COCO licence id 7: no known copyright restrictions
+    # COCO licence id 8 (United States Government Work), allowed by owner policy. The URL is COCO's
+    # licence list entry; it does not occur in the current manifest.
+    'http://www.usa.gov/copyright.shtml': 'pd',
+}
+_CC_URL = re.compile(r'https?://(?:www\.)?creativecommons\.org/(?:licenses/(by|by-sa)/\d+(?:\.\d+)?|'
+                     r'publicdomain/(zero|mark)/1\.0)/?')
+# Commons-style names: CC0, Public domain, PD / PD-*, CC BY x.y, CC BY-SA x.y (also cc-by-sa-4.0).
+_COMMONS = re.compile(r'(cc0(?: 1\.0)?|public domain|pd(?:-[a-z0-9.-]+)?|'
+                      r'cc[ -]by(-sa)?(?:[ -]\d+(?:\.\d+)?)?)')
+
+
+def licence_kind(value):
+    """Normalise a public licence to 'cc-by', 'cc-by-sa' or 'pd'; anything else raises (value-free)."""
+    if not isinstance(value, str) or not value.strip():
+        raise DisallowedLicence('DisallowedLicence')
+    text = ' '.join(value.strip().split())
+    if text in KNOWN_LICENCES:
+        return KNOWN_LICENCES[text]
+    lowered = text.lower()
+    if {'nc', 'nd'} & set(re.split(r'[^a-z0-9]+', lowered)):
+        raise DisallowedLicence('DisallowedLicence')
+    match = _CC_URL.fullmatch(lowered)
+    if match:
+        return 'cc-' + match.group(1) if match.group(1) else 'pd'
+    match = _COMMONS.fullmatch(lowered)
+    if match:
+        if lowered.startswith('cc') and not lowered.startswith('cc0'):
+            return 'cc-by-sa' if match.group(2) else 'cc-by'
+        return 'pd'
+    raise DisallowedLicence('DisallowedLicence')
+
+
 class BackupHeader:
     """Stream one selected backup; retain headers/reviewed flags, never box arrays."""
 
@@ -890,6 +932,10 @@ def canonical_order(record):
 
 
 def write_outputs(private, stage, records, classes, splits=('train', 'val')):
+    # Fail before any file is written: every public row needs an allowed image licence.
+    for record in records:
+        if record['image']['source'] != 'owner':
+            licence_kind(record.get('attribution', {}).get('licence'))
     records = sorted(records, key=canonical_order)
     categories = [dict(id=i+1, name=name) for i, name in enumerate(classes)]
     coco = {split: dict(images=[], annotations=[], categories=categories) for split in splits}

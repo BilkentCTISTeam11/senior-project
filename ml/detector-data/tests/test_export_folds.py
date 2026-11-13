@@ -273,7 +273,7 @@ class FoldExportTests(unittest.TestCase):
         image = dict(file_name='/p.jpg', width=10, height=10, source='openimages',
                      exhaustive_category_ids=[], ignore_regions=[])
         self.cache['records'] = [dict(key=('oi', 'x'), split='val', image=image, annotations=[],
-                                      attribution={}, dhash=(1 << 40) - 1)]
+                                      attribution={'licence': 'CC BY 4.0'}, dhash=(1 << 40) - 1)]
         with patch.object(exporter, 'check_image_paths'), patch('renoda_data.public_meta.assert_oi_mapping'):
             stats = self.run_export('pub')
         self.assertEqual(stats['images'], dict(train=4, val=5, test=4))
