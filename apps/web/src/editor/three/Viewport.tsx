@@ -10,6 +10,7 @@ import { type CameraMode, useEditorStore } from '../editor.store';
 import { groupMemberIds } from '../modularEditing';
 import { useVisibleIssueIds } from '../IssueNotices';
 import { CameraRig } from './CameraRig';
+import { EnvironmentLifecycle } from './EnvironmentLifecycle';
 import { clickClearsSelection } from './deselect';
 import { installClickGesture, takeClick } from './clickGesture';
 import { ShellSelectionToolbar } from '../ShellSelectionToolbar';
@@ -322,6 +323,7 @@ export function Viewport() {
         }}
       >
         <SceneContents stairView={stairView} />
+        <EnvironmentLifecycle />
         {rendererOverlay && <RendererInfoProbe />}
       </Canvas>
       <SelectedItemToolbar />
