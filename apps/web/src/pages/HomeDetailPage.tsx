@@ -14,6 +14,7 @@ import { placementSearch } from '../editor/usePlaceProduct';
 import { toErrorText } from '../lib/errorText';
 import { cn } from '../lib/cn';
 import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
+import { OverlapCard } from '../rooms/OverlapCard';
 import { HomePlacementPanel, PlacementConfirm } from '../rooms/HomePlacementPanel';
 import { HomePlanSvg } from '../rooms/HomePlanSvg';
 import { StairEditorPanel, type StairEditorCloseReason } from '../rooms/StairEditorPanel';
@@ -334,6 +335,7 @@ export function HomeDetailPage() {
       )}
       {error === 'changed' && !dialog && <Alert tone="danger">{t('homes.changed')}</Alert>}
 
+      {!placing && <OverlapCard home={home} />}
       {/* The view tabs are rendered once, above both branches, so a stage change (or a switch of view) never remounts the focused tab. */}
       {viewTabs}
       {overview ?? (
