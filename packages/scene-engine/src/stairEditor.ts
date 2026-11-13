@@ -37,6 +37,7 @@ import { stairLayout, stairWarnings, type StairWarning } from './stairs';
 import { stairRoomEligible } from './stairRoom';
 import { findFreeStairPose } from './stairFreeSpot';
 import { fitStairBest } from './stairFitBest';
+import { fitStairOrShrink } from './stairShrinkToFit';
 import { createStairSolidChecker, type StairSolidCheck } from './stairSolidCheck';
 import { stairPresetDraft, type StairPresetId } from './stairPresets';
 import { hasStairScanObjects, stairSuggestionForSpace, type StairScanSuggestion } from './stairFromScan';
@@ -626,13 +627,15 @@ function reduceStairEditor(state: StairEditorState, action: StairEditorAction, c
       const scanSeat: StairParams | null = scan && scan.type === d.type ? { ...d, origin: scan.origin, direction: scan.direction } : null;
       const seatedOnScan = scanSeat !== null && stairFits(scanSeat, poly, lowerY, upperY) && !refuses(scanSeat);
       if (!seatedOnScan) solidRefused = false;
-      const f = seatedOnScan ? { origin: scanSeat!.origin, direction: scanSeat!.direction, fits: true } : fitStairBest(d, poly, lowerY, upperY, refuses);
+      // Moving first, then the least-cut shrink (split / winders, tread, width) when the stair as drawn cannot be moved into the hall.
+      const fitted = seatedOnScan ? null : fitStairOrShrink(d, poly, lowerY, upperY, refuses);
+      const f = seatedOnScan ? { origin: scanSeat!.origin, direction: scanSeat!.direction, fits: true, params: null as StairParams | null } : { origin: fitted!.params.origin, direction: fitted!.params.direction, fits: fitted!.fits, params: fitted!.params as StairParams | null };
       if (!f.fits) {
         const { fitBlockedBySolid: _old, ...kept } = state;
         return { ...kept, fitFailed: true, ...(solidRefused ? { fitBlockedBySolid: true as const } : {}) };
       }
       const { fitFailed: _failure, fitBlockedBySolid: _blocked, ...rest } = state;
-      const draft = { ...d, origin: f.origin, direction: f.direction };
+      const draft = f.params ?? { ...d, origin: f.origin, direction: f.direction };
       if (JSON.stringify(draft) === JSON.stringify(d)) return rest;
       return { ...rest, draft, history: [...(state.history ?? []), d].slice(-STAIR_EDITOR_HISTORY_MAX) };
     }
