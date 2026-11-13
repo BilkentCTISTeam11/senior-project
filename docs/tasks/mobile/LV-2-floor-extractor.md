@@ -202,7 +202,7 @@ through a DEBUG-only `observer`; `RoomFrameConsumer` receives a `FrameSample` wi
   probe setups. Members it needs become `internal`.
 - New Swift files need `pod install` before a device build: the RoomPlan window is told with the commit.
 - **Release guard** (`RoomProbeReleaseGuardTests.py`): two symbol lists, one that must be absent from Release
-  (serializer, probe summary, setups, `probe.level`, `upMedianMm`, `gridDropped`, `mixedUp`, `slopeMedianMm`) and
+  (serializer, probe summary, setups, `probe.level`, `upMedianMm`, `gridDropped`, `mixedUp`, `slopeSamples`) and
   one now allowed (grid, wall store, fit, extractor). The object-level symbol check of 2026-11-11 is run again on
   both builds and recorded. The `swiftc` lines of the host tests are updated.
 

@@ -32,8 +32,9 @@ in cm and the band's width, and one tap adds it. The owner's salon is the golden
 - A third class, **slope**: normals facing down, tilted 15°–75° from straight down (the extractor reads only those
   at least 1.6 m† above the floor). Per cell: `slopeCount`, a height reservoir (median, MAD), mean tilt, and the mean azimuth of the
   horizontal part of the normal (sums of sin and cos, so the plane's fall direction is known).
-- Serialized in DEBUG as extra columns (`slopeCount`, `slopeMedianMm`, `slopeMadMm`, `slopeTiltDeciDeg`,
-  `slopeAzimuthDeg`), sentinel when empty; replay reads them. Same retention rule as the rest of the grid.
+- Serialized in DEBUG as the sparse section `grid.slope {row, count, medianMm, madMm, tiltDeciDeg, azimuthDeg}`
+  for cells with ≥ 5 slope samples (`LV-1c-grid-additions-stair-probe.md` §2.2 is the definition); replay reads it.
+  Same retention rule as the rest of the grid.
 - Goes into the one native build that LV-1, LV-2 §7 and LV-6p share. Until then LV-1's `downTilt` histogram covers
   0–15° only, which cannot answer correction 3 of LV-00 for the owner's slope.
 

@@ -23,7 +23,15 @@ SYMBOLS = re.compile(
     r'LevelGrid|WallStore|LevelRigid2D|LevelWall|LevelWallOpening|LevelFit|LevelRegistration|levelRegister|levelFit|'
     r'levelCellKey|levelAngularSpeedDegPerSec|levelAssemble|levelWalls|LevelSurfaceInput|LevelBuildInput|'
     r'levelScanResultForStorage|levelBridgeCopy|LevelInterruptionTracker|buildLevel|releaseLevel|levelEnabled|'
-    r'recordRestart|level2|level3|level4|probe\.level|levelGrid')
+    r'recordRestart|level2|level3|level4|probe\.level|levelGrid|'
+    # LV-1c (mixed cells and the slope class; spec LV-1c §2.3): output keys and the new functions/types, all real names.
+    r'mixedUp|mixedDown|slopeSamples|mixedCells|slopeCells|slopeSamplesRefused|gridSectionsDropped|levelModeSplit|levelClassify|'
+    r'LevelSurfaceClass|LevelSlopeRecord|addSlopeSample|'
+    # The constants are covered too (the symbol scan matches any identifier text): levelSplitMadMm, levelSlopeMinSamples, ...
+    r'levelSplit[A-Za-z]*|levelSlope[A-Za-z]*')
+# Distinctive LV-1c strings: they must be in the DEBUG-only probe files and in no other iOS source.
+LV1C_NAMES = ['mixedUp', 'mixedDown', 'mixedCells', 'slopeCells', 'slopeSamples', 'slopeSamplesRefused', 'gridSectionsDropped', 'azimuthDeg',
+              'tiltDeciDeg', 'levelModeSplit', 'levelClassify', 'addSlopeSample']
 
 
 def unguarded(text):
@@ -88,6 +96,17 @@ class RoomProbeReleaseGuardTests(unittest.TestCase):
             if path.name not in PROBE_FILES:
                 self.assertNotIn('["level"]', path.read_text(encoding='utf-8'), path.name)
 
+    def test_lv1c_names_live_only_in_the_debug_probe_files(self):
+        probe_text = (IOS / 'LevelGridMath.swift').read_text(encoding='utf-8')
+        for name in LV1C_NAMES:
+            self.assertIn(name, probe_text, name)
+        for path in sorted(IOS.glob('*.swift')):
+            if path.name in PROBE_FILES:
+                continue
+            text = path.read_text(encoding='utf-8')
+            for name in LV1C_NAMES:
+                self.assertNotIn(name, text, f'{name} in {path.name}')
+
     def test_guard_detects_unguarded_references(self):
         self.assertEqual(unguarded('#if DEBUG\nprobe?.snapshotMesh(session: s)\n#endif'), [])
         self.assertEqual(len(unguarded('probe?.snapshotMesh(session: s)')), 1)
@@ -97,6 +116,13 @@ class RoomProbeReleaseGuardTests(unittest.TestCase):
         self.assertEqual(len(unguarded('let w = WallStore()')), 1)
         self.assertEqual(len(unguarded('let s = RoomProbeSetup(rawValue: "level2")')), 1)
         self.assertEqual(unguarded('#if DEBUG\nlevelFit(store, walls: w)\n#endif'), [])
+        for line in ['let g = ["mixedUp": 1]', 'out["slopeSamples"] = 3', 'let m = levelModeSplit(heights)',
+                     'grid.addSlopeSample(x: 0)', 'var r = LevelSlopeRecord()', 'level["mixedCells"] = 1',
+                     'level["slopeCells"] = 2', 'let k = levelClassify(ny: n)', 'let c: LevelSurfaceClass = .slope',
+                     'out["slopeSamplesRefused"] = 0', 'out["gridSectionsDropped"] = false',
+                     'let g = levelSplitMadMm', 'let n = levelSlopeMinSamples']:
+            self.assertEqual(len(unguarded(line)), 1, line)
+            self.assertEqual(unguarded('#if DEBUG\n' + line + '\n#endif'), [], line)
 
 
 if __name__ == '__main__':

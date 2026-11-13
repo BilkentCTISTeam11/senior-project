@@ -22,8 +22,32 @@ let levelReserveCells = 30_000
 /// JSON bytes per cell of the real encoding (13 integer columns), calibrated at the low end: measured 35 B for the
 /// smallest values with both surfaces, 40-48 B for realistic cells (an absent surface is three 7-byte sentinels).
 /// A cell set whose estimate is over the cap is not built (a grid with cells under 36 B on average could be dropped
-/// when it would just fit; that needs one-digit values everywhere and about 110 000 cells).
+/// when it would just fit; that needs one-digit values everywhere and about 110 000 cells). The sparse mixed/slope
+/// sections (LV-1c) only add bytes, so the estimate stays a lower bound; the cap itself is checked on the real JSON.
 let levelGridBytesPerCell = 36
+
+// LV-1c (docs/tasks/mobile/LV-1c-grid-additions-stair-probe.md §2): mixed cells and the slope class.
+/// Mixed-cell split: a reservoir needs this many heights, a MAD strictly over `levelSplitMadMm`, at least
+/// `levelSplitMinSide` heights on each side and medians `levelSplitMinGapMm` or more apart. The two thresholds are low on
+/// purpose: a surface seen twice with a 20-40 mm drift (a second pass of a walk-up scan) must split into its two passes
+/// instead of being lost; the bimodality factor below, not these gates, keeps a wide unimodal spread from splitting.
+let levelSplitMinHeights = 8
+let levelSplitMinSide = 4
+let levelSplitMadMm = 8.0
+let levelSplitMinGapMm = 20.0
+/// Bimodality: the side medians must be at least this many times the larger side MAD (floored at `levelSplitMinSpreadMm`)
+/// apart; the two halves of one wide unimodal spread are only about 3-4 side MADs apart, two surfaces far more.
+let levelSplitBimodalFactor = 6.0
+let levelSplitMinSpreadMm = 3.0
+/// The slope height reservoir starts at this slope sample (the first two cost counts and sums only, depth normals at a
+/// 4 px baseline are noisy).
+let levelSlopeReservoirFrom = 3
+/// A cell serializes a slope record (and counts in `slopeCells`) from this many slope samples, so its reservoir holds
+/// at least 3 heights (a one-height median would be noise).
+let levelSlopeMinSamples = 5
+/// Slope samples may create a cell only while the grid holds less than this share of the cap (percent), so they
+/// cannot crowd out floor and ceiling cells.
+let levelSlopeCellCapPercent = 80
 
 // MARK: - Cell keys, reservoir hash
 
@@ -62,6 +86,54 @@ private func levelFinite(_ m: simd_float4x4) -> Bool {
   }
 }
 
+typealias LevelMode = (median: Double, mad: Double, n: Int)
+
+/// The single definition of a mixed cell (shared by Swift and, on the serialized sections, Python): heights sorted,
+/// every split k = 1..<n scored by the between-class variance (Otsu; compared exactly in integers, the FIRST maximum
+/// wins on a tie), then the gates. nil unless the reservoir holds >= 8 heights (at most `levelReservoirSize`, which also
+/// keeps the integer scores in range) with a MAD strictly over 8 mm, both sides hold >= 4 heights, their medians
+/// (Double, can end in .5) differ by >= 20 mm and by >= 6 x max(madLow, madHigh, 3 mm) (bimodal, not one wide spread). A single far outlier takes the maximum alone and so is not a mixed cell.
+func levelModeSplit(_ heights: [Int16]) -> (low: LevelMode, high: LevelMode)? {
+  let n = heights.count
+  guard n >= levelSplitMinHeights, n <= levelReservoirSize else { return nil }
+  let sorted = heights.sorted().map { Int($0) }
+  let values = sorted.map { Double($0) }
+  guard levelMAD(values, median: levelMedian(values)) > levelSplitMadMm else { return nil }
+  let total = sorted.reduce(0, +)
+  // Score of the split at k: (wh*P - wl*(T-P))^2 / (wl*wh), P the sum of the lower k heights; the fraction is kept as
+  // (numerator, denominator) so ties are exact.
+  var best = 0, bestNum = -1, bestDen = 1, prefix = 0
+  for k in 1..<n {
+    prefix += sorted[k - 1]
+    let wl = k, wh = n - k
+    let d = wh * prefix - wl * (total - prefix)
+    let num = d * d, den = wl * wh
+    if num * bestDen > bestNum * den { best = k; bestNum = num; bestDen = den }
+  }
+  guard best >= levelSplitMinSide, n - best >= levelSplitMinSide else { return nil }
+  func mode(_ part: ArraySlice<Double>) -> LevelMode {
+    let m = levelMedian(Array(part))
+    return (m, levelMAD(Array(part), median: m), part.count)
+  }
+  let low = mode(values[..<best]), high = mode(values[best...])
+  let gap = high.median - low.median
+  guard gap >= levelSplitMinGapMm, gap >= levelSplitBimodalFactor * max(low.mad, high.mad, levelSplitMinSpreadMm) else { return nil }
+  return (low, high)
+}
+
+/// Class of a sample from its camera-facing unit normal's Y (spec LV-1c §2.2): up and down within 15 degrees of
+/// vertical, wall within 15 degrees of horizontal, slope = faces down with a tilt from straight down of 15...75
+/// degrees. An up-facing slanted surface is none of them (`other`).
+enum LevelSurfaceClass { case up, down, slope, wall, other }
+
+func levelClassify(ny: Double) -> LevelSurfaceClass {
+  if ny >= levelHorizontalCos { return .up }
+  if ny <= -levelHorizontalCos { return .down }
+  if ny < -levelVerticalSin { return .slope }
+  if abs(ny) <= levelVerticalSin { return .wall }
+  return .other
+}
+
 /// Angle of the relative rotation between two camera poses over `dt` seconds, deg/s; nil for a bad pose or dt.
 func levelAngularSpeedDegPerSec(from a: simd_float4x4, to b: simd_float4x4, dt: Double) -> Double? {
   guard dt > 0, dt.isFinite, levelFinite(a), levelFinite(b) else { return nil }
@@ -82,7 +154,11 @@ struct LevelGridCell {
   var upHeights: [Int16] = [], downHeights: [Int16] = []
   var rangeCmSum: Float = 0, incidenceDegSum: Float = 0, downTiltDegSum: Float = 0
   var firstTick: Int32 = 0, lastTick: Int32 = 0
-  var total: Int { Int(upCount) + Int(downCount) }
+  /// LV-1c slope class (faces down, 15...75 degrees from straight down): the count lives here (it fits the struct's
+  /// padding, so a cell stays 48 B); sums and the reservoir live in `LevelGrid.slopes`, for slope cells only.
+  var slopeCount: Int32 = 0
+  /// Up, down and slope samples: the divisor of the range and incidence means, which include the slope samples.
+  var total: Int { Int(upCount) + Int(downCount) + Int(slopeCount) }
 
   /// One sample: counts, the deterministic reservoir slot (cell key, sample number, surface), the means' sums, last tick.
   mutating func add(key: Int32, up: Bool, mm: Int16, rangeM: Double, incidenceDeg: Double, tiltDeg: Double, tick: Int) {
@@ -102,6 +178,39 @@ struct LevelGridCell {
     incidenceDegSum += Float(incidenceDeg)
     lastTick = Int32(clamping: tick)
   }
+
+  /// The cell side of a slope sample: count, range and incidence sums, last tick. Returns the new slope count.
+  mutating func addSlope(rangeM: Double, incidenceDeg: Double, tick: Int) -> Int32 {
+    slopeCount += 1
+    rangeCmSum += Float(rangeM * 100)
+    incidenceDegSum += Float(incidenceDeg)
+    lastTick = Int32(clamping: tick)
+    return slopeCount
+  }
+}
+
+/// Per slope cell (LV-1c), kept beside the cells so the 120 000-cell grid pays nothing for cells without slope samples.
+/// The azimuth of the camera-facing normal is atan2(n.x, n.z): 0 degrees = +Z, +90 = +X; the sums hold n.x/h and n.z/h
+/// (h = hypot(n.x, n.z)), i.e. sin and cos of that angle, so the mean azimuth is atan2(sinSum, cosSum) and is right
+/// across the +-180 wrap. The height reservoir (24) starts at the third slope sample (the first two cost the sums only).
+struct LevelSlopeRecord {
+  var tiltDegSum: Float = 0, sinSum: Float = 0, cosSum: Float = 0
+  var heights: [Int16] = []
+
+  /// `count` is the cell's slope count including this sample. The reservoir slot is drawn from its own stream (the
+  /// up/down hash mixed once more) over the samples that reach the reservoir.
+  mutating func add(key: Int32, count: Int32, mm: Int16, tiltDeg: Double, sinAz: Double, cosAz: Double) {
+    tiltDegSum += Float(tiltDeg)
+    sinSum += Float(sinAz)
+    cosSum += Float(cosAz)
+    guard count >= Int32(levelSlopeReservoirFrom) else { return }
+    let seen = UInt64(count) - UInt64(levelSlopeReservoirFrom) + 1   // 1 for the first reservoir sample
+    let slot = levelMix(levelMix((UInt64(UInt32(bitPattern: key)) << 33) ^ (UInt64(count) << 1) ^ 1) ^ 0x51_0BE5) % seen
+    if heights.count < levelReservoirSize {
+      if heights.isEmpty { heights.reserveCapacity(levelReservoirSize) }
+      heights.append(mm)
+    } else if Int(slot) < levelReservoirSize { heights[Int(slot)] = mm }
+  }
 }
 
 struct LevelGridOutput {
@@ -115,18 +224,28 @@ struct LevelGridOutput {
   var cellsTotal: Int
   /// Values that were not finite and were written as the sentinel.
   var nonFinite: Int
+  /// Kept cells with a mixed up or down side (LV-1c); 0 when the grid was dropped or its sparse sections were.
+  var mixedCells = 0
+  /// The sparse sections (`mixedUp`, `mixedDown`, `slope`) were emptied to fit the cap (the 13 columns are intact).
+  var sectionsDropped = false
 }
 
 struct LevelGrid {
   let cellCap: Int
   var cells: [Int32: LevelGridCell] = [:]
+  /// Slope sums and reservoirs of the cells with slope samples (same keys as `cells`).
+  var slopes: [Int32: LevelSlopeRecord] = [:]
   var walls: WallStore
   /// Camera Y of the first accepted frame; the zero of the stored heights.
   private(set) var originY: Double?
   private(set) var cellCapHit = 0, heightOutOfRange = 0
+  /// Slope samples refused because a new cell would pass the 80 % share of the cap (not part of `cellCapHit`).
+  private(set) var slopeSamplesRefused = 0
   private(set) var framesUsed = 0, pointsUsed = 0, skippedFrames = 0, rangeDropped = 0
   /// Samples with a valid normal inside the range cut, and how they were classified (15 degree classes).
   private(set) var validSamples = 0, upSamples = 0, downSamples = 0, wallSamples = 0
+  /// LV-1c: down-facing samples tilted 15...75 degrees from straight down (classified, whether or not a cell took them).
+  private(set) var slopeSamples = 0
 
   init(cellCap: Int = levelGridCellCap, wallCap: Int = levelWallStoreCap) {
     self.cellCap = cellCap
@@ -136,7 +255,7 @@ struct LevelGrid {
 
   /// Folds one depth frame in. High-confidence pixels on a `stride` lattice; the normal always uses the 4 px
   /// neighbours. Bad frames (shape, non-finite pose or intrinsics) are skipped; returns the points taken: cell samples
-  /// accepted by `addSample` plus wall-class points (a wall point already in the store still counts as taken).
+  /// accepted by `addSample` / `addSlopeSample` plus wall-class points (a wall point already in the store still counts as taken).
   @discardableResult
   mutating func accumulate(_ frame: DepthFrameCopy, stride: Int, tick: Int, seconds: Double = 0,
                            angularSpeed: Double = 0) -> Int {
@@ -174,21 +293,38 @@ struct LevelGrid {
         if simd_dot(n, toCamera) < 0 { n = -n }
         validSamples += 1
         let incidence = acos(min(1, max(-1, simd_dot(n, toCamera) / range))) * 180 / .pi
-        if n.y >= levelHorizontalCos {
+        switch levelClassify(ny: n.y) {
+        case .up:
           upSamples += 1
           if addSample(x: p.x, z: p.z, y: p.y, up: true, rangeM: range, incidenceDeg: incidence, tiltDeg: 0, tick: tick) { used += 1 }
-        } else if n.y <= -levelHorizontalCos {
+        case .down:
           downSamples += 1
           let tilt = acos(min(1, max(-1, -n.y))) * 180 / .pi
           if addSample(x: p.x, z: p.z, y: p.y, up: false, rangeM: range, incidenceDeg: incidence, tiltDeg: tilt, tick: tick) { used += 1 }
-        } else if abs(n.y) <= levelVerticalSin {
+        case .slope:
+          slopeSamples += 1
+          let tilt = acos(min(1, max(-1, -n.y))) * 180 / .pi
+          if addSlopeSample(x: p.x, z: p.z, y: p.y, rangeM: range, incidenceDeg: incidence, tiltDeg: tilt, nx: n.x, nz: n.z, tick: tick) { used += 1 }
+        case .wall:
           wallSamples += 1; used += 1
           walls.add(p, normal: n, seconds: seconds, angularSpeed: angularSpeed)
+        case .other: break
         }
       }
     }
     if used > 0 { framesUsed += 1; pointsUsed += used }
     return used
+  }
+
+  /// The cell key and the height (mm, relative to the first frame's camera Y) of a point; nil when off the key range
+  /// or a height beyond Int16 mm (`heightOutOfRange`). Finite inputs only (callers check).
+  private mutating func locate(x: Double, z: Double, y: Double) -> (key: Int32, mm: Int16)? {
+    guard abs(x) < 1500, abs(z) < 1500, let key = levelCellKey(ix: Int((x / levelGridCell).rounded(.down)),
+                                                               iz: Int((z / levelGridCell).rounded(.down))) else { return nil }
+    if originY == nil { originY = 0 }
+    let mm = ((y - originY!) * 1000).rounded()
+    guard abs(mm) <= 32767 else { heightOutOfRange += 1; return nil }
+    return (key, Int16(mm))
   }
 
   /// One classified sample into its 5 cm cell. False when refused: non-finite input, off the key range, a height
@@ -197,44 +333,74 @@ struct LevelGrid {
   mutating func addSample(x: Double, z: Double, y: Double, up: Bool, rangeM: Double, incidenceDeg: Double,
                           tiltDeg: Double, tick: Int) -> Bool {
     guard x.isFinite, z.isFinite, y.isFinite, rangeM.isFinite, incidenceDeg.isFinite, tiltDeg.isFinite,
-          abs(x) < 1500, abs(z) < 1500, let key = levelCellKey(ix: Int((x / levelGridCell).rounded(.down)),
-                                                                iz: Int((z / levelGridCell).rounded(.down))) else { return false }
-    if originY == nil { originY = 0 }
-    let mm = ((y - originY!) * 1000).rounded()
-    guard abs(mm) <= 32767 else { heightOutOfRange += 1; return false }
+          let (key, mm) = locate(x: x, z: z, y: y) else { return false }
     if cells.index(forKey: key) == nil {
       guard cells.count < cellCap else { cellCapHit += 1; return false }
     }
     // In place: a copy of the cell would share its reservoirs and copy them on every write.
     cells[key, default: LevelGridCell(firstTick: Int32(clamping: tick))]
-      .add(key: key, up: up, mm: Int16(mm), rangeM: rangeM, incidenceDeg: incidenceDeg, tiltDeg: tiltDeg, tick: tick)
+      .add(key: key, up: up, mm: mm, rangeM: rangeM, incidenceDeg: incidenceDeg, tiltDeg: tiltDeg, tick: tick)
     return true
   }
 
+  /// One slope-class sample (down-facing, 15...75 degrees from straight down) with the horizontal part (nx, nz) of its
+  /// camera-facing normal (any scale, but not zero). Like `addSample`, plus: a slope sample creates a cell only while
+  /// the grid holds less than 80 % of the cap (`slopeSamplesRefused`, not `cellCapHit`); an existing cell always takes it.
+  @discardableResult
+  mutating func addSlopeSample(x: Double, z: Double, y: Double, rangeM: Double, incidenceDeg: Double, tiltDeg: Double,
+                               nx: Double, nz: Double, tick: Int) -> Bool {
+    let h = hypot(nx, nz)
+    guard x.isFinite, z.isFinite, y.isFinite, rangeM.isFinite, incidenceDeg.isFinite, tiltDeg.isFinite, h.isFinite, h > 1e-9,
+          let (key, mm) = locate(x: x, z: z, y: y) else { return false }
+    if cells.index(forKey: key) == nil {
+      guard cells.count * 100 < cellCap * levelSlopeCellCapPercent else { slopeSamplesRefused += 1; return false }
+    }
+    let count = cells[key, default: LevelGridCell(firstTick: Int32(clamping: tick))]
+      .addSlope(rangeM: rangeM, incidenceDeg: incidenceDeg, tick: tick)
+    slopes[key, default: LevelSlopeRecord()].add(key: key, count: count, mm: mm, tiltDeg: tiltDeg, sinAz: nx / h, cosAz: nz / h)
+    return true
+  }
+
+  /// Cells with enough slope samples to serialize a slope record (prevalence of the class, all cells).
+  var slopeCells: Int { cells.values.reduce(0) { $0 + ($1.slopeCount >= Int32(levelSlopeMinSamples) ? 1 : 0) } }
+
   /// Flat, row-major integer arrays for the cells kept; heights relative to `floorY` (the processed floor).
-  /// Over `maxBytes` of JSON: cells with fewer than 3 samples go first, then the grid is dropped (summary stays).
-  /// A set whose estimate (cells x `levelGridBytesPerCell`) is over the cap is not built at all
-  /// (`gridBytes` is then that estimate, `gridBytesMeasured` false); anything nearer is built and measured.
+  /// Over `maxBytes` of JSON, in this order: cells with fewer than 3 samples go first, then the three sparse sections are
+  /// emptied (still present, `sectionsDropped`), then the grid is dropped (summary stays). A key list is never built
+  /// twice. A set whose estimate (cells x `levelGridBytesPerCell`) is over the cap is not built at all
+  /// (`gridBytes` is then that estimate, `gridBytesMeasured` false); anything nearer is built and measured, with the
+  /// sparse LV-1c sections inside the measured JSON.
   func serialized(floorY: Double, maxBytes: Int = levelGridMaxBytes) -> LevelGridOutput {
     let all = cells.map { (key: $0.key, index: levelCellIndex($0.key)) }
       .sorted { ($0.index.iz, $0.index.ix) < ($1.index.iz, $1.index.ix) }.map { $0.key }
     func obviouslyOver(_ n: Int) -> Bool { n * levelGridBytesPerCell > maxBytes }
-    var keys = all
-    var attempt: (grid: [String: Any], bytes: Int, kept: Int, nonFinite: Int)?
-    if !obviouslyOver(keys.count) { attempt = build(keys, floorY: floorY) }
-    if attempt == nil || attempt!.bytes > maxBytes {
-      keys = all.filter { cells[$0]!.total >= 3 }
-      attempt = obviouslyOver(keys.count) ? nil : build(keys, floorY: floorY)
+    let thick = all.filter { cells[$0]!.total >= 3 }
+    var last: (grid: [String: Any], bytes: Int, kept: Int, nonFinite: Int, mixed: Int)?
+    var estimate = all.count * levelGridBytesPerCell
+    // (keys, with sections); the filter step is skipped when it removes nothing, the section-less step when it cannot help.
+    var plan: [(keys: [Int32], sections: Bool)] = [(all, true)]
+    if thick.count != all.count { plan.append((thick, true)) }
+    plan.append((thick, false))
+    for step in plan {
+      estimate = step.keys.count * levelGridBytesPerCell
+      guard !obviouslyOver(step.keys.count) else { continue }
+      let built = build(step.keys, floorY: floorY, sections: step.sections)
+      last = built
+      if built.bytes <= maxBytes {
+        return LevelGridOutput(grid: built.grid, gridDropped: false, gridBytes: built.bytes, gridBytesMeasured: true,
+                               cellsKept: built.kept, cellsTotal: cells.count, nonFinite: built.nonFinite, mixedCells: built.mixed,
+                               sectionsDropped: !step.sections)
+      }
     }
-    guard let done = attempt, done.bytes <= maxBytes else {
-      return LevelGridOutput(grid: nil, gridDropped: true, gridBytes: attempt?.bytes ?? keys.count * levelGridBytesPerCell,
-                             gridBytesMeasured: attempt != nil, cellsKept: 0, cellsTotal: cells.count, nonFinite: attempt?.nonFinite ?? 0)
-    }
-    return LevelGridOutput(grid: done.grid, gridDropped: false, gridBytes: done.bytes, gridBytesMeasured: true,
-                           cellsKept: done.kept, cellsTotal: cells.count, nonFinite: done.nonFinite)
+    return LevelGridOutput(grid: nil, gridDropped: true, gridBytes: last?.bytes ?? estimate, gridBytesMeasured: last != nil,
+                           cellsKept: 0, cellsTotal: cells.count, nonFinite: last?.nonFinite ?? 0, mixedCells: 0)
   }
 
-  private func build(_ keys: [Int32], floorY: Double) -> (grid: [String: Any], bytes: Int, kept: Int, nonFinite: Int) {
+  /// `keys` is the final kept list of this attempt: the `row` of the sparse sections (`mixedUp`, `mixedDown`, `slope`)
+  /// indexes it (so `ix[row]`, `iz[row]`), which is why they are built here and not before the cells are chosen. The
+  /// sections are always present (empty arrays when nothing qualifies or `sections` is false); heights share the floor
+  /// shift of the columns.
+  private func build(_ keys: [Int32], floorY: Double, sections: Bool = true) -> (grid: [String: Any], bytes: Int, kept: Int, nonFinite: Int, mixed: Int) {
     var bad = 0
     func int(_ v: Double) -> Int {
       guard v.isFinite, abs(v) < 1e9 else { bad += 1; return levelGridSentinel }
@@ -252,22 +418,45 @@ struct LevelGrid {
       let values = heights.map { Double($0) }, median = levelMedian(values)
       return (int(median + shiftMm), int(levelMAD(values, median: median)))
     }
-    for (key, index) in zip(keys, indices) {
+    let mixedNames = ["row", "lowMm", "lowMadMm", "lowN", "highMm", "highMadMm", "highN"]
+    let slopeNames = ["row", "count", "medianMm", "madMm", "tiltDeciDeg", "azimuthDeg"]
+    func empty(_ names: [String]) -> [String: [Int]] { Dictionary(uniqueKeysWithValues: names.map { ($0, [Int]()) }) }
+    var mixedUp = empty(mixedNames), mixedDown = empty(mixedNames), slope = empty(slopeNames), mixedCells = 0
+    func mixed(_ heights: [Int16], row: Int, into section: inout [String: [Int]]) -> Bool {
+      guard let s = levelModeSplit(heights) else { return false }
+      let values = [row, int(s.low.median + shiftMm), int(s.low.mad), s.low.n, int(s.high.median + shiftMm), int(s.high.mad), s.high.n]
+      for (name, value) in zip(mixedNames, values) { section[name]!.append(value) }
+      return true
+    }
+    for (row, (key, index)) in zip(keys, indices).enumerated() {
       let c = cells[key]!, n = Double(c.total)
       let up = stats(c.upHeights), down = stats(c.downHeights)
       let values: [(String, Int)] = [
         ("ix", index.ix - ix0), ("iz", index.iz - iz0), ("upCount", Int(c.upCount)), ("upMedianMm", up.0), ("upMadMm", up.1),
         ("downCount", Int(c.downCount)), ("downMedianMm", down.0), ("downMadMm", down.1),
         ("downTiltDeciDeg", c.downCount > 0 ? int(Double(c.downTiltDegSum) / Double(c.downCount) * 10) : levelGridSentinel),
+        // rangeCm and incidenceDeg are means over every class of the cell (up, down and slope samples), n = `total`.
         ("rangeCm", int(Double(c.rangeCmSum) / n)), ("incidenceDeg", int(Double(c.incidenceDegSum) / n)),
         ("firstTick", Int(c.firstTick)), ("lastTick", Int(c.lastTick)),
       ]
       for (name, value) in values { columns[name]!.append(value) }
+      guard sections else { continue }
+      let isMixedUp = mixed(c.upHeights, row: row, into: &mixedUp), isMixedDown = mixed(c.downHeights, row: row, into: &mixedDown)
+      if isMixedUp || isMixedDown { mixedCells += 1 }
+      if c.slopeCount >= Int32(levelSlopeMinSamples) {
+        let r = slopes[key] ?? LevelSlopeRecord(), heights = stats(r.heights)
+        // Mean azimuth of the unit horizontal normals (0 = +Z, +90 = +X); a resultant of zero (opposite normals) reads 0.
+        var azimuth = int(atan2(Double(r.sinSum), Double(r.cosSum)) * 180 / .pi)
+        if azimuth == -180 { azimuth = 180 }
+        let sv = [row, Int(c.slopeCount), heights.0, heights.1, int(Double(r.tiltDegSum) / Double(c.slopeCount) * 10), azimuth]
+        for (name, value) in zip(slopeNames, sv) { slope[name]!.append(value) }
+      }
     }
     var grid: [String: Any] = ["origin": [ix0, iz0], "cols": cols, "rows": rows, "cells": keys.count, "nonFinite": bad]
     for (name, list) in columns { grid[name] = list }
+    grid["mixedUp"] = mixedUp; grid["mixedDown"] = mixedDown; grid["slope"] = slope   // before the bytes are measured
     let bytes = JSONSerialization.isValidJSONObject(grid) ? ((try? JSONSerialization.data(withJSONObject: grid))?.count ?? Int.max) : Int.max
-    return (grid, bytes, keys.count, bad)
+    return (grid, bytes, keys.count, bad, mixedCells)
   }
 }
 
@@ -802,7 +991,7 @@ func levelHistograms(_ cells: [LevelCellSummary]) -> LevelHistograms {
   for c in cells {
     if c.upCount > 0, let m = c.upMedianMm, m.isFinite { h.up[Int((m / levelHeightBinMm).rounded(.down)), default: 0] += c.upCount }
     if c.downCount > 0, let m = c.downMedianMm, m.isFinite { h.down[Int((m / levelHeightBinMm).rounded(.down)), default: 0] += c.downCount }
-    if c.rangeCm.isFinite { h.range[Int((c.rangeCm / levelRangeBinCm).rounded(.down)), default: 0] += c.upCount + c.downCount }
+    if c.rangeCm.isFinite, c.upCount + c.downCount > 0 { h.range[Int((c.rangeCm / levelRangeBinCm).rounded(.down)), default: 0] += c.upCount + c.downCount }
     if c.downCount > 0, c.downTiltDeg.isFinite { h.tilt[Int(c.downTiltDeg.rounded(.down)), default: 0] += c.downCount }
   }
   return h
@@ -1010,13 +1199,18 @@ func levelAssemble(grid: LevelGrid, input: LevelBuildInput) -> [String: Any] {
                       "capHitByBucket": store.capHitByBucket, "unknownSpeedCount": store.unknownSpeedCount]
   out["gridStats"] = ["framesUsed": grid.framesUsed, "pointsUsed": grid.pointsUsed, "skippedFrames": grid.skippedFrames,
                       "rangeDropped": grid.rangeDropped, "validSamples": grid.validSamples, "upSamples": grid.upSamples,
-                      "downSamples": grid.downSamples, "wallSamples": grid.wallSamples, "heightOutOfRange": grid.heightOutOfRange]
+                      "downSamples": grid.downSamples, "wallSamples": grid.wallSamples, "heightOutOfRange": grid.heightOutOfRange,
+                      "slopeSamples": grid.slopeSamples, "slopeSamplesRefused": grid.slopeSamplesRefused]
+  // LV-1c numbers for the JS summary: kept cells with a mixed side (0 when the grid was dropped), cells with >= 5 slope samples.
+  out["mixedCells"] = output.mixedCells
+  out["slopeCells"] = grid.slopeCells
   out["cellCapHit"] = grid.cellCapHit
   out["cellsTotal"] = output.cellsTotal
   out["cellsKept"] = output.cellsKept
   out["gridDropped"] = output.gridDropped
   out["gridBytes"] = output.gridBytes
   out["gridBytesMeasured"] = output.gridBytesMeasured
+  out["gridSectionsDropped"] = output.sectionsDropped
   out["gridNonFinite"] = output.nonFinite
   out["gridBuildMs"] = gridBuildMs
   out["registerMs"] = registerMs
