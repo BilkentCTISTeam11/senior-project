@@ -135,7 +135,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
         {wide && <button ref={close} type="button" aria-label={t('common.close')} className={iconButton} onClick={onClose}><span className={iconDisc}><X className="size-5" aria-hidden /></span></button>}
       </div>
       {!compact && <div className="relative z-10 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 pl-5 pr-3 pt-2">
-        <div className="pb-5"><p className="text-xl font-bold leading-tight tracking-tight sm:text-[27px]">{t('editor.aiPanel.homeTitle')}</p><p className="mt-2 text-xs leading-5 text-ink-900">{t('editor.aiPanel.subtitle')}</p></div>
+        <div className="pb-5"><p className="font-display text-[22px] font-bold leading-[1.05] tracking-[-0.025em] [font-optical-sizing:auto] [text-wrap:balance] sm:text-[30px]">{t('editor.aiPanel.homeTitle')}</p><p className="mt-2 text-xs leading-5 text-ink-900">{t('editor.aiPanel.subtitle')}</p></div>
         <RoomIllustration className="w-24 min-[340px]:w-36 sm:w-44" />
       </div>}
     </header>

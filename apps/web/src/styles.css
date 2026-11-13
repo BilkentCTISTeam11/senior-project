@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+/* Renoda AI display face (owner pick 2026-11-13), self-hosted: no request to a third-party font host. */
+@import '@fontsource-variable/bricolage-grotesque/opsz.css';
 
 /*
  * Design tokens. Warm neutral palette suited to furniture photography; the
@@ -7,6 +9,7 @@
  */
 @theme {
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
   --color-ink-950: #1f1b16;
   --color-ink-900: #2b2620;
