@@ -263,7 +263,7 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
 export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1'];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
-export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails'>) =>
+export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'>) =>
   requiredSceneCapabilities(scene).filter((key) => !SUPPORTED_SCENE_CAPABILITIES.includes(key));
 
 export function useSaveDesign(id: string | undefined) {

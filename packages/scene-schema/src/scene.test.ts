@@ -393,7 +393,8 @@ describe('scene baseboard skirting-v1 fields (CV2-25a1)', () => {
   it('isLegacyBaseboard and isSkirtingBaseboard', () => {
     expect(isLegacyBaseboard(undefined)).toBe(true);
     expect(isLegacyBaseboard(parse(old))).toBe(true);
-    expect(isLegacyBaseboard({ ...old, wallOverrides: [] })).toBe(false);
+    expect(isLegacyBaseboard({ ...old, wallOverrides: [] })).toBe(true);
+    expect(isLegacyBaseboard({ ...old, wallOverrides: [{ wallIndex: 0, at: [0, 0], enabled: false }] })).toBe(false);
     expect(isSkirtingBaseboard(undefined)).toBe(false);
     expect(isSkirtingBaseboard(old)).toBe(false);
     expect(isSkirtingBaseboard({ ...old, key: 'skirting/oak' })).toBe(true);

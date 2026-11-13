@@ -681,7 +681,7 @@ export type Baseboard = z.infer<typeof BaseboardSchema>;
 
 /**
  * CV2-25: true when the baseboard carries none of the skirting-v1 fields (`profile`, `productId`, `variantId`,
- * `matchFloor`, `wallOverrides`): the pre-CV2-25 `{key, height[, thickness]}` shape, rendered by the legacy builder.
+ * `matchFloor`, a non-empty `wallOverrides`; an empty list counts as absent): the pre-CV2-25 `{key, height[, thickness]}` shape, rendered by the legacy builder.
  */
 export function isLegacyBaseboard(board: Baseboard | undefined): boolean {
   return (
@@ -690,7 +690,7 @@ export function isLegacyBaseboard(board: Baseboard | undefined): boolean {
       board.productId === undefined &&
       board.variantId === undefined &&
       board.matchFloor === undefined &&
-      board.wallOverrides === undefined)
+      (board.wallOverrides === undefined || board.wallOverrides.length === 0))
   );
 }
 

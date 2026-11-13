@@ -110,8 +110,12 @@ describe('CV2-25a1 skirting presets', () => {
 
   it('needs skirting-v1 for any of profile, productId, matchFloor, wallOverrides (an empty list included)', () => {
     const id = '0b9a7c1e-6f1d-4a5b-9c2e-3d4f5a6b7c8d';
-    for (const extra of [{ profile: 'flat' }, { productId: id }, { productId: id, variantId: id }, { matchFloor: true as const }, { wallOverrides: [wall] }, { wallOverrides: [] }])
+    for (const extra of [{ profile: 'flat' }, { productId: id }, { productId: id, variantId: id }, { matchFloor: true as const }, { wallOverrides: [wall] }])
       expect(requiredSceneCapabilities({ ...scene, baseboard: { ...legacy, ...extra } }), JSON.stringify(extra)).toEqual(['skirting-v1']);
+  });
+
+  it('an empty wallOverrides list counts as absent', () => {
+    expect(requiredSceneCapabilities({ ...scene, baseboard: { ...legacy, wallOverrides: [] } })).toEqual([]);
   });
 
   it('keeps SCENE_CAPABILITIES order after the curtain key', () => {

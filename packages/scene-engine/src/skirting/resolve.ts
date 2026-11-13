@@ -6,7 +6,8 @@
  * `at` (the room's counter-clockwise polygon, as `wallsOf`). If the index does not match but exactly one other wall starts
  * within the tolerance, the override follows that wall (exact point identity, never a guess). Anything else is an orphan:
  * it keeps the room default on every wall, is reported, stays in the document and is never reassigned. When two overrides
- * claim the same wall, the first in array order wins and the later one is an orphan.
+ * claim the same wall, an exact match beats a follower (two passes: exact matches first, followers second), and among
+ * equals the first in array order wins; the other is an orphan.
  */
 import type { Baseboard, BaseboardStyle, BaseboardWallOverride, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { ensureCounterClockwise } from '../polygon';
@@ -62,19 +63,28 @@ export function resolveSkirtingWalls(room: Pick<RoomDocument, 'floorPolygon'>, s
   const orphans: OrphanSkirtingOverride[] = [];
   const claimed = new Set<number>();
 
-  (board.wallOverrides ?? []).forEach((override, overrideIndex) => {
-    const orphan = (reason: SkirtingOrphanReason) => orphans.push({ overrideIndex, override, reason });
-    const byIndex = override.wallIndex < polygon.length && near(polygon[override.wallIndex]!, override.at);
-    let target = override.wallIndex;
-    if (!byIndex) {
-      const others = polygon.flatMap((start, i) => (near(start, override.at) ? [i] : []));
-      if (others.length === 0) return orphan('no-match');
-      if (others.length > 1) return orphan('ambiguous');
-      target = others[0]!;
-    }
-    if (claimed.has(target)) return orphan('claimed');
+  const overrides = board.wallOverrides ?? [];
+  const apply = (override: BaseboardWallOverride, overrideIndex: number, target: number) => {
     claimed.add(target);
     walls[target] = { wallIndex: target, enabled: override.enabled, style: override.style ?? base, overrideIndex };
+  };
+  // Pass 1: exact matches (index in range and `at` at that wall's start) always win their wall.
+  const followers: number[] = [];
+  overrides.forEach((override, overrideIndex) => {
+    const exact = override.wallIndex < polygon.length && near(polygon[override.wallIndex]!, override.at);
+    if (!exact) return void followers.push(overrideIndex);
+    if (claimed.has(override.wallIndex)) orphans.push({ overrideIndex, override, reason: 'claimed' });
+    else apply(override, overrideIndex, override.wallIndex);
   });
+  // Pass 2: the rest follow the one wall that starts at `at`, in array order; a wall already taken orphans the follower.
+  for (const overrideIndex of followers) {
+    const override = overrides[overrideIndex]!;
+    const starts = polygon.flatMap((start, i) => (near(start, override.at) ? [i] : []));
+    if (starts.length === 0) orphans.push({ overrideIndex, override, reason: 'no-match' });
+    else if (starts.length > 1) orphans.push({ overrideIndex, override, reason: 'ambiguous' });
+    else if (claimed.has(starts[0]!)) orphans.push({ overrideIndex, override, reason: 'claimed' });
+    else apply(override, overrideIndex, starts[0]!);
+  }
+  orphans.sort((a, b) => a.overrideIndex - b.overrideIndex);
   return { walls, orphans };
 }

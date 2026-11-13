@@ -91,6 +91,17 @@ describe('resolveSkirtingWalls (CV2-25 §3.1)', () => {
     expect(out.orphans.map((o) => [o.overrideIndex, o.reason])).toEqual([[1, 'claimed']]);
   });
 
+  it('an exact match is never beaten by an earlier follower (two passes): the follower is the orphan', () => {
+    // A (index 5, out of range) points at wall 1's start; B (index 1) is the exact match for it and comes later in the array.
+    const out = resolveSkirtingWalls(room(), sceneOf({
+      ...base, wallOverrides: [wall(5, [4, 0], { enabled: false }), wall(1, [4, 0], { style: { key: 'skirting/oak', height: 0.12 } })],
+    }));
+    expect(out.walls[1]).toMatchObject({ enabled: true, overrideIndex: 1, style: { key: 'skirting/oak' } });
+    expect(out.orphans.map((o) => [o.overrideIndex, o.reason])).toEqual([[0, 'claimed']]);
+    // Without the exact match the follower still follows.
+    expect(resolveSkirtingWalls(room(), sceneOf({ ...base, wallOverrides: [wall(5, [4, 0], { enabled: false })] })).walls[1]!.enabled).toBe(false);
+  });
+
   it('works on the counter-clockwise polygon: a clockwise room resolves like its mirror', () => {
     const cw = room([...polygon].reverse());
     // reversed [(0,0),(4,0),(4,3),(0,3)] = [(0,3),(4,3),(4,0),(0,0)] -> ensureCounterClockwise reverses it back to the original.
@@ -145,10 +156,13 @@ describe('changedSkirting (flag change test)', () => {
     expect(changedSkirting(base, { ...base, profile: 'flat' })).toBe(true);
     expect(changedSkirting(rich, { ...rich, profile: 'bullnose' })).toBe(true);
     expect(changedSkirting(rich, { ...rich, matchFloor: undefined, productId: '0b9a7c1e-6f1d-4a5b-9c2e-3d4f5a6b7c8d' })).toBe(true);
-    expect(changedSkirting(base, { ...base, wallOverrides: [] })).toBe(true);
     expect(changedSkirting(rich, { ...rich, wallOverrides: [o1, wall(1, [4, 0]), wall(2, [4, 3])] })).toBe(true);
     expect(changedSkirting(rich, { ...rich, wallOverrides: [{ ...o1, enabled: true }, wall(1, [4, 0])] })).toBe(true);
     expect(changedSkirting(rich, { ...rich, wallOverrides: [o1, wall(1, [4, 0], { style: { key: 'a', height: 0.1 } })] })).toBe(true);
+    const styled = wall(1, [4, 0], { style: { key: 'a', height: 0.1, profile: 'flat' } });
+    const withStyle: Baseboard = { ...rich, wallOverrides: [o1, styled] };
+    expect(changedSkirting(withStyle, { ...rich, wallOverrides: [o1, wall(1, [4, 0], { style: { key: 'a', height: 0.1, profile: 'bullnose' } })] })).toBe(true);
+    expect(changedSkirting(withStyle, { ...rich, wallOverrides: [o1, wall(1, [4, 0], { style: { key: 'a', height: 0.1, profile: 'flat', matchFloor: true } })] })).toBe(true);
   });
 
   it('unchanged and removal-only edits are not', () => {
@@ -160,6 +174,16 @@ describe('changedSkirting (flag change test)', () => {
     expect(changedSkirting(rich, { ...base, matchFloor: true, wallOverrides: rich.wallOverrides! })).toBe(false);
     expect(changedSkirting(rich, { ...rich, wallOverrides: [o1] })).toBe(false);
     expect(changedSkirting(rich, { ...rich, wallOverrides: [] })).toBe(false);
+    // An empty list counts as absent: a legacy baseboard with [] is not skirting content.
+    expect(changedSkirting(base, { ...base, wallOverrides: [] })).toBe(false);
+    expect(changedSkirting(undefined, { ...base, wallOverrides: [] })).toBe(false);
+    // Narrowing inside an override: dropping a style field or the style, enabled true -> false, a moved wallIndex.
+    const styled = wall(1, [4, 0], { style: { key: 'a', height: 0.1, profile: 'flat', matchFloor: true as const } });
+    const withStyle: Baseboard = { ...rich, wallOverrides: [o1, styled] };
+    expect(changedSkirting(withStyle, { ...rich, wallOverrides: [o1, wall(1, [4, 0], { style: { key: 'a', height: 0.1, profile: 'flat' } })] })).toBe(false);
+    expect(changedSkirting(withStyle, { ...rich, wallOverrides: [o1, wall(1, [4, 0])] })).toBe(false);
+    expect(changedSkirting(withStyle, { ...rich, wallOverrides: [o1, { ...wall(1, [4, 0]), enabled: false }] })).toBe(false);
+    expect(changedSkirting(withStyle, { ...rich, wallOverrides: [o1, { ...styled, wallIndex: 3 }] })).toBe(false);
     // Legacy fields alone are not skirting-v1 content.
     expect(changedSkirting(base, { key: 'wall/paint-sage', height: 0.12, thickness: 0.02 })).toBe(false);
     expect(changedSkirting(rich, { ...rich, height: 0.15, key: 'wall/paint-sage' })).toBe(false);
