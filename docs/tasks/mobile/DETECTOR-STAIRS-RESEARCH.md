@@ -98,3 +98,16 @@ Source: Open Images v7 metadata on the server (all three splits), per-image `Lic
 
 Open decisions for the owner: slot order (before era8, inside it, or a separate era), `tutamac` meaning (wall handrail vs bathroom
 grab bar), and fusion of the detector box with LV depth for turn type and tread count (cross-window question).
+
+## Owner answers and ordering (2026-11-13)
+
+- `handrail` = the rail we hold while climbing stairs (nothing to do with bathrooms; no grab-bar class).
+- Export behaviour verified in `ml/detector-data/tests/test_class_era7.py` (`test_stale_frames_...`): a class missing from a frame's
+  `exhaustive_classes` is left out of that frame's `exhaustive_category_ids`, i.e. federated (not a negative). Adding stairs classes
+  therefore does NOT teach "no stairs" on old home frames. Caveats: `strict_scope: true` raises `StaleScopeFrames` for stale frames
+  (use false, or re-scope), and `certifyAndFinish` hard-codes `length === 85` and must be parameterised.
+- Recommendation: keep the data gates separate (stairs: footage permission, Commons review, frame-view permission; era8: business-site
+  scans). Do not fix indices now; the first set to clear its gate takes the next indices and the other draft rebases
+  (`era8-classes-v3-draft.json` has `append_after_index: 84`, not applied). Then run ONE home re-review pass for all new classes that
+  have data at that time. `stairs` and `balustrade` are main classes; `handrail` is a trial kept only if its AP clears a bar fixed in advance.
+- Home-domain eval is missing; stair scenes from the owner's home would be the only meaningful held-out test.
