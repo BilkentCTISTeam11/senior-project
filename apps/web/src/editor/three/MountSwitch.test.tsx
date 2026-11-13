@@ -192,6 +192,38 @@ describe('mount switch in the selection toolbar', () => {
     expect(host.querySelector('[role="status"]')?.textContent).toBe('editor.mount.tooDeep');
   });
 
+  // CV2-23 C0d: the wall guard reads the lowest ceiling over the item's footprint, like the store's footprint readers.
+  describe('wall guard under a lowered ceiling (footprint, not centre)', () => {
+    // Footprint x 1.4..2.6 (width 1.2 at x = 2); the dropped area (ceiling 2.0) starts at x = 2.5, so the centre is outside it.
+    const mirror = product({ categorySlug: 'ayna', width: 1.2, depth: 0.1, height: 1.5 });
+    const dropped: RoomDocument = {
+      ...room,
+      ceilingAreas: [{ id: 'drop', x: 2.5, z: 0, width: 1.5, depth: 3, elevation: 0.7 }],
+    };
+    it('a room without a dropped area is unchanged: the wall option stays enabled', () => {
+      show([item()], [mirror]);
+      expect(radio('editor.mount.wall').getAttribute('aria-disabled')).toBeNull();
+    });
+    it('a footprint reaching under a dropped area refuses the wall as too tall (it was allowed on the centre)', () => {
+      show([item()], [mirror], 'ORBIT', dropped);
+      const wall = radio('editor.mount.wall');
+      expect(wall.getAttribute('aria-disabled')).toBe('true');
+      expect(wall.title).toBe('editor.mount.tooTall');
+    });
+    it('an item whose footprint is clear of the dropped area keeps the wall option', () => {
+      show([item({ position: { x: 1, y: 0, z: 1.5 } })], [mirror], 'ORBIT', dropped);
+      expect(radio('editor.mount.wall').getAttribute('aria-disabled')).toBeNull();
+    });
+    it('a test-only ceiling member over the footprint is seen too', () => {
+      const withMember = {
+        ...room,
+        ceilingMembers: [{ id: 'm', outline: [[2.2, 0], [2.4, 0], [2.4, 3], [2.2, 3]], drop: 0.7 }],
+      } as RoomDocument;
+      show([item()], [mirror], 'ORBIT', withMember);
+      expect(radio('editor.mount.wall').getAttribute('aria-disabled')).toBe('true');
+    });
+  });
+
   it('keeps a way back for an item on a wall it is no longer allowed on: checked, "not offered", and "lower to the floor"', () => {
     const bed = product({ categorySlug: 'yatak-basligi', allowedAnchors: ['FLOOR'], mountable: false, depth: 0.1, height: 0.7 });
     show([item({ anchor: 'WALL', wallIndex: 0, position: { x: 2, y: 1.27, z: 0.05 } })], [bed]);

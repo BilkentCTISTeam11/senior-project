@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { type PlacedItem } from '@keyif/scene-schema';
 import {
   backFaceMidpoint,
-  ceilingElevationAt,
   geometricSize,
   nearestMountWall,
   WALL_VARIANT_CATEGORIES,
@@ -13,6 +12,7 @@ import {
 import { cn } from '../../lib/cn';
 import { type EditorProduct } from '../editor.api';
 import { allowedAnchorsOf, recessNoHostKey, surfaceRepickAvailable, useEditorStore } from '../editor.store';
+import { lowestCeilingOverItem } from '../lowestCeilingOverItem';
 
 type MountAnchor = 'FLOOR' | 'WALL' | 'SURFACE';
 type DisabledCause =
@@ -97,7 +97,8 @@ export function MountSwitch({ item, product }: { item: PlacedItem; product: Edit
           product,
           product.categorySlug,
           size,
-          ceilingElevationAt(room, item.position.x, item.position.z),
+          // CV2-23 C0d: the lowest ceiling over the item's footprint (its size is known here).
+          lowestCeilingOverItem(room, item, size),
         )
       : { ok: true as const };
   const causeFor = (anchor: MountAnchor): DisabledCause | null =>

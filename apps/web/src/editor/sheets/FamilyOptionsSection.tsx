@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type PlacedItem } from '@keyif/scene-schema';
-import { ceilingElevationAt, geometricSize, wallMountRefusal, wallsOf } from '@keyif/scene-engine';
+import { geometricSize, wallMountRefusal, wallsOf } from '@keyif/scene-engine';
 import { type FamilyMember } from '../../catalog/family';
 import { Button } from '../../components/ui/Button';
 import { FamilyPicker, type FamilyOptionState } from '../../components/catalog/FamilyPicker';
 import { fetchProductsBatch, type EditorProduct, useProductFamily } from '../editor.api';
 import { familySwapPlan, useEditorStore } from '../editor.store';
+import { lowestCeilingOverItem } from '../lowestCeilingOverItem';
 
 /**
  * CV2-05v-3b: "Model seçenekleri" inside the variant sheet. The family is read lazily when the sheet opens (never at design
@@ -37,11 +38,13 @@ export function FamilyOptionsSection({
     const onWall = plan.kind === 'remount' ? plan.target === 'WALL' : item.anchor === 'WALL';
     if (onWall && room) {
       // Siblings share their category, so the current product's category slug judges the wall rule on the sibling's size.
+      // CV2-23 C0d: the sibling's size is known, so the wall rule reads the lowest ceiling over its footprint.
+      const size = geometricSize(member);
       const refusal = wallMountRefusal(
         member,
         product.categorySlug,
-        geometricSize(member),
-        ceilingElevationAt(room, item.position.x, item.position.z),
+        size,
+        lowestCeilingOverItem(room, item, size),
         { walls: wallsOf(room.floorPolygon) },
       );
       if (!refusal.ok) return { disabled: true, reason: t(`editor.mount.${refusal.reason}`) };
