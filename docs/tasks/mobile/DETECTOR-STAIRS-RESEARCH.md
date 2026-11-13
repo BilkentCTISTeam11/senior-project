@@ -131,3 +131,7 @@ Reading: Commons licences are almost all permissive by policy, so licence is not
 photo set of useful size needs category walking (subcategories) plus pre-label and review, and a sample to measure the true hit
 rate. CC BY-SA still goes to the lawyer pack. Next (needs go): category-walk count of image files under Handrails, Balustrades,
 Staircases and subcategories, with per-image licence strings (still counts only).
+
+Footage (2026-11-13): owner's 4-storey home video (1.4 GB, sha256 77a7463f...9cbb) copied to the GPU box at
+`~/renoda-veri/inbox/owner-home-stairs/owner-home-full.MOV` (checksum matched, dir mode 700). Owner: 3 staircases (ground to floor 1,
+floor 1 to 2, floor 2 to 3), all U-shaped with winders. Not committed or uploaded elsewhere.
