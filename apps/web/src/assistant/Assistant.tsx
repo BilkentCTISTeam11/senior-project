@@ -27,6 +27,7 @@ import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
 import { DesignCards, parsePlacement, parseFit, parseBudget } from './DesignCards';
 import { CommerceCards, parseInquiry, parseModular } from './CommerceCards';
 import { ChatText } from './ChatText';
+import { readChatResume, writeChatResume } from './chatResume';
 import { StoreMiniMap } from './StoreMiniMap';
 import { SkeletonBar, SkeletonLines } from './Skeleton';
 import { CHAT_TOOL_NAMES, toolLabel, toolStatusLabel } from './toolLabels';
@@ -108,6 +109,7 @@ export function Assistant({
     <AssistantSession
       key={`${identity ?? 'anonymous'}:${designId ?? ''}`}
       authenticated={identity !== null}
+      userId={identity}
       designId={designId}
       onPlacementConfirmed={onPlacementConfirmed}
       header={header}
@@ -118,12 +120,14 @@ export function Assistant({
 
 function AssistantSession({
   authenticated,
+  userId,
   designId,
   onPlacementConfirmed,
   header,
   panel,
 }: {
   authenticated: boolean;
+  userId: string | null;
   designId?: string;
   onPlacementConfirmed?: () => void;
   header?: AssistantHeader;
@@ -227,8 +231,31 @@ function AssistantSession({
     setPage(data.page);
     setHasMore(data.hasMore);
   };
+  function rememberConversation(id: string | null) {
+    setConversation(id);
+    if (userId) writeChatResume(userId, designId, { conversationId: id });
+  }
+  async function loadConversation(id: string, signal: AbortSignal, activate = true) {
+    try {
+      const data = await chatJson<{ messages: ChatMessage[] }>(`/conversations/${encodeURIComponent(id)}`, signal);
+      if (signal.aborted) return;
+      rememberConversation(id);
+      setMessages(data.messages);
+      if (activate) panel?.onChat();
+    } catch (failure) {
+      if (signal.aborted) return;
+      if (failure instanceof ChatApiError && failure.code === 'NOT_FOUND') {
+        rememberConversation(null);
+        setMessages([]);
+        panel?.onHome?.();
+        return;
+      }
+      throw failure;
+    }
+  }
   useEffect(() => {
     const init = new AbortController();
+    active.current = init;
     void (async () => {
       try {
         const settings = await chatJson<{ enabled: boolean; anonymousEnabled: boolean }>(
@@ -246,6 +273,8 @@ function AssistantSession({
           setStatus(entitlement);
           setConversations(history.items);
           setHasMore(history.hasMore);
+          const saved = userId ? readChatResume(userId, designId).conversationId : null;
+          if (saved) await loadConversation(saved, init.signal, false);
         }
       } catch (failure) {
         if (!init.signal.aborted)
@@ -258,6 +287,8 @@ function AssistantSession({
       init.abort();
       active.current?.abort();
     };
+    // Identity/design changes remount AssistantSession; callbacks are read once for this session.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authenticated]);
   // Scroll only the message log: scrollIntoView would also scroll the page (and every scrolling ancestor), which pushed
   // the full-page assistant up and out of view while an answer streamed.
@@ -302,7 +333,7 @@ function AssistantSession({
     setPhotoOpen(false);
     setBusy(false);
     setLoading(false);
-    setConversation(null);
+    rememberConversation(null);
     setMessages([]);
     setInput('');
     clearPhoto();
@@ -324,18 +355,13 @@ function AssistantSession({
     setBusy(false);
     setLoading(true);
     setMessages([]);
-    setConversation(id);
     setError(null);
     setUpgradeInfo({});
     setNotice(null);
     setTools({});
     setTier(null);
     try {
-      const data = await chatJson<{ messages: ChatMessage[] }>(
-        `/conversations/${encodeURIComponent(id)}`,
-        run.signal,
-      );
-      if (!run.signal.aborted) setMessages(data.messages);
+      await loadConversation(id, run.signal);
     } catch (failure) {
       if (!run.signal.aborted)
         setError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
@@ -349,7 +375,7 @@ function AssistantSession({
     setBusy(false);
     setLoading(false);
     if (id === conversation) {
-      setConversation(null);
+      rememberConversation(null);
       setMessages([]);
     }
     try {
@@ -423,7 +449,7 @@ function AssistantSession({
         const created = await chatJson<{ id: string }>('/conversations', run.signal, {});
         if (run.signal.aborted) return;
         id = created.id;
-        setConversation(id);
+        rememberConversation(id);
       }
       if (run.signal.aborted) return;
       scrollToQuestion.current = true;

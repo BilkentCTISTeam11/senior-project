@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testI18n } from '../test-i18n';
 import { useAuthStore } from '../auth/auth.store';
 import { Assistant } from './Assistant';
+import { readChatResume, writeChatResume } from './chatResume';
 import { AssistantDialog, FloatingAssistant } from './FloatingAssistant';
 import { ChatText } from './ChatText';
 import type { Recognition } from './useDictation';
@@ -115,6 +116,7 @@ async function emit(event: string, data: unknown, close = false) {
   });
 }
 beforeEach(() => {
+  sessionStorage.clear();
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -157,6 +159,63 @@ afterEach(async () => {
 });
 
 describe('Assistant', () => {
+  it('restores the open conversation on remount without sending a message', async () => {
+    await mount(<Assistant designId="design-a" />);
+    await click('Chairs');
+    expect(readChatResume('u1', 'design-a').conversationId).toBe('c1');
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await mount(<Assistant designId="design-a" />);
+    expect(container.textContent).toContain('Previous answer');
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+  it('isolates saved conversations by user and design, including the general assistant', async () => {
+    writeChatResume('u1', 'design-a', { conversationId: 'c1' });
+    writeChatResume('other-user', undefined, { conversationId: 'c1' });
+    await mount(<Assistant designId="design-b" />);
+    expect(container.textContent).not.toContain('Previous answer');
+    expect(readChatResume('u1').conversationId).toBeNull();
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/conversations/c1'))).toBe(false);
+  });
+  it('clears the navigation pointer when starting a new chat', async () => {
+    writeChatResume('u1', undefined, { conversationId: 'c1' });
+    await mount();
+    await click('New chat');
+    expect(readChatResume('u1').conversationId).toBeNull();
+    expect(container.textContent).not.toContain('Previous answer');
+  });
+  it('does not restore a conversation for a different signed-in user', async () => {
+    writeChatResume('u1', undefined, { conversationId: 'c1' });
+    await mount();
+    expect(container.textContent).toContain('Previous answer');
+    await act(async () => useAuthStore.setState({ principal: { id: 'u2', email: 'other@example.test', role: 'END_USER' } }));
+    expect(container.textContent).not.toContain('Previous answer');
+    expect(readChatResume('u2').conversationId).toBeNull();
+  });
+  it('does not reopen a late restore after New chat was clicked', async () => {
+    writeChatResume('u1', undefined, { conversationId: 'c1' });
+    const original = fetcher.getMockImplementation()!;
+    let finish!: (response: Response) => void;
+    fetcher.mockImplementation((url, init) => String(url).endsWith('/conversations/c1')
+      ? new Promise<Response>((resolve) => { finish = resolve; })
+      : original(url, init));
+    await mount();
+    await click('New chat');
+    await act(async () => finish(json({ messages: [{ id: 'late', role: 'assistant', text: 'Late answer', products: [] }] })));
+    expect(container.textContent).not.toContain('Late answer');
+    expect(readChatResume('u1').conversationId).toBeNull();
+  });
+  it('quietly forgets a conversation that has been deleted', async () => {
+    writeChatResume('u1', undefined, { conversationId: 'deleted' });
+    const original = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation((url, init) => String(url).endsWith('/conversations/deleted')
+      ? Promise.resolve(new Response(JSON.stringify({ code: 'NOT_FOUND' }), { status: 404 }))
+      : original(url, init));
+    await mount();
+    expect(readChatResume('u1').conversationId).toBeNull();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector('textarea')).not.toBeNull();
+  });
   it('streams text, tool chips, grounded cards, notices and usage with one authenticated spending POST', async () => {
     await mount();
     await click('Find comfortable sofas');
@@ -327,8 +386,10 @@ describe('Assistant', () => {
     await click('Chairs');
     expect(document.body.textContent).toContain('Previous answer');
     await click('Delete');
+    expect(readChatResume('u1').conversationId).toBeNull();
     expect(fetcher.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true);
     await click('Find comfortable sofas');
+    expect(readChatResume('u1').conversationId).toBe('c2');
     await emit('delta', { text: 'Private answer' });
     await act(async () => useAuthStore.setState({ accessToken: null, principal: null }));
     expect(requestSignal?.aborted).toBe(true);

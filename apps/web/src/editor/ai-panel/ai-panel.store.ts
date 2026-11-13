@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { readChatResume, writeChatResume } from '../../assistant/chatResume';
 
 export type AiPanelView = 'home' | 'chat' | 'proposal';
 export type ChatPlacementIntent = { userId: string; designId: string } & (
@@ -10,6 +11,8 @@ export type ChatPlacementIntent = { userId: string; designId: string } & (
 );
 interface AiPanelState {
   view: AiPanelView;
+  restoreView: (userId: string, designId: string) => boolean;
+  rememberView: (userId: string, designId: string, open: boolean) => void;
   blockedPlacement: ChatPlacementIntent | null;
   setBlockedPlacement: (value: ChatPlacementIntent | null) => void;
   intent: { id: number; value: ChatPlacementIntent } | null;
@@ -18,8 +21,14 @@ interface AiPanelState {
   clearPlacement: (id: number) => void;
 }
 let nextIntent = 0;
-/** Navigation and confirmed intents only. No chat history, photos, model calls or persistence. */
-export const useAiPanelStore = create<AiPanelState>((set) => ({
+/** Navigation and confirmed intents only. Only navigation pointers persist; never chat history, photos or model calls. */
+export const useAiPanelStore = create<AiPanelState>((set, get) => ({
+  restoreView: (userId, designId) => {
+    const saved = readChatResume(userId, designId).panel;
+    set({ view: saved?.view ?? 'home' });
+    return saved?.open ?? false;
+  },
+  rememberView: (userId, designId, open) => writeChatResume(userId, designId, { panel: { open, view: get().view === 'chat' ? 'chat' : 'home' } }),
   view: 'home', intent: null, blockedPlacement: null,
   setBlockedPlacement: (blockedPlacement) => set({ blockedPlacement }),
   show: (view) => set({ view }),
