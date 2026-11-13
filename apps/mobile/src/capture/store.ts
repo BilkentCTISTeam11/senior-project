@@ -4,12 +4,12 @@ import { normalizeCapture } from './normalizeCapture';
 import { scanHints, type ScanHint } from './scanHints';
 import type { CaptureMeta, CaptureResult, CaptureRoomInput, CaptureWarning } from './types';
 import { MAX_OPENINGS, validateCapturedOpenings } from '../rooms/configurator';
-import { editedOpening, splitCapturedOpening, type OpeningPatch, type OpeningSplit } from './openingEdits';
+import { editedOpening, mergeReviewOpenings, splitCapturedOpening, substituteEditedOpening, type OpeningPatch, type OpeningSplit } from './openingEdits';
 import type { CapturedOpening } from './openingEdits';
 import { rawScanHasColors } from './colors';
 import { deriveLevelCandidate, isLevelObject, type LevelState } from './levels';
 import { isStructureTrusted } from './structures';
-import { getCaptureKeyDef } from '@keyif/scene-schema';
+import { effectiveOpeningKind, getCaptureKeyDef } from '@keyif/scene-schema';
 
 type CapturedObject = CaptureRoomInput['capturedObjects'][number];
 export interface ObjectCorrection { category: string; visible: boolean; confirm?: true; width?: number; depth?: number; height?: number }
@@ -200,17 +200,85 @@ export function splitOpening(index: number, split: OpeningSplit): boolean {
 
 /** Atomically commit a normalized sheet draft, preserving its explicit offset. */
 export function applyOpeningCorrection(index: number, draft: CapturedOpening, split?: OpeningSplit): boolean {
+  const { input } = useCaptureStore.getState();
+  if (!input) return false;
+  const parts = split ? splitCapturedOpening(input, draft, split) : [draft];
+  return !!parts && applyOpeningParts(index, parts);
+}
+
+/**
+ * The `OpeningEditor` `onApply` binding: replace opening `index` with one part (an edit) or two (a split). Confirming
+ * the shown kind marks it checked but not "edited"; a geometry or kind change marks it edited.
+ */
+export function applyOpeningParts(index: number, parts: readonly CapturedOpening[]): boolean {
   const { input, roomId, saving, meta, openingEdited } = useCaptureStore.getState();
   if (!input || roomId || saving || !Number.isInteger(index) || !input.openings[index]) return false;
-  if (split && input.openings.length >= MAX_OPENINGS) return false;
-  const parts = split ? splitCapturedOpening(input, draft, split) : [draft];
-  if (!parts || validateCapturedOpenings(input.floorPolygon, parts, input.ceilingHeight).some((issue) => issue.blocking)) return false;
-  const changed = !!split || Object.keys(draft).some((key) => !Object.is(draft[key as keyof CapturedOpening], input.openings[index]![key as keyof CapturedOpening]));
+  if (parts.length < 1 || parts.length > 2 || (parts.length === 2 && input.openings.length >= MAX_OPENINGS)) return false;
+  // The new parts are checked against every other opening too (P3-2f0: an overlap blocks), but only their own
+  // issues refuse the commit, as in the editor; an unrelated opening's problem is fixed on that opening.
+  const candidate = input.openings.flatMap((value, i) => i === index ? parts : [value]);
+  if (validateCapturedOpenings(input.floorPolygon, candidate, input.ceilingHeight)
+    .some((issue) => issue.blocking && issue.index >= index && issue.index < index + parts.length)) return false;
+  const original = input.openings[index]!, draft = parts[0]!;
+  const changed = parts.length > 1 || effectiveOpeningKind(draft) !== effectiveOpeningKind(original)
+    || [...new Set([...Object.keys(draft), ...Object.keys(original)])].some((key) => key !== 'kind'
+      && !Object.is(draft[key as keyof CapturedOpening], original[key as keyof CapturedOpening]));
   useCaptureStore.setState({
     input: { ...input, openings: input.openings.flatMap((value, i) => i === index ? parts.map((part) => ({ ...part })) : [value]) },
     meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
       i === index ? parts.map(() => ({ ...meta?.openings[i] })) : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === index ? parts.map(() => changed || !!openingEdited[i]) : [!!openingEdited[i]]),
+  });
+  return true;
+}
+/**
+ * The `OpeningEditor` `onAdd` binding (P3-2f §5.3): appends an opening drawn in review. It has no RoomPlan meta or
+ * confidence, counts as edited, and its kind is written explicitly (checked). Refused at 20 openings or when it would
+ * not fit, be out of range or overlap another opening.
+ */
+export function addOpening(opening: CapturedOpening): boolean {
+  const { input, roomId, saving, meta, openingEdited } = useCaptureStore.getState();
+  if (!input || roomId || saving || input.openings.length >= MAX_OPENINGS) return false;
+  const { captureConfidence: _confidence, ...rest } = opening;
+  const added: CapturedOpening = { ...rest, kind: effectiveOpeningKind(opening) };
+  const candidate = [...input.openings, added];
+  if (validateCapturedOpenings(input.floorPolygon, candidate, input.ceilingHeight)
+    .some((issue) => issue.blocking && issue.index === input.openings.length)) return false;
+  useCaptureStore.setState({
+    input: { ...input, openings: candidate },
+    meta: { objects: meta?.objects ?? [], openings: [...input.openings.map((_, i) => meta?.openings[i] ?? {}), {}] },
+    openingEdited: [...input.openings.map((_, i) => !!openingEdited[i]), true],
+  });
+  return true;
+}
+
+/**
+ * The `OpeningEditor` `onMerge` binding (P3-2f §5.3): neighbours `a` and `b` become one opening at the lower index.
+ * `meta.openings` and `openingEdited` are rebuilt in the same update (R7). The merged opening has no RoomPlan confidence
+ * (§3.2); it keeps the manual mark meta when either part is a manual opening, as the 2f0 merge does.
+ */
+export function mergeOpenings(a: number, b: number, edited?: CapturedOpening & { id?: string }, original?: CapturedOpening & { id?: string }): boolean {
+  const { input, roomId, saving, meta, openingEdited } = useCaptureStore.getState();
+  if (!input || roomId || saving || !Number.isInteger(a) || !Number.isInteger(b)) return false;
+  let openings = input.openings;
+  if (edited) {
+    // P3-2f6c: the editor's draft replaces opening `a` first, in this same update. Only an overlap with `b` (which the
+    // merge resolves) may block it. With `original` (the opening the editor opened on), only while it is still at `a`.
+    const { id: _id, ...opening } = edited;
+    const substituted = substituteEditedOpening(input, openings, a, b, opening, original);
+    if (!substituted) return false;
+    openings = substituted.openings;
+  }
+  const result = mergeReviewOpenings(input, openings, a, b);
+  if (!result.ok) return false;
+  const lower = meta?.openings[result.index], higher = meta?.openings[result.removed];
+  const kept = { ...(!lower?.manual && higher?.manual ? higher : lower) };
+  delete kept.confidence;
+  useCaptureStore.setState({
+    input: { ...input, openings: result.openings },
+    meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
+      i === result.index ? [kept] : i === result.removed ? [] : [meta?.openings[i] ?? {}]) },
+    openingEdited: input.openings.flatMap((_, i) => i === result.index ? [true] : i === result.removed ? [] : [!!openingEdited[i]]),
   });
   return true;
 }

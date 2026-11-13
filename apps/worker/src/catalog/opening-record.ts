@@ -46,6 +46,10 @@ export function buildOpeningBlock(
     glassMeshes,
     materialNames,
     sillHeight: expected.sillHeight,
+    // CV2-16g1b: a sliding expectation carries its mode, slide depth and stack side into the record (and so into `product_opening_specs`).
+    ...(expected.slideMode === undefined ? {} : { slideMode: expected.slideMode }),
+    ...(expected.slideDepth === undefined ? {} : { slideDepth: expected.slideDepth }),
+    ...(expected.stackHint === undefined ? {} : { stackHint: expected.stackHint }),
   };
 }
 

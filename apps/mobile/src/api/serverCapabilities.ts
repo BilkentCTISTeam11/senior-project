@@ -1,0 +1,51 @@
+import { useEffect, useState } from 'react';
+import { API_URL } from '../config';
+import { fetchWithoutNativeCacheBuster } from './nativeFetch';
+
+/**
+ * P3-2g-i (R5): the server's build-time capability keys from `GET /api/v1/health` (`capabilities`, `<name>@<version>`).
+ * One fetch per app run is shared; a failed one (error, non-200, timeout) is not remembered, so the next sheet asks again.
+ * A successful response without `capabilities` is remembered for the app run as an empty list. A client shows a
+ * feature that needs the server (the "hangs from the ceiling" switch) only when its key is listed.
+ */
+export const STRUCTURE_DROP_CAPABILITY = 'structure-drop@1';
+
+/** A hung request rejects after this long, which also clears the cache so the next sheet asks again. */
+export const CAPABILITIES_TIMEOUT_MS = 8000;
+
+let cached: Promise<readonly string[]> | null = null;
+
+export function fetchServerCapabilities(): Promise<readonly string[]> {
+  cached ??= (async () => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => { controller.abort(); reject(new Error('health timeout')); }, CAPABILITIES_TIMEOUT_MS);
+    });
+    let body: unknown;
+    try {
+      body = await Promise.race([(async () => {
+        const response = await fetchWithoutNativeCacheBuster(`${API_URL}/health`, { signal: controller.signal });
+        if (!response.ok) throw new Error(`health ${response.status}`);
+        return (await response.json()) as unknown;
+      })(), timeout]);
+    } finally { clearTimeout(timer); }
+    const list = body && typeof body === 'object' && 'capabilities' in body ? body.capabilities : undefined;
+    return Array.isArray(list) ? list.filter((key): key is string => typeof key === 'string') : [];
+  })().catch((error: unknown) => { cached = null; throw error; });
+  return cached;
+}
+
+/** Tests: forget the shared answer. */
+export function resetServerCapabilities(): void { cached = null; }
+
+/** True once the server reports `key`; false while loading, when the request fails or the key is missing. */
+export function useServerCapability(key: string): boolean {
+  const [has, setHas] = useState(false);
+  useEffect(() => {
+    let live = true;
+    fetchServerCapabilities().then((keys) => { if (live) setHas(keys.includes(key)); }, () => { if (live) setHas(false); });
+    return () => { live = false; };
+  }, [key]);
+  return has;
+}

@@ -20,7 +20,7 @@ const run = KitchenRunSchema.parse({ id: 'r1', kind: 'BASE', wall: { wallId: 'w-
 
 describe('MOD-1a scene capabilities', () => {
   it('modular-v1 is appended after the CV3 keys', () => {
-    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1']);
+    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1']);
   });
 
   it('every capability has a flag', () => {
@@ -32,6 +32,7 @@ describe('MOD-1a scene capabilities', () => {
     expect(SCENE_CAPABILITY_FLAGS['custom-furniture-v2']).toBe('CUSTOM_FURNITURE_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['item-params-v1']).toBe('ITEM_PARAMS_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['item-host-v1']).toBe('ITEM_PARAMS_ENABLED');
+    expect(SCENE_CAPABILITY_FLAGS['curtain-layers-v1']).toBe('CURTAIN_LAYERS_ENABLED');
   });
 
   it('the capability set for each scene shape, in SCENE_CAPABILITIES order', () => {
@@ -73,5 +74,19 @@ describe('CV2-16e0a item params and host', () => {
       requiredSceneCapabilities({ ...scene, items: [{ ...item, params: { open: 0 }, compositionId: 'c1' }] }),
     ).toEqual(['modular-v1', 'item-params-v1']);
     expect(requiredSceneCapabilities({ ...scene, items: [item] })).toEqual([]);
+  });
+});
+
+describe('CV2-21 curtain layers', () => {
+  const scene = emptyScene('room');
+  const rail = { id: 'r', wallIndex: 0, offset: 1, length: 1.5, height: 2.25 };
+
+  it('needs curtain-layers-v1 only when a rail has layers, in order after the item keys', () => {
+    expect(requiredSceneCapabilities({ ...scene, curtainRails: [rail] })).toEqual([]);
+    expect(requiredSceneCapabilities({ ...scene, curtainRails: [] })).toEqual([]);
+    expect(requiredSceneCapabilities({ ...scene, curtainRails: [{ ...rail, layers: [{}] }] })).toEqual(['curtain-layers-v1']);
+    expect(
+      requiredSceneCapabilities({ ...scene, items: [{ ...item, params: {} }], curtainRails: [rail, { ...rail, id: 's', layers: [{ itemId: 'c' }, {}] }] }),
+    ).toEqual(['item-params-v1', 'curtain-layers-v1']);
   });
 });

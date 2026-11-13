@@ -11,4 +11,8 @@ describe('CATALOG_CAPABILITIES', () => {
     expect(CATALOG_CAPABILITIES).toContain('family-read@1');
     expect(CATALOG_CAPABILITIES).toContain('family-collapse@1');
   });
+
+  it('reports the hanging-wall schema of P3-2g-i', () => {
+    expect(CATALOG_CAPABILITIES).toContain('structure-drop@1');
+  });
 });

@@ -31,6 +31,12 @@ export const envSchema = z.object({
    * `params`/`host` on a placed item is refused (422 FEATURE_DISABLED); unchanged stored values stay saveable.
    */
   ITEM_PARAMS_ENABLED: bool.default(false),
+  /**
+   * CV2-21 layered curtain rails (`curtain-layers-v1`): while false, a new or changed `layers` on a curtain rail is refused
+   * (422 FEATURE_DISABLED); unchanged stored layers stay saveable and removal-only edits (clearing a slot, shrinking or dropping
+   * `layers`, removing the rail) are always allowed. Stored layers still render and validate (the geometry is data driven).
+   */
+  CURTAIN_LAYERS_ENABLED: bool.default(false),
 
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),

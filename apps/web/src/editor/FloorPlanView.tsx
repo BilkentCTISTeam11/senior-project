@@ -1,19 +1,58 @@
 import { selectEffectiveCapturedObjects } from './capturedSelectors';
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  areaOutline,
+  ceilingAreaOutline,
+  ceilingFaces,
   ceilingFrameOpenPolygon,
   doorSwingPolygon,
   footprintCorners,
   geometricSize,
+  isHangingWall,
   placedItemRotationY,
   polygonArea,
   structureCorners,
   wallsOf,
   effectiveProduct,
 } from '@keyif/scene-engine';
+import { useVisibleIssueIds } from './IssueNotices';
 import { useEditorStore } from './editor.store';
-import { isSlidingDoor } from './openings';
+import { labelPoint } from './polygonLabel';
+import { PlanHomeStairs } from './PlanHomeStairs';
+import { isSlidingDoor, resolveOpeningProduct } from './openings';
+import { slideStackArrow } from './slidingDoorUi';
 import { formatCm, formatDims } from './measure';
+
+const ON_WALL_EPS = 1e-4;
+const onSegment = (p: readonly number[], a: readonly number[], b: readonly number[]) => {
+  const dx = b[0]! - a[0]!;
+  const dz = b[1]! - a[1]!;
+  const len2 = dx * dx + dz * dz;
+  const u = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0]! - a[0]!) * dx + (p[1]! - a[1]!) * dz) / len2));
+  return Math.hypot(p[0]! - (a[0]! + u * dx), p[1]! - (a[1]! + u * dz)) < ON_WALL_EPS;
+};
+
+/**
+ * The low edge of a sloped face: an edge whose BOTH vertices are at the face's lowest height, and which is not on a
+ * room wall. A face whose lowest point is a single corner (a FULL triangle) or whose low side is a wall has none.
+ */
+function lowEdgeOf(
+  face: { outline: readonly [number, number][]; y: readonly number[] },
+  walls: readonly { start: readonly number[]; end: readonly number[] }[],
+): [[number, number], [number, number]] | null {
+  const n = face.outline.length;
+  const lowest = Math.min(...face.y);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    if (face.y[i]! > lowest + 1e-6 || face.y[j]! > lowest + 1e-6) continue;
+    const a = face.outline[i]!;
+    const b = face.outline[j]!;
+    if (walls.some((w) => onSegment(a, w.start, w.end) && onSegment(b, w.start, w.end))) continue;
+    return [a, b];
+  }
+  return null;
+}
 
 /**
  * Screen 12 — annotated floor plan [FR-DSN-17/18/19]: wall lengths, openings, footprints of
@@ -21,6 +60,7 @@ import { formatCm, formatDims } from './measure';
  */
 export function FloorPlanView() {
   const { t } = useTranslation();
+  const hatchId = `slope-hatch-${useId().replace(/:/g, '')}`;
   const room = useEditorStore((s) => s.room);
   const scene = useEditorStore((s) => s.aiPreview ?? s.scene);
   const aiLocked = useEditorStore((s) => s.aiPhase !== 'idle');
@@ -37,6 +77,8 @@ export function FloorPlanView() {
   const structureDrafts = useEditorStore((s) => s.structureDrafts);
 
   const captured = useEditorStore(selectEffectiveCapturedObjects);
+  // Task 59: the red stroke follows the same visibility rule as the 3D marker.
+  const visibleIssues = useVisibleIssueIds();
   if (!room || !scene) return null;
 
   const poly = room.floorPolygon;
@@ -66,7 +108,7 @@ export function FloorPlanView() {
       <svg
         data-testid="floor-plan"
         viewBox={vb}
-        className="size-full bg-ink-100 px-8 pb-40 pt-20 md:px-32 md:pb-48 md:pt-28"
+        className="size-full touch-none bg-ink-100 px-8 pb-40 pt-20 md:px-32 md:pb-48 md:pt-28"
         preserveAspectRatio="xMidYMid meet"
         style={{ fontFamily: 'inherit' }}
       >
@@ -77,37 +119,55 @@ export function FloorPlanView() {
           stroke="#1f1b16"
           strokeWidth={0.06}
         />
-        {room.raisedAreas.map((raised) => (
-          <g key={raised.id} data-testid="raised-area-plan">
-            <rect
-              x={raised.x}
-              y={raised.z}
-              width={raised.width}
-              height={raised.depth}
-              fill="#e8d5b5"
-              fillOpacity={0.7}
-              stroke="#986b37"
-              strokeWidth={0.045}
-            />
-            <text
-              x={raised.x + raised.width / 2}
-              y={raised.z + raised.depth / 2}
-              fontSize={0.2}
-              textAnchor="middle"
-              dominantBaseline="middle"
-              fill="#60431e"
-            >
-              {t('editor.raisedArea.planLabel', { height: Math.round(raised.elevation * 100) })}
-            </text>
-          </g>
-        ))}
-        {room.ceilingAreas.map((dropped) => (
+        {room.raisedAreas.map((raised) => {
+          // LV-4m: a raised side has a polygon (the region of its step line): drawn along it, labelled at a point inside it.
+          const outline = raised.polygon ? areaOutline(raised) : null;
+          const [labelX, labelZ] = outline ? labelPoint(outline) : [raised.x + raised.width / 2, raised.z + raised.depth / 2];
+          return (
+            <g key={raised.id} data-testid="raised-area-plan">
+              {outline ? (
+                <polygon
+                  points={outline.map((p) => p.join(',')).join(' ')}
+                  fill="#e8d5b5"
+                  fillOpacity={0.7}
+                  stroke="#986b37"
+                  strokeWidth={0.045}
+                />
+              ) : (
+                <rect
+                  x={raised.x}
+                  y={raised.z}
+                  width={raised.width}
+                  height={raised.depth}
+                  fill="#e8d5b5"
+                  fillOpacity={0.7}
+                  stroke="#986b37"
+                  strokeWidth={0.045}
+                />
+              )}
+              <text
+                x={labelX}
+                y={labelZ}
+                fontSize={0.2}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                fill="#60431e"
+              >
+                {t('editor.raisedArea.planLabel', { height: Math.round(raised.elevation * 100) })}
+              </text>
+            </g>
+          );
+        })}
+        {/* P3-6i: the home's stairs, read-only and not hit-testable. */}
+        <PlanHomeStairs />
+        {room.ceilingAreas.map((dropped) => {
+          const outline = ceilingAreaOutline(dropped);
+          // A polygon's label sits at a point inside it, a rectangle's at its centre.
+          const [labelX, labelZ] = dropped.polygon ? labelPoint(outline) : [dropped.x + dropped.width / 2, dropped.z + dropped.depth / 2];
+          return (
           <g key={dropped.id} data-testid="ceiling-area-plan">
-            <rect
-              x={dropped.x}
-              y={dropped.z}
-              width={dropped.width}
-              height={dropped.depth}
+            <polygon
+              points={outline.map((p) => p.join(',')).join(' ')}
               fill="#c9d8e8"
               fillOpacity={0.7}
               stroke="#3a5f86"
@@ -115,8 +175,8 @@ export function FloorPlanView() {
               strokeDasharray="0.15 0.1"
             />
             <text
-              x={dropped.x + dropped.width / 2}
-              y={dropped.z + dropped.depth / 2}
+              x={labelX}
+              y={labelZ}
               fontSize={0.2}
               textAnchor="middle"
               dominantBaseline="middle"
@@ -125,7 +185,8 @@ export function FloorPlanView() {
               {t('editor.ceilingArea.planLabel', { height: Math.round(dropped.elevation * 100) })}
             </text>
           </g>
-        ))}
+          );
+        })}
         {room.ceilingFrame &&
           (() => {
             const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);
@@ -156,6 +217,40 @@ export function FloorPlanView() {
               </g>
             );
           })()}
+        {/* LV-5e: the inclined faces of a sloped ceiling, from the engine's faces: a light hatch and a dashed low edge. */}
+        {(() => {
+          const slopes = ceilingFaces(room).filter((face) => face.kind === 'SLOPE');
+          if (slopes.length === 0) return null;
+          return (
+            <g data-testid="ceiling-slope-plan" pointerEvents="none">
+              <defs>
+                <pattern id={hatchId} width={0.12} height={0.12} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <line x1={0} y1={0} x2={0} y2={0.12} stroke="#3a5f86" strokeWidth={0.02} />
+                </pattern>
+              </defs>
+              {slopes.map((face, index) => {
+                const low = lowEdgeOf(face, walls);
+                return (
+                  <g key={index} data-testid="ceiling-slope-face">
+                    <polygon points={face.outline.map((p) => p.join(',')).join(' ')} fill={`url(#${hatchId})`} fillOpacity={0.55} stroke="none" />
+                    {low && (
+                      <line
+                        data-testid="ceiling-slope-low-edge"
+                        x1={low[0][0]}
+                        y1={low[0][1]}
+                        x2={low[1][0]}
+                        y2={low[1][1]}
+                        stroke="#3a5f86"
+                        strokeWidth={0.045}
+                        strokeDasharray="0.15 0.1"
+                      />
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+          );
+        })()}
         {/* Wall lengths (FR-DSN-18) */}
         {walls.map((w) => {
           const mx = (w.start[0] + w.end[0]) / 2 - w.inwardNormal[0] * 0.3;
@@ -183,6 +278,21 @@ export function FloorPlanView() {
           const bx = ax + w.dir[0] * o.width,
             bz = az + w.dir[1] * o.width;
           const arc = o.type === 'DOOR' && !isSlidingDoor(scene, o, products) ? doorSwingPolygon(poly, o) : null;
+          // CV2-16g1b-1b-UI: a sliding door shows which way its leaf stacks (a short arrow just inside the wall, from the hole's edge).
+          const stack = o.type === 'DOOR' ? slideStackArrow(resolveOpeningProduct(scene, o, products)?.product, o) : null;
+          const stackPoints = stack
+            ? (() => {
+                const sign = stack.side === 'LEFT' ? -1 : 1;
+                const edge = stack.side === 'LEFT' ? o.offset : o.offset + o.width;
+                const at = (along: number, inward: number): [number, number] => [
+                  w.start[0] + w.dir[0] * along + w.inwardNormal[0] * inward,
+                  w.start[1] + w.dir[1] * along + w.inwardNormal[1] * inward,
+                ];
+                const tip = edge + sign * stack.length;
+                const barb = tip - sign * 0.1;
+                return { from: at(edge, 0.14), tip: at(tip, 0.14), barbs: [at(barb, 0.14 + 0.07), at(barb, 0.14 - 0.07)] };
+              })()
+            : null;
           return (
             <g key={o.id} data-testid="opening-plan" data-selected={activeOpeningId === o.id}>
               {activeOpeningId === o.id && <line x1={ax} y1={az} x2={bx} y2={bz} stroke="#059669" strokeWidth={0.2} strokeDasharray="0.08 0.04" />}
@@ -202,23 +312,58 @@ export function FloorPlanView() {
                   strokeWidth={0.02}
                 />
               )}
+              {stack && stackPoints && (
+                <polyline
+                  data-testid="slide-stack"
+                  data-side={stack.side}
+                  points={[stackPoints.from, stackPoints.tip, stackPoints.barbs[0]!, stackPoints.tip, stackPoints.barbs[1]!].map((p) => p.join(',')).join(' ')}
+                  fill="none"
+                  stroke="#c9643a"
+                  strokeWidth={0.03}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
             </g>
           );
         })}
         {/* Columns and interior walls (task 40): solid, drawn like the room's wall line. */}
-        {(structureDrafts ?? room.structures ?? []).map((s) => (
-          <polygon
-            key={s.id}
-            data-testid="structure-plan"
-            data-kind={s.kind}
-            points={structureCorners(s)
-              .map((p) => p.join(','))
-              .join(' ')}
-            fill="#5f574d"
-            stroke="#1f1b16"
-            strokeWidth={0.02}
-          />
-        ))}
+        {(structureDrafts ?? room.structures ?? []).map((s) => {
+          // P3-2g-i: a wall hanging from the ceiling is drawn dashed, with how far it hangs.
+          const hanging = isHangingWall(s);
+          // The label sits above the rotated footprint, so a wall turned 90° never covers it with its own body.
+          const labelZ = hanging ? Math.min(...structureCorners(s).map((p) => p[1])) - 0.12 : 0;
+          return (
+            <g key={s.id}>
+              <polygon
+                data-testid="structure-plan"
+                data-kind={s.kind}
+                {...(hanging ? { 'data-hanging': 'true' } : {})}
+                points={structureCorners(s)
+                  .map((p) => p.join(','))
+                  .join(' ')}
+                fill={hanging ? 'rgba(95,87,77,0.35)' : '#5f574d'}
+                stroke="#1f1b16"
+                strokeWidth={0.02}
+                {...(hanging ? { strokeDasharray: '0.1 0.06' } : {})}
+              />
+              {hanging && (
+                <text
+                  data-testid="structure-plan-drop"
+                  data-cm={Math.round(s.drop! * 100)}
+                  x={s.x}
+                  y={labelZ}
+                  fontSize={0.18}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fill="#4f4840"
+                >
+                  {t('editor.structures.planHangs', { cm: Math.round(s.drop! * 100) })}
+                </text>
+              )}
+            </g>
+          );
+        })}
         {/* Captured objects (proxies) */}
         {captured
           .filter((c) => c.visible)
@@ -258,9 +403,7 @@ export function FloorPlanView() {
             rotationY: placedItemRotationY(item, poly),
           });
           const sel = item.id === selectedId;
-          const blocked = validation?.issues.some(
-            (i) => i.severity === 'BLOCK' && i.itemIds.includes(item.id),
-          );
+          const blocked = visibleIssues.blocked.has(item.id);
           return (
             <g key={item.id} onClick={readOnly || aiLocked ? undefined : () => select(item.id)} className={readOnly || aiLocked ? undefined : "cursor-pointer"}>
               <polygon

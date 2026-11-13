@@ -81,7 +81,7 @@ export async function runLiveChatEval(): Promise<{ records: TurnRecord[]; stoppe
     const setting = await prisma.systemSetting.findUnique({ where: { key: CATALOGUE_HASH_KEY } });
     if ((setting?.value as { hash?: string } | null)?.hash !== verifyFixtureHash(fixture)) throw new Error('chat eval catalogue fixture mismatch; no automatic seeding');
     const products = new ProductsService(prisma, config);
-    const designs = new DesignsService(prisma, {} as never, config, new DbModularCatalogProvider(prisma));
+    const designs = new DesignsService(prisma, {} as never, config, new DbModularCatalogProvider(prisma), {} as never);
     const designTools = new ChatDesignTools(prisma, designs, products);
     await designTools.assertOwner(EVAL_USER_ID, designId);
     const credits = new ChatCreditsService(prisma);

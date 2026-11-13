@@ -409,7 +409,7 @@ export const useAiStore = create<AiState>()((set, get) => {
 
   const mergeWith = (selection: AiSelection): SceneDocument | null => {
     const { proposal, request } = get();
-    const { scene, room, products } = editor();
+    const { scene, room, products, curtainLayersEnabled } = editor();
     if (!proposal || !scene || !room) return null;
     return mergeAiProposal({
       current: scene,
@@ -417,6 +417,7 @@ export const useAiStore = create<AiState>()((set, get) => {
       selection,
       room,
       products,
+      curtainLayersEnabled,
       allowMove: allowMoveOf(request),
       baseline: request?.body.scene,
     });

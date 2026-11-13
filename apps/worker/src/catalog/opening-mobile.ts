@@ -76,8 +76,15 @@ function materialParams(material: Material): string {
  *  - `opening_mobile_glass_merge_failed`: two distinct material objects of the same glass name differ in any parameter (base colour, transmission, ior,
  *    volume, attenuation ...), or the primitives have incompatible vertex attributes.
  * Distinct but identical material objects are unified on the first one, so its extensions (transmission) survive.
+ *
+ * `perNode` (CV2-16g1b, spec section 4.4): a GLB with separate nodes (`Body`, `Slide_*`) may hold one glass material in several meshes (the sürme's fixed and
+ * moving panes). Nothing is joined across meshes (a moving part must stay its own node); each mesh merges its own panes, so `opening_mobile_glass_split` is
+ * not raised.
  */
-export function mergeGlassPanes(doc: Document): GlassMergeReport {
+export function mergeGlassPanes(
+  doc: Document,
+  options: { perNode?: boolean } = {},
+): GlassMergeReport {
   let droppedPrimitives = 0;
   const nameOf = (p: Primitive) => p.getMaterial()?.getName() ?? '';
   const meshes = doc.getRoot().listMeshes();
@@ -103,42 +110,44 @@ export function mergeGlassPanes(doc: Document): GlassMergeReport {
     }
   let glassAfter = 0;
   for (const groups of byName.values()) {
-    if (groups.length > 1) throw new Error('opening_mobile_glass_split');
-    const { mesh, prims } = groups[0]!;
-    if (prims.length > 1) {
-      const materials = new Set(prims.map((p) => p.getMaterial()!));
-      const first = prims[0]!.getMaterial()!;
-      for (const material of materials)
-        if (material !== first && materialParams(material) !== materialParams(first))
+    if (groups.length > 1 && !options.perNode) throw new Error('opening_mobile_glass_split');
+    for (const { mesh, prims } of groups) {
+      if (prims.length > 1) {
+        const materials = new Set(prims.map((p) => p.getMaterial()!));
+        const first = prims[0]!.getMaterial()!;
+        for (const material of materials)
+          if (material !== first && materialParams(material) !== materialParams(first))
+            throw new Error('opening_mobile_glass_merge_failed');
+        for (const prim of prims) prim.setMaterial(first);
+        let joined: Primitive;
+        try {
+          joined = joinPrimitives(prims);
+        } catch {
           throw new Error('opening_mobile_glass_merge_failed');
-      for (const prim of prims) prim.setMaterial(first);
-      let joined: Primitive;
-      try {
-        joined = joinPrimitives(prims);
-      } catch {
-        throw new Error('opening_mobile_glass_merge_failed');
+        }
+        for (const prim of prims) {
+          mesh.removePrimitive(prim);
+          prim.dispose();
+        }
+        mesh.addPrimitive(joined);
       }
-      for (const prim of prims) {
-        mesh.removePrimitive(prim);
-        prim.dispose();
-      }
-      mesh.addPrimitive(joined);
+      glassAfter++;
     }
-    glassAfter++;
   }
   return { glassBefore, glassAfter, droppedPrimitives };
 }
 
 /**
  * The mobile GLB of an opening primary. `identical` (g1a, g3a): the generic derivation only. `merged` (g2a): the glass panes merged and the spacer
- * dropped first.
+ * dropped first. `perNode` (g1b): merged per mesh, never across the `Body` / `Slide_*` nodes; the nodes, their names and hierarchy are never touched.
  */
 export async function buildOpeningMobileGlb(
   primary: Buffer,
   mode: OpeningMobileGlassMode,
+  options: { perNode?: boolean } = {},
 ): Promise<Buffer> {
   const doc = await readGlb(primary);
-  if (mode === 'merged') mergeGlassPanes(doc);
+  if (mode === 'merged') mergeGlassPanes(doc, { perNode: options.perNode === true });
   // `merged` keeps material identities: `dedup` would otherwise merge distinct materials with identical factors (white Frame, Sash, Panel, Hinge) into
   // one and drop their names, which the merged glass rule (`openingMobileGlassMismatch`) reads as a lost material.
   return (

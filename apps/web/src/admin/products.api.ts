@@ -60,12 +60,14 @@ export interface ProductDetail {
   takenDownAt: string | null;
   takedownReason: string | null;
   contentUpdatedAt: string;
-  category: { id: string; name: string; depth: number; placementRule: { allowedAnchors: Anchor[]; defaultAnchor: Anchor } | null };
+  category: { id: string; slug?: string; name: string; depth: number; placementRule: { allowedAnchors: Anchor[]; defaultAnchor: Anchor } | null };
   images: { id: string; url: string }[];
   vendor: { id: string; companyName: string; slug: string; status: string };
   model: { id: string; status: string; tier: string; glbUrl: string | null; version: number } | null;
   checks: { failed: ProductCheck[]; risk: Risk; kind: 'NEW' | 'UPDATE'; productKind?: ProductKind; hasModel: boolean } | null;
   inQueue: boolean;
+  /** CV2-21: `{ curtainType }` only while the leaf is perde and a type is set; null otherwise (R8). */
+  curtain?: { curtainType: 'SHEER' | 'DRAPE' | 'BLACKOUT' } | null;
   vendorSummary: { activeProducts: number; previousTakedowns: number; rejectedAssets: number };
   /** CV2-05v-3c: the product family (hidden members included) or null. */
   family: AdminFamily | null;
@@ -136,6 +138,8 @@ export interface PlacementOverview {
     carriesItems: boolean;
     acceptsRecessed: boolean;
     defaultRecessDepth: number | null;
+    softHostGuests?: string[];
+    softHostSeatFraction?: number | null;
     products: number;
     mismatched: number;
     category: { id: string; name: string; depth: number };
@@ -209,6 +213,12 @@ export const useUpdateFamilyMember = () =>
     api<AdminFamily>(`/admin/products/${id}/family-member`, { method: 'PATCH', body }),
   );
 
+/** CV2-21: audited admin edit of a curtain's type; `null` removes it. The product keeps its moderation state (R9). */
+export const useUpdateCurtainType = () =>
+  useCatalogMutation(({ id, curtain }: { id: string; curtain: { curtainType: 'SHEER' | 'DRAPE' | 'BLACKOUT' } | null }) =>
+    api<{ id: string; curtain: { curtainType: 'SHEER' | 'DRAPE' | 'BLACKOUT' } | null }>(`/admin/products/${id}/curtain-type`, { method: 'PATCH', body: { curtain } }),
+  );
+
 export const useBulkReviewed = () =>
   useCatalogMutation((ids: string[]) => api<{ reviewed: string[]; skipped: string[] }>('/admin/products/reviewed', { method: 'POST', body: { ids } }));
 
@@ -239,7 +249,7 @@ export const useUpdatePlacementType = () =>
   );
 
 export const useSetPlacementRule = () =>
-  useCatalogMutation(({ categoryId, ...body }: { categoryId: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowedAnchors: Anchor[]; carriesItems: boolean; acceptsRecessed?: boolean; defaultRecessDepth?: number | null; expectedUpdatedAt?: string }) =>
+  useCatalogMutation(({ categoryId, ...body }: { categoryId: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowedAnchors: Anchor[]; carriesItems: boolean; acceptsRecessed?: boolean; defaultRecessDepth?: number | null; softHostGuests?: string[]; softHostSeatFraction?: number | null; expectedUpdatedAt?: string }) =>
     api(`/admin/placement/rules/${categoryId}`, { method: 'PUT', body }),
   );
 

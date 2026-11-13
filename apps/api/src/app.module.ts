@@ -27,6 +27,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { SharingModule } from './sharing/sharing.module';
 import { RoomsModule } from './rooms/rooms.module';
+import { HomeCaptureModule } from './homes/capture/home-capture.module';
 import { TenancyModule } from './tenancy/tenancy.module';
 import { UsersModule } from './users/users.module';
 import { VendorModule } from './vendor/vendor.module';
@@ -76,6 +77,7 @@ import { VendorModule } from './vendor/vendor.module';
     ModularSystemsModule,
     AssetsModule,
     RoomsModule,
+    HomeCaptureModule,
     SharingModule,
     MessagingModule,
     ReviewsModule,

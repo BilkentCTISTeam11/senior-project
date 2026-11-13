@@ -64,6 +64,7 @@ function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInL
   const service = new AiProposeService(
     designs as never, entitlements as never, candidates as never, leases as never, usage as never, limits as never,
     { styles: async () => ['modern'], categories: async () => ['lambader'] } as never, pipeline as never, prisma as never,
+    { get: () => false } as never,
   );
   return { service, order, designs, entitlements, leases, lease, limits, pipeline, prisma, usage, receipts };
 }

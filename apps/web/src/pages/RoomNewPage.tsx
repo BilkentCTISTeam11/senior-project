@@ -6,12 +6,14 @@ import { useMe } from '../auth/auth.api';
 import { cn } from '../lib/cn';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ONBOARDING_DISMISSED_KEY, RoomsOnboarding } from '../rooms/RoomsOnboarding';
+import { ScanHandoff } from '../rooms/ScanHandoff';
 
 /** Screen 06 — Room route selection · Class B/C [FR-CAP-02/03/04 · FR-MOB-04/09]. */
 export function RoomNewPage() {
   const { t } = useTranslation();
   const location = useLocation();
-  const place = placementSearch(new URLSearchParams(location.search).get('place'));
+  const placeId = new URLSearchParams(location.search).get('place');
+  const place = placementSearch(placeId);
   const navigate = useNavigate();
   const me = useMe();
   const aiEnabled = me.data?.entitlements?.aiEnabled === true;
@@ -50,9 +52,7 @@ export function RoomNewPage() {
           />
         )}
       </div>
-      <p className="mt-4 rounded-lg bg-copper-100 px-4 py-2.5 text-sm text-copper-600">
-        {t('rooms.captureSoon')}
-      </p>
+      <ScanHandoff placeId={place ? placeId! : undefined} />
     </section>
   );
 }

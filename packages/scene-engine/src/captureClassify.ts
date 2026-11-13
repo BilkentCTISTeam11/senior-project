@@ -44,6 +44,11 @@ export const CLASSIFY_THRESHOLDS = Object.freeze({
   shelfHeight: 0.4, shelfBottom: 0.5, bookcaseHeight: 1.2,
   drawersHeightMin: 0.6, drawersHeightMax: 1, drawersWidth: 0.8,
   sideboardHeightMin: 0.6, sideboardHeightMax: 0.95, sideboardWidth: 1.2, sideboardDepth: 0.5,
+  // P3-2g-h A1/R1: an upper kitchen cabinet, before S2. `upperBaseBottom` is 0.5 m, not R1's 0.2 m: both field kitchens
+  // stand on a 0.33 m platform the scan does not report, so their ovens and base units start at 0.33 m.
+  upperDepthMin: 0.25, upperDepthMax: 0.6, upperBottomMin: 1.3, upperBottomMax: 1.9,
+  upperBaseBottom: 0.5, upperBaseHeightMin: 0.8, upperBaseHeightMax: 1, upperBaseTopMin: 1, upperBaseTopMax: 1.25,
+  upperBaseDepthMin: 0.5, upperBaseDepthMax: 0.7, upperOverlap: 0.3, upperDistance: 1, upperStackGap: 0.1,
 });
 const T = CLASSIFY_THRESHOLDS;
 const between = (n: number, min: number, max: number) => n >= min && n <= max;
@@ -76,6 +81,68 @@ export function overlapRatio(a: Vec2[], b: Vec2[]): number {
   return area > T.epsilon ? Math.min(1, Math.max(0, polygonArea(clipped) / area)) : 0;
 }
 
+/** P3-2g-h R1: the start keys that mark a kitchen under an upper cabinet. A sink or hob sits on the worktop, so its
+ * height is not checked; the others stand on the (possibly raised) floor. */
+const UPPER_COUNTER_KEYS = ['kitchen.sink', 'appliances.hob'];
+const UPPER_BASE_KEYS = ['appliances.oven', 'appliances.refrigerator', 'appliances.dishwasher'];
+/** Nothing within 2 m of these marks a kitchen (as R-sink-bath). */
+const WET_KEYS = ['bathroom.toilet', 'bathroom.bathtub', 'bathroom.shower_tray', 'bathroom.shower_enclosure'];
+export interface UpperCabinetObject {
+  rawCategory?: string;
+  /** The start key (`roomPlanBaseKey`), never a context key. */
+  key: string;
+  width: number; depth: number; height: number;
+  position: { x: number; y: number; z: number };
+  rotationY: number;
+}
+
+/**
+ * P3-2g-h A1/R1 (tightened after review), shared by the classifier (before S2) and the bulkhead scan hint. A raw
+ * `storage` box 0.25–0.60 m deep with its bottom at 1.30 m or higher is an upper kitchen cabinet when a kitchen object
+ * marks it:
+ * - kitchen objects: an oven, fridge or dishwasher with its bottom under 0.5 m (`upperBaseBottom`: an unreported
+ *   kitchen platform); a raw `storage` base, 0.8–1.0 m tall with its bottom under 0.5 m, or standing on the floor with
+ *   its top at 1.0–1.25 m (a base scanned together with its platform); a sink or hob at any height. None of them with a
+ *   toilet, bathtub or shower within 2 m.
+ * - up to a bottom of 1.90 m: ≥ 30 % of its footprint over one of them (its top at most 0.10 m above the box's bottom),
+ *   or one within 1.0 m in plan (a storage base only when 0.5–0.7 m deep).
+ * - above 1.90 m, only with its top within 0.10 m of the ceiling: ≥ 30 % over a floor-standing base or appliance (not
+ *   a sink or hob, no distance route), and not stacked on another upper (≥ 30 % over one whose top is within 0.10 m
+ *   of its bottom): a box on top of uppers is a soffit and stays for S2.
+ * Index-aligned.
+ */
+export function upperKitchenCabinets(objects: readonly UpperCabinetObject[], ceilingHeight: number): boolean[] {
+  const footprints = objects.map((o) => footprintCorners({ cx: o.position.x, cz: o.position.z, width: o.width, depth: o.depth, rotationY: o.rotationY }));
+  const wet = footprints.filter((_, i) => WET_KEYS.includes(objects[i]!.key));
+  const roles = objects.map((o, i): 'counter' | 'appliance' | 'base' | null => {
+    if (wet.some((other) => polygonDistance(footprints[i]!, other) <= T.toiletDistance + T.epsilon)) return null;
+    const bottom = o.position.y, top = bottom + o.height;
+    if (UPPER_COUNTER_KEYS.includes(o.key)) return 'counter';
+    if (bottom >= T.upperBaseBottom - T.epsilon) return null;
+    if (UPPER_BASE_KEYS.includes(o.key)) return 'appliance';
+    return o.rawCategory === 'storage' && (between(o.height, T.upperBaseHeightMin, T.upperBaseHeightMax)
+      || (bottom <= T.floorStanding && between(top, T.upperBaseTopMin, T.upperBaseTopMax))) ? 'base' : null;
+  });
+  const shaped = (o: UpperCabinetObject) => o.rawCategory === 'storage' && between(o.depth, T.upperDepthMin, T.upperDepthMax)
+    && o.position.y >= T.upperBottomMin - T.epsilon;
+  const over = (index: number, i: number) => overlapRatio(footprints[index]!, footprints[i]!) >= T.upperOverlap - T.epsilon;
+  return objects.map((o, index) => {
+    if (!shaped(o)) return false;
+    const bottom = o.position.y, top = bottom + o.height;
+    const high = bottom > T.upperBottomMax + T.epsilon;
+    if (high && top < ceilingHeight - T.ceilingGap - T.epsilon) return false;
+    if (high && objects.some((other, i) => i !== index && shaped(other) && other.position.y < bottom
+      && Math.abs(other.position.y + other.height - bottom) <= T.upperStackGap + T.epsilon && over(index, i))) return false;
+    return objects.some((other, i) => {
+      const role = roles[i];
+      if (i === index || !role) return false;
+      if (other.position.y + other.height <= bottom + T.upperStackGap + T.epsilon && over(index, i) && !(high && role === 'counter')) return true;
+      if (high || (role === 'base' && !between(other.depth, T.upperBaseDepthMin, T.upperBaseDepthMax))) return false;
+      return polygonDistance(footprints[index]!, footprints[i]!) <= T.upperDistance + T.epsilon;
+    });
+  });
+}
+
 /** Pure, index-aligned classification. Neighbours always use their start keys.
  * Attributes are memory-only: the worker cannot infer lounge chairs or shelf subtypes.
  * Generic storage can still match S14 without the cabinet attribute.
@@ -105,6 +172,7 @@ export function classifyCapturedObjects(objects: ClassifyObject[], ctx: Classify
       h: object.height, bottom, top: bottom + object.height, floor: bottom <= T.floorStanding,
       ceiling: bottom + object.height >= ctx.ceilingHeight - T.ceilingGap };
   });
+  const upper = upperKitchenCabinets(prepared.map((p) => ({ ...p.object, key: p.key })), ctx.ceilingHeight);
   const entranceWall = ctx.entrance && walls[ctx.entrance.wallIndex];
   const entrance: Vec2 | undefined = entranceWall && ctx.entrance ? [
     entranceWall.start[0] + entranceWall.dir[0] * (ctx.entrance.offset + ctx.entrance.width / 2),
@@ -152,6 +220,8 @@ export function classifyCapturedObjects(objects: ClassifyObject[], ctx: Classify
         return along >= Math.min(...extent) - T.epsilon && along <= Math.max(...extent) + T.epsilon;
       });
     })) return result('storage.tv_unit', 'S1');
+    // P3-2g-h A1: upper kitchen cabinets (an S7 extension) before S2, so a cabinet up to the ceiling is no dropped ceiling.
+    if (upper[index]) return result('kitchen.wall_cabinet', 'S7');
     if (ceiling && h <= T.bulkheadHeight && bottom >= T.bulkheadBottom && touched.length) return result('structure.bulkhead', 'S2');
     if (floorToCeiling && w <= T.columnWidth && d <= T.columnDepth && !run && !corner) return result('structure.column', 'S3', 'low');
     if (floorToCeiling && d <= T.ductDepth && w < T.ductWidth && corner) return result('utilities.duct_box', 'S4', 'low');

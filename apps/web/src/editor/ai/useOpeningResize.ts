@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { productFitsOpening, validateOpeningResize, wallsOf } from '@keyif/scene-engine';
+import { openingHoleOf, productFitsOpening, validateOpeningResize, wallsOf } from '@keyif/scene-engine';
 import { type RoomDocument } from '@keyif/scene-schema';
 import { isApiError } from '../../api/client';
 import { type RoomView, useUpdateRoom } from '../../rooms/rooms.api';
@@ -90,7 +90,7 @@ export function useOpeningResize() {
       return fail(t('common.error'));
     }
     // Security L2: the product must still be what was suggested: available, of the opening's type and of the `to` frame size.
-    if (!product || !product.available || product.opening?.openingType !== resize.openingKind || !productFitsOpening(product, resize.to)) {
+    if (!product || !product.available || product.opening?.openingType !== resize.openingKind || !productFitsOpening(openingHoleOf(product.opening, product), resize.to)) {
       return fail(t('editor.ai.resize.unavailable'));
     }
     useEditorStore.getState().addProducts([product]);

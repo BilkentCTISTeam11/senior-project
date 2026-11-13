@@ -261,6 +261,17 @@ export const useProducts = (query: ProductQuery) =>
     placeholderData: keepPreviousData,
   });
 
+/** Search-as-you-type: the first few products for what is typed (nothing below two letters). */
+export const useProductSuggestions = (q: string) =>
+  useQuery({
+    queryKey: ['products', 'suggest', q],
+    queryFn: () =>
+      api<ProductPage>(`/products?${toSearchParams(withDefaultKind({ q, pageSize: 5 }))}`),
+    enabled: q.trim().length >= 2,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  });
+
 /** The page after `last`, or `undefined` once its items cover the full result count. */
 export const nextProductPage = (last: ProductPage): number | undefined =>
   last.page * last.pageSize < last.total ? last.page + 1 : undefined;

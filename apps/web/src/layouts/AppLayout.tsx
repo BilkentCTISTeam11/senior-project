@@ -1,18 +1,11 @@
-import {
-  Compass,
-  Heart,
-  Mail,
-  MapPin,
-  MessageSquare,
-  Sofa,
-  User,
-} from 'lucide-react';
+import { Compass, Heart, Mail, MapPin, MessageSquare, Sofa, User } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet } from 'react-router';
 import { useIsAuthenticated } from '../auth/auth.store';
 import { RenodaLogo } from '../components/brand/RenodaLogo';
 import { SearchBar } from '../components/catalog/SearchBar';
 import { LocationPicker } from '../components/LocationPicker';
+import { ProfileMenu } from '../components/ProfileMenu';
 import { ToastViewport } from '../components/ui/Toast';
 import { UnreadDot } from '../components/ui/UnreadDot';
 import { cn } from '../lib/cn';
@@ -27,6 +20,9 @@ const tabs = [
   { to: '/messages', key: 'nav.messages', Icon: MessageSquare },
   { to: '/profile', key: 'nav.profile', Icon: User },
 ] as const;
+
+/** The logo always lands on a fresh Discover: "/" drops any category filter, and the page starts at the top. */
+const toTop = () => window.scrollTo({ top: 0 });
 
 /**
  * End-user shell. Desktop/tablet (md+): Figma "Header — Default" — emerald logo, centred search,
@@ -43,21 +39,20 @@ export function AppLayout() {
       <header className="sticky top-0 z-20 hidden border-b border-ink-200 bg-ink-50/95 backdrop-blur md:block">
         <div className="mx-auto flex h-[72px] w-full max-w-[1920px] items-center gap-3 px-4 lg:gap-5 lg:px-6 xl:gap-8 xl:px-8">
           <div className="flex flex-1 items-center gap-3">
-            <NavLink to="/" aria-label={t('app.name')} className="shrink-0 text-emerald-600">
+            <NavLink
+              to="/"
+              aria-label={t('app.name')}
+              onClick={toTop}
+              className="shrink-0 text-emerald-600"
+            >
               <RenodaLogo size="lg" />
             </NavLink>
             <LocationPicker className="[&_button>span]:max-w-16 lg:[&_button>span]:max-w-28 xl:[&_button>span]:max-w-[160px]" />
           </div>
           <SearchBar className="w-full min-w-0 max-w-lg shrink" size="sm" />
           <div className="flex flex-1 shrink-0 items-center justify-end gap-2 xl:gap-4">
-            {!isAuthenticated && (
-              <NavLink
-                to="/login"
-                className="flex h-10 shrink-0 items-center whitespace-nowrap rounded-lg bg-emerald-500 px-4 text-sm font-semibold text-white transition-colors hover:bg-emerald-600"
-              >
-                {t('auth.signIn')}
-              </NavLink>
-            )}
+            {/* Guest: "Giriş yap" opens the sign-in / create-account menu on hover. */}
+            {!isAuthenticated && <ProfileMenu pillClassName={pill} />}
             <NavLink
               to="/map"
               aria-label={t('nav.stores')}
@@ -95,18 +90,8 @@ export function AppLayout() {
               <Mail className="size-[18px]" aria-hidden />
               <UnreadDot count={unread} className="right-0 top-0" />
             </NavLink>
-            {isAuthenticated && (
-              <NavLink
-                to="/profile"
-                aria-label={t('nav.profile')}
-                title={t('nav.profile')}
-                className={({ isActive }) =>
-                  cn(pill, 'w-10 justify-center px-0', isActive && 'bg-ink-100')
-                }
-              >
-                <User className="size-[18px]" aria-hidden />
-              </NavLink>
-            )}
+            {/* Signed in: the profile icon slides the account menu down on hover (Trendyol "Hesabım"). */}
+            {isAuthenticated && <ProfileMenu pillClassName={pill} />}
           </div>
         </div>
       </header>
@@ -114,7 +99,7 @@ export function AppLayout() {
       {/* Mobile: compact top bar, logo only — primary nav lives in the bottom tab bar below. */}
       <header className="sticky top-0 z-20 border-b border-ink-200 bg-ink-50/90 backdrop-blur md:hidden">
         <div className="mx-auto flex h-14 w-full items-center px-4">
-          <NavLink to="/" aria-label={t('app.name')} className="text-emerald-600">
+          <NavLink to="/" aria-label={t('app.name')} onClick={toTop} className="text-emerald-600">
             <RenodaLogo size="md" />
           </NavLink>
           <div className="ml-auto flex items-center gap-2">

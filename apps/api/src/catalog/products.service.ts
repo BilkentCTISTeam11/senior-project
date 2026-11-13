@@ -1,12 +1,13 @@
 import { pickCurrentValidated, productPlacement } from '@keyif/scene-engine';
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InteractionType, Prisma, type AnchorType, type FamilyAxis, type ProductKind, type ProductOpeningSpec, type ProductParamSpec, type ProductSurfaceSpec, type SurfacePriceUnit } from '../generated/prisma/client';
+import { InteractionType, Prisma, type AnchorType, type FamilyAxis, type CurtainType, type ProductKind, type ProductOpeningSpec, type ProductParamSpec, type ProductSurfaceSpec, type SurfacePriceUnit } from '../generated/prisma/client';
 import { AppConfigService } from '../config/app-config.service';
 import { paramSpecOf } from './param-spec';
+import { curtainSpecOf } from './curtain-spec';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
 import { publicContactPrefs } from './contact-prefs';
-import { allowsAnchorSql, mountableSql, PLACEMENT_CATEGORY_SELECT } from './placement';
+import { allowsAnchorSql, mountableSql, PLACEMENT_CATEGORY_SELECT, publicPlacement } from './placement';
 import { cardPriceUnit, IMPORT_VENDOR_SELECT, isPriceIndicative } from './price-indicative';
 import {
   type ProductCardFamily,
@@ -248,7 +249,7 @@ export class ProductsService {
         depth: p.depth,
         height: p.height,
         anchorType: p.anchorType,
-        ...productPlacement(p, p.category.placementRule),
+        ...publicPlacement(p, p.category.placementRule),
         thumbnailUrl: p.images[0]?.url ?? null,
         images: p.images,
         has3d: p.kind === 'OBJECT' && (pickCurrentValidated(p.assets) !== null || p.isBundle),
@@ -282,6 +283,7 @@ export class ProductsService {
     kind: string;
     surface: ProductSurfaceSpec | null;
     opening: ProductOpeningSpec | null;
+    curtain: { curtainType: CurtainType } | null;
     paramSpec: ProductParamSpec | null;
     id: string;
     slug: string;
@@ -305,6 +307,8 @@ export class ProductsService {
         carriesItems: boolean;
         acceptsRecessed: boolean;
         defaultRecessDepth: number | null;
+        softHostGuests: string[];
+        softHostSeatFraction: number | null;
       } | null;
     };
     images: { url: string }[];
@@ -342,6 +346,7 @@ export class ProductsService {
       kind: p.kind,
       surface: p.surface,
       opening: p.opening,
+      curtain: curtainSpecOf(p.curtain, p.category.slug),
       paramSpec: paramSpecOf(p.paramSpec),
       id: p.id,
       slug: p.slug,
@@ -409,6 +414,7 @@ export class ProductsService {
     const memberInclude = {
       surface: true,
       opening: true,
+      curtain: true,
       paramSpec: true,
       vendor: { select: { id: true, slug: true, companyName: true, status: true, ...IMPORT_VENDOR_SELECT } },
       category: { select: PLACEMENT_CATEGORY_SELECT },
@@ -495,6 +501,7 @@ export class ProductsService {
       include: {
         surface: true,
         opening: true,
+        curtain: true,
         paramSpec: true,
         vendor: {
           select: {
@@ -585,6 +592,7 @@ export class ProductsService {
       categorySlug: p.category.slug,
       surface: p.surface,
       opening: p.opening,
+      curtain: curtainSpecOf(p.curtain, p.category.slug),
       paramSpec: paramSpecOf(p.paramSpec),
       id: p.id,
       slug: p.slug,
@@ -597,7 +605,7 @@ export class ProductsService {
       depth: p.depth,
       height: p.height,
       anchorType: p.anchorType,
-      ...productPlacement(p, p.category.placementRule),
+      ...publicPlacement(p, p.category.placementRule),
       fixtureType: p.fixtureType,
       materials: p.materials,
       colours: p.colours,

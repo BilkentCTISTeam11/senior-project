@@ -4,6 +4,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { EntitlementsService } from '../../entitlements/entitlements.service';
 import { InteractionType, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AppConfigService } from '../../config/app-config.service';
 import { DesignsService } from '../../rooms/designs.service';
 import { AiLeaseService } from '../ai-lease.service';
 import { AiUsageService } from '../ai-usage.service';
@@ -51,6 +52,7 @@ export class AiProposeService {
     private readonly styles: StyleVocabularyService,
     private readonly pipeline: ProposalPipeline,
     private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
   ) {}
 
   async propose(userId: string, designId: string, dto: ProposeDto, closeSignal?: AbortSignal): Promise<ProposalResponse> {
@@ -177,6 +179,7 @@ export class AiProposeService {
         ...(seatingGroupsEnabled() && dto.seatingIntent ? { seatingIntent: dto.seatingIntent } : {}),
         ...(moveItemIds ? { moveItemIds } : {}),
         ...(moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}),
+        curtainLayersEnabled: this.config.get('CURTAIN_LAYERS_ENABLED'),
         finalChecks: async (scene) => {
           await this.designs.assertProductRules(room, scene, stored);
           await this.entitlements.assertUser(userId, 'design.place', scene.items.length);

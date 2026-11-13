@@ -1536,7 +1536,7 @@ describe('--delta openings (CV2-16g1a)', () => {
     expect(r.ran).toBe('');
   });
 
-  describe('--set g1a|g2a|g3a (CV2-16g3a, CV2-16g2a)', () => {
+  describe('--set g1a|g1b|g2a|g3a (CV2-16g3a, CV2-16g2a, CV2-16g1b)', () => {
     const G3A_CANARY = 'perde-santuk-tul-ekru-200';
     it('passes --set through every delta mode; the default (no --set) stays g1a', async () => {
       for (const mode of ['plan', 'report']) {
@@ -1678,10 +1678,75 @@ describe('--delta openings (CV2-16g1a)', () => {
         expect(r.ran).toContain('--set g2a');
       }
     });
+    it('the g1b canary shape passes; the other canaries and another g1b size are refused for g1b', async () => {
+      const G1B_CANARY = 'kapi-barn-lake-90';
+      const ok = await delta('apply', [
+        '--scratch',
+        sc(),
+        ...writeArgs,
+        '--set',
+        'g1b',
+        '--hidden',
+        '--only',
+        G1B_CANARY,
+      ]);
+      expect(ok.code, ok.err).toBe(0);
+      expect(ok.ran).toContain(`--only ${G1B_CANARY}`);
+      expect(ok.ran).toContain('--set g1b');
+      const rest = await delta('apply', [
+        '--scratch',
+        sc(),
+        ...writeArgs,
+        '--set',
+        'g1b',
+        '--hidden',
+        '--after-canary',
+        BATCH,
+      ]);
+      expect(rest.code, rest.err).toBe(0);
+      for (const [set, only, text] of [
+        ['g1b', 'kapi-duz-mese-86', /exactly the canary kapi-barn-lake-90/],
+        ['g1b', G3A_CANARY, /exactly the canary kapi-barn-lake-90/],
+        ['g1b', 'pencere-vasistas-beyaz-90x120', /exactly the canary kapi-barn-lake-90/],
+        ['g1b', 'kapi-barn-lake-80', /exactly the canary kapi-barn-lake-90/],
+        ['g1a', G1B_CANARY, /exactly the canary kapi-duz-mese-86/],
+        ['g2a', G1B_CANARY, /exactly the canary pencere-vasistas-beyaz-90x120/],
+        ['g3a', G1B_CANARY, /exactly the canary perde-santuk-tul-ekru-200/],
+      ] as const) {
+        const r = await delta('apply', [
+          '--scratch',
+          sc(),
+          ...writeArgs,
+          '--set',
+          set,
+          '--hidden',
+          '--only',
+          only,
+        ]);
+        expect(r.code).toBe(1);
+        expect(r.err).toMatch(text);
+        expect(r.ran).toBe('');
+      }
+      const noHidden = await delta('apply', [
+        '--scratch',
+        sc(),
+        ...writeArgs,
+        '--set',
+        'g1b',
+        '--only',
+        G1B_CANARY,
+      ]);
+      expect(noHidden.err).toMatch(/needs --hidden/);
+      for (const mode of ['plan', 'report', 'verify']) {
+        const r = await delta(mode, ['--scratch', sc(), '--set', 'g1b']);
+        expect(r.code, r.err).toBe(0);
+        expect(r.ran).toContain('--set g1b');
+      }
+    });
     it('refuses an unknown set and --set outside --delta openings or surface/object', async () => {
       const unknown = await delta('plan', ['--scratch', sc(), '--set', 'g4']);
       expect(unknown.code).toBe(1);
-      expect(unknown.err).toMatch(/--set must be g1a, g2a or g3a/);
+      expect(unknown.err).toMatch(/--set must be g1a, g1b, g2a or g3a/);
       const seed = await wrapper(['plan', '--kind', 'seed', '--scratch', sc(), '--set', 'g3a']);
       expect(seed.code).toBe(1);
       expect(seed.err).toMatch(/--set belongs to --kind surface or object, or --delta openings/);

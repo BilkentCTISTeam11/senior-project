@@ -5,15 +5,11 @@ import { useTranslation } from 'react-i18next';
 import { type RoomOpening, type SceneDocument, type StructureOpening, type SwingDirection } from '@keyif/scene-schema';
 import { api, isApiError } from '../api/client';
 import { toErrorText } from '../lib/errorText';
-import {
-  type OpeningInput,
-  type RoomView,
-  type StructureOpeningInput,
-  useUpdateRoom,
-} from '../rooms/rooms.api';
+import { type RoomView, useUpdateRoom } from '../rooms/rooms.api';
 import { sceneCapabilityHeaders, type EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { openingAboveCeilingText } from './issues';
+import { toOpeningInput, toStructureOpeningInput } from './openingInput';
 import { refreshRoom } from './refreshRoom';
 import { focusEditorMenu } from './capturedAccessibility';
 import { shellLabel } from './shellSelection';
@@ -22,32 +18,6 @@ import { shellLabel } from './shellSelection';
 export type AnyOpening = RoomOpening | StructureOpening;
 export const inInteriorWall = (o: AnyOpening): o is StructureOpening => 'structureId' in o;
 export const inOuterWall = (o: AnyOpening): o is RoomOpening => !inInteriorWall(o);
-
-function toStructureOpeningInput(o: StructureOpening): StructureOpeningInput {
-  return {
-    id: o.id,
-    structureId: o.structureId,
-    type: o.type,
-    width: o.width,
-    height: o.height,
-    sillHeight: o.sillHeight,
-    offset: o.offset,
-    swing: o.swing,
-  };
-}
-
-function toOpeningInput(o: RoomOpening): OpeningInput {
-  return {
-    id: o.id,
-    wallIndex: o.wallIndex,
-    type: o.type,
-    width: o.width,
-    height: o.height,
-    sillHeight: o.sillHeight,
-    offset: o.offset,
-    swing: o.swing,
-  };
-}
 
 /** The saved room with the unconfirmed draft put back, so it stays a draft (not saved, still draggable). */
 function withLocalDraft<R extends { openings: RoomOpening[]; structureOpenings?: StructureOpening[] }>(

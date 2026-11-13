@@ -7,6 +7,17 @@ import { walkExitsOnKey, walkLock } from './three/walkLock';
 /** Arrow key → direction on the floor (x right, z towards the viewer at the default camera). */
 const GROUP_NUDGE_KEYS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
+/** A selection-toolbar control holds focus that came from the keyboard (Tab), not from a pointer click. */
+function toolbarHasKeyboardFocus(): boolean {
+  const active = document.activeElement as HTMLElement | null;
+  if (!active?.closest?.('[role="toolbar"]')) return false;
+  try {
+    return active.matches(':focus-visible');
+  } catch {
+    return true; // a browser without :focus-visible keeps the old, conservative rule
+  }
+}
+
 export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
   const s = useEditorStore.getState();
   // MOD-3 §3.4: the configurator sheet owns the keyboard (its own Cmd/Ctrl+Z history, Escape and Delete); only the save
@@ -76,8 +87,9 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
   } else if (s.selectedCompositionId && s.selectedId && !s.sheet && e.key in GROUP_NUDGE_KEYS && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
     // MOD-3 §2.2: the non-drag alternative of moving a modular group (WCAG 2.5.7): an arrow key moves it 5 cm on the floor plan.
     e.preventDefault();
-    // One step per press (a held key repeats), and never while a toolbar button has focus (arrows move between its buttons).
-    if (e.repeat || (document.activeElement as HTMLElement | null)?.closest?.('[role="toolbar"]')) return;
+    // One step per press (a held key repeats), and never while a toolbar button has KEYBOARD focus. MOD-FIX-01 F: a mouse click
+    // on Döndür ±15° also leaves focus on the button, but not `:focus-visible`, so the arrows then still move the sofa.
+    if (e.repeat || toolbarHasKeyboardFocus()) return;
     const [dx, dz] = GROUP_NUDGE_KEYS[e.key]!;
     s.nudgeComposition(dx * GROUP_NUDGE, dz * GROUP_NUDGE);
   } else if (

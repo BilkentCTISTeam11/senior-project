@@ -73,3 +73,26 @@ it('other sheets clear focus even when the focused tab never mounted', () => {
   store.setActiveOpening('door'); store.openSheet(null);
   expect(useEditorStore.getState().activeOpeningId).toBeNull();
 });
+it('a refresh with the same polygon is a no-op for the scene’s curtain rails (P3-2f5)', async () => {
+  const window = { id: 'w', wallIndex: 2, type: 'WINDOW' as const, width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1, swing: 'NONE' as const };
+  const room = RoomDocumentSchema.parse({
+    schemaVersion: 1, source: 'CAPTURE', originClass: 'A', ceilingHeight: 3,
+    floorPolygon: [[0, 0], [4, 0], [4, 4], [0, 4]], openings: [window],
+  });
+  useEditorStore.getState().load({ designId: 'd', roomId: 'r', name: 'R', version: 1, room, scene: emptyScene('r'), products: [] });
+  useEditorStore.getState().addCurtainRail('w');
+  const rails = useEditorStore.getState().scene!.curtainRails;
+  expect(rails).toHaveLength(1);
+  vi.mocked(api).mockResolvedValue({ id: 'r', updatedAt: 'new', document: structuredClone(room) });
+  await refreshRoom(new QueryClient(), 'r');
+  expect(useEditorStore.getState().scene!.curtainRails).toBe(rails);
+});
+
+it('P3-6i: refreshRoom leaves the home query alone (every room write already goes through useRoomMutation, which refreshes [\'homes\'])', async () => {
+  const room = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CAPTURE', originClass: 'A', ceilingHeight: 3, floorPolygon: [[0, 0], [4, 0], [4, 4], [0, 4]] });
+  const qc = new QueryClient();
+  const invalidate = vi.spyOn(qc, 'invalidateQueries');
+  vi.mocked(api).mockResolvedValue({ id: 'r', homeId: 'h1', spaceId: 's1', updatedAt: 'new', document: room });
+  await refreshRoom(qc, 'r');
+  expect(invalidate).not.toHaveBeenCalled();
+});

@@ -1,4 +1,4 @@
-import { SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
+import { CurtainSpecDto, SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
 import { ParamSpecResponse } from './param-spec.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ConfigModuleTypeSchema } from '@keyif/scene-schema';
@@ -184,6 +184,7 @@ export class ProductBatchResponse {
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
   @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
+  @ApiProperty({ type: CurtainSpecDto, nullable: true, description: 'CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name).' }) curtain!: CurtainSpecDto | null;
   @ApiProperty({ type: ParamSpecResponse, nullable: true, description: 'CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product).' }) paramSpec!: ParamSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;
@@ -199,6 +200,8 @@ export class ProductBatchResponse {
   @ApiProperty({ type: Boolean }) mountable!: boolean;
   @ApiProperty({ type: Boolean }) carriesItems!: boolean;
   @ApiProperty({ type: Boolean }) acceptsRecessed!: boolean;
+  @ApiProperty({ type: String, isArray: true, description: 'Task 63: guest category slugs this floor host accepts without carriesItems (cushions on a sofa). Editor batch only.' }) softHostGuests!: string[];
+  @ApiProperty({ type: Number, nullable: true, description: 'Task 63: seat height as a fraction of the model height; null = not a soft host.' }) softHostSeatFraction!: number | null;
   @ApiProperty({ type: Number, description: 'Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled.' }) resolvedRecessDepth!: number;
   @ApiProperty({ type: Boolean, description: 'Current VALIDATED asset with an admitted rectangular depth inside its measured height.' }) recessEligible!: boolean;
   @ApiProperty({ type: String, enum: RECESS_PLACEMENT_REASONS, nullable: true, description: 'Why a requested recess is unusable; null for ordinary or valid.' }) recessPlacementReason!: RecessPlacementReason | null;
@@ -283,6 +286,7 @@ export class ProductDetailResponse {
   @ApiProperty({ type: String, description: 'CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one.' }) categorySlug!: string;
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
   @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
+  @ApiProperty({ type: CurtainSpecDto, nullable: true, description: 'CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name).' }) curtain!: CurtainSpecDto | null;
   @ApiProperty({ type: ParamSpecResponse, nullable: true, description: 'CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product).' }) paramSpec!: ParamSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;

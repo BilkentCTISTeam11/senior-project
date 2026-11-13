@@ -158,6 +158,7 @@ export class SharingService {
         customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'),
         modular: this.config.get('MODULAR_ENABLED'),
         itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
+        curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
       },
     };
   }
@@ -227,6 +228,12 @@ export class SharingService {
         flag: this.config.get('ITEM_PARAMS_ENABLED'),
         uses: async () => needs.has('item-host-v1'),
         message: 'This design uses bound items, which are not available yet.',
+      },
+      // CV2-21: layered curtain rails.
+      'curtain-layers-v1': {
+        flag: this.config.get('CURTAIN_LAYERS_ENABLED'),
+        uses: async () => needs.has('curtain-layers-v1'),
+        message: 'This design uses layered curtain rails, which are not available yet.',
       },
     };
     for (const feature of SCENE_CAPABILITIES) {
@@ -330,7 +337,10 @@ export class SharingService {
           code: 'OWN_DESIGN',
           message: 'You already own this design.',
         });
-      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
+      // The same lock mode as EntitlementsService.withUserLock (S-1): FOR NO KEY UPDATE serialises every user locker but,
+      // unlike FOR UPDATE, does not conflict with the FOR KEY SHARE that a home or room insert of this user takes through
+      // its foreign key (a concurrent home capture would otherwise deadlock, 40P01, against this claim).
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
       const scene = SceneDocumentSchema.parse(invite.design.scene);
       await this.assertCopyFeatures(tx, scene);
       await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
@@ -344,6 +354,7 @@ export class SharingService {
         data: {
           userId,
           roomId: room.id,
+          homeId: room.homeId,
           name: invite.design.name,
           version: 1,
           itemCount: scene.items.length,

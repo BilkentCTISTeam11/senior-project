@@ -1,24 +1,37 @@
 import { MIN_HEADROOM, HEADROOM_EPSILON } from './headroom';
 import {
+  type CeilingArea,
   type CeilingFrame,
-  type RaisedArea,
   type RoomDocument,
   type Vec2,
 } from '@keyif/scene-schema';
-import { footprintInsidePolygon } from './geometry';
-import { offsetPolygon } from './offset';
-import { ensureCounterClockwise, pointInPolygon } from './polygon';
-import { raisedAreaCorners } from './raisedAreas';
+import { footprintInsidePolygon, polygonsOverlap } from './geometry';
+import { offsetPolygon, offsetPolygonPerEdge } from './offset';
+import {
+  ensureCounterClockwise,
+  pointInPolygon,
+  polygonArea,
+  validatePolygon,
+  wallsOf,
+} from './polygon';
+import { areaOutline, raisedAreaCorners } from './raisedAreas';
+import { clipConvex } from './structureOpenings';
+import { deriveSplitRegion } from './ceilingSplit';
+import { ceilingFaces, minFaceHeightAt } from './ceilingSurface';
+import { outlineInsideRoomTolerant, wallCoveredIntervals } from './wallCoincidence';
 
 export type CeilingAreaIssueCode =
   | 'TOO_MANY_CEILING_AREAS'
   | 'CEILING_AREA_OUTSIDE'
+  | 'CEILING_POLYGON_INVALID'
+  | 'CEILING_SPLIT_INVALID'
   | 'CEILING_ELEVATION_RANGE'
   | 'CEILING_HEADROOM'
   | 'CEILING_FLOOR_HEADROOM_CONFLICT'
   | 'CEILING_FRAME_ELEVATION_RANGE'
   | 'CEILING_FRAME_HEADROOM'
-  | 'CEILING_FRAME_TOO_WIDE';
+  | 'CEILING_FRAME_TOO_WIDE'
+  | 'CEILING_TRANSITION_INVALID';
 
 export interface CeilingAreaIssue {
   code: CeilingAreaIssueCode;
@@ -26,9 +39,28 @@ export interface CeilingAreaIssue {
   areaId?: string;
 }
 
-/** True if two axis-aligned rectangles (in the same x/z room frame) overlap at all. */
-function rectanglesOverlap(a: RaisedArea, b: RaisedArea): boolean {
-  return a.x < b.x + b.width && a.x + a.width > b.x && a.z < b.z + b.depth && a.z + a.depth > b.z;
+/** Smallest area (m²) a dropped region, or the piece of the room a step leaves, may have. */
+const MIN_REGION_AREA = 0.05;
+/** Shortest allowed step line (metres). */
+const MIN_SPLIT_LENGTH = 0.1;
+
+/** LV-5c: a dropped-ceiling area's outline: its polygon, or the rectangle corners. */
+export function ceilingAreaOutline(
+  area: Pick<CeilingArea, 'x' | 'z' | 'width' | 'depth'> & { polygon?: readonly Vec2[] },
+): Vec2[] {
+  return areaOutline(area);
+}
+
+/** True if the area outline and the axis-aligned rectangle overlap with positive area. */
+function outlineOverlapsRectangle(
+  outline: readonly Vec2[],
+  rect: Pick<CeilingArea, 'x' | 'z' | 'width' | 'depth'> & { polygon?: readonly Vec2[]; split?: unknown },
+): boolean {
+  // LV-4m: a raised side (a polygon, possibly concave) is compared on its true outline.
+  if (rect.polygon && rect.split) return polygonsOverlap(outline, areaOutline(rect));
+  const subject = ensureCounterClockwise(outline);
+  const clipped = clipConvex(subject, raisedAreaCorners(rect));
+  return clipped.length >= 3 && polygonArea(clipped) > 1e-9;
 }
 
 /**
@@ -60,6 +92,269 @@ export function ceilingFrameOpenPolygon(
   return open;
 }
 
+/** One outline edge with the sub-intervals (metres along the edge) that do not lie on a room wall. */
+export interface FreeEdge {
+  start: Vec2;
+  /** Unit direction; [0, 0] for a zero-length edge. */
+  dir: Vec2;
+  length: number;
+  free: { from: number; to: number }[];
+}
+
+/**
+ * LV-5e: per outline edge, the intervals not lying on a room wall (the same rule the dropped-ceiling
+ * risers used inline). `poly` is the room's counter-clockwise floor polygon, `outline` the area's
+ * counter-clockwise outline. A zero-length edge has no direction and no free interval.
+ */
+export function freeEdgeIntervals(poly: readonly Vec2[], outline: readonly Vec2[]): FreeEdge[] {
+  const walls = wallsOf(poly);
+  return outline.map((start, i) => {
+    const end = outline[(i + 1) % outline.length]!;
+    const dx = end[0] - start[0];
+    const dz = end[1] - start[1];
+    const length = Math.hypot(dx, dz);
+    if (length < 1e-9) return { start, dir: [0, 0] as Vec2, length, free: [] };
+    const dir: Vec2 = [dx / length, dz / length];
+    const covered = wallCoveredIntervals(walls, start, end);
+    const free: { from: number; to: number }[] = [];
+    let cursor = 0;
+    for (const interval of covered) {
+      if (interval.from > cursor + 1e-6) free.push({ from: cursor, to: interval.from });
+      cursor = Math.max(cursor, interval.to);
+    }
+    if (length > cursor + 1e-6) free.push({ from: cursor, to: length });
+    return { start, dir, length, free };
+  });
+}
+
+/** Chamfer face angle limits (degrees) and the shortest run (metres). Exported so the editor can explain them. */
+export const CHAMFER_MIN_ANGLE = 5;
+export const CHAMFER_MAX_ANGLE = 85;
+export const CHAMFER_MIN_RUN = 0.02;
+
+/**
+ * Pair `flat[i]` with `outline[i]` of THIS result, never with the stored `area.polygon`: the outline is
+ * made counter-clockwise, so the stored polygon may be in the reverse order.
+ */
+export type ChamferResult =
+  | {
+      ok: true;
+      /** Counter-clockwise area outline, at the full ceiling height. */
+      outline: Vec2[];
+      /** Flat remainder at full drop; `flat[i]` is the offset counterpart of `outline[i]`. */
+      flat: Vec2[];
+      /** Per outline edge: true when it is free (gets an inclined band). */
+      freeEdge: boolean[];
+    }
+  | { ok: false; reason: string };
+
+/**
+ * LV-5e: the CHAMFER geometry of a dropped area, or why it is invalid. Every wholly free edge gets
+ * a band of horizontal width `run`; wall edges get none. Partly-free edges are rejected in v1.
+ */
+export function chamferGeometry(
+  floorPolygon: readonly Vec2[],
+  area: Pick<CeilingArea, 'x' | 'z' | 'width' | 'depth' | 'elevation'> & {
+    polygon?: readonly Vec2[];
+  },
+  run: number,
+): ChamferResult {
+  const fail = (reason: string): ChamferResult => ({ ok: false, reason });
+  if (!(run >= CHAMFER_MIN_RUN)) return fail('The slope width must be at least 2 cm.');
+  const angle = (Math.atan2(area.elevation, run) * 180) / Math.PI;
+  if (angle < CHAMFER_MIN_ANGLE - 1e-9 || angle > CHAMFER_MAX_ANGLE + 1e-9) {
+    return fail('The slope angle must be between 5° and 85°.');
+  }
+  const outline = ensureCounterClockwise(ceilingAreaOutline(area));
+  const edges = freeEdgeIntervals(ensureCounterClockwise(floorPolygon), outline);
+  const freeEdge: boolean[] = [];
+  for (const edge of edges) {
+    if (edge.length < 1e-9) return fail('The outline has a zero-length edge.');
+    const whole = edge.free.length === 1 && edge.free[0]!.from < 1e-6 && edge.free[0]!.to > edge.length - 1e-6;
+    if (edge.free.length > 0 && !whole) return fail('An edge lies partly on a wall; slope not supported.');
+    freeEdge.push(whole);
+  }
+  if (!freeEdge.some(Boolean)) return fail('No free edge to slope.');
+  const inset = offsetPolygonPerEdge(
+    outline,
+    freeEdge.map((f) => (f ? run : 0)),
+  );
+  if (!inset.ok) {
+    return fail(
+      inset.reason === 'PARALLEL'
+        ? 'The slope cannot follow straight-on edges where one is on a wall and the next is free.'
+        : inset.reason === 'MITRE_TOO_LONG'
+          ? 'The slope is too wide for a corner of this shape.'
+          : 'The slope does not fit this shape.',
+    );
+  }
+  const flat = inset.polygon;
+  const n = outline.length;
+  for (let i = 0; i < n; i++) {
+    const [sx, sz] = outline[(i + 1) % n]!;
+    const [px, pz] = outline[i]!;
+    const [ox, oz] = flat[(i + 1) % n]!;
+    const [ix, iz] = flat[i]!;
+    if ((sx - px) * (ox - ix) + (sz - pz) * (oz - iz) <= 1e-9) {
+      return fail('The slope is wider than the area.');
+    }
+  }
+  if (
+    validatePolygon(flat).length > 0 ||
+    polygonArea(flat) < MIN_REGION_AREA ||
+    !footprintInsidePolygon(flat, outline)
+  ) {
+    return fail('The slope leaves no valid flat part.');
+  }
+  return { ok: true, outline, flat, freeEdge };
+}
+
+/** FULL slope limits (metres, degrees). Exported so the editor can explain them. */
+export const FULL_MIN_DEPTH = 0.1;
+export const FULL_MIN_ANGLE = 2;
+/** Tolerance (metres) for a vertex on the step line / behind it. */
+const FULL_SIGN_EPS = 1e-5;
+
+export type FullSplitResult =
+  | {
+      ok: true;
+      /** Counter-clockwise region outline. */
+      outline: Vec2[];
+      /** Per vertex: signed distance to the step line, positive on `side` (0 on the cut). */
+      d: number[];
+      dMax: number;
+      /** Ceiling height of each outline vertex: `h - elevation * d / dMax`. */
+      ys: number[];
+      /** Per outline edge: true when the edge lies on the step line (no riser there). */
+      onCut: boolean[];
+    }
+  | { ok: false; reason: string };
+
+/**
+ * LV-5e-m1c: the FULL slope of a split area, one plane from the cut (full height) to the farthest
+ * vertex of the region (full drop), or why it is invalid. `d` is the signed perpendicular distance
+ * to the infinite line a-b, positive on `split.side` (the sign convention of `deriveSplitRegion`).
+ */
+export function fullSplitGeometry(
+  floorPolygon: readonly Vec2[],
+  area: Pick<CeilingArea, 'x' | 'z' | 'width' | 'depth' | 'elevation' | 'split'> & {
+    polygon?: readonly Vec2[];
+  },
+  ceilingHeight: number,
+): FullSplitResult {
+  const fail = (reason: string): FullSplitResult => ({ ok: false, reason });
+  const split = area.split;
+  if (!split) return fail('A fully sloped ceiling needs a straight step line.');
+  const length = Math.hypot(split.b[0] - split.a[0], split.b[1] - split.a[1]);
+  if (length < MIN_SPLIT_LENGTH) return fail('The ceiling step line must be at least 0.10 m long.');
+  const derived = deriveSplitRegion(floorPolygon, split);
+  if (!derived.ok) return fail(derived.reason);
+  // The derived region, never the stored polygon, so a stale polygon cannot render FULL on the wrong region.
+  const outline = ensureCounterClockwise(derived.polygon);
+  const dx = split.b[0] - split.a[0];
+  const dz = split.b[1] - split.a[1];
+  const d = outline.map(
+    (p) => (split.side * (dx * (p[1] - split.a[1]) - dz * (p[0] - split.a[0]))) / length,
+  );
+  if (d.some((v) => v < -FULL_SIGN_EPS)) {
+    return fail('Part of this region lies behind the step line; a full slope does not fit this shape.');
+  }
+  const dMax = Math.max(...d);
+  if (dMax < FULL_MIN_DEPTH) return fail('The sloped part must be at least 0.10 m deep.');
+  const angle = (Math.atan2(area.elevation, dMax) * 180) / Math.PI;
+  if (angle < FULL_MIN_ANGLE - 1e-9) {
+    return fail('The slope angle must be at least 2°; use a smaller area or a bigger drop.');
+  }
+  const n = outline.length;
+  const onCut = outline.map(
+    (_, i) => Math.abs(d[i]!) <= FULL_SIGN_EPS && Math.abs(d[(i + 1) % n]!) <= FULL_SIGN_EPS,
+  );
+  return {
+    ok: true,
+    outline,
+    d,
+    dMax,
+    ys: d.map((v) => ceilingHeight - (area.elevation * Math.max(0, v)) / dMax),
+    onCut,
+  };
+}
+
+export type FrameTransitionResult =
+  | {
+      ok: true;
+      kind: 'FULL' | 'CHAMFER';
+      /** Counter-clockwise room polygon. */
+      poly: Vec2[];
+      /** Open centre (exact inset by `width`); `open[i]` is the counterpart of `poly[i]`. */
+      open: Vec2[];
+      /** CHAMFER only: the inset by `width - run`, where the flat ring ends. */
+      mid?: Vec2[];
+    }
+  | { ok: false; reason: string };
+
+/** An exact inset must keep every edge's direction and be a simple polygon of real size. */
+function validInset(source: readonly Vec2[], inset: readonly Vec2[]): boolean {
+  const n = source.length;
+  for (let i = 0; i < n; i++) {
+    const [sx, sz] = source[(i + 1) % n]!;
+    const [px, pz] = source[i]!;
+    const [ox, oz] = inset[(i + 1) % n]!;
+    const [ix, iz] = inset[i]!;
+    if ((sx - px) * (ox - ix) + (sz - pz) * (oz - iz) <= 1e-9) return false;
+  }
+  return (
+    validatePolygon(inset).length === 0 &&
+    polygonArea(inset) >= MIN_REGION_AREA &&
+    footprintInsidePolygon(inset, source)
+  );
+}
+
+/**
+ * LV-5e-m1c: the exact (uncapped) geometry of a ceiling frame with a transition, or why it is
+ * invalid. Uses `offsetPolygonPerEdge`, so every ring quad is planar; a room with a corner sharper
+ * than about 60° (exact mitre longer than its edges) is rejected here while the legacy frame
+ * (`ceilingFrameOpenPolygon`) keeps working.
+ */
+export function ceilingFrameTransitionGeometry(
+  floorPolygon: readonly Vec2[],
+  frame: Pick<CeilingFrame, 'width' | 'elevation' | 'transition'>,
+): FrameTransitionResult {
+  const fail = (reason: string): FrameTransitionResult => ({ ok: false, reason });
+  const transition = frame.transition;
+  if (!transition) return fail('The ceiling frame has no transition.');
+  if (!(frame.width > 0)) return fail('The ceiling frame border must leave an open centre.');
+  const poly = ensureCounterClockwise(floorPolygon);
+  const insetBy = (distance: number) =>
+    offsetPolygonPerEdge(poly, poly.map(() => distance));
+  const shapeReason = (reason: string) =>
+    reason === 'MITRE_TOO_LONG'
+      ? 'The slope is too wide for a sharp corner of this room.'
+      : 'The slope does not fit this room shape.';
+  let run = frame.width;
+  if (transition.kind === 'CHAMFER') {
+    run = transition.run;
+    if (!(run >= CHAMFER_MIN_RUN)) return fail('The slope width must be at least 2 cm.');
+    if (!(run < frame.width)) return fail('The slope must be narrower than the ceiling frame border.');
+    const angle = (Math.atan2(frame.elevation, run) * 180) / Math.PI;
+    if (angle < CHAMFER_MIN_ANGLE - 1e-9 || angle > CHAMFER_MAX_ANGLE + 1e-9) {
+      return fail('The slope angle must be between 5° and 85°.');
+    }
+  }
+  const open = insetBy(frame.width);
+  if (!open.ok) return fail(shapeReason(open.reason));
+  if (!validInset(poly, open.polygon)) return fail('The ceiling frame border must leave an open centre.');
+  if (transition.kind === 'FULL') {
+    if ((Math.atan2(frame.elevation, frame.width) * 180) / Math.PI < FULL_MIN_ANGLE - 1e-9) {
+      return fail('The slope angle must be at least 2°; use a narrower border or a bigger drop.');
+    }
+    return { ok: true, kind: 'FULL', poly, open: open.polygon };
+  }
+  const mid = insetBy(frame.width - run);
+  if (!mid.ok) return fail(shapeReason(mid.reason));
+  if (!validInset(poly, mid.polygon)) return fail('The slope does not fit this room shape.');
+  return { ok: true, kind: 'CHAMFER', poly, open: open.polygon, mid: mid.polygon };
+}
+
 /**
  * Symmetric to `validateRaisedAreas` (task 03/13): at most one dropped-ceiling rectangle, inside the
  * room, `elevation` (how far it drops) in [0.02, 1.00] m, and at least 1.80 m of headroom under it —
@@ -84,7 +379,57 @@ export function validateCeilingAreas(
     });
   }
   for (const area of room.ceilingAreas) {
-    if (!footprintInsidePolygon(raisedAreaCorners(area), room.floorPolygon)) {
+    const issuesBefore = issues.length;
+    const outline = ceilingAreaOutline(area);
+    if (area.polygon) {
+      const shape = validatePolygon(area.polygon);
+      const xs = area.polygon.map(([x]) => x);
+      const zs = area.polygon.map(([, z]) => z);
+      const minX = Math.min(...xs);
+      const minZ = Math.min(...zs);
+      // The rectangle fields must be the polygon's bounding box (within 1 mm).
+      const boxMismatch =
+        Math.abs(area.x - minX) > 0.001 ||
+        Math.abs(area.z - minZ) > 0.001 ||
+        Math.abs(area.width - (Math.max(...xs) - minX)) > 0.001 ||
+        Math.abs(area.depth - (Math.max(...zs) - minZ)) > 0.001;
+      if (shape.length > 0 || polygonArea(area.polygon) < MIN_REGION_AREA || boxMismatch) {
+        issues.push({
+          code: 'CEILING_POLYGON_INVALID',
+          message: 'The dropped ceiling outline must be a simple shape of at least 0.05 m² that matches its bounding rectangle.',
+          areaId: area.id,
+        });
+      }
+    }
+    if (area.split) {
+      const length = Math.hypot(area.split.b[0] - area.split.a[0], area.split.b[1] - area.split.a[1]);
+      const derived = length < MIN_SPLIT_LENGTH ? null : deriveSplitRegion(room.floorPolygon, area.split);
+      if (!derived || !derived.ok) {
+        issues.push({
+          code: 'CEILING_SPLIT_INVALID',
+          message:
+            derived && !derived.ok
+              ? derived.reason
+              : 'The ceiling step line must be at least 0.10 m long.',
+          areaId: area.id,
+        });
+      } else if (
+        polygonArea(derived.polygon) < MIN_REGION_AREA ||
+        derived.restArea < MIN_REGION_AREA
+      ) {
+        issues.push({
+          code: 'CEILING_SPLIT_INVALID',
+          message: 'Both sides of the ceiling step must be at least 0.05 m².',
+          areaId: area.id,
+        });
+      }
+    }
+    // A derived region snapped to 1e-6 may sit a hair outside the room: those areas get a 1e-5 m tolerance.
+    const inside =
+      area.polygon || area.split
+        ? outlineInsideRoomTolerant(outline, room.floorPolygon)
+        : footprintInsidePolygon(outline, room.floorPolygon);
+    if (!inside) {
       issues.push({
         code: 'CEILING_AREA_OUTSIDE',
         message: 'The dropped ceiling area must lie completely inside the room.',
@@ -106,7 +451,7 @@ export function validateCeilingAreas(
       });
     }
     for (const floor of room.raisedAreas) {
-      if (!rectanglesOverlap(area, floor)) continue;
+      if (!outlineOverlapsRectangle(outline, floor)) continue;
       if (room.ceilingHeight - area.elevation - floor.elevation < MIN_HEADROOM - HEADROOM_EPSILON) {
         issues.push({
           code: 'CEILING_FLOOR_HEADROOM_CONFLICT',
@@ -116,8 +461,22 @@ export function validateCeilingAreas(
         });
       }
     }
+    // Only when nothing earlier is wrong with the area, so one mistake gives one issue.
+    if (issues.length > issuesBefore) continue;
+    if (area.transition?.kind === 'CHAMFER') {
+      const chamfer = chamferGeometry(room.floorPolygon, area, area.transition.run);
+      if (!chamfer.ok) {
+        issues.push({ code: 'CEILING_TRANSITION_INVALID', message: chamfer.reason, areaId: area.id });
+      }
+    } else if (area.transition?.kind === 'FULL') {
+      const full = fullSplitGeometry(room.floorPolygon, area, room.ceilingHeight);
+      if (!full.ok) {
+        issues.push({ code: 'CEILING_TRANSITION_INVALID', message: full.reason, areaId: area.id });
+      }
+    }
   }
   if (room.ceilingFrame) {
+    const framePrior = issues.length;
     const { width, elevation } = room.ceilingFrame;
     if (elevation < 0.02 || elevation > 1) {
       issues.push({
@@ -137,31 +496,50 @@ export function validateCeilingAreas(
         message: 'The ceiling frame border must leave an open centre.',
       });
     }
+    if (issues.length === framePrior && room.ceilingFrame.transition) {
+      const exact = ceilingFrameTransitionGeometry(room.floorPolygon, room.ceilingFrame);
+      if (!exact.ok) {
+        issues.push({ code: 'CEILING_TRANSITION_INVALID', message: exact.reason });
+      }
+    }
   }
   return issues;
 }
 
 /**
- * The local ceiling height at a point: `ceilingHeight` everywhere except under a positioned dropped
- * ceiling area, or under the whole-room ceiling frame's own border — its open centre, the room's
+ * The local ceiling height at a point: `ceilingHeight` everywhere except under a dropped ceiling
+ * area, or under the whole-room ceiling frame's own border — its open centre, the room's
  * `floorPolygon` inset by the frame's width, stays at the full ceiling height (e.g. for a chandelier
- * hung there). A positioned area takes priority over the frame where the two would overlap.
+ * hung there).
+ *
+ * LV-5e-m1b behaviour change: where an area overlaps the frame the result is the LOWER of the two
+ * (both meshes are drawn, so the visible ceiling is the lower one). It used to be "area wins".
+ *
+ * A room with no transition on any area or the frame keeps the legacy point test, boundary behaviour
+ * included (inclusive rectangle test, `pointInPolygon` for outlines). With a transition the result is
+ * the minimum over the faces containing the point (`ceilingFaces`), each evaluated on its own plane.
  */
 export function ceilingElevationAt(
   room: Pick<RoomDocument, 'ceilingHeight' | 'ceilingAreas' | 'floorPolygon' | 'ceilingFrame'>,
   x: number,
   z: number,
 ): number {
+  if (room.ceilingAreas.some((a) => a.transition) || room.ceilingFrame?.transition) {
+    return minFaceHeightAt(ceilingFaces(room), x, z) ?? room.ceilingHeight;
+  }
+  let result = room.ceilingHeight;
   for (const area of room.ceilingAreas) {
-    if (x >= area.x && x <= area.x + area.width && z >= area.z && z <= area.z + area.depth) {
-      return room.ceilingHeight - area.elevation;
-    }
+    // With a polygon the outline alone decides; the rectangle is only its bounding box.
+    const under = area.polygon
+      ? pointInPolygon([x, z], area.polygon)
+      : x >= area.x && x <= area.x + area.width && z >= area.z && z <= area.z + area.depth;
+    if (under) result = Math.min(result, room.ceilingHeight - area.elevation);
   }
   if (room.ceilingFrame) {
     const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);
     if (!open || !pointInPolygon([x, z], open)) {
-      return room.ceilingHeight - room.ceilingFrame.elevation;
+      result = Math.min(result, room.ceilingHeight - room.ceilingFrame.elevation);
     }
   }
-  return room.ceilingHeight;
+  return result;
 }

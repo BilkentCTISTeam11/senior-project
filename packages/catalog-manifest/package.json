@@ -43,6 +43,18 @@
       "require": "./dist/cv216-overlays.cjs",
       "default": "./dist/cv216-overlays.js"
     },
+    "./cv222-overlays": {
+      "types": "./dist/cv222-overlays.d.ts",
+      "import": "./dist/cv222-overlays.js",
+      "require": "./dist/cv222-overlays.cjs",
+      "default": "./dist/cv222-overlays.js"
+    },
+    "./catalog-gated": {
+      "types": "./dist/catalog-gated.d.ts",
+      "import": "./dist/catalog-gated.js",
+      "require": "./dist/catalog-gated.cjs",
+      "default": "./dist/catalog-gated.js"
+    },
     "./r4-freeze": {
       "types": "./dist/r4-freeze.d.ts",
       "import": "./dist/r4-freeze.js",
@@ -85,11 +97,23 @@
       "require": "./dist/opening-g1a.cjs",
       "default": "./dist/opening-g1a.js"
     },
+    "./curtain-types-g3a": {
+      "types": "./dist/curtain-types-g3a.d.ts",
+      "import": "./dist/curtain-types-g3a.js",
+      "require": "./dist/curtain-types-g3a.cjs",
+      "default": "./dist/curtain-types-g3a.js"
+    },
     "./opening-sets": {
       "types": "./dist/opening-sets.d.ts",
       "import": "./dist/opening-sets.js",
       "require": "./dist/opening-sets.cjs",
       "default": "./dist/opening-sets.js"
+    },
+    "./opening-g1b": {
+      "types": "./dist/opening-g1b.d.ts",
+      "import": "./dist/opening-g1b.js",
+      "require": "./dist/opening-g1b.cjs",
+      "default": "./dist/opening-g1b.js"
     },
     "./opening-g2a": {
       "types": "./dist/opening-g2a.d.ts",
@@ -121,6 +145,12 @@
     "*": {
       "cv216-overlays": [
         "./dist/cv216-overlays.d.ts"
+      ],
+      "cv222-overlays": [
+        "./dist/cv222-overlays.d.ts"
+      ],
+      "catalog-gated": [
+        "./dist/catalog-gated.d.ts"
       ],
       "new-room-defaults": [
         "./dist/new-room-defaults.d.ts"

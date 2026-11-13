@@ -1,5 +1,6 @@
 import type { CurtainRail, PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { ceilingElevationAt } from '../ceilingAreas';
+import { autoOrderLayer, curtainLayerRole, slotOccupantRole, withCurtainInLayer } from '../curtainLayers';
 import { curtainOnRail, railAt, railForWindow, windowRailSpan } from '../curtainRails';
 import { aabbOf, distancePointToSegment, footprintCorners, placedItemRotationY } from '../geometry';
 import { defaultWallMountHeight } from '../mountRules';
@@ -391,14 +392,24 @@ function* generate(
         : align === 'end'
           ? span.end - dims.width / 2
           : centreAlong;
-    const position = curtainOnRail(rail, wall, along, dims.height);
+    // CV2-21 (R10): on a layered rail the curtain takes the auto-order free layer (a tül behind, a fon in front) and the candidate
+    // carries the rail with that slot set; with no free layer the rail is full and the window offers no candidate (existing curtains
+    // are never moved). A rail without `layers` is exactly as before (layer 0, no rail in the candidate unless created).
+    let layer = 0;
+    if (rail.layers) {
+      const free = autoOrderLayer(rail, curtainLayerRole(dims), slotOccupantRole(scene, input.products));
+      if (free === null) return;
+      layer = free;
+      rail = withCurtainInLayer(rail, free, request.itemId);
+    }
+    const position = curtainOnRail(rail, wall, along, dims.height, rail.height, 0, layer);
     const candidate = unique({
       item: {
         ...base,
         wallIndex: wall.index,
         position: { x: position.x, y: position.y, z: position.z },
       },
-      ...(created ? { rail } : {}),
+      ...(created || rail.layers ? { rail } : {}),
     });
     if (candidate) yield candidate;
     return;

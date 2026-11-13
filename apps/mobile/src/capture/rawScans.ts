@@ -5,6 +5,7 @@ import type { Me } from '@keyif/api-client';
 import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import { purgeCaptureSummaries } from './summaryStorage';
+import { purgeHomeCaptures } from './homeCaptureControl';
 import { useCaptureStore } from './store';
 
 export interface RawScanRecord {
@@ -108,7 +109,11 @@ export function usePurgeWithdrawnRoomScans(consents: Me['consents'] | undefined)
     let job = purgeJobs.get(key);
     if (!job) {
       // Keep a skew margin so a new scan made around withdrawal is not accidentally removed.
-      job = deleteRoomScans(ownerKey, cutoff).then(() => {
+      // P3-2c: the withdrawal purge also removes pending home scans (privacy review P5).
+      job = Promise.allSettled([deleteRoomScans(ownerKey, cutoff), purgeHomeCaptures(ownerKey, cutoff)]).then((results) => {
+        const failed = results.find((result) => result.status === 'rejected');
+        if (failed) throw failed.reason;
+      }).then(() => {
         if (session === purgeSession && useSession.getState().principal?.id === ownerKey) {
           purgedOwners.add(ownerKey);
         }

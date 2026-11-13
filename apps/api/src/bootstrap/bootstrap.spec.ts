@@ -241,8 +241,9 @@ describe('bootstrap preflight and CLI', () => {
   });
 
   it('finds the repository room templates and refuses a missing directory unless --no-rooms', () => {
-    expect(findRoomTemplatesDir()).toMatch(/seed\/rooms$/);
-    expect(preflightInputs({}, {}).roomsDir).toMatch(/seed\/rooms$/);
+    // Either separator: the path is native (backslashes on Windows).
+    expect(findRoomTemplatesDir()).toMatch(/seed[\\/]rooms$/);
+    expect(preflightInputs({}, {}).roomsDir).toMatch(/seed[\\/]rooms$/);
     expect(findRoomTemplatesDir('/')).toBeNull();
     expect(() => preflightInputs({}, { roomsDir: '' })).toThrow(/Room templates not found/);
     expect(preflightInputs({}, { rooms: false }).roomsDir).toBeNull();

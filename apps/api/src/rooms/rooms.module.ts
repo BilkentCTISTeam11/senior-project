@@ -7,9 +7,10 @@ import { DbModularCatalogProvider, ModularCatalogProvider } from './modular-cata
 import { RoomsController } from './rooms.controller';
 import { RoomsService } from './rooms.service';
 import { UsersModule } from '../users/users.module';
+import { HomesModule } from '../homes/homes.module';
 
 @Module({
-  imports: [UsersModule, BullModule.registerQueue({ name: ROOM_CAPTURE_QUEUE })],
+  imports: [UsersModule, HomesModule, BullModule.registerQueue({ name: ROOM_CAPTURE_QUEUE })],
   controllers: [RoomsController, DesignsController],
   // MOD-1b §6: the DB-backed modular catalogue (MOD-1a bound the empty one).
   providers: [RoomsService, DesignsService, { provide: ModularCatalogProvider, useClass: DbModularCatalogProvider }],

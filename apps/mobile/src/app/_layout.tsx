@@ -14,6 +14,7 @@ import '../capabilities';
 import { queryClient } from '../api/queryClient';
 import { onSessionExpired, useSession } from '../auth/session';
 import { isCustomer } from '../auth/roles';
+import { useHomeCaptureUploads } from '../capture/useHomeCaptureUploads';
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -22,6 +23,7 @@ export default function RootLayout() {
   const status = useSession((state) => state.status);
   const role = useSession((state) => state.principal?.role);
   const customer = isCustomer(role);
+  useHomeCaptureUploads();
   useEffect(() => {
     void useSession.getState().bootstrap().catch(() => {});
     return onSessionExpired((reason) => toast.show(i18n.t(reason === 'suspended' ? 'roleShell.accountSuspended' : 'login.sessionExpired')));
@@ -40,6 +42,9 @@ export default function RootLayout() {
             <Stack.Screen name="rooms/new" />
             <Stack.Screen name="rooms/capture" />
             <Stack.Screen name="rooms/capture-review" />
+            <Stack.Screen name="rooms/home-review" />
+            <Stack.Screen name="homes/[id]" />
+            <Stack.Screen name="homes/[id]/3d" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
             <Stack.Screen name="rooms/[id]/scan-summary" />
             <Stack.Screen name="rooms/templates" />
             <Stack.Screen name="rooms/configurator" />
@@ -85,6 +90,7 @@ export default function RootLayout() {
           </Stack.Protected>
           <Stack.Protected guard={__DEV__ && customer}>
             <Stack.Screen name="dev/ui" options={{ presentation: 'card' }} />
+            <Stack.Screen name="dev/multiroom" options={{ presentation: 'card' }} />
           </Stack.Protected>
         </Stack>}
         <ToastViewport />

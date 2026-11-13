@@ -309,7 +309,8 @@ export class AdminPlansController {
             await this.prisma.$queryRaw<{ n: number }[]>`
               SELECT count(*)::int AS n FROM user_subscriptions s
                WHERE s.plan_id = ${plan.id} AND s.status = 'ACTIVE'
-                 AND (SELECT count(*) FROM rooms r WHERE r.user_id = s.user_id AND r.deleted_at IS NULL) > ${limits.roomQuota}`
+                 AND (SELECT count(DISTINCT COALESCE(hs.home_id, r.id)) FROM rooms r LEFT JOIN home_spaces hs ON hs.room_id = r.id
+                       WHERE r.user_id = s.user_id AND r.deleted_at IS NULL AND r.is_template = false) > ${limits.roomQuota}`
           )[0]?.n ?? 0;
     return { members, overLimit: { rooms: overRooms } };
   }

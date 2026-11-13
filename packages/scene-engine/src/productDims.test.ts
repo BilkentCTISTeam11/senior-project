@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { productDimsOf, recessFieldsOf, recessRootGeometryOf, type ProductDimsSource } from './productDims';
+import { curtainLayerRole } from './curtainLayers';
 import { recessCutoutsByHost } from './recessPlacement';
 import { validateScene } from './validation';
 import { atLocal, counterFixture, hostItem, polygon, productMap, room, sceneOf, sinkAt } from './recessTestKit';
@@ -33,6 +34,18 @@ describe('productDimsOf: the one mapper for server and web', () => {
     });
     const measured = productDimsOf(root());
     expect(measured).toMatchObject({ width: 2, depth: 0.6, height: 0.9, acceptsRecessed: true });
+  });
+
+  it('CV2-21 21a0: carries the catalogue curtain type only for a typed perde product (stale rows and untyped products add no key)', () => {
+    const base = { id: 'k', width: 1.4, depth: 0.1, height: 2.5, anchorType: 'WALL' as const };
+    expect(productDimsOf({ ...base, categorySlug: 'perde', curtain: { curtainType: 'SHEER' } }).curtainType).toBe('SHEER');
+    expect(productDimsOf({ ...base, categorySlug: 'perde', curtain: { curtainType: 'BLACKOUT' } }).curtainType).toBe('BLACKOUT');
+    // untyped: no key, the layer role falls back to the name
+    expect('curtainType' in productDimsOf({ ...base, categorySlug: 'perde', curtain: null })).toBe(false);
+    expect('curtainType' in productDimsOf({ ...base, categorySlug: 'perde' })).toBe(false);
+    // R8: a stale row on a product that left `perde` is ignored
+    expect('curtainType' in productDimsOf({ ...base, categorySlug: 'stor', curtain: { curtainType: 'DRAPE' } })).toBe(false);
+    expect(curtainLayerRole({ ...productDimsOf({ ...base, categorySlug: 'perde', curtain: { curtainType: 'DRAPE' } }), name: 'Tül perde' })).toBe('DRAPE');
   });
 
   it('task 61 review (C2): carries the fixture type, so server and web tell rod-hung from flush ceiling items alike', () => {

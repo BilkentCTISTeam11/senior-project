@@ -1,0 +1,3 @@
+# Every text file is LF in the repository and in every checkout, Windows included. With core.autocrlf=true a Windows
+# checkout got CRLF, which broke tests that read files as text (generated schema, snapshots, migration and seed hashes).
+* text=auto eol=lf

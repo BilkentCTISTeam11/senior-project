@@ -13,6 +13,7 @@ import {
   openingScenario,
   receiptsBytes,
   testRoles,
+  slidingParts,
   textileParts,
   windowParts,
 } from './testing/opening-fixtures.js';
@@ -343,6 +344,73 @@ describe('CV2-16g2a convertOpeningFixtures: PVC windows and balcony doors (g2a)'
         await openingScenario(
           { [id]: windowParts(id).filter((p) => !p.material.startsWith('Glass')) },
           'g2a',
+        ),
+      ),
+    ).rejects.toThrow('opening_glass_expectation');
+  });
+});
+
+describe('CV2-16g1b convertOpeningFixtures: sliding doors (g1b)', () => {
+  it('builds an admissible delta of 21 products with the measured outer size, the sliding opening block and the per-node mobile glass', async () => {
+    const out = await convertOpeningFixtures(await openingScenario({}, 'g1b'));
+    expect(out.admissible).toBe(true);
+    expect(out.manifest.records).toHaveLength(21);
+    expect(out.freezeReport.gate).toMatchObject({ seedAdmissible: true, selectedCount: 21 });
+    for (const record of out.manifest.records) {
+      expect(record.categorySlug).toBe('kapi');
+      expect(record.role).toBe('opening');
+      expect(record.mount).toBe('wall');
+      expect(record.sourceMetadata).toMatchObject({ mount: 'opening' });
+      expect(record.modifications?.[0]?.receipt.path).toBe(
+        `out-16g1b/${record.modelId}/receipt.json`,
+      );
+      expect(record.opening).toMatchObject({
+        type: 'DOOR',
+        operation: 'SLIDING',
+        sillHeight: 0,
+        stackHint: 'LEFT',
+      });
+      expect(['SURFACE', 'POCKET', 'IN_FRAME']).toContain(record.opening!.slideMode);
+      expect(record.opening!.slideDepth).toBe(
+        { SURFACE: 0.095, POCKET: 0.01, IN_FRAME: 0.025 }[record.opening!.slideMode!],
+      );
+      expect(Object.keys(out.freezeReport.stage)).toHaveLength(21);
+    }
+    // the hinged and window sets carry no sliding columns
+    const g1a = await convertOpeningFixtures(await openingScenario());
+    for (const record of g1a.manifest.records) {
+      expect(record.opening!.slideMode).toBeUndefined();
+      expect(record.opening!.slideDepth).toBeUndefined();
+      expect(record.opening!.stackHint).toBeUndefined();
+    }
+  });
+
+  it('refuses a glazed expectation without a pane and a pane where the table says none', async () => {
+    const camli = 'kapi-barn-camli-90';
+    await expect(
+      convertOpeningFixtures(
+        await openingScenario(
+          { [camli]: slidingParts(camli).filter((p) => !p.material.startsWith('Glass')) },
+          'g1b',
+        ),
+      ),
+    ).rejects.toThrow('opening_glass_expectation');
+    const lake = 'kapi-barn-lake-90';
+    await expect(
+      convertOpeningFixtures(
+        await openingScenario(
+          {
+            [lake]: [
+              ...slidingParts(lake),
+              {
+                node: 'Slide_Leaf',
+                material: 'GlassFrosted',
+                min: [-0.1, 1, 0.09],
+                max: [0.1, 1.5, 0.1],
+              },
+            ],
+          },
+          'g1b',
         ),
       ),
     ).rejects.toThrow('opening_glass_expectation');

@@ -22,6 +22,7 @@ describe('per-design captured edits', () => {
       .expect(201);
     const product = await t.prisma.product.findFirstOrThrow({
       where: {
+        kind: 'OBJECT',
         status: 'ACTIVE',
         anchorType: 'FLOOR',
         isBundle: false,
@@ -30,6 +31,8 @@ describe('per-design captured edits', () => {
         depth: { lte: 1.2 },
         height: { lte: 2 },
       },
+      // Deterministic pick: heap order changes when other suites update products.
+      orderBy: { id: 'asc' },
     });
     const room = await t
       .http()

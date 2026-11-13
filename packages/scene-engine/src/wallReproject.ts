@@ -16,11 +16,12 @@ import {
   type SceneDocument,
   type Vec2,
 } from '@keyif/scene-schema';
-import { ceilingElevationAt } from './ceilingAreas';
+import { minCeilingOverFootprint } from './ceilingSurface';
 import { openingOfRail, openingTakesCurtainRail, railAt } from './curtainRails';
 import { footprintCorners, placedItemRotationY } from './geometry';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
-import { CURTAIN_CATEGORIES, WALL_LENGTH_EPSILON, wallCentreDistance, type ProductDims } from './validation';
+import { CURTAIN_CATEGORIES } from './mountRules';
+import { WALL_LENGTH_EPSILON, wallCentreDistance, type ProductDims } from './validation';
 import { alongWall, backFaceMidpoint, nearestMountWall } from './wallMount';
 import { itemDims } from './itemDims';
 import { runOwnedPredicate } from './runs/frame';
@@ -109,10 +110,7 @@ function clampUnderCeiling(room: RoomDocument, item: PlacedItem, dims: Dims, y: 
     depth: dims.depth,
     rotationY,
   });
-  const ceiling = Math.min(
-    ceilingElevationAt(room, item.position.x, item.position.z),
-    ...corners.map(([x, z]) => ceilingElevationAt(room, x, z)),
-  );
+  const ceiling = minCeilingOverFootprint(room, corners);
   return y + dims.height > ceiling + 1e-6 ? Math.max(0, ceiling - dims.height) : y;
 }
 
@@ -250,7 +248,7 @@ export function reprojectWallItems(
     // Only the ceiling changed: keep the place on the wall, just re-check the height below.
     // AI-07 E6c: a curtain that hung from a rail stays at the rail standoff, like validation expects.
     const oldRailAlong = oldWall ? alongWall(oldWall, item.position.x, item.position.z) : along;
-    const gap = wallCentreDistance(dims, scene.curtainRails, item.wallIndex, oldRailAlong) - dims.depth / 2;
+    const gap = wallCentreDistance(dims, scene, item, oldRailAlong) - dims.depth / 2;
     const point = geometryUnchanged
       ? { x: item.position.x, z: item.position.z }
       : wallItemPoint(wall, along, dims, gap);
@@ -269,7 +267,7 @@ export function reprojectWallItems(
 
 /**
  * The load-time fallback when the previous room is unknown: only wall items that are detached from their wall
- * (`d > depth / 2 + tolerance`; a curtain on a rail: `|d - CURTAIN_RAIL_STANDOFF| > tolerance`) or whose wall index has no
+ * (`d > depth / 2 + tolerance`; a curtain on a rail: `|d - railLayerStandoff(its layer)| > tolerance`, so a front-layer curtain stays on its own line) or whose wall index has no
  * wall are repaired, by projection to that distance (flush, or the rail standoff) that keeps the item's place along the
  * wall (proportion is unrecoverable). Returns the same scene object when nothing moves.
  */
@@ -294,7 +292,7 @@ export function repairDetachedWallItems(
       const distance =
         (item.position.x - current.start[0]) * current.inwardNormal[0] +
         (item.position.z - current.start[1]) * current.inwardNormal[1];
-      const expected = wallCentreDistance(dims, scene.curtainRails, item.wallIndex, alongWall(current, item.position.x, item.position.z));
+      const expected = wallCentreDistance(dims, scene, item, alongWall(current, item.position.x, item.position.z));
       gap = expected - dims.depth / 2;
       if (expected > dims.depth / 2 ? Math.abs(distance - expected) <= tolerance : distance <= expected + tolerance) return item;
     } else {
