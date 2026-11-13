@@ -10,6 +10,7 @@ import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendo
 // Registers several users; the registration throttle is not what this suite tests (detector-model-throttle.e2e.ts is).
 vi.hoisted(() => {
   process.env.RATE_LIMIT_ENABLED = 'false';
+  process.env.DETECTOR_CONSENT_ENFORCED = 'true';
 });
 
 /**
@@ -370,9 +371,10 @@ describe.skipIf(!PRIVATE_BUCKET)(`register CLI and the download (private bucket 
   });
 
   it('--expect-database refuses another database', async () => {
-    const r = await cli(['--deactivate', version('m1'), '--expect-database', 'keyif', '--yes']);
+    // A name no real database carries: CI runs on a database called `keyif`, so that name would be the right one there.
+    const r = await cli(['--deactivate', version('m1'), '--expect-database', 'keyif_not_this_database', '--yes']);
     expect(r.code).toBe(1);
-    expect(r.err).toContain('expected "keyif"');
+    expect(r.err).toContain('expected "keyif_not_this_database"');
     expect(await t.prisma.detectorModel.count({ where: { version: version('m1'), active: true } })).toBe(1);
   });
 
