@@ -16,7 +16,11 @@ export function captureCheckText(item: CaptureCheck, document: RoomDocument, t: 
   const opening = document.openings.find((entry) => entry.id === item.target.id);
   const index = document.capturedObjects.findIndex((entry) => entry.id === item.target.id);
   const object = document.capturedObjects[index];
-  const name = object ? `${objectNames?.[index] ?? captureCategoryName(object.category, undefined, locale.startsWith('tr') ? 'tr' : 'en', object.rawCategory) ?? object.rawCategory ?? object.category} #${index + 1}` : t('roomCheck.object');
+  const nameAt = (at: number) => {
+    const entry = document.capturedObjects[at];
+    return entry ? `${objectNames?.[at] ?? captureCategoryName(entry.category, undefined, locale.startsWith('tr') ? 'tr' : 'en', entry.rawCategory) ?? entry.rawCategory ?? entry.category} #${at + 1}` : t('roomCheck.object');
+  };
+  const name = nameAt(index);
   const params = item.params;
   const openingName = opening ? t(`roomCheck.opening.${opening.type}`, { wall: metres(walls[opening.wallIndex]?.length) }) : t('roomCheck.openingUnknown');
   switch (item.code) {
@@ -42,6 +46,15 @@ export function captureCheckText(item: CaptureCheck, document: RoomDocument, t: 
       if (needsCeiling) return t('roomCheck.sentences.OBJECT_ANCHOR_CEILING', { name, gap: cm(params.gap), ceiling: metres(params.ceiling) });
       return t('roomCheck.sentences.unknown');
     }
+    case 'OBJECT_OVERLAP': {
+      // `otherIndex` is the other box's position in `capturedObjects` (report params are numbers only).
+      const other = params.otherIndex;
+      if (!object || typeof other !== 'number' || !document.capturedObjects[other]) return t('roomCheck.sentences.unknown');
+      // `count` marks a cluster of same-category boxes (one question for the whole group).
+      const sentence = params.duplicate ? 'OBJECT_OVERLAP_DUPLICATE' : params.count ? 'OBJECT_OVERLAP_CLUSTER' : 'OBJECT_OVERLAP';
+      return t(`roomCheck.sentences.${sentence}`, { a: name, b: nameAt(other), count: params.count ?? 2 });
+    }
+    case 'OBJECT_OVERLAP_MORE': return t('roomCheck.sentences.OBJECT_OVERLAP_MORE', { count: params.count ?? 0 });
     case 'SPOT_CEILING_GAP': return t('roomCheck.sentences.SPOT_CEILING_GAP', { name, gap: cm(params.gap) });
     default: return t('roomCheck.sentences.unknown');
   }
@@ -49,9 +62,9 @@ export function captureCheckText(item: CaptureCheck, document: RoomDocument, t: 
 
 type CaptureHighlight = {
   selectedWall?: number; highlightCorner?: number; highlightOpeningId?: string;
-  highlightObjectId?: string; highlightStructureId?: string; highlightCeilingAreaId?: string;
+  highlightObjectId?: string; highlightOtherObjectId?: string; highlightStructureId?: string; highlightCeilingAreaId?: string;
 };
-export function captureCheckHighlight(item?: CaptureCheck): CaptureHighlight | undefined {
+export function captureCheckHighlight(item?: CaptureCheck, document?: RoomDocument): CaptureHighlight | undefined {
   const target = item?.target;
   if (!target) return;
   if (target.kind === 'wall' && Number.isInteger(target.index) && target.index! >= 0) {
@@ -60,7 +73,11 @@ export function captureCheckHighlight(item?: CaptureCheck): CaptureHighlight | u
   if (!target.id) return;
   switch (target.kind) {
     case 'opening': return { highlightOpeningId: target.id };
-    case 'object': return { highlightObjectId: target.id };
+    case 'object': {
+      // A pair check highlights both boxes: the target and the other one (`params.otherIndex`).
+      const otherId = item?.code === 'OBJECT_OVERLAP' && typeof item.params.otherIndex === 'number' ? document?.capturedObjects[item.params.otherIndex]?.id : undefined;
+      return otherId ? { highlightObjectId: target.id, highlightOtherObjectId: otherId } : { highlightObjectId: target.id };
+    }
     case 'structure': return { highlightStructureId: target.id };
     case 'ceilingArea': return { highlightCeilingAreaId: target.id };
   }

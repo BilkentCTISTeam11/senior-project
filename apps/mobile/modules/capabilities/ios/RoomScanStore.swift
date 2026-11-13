@@ -228,6 +228,8 @@ enum RoomScanStore {
     lock.lock(); defer { lock.unlock() }
     let url = try file(ownerKey, id: id)
     guard (try? FileManager.default.removeItem(at: url)) != nil else { throw RoomScanStoreError.notFound }
+    // The object-crop sidecar of the same scan goes with it; a leftover is removed by the next prune sweep.
+    if let base = try? RoomCropStore.supportDirectory() { try? RoomCropStore.removeScan(base: base, ownerKey: ownerKey, scanId: id) }
   }
 
   static func deleteAll(_ ownerKey: String, beforeEpochMs: Double?) throws {
@@ -246,7 +248,9 @@ enum RoomScanStore {
       guard let regular = values.isRegularFile else { failures.append(url); continue }
       guard regular else { continue }
       if (try? FileManager.default.removeItem(at: url)) == nil { failures.append(url) }
+      else if let base = try? RoomCropStore.supportDirectory() { try? RoomCropStore.removeScan(base: base, ownerKey: ownerKey, scanId: name.id) }
     }
+    if beforeEpochMs == nil, let base = try? RoomCropStore.supportDirectory() { try? RoomCropStore.removeOwner(base: base, ownerKey: ownerKey) }
     if !failures.isEmpty { throw RoomScanStoreError.notFound }
   }
 
@@ -257,21 +261,41 @@ enum RoomScanStore {
 
   private static func pruneLocked() {
     guard let root = try? root(), let folders = try? FileManager.default.contentsOfDirectory(at: root,
-      includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles) else { return }
+      includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles) else {
+      if let base = try? RoomCropStore.supportDirectory() { RoomCropStore.sweepTmp(base: base) }
+      return
+    }
     var entries: [Entry] = []
     var paths: [String: URL] = [:]
+    var unreadOwners = Set<String>()
     for folder in folders {
       guard matches(folder.lastPathComponent, "^[a-f0-9]{64}$"), isCapturePathContained(folder, in: root),
         (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
-      for url in files(in: folder) ?? [] {
+      guard let urls = files(in: folder) else { unreadOwners.insert(folder.lastPathComponent); continue }
+      for url in urls {
         guard let name = parseName(url.lastPathComponent) else { continue }
         let entry = Entry(owner: folder.lastPathComponent, name: url.lastPathComponent, epochMillis: name.epochMillis)
         entries.append(entry)
         paths[entry.key] = url
       }
     }
-    for key in pruningKeys(entries, now: Int64(Date().timeIntervalSince1970 * 1000)) {
+    let removed = pruningKeys(entries, now: Int64(Date().timeIntervalSince1970 * 1000))
+    for key in removed {
       if let url = paths[key], isCapturePathContained(url, in: root) { try? FileManager.default.removeItem(at: url) }
     }
+    if let base = try? RoomCropStore.supportDirectory() {
+      // An owner folder that could not be listed keeps all of its sidecars until a later sweep.
+      RoomCropStore.sweep(base: base, keeping: sidecarKeeping(entries, removed: removed,
+        exists: { paths[$0].map { FileManager.default.fileExists(atPath: $0.path) } ?? false }), preserving: unreadOwners)
+    }
+  }
+
+  /// Owner hash -> scan ids whose JSON is still stored; every other object-crop sidecar is swept.
+  static func sidecarKeeping(_ entries: [Entry], removed: Set<String>, exists: (String) -> Bool = { _ in true }) -> [String: Set<String>] {
+    var keeping: [String: Set<String>] = [:]
+    for entry in entries where !removed.contains(entry.key) && exists(entry.key) {
+      if let name = parseName(entry.name) { keeping[entry.owner, default: []].insert(name.id) }
+    }
+    return keeping
   }
 }

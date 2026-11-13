@@ -1,0 +1,162 @@
+{
+ "name": "l1-ac-top",
+ "note": "L1 (rev 2.2: tier low, never a reject): a chandelier cluster 0.3 m from the wall and 0.67 m from a wall AC whose top reaches the ceiling is tier low wallFixture; one far from it only gets nearWall",
+ "room": {
+  "floor": 0,
+  "ceiling": 2.7,
+  "walls": [
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000A",
+    "x": 0,
+    "y": 1.35,
+    "z": 0,
+    "yaw": 0,
+    "width": 6,
+    "height": 2.7
+   }
+  ],
+  "openings": [],
+  "objects": []
+ },
+ "classes": {
+  "mirror": {
+   "key": "decor.mirror",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "painting_frame": {
+   "key": "decor.wall_art",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "air_conditioner": {
+   "key": "climate.air_conditioner",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "chandelier": {
+   "key": "lighting.chandelier",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "spotlight": {
+   "key": "lighting.spotlight",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "potted_plant": {
+   "key": "decor.plant",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "curtain": {
+   "key": "textiles.curtain",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  }
+ },
+ "clusters": [
+  {
+   "id": "C1",
+   "cls": "chandelier",
+   "surface": "ceiling",
+   "position": [
+    0.0,
+    2.7,
+    0.3
+   ],
+   "size": [
+    0.5,
+    0.5
+   ],
+   "n": 9,
+   "maxScore": 0.95
+  },
+  {
+   "id": "C2",
+   "cls": "chandelier",
+   "surface": "ceiling",
+   "position": [
+    -2.5,
+    2.7,
+    0.3
+   ],
+   "size": [
+    0.5,
+    0.5
+   ],
+   "n": 9,
+   "maxScore": 0.95
+  },
+  {
+   "id": "AC",
+   "cls": "air_conditioner",
+   "surface": "wall",
+   "position": [
+    0.6,
+    2.4,
+    0.0
+   ],
+   "size": [
+    0.9,
+    0.3
+   ],
+   "n": 7,
+   "maxScore": 0.95,
+   "wall": 0
+  }
+ ],
+ "expect": {
+  "C1": {
+   "reject": null,
+   "tierReasons": [
+    "wallFixture",
+    "unlocated"
+   ],
+   "gates": {
+    "L1": "fail"
+   }
+  },
+  "C2": {
+   "reject": null,
+   "tierReasons": [
+    "nearWall",
+    "unlocated"
+   ],
+   "gates": {
+    "L1": "fail"
+   }
+  },
+  "AC": {
+   "reject": null,
+   "tierReasons": [],
+   "gates": {
+    "A1": "pass",
+    "A2": "undecidable",
+    "A3": "pass",
+    "A4": "pass"
+   }
+  }
+ }
+}

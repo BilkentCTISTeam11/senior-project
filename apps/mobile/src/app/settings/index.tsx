@@ -72,6 +72,9 @@ export default function Settings() {
             title={t('settings.changePassword')}
             onPress={() => router.push('/settings/password')}
           />
+          {me.data?.role === 'END_USER' && (
+            <ListRow title={t('settings.deleteAccount')} onPress={() => router.push('/settings/delete-account')} />
+          )}
         </ListGroup>
         <Text accessibilityRole="header" style={{ color: colors.ink[700], fontWeight: typography.weights.semibold }}>
           {t('account.appSection')}

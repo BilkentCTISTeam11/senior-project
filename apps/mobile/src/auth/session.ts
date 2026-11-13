@@ -41,7 +41,8 @@ let transientRefreshFailure = false;
 let latestRefreshToken: string | null = null;
 let pendingPair: { pair: TokenPair; issuedAt: number } | null = null;
 let retryStoredSession = false;
-export type SessionEndReason = 'expired' | 'suspended';
+/** `deleted`: the server said ACCOUNT_DELETED (the only signal that lets the phone wipe local data). */
+export type SessionEndReason = 'expired' | 'suspended' | 'deleted';
 const expiredListeners = new Set<(reason: SessionEndReason) => void>();
 let sessionVersion = 0;
 const installedKey = 'keyif.installed';
@@ -271,7 +272,7 @@ export const useSession = create<SessionState>((set, get) => ({
           return null;
         }
         if (error instanceof ApiError && error.statusCode === 401) {
-          await clearSession(!loggingOut, set);
+          await clearSession(!loggingOut, set, error.code === 'ACCOUNT_DELETED' ? 'deleted' : 'expired');
           return null;
         }
         transientRefreshFailure = true;

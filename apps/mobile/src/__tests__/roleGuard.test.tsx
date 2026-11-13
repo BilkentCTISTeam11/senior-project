@@ -4,6 +4,7 @@ import RootLayout from '../app/_layout';
 import { useSession } from '../auth/session';
 
 jest.mock('../capabilities', () => ({}));
+jest.mock('../capture/detectorState', () => ({ installDetectorModelSessionClear: jest.fn() }));
 jest.mock('expo-splash-screen', () => ({ preventAutoHideAsync: jest.fn(), hideAsync: jest.fn() }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 jest.mock('react-native-gesture-handler', () => ({ GestureHandlerRootView: ({ children }: { children: ReactNode }) => children }));
@@ -15,6 +16,10 @@ jest.mock('expo-router', () => {
   Stack.Screen = ({ name }: { name: string }) => <Text>{name}</Text>;
   Stack.Protected = ({ guard, children }: { guard: boolean; children: ReactNode }) => guard ? children : null;
   return { Stack };
+});
+
+it('registers the detector-model sign-out clear when the root layout loads (M9-1a review fix 5)', () => {
+  expect(jest.requireMock('../capture/detectorState').installDetectorModelSessionClear).toHaveBeenCalledTimes(1);
 });
 
 it.each(['VENDOR_USER', 'ADMIN'] as const)('excludes every customer screen before mount for %s', async (role) => {

@@ -111,6 +111,20 @@ public class CapabilitiesModule: Module {
         homeCaptureFileWork(promise) { try $0.deleteAll(ownerKey, beforeEpochMs: beforeEpochMs); return nil }
       }
     }.runOnQueue(.main)
+    // The detector model store is a single-flight actor; these never block or fail a capture. The request carries a
+    // presigned link: it is validated natively and never logged or echoed back.
+    AsyncFunction("ensureDetectorModel") { (request: [String: Any]) async -> [String: Any] in
+      guard let request = DetectorModelRequest(request) else {
+        return DetectorModelStatus(state: .error, code: "INVALID_REQUEST").json
+      }
+      return await DetectorModelStore.shared.ensure(request).json
+    }
+    AsyncFunction("detectorModelStatus") { () async -> [String: Any] in
+      await DetectorModelStore.shared.status().json
+    }
+    AsyncFunction("clearDetectorModel") { () async in
+      await DetectorModelStore.shared.clear()
+    }
 
     // Expo's default serial queue handles file work independently of the capture operation.
     AsyncFunction("listRoomScans") { (ownerKey: String, promise: Promise) in
@@ -132,6 +146,27 @@ public class CapabilitiesModule: Module {
     AsyncFunction("deleteRoomScans") { (ownerKey: String, beforeEpochMs: Double?, promise: Promise) in
       do { try RoomScanStore.deleteAll(ownerKey, beforeEpochMs: beforeEpochMs); promise.resolve() }
       catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scans unavailable") }
+    }
+
+    // M9-1b1 object-crop sidecar (test accounts behind ROOM_DETECTOR). Never part of a raw scan, its share or upload.
+    AsyncFunction("objectCropStats") { (ownerKey: String, scanId: String, promise: Promise) in
+      do { promise.resolve(try RoomCropStore.stats(base: RoomCropStore.supportDirectory(), ownerKey: ownerKey, scanId: scanId)) }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Object crops unavailable") }
+    }
+    AsyncFunction("deleteObjectCrops") { (ownerKey: String, promise: Promise) in
+      do { try RoomCropStore.removeOwner(base: RoomCropStore.supportDirectory(), ownerKey: ownerKey); promise.resolve() }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Object crops unavailable") }
+    }
+
+    // M9-1b3 crop upload: one stored crop's bytes (base64, sha256, size) for the flagged upload. Read only.
+    AsyncFunction("readObjectCrop") { (ownerKey: String, scanId: String, file: String, promise: Promise) in
+      do { promise.resolve(try RoomCropReader.read(base: RoomCropStore.supportDirectory(), ownerKey: ownerKey, scanId: scanId, file: file)) }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Object crop unavailable") }
+    }
+
+    // M9-1c2-a: GEN photos upload on an unmetered Wi-Fi path only.
+    AsyncFunction("isOnWifi") { (promise: Promise) in
+      NetworkProbe.isOnWifi { promise.resolve($0) }
     }
 
     Function("getObjectCaptureSupport") { () -> String in self.objectCaptureSupportCache.value }
@@ -305,8 +340,14 @@ public class CapabilitiesModule: Module {
     }
   }
 
+  #endif
+
   private var roomDetectorMode: RoomDetectorMode = .off
   private var roomDetectorClasses: [RoomDetectorClass]?
+  private var roomDetectorVersion: String?
+  /// M9-1f: JS passes "1" only when the account has OBJECT_PHOTOS (and the flag); with the detector off it is ignored.
+  private var roomSurfaceCrops = false
+  #if DEBUG
   private var roomProbeSetup: RoomProbeSetup = .off
   #endif
 
@@ -335,9 +376,13 @@ public class CapabilitiesModule: Module {
     if let json = options["markKeys"], let data = json.data(using: .utf8), data.count <= 65536 {
       roomMarkKeys = (try? JSONDecoder().decode([RoomMarkKey].self, from: data)) ?? []
     }
-    #if DEBUG
-    roomDetectorMode = RoomDetectorMode(rawValue: options["detector"] ?? "off") ?? .off
+    roomDetectorMode = RoomDetectorMode(option: options["detector"])
     roomDetectorClasses = roomDetectorMode == .off ? nil : detectorClassesFromJSON(options["detectorClasses"])
+    roomDetectorKeyLimits = roomDetectorMode == .off ? [:] : detectorKeyLimitsFromJSON(options["detectorKeyLimits"])
+    roomDetectorVersion = options["detectorVersion"]
+    if let version = roomDetectorVersion, !detectorVersionValid(version) { roomDetectorMode = .off; roomDetectorClasses = nil }
+    roomSurfaceCrops = roomDetectorMode != .off && options["surfaceCrops"] == "1"
+    #if DEBUG
     roomProbeSetup = RoomProbeSetup(rawValue: options["probe"] ?? "off") ?? .off
     #endif
     capturePromise = promise
@@ -359,6 +404,7 @@ public class CapabilitiesModule: Module {
   }
 
   private var roomMarkKeys: [RoomMarkKey] = []
+  private var roomDetectorKeyLimits: [String: Int] = [:]
 
   private func presentCapture(labels: [String: String], ownerKey: String) {
     // Expo's scene-aware utility chooses the current controller. Never use a global root window.
@@ -382,13 +428,15 @@ public class CapabilitiesModule: Module {
       }
       #if DEBUG
       let host = MainActor.assumeIsolated {
-        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, probeSetup: self.roomProbeSetup, detectorMode: self.roomDetectorMode, detectorClasses: self.roomDetectorClasses) { [weak self] outcome in
+        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, probeSetup: self.roomProbeSetup, detectorMode: self.roomDetectorMode, detectorClasses: self.roomDetectorClasses,
+                        detectorVersion: self.roomDetectorVersion, detectorKeyLimits: self.roomDetectorKeyLimits, surfaceCrops: self.roomSurfaceCrops) { [weak self] outcome in
           self?.finishCapture(outcome)
         }
       }
       #else
       let host = MainActor.assumeIsolated {
-        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys) { [weak self] outcome in
+        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, detectorMode: self.roomDetectorMode,
+                        detectorClasses: self.roomDetectorClasses, detectorVersion: self.roomDetectorVersion, detectorKeyLimits: self.roomDetectorKeyLimits, surfaceCrops: self.roomSurfaceCrops) { [weak self] outcome in
           self?.finishCapture(outcome)
         }
       }
