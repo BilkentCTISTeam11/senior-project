@@ -55,7 +55,17 @@ export const adminTabs: AdminNavItem[] = [
     Icon: Users,
     alternatives: [{ to: '/admin/users/admins', areas: ['admins'] }],
   },
-  { to: '/admin/settings', key: 'admin.nav.settings', ready: true, areas: ['settings'], Icon: Settings },
+  {
+    // Every role reaches its own profile settings here ('audit' is the area every role has); the system settings
+    // stay with the roles that cover 'settings'.
+    to: '/admin/settings',
+    key: 'admin.nav.settings',
+    ready: true,
+    areas: ['settings', 'audit'],
+    Icon: Settings,
+    also: ['/admin/settings', '/admin/account'],
+    alternatives: [{ to: '/admin/account', areas: ['audit'] }],
+  },
   { to: '/admin/audit-log', key: 'admin.nav.auditLog', ready: true, areas: ['audit'], Icon: History },
 ];
 
@@ -79,12 +89,16 @@ export const productsNav: AdminNavItem[] = [
   { to: '/admin/modular-systems', key: 'admin.nav.modularSystems', ready: true, areas: ['catalog'] },
 ];
 
-/** Ayarlar: system settings and status (A18), policies (A17), plans and limits (A19), costs and infrastructure (A26). */
+/**
+ * Ayarlar: system settings and status (A18), policies (A17), plans and limits (A19), costs and infrastructure (A26),
+ * and the signed-in admin's own profile settings (every role: 'audit' is the area all roles have).
+ */
 export const settingsNav: AdminNavItem[] = [
   { to: '/admin/settings', key: 'admin.nav.systemSettings', end: true, ready: true, areas: ['settings'] },
   { to: '/admin/settings/policies', key: 'admin.nav.policies', ready: true, areas: ['settings'] },
   { to: '/admin/settings/plans', key: 'admin.nav.plans', ready: true, areas: ['settings'] },
   { to: '/admin/settings/costs', key: 'admin.nav.costs', ready: true, areas: ['settings', 'catalog'] },
+  { to: '/admin/account', key: 'admin.nav.profile', ready: true, areas: ['audit'] },
 ];
 
 /** Özet: the overview (A09) and platform analytics (A16); every role reads both. */

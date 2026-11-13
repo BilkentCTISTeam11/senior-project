@@ -9,10 +9,10 @@ const item: PlacedItem = {
   anchor: 'FLOOR', origin: 'MANUAL',
 };
 const scene = (extra: Partial<PlacedItem>): SceneDocument => ({ ...emptyScene('room'), items: [{ ...item, ...extra }] });
-const service = (itemParams: boolean, curtainLayers = true) =>
+const service = (itemParams: boolean, curtainLayers = true, skirting = true) =>
   new SharingService(
     {} as never,
-    { get: (key: string) => (key === 'ITEM_PARAMS_ENABLED' ? itemParams : key === 'CURTAIN_LAYERS_ENABLED' ? curtainLayers : true) } as never,
+    { get: (key: string) => (key === 'ITEM_PARAMS_ENABLED' ? itemParams : key === 'CURTAIN_LAYERS_ENABLED' ? curtainLayers : key === 'SKIRTING_ENABLED' ? skirting : true) } as never,
     {} as never, {} as never, {} as never, {} as never, {} as never,
   ) as unknown as { assertCopyFeatures(tx: Prisma.TransactionClient, scene: SceneDocument): Promise<void> };
 const tx = { productConfigTemplate: { count: async () => 0 } } as unknown as Prisma.TransactionClient;
@@ -41,5 +41,15 @@ describe('copy refusal for layered curtain rails (CV2-21)', () => {
     const legacy: SceneDocument = { ...emptyScene('room'), curtainRails: [{ id: 'r', wallIndex: 0, offset: 1, length: 1.5, height: 2.25 }] };
     expect(await refusal(service(true, false).assertCopyFeatures(tx, legacy))).toBeNull();
     expect(await refusal(service(true, true).assertCopyFeatures(tx, layered))).toBeNull();
+  });
+});
+
+describe('copy refusal for skirting presets (CV2-25a1)', () => {
+  const board = (extra: object): SceneDocument => ({ ...emptyScene('room'), baseboard: { key: 'wall/paint-white', height: 0.1, ...extra } });
+  it('flag off: a baseboard with a profile, matchFloor or overrides is 422 FEATURE_DISABLED skirting-v1; a legacy baseboard copies; flag on copies', async () => {
+    for (const extra of [{ profile: 'chamfered' }, { matchFloor: true }, { wallOverrides: [{ wallIndex: 0, at: [0, 0], enabled: false }] }])
+      expect(await refusal(service(true, true, false).assertCopyFeatures(tx, board(extra)))).toEqual([422, 'FEATURE_DISABLED', { feature: 'skirting-v1' }]);
+    expect(await refusal(service(true, true, false).assertCopyFeatures(tx, board({})))).toBeNull();
+    expect(await refusal(service(true, true, true).assertCopyFeatures(tx, board({ profile: 'chamfered' })))).toBeNull();
   });
 });

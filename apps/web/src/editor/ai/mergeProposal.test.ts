@@ -150,6 +150,23 @@ describe('mergeAiProposal', () => {
     expect(merge().baseboard).toBeDefined();
   });
 
+  it('CV2-25 AI guard: a skirting-v1 baseboard or a skirting/* key in the current scene is never replaced by the proposal', () => {
+    const proposal = proposalOf();
+    expect(proposal.scene.baseboard).toBeDefined();
+    for (const baseboard of [
+      { key: 'wall/paint-sage', height: 0.08, profile: 'chamfered' },
+      { key: 'wall/paint-sage', height: 0.08, matchFloor: true as const },
+      { key: 'skirting/oak', height: 0.08 },
+    ]) {
+      const own = { ...clone(current), baseboard };
+      const merged = mergeAiProposal({ current: own, proposal, selection: selection(), room, products });
+      expect(merged.baseboard).toEqual(baseboard);
+    }
+    // A legacy baseboard still takes the proposal (unchanged behaviour).
+    const legacy = { ...clone(current), baseboard: { key: 'wall/paint-sage', height: 0.08 } };
+    expect(mergeAiProposal({ current: legacy, proposal, selection: selection(), room, products }).baseboard).toEqual(proposal.scene.baseboard);
+  });
+
   it('fixtureItemId is the proposal value only for a kept new AI item, else the current value', () => {
     expect(merge().lighting.fixtureItemId).toBe(itemIdOf('lambader'));
     const dropped = merge({ removedSlots: [slotIdOf('lambader')] });

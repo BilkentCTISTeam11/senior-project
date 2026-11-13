@@ -53,6 +53,7 @@ import {
   previousAnchorsOf,
   itemParamsBaselineOf,
   changedRailLayers,
+  changedSkirting,
   previousSurfaceBindingsOf,
   previousOpeningProductsOf,
   type PricedProduct,
@@ -138,6 +139,8 @@ export const SCENE_FEATURE_CHECKS = {
   'item-host-v1': 'assertItemParams',
   // CV2-21: layered curtain rails (new or changed layers need the flag; removal-only edits never do).
   'curtain-layers-v1': 'assertCurtainLayers',
+  // CV2-25a1: skirting presets (new or changed skirting-v1 baseboard content needs the flag; removal-only edits never do).
+  'skirting-v1': 'assertSkirting',
 } as const satisfies Record<SceneCapability, string>;
 
 export interface CatalogSnapshot {
@@ -219,7 +222,7 @@ export interface DesignModularCatalogue {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean };
+  features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean };
 }
 
 /**
@@ -266,6 +269,7 @@ export class DesignsService {
       modular: this.config.get('MODULAR_ENABLED'),
       itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
       curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
+      skirting: this.config.get('SKIRTING_ENABLED'),
     };
   }
 
@@ -824,6 +828,22 @@ export class DesignsService {
         code: 'FEATURE_DISABLED',
         message: 'Layered curtain rails are not available yet.',
         details: { feature: 'curtain-layers-v1', flag: 'CURTAIN_LAYERS_ENABLED' },
+      });
+    }
+  }
+
+  /**
+   * CV2-25a1: new or changed skirting-v1 content of the baseboard (compared with the stored scene, `changedSkirting`) needs
+   * `SKIRTING_ENABLED`. Unchanged stored content and every removal-only edit (dropping a field, an override or the whole
+   * baseboard) are always accepted, so a design with stored skirting stays editable and cleanable with the flag off.
+   */
+  private assertSkirting(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('SKIRTING_ENABLED')) return;
+    if (changedSkirting(stored.baseboard, scene.baseboard)) {
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Skirting presets are not available yet.',
+        details: { feature: 'skirting-v1', flag: 'SKIRTING_ENABLED' },
       });
     }
   }
