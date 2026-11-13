@@ -1,7 +1,8 @@
 # OC-08 — Capture AI in the API: pre-check, judge, re-shoot advice
 
-Status: spec rev 1 (2026-11-13), architect review pending. Depends on OC-04 (AiClient capture features), OC-05
-(evidence), OC-07 (repair children), all built. The user interface is OC-09; the photo route's build job is OC-10.
+Status: spec rev 2 (2026-11-14), after the architect review of rev 1 (what it changed is at the end). Depends on
+OC-04 (AiClient capture features), OC-05 (evidence), OC-07 (repair children), all built. The user interface is OC-09
+and OC-06; the photo route's build job is OC-10.
 
 ## Goal
 
@@ -10,140 +11,239 @@ score, a short note and before/after images, and the vendor gets a specific inst
 Before a shoot, one or two photos tell the vendor which route fits the product and what to prepare. Claude is called
 only from the API: the worker parses hostile files and never gets the key.
 
-## What the code gives us today (verified 2026-11-13)
+## What the code gives us today (verified 2026-11-14)
 
 - The API only adds jobs to BullMQ and consumes none; it never hears a worker job finish. The worker writes
-  `assets_3d` with `pg`; clients poll `GET vendor/products/:productId/assets/:assetId`.
-- `AiClient.generate` has the features `capture-precheck` (Haiku, 2048 output tokens, schema required), `capture-build`
-  and `capture-review` (Opus, 24 000), `capture-judge` (Opus, 6000, schema required, effort low or medium). A call needs
-  a UUID v7 `vendorId`, no `userId`, a `timeoutMs` under the lease (default 120 s), at most 20 images. Capture is off
-  while `AI_CAPTURE_MONTHLY_BUDGET_USD` is 0 (`AI_BUDGET_EXCEEDED` before anything is sent). Nothing calls these yet.
+  `assets_3d` with `pg`; clients poll. The API's own background work is three in-process timers with database claims
+  (`CaptureEvidenceSweep` is the template: off under `NODE_ENV=test`, tests call `runOnce`, `FOR UPDATE SKIP LOCKED`).
+  Production Valkey has no persistence, which is why scan repair already needs a database reconciliation sweep.
+- `AiClient.generate`: `capture-precheck` (Haiku, 2048 output tokens, schema required, effort low), `capture-judge`
+  (Opus, 6000, schema required, effort low or medium). A call needs a UUID v7 `vendorId`, no `userId`, `timeoutMs` of
+  at most the lease TTL minus 5 s (115 s by default), an `operationId` matching `^[a-zA-Z0-9_-]{1,128}$`, at most 20
+  images, 48 blocks, 2 cached images, 12 MiB of base64 and 80 000 prompt tokens. Capture is off while either capture
+  ceiling is 0. Without a lease passed in, the client takes `vendor:<id>`; a second call for that vendor gets
+  `AI_BUSY`. A timeout, a 5xx or a broken stream is booked at its worst case. Nothing calls these features yet.
+- The provider's structured output takes closed objects only; `minimum`, `maximum` and `maxItems` are stripped, so
+  ranges hold only at parse.
 - There is nowhere to keep an AI result: `ai_calls` is a cost ledger, assets have no score or note.
-- `CaptureEvidenceService.forAsset` and `readFrames` return a scan's live frames (1 to 12 JPEG, at most 1280 px), also
-  after `ADMIN_REVIEW` or `REJECTED`, until the root or a child is approved.
-- Repair before/after renders (six views, 256 px PNG) are in the review bucket; the API can only presign them.
-- A vendor learns of a rejection by polling: `rejectionReason` is either the worker's
-  `{"issues":[{code,params}],"text"}` (localised on web and mobile through `assetIssues.<CODE>`) or an admin's free
-  text. There is no mail or push for assets.
-- Existing AI features run inline in a request and map `AiError` codes to HTTP in `ai/ai-http.ts`.
+- Evidence: `forAsset` and `readFrames` return a scan's live frames (1 to 12 JPEG, at most 1280 px, each with its
+  byte size and sha256). A set dies on approval of the root or a child, a newer upload for the asset, withdrawal by
+  the vendor, withdrawal of consent, product deletion and after 30 days. Evidence arrives after the model upload and
+  may arrive after the worker has finished.
+- Renders: a before manifest (six views, 256 px PNG) exists only for a scan root that passed validation, with Blender
+  on and `S3_REVIEW_BUCKET` set; a repair child has before and after. A root rejected by validation has none (also
+  when a repaired child was made from it), and `S3_REVIEW_BUCKET` is in neither the env schema nor the ops docs. The
+  API can presign review objects but not read them; `repairReviewMetadata` binds each key to its asset, phase, view
+  and sha.
+- A vendor learns of a rejection by polling `rejectionReason`: the worker's `{"issues":[{code,params}],"text"}`,
+  localised through `assetIssues.<CODE>` (unknown codes print the generic "failed validation" sentence), or an
+  admin's free text. No mail or push for assets. There is no shared list of codes, and four codes the worker emits
+  have no translation.
+- Consent: M9's grant checks the latest version, the text's sha256, refuses draft texts in production, locks, and
+  writes a `consent_evidence` row; it is customer-only and behind the `ROOM_DETECTOR` flag. The evidence upload
+  writes an `OBJECT_CAPTURE` row from a bare version number and bypasses all of that. Every text in
+  `packages/legal` is a draft without an effective date, so nothing is grantable in production today. No endpoint
+  serves legal texts and neither client depends on `@keyif/legal`.
+
+## Until the consent text is approved, this is dark in production
+
+No vendor can grant `OBJECT_CAPTURE` in production before a non-draft text with an effective date is in the deployed
+image. Until then there is no evidence, no judgement and no pre-check there. Development and the owner's own data
+are not affected.
 
 ## Parts
 
-### 1. Judgements (new table, new queue, the API's first consumer)
+### 1. The judge
 
-**Table `capture_judgements`:** `id`, `assetId` (the judged asset: a root scan or a repair child), `rootAssetId`,
-`kind` (`SCAN`, `REPAIR`, later `PHOTO_MODEL`), `status` (`PENDING`, `DONE`, `SKIPPED`, `FAILED`), `skipReason`
-(`DISABLED`, `BUDGET`, `NO_EVIDENCE`, `NO_RENDERS`, `EVIDENCE_GONE`), `inputsHash`, `score`, `layout`, `detail`,
-`materials` (0 to 100, the sub-scores of the spike's referee), `flaws` and `advice` (JSON arrays of `{code, params}`),
-`routeAdvice` (`SCAN_OK`, `PHOTO_ROUTE`), `noteTr` (admin-facing, at most 400 characters), `model`, `aiCallId`,
-`attempts`, `createdAt`, `finishedAt`. Unique on (`assetId`, `inputsHash`). Deleted with the asset.
+**No queue.** A `CaptureJudgeRunner` in the API, built like `CaptureEvidenceSweep`: a timer (15 s) that enrols and
+claims rows of `capture_judgements`. No producer in the worker, nothing lost when Valkey restarts, no consumer
+started in a hundred e2e suites; tests call `runOnce`.
 
-**Queue `capture-ai`** in `packages/jobs`, job `{ type: 'judge', assetId }` with job id `judge:<assetId>`, three
-attempts with exponential backoff. Producers: the worker, when a scan or a repair child reaches `ADMIN_REVIEW` or a
-root is rejected with a repaired child made (the places are `pipeline.ts` L149 to L159 and L465), and the API for an
-admin's "judge again". Consumer: `CaptureAiProcessor` in `apps/api` (concurrency 1). The API becomes a queue consumer
-for the first time; it runs in the one API container, the work is I/O only (object reads and one model call).
+**Table `capture_judgements`:** `id`, `assetId`, `rootAssetId`, `evidenceId`, `trigger` (`AUTO`, `ADMIN`),
+`requestedById`, `status` (`PENDING`, `DONE`, `SKIPPED`, `FAILED`), `skipReason` (`ASSET_DECIDED`, `NOT_REVIEWABLE`,
+`EVIDENCE_GONE`, `SUPERSEDED`), `failureCode`, `promptVersion`, `inputsHash`, `operationId`, `attempts`,
+`nextAttemptAt`, `leaseUntil`, `leaseToken`, `score`, `layout`, `detail`, `materials`, `flaws`, `advice`, `noteTr`,
+`model`, `aiCallId`, `createdAt`, `finishedAt`. Indexes: one `PENDING` row per asset (partial unique); one `AUTO` row
+per (asset, evidence set, prompt version). Deleted with the asset. It holds no personal data (below).
 
-**A judge job:**
+**Enrolment** (insert `PENDING`, conflict ignored) of an asset that is in `ADMIN_REVIEW`, a vendor scan, of a live
+product of an approved vendor, with a live evidence set at the required consent version and a valid render manifest,
+whose lineage has settled, without an `AUTO` row for this evidence set and prompt version, and under the day's caps:
+10 judgements per vendor and 3 per product per UTC day (the rest wait), 3 admin re-judges per asset. Budget and the
+`CAPTURE_JUDGE_ENABLED` switch are not skips: while either says no, nothing is enrolled or claimed and `PENDING` rows
+wait. A worker-rejected scan has no renders and gets no judgement in v1.
 
-1. Loads the asset and its root; stops with `SKIPPED/DISABLED` when `CAPTURE_JUDGE_ENABLED` is false or the capture
-   budget is 0, without a row for products of non-capture uploads (a vendor's own FBX or GLB is not judged in v1).
-2. Reads the root's live evidence frames (`NO_EVIDENCE` when there is no set, `EVIDENCE_GONE` when it expired between
-   the list and the read) and the renders of the asset from the review bucket (`NO_RENDERS` when the manifest is
-   absent). New `StorageService.getReviewObject(key)`: a read by exact key from the manifest, size-capped.
-3. Calls `capture-judge` with the frames (cached block), the renders (for a repair child: before and after) and the
-   product's name, category and declared size. Effort medium, timeout 100 s, `operationId`
-   `judge:<assetId>:<inputsHash>`, lease `vendor:<id>` taken by the processor and passed in.
-4. Stores the answer. `AI_BUDGET_EXCEEDED` gives `SKIPPED/BUDGET` (no retry); `AI_BUSY`, a timeout and a 5xx are
-   retried by the queue; a refusal or an unusable answer gives `FAILED` after the attempts.
+**One judgement per lineage.** A root with no child, or whose child failed, is judged alone. A repair child in
+`ADMIN_REVIEW` with an after manifest is judged in one call that sees before and after and answers for both; the
+root's row becomes `SKIPPED/SUPERSEDED`. Two separate calls would cost twice and their difference would be noise (the
+spike's referee varied by 18 points on alike models).
 
-The asset's status is not changed by a judgement (owner decision 5: an admin approves; see the open question).
+**Claim and run:**
 
-**The answer** (structured output): `score`, `layout`, `detail`, `materials`; `flaws`, each `{ code, view, severity }`
-with `code` one of `HOLE`, `MELTED_SURFACE`, `LEFTOVER_PIECE`, `SURROUNDINGS_FUSED`, `BLURRY_TEXTURE`,
-`BAKED_HIGHLIGHT`, `BAKED_SHADOW`, `COLOUR_CAST`, `DARK_SIDE`, `MISSING_PART`, `WRONG_PROPORTION`, `OPEN_BACK_VISIBLE`;
-`advice`, each one of `RESHOOT_MORE_LIGHT`, `RESHOOT_SOFTER_LIGHT`, `RESHOOT_SIDE_PASS`, `RESHOOT_SLOWER`,
-`RESHOOT_CLEAR_SURROUNDINGS`, `REMOVE_ITEMS_ON_PRODUCT`, `ADD_CLOSEUP` (with `params.part`), `USE_PHOTO_ROUTE`,
-`CHECK_SIZE`; `routeAdvice`; `noteTr`. Codes, not sentences, go to the vendor: web and mobile already localise
-`{code, params}`; the keys are added under `captureAdvice.<CODE>` in OC-09 and OC-06. Only `noteTr` is free text and
-only admins see it.
+1. Claim one row with `SKIP LOCKED`: set the lease and token and `attempts + 1` before anything is spent.
+2. Re-check the asset: approved or rejected by an admin gives `SKIPPED/ASSET_DECIDED`; no longer reviewable, product
+   deleted or vendor not approved gives `SKIPPED/NOT_REVIEWABLE`; evidence expired or its consent too old gives
+   `SKIPPED/EVIDENCE_GONE`; a root whose child is still processing is released without counting the attempt and tried
+   again in 2 minutes, for at most 20.
+3. Pick the images (a pure function, from the frame sizes in the row, before anything is read): a root gets all its
+   frames (at most 12) and 6 renders; a child gets 8 frames evenly spaced by index and 6 before plus 6 after; further
+   frames are dropped evenly until the frames total at most 8 MB. One label per image: at most 20 images and 43
+   blocks. No cache flag (one call, nothing reads a cache).
+4. Read the frames (`readFrames`) and the renders: new `StorageService.getReviewObject`, which takes only a key that
+   passed the validation `repairReviewMetadata` does today (extracted into one function used by both), with a
+   timeout, a size cap of 512 kB, the manifest's sha256 checked and the PNG header's size read without decoding. No
+   review bucket means no manifest and so no enrolment.
+5. `inputsHash` = prompt and schema version, model id, evidence id and the chosen frames' sha256 in order, the
+   renders' sha256 in view order, declared size, name, category id.
+6. Call `capture-judge`: effort medium, `timeoutMs = min(100 s, TTL − 5 s)` (the runner refuses to start when that is
+   under 60 s), `operationId = judge-<judgementId>`, under a lease subject of its own (`vendor:<id>:judge`, a small
+   AiClient change) so that a vendor's pre-check and a judge never answer each other with `AI_BUSY`.
+7. Store with `WHERE id AND lease_token AND status = 'PENDING'`; a lost lease discards the result (the ledger keeps
+   the spend). A lapsed lease with two attempts becomes `FAILED/INTERRUPTED`.
 
-**Exposure (API only here):** the vendor and admin asset responses gain `aiReview`: for the vendor `{ status, advice,
-routeAdvice }`; for admins also the scores, flaws, `noteTr` and `skipReason`. `POST admin/assets/:id/judge` enqueues
-again (audit row). The admin costs endpoint gains the month's capture spend per feature.
+**Failures:**
+
+| Outcome | Action |
+| --- | --- |
+| `AI_BUDGET_EXCEEDED` | stays `PENDING`, next attempt in 6 h, the runner pauses 10 min; nothing was sent |
+| `AI_BUSY`, `AI_RATE_LIMITED` | delayed, the attempt is not counted |
+| timeout, 5xx, broken stream, abort | one more attempt after 15 min, then `FAILED`; two in a row across rows pause the runner 15 min |
+| refusal, truncation, invalid output | `FAILED`, no retry |
+| auth, unpriced model, invalid request, 400 | `FAILED` and a pause: it is configuration |
+| shutdown | stop claiming, abort the call through its signal so the ledger row is written |
+
+So a row is billed at most twice, and an outage does not bill every waiting scan.
+
+**The answer** is a closed shape, all enums: `score`, `layout`, `detail`, `materials` (integers); `flaws`, each
+`{ code, view, severity }` with `code` one of `HOLE`, `MELTED_SURFACE`, `LEFTOVER_PIECE`, `SURROUNDINGS_FUSED`,
+`BLURRY_TEXTURE`, `BAKED_HIGHLIGHT`, `BAKED_SHADOW`, `COLOUR_CAST`, `DARK_SIDE`, `MISSING_PART`, `WRONG_PROPORTION`,
+`OPEN_BACK_VISIBLE`; `advice`, each `{ code, part }` with `code` one of `RESHOOT_MORE_LIGHT`, `RESHOOT_SOFTER_LIGHT`,
+`RESHOOT_SIDE_PASS`, `RESHOOT_SLOWER`, `RESHOOT_CLEAR_SURROUNDINGS`, `REMOVE_ITEMS_ON_PRODUCT`, `ADD_CLOSEUP`,
+`USE_PHOTO_ROUTE` and `part` one of a fixed list (`HANDLE`, `LEG`, `EDGE`, `SURFACE`, `BACK`, `TOP`, `FRONT`) or
+null; `noteTr`. The parser is lenient because a strict one costs money: it clamps scores, cuts `noteTr` at 400
+characters and drops unknown or repeated codes. Code builds the stored `{code, params}`. `CHECK_SIZE` comes from the
+existing size comparison in code, not from the model.
+
+The codes live in one `as const` list in a package that API, web and mobile import, with tests that the answer
+schema's enums equal the list and that every code has `tr` and `en` under `captureAdvice.` in both clients. A client
+that meets a code it does not know leaves it out (a new `captureAdviceText`; the existing reason text would print
+"failed validation", the wrong sentence for advice).
+
+**Exposure (API only here):** one mapper with two projections. Vendor: `aiReview` is null when no judgement is
+expected, `{ status: 'PENDING' }` as soon as one is (so clients keep polling past `ADMIN_REVIEW`), and from the
+newest `DONE` row `{ status, advice }`; nothing once the asset is approved. Admin: also scores, flaws, `noteTr`,
+skip and failure reasons, "waiting: budget". A test asserts the vendor JSON has no score, flaw or note. The admin
+list reads judgements in one query per page. `POST admin/assets/:id/judge` enrols an `ADMIN` row (audit row). The
+costs endpoint gains the month's capture spend per feature, and the system status a count of rows pending for more
+than 10 minutes.
 
 ### 2. Pre-check (inline, before the shoot)
 
-`POST vendor/products/:productId/capture-precheck`: multipart, 1 or 2 photos under the evidence frame rules (baseline
-JPEG, 2 MB, decoded and resized to 1280 px in the API as evidence frames are; reuse the interceptor with a limit of 2),
-approved vendor, object product, 10 a minute and 30 a day per user. The photos are held in memory for the call and
-not stored. It needs the vendor's current `OBJECT_CAPTURE` consent (part 4): the photos go to the AI provider.
+`POST vendor/products/:productId/capture-precheck`: multipart, 1 or 2 photos decoded by the evidence frame code
+(`processFrame`, which needs no storage; the interceptor becomes a small factory with `maxFiles` and
+`requireEvidenceStorage`), approved vendor, object product, the calling user's current `OBJECT_CAPTURE` consent
+required. 10 a minute per user through the throttle guard; 30 a day per vendor counted from the ledger's
+`capture-precheck` rows (the in-memory throttle has one window per route and forgets on deploy). The controller uses
+`AiErrorFilter` (it is per controller, not global). The acquire of the vendor lease is retried for a few seconds
+before 429. The photos are held in memory for the call and not stored.
 
-The answer of `capture-precheck` (Haiku, effort low, timeout 20 s): `route` (`SCAN`, `PHOTO`, `EITHER`), `complexity`
-(`SIMPLE`, `MEDIUM`, `COMPLEX`: how many distinct parts and details the product has), `reflective` (`NONE`, `PARTS`,
-`MAIN_SURFACE`), `sizeCheck` (`OK`, `MISMATCH`, `UNKNOWN`, with the width-to-height ratio it reads from a frontal
-photo), and `advice` codes: `USE_PHOTO_ROUTE`, `REMOVE_ITEMS_ON_PRODUCT`, `MORE_LIGHT`, `LEFT_SIDE_DARK`,
-`RIGHT_SIDE_DARK`, `AGAINST_WALL_USE_FIXED_MODE`, `CLEAR_SURROUNDINGS`, `CHECK_SIZE`, `PHOTO_NOT_FRONTAL`.
+The answer (Haiku, effort low, timeout 20 s, closed shape): `route` (`SCAN`, `PHOTO`, `EITHER`), `complexity`
+(`SIMPLE`, `MEDIUM`, `COMPLEX`), `reflective` (`NONE`, `PARTS`, `MAIN_SURFACE`), `frontal` (is the first photo a
+straight view of the front face) with the front face's width-to-height ratio, and `advice` codes: `USE_PHOTO_ROUTE`,
+`REMOVE_ITEMS_ON_PRODUCT`, `MORE_LIGHT`, `LEFT_SIDE_DARK`, `RIGHT_SIDE_DARK`, `AGAINST_WALL_USE_FIXED_MODE`,
+`CLEAR_SURROUNDINGS`, `PHOTO_NOT_FRONTAL`.
 
-`sizeCheck` exists because of the first owner product: the declared 2064 x 2160 mm did not fit a wardrobe that is 1.2
-times as wide as high in every photo, and neither the builder nor the reviewer said so. Code compares the ratio the
-model reads with the declared one and sets `MISMATCH` beyond 15 %; the model only reads the ratio.
+**Size check, in code.** The first owner product was declared 2064 x 2160 mm while every photo shows it 1.2 times as
+wide as high, and neither the builder nor the reviewer said so. The model only reads the ratio; code compares it on a
+log scale with both width over height and depth over height (vendors swap them): beyond 20 % is `MISMATCH` with
+advice `CHECK_SIZE`, between 12 and 20 % is `UNKNOWN`, a photo that is not frontal is `UNKNOWN` with
+`PHOTO_NOT_FRONTAL` (off axis the depth leaks into the apparent width). The thresholds are calibrated on products of
+known size in the live check; if reading a number proves too noisy the model gives four corner points instead and the
+ratio is computed.
 
-Stored: table `capture_prechecks` (`productId`, `vendorId`, the answer, `aiCallId`, `createdAt`), the latest row per
-product is what later steps read. `complexity` is what a build job may use to pick a cheaper model for simple
-products (owner request, 2026-11-13); the routing itself is measured in the spike first and built in OC-10.
+Stored in `capture_prechecks` per product (`productId`, `vendorId`, the answer including the ratio and the frontal
+flag, `aiCallId`, `createdAt`); the size verdict is derived when read, so a corrected size does not keep a stale
+mismatch. `complexity` is what a build job may use to give simple products to a cheaper model (owner request,
+2026-11-13); that routing is measured in the spike first and built in OC-10.
 
-Errors follow `ai/ai-http.ts` (budget 503, busy 429); the client shows "the check is not available now" and lets the
-vendor go on: a pre-check never blocks a shoot.
+A pre-check never blocks a shoot: on any error the client shows "the check is not available now".
 
-### 3. Leave check (after OC-06 sends frames)
+### 3. Leave check (with OC-06c)
 
-After a shoot and before the vendor walks away: the selected frames are checked for missing sides and blur by
-`capture-precheck` and answered with the same advice codes (`RESHOOT_SIDE_PASS`, `ADD_CLOSEUP`). It is the evidence
-upload followed by one cheap call, and it is specified in detail with OC-06c, when frames exist.
+After a shoot and before the vendor walks away, the selected frames are checked for missing sides and blur by
+`capture-precheck` and answered with the same advice codes. Specified with OC-06c, when frames exist. The same
+frames-only call may later give advice for scans the worker rejected, which have no renders to judge.
 
-### 4. Consent (shared with OC-06, built first)
+### 4. Consent (built first, shared with OC-06)
 
-`OBJECT_CAPTURE` joins the legal-text mechanism that M9 brought (`packages/legal`, versioned text with a sha256): a
-document `object_capture/{tr,en}/v1.md` (the wording the owner agreed in content: photos are kept privately for up to
-30 days, used to check and repair the model, sent to an AI service for that, deleted on approval, withdrawable), the
-type in `ConsentKey` and `CONSENT_POLICY`, a grant route and a withdraw route a vendor user may call (today's
-`ConsentsController` is customer-only), and `withdrawConsent` wired to the withdraw route. The evidence upload keeps
-accepting a version number and additionally a `textSha256`; the pre-check requires an active row. Without consent a
-vendor can still scan and upload a model: nothing is sent to the AI and no judgement is made (`NO_EVIDENCE`).
+One write path, M9's:
+
+1. `packages/legal`: type `OBJECT_CAPTURE`, `documents/object_capture/tr/v1.md` (and `en`, or English grants fail)
+   with the content the owner agreed, regenerated index.
+2. `consent.ts`: the type in `ConsentKey` and both policy records; the two `OBJECT_CAPTURE_CONSENT_*` constants go.
+   `GET /users/me` keeps the sibling `objectCaptureConsent`, read from the policy; `consentRequirements` is unchanged.
+3. `ConsentsService.grant` accepts the type without the `ROOM_DETECTOR` gate and without a prerequisite; `withdraw`
+   for it runs the locked withdrawal and expires the user's evidence sets in the same transaction (and never purges
+   objects); `CaptureEvidenceService.withdrawConsent` becomes "expire the sets of a user".
+4. Routes under their own prefix, `vendor/consents/object-capture` (a path under `users/me/consents` is caught by the
+   customer-only `:type` route): grant behind the approved-vendor guard, withdraw for the role alone, so a suspended
+   vendor can still withdraw.
+5. The evidence upload no longer writes a consent row: it requires a current one, always enforced, and copies its
+   version to the set. The judge sends a set only when its version reaches the required one.
+6. A way for clients to get the text and its hash (decided with OC-06: an endpoint that serves the current text, or
+   the package in the client).
+
+No schema migration. No client calls the evidence route yet, so nothing breaks; rows written by OC-05's tests are
+withdrawn by a line of SQL in the release notes.
+
+### 5. What is sent to the provider
+
+The judge sends the chosen evidence frames, the renders, the product's name and category (vendor-written, in a
+delimited data block capped in length) and its declared size. The pre-check sends one or two photos and the size.
+The prompts forbid describing people or premises, so `noteTr` and the stored answers hold no personal data. The
+provider's retention is stated here from its terms at the time of 08a and mirrored in the consent text; it is not
+verified in this revision.
 
 ## Settings
 
-`CAPTURE_JUDGE_ENABLED` (default false), `CAPTURE_PRECHECK_ENABLED` (default false); the budgets and models of OC-04.
-The judge's and the pre-check's prompts live in `apps/api/src/capture-ai/prompts.ts` with a version constant that is
-part of `inputsHash`.
+`CAPTURE_JUDGE_ENABLED` and `CAPTURE_PRECHECK_ENABLED` (default false), the budgets and models of OC-04, and
+`S3_REVIEW_BUCKET` documented and provisioned for the API and the worker (an owner action: without it no scan has
+renders and nothing is judged). Prompts and schema carry a version constant.
 
 ## Increments
 
-1. **08a consent** (with OC-06b): legal text, policy, vendor grant and withdraw routes, tests.
-2. **08b judge:** table, queue, processor, review-object read, prompt and schema, worker enqueue, `aiReview` in the
-   responses, admin re-judge, unit tests with a fake AiClient, an e2e with the queue, and a live check on stored
-   spike data (the mirrored wardrobe's unusable scan must come out low with `USE_PHOTO_ROUTE`; a clean synthetic
-   reconstruction must come out high), a few cents.
-3. **08c pre-check:** endpoint, table, prompt, tests, a live check on the owner's products including the size
-   mismatch.
-4. **08d leave check** with OC-06c.
+1. **08b-0, the instrument** (first, about 1 to 2 USD from the spike allowance, no table and no consent needed, the
+   owner's own data): prompt, closed schema, lenient parser, the image budget as a pure function, and a live script
+   over stored scans with locally rendered views at 256 and 512 px, three calls each. It prints the scores, flaws,
+   advice, `noteTr`, tokens and cost. This is what the owner can look at, and it settles the render size and the
+   6000-token cap. It uses a mid-quality scan and a repaired pair, not only the extremes; the mirrored wardrobe is
+   not a case (production rejects it before any judgement).
+2. **08a consent**, in parallel.
+3. **08b-1:** table, runner, review-object read, admin projection, re-judge, costs.
+4. **08b-2:** vendor projection and the shared code list, with OC-09 and OC-06, after the owner's two answers.
+5. **08c pre-check**, then **08d leave check**.
 
 ## Not here
 
-- Any UI (OC-09 for web, OC-06 for mobile).
-- Auto-approval, and the photo route's build job (OC-10).
-- Mail or push notifications: vendors poll, as today.
+Any UI; auto-approval; the photo route's build job; mail or push.
 
-## Open questions
+## For the owner (asked after 08b-0 shows real judgements)
 
-1. **For the owner:** when a judgement is low, should the asset stay in `ADMIN_REVIEW` with advice shown to the vendor
-   at once (proposed: the admin still decides, the vendor does not wait for the admin to learn what to redo), or be
-   rejected automatically below a threshold (faster, but an AI rejection without a person)?
-2. **For the owner:** does the vendor see the number, or only the advice (proposed: only the advice; the number is for
-   admins)?
-3. **For the review:** a BullMQ consumer in the API against a polled claim on `capture_judgements` (the evidence sweep
-   already polls). The queue gives retries and an immediate signal from the worker; the poll needs no producer in the
-   worker and survives a lost job. Which fits the one-container deployment better?
-4. **For the review:** 256 px renders are small for a judge. Render 512 px for judged assets (Blender time per scan),
-   or judge on what exists and measure first?
+1. A low judgement: the asset stays with the admin and the vendor sees the advice at once (proposed, and the
+   review's view too: one sample of an unmeasured judge should not reject anyone), or automatic rejection below a
+   threshold (to revisit after about 50 judged scans have been compared with admin decisions)?
+2. The vendor sees only the advice (proposed), perhaps with a three-step band derived in code (good, needs work,
+   re-shoot), or the number?
+
+## Architect review of rev 1 (2026-11-14)
+
+Six blockers: both job ids were invalid for the code that would take them (BullMQ refuses a colon, `operationId` has
+a pattern); the queue (now a polled claim, for the reasons above); retries that billed up to three worst cases per
+scan; `SKIPPED` as a terminal state that left scans unjudged when evidence arrived late, the month turned or the
+switch was flipped; 24 images against a limit of 20; and two consent write paths. Majors: lease collisions between
+judge and pre-check; renders that do not exist for rejected roots and without a review bucket; an unchecked read of
+review objects; root and child judged apart; an unmeasured instrument put at the end of the largest increment; no
+daily bound; an answer shape the provider cannot express; the privacy statement OC-05 asked for; unknown codes on
+clients; the pre-check's interceptor, throttle and ratio rule; a vendor projection that would have leaked scores.
+All are taken into this revision. Its answers: polled claim; judge on what exists and measure 256 against 512 px in
+the instrument step, not by changing the pipeline.
