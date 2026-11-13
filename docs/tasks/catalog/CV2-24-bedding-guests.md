@@ -324,6 +324,18 @@ Total **98 bedding products**. Every leaf has ≥ 2 families at the first ACTIVE
 - B2 room renders build the matching bed through `gen_bed.py`'s builder. B2 receipts therefore record `genBedSha256` and `bedParamsSha256` next to their own
   script and params shas.
 
+#### B2 implementation notes (step 4, `gen_bedding.py`, `params-24b2.json`)
+Decisions the spec left open:
+- **Mattress pad.** Not generated: the §4.2 table lists four leaves only (98 products).
+- **Asset ids.** `yorgan-nevresim-<look>-<colour>-<width>` (width 90…180), `yatak-ortusu-<look>-<colour>-<width>`, `yastik-<look>-<colour>-<1adet|2li>`, `battaniye-<look>-<colour>-<buyuk|kucuk>`. Colourways: ranforce beyaz/gri/bej/toz-pembe, saten ekru/antrasit, cizgili lacivert-beyaz, keten haki (shared by duvet and pillow); pike beyaz/ekru, kapitone gri/mavi; orgu krem/gri/hardal, pelus antrasit, muslin bej.
+- **Sales names** (receipt `titleTr`): 90 Tek kişilik, 100 Tek kişilik geniş, 120 1,5 kişilik, 140 and 160 Çift kişilik, 180 Çift kişilik geniş; the width × length of the bed in brackets makes every title unique.
+- **Footprints.** Rolled edge 1.25 cm a side, so outer width = W + 0.025 for duvet and bedspread; the length is exactly the pinned 1.32 / 1.90 (no length overhang). The height-field peak is normalised to the params height, so the GLB height equals the asserted one: duvet 5.5 cm, bedspread 1.0 cm, pillow 13 cm, throws 4 / 5 cm. Pillow extents are normalised to exactly 0.70 × 0.50; the 2'li pair is two seeded meshes in one primitive, 1.42 wide.
+- **Receipt nominal data.** Duvet / bedspread `nominalMattress {w, l}`; pillow `nominalMattress.w` = the narrowest bed the member is for (1 adet 0.90, 2'li 1.40); throws `nominalSeat.w` = the footprint width (1.30 / 0.65).
+- **Pick reference.** `pick_member`: the widest member whose width and length both fit the host bbox plus 2 cm a side (surfaceSupport footprint rule). Pillows and throws use `fit_down` (§5 R1: keep the chosen member when it fits, else the largest fitting smaller one, never upsize): the big member (2'li, large throw) fits beds ≥ 140 only. Both are local pure references (66-D's `pickFittingMember` is not on main yet); the catalog-manifest pick test on the frozen receipts (step 5) must run the real one.
+- **Room render bed.** Built with `gen_bed.build_bed` as `baza-kapitone` / `bej`; duvet and bedspread on the bed of their width, pillow 1 adet on 120×200, 2'li on 160×200, big throw on 160×200, small throw on 120×200, all at the §4 spots.
+- **Materials.** One fabric material per leaf (`Duvet`, `Bedspread`, `Pillow`, `Throw`), `doubleSided` true, sheen from the look. Textures are planar top-down UV (x, z) tiles of 0.5-0.6 m; the kapitone tile is 0.6 m with a 0.2 m diamond so the texture seams line up with the geometry diamonds.
+- **Script sha.** `scriptSha256` covers `gen_bedding.py`, `gen_common.py` and `gen_textile.py` (numpy helpers are imported unchanged; a test pins both files' sha256); receipts also record `genBedSha256` and `bedParamsSha256`.
+
 ### 4.3 Wave B3 — dressed SETS (bundles; registry kind `bundle`)
 **Members.** Each set holds the bed, the duvet of the same width, and pillows (2'li for widths ≥ 140, otherwise 1 adet). **No throw**, because the throw would
 overlap the foot-aligned duvet (decision Architect 6).
