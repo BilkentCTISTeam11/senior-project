@@ -1,8 +1,8 @@
 # OC-04 — The API's Claude client for capture: a second model, a capture budget, images
 
-Status: revision 3 (2026-11-13). **04a** (money: features, models, prices, budgets; fully offline) is built,
-independently reviewed and fixed, with owner decision D2 (one shared budget) applied. **04b** (transport: images,
-plain-JSON answers, effort, streaming, the live check) is not built.
+Status: revision 3 (2026-11-13). **04a** (money) is built, independently reviewed and fixed, with owner decision D2
+(one shared budget) applied. **04b** (transport: images, plain-JSON answers, effort, streaming) is built; its
+independent code review and its paid live check (two calls, at most 0.05 USD) are still to come.
 Umbrella: [OC-00-plan.md](OC-00-plan.md). Decided inputs: owner gate G1 (Opus 5.5 builds),
 [OC-01-results.md](OC-01-results.md).
 
@@ -202,6 +202,28 @@ breaks it.) Any other feature without a schema is `AI_REQUEST_INVALID`.
   everything else at the worst case, including an `APIError` without a status (an error event inside the stream)
   and a non-API `AnthropicError` (a broken stream), which both surface as `AI_UNAVAILABLE`. A refusal or a
   `max_tokens` stop in the final message is recorded with its real usage, as today.
+
+### As built (04b, 2026-11-13)
+
+- The request schema is chosen by feature group before parsing: the seven existing features keep the earlier
+  schema text; capture has its own (48 blocks, images in user messages, at most 20 images and two cache flags).
+  Build and review may omit the schema and use effort `high`; pre-check and judge may not.
+- An image block is JPEG or PNG, plain base64, and only its first bytes are decoded to check the signature against
+  the declared type.
+- Sizes are added up block by block without building the whole string: text at most 1 MiB, image data at most
+  12 MiB.
+- Capture calls are sent with `messages.stream(…).finalMessage()` in one expression, inside the existing deadline
+  logic; the count step has at most 30 s. A broken stream is booked at the worst case; the reserve of calls in
+  flight is released on every path.
+- A plain-JSON answer without an object is `AiInvalidOutputError` with the new issue code `$:no_json_object`, booked
+  with its real usage.
+- `timeoutMs` is required for capture and at most the lease TTL minus 5 s.
+- Found in the installed SDK beyond what the spec said: an early **abort** has the same unhandled-rejection trap
+  as an early error; the one-expression call covers both. A test uses the SDK the wrong way on purpose and shows
+  the trap is caught by the test's own detector.
+- The real SDK is exercised against a local SSE server (full answer, dropped socket, error event, hang).
+- Not verified without the live check: that the server accepts a token count with images and with an effort-only
+  `output_config`, and that counted image tokens match billed ones.
 
 ### Tests (04b)
 

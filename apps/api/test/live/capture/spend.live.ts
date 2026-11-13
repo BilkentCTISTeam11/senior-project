@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { isSpikeModel, spikeCostMicroUsd, spikeWorstCaseMicroUsd } from './pricing';
-import { jsonOf } from './prompts';
+import { jsonOf } from '../../../src/ai/ai-plain-json';
 import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, type LedgerEntry } from './spend';
 
 /**

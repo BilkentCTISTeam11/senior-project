@@ -68,12 +68,15 @@ export function modelForFeature(feature: AiFeature, config: AiModelSettings): st
 
 /** Which ledger rows a monthly sum covers (`AiUsageService.monthlySpendMicroUsd`); none = every row. */
 export type AiSpendScope = { features: readonly AiFeature[] };
+/**
+ * OC-04 04b: a photo or render, for the capture features only and only in a user message. `data` is plain base64 (no `data:`
+ * prefix) whose first bytes match `mediaType`; `cache: true` puts a cache breakpoint on the block (at most two in a request).
+ * The client neither resizes nor strips metadata: what is sent is what the caller prepared (OC-05).
+ */
+export type AiImageBlock = { type: 'image'; mediaType: 'image/jpeg' | 'image/png'; data: string; cache?: true };
 export type AiInputMessage = {
   role: 'user' | 'assistant';
-  content: readonly (
-    | { type: 'text'; text: string }
-    | { type: 'image'; source: { type: 'base64'; mediaType: string; data: string } }
-  )[];
+  content: readonly ({ type: 'text'; text: string } | AiImageBlock)[];
 };
 
 export interface AiRequest<T> {
@@ -82,16 +85,22 @@ export interface AiRequest<T> {
   vendorId?: string;
   operationId: string;
   systemPrefix: string;
-  schema: Record<string, unknown>;
+  /**
+   * The structured-output schema. Required for every feature except `capture-build` and `capture-review` (OC-04 04b): without it
+   * the answer is plain JSON, read by `jsonOf`.
+   */
+  schema?: Record<string, unknown>;
   messages: readonly AiInputMessage[];
-  effort: 'low' | 'medium';
+  /** `high` only for `capture-build` and `capture-review`. */
+  effort: 'low' | 'medium' | 'high';
   maxTokens: number;
   parse: (json: unknown) => T;
   signal?: AbortSignal;
   /**
    * Hard wall-time limit of this whole call (token count + message), in ms from the moment `generate` starts. The client derives
    * the SDK request timeout from what is left of it and cuts the call off itself shortly after, whatever the SDK or the network
-   * does. A pipeline passes the time left to its deadline; default 60 s.
+   * does. A pipeline passes the time left to its deadline; default 60 s. OC-04 04b: required for a capture feature, and at most
+   * the lease TTL minus 5 s (the client renews the lease once before the call, never during it); the count step gets at most 30 s.
    */
   timeoutMs?: number;
   /**

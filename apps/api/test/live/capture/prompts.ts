@@ -163,18 +163,6 @@ const review = (revised: Record<string, unknown>) => ({
  */
 export const SCORE_SCHEMA = review({ type: 'null' });
 
-/** The JSON object in a plain-text answer: code fences and stray words around it are dropped. Null when there is none. */
-export function jsonOf(answer: string): unknown {
-  const start = answer.indexOf('{');
-  const end = answer.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  try {
-    return JSON.parse(answer.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-}
-
 export interface Review {
   score: number;
   verdict: 'accept' | 'revise';
