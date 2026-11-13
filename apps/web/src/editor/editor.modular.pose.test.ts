@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { compositionBounds, freeDistance, FREE_MAX_DISTANCE, rotateComposition } from '@keyif/scene-engine';
+import { compositionBounds, freeDistance, FREE_MAX_DISTANCE, MODULAR_WALL_CLEARANCE, rotateComposition } from '@keyif/scene-engine';
 import { useEditorStore } from './editor.store';
 import { groupMemberIds } from './modularEditing';
 import { state } from './recessTestKit';
@@ -60,12 +60,13 @@ describe('MOD-7 7b-3 ottoman drag (pose move)', () => {
     expect(state().past).toHaveLength(0);
   });
 
-  it('a point past a wall stops the ottoman at the wall (inside the room)', () => {
+  it('a point past a wall stops the ottoman at the wall (inside the room), 5 mm off it (MOD-7 7a-5)', () => {
     const o = at('o1');
     drag(9, o.z);
     const box = ottomanBox();
-    expect(Math.max(...box.corners.map(([x]) => x))).toBeLessThanOrEqual(6 + 1e-9);
-    expect(Math.max(...box.corners.map(([x]) => x))).toBeGreaterThan(6 - 0.003);
+    // MOD-7 7a-5: the wall clearance keeps an up to 1 cm larger product inside the room.
+    expect(Math.max(...box.corners.map(([x]) => x))).toBeLessThanOrEqual(6 - MODULAR_WALL_CLEARANCE + 1e-9);
+    expect(Math.max(...box.corners.map(([x]) => x))).toBeGreaterThan(6 - MODULAR_WALL_CLEARANCE - 0.003);
     expect(at('o1').z).toBeCloseTo(o.z, 3);
     expect(issueCodes().filter((c) => c.startsWith('BLOCK'))).toEqual([]);
   });

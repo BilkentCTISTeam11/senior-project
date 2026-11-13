@@ -453,19 +453,40 @@ export interface CompositionBounds {
   members: Map<string, CompositionMemberBox>;
 }
 
-/** The group rectangle and per-member boxes, or null when the composition does not lay out. */
+/**
+ * MOD-1b §4: a mapped product's width and depth match its module's nominal footprint within this (1 cm). The API's and the
+ * web admin's mapping check (`FOOTPRINT_TOLERANCE`) derive from it.
+ */
+export const MODULAR_FOOTPRINT_TOLERANCE = 0.01;
+
+/**
+ * MOD-7 7a-5: how far a member's product may reach past its module footprint on each side. A product is centred on its module
+ * and at most `MODULAR_FOOTPRINT_TOLERANCE` larger, so half of that per side (5 mm). Group placement (wall snap, room clamp,
+ * free spot, free-member drag) keeps this clearance from walls, columns and interior walls, because validation
+ * (`ROOM_BOUNDARY`, `STRUCTURE_COLLISION`) checks the PRODUCT size: a group flush to a wall on its module footprints would
+ * poke through it.
+ */
+export const MODULAR_WALL_CLEARANCE = MODULAR_FOOTPRINT_TOLERANCE / 2;
+
+/**
+ * The group rectangle and per-member boxes, or null when the composition does not lay out. MOD-7 7a-5: `options.pad` grows
+ * every member box by that much on each side in the member's own axes (w and d + 2·pad, so a rotated member stays exact);
+ * the rectangle is then the rectangle of the grown boxes.
+ */
 export function compositionBounds(
   comp: Pick<Composition, 'anchorItemId' | 'modules' | 'position' | 'rotationY'>,
   rev: ModularSystemRevPayload,
+  options?: { pad?: number },
 ): CompositionBounds | null {
   const layout = layoutComposition(comp, rev);
   if (!layout.ok) return null;
+  const pad = options?.pad ?? 0;
   const defs = new Map(rev.modules.map((m) => [m.key, m]));
   const members = new Map<string, CompositionMemberBox>();
   for (const m of comp.modules) {
     const t = layout.transforms.get(m.itemId)!;
     const def = defs.get(m.moduleKey)!;
-    const fp: Footprint = { cx: t.x, cz: t.z, width: def.footprint.w, depth: def.footprint.d, rotationY: t.rotationY };
+    const fp: Footprint = { cx: t.x, cz: t.z, width: def.footprint.w + 2 * pad, depth: def.footprint.d + 2 * pad, rotationY: t.rotationY };
     members.set(m.itemId, { ...fp, corners: footprintCorners(fp) });
   }
   return { rect: aabbOf([...members.values()].flatMap((b) => b.corners)), members };
@@ -1574,6 +1595,37 @@ type GroupRoom = Pick<RoomDocument, 'floorPolygon' | 'raisedAreas' | 'structures
 
 const centreOf = (rect: CompositionBounds['rect']): Vec2 => [(rect.minX + rect.maxX) / 2, (rect.minZ + rect.maxZ) / 2];
 
+/** The axis-aligned footprint of a bounds rectangle. */
+const rectFootprint = (rect: CompositionBounds['rect']): Footprint => {
+  const [cx, cz] = centreOf(rect);
+  return { cx, cz, width: rect.maxX - rect.minX, depth: rect.maxZ - rect.minZ, rotationY: 0 };
+};
+
+/** {@link compositionPlacementBounds}: the bounds group placement works on, and the clearance they carry (0 or `MODULAR_WALL_CLEARANCE`). */
+export interface CompositionPlacementBounds extends CompositionBounds {
+  pad: number;
+}
+
+/**
+ * MOD-7 7a-5: the bounds group placement works on: the member boxes grown by `MODULAR_WALL_CLEARANCE` (see there) when their
+ * rectangle fits the room somewhere (`clampFootprintToPolygon` finds an inside position), else the plain bounds (a group that
+ * exactly fits a niche behaves as before; validation then reports any product overhang). Used by `clampComposition`,
+ * `findCompositionSpot` and the web's `reclampGroups` "still fits" test, so they agree. Null when the group does not lay out.
+ */
+export function compositionPlacementBounds(
+  comp: Pick<Composition, 'anchorItemId' | 'modules' | 'position' | 'rotationY'>,
+  rev: ModularSystemRevPayload,
+  floorPolygon: readonly Vec2[],
+): CompositionPlacementBounds | null {
+  const padded = compositionBounds(comp, rev, { pad: MODULAR_WALL_CLEARANCE });
+  if (!padded) return null;
+  const rect = rectFootprint(padded.rect);
+  const at = clampFootprintToPolygon(rect, floorPolygon);
+  if (footprintInsidePolygon(footprintCorners({ ...rect, cx: at.cx, cz: at.cz }), floorPolygon))
+    return { ...padded, pad: MODULAR_WALL_CLEARANCE };
+  return { ...compositionBounds(comp, rev)!, pad: 0 };
+}
+
 /** The group moved by `(dx, dz)` metres. The members follow through `layoutComposition` (the anchor carries the transform). */
 export function moveComposition<T extends Composition | CompositionDraft>(
   comp: T,
@@ -1627,6 +1679,10 @@ export interface CompositionAvoid {
  * clamps the rectangle into the room (and past `avoid` obstacles when given), so a fitting group near a wall stays exactly
  * where it is. Rotate and remove-module pass it: snapping is for placement-style moves only (MOD-00 §4: removing an end
  * module keeps the survivors in place).
+ *
+ * MOD-7 7a-5: the rectangle is that of `compositionPlacementBounds` (member boxes grown by `MODULAR_WALL_CLEARANCE`, plain when
+ * that does not fit the room), so a snapped or clamped group stands 5 mm off walls, columns and interior walls and its
+ * slightly larger products still validate. With `snap: false` a group flush to a wall therefore moves 5 mm inward once.
  */
 export function clampComposition<T extends Composition | CompositionDraft>(
   comp: T,
@@ -1635,23 +1691,33 @@ export function clampComposition<T extends Composition | CompositionDraft>(
   avoid?: CompositionAvoid,
   options?: { snap?: boolean },
 ): CompositionClamp<T> {
-  const bounds = compositionBounds(comp, rev);
+  // MOD-7 7a-5: snap, clamp and the final inside test use the rectangle grown by the wall clearance (plain when that does not
+  // fit the room), so the group ends `MODULAR_WALL_CLEARANCE` off a wall, column or interior wall. Only the delta of the
+  // rectangle's centre moves the group, so the grown rectangle stands in for the plain one.
+  let bounds = compositionPlacementBounds(comp, rev, room.floorPolygon);
   if (!bounds) return { ok: false, reason: 'layout' };
-  const [cx, cz] = centreOf(bounds.rect);
-  const rect: Footprint = { cx, cz, width: bounds.rect.maxX - bounds.rect.minX, depth: bounds.rect.maxZ - bounds.rect.minZ, rotationY: 0 };
-  const fromBounds = avoid?.from ? compositionBounds(avoid.from, rev) : null;
-  const from = fromBounds ? { cx: centreOf(fromBounds.rect)[0], cz: centreOf(fromBounds.rect)[1] } : undefined;
+  const plainFrom = avoid?.from ? compositionBounds(avoid.from, rev) : null;
+  const plainFromCorners = plainFrom ? footprintCorners(rectFootprint(plainFrom.rect)) : null;
   let obstacles = avoid?.obstacles;
-  if (obstacles && fromBounds && from) {
-    const fromRect: Footprint = {
-      cx: from.cx,
-      cz: from.cz,
-      width: fromBounds.rect.maxX - fromBounds.rect.minX,
-      depth: fromBounds.rect.maxZ - fromBounds.rect.minZ,
-      rotationY: 0,
-    };
-    const fromCorners = footprintCorners(fromRect);
-    if (obstacles.some((o) => convexPolygonsOverlap(fromCorners, o))) {
+  if (obstacles && avoid?.from && plainFromCorners && bounds.pad > 0) {
+    // MOD-7 7a-5: a group standing flush to a column or interior wall (placed before the clearance) is clear of it on its plain
+    // rectangle but not on the grown one. `clampFootprintClear` would then find `from` invalid and skip collide-and-slide
+    // (it could jump across the obstacle, B2), so this move keeps the plain rectangle.
+    const paddedFrom = compositionBounds(avoid.from, rev, { pad: bounds.pad })!;
+    const paddedCorners = footprintCorners(rectFootprint(paddedFrom.rect));
+    if (!obstacles.some((o) => convexPolygonsOverlap(plainFromCorners, o)) && obstacles.some((o) => convexPolygonsOverlap(paddedCorners, o)))
+      bounds = { ...compositionBounds(comp, rev)!, pad: 0 };
+  }
+  const rect = rectFootprint(bounds.rect);
+  const { cx, cz } = rect;
+  // `from` is measured on the same (padded or plain) bounds as `rect`: with members at rotations that differ mod 90° (an
+  // ottoman at 30°) the grown rectangle's centre is not the plain one's, and a group that does not move must compare equal.
+  const fromBounds = avoid?.from && plainFrom ? compositionBounds(avoid.from, rev, { pad: bounds.pad }) : null;
+  const from = fromBounds ? { cx: centreOf(fromBounds.rect)[0], cz: centreOf(fromBounds.rect)[1] } : undefined;
+  if (obstacles && plainFromCorners && from) {
+    // MOD-7 7a-5: this test stays on the PLAIN rectangle: a group standing flush to a column (placed before the clearance)
+    // keeps its avoidance; only a real overlap turns it off.
+    if (obstacles.some((o) => convexPolygonsOverlap(plainFromCorners, o))) {
       // The group's CURRENT bounding rectangle already overlaps an obstacle (an older design, or an L-shaped group wrapped
       // around a column whose members clear it but whose rectangle does not): the rectangle cannot say where the group may
       // stand, so no avoidance for this move. A group that does not move stays as it is; a moving one gets the plain snap and
@@ -1784,7 +1850,10 @@ export function findCompositionSpot(
   dims: ReadonlyMap<string, GeometricSize>,
   start: { x: number; z: number },
 ): { ok: true; position: { x: number; z: number } } | { ok: false } {
-  const bounds = compositionBounds(comp, rev);
+  // MOD-7 7a-5: the member boxes (against items, columns and interior walls) and the room test carry the wall clearance,
+  // plain only when the grown rectangle cannot fit the room (`compositionPlacementBounds`). The search runs once: a gap that
+  // only the plain boxes would fit is not tried (the capped search stays within its budget).
+  const bounds = compositionPlacementBounds(comp, rev, room.floorPolygon);
   if (!bounds) return { ok: false };
   const [ox, oz] = centreOf(bounds.rect);
   const offset = { x: ox - comp.position.x, z: oz - comp.position.z };

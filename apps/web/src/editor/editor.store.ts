@@ -1478,7 +1478,8 @@ export function relevelForRoom(
   const next = deriveRunPoses(newRoom, settled, dimsOf(products), runs?.templates ?? new Map(), original, runs?.runPoses);
   // MOD-3b §3.2: a group the new room no longer holds is re-clamped once as a whole (its members' x/z come only from
   // `applyCompositionLayout`); the floor relevel above already settled each member's `y`.
-  return reclampGroups(carryAndRelevel(newRoom, products, original, next, false).scene!, newRoom, modular);
+  // MOD-7 7a-5: the previous floor tells a wall moved flush to a group (re-clamped 5 mm off) from an unrelated edit.
+  return reclampGroups(carryAndRelevel(newRoom, products, original, next, false).scene!, newRoom, modular, oldRoom?.floorPolygon);
 }
 
 /**

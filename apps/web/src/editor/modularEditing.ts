@@ -11,14 +11,18 @@ import {
   clampComposition,
   clampFootprintToPolygon,
   compositionBounds,
+  compositionPlacementBounds,
+  MODULAR_WALL_CLEARANCE,
   structureCorners,
   effectiveFinish,
+  footprintCorners,
   footprintInsidePolygon,
   FREE_MAX_DISTANCE,
   freeDistance,
   modularMappingKey,
   moveFreeModuleTo,
   structuralCompositionIssues,
+  type CompositionBounds,
   type ModularCatalog,
   type ModularCatalogEntry,
 } from '@keyif/scene-engine';
@@ -28,6 +32,7 @@ import type {
   PlacedItem,
   RoomDocument,
   SceneDocument,
+  Vec2,
 } from '@keyif/scene-schema';
 
 /** Degrees one Döndür press turns the group (the non-drag alternative of the viewport turn, WCAG 2.5.7). */
@@ -162,7 +167,8 @@ const FREE_DRAG_PRECISION = 0.002;
 /**
  * MOD-7 7b-3: the group with its free member `itemId` (an ottoman) moved so its centre is at the world point `world` (the
  * editor's drag of that member); the rest of the group does not move.
- * - Room: the member's own footprint is kept inside the room; a point past a wall stops it at the wall
+ * - Room: the member's own footprint, grown by `MODULAR_WALL_CLEARANCE` (MOD-7 7a-5), is kept inside the room; a point past a
+ *   wall stops it at the wall
  *   (`clampFootprintToPolygon`; the 1 mm pose rounding is given one 2 mm step back towards where the member stands).
  *   Columns and interior walls are not avoided (validation reports them), unlike a joined-member drag.
  * - Distance: at most `FREE_MAX_DISTANCE` from the joined members (the configurator's bound), or, for an ottoman already
@@ -178,7 +184,14 @@ export function moveFreeMember(
   itemId: string,
   world: { x: number; z: number },
 ): FreeMoveResult {
-  const boxOf = (c: Composition) => compositionBounds(c, rev)?.members.get(itemId) ?? null;
+  // MOD-7 7a-5: the member's box grown by the wall clearance, so the inside test and the wall stop keep its (up to 1 cm larger)
+  // product inside the room: the member stops `MODULAR_WALL_CLEARANCE` off a wall. The centre is unchanged by the padding. A
+  // room (niche) the grown box cannot stand in anywhere falls back to the plain box.
+  const grown = compositionBounds(comp, rev, { pad: MODULAR_WALL_CLEARANCE })?.members.get(itemId);
+  if (!grown) return { ok: false, reason: 'layout' };
+  const grownAt = clampFootprintToPolygon(grown, room.floorPolygon);
+  const pad = footprintInsidePolygon(footprintCorners({ ...grown, cx: grownAt.cx, cz: grownAt.cz }), room.floorPolygon) ? MODULAR_WALL_CLEARANCE : 0;
+  const boxOf = (c: Composition) => compositionBounds(c, rev, { pad })?.members.get(itemId) ?? null;
   const inside = (c: Composition) => {
     const box = boxOf(c);
     return box !== null && footprintInsidePolygon(box.corners, room.floorPolygon);
@@ -234,17 +247,38 @@ export function moveFreeMember(
  * `setRoom` (MOD-3 §3.2): a group whose bounding rectangle no longer fits the new room is re-clamped once as a whole and
  * its members' `y` re-derived. A group that still fits is left exactly where it is (no snapping on an unrelated room
  * edit); one that cannot be clamped keeps its transform and the validator reports it.
+ *
+ * MOD-7 7a-5: a group whose plain rectangle still fits is also re-clamped when THIS edit took its wall clearance away: the
+ * rectangle grown by `MODULAR_WALL_CLEARANCE` (`compositionPlacementBounds`, the one `clampComposition` places) fitted
+ * `previousPolygon` but does not fit the new floor (a wall moved flush to the group: it ends 5 mm off). A group already
+ * flush before the edit (placed before the clearance), an unchanged polygon, or no previous room (`previousPolygon`
+ * omitted) keeps the plain test, so an unrelated room edit never moves it.
  */
-export function reclampGroups(scene: SceneDocument, room: RoomDocument, catalog: ModularCatalog | null): SceneDocument {
+export function reclampGroups(
+  scene: SceneDocument,
+  room: RoomDocument,
+  catalog: ModularCatalog | null,
+  previousPolygon?: readonly Vec2[],
+): SceneDocument {
+  const fits = (rect: CompositionBounds['rect'], polygon: readonly Vec2[]) =>
+    footprintInsidePolygon(
+      footprintCorners({ cx: (rect.minX + rect.maxX) / 2, cz: (rect.minZ + rect.maxZ) / 2, width: rect.maxX - rect.minX, depth: rect.maxZ - rect.minZ, rotationY: 0 }),
+      polygon,
+    );
   let next = scene;
   for (const comp of scene.compositions ?? []) {
     const rev = revisionOf(catalog, comp);
-    const bounds = rev ? compositionBounds(comp, rev) : null;
-    if (!rev || !bounds) continue;
-    const { minX, maxX, minZ, maxZ } = bounds.rect;
-    const rect = { cx: (minX + maxX) / 2, cz: (minZ + maxZ) / 2, width: maxX - minX, depth: maxZ - minZ, rotationY: 0 };
-    const inside = clampFootprintToPolygon(rect, room.floorPolygon);
-    if (Math.abs(inside.cx - rect.cx) < 1e-6 && Math.abs(inside.cz - rect.cz) < 1e-6) continue;
+    const plain = rev ? compositionBounds(comp, rev) : null;
+    if (!rev || !plain) continue;
+    if (fits(plain.rect, room.floorPolygon)) {
+      const placement = previousPolygon ? compositionPlacementBounds(comp, rev, room.floorPolygon) : null;
+      const lostClearance =
+        placement !== null &&
+        placement.pad > 0 &&
+        !fits(placement.rect, room.floorPolygon) &&
+        fits(placement.rect, previousPolygon!);
+      if (!lostClearance) continue;
+    }
     const moved = relayoutGroup(next, room, rev, comp, comp);
     if (moved.ok) next = moved.scene;
   }

@@ -76,7 +76,12 @@ member product is centred on its module, so it reaches at most this far past the
   goes to `snapFootprintToWalls`, `clampFootprintClear` and the final inside test. The "current rectangle already overlaps an
   obstacle" (`from`) test stays on the PLAIN rectangle, so a group already flush to a column keeps its avoidance.
 - `findCompositionSpot`: padded member boxes against obstacles and the padded rectangle for the room test.
-- `reclampGroups` (web): its "still fits" test uses the same padded-with-fallback rectangle (one engine helper).
+- `reclampGroups` (web): a group is re-clamped when its plain rectangle no longer fits, or when THIS room edit took the
+  clearance away (padded rectangle fitted the old polygon, not the new one). An unrelated room edit never moves a stored
+  group that is already flush (code review: no undo step from a ceiling edit).
+- Code review follow-ups: a group whose plain rectangle at `from` is clear of a column but whose padded one is not moves with
+  the plain bounds for that move (collide-and-slide keeps it on its side, B2); the `from` centre uses the same padding as the
+  target; `moveFreeMember` falls back to the plain box in a niche narrower than footprint + 1 cm.
 - `snap: false` (rotate, remove-module) also clamps the padded rectangle: a group flush to a wall moves 5 mm inward once.
   That removes a possible BLOCK and is accepted; the MOD-FIX-01 C tests are updated accordingly.
 - The web admin's `FOOTPRINT_TOLERANCE` copy (`apps/web/src/admin/modular.logic.ts`) also comes from the engine constant

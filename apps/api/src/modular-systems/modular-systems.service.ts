@@ -6,7 +6,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { ModularSystemRevPayloadSchema, type Composition, type ModularSystemRevPayload } from '@keyif/scene-schema';
-import { compositionBounds, layoutComposition, modularMappingKey, presetToComposition, selfOverlaps, validateModularRevPayload } from '@keyif/scene-engine';
+import { MODULAR_FOOTPRINT_TOLERANCE, compositionBounds, layoutComposition, modularMappingKey, presetToComposition, selfOverlaps, validateModularRevPayload } from '@keyif/scene-engine';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
 import { PUBLIC_PRODUCT_INPUT } from '../catalog/public-where';
@@ -34,8 +34,9 @@ export const MODULAR_REVISION_PAIRS_MAX = 16;
 export const MODULAR_LIST_PAGE = 100;
 /** Products per candidates page (MOD-2 §6). */
 export const MODULAR_CANDIDATES_PAGE = 50;
-/** MOD-1b §4: a mapped product's width/depth match the module's nominal footprint within 1 cm (plus float noise). */
-export const FOOTPRINT_TOLERANCE = 0.01 + 1e-9;
+/** MOD-1b §4: a mapped product's width/depth match the module's nominal footprint within 1 cm (plus float noise). The engine's
+ * constant, shared with the editor's wall clearance (MOD-7 7a-5). */
+export const FOOTPRINT_TOLERANCE = MODULAR_FOOTPRINT_TOLERANCE + 1e-9;
 
 /** The reasons of `MODULAR_MAPPING_INVALID` (§4). `duplicate`: the same key twice in `set`, or in both `set` and `remove`. */
 export type MappingReason =
