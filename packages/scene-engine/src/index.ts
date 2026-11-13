@@ -63,6 +63,7 @@ export * from './captureChecks';
 
 export * from './floorProfile';
 export * from './homePlan';
+export * from './nestedPairs';
 export * from './homeDollhouse';
 export * from './homeShell';
 export * from './homeStairs';

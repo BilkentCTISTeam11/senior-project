@@ -744,7 +744,46 @@ export function stairEditorReadOnly(state: StairEditorState): { reason: StairEdi
  * P3-6k: `STAIR_OVERLAP` (the draft hits another stair of the home) and `STAIR_ROOM_NOT_ELIGIBLE` (the lower space is not a
  * stair room) are errors like the rest: the server answers 409 / 422 with the same codes, and Save stays off.
  */
-export type StairEditorErrorCode = 'SCHEMA' | 'SPACES_MISSING' | 'FLOOR_HEIGHT' | 'RISER_LIMIT' | 'STAIR_OVERLAP' | 'STAIR_ROOM_NOT_ELIGIBLE' | 'STAIR_SOLID_CONFLICT' | 'STAIR_GEOMETRY_UNRESOLVED';
+export type StairEditorErrorCode = 'SCHEMA' | 'SPACES_MISSING' | 'FLOOR_HEIGHT' | 'RISER_LIMIT' | 'STAIR_OVERLAP' | 'STAIR_ROOM_NOT_ELIGIBLE' | 'STAIR_FOOTPRINT_OUTSIDE_ROOM' | 'STAIR_SOLID_CONFLICT' | 'STAIR_GEOMETRY_UNRESOLVED';
+
+/** Footprint vertices closer than this (metres) count as the same footprint (`stairFootprintChanged`). */
+export const STAIR_FOOTPRINT_SAME_TOLERANCE = 0.001;
+
+/**
+ * P3-6n: the stair footprint is NOT inside the lower space's polygon (home frame) within the `stairFits` tolerance (2 cm). False
+ * while the polygon is unknown (fewer than 3 points). The API reuses this for `STAIR_FOOTPRINT_OUTSIDE_ROOM`.
+ */
+export function stairFootprintOutsideRoom(params: StairParams, lowerPolygon: readonly Vec2[], lowerY: number, upperY: number): boolean {
+  if (lowerPolygon.length < 3) return false;
+  return !stairFits(params, lowerPolygon, lowerY, upperY);
+}
+
+/**
+ * P3-6n: did the footprint (origin, direction, type, width, flight split, winders, tread, landing, gap... everything that shapes
+ * `stairLayout(...).footprint`) change between the stored and the draft params? Compared vertex by vertex within 1 mm.
+ * A footprint that cannot be built counts as changed.
+ */
+export function stairFootprintChanged(stored: StairParams, draft: StairParams, lowerY: number, upperY: number): boolean {
+  try {
+    const a = stairLayout(stored, lowerY, upperY).footprint;
+    const b = stairLayout(draft, lowerY, upperY).footprint;
+    if (a.length !== b.length) return true;
+    return a.some((p, i) => Math.abs(p[0] - b[i]![0]) > STAIR_FOOTPRINT_SAME_TOLERANCE || Math.abs(p[1] - b[i]![1]) > STAIR_FOOTPRINT_SAME_TOLERANCE);
+  } catch {
+    return true;
+  }
+}
+
+/** P3-6n: the footprint rule applies to this draft: it is outside the lower room AND (new stair, other lower space or changed footprint). */
+function footprintViolation(state: StairEditorState, ctx: StairEditorContext, r: StairEditorRise): boolean {
+  const poly = stairSpacePolygon(ctx, state.lowerSpaceId);
+  if (!poly || !stairFootprintOutsideRoom(state.draft, poly, r.lowerY, r.upperY)) return false;
+  const stored = state.stored;
+  if (!stored || stored.params === null || stored.lowerSpaceId !== state.lowerSpaceId) return true;
+  const old = StairParamsSchema.safeParse(stored.params);
+  return !old.success || stairFootprintChanged(old.data, state.draft, r.lowerY, r.upperY);
+}
+
 export interface StairEditorIssue {
   code: StairEditorErrorCode;
   /** STAIR_SOLID_CONFLICT: what the stair runs into (a wall `wall:<i>`, an interior wall or column by structure id, a shared wall `shared:<id>`) and which room holds it. */
@@ -768,6 +807,7 @@ export function stairEditorValidation(state: StairEditorState, ctx: StairEditorC
     const lower = spaceById(ctx, state.lowerSpaceId);
     if (lower && !stairRoomEligible(lower)) issues.push({ code: 'STAIR_ROOM_NOT_ELIGIBLE', path: [], message: 'The lower space is not a stair room' });
     if (parsed.success && r !== null && r.rise >= 0.1 && stairEditorOverlapOther(state, ctx)) issues.push({ code: 'STAIR_OVERLAP', path: [], message: 'The stair overlaps another stair' });
+    if (parsed.success && r !== null && r.rise >= 0.1 && footprintViolation(state, ctx, r)) issues.push({ code: 'STAIR_FOOTPRINT_OUTSIDE_ROOM', path: [], message: 'The stair is not inside its room' });
     // E22d: any confirmed collision of the stair's own solids (steps, rails, well) with a wall, column or shared wall is an error;
     // geometry that cannot be evaluated also blocks (never silently passes). Context without room heights is not evaluated here.
     const solid = parsed.success && r !== null && r.rise >= 0.1 ? stairEditorSolid(state, ctx) : null;
@@ -899,10 +939,52 @@ export function stairEditorStepsSum(state: StairEditorState, ctx: StairEditorCon
   return { sum: state.draft.steps.reduce((a, s) => a + s.rise, 0), rise: r.rise };
 }
 
-/** The request body for save (params + spaces only: clients add `kind` and `baseUpdatedAt`), or null while the draft is invalid or unchanged. */
-export function stairEditorSavePayload(state: StairEditorState, ctx: StairEditorContext): { params: StairParams; spaceAId: string; spaceBId: string } | null {
-  if (!stairEditorDirty(state) || !stairEditorValidation(state, ctx).ok) return null;
-  return { params: state.draft, spaceAId: state.lowerSpaceId!, spaceBId: state.upperSpaceId! };
+/**
+ * The request body for save (params + spaces only: clients add `kind` and `baseUpdatedAt`), or null while the draft is invalid or unchanged.
+ * P3-6n: with `acknowledgeConflicts` a draft whose ONLY blocking issues are solid conflicts also gives a payload (`acknowledgeConflicts: true`
+ * for the request body); every other blocking issue still gives null.
+ */
+export function stairEditorSavePayload(
+  state: StairEditorState,
+  ctx: StairEditorContext,
+  opts: { acknowledgeConflicts?: boolean } = {},
+): { params: StairParams; spaceAId: string; spaceBId: string; acknowledgeConflicts?: true } | null {
+  if (!stairEditorDirty(state)) return null;
+  const ok = stairEditorValidation(state, ctx).ok;
+  if (ok) return { params: state.draft, spaceAId: state.lowerSpaceId!, spaceBId: state.upperSpaceId! };
+  if (opts.acknowledgeConflicts && stairEditorOnlySolidConflicts(state, ctx)) {
+    return { params: state.draft, spaceAId: state.lowerSpaceId!, spaceBId: state.upperSpaceId!, acknowledgeConflicts: true };
+  }
+  return null;
+}
+
+/**
+ * P3-6n: true when the draft's ONLY blocking issues are `STAIR_SOLID_CONFLICT` (the editors then offer "N çakışma var, yine de kaydet?").
+ * Overlap with another stair, a non-eligible room, a footprint outside the room, unresolved geometry and schema errors stay hard.
+ */
+export function stairEditorOnlySolidConflicts(state: StairEditorState, ctx: StairEditorContext): boolean {
+  const { issues } = stairEditorValidation(state, ctx);
+  return issues.length > 0 && issues.every((i) => i.code === 'STAIR_SOLID_CONFLICT');
+}
+
+/**
+ * P3-6n: the solid conflicts for the confirm dialog, one per room and obstacle: the room's name, the wall when the obstacle is a wall
+ * (`wall:<i>` or `shared:<id>`) and what the stair runs into (`part`: wall, column, ...). Empty while the draft is not evaluated.
+ */
+export function stairEditorSolidConflictList(state: StairEditorState, ctx: StairEditorContext): { room: string; wall?: string; part: string }[] {
+  const solid = stairEditorSolid(state, ctx);
+  if (solid?.status !== 'CONFIRMED_MODEL_INTERSECTION') return [];
+  const seen = new Set<string>();
+  const out: { room: string; wall?: string; part: string }[] = [];
+  for (const c of solid.conflicts) {
+    const key = `${c.spaceId}/${c.obstacleId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const room = spaceById(ctx, c.spaceId)?.room.name ?? c.spaceId;
+    const isWall = c.obstacleId.startsWith('wall:') || c.obstacleId.startsWith('shared:');
+    out.push(isWall ? { room, wall: c.obstacleId, part: c.obstaclePart } : { room, part: c.obstaclePart });
+  }
+  return out;
 }
 
 // ---- P3-6e selectors -----------------------------------------------------------------------------------------------
