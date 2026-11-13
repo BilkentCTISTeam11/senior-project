@@ -30,9 +30,8 @@ Stairs hall by 96 % (4.25 of 4.42 m²), so every stair position collides and Kay
 - Editor (web and phone): when the only blocking issues are solid conflicts, Kaydet turns into "N çakışma var, yine de kaydet?"
   with a confirm dialog listing the conflicts (room + wall); confirming saves with `acknowledgeConflicts: true`.
 - API: a STAIR POST/PATCH whose solid check reports CONFIRMED_MODEL_INTERSECTION answers 409 `STAIR_GEOMETRY_CONFLICT` as today
-  unless the body has `acknowledgeConflicts: true`; then it saves and stores `params.acknowledgedConflicts = <count>` is NOT added to
-  params; instead the response carries the conflicts in `warnings` and the row stays valid. (No schema change: acknowledgement is per
-  request.) Unresolved geometry (422 STAIR_GEOMETRY_UNRESOLVED) is never acknowledgeable.
+  unless the body has `acknowledgeConflicts: true`; then it saves and the response lists the conflicts under `warnings`. Nothing
+  is stored in the params: the acknowledgement is per request, the editor shows the conflicts again on the next open. Unresolved geometry (422 STAIR_GEOMETRY_UNRESOLVED) is never acknowledgeable.
 - The home views keep showing the stair's own warning chips (RAILING_IN_WALL, STAIRWELL_UNDER_WALL ...) as today.
 
 ## 4. Picking (the reported symptom)
