@@ -209,3 +209,24 @@ There is no ground truth in the scan's own frame for these two, so they have no 
 - Nothing of this runs in the worker: stored versions, the database helpers, the size check and owner decision D1
   are the wiring part of 07b-1 (designed in the spec).
 - A scan of a real product.
+
+## First real footage: a mirrored wardrobe in a showroom (2026-11-13)
+
+The owner's first shots: a six-door wardrobe (four bronze-mirror doors, two white gloss doors) in a furniture
+showroom under track lights, with a bed standing in front of it. Two phone videos sweeping across the front (10 and
+13 s; 576 × 1024 after a messenger's compression) gave 68 frames, reconstructed on the Mac with
+`PhotogrammetrySession` at `.reduced` detail. Files: `capture-spike-data/owner/gardirop-aynali/scan/` (outside git).
+
+Result: one component of 17 228 triangles, 106 boundary edges, proportions 2.93 wide × 1.17 high × 1.51 deep (a
+wardrobe is about 0.6 deep). Looked at (`look/sheet2.jpg`): the wardrobe's front is a flat plate with the **reflected
+showroom baked into it as a picture**; large sheets in the colours of the bed and the floor spread out in front of it
+and behind it. It is not a model of the product and no repair makes it one.
+
+What this settles and what it does not:
+
+- It is the first real evidence for the route rule in OC-00: a product whose main surface is a mirror does not go to
+  the scan route. The photo route is the one to try on it (the same shots, with the declared size).
+- The input was poor for photogrammetry apart from the mirrors: low resolution, strong compression, two short
+  sweeps, a bed in the way. A good capture of this product would still meet the mirrors; how much better it would be
+  is not known.
+- This was not the phone's guided capture session, which masks the object and uses depth.
