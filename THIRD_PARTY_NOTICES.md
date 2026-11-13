@@ -16,3 +16,12 @@ YOLOX-S network initialised from the public COCO-pretrained YOLOX-S weights and 
   https://cocodataset.org. The model was changed (retrained and re-exported to Core ML).
 - **Not covered by the above:** COCO *images* are Flickr content under per-image licences. Their rights must be settled before
   the model is marked `CLEARED` (see `docs/tasks/mobile/M9-1g-detector-model-swap.md` section 9).
+
+## Web display font (AI-30 O10)
+
+The web app bundles the variable display font Bricolage Grotesque (`apps/web/src/styles.css`, `--font-display`) through the npm package
+`@fontsource-variable/bricolage-grotesque@5.3.0`.
+
+- **Bricolage Grotesque**: Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage), licensed under
+  the **SIL Open Font License, Version 1.1** (http://scripts.sil.org/OFL; https://openfontlicense.org). The font files are served unmodified
+  as packaged by Fontsource. The licence text is the `LICENSE` file of the npm package and must accompany any redistribution of the font.

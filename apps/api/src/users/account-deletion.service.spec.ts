@@ -127,6 +127,18 @@ describe('AccountDeletionService.request', () => {
     for (const c of ['message.updateMany', 'tenantAccessLog.updateMany', 'productQuestion.updateMany', 'inquiryThread.updateMany', 'designShare.deleteMany']) expect(h.calls).toContain(c);
   });
 
+  it('AI-30 O8: deletes the user\'s AI chat conversations (messages cascade) in the content step, once', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness();
+    await h.service.request(USER, 'pw', NOW);
+    expect(h.calls.filter((c) => c === 'aiConversation.deleteMany')).toHaveLength(1);
+    expect(idx(h.calls, 'aiConversation.deleteMany')).toBeLessThan(idx(h.calls, 'room.updateMany'));
+    expect(idx(h.calls, 'aiConversation.deleteMany')).toBeGreaterThan(idx(h.calls, 'purge'));
+    const resumed = harness({ marks: { sessionsRevokedAt: NOW, dataPurgedAt: NOW, contentRemovedAt: NOW } });
+    await resumed.service.request(USER, 'pw', NOW);
+    expect(resumed.calls).not.toContain('aiConversation.deleteMany');
+  });
+
   it('asks the training-set hook for the person (account_deleted); a pending answer is a pending purge that keeps the marker open', async () => {
     verifyPassword.mockResolvedValue(true);
     const ok = harness();

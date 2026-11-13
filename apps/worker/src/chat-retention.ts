@@ -10,15 +10,24 @@ export interface ChatRetentionDb {
 
 type RetentionLog = Pick<Logger, 'info' | 'error'>;
 
-/** Message rows are removed by the conversation FK cascade in the same statement. */
+/**
+ * Two parameterized statements. Messages older than the cutoff go by their own `created_at` (a conversation that stays active would
+ * otherwise keep its old messages forever); then whole conversations idle past the cutoff, or soft-deleted, go with their remaining
+ * messages by the FK cascade. Content-free log: counts only.
+ */
 export async function sweepChatRetention(db: ChatRetentionDb, log: Pick<Logger, 'info'>, now = new Date()): Promise<void> {
   const cutoff = new Date(now.getTime() - CHAT_RETENTION_MS);
+  const messages = await db.query(
+    `DELETE FROM ai_chat_messages
+     WHERE created_at < ($1::timestamptz AT TIME ZONE 'UTC')`,
+    [cutoff],
+  );
   const result = await db.query(
     `DELETE FROM ai_conversations
      WHERE updated_at < ($1::timestamptz AT TIME ZONE 'UTC') OR deleted_at IS NOT NULL`,
     [cutoff],
   );
-  log.info({ deleted: result.rowCount ?? 0 }, 'chat retention sweep completed');
+  log.info({ deleted: result.rowCount ?? 0, deletedMessages: messages.rowCount ?? 0 }, 'chat retention sweep completed');
 }
 
 /** Start immediately, retry daily, and keep the latch until the actual query settles. */
