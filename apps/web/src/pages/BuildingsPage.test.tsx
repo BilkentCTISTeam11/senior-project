@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type * as Client from '../api/client';
 import { buttonByText, byLabel, click, flush, mount, type } from '../buildings/testkit';
@@ -244,5 +245,107 @@ it('saves the header with baseUpdatedAt and deletes after a confirm', async () =
   await click(buttonByText(element, 'Yes, delete'));
   expect(calls('DELETE', /^\/buildings\/b1$/)).toHaveLength(1);
   expect(router.state.location.pathname).toBe('/buildings');
+  done();
+});
+
+it('keeps the "changed" notice after a BUILDING_CHANGED 409 refetch and follows the fresh row', async () => {
+  const { element, done } = await mount(buildingRoutes, '/buildings/b1');
+  await flush();
+  const form = element.querySelector('[data-testid="building-header-form"]')!;
+  await type(byLabel(form, 'Building name'), 'Benim Adım');
+  state.handler = (path, method) => {
+    if (method === 'PATCH' && path === '/buildings/b1') {
+      detail = { ...detail, building: { ...building, name: 'Başkasının Adı', updatedAt: '2026-11-02T00:00:00.000Z' } };
+      return apiError(409, 'BUILDING_CHANGED');
+    }
+    return baseHandler(path, method);
+  };
+  await click(buttonByText(form, 'Save'));
+  await flush();
+  expect(element.textContent).toContain('changed while you were looking');
+  expect((byLabel(element.querySelector('[data-testid="building-header-form"]')!, 'Building name') as HTMLInputElement).value).toBe('Başkasının Adı');
+  done();
+});
+
+it('shows plain texts for UNIT_NO_TAKEN and MAPPING_INVALID', async () => {
+  const { element, done } = await mount(buildingRoutes, '/buildings/b1');
+  await flush();
+  for (const [code, text] of [['UNIT_NO_TAKEN', 'already has this unit number'], ['MAPPING_INVALID', 'level mapping is not valid']] as const) {
+    state.handler = (path, method) => (method === 'PATCH' ? apiError(422, code) : baseHandler(path, method));
+    await click(element.querySelector('button[aria-label="Edit unit Ev h1"]'));
+    await flush();
+    await click(buttonByText(element.querySelector('[data-testid="unit-form"]')!, 'Save'));
+    expect(element.textContent).toContain(text);
+    expect(element.textContent).not.toContain(code);
+  }
+  done();
+});
+
+it('keeps the stored rotation exactly and omits the placement when only the unit number was edited', async () => {
+  detail.units = [unit('h1', { unitNo: '1', placement: { bx: 10, bz: 20, bRotationY: 0.123456 }, mappings: [{ homeLevelId: 'hl0', buildingLevelId: 'l0' }] })];
+  const { element, done } = await mount(buildingRoutes, '/buildings/b1');
+  await flush();
+  await click(element.querySelector('button[aria-label="Edit unit Ev h1"]'));
+  await flush();
+  const form = element.querySelector('[data-testid="unit-form"]')!;
+  await type(byLabel(form, 'Unit no'), '9');
+  await click(buttonByText(form, 'Save'));
+  const body = calls('PATCH', /units\/h1$/)[0]!.body as Record<string, unknown>;
+  expect(body.unitNo).toBe('9');
+  expect('placement' in body).toBe(false);
+  done();
+});
+
+it('rejects exponent and hex numbers but accepts decimals with . or ,', async () => {
+  const { parseNumber } = await import('../buildings/LevelsEditor');
+  for (const bad of ['1e3', '0x10', 'Infinity', '', '1,2,3', '--1']) expect(parseNumber(bad)).toBeNull();
+  expect(parseNumber('2,8')).toBe(2.8);
+  expect(parseNumber(' -1.5 ')).toBe(-1.5);
+  expect(parseNumber('.5')).toBe(0.5);
+});
+
+it('shows "not found" only for a 404; other load errors get a retry message', async () => {
+  state.handler = () => apiError(404, 'NOT_FOUND');
+  let m = await mount(buildingRoutes, '/buildings/b1');
+  await flush();
+  expect(m.element.textContent).toContain('Building not found');
+  m.done();
+  state.handler = () => apiError(500, 'INTERNAL');
+  m = await mount(buildingRoutes, '/buildings/b1');
+  await flush();
+  expect(m.element.textContent).not.toContain('Building not found');
+  expect(m.element.textContent).toContain('Could not load the building');
+  expect(buttonByText(m.element, 'Try again')).toBeTruthy();
+  m.done();
+});
+
+it('offers the plans link only for QUOTA_EXCEEDED', async () => {
+  state.handler = (path, method) => (path === '/buildings' && method === 'POST' ? apiError(500, 'INTERNAL') : path === '/buildings' ? [] : undefined);
+  const { element, done } = await mount(buildingRoutes, '/buildings');
+  await flush();
+  await click(buttonByText(element, 'New building'));
+  const form = element.querySelector('[data-testid="building-form"]')!;
+  await type(byLabel(form, 'Building name'), 'X');
+  await click(buttonByText(form, 'Create building'));
+  expect(element.querySelector('[role="alert"]')).toBeTruthy();
+  expect(element.querySelector('a[href="/plans"]')).toBeNull();
+  done();
+});
+
+it('rotates the footprint by the unit rotation (90 degrees) and activates the unit link with Enter and Space', async () => {
+  state.handler = (path, method) => (path.startsWith('/buildings/b1/footprints')
+    ? { ...footprints, units: [{ ...footprints.units[0]!, placement: { bx: 10, bz: 20, bRotationY: Math.PI / 2 } }] }
+    : baseHandler(path, method));
+  const { element, router, done } = await mount(buildingRoutes, '/buildings/b1');
+  await flush();
+  await flush();
+  const svg = element.querySelector('[data-testid="building-plan"]')!;
+  expect(svg.getAttribute('role')).toBe('group');
+  const d = svg.querySelector('path')!.getAttribute('d')!;
+  expect(d).toBe('M10.000 20.000L10.000 15.000L14.000 15.000L14.000 20.000Z');
+  const link = svg.querySelector('[data-testid="plan-unit-h1"]')!;
+  await act(async () => { link.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })); });
+  await flush();
+  expect(router.state.location.pathname).toBe('/homes/h1');
   done();
 });

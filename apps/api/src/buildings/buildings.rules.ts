@@ -152,9 +152,12 @@ export interface EtagUnit {
  * home's updatedAt, the unit row's updatedAt and the sorted mapping tuples. Every unit PATCH touches the unit row, so a
  * mapping-only change changes the tag too. Strong, quoted.
  */
+/** Bump when the footprint algorithm changes so that tags issued before it stop matching. */
+export const FOOTPRINT_ETAG_VERSION = 'v1';
+
 export function footprintEtag(levelId: string, units: readonly EtagUnit[]): string {
   const hash = createHash('sha256');
-  hash.update(`level:${levelId}\n`);
+  hash.update(`${FOOTPRINT_ETAG_VERSION}\nlevel:${levelId}\n`);
   for (const u of [...units].sort((a, b) => (a.homeId < b.homeId ? -1 : a.homeId > b.homeId ? 1 : 0))) {
     const maps = u.mappings.map((m) => `${m.homeLevelId}>${m.buildingLevelId}`).sort().join(',');
     hash.update(`${u.homeId}|${u.homeUpdatedAt.getTime()}|${u.unitUpdatedAt.getTime()}|${maps}\n`);

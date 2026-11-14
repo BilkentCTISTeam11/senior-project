@@ -306,7 +306,10 @@ export class BuildingsService {
   async remove(userId: string, id: string): Promise<void> {
     await this.tx(async (tx) => {
       await this.lockBuilding(tx, userId, id);
-      // Hard delete: units and mappings cascade, the homes stay (the foreign key points from the unit to the home).
+      // Hard delete: units and mappings go first in their own statement, then the building (its levels cascade). A single
+      // cascading statement can delete the levels before the mappings, and the NO ACTION foreign key from the mapping to the
+      // level is checked when that nested delete ends (Postgres), so it would fail with 23503. The homes stay.
+      await tx.buildingUnit.deleteMany({ where: { buildingId: id } });
       await tx.building.delete({ where: { id } });
     });
   }

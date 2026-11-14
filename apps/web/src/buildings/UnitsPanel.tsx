@@ -36,6 +36,7 @@ function UnitForm({ buildingId, unit, levels, onDone, onError }: {
   const sortedLevels = useMemo(() => [...levels].sort((a, b) => a.sortOrder - b.sortOrder), [levels]);
   const homeLevels = useMemo(() => [...(home.data?.levels ?? [])].sort((a, b) => a.sortOrder - b.sortOrder), [home.data]);
 
+  const [placementEdited, setPlacementEdited] = useState(false); // untouched placement keeps its exact stored radians
   const nums = { by: parseNumber(by), bx: parseNumber(bx), bz: parseNumber(bz), deg: parseNumber(deg) };
   const valid = nums.by !== null && (!placed || (nums.bx !== null && nums.bz !== null && nums.deg !== null));
   const mappingsReady = home.isSuccess || home.isError; // until the home's levels are known a replace-all would wipe the mapping
@@ -50,7 +51,7 @@ function UnitForm({ buildingId, unit, levels, onDone, onError }: {
           kind,
           unitNo: unitNo.trim() === '' ? null : unitNo.trim(),
           by: nums.by!,
-          placement: placed ? { bx: nums.bx!, bz: nums.bz!, bRotationY: degToRad(nums.deg!) } : null,
+          ...(placementEdited ? { placement: placed ? { bx: nums.bx!, bz: nums.bz!, bRotationY: degToRad(nums.deg!) } : null } : {}),
           mappings: home.isSuccess
             ? homeLevels.filter((l) => mapping[l.id]).map((l) => ({ homeLevelId: l.id, buildingLevelId: mapping[l.id]! }))
             : unit.mappings,
@@ -75,16 +76,16 @@ function UnitForm({ buildingId, unit, levels, onDone, onError }: {
         {placed ? (
           <>
             <div className="grid gap-2 sm:grid-cols-3">
-              <Field label={t('buildings.units.bx')} inputMode="decimal" value={bx} onChange={(e) => setBx(e.target.value)} error={nums.bx === null ? t('buildings.invalidNumber') : undefined} />
-              <Field label={t('buildings.units.bz')} inputMode="decimal" value={bz} onChange={(e) => setBz(e.target.value)} error={nums.bz === null ? t('buildings.invalidNumber') : undefined} />
-              <Field label={t('buildings.units.rotation')} inputMode="decimal" value={deg} onChange={(e) => setDeg(e.target.value)} error={nums.deg === null ? t('buildings.invalidNumber') : undefined} />
+              <Field label={t('buildings.units.bx')} inputMode="decimal" value={bx} onChange={(e) => { setBx(e.target.value); setPlacementEdited(true); }} error={nums.bx === null ? t('buildings.invalidNumber') : undefined} />
+              <Field label={t('buildings.units.bz')} inputMode="decimal" value={bz} onChange={(e) => { setBz(e.target.value); setPlacementEdited(true); }} error={nums.bz === null ? t('buildings.invalidNumber') : undefined} />
+              <Field label={t('buildings.units.rotation')} inputMode="decimal" value={deg} onChange={(e) => { setDeg(e.target.value); setPlacementEdited(true); }} error={nums.deg === null ? t('buildings.invalidNumber') : undefined} />
             </div>
-            <Button type="button" size="sm" variant="secondary" onClick={() => setPlaced(false)}>{t('buildings.units.clearPlacement')}</Button>
+            <Button type="button" size="sm" variant="secondary" onClick={() => { setPlaced(false); setPlacementEdited(true); }}>{t('buildings.units.clearPlacement')}</Button>
           </>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-ink-500">{t('buildings.units.unplaced')}</span>
-            <Button type="button" size="sm" variant="secondary" onClick={() => setPlaced(true)}>{t('buildings.units.place')}</Button>
+            <Button type="button" size="sm" variant="secondary" onClick={() => { setPlaced(true); setPlacementEdited(true); }}>{t('buildings.units.place')}</Button>
           </div>
         )}
       </fieldset>

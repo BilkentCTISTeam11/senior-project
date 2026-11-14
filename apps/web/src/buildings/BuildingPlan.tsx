@@ -55,7 +55,7 @@ export function BuildingPlan({ buildingId, levels, units }: { buildingId: string
           {footprints.isSuccess && !bounds && <p className="text-sm text-ink-500" data-testid="plan-empty">{t('buildings.plan.empty')}</p>}
           {bounds && (
             <svg
-              role="img"
+              role="group"
               aria-labelledby="plan-svg-title plan-svg-desc"
               viewBox={`${bounds.minX - PAD} ${bounds.minZ - PAD} ${width} ${height}`}
               className="max-h-[32rem] w-full rounded-xl border border-ink-200 bg-white"
@@ -74,7 +74,7 @@ export function BuildingPlan({ buildingId, levels, units }: { buildingId: string
                     tabIndex={0}
                     aria-label={t('buildings.plan.openUnit', { name: label })}
                     data-testid={`plan-unit-${homeId}`}
-                    className="cursor-pointer outline-none focus-visible:opacity-80"
+                    className="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
                     onClick={open}
                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}
                   >

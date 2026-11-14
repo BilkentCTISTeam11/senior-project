@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   contiguousOrder,
   dbErrorKind,
   etagMatches,
+  FOOTPRINT_ETAG_VERSION,
   footprintEtag,
   insertIndexByElevation,
   isPermutation,
@@ -107,6 +109,13 @@ describe('footprint ETag and cache validators (§5.1)', () => {
     expect(footprintEtag('L', [unit({ unitUpdatedAt: new Date(2001) })])).not.toBe(base);
     expect(footprintEtag('L', [unit({ mappings: [{ homeLevelId: 'b', buildingLevelId: 'L' }] })])).not.toBe(base);
     expect(footprintEtag('L', [])).not.toBe(base);
+  });
+  it('carries a version so an algorithm change invalidates old tags', () => {
+    expect(FOOTPRINT_ETAG_VERSION).toBe('v1');
+    const legacy = createHash('sha256');
+    legacy.update('level:L\n');
+    legacy.update('h1|1000|2000|a>L\n');
+    expect(base).not.toBe(`"${legacy.digest('hex').slice(0, 32)}"`);
   });
   it('matches If-None-Match lists, weak validators and *', () => {
     expect(etagMatches(base, base)).toBe(true);

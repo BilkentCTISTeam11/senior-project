@@ -26,6 +26,13 @@ function Header({ id, detail }: { id: string; detail: BuildingDetail }) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<unknown>();
   const [notice, setNotice] = useState<string>();
+  const [syncedAt, setSyncedAt] = useState(building.updatedAt);
+  if (syncedAt !== building.updatedAt) { // a refetch brought a newer row: the form follows it, the notice stays
+    setSyncedAt(building.updatedAt);
+    setName(building.name);
+    setBlockName(building.blockName ?? '');
+    setKind(building.kind);
+  }
   const dirty = name.trim() !== building.name || blockName.trim() !== (building.blockName ?? '') || kind !== building.kind;
 
   const save = () => {
@@ -36,10 +43,7 @@ function Header({ id, detail }: { id: string; detail: BuildingDetail }) {
       {
         onError: (e) => {
           if (isBuildingChanged(e)) {
-            setNotice(t('buildings.changed'));
-            setName(building.name); // the mutation refetches; the form follows the fresh row
-            setBlockName(building.blockName ?? '');
-            setKind(building.kind);
+            setNotice(t('buildings.changed')); // the mutation refetches; the form then follows the fresh row
           } else setError(e);
         },
       },
@@ -86,7 +90,7 @@ function Header({ id, detail }: { id: string; detail: BuildingDetail }) {
 export function BuildingBody({ id, detail }: { id: string; detail: BuildingDetail }) {
   return (
     <div className="space-y-4">
-      <Header key={`${detail.building.id}:${detail.building.updatedAt}`} id={id} detail={detail} />
+      <Header key={detail.building.id} id={id} detail={detail} />
       <LevelsEditor buildingId={id} levels={detail.levels} />
       <UnitsPanel buildingId={id} levels={detail.levels} units={detail.units} />
       <SchedulePanel buildingId={id} schedule={detail.schedule} />

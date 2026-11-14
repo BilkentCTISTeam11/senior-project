@@ -90,7 +90,7 @@ describe('buildSchedule (§6)', () => {
 describe('scheduleToCsv', () => {
   const schedule = buildSchedule({
     blockName: 'A Blok', levels,
-    units: [unit({ name: '=cmd|calc', unitNo: '-1', deedGrossArea: 98.5 })],
+    units: [unit({ name: '=cmd|calc', unitNo: '-cmd', deedGrossArea: 98.5 })],
     rooms: [room()],
   });
   const csv = scheduleToCsv(schedule);
@@ -104,7 +104,7 @@ describe('scheduleToCsv', () => {
   });
   it('guards user-typed text against spreadsheet formulas and carries the wording', () => {
     expect(csv).toContain("'=cmd|calc");
-    expect(csv).toContain(";'-1;");
+    expect(csv).toContain(";'-cmd;");
     expect(csv).toContain('Ortak alanlar dahil değildir.');
     expect(csv).toContain('Alanlar taramadan net alandır.');
     expect(csv).toContain('Tolerans doğrulanmadı.');
@@ -115,5 +115,10 @@ describe('scheduleToCsv', () => {
     expect(csvCell('say "hi"')).toBe('"say ""hi"""');
     expect(csvCell('l1\nl2')).toBe('l1 l2');
     expect(csvCell('@sum')).toBe("'@sum");
+    expect(csvCell('=1+1')).toBe("'=1+1");
+    expect(csvCell('-cmd')).toBe("'-cmd");
+    expect(csvCell('-1. Kat')).toBe('-1. Kat');
+    expect(csvCell('- x')).toBe('- x');
+    expect(csvCell('-')).toBe("'-");
   });
 });

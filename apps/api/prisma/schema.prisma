@@ -1853,7 +1853,7 @@ model BuildingUnitLevel {
   unit          BuildingUnit  @relation(fields: [homeId], references: [homeId], onDelete: Cascade)
   /// Composite key: the home level must belong to the unit's home.
   homeLevel     HomeLevel     @relation(fields: [homeLevelId, homeId], references: [id, homeId], onDelete: Cascade)
-  /// NoAction (checked at statement end) so a building's hard delete cascades in any order; a single level delete is a service rule.
+  /// NoAction: a single level delete with mappings is refused (a service rule); a building's hard delete removes the units (and mappings) first in the service.
   buildingLevel BuildingLevel @relation(fields: [buildingLevelId], references: [id], onDelete: NoAction)
 
   /// Redundant with the primary key; Prisma needs it to accept the one-to-one back-relation on the composite key.

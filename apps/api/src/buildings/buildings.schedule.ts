@@ -220,7 +220,7 @@ export function buildSchedule(input: {
 /** A CSV cell: quoted when it holds `;`, `"`; line breaks flattened; text starting with `= + - @` or a tab/CR gets a leading apostrophe (user-typed names and numbers). */
 export function csvCell(value: string): string {
   let v = value.replace(/[\r\n]+/g, ' ');
-  if (/^[=+\-@\t\r]/.test(v)) v = `'${v}`;
+  if (/^[=+@\t\r]/.test(v) || /^-(?![\d\s])/.test(v)) v = `'${v}`;
   return /[;"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
 

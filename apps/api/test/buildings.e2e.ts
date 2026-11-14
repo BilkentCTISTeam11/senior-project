@@ -216,6 +216,42 @@ describe('buildings', () => {
     expect(await t.prisma.room.count({ where: { id: a.id, deletedAt: null } })).toBe(1);
   });
 
+  it('concurrency (real Postgres): parallel unit adds (same number: exactly one wins, 409 for the other), a unit patch racing a room move, a patch racing a level delete: no 500, no deadlock', async () => {
+    const u = await premium();
+    const b = await building(u);
+    const [a, c, d, e] = [await rect(u, 'A'), await rect(u, 'C'), await rect(u, 'D'), await rect(u, 'E')];
+    const same = await Promise.all([
+      addUnit(u, b.building.id, { homeId: a.homeId, unitNo: '7' }),
+      addUnit(u, b.building.id, { homeId: c.homeId, unitNo: '7' }),
+    ]);
+    expect(same.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(same.find((r) => r.status === 409)!.body).toMatchObject({ code: 'UNIT_NO_TAKEN' });
+    const many = await Promise.all([a, c, d, e].map((r, i) => addUnit(u, b.building.id, { homeId: r.homeId, unitNo: String(20 + i) })));
+    expect(many.every((r) => r.status === 201 || r.status === 409)).toBe(true);
+    const units = await detail(u, b.building.id);
+    expect(new Set((units.units as { homeId: string }[]).map((x) => x.homeId)).size).toBe(units.units.length);
+    // A unit patch (replace-all mappings) racing the move of another room into that unit's home.
+    const home = await homeOf(u, a.homeId);
+    const hl = home.levels[0]!.id;
+    const unitA = (units.units as { homeId: string; updatedAt: string }[]).find((x) => x.homeId === a.homeId)!;
+    const race = await Promise.all([
+      t.http().patch(`${api}/buildings/${b.building.id}/units/${a.homeId}`).set(as(u)).send({ baseUpdatedAt: unitA.updatedAt, mappings: [{ homeLevelId: hl, buildingLevelId: levelId(b, 'Zemin') }] }),
+      t.http().post(`${api}/homes/${a.homeId}/spaces/move`).set(as(u)).send({ roomId: d.id, levelId: hl }),
+      t.http().post(`${api}/homes/${a.homeId}/spaces/move`).set(as(u)).send({ roomId: e.id, levelId: hl }),
+    ]);
+    for (const r of race) expect([200, 201, 409, 422], JSON.stringify(r.body)).toContain(r.status);
+    // A level delete racing a mapping write: the mapping is refused or the level delete is (LEVEL_HAS_UNITS), never a 500.
+    const lvl = (await t.http().post(`${api}/buildings/${b.building.id}/levels`).set(as(u)).send({ name: 'Çatı', elevation: 9 }).expect(201)).body as { id: string };
+    const u2 = (await detail(u, b.building.id)).units as { homeId: string; updatedAt: string }[];
+    const mine = u2.find((x) => x.homeId === a.homeId)!;
+    const race2 = await Promise.all([
+      t.http().patch(`${api}/buildings/${b.building.id}/units/${a.homeId}`).set(as(u)).send({ baseUpdatedAt: mine.updatedAt, mappings: [{ homeLevelId: hl, buildingLevelId: lvl.id }] }),
+      t.http().delete(`${api}/buildings/${b.building.id}/levels/${lvl.id}`).set(as(u)),
+    ]);
+    for (const r of race2) expect([200, 204, 404, 409, 422], JSON.stringify(r.body)).toContain(r.status);
+    expect(race2.filter((r) => r.status >= 500)).toHaveLength(0);
+  });
+
   it('limits: 50 units per building (the 51st is 422 BUILDING_LIMIT), 40 levels', async () => {
     const u = await premium();
     const b = await building(u, { levels: [] });

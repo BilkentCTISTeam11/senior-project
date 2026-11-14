@@ -8,6 +8,7 @@ import { Card } from '../components/ui/Card';
 import { Field, Select } from '../components/ui/Field';
 import { PageHeader } from '../components/ui/PageHeader';
 import { BUILDING_KINDS, useBuildings, useCreateBuilding, type BuildingKind } from '../buildings/buildings.api';
+import { isApiError } from '../api/client';
 import { toErrorText } from '../lib/errorText';
 
 export function BuildingsPage() {
@@ -54,7 +55,7 @@ export function BuildingsPage() {
           {create.isError && (
             <Alert tone="danger" className="mt-3">
               {toErrorText(t, create.error, 'buildings')}{' '}
-              <Link to="/plans" className="underline">{t('buildings.seePlans')}</Link>
+              {isApiError(create.error) && create.error.code === 'QUOTA_EXCEEDED' && <Link to="/plans" className="underline">{t('buildings.seePlans')}</Link>}
             </Alert>
           )}
         </Card>
