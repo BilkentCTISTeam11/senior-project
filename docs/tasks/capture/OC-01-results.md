@@ -253,3 +253,19 @@ Cost of the run 1.70 USD; ledger 9.99 of 30.
 1. The owner's showroom and home shots, same procedure, Opus as builder, two samples per product for the noise.
 2. Surface: swatch material and the front photo on those shots.
 3. Then OC-03 (editor environment map) and the OC-02 spec, as planned.
+
+## Corta chair, hybrid route: accepted by the owner at v9 (2026-11-14)
+
+The owner rated the raw phone scan 2 of 5. The hybrid route (scan as a measurement, model built from his photos, a
+frame layer from scan landmarks, code checks) reached a model he accepted after nine versions.
+
+- v1–v3: bowl, cords, cushion, textures (builder gained rings, cords, sag, hub, dome, restsOn).
+- v4–v9: the frame layer. Each round was one owner sentence, often with a crop: three legs; every bar end connected;
+  three bars on the hub ring; legs join the side arms; Y junction at the back; L bend at the top; equal arm pieces;
+  straight front legs. Each became a check or a constraint in code (`checkConnections`, stated counts, `equalLegs`,
+  `straight`, the arm fitted to the leg's line), not only a prompt line.
+- Two faults were our code's, not the model's: a mirrored texture tile drew an X on plain linen (now always wrapped),
+  and a rigid cushion floated over a lopsided bowl (now laid onto the cords). Rule 19 came from these.
+- The referee did not follow the owner: v5/v6 scored 80, the accepted line v7 scored 72 (rule 21).
+- Cost of the whole chair in the spike: about 5 USD of the ledger's 21.03; frame rounds 0.28–0.96 USD each.
+- What the product needs from this (OC-10a): the same loop for a vendor — compare, mark, one sentence, one round.
