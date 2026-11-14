@@ -69,6 +69,7 @@
     "preset": "jest-expo",
     "watchman": false,
     "testPathIgnorePatterns": ["<rootDir>/e2e/", "<rootDir>/src/__tests__/helpers/"],
+    "setupFilesAfterEnv": ["<rootDir>/src/test-utils/ciTiming.ts"],
     "moduleNameMapper": {
       "^react$": "<rootDir>/node_modules/react",
       "^react/(.*)$": "<rootDir>/node_modules/react/$1",
