@@ -168,6 +168,14 @@ export function useApproveConfig() {
   });
 }
 
+export function useRevokeConfig() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<ThresholdConfig>(`${BASE}/thresholds/configs/${id}/revoke`, { method: 'POST', body: {} }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
+  });
+}
+
 export function useRejectConfig() {
   const qc = useQueryClient();
   return useMutation({

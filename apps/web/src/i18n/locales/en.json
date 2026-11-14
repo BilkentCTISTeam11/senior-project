@@ -1536,7 +1536,12 @@
       "CONFIG_NOT_PROPOSED": "This table is no longer proposed.",
       "VERSION_MISMATCH": "The matcher version moved on; labels of this version cannot be approved.",
       "CONFIG_CONFLICT": "Another action happened at the same time; reload.",
-      "EXPORT_TOO_LARGE": "Too many rows; export one matcher version."
+      "EXPORT_TOO_LARGE": "Too many rows; export one matcher version.",
+      "LIVE_TABLE_ACTIVE": "A live table is approved: revoke it first.",
+      "CONFIG_NOT_APPROVED": "Only an approved table can be revoked.",
+      "UNKNOWN_EMBEDDER": "The labelled runs do not name their embedding model; label again.",
+      "NO_SOURCE_ACCOUNTS": "No active source account is allowlisted.",
+      "CONFIG_INVALID": "The table is not valid for the matcher; propose again."
     },
     "categories": {
       "title": "Categories & Taxonomy",
@@ -2859,7 +2864,9 @@
           "title": "Approved table",
           "hint": "Approved: {{date}}. The matcher reads this table: only in your own test accounts, the first candidate above the threshold in these families becomes AUTO.",
           "none": "No approved table yet.",
-          "record": "Approved: {{date}}. This approval is a record only; the matcher does not read this table."
+          "record": "Approved: {{date}}. This approval is a record only; the matcher does not read this table.",
+          "revoke": "Revoke",
+          "revokeHint": "Later matcher runs no longer read this table; existing proposals refresh when the room or its photos change or the version is raised."
         },
         "confirm": {
           "title": "Approve this table?",

@@ -304,6 +304,21 @@ describe('M9-4 P1d calibration routes', () => {
     expect(resolveThresholds([{ id: liveApproved.id, matcher_version: liveApproved.matcherVersion, params: liveApproved.params }], MATCHER_VERSION, REV)).toMatchObject({ kind: 'use' });
     expect(resolveThresholds([{ id: liveApproved.id, matcher_version: liveApproved.matcherVersion, params: liveApproved.params }], MATCHER_VERSION, 'siglip2-base@other')).toEqual({ kind: 'none', reason: 'other-embedder' });
     expect((await t.prisma.adminAuditLog.findFirstOrThrow({ where: { action: 'match-calibration.approve', targetId: live.id } })).metadata).toMatchObject({ autoApply: true, sourceAccounts: 1 });
+    // a record-only approval may not silently switch the live table off; revoke is the explicit way, and it is audited
+    await seedLabels(s.roomId, owner.id, [{ score: 0.87, label: 'SAME' }]);
+    const again = (await post('/thresholds/propose', { matcherVersion: MATCHER_VERSION }).expect(200)).body;
+    expect(code(await post(`/thresholds/configs/${again.id}/approve`, { digest: again.digest, confirm: true }).expect(409))).toBe('LIVE_TABLE_ACTIVE');
+    expect((await post(`/thresholds/configs/${liveApproved.id}/revoke`).expect(200)).body.status).toBe('SUPERSEDED');
+    expect(code(await post(`/thresholds/configs/${liveApproved.id}/revoke`).expect(409))).toBe('CONFIG_NOT_APPROVED');
+    expect(await t.prisma.roomMatchThresholdConfig.count({ where: { status: 'APPROVED' } })).toBe(0);
+    expect(await t.prisma.adminAuditLog.count({ where: { action: 'match-calibration.revoke', targetId: liveApproved.id } })).toBe(1);
+    await post(`/thresholds/configs/${again.id}/approve`, { digest: again.digest, confirm: true, autoApply: true }).expect(200);
+    // the owner's room read never carries the run's params (tAuto, source account ids)
+    await t.prisma.roomMatchRun.update({ where: { id: s.run.id }, data: { params: { tAuto: { seating: 0.7 }, autoConfigId: liveApproved.id, sourceUserIds: [owner.id] } } });
+    flags.ROOM_MATCH_ENABLED = true;
+    const mine = await t.http().get(`/api/v1/rooms/${s.roomId}/match`).set(bearer(owner.token)).expect(200);
+    expect(JSON.stringify(mine.body)).not.toContain(owner.id);
+    expect(mine.body.run).not.toHaveProperty('params');
     // the next proposal for the second table below starts from here
     expect((await t.prisma.roomMatchThresholdConfig.findUniqueOrThrow({ where: { id: proposed.id } })).status).toBe('SUPERSEDED');
     expect((await t.prisma.roomMatchThresholdConfig.findUniqueOrThrow({ where: { id: second.id } })).status).toBe('SUPERSEDED');

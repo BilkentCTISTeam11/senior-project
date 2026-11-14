@@ -1535,7 +1535,12 @@
       "CONFIG_NOT_PROPOSED": "Bu tablo artık önerilmiş durumda değil.",
       "VERSION_MISMATCH": "Matcher sürümü değişti; bu sürümün etiketleri onaylanamaz.",
       "CONFIG_CONFLICT": "Aynı anda başka bir işlem yapıldı; sayfayı yenile.",
-      "EXPORT_TOO_LARGE": "Çok fazla satır; tek bir matcher sürümünü dışa aktar."
+      "EXPORT_TOO_LARGE": "Çok fazla satır; tek bir matcher sürümünü dışa aktar.",
+      "LIVE_TABLE_ACTIVE": "Canlı bir tablo onaylı: önce geri çek.",
+      "CONFIG_NOT_APPROVED": "Yalnızca onaylı tablo geri çekilebilir.",
+      "UNKNOWN_EMBEDDER": "Etiketlenen çalışmalar gömme modelini belirtmiyor; yeniden etiketle.",
+      "NO_SOURCE_ACCOUNTS": "İzin listesinde etkin kaynak hesap yok.",
+      "CONFIG_INVALID": "Tablo matcher için geçerli değil; yeniden öner."
     },
     "categories": {
       "title": "Kategoriler & Taksonomi",
@@ -2858,7 +2863,9 @@
           "title": "Onaylanan tablo",
           "hint": "Onaylandı: {{date}}. Matcher bu tabloyu okuyor: yalnızca senin test hesaplarında, bu ailelerde eşiğin üstündeki ilk aday AUTO olur.",
           "none": "Henüz onaylanmış tablo yok.",
-          "record": "Onaylandı: {{date}}. Bu onay yalnızca kayıt; matcher bu tabloyu okumaz."
+          "record": "Onaylandı: {{date}}. Bu onay yalnızca kayıt; matcher bu tabloyu okumaz.",
+          "revoke": "Geri çek",
+          "revokeHint": "Sonraki matcher çalışmaları bu tabloyu okumaz; mevcut öneriler oda ya da fotoğraf değişince veya sürüm yükselince yenilenir."
         },
         "confirm": {
           "title": "Bu tablo onaylansın mı?",

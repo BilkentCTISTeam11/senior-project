@@ -116,6 +116,17 @@ export class RoomMatchCalibrationController {
     return this.service.approve(user.id, id, dto.digest, dto.confirm, dto.autoApply === true);
   }
 
+  @Throttle({ default: { limit: 60, ttl: 3_600_000 } })
+  @ThrottlePerUser(10, 3_600_000)
+  @Header('Cache-Control', NO_STORE)
+  @Post('thresholds/configs/:id/revoke')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Revoke the approved table: no later matcher run reads it (existing runs keep their AUTO entries until they are re-run)' })
+  @ApiConflictResponse({ type: ApiErrorDto, description: 'CONFIG_NOT_APPROVED' })
+  revoke(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.revoke(user.id, id);
+  }
+
   @Throttle({ default: { limit: 120, ttl: 3_600_000 } })
   @ThrottlePerUser(20, 3_600_000)
   @Header('Cache-Control', NO_STORE)

@@ -304,19 +304,34 @@ describe('the approved thresholds (M9-4 P1d-2, spec 8.4)', () => {
   const OWNER = '0198a000-0000-7000-8000-0000000000a1';
   const params = (over: Record<string, unknown> = {}) => ({ version: 1, basis: 'photo', autoApply: true, embedder: embedderKey(MATCHER_EMBEDDING), tAuto: { seating: 0.7 }, sourceUserIds: [OWNER], ...over });
   const row = (id: string, version: string, p: unknown) => ({ id, matcher_version: version, params: p });
+  const photo = (id = 'run-1') => { store.crops = [crop(0)]; return put(run({ id, pass: 'PHOTO', crop_hash: cropHash([crop(0)]) })); };
+  const pjob = (id = 'run-1') => job({ pass: 'PHOTO', runId: id });
 
   it('hands the matching approved table to the engine, and records nothing else', async () => {
     store.approved = [row('cfg-1', MATCHER_VERSION, params())];
-    put(run());
+    photo();
     let seen: MatchInput | undefined;
-    await go(job(), async (input) => { seen = input; return ok; });
+    await go(pjob(), async (input) => { seen = input; return ok; });
     expect(seen?.auto).toMatchObject({ configId: 'cfg-1', thresholds: { tAuto: { seating: 0.7 }, sourceUserIds: [OWNER] } });
   });
 
-  it('no approved row: no auto, and no log line', async () => {
+  it('two approved rows: the newest decision for this version wins; a SIZE run reads no table at all', async () => {
+    store.approved = [row('newest', MATCHER_VERSION, params({ tAuto: { seating: 0.9 } })), row('older-version', 'old', params())];
     put(run());
+    let size: MatchInput | undefined;
+    await go(job(), async (input) => { size = input; return ok; });
+    expect(size?.auto).toBeUndefined(); // SIZE pass
+    store.crops = [crop(0)];
+    put(run({ id: 'run-p', pass: 'PHOTO', crop_hash: cropHash([crop(0)]) }));
+    let photo: MatchInput | undefined;
+    await go(job({ pass: 'PHOTO', runId: 'run-p' }), async (input) => { photo = input; return ok; });
+    expect(photo?.auto).toMatchObject({ configId: 'newest', thresholds: { tAuto: { seating: 0.9 } } });
+  });
+
+  it('no approved row: no auto, and no log line', async () => {
+    photo();
     let seen: MatchInput | undefined;
-    await go(job(), async (input) => { seen = input; return ok; });
+    await go(pjob(), async (input) => { seen = input; return ok; });
     expect(seen?.auto).toBeUndefined();
     expect(log.info).not.toHaveBeenCalledWith(expect.anything(), expect.stringContaining('approved threshold table'));
   });
@@ -328,21 +343,21 @@ describe('the approved thresholds (M9-4 P1d-2, spec 8.4)', () => {
     ['an invalid row', row('c', MATCHER_VERSION, params({ tAuto: {} })), 'invalid'],
   ])('ignores %s with one log line per process', async (_n, r, reason) => {
     store.approved = [r];
-    put(run());
+    photo();
     let seen: MatchInput | undefined;
-    await go(job(), async (input) => { seen = input; return ok; });
+    await go(pjob(), async (input) => { seen = input; return ok; });
     expect(seen?.auto).toBeUndefined();
     expect(log.info).toHaveBeenCalledWith(expect.objectContaining({ reason }), expect.stringContaining('approved threshold table'));
-    put(run({ id: 'run-2', doc_hash: DOC }));
+    photo('run-2');
     log.info.mockClear();
-    await go(job({ runId: 'run-2' }), async () => ok);
+    await go(pjob('run-2'), async () => ok);
     expect(log.info).not.toHaveBeenCalledWith(expect.anything(), expect.stringContaining('approved threshold table')); // once per reason
   });
 
   it('a missing grant or table costs the AUTO tier only, with one warning; another database error throws (the job retries)', async () => {
     store.approvedError = Object.assign(new Error('denied'), { code: '42501' });
-    put(run());
-    expect(await go(job(), async () => ok)).toBe('READY');
+    photo();
+    expect(await go(pjob(), async () => ok)).toBe('READY');
     expect(log.warn).toHaveBeenCalledWith({ sqlState: '42501' }, expect.stringContaining('matcher role grant'));
     store.approvedError = Object.assign(new Error('boom'), { code: '57014' });
     await expect(readAutoThresholds({} as never, MATCHER_VERSION, log)).rejects.toThrow('boom');

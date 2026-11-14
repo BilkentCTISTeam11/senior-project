@@ -207,6 +207,25 @@ describe('matcher engine (P1b)', () => {
         expect(res).toMatchObject({ counts: { auto: 1, choose: 0 }, params: { tAuto: { seating: 0.5 }, autoConfigId: 'cfg-1' } });
       });
 
+      it('a group of identical chairs: every member is AUTO together (they share one candidate list)', async () => {
+        const input = { ...inputOf(roomOf(chairs), 'PHOTO', [crop('c1', 0), crop('c2', 0)]), auto: table({ seating: 0.5 }) };
+        const cat = catalogue([prod('look-alike', 'sandalye', 0.5, 0.9, 0.5)], { gallery: gallery() });
+        const p = proposalOf(await runMatch(input, ctxOf(cat, embedder(pad(1, 0)))));
+        expect(p.entries.map((e) => e.tier)).toEqual(['AUTO', 'AUTO']);
+      });
+
+      it('never AUTO for an entry in a plausibility conflict (a hood box decided as an air conditioner keeps its R1 reason)', async () => {
+        const hoodBox = obj('hood', 'appliances.range_hood', 0.98, 0.52, 0.2, { source: 'DETECTOR', position: { x: 5.5, y: 2.1, z: 4 } });
+        const galleryRows = [
+          { productId: 'klima-p', imageId: 'img-ac', sortOrder: 0, vec: Float32Array.from(pad(1, 0)) },
+          { productId: 'hood-p', imageId: 'img-hood', sortOrder: 0, vec: Float32Array.from(pad(0, 1)) },
+        ];
+        const cat = catalogue([prod('hood-p', 'davlumbaz', 0.9, 0.5, 0.5), prod('klima-p', 'klima', 0.9, 0.3, 0.2)], { galleryRows });
+        const p = proposalOf(await runMatch({ ...inputOf(roomOf([hoodBox]), 'PHOTO', [crop('hood', 0)]), auto: table({ appliances: 0.01 }) }, ctxOf(cat, embedder(pad(1, 0)))));
+        expect(p.entries[0]).toMatchObject({ reasonCode: 'R1_AC', conflict: { decision: 'decided' } });
+        expect(p.entries[0]!.tier).not.toBe('AUTO');
+      });
+
       it('stays CHOOSE: no table, a threshold above the score, a family without a threshold, another account, a size-only run', async () => {
         expect(proposalOf(await run(undefined)).entries[0]!.tier).toBe('CHOOSE');
         const imperfect = catalogue([prod('look-alike', 'sandalye', 0.55, 0.9, 0.5)], { gallery: gallery() });

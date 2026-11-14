@@ -179,10 +179,10 @@ export function buildProposal(input: ProposalInput): MatchProposal {
           if (conflict.rule === 'R1') { entry.candidates = []; delete entry.approximate; delete entry.generic; }
         }
       }
-      // AUTO: the same predicate and threshold rule the owner calibrated with (@keyif/jobs). A merged curtain member and anything but a plain replace never.
+      // AUTO: the same predicate and threshold rule the owner calibrated with (@keyif/jobs). Never a merged curtain run (leader or member), an entry in a plausibility conflict (R1/R2: its answer is heuristic or pending), or anything but a plain replace (the labels include those entries, so the population is only wider than what AUTO acts on).
       const top = entry.candidates[0];
       const captureKey = input.captured.get(id)?.category;
-      if (input.auto && top && captureKey && entry.kind === 'replace' && entry.tier === 'CHOOSE' && !entry.approximate && !entry.mergedInto &&
+      if (input.auto && top && captureKey && entry.kind === 'replace' && entry.tier === 'CHOOSE' && !entry.approximate && !entry.mergedInto && !entry.place && !entry.conflict &&
         isAutoByThreshold(input.auto.thresholds, input.auto.userId, familyOf(captureKey),
           { basis: entry.basis, appearanceScored: top.components.appearance !== null, fits: top.fits, approximate: false, tier: entry.tier, matchOnly: isMatchOnlyCaptureKey(captureKey), score: top.score }, input.auto.matcherVersion)) {
         entry.tier = 'AUTO';

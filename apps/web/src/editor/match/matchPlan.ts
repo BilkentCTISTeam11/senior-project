@@ -9,8 +9,8 @@ import type { MatchDesignDecisions, MatchEntry, MatchProposal, MatchTier } from 
 /**
  * M9-4 P1c, the pure planner (spec 3.3, 4.1, 5.2). Nothing here reads a store, a clock or a network.
  *
- * `AUTO_APPLY_TIERS` is the one switch for what an editor may place by itself on a fresh design. Today the matcher produces no AUTO
- * entry (`T_auto` is null until P1d), so the automatic path never fires; `approximate` CHOOSE entries are never in it (spec rule 1).
+ * `AUTO_APPLY_TIERS` is the one switch for what an editor may place by itself on a fresh design. The matcher produces an AUTO entry only when the owner
+ * approved a per-family threshold table with `autoApply` (P1d-2, the owner's own test accounts, photo basis); otherwise this path never fires; `approximate` CHOOSE entries are never in it (spec rule 1).
  */
 export const AUTO_APPLY_TIERS: readonly MatchTier[] = ['AUTO'];
 

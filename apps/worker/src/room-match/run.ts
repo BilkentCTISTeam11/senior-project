@@ -85,7 +85,8 @@ export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promi
   }
 
   const detection = await readDetection(db, run.room_id, log);
-  const auto = await readAutoThresholds(db, version, log);
+  // AUTO needs photo-basis entries, which only a PHOTO run has: a SIZE run neither reads the table nor records one
+  const auto = run.pass === 'PHOTO' ? await readAutoThresholds(db, version, log) : undefined;
   const result = await deps.runMatch(
     {
       run: { id: run.id, roomId: run.room_id, userId: run.user_id, pass: run.pass, docHash: run.doc_hash, cropHash: run.crop_hash, matcherVersion: run.matcher_version },

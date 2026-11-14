@@ -6,7 +6,7 @@ import { ConfirmModal } from '../../../admin/components/ConfirmModal';
 import { ErrorState } from '../../../admin/components/StateViews';
 import { type ChipTone, StatusChip } from '../../../admin/components/StatusChip';
 import {
-  type FamilyReport, type ThresholdConfig, useApproveConfig, useCalibrationStatus, useConfigs, useProposeThresholds, useRejectConfig, useThresholdReport,
+  type FamilyReport, type ThresholdConfig, useApproveConfig, useCalibrationStatus, useConfigs, useProposeThresholds, useRejectConfig, useRevokeConfig, useThresholdReport,
 } from '../../../admin/matchCalibration.api';
 import { formatPercent, formatScore } from '../../../admin/matchCalibration.logic';
 import { adminButton } from '../../../admin/styles';
@@ -24,6 +24,7 @@ export function ThresholdsTab() {
   const propose = useProposeThresholds();
   const approve = useApproveConfig();
   const reject = useRejectConfig();
+  const revoke = useRevokeConfig();
   const [confirming, setConfirming] = useState<ThresholdConfig | null>(null);
   const r = report.data;
   if (report.isError) return <ErrorState error={report.error} onRetry={() => void report.refetch()} />;
@@ -97,6 +98,11 @@ export function ThresholdsTab() {
           <div className="space-y-2">
             <p className="text-[13px] text-ink-700">{t(approved.params.autoApply ? 'admin.matchCal.thresholds.approved.hint' : 'admin.matchCal.thresholds.approved.record', { date: dateOf(approved.decidedAt) })}</p>
             <ConfigRows config={approved} />
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="secondary" className={adminButton.secondary} loading={revoke.isPending} onClick={() => revoke.mutate(approved.id)}>{t('admin.matchCal.thresholds.approved.revoke')}</Button>
+              <span className="text-[12px] text-ink-500">{t('admin.matchCal.thresholds.approved.revokeHint')}</span>
+            </div>
+            {revoke.error ? <p role="alert" className="text-sm text-danger-600">{apiErrorMessage(t, revoke.error)}</p> : null}
           </div>
         ) : <p className="text-sm text-ink-500">{t('admin.matchCal.thresholds.approved.none')}</p>}
       </AdminCard>

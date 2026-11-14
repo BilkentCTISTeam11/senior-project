@@ -170,7 +170,7 @@ export function refreshMatch(roomId: string): void {
 
 /**
  * M9-4 P1c (spec 4.1): loads the matcher's proposal of the open design's room, polls while it is computed, and runs the automatic apply
- * (today it never fires: the matcher produces no AUTO entry). Inert unless the web flag is on and the design is editable.
+ * (it fires only for AUTO entries, which the matcher emits only under an owner-approved table, P1d-2). Inert unless the web flag is on and the design is editable.
  */
 export function useMatchProposal(args: { roomId: string | undefined; designId: string | undefined; editable: boolean; hasScan: boolean; save: () => Promise<string | null> }): void {
   const { roomId, designId, editable, hasScan, save } = args;

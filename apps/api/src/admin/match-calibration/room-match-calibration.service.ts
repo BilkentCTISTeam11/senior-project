@@ -422,6 +422,11 @@ export class RoomMatchCalibrationService {
         const rows = await this.labelRows(sources, cfg.matcherVersion, tx);
         const fresh = thresholdDigest(cfg.matcherVersion, populationOf(rows, cfg.matcherVersion));
         if (digest !== cfg.digest || fresh !== cfg.digest) throw new ConflictException({ code: 'CONFIG_STALE', message: 'The labels changed since this proposal; propose again.' });
+        // A record-only approval must not silently switch a live table off: the owner revokes it first (explicit), then approves.
+        if (!autoApply) {
+          const current = await tx.roomMatchThresholdConfig.findFirst({ where: { matcherVersion: cfg.matcherVersion, status: 'APPROVED' }, select: { params: true } });
+          if (current && parseApprovedThresholds(current.params)) throw new ConflictException({ code: 'LIVE_TABLE_ACTIVE', message: 'A live table is approved; revoke it first.' });
+        }
         await tx.roomMatchThresholdConfig.updateMany({ where: { matcherVersion: cfg.matcherVersion, status: 'APPROVED' }, data: { status: 'SUPERSEDED', decidedAt: new Date() } });
         // `autoApply` is the owner's explicit choice in the dialog that says what happens: only then does the matcher read the table, and only for the
         // owner's own source accounts listed here (the worker cannot read users). Without it the row stays a record the matcher never reads.
@@ -440,6 +445,22 @@ export class RoomMatchCalibrationService {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException({ code: 'CONFIG_CONFLICT', message: 'Another decision was made at the same time; reload.' });
       throw e;
     }
+  }
+
+  /**
+   * The kill switch: an APPROVED table becomes SUPERSEDED, so no later run reads it. Runs already made keep their AUTO entries (a run's identity does not
+   * include the table): they are refreshed by the next room or crop change or a version bump (spec 14, known limit).
+   */
+  async revoke(adminId: string, id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const first = await tx.roomMatchThresholdConfig.findUnique({ where: { id }, select: { matcherVersion: true } });
+      if (!first) throw notFound('Config');
+      await this.lock(tx, first.matcherVersion);
+      const done = await tx.roomMatchThresholdConfig.updateMany({ where: { id, status: 'APPROVED' }, data: { status: 'SUPERSEDED', decidedAt: new Date() } });
+      if (!done.count) throw new ConflictException({ code: 'CONFIG_NOT_APPROVED', message: 'Only an approved table can be revoked.' });
+      await this.audit.record({ actorId: adminId, action: 'match-calibration.revoke', targetType: 'match_threshold_config', targetId: id }, tx);
+      return this.configView(await tx.roomMatchThresholdConfig.findUniqueOrThrow({ where: { id } }));
+    }, { timeout: 30_000 });
   }
 
   async reject(adminId: string, id: string) {
