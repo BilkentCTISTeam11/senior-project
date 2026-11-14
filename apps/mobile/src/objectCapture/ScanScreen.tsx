@@ -181,7 +181,7 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     } catch (failure) {
       if (alive(generation)) {
         setError(objectCaptureErrorMessage(failure));
-        const interrupted = !!failure && typeof failure === 'object' && 'code' in failure && failure.code === 'INTERRUPTED';
+        const interrupted = !!failure && typeof failure === 'object' && 'code' in failure && (failure.code === 'INTERRUPTED' || failure.code === 'FINISH_FAILED');
         if (interrupted) {
           try {
             const captures = await listObjectCaptures();
@@ -325,7 +325,7 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
         {products.hasNextPage && <Button accessibilityLabel={t('objectCapture.flow.loadMore')} variant="secondary" loading={products.isFetchingNextPage} onPress={() => { void products.fetchNextPage(); }}>{t('objectCapture.flow.loadMore')}</Button>}
       </>}
       {flow.step === 'tips' && <>
-        <Card style={{ gap: spacing[3] }}><Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.flow.tips.title')}</Text>{['lighting', 'surface', 'walk', 'flip'].map((key) => <Text key={key} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t(`objectCapture.flow.tips.${key}`)}</Text>)}</Card>
+        <Card style={{ gap: spacing[3] }}><Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.flow.tips.title')}</Text>{['lighting', 'surface', 'walk', 'server'].map((key) => <Text key={key} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t(`objectCapture.flow.tips.${key}`)}</Text>)}</Card>
         <Button accessibilityLabel={t('objectCapture.flow.start')} onPress={() => { void start(); }}>{t('objectCapture.flow.start')}</Button>
       </>}
       {flow.step === 'reconstructing' && <>

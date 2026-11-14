@@ -335,13 +335,13 @@ it('Back steps from tips to picker and review to saved scans', async () => {
   await waitFor(() => expect(screen.getByRole('button', { name: 'Continue scanning Chair' })).toBeTruthy());
   expect(router.back).not.toHaveBeenCalled();
 });
-it.each(['CANCELLED', 'CAPTURE_FAILED', 'INTERRUPTED'])('returns capture %s to the correct step with the same product', async (code) => {
+it.each(['CANCELLED', 'CAPTURE_FAILED', 'INTERRUPTED', 'FINISH_FAILED'])('returns capture %s to the correct step with the same product', async (code) => {
   jest.mocked(capture.startObjectCapture).mockRejectedValue({ code });
   const screen = await render(wrap(<ObjectCaptureScanScreen />));
   await fireEvent.press(screen.getByRole('button', { name: 'Select product: Chair' }));
   jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved()]);
   await fireEvent.press(screen.getByRole('button', { name: 'Start product scan' }));
-  if (code === 'INTERRUPTED') await waitFor(() => expect(screen.getByRole('button', { name: 'Continue scanning Chair' })).toBeTruthy());
+  if (code === 'INTERRUPTED' || code === 'FINISH_FAILED') await waitFor(() => expect(screen.getByRole('button', { name: 'Continue scanning Chair' })).toBeTruthy());
   else {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start product scan' })).toBeTruthy());
     expect(screen.getByRole('header', { name: 'Chair' })).toBeTruthy();

@@ -64,7 +64,7 @@ it('passes labels and metadata, IDs and typed results through the wrapper', asyn
   native.listObjectCaptures.mockResolvedValue([saved]);
   expect(getObjectCaptureSupport()).toBe('supported');
   expect(await startObjectCapture(meta)).toEqual(capture);
-  expect(native.startObjectCapture).toHaveBeenCalledWith(objectCaptureLabels(), meta);
+  expect(native.startObjectCapture).toHaveBeenCalledWith(objectCaptureLabels(), { ...meta, minShots: '20' });
   expect(await reconstructObject(id)).toEqual(model);
   expect(native.reconstructObject).toHaveBeenCalledWith(id);
   await cancelReconstruction(id); expect(native.cancelReconstruction).toHaveBeenCalledWith(id);

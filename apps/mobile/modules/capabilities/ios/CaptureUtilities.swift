@@ -109,6 +109,22 @@ func shouldDiscardObjectCapture(outcome: String?, imageCount: Int) -> Bool {
   outcome == "CANCELLED" || outcome == "CAPTURE_FAILED" || (outcome == "INTERRUPTED" && imageCount == 0)
 }
 
+// Fixed-product mode (OC-06d, minimal): Finish is allowed once a full pass is done, or at any
+// time during capturing after `minShots` images. A requested finish that fails is FINISH_FAILED,
+// which is never discarded (see shouldDiscardObjectCapture), so the resume path keeps the images.
+let objectCaptureDefaultMinShots = 20
+func objectCaptureMinShots(_ value: String?) -> Int {
+  guard let value, let parsed = Int(value), parsed >= 1, parsed <= 1000 else { return objectCaptureDefaultMinShots }
+  return parsed
+}
+func canFinishObjectCapture(capturing: Bool, paused: Bool, passComplete: Bool, shots: Int, minShots: Int) -> Bool {
+  capturing && !paused && (passComplete || shots >= max(1, minShots))
+}
+// After finish(): the session must leave `capturing` within 20 s and reach `completed` within 120 s.
+func objectCaptureFinishTimedOut(requestedAt: TimeInterval, now: TimeInterval, stillCapturing: Bool) -> Bool {
+  now - requestedAt >= (stillCapturing ? 20 : 120)
+}
+
 // Promise settlement and SDK resource release are separate. A timeout may settle the
 // promise, but must never unlock reconstruction while the capture session is alive.
 struct CaptureSettlementGate {

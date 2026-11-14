@@ -17,7 +17,7 @@ export type ObjectReconstructionProgress = { captureId: string; fraction: number
 
 type ObjectCaptureModule = {
   getObjectCaptureSupport(): ObjectCaptureSupport;
-  startObjectCapture(labels: Record<string, string>, meta: ObjectCaptureMeta): Promise<ObjectCaptureResult>;
+  startObjectCapture(labels: Record<string, string>, meta: ObjectCaptureMeta & { minShots: string }): Promise<ObjectCaptureResult>;
   reconstructObject(captureId: string): Promise<ObjectReconstructionResult>;
   cancelReconstruction(captureId: string): Promise<void>;
   discardObjectCapture(captureId: string): Promise<void>;
@@ -41,7 +41,7 @@ export function getObjectCaptureSupport(): ObjectCaptureSupport {
 const errorKeys = {
   UNSUPPORTED: 'unsupported', CAMERA_DENIED: 'cameraDenied', STORAGE_FULL: 'storageFull',
   CANCELLED: 'cancelled', INTERRUPTED: 'interrupted', BUSY: 'busy', CAPTURE_FAILED: 'captureFailed',
-  NOT_FOUND: 'notFound', RECONSTRUCTION_FAILED: 'reconstructionFailed',
+  NOT_FOUND: 'notFound', RECONSTRUCTION_FAILED: 'reconstructionFailed', FINISH_FAILED: 'finishFailed',
 } as const;
 
 export function objectCaptureErrorMessage(error: unknown): string {
@@ -69,13 +69,17 @@ export const objectCaptureLabelKeys = [
   'trackingInitializing', 'trackingLost', 'trackingFeatures', 'cameraTimeout', 'tooClose', 'tooFar',
   'movingTooFast', 'lowLight', 'tooDark', 'outOfView', 'notFlippable', 'overCapturing', 'notDetected',
   'detectHint', 'detectionRetry', 'warmup', 'passComplete', 'walkHint', 'flipHint',
+  'finishLocked', 'finishAnytime', 'cancelConfirmTitle', 'cancelConfirmDelete', 'cancelConfirmKeep',
 ] as const;
+
+/** Fixed-product mode: Finish unlocks after this many images even without a completed pass (tunable without a native change). */
+export const OBJECT_CAPTURE_MIN_SHOTS = 20;
 
 export function objectCaptureLabels(): Record<string, string> {
   return Object.fromEntries(objectCaptureLabelKeys.map((key) => [key, i18n.t(`objectCapture.native.${key}`)]));
 }
 export function startObjectCapture(meta: ObjectCaptureMeta): Promise<ObjectCaptureResult> {
-  return invoke((native) => native.startObjectCapture(objectCaptureLabels(), meta));
+  return invoke((native) => native.startObjectCapture(objectCaptureLabels(), { ...meta, minShots: String(OBJECT_CAPTURE_MIN_SHOTS) }));
 }
 export function reconstructObject(captureId: string): Promise<ObjectReconstructionResult> {
   return invoke((native) => native.reconstructObject(captureId));

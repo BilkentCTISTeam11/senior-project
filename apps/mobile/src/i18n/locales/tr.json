@@ -2624,9 +2624,14 @@
       "notDetected": "Nesnenin etrafında yavaşça hareket et ve altındaki yüzeyi kadrajda tut.",
       "detectHint": "Nesneyi ortala, masa veya zeminin bir kısmını kadrajda tut, sonra algıla.",
       "warmup": "Kamera yüzeyi tanırken sabit dur.",
-      "passComplete": "Tur tamamlandı. Bitir, yeni tur başlat veya nesneyi çevir.",
-      "walkHint": "Nesnenin etrafında yavaşça dolaş ve kadrajda tut.",
+      "passComplete": "Tur tamamlandı. Bitir veya yeni tur başlat.",
+      "walkHint": "Ürünün etrafında ulaşabildiğin kadar yavaşça dolaş ve kadrajda tut.",
       "flipHint": "Tarama duraklatılmışken nesneyi çevir, sonra yeni turu başlat.",
+      "finishLocked": "En az %min% fotoğraf sonra bitirebilirsin (şu an %n%).",
+      "finishAnytime": "Ulaşabildiğin kadar dolaş; arkası ve altı sunucuda kapatılacak. İstediğin zaman Bitir.",
+      "cancelConfirmTitle": "Taramayı silmek istediğine emin misin?",
+      "cancelConfirmDelete": "Taramayı sil",
+      "cancelConfirmKeep": "Taramaya devam et",
       "detectionRetry": "Nesne algılanamadı. Yeniden ortala, masa veya zeminin bir kısmını kadrajda tut ve tekrar dene."
     },
     "errors": {
@@ -2638,7 +2643,8 @@
       "busy": "Açık taramayı ya da önizlemeyi kapat veya model oluşturmanın bitmesini bekle, sonra tekrar dene.",
       "captureFailed": "Nesne taranamadı. Tekrar dene.",
       "notFound": "Bu kayıtlı tarama bulunamadı.",
-      "reconstructionFailed": "3D model oluşturulamadı. Fotoğrafların duruyor; tekrar dene."
+      "reconstructionFailed": "3D model oluşturulamadı. Fotoğrafların duruyor; tekrar dene.",
+      "finishFailed": "Tarama bitirilemedi. Fotoğrafların duruyor; kayıtlı taramadan devam et."
     },
     "flow": {
       "title": "Ürününü 3D tara",
@@ -2684,8 +2690,8 @@
         "title": "Tarama ipuçları",
         "lighting": "Sabit ve dengeli ışık kullan.",
         "surface": "Nesneyi düz, mat ve nesneden farklı renkte bir zemine koy (desenli halı olmasın).",
-        "walk": "Nesnenin etrafında yavaşça dolaş ve kadrajda tut.",
-        "flip": "Alt yüzeyi önemliyse yeni turda nesneyi çevir."
+        "walk": "Ürünün etrafında ulaşabildiğin kadar yavaşça dolaş ve kadrajda tut; tam tur gerekmez.",
+        "server": "Ürünü çevirme. Ulaşamadığın arka, üst ve alt yüzeyler (örneğin duvara dayalıysa) sunucuda kapatılacak."
       },
       "start": "Ürün taramasını başlat",
       "keepOpen": "Bu işlem birkaç dakika sürebilir. Model hazır olana kadar uygulamayı açık tut.",

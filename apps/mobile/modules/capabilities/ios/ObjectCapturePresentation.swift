@@ -65,7 +65,7 @@ final class ObjectCapturePresentation {
         !controller.isBeingPresented, !controller.isBeingDismissed, let store = self.store else {
         self.finishWithoutSession("INTERRUPTED"); return
       }
-      let model = ObjectCaptureModel(labels: labels)
+      let model = ObjectCaptureModel(labels: labels, minShots: objectCaptureMinShots(meta["minShots"]))
       model.onTerminal = { [weak self] code in self?.finishSession(code) }
       self.model = model
       let host = ObjectCaptureHost(rootView: AnyView(ObjectCaptureScreen(model: model, productName: meta["productName"] ?? "")))

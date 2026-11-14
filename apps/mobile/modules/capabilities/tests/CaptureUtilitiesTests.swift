@@ -134,6 +134,25 @@ struct CaptureUtilitiesTests {
     assert(shouldDiscardObjectCapture(outcome: "CANCELLED", imageCount: 20))
     assert(shouldDiscardObjectCapture(outcome: "CAPTURE_FAILED", imageCount: 20))
     assert(!shouldDiscardObjectCapture(outcome: nil, imageCount: 20))
+    // A requested finish that fails keeps the images, even with zero counted files.
+    assert(!shouldDiscardObjectCapture(outcome: "FINISH_FAILED", imageCount: 20))
+    assert(!shouldDiscardObjectCapture(outcome: "FINISH_FAILED", imageCount: 0))
+
+    // Fixed-product finish gate.
+    assert(objectCaptureMinShots(nil) == 20)
+    assert(objectCaptureMinShots("abc") == 20)
+    assert(objectCaptureMinShots("0") == 20)
+    assert(objectCaptureMinShots("35") == 35)
+    assert(!canFinishObjectCapture(capturing: true, paused: false, passComplete: false, shots: 19, minShots: 20))
+    assert(canFinishObjectCapture(capturing: true, paused: false, passComplete: false, shots: 20, minShots: 20))
+    assert(canFinishObjectCapture(capturing: true, paused: false, passComplete: true, shots: 3, minShots: 20))
+    assert(!canFinishObjectCapture(capturing: true, paused: true, passComplete: true, shots: 50, minShots: 20))
+    assert(!canFinishObjectCapture(capturing: false, paused: false, passComplete: true, shots: 50, minShots: 20))
+    assert(!canFinishObjectCapture(capturing: true, paused: false, passComplete: false, shots: 0, minShots: 0))
+    assert(!objectCaptureFinishTimedOut(requestedAt: 100, now: 119, stillCapturing: true))
+    assert(objectCaptureFinishTimedOut(requestedAt: 100, now: 120, stillCapturing: true))
+    assert(!objectCaptureFinishTimedOut(requestedAt: 100, now: 219, stillCapturing: false))
+    assert(objectCaptureFinishTimedOut(requestedAt: 100, now: 220, stillCapturing: false))
 
     var lateRelease = CaptureSettlementGate()
     assert(!lateRelease.takeSettlement(dismissed: false, sessionReleased: false, timedOut: true))

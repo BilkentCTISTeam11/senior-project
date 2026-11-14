@@ -19,6 +19,7 @@ final class ObjectCaptureModel: ObservableObject {
   @Published var preparingFlip = false
   @Published var paused = false
   let labels: [String: String]
+  let minShots: Int
   var onTerminal: ((String?) -> Void)?
   private var observation: Task<Void, Never>?
   private var observers: [NSObjectProtocol] = []
@@ -29,10 +30,13 @@ final class ObjectCaptureModel: ObservableObject {
   private var inactive = false
   private var interruptionHistory = CaptureInterruptionHistory()
   private var finishRequested = false
+  private var finishRequestedAt: TimeInterval?
   private var requestedError: String?
   private var ended = false
 
-  init(labels: [String: String]) { self.labels = labels }
+  init(labels: [String: String], minShots: Int = objectCaptureDefaultMinShots) {
+    self.labels = labels; self.minShots = max(1, minShots)
+  }
   func text(_ key: String) -> String { captureLabel(labels, key) }
 
   func start(store: ObjectCaptureStore) {
@@ -102,8 +106,16 @@ final class ObjectCaptureModel: ObservableObject {
     case .finishing: publish(\.phase, "finishing")
     case .completed: terminal(requestedError); return
     case .failed:
-      terminal(requestedError ?? (interruptionHistory.interruptedFailure(now: now) ? "INTERRUPTED" : "CAPTURE_FAILED")); return
-    @unknown default: cancel(code: "CAPTURE_FAILED"); return
+      // A requested finish never becomes a discard: FINISH_FAILED keeps the images for resume.
+      terminal(requestedError ?? (finishRequested ? "FINISH_FAILED" :
+        (interruptionHistory.interruptedFailure(now: now) ? "INTERRUPTED" : "CAPTURE_FAILED"))); return
+    @unknown default:
+      if finishRequested { failFinish(capture) } else { cancel(code: "CAPTURE_FAILED") }
+      return
+    }
+    if finishRequested, requestedError == nil, let at = finishRequestedAt,
+      objectCaptureFinishTimedOut(requestedAt: at, now: now, stillCapturing: capture.state == .capturing) {
+      failFinish(capture); return
     }
     // If initializing completed while inactive, pause as soon as the session is interactive.
     applyPauseState()
@@ -131,7 +143,7 @@ final class ObjectCaptureModel: ObservableObject {
     let mapping: [(ObjectCaptureSession.Feedback, String)] = [
       (.objectTooClose, "tooClose"), (.objectTooFar, "tooFar"), (.movingTooFast, "movingTooFast"),
       (.environmentLowLight, "lowLight"), (.environmentTooDark, "tooDark"),
-      (.outOfFieldOfView, "outOfView"), (.objectNotFlippable, "notFlippable"), (.overCapturing, "overCapturing")
+      (.outOfFieldOfView, "outOfView"), (.overCapturing, "overCapturing")
     ]
     var feedbackKeys = mapping.filter { feedback.contains($0.0) }.map { $0.1 }
     if #available(iOS 17.4, *), feedback.contains(.objectNotDetected) { feedbackKeys.append("notDetected") }
@@ -139,7 +151,8 @@ final class ObjectCaptureModel: ObservableObject {
     let detectionBlocked = blocksObjectCaptureDetection(feedbackKeys)
     let isPaused = capture.isPaused || inactive
     let passComplete = capture.userCompletedScanPass
-    let finishEnabled = phase == "capturing" && passComplete && !isPaused
+    let finishEnabled = canFinishObjectCapture(capturing: phase == "capturing", paused: isPaused,
+      passComplete: passComplete, shots: capture.numberOfShotsTaken, minShots: minShots)
     publish(\.paused, isPaused)
     publish(\.shots, capture.numberOfShotsTaken)
     publish(\.completedPass, passComplete)
@@ -148,12 +161,19 @@ final class ObjectCaptureModel: ObservableObject {
     publish(\.canCapture, phase == "detecting" && reliable && !isPaused)
     publish(\.canShoot, phase == "capturing" && capture.canRequestImageCapture && !passComplete && reliable && !isPaused)
     publish(\.canFinish, finishEnabled)
-    publish(\.canFlip, finishEnabled && !feedback.contains(.objectNotFlippable))
+    // Fixed-product mode: furniture is never flipped, so the flip control stays off.
+    publish(\.canFlip, false)
     if phase == "ready" && canDetect && feedbackKeys.contains("lowLight") { messages.append(text("detectHint")) }
     if phase == "ready" && messages.isEmpty {
       messages.append(text(now < retryAfter ? "detectionRetry" : (canDetect ? "detectHint" : "warmup")))
     }
-    if phase == "capturing" { messages.append(text(completedPass ? "passComplete" : "walkHint")) }
+    if phase == "capturing" {
+      if completedPass { messages.append(text("passComplete")) }
+      else if shots < minShots {
+        messages.append(text("finishLocked").replacingOccurrences(of: "%min%", with: String(minShots))
+          .replacingOccurrences(of: "%n%", with: String(shots)))
+      } else { messages.append(text("finishAnytime")) }
+    }
     if preparingFlip { messages.append(text("flipHint")) }
     publish(\.hints, messages)
   }
@@ -166,7 +186,7 @@ final class ObjectCaptureModel: ObservableObject {
   func reset() { guard phase == "detecting", !paused else { return }; _ = session?.resetDetection(); refresh() }
   func capture() { guard canCapture else { return }; session?.startCapturing(); refresh() }
   func shoot() { guard canShoot else { return }; session?.requestImageCapture() }
-  func newPass() { guard canFinish else { return }; session?.beginNewScanPass(); refresh() }
+  func newPass() { guard canFinish, completedPass else { return }; session?.beginNewScanPass(); refresh() }
   func prepareFlip() { guard canFlip else { return }; preparingFlip = true; applyPauseState(); refresh() }
   func confirmFlip() {
     guard preparingFlip, !inactive, let session, session.state == .capturing,
@@ -181,6 +201,7 @@ final class ObjectCaptureModel: ObservableObject {
   func finish() {
     guard canFinish, !finishRequested else { return }
     finishRequested = true
+    finishRequestedAt = ProcessInfo.processInfo.systemUptime
     session?.finish()
     refresh()
   }
@@ -193,6 +214,12 @@ final class ObjectCaptureModel: ObservableObject {
     guard let session else { terminal(code); return }
     session.cancel()
     refresh()
+  }
+  private func failFinish(_ capture: ObjectCaptureSession) {
+    guard !ended else { return }
+    requestedError = "FINISH_FAILED"
+    capture.cancel()
+    terminal("FINISH_FAILED")
   }
   private func terminal(_ code: String?) {
     guard !ended else { return }
@@ -211,6 +238,7 @@ struct ObjectCaptureScreen: View {
   @ObservedObject var model: ObjectCaptureModel
   let productName: String
   @State private var lastAnnouncement = ""
+  @State private var confirmingCancel = false
   private var announcement: String { ([model.text(model.phase)] + model.hints).joined(separator: ". ") }
   @ScaledMetric(relativeTo: .body) private var fontSize: CGFloat = 17
   var body: some View {
@@ -222,7 +250,11 @@ struct ObjectCaptureScreen: View {
           HStack {
             Text(productName).lineLimit(2).accessibilityAddTraits(.isHeader)
             Spacer()
-            if model.phase != "finishing" { control("cancel", action: { model.cancel() }) }
+            if model.phase != "finishing" {
+              control("cancel", action: {
+                if model.shots >= model.minShots { confirmingCancel = true } else { model.cancel() }
+              })
+            }
           }
           Spacer()
           ViewThatFits(in: .vertical) {
@@ -234,6 +266,10 @@ struct ObjectCaptureScreen: View {
           .background(.black.opacity(0.8)).clipShape(RoundedRectangle(cornerRadius: 16))
         }.padding(16)
       }
+    }
+    .alert(model.text("cancelConfirmTitle"), isPresented: $confirmingCancel) {
+      Button(model.text("cancelConfirmDelete"), role: .destructive) { model.cancel() }
+      Button(model.text("cancelConfirmKeep"), role: .cancel) {}
     }
     .font(.system(size: min(fontSize, 17 * 1.6)))
     .foregroundStyle(.white)
@@ -262,10 +298,7 @@ struct ObjectCaptureScreen: View {
         }
         if model.phase == "capturing" {
           control("manualShot", enabled: model.canShoot, action: model.shoot)
-          if model.completedPass {
-            control("newPass", enabled: model.canFinish, action: model.newPass)
-            control("flip", enabled: model.canFlip, action: model.prepareFlip)
-          }
+          if model.completedPass { control("newPass", enabled: model.canFinish, action: model.newPass) }
           control("finish", enabled: model.canFinish, action: model.finish)
         }
       }
