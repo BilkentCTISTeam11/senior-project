@@ -17489,14 +17489,6 @@
         "parameters": [
           {
             "in": "path",
-            "name": "kind",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
             "name": "code",
             "required": true,
             "schema": {

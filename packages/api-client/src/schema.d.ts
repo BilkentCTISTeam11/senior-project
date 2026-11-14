@@ -10885,7 +10885,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: string;
                 code: string;
             };
             cookie?: never;
