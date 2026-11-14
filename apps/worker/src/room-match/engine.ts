@@ -1,11 +1,19 @@
-import type { RoomMatchErrorCode, RoomMatchPass } from '@keyif/jobs';
+import { MATCHER_EMBEDDING, type RoomMatchErrorCode, type RoomMatchPass } from '@keyif/jobs';
 import type { RoomDocument } from '@keyif/scene-schema';
 import type { CropReader } from './crop-reader.js';
+import type { CatalogueReader } from './catalogue.js';
+import { compatFor, curtainOverDoor, kitchenCandidates, nestedInRoomPlanBox, objectsFromRoom, plausibilityRules, type MatchObject } from './core/objects.js';
+import { buildPlan, DEFAULT_THRESHOLD, SIZE_ONLY_EXTRA } from './core/plan.js';
+import { TAU } from './core/group.js';
+import { APP_RANGE, appearanceSims, AXIS_W, FIT_TOL, type Gallery, WEIGHTS_NO_PHOTO, WEIGHTS_PHOTO, type AppSims } from './core/score.js';
 import type { CropRow } from './db.js';
+import { objectVectors, type PhotoStats } from './photo.js';
+import { buildProposal, proposalCounts, type DemotedObject } from './proposal.js';
+import type { ImageEmbedder } from './vectors.js';
 
 /**
- * The seam between the matcher's plumbing (queue, run record, status, retries) and its algorithm (M9-4 §3.5, phase P1b).
- * P1a ships this interface and a stub; P1b replaces `runMatch` without touching the plumbing.
+ * The seam between the matcher's plumbing (queue, run record, status, retries) and its algorithm (M9-4 §3.5, phase P1b): `runMatch` below is the
+ * P1b engine (core/ holds the pure algorithm, a port of tools/m9-match/m9_match/trial).
  *
  * Contract for the P1b implementation:
  *  - It is pure with respect to the database: it reads only what is in `input` and what the context hands it, and never writes. The
@@ -42,6 +50,12 @@ export interface MatchContext {
   /** Reads one crop object with the matcher's read-only key. Absent when the private bucket is not configured (then PHOTO is PARTIAL at best). */
   crops: CropReader | undefined;
   signal?: AbortSignal;
+  /** The matcher's read-only catalogue view (its own database role). A run cannot be made without it: its absence is a configuration problem and throws. */
+  catalogue?: CatalogueReader;
+  /** The image embedder (SigLIP 2 base). Absent: a PHOTO run is PARTIAL and carries the SIZE result (nothing is faked). */
+  embedder?: ImageEmbedder;
+  /** Yields to the event loop between groups and crops (default: setImmediate); a test passes a no-op. */
+  yieldFn?: () => Promise<void>;
 }
 
 export type MatchResult =
@@ -50,5 +64,113 @@ export type MatchResult =
 
 export type RunMatch = (input: MatchInput, ctx: MatchContext) => Promise<MatchResult>;
 
-/** P1a stub: marks the run FAILED / NOT_IMPLEMENTED without retries. P1b exports the real engine under this name. */
-export const runMatch: RunMatch = async () => ({ kind: 'failed', errorCode: 'NOT_IMPLEMENTED' });
+
+const setImmediateYield = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** The parameters this version ranks with, stored on the run (`params`) so a proposal says what produced it. */
+export const MATCH_PARAMS = {
+  rankBy: 'raw',
+  threshold: DEFAULT_THRESHOLD,
+  sizeOnlyExtra: SIZE_ONLY_EXTRA,
+  tAuto: null,
+  groupTau: TAU,
+  weightsPhoto: WEIGHTS_PHOTO,
+  weightsNoPhoto: WEIGHTS_NO_PHOTO,
+  appearanceRange: { siglip2: APP_RANGE.siglip2 },
+  axisWeightsWhd: AXIS_W,
+  fitTolWhd: FIT_TOL,
+  embedding: MATCHER_EMBEDDING,
+} as const;
+
+/**
+ * The P1b engine (spec 3.5): eligibility and plausibility rules (R1 to R4), duplicate grouping (C), nearest-look ranking against the catalogue (B)
+ * at scale 1, tiers (never AUTO: T_auto is null), a proposal of ids and numbers. SIZE: geometry, colour and category only. PHOTO: the same plus the
+ * SigLIP 2 vectors of the object's crops against the catalogue photos; without an embedder or bucket it is PARTIAL and equals the SIZE result.
+ * Reads the room and the catalogue only; writes nothing and calls nothing external.
+ */
+export const runMatch: RunMatch = async (input, ctx) => {
+  if (!ctx.catalogue) throw new Error('the matcher has no catalogue reader');
+  const yieldFn = ctx.yieldFn ?? setImmediateYield;
+  const { room, limits } = input;
+  const partialReasons: string[] = [];
+
+  const { objects: all, capped } = objectsFromRoom(room, limits.maxObjects);
+  if (capped > 0) partialReasons.push('objects over the per-room cap were not matched');
+
+  // R3 and R4 demote an object to KEEP before anything is grouped (a detector false positive must not shape a group).
+  const demoted: DemotedObject[] = [];
+  const demotedIds = new Set<string>();
+  for (const o of all) {
+    if (!o.replaceable) continue;
+    if (o.category.startsWith('textiles.curtain') && o.source === 'DETECTOR' && curtainOverDoor(room, o)) {
+      demoted.push({ id: o.id, reasonCode: 'R3', reasonTr: 'Kapının üstünde perde kutusu: algılama hatası, kutu kalsın' });
+    } else if (nestedInRoomPlanBox(o, all)) {
+      demoted.push({ id: o.id, reasonCode: 'R4', reasonTr: 'Başka bir eşyanın kutusunun içinde: kutu kalsın' });
+    } else continue;
+    demotedIds.add(o.id);
+  }
+  const planObjects = all.filter((o) => !demotedIds.has(o.id));
+  const conflicts = plausibilityRules(planObjects);
+  const kitchen = kitchenCandidates(planObjects);
+
+  const catalogue = await ctx.catalogue.load((childrenOf) => {
+    const slugs = new Set<string>();
+    for (const o of planObjects) if (o.replaceable) for (const s of Object.keys(compatFor(o.category, childrenOf))) slugs.add(s);
+    return slugs;
+  });
+
+  // PHOTO: one vector per object from its crops.
+  let objVecs: Map<string, Float32Array> | undefined;
+  let photo: PhotoStats | undefined;
+  const embedder = ctx.embedder && ctx.embedder.model === MATCHER_EMBEDDING.model && ctx.embedder.revision === MATCHER_EMBEDDING.revision ? ctx.embedder : undefined;
+  if (input.run.pass === 'PHOTO') {
+    if (!embedder || !ctx.crops) partialReasons.push(!ctx.crops ? 'no private bucket settings: crops were not read' : 'no image embedder: photos were not compared');
+    else {
+      const ids = new Set(planObjects.filter((o) => o.replaceable).map((o) => o.id));
+      const res = await objectVectors(input.crops, ids, {
+        reader: ctx.crops, embedder, scope: { userId: input.run.userId, roomId: input.run.roomId }, maxCropsPerObject: limits.maxCropsPerObject, signal: ctx.signal, yieldFn,
+      });
+      objVecs = res.vecs;
+      photo = res.stats;
+      if (res.stats.budgetHit) partialReasons.push('photo budget reached');
+      if (res.stats.cropsFailed > 0) partialReasons.push('some crops could not be read or embedded');
+    }
+  }
+
+  // Galleries (catalogue photo vectors) per category that has an object with a vector; loaded before the plan, which is synchronous per group.
+  const galleries = new Map<string, Gallery>();
+  if (objVecs?.size) {
+    for (const o of planObjects) {
+      if (!objVecs.has(o.id) || galleries.has(o.category)) continue;
+      const slugs = new Set(Object.keys(compatFor(o.category, catalogue.childrenOf)));
+      const ids = catalogue.products.filter((p) => slugs.has(p.slug)).map((p) => p.productId);
+      galleries.set(o.category, await ctx.catalogue.gallery(ids, MATCHER_EMBEDDING.model, MATCHER_EMBEDDING.revision));
+    }
+  }
+  const vecOf = (id: string) => objVecs?.get(id);
+  const appearance = (memberIds: readonly string[], category: string): AppSims => {
+    const gal = galleries.get(category);
+    if (!gal || !gal.size) return {};
+    return appearanceSims({ siglip2: gal }, memberIds.flatMap((m) => (vecOf(m) ? [{ siglip2: vecOf(m)! }] : [])));
+  };
+
+  const plan = await buildPlan(planObjects, {
+    products: catalogue.products, childrenOf: catalogue.childrenOf, productColours: catalogue.colours, objVecs, appearance,
+    rankBy: 'raw', top: limits.maxCandidates, yieldFn,
+  });
+
+  const captured = new Map(room.capturedObjects.map((c) => [c.id, c]));
+  const proposal = buildProposal({
+    roomId: input.run.roomId, docHash: input.run.docHash, pass: input.run.pass, objects: planObjects, captured, plan, conflicts, kitchen, demoted, templates: catalogue.proxyTemplates,
+  });
+  const counts = proposalCounts(proposal, {
+    objects: all.length, objectsCapped: capped, groups: plan.length, products: catalogue.products.length,
+    photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, demoted: demoted.length,
+  });
+  const result: MatchResult = {
+    kind: 'proposal', proposal, counts, params: { ...MATCH_PARAMS, partialReasons }, catalogueVersion: catalogue.version, ...(partialReasons.length ? { partial: true } : {}),
+  };
+  return result;
+};
+
+export type { MatchObject };

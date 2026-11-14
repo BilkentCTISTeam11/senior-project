@@ -125,7 +125,13 @@ export interface RoomMatchJob {
  * Bump on every change of the algorithm, its weights or thresholds: it is part of the run identity, so all rooms re-run. A value with
  * characters outside `[A-Za-z0-9._-]` would break the BullMQ job id (custom ids must not contain `:`).
  */
-export const MATCHER_VERSION = 'p1a.0';
+export const MATCHER_VERSION = 'p1b.0';
+
+/**
+ * The embedding space the matcher of this version reads and writes: SigLIP 2 base (Apache-2.0), 768-d, at this exact revision of the weights
+ * (google/siglip2-base-patch16-224). Catalogue vectors are read with `model` and `revision` both; a new revision is a MATCHER_VERSION bump and new rows.
+ */
+export const MATCHER_EMBEDDING = { model: 'siglip2-base', revision: '75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2' } as const;
 
 /** Retries: three attempts, 5 s exponential backoff, the same retention as the other queues. */
 export const ROOM_MATCH_JOB_OPTIONS = {

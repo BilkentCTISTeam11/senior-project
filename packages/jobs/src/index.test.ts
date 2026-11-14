@@ -32,7 +32,7 @@ describe('room-match contracts (M9-4 P1a)', () => {
       roomMatchJobId(base),
       roomMatchJobId({ ...base, docHash: 'f'.repeat(32) }),
       roomMatchJobId({ ...base, cropHash: 'c2' }),
-      roomMatchJobId({ ...base, version: 'p1b.0' }),
+      roomMatchJobId({ ...base, version: 'zz.test' }),
     ]);
     expect(ids.size).toBe(4);
   });

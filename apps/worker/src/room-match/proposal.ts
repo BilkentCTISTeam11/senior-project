@@ -1,0 +1,183 @@
+import { pickProxyTemplate, type ProxyTemplate } from '@keyif/scene-engine';
+import type { CapturedObject } from '@keyif/scene-schema';
+import type { Conflict, MatchObject } from './core/objects.js';
+import { dimsOf } from './core/objects.js';
+import type { PlanGroup } from './core/plan.js';
+import { memberSize, type Candidate } from './core/score.js';
+
+/**
+ * The proposal JSON of a run (spec 3.7), version 1. Ids, scores and room-local numbers only: no photo bytes, no world coordinates, no product
+ * name, no URL, no storage key. It never writes a design; the editor (P1c) reads it through `GET /rooms/:id/match`.
+ *
+ * Tiers: `AUTO` is never produced in P1b (T_auto is null until the owner signs a threshold, spec 3.6). `CHOOSE`: a catalogue product at or above the
+ * threshold that fits at the scanned size, or (`approximate: true`, owner answer Q2a) the best product below it, shown as "yaklasik". `GENERIC`: no
+ * product, but a proxy template fits. `KEEP`: the box stays (`reasonCode` says why).
+ */
+export const PROPOSAL_VERSION = 1;
+
+export type ProposalTier = 'AUTO' | 'CHOOSE' | 'GENERIC' | 'KEEP';
+export type ProposalKind = 'replace' | 'question' | 'kitchen-config';
+
+export interface ProposalCandidate {
+  productId: string;
+  score: number;
+  /** Components that exist (null = not scored for this entry). `size` is the score at the scanned size (scale 1). */
+  components: { category: number; appearance: number | null; colour: number | null; size: number; material: number | null };
+  /** Product minus scanned box, in cm, in the orientation the score chose (a rotated product is already swapped). */
+  sizeDeltaCm: { w: number; d: number; h: number };
+  fits: boolean;
+  /** Catalogue image that looked most like the scan (PHOTO runs). */
+  imageId: string | null;
+  colourDE: number | null;
+}
+
+export interface ProposalEntry {
+  capturedId: string;
+  groupId: string | null;
+  kind: ProposalKind;
+  tier: ProposalTier;
+  /** True: the best product is below the threshold or does not fit (owner Q2a); one tap to change, no coloured box. */
+  approximate?: true;
+  basis: 'photo' | 'size';
+  candidates: ProposalCandidate[];
+  generic?: { templateId: string };
+  conflict?: { rule: 'R1' | 'R2'; default: string; alternatives: string[]; members: string[] };
+  question?: { key: string; options: string[] };
+  /** A curtain box merged into another box of the same window: it takes the leader's choice. */
+  mergedInto?: string;
+  /** A merged curtain run: the leader's place along the wall (room-local x/z, metres). */
+  place?: { x: number; z: number; width: number; members: string[] };
+  /** Why the box stays or why the tier is what it is (machine-readable). */
+  reasonCode: string;
+  reasonTr: string;
+}
+
+export interface MatchProposal {
+  version: typeof PROPOSAL_VERSION;
+  roomId: string;
+  docHash: string;
+  pass: 'SIZE' | 'PHOTO';
+  entries: ProposalEntry[];
+}
+
+export interface DemotedObject { id: string; reasonCode: 'R3' | 'R4'; reasonTr: string }
+
+const r3 = (x: number) => Math.round(x * 1000) / 1000;
+const maxAbsDelta = (d: { w: number; d: number; h: number }) => Math.max(Math.abs(d.w), Math.abs(d.d), Math.abs(d.h));
+
+function candidateOf(c: Candidate, dims: readonly [number, number, number]): ProposalCandidate {
+  const ms = memberSize(dims, c.ev);
+  return {
+    productId: c.productId,
+    score: c.score,
+    components: { category: c.components.category, appearance: c.components.appearance, colour: c.components.colour, size: r3(ms.rawScore), material: c.components.material },
+    sizeDeltaCm: ms.deltaCm,
+    fits: c.components.fitsRaw,
+    imageId: c.imageId,
+    colourDE: c.components.colourDE,
+  };
+}
+
+function reasonFor(tier: ProposalTier, g: PlanGroup, top: ProposalCandidate | undefined, approximate: boolean): { code: string; tr: string } {
+  const delta = top ? maxAbsDelta(top.sizeDeltaCm) : 0;
+  const sizeNote = top && delta >= 2 ? `; ölçü ${Math.round(delta)} cm farklı` : '';
+  const basis = g.scoredWithPhoto ? 'fotoğraf, ölçü ve renk karşılaştırıldı' : 'fotoğraf yok: sadece ölçü ve renk';
+  if (tier === 'CHOOSE' && approximate) return { code: g.reason.startsWith('best score') ? 'BELOW_THRESHOLD' : 'DOES_NOT_FIT', tr: `Yaklaşık: en yakın ürün (${basis})${sizeNote}` };
+  if (tier === 'CHOOSE') return { code: 'MATCH', tr: `${basis[0]!.toUpperCase()}${basis.slice(1)}${sizeNote}` };
+  if (tier === 'GENERIC') return { code: 'GENERIC_TEMPLATE', tr: 'Uygun ürün yok: genel model' };
+  if (g.reason.startsWith('no photo and no photographed curtain')) return { code: 'CURTAIN_NO_PHOTO', tr: 'Perde için fotoğraf yok: kutu kalsın' };
+  if (g.reason.startsWith('no compatible')) return { code: 'NO_PRODUCT', tr: 'Katalogda uygun ürün yok: kutu kalsın' };
+  return { code: 'KEEP_BOX', tr: 'Kutu kalsın' };
+}
+
+export interface ProposalInput {
+  roomId: string;
+  docHash: string;
+  pass: 'SIZE' | 'PHOTO';
+  /** The objects that went through the plan (R3/R4 demotions are not in it). */
+  objects: readonly MatchObject[];
+  captured: ReadonlyMap<string, CapturedObject>;
+  plan: readonly PlanGroup[];
+  conflicts: readonly Conflict[];
+  kitchen: ReadonlyMap<string, { reason: string; adjacentTo: string[] }>;
+  demoted: readonly DemotedObject[];
+  templates: readonly ProxyTemplate[];
+}
+
+export function buildProposal(input: ProposalInput): MatchProposal {
+  const byId = new Map(input.objects.map((o) => [o.id, o]));
+  const conflictOf = new Map<string, Conflict>();
+  for (const c of input.conflicts) for (const m of c.members) if (!conflictOf.has(m)) conflictOf.set(m, c);
+  const entries: ProposalEntry[] = [];
+
+  const genericFor = (id: string): { templateId: string } | undefined => {
+    const captured = input.captured.get(id);
+    const t = captured ? pickProxyTemplate(captured, input.templates) : undefined;
+    return t ? { templateId: t.id } : undefined;
+  };
+
+  for (const g of input.plan) {
+    for (const id of g.memberIds) {
+      const o = byId.get(id)!;
+      const runLeader = g.merged.get(id);
+      const place = g.places.get(id);
+      const cands = g.candidates.map((c) => candidateOf(c, dimsOf(o)));
+      const generic = genericFor(id);
+      let tier: ProposalTier;
+      let approximate = false;
+      if (g.decision === 'benzer') tier = 'CHOOSE';
+      else if (g.approximate && g.candidates.length) { tier = 'CHOOSE'; approximate = true; }
+      else if (generic) tier = 'GENERIC';
+      else tier = 'KEEP';
+      const reason = reasonFor(tier, g, cands[0], approximate);
+      const entry: ProposalEntry = {
+        capturedId: id, groupId: g.id, kind: 'replace', tier, basis: g.scoredWithPhoto ? 'photo' : 'size',
+        candidates: tier === 'GENERIC' || tier === 'KEEP' ? [] : cands, reasonCode: reason.code, reasonTr: reason.tr,
+      };
+      if (approximate) entry.approximate = true;
+      if (generic) entry.generic = generic;
+      if (runLeader) entry.mergedInto = runLeader;
+      if (place) entry.place = place;
+
+      const kit = input.kitchen.get(id);
+      if (kit) {
+        entry.kind = 'kitchen-config'; entry.tier = 'KEEP'; entry.candidates = [];
+        delete entry.approximate;
+        entry.question = { key: 'kitchen-modules', options: ['yes', 'no'] };
+        entry.reasonCode = 'KITCHEN_RUN'; entry.reasonTr = 'Mutfak modülü: mutfağı modüllerle kurmak ister misiniz?';
+      }
+      const conflict = conflictOf.get(id);
+      if (conflict) {
+        entry.conflict = conflict;
+        // R1: the hood itself is the doubtful object, and so is the fan of R2 (the default is the chandelier): both become a question.
+        const doubtful = conflict.rule === 'R1' ? id === conflict.members[0] : id === conflict.members[1];
+        if (doubtful && !kit) {
+          entry.kind = 'question'; entry.tier = 'KEEP';
+          entry.question = { key: 'which-one', options: conflict.alternatives };
+          entry.reasonCode = conflict.rule; entry.reasonTr = conflict.rule === 'R1' ? 'Hangisi? Ocak yok: davlumbaz mı klima mı?' : 'Hangisi? Avize ve tavan vantilatörü aynı yerde';
+        }
+      }
+      entries.push(entry);
+    }
+  }
+  for (const d of input.demoted) {
+    entries.push({ capturedId: d.id, groupId: null, kind: 'replace', tier: 'KEEP', basis: 'size', candidates: [], reasonCode: d.reasonCode, reasonTr: d.reasonTr });
+  }
+  entries.sort((a, b) => ((a.groupId ?? '~') < (b.groupId ?? '~') ? -1 : (a.groupId ?? '~') > (b.groupId ?? '~') ? 1 : a.capturedId < b.capturedId ? -1 : a.capturedId > b.capturedId ? 1 : 0));
+  return { version: PROPOSAL_VERSION, roomId: input.roomId, docHash: input.docHash, pass: input.pass, entries };
+}
+
+export function proposalCounts(p: MatchProposal, extra: Record<string, number> = {}): Record<string, number> {
+  const c: Record<string, number> = { entries: p.entries.length, choose: 0, approximate: 0, generic: 0, keep: 0, auto: 0, questions: 0, kitchen: 0, withCandidates: 0 };
+  for (const e of p.entries) {
+    if (e.tier === 'CHOOSE') c.choose!++;
+    else if (e.tier === 'GENERIC') c.generic!++;
+    else if (e.tier === 'AUTO') c.auto!++;
+    else c.keep!++;
+    if (e.approximate) c.approximate!++;
+    if (e.kind === 'question') c.questions!++;
+    if (e.kind === 'kitchen-config') c.kitchen!++;
+    if (e.candidates.length) c.withCandidates!++;
+  }
+  return { ...c, ...extra };
+}

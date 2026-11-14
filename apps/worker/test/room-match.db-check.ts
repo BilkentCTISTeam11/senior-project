@@ -5,6 +5,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { claimRun, ensureRun, failRun, finishWithProposal, getRoom, getRun, listCrops, reopenRun, stuckRuns, supersedeOlder } from '../src/room-match/db.js';
 import { runMatch, type RunMatch } from '../src/room-match/engine.js';
+import { makeCatalogueReader } from '../src/room-match/catalogue.js';
 import { backfill, countPending, insertVector, pendingImages, SIGLIP2_BASE_MODEL } from '../src/room-match/vectors.js';
 import { processMatchJob } from '../src/room-match/run.js';
 import { sweepStuckRuns } from '../src/room-match/sweep.js';
@@ -32,7 +33,7 @@ const key = async (roomId: string, over: Record<string, string> = {}) => ({
 });
 const status = async (id: string) => (await getRun(pool, id))!.status;
 const ok: RunMatch = async () => ({ kind: 'proposal', proposal: { version: 1, entries: [] }, counts: { objects: 0 }, params: {} });
-const deps = (runMatch: RunMatch) => ({ db: pool, runMatch, ctx: { crops: undefined }, log });
+const deps = (runMatch: RunMatch) => ({ db: pool, runMatch, ctx: { crops: undefined, catalogue: makeCatalogueReader(pool, { model: SIGLIP2_BASE_MODEL, revision: 'check' }) }, log });
 
 beforeAll(async () => {
   const db = (await pool.query('SELECT current_database() AS db')).rows[0].db as string;
@@ -87,12 +88,14 @@ describe('room-match SQL against the real schema', () => {
 });
 
 describe('processMatchJob and the sweep against the real schema', () => {
-  it('the P1a stub ends the run FAILED / NOT_IMPLEMENTED; a real engine ends READY; a changed document supersedes', async () => {
+  it('the real engine ends a run on an empty room READY with a proposal; a duplicate is skipped; a changed document supersedes', async () => {
     const roomId = await newRoom();
     const run = await ensureRun(pool, await key(roomId));
     const job = { type: 'match-room' as const, roomId, pass: 'SIZE' as const, runId: run.id };
-    expect(await processMatchJob(job, deps(runMatch))).toBe('FAILED');
-    expect((await pool.query('SELECT status, error_code FROM room_match_runs WHERE id = $1', [run.id])).rows[0]).toEqual({ status: 'FAILED', error_code: 'NOT_IMPLEMENTED' });
+    expect(await processMatchJob(job, deps(runMatch))).toBe('READY');
+    const done = (await pool.query('SELECT status, error_code, proposal, params, catalogue_version FROM room_match_runs WHERE id = $1', [run.id])).rows[0];
+    expect(done).toMatchObject({ status: 'READY', error_code: null, proposal: { version: 1, pass: 'SIZE', entries: [] }, params: { rankBy: 'raw', tAuto: null } });
+    expect(done.catalogue_version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(await processMatchJob(job, deps(ok))).toBe('SKIPPED'); // a duplicate job for a final run
 
     const run2 = await ensureRun(pool, await key(roomId, { docHash: 'e'.repeat(32) })); // a run for a document that is no longer the room's
@@ -135,7 +138,7 @@ describe('catalogue vectors against the real schema', () => {
 
   beforeAll(async () => {
     // Borrow a vendor and a category from any existing product (the e2e database is seeded); everything created here is removed again.
-    const base = (await pool.query<{ vendor_id: string; category_id: string }>('SELECT vendor_id, category_id FROM products LIMIT 1')).rows[0];
+    const base = (await pool.query<{ vendor_id: string; category_id: string }>("SELECT p.vendor_id, p.category_id FROM products p JOIN vendor_profiles vp ON vp.id = p.vendor_id WHERE vp.status = 'APPROVED' LIMIT 1")).rows[0];
     if (!base) return;
     haveCatalogue = true;
     await pool.query(
@@ -176,5 +179,29 @@ describe('catalogue vectors against the real schema', () => {
     expect((await pool.query('SELECT 1 FROM product_image_vectors WHERE image_id = $1 AND revision = $2', [imageId, 'fed9876'])).rowCount).toBe(1);
     const again = await backfill(pool, embedder, { limit: 5000, assetPublicUrl: 'http://localhost:9000/e2e', fetchImage: async () => png });
     expect(again.written).toBe(0);
+  });
+  it('the P1b catalogue reader returns the product with its size, slug, anchor, colour and gallery vector (as the matcher role would read them)', async () => {
+    if (!haveCatalogue) return;
+    const REV2 = 'cat0001';
+    await pool.query('UPDATE products SET width = 0.5, height = 0.9, depth = 0.5 WHERE id = $1', [productId]);
+    await insertVector(pool, { imageId, model: SIGLIP2_BASE_MODEL, revision: REV2, vec: vec(3), lab: [60, 5, -5] });
+    const slug = (await pool.query<{ slug: string }>('SELECT c.slug FROM categories c JOIN products p ON p.category_id = c.id WHERE p.id = $1', [productId])).rows[0]!.slug;
+    const vendor = (await pool.query<{ status: string }>('SELECT vp.status::text FROM vendor_profiles vp JOIN products p ON p.vendor_id = vp.id WHERE p.id = $1', [productId])).rows[0]!;
+    const reader = makeCatalogueReader(pool, { model: SIGLIP2_BASE_MODEL, revision: REV2 });
+    const data = await reader.load(() => new Set([slug]));
+    const mine = data.products.find((p) => p.productId === productId);
+    expect(vendor.status).toBe('APPROVED');
+    {
+      expect(mine).toMatchObject({ slug, anchor: 'FLOOR', dims: [0.5, 0.9, 0.5], boundsOk: true, familyId: null });
+      expect(data.colours.get(productId)).toEqual([60, 5, -5]);
+      const gal = await reader.gallery([productId], SIGLIP2_BASE_MODEL, REV2);
+      expect(gal.size).toBe(1);
+      expect(gal.best(Float32Array.from(vec(3))).get(productId)).toEqual([1, imageId]);
+      expect((await reader.gallery([productId], SIGLIP2_BASE_MODEL, 'nope')).size).toBe(0);
+    }
+    expect(data.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect((await reader.load(() => new Set())).products).toEqual([]);
+    await pool.query("UPDATE products SET taken_down_at = now() WHERE id = $1", [productId]);
+    expect((await reader.load(() => new Set([slug]))).products.find((p) => p.productId === productId)).toBeUndefined(); // an A11 takedown hides it
   });
 });

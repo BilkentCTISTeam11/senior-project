@@ -1,10 +1,11 @@
-import { MATCHER_VERSION, ROOM_MATCH_QUEUE, ROOM_MATCH_SWEEP_MS, type RoomMatchJob } from '@keyif/jobs';
+import { MATCHER_EMBEDDING, MATCHER_VERSION, ROOM_MATCH_QUEUE, ROOM_MATCH_SWEEP_MS, type RoomMatchJob } from '@keyif/jobs';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import pg from 'pg';
 import pino from 'pino';
 import { withTimeout } from '../timeout.js';
 import { loadMatcherConfig } from './config.js';
+import { makeCatalogueReader } from './catalogue.js';
 import { createCropReader } from './crop-reader.js';
 import { runMatch } from './engine.js';
 import { databaseRoleProblem } from './role-check.js';
@@ -41,11 +42,13 @@ if (!config.ROOM_MATCH_ENABLED) {
   const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
   const queue = new Queue<RoomMatchJob>(ROOM_MATCH_QUEUE, { connection });
   const crops = createCropReader(config);
+  const catalogue = makeCatalogueReader(pool, MATCHER_EMBEDDING);
+  const embedder = undefined; // registered with the ONNX embedder (config.ROOM_MATCH_EMBEDDER_MODEL)
   if (!crops) log.warn('no private bucket settings: PHOTO passes run without crop bytes');
 
   const worker = new Worker<RoomMatchJob>(
     ROOM_MATCH_QUEUE,
-    (job) => processMatchJob(job.data, { db: pool, runMatch, ctx: { crops }, log }),
+    (job) => processMatchJob(job.data, { db: pool, runMatch, ctx: { crops, catalogue, embedder }, log }),
     // A long CPU-bound pass must yield to the event loop (P1b), or the 2 min lock expires and BullMQ runs the job again.
     { connection, concurrency: 1, lockDuration: 120_000 },
   );

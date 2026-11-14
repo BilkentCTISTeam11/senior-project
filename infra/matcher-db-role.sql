@@ -24,10 +24,22 @@ GRANT USAGE ON SCHEMA public TO keyif_matcher;
 -- Start from nothing: the role must not inherit what PUBLIC may have been given on these tables.
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM keyif_matcher;
 
--- What the matcher reads: only the columns the P1a code uses (the room document and owner, crop metadata). Phase P1b adds the catalogue
--- columns it ranks against (products, product_images, product_image_vectors) here, by name, when the algorithm needs them.
+-- What the matcher reads: only the columns its code uses (the room document and owner, crop metadata, and from P1b the catalogue columns it
+-- ranks against, named one by one in apps/worker/src/room-match/catalogue.ts). No product name, description, price, URL or vendor data other than
+-- the approval status; a new column read needs a new line here.
 GRANT SELECT (id, user_id, source, deleted_at, document) ON rooms TO keyif_matcher;
 GRANT SELECT (room_id, object_ref, kind, index, storage_key, sha256, bytes, width, height, azimuth_bin, meta) ON room_object_crops TO keyif_matcher;
+-- P1b catalogue (read only): products that are live and placeable, their category tree, GLB bounds, families, image ids and SigLIP 2 vectors,
+-- and the proxy templates of the GENERIC tier.
+GRANT SELECT (id, vendor_id, category_id, width, height, depth, anchor_type, status, deleted_at, taken_down_at, kind, is_bundle, updated_at) ON products TO keyif_matcher;
+GRANT SELECT (id, parent_id, slug) ON categories TO keyif_matcher;
+GRANT SELECT (id, status) ON vendor_profiles TO keyif_matcher;
+GRANT SELECT (product_id, is_current, status, version, bounds_width, bounds_height, bounds_depth) ON assets_3d TO keyif_matcher;
+GRANT SELECT (product_id, family_id) ON product_family_members TO keyif_matcher;
+GRANT SELECT (id, product_id, sort_order) ON product_images TO keyif_matcher;
+GRANT SELECT (image_id, model, revision, vec, lab) ON product_image_vectors TO keyif_matcher;
+GRANT SELECT (id, code, category_id, capture_keys, anchor_type, fixture_type, status, bounds_width, bounds_depth, bounds_height,
+              width_min_cm, width_max_cm, depth_min_cm, depth_max_cm, height_min_cm, height_max_cm) ON proxy_mesh_templates TO keyif_matcher;
 -- What it writes: the run record, nothing else, and not its identity or the editor's `decisions`. (No DELETE: runs go with their room or
 -- account, and the API prunes them.)
 GRANT SELECT ON room_match_runs TO keyif_matcher;
