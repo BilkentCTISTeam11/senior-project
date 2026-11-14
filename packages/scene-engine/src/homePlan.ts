@@ -7,6 +7,7 @@ import {
   type CeilingArea,
   type CeilingFrame,
   type RoomStructure,
+  type StairEvidence,
   type StructureOpening,
   type SwingDirection,
   type Vec2,
@@ -49,6 +50,8 @@ export interface HomePlanRoom {
   /** P3-8c: dropped ceilings and the tray frame, read only for the "below 1.80 m" figure of the area table. */
   ceilingAreas?: readonly CeilingArea[];
   ceilingFrame?: CeilingFrame;
+  /** LV-6: the scan evidence of the room's stairs (at most two, `StairEvidence`); absent = none. */
+  stairEvidence?: readonly StairEvidence[];
   invalid: boolean;
 }
 export interface HomePlanSpace {
