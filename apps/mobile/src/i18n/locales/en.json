@@ -1611,6 +1611,7 @@
     "frameTitle": "3D product preview"
   },
   "panel": {
+    "scanProduct": "Scan in 3D",
     "webTools": "Web tools",
     "openFull": "Open the full web panel",
     "vendorTitle": "Vendor panel",

@@ -5089,6 +5089,7 @@
     }
   },
   "vendorModel": {
+    "scanWithPhone": "Scan in 3D with this phone",
     "title": "3D model lifecycle",
     "subtitle": "Follow every state of the model from upload to publishing approval.",
     "upload": "Upload new version",

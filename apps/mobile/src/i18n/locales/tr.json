@@ -1608,6 +1608,7 @@
     "frameTitle": "3D ürün önizlemesi"
   },
   "panel": {
+    "scanProduct": "3D tara",
     "webTools": "Web araçları",
     "openFull": "Tam web panelini aç",
     "vendorTitle": "Satıcı paneli",

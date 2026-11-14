@@ -7,6 +7,7 @@ import { AppBar } from '../ui';
 import { isPanelPath, type PanelPrefix } from './model';
 import { vendorTools, adminTools } from './tools';
 import { PanelWebView } from './PanelWebView';
+import { VendorPanelWebView } from './VendorPanelRoute';
 
 export function PanelRoute({ prefix }: { prefix: PanelPrefix }) {
   const { path = prefix, title: titleKey } = useLocalSearchParams<{ path?: string; title?: string }>();
@@ -17,5 +18,6 @@ export function PanelRoute({ prefix }: { prefix: PanelPrefix }) {
   const title = tool ? t(`panel.tools.${tool.key}`) : t(prefix === '/vendor' ? 'panel.vendorTitle' : 'panel.adminTitle');
   if (role !== (prefix === '/vendor' ? 'VENDOR_USER' : 'ADMIN')) return <Redirect href="/" />;
   if (!isPanelPath(path, prefix)) return <View style={{ flex: 1 }}><AppBar title={title} back onBack={close} /><Text accessibilityRole="alert">{t('panel.invalidPath')}</Text></View>;
+  if (prefix === '/vendor') return <VendorPanelWebView key={`${prefix}:${path}`} path={path} title={title} close={close} />;
   return <PanelWebView key={`${prefix}:${path}`} prefix={prefix} path={path} title={title} close={close} />;
 }

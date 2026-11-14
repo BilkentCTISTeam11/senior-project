@@ -23,10 +23,12 @@ const mockProduct: ScanProduct = { id: '00000000-0000-4000-8000-000000000002', n
 const mockProducts = { data: { pages: [{ items: [mockProduct], page: 1, pageSize: 30, total: 1 }] }, isPending: false, isError: false,
   hasNextPage: false, isFetchingNextPage: false, fetchNextPage: jest.fn(), refetch: jest.fn() };
 const mockParams = { productId: mockProduct.id, assetId: '00000000-0000-4000-8000-000000000003', productName: 'Chair' };
+/** Route params of the rendered screen: none for the scan picker by default, `mockParams` for the status screen. */
+const mockRoute: { params: Record<string, string> } = { params: {} };
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, Redirect: jest.fn(() => null),
   useNavigation: () => ({ dispatch: jest.fn() }),
-  useLocalSearchParams: () => mockParams,
+  useLocalSearchParams: () => mockRoute.params,
   useFocusEffect: (callback: () => (() => void)) => jest.requireActual<typeof ReactModule>('react').useEffect(callback, [callback]),
 }));
 jest.mock('../auth/session', () => ({ useSession: (selector: (state: { principal: typeof mockPrincipal }) => unknown) => selector({ principal: mockPrincipal }) }));
@@ -49,7 +51,7 @@ const saved = (vendorId = 'vendor', hasModel = false): StoredObjectCapture => ({
 const originalOS = Platform.OS;
 const wrap = (screen: React.ReactNode) => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>{screen}</SafeAreaProvider>;
 beforeEach(async () => {
-  jest.clearAllMocks(); await AsyncStorage.clear(); mockVendor.status = 'APPROVED'; Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+  jest.clearAllMocks(); await AsyncStorage.clear(); mockVendor.status = 'APPROVED'; mockRoute.params = {}; Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
   AppState.currentState = 'active';
   await i18n.changeLanguage('en');
   jest.mocked(recoverSentUpload).mockResolvedValue(null);
@@ -205,6 +207,7 @@ it('cancels in-flight reconstruction when the flow unmounts', async () => {
   await act(() => resolve(model)); expect(router.replace).not.toHaveBeenCalled();
 });
 it.each(['ADMIN_REVIEW', 'VALIDATED', 'REJECTED', 'FAILED'] as const)('renders terminal %s and opens the correct product panel', async (status) => {
+  mockRoute.params = mockParams;
   jest.mocked(loadScanAsset).mockResolvedValue({ id: mockParams.assetId, status, rejectionReason: JSON.stringify({ issues: [{ code: 'USDZ_SOURCE_CONVERSION' }] }) });
   const screen = await render(wrap(<ObjectCaptureStatusScreen />));
   await waitFor(() => expect(screen.getByText(i18n.t(`objectCapture.flow.status.${status}`))).toBeTruthy());
@@ -215,7 +218,7 @@ it.each(['ADMIN_REVIEW', 'VALIDATED', 'REJECTED', 'FAILED'] as const)('renders t
 });
 
 it.each(['PENDING', 'SUSPENDED'])('redirects both scan routes for an unapproved %s vendor', async (status) => {
-  mockVendor.status = status;
+  mockVendor.status = status; mockRoute.params = mockParams;
   for (const element of [<ObjectCaptureScanScreen key="scan" />, <ObjectCaptureStatusScreen key="status" />]) {
     const screen = await render(wrap(element));
     expect(Redirect).toHaveBeenLastCalledWith(expect.objectContaining({ href: '/(vendor)/vendor' }), undefined);
@@ -395,4 +398,30 @@ it('returns an uncertain model to normal Review only after a successful no-match
   await waitFor(() => expect(screen.getByRole('button', { name: 'Upload for review' })).toBeTruthy());
   expect(screen.getByText(i18n.t('objectCapture.flow.notFoundUpload'))).toBeTruthy();
   expect(recoverSentUpload).toHaveBeenCalledTimes(1); expect(uploadObjectCapture).not.toHaveBeenCalled();
+});
+
+describe('opened for one product (vendor panel "3D tara")', () => {
+  it('skips the picker and shows the tips for that product', async () => {
+    mockRoute.params = { productId: mockProduct.id.toUpperCase() };
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    await waitFor(() => expect(screen.getByText(i18n.t('objectCapture.flow.tips.title'))).toBeTruthy());
+    expect(screen.getByText('Chair')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: i18n.t('objectCapture.flow.selectProduct', { name: 'Chair' }) })).toBeNull();
+    // Back from tips goes to the picker and stays there.
+    await fireEvent.press(screen.getByRole('button', { name: i18n.t('common.back') }));
+    expect(screen.getByRole('button', { name: i18n.t('objectCapture.flow.selectProduct', { name: 'Chair' }) })).toBeTruthy();
+  });
+  it.each<Record<string, string>>([{}, { productId: '00000000-0000-4000-8000-0000000000ff' }, { productId: 'new' }])('shows the picker for params %p', async (params) => {
+    mockRoute.params = params;
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    await waitFor(() => expect(screen.getByRole('button', { name: i18n.t('objectCapture.flow.selectProduct', { name: 'Chair' }) })).toBeTruthy());
+    expect(screen.queryByText(i18n.t('objectCapture.flow.tips.title'))).toBeNull();
+  });
+  it('still offers a saved unfinished capture first', async () => {
+    mockRoute.params = { productId: mockProduct.id };
+    jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved()]);
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue scanning Chair' })).toBeTruthy());
+    expect(screen.queryByText(i18n.t('objectCapture.flow.tips.title'))).toBeNull();
+  });
 });

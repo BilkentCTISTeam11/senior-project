@@ -6,6 +6,7 @@ import { Link, useParams } from 'react-router';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { isEmbedded, postToHost } from '../../embed/host';
 import { useVendorAccess } from '../../vendor/access';
 import { toErrorText } from '../../lib/errorText';
 import { assetReasonText } from '../../lib/assetReason';
@@ -161,6 +162,12 @@ export function VendorModelPage() {
           </h1>
           <p className="text-sm text-ink-500">{t('vendorModel.subtitle')}</p>
         </div>
+        {isEmbedded() && (product.data.kind ?? 'OBJECT') === 'OBJECT' && (
+          // Only inside the mobile app: the app opens its iPhone 3D scan for this product (it ignores this where scanning is unavailable).
+          <Button size="sm" onClick={() => postToHost({ type: 'scan', productId: product.data.id })}>
+            {t('vendorModel.scanWithPhone')}
+          </Button>
+        )}
         <Link
           to="/vendor/3d-support"
           className="inline-flex h-9 items-center rounded-[9px] border border-ink-200 bg-white px-4 text-[13px] font-semibold hover:bg-ink-100"

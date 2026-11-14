@@ -185,3 +185,23 @@ it('ignores an oversize page message (string or object) without acting on it', a
   expect(options.fail).toHaveBeenCalledTimes(1);
   await hook.unmount();
 });
+it('reports in-panel nav paths and hands scan requests to onScanProduct on the vendor panel only', async () => {
+  const id = '0f8c3a52-1b2d-4c3e-9f00-a1b2c3d4e5f6';
+  const onPanelPath = jest.fn();
+  const onScanProduct = jest.fn();
+  const options = { reload: jest.fn(), close: jest.fn(), fail: jest.fn(), onPanelPath, onScanProduct };
+  const hook = await renderHook(() => usePanelBridge('/vendor', jest.fn(), options));
+  await act(async () => { hook.result.current.onMessage({ type: 'nav', path: `/vendor/products/${id}` }); });
+  expect(onPanelPath).toHaveBeenLastCalledWith(`/vendor/products/${id}`);
+  await act(async () => { hook.result.current.onMessage({ type: 'nav', path: '/' }); });
+  expect(onPanelPath).toHaveBeenCalledTimes(1);
+  await act(async () => { hook.result.current.onMessage({ type: 'scan', productId: id }); });
+  expect(onScanProduct).toHaveBeenCalledWith(id);
+  await act(async () => { hook.result.current.onMessage({ type: 'scan', productId: 'new' }); });
+  expect(onScanProduct).toHaveBeenCalledTimes(1);
+  await hook.unmount();
+  const admin = await renderHook(() => usePanelBridge('/admin', jest.fn(), options));
+  await act(async () => { admin.result.current.onMessage({ type: 'scan', productId: id }); });
+  expect(onScanProduct).toHaveBeenCalledTimes(1);
+  await admin.unmount();
+});

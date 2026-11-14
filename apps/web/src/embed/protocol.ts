@@ -93,6 +93,8 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('error'), message: z.string().max(2000) }),
   /** M9-1f part 2: the page handled (or had already handled) this `placePending`; the app drops its pending entry. */
   z.object({ type: z.literal('placePendingAck'), handoffId: z.string().min(1).max(64) }),
+  /** The vendor panel asks the app to start the iPhone 3D scan for this product (the app ignores it where scanning is unavailable). */
+  z.object({ type: z.literal('scan'), productId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i) }),
 ]);
 export type WebToHost = z.infer<typeof WebToHostSchema>;
 

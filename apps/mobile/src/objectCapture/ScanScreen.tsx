@@ -1,4 +1,4 @@
-import { Redirect, router, useFocusEffect, useNavigation } from 'expo-router';
+import { Redirect, router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -17,7 +17,7 @@ import {
   objectCaptureErrorMessage, reconstructObject, startObjectCapture, useObjectReconstructionProgress,
   type ObjectCaptureMeta, type ObjectReconstructionResult, type StoredObjectCapture,
 } from './objectCapture';
-import { canResumeCapture, canScanVendorProduct, currentModelState, isScannableProduct, type ScanProduct } from './model';
+import { canResumeCapture, canScanVendorProduct, currentModelState, isScanId, isScannableProduct, type ScanProduct } from './model';
 import { useScanProducts } from './products.api';
 import { ScanProgress } from './Progress';
 import { recoverSentUpload, UploadUncertainError, uploadErrorMessage, uploadObjectCapture } from './upload';
@@ -30,15 +30,19 @@ export function ObjectCaptureScanScreen() {
   const { t } = useTranslation();
   const principal = useSession((state) => state.principal);
   const vendor = useVendorMe();
+  // Optional: opened for one product (vendor panel "3D tara"). Not a uuid = ignored (the picker as usual).
+  const { productId: productParam } = useLocalSearchParams<{ productId?: string | string[] }>();
+  const requested = Array.isArray(productParam) ? productParam[0] : productParam;
+  const productId = requested && isScanId(requested) ? requested.toLowerCase() : undefined;
   const supported = Platform.OS === 'ios' && getObjectCaptureSupport() === 'supported';
   if (principal?.role !== 'VENDOR_USER' || !supported) return <Redirect href="/" />;
   if (!vendor.data) return <Screen><AppBar title={t('objectCapture.flow.title')} back />
     {vendor.isError ? <Button accessibilityLabel={t('common.retry')} onPress={() => { void vendor.refetch(); }}>{t('common.retry')}</Button> : <Spinner />}</Screen>;
   if (!canScanVendorProduct(Platform.OS, 'supported', vendor.data.status)) return <Redirect href="/(vendor)/vendor" />;
-  return <ScanFlow key={`${principal.id}:${vendor.data.id}`} vendorId={vendor.data.id} />;
+  return <ScanFlow key={`${principal.id}:${vendor.data.id}`} vendorId={vendor.data.id} productId={productId} />;
 }
 
-function ScanFlow({ vendorId }: { vendorId: string }) {
+function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: string }) {
   const { t, i18n } = useTranslation();
   const [flow, setFlow] = useState<Flow>({ step: 'loading' });
   const [saved, setSaved] = useState<StoredObjectCapture[]>([]);
@@ -260,6 +264,20 @@ function ScanFlow({ vendorId }: { vendorId: string }) {
       if (alive(generation)) { cancelPending.current = false; setCancelling(false); setError(objectCaptureErrorMessage(failure)); }
     }
   };
+  // The requested product is picked once, the first time the picker is reached (after any resume step), as if tapped.
+  // Not found among the vendor's scannable products (all pages) = stay in the picker. Back from tips then shows the picker.
+  const requested = useRef(productId ?? null);
+  useEffect(() => {
+    if (flow.step !== 'picker' || !requested.current || products.isPending) return;
+    if (products.isError) { requested.current = null; return; }
+    const match = products.data?.pages.flatMap((page) => page.items)
+      .find((product) => product.id.toLowerCase() === requested.current && isScannableProduct(product));
+    if (match) {
+      requested.current = null;
+      setError(null); setFlow({ step: 'tips', meta: { productId: match.id, productName: match.name, vendorId } });
+    } else if (products.hasNextPage) { if (!products.isFetchingNextPage) void products.fetchNextPage(); }
+    else requested.current = null;
+  }, [flow.step, products, vendorId]);
   const choose = (product: ScanProduct) => {
     if (scope.current.busy) return;
     setError(null); setFlow({ step: 'tips', meta: { productId: product.id, productName: product.name, vendorId } });
