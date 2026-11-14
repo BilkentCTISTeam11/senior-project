@@ -95,7 +95,7 @@ export function ThresholdsTab() {
       <AdminCard title={t('admin.matchCal.thresholds.approved.title')}>
         {approved ? (
           <div className="space-y-2">
-            <p className="text-[13px] text-ink-700">{t('admin.matchCal.thresholds.approved.hint', { date: dateOf(approved.decidedAt) })}</p>
+            <p className="text-[13px] text-ink-700">{t(approved.params.autoApply ? 'admin.matchCal.thresholds.approved.hint' : 'admin.matchCal.thresholds.approved.record', { date: dateOf(approved.decidedAt) })}</p>
             <ConfigRows config={approved} />
           </div>
         ) : <p className="text-sm text-ink-500">{t('admin.matchCal.thresholds.approved.none')}</p>}

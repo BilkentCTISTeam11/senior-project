@@ -34,6 +34,22 @@ export async function openingSpecGrantMissing(db: MatchDb): Promise<boolean> {
 }
 
 /**
+ * M9-4 P1d-2: true when the role cannot read the approved threshold tables (`room_match_threshold_configs`: id, status, matcher_version, params, decided_at).
+ * Not fatal: runs carry no AUTO tier. Logged at start so the operator sees it.
+ */
+export async function thresholdConfigGrantMissing(db: MatchDb): Promise<boolean> {
+  try {
+    const { rows } = await db.query<{ ok: boolean | null }>(
+      `SELECT bool_and(has_column_privilege(current_user, 'room_match_threshold_configs', c, 'SELECT')) AS ok
+       FROM unnest(ARRAY['id','status','matcher_version','params','decided_at']) AS c`,
+    );
+    return rows[0]?.ok !== true;
+  } catch {
+    return true;
+  }
+}
+
+/**
  * M9-4 P3: true when the role can read `rooms.detection_summary` (`infra/matcher-db-role.sql`, applied after the API migration 20261114160000 and before the
  * worker that reads it). A missing grant (or column) is not fatal: runs end PARTIAL without table and shelf proposals. Logged at start so the operator sees it.
  */

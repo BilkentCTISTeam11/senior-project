@@ -194,7 +194,7 @@ it('Thresholds tab: the per-family table, the proposal, and a confirm dialog tha
   expect(document.activeElement?.textContent).toBe('Cancel'); // the safe button has the focus
   await click(Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === en.admin.matchCal.thresholds.confirm.confirm)!);
   await settle();
-  expect(mocks.api).toHaveBeenCalledWith('/admin/match-calibration/thresholds/configs/cfg1/approve', { method: 'POST', body: { digest: report.digest, confirm: true } });
+  expect(mocks.api).toHaveBeenCalledWith('/admin/match-calibration/thresholds/configs/cfg1/approve', { method: 'POST', body: { digest: report.digest, confirm: true, autoApply: true } });
 });
 
 it('Thresholds tab with no photo labels says "insufficient" and cannot propose', async () => {

@@ -1,5 +1,9 @@
 import {
+  type ApprovedThresholds,
+  embedderKey,
+  MATCHER_EMBEDDING,
   MATCHER_VERSION,
+  resolveThresholds,
   ROOM_MATCH_ERROR_CODES,
   roomMatchCropSetHash,
   ROOM_MATCH_NO_CROPS,
@@ -9,7 +13,7 @@ import {
 import { DetectionSummarySchema, RoomDocumentSchema } from '@keyif/scene-schema';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
-import { claimRun, ensureRun, failRun, findRun, finishWithProposal, getDetectionSummary, getRoom, getRun, listCrops, supersedeOlder, supersedeRun, type CropRow, type MatchDb, type RunRow } from './db.js';
+import { claimRun, ensureRun, failRun, findRun, finishWithProposal, getDetectionSummary, getRoom, getRun, listApprovedConfigs, listCrops, supersedeOlder, supersedeRun, type CropRow, type MatchDb, type RunRow } from './db.js';
 import { MATCH_LIMITS, type DetectionInput, type MatchContext, type RunMatch } from './engine.js';
 
 /** The run record holds at most this many bytes of proposal (CHECK in migration 20261114120000, spec §3.3). */
@@ -81,6 +85,7 @@ export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promi
   }
 
   const detection = await readDetection(db, run.room_id, log);
+  const auto = await readAutoThresholds(db, version, log);
   const result = await deps.runMatch(
     {
       run: { id: run.id, roomId: run.room_id, userId: run.user_id, pass: run.pass, docHash: run.doc_hash, cropHash: run.crop_hash, matcherVersion: run.matcher_version },
@@ -88,6 +93,7 @@ export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promi
       crops,
       limits: MATCH_LIMITS,
       ...(detection ? { detection } : {}),
+      ...(auto ? { auto } : {}),
     },
     deps.ctx,
   );
@@ -153,6 +159,38 @@ async function readDetection(db: MatchDb, roomId: string, log: Pick<Logger, 'war
   if (raw === null || raw === undefined) return undefined;
   const parsed = DetectionSummarySchema.safeParse(raw);
   return parsed.success ? { kind: 'ok', summary: parsed.data } : { kind: 'invalid' };
+}
+
+/** (code, reason) pairs already logged by this process: a table that does not apply repeats for every job, one line is enough. */
+const loggedAuto = new Set<string>();
+/** Test hook: forget what was logged. */
+export const resetAutoLog = (): void => loggedAuto.clear();
+
+/**
+ * M9-4 P1d-2: the owner's approved per-family thresholds for this matcher version AND embedder (spec 8.4), or undefined (no AUTO tier). A row of another
+ * version or embedder, a record-only approval, an invalid row, or a read the role refuses (grant not applied yet: 42501/42P01) is ignored with one log line
+ * per reason; any other error is infrastructure and throws (the job retries). Only the owner's source accounts listed in the row get AUTO (the engine checks).
+ */
+export async function readAutoThresholds(db: MatchDb, version: string, log: Pick<Logger, 'info' | 'warn'>): Promise<{ configId: string; thresholds: ApprovedThresholds } | undefined> {
+  let rows;
+  try {
+    rows = await listApprovedConfigs(db);
+  } catch (e) {
+    const code = String((e as { code?: unknown } | null)?.code ?? '');
+    if (code !== '42501' && code !== '42P01') throw e;
+    if (!loggedAuto.has(`read:${code}`)) {
+      loggedAuto.add(`read:${code}`);
+      log.warn({ sqlState: code }, 'match run: the approved thresholds could not be read (matcher role grant missing?); no AUTO tier until infra/matcher-db-role.sql is re-applied (logged once per process)');
+    }
+    return undefined;
+  }
+  const res = resolveThresholds(rows, version, embedderKey(MATCHER_EMBEDDING));
+  if (res.kind === 'use') return { configId: res.configId, thresholds: res.thresholds };
+  if (res.reason !== 'no-approved-row' && !loggedAuto.has(`skip:${res.reason}`)) {
+    loggedAuto.add(`skip:${res.reason}`);
+    log.info({ reason: res.reason, matcherVersion: version, embedder: embedderKey(MATCHER_EMBEDDING) }, 'match run: an approved threshold table does not apply to this matcher version or embedder; ignored (logged once per reason)');
+  }
+  return undefined;
 }
 
 const cropHashOf = (pass: RoomMatchPass, crops: Pick<CropRow, 'storage_key' | 'sha256' | 'azimuth_bin' | 'meta'>[]): string =>

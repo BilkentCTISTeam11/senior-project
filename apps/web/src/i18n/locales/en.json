@@ -2851,21 +2851,22 @@
         "nothing": "No family has enough confirmed labels yet.",
         "proposed": {
           "title": "Proposed table (not in effect)",
-          "hint": "Approval records it; the matcher does not read it yet, so no suggestion changes.",
+          "hint": "If you approve, the matcher reads this table on its next run and marks the first candidate above the threshold as AUTO, for your own test accounts only. Approximate never auto-places.",
           "approve": "Approve",
           "reject": "Reject"
         },
         "approved": {
           "title": "Approved table",
-          "hint": "Approved: {{date}}. The matcher does not read it yet; no suggestion changes with this table.",
-          "none": "No approved table yet."
+          "hint": "Approved: {{date}}. The matcher reads this table: only in your own test accounts, the first candidate above the threshold in these families becomes AUTO.",
+          "none": "No approved table yet.",
+          "record": "Approved: {{date}}. This approval is a record only; the matcher does not read this table."
         },
         "confirm": {
           "title": "Approve this table?",
           "description": "With 5-9 samples every one must be right; a customer-facing threshold needs about 29 in a row.",
           "row": "{{family}}: samples {{n}}, lower bound {{cp}}, T {{t}}, precision {{precision}}, coverage {{coverage}}",
-          "note": "This approval records the table; the matcher does not read it yet, so no suggestion changes.",
-          "confirm": "Approve"
+          "note": "Approving starts the matcher reading this table: on later runs, for your own test accounts only, the first candidate above the threshold in these families becomes AUTO and is placed on an empty design by itself. Approximate never auto-places. Existing proposals refresh when the room or its photos change or the matcher version is raised.",
+          "confirm": "Approve and turn AUTO on"
         },
         "history": "History",
         "statusNames": {
@@ -5013,35 +5014,50 @@
         "removed_one": "{{count}} default spot removed. You can undo it.",
         "removed_other": "{{count}} default spots removed. You can undo it."
       },
-    "openings": {
-      "heading": "Doors and windows",
-      "summary_one": "{{count}} door/window suggestion",
-      "summary_other": "{{count}} door/window suggestions",
-      "list": "Door and window list",
-      "door": "Door {{w}} × {{h}} cm",
-      "window": "Window {{w}} × {{h}} cm",
-      "sill": "{{n}} cm above the floor",
-      "currentStyle": "Now: {{style}}",
-      "currentProduct": "Product: {{name}}",
-      "applyStyle": "Apply: {{style}}",
-      "applyAll": "Apply suggested styles",
-      "appliedCount_one": "{{count}} door/window style applied",
-      "appliedCount_other": "{{count}} door/window styles applied",
-      "applied": "Applied",
-      "keep": "Keep as it is",
-      "kept": "Stays as it is",
-      "reopen": "Suggest again",
-      "exact": "Exact size",
-      "fit": "{{n}} cm off in size",
-      "edits": { "SIZE": "The opening is resized to the product", "SILL": "The height above the floor follows the product", "OFFSET": "The opening is re-centred", "SWING": "The door swing direction is set" },
-      "otherDesigns_one": "{{count}} other design uses this room; the opening changes in it too",
-      "otherDesigns_other": "{{count}} other designs use this room; the opening changes in it too",
-      "picked": "Product placed",
-      "pickedRecalc": "Product placed, suggestions are being recalculated",
-      "rerun": "Suggestions are recalculated because the room changes",
-      "operation": { "SINGLE_LEAF": "Single leaf", "DOUBLE_LEAF": "Double leaf", "SLIDING": "Sliding", "FIXED": "Fixed", "TILT_TURN": "Tilt and turn" },
-      "note": { "nofit": "This product no longer fits this opening", "gone": "This door or window is no longer in the room", "busy": "Another product is being placed, please wait" }
-    },
+      "openings": {
+        "heading": "Doors and windows",
+        "summary_one": "{{count}} door/window suggestion",
+        "summary_other": "{{count}} door/window suggestions",
+        "list": "Door and window list",
+        "door": "Door {{w}} × {{h}} cm",
+        "window": "Window {{w}} × {{h}} cm",
+        "sill": "{{n}} cm above the floor",
+        "currentStyle": "Now: {{style}}",
+        "currentProduct": "Product: {{name}}",
+        "applyStyle": "Apply: {{style}}",
+        "applyAll": "Apply suggested styles",
+        "appliedCount_one": "{{count}} door/window style applied",
+        "appliedCount_other": "{{count}} door/window styles applied",
+        "applied": "Applied",
+        "keep": "Keep as it is",
+        "kept": "Stays as it is",
+        "reopen": "Suggest again",
+        "exact": "Exact size",
+        "fit": "{{n}} cm off in size",
+        "edits": {
+          "SIZE": "The opening is resized to the product",
+          "SILL": "The height above the floor follows the product",
+          "OFFSET": "The opening is re-centred",
+          "SWING": "The door swing direction is set"
+        },
+        "otherDesigns_one": "{{count}} other design uses this room; the opening changes in it too",
+        "otherDesigns_other": "{{count}} other designs use this room; the opening changes in it too",
+        "picked": "Product placed",
+        "pickedRecalc": "Product placed, suggestions are being recalculated",
+        "rerun": "Suggestions are recalculated because the room changes",
+        "operation": {
+          "SINGLE_LEAF": "Single leaf",
+          "DOUBLE_LEAF": "Double leaf",
+          "SLIDING": "Sliding",
+          "FIXED": "Fixed",
+          "TILT_TURN": "Tilt and turn"
+        },
+        "note": {
+          "nofit": "This product no longer fits this opening",
+          "gone": "This door or window is no longer in the room",
+          "busy": "Another product is being placed, please wait"
+        }
+      },
       "demoted": "Some items placed from the scan now count as your own placements toward the plan limit.",
       "title": "Scanned objects",
       "running": "Matching scanned objects…",

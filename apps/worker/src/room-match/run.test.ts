@@ -1,9 +1,9 @@
-import { MATCHER_VERSION, roomMatchCropSetHash, type RoomMatchJob, type RoomMatchStatus } from '@keyif/jobs';
+import { embedderKey, MATCHER_EMBEDDING, MATCHER_VERSION, roomMatchCropSetHash, type RoomMatchJob, type RoomMatchStatus } from '@keyif/jobs';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CropRow, RoomRow, RunRow } from './db.js';
 import type { MatchContext, MatchInput, MatchResult } from './engine.js';
-import { markExhausted, processMatchJob, PROPOSAL_MAX_BYTES, resetDetectionWarnings } from './run.js';
+import { markExhausted, processMatchJob, PROPOSAL_MAX_BYTES, readAutoThresholds, resetAutoLog, resetDetectionWarnings } from './run.js';
 
 // An in-memory run table and room store behind the same functions db.ts exports (their SQL is covered by test/room-match.db-check.ts).
 const store = vi.hoisted(() => ({
@@ -15,6 +15,8 @@ const store = vi.hoisted(() => ({
   summary: null as unknown,
   summaryError: undefined as unknown,
   summaryReads: 0,
+  approved: [] as { id: string; matcher_version: string; params: unknown }[],
+  approvedError: undefined as unknown,
 }));
 vi.mock('./db.js', () => ({
   getRun: async (_db: unknown, id: string) => store.runs.get(id),
@@ -22,6 +24,7 @@ vi.mock('./db.js', () => ({
   getDetectionSummary: async () => { store.summaryReads++; if (store.summaryError) throw store.summaryError; return store.summary; },
   findRun: async (_db: unknown, key: Record<string, string>) => [...store.runs.values()].find((r) => r.room_id === key.roomId && r.pass === key.pass && r.doc_hash === key.docHash && r.crop_hash === key.cropHash && r.matcher_version === key.version),
   listCrops: async () => store.crops,
+  listApprovedConfigs: async () => { if (store.approvedError) throw store.approvedError; return store.approved; },
   ensureRun: async (_db: unknown, key: Record<string, string>) => {
     store.ensured++;
     const found = [...store.runs.values()].find((r) => r.room_id === key.roomId && r.pass === key.pass && r.doc_hash === key.docHash && r.crop_hash === key.cropHash && r.matcher_version === key.version);
@@ -75,10 +78,11 @@ const go = (j: RoomMatchJob, runMatch: (i: MatchInput) => Promise<MatchResult>) 
 const status = (id = 'run-1') => store.runs.get(id)?.status;
 
 beforeEach(() => {
-  store.runs.clear(); store.calls.length = 0; store.crops = []; store.ensured = 0; store.summary = null; store.summaryError = undefined; store.summaryReads = 0;
+  store.runs.clear(); store.calls.length = 0; store.crops = []; store.ensured = 0; store.summary = null; store.summaryError = undefined; store.summaryReads = 0; store.approved = []; store.approvedError = undefined;
   store.room = { user_id: USER, source: 'CAPTURE', deleted_at: null, doc_hash: DOC, document } satisfies RoomRow;
   vi.clearAllMocks();
   resetDetectionWarnings();
+  resetAutoLog();
 });
 
 describe('processMatchJob status transitions (M9-4 §3.3)', () => {
@@ -293,5 +297,54 @@ describe('the detection summary read (M9-4 P3)', () => {
     store.runs.clear(); put(run()); store.room = undefined;
     await go(job(), async () => ok);
     expect(store.summaryReads).toBe(0);
+  });
+});
+
+describe('the approved thresholds (M9-4 P1d-2, spec 8.4)', () => {
+  const OWNER = '0198a000-0000-7000-8000-0000000000a1';
+  const params = (over: Record<string, unknown> = {}) => ({ version: 1, basis: 'photo', autoApply: true, embedder: embedderKey(MATCHER_EMBEDDING), tAuto: { seating: 0.7 }, sourceUserIds: [OWNER], ...over });
+  const row = (id: string, version: string, p: unknown) => ({ id, matcher_version: version, params: p });
+
+  it('hands the matching approved table to the engine, and records nothing else', async () => {
+    store.approved = [row('cfg-1', MATCHER_VERSION, params())];
+    put(run());
+    let seen: MatchInput | undefined;
+    await go(job(), async (input) => { seen = input; return ok; });
+    expect(seen?.auto).toMatchObject({ configId: 'cfg-1', thresholds: { tAuto: { seating: 0.7 }, sourceUserIds: [OWNER] } });
+  });
+
+  it('no approved row: no auto, and no log line', async () => {
+    put(run());
+    let seen: MatchInput | undefined;
+    await go(job(), async (input) => { seen = input; return ok; });
+    expect(seen?.auto).toBeUndefined();
+    expect(log.info).not.toHaveBeenCalledWith(expect.anything(), expect.stringContaining('approved threshold table'));
+  });
+
+  it.each([
+    ['another matcher version', row('c', 'old-version', params()), 'other-version'],
+    ['another embedder', row('c', MATCHER_VERSION, params({ embedder: 'siglip2-base@other' })), 'other-embedder'],
+    ['a record-only approval', row('c', MATCHER_VERSION, params({ autoApply: false })), 'not-live'],
+    ['an invalid row', row('c', MATCHER_VERSION, params({ tAuto: {} })), 'invalid'],
+  ])('ignores %s with one log line per process', async (_n, r, reason) => {
+    store.approved = [r];
+    put(run());
+    let seen: MatchInput | undefined;
+    await go(job(), async (input) => { seen = input; return ok; });
+    expect(seen?.auto).toBeUndefined();
+    expect(log.info).toHaveBeenCalledWith(expect.objectContaining({ reason }), expect.stringContaining('approved threshold table'));
+    put(run({ id: 'run-2', doc_hash: DOC }));
+    log.info.mockClear();
+    await go(job({ runId: 'run-2' }), async () => ok);
+    expect(log.info).not.toHaveBeenCalledWith(expect.anything(), expect.stringContaining('approved threshold table')); // once per reason
+  });
+
+  it('a missing grant or table costs the AUTO tier only, with one warning; another database error throws (the job retries)', async () => {
+    store.approvedError = Object.assign(new Error('denied'), { code: '42501' });
+    put(run());
+    expect(await go(job(), async () => ok)).toBe('READY');
+    expect(log.warn).toHaveBeenCalledWith({ sqlState: '42501' }, expect.stringContaining('matcher role grant'));
+    store.approvedError = Object.assign(new Error('boom'), { code: '57014' });
+    await expect(readAutoThresholds({} as never, MATCHER_VERSION, log)).rejects.toThrow('boom');
   });
 });

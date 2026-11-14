@@ -85,16 +85,17 @@ test('thresholds: the derivation table, a dialog that opens on the safe button, 
   await page.goto('/admin/match-calibration');
   await page.getByRole('tab', { name: 'Eşikler' }).click();
   await expect(page.getByRole('cell', { name: '0.70' })).toBeVisible();
-  await expect(page.getByText('matcher bu ayarı henüz okumuyor').first()).toBeVisible();
+  await expect(page.getByText('yalnızca senin test hesaplarında').first()).toBeVisible();
   expect(await noHorizontalScroll(page)).toBe(true);
   await page.getByRole('button', { name: 'Onayla' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('alt sınır');
   await expect(dialog).toContainText('29 ardışık');
   await expect(dialog.getByRole('button', { name: 'Vazgeç' })).toBeFocused();
-  await dialog.getByRole('button', { name: 'Onayla' }).click();
+  await expect(dialog).toContainText('Yaklaşık hiçbir zaman otomatik yerleşmez');
+  await dialog.getByRole('button', { name: "Onayla ve AUTO'yu aç" }).click();
   await expect.poll(() => calls.approve.length).toBe(1);
-  expect(calls.approve[0]).toEqual({ digest: report.digest, confirm: true });
+  expect(calls.approve[0]).toEqual({ digest: report.digest, confirm: true, autoApply: true });
 });
 
 test('the off state when the API answers 404', async ({ page }) => {

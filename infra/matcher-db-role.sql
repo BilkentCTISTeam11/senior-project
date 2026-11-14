@@ -54,6 +54,19 @@ GRANT SELECT (id, code, category_id, capture_keys, anchor_type, fixture_type, st
               width_min_cm, width_max_cm, depth_min_cm, depth_max_cm, height_min_cm, height_max_cm) ON proxy_mesh_templates TO keyif_matcher;
 -- P2 (openings): the 1:1 door/window spec of the `kapi` / `pencere` products, by column (the fit of a product to a scanned door or window).
 GRANT SELECT (product_id, opening_type, operation, clear_width, clear_height, sill_height, stack_hint, slide_mode) ON product_opening_specs TO keyif_matcher;
+-- P1d-2 (calibration): the owner's APPROVED per-family thresholds, five columns, read only (no evidence, labels or creator ids). Guarded like detection_summary:
+-- applied before the API migration 20261114150000_room_match_calibration (it creates the table), the grant is skipped with a NOTICE and every other grant of
+-- this file still lands (runs then carry no AUTO tier). Deploy order: that migration, re-apply this file, then the worker. The matcher has no access to
+-- room_match_calibration_labels at all (the owner's labels are the API's).
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'room_match_threshold_configs') THEN
+    GRANT SELECT (id, status, matcher_version, params, decided_at) ON room_match_threshold_configs TO keyif_matcher;
+  ELSE
+    RAISE NOTICE 'room_match_threshold_configs missing: apply the API migration 20261114150000_room_match_calibration, then re-run this file';
+  END IF;
+END
+$$;
 -- What it writes: the run record, nothing else, and not its identity or the editor's `decisions`. (No DELETE: runs go with their room or
 -- account, and the API prunes them.)
 -- Read by column too: the proposal, counts, params and the editor's `decisions` are not for the matcher to read back.

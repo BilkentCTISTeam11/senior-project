@@ -1,4 +1,4 @@
-import { MATCHER_EMBEDDING, type RoomMatchErrorCode, type RoomMatchPass } from '@keyif/jobs';
+import { type ApprovedThresholds, MATCHER_EMBEDDING, type RoomMatchErrorCode, type RoomMatchPass } from '@keyif/jobs';
 import type { DetectionSummary, RoomDocument } from '@keyif/scene-schema';
 import type { CropReader } from './crop-reader.js';
 import type { CatalogueReader } from './catalogue.js';
@@ -50,6 +50,8 @@ export interface MatchInput {
   run: MatchRunKey;
   /** The room document, already validated against the scene schema. */
   room: RoomDocument;
+  /** P1d-2: the owner's approved thresholds for this version and embedder, resolved by the plumbing (`resolveThresholds`). Absent: no AUTO tier. */
+  auto?: { configId: string; thresholds: ApprovedThresholds };
   /** The capture's detection summary, read separately from the room (see `getDetectionSummary`). */
   detection?: DetectionInput;
   /** Crop metadata rows of the room (empty for a SIZE run). Bytes come from `ctx.crops`. */
@@ -213,6 +215,7 @@ export const runMatch: RunMatch = async (input, ctx) => {
   const captured = new Map(room.capturedObjects.map((c) => [c.id, c]));
   const proposal = buildProposal({
     roomId: input.run.roomId, docHash: input.run.docHash, pass: input.run.pass, objects: matchObjects, captured, plan, conflicts, kitchen, demoted, templates: catalogue.proxyTemplates,
+    ...(input.auto ? { auto: { thresholds: input.auto.thresholds, userId: input.run.userId, matcherVersion: input.run.matcherVersion } } : {}),
   });
   // P2: doors and windows (finish suggestion, products within 5 cm, glass question). The room is only read.
   let openingStats = { openings: 0, openingsWithCandidates: 0, openingsFinish: 0, openingsSkipped: 0 };
@@ -254,7 +257,7 @@ export const runMatch: RunMatch = async (input, ctx) => {
     photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, r1Decided: conflicts.filter((c) => c.rule === 'R1' && c.decision === 'decided').length, demoted: demoted.length, productsWithColour: catalogue.colours.size,
   });
   const result: MatchResult = {
-    kind: 'proposal', proposal, counts, params: { ...MATCH_PARAMS, partialReasons }, catalogueVersion: catalogue.version, ...(partialReasons.length ? { partial: true } : {}),
+    kind: 'proposal', proposal, counts, params: { ...MATCH_PARAMS, ...(input.auto ? { tAuto: input.auto.thresholds.tAuto, autoConfigId: input.auto.configId } : {}), partialReasons }, catalogueVersion: catalogue.version, ...(partialReasons.length ? { partial: true } : {}),
   };
   return result;
 };

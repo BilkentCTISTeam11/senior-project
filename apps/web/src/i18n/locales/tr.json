@@ -2850,21 +2850,22 @@
         "nothing": "Henüz hiçbir aile yeterli doğrulanmış etikete sahip değil.",
         "proposed": {
           "title": "Önerilen tablo (henüz geçerli değil)",
-          "hint": "Onay bir kayıt tutar; matcher bu ayarı henüz okumuyor, hiçbir öneri değişmez.",
+          "hint": "Onaylarsan matcher bu tabloyu bir sonraki çalışmasında okur ve yalnızca senin test hesaplarında, eşiğin üstündeki ilk adayı AUTO olarak işaretler. Yaklaşık hiçbir zaman otomatik yerleşmez.",
           "approve": "Onayla",
           "reject": "Reddet"
         },
         "approved": {
           "title": "Onaylanan tablo",
-          "hint": "Onaylandı: {{date}}. Matcher bu ayarı henüz okumuyor; hiçbir öneri bu tabloyla değişmez.",
-          "none": "Henüz onaylanmış tablo yok."
+          "hint": "Onaylandı: {{date}}. Matcher bu tabloyu okuyor: yalnızca senin test hesaplarında, bu ailelerde eşiğin üstündeki ilk aday AUTO olur.",
+          "none": "Henüz onaylanmış tablo yok.",
+          "record": "Onaylandı: {{date}}. Bu onay yalnızca kayıt; matcher bu tabloyu okumaz."
         },
         "confirm": {
           "title": "Bu tablo onaylansın mı?",
           "description": "5-9 örnekte hepsi doğru olmalı; müşteri eşiği için yaklaşık 29 ardışık doğru gerekir.",
           "row": "{{family}}: örnek {{n}}, alt sınır {{cp}}, T {{t}}, doğruluk {{precision}}, kapsama {{coverage}}",
-          "note": "Bu onay kaydı tutar; matcher bu ayarı henüz okumuyor, hiçbir öneri değişmez.",
-          "confirm": "Onayla"
+          "note": "Onay, matcher'ın bu tabloyu okumasını başlatır: sonraki çalışmalarda, yalnızca senin test hesaplarında, bu ailelerde eşiğin üstündeki ilk aday AUTO olur ve boş bir tasarıma kendiliğinden yerleşir. Yaklaşık hiçbir zaman otomatik yerleşmez. Mevcut öneriler, oda ya da fotoğrafları değişince veya matcher sürümü yükselince yenilenir.",
+          "confirm": "Onayla ve AUTO'yu aç"
         },
         "history": "Geçmiş",
         "statusNames": {
@@ -5006,35 +5007,50 @@
         "removed_one": "{{count}} varsayılan spot kaldırıldı. Geri alabilirsin.",
         "removed_other": "{{count}} varsayılan spot kaldırıldı. Geri alabilirsin."
       },
-    "openings": {
-      "heading": "Kapı ve pencereler",
-      "summary_one": "{{count}} kapı/pencere önerisi",
-      "summary_other": "{{count}} kapı/pencere önerisi",
-      "list": "Kapı ve pencere listesi",
-      "door": "Kapı {{w}} × {{h}} cm",
-      "window": "Pencere {{w}} × {{h}} cm",
-      "sill": "Yerden {{n}} cm yukarıda",
-      "currentStyle": "Şu an: {{style}}",
-      "currentProduct": "Ürün: {{name}}",
-      "applyStyle": "Uygula: {{style}}",
-      "applyAll": "Önerilen biçimleri uygula",
-      "appliedCount_one": "{{count}} kapı/pencere biçimi uygulandı",
-      "appliedCount_other": "{{count}} kapı/pencere biçimi uygulandı",
-      "applied": "Uygulandı",
-      "keep": "Olduğu gibi kalsın",
-      "kept": "Olduğu gibi kalacak",
-      "reopen": "Yeniden öner",
-      "exact": "Ölçü birebir",
-      "fit": "Ölçü {{n}} cm farklı",
-      "edits": { "SIZE": "Açıklığın ölçüsü ürüne göre değişir", "SILL": "Yerden yükseklik ürüne göre değişir", "OFFSET": "Açıklık yerinde yeniden ortalanır", "SWING": "Kapının açılış yönü ayarlanır" },
-      "otherDesigns_one": "{{count}} diğer tasarım bu odayı kullanıyor; açıklık onlarda da değişir",
-      "otherDesigns_other": "{{count}} diğer tasarım bu odayı kullanıyor; açıklık onlarda da değişir",
-      "picked": "Ürün yerleştirildi",
-      "pickedRecalc": "Ürün yerleştirildi, öneriler yeniden hesaplanıyor",
-      "rerun": "Oda değiştiği için öneriler yeniden hesaplanır",
-      "operation": { "SINGLE_LEAF": "Tek kanat", "DOUBLE_LEAF": "Çift kanat", "SLIDING": "Sürgülü", "FIXED": "Sabit", "TILT_TURN": "Çevir-yatır" },
-      "note": { "nofit": "Bu ürün artık bu açıklığa uymuyor", "gone": "Bu kapı ya da pencere artık odada yok", "busy": "Başka bir ürün yerleştiriliyor, bekleyin" }
-    },
+      "openings": {
+        "heading": "Kapı ve pencereler",
+        "summary_one": "{{count}} kapı/pencere önerisi",
+        "summary_other": "{{count}} kapı/pencere önerisi",
+        "list": "Kapı ve pencere listesi",
+        "door": "Kapı {{w}} × {{h}} cm",
+        "window": "Pencere {{w}} × {{h}} cm",
+        "sill": "Yerden {{n}} cm yukarıda",
+        "currentStyle": "Şu an: {{style}}",
+        "currentProduct": "Ürün: {{name}}",
+        "applyStyle": "Uygula: {{style}}",
+        "applyAll": "Önerilen biçimleri uygula",
+        "appliedCount_one": "{{count}} kapı/pencere biçimi uygulandı",
+        "appliedCount_other": "{{count}} kapı/pencere biçimi uygulandı",
+        "applied": "Uygulandı",
+        "keep": "Olduğu gibi kalsın",
+        "kept": "Olduğu gibi kalacak",
+        "reopen": "Yeniden öner",
+        "exact": "Ölçü birebir",
+        "fit": "Ölçü {{n}} cm farklı",
+        "edits": {
+          "SIZE": "Açıklığın ölçüsü ürüne göre değişir",
+          "SILL": "Yerden yükseklik ürüne göre değişir",
+          "OFFSET": "Açıklık yerinde yeniden ortalanır",
+          "SWING": "Kapının açılış yönü ayarlanır"
+        },
+        "otherDesigns_one": "{{count}} diğer tasarım bu odayı kullanıyor; açıklık onlarda da değişir",
+        "otherDesigns_other": "{{count}} diğer tasarım bu odayı kullanıyor; açıklık onlarda da değişir",
+        "picked": "Ürün yerleştirildi",
+        "pickedRecalc": "Ürün yerleştirildi, öneriler yeniden hesaplanıyor",
+        "rerun": "Oda değiştiği için öneriler yeniden hesaplanır",
+        "operation": {
+          "SINGLE_LEAF": "Tek kanat",
+          "DOUBLE_LEAF": "Çift kanat",
+          "SLIDING": "Sürgülü",
+          "FIXED": "Sabit",
+          "TILT_TURN": "Çevir-yatır"
+        },
+        "note": {
+          "nofit": "Bu ürün artık bu açıklığa uymuyor",
+          "gone": "Bu kapı ya da pencere artık odada yok",
+          "busy": "Başka bir ürün yerleştiriliyor, bekleyin"
+        }
+      },
       "demoted": "Bazı taramadan yerleştirilen eşyalar artık sizin yerleştirdiğiniz eşya sayılıyor ve plan sınırınıza dahil.",
       "title": "Taranan eşyalar",
       "running": "Taranan eşyalar eşleştiriliyor…",

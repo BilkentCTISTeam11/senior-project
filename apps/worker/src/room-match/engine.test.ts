@@ -189,6 +189,46 @@ describe('matcher engine (P1b)', () => {
       expect(cat.galleries).toBe(1);
     });
 
+    describe('AUTO tier (P1d-2): only the owner-approved table, photo basis, rank 1, never approximate', () => {
+      const OWNER = '22222222-2222-4222-8222-222222222222';
+      const table = (tAuto: Record<string, number>, users = [OWNER]) => ({ configId: 'cfg-1', thresholds: { version: 1 as const, tAuto, embedder: `${MATCHER_EMBEDDING.model}@${MATCHER_EMBEDDING.revision}`, basis: 'photo' as const, autoApply: true as const, sourceUserIds: users } });
+      const gallery = () => Gallery.fromRows([{ productId: 'look-alike', imageId: 'img-a', sortOrder: 0, vec: Float32Array.from(pad(1, 0)) }, { productId: 'other', imageId: 'img-b', sortOrder: 0, vec: Float32Array.from(pad(0, 1)) }]);
+      const run = async (auto: ReturnType<typeof table> | undefined, over: { chairs?: unknown[]; cat?: CatalogueReader } = {}) => {
+        const cat = over.cat ?? catalogue([prod('other', 'sandalye', 0.5, 0.9, 0.5), prod('look-alike', 'sandalye', 0.5, 0.9, 0.5)], { gallery: gallery() });
+        const input = { ...inputOf(roomOf((over.chairs ?? [chairs[0]!]) as never), 'PHOTO', [crop('c1', 0)]), ...(auto ? { auto } : {}) };
+        return runMatch(input, ctxOf(cat, embedder(pad(1, 0))));
+      };
+
+      it('a candidate above its family threshold becomes AUTO for the owner account, with the table recorded in params and counts', async () => {
+        const res = await run(table({ seating: 0.5 }));
+        const e = proposalOf(res).entries[0]!;
+        expect(e).toMatchObject({ tier: 'AUTO', reasonCode: 'AUTO', basis: 'photo', kind: 'replace' });
+        expect(e.candidates[0]).toMatchObject({ productId: 'look-alike', fits: true });
+        expect(res).toMatchObject({ counts: { auto: 1, choose: 0 }, params: { tAuto: { seating: 0.5 }, autoConfigId: 'cfg-1' } });
+      });
+
+      it('stays CHOOSE: no table, a threshold above the score, a family without a threshold, another account, a size-only run', async () => {
+        expect(proposalOf(await run(undefined)).entries[0]!.tier).toBe('CHOOSE');
+        const imperfect = catalogue([prod('look-alike', 'sandalye', 0.55, 0.9, 0.5)], { gallery: gallery() });
+        expect(proposalOf(await run(table({ seating: 0.5 }), { cat: imperfect })).entries[0]!.tier).toBe('AUTO');
+        expect(proposalOf(await run(table({ seating: 0.995 }), { cat: imperfect })).entries[0]!.tier).toBe('CHOOSE'); // the score is below the threshold
+        expect(proposalOf(await run(table({ tables: 0.5 }))).entries[0]!.tier).toBe('CHOOSE');
+        expect(proposalOf(await run(table({ seating: 0.5 }, ['99999999-9999-4999-8999-999999999999']))).entries[0]!.tier).toBe('CHOOSE');
+        const sizeOnly = await runMatch({ ...inputOf(roomOf([chairs[0]!])), auto: table({ seating: 0.1 }) }, { crops: undefined, catalogue: catalogue([prod('p', 'sandalye', 0.5, 0.9, 0.5)]), yieldFn: noYield });
+        expect(proposalOf(sizeOnly).entries[0]).toMatchObject({ basis: 'size', tier: 'CHOOSE' });
+      });
+
+      it('never AUTO for an approximate product, a product that does not fit, a product without a vector, or a match-only key', async () => {
+        const approx = await run(table({ seating: 0.01 }), { cat: catalogue([prod('big', 'sandalye', 0.6, 0.9, 0.6)], { gallery: gallery() }) });
+        expect(proposalOf(approx).entries[0]).toMatchObject({ tier: 'CHOOSE', approximate: true });
+        // a vendor product has no vector: scored without appearance, held to the size-only bar, never AUTO
+        const noVec = await run(table({ seating: 0.01 }), { cat: catalogue([prod('vendor-only', 'sandalye', 0.5, 0.9, 0.5)], { gallery: Gallery.fromRows([]) }) });
+        expect(proposalOf(noVec).entries[0]!.tier).toBe('CHOOSE');
+        const decor = await runMatch({ ...inputOf(roomOf([obj('c1', 'decor.sculpture', 0.3, 0.3, 0.3)]), 'PHOTO', [crop('c1', 0)]), auto: table({ decor: 0.01 }) }, ctxOf(catalogue([prod('look-alike', 'vazo-obje', 0.3, 0.3, 0.3)], { gallery: gallery() }), embedder(pad(1, 0))));
+        expect(proposalOf(decor).entries.every((e) => e.tier !== 'AUTO')).toBe(true);
+      });
+    });
+
     it('R1 photo evidence: a crop that looks like catalogue air conditioners decides the hood box as an AC; one that looks like a hood keeps the question', async () => {
       const hoodBox = obj('hood', 'appliances.range_hood', 0.98, 0.52, 0.2, { source: 'DETECTOR', position: { x: 5.5, y: 2.1, z: 4 } });
       const galleryRows = [

@@ -1,14 +1,14 @@
-import { MATCHER_VERSION, roomMatchJobId } from '@keyif/jobs';
+import { embedderKey, MATCHER_EMBEDDING, MATCHER_VERSION, roomMatchJobId } from '@keyif/jobs';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
 import { randomUUID } from 'node:crypto';
 import { Queue } from 'bullmq';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { claimRun, ensureRun, failRun, finishWithProposal, getDetectionSummary, getRoom, getRun, listCrops, reopenRun, stuckRuns, supersedeOlder } from '../src/room-match/db.js';
+import { claimRun, ensureRun, failRun, finishWithProposal, getDetectionSummary, getRoom, getRun, listApprovedConfigs, listCrops, reopenRun, stuckRuns, supersedeOlder } from '../src/room-match/db.js';
 import { runMatch, type RunMatch } from '../src/room-match/engine.js';
 import { makeCatalogueReader } from '../src/room-match/catalogue.js';
 import { backfill, countPending, embeddingSourceOfImage, insertVector, pendingImages, SIGLIP2_BASE_MODEL } from '../src/room-match/vectors.js';
-import { processMatchJob } from '../src/room-match/run.js';
+import { processMatchJob, readAutoThresholds } from '../src/room-match/run.js';
 import { rerunAfterVersionBump, sweepStuckRuns } from '../src/room-match/sweep.js';
 
 /** Runs only through test/run-room-match.cjs (it pins the isolated e2e database). */
@@ -331,5 +331,45 @@ describe('catalogue vectors against the real schema', () => {
       "SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'keyif_matcher') THEN has_table_privilege('keyif_matcher', 'room_match_design_state', 'SELECT,INSERT,UPDATE,DELETE') ELSE false END AS p",
     );
     expect(r.rows[0].p).toBe(false);
+  });
+  it('M9-4 P1d-2: the approved threshold query returns APPROVED rows only, newest decision first, and the worker resolves the one for its version and embedder', async () => {
+    const mk = async (status: string, version: string, params: unknown, decided: string | null) => {
+      const id = randomUUID();
+      await pool.query(
+        `INSERT INTO room_match_threshold_configs (id, status, matcher_version, params, evidence, digest, decided_at) VALUES ($1, $2, $3, $4::jsonb, '{}'::jsonb, $5, $6::timestamp)`,
+        [id, status, version, JSON.stringify(params), 'a'.repeat(64), decided],
+      );
+      return id;
+    };
+    const live = (over: Record<string, unknown> = {}) => ({ version: 1, basis: 'photo', autoApply: true, embedder: embedderKey(MATCHER_EMBEDDING), tAuto: { seating: 0.7 }, sourceUserIds: [userId], ...over });
+    const ids = [
+      await mk('APPROVED', 'old-version-x', live(), '2026-11-14 10:00:00'),
+      await mk('PROPOSED', MATCHER_VERSION, live(), null),
+      await mk('REJECTED', MATCHER_VERSION, live(), '2026-11-14 11:00:00'),
+      await mk('APPROVED', MATCHER_VERSION, live({ tAuto: { seating: 0.8 } }), '2026-11-14 12:00:00'),
+    ];
+    try {
+      const rows = await listApprovedConfigs(pool);
+      const mine = rows.filter((r) => ids.includes(r.id));
+      expect(mine.map((r) => r.matcher_version)).toEqual([MATCHER_VERSION, 'old-version-x']); // APPROVED only, newest decision first
+      const warn = vi.fn();
+      const found = await readAutoThresholds(pool, MATCHER_VERSION, { info: vi.fn(), warn });
+      expect(found?.thresholds.tAuto).toEqual({ seating: 0.8 });
+      expect(found?.thresholds.sourceUserIds).toEqual([userId]);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      await pool.query('DELETE FROM room_match_threshold_configs WHERE id = ANY($1::text[])', [ids]);
+    }
+  });
+  it('M9-4 P1d-2: the matcher role reads exactly five columns of the threshold table and nothing of the labels', async () => {
+    const r = await pool.query(
+      `SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'keyif_matcher') THEN
+         (SELECT bool_and(has_column_privilege('keyif_matcher', 'room_match_threshold_configs', c, 'SELECT')) FROM unnest(ARRAY['id','status','matcher_version','params','decided_at']) AS c) ELSE NULL END AS cols,
+       CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'keyif_matcher') THEN
+         (has_column_privilege('keyif_matcher', 'room_match_threshold_configs', 'evidence', 'SELECT') OR has_table_privilege('keyif_matcher', 'room_match_threshold_configs', 'INSERT,UPDATE,DELETE')) ELSE NULL END AS extra,
+       CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'keyif_matcher') THEN has_table_privilege('keyif_matcher', 'room_match_calibration_labels', 'SELECT,INSERT,UPDATE,DELETE') ELSE NULL END AS labels`,
+    );
+    if (r.rows[0].cols === null) return; // the matcher role is not installed on this database: nothing to assert (the SQL file is reviewed, the probe covers a live host)
+    expect(r.rows[0]).toEqual({ cols: true, extra: false, labels: false }); // needs the re-applied infra/matcher-db-role.sql
   });
 });

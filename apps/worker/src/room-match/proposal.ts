@@ -1,5 +1,6 @@
+import { type ApprovedThresholds, familyOf, isAutoByThreshold } from '@keyif/jobs';
 import { pickProxyTemplate, type ProxyTemplate } from '@keyif/scene-engine';
-import type { CapturedObject } from '@keyif/scene-schema';
+import { isMatchOnlyCaptureKey, type CapturedObject } from '@keyif/scene-schema';
 import type { Conflict, MatchObject } from './core/objects.js';
 import type { OpeningProposal } from './core/openings.js';
 import type { SurfaceProposal } from './core/surface.js';
@@ -11,7 +12,8 @@ import { memberSize, type Candidate } from './core/score.js';
  * The proposal JSON of a run (spec 3.7), version 1. Ids, scores and room-local numbers only: no photo bytes, no world coordinates, no product
  * name, no URL, no storage key. It never writes a design; the editor (P1c) reads it through `GET /rooms/:id/match`.
  *
- * Tiers: `AUTO` is never produced in P1b (T_auto is null until the owner signs a threshold, spec 3.6). `CHOOSE`: a catalogue product at or above the
+ * Tiers: `AUTO` only when the owner's approved per-family table is live for this run (P1d-2: `input.auto`, owner accounts only) and the top candidate clears it under
+ * the shared population predicate (photo basis with its own appearance score, fits at scale 1, not approximate, not match-only); otherwise never (spec 3.6). `CHOOSE`: a catalogue product at or above the
  * threshold that fits at the scanned size, or (`approximate: true`, owner answer Q2a) the best product below it, shown as "yaklasik". `GENERIC`: no
  * product, but a proxy template fits. `KEEP`: the box stays (`reasonCode` says why).
  */
@@ -109,6 +111,8 @@ export interface ProposalInput {
   kitchen: ReadonlyMap<string, { reason: string; adjacentTo: string[] }>;
   demoted: readonly DemotedObject[];
   templates: readonly ProxyTemplate[];
+  /** P1d-2: the owner's approved thresholds, already checked for this version, embedder and account by the plumbing. Absent: no AUTO. */
+  auto?: { thresholds: ApprovedThresholds; userId: string; matcherVersion: string };
 }
 
 export function buildProposal(input: ProposalInput): MatchProposal {
@@ -174,6 +178,16 @@ export function buildProposal(input: ProposalInput): MatchProposal {
           // an implicit hood choice); the user picks first and the editor then asks for candidates of that class.
           if (conflict.rule === 'R1') { entry.candidates = []; delete entry.approximate; delete entry.generic; }
         }
+      }
+      // AUTO: the same predicate and threshold rule the owner calibrated with (@keyif/jobs). A merged curtain member and anything but a plain replace never.
+      const top = entry.candidates[0];
+      const captureKey = input.captured.get(id)?.category;
+      if (input.auto && top && captureKey && entry.kind === 'replace' && entry.tier === 'CHOOSE' && !entry.approximate && !entry.mergedInto &&
+        isAutoByThreshold(input.auto.thresholds, input.auto.userId, familyOf(captureKey),
+          { basis: entry.basis, appearanceScored: top.components.appearance !== null, fits: top.fits, approximate: false, tier: entry.tier, matchOnly: isMatchOnlyCaptureKey(captureKey), score: top.score }, input.auto.matcherVersion)) {
+        entry.tier = 'AUTO';
+        entry.reasonCode = 'AUTO';
+        entry.reasonTr = 'Otomatik: puan onayladığınız eşiğin üstünde';
       }
       entries.push(entry);
     }

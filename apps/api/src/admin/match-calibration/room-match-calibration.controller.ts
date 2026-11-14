@@ -110,10 +110,10 @@ export class RoomMatchCalibrationController {
   @Header('Cache-Control', NO_STORE)
   @Post('thresholds/configs/:id/approve')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Owner\'s explicit approval of a PROPOSED table (records it; the matcher does not read it in P1d)' })
+  @ApiOperation({ summary: 'Owner\'s explicit approval of a PROPOSED table. With autoApply the matcher reads it (AUTO tiers for the owner\'s source accounts only); without, it is a record' })
   @ApiConflictResponse({ type: ApiErrorDto, description: 'CONFIG_NOT_PROPOSED, CONFIG_STALE, VERSION_MISMATCH, CONFIG_CONFLICT' })
   approve(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ApproveDto) {
-    return this.service.approve(user.id, id, dto.digest, dto.confirm);
+    return this.service.approve(user.id, id, dto.digest, dto.confirm, dto.autoApply === true);
   }
 
   @Throttle({ default: { limit: 120, ttl: 3_600_000 } })

@@ -86,7 +86,7 @@ export interface ThresholdConfig {
   id: string;
   status: 'PROPOSED' | 'APPROVED' | 'SUPERSEDED' | 'REJECTED';
   matcherVersion: string;
-  params: { tAuto: Record<string, number>; minN: number; minPrecision: number; basis: string };
+  params: { tAuto: Record<string, number>; minN: number; minPrecision: number; basis: string; embedder?: string; autoApply?: boolean; sourceUserIds?: string[] };
   evidence: ThresholdReport;
   digest: string;
   createdAt: string;
@@ -163,7 +163,7 @@ export function useProposeThresholds() {
 export function useApproveConfig() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { id: string; digest: string }) => api<ThresholdConfig>(`${BASE}/thresholds/configs/${v.id}/approve`, { method: 'POST', body: { digest: v.digest, confirm: true } }),
+    mutationFn: (v: { id: string; digest: string }) => api<ThresholdConfig>(`${BASE}/thresholds/configs/${v.id}/approve`, { method: 'POST', body: { digest: v.digest, confirm: true, autoApply: true } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: key }),
   });
 }

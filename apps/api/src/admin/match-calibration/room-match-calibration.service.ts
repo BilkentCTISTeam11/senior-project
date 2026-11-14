@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, PayloadTooLargeException, UnprocessableEntityException } from '@nestjs/common';
-import { familyOf, MATCHER_VERSION, ROOM_MATCH_PROPOSAL_STATUSES, roomMatchCropSetHash } from '@keyif/jobs';
+import { familyOf, MATCHER_VERSION, parseApprovedThresholds, ROOM_MATCH_PROPOSAL_STATUSES, roomMatchCropSetHash } from '@keyif/jobs';
 import { Prisma } from '../../generated/prisma/client';
 import { AuditService } from '../../audit/audit.service';
 import { DetectorAccountGate } from '../../capture/detector-account-gate';
@@ -388,12 +388,13 @@ export class RoomMatchCalibrationService {
         const rows = await this.labelRows(sources, matcherVersion, tx);
         const report = deriveThresholds(rows, matcherVersion);
         if (report.scoring.embedders.length > 1) throw new UnprocessableEntityException({ code: 'MIXED_SCORING', message: 'The labels were scored with more than one embedder; label again after the new model.' });
+        if (report.scoring.embedders.length === 1 && report.scoring.embedders[0] === 'unknown') throw new UnprocessableEntityException({ code: 'UNKNOWN_EMBEDDER', message: 'The labelled runs do not name their embedder; label again.' });
         if (!Object.keys(report.tAuto).length) throw new UnprocessableEntityException({ code: 'NOTHING_TO_PROPOSE', message: 'No category family has enough confirmed labels yet.' });
         await tx.roomMatchThresholdConfig.updateMany({ where: { matcherVersion, status: 'PROPOSED' }, data: { status: 'SUPERSEDED', decidedAt: new Date() } });
         const row = await tx.roomMatchThresholdConfig.create({
           data: {
             status: 'PROPOSED', matcherVersion, digest: report.digest, createdById: adminId,
-            params: { version: 1, tAuto: report.tAuto, minN: report.minN, minPrecision: report.minPrecision, basis: 'photo' } as Prisma.InputJsonValue,
+            params: { version: 1, tAuto: report.tAuto, minN: report.minN, minPrecision: report.minPrecision, basis: 'photo', embedder: report.scoring.embedders[0] } as Prisma.InputJsonValue,
             evidence: report as unknown as Prisma.InputJsonValue,
           },
         });
@@ -406,7 +407,7 @@ export class RoomMatchCalibrationService {
     }
   }
 
-  async approve(adminId: string, id: string, digest: string, confirm: boolean) {
+  async approve(adminId: string, id: string, digest: string, confirm: boolean, autoApply = false) {
     if (confirm !== true) throw new BadRequestException({ code: 'CONFIRM_REQUIRED', message: 'confirm must be true.' });
     const sources = await this.sources();
     try {
@@ -422,8 +423,17 @@ export class RoomMatchCalibrationService {
         const fresh = thresholdDigest(cfg.matcherVersion, populationOf(rows, cfg.matcherVersion));
         if (digest !== cfg.digest || fresh !== cfg.digest) throw new ConflictException({ code: 'CONFIG_STALE', message: 'The labels changed since this proposal; propose again.' });
         await tx.roomMatchThresholdConfig.updateMany({ where: { matcherVersion: cfg.matcherVersion, status: 'APPROVED' }, data: { status: 'SUPERSEDED', decidedAt: new Date() } });
-        const row = await tx.roomMatchThresholdConfig.update({ where: { id }, data: { status: 'APPROVED', approvedById: adminId, decidedAt: new Date() } });
-        await this.audit.record({ actorId: adminId, action: 'match-calibration.approve', targetType: 'match_threshold_config', targetId: id, metadata: { matcherVersion: cfg.matcherVersion, digest: cfg.digest } }, tx);
+        // `autoApply` is the owner's explicit choice in the dialog that says what happens: only then does the matcher read the table, and only for the
+        // owner's own source accounts listed here (the worker cannot read users). Without it the row stays a record the matcher never reads.
+        let params = cfg.params as Prisma.InputJsonValue;
+        if (autoApply) {
+          if (!sources.length) throw new UnprocessableEntityException({ code: 'NO_SOURCE_ACCOUNTS', message: 'No active source account is allowlisted.' });
+          const live = { ...(cfg.params as Record<string, unknown>), autoApply: true, sourceUserIds: sources };
+          if (!parseApprovedThresholds(live)) throw new UnprocessableEntityException({ code: 'CONFIG_INVALID', message: 'The table is not valid for the matcher; propose again.' });
+          params = live as Prisma.InputJsonValue;
+        }
+        const row = await tx.roomMatchThresholdConfig.update({ where: { id }, data: { status: 'APPROVED', approvedById: adminId, decidedAt: new Date(), params } });
+        await this.audit.record({ actorId: adminId, action: 'match-calibration.approve', targetType: 'match_threshold_config', targetId: id, metadata: { matcherVersion: cfg.matcherVersion, digest: cfg.digest, autoApply, sourceAccounts: autoApply ? sources.length : 0 } }, tx);
         return this.configView(row);
       }, { timeout: 30_000 });
     } catch (e) {

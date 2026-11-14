@@ -46,6 +46,7 @@ export class ProposeDto {
 export class ApproveDto {
   @ApiProperty({ description: 'The digest of the PROPOSED row the owner saw; the server compares it with the stored one and with a fresh derivation.' }) @IsString() @Matches(/^[0-9a-f]{64}$/) digest!: string;
   @ApiProperty({ description: 'Must be true: the explicit click.' }) @IsBoolean() confirm!: boolean;
+  @ApiPropertyOptional({ description: 'true: the matcher reads this table and emits AUTO tiers for the owner\'s source accounts (the dialog says so). Absent or false: the approval is a record only.' }) @IsOptional() @IsBoolean() autoApply?: boolean;
 }
 
 export class LabelsSavedResponse {

@@ -46,6 +46,17 @@ export async function getDetectionSummary(db: MatchDb, roomId: string): Promise<
   return row?.detection_summary ?? null;
 }
 
+/**
+ * M9-4 P1d-2: the owner's APPROVED threshold tables (`room_match_threshold_configs`), newest decision first, by column (the role's grant names exactly these).
+ * A separate query on purpose: a missing grant or table (the deploy-order slip) must cost the AUTO tier only, never a run (the caller degrades on 42501/42P01).
+ */
+export interface ApprovedConfigRow { id: string; matcher_version: string; params: unknown }
+export async function listApprovedConfigs(db: MatchDb): Promise<ApprovedConfigRow[]> {
+  return (await db.query<ApprovedConfigRow>(
+    `SELECT id, matcher_version, params FROM room_match_threshold_configs WHERE status = 'APPROVED' ORDER BY decided_at DESC NULLS LAST, id DESC LIMIT 20`,
+  )).rows;
+}
+
 export interface CropRow {
   object_ref: string;
   kind: string;

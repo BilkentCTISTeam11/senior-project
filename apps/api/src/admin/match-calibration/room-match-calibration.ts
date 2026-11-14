@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { familyOf, isAutoPopulation } from '@keyif/jobs';
-import { catalogCategoryForCaptureKey, matchCategoryForCaptureKey } from '@keyif/scene-schema';
+import { isMatchOnlyCaptureKey } from '@keyif/scene-schema';
 
 export { familyOf };
 
@@ -18,11 +18,8 @@ export const CP_ALPHA = 0.05;
 /** Reference values the tuning view shows beside the numbers (the worker's constants; the page never writes them). */
 export const REFERENCE_CONSTANTS = { tChoose: 0.6, sizeOnlyExtra: 0.1, approxMinSize: 0.5, r1DecideMargin: 3.0 } as const;
 
-/** Match-only keys (parent F16): no editor replace slug but a match slug. They get CHOOSE at most, never AUTO. Reuses scene-schema's tables. */
-export function isMatchOnlyKey(key: string): boolean {
-  // `decor.*` keys resolve to an editor slug through the `decor` fallback, but parent 3.5 L0 names small decor match-only too: excluding more is the safe side.
-  return key.toLowerCase().startsWith('decor.') || (catalogCategoryForCaptureKey(key) === undefined && matchCategoryForCaptureKey(key) !== undefined);
-}
+/** Match-only keys (parent F16): the one definition lives in scene-schema, shared with the matcher's AUTO test. */
+export const isMatchOnlyKey = isMatchOnlyCaptureKey;
 
 export interface LabelRow {
   id: string;

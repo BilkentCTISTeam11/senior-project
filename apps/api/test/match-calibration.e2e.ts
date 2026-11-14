@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MATCHER_VERSION, roomMatchCropSetHash } from '@keyif/jobs';
+import { MATCHER_VERSION, parseApprovedThresholds, resolveThresholds, roomMatchCropSetHash } from '@keyif/jobs';
 import { AppConfigService } from '../src/config/app-config.service';
 import { adminToken, bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
 import { E2E_ADMIN_EMAIL } from './helpers/e2e-admin';
@@ -274,7 +274,7 @@ describe('M9-4 P1d calibration routes', () => {
     const both = await Promise.all([post('/thresholds/propose', { matcherVersion: MATCHER_VERSION }), post('/thresholds/propose', { matcherVersion: MATCHER_VERSION })]);
     expect(both.map((r) => r.status).every((x) => x === 200 || x === 409)).toBe(true);
     const proposed = (await get('/status').expect(200)).body.proposed;
-    expect(proposed).toMatchObject({ status: 'PROPOSED', params: { tAuto: { seating: 0.7 }, minN: 5 } });
+    expect(proposed).toMatchObject({ status: 'PROPOSED', params: { tAuto: { seating: 0.7 }, minN: 5, embedder: REV } });
     expect(await t.prisma.roomMatchThresholdConfig.count({ where: { status: 'PROPOSED' } })).toBe(1);
 
     await post(`/thresholds/configs/${proposed.id}/approve`, { digest: proposed.digest, confirm: false }).expect(400);
@@ -293,10 +293,22 @@ describe('M9-4 P1d calibration routes', () => {
     // a new proposal + approval supersedes the old one; reject works only on PROPOSED
     await seedLabels(s.roomId, owner.id, [{ score: 0.84, label: 'SAME' }]);
     const second = (await post('/thresholds/propose', { matcherVersion: MATCHER_VERSION }).expect(200)).body;
-    await post(`/thresholds/configs/${second.id}/approve`, { digest: second.digest, confirm: true }).expect(200);
+    // a record-only approval is never live for the matcher; one with autoApply carries the owner's source accounts and the embedder
+    const recordOnly = (await post(`/thresholds/configs/${second.id}/approve`, { digest: second.digest, confirm: true }).expect(200)).body;
+    expect(parseApprovedThresholds(recordOnly.params)).toBeNull();
+    expect(resolveThresholds([{ id: recordOnly.id, matcher_version: recordOnly.matcherVersion, params: recordOnly.params }], MATCHER_VERSION, REV)).toEqual({ kind: 'none', reason: 'not-live' });
+    await seedLabels(s.roomId, owner.id, [{ score: 0.86, label: 'SAME' }]);
+    const live = (await post('/thresholds/propose', { matcherVersion: MATCHER_VERSION }).expect(200)).body;
+    const liveApproved = (await post(`/thresholds/configs/${live.id}/approve`, { digest: live.digest, confirm: true, autoApply: true }).expect(200)).body;
+    expect(parseApprovedThresholds(liveApproved.params)).toMatchObject({ embedder: REV, sourceUserIds: [owner.id], tAuto: { seating: expect.any(Number) }, autoApply: true });
+    expect(resolveThresholds([{ id: liveApproved.id, matcher_version: liveApproved.matcherVersion, params: liveApproved.params }], MATCHER_VERSION, REV)).toMatchObject({ kind: 'use' });
+    expect(resolveThresholds([{ id: liveApproved.id, matcher_version: liveApproved.matcherVersion, params: liveApproved.params }], MATCHER_VERSION, 'siglip2-base@other')).toEqual({ kind: 'none', reason: 'other-embedder' });
+    expect((await t.prisma.adminAuditLog.findFirstOrThrow({ where: { action: 'match-calibration.approve', targetId: live.id } })).metadata).toMatchObject({ autoApply: true, sourceAccounts: 1 });
+    // the next proposal for the second table below starts from here
     expect((await t.prisma.roomMatchThresholdConfig.findUniqueOrThrow({ where: { id: proposed.id } })).status).toBe('SUPERSEDED');
+    expect((await t.prisma.roomMatchThresholdConfig.findUniqueOrThrow({ where: { id: second.id } })).status).toBe('SUPERSEDED');
     expect(await t.prisma.roomMatchThresholdConfig.count({ where: { status: 'APPROVED' } })).toBe(1);
-    await post(`/thresholds/configs/${second.id}/reject`).expect(409);
+    await post(`/thresholds/configs/${live.id}/reject`).expect(409);
     const third = (await post('/thresholds/propose', { matcherVersion: MATCHER_VERSION }).expect(200)).body;
     expect((await post(`/thresholds/configs/${third.id}/reject`).expect(200)).body.status).toBe('REJECTED');
     expect((await get('/thresholds/configs').expect(200)).body.length).toBeGreaterThanOrEqual(3);
