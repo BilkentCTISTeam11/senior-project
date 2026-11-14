@@ -5,7 +5,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BLUEPRINT_EXAMPLE_DRAFT, BLUEPRINT_EXAMPLE_SIZE as SIZE } from '@keyif/scene-engine/blueprint';
 import { buildParametricBox, inspectGlb, readGlb, writeGlb } from '../glb.js';
-import { buildPhotoModel, tubeMaterials } from './build.js';
+import { buildPhotoModel } from './build.js';
 import { linearFromHex } from './glb.js';
 import { pickSpread, prepareProduct, readPrepared, readProductSpec, sharpness } from './prepare.js';
 import { rectifyQuad, sampleColour, unitSquareTo, usableQuad, type Quad } from './rectify.js';
@@ -226,7 +226,7 @@ describe('OC-01 swatch', () => {
     expect(along).toBeLessThan(against / 2);
   });
 
-  it('wraps the tiles of materials that are only rings or cords, and mirrors every other', async () => {
+  it('wraps every tile and never mirrors one: a mirrored tile invents a symmetry the photo does not show', async () => {
     const swatch = { photo: 0, left: 0.25, top: 0, right: 0.75, bottom: 1, widthMm: 400, quarterTurn: false };
     const repeat = { count: 1, step: { x: 0, y: 0, z: 0 } };
     const draft = {
@@ -238,16 +238,11 @@ describe('OC-01 swatch', () => {
         { id: 'top', role: 'top', ring: null, centre: { x: 750, y: 300, z: 300 }, normal: { x: 0, y: 1, z: 0 }, halfWidth: 200, halfHeight: 200, thickness: 20, fill: { kind: 'woven', layout: 'parallel', count: 10, cordRadius: 3, angle: 0, hub: 0, sag: 0, hubRadius: 0, dome: 0 }, material: 'cane', mirror: 'none', repeat },
       ],
     };
-    const blueprint = (await buildPhotoModel(draft, SIZE, [], { ...PLAIN, swatch: false })).blueprint!;
-    expect([...tubeMaterials(blueprint)].sort()).toEqual(['cane', 'rope']);
-    // The same material on a box as well keeps its mirrored tile.
-    const shared = { ...blueprint, boxes: [...blueprint.boxes, { ...blueprint.boxes[0]!, id: 'block', material: 'rope' }] };
-    expect([...tubeMaterials(shared)]).toEqual(['cane']);
     const out = await buildPhotoModel(draft, SIZE, [await striped()], PLAIN);
     const sizes = Object.fromEntries(
       (await readGlb(out.glb!)).getRoot().listMaterials().filter((m) => m.getBaseColorTexture()).map((m) => [m.getName(), m.getBaseColorTexture()!.getSize()![0]]),
     );
-    expect(sizes).toEqual({ melamine_0: 512, fabric_4: 256, wood_matte_5: 256 });
+    expect(sizes).toEqual({ melamine_0: 256, fabric_4: 256, wood_matte_5: 256 });
     expect(out.report.swatches.find((s) => s.material === 'rope')).toMatchObject({ outcome: 'used', repeat: 0.4 });
   });
 
@@ -262,17 +257,17 @@ describe('OC-01 swatch', () => {
     const draft = { ...BLUEPRINT_EXAMPLE_DRAFT, materials: BLUEPRINT_EXAMPLE_DRAFT.materials.map((m) => ({ ...m, swatch })) };
     const out = await buildPhotoModel(draft, SIZE, [await striped()], PLAIN);
     expect(out.report.swatches.map((s) => [s.material, s.outcome])).toEqual([['body', 'used'], ['mirror', 'reflective'], ['handle', 'reflective'], ['plinth', 'used']]);
-    expect(out.report.swatches[0]).toMatchObject({ repeat: 0.8, photoColour: expect.stringMatching(/^#[0-9a-f]{6}$/) });
+    expect(out.report.swatches[0]).toMatchObject({ repeat: 0.4, photoColour: expect.stringMatching(/^#[0-9a-f]{6}$/) });
     expect(out.report.validation).toEqual([]);
     const doc = await readGlb(out.glb!);
     const body = doc.getRoot().listMaterials().find((m) => m.getName() === 'melamine_0')!;
-    expect(body.getBaseColorTexture()!.getSize()).toEqual([512, 512]);
+    expect(body.getBaseColorTexture()!.getSize()).toEqual([256, 256]);
     expect(body.getBaseColorFactor()).toEqual([1, 1, 1, 1]);
     expect(doc.getRoot().listMaterials().find((m) => m.getName() === 'mirror_1')!.getBaseColorTexture()).toBeNull();
-    // UVs are in tiles: the 1.5 m wide body spans 1.5 / 0.8 repeats.
+    // UVs are in tiles: the 1.5 m wide body spans 1.5 / 0.4 repeats (one wrapped patch is 0.4 m).
     const prim = doc.getRoot().listMeshes()[0]!.listPrimitives().find((p) => p.getMaterial() === body)!;
     const uv = prim.getAttribute('TEXCOORD_0')!.getArray()!;
-    expect(Math.max(...Array.from({ length: uv.length / 2 }, (_, i) => uv[i * 2]!))).toBeCloseTo(1.5 / 0.8, 4);
+    expect(Math.max(...Array.from({ length: uv.length / 2 }, (_, i) => uv[i * 2]!))).toBeCloseTo(1.5 / 0.4, 4);
     // Switched off, the same draft is plain.
     const plain = await buildPhotoModel(draft, SIZE, [await striped()], { ...PLAIN, swatch: false });
     expect(plain.report.swatches.every((s) => s.outcome === 'off')).toBe(true);

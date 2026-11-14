@@ -71,6 +71,14 @@ product's door frames, routed band, grips and real handles "much better". From t
     the declared size is compared with it (a mismatch is asked back), Claude builds the model from the photos with
     that size, and the judge compares the repaired scan and the photo model against the photos and puts the better
     one forward. These layers must work well: each decision is measured on real products before it is trusted.
+19. **No invented detail; every layer is meticulous from start to end** (owner, 2026-11-14: "Worker böyle
+    çalışmamalı. Başlangıçtan sona kadar çok titiz çalışması gerekiyor."). The owner's cushion had straight linen
+    lines; the model showed an X, made by our own code (a mirrored texture tile), not by Claude. So: every part,
+    pattern, colour and path in a model must trace back to a photo, the scan or the stated size; code must not add a
+    symmetry, repeat or shape the product does not have (texture tiles are wrapped, never mirrored, since 2026-11-14);
+    and each layer carries an automatic check against the photos before its output is used: texture direction and
+    scale against the swatch patch, frame paths against the frame views, parts not passing through each other, size
+    against the scan. A failed check sends the part back or marks it for review; it never ships silently.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.

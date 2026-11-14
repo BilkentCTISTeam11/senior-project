@@ -78,29 +78,6 @@ export interface PhotoModelOptions {
   render: { tmpRoot: string; sizePx: number; samples: number; signal?: AbortSignal; closeups?: readonly Closeup[] } | null;
 }
 
-/**
- * Materials that are only ever a tube: rings and the cords of panels (a rope, a cane). Their pattern runs along the tube
- * (a braid, a wrap), which a mirrored tile would turn into diamonds, so they take a wrapped tile. A material that is also
- * a box, a bar, a front, a handle or a solid panel keeps the mirrored tile it always had.
- */
-export function tubeMaterials(blueprint: Blueprint): Set<string> {
-  const tubes = new Set<string>();
-  const other = new Set<string>();
-  for (const ring of blueprint.rings) tubes.add(ring.material);
-  for (const panel of blueprint.panels) (panel.fill.kind === 'solid' ? other : tubes).add(panel.material);
-  for (const box of blueprint.boxes) other.add(box.material);
-  for (const cylinder of blueprint.cylinders) other.add(cylinder.material);
-  for (const fronts of blueprint.fronts) {
-    other.add(fronts.material);
-    other.add(fronts.handle.material);
-    if (fronts.frame) other.add(fronts.frame.material);
-    for (const cell of fronts.cells) if (cell.material) other.add(cell.material);
-    for (const recess of fronts.recesses) if (recess.material) other.add(recess.material);
-  }
-  for (const id of other) tubes.delete(id);
-  return tubes;
-}
-
 export async function buildPhotoModel(
   draft: unknown,
   size: BlueprintSize,
@@ -181,7 +158,6 @@ export async function buildPhotoModel(
   }
 
   const swatches = new Map<string, { jpeg: Buffer; repeat: number }>();
-  const tubes = tubeMaterials(blueprint);
   for (const material of blueprint.materials) {
     if (!material.swatch) continue;
     const entry: PhotoModelBuild['swatches'][number] = { material: material.id, outcome: 'off', repeat: null, photoColour: null };
@@ -192,7 +168,9 @@ export async function buildPhotoModel(
     else if (!photo) entry.outcome = 'no-photo';
     else {
       const [left, top, right, bottom] = material.swatch.rect;
-      const tile = await swatchTile(photo, [left, top, right, bottom], material.swatch.width, material.swatch.quarterTurn, material.color, tubes.has(material.id) ? 'wrap' : 'mirror');
+      const tile = await swatchTile(photo, [left, top, right, bottom], material.swatch.width, material.swatch.quarterTurn, material.color, 'wrap');
+      // Always wrapped, never mirrored: a mirrored tile invents a symmetry the product does not have (a slanted weave
+      // became an X on the owner's cushion, a braid became diamonds). The pattern keeps its own direction.
       entry.outcome = tile ? 'used' : 'too-small';
       if (tile) {
         swatches.set(material.id, { jpeg: tile.jpeg, repeat: tile.repeat });
