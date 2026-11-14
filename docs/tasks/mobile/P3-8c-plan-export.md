@@ -13,7 +13,8 @@ It is not a measured survey, a project drawing or a permit document, and it says
 |---|---|---|
 | **8c-1** (this spec) | one drawing model per level; DXF R2000 writer; net area table (on the home page and as CSV); export on **web** | web |
 | 8c-2 | sheet (A3/A1, title block, scale bar, area table on the sheet) as SVG and PDF; the north arrow | web first; PDF route decided again then (§10) |
-| 8c-3 | phone delivery; fixed fixtures (WC, basin, bath, hob) on their own layer; per-room inner dimensions; dimension chains | later |
+| 8c-1b | the net area table on the **phone** home screen (no native module needed): per room, groups, total, the §8 wording; no file export | phone |
+| 8c-3 | phone delivery of files; fixed fixtures (WC, basin, bath, hob) on their own layer; per-room inner dimensions; dimension chains | later |
 
 ## 2. Current state (verified, main 534f7591)
 
@@ -84,19 +85,27 @@ them would remove both rooms of an open-plan pair from the record).
   user, ideally measured at a window reveal) draws a dashed outer face on `A-WALLNME-`, marked "tahmini", and never
   changes an area. Edges the system cannot classify as outer (no shared body, no neighbour, but a shaft or an unscanned
   hall might be there) are drawn the same single-line way; nothing is offset by guess. Storage of the field: a nullable
-  `outerWallThickness` on the home, added in **8c-1's migration** (additive, one column; the deploy that carries 8c-1
-  applies it, with the usual backup).
+  `outerWallThickness` on the home, added in **8c-1's migration** together with the nullable per-home north angle (`homes.north_angle`, P3-8a §7), so
+  there is one `homes` migration: additive, two columns; timestamped after main's `20261113120000_capture_evidence` and
+  after M9's `20261114…` migrations (e.g. `20261115…`), re-checked at merge; the deploy that carries 8c-1 applies it,
+  with the usual backup.
 - **Net area of a room** (`net alan`): the inner floor polygon minus the footprints of interior walls and columns
   standing inside it. Interior walls are in `homePlan.walls`; columns are not (`homePlan` keeps `WALL` structures only,
   `homePlan.ts:279`), so the drawing model reads `COLUMN` structures from the room document as well and draws them
-  (hatched, `A-COLS--E-`). **One definition everywhere**: `PlanRoom.area` is changed to this net area in the same step,
-  so the home page, the plan and the export never show two numbers for one room.
+  (hatched, `A-COLS--E-`). **`PlanRoom` gets a new `netArea`; `area` stays the geometric polygon area**: `area` also drives geometric choices (the
+  overview's nested pick, `HomeOverview.tsx:1181` → `nestedPick.ts:31`, where the smaller room wins, and
+  `placementView.ts:135-137`), which a net value could flip. The home page, the plan, the overview and the export show
+  `netArea`, labelled "taramadan net alan". The room editor (`DimensionsTab`, `FloorPlanView`) and Katalog v2's finish
+  quantities (`SurfaceCostLines`, `surfaceProducts`) compute their own polygon areas and are **not** changed here; any
+  switch needs the catalogue window's sign-off.
 - **Groups** (subtotals): iç mekân (rooms, corridors, wet areas, storage) / açık alan (OUTDOOR: balcony, terrace, garden)
   / merdiven ve sirkülasyon (STAIR_HALL; an internal stair's footprint counted on one level only, the void above
   marked "boşluk") / toplam. Balconies are never folded into the indoor total; how they count for title-deed or permit
   areas is a legal question the app does not answer.
-- **Below 1.80 m**: reported only where the room has sloped or lowered ceiling data (ceiling areas, sloped ceilings);
-  otherwise the column says "bilinmiyor".
+- **Below 1.80 m**: reported only where the room has sloped or lowered ceiling data; otherwise the column says
+  "bilinmiyor". Ceiling and raised-floor zones are read **only through the scene-engine helpers** (`ceilingAreas`,
+  `floorProfile`/raised areas), because the LV track (LV-4, LV-5b, LV-5c-m, LV-8a) makes them N-polygon; raised-area
+  outlines get their own layer (`A-FLOR-E-`, verify the code) with their kot.
 - **PAİY 29 minimums**: a room under its minimum gets a note in the table, never an error (values from
   `building-architect.md`; verify against the current text before shipping).
 - **Table columns**: No | Oda | Tür | Kat | Net m² | Net h (m) | Kısa kenar (m) | Not. The total reads
@@ -122,6 +131,11 @@ them would remove both rooms of an open-plan pair from the record).
 - Numbers in fixed notation, never exponents; at most 3 decimals in mm.
 - The rotation by `homeViewAngle` and any mirroring are applied to coordinates **before** writing; arcs are written
   counter-clockwise from their start angle (a mirrored arc swaps its angles), insert rotations follow.
+- Axis map: DXF X = home x, DXF Y = −home z after the rotation (the plan's "up" is −z), which is not a mirror; one arc's
+  direction is tested.
+- Privacy: the HEADER carries no user name, e-mail, ids or capture times (`$LASTSAVEDBY` left out, `$TDCREATE` and
+  `$TDUPDATE` neutral); the file name and title use only the home and level names the owner chose. A test greps the output
+  for the user's e-mail and every id.
 - File name: `<home>-<level>-rolove-taslak.dxf`, ASCII-folded.
 
 ## 6. Room numbering and labels
@@ -179,7 +193,14 @@ them would remove both rooms of an open-plan pair from the record).
 3. North arrow: 8c-2, with the north angle field (P3-8a or 8c-2's migration, whichever comes first).
 4. Fixed fixtures and per-room dimensions: 8c-3.
 
-## 11. Review record (rev 1 → rev 2.1)
+## 11. Review record (rev 1 → rev 2.2)
+
+Rev 2.2 (M9's independent review, applied): `PlanRoom.netArea` instead of changing `area` (nested pick, editor and finish
+quantities untouched); door pairing uses B's swing when A has none; one `homes` migration with the north angle, timestamp
+after main and M9; LV helpers and a raised-area layer; DXF header privacy; the axis map; the net area table on the phone
+in 8c-1b.
+
+Earlier record:
 
 Rev 2.1 (orchestrator's check before building): one rotation for all levels named (`homeViewAngle` without a level);
 unpaired doors at one spot drawn once and listed; one net-area definition for the home page and the export, columns
