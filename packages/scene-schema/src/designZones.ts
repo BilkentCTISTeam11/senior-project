@@ -41,6 +41,24 @@ export const DESIGN_LIMITS = Object.freeze({
   bytes: 34 * 1024,
 });
 
+/**
+ * LV-8g (spec §4.1, all **E**stimates until the owner / RoomPlan approve): the skylight's numbers in one place. The side bounds are also zod
+ * limits (`CeilingOpeningSchema`); the rest are validator checks.
+ */
+export const CEILING_OPENING_LIMITS = Object.freeze({
+  /** Width and depth, metres. */
+  minSide: 0.3,
+  maxSide: 3,
+  /** Flat ceiling kept between an opening and the room outline / another opening (LV-8d C14 estimate). */
+  clearance: 0.5,
+  /** A ceiling-anchored item this close to the opening polygon is refused (`CEILING_OPENING_ITEM`). */
+  itemMargin: 0.05,
+  /** A recessed spot this close to the opening polygon is refused (`CEILING_OPENING_ITEM`; it overlapping the cut is `CEILING_OPENING_OVERLAPS_CUT`). */
+  spotMargin: 0.5,
+  /** A catalogue product's clear size may differ from the opening's by this much, metres (`CEILING_OPENING_PRODUCT_SIZE`, spec §4.3). */
+  productTolerance: 0.02,
+});
+
 type Zones = NonNullable<SceneDocument['designZones']>;
 type Zone = Zones[number];
 type Known<K extends DesignZoneKind> = Extract<Zone, { kind: K }>;

@@ -24,6 +24,7 @@ import { wallFloorIssues, wallOverlapIssues } from './wallItemChecks';
 import { softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
 import {
+  isCeilingRecessGuest,
   isRecessGuest,
   isRecessWallHost,
   recessFootprintsOverlap,
@@ -56,6 +57,7 @@ import { effectiveCapturedObjects } from './capturedEdits';
 import { designLayerIssues, type DesignIssueCode, type DesignObstacle } from './designZones';
 import { designOf, effectiveRoom, type DesignRoom } from './effectiveRoom';
 import { obstacleHit, WALKWAY_OBSTACLE_MAX_BASE_Y } from './designObstacles';
+import { ceilingOpeningItemIssues, ceilingOpeningProductIssues, type CeilingOpeningEnv } from './ceilingOpenings';
 import { capturedPairOverlaps } from './capturedPairs';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
@@ -448,12 +450,26 @@ export interface ValidationOptions {
    * (a room edit changed under it), a new or changed zone blocks. Absent = every zone counts as new.
    */
   previousDesignZones?: readonly DesignZone[];
+  /**
+   * LV-8g: what only the API knows about a skylight's room (top storey, stairwell cuts); absent = not evaluated (the editor's local validation).
+   * Passed only when the layer holds a CEILING_OPENING.
+   */
+  ceilingOpeningEnv?: CeilingOpeningEnv;
+  /**
+   * LV-8g: the stored scene's items, so a ceiling item next to a skylight that is kept exactly as stored (and whose opening is unchanged) only
+   * warns while a new or moved one blocks. Absent = every item counts as new.
+   */
+  previousItems?: readonly PlacedItem[];
+  /**
+   * LV-8g-3 hook (nothing passes it yet): the clear size of the catalogue products bound to skylights, for `CEILING_OPENING_PRODUCT_SIZE`.
+   */
+  openingProductSizes?: ReadonlyMap<string, { clearWidth: number; clearHeight: number }>;
 }
 
 const DEFAULTS: Required<
   Omit<
     ValidationOptions,
-    'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates' | 'runParts' | 'modular' | 'previousModular' | 'visibleProductIds' | 'previousItemParams' | 'previousOpeningProducts' | 'previousDesignZones'
+    'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates' | 'runParts' | 'modular' | 'previousModular' | 'visibleProductIds' | 'previousItemParams' | 'previousOpeningProducts' | 'previousDesignZones' | 'ceilingOpeningEnv' | 'previousItems' | 'openingProductSizes'
   >
 > = {
   walkwayWidth: 0.6,
@@ -1052,6 +1068,10 @@ function geometryKey(issue: PlacementIssue, signatures: ReadonlyMap<string, stri
   return `${issueKey(issue)}#${named.join('#')}`;
 }
 
+/** What makes a stored item "the same" for the skylight rule: product, anchor, place (to the millimetre) and rotation. */
+const placeKey = (i: Pick<PlacedItem, 'productId' | 'anchor' | 'position' | 'rotationY'>): string =>
+  JSON.stringify([i.productId, i.anchor, Math.round(i.position.x * 1e3), Math.round(i.position.y * 1e3), Math.round(i.position.z * 1e3), Math.round(i.rotationY * 1e4)]);
+
 export function validateScene(
   roomInput: RoomDocument,
   input: SceneDocument,
@@ -1068,7 +1088,7 @@ export function validateScene(
   // 03d review m1/m4: the stored members' poses are the memory (face-swap vote, detached poses), as on the server.
   const { scene, layout } = deriveRuns(room, input, products, templates, input, opt.previousCustomFurniture?.runPoses);
   const polygon = ensureCounterClockwise(room.floorPolygon);
-  const issues: PlacementIssue[] = designLayerIssues(input.designZones, designOf(room), opt.previousDesignZones).map((issue) => ({
+  const issues: PlacementIssue[] = designLayerIssues(input.designZones, designOf(room), opt.previousDesignZones, opt.ceilingOpeningEnv).map((issue) => ({
     code: issue.code,
     severity: issue.severity,
     itemIds: [],
@@ -1396,6 +1416,30 @@ export function validateScene(
         message: 'This ceiling item reaches into the item below it.',
       });
     }
+  }
+
+  // LV-8g (spec §4.1): items near a skylight and the reserved product-size hook. Nothing runs, and no issue is added, without a skylight.
+  const skylights = designOf(room).ceilingOpenings;
+  if (skylights.length > 0) {
+    const stored = new Map((opt.previousItems ?? []).map((i) => [i.id, placeKey(i)] as const));
+    const storedOpenings = new Map((opt.previousDesignZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
+    const zoneJson = new Map((input.designZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
+    issues.push(
+      ...ceilingOpeningItemIssues(
+        skylights,
+        placed.map((p) => ({ id: p.id, corners: p.corners, anchor: p.anchor, spot: isCeilingRecessGuest(p.dims), kept: stored.get(p.id) === placeKey(p.item) })),
+        (zoneId) => opt.previousDesignZones !== undefined && storedOpenings.get(zoneId) === zoneJson.get(zoneId),
+      ),
+    );
+    if (opt.openingProductSizes)
+      for (const bad of ceilingOpeningProductIssues(skylights, opt.openingProductSizes))
+        issues.push({
+          code: 'CEILING_OPENING_PRODUCT_SIZE',
+          severity: opt.previousDesignZones !== undefined && storedOpenings.get(bad.zoneId) === zoneJson.get(bad.zoneId) ? 'WARNING' : 'BLOCK',
+          itemIds: [],
+          message: 'The skylight product does not fit the opening size.',
+          details: { zoneId: bad.zoneId, productId: bad.productId },
+        });
   }
 
   // Task 61 (owner Q1, S3/N2): room-wall doors and windows whose head is above the room's ceiling height —

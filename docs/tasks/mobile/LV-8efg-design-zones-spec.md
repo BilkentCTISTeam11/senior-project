@@ -277,6 +277,8 @@ upper bound 0.25 stays a parse bound so stored data never fails to parse. Real t
   above them and no sloped roof. The well is a vertical shaft from the ceiling plane up to the glass; `wellDepth` (0-1.0) is the extra height above the slab top (0 = glass flush with the slab top),
   `splay` (0 = vertical, E) widens the top. Glazing at the well top; the shaft sides are opaque in the ceiling finish.
 
+**8g-1 implementation notes (2026-11-15; RoomPlan/owner to confirm):** (a) "Top" is implemented as *no live space on a higher level overlaps the footprint* (the "highest sortOrder" clause made it vacuous); a higher level with no placed space yet gives UNKNOWN (not scanned), and a room on a basement level (elevation < 0) is never TOP (COVERED if a room lies above, else UNKNOWN). (b) Width/depth/splay bounds are validator checks (`DESIGN_ZONE_GEOMETRY`), not zod. (c) No INFO severity exists: `CEILING_OPENING_TOP_UNKNOWN` is a WARNING with `details.level: 'INFO'`. (d) `x, z` is the rectangle centre.
+
 ### 4.2 Cuts: how three sources coexist (decided)
 Today three sources cut or leave the ceiling: recess holes (`ceilingHolePlanes`, circles; it **returns early when no recessed guest exists**, verified), stairwell ceiling cut (`RoomShell:705`,
 `holeCount > 0 ? null : cutCeilingForStairwell(...)` = all-or-nothing, verified) and this opening.
@@ -285,6 +287,7 @@ Today three sources cut or leave the ceiling: recess holes (`ceilingHolePlanes`,
    `ceilingPlaneGeometry`) and the existing clearance check, so a spot hole and a skylight coexist in one plane. Overlap of two cuts: BLOCK `CEILING_OPENING_OVERLAPS_CUT` (names both).
 2. The stairwell cut cannot coexist with *any* hole source today. A ROOF-host room is the top storey and has no stair from above (stairwell ceiling rings come from a stair above, verified in
    `roomStairView.ts`), so the combination is excluded by §4.1 and guarded by a rule: BLOCK `CEILING_OPENING_STAIRWELL`, fed by the same stair data as `roomStairView` (`ceilingRings`), so the `RoomShell` ~705 all-or-nothing cut can never silently drop a skylight cut.
+**8g-2 task:** `RoomShell` ~716 `holeCount > 0 ? null : cutCeilingForStairwell(...)` counts skylight holes too, so a stairwell cut would silently vanish and its dev warning says "recess holes"; fix the count/text there (the `CEILING_OPENING_STAIRWELL` rule makes the combination BLOCK for new and WARN for stored).
 3. The opening also cuts the **slab top** and the **shadow caster**: `RoomShell` already feeds the caster with `ceilingCutGeos?.slabTop ?? ceilingTopGeo` (verified, line 1865). Recess holes do not cut
    the caster (they are plane geometry only). 8g-1 makes a skylight cut `ceilingTopGeo` and `ceilingEdge`'s inner line through the same earcut path and passes the cut `slabTop` to `ShadowCaster`
    whenever the room has an opening; otherwise nothing changes (a room without an opening keeps byte-identical geometry and tests).

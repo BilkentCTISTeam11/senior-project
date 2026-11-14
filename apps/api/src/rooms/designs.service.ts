@@ -3,6 +3,7 @@ import { publicContactPrefs } from '../catalog/contact-prefs';
 import { PLACEMENT_CATEGORY_SELECT } from '../catalog/placement';
 import { assembleRecess } from '../catalog/recess';
 import { AppConfigService } from '../config/app-config.service';
+import { loadCeilingExposure, loadStairCeilingRings } from './ceiling-exposure';
 import { paramSpecOf } from '../catalog/param-spec';
 import {
   BadRequestException,
@@ -24,6 +25,8 @@ import {
   SceneDocumentSchema,
 } from '@keyif/scene-schema';
 import {
+  type CeilingExposure,
+  type CeilingOpeningEnv,
   changedCompositions,
   changedCustomFurniture,
   compositionIssues,
@@ -236,7 +239,16 @@ export interface DesignModularCatalogue {
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
   features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean };
+  /**
+   * LV-8g spec §4.1: whether the room's ceiling is open to the sky, recomputed on EVERY read (a level added later changes it). Only a hint so the
+   * editor can grey the skylight tool out early; the server stays the authority. Present only while `DESIGN_OPENINGS_ENABLED` is on or the
+   * design holds a skylight (a read without either is byte-identical to before).
+   */
+  ceilingExposure?: CeilingExposure;
 }
+
+/** LV-8g: the layer holds at least one skylight (the only designs that need the API's top-storey and stairwell facts). */
+const hasSkylight = (scene: Pick<SceneDocument, 'designZones'>): boolean => (scene.designZones ?? []).some((z) => z.kind === 'CEILING_OPENING');
 
 /**
  * FR-DSN-11/12/15/16/26 server side: designs are versioned scene documents; every save
@@ -267,13 +279,24 @@ export class DesignsService {
     const design = await this.owned(userId, id);
     const scene = SceneDocumentSchema.parse(design.scene);
     // The stored scene is its own baseline: a rule narrowed since the save only warns (CV2-07a C1).
-    const { validation, cost } = await this.evaluate(design.roomId, scene, scene);
+    // LV-8g: a design with a skylight is evaluated under the room's CURRENT exposure, so a level added since only warns (stored baseline = itself).
+    const openingEnv = hasSkylight(scene) ? await this.ceilingOpeningEnv(design.roomId) : undefined;
+    const { validation, cost } = await this.evaluate(design.roomId, scene, scene, undefined, undefined, undefined, openingEnv);
+    const features = this.features();
+    const ceilingExposure = openingEnv?.exposure ?? (features.designOpenings ? (await loadCeilingExposure(this.prisma, design.roomId)).exposure : undefined);
     return {
       ...this.view(design),
       validation,
       cost: await this.withInquiryFlags(cost),
-      features: this.features(),
+      features,
+      ...(ceilingExposure ? { ceilingExposure } : {}),
     };
+  }
+
+  /** LV-8g: the facts only the API knows about a skylight's room: top storey (HomeSpace/HomeLevel) and the stairwell cuts of its home. */
+  private async ceilingOpeningEnv(roomId: string, strict = false): Promise<CeilingOpeningEnv & { exposure: CeilingExposure }> {
+    const { exposure, space } = await loadCeilingExposure(this.prisma, roomId);
+    return { exposure, stairRings: space ? await loadStairCeilingRings(this.homes, space, strict) : [] };
   }
 
   private features(): DesignDetail['features'] {
@@ -381,7 +404,8 @@ export class DesignsService {
     const room = roomRow;
     // LV-8 ADR-1 §3.4: everything below evaluates the design, so it reads the room as designed (the same object without a layer).
     const roomDoc = effectiveRoom(RoomDocumentSchema.parse(room.document), submitted);
-    this.assertDesignLayer(storedScene, submitted, roomDoc);
+    const openingEnv = hasSkylight(submitted) ? await this.ceilingOpeningEnv(design.roomId, true) : undefined;
+    this.assertDesignLayer(storedScene, submitted, roomDoc, openingEnv);
     // CV3-03 §7: the server stores derived run poses (and the guests carried with them), never the client's cache.
     const scene = this.normalise(roomDoc, submitted, catalogue, storedScene);
     await this.assertProductRules(roomDoc, scene, storedScene);
@@ -389,7 +413,7 @@ export class DesignsService {
     // kitchen run is one placement, its modules and slotted appliances are free.
     await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, roomDoc));
     // C1: an item kept with its stored product and anchor stays saveable after a rule narrowed.
-    const { validation, cost, dims } = await this.evaluate(design.roomId, scene, storedScene, undefined, catalogue, roomDoc);
+    const { validation, cost, dims } = await this.evaluate(design.roomId, scene, storedScene, undefined, catalogue, roomDoc, openingEnv);
     const roomUpdatedAt = room.updatedAt;
     if (!validation.ok) {
       throw new BadRequestException({
@@ -421,7 +445,7 @@ export class DesignsService {
         const recheck = validateScene(lockedRoom, toWrite, dims, this.validationOptions(lockedRoom, storedScene, dims, catalogue.templates, {
           catalog: catalogue.modular,
           visible: catalogue.visible,
-        }));
+        }, openingEnv));
         if (!recheck.ok)
           throw new BadRequestException({
             code: 'PLACEMENT_BLOCKED',
@@ -585,7 +609,8 @@ export class DesignsService {
     const roomDoc = effectiveRoom(RoomDocumentSchema.parse(room.document), parsed);
     // CV3-03 §7: the same normalisation (and its re-parse) as a save, so check answers what a save would store.
     const normalised = this.normalise(roomDoc, parsed, catalogue, stored);
-    const { validation, cost } = await this.evaluate(design.roomId, normalised, stored, undefined, catalogue, roomDoc);
+    const openingEnv = hasSkylight(parsed) ? await this.ceilingOpeningEnv(design.roomId) : undefined;
+    const { validation, cost } = await this.evaluate(design.roomId, normalised, stored, undefined, catalogue, roomDoc, openingEnv);
     return { validation, cost };
   }
 
@@ -936,9 +961,9 @@ export class DesignsService {
    * preset while Q4 is open). Only BLOCKs: a zone kept as stored (a later room edit broke it) only warns in the validation and
    * never refuses a save. The same issues also reach the editor through `validateScene`.
    */
-  private assertDesignLayer(stored: SceneDocument, scene: SceneDocument, designedRoom: RoomDocument): void {
+  private assertDesignLayer(stored: SceneDocument, scene: SceneDocument, designedRoom: RoomDocument, openingEnv?: CeilingOpeningEnv): void {
     if (!scene.designZones?.length) return;
-    const blocking = designLayerIssues(scene.designZones, designOf(effectiveRoom(designedRoom, scene)), stored.designZones).filter((i) => i.severity === 'BLOCK');
+    const blocking = designLayerIssues(scene.designZones, designOf(effectiveRoom(designedRoom, scene)), stored.designZones, openingEnv).filter((i) => i.severity === 'BLOCK');
     const first = blocking[0];
     if (!first) return;
     throw new UnprocessableEntityException({
@@ -1231,6 +1256,7 @@ export class DesignsService {
     productFilter?: ReadonlySet<string>,
     catalogue?: SceneCatalogue,
     loadedRoom?: RoomDocument,
+    openingEnv?: CeilingOpeningEnv,
   ) {
     const roomDoc = loadedRoom ?? effectiveRoom(RoomDocumentSchema.parse((await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).document), scene);
     const { dims, priced, templates, modular, visible } = catalogue ?? (await this.catalogFor(scene, productFilter, { templates: true, stored }));
@@ -1244,8 +1270,10 @@ export class DesignsService {
       parts = runParts(roomDoc, derived, layout, templates, dims);
       runLines = runCostLinesOf(derived, layout, parts, templates, dims);
     }
+    // LV-8g: loaded here for the callers that did not (AI evaluate); only a design with a skylight pays for it.
+    const env = openingEnv ?? (hasSkylight(scene) ? await this.ceilingOpeningEnv(roomId) : undefined);
     const validation = validateScene(roomDoc, scene, dims, {
-      ...this.validationOptions(roomDoc, stored, dims, templates, { catalog: modular, visible }),
+      ...this.validationOptions(roomDoc, stored, dims, templates, { catalog: modular, visible }, env),
       ...(parts ? { runParts: parts } : {}),
     });
     // CV3-04b §7: the run lines (no price, no vendor) with their recess cutouts named by the dims.
@@ -1263,6 +1291,7 @@ export class DesignsService {
     dims: ReadonlyMap<string, ProductDims>,
     templates: TemplateCatalog | null | undefined,
     modular: { catalog: ModularCatalog; visible: ReadonlySet<string> },
+    openingEnv?: CeilingOpeningEnv,
   ): ValidationOptions {
     return {
       previousAnchors: previousAnchorsOf(stored),
@@ -1276,6 +1305,9 @@ export class DesignsService {
       previousCustomFurniture: { ...customFurnitureBaselineOf(stored, templates ?? null), geometry: runGeometryBaselineOf(effectiveRoom(roomDoc, stored), stored, dims, templates) },
       // LV-8 ADR-1: the stored layer is the baseline of the layer's issues (a zone kept as stored only warns).
       ...(stored.designZones ? { previousDesignZones: stored.designZones } : {}),
+      // LV-8g: the skylight rules (items kept as stored only warn; top storey and stairwell facts). Read only when the layer holds a skylight.
+      previousItems: stored.items,
+      ...(openingEnv ? { ceilingOpeningEnv: openingEnv } : {}),
       templates: templates ?? undefined,
       // MOD-1a §5: the modular catalogue is always passed (an empty one gives COMPOSITION_SYSTEM_UNKNOWN), and so are the
       // products the reader may see (the public-visibility set of this load).

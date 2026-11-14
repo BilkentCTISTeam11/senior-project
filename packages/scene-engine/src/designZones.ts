@@ -8,6 +8,7 @@
  * index and id); a zone that cannot apply is dropped from the effective room with a named code and stays in storage.
  */
 import {
+  CEILING_OPENING_LIMITS,
   DESIGN_ID_PREFIX,
   DESIGN_LIMITS,
   designZoneFamilies,
@@ -27,6 +28,7 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { CEILING_MAX, RAISED_MAX, RAISED_MIN_AREA } from './areaLimits';
+import { boundaryDistance, ceilingOpeningCorners, openingMeetsNonFlatCeiling, type CeilingOpeningEnv, type ResolvedCeilingOpening } from './ceilingOpenings';
 import { cachedTriangles, normalizeHoleWinding, overlapPieces, regionArea, regionTriangles } from './areaRegion';
 import { ceilingFrameOpenPolygon } from './ceilingAreas';
 import { ceilingAreaRegion } from './ceilingRings';
@@ -62,7 +64,18 @@ export type DesignIssueCode =
   | 'JOINERY_OVERLAPS_JOINERY'
   | 'JOINERY_OVER_OPENING'
   | 'DESIGN_CEILING_CONCEPT_CONFLICT'
-  | 'DESIGN_ZONE_PRODUCT_UNSUPPORTED';
+  | 'DESIGN_ZONE_PRODUCT_UNSUPPORTED'
+  // LV-8g (spec §4): the skylight. HOST_UNSUPPORTED, OVERLAPS_AREA, OVERLAPS_CUT (two openings) and CLEARANCE drop the opening in `resolveDesign`;
+  // STAIRWELL, NOT_TOP_STOREY and TOP_UNKNOWN come from the API's facts (`CeilingOpeningEnv`); ITEM and OVERLAPS_CUT (a spot) and PRODUCT_SIZE come from `validateScene`.
+  | 'CEILING_OPENING_HOST_UNSUPPORTED'
+  | 'CEILING_OPENING_OVERLAPS_AREA'
+  | 'CEILING_OPENING_OVERLAPS_CUT'
+  | 'CEILING_OPENING_CLEARANCE'
+  | 'CEILING_OPENING_ITEM'
+  | 'CEILING_OPENING_STAIRWELL'
+  | 'CEILING_OPENING_NOT_TOP_STOREY'
+  | 'CEILING_OPENING_TOP_UNKNOWN'
+  | 'CEILING_OPENING_PRODUCT_SIZE';
 
 export interface DesignZoneIssue {
   code: DesignIssueCode;
@@ -177,8 +190,8 @@ export interface ResolvedDesign {
   joinery: readonly ResolvedJoinery[];
   /** LV-8f: joinery boxes and partial linings, for placement and validation (empty without them). */
   obstacles: readonly DesignObstacle[];
-  /** Schema-level pass-through in stage 1b (8g feeds the hole feed later). */
-  ceilingOpenings: readonly CeilingOpening[];
+  /** LV-8g: the skylights that applied (checked against the merged room), each with its plan outline; feeds `ceilingOpeningHoles`. */
+  ceilingOpenings: readonly ResolvedCeilingOpening[];
   /** The effective finish of every synthetic structure a design added (`NEW_WALL`). */
   structureFinishes: readonly ResolvedStructureFinish[];
   /** Dropped zones and why. One kind is NOT a drop: `WALL_ZONE_NICHE_TOO_DEEP` keeps the zone (rendered clamped) and only reports. */
@@ -192,7 +205,7 @@ export const EMPTY_DESIGN: ResolvedDesign = Object.freeze({
   wallZones: Object.freeze([]) as readonly ResolvedWallZone[],
   joinery: Object.freeze([]) as readonly ResolvedJoinery[],
   obstacles: Object.freeze([]) as readonly DesignObstacle[],
-  ceilingOpenings: Object.freeze([]) as readonly CeilingOpening[],
+  ceilingOpenings: Object.freeze([]) as readonly ResolvedCeilingOpening[],
   structureFinishes: Object.freeze([]) as readonly ResolvedStructureFinish[],
   conflicts: Object.freeze([]) as readonly DesignZoneIssue[],
 });
@@ -326,7 +339,8 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
   const joinery: ResolvedJoinery[] = [];
   const obstacles: DesignObstacle[] = [];
   const acceptedWallRects: { zoneId: string; wallIndex: number; from: number; to: number; bottom: number; top: number }[] = [];
-  const ceilingOpenings: CeilingOpening[] = [];
+  /** Collected in the loop, checked after it against the merged room (a ceiling preset later in the array is already an area then). */
+  const openingCandidates: CeilingOpening[] = [];
   const structureFinishes: ResolvedStructureFinish[] = [];
   const seen = new Set<string>();
 
@@ -638,8 +652,8 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
     }
 
     if (isDesignZoneOfKind(zone, 'CEILING_OPENING')) {
-      // 8g: schema only. It feeds the hole feed later; nothing in the room changes in stage 1b.
-      ceilingOpenings.push(zone);
+      // LV-8g: a design adds no list entry to the room; it is checked in the pass after the merge and read through `designOf(room).ceilingOpenings`.
+      openingCandidates.push(zone);
     }
     // An unknown kind (ADR §5.5) is kept in storage and ignored here.
   }
@@ -651,6 +665,47 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
     ...(addedStructures.length ? { structures: [...(room.structures ?? []), ...addedStructures] } : {}),
     ...(frame ? { ceilingFrame: frame } : {}),
   };
+
+  // ───── LV-8g: skylights, checked against the merged room (designed areas and a designed frame count; spec §4.1) ─────
+  const ceilingOpenings: ResolvedCeilingOpening[] = [];
+  const OL = CEILING_OPENING_LIMITS;
+  const sideOk = (n: number): boolean => Number.isFinite(n) && n >= OL.minSide - 1e-9 && n <= OL.maxSide + 1e-9;
+  for (const zone of openingCandidates) {
+    if (zone.host !== 'ROOF') {
+      drop('CEILING_OPENING_HOST_UNSUPPORTED', zone.id, { host: zone.host });
+      continue;
+    }
+    // The schema holds the same bounds; this guards an object that did not go through it (the engine is also called with plain data).
+    if (!sideOk(zone.width) || !sideOk(zone.depth) || !Number.isFinite(zone.rotationY) || !(zone.wellDepth >= 0 && zone.wellDepth <= 1) || (zone.splay !== undefined && !(zone.splay >= 0 && zone.splay <= 1))) {
+      drop('DESIGN_ZONE_GEOMETRY', zone.id, { reason: 'opening-size' });
+      continue;
+    }
+    const corners = ceilingOpeningCorners(zone);
+    if (!ringInsideRoom(corners, polygon)) {
+      drop('DESIGN_ZONE_OUTSIDE_ROOM', zone.id);
+      continue;
+    }
+    if (openingMeetsNonFlatCeiling(merged, corners)) {
+      drop('CEILING_OPENING_OVERLAPS_AREA', zone.id);
+      continue;
+    }
+    if (boundaryDistance(corners, polygon) < OL.clearance - 1e-6) {
+      drop('CEILING_OPENING_CLEARANCE', zone.id, { to: 'wall', minCm: Math.round(OL.clearance * 100) });
+      continue;
+    }
+    // Two cuts: an overlap is the cut rule (names both); merely closer than the clearance is the clearance rule. The earlier zone keeps its place.
+    const overlapping = ceilingOpenings.find((o) => overlapArea([corners], [o.polygon]) > 1e-6);
+    if (overlapping) {
+      drop('CEILING_OPENING_OVERLAPS_CUT', zone.id, { otherZoneId: overlapping.id });
+      continue;
+    }
+    const tooClose = ceilingOpenings.find((o) => boundaryDistance(corners, o.polygon) < OL.clearance - 1e-6);
+    if (tooClose) {
+      drop('CEILING_OPENING_CLEARANCE', zone.id, { to: 'opening', otherZoneId: tooClose.id, minCm: Math.round(OL.clearance * 100) });
+      continue;
+    }
+    ceilingOpenings.push({ ...zone, polygon: corners });
+  }
 
   // ───── LV-8e second pass: finish zones (A1 partition, A5 level, A2 plane, exact net areas) ─────
   const structures = merged.structures ?? [];
@@ -807,6 +862,15 @@ const MESSAGES: Record<DesignIssueCode, string> = {
   JOINERY_OVERLAPS_JOINERY: 'Two built-in joinery boxes overlap.',
   DESIGN_CEILING_CONCEPT_CONFLICT: 'Ceiling presets are not available yet.',
   DESIGN_ZONE_PRODUCT_UNSUPPORTED: 'This kind of design zone cannot use a catalogue product yet; choose a colour or a material.',
+  CEILING_OPENING_HOST_UNSUPPORTED: 'Only a roof skylight is available; a light well through a floor above is not.',
+  CEILING_OPENING_OVERLAPS_AREA: 'A skylight must lie wholly in the flat main ceiling, clear of dropped ceiling areas and the ceiling frame.',
+  CEILING_OPENING_OVERLAPS_CUT: 'A ceiling opening overlaps another cut in the ceiling.',
+  CEILING_OPENING_CLEARANCE: 'A skylight needs 50 cm of flat ceiling to the walls and to other openings.',
+  CEILING_OPENING_ITEM: 'A ceiling item is too close to a ceiling opening.',
+  CEILING_OPENING_STAIRWELL: 'A skylight cannot be combined with a stairwell opening in the same ceiling.',
+  CEILING_OPENING_NOT_TOP_STOREY: 'A skylight needs a room on the top storey; another room lies above this one.',
+  CEILING_OPENING_TOP_UNKNOWN: 'Is this the top storey? A skylight needs a roof above the room.',
+  CEILING_OPENING_PRODUCT_SIZE: 'The skylight product does not fit the opening size (2 cm tolerance).',
 };
 
 /**
@@ -821,6 +885,7 @@ export function designLayerIssues(
   zones: readonly DesignZone[] | undefined,
   resolved: ResolvedDesign,
   previous?: readonly DesignZone[],
+  env?: CeilingOpeningEnv,
 ): DesignLayerIssue[] {
   if (!zones?.length) return [];
   const before = new Map((previous ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
@@ -859,6 +924,15 @@ export function designLayerIssues(
   for (const zone of zones)
     if (designZoneFinish(zone)?.productId !== undefined && (isDesignZoneOfKind(zone, 'JOINERY') || isDesignZoneOfKind(zone, 'CEILING_PRESET')))
       push('DESIGN_ZONE_PRODUCT_UNSUPPORTED', previous === undefined || changed(zone.id) ? 'BLOCK' : 'WARNING', [zone.id], { kind: zone.kind });
+  // LV-8g: the facts only the API knows (`env`, absent = not evaluated). A stored skylight that a later level or stair now contradicts only warns.
+  if (env)
+    for (const o of resolved.ceilingOpenings) {
+      const severity = previous === undefined || changed(o.id) ? 'BLOCK' : 'WARNING';
+      if (env.exposure === 'COVERED') push('CEILING_OPENING_NOT_TOP_STOREY', severity, [o.id]);
+      // No INFO severity exists: a non-blocking WARNING that the editor shows as the "Çatı katı mı?" question (details.level).
+      else if (env.exposure === 'UNKNOWN') push('CEILING_OPENING_TOP_UNKNOWN', 'WARNING', [o.id], { level: 'INFO' });
+      if (env.stairRings?.length) push('CEILING_OPENING_STAIRWELL', severity, [o.id], { rings: env.stairRings.length });
+    }
   // Q4 (ceilingSystem plus a preset) is undecided, so a preset ships nowhere yet: any new or changed preset is a BLOCK.
   for (const zone of zones)
     if (isDesignZoneOfKind(zone, 'CEILING_PRESET'))

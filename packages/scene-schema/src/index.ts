@@ -1057,15 +1057,24 @@ export const CeilingOpeningSchema = z
   .object({
     ...ZoneBase,
     kind: z.literal('CEILING_OPENING'),
+    /** The CENTRE of the rectangle (like `NEW_WALL` and every footprint), room frame, metres; `rotationY` turns it about its centre. */
     x: zoneM,
     z: zoneM,
+    /** Bounds (0.30-3.0 m a side, `splay` <= 1) are validator checks in `resolveDesign` (DESIGN_LIMITS rule: a stored scene must keep parsing). */
     width: zoneM.positive(),
     depth: zoneM.positive(),
     rotationY: zoneM.default(0),
+    /** A catalogue skylight/glazing product; carried and ignored until 8g-3 (size fit `CEILING_OPENING_PRODUCT_SIZE`, `ceilingOpeningProductFit`). */
     productId: z.string().uuid().optional(),
+    /** Extra height of the glass above the slab top, metres (0 = flush with the slab top). */
     wellDepth: zoneM.min(0).max(1),
+    /** How much wider each side of the well is at the top than at the ceiling, metres (0 = vertical shaft); E. */
     splay: zoneM.min(0).optional(),
+    /** `SLAB_CUT` parses so a design never fails to load; it is refused with `CEILING_OPENING_HOST_UNSUPPORTED` (spec §4.1). */
     host: z.enum(['SLAB_CUT', 'ROOF']),
+    /** Reserved for LV-8i/8j (sloped roofs): the roof plane the opening sits on; x/z stay its plan projection. Ignored in 8g-1. */
+    planeId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+    roofPlaneId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
   })
   .loose();
 

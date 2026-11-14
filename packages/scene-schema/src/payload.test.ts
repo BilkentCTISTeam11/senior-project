@@ -192,6 +192,43 @@ describe('LV-8f design layer payload: wall zones priced with products, real wall
   });
 });
 
+describe('LV-8g design layer payload: eight skylights with every field filled (spec 9, re-measured)', () => {
+  const cm = (n: number) => Math.round(n * 100) / 100;
+  const skylights = (): NonNullable<SceneDocument['designZones']> =>
+    Array.from({ length: DESIGN_LIMITS.ceilingOpenings }, (_, i) => ({
+      id: `skylight-${i}`, kind: 'CEILING_OPENING' as const, name: 'Çatı penceresi', x: cm(1.5 + i * 1.1), z: cm(2.25 + (i % 3)), width: cm(1.25), depth: cm(0.75), rotationY: cm(0.26),
+      productId: uuid(11_000 + i), wellDepth: 0.3, splay: 0.15, host: 'ROOF' as const, planeId: `roof-plane-${i}`, roofPlaneId: `roof-plane-${i}`,
+    }));
+  it('adds a couple of kB at most, and a full 160-zone layer with them is still bounded by the (unchanged) byte budget, never by the body limit', () => {
+    const own = designZonesBytes(skylights());
+    // 8f's combined worst case, its last wall zones replaced by the eight skylights (the container stays at 160).
+    const wallZones = Array.from({ length: 56 }, (_, i) => ({
+      id: `wall-zone-${i}`, kind: 'WALL_ZONE' as const, wallId: uuid(9_000 + (i % 8)), from: cm(i % 5), to: cm((i % 5) + 1), bottom: 0.5, top: 2.4, protrusion: 0.05,
+      finish: { key: 'wall/paint-white', productId: uuid(7_000 + i), variantId: uuid(8_000 + i) },
+    }));
+    const ring = (i: number) => Array.from({ length: 8 }, (_, k) => [cm(1 + (k % 4) + i / 10), cm(2 + Math.floor(k / 4) + (i % 9) / 10)] as [number, number]);
+    const layer: NonNullable<SceneDocument['designZones']> = [
+      ...Array.from({ length: 64 }, (_, i) => ({ id: `floor-zone-${i}`, kind: 'FLOOR_ZONE' as const, polygon: ring(i), elevation: 0.15, finish: { key: 'floor/oak-light', productId: uuid(i), variantId: uuid(5_000 + i) } })),
+      ...Array.from({ length: 32 }, (_, i) => ({ id: `ceil-zone-${i}`, kind: 'CEILING_ZONE' as const, polygon: ring(i), finish: { key: 'ceiling/paint-white', colorHex: '#aabbcc' } })),
+      ...wallZones,
+      ...skylights(),
+    ];
+    const total = designZonesBytes(layer);
+    console.info(`8g: eight full skylights ${own} B (${Math.round(own / 8)} B each); 160-zone layer with them ${total} B, ${designZoneVertexTotal(layer)} vertices; budget ${DESIGN_LIMITS.bytes} B`);
+    expect(layer).toHaveLength(DESIGN_LIMITS.zones);
+    expect(own).toBeLessThan(2_600);
+    expect(designZoneVertexTotal(layer)).toBeLessThanOrEqual(DESIGN_LIMITS.vertices);
+    expect(DESIGN_LIMITS.bytes).toBe(34 * 1024);
+    // Like 8f's own worst case, the full 160 layer binds the byte budget (DESIGN_ZONES_TOO_LARGE, 422), not the body limit: filled to the budget it fits.
+    const filled: NonNullable<SceneDocument['designZones']> = [...skylights()];
+    for (const zone of layer.slice(0, -8)) {
+      if (designZonesBytes([...filled, zone]) > DESIGN_LIMITS.bytes) break;
+      filled.push(zone);
+    }
+    expect(bodyOf({ ...worstCase(), designZones: filled })).toBeLessThan(DESIGN_BODY_LIMIT);
+  });
+});
+
 describe('MOD-1a design save payload', () => {
   it('keeps 200 placements: 188 ordinary items, 8 runs and 4 compositions (+28 net items)', () => {
     const scene = modularWorstCase();

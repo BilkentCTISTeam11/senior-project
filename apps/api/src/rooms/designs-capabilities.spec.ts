@@ -84,6 +84,8 @@ const setup = (
   flags: {
     custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; room?: RoomDocument; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
     currentRev?: number; productStatus?: string;
+    /** LV-8g: the room's HomeSpace row (null = a room without a home), the spaces on higher levels and the room geometry rows `roomGeometries` reads. */
+    space?: Record<string, unknown> | null; levels?: Record<string, unknown>[]; higher?: Record<string, unknown>[]; geometry?: Record<string, unknown>[];
   } = {},
 ) => {
   const templates = flags.template ? [{ productId: 'module' }] : [];
@@ -135,8 +137,11 @@ const setup = (
       updateMany: vi.fn(),
     },
     interactionEvent: { createMany: vi.fn() },
-    // 61-H (merge): the save transaction's room row lock (no row: no recheck).
-    $queryRaw: vi.fn(async () => []),
+    // LV-8g: the top-storey facts (`loadCeilingExposure`): none by default = a room without a home.
+    homeSpace: { findFirst: vi.fn(async () => flags.space ?? null), findMany: vi.fn(async () => flags.higher ?? []) },
+    homeLevel: { findMany: vi.fn(async () => flags.levels ?? []) },
+    // 61-H (merge): the save transaction's room row lock (no row: no recheck). `roomGeometries` (LV-8g) reads the same tag.
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray) => (String(strings?.[0]).includes('floor_polygon') ? flags.geometry ?? [] : [])),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
   const assertUser = vi.fn();
@@ -164,7 +169,7 @@ const setup = (
   } as unknown as AppConfigService;
   const empty = new EmptyModularCatalogProvider();
   const modular = { forScene: vi.fn(async (...args: Parameters<EmptyModularCatalogProvider['forScene']>) => flags.catalog ?? empty.forScene(...args)) };
-  const service = new DesignsService(prisma as unknown as PrismaService, { assertUser } as unknown as EntitlementsService, config, modular, {} as never);
+  const service = new DesignsService(prisma as unknown as PrismaService, { assertUser } as unknown as EntitlementsService, config, modular, { get: vi.fn(async () => ({ levels: [], spaces: [], connections: [] })) } as never);
   return { service, update, assertUser, modular, prisma };
 };
 const save = (service: DesignsService, scene: unknown, capabilities?: ReadonlySet<string>) =>
@@ -1032,6 +1037,67 @@ describe('design layer (LV-8 ADR-1 stage 1b: design-zones-v1 / design-walls-v1 /
     // a real change is still refused
     expect(await codeOf(save(setup(rounded).service, withZones([floorZone('f', { polygon: square(1, 1, 1.5) })]), ZONES))).toBe('422 FEATURE_DISABLED');
   });
+
+describe('LV-8g skylight: top storey, exposure hint, stairwell', () => {
+  const on = { designZones: true, designWalls: true, designOpenings: true } as const;
+  const withSky = withZones([skylight]);
+  const rect = (w: number, d: number) => rectangularRoomPolygon(w, d);
+  const mine = { id: 'sp1', homeId: 'h1', x: 0, z: 0, rotationY: 0, placed: true, level: { sortOrder: 0, elevation: 0 }, home: { userId: 'u' } };
+  const above = { roomId: 'up', levelId: 'L1', x: 0, z: 0, rotationY: 0, placed: true, level: { sortOrder: 1 } };
+  const geo = (id: string, w: number, d: number) => ({ id, floor_polygon: rect(w, d), openings: [], structure_openings: [], structures: [], raised_areas: [], stair_objects: [] });
+
+  it('a room without a home is TOP_UNKNOWN: a non-blocking WARNING, the save goes through, the hint says UNKNOWN', async () => {
+    const { service, update } = setup(plain, { ...on });
+    expect(await codeOf(save(service, withSky, ALL))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+    const detail = await setup(withSky, on).service.get('u', 'd');
+    expect(detail.ceilingExposure).toBe('UNKNOWN');
+    expect(detail.validation.ok).toBe(true);
+    expect(detail.validation.issues.filter((i) => i.code.startsWith('CEILING_OPENING')).map((i) => [i.code, i.severity, i.details?.level])).toEqual([['CEILING_OPENING_TOP_UNKNOWN', 'WARNING', 'INFO']]);
+  });
+
+  it('a top-storey room: TOP, no issue; a room under another room (level above overlaps) is COVERED and a new skylight is refused 422', async () => {
+    const top = setup(withSky, { ...on, space: mine, higher: [], levels: [], geometry: [geo('room', 5, 4)] });
+    const detail = await top.service.get('u', 'd');
+    expect(detail.ceilingExposure).toBe('TOP');
+    expect(detail.validation.issues.filter((i) => i.code.startsWith('CEILING_OPENING'))).toEqual([]);
+    const covered = { ...on, space: mine, levels: [{ id: 'L1' }], higher: [above], geometry: [geo('room', 5, 4), geo('up', 3, 3)] };
+    const refused = setup(plain, covered);
+    expect(await details(save(refused.service, withSky, ALL))).toMatchObject({ code: 'CEILING_OPENING_NOT_TOP_STOREY' });
+    expect(refused.update).not.toHaveBeenCalled();
+    const checked = await refused.service.check('u', 'd', withSky, ALL);
+    expect(checked.validation.issues.find((i) => i.code === 'CEILING_OPENING_NOT_TOP_STOREY')).toMatchObject({ severity: 'BLOCK' });
+    expect(checked.validation.ok).toBe(false);
+  });
+
+  it('a level added later: the STORED skylight only warns on GET (ok stays true) and a save of it unchanged still goes through', async () => {
+    const covered = { ...on, space: mine, levels: [{ id: 'L1' }], higher: [above], geometry: [geo('room', 5, 4), geo('up', 3, 3)] };
+    const detail = await setup(withSky, covered).service.get('u', 'd');
+    expect(detail.ceilingExposure).toBe('COVERED');
+    expect(detail.validation.ok).toBe(true);
+    expect(detail.validation.issues.filter((i) => i.code === 'CEILING_OPENING_NOT_TOP_STOREY').map((i) => i.severity)).toEqual(['WARNING']);
+    expect(await codeOf(save(setup(withSky, covered).service, withSky, ALL))).toBe('OK');
+  });
+
+  it('a higher space that does not overlap, or lies on the same level, does not cover the room', async () => {
+    const aside = { ...above, x: 20 };
+    expect((await setup(withSky, { ...on, space: mine, levels: [{ id: 'L1' }], higher: [aside], geometry: [geo('room', 5, 4), geo('up', 3, 3)] }).service.get('u', 'd')).ceilingExposure).toBe('TOP');
+  });
+
+  it('the hint is absent without the flag and without a skylight (a read stays byte-identical); present with the flag alone', async () => {
+    expect('ceilingExposure' in (await setup(plain).service.get('u', 'd'))).toBe(false);
+    expect((await setup(plain, { ...on, space: mine, geometry: [geo('room', 5, 4)] }).service.get('u', 'd')).ceilingExposure).toBe('TOP');
+  });
+
+  it('SLAB_CUT is refused 422 with its own code', async () => {
+    const slab = withZones([{ ...skylight, host: 'SLAB_CUT' }]);
+    expect(await details(save(setup(plain, on).service, slab, ALL))).toMatchObject({ code: 'CEILING_OPENING_HOST_UNSUPPORTED' });
+  });
+
+  it('a skylight inside the room but too close to a wall is refused 422 CEILING_OPENING_CLEARANCE', async () => {
+    expect(await details(save(setup(plain, on).service, withZones([{ ...skylight, x: 0.8 }]), ALL))).toMatchObject({ code: 'CEILING_OPENING_CLEARANCE' });
+  });
+});
 
   describe('layer refusals on save (422 with the code); check reports them as validation issues', () => {
     const on = { designZones: true, designWalls: true } as const;

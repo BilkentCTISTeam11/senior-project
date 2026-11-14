@@ -126,6 +126,12 @@ export class DesignFeaturesResponse {
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {
   @ApiProperty({ type: DesignFeaturesResponse }) features!: DesignFeaturesResponse;
+  @ApiPropertyOptional({
+    enum: ['TOP', 'COVERED', 'UNKNOWN'],
+    description:
+      'LV-8g: whether the room ceiling is open to the sky (top storey of its home, nothing on a higher level above its footprint). A hint only; the server is the authority. Recomputed on every read; present only while DESIGN_OPENINGS_ENABLED is on or the design holds a ceiling opening.',
+  })
+  ceilingExposure?: 'TOP' | 'COVERED' | 'UNKNOWN';
 }
 
 export class DesignCheckResponse {

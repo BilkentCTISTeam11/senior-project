@@ -115,6 +115,9 @@ const ISSUE_CODES = {
   // LV-8f (8f-1): wall zones, new walls, joinery boxes and their obstacles.
   WALL_ZONE_NICHE_OVER_OPENING: true, WALL_ZONE_NICHE_TOO_DEEP: true, NEW_WALL_BLOCKS_OPENING: true, NEW_WALL_OVERLAPS_SOLID: true, JOINERY_OVERLAPS_JOINERY: true,
   JOINERY_ITEM_OVERLAP: true, JOINERY_RUN_OVERLAP: true,
+  // LV-8g (8g-1): the skylight.
+  CEILING_OPENING_HOST_UNSUPPORTED: true, CEILING_OPENING_OVERLAPS_AREA: true, CEILING_OPENING_OVERLAPS_CUT: true, CEILING_OPENING_CLEARANCE: true,
+  CEILING_OPENING_ITEM: true, CEILING_OPENING_STAIRWELL: true, CEILING_OPENING_NOT_TOP_STOREY: true, CEILING_OPENING_TOP_UNKNOWN: true, CEILING_OPENING_PRODUCT_SIZE: true,
 } as const satisfies Record<IssueCode, true>;
 
 describe('issue texts (CV3-03c phone round 2)', () => {
