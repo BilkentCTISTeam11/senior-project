@@ -82,10 +82,10 @@ const lineOptions = { frontFinish: [{ id: 'oak', labelTr: 'Meşe', labelEn: 'Oak
 /** Scanned objects of the room (the matcher-origin backing needs the scan to exist in the room document). */
 const scans = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ id: i === 0 ? 'scan1' : i === 1 ? 'scan2' : `scan${i + 1}`, category: 'seating.sofa', source: 'DETECTOR', width: 1, depth: 1, height: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, visible: true, userCorrected: false }));
-/** The READY run's proposal: scan1 may be the module or the oven; a curtain-like run led by `x` names scan2 (module only). */
+/** The READY run's proposal: scan1 may be the module or the oven; scan2 the module only. */
 const DEFAULT_ENTRIES = [
   { capturedId: 'scan1', candidates: [{ productId: 'module' }, { productId: 'oven' }] },
-  { capturedId: 'x', candidates: [{ productId: 'module' }], place: { members: ['scan2'] } },
+  { capturedId: 'scan2', candidates: [{ productId: 'module' }] },
 ];
 const setup = (
   stored: SceneDocument,
@@ -920,7 +920,7 @@ describe('scan-to-editor matcher origin (M9-4 P1c)', () => {
     expect(await codeOf(save(setup(matched(), { noRun: false }).service, matched({ productId: 'oven' }), KEY))).toBe('OK');
   });
 
-  it('flag on: a new matcher item that replaces a scanned object named by a run of this room, with one of its candidate products, saves (also a merged curtain member)', async () => {
+  it('flag on: a new matcher item that replaces a scanned object named by a run of this room, with one of its candidate products, saves (two scans)', async () => {
     const { service, update } = setup(plain, { match: true });
     expect(await codeOf(save(service, matched({ id: 'new' }), KEY))).toBe('OK');
     expect(await codeOf(save(setup(plain, { match: true }).service, matched({ id: 'new2' }, 'scan2'), KEY))).toBe('OK');
@@ -942,9 +942,9 @@ describe('scan-to-editor matcher origin (M9-4 P1c)', () => {
   it('the product must be one of the entry\'s candidates: a swap inside the candidates keeps MATCH, outside it is refused (the editor sets MANUAL)', async () => {
     expect(await codeOf(save(setup(plain, { match: true }).service, matched({ id: 'n', productId: 'oven' }), KEY))).toBe('OK');
     expect(await details(save(setup(plain, { match: true }).service, matched({ id: 'n', productId: 'fridge' }), KEY))).toMatchObject({ details: { reason: 'product', itemIds: ['n'] } });
-    // A merged member's scan shares the leader's candidates only (module).
+    // Each scan has its own candidates (scan2: the module only).
     expect(await details(save(setup(plain, { match: true }).service, matched({ id: 'n', productId: 'oven' }, 'scan2'), KEY))).toMatchObject({ details: { reason: 'product' } });
-    // A question entry has no candidates: the product's category must be one of its classes.
+    // A question entry (or a box that stays) has no candidates: whatever the user picks is their own placement.
     const question = { capturedId: 'scan1', candidates: [], question: { options: ['appliances.refrigerator', 'none'] } };
     expect(await details(save(setup(plain, { match: true, entries: [question] }).service, matched({ id: 'n', productId: 'fridge' }), KEY))).toMatchObject({ details: { reason: 'product' } });
   });
@@ -968,6 +968,21 @@ describe('scan-to-editor matcher origin (M9-4 P1c)', () => {
     expect(await codeOf(save(setup(stored, { match: true }).service, mixed, KEY))).toBe('OK');
     // The earned one needs the run: without it the whole save is refused and only the new item is listed.
     expect(await details(save(setup(stored, { match: true, noRun: true }).service, mixed, KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['b'] } });
+  });
+
+  it('several failing categories in one save are listed together (one refusal, one demotion round)', async () => {
+    const scene: SceneDocument = {
+      ...emptyScene('room'),
+      items: [item('unlinked', 1, { origin: 'MATCH' }), item('wrong', 2, { origin: 'MATCH', productId: 'fridge' }), item('good', 3, { origin: 'MATCH' })],
+      capturedEdits: [{ capturedId: 'scan1', replacedByItemId: 'wrong' }, { capturedId: 'scan2', replacedByItemId: 'good' }],
+    };
+    const verdict = await details(save(setup(plain, { match: true }).service, scene, KEY));
+    expect(verdict).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'not-a-scan-replacement' } });
+    expect([...verdict!.details!.itemIds!].sort()).toEqual(['unlinked', 'wrong']);
+  });
+
+  it('a kept item whose scan left the room is not backed any more', async () => {
+    expect(await details(save(setup(matched(), { match: true, scanCount: 0 }).service, matched(), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['sofa'] } });
   });
 
   it('the cap: 64 matcher items save, 65 are refused (all listed)', async () => {

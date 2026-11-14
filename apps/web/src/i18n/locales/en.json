@@ -4745,6 +4745,7 @@
       "designLabel": "Whole design"
     },
     "match": {
+      "demoted": "Some items placed from the scan now count as your own placements toward the plan limit.",
       "title": "Scanned objects",
       "running": "Matching scanned objects…",
       "ready_one": "Suggestions for scanned objects are ready ({{count}})",

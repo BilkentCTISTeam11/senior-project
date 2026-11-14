@@ -72,4 +72,13 @@ describe('M9-4 P1c: matcher placements log no PLACE event', () => {
     expect(placeEventItems([], scene([{ id: 'a', productId: 'p', origin: 'MATCH' }]), room, known)).toEqual([]);
     expect(placeEventItems([], scene([{ id: 'b', productId: 'p', origin: 'MANUAL' }]), room, known).map((i) => i.id)).toEqual(['b']);
   });
+
+  it('a matcher item never takes a default spot\'s exemption slot (parity with countedPlacements)', () => {
+    const lighting = { defaultSpotIds: ['m', 's1'], fixtures: [] as never[] };
+    const known = { has: () => true };
+    const room = { floorPolygon: [[0, 0], [4, 0], [4, 4], [0, 4]] as [number, number][] };
+    const items = [{ id: 'm', productId: DEFAULT_SPOT_PRODUCT_ID, origin: 'MATCH' }, { id: 's1', productId: DEFAULT_SPOT_PRODUCT_ID, origin: 'MANUAL' }];
+    // The default spot s1 is exempt (no event); the matcher item logs none either.
+    expect(placeEventItems([], { lighting, items } as never, room, known)).toEqual([]);
+  });
 });

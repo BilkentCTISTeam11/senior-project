@@ -4738,6 +4738,7 @@
       "designLabel": "Tasarım geneli"
     },
     "match": {
+      "demoted": "Bazı taramadan yerleştirilen eşyalar artık sizin yerleştirdiğiniz eşya sayılıyor ve plan sınırınıza dahil.",
       "title": "Taranan eşyalar",
       "running": "Taranan eşyalar eşleştiriliyor…",
       "ready_one": "Taranan eşyalar için öneriler hazır ({{count}})",

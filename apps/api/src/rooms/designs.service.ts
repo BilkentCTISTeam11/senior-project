@@ -19,7 +19,6 @@ import {
   SCENE_CAPABILITIES,
   type SceneCapability,
   type RoomDocument,
-  matchCategoryForCaptureKey,
   type SceneDocument,
   SceneDocumentSchema,
 } from '@keyif/scene-schema';
@@ -883,11 +882,10 @@ export class DesignsService {
    *   (`capturedEdits[].replacedByItemId`, compared with the stored edit); moving, rotating or deleting it is free and it survives a missing or
    *   superseded run;
    * - earned: an account with ROOM_DETECTOR, the item replaces a scanned object of THIS room that a READY, PARTIAL or SUPERSEDED matcher run of
-   *   this room names in its proposal (the entry, or a merged curtain member through its leader), and its product is one of that entry's
-   *   candidates (an entry that asks a question has none: then the product's category must be one of the question's classes). Superseded runs
-   *   count so undo/redo after a room edit works.
-   * A detached item, a re-pointed one, a swapped product, a manual placement relabelled `MATCH` all fall to "earned". The client turns refused
-   * items into MANUAL placements (`itemIds`) and saves again, where the normal quota applies.
+   *   this room names in its proposal, and its product is one of that entry's candidates (an entry without candidates, such as a question or a
+   *   box that stays, earns nothing: those picks are the user's own placements). Superseded runs count so undo/redo after a room edit works.
+   * A detached item, a re-pointed one, a swapped product, a manual placement relabelled `MATCH` all fall to "earned". All failing items are
+   * listed at once; the client turns them into MANUAL placements and saves again once, where the normal quota applies.
    * 422 `MATCH_ORIGIN_INVALID {reason: cap | account | not-a-scan-replacement | product, itemIds}`.
    */
   private async assertMatchBacking(userId: string, roomId: string, stored: SceneDocument, scene: SceneDocument, roomDoc: RoomDocument): Promise<void> {
@@ -909,55 +907,47 @@ export class DesignsService {
       return was?.origin === 'MATCH' && was.productId === item.productId && was.anchor === item.anchor && replaces.has(item.id) && storedLinks.get(item.id) === replaces.get(item.id);
     };
     const inRoom = new Set(roomDoc.capturedObjects.map((o) => o.id));
-    // In memory first: an item with no scan link, or whose scan this room does not have, is never backed, whatever the database says.
-    const unlinked = matched.filter((item) => !replaces.has(item.id) || !inRoom.has(replaces.get(item.id)!));
-    if (unlinked.length > 0) throw refuse('not-a-scan-replacement', unlinked.map((item) => item.id));
-    const earning = matched.filter((item) => !wasKept(item));
-    if (earning.length === 0) return;
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { features: true } });
-    if (!user?.features.includes(UserFeature.ROOM_DETECTOR)) throw refuse('account', earning.map((item) => item.id));
-    // At most RUN_KEEP_PER_ROOM rows per room (the API prunes), only the proposals.
-    const runs = await this.prisma.roomMatchRun.findMany({
-      where: { roomId, userId, status: { in: ['READY', 'PARTIAL', 'SUPERSEDED'] }, proposal: { not: Prisma.DbNull } },
-      select: { proposal: true },
-    });
-    interface Named { candidates: Set<string>; classes: string[] }
-    const named = new Map<string, Named>();
-    const note = (capturedId: string, entry: { candidates?: { productId?: unknown }[]; question?: { options?: unknown }; conflict?: { alternatives?: unknown } }) => {
-      const into = named.get(capturedId) ?? { candidates: new Set<string>(), classes: [] };
-      for (const c of Array.isArray(entry.candidates) ? entry.candidates : []) if (typeof c?.productId === 'string') into.candidates.add(c.productId);
-      for (const o of [...(Array.isArray(entry.question?.options) ? entry.question.options : []), ...(Array.isArray(entry.conflict?.alternatives) ? entry.conflict.alternatives : [])])
-        if (typeof o === 'string' && o !== 'none') into.classes.push(o);
-      named.set(capturedId, into);
-    };
-    for (const run of runs) {
-      const entries = (run.proposal as { entries?: unknown } | null)?.entries;
-      if (!Array.isArray(entries)) continue;
-      for (const e of entries as { capturedId?: unknown; candidates?: { productId?: unknown }[]; question?: { options?: unknown }; conflict?: { alternatives?: unknown }; place?: { members?: unknown } }[]) {
-        if (typeof e?.capturedId !== 'string') continue;
-        note(e.capturedId, e);
-        // A merged curtain run is placed through its leader: its members share the leader's candidates.
-        if (Array.isArray(e.place?.members)) for (const m of e.place.members) if (typeof m === 'string' && m !== e.capturedId) note(m, e);
+    // Every failing item is collected first, so one refusal lists them all (the editor demotes them in one go and saves again once).
+    const failing = new Map<string, 'not-a-scan-replacement' | 'account' | 'product'>();
+    const fail = (item: SceneDocument['items'][number], reason: 'not-a-scan-replacement' | 'account' | 'product') => { if (!failing.has(item.id)) failing.set(item.id, reason); };
+    for (const item of matched) if (!replaces.has(item.id) || !inRoom.has(replaces.get(item.id)!)) fail(item, 'not-a-scan-replacement');
+    const earning = matched.filter((item) => !failing.has(item.id) && !wasKept(item));
+    if (earning.length > 0) {
+      const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { features: true } });
+      if (!user?.features.includes(UserFeature.ROOM_DETECTOR)) {
+        for (const item of earning) fail(item, 'account');
+      } else {
+        // The proposals of this room's runs (the API prunes them to a few rows per room); only an entry's own candidates back a product.
+        const runs = await this.prisma.roomMatchRun.findMany({
+          where: { roomId, userId, status: { in: ['READY', 'PARTIAL', 'SUPERSEDED'] }, proposal: { not: Prisma.DbNull } },
+          select: { proposal: true },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 10,
+        });
+        const candidates = new Map<string, Set<string>>();
+        for (const run of runs) {
+          const entries = (run.proposal as { entries?: unknown } | null)?.entries;
+          if (!Array.isArray(entries)) continue;
+          for (const e of entries as { capturedId?: unknown; candidates?: { productId?: unknown }[] }[]) {
+            if (typeof e?.capturedId !== 'string') continue;
+            const into = candidates.get(e.capturedId) ?? new Set<string>();
+            for (const c of Array.isArray(e.candidates) ? e.candidates : []) if (typeof c?.productId === 'string') into.add(c.productId);
+            candidates.set(e.capturedId, into);
+          }
+        }
+        // A merged curtain run is placed through its leader only (its other boxes are hidden), so a member scan earns nothing by itself. An entry
+        // without candidates (KEEP, a question) earns nothing either: those picks are the user's own placements.
+        for (const item of earning) {
+          const named = candidates.get(replaces.get(item.id)!);
+          if (!named) fail(item, 'not-a-scan-replacement');
+          else if (!named.has(item.productId)) fail(item, 'product');
+        }
       }
     }
-    const unnamed = earning.filter((item) => !named.has(replaces.get(item.id)!));
-    if (unnamed.length > 0) throw refuse('not-a-scan-replacement', unnamed.map((item) => item.id));
-    // An entry that asks a question has no candidates: its product is judged by category below.
-    const needClass = earning.filter((item) => named.get(replaces.get(item.id)!)!.candidates.size === 0);
-    const wrong = earning.filter((item) => {
-      const n = named.get(replaces.get(item.id)!)!;
-      return n.candidates.size > 0 && !n.candidates.has(item.productId);
-    });
-    if (wrong.length > 0) throw refuse('product', wrong.map((item) => item.id));
-    if (needClass.length > 0) {
-      const products = await this.prisma.product.findMany({ where: { id: { in: [...new Set(needClass.map((item) => item.productId))] } }, select: { id: true, category: { select: { slug: true, parent: { select: { slug: true } } } } } });
-      const slugOf = new Map(products.map((p) => [p.id, [p.category.slug, p.category.parent?.slug]]));
-      const bad = needClass.filter((item) => {
-        const slugs = slugOf.get(item.productId) ?? [];
-        const allowed = named.get(replaces.get(item.id)!)!.classes.map((key) => matchCategoryForCaptureKey(key));
-        return !slugs.some((slug) => slug !== undefined && allowed.includes(slug));
-      });
-      if (bad.length > 0) throw refuse('product', bad.map((item) => item.id));
+    if (failing.size > 0) {
+      const reasons = [...failing.values()];
+      const reason = reasons.includes('not-a-scan-replacement') ? 'not-a-scan-replacement' : reasons.includes('account') ? 'account' : 'product';
+      throw refuse(reason, [...failing.keys()]);
     }
   }
 

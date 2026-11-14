@@ -1980,6 +1980,8 @@ function remountForSwap(item: PlacedItem, product: EditorProduct, target: 'WALL'
     productId: product.id,
     assetVersion: product.asset?.version ?? 1,
     variantId: null,
+    // M9-4 P1c: another product is the user's own placement (a matcher item keeps MATCH only among its candidates, via the review sheet).
+    ...(item.origin === 'MATCH' ? { origin: 'MANUAL' as const } : {}),
   };
   // 57-D review: a curtain only ever remounts onto a korniş or a rail (the nearest one), on its rod.
   if (CURTAIN_CATEGORIES.has(product.categorySlug ?? '')) {
@@ -3018,7 +3020,7 @@ function ceilingFallbackItem(
     .sort((a, b) => width(b) - width(a));
   for (const member of smaller) {
     const products = { ...state.products, [member.id]: member };
-    let candidate: PlacedItem = { ...item, productId: member.id, assetVersion: member.asset?.version ?? 1 };
+    let candidate: PlacedItem = { ...item, productId: member.id, assetVersion: member.asset?.version ?? 1, ...(item.origin === 'MATCH' ? { origin: 'MANUAL' as const } : {}) };
     const dims = itemDims(candidate, dimsOf(products));
     if (!dims || !isCeilingRecessGuest(dims)) continue;
     const pinned = pinnedY(room, scene, candidate, products, member);
@@ -4177,6 +4179,8 @@ const state: EditorState = {
       if (!scene.items.some((i) => wanted.has(i.id) && i.origin === 'MATCH')) return scene;
       return { ...scene, items: scene.items.map((i) => (wanted.has(i.id) && i.origin === 'MATCH' ? { ...i, origin: 'MANUAL' as const } : i)) };
     });
+    // Told, not silent: these items now count toward the plan like any other placement.
+    set((s) => ({ placementNotice: s.scene?.items.some((i) => wanted.has(i.id) && i.origin === 'MANUAL') ? 'editor.match.demoted' : s.placementNotice, placementNoticeSeq: s.placementNoticeSeq + 1 }));
   },
   hideCapturedMany: (ids) => {
     const room = get().room;

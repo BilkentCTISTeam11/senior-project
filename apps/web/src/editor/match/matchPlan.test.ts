@@ -194,6 +194,7 @@ describe('M9-4 P1c: an ordinary swap or a refusal makes a matcher item the user\
     useEditorStore.getState().demoteMatchItems(['a', 'c']);
     expect(useEditorStore.getState().scene!.items.map((i) => i.origin)).toEqual(['MANUAL', 'MATCH', 'MANUAL']);
     expect(useEditorStore.getState().past.length).toBe(past + 1);
+    expect(useEditorStore.getState().placementNotice).toBe('editor.match.demoted'); // told, not silent
     // The ordinary replace (a product outside the matcher's candidates) is the user's own placement now.
     expect(useEditorStore.getState().replaceItem('b', product('p2')).ok).toBe(true);
     expect(useEditorStore.getState().scene!.items.find((i) => i.id === 'b')).toMatchObject({ productId: 'p2', origin: 'MANUAL' });

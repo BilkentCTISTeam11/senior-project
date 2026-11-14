@@ -133,7 +133,6 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/PendingPlacementsTray.tsx", "if (!useEditorStore.getState().products[entry.productId]) {", "tray: fetch a missing product before placing (M9-1f)"],
   ["apps/web/src/editor/roomChangeImpact.ts", "const size = geometricSize(product);", "effective product (61 impact preview)"],
   ["apps/web/src/editor/match/matchPlacement.ts", "const size = geometricSize(product);", "catalogue product placed over a scan (M9-4 P1c; never a configured module: refused upstream)"],
-  ["apps/api/src/rooms/designs.service.ts", "const slugs = slugOf.get(item.productId) ?? [];", "category slugs of a catalogue product, for the matcher-origin backing (M9-4 P1c); no size read"],
   ["apps/web/src/editor/match/matchPlan.ts", "const product = products[productId];", "the catalogue product a matcher candidate names (M9-4 P1c)"],
   ["apps/web/src/editor/sheets/MatchSheet.tsx", "const candidates = choosing ? entry.candidates.filter((c) => products[c.productId]) : [];", "review sheet: candidate names, sizes and availability for display (M9-4 P1c)"],
   ["apps/web/src/editor/sheets/MatchSheet.tsx", "const choices = open.filter((r) => r.kind === 'choose' && r.entry.candidates.some((c) => products[c.productId]));", "review sheet: candidate names, sizes and availability for display (M9-4 P1c)"],
