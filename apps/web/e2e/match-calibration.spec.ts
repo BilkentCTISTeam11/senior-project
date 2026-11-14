@@ -73,6 +73,7 @@ test('labelling with the keyboard and buttons: crop, three candidates, A/B/F, sk
   // the button path: the third candidate's "Farklı"
   await page.getByRole('button', { name: 'Farklı' }).nth(2).click();
   await expect.poll(() => calls.labels.length).toBe(4);
+  expect(calls.labels[3]).toEqual({ runId: 'run1', capturedId: 'o1', labels: [{ productId: 'p3', label: 'DIFFERENT' }] }); // the card clicked, not the active one
   await page.keyboard.press('s');
   await expect(page.getByText('Nesne 2 / 2')).toBeVisible();
   await expect(page.getByRole('progressbar')).toBeVisible();

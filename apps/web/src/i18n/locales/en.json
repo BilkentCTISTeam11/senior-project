@@ -2803,7 +2803,9 @@
       "keys": {
         "title": "Shortcuts",
         "toggle": "Shortcuts",
-        "items": "1 2 3 candidate · A same · B similar · F different · S skip (whole object) · Z undo · J K next / previous object · ? this list"
+        "items": "1 2 3 candidate · A same · B similar · F different · S skip (whole object) · Z undo · J K next / previous object · ? this list",
+        "on": "Shortcuts: on",
+        "off": "Shortcuts: off"
       },
       "saved": "Label saved",
       "saveFailed": "Could not save, try again.",
@@ -2907,7 +2909,8 @@
         "bias2": "Approximate candidates are already limited to a size score of at least 0.5: the 0.30-0.50 band is always empty; the view can only argue for raising the floor.",
         "bias3": "R1 has ground truth only for questions that stayed under the current margin (3.0).",
         "none": "No data"
-      }
+      },
+      "nextPage": "Next tasks"
     }
   },
   "common": {

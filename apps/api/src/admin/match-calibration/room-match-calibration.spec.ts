@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  approxSizeBands, clopperPearsonLower, dedupePopulation, deriveFamily, deriveThresholds, exportRow, familyOf, isAutoPopulationRow, isMatchOnlyKey, MIN_N, populationOf,
+  approxSizeBands, clopperPearsonLower, dedupeObjects, deriveFamily, deriveThresholds, exportRow, familyOf, isAutoPopulationRow, isMatchOnlyKey, MIN_N, populationOf,
   r1MarginSweep, r1TermTable, rankingStats, smallestThreshold, thresholdDigest, type CalibrationLabel, type LabelRow,
 } from './room-match-calibration';
 
@@ -48,6 +48,12 @@ describe('smallestThreshold', () => {
   });
   it('is null when everything is DIFFERENT', () => {
     expect(smallestThreshold(pts(Array.from({ length: 8 }, (_, i) => [0.7 + i * 0.01, false] as [number, boolean])))).toBeNull();
+  });
+  it('is fast enough for thousands of labels (suffix scan)', () => {
+    const big = Array.from({ length: 4000 }, (_, i) => ({ score: i / 4000, positive: i % 7 !== 0 }));
+    const t0 = Date.now();
+    smallestThreshold(big);
+    expect(Date.now() - t0).toBeLessThan(200);
   });
   it('treats equal scores as one step (a tie is taken or left together)', () => {
     expect(smallestThreshold(pts([[0.7, true], [0.7, true], [0.7, true], [0.7, true], [0.7, false]]), 5, 0.9)).toBeNull();
@@ -122,9 +128,18 @@ describe('population: what may enter a T_auto derivation', () => {
   it('counts an object once even when two runs of one version labelled it (newest label wins)', () => {
     const a = row(0.8, 'DIFFERENT', { capturedId: 'x', runId: 'r1', labelledAt: '2026-11-14T10:00:00.000Z' });
     const b = row(0.82, 'SAME', { capturedId: 'x', runId: 'r2', labelledAt: '2026-11-14T11:00:00.000Z' });
-    const out = dedupePopulation([a, b]);
+    const out = dedupeObjects([a, b]);
     expect(out).toHaveLength(1);
     expect(out[0]!.label).toBe('SAME');
+  });
+  it('the newest label decides: a newer SKIP or a newer ineligible row removes the object, an older eligible one is not kept', () => {
+    const six = many(Array.from({ length: 6 }, (_, i) => [0.7 + i * 0.01, 'SAME'] as [number, CalibrationLabel]));
+    const target = six[0]!;
+    const newerSkip = row(0.7, 'SKIP', { roomId: target.roomId, capturedId: target.capturedId, labelledAt: '2026-11-14T12:00:00.000Z' });
+    expect(deriveThresholds([...six, newerSkip], 'v1').overall.n).toBe(5);
+    const newerApprox = row(0.7, 'DIFFERENT', { roomId: target.roomId, capturedId: target.capturedId, approximate: true, labelledAt: '2026-11-14T12:00:00.000Z' });
+    expect(deriveThresholds([...six, newerApprox], 'v1').overall.n).toBe(5);
+    expect(populationOf([...six, newerSkip], 'v1')).toHaveLength(5);
   });
   it('never mixes matcher versions and proposes nothing from SIZE-basis rows', () => {
     const rows = [...many(Array.from({ length: 12 }, (_, i) => [0.7 + i * 0.01, 'SAME'] as [number, CalibrationLabel]), { basis: 'size' }), ...many(Array.from({ length: 12 }, (_, i) => [0.7 + i * 0.01, 'SAME'] as [number, CalibrationLabel]), { matcherVersion: 'v0' })];

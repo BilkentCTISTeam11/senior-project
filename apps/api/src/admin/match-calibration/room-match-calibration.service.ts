@@ -125,7 +125,7 @@ export class RoomMatchCalibrationService {
 
   // ---- reading runs and building tasks -------------------------------------------------------------------------------------------------
 
-  private async loadRuns(sources: string[], basis: 'photo' | 'size', roomId?: string): Promise<Loaded[]> {
+  private async loadRuns(sources: string[], basis: 'photo' | 'size', roomId?: string, runId?: string): Promise<Loaded[]> {
     if (!sources.length) return [];
     const rooms: RoomInfo[] = await this.prisma.room.findMany({
       where: { userId: { in: sources }, deletedAt: null, isTemplate: false, ...(roomId ? { id: roomId } : {}) },
@@ -137,23 +137,30 @@ export class RoomMatchCalibrationService {
     const ids = rooms.map((r) => r.id);
     const hashes = new Map((await this.prisma.$queryRaw<{ id: string; h: string }[]>`SELECT id, md5(document::text) AS h FROM rooms WHERE id = ANY(${ids}::text[])`).map((r) => [r.id, r.h]));
     const runs = await this.prisma.roomMatchRun.findMany({
-      where: { roomId: { in: ids }, pass: basis === 'photo' ? 'PHOTO' : 'SIZE', status: { in: [...PROPOSAL_STATUSES] }, proposal: { not: Prisma.AnyNull } },
+      where: { roomId: { in: ids }, pass: basis === 'photo' ? 'PHOTO' : 'SIZE', status: { in: [...PROPOSAL_STATUSES] }, proposal: { not: Prisma.AnyNull }, ...(runId ? { id: runId } : {}) },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, roomId: true, pass: true, matcherVersion: true, catalogueVersion: true, params: true, proposal: true, cropHash: true, docHash: true },
+      // the (large) proposal is read only for the one run kept per room, below
+      select: { id: true, roomId: true, pass: true, matcherVersion: true, catalogueVersion: true, params: true, cropHash: true, docHash: true },
     });
     const crops = await this.prisma.roomObjectCrop.findMany({ where: { roomId: { in: ids }, kind: 'MATCH' }, select: { roomId: true, objectRef: true, storageKey: true, sha256: true, azimuthBin: true, meta: true } });
     const byRoom = new Map<string, typeof crops>();
     for (const c of crops) (byRoom.get(c.roomId) ?? byRoom.set(c.roomId, []).get(c.roomId)!).push(c);
+    const chosen: { room: RoomInfo; run: Omit<RunInfo, 'proposal'>; mine: typeof crops }[] = [];
     const out: Loaded[] = [];
     for (const room of rooms) {
       const mine = byRoom.get(room.id) ?? [];
       const fresh = basis === 'size' ? () => true : (r: RunInfo) => mine.length > 0 && r.cropHash === roomMatchCropSetHash(mine);
       // the newest run for the room as it is NOW (document hash) and, for PHOTO, for the crops as they are now: the owner never labels a photo the matcher did not see
-      const run = (runs as RunInfo[]).find((r) => r.roomId === room.id && r.docHash === hashes.get(room.id) && fresh(r));
+      const run = (runs as Omit<RunInfo, 'proposal'>[]).find((r) => r.roomId === room.id && r.docHash === hashes.get(room.id) && fresh({ ...r, proposal: null }));
       if (!run) continue;
+      chosen.push({ room, run, mine });
+    }
+    const proposals = chosen.length ? await this.prisma.roomMatchRun.findMany({ where: { id: { in: chosen.map((c) => c.run.id) } }, select: { id: true, proposal: true } }) : [];
+    const proposalOf = new Map(proposals.map((p) => [p.id, p.proposal]));
+    for (const c of chosen) {
       const cropCount = new Map<string, number>();
-      for (const c of mine) cropCount.set(c.objectRef, (cropCount.get(c.objectRef) ?? 0) + 1);
-      out.push({ room, run, cropCount });
+      for (const x of c.mine) cropCount.set(x.objectRef, (cropCount.get(x.objectRef) ?? 0) + 1);
+      out.push({ room: c.room, run: { ...c.run, proposal: proposalOf.get(c.run.id) ?? null }, cropCount });
     }
     return out;
   }
@@ -244,7 +251,8 @@ export class RoomMatchCalibrationService {
     const sources = await this.sources();
     const loaded = await this.loadRuns(sources, q.basis ?? 'photo');
     const hints = await this.reviewHints(loaded.map((l) => l.room.id));
-    const raw = loaded.flatMap((l) => this.buildTasks(l, hints.get(l.room.id)));
+    // a PHOTO run still holds size-basis entries (objects without a crop): they never count, so they belong to the size filter
+    const raw = loaded.flatMap((l) => this.buildTasks(l, hints.get(l.room.id))).filter((t) => t.basis === (q.basis ?? 'photo'));
     const labelRows = raw.length ? await this.prisma.roomMatchCalibrationLabel.findMany({ where: { runId: { in: [...new Set(raw.map((t) => t.runId))] } }, select: { runId: true, capturedId: true, productId: true, label: true } }) : [];
     const all = await this.decorate(raw, labelRows);
     const states = all.map((t) => this.taskState(t));
@@ -261,8 +269,9 @@ export class RoomMatchCalibrationService {
     const sources = await this.sources();
     const run = await this.prisma.roomMatchRun.findFirst({ where: { id: dto.runId, userId: { in: sources }, status: { in: [...PROPOSAL_STATUSES] } }, select: { roomId: true, pass: true } });
     if (!run) throw notFound('Run');
-    const loaded = (await this.loadRuns(sources, run.pass === 'PHOTO' ? 'photo' : 'size', run.roomId)).find((l) => l.run.id === dto.runId);
+    const loaded = (await this.loadRuns(sources, run.pass === 'PHOTO' ? 'photo' : 'size', run.roomId, dto.runId)).find((l) => l.run.id === dto.runId);
     if (!loaded) throw new ConflictException({ code: 'TASK_STALE', message: 'The room or its photos changed since this run; reload the tasks.' });
+    if (new Set(dto.labels.map((l) => l.productId)).size !== dto.labels.length) throw new BadRequestException({ code: 'LABEL_INVALID', message: 'a product can be labelled once per request' });
     const task = this.buildTasks(loaded, undefined).find((t) => t.capturedId === dto.capturedId);
     if (!task) throw notFound('Task');
     const rows: Prisma.RoomMatchCalibrationLabelCreateManyInput[] = [];
@@ -279,6 +288,8 @@ export class RoomMatchCalibrationService {
       });
     }
     return this.prisma.$transaction(async (tx) => {
+      // the same lock as propose/approve: an approval never reads labels half-way through a write
+      await this.lock(tx, loaded.run.matcherVersion);
       let cleared = 0;
       if (clear.length) cleared = (await tx.roomMatchCalibrationLabel.deleteMany({ where: { runId: task.runId, capturedId: task.capturedId, productId: { in: clear } } })).count;
       for (const r of rows) {
@@ -298,7 +309,7 @@ export class RoomMatchCalibrationService {
     if (!run) throw notFound('Run');
     // the source account must hold a CURRENT consent for every link of the chain (assertConsent would let a missing one through while enforcement is off)
     for (const link of consentChain('OBJECT_PHOTOS')) if (!(await this.consents.isCurrent(run.userId, link))) throw notFound('Crop');
-    const loaded = (await this.loadRuns(sources, run.pass === 'PHOTO' ? 'photo' : 'size', run.roomId)).find((l) => l.run.id === dto.runId);
+    const loaded = (await this.loadRuns(sources, run.pass === 'PHOTO' ? 'photo' : 'size', run.roomId, dto.runId)).find((l) => l.run.id === dto.runId);
     if (!loaded) throw new ConflictException({ code: 'TASK_STALE', message: 'The room or its photos changed since this run; reload the tasks.' });
     const entries = isRecord(loaded.run.proposal) && Array.isArray(loaded.run.proposal.entries) ? loaded.run.proposal.entries : [];
     if (!entries.some((e) => isRecord(e) && e.capturedId === dto.capturedId)) throw notFound('Crop');
@@ -310,9 +321,11 @@ export class RoomMatchCalibrationService {
     return { url, expiresAt: new Date(Date.now() + CROP_URL_TTL_SECONDS * 1000).toISOString(), index, count: loaded.cropCount.get(dto.capturedId) ?? 0 };
   }
 
-  private async labelRows(sources: string[], matcherVersion?: string): Promise<(LabelRow & { pass: string })[]> {
+  private async labelRows(sources: string[], matcherVersion?: string, db: Pick<Prisma.TransactionClient, 'roomMatchCalibrationLabel'> = this.prisma): Promise<(LabelRow & { pass: string })[]> {
     if (!sources.length) return [];
-    const rows = await this.prisma.roomMatchCalibrationLabel.findMany({ where: { userId: { in: sources }, ...(matcherVersion ? { matcherVersion } : {}) }, orderBy: [{ labelledAt: 'asc' }, { id: 'asc' }], take: EXPORT_MAX_ROWS + 1 });
+    // labels of a soft-deleted room are not counted anywhere (the room cascade only fires on a hard delete)
+    const rows = await db.roomMatchCalibrationLabel.findMany({ where: { userId: { in: sources }, room: { deletedAt: null }, ...(matcherVersion ? { matcherVersion } : {}) }, orderBy: [{ labelledAt: 'asc' }, { id: 'asc' }], take: EXPORT_MAX_ROWS + 1 });
+    if (rows.length > EXPORT_MAX_ROWS) throw new PayloadTooLargeException({ code: 'EXPORT_TOO_LARGE', message: 'Too many labels for one matcher version.' });
     return rows.map((r) => ({
       id: r.id, matcherVersion: r.matcherVersion, catalogueVersion: r.catalogueVersion, embedder: r.embedder, roomId: r.roomId, runId: r.runId, capturedId: r.capturedId, groupId: r.groupId, category: r.category,
       family: r.family, productId: r.productId, rank: r.rank, score: r.score, basis: r.basis, appearanceScored: r.appearanceScored, fits: r.fits, approximate: r.approximate, tier: r.tier,
@@ -329,7 +342,6 @@ export class RoomMatchCalibrationService {
   async export(adminId: string, format: 'csv' | 'json', matcherVersion?: string): Promise<{ filename: string; contentType: string; body: string }> {
     const sources = await this.sources();
     const rows = await this.labelRows(sources, matcherVersion);
-    if (rows.length > EXPORT_MAX_ROWS) throw new PayloadTooLargeException({ code: 'EXPORT_TOO_LARGE', message: 'Too many rows; export one matcher version.' });
     const hints = await this.reviewHints([...new Set(rows.map((r) => r.roomId))]);
     const out = rows.map((r) => {
       const h = hints.get(r.roomId)?.get(r.capturedId);
@@ -373,7 +385,7 @@ export class RoomMatchCalibrationService {
     try {
       return await this.prisma.$transaction(async (tx) => {
         await this.lock(tx, matcherVersion);
-        const rows = await this.labelRows(sources, matcherVersion);
+        const rows = await this.labelRows(sources, matcherVersion, tx);
         const report = deriveThresholds(rows, matcherVersion);
         if (report.scoring.embedders.length > 1) throw new UnprocessableEntityException({ code: 'MIXED_SCORING', message: 'The labels were scored with more than one embedder; label again after the new model.' });
         if (!Object.keys(report.tAuto).length) throw new UnprocessableEntityException({ code: 'NOTHING_TO_PROPOSE', message: 'No category family has enough confirmed labels yet.' });
@@ -387,7 +399,7 @@ export class RoomMatchCalibrationService {
         });
         await this.audit.record({ actorId: adminId, action: 'match-calibration.propose', targetType: 'match_threshold_config', targetId: row.id, metadata: { matcherVersion, families: Object.keys(report.tAuto).length, digest: report.digest } }, tx);
         return this.configView(row);
-      });
+      }, { timeout: 30_000 });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException({ code: 'CONFIG_CONFLICT', message: 'Another proposal was made at the same time; reload.' });
       throw e;
@@ -406,14 +418,14 @@ export class RoomMatchCalibrationService {
         if (!cfg) throw notFound('Config');
         if (cfg.status !== 'PROPOSED') throw new ConflictException({ code: 'CONFIG_NOT_PROPOSED', message: 'Only a proposed table can be approved.' });
         this.assertCurrentVersion(cfg.matcherVersion);
-        const rows = await this.labelRows(sources, cfg.matcherVersion);
+        const rows = await this.labelRows(sources, cfg.matcherVersion, tx);
         const fresh = thresholdDigest(cfg.matcherVersion, populationOf(rows, cfg.matcherVersion));
         if (digest !== cfg.digest || fresh !== cfg.digest) throw new ConflictException({ code: 'CONFIG_STALE', message: 'The labels changed since this proposal; propose again.' });
         await tx.roomMatchThresholdConfig.updateMany({ where: { matcherVersion: cfg.matcherVersion, status: 'APPROVED' }, data: { status: 'SUPERSEDED', decidedAt: new Date() } });
         const row = await tx.roomMatchThresholdConfig.update({ where: { id }, data: { status: 'APPROVED', approvedById: adminId, decidedAt: new Date() } });
         await this.audit.record({ actorId: adminId, action: 'match-calibration.approve', targetType: 'match_threshold_config', targetId: id, metadata: { matcherVersion: cfg.matcherVersion, digest: cfg.digest } }, tx);
         return this.configView(row);
-      });
+      }, { timeout: 30_000 });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException({ code: 'CONFIG_CONFLICT', message: 'Another decision was made at the same time; reload.' });
       throw e;
@@ -450,7 +462,7 @@ export class RoomMatchCalibrationService {
       const entries = isRecord(run.proposal) && Array.isArray(run.proposal.entries) ? run.proposal.entries : [];
       for (const e of entries) {
         if (!isRecord(e) || !isRecord(e.conflict) || e.conflict.rule !== 'R1') continue;
-        if (e.conflict.decision === 'decided') { decidedWithoutCard++; continue; }
+        if (e.conflict.decision === 'decided') { if (Array.isArray(e.conflict.members) && e.conflict.members[0] === e.capturedId) decidedWithoutCard++; continue; } // once per conflict, not per member
         const answer = typeof e.capturedId === 'string' ? hints.get(run.roomId)?.get(e.capturedId) : undefined;
         const score = num(e.conflict.score);
         if (!answer || answer.state !== 'answered' || score === null) continue;

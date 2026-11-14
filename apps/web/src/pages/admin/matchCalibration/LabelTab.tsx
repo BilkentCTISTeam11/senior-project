@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiErrorMessage } from '../../../admin/components/apiErrorMessage';
 import { AdminCard } from '../../../admin/components/AdminCard';
 import { EmptyState, ErrorState } from '../../../admin/components/StateViews';
 import { StatusChip } from '../../../admin/components/StatusChip';
 import {
-  type CalibrationLabel, type CalibrationTask, type LabelEntry, putLabels, type TaskBasis, type TaskState, useCalibrationTasks, useThresholdReport,
+  calibrationKey, type CalibrationLabel, type CalibrationTask, putLabels, type TaskBasis, type TaskState, useCalibrationTasks, useThresholdReport,
 } from '../../../admin/matchCalibration.api';
-import { formatBoxCm, formatDeltaCm, formatScore, keyAction, nextUnlabelled, skipRest, withLabel } from '../../../admin/matchCalibration.logic';
+import { formatBoxCm, formatDeltaCm, formatScore, keyAction, nextUnlabelled, skipRest, stateCounts, withLabel } from '../../../admin/matchCalibration.logic';
 import { adminButton, adminControl } from '../../../admin/styles';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../lib/cn';
@@ -20,117 +21,134 @@ const LABELS: { label: Exclude<CalibrationLabel, 'SKIP'>; key: string; tone: str
 ];
 const firstOpen = (task: CalibrationTask | undefined) => Math.max(0, task?.candidates.findIndex((c) => c.label === null) ?? 0);
 
+/** What Z undoes: the labels one action wrote (one for A/B/F, the skipped candidates for S) with the labels they had before. */
+interface Undo { taskKey: string; items: { productId: string; prev: CalibrationLabel | null }[] }
+
 /** M9-4 P1d spec 5: crop beside up to three candidates, keyboard-first labelling (A aynı, B benzer, F farklı, S atla, Z geri al, 1-3 aday, J/K nesne). */
 export function LabelTab() {
   const { t } = useTranslation();
+  const qc = useQueryClient();
   const [state, setState] = useState<TaskState>('open');
   const [basis, setBasis] = useState<TaskBasis>('photo');
   const [family, setFamily] = useState<string | null>(null);
-  const query = useCalibrationTasks(state, basis, family);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const query = useCalibrationTasks(state, basis, family, cursor);
   const report = useThresholdReport();
   const [tasks, setTasks] = useState<CalibrationTask[]>([]);
-  const [serverOpen, setServerOpen] = useState(0);
+  const [snapshot, setSnapshot] = useState({ open: 0, done: 0, skipped: 0 });
   const [index, setIndex] = useState(0);
   const [active, setActive] = useState(0);
   const [announce, setAnnounce] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [help, setHelp] = useState(false);
-  const last = useRef<{ taskKey: string; productId: string; prev: CalibrationLabel | null } | null>(null);
+  const [shortcuts, setShortcuts] = useState(true);
+  const [undoItem, setUndoItem] = useState<Undo | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const [undoable, setUndoable] = useState(false);
-  const remember = useCallback((v: { taskKey: string; productId: string; prev: CalibrationLabel | null } | null) => { last.current = v; setUndoable(v !== null); }, []);
-
-  // New server data (first load, refetch, another filter): the session state restarts from it. Setting state while rendering is React's pattern for "reset when a prop changes".
-  const [seen, setSeen] = useState<unknown>(null);
-  if (query.data && query.data !== seen) {
-    setSeen(query.data);
-    setTasks(query.data.items);
-    setServerOpen(query.data.items.filter((i) => i.candidates.some((c) => c.label === null)).length);
-    setIndex(0);
-    setActive(firstOpen(query.data.items[0]));
-    setError(null);
-  }
-
+  const focusPending = useRef(false);
+  const chain = useRef<Promise<void>>(Promise.resolve());
   const tasksRef = useRef(tasks);
   useEffect(() => { tasksRef.current = tasks; });
+
+  // New server data (first load, refetch, another filter or page): the session restarts from it. `dataUpdatedAt` also moves on an identical refetch, so a
+  // failed save (which refetches) always brings the screen back to what the server holds. Setting state while rendering is React's reset-on-change pattern.
+  const [seen, setSeen] = useState(0);
+  if (query.data && query.dataUpdatedAt !== seen) {
+    setSeen(query.dataUpdatedAt);
+    setTasks(query.data.items);
+    setSnapshot(stateCounts(query.data.items));
+    setIndex(0);
+    setActive(firstOpen(query.data.items[0]));
+    setUndoItem(null);
+  }
+
   const task = tasks[index];
-  const localOpen = tasks.filter((i) => i.candidates.some((c) => c.label === null)).length;
-  const finished = Math.max(0, serverOpen - localOpen);
   const progress = query.data?.progress;
-  const labelled = (progress?.labelled ?? 0) + finished;
+  const local = stateCounts(tasks);
+  const labelled = (progress?.labelled ?? 0) + (local.done - snapshot.done);
+  const skippedCount = (progress?.skipped ?? 0) + (local.skipped - snapshot.skipped);
   const total = progress?.total ?? 0;
 
-  const persist = useCallback(async (key: string, entries: LabelEntry[], revert: (list: CalibrationTask[]) => CalibrationTask[]) => {
-    const target = tasksRef.current.find((x) => x.key === key);
-    if (!target) return;
-    try {
-      await putLabels(target.runId, target.capturedId, entries);
-      setError(null);
-      setAnnounce(t('admin.matchCal.saved'));
-    } catch (e) {
-      setTasks(revert);
-      setError(e);
-      setAnnounce('');
-    }
-  }, [t]);
+  const remember = setUndoItem;
+  const say = useCallback((msg: string) => setAnnounce((prev) => (prev === msg ? `${msg}\u200b` : msg)), []);
+
+  /** Saves in order (one request after the other), once more on a failure; a final failure refetches, which restores the server's state. */
+  const persist = useCallback((runId: string, capturedId: string, entries: { productId: string; label: CalibrationLabel | 'CLEAR' }[]) => {
+    chain.current = chain.current.then(async () => {
+      try {
+        try { await putLabels(runId, capturedId, entries); } catch { await putLabels(runId, capturedId, entries); }
+        setError(null);
+        say(t('admin.matchCal.saved'));
+        void qc.invalidateQueries({ queryKey: [...calibrationKey, 'thresholds'] });
+      } catch (e) {
+        setError(e);
+        say('');
+        void query.refetch();
+      }
+    });
+  }, [qc, query, say, t]);
+
   const goTo = useCallback((i: number) => {
     const list = tasksRef.current;
     const clamped = Math.min(Math.max(0, i), list.length);
+    focusPending.current = true;
     setIndex(clamped);
     setActive(firstOpen(list[clamped]));
-    headingRef.current?.focus();
   }, []);
+  // the heading takes focus after the new task has rendered (never before: a screen reader would read the old text)
+  useEffect(() => {
+    if (focusPending.current) { focusPending.current = false; headingRef.current?.focus(); }
+  }, [index, tasks]);
 
-  const labelActive = useCallback((label: Exclude<CalibrationLabel, 'SKIP'>) => {
-    const list = tasksRef.current;
-    const cur = list[index];
-    const cand = cur?.candidates[active];
+  const labelAt = useCallback((candidate: number, label: Exclude<CalibrationLabel, 'SKIP'>) => {
+    const cur = tasksRef.current[index];
+    const cand = cur?.candidates[candidate];
     if (!cur || !cand) return;
     const updated = withLabel(cur, cand.productId, label);
-    remember({ taskKey: cur.key, productId: cand.productId, prev: cand.label });
+    remember({ taskKey: cur.key, items: [{ productId: cand.productId, prev: cand.label }] });
     setTasks((l) => l.map((x) => (x.key === cur.key ? updated : x)));
-    void persist(cur.key, [{ productId: cand.productId, label }], (l) => l.map((x) => (x.key === cur.key ? withLabel(x, cand.productId, cand.label) : x)));
-    const next = nextUnlabelled(updated.candidates, active);
+    persist(cur.runId, cur.capturedId, [{ productId: cand.productId, label }]);
+    const next = nextUnlabelled(updated.candidates, candidate);
     if (next !== null) setActive(next);
     else goTo(index + 1);
-  }, [active, goTo, index, persist, remember]);
+  }, [goTo, index, persist, remember]);
 
   const skip = useCallback(() => {
     const cur = tasksRef.current[index];
     if (!cur) return;
     const { task: updated, entries } = skipRest(cur);
     if (!entries.length) return goTo(index + 1);
-    remember(null);
+    remember({ taskKey: cur.key, items: entries.map((e) => ({ productId: e.productId, prev: null })) });
     setTasks((l) => l.map((x) => (x.key === cur.key ? updated : x)));
-    void persist(cur.key, entries, (l) => l.map((x) => (x.key === cur.key ? cur : x)));
+    persist(cur.runId, cur.capturedId, entries);
     goTo(index + 1);
   }, [goTo, index, persist, remember]);
 
   const undo = useCallback(() => {
-    const prev = last.current;
-    if (!prev) return;
-    const list = tasksRef.current;
-    const at = list.findIndex((x) => x.key === prev.taskKey);
-    if (at < 0) return;
-    const before = list[at]!;
-    const current = before.candidates.find((c) => c.productId === prev.productId)?.label ?? null;
+    const u = undoItem;
+    if (!u) return;
+    const at = tasksRef.current.findIndex((x) => x.key === u.taskKey);
+    if (at < 0) return remember(null);
+    const target = tasksRef.current[at]!;
     remember(null);
-    setTasks((l) => l.map((x) => (x.key === prev.taskKey ? withLabel(x, prev.productId, prev.prev) : x)));
+    setTasks((l) => l.map((x) => (x.key === u.taskKey ? u.items.reduce((acc, i) => withLabel(acc, i.productId, i.prev), x) : x)));
+    focusPending.current = true;
     setIndex(at);
-    setActive(Math.max(0, before.candidates.findIndex((c) => c.productId === prev.productId)));
-    void persist(prev.taskKey, [{ productId: prev.productId, label: prev.prev ?? 'CLEAR' }], (l) => l.map((x) => (x.key === prev.taskKey ? withLabel(x, prev.productId, current) : x)));
-  }, [persist, remember]);
+    setActive(Math.max(0, target.candidates.findIndex((c) => c.productId === u.items[0]!.productId)));
+    persist(target.runId, target.capturedId, u.items.map((i) => ({ productId: i.productId, label: i.prev ?? 'CLEAR' })));
+  }, [persist, remember, undoItem]);
 
-  const handlers = { labelActive, skip, undo, goTo, index, count: tasks.length, candidates: task?.candidates.length ?? 0 };
+  const handlers = { labelAt, skip, undo, goTo, index, active, candidates: task?.candidates.length ?? 0, shortcuts };
   const handlersRef = useRef(handlers);
   useEffect(() => { handlersRef.current = handlers; });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const a = keyAction(e);
-      if (!a) return;
       const h = handlersRef.current;
+      // single-key shortcuts can be switched off (WCAG 2.1.4) and never act behind an open dialog; '?' (help) always works
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const a = keyAction(e);
+      if (!a || (!h.shortcuts && a.type !== 'help')) return;
       e.preventDefault();
-      if (a.type === 'label') h.labelActive(a.label);
+      if (a.type === 'label') h.labelAt(h.active, a.label);
       else if (a.type === 'skip') h.skip();
       else if (a.type === 'undo') h.undo();
       else if (a.type === 'next') h.goTo(h.index + 1);
@@ -146,7 +164,10 @@ export function LabelTab() {
   const minN = report.data?.minN ?? 5;
   const message = apiErrorMessage(t, error);
   const stale = !!error && (error as { code?: string }).code === 'TASK_STALE';
-  const done = useMemo(() => tasks.length > 0 && index >= tasks.length, [index, tasks.length]);
+  const done = tasks.length > 0 && index >= tasks.length;
+  const nextCursor = query.data?.nextCursor ?? null;
+  const reload = () => { setCursor(null); void query.refetch(); };
+  const filter = <T,>(set: (v: T) => void) => (v: T) => { set(v); setCursor(null); };
 
   if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   return (
@@ -154,31 +175,33 @@ export function LabelTab() {
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-[13px] text-ink-700">
           {t('admin.matchCal.filter.state')}
-          <select className={cn(adminControl, 'min-w-36')} value={state} onChange={(e) => setState(e.target.value as TaskState)}>
+          <select className={cn(adminControl, 'min-w-36')} value={state} onChange={(e) => filter(setState)(e.target.value as TaskState)}>
             {(['open', 'done', 'skipped', 'all'] as const).map((s) => <option key={s} value={s}>{t(`admin.matchCal.filter.${s}`)}</option>)}
           </select>
         </label>
         <label className="space-y-1 text-[13px] text-ink-700">
           {t('admin.matchCal.filter.basis')}
-          <select className={cn(adminControl, 'min-w-48')} value={basis} onChange={(e) => setBasis(e.target.value as TaskBasis)}>
+          <select className={cn(adminControl, 'min-w-48')} value={basis} onChange={(e) => filter(setBasis)(e.target.value as TaskBasis)}>
             {(['photo', 'size'] as const).map((s) => <option key={s} value={s}>{t(`admin.matchCal.filter.${s}`)}</option>)}
           </select>
         </label>
         <label className="space-y-1 text-[13px] text-ink-700">
           {t('admin.matchCal.filter.family')}
-          <select className={cn(adminControl, 'min-w-40')} value={family ?? ''} onChange={(e) => setFamily(e.target.value || null)}>
+          <select className={cn(adminControl, 'min-w-40')} value={family ?? ''} onChange={(e) => filter(setFamily)(e.target.value || null)}>
             <option value="">{t('admin.matchCal.filter.allFamilies')}</option>
             {families.map((f) => <option key={f.family} value={f.family}>{f.family}</option>)}
           </select>
         </label>
         <Button variant="secondary" className={adminButton.secondary} onClick={() => setHelp((v) => !v)} aria-expanded={help} aria-keyshortcuts="?">{t('admin.matchCal.keys.toggle')}</Button>
+        <Button variant="secondary" className={adminButton.secondary} role="switch" aria-checked={shortcuts} onClick={() => setShortcuts((v) => !v)}>
+          {shortcuts ? t('admin.matchCal.keys.on') : t('admin.matchCal.keys.off')}
+        </Button>
       </div>
-      {help && <p className="rounded-xl border border-ink-200 bg-white px-4 py-3 text-[13px] text-ink-700">{t('admin.matchCal.keys.items')}</p>}
-      {!help && <p className="text-[12px] text-ink-500">{t('admin.matchCal.keys.items')}</p>}
+      <p className={help ? 'rounded-xl border border-ink-200 bg-white px-4 py-3 text-[13px] text-ink-700' : 'text-[12px] text-ink-500'}>{t('admin.matchCal.keys.items')}</p>
 
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-ink-700">
-          <span>{t('admin.matchCal.progress.text', { labelled, total })}{progress && progress.skipped > 0 ? ` · ${t('admin.matchCal.progress.skipped', { count: progress.skipped })}` : ''}</span>
+          <span>{t('admin.matchCal.progress.text', { labelled, total })}{skippedCount > 0 ? ` · ${t('admin.matchCal.progress.skipped', { count: skippedCount })}` : ''}</span>
           {families.length > 0 && (
             <span className="text-ink-500" title={t('admin.matchCal.progress.families', { min: minN })}>
               {families.map((f) => `${f.family} ${f.n}/${minN}`).join(' · ')}
@@ -194,7 +217,7 @@ export function LabelTab() {
       {message && (
         <p role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-danger-600/30 bg-white px-4 py-3 text-sm text-danger-600">
           {stale ? t('admin.matchCal.stale') : `${t('admin.matchCal.saveFailed')} ${message}`}
-          {stale && <Button variant="secondary" className={adminButton.secondary} onClick={() => void query.refetch()}>{t('admin.matchCal.reload')}</Button>}
+          <Button variant="secondary" className={adminButton.secondary} onClick={reload}>{t('admin.matchCal.reload')}</Button>
         </p>
       )}
 
@@ -204,10 +227,19 @@ export function LabelTab() {
         <AdminCard><EmptyState title={t('admin.matchCal.empty.title')} hint={t('admin.matchCal.empty.hint')} /></AdminCard>
       ) : done || !task ? (
         <AdminCard>
-          <EmptyState title={t('admin.matchCal.empty.pageDone')} action={<Button className={adminButton.primary} onClick={() => void query.refetch()}>{t('admin.matchCal.reload')}</Button>} />
+          <h2 ref={headingRef} tabIndex={-1} className="sr-only">{t('admin.matchCal.empty.pageDone')}</h2>
+          <EmptyState
+            title={t('admin.matchCal.empty.pageDone')}
+            action={(
+              <div className="flex flex-wrap justify-center gap-2.5">
+                <Button className={adminButton.primary} onClick={reload}>{t('admin.matchCal.reload')}</Button>
+                {nextCursor && <Button variant="secondary" className={adminButton.secondary} onClick={() => setCursor(nextCursor)}>{t('admin.matchCal.nextPage')}</Button>}
+              </div>
+            )}
+          />
         </AdminCard>
       ) : (
-        <TaskCard task={task} position={index + 1} count={tasks.length} active={active} onActive={setActive} onLabel={(i, l) => { setActive(i); labelActive(l); }} onSkip={skip} onUndo={undo} canUndo={undoable} headingRef={headingRef} />
+        <TaskCard task={task} position={index + 1} count={tasks.length} active={active} onActive={setActive} onLabel={labelAt} onSkip={skip} onUndo={undo} canUndo={undoItem !== null} headingRef={headingRef} />
       )}
     </div>
   );

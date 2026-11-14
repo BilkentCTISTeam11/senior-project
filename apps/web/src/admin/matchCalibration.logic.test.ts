@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type CalibrationCandidate, type CalibrationTask } from './matchCalibration.api';
-import { formatBoxCm, formatDeltaCm, formatPercent, formatScore, isCropUrlFresh, isTypingTarget, keyAction, nextUnlabelled, skipRest, taskDone, withLabel } from './matchCalibration.logic';
+import { formatBoxCm, formatDeltaCm, formatPercent, formatScore, isTypingTarget, keyAction, nextUnlabelled, skipRest, stateCounts, withLabel } from './matchCalibration.logic';
 
 const cand = (rank: number, label: CalibrationCandidate['label'] = null): CalibrationCandidate => ({
   rank, productId: `p${rank}`, name: `Ürün ${rank}`, thumbnailUrl: null, score: 0.7, components: {}, sizeDeltaCm: null, fits: true, label,
@@ -25,6 +25,11 @@ describe('keyAction', () => {
     expect(keyAction({ key: 'x' })).toBeNull();
     expect(keyAction({ key: '4' })).toBeNull();
   });
+  it('a held key (auto-repeat) never labels, skips or undoes, but may navigate', () => {
+    for (const key of ['a', 'b', 'f', 's', 'z', 'Backspace', '1']) expect(keyAction({ key, repeat: true })).toBeNull();
+    expect(keyAction({ key: 'j', repeat: true })).toEqual({ type: 'next' });
+    expect(keyAction({ key: 'a', repeat: false })).toEqual({ type: 'label', label: 'SAME' });
+  });
   it('ignores modifier chords, composition and typing targets', () => {
     expect(keyAction({ key: 'a', ctrlKey: true })).toBeNull();
     expect(keyAction({ key: 'a', metaKey: true })).toBeNull();
@@ -44,9 +49,7 @@ describe('session order', () => {
     expect(nextUnlabelled(t.candidates, 0)).toBe(2);
     expect(nextUnlabelled(t.candidates, 2)).toBe(0);
     expect(nextUnlabelled(withLabel(withLabel(t, 'p1', 'SAME'), 'p3', 'DIFFERENT').candidates, 0)).toBeNull();
-    expect(taskDone(task(['SAME', 'SKIP']))).toBe(true);
-    expect(taskDone(task(['SAME', null]))).toBe(false);
-    expect(taskDone(task([]))).toBe(false);
+    expect(stateCounts([task(['SAME', 'SKIP']), task(['SAME', null]), task(['SKIP', 'SKIP']), task(['SKIP', null])])).toEqual({ open: 2, done: 1, skipped: 1 });
   });
   it('withLabel changes one candidate; null clears it', () => {
     const t = withLabel(task([null, null]), 'p2', 'SIMILAR');
@@ -69,10 +72,5 @@ describe('formatting', () => {
     expect(formatBoxCm({ w: 0.8, d: 0.755, h: 0.9 })).toBe('80 × 76 × 90 cm');
     expect(formatDeltaCm({ w: 3, d: -2, h: 0 })).toBe('+3 / −2 / 0 cm');
     expect(formatDeltaCm(null)).toBe('–');
-  });
-  it('a crop URL is fresh only with more than ten seconds left', () => {
-    const now = Date.parse('2026-11-14T10:00:00Z');
-    expect(isCropUrlFresh('2026-11-14T10:00:30Z', now)).toBe(true);
-    expect(isCropUrlFresh('2026-11-14T10:00:05Z', now)).toBe(false);
   });
 });

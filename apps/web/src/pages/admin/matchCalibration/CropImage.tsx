@@ -27,14 +27,21 @@ export function CropImage({ task }: { task: CalibrationTask }) {
       cancelled = true;
     };
   }, [task.runId, task.capturedId, task.cropCount, index, req]);
+  // the URL lives 60 s: after 55 s it is dropped and fetched again (the picture on screen stays until the new link arrives)
+  useEffect(() => {
+    if (!result?.info) return undefined;
+    const timer = setTimeout(() => setRetry((n) => n + 1), 55_000);
+    return () => clearTimeout(timer);
+  }, [result]);
+  const shown = result?.info ?? null;
   const answered = result?.req === req;
-  const info = answered ? result.info : null;
-  const failed = answered && info === null;
+  const info = shown;
+  const failed = answered && result.info === null;
 
   if (!task.cropCount) return <div className="flex aspect-square items-center justify-center rounded-xl bg-ink-100 text-sm text-ink-500">{t('admin.matchCal.task.noCrop')}</div>;
   return (
     <div className="space-y-2">
-      <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-ink-100">
+      <div className="mx-auto flex aspect-square max-h-72 items-center justify-center overflow-hidden rounded-xl bg-ink-100">
         {info ? (
           <img
             src={info.url}

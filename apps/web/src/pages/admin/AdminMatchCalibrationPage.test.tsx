@@ -123,16 +123,54 @@ it('1-3 choose the candidate; shortcuts are ignored in a field and with a modifi
   expect(puts()).toHaveLength(2);
 });
 
-it('S skips the unlabelled candidates of the whole object and moves on; a failed save reverts the label and says so', async () => {
+it('S skips the unlabelled candidates of the whole object and moves on; Z after S restores them', async () => {
   await mount();
   await press('a');
   await press('s');
   expect(puts()[1]).toEqual({ runId: 'run1', capturedId: 'o1', labels: [{ productId: 'p2', label: 'SKIP' }, { productId: 'p3', label: 'SKIP' }] });
   expect(container.textContent).toContain('Object 2 / 2');
-  mocks.api.mockImplementationOnce(async () => { throw Object.assign(new Error('x'), { name: 'ApiError', statusCode: 500, code: 'X' }); });
+  await press('z');
+  expect(puts()[2]).toEqual({ runId: 'run1', capturedId: 'o1', labels: [{ productId: 'p2', label: 'CLEAR' }, { productId: 'p3', label: 'CLEAR' }] });
+  expect(container.textContent).toContain('Object 1 / 2');
+});
+
+it('a button on another candidate labels THAT candidate, not the active one', async () => {
+  await mount();
+  const farklı = Array.from(container.querySelectorAll('button')).filter((b) => b.textContent === 'Different');
+  await click(farklı[2]!);
+  expect(puts()[0]).toEqual({ runId: 'run1', capturedId: 'o1', labels: [{ productId: 'p3', label: 'DIFFERENT' }] });
+});
+
+it('a held key does not label; the shortcut switch turns the single keys off; an open dialog blocks them', async () => {
+  await mount();
+  await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', repeat: true, cancelable: true })); });
+  expect(puts()).toHaveLength(0);
+  await click(button(en.admin.matchCal.keys.on));
+  await press('a');
+  expect(puts()).toHaveLength(0);
+  await click(button(en.admin.matchCal.keys.off));
+  const modal = document.createElement('div');
+  modal.setAttribute('aria-modal', 'true');
+  document.body.appendChild(modal);
+  await press('a');
+  expect(puts()).toHaveLength(0);
+  modal.remove();
+  await press('a');
+  expect(puts()).toHaveLength(1);
+});
+
+it('a failed save is retried once, then the screen returns to the server state and says so', async () => {
+  await mount();
+  const base = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation(async (url: string, init?: { method?: string }) => {
+    if (String(url).endsWith('/labels')) throw Object.assign(new Error('x'), { name: 'ApiError', statusCode: 500, code: 'X' });
+    return base(url, init);
+  });
   await press('a');
   await settle();
+  expect(puts()).toHaveLength(2); // the save and its single retry
   expect(container.querySelector('[role="alert"]')?.textContent).toContain('Could not save');
+  expect(container.textContent).toContain('Object 1 / 2'); // refetched: back at the server's state
 });
 
 it('the off state: a 404 from the API (or the flag) renders the "off" page, nothing else', async () => {

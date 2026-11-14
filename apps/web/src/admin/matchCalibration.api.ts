@@ -127,14 +127,15 @@ export interface CropUrl {
 }
 
 const BASE = '/admin/match-calibration';
-const key = ['admin', 'match-calibration'] as const;
+export const calibrationKey = ['admin', 'match-calibration'] as const;
+const key = calibrationKey;
 
 export const useCalibrationStatus = () => useQuery({ queryKey: [...key, 'status'], queryFn: () => api<CalibrationStatus>(`${BASE}/status`), retry: false });
 
 export type TaskBasis = 'photo' | 'size';
-export function useCalibrationTasks(state: TaskState, basis: TaskBasis, family: string | null) {
-  const qs = new URLSearchParams({ state, basis, ...(family ? { family } : {}) });
-  return useQuery({ queryKey: [...key, 'tasks', state, basis, family], queryFn: () => api<TaskPage>(`${BASE}/tasks?${qs}`), retry: false, staleTime: 0, refetchOnWindowFocus: false });
+export function useCalibrationTasks(state: TaskState, basis: TaskBasis, family: string | null, cursor: string | null) {
+  const qs = new URLSearchParams({ state, basis, ...(family ? { family } : {}), ...(cursor ? { cursor } : {}) });
+  return useQuery({ queryKey: [...key, 'tasks', state, basis, family, cursor], queryFn: () => api<TaskPage>(`${BASE}/tasks?${qs}`), retry: false, staleTime: 0, refetchOnWindowFocus: false });
 }
 
 export interface LabelEntry { productId: string; label: CalibrationLabel | 'CLEAR' }

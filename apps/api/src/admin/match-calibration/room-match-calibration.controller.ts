@@ -44,8 +44,8 @@ export class RoomMatchCalibrationController {
     return this.service.tasks(q);
   }
 
-  @Throttle({ default: { limit: 2400, ttl: 3_600_000 } })
-  @ThrottlePerUser(600, 3_600_000)
+  @Throttle({ default: { limit: 6000, ttl: 3_600_000 } })
+  @ThrottlePerUser(3000, 3_600_000)
   @Header('Cache-Control', NO_STORE)
   @Put('labels')
   @ApiOperation({ summary: 'Label up to three candidates of one object (idempotent; CLEAR removes a label). Snapshot columns come from the stored proposal.' })
@@ -55,8 +55,8 @@ export class RoomMatchCalibrationController {
     return this.service.putLabels(user.id, dto);
   }
 
-  @Throttle({ default: { limit: 1200, ttl: 3_600_000 } })
-  @ThrottlePerUser(300, 3_600_000)
+  @Throttle({ default: { limit: 3000, ttl: 3_600_000 } })
+  @ThrottlePerUser(1500, 3_600_000)
   @Header('Cache-Control', NO_STORE)
   @Post('crop-url')
   @HttpCode(200)

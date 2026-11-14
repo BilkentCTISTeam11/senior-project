@@ -1,4 +1,4 @@
-import { type CalibrationCandidate, type CalibrationLabel, type CalibrationTask, type FamilyReport } from './matchCalibration.api';
+import { type CalibrationCandidate, type CalibrationLabel, type CalibrationTask } from './matchCalibration.api';
 
 /** M9-4 P1d: the keyboard map, the order of a labelling session and the display helpers of the calibration page (pure, unit-tested). */
 export type KeyAction =
@@ -16,6 +16,8 @@ export interface KeyLike {
   metaKey?: boolean;
   altKey?: boolean;
   isComposing?: boolean;
+  /** Held-down key (auto-repeat): never labels, skips or undoes. */
+  repeat?: boolean;
   target?: unknown;
 }
 
@@ -30,6 +32,8 @@ export function isTypingTarget(target: unknown): boolean {
 export function keyAction(e: KeyLike): KeyAction | null {
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || isTypingTarget(e.target)) return null;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  // a held key must never label a run of objects: only navigation may repeat
+  if (e.repeat && !['j', 'k', 'ArrowRight', 'ArrowLeft'].includes(k)) return null;
   if (k >= '1' && k <= '3') return { type: 'focus', index: Number(k) - 1 };
   switch (k) {
     case 'a': return { type: 'label', label: 'SAME' };
@@ -57,8 +61,6 @@ export function nextUnlabelled(candidates: readonly CalibrationCandidate[], from
   return null;
 }
 
-export const taskDone = (t: CalibrationTask): boolean => t.candidates.length > 0 && t.candidates.every((c) => c.label !== null);
-
 /** The task with one candidate's label replaced (`null` clears it). */
 export function withLabel(task: CalibrationTask, productId: string, label: CalibrationLabel | null): CalibrationTask {
   return { ...task, candidates: task.candidates.map((c) => (c.productId === productId ? { ...c, label } : c)) };
@@ -85,11 +87,13 @@ export function formatDeltaCm(d: { w: number; d: number; h: number } | null): st
   return `${f(d.w)} / ${f(d.d)} / ${f(d.h)} cm`;
 }
 
-/** Labelled objects of a family against the sample minimum: what the progress table shows. */
-export function sampleProgress(f: Pick<FamilyReport, 'n'>, minN: number): { have: number; need: number; enough: boolean } {
-  return { have: f.n, need: minN, enough: f.n >= minN };
+/** Counts of the tasks by state (open: a candidate without a label; skipped: every label SKIP; done: the rest). */
+export function stateCounts(tasks: readonly CalibrationTask[]): { open: number; done: number; skipped: number } {
+  const out = { open: 0, done: 0, skipped: 0 };
+  for (const t of tasks) {
+    if (t.candidates.some((c) => c.label === null)) out.open++;
+    else if (t.candidates.every((c) => c.label === 'SKIP')) out.skipped++;
+    else out.done++;
+  }
+  return out;
 }
-
-/** A signed URL lives 60 s: refetch a little before it ends so an image never loads from a dead link. */
-export const CROP_URL_REFRESH_MS = 45_000;
-export const isCropUrlFresh = (expiresAt: string, now = Date.now()): boolean => Date.parse(expiresAt) - now > 10_000;

@@ -39,7 +39,7 @@ export function ThresholdsTab() {
         {r && <p className="mb-3 text-[13px] text-ink-500">{t('admin.matchCal.thresholds.version', { version: r.matcherVersion })}</p>}
         {r && r.photoRows === 0 && <p role="status" className="mb-3 rounded-xl bg-ink-100 px-4 py-3 text-sm text-ink-700">{t('admin.matchCal.thresholds.insufficient')}</p>}
         {r && r.families.length > 0 && (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" role="region" aria-label={t('admin.matchCal.thresholds.familyTable')} tabIndex={0}>
             <table className="w-full min-w-[860px] text-left text-[13px]">
               <caption className="sr-only">{t('admin.matchCal.thresholds.familyTable')}</caption>
               <thead>

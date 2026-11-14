@@ -2802,7 +2802,9 @@
       "keys": {
         "title": "Kısayollar",
         "toggle": "Kısayollar",
-        "items": "1 2 3 aday · A aynı · B benzer · F farklı · S atla (tüm nesne) · Z geri al · J K sonraki / önceki nesne · ? bu liste"
+        "items": "1 2 3 aday · A aynı · B benzer · F farklı · S atla (tüm nesne) · Z geri al · J K sonraki / önceki nesne · ? bu liste",
+        "on": "Kısayollar: açık",
+        "off": "Kısayollar: kapalı"
       },
       "saved": "Etiket kaydedildi",
       "saveFailed": "Kaydedilemedi, tekrar dene.",
@@ -2906,7 +2908,8 @@
         "bias2": "Yaklaşık adaylar zaten ölçü puanı en az 0,5 olanlarla sınırlı: 0,30-0,50 bandı hep boştur; görünüm yalnız tabanı yükseltmeyi tartışabilir.",
         "bias3": "R1'in gerçek cevabı yalnız şimdiki marjın (3,0) altında kalan sorular için vardır.",
         "none": "Veri yok"
-      }
+      },
+      "nextPage": "Sonraki görevler"
     }
   },
   "common": {

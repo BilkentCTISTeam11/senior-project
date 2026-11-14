@@ -208,6 +208,35 @@ describe('M9-4 P1d calibration routes', () => {
     expect((await get('/export?format=json').expect(200)).body.rows).toHaveLength(0);
   });
 
+  it('hardening: soft-deleted rooms and dropped source accounts count nowhere, a GEN-only object has no crop URL, a stale crop hash refuses the URL, negative deltas export as numbers, duplicate products are refused', async () => {
+    const owner = await sourceAccount();
+    const s = await scenario(owner.id, owner.token, 2);
+    open([owner.id]);
+    // a GEN-only object: no MATCH crop row -> 404 even though a GEN crop exists
+    await t.prisma.roomObjectCrop.deleteMany({ where: { roomId: s.roomId, objectRef: s.ids[1]!, kind: 'MATCH' } });
+    await t.prisma.roomObjectCrop.create({ data: { roomId: s.roomId, userId: owner.id, objectRef: s.ids[1]!, kind: 'GEN', index: 0, sha256: 'd'.repeat(64), bytes: 10, width: 10, height: 10, azimuthBin: 0, storageKey: `u/${owner.id}/rooms/${s.roomId}/crops/${s.ids[1]}/gen-0.jpg` } });
+    // (the crop set changed, so the PHOTO run is stale now: the refusal is the stale-hash 409, never a URL)
+    expect([404, 409]).toContain((await post('/crop-url', { runId: s.run.id, capturedId: s.ids[1] })).status);
+    expect((await post('/crop-url', { runId: s.run.id, capturedId: s.ids[0] })).status).toBe(409);
+    // duplicates in one request
+    const fresh = await scenario(owner.id, owner.token, 1);
+    expect(code(await put('/labels', { runId: fresh.run.id, capturedId: fresh.ids[0], labels: [{ productId: 'p1', label: 'SAME' }, { productId: 'p1', label: 'CLEAR' }] }).expect(400))).toBe('LABEL_INVALID');
+    // a negative size delta is a number in the CSV, not a text with an apostrophe
+    await t.prisma.roomMatchCalibrationLabel.create({ data: { roomId: fresh.roomId, userId: owner.id, runId: fresh.run.id, matcherVersion: MATCHER_VERSION, pass: 'PHOTO', capturedId: fresh.ids[0]!, category: 'seating.chair', family: 'seating', productId: 'p1', rank: 1, score: 0.8, basis: 'photo', appearanceScored: true, fits: true, approximate: false, tier: 'CHOOSE', label: 'SAME', sizeDeltaCm: { w: -3.2, d: 1, h: 0 } } });
+    const csv = (await get('/export?format=csv').expect(200)).text;
+    expect(csv).toContain(',-3.2,');
+    expect(csv).not.toContain("'-3.2");
+    // soft delete: the room's labels leave every report at once (no hard delete, no cascade)
+    expect((await get('/export?format=json').expect(200)).body.rows.length).toBe(1);
+    await t.prisma.room.update({ where: { id: fresh.roomId }, data: { deletedAt: new Date() } });
+    expect((await get('/export?format=json').expect(200)).body.rows).toHaveLength(0);
+    expect((await get('/thresholds').expect(200)).body.photoRows).toBe(0);
+    // an allowlisted account that lost ROOM_DETECTOR is dropped from the tasks
+    await t.prisma.user.update({ where: { id: owner.id }, data: { features: [] } });
+    expect((await get('/tasks?state=all').expect(200)).body.items).toHaveLength(0);
+    expect((await get('/status').expect(200)).body.sourceAccounts).toBe(0);
+  });
+
   it('threshold report counts only the AUTO population: rank 1, photo basis, own appearance, fits, not approximate, one per object across runs, never mixed versions', async () => {
     const owner = await sourceAccount();
     const s = await scenario(owner.id, owner.token, 1);

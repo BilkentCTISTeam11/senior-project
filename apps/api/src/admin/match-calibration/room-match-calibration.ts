@@ -59,7 +59,7 @@ export function isAutoPopulationRow(r: LabelRow, matcherVersion: string): boolea
 }
 
 /** One sample per (room, object): a later run of the same version must not count the same object twice (the newest label wins). */
-export function dedupePopulation(rows: readonly LabelRow[]): LabelRow[] {
+export function dedupeObjects(rows: readonly LabelRow[]): LabelRow[] {
   const byObject = new Map<string, LabelRow>();
   for (const r of rows) {
     const key = `${r.roomId}\u0000${r.capturedId}`;
@@ -69,19 +69,33 @@ export function dedupePopulation(rows: readonly LabelRow[]): LabelRow[] {
   return [...byObject.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
+/**
+ * The population of a version: the newest rank-1 label of each (room, object) FIRST (a newer SKIP, approximate, size-basis or no-fit row removes the
+ * object, it does not leave an older eligible label behind), then the AUTO-gate predicate.
+ */
+export function populationRows(all: readonly LabelRow[], matcherVersion: string): LabelRow[] {
+  return dedupeObjects(all.filter((r) => r.matcherVersion === matcherVersion && r.rank === 1)).filter((r) => isAutoPopulationRow(r, matcherVersion));
+}
+
 interface Point { score: number; positive: boolean }
 
-/** The smallest observed score `T` with `precision(score >= T) >= minPrecision` and `n(score >= T) >= minN`, or null (parent 3.6). */
+/**
+ * The smallest observed score `T` with `precision(score >= T) >= minPrecision` and `n(score >= T) >= minN`, or null (parent 3.6). One sorted pass from the
+ * top (suffix counts), so a leave-one-out over thousands of labels stays cheap.
+ */
 export function smallestThreshold(points: readonly Point[], minN = MIN_N, minPrecision = MIN_PRECISION): number | null {
-  const sorted = [...points].sort((a, b) => a.score - b.score);
-  const scores = [...new Set(sorted.map((p) => p.score))];
-  for (const t of scores) {
-    let n = 0;
-    let pos = 0;
-    for (const p of sorted) if (p.score >= t) { n++; if (p.positive) pos++; }
-    if (n >= minN && pos / n >= minPrecision - 1e-12) return t;
+  const sorted = [...points].sort((a, b) => b.score - a.score); // descending
+  let n = 0;
+  let pos = 0;
+  let best: number | null = null;
+  for (let i = 0; i < sorted.length; i++) {
+    n++;
+    if (sorted[i]!.positive) pos++;
+    const t = sorted[i]!.score;
+    if (i + 1 < sorted.length && sorted[i + 1]!.score === t) continue; // a tie is taken or left together
+    if (n >= minN && pos / n >= minPrecision - 1e-12) best = t; // smaller T = larger suffix: keep the last (lowest) that qualifies
   }
-  return null;
+  return best;
 }
 
 /** ln Gamma (Lanczos), enough for the binomial terms of a few thousand labels. */
@@ -172,7 +186,7 @@ export function deriveFamily(family: string, rows: readonly LabelRow[], skipped 
   const status: FamilyStatus = looN < minN ? 'unconfirmed' : (looPrecision as number) < minPrecision - 1e-12 ? 'unstable' : 'ok';
   return {
     ...base, tAuto: status === 'ok' ? t : null, precisionAtT: round(pos / above.length), precisionSameOnlyAtT: round(same / above.length), coverage: round(above.length / rows.length),
-    nAtT: above.length, cpLower: round(cp), publicEligible: cp >= minPrecision, looN, looPrecision: looPrecision === null ? null : round(looPrecision), looCoverage: round(looN / rows.length), status,
+    nAtT: above.length, cpLower: round(cp), publicEligible: status === 'ok' && cp >= minPrecision, looN, looPrecision: looPrecision === null ? null : round(looPrecision), looCoverage: round(looN / rows.length), status,
   };
 }
 
@@ -203,7 +217,7 @@ export function thresholdDigest(matcherVersion: string, rows: readonly LabelRow[
 export function deriveThresholds(all: readonly LabelRow[], matcherVersion: string, minN = MIN_N, minPrecision = MIN_PRECISION): ThresholdReport {
   const ofVersion = all.filter((r) => r.matcherVersion === matcherVersion);
   const top1 = ofVersion.filter((r) => r.rank === 1 && r.label !== 'SKIP');
-  const population = dedupePopulation(ofVersion.filter((r) => isAutoPopulationRow(r, matcherVersion)));
+  const population = populationRows(ofVersion, matcherVersion);
   const byFamily = new Map<string, LabelRow[]>();
   for (const r of population) (byFamily.get(r.family) ?? byFamily.set(r.family, []).get(r.family)!).push(r);
   const skippedBy = new Map<string, number>();
@@ -237,7 +251,7 @@ export function deriveThresholds(all: readonly LabelRow[], matcherVersion: strin
 
 /** The population rows a report was made from (the approval recomputes the digest over exactly these). */
 export function populationOf(all: readonly LabelRow[], matcherVersion: string): LabelRow[] {
-  return dedupePopulation(all.filter((r) => isAutoPopulationRow(r, matcherVersion)));
+  return populationRows(all, matcherVersion);
 }
 
 export interface RankingStats {
