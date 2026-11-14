@@ -1552,7 +1552,7 @@ function modularBaselineFor(
 
 /** The match plan of `picks` over `base` for the editor's room, products and plan limit; validation is judged against the editor's baselines. */
 function matchPlanFor(state: EditorState, base: SceneDocument, picks: readonly MatchPick[], options: { allowEdited?: boolean }): MatchApplyPlan {
-  const { room, products, placementLimit } = state;
+  const { room, products } = state;
   const verdicts = new WeakMap<SceneDocument, ValidationResult>();
   const check = (candidate: SceneDocument) => {
     let v = verdicts.get(candidate);
@@ -1563,7 +1563,7 @@ function matchPlanFor(state: EditorState, base: SceneDocument, picks: readonly M
     return v;
   };
   return planMatchApply(
-    { room: room!, scene: base, products, limit: placementLimit, newId, allowEdited: options.allowEdited === true, blocksNew: (before, after) => newBlockIssues(check(before), check(after)).length > 0 },
+    { room: room!, scene: base, products, newId, allowEdited: options.allowEdited === true, blocksNew: (before, after) => newBlockIssues(check(before), check(after)).length > 0 },
     picks,
   );
 }

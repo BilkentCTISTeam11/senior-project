@@ -10,6 +10,7 @@ import {
 import { ceilingElevationAt } from './ceilingAreas';
 import {
   countedPlacements,
+  MATCH_PLACEMENT_CAP,
   DEFAULT_SPOT_DIMS,
   DEFAULT_SPOT_HARD_MAX,
   DEFAULT_SPOT_PRODUCT_ID,
@@ -453,6 +454,11 @@ describe('countedPlacements / defaultSpotCap (§2.5)', () => {
       kitchenRuns: [run],
     } as SceneDocument;
     expect(countedPlacements(scene, room)).toBe(2);
+  });
+  it('M9-4 P1c: items the scan matcher placed (origin MATCH) do not use the plan quota; a manual one does', () => {
+    const scene = { ...base, items: [...base.items, { ...other('a'), origin: 'MATCH' as const }, { ...other('b'), origin: 'MATCH' as const }, other('c')] } as SceneDocument;
+    expect(countedPlacements(scene, room)).toBe(1);
+    expect(MATCH_PLACEMENT_CAP).toBe(64);
   });
   it('the cap is a closed form of the floor area: clamp(⌈A⌉ + 4, 1, 36), 0 for a degenerate floor', () => {
     expect(defaultSpotCap(room)).toBe(24);

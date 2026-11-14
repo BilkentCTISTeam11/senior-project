@@ -552,16 +552,21 @@ export function exemptDefaultSpotIds(
   return ids;
 }
 
+/** The most items one design may hold with origin `MATCH` (the abuse limit that replaces the plan quota for matcher placements). */
+export const MATCH_PLACEMENT_CAP = 64;
+
 /**
  * The number of placements that count toward the per-design limit (§2.5): the CV3 §9 count (`placementCount`: a kitchen run
- * is one placement, its modules and slotted appliances are free) of every item except the exempt default spots.
+ * is one placement, its modules and slotted appliances are free) of every item except the exempt default spots and the items the
+ * scan-to-editor matcher placed (origin `MATCH`, owner decision 2026-11-14: they do not use the plan's placement quota; the server only
+ * accepts that origin for a real scan replacement of a room that has a matcher run, and at most `MATCH_PLACEMENT_CAP` per design).
  */
 export function countedPlacements(
   scene: Pick<SceneDocument, 'items' | 'lighting' | 'kitchenRuns' | 'compositions'>,
   room: Pick<RoomDocument, 'floorPolygon'> | null | undefined,
 ): number {
   const exempt = exemptDefaultSpotIds(scene, room);
-  return placementCount({ ...scene, items: scene.items.filter((item) => !exempt.has(item.id)) });
+  return placementCount({ ...scene, items: scene.items.filter((item) => !exempt.has(item.id) && item.origin !== 'MATCH') });
 }
 
 /** A product's lumen for the estimate: the default spot's own, else the internal per-type table, else the fallback. */

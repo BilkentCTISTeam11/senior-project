@@ -13,7 +13,7 @@ export const MATCH_POLL_MAX_MS = 5 * 60_000;
 /** True while the editor is quiet enough for an automatic apply (spec 4.1): nothing the user or a save is doing. */
 export function editorIsQuiet(): boolean {
   const s = useEditorStore.getState();
-  return !s.dirty && s.aiPhase === 'idle' && s.autosaveHold === 0 && !s.roomSavePending && s.sheet === null && !s.readOnly && s.placementLimit !== undefined;
+  return !s.dirty && s.aiPhase === 'idle' && s.autosaveHold === 0 && !s.roomSavePending && s.sheet === null && !s.readOnly;
 }
 
 export interface MatchAutoDeps {

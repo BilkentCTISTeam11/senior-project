@@ -8,7 +8,7 @@ import { entry, obj, product, productMap, proposalOf, scanRoom, scene } from './
 const noBlock = () => false;
 let n = 0;
 const ctx = (room: RoomDocument, over: Partial<MatchApplyContext> = {}): MatchApplyContext => ({
-  room, scene: scene(), products: productMap(product('p1'), product('p2')), limit: null, newId: () => `i${++n}`, blocksNew: noBlock, ...over,
+  room, scene: scene(), products: productMap(product('p1'), product('p2')), newId: () => `i${++n}`, blocksNew: noBlock, ...over,
 });
 const withoutItems = (s: ReturnType<typeof scene>, ids: ReadonlySet<string>) => ({
   ...s,
@@ -90,10 +90,11 @@ describe('M9-4 P1c planMatchApply', () => {
     expect(plan.skipped).toEqual([{ capturedId: 'c2', reason: 'noProduct' }, { capturedId: 'c3', reason: 'blocked' }]);
   });
 
-  it('respects the plan limit (undefined places nothing) and the anchor the product allows', () => {
+  it('does not use the plan quota; the per-design cap of 64 MATCH items stops it; the anchor the product allows is respected', () => {
     const picks = rowPicks(buildRows(proposalOf(group), room, scene())[0]!, 'p1');
-    expect(planMatchApply(ctx(room, { limit: 2 }), picks).placed).toHaveLength(2);
-    expect(planMatchApply(ctx(room, { limit: undefined }), picks).skipped.map((s) => s.reason)).toEqual(['limit', 'limit', 'limit']);
+    expect(planMatchApply(ctx(room), picks).placed).toHaveLength(3);
+    const manyMatch = Array.from({ length: 64 }, (_, i) => ({ id: `m${i}`, productId: 'p1', variantId: null, assetVersion: 1, position: { x: 5, y: 0, z: 3 }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MATCH' as const }));
+    expect(planMatchApply(ctx(room, { scene: scene({ items: manyMatch }) }), picks).skipped.map((s) => s.reason)).toEqual(['limit', 'limit', 'limit']);
     const wallOnly = productMap(product('p1', { anchorType: 'WALL', allowedAnchors: ['WALL'] }));
     expect(planMatchApply(ctx(room, { products: wallOnly }), picks).skipped.map((s) => s.reason)).toEqual(['anchor', 'anchor', 'anchor']);
   });

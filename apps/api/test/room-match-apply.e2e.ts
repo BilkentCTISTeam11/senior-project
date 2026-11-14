@@ -178,4 +178,16 @@ describe('M9-4 P1c claim and review state, ROOM_MATCH_ENABLED=true', () => {
     await t.http().delete(`/api/v1/rooms/${s.roomId}`).set(bearer(s.a.token)).expect(204);
     expect(await t.prisma.roomMatchDesignState.count({ where: { roomId: s.roomId } })).toBe(0);
   });
+  it('origin MATCH is earned: a save relabelling a manual placement or replacing nothing is 422 MATCH_ORIGIN_INVALID; without the capability header 409', async () => {
+    const s = await setup(t);
+    const current = (await t.prisma.design.findUniqueOrThrow({ where: { id: s.design.id } })).scene as Record<string, unknown>;
+    const item = { id: 'i1', productId: 'prod-x', variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MATCH' };
+    const put = (scene: unknown, caps = 'match-origin-v1') =>
+      t.http().put(`/api/v1/designs/${s.design.id}`).set(bearer(s.a.token)).set('x-scene-capabilities', caps).send({ scene, baseVersion: s.design.version });
+    const manual = await put({ ...current, items: [item] }).expect(422);
+    expect(code(manual)).toBe('MATCH_ORIGIN_INVALID');
+    const wrongScan = await put({ ...current, items: [item], capturedEdits: [{ capturedId: 'not-in-this-room', replacedByItemId: 'i1' }] }).expect(422);
+    expect(code(wrongScan)).toBe('MATCH_ORIGIN_INVALID');
+    expect(code(await put({ ...current, items: [item] }, '').expect(409))).toBe('SCENE_CAPABILITY_REQUIRED');
+  });
 });

@@ -82,7 +82,7 @@ const lineOptions = { frontFinish: [{ id: 'oak', labelTr: 'Meşe', labelEn: 'Oak
 const setup = (
   stored: SceneDocument,
   flags: {
-    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; match?: boolean; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
+    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; match?: boolean; noDetector?: boolean; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
     currentRev?: number; productStatus?: string;
   } = {},
 ) => {
@@ -113,7 +113,13 @@ const setup = (
       findUnique: vi.fn(async () => ({ version: flags.raced ? 2 : current.version })),
       findUniqueOrThrow: vi.fn(async () => current),
     },
-    room: { findUniqueOrThrow: vi.fn(async () => ({ document: room, updatedAt: new Date(0) })) },
+    room: {
+      findUniqueOrThrow: vi.fn(async () => ({ document: room, updatedAt: new Date(0) })),
+      findUnique: vi.fn(async () => ({ document: { ...room, capturedObjects: [{ id: 'scan1' }, { id: 'scan2' }] } })),
+    },
+    // M9-4 P1c: the matcher-origin backing (account feature, a READY run of this room that names the scanned objects).
+    user: { findUnique: vi.fn(async () => ({ features: flags.noDetector ? [] : ['ROOM_DETECTOR'] })) },
+    roomMatchRun: { findMany: vi.fn(async () => [{ proposal: { entries: [{ capturedId: 'scan1' }, { capturedId: 'x', place: { members: ['scan2'] } }] } }]) },
     vendorProfile: { findMany: vi.fn(async () => []) },
     product: {
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => [{
@@ -876,7 +882,13 @@ describe('skirting presets (CV2-25a1)', () => {
 
 describe('scan-to-editor matcher origin (M9-4 P1c)', () => {
   const KEY = new Set(['match-origin-v1']);
-  const matched = (extra: Partial<PlacedItem> = {}): SceneDocument => ({ ...emptyScene('room'), items: [item('sofa', 1, { origin: 'MATCH', ...extra })] });
+  /** A matcher item that replaces scanned object `scan` (the only shape the server accepts for a new MATCH item). */
+  const matched = (extra: Partial<PlacedItem> = {}, scan: string | null = 'scan1'): SceneDocument => ({
+    ...emptyScene('room'),
+    items: [item('sofa', 1, { origin: 'MATCH', ...extra })],
+    ...(scan ? { capturedEdits: [{ capturedId: scan, replacedByItemId: extra.id ?? 'sofa' }] } : {}),
+  });
+  const details = async (promise: Promise<unknown>) => promise.then(() => null, (e: { getResponse: () => { code: string; details?: unknown } }) => e.getResponse());
 
   it('409 SCENE_CAPABILITY_REQUIRED without the key, stored or submitted', async () => {
     for (const [from, to] of [[plain, matched()], [matched(), plain], [matched(), matched()]] as const) {
@@ -890,7 +902,6 @@ describe('scan-to-editor matcher origin (M9-4 P1c)', () => {
     const { service, update } = setup(plain);
     expect(await codeOf(save(service, matched({ id: 'new' }), KEY))).toBe('422 FEATURE_DISABLED');
     expect(await codeOf(service.check('u', 'd', matched({ id: 'new' }), KEY))).toBe('422 FEATURE_DISABLED');
-    // The same id turning from MANUAL into MATCH counts too.
     expect(await codeOf(save(setup(plain).service, matched({ id: 'sofa' }), KEY))).toBe('422 FEATURE_DISABLED');
     expect(update).not.toHaveBeenCalled();
   });
@@ -903,9 +914,32 @@ describe('scan-to-editor matcher origin (M9-4 P1c)', () => {
     }
   });
 
-  it('flag on: new matcher items save with the key', async () => {
+  it('flag on: a new matcher item that replaces a scanned object named by a run of this room saves (also a merged curtain member)', async () => {
     const { service, update } = setup(plain, { match: true });
     expect(await codeOf(save(service, matched({ id: 'new' }), KEY))).toBe('OK');
+    expect(await codeOf(save(setup(plain, { match: true }).service, matched({ id: 'new2' }, 'scan2'), KEY))).toBe('OK');
     expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('flag on: origin MATCH is earned, not claimed (owner 2026-11-14: matcher placements are exempt from the plan quota)', async () => {
+    // Relabelling a manual placement, an item that replaces no scan, a scan no run names, a scan the room does not have.
+    expect(await details(save(setup(plain, { match: true }).service, matched({ id: 'sofa' }, null), KEY))).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'not-a-scan-replacement' } });
+    expect(await details(save(setup(plain, { match: true }).service, matched({ id: 'n' }, 'unnamed'), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement' } });
+    // An account without ROOM_DETECTOR.
+    expect(await details(save(setup(plain, { match: true, noDetector: true }).service, matched({ id: 'n' }), KEY))).toMatchObject({ details: { reason: 'account' } });
+    // More than 64 per design.
+    const many: SceneDocument = { ...emptyScene('room'), items: Array.from({ length: 65 }, (_, i) => item(`m${i}`, 1 + (i % 4) * 0.1, { origin: 'MATCH' })) };
+    expect(await details(save(setup(many, { match: true }).service, many, KEY))).toMatchObject({ details: { reason: 'cap' } });
+    // check() judges the same way.
+    expect(await codeOf(setup(plain, { match: true }).service.check('u', 'd', matched({ id: 'n' }, null), KEY))).toBe('422 MATCH_ORIGIN_INVALID');
+  });
+
+  it('matcher items do not use the plan quota; a manual one does', async () => {
+    const { service, assertUser } = setup(plain, { match: true });
+    await save(service, matched({ id: 'new' }), KEY);
+    expect(assertUser).toHaveBeenLastCalledWith('u', 'design.place', 0);
+    const manual = setup(plain, { match: true });
+    await save(manual.service, { ...emptyScene('room'), items: [item('a', 1), item('b', 2)] });
+    expect(manual.assertUser).toHaveBeenLastCalledWith('u', 'design.place', 2);
   });
 });

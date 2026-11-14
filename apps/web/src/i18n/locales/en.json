@@ -4823,7 +4823,7 @@
         "BLOCKED_COLUMN": "Hits a column",
         "LEVEL_MISMATCH": "Does not match the height you scanned",
         "anchor": "This product cannot go on this surface",
-        "limit": "Plan limit reached",
+        "limit": "At most 64 scanned objects are placed per design",
         "edited": "You changed this object",
         "blocked": "Breaks a placement rule",
         "gone": "No longer in the scan",

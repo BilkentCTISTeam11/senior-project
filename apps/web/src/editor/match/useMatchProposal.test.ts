@@ -69,7 +69,6 @@ describe('M9-4 P1c automatic apply', () => {
       () => { useEditorStore.setState({ aiPhase: 'idle', autosaveHold: 1 }); },
       () => { useEditorStore.setState({ autosaveHold: 0, sheet: 'catalog' }); },
       () => { useEditorStore.setState({ sheet: null, dirty: true }); },
-      () => { useEditorStore.setState({ dirty: false, placementLimit: undefined }); },
     ];
     for (const prepare of attempts) {
       boot();
@@ -139,10 +138,9 @@ describe('M9-4 P1c automatic apply', () => {
     expect(state().scene!.items).toHaveLength(0);
   });
 
-  it('the plan limit stops the apply: nothing placeable means no claim', async () => {
-    useEditorStore.setState({ placementLimit: 0 });
-    expect(await runAutoApply(deps(), new Set())).toBe('skipped');
-    expect(mocks.claim).not.toHaveBeenCalled();
+  it('does not wait for the plan limit to be known (matcher placements are exempt from the quota)', async () => {
+    useEditorStore.setState({ placementLimit: undefined });
+    expect(await runAutoApply(deps(), new Set())).toBe('applied');
   });
 
   it('polls while the proposal is stale and stops when it is current; a transient error does not end the poll; a refresh restarts it', async () => {

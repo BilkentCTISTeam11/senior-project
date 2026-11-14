@@ -43,6 +43,7 @@ import {
   templateRevisionPairs,
   type TemplateCatalog,
   countedPlacements,
+  MATCH_PLACEMENT_CAP,
   type CostSummary,
   type FixtureDims,
   productPlacement,
@@ -72,7 +73,7 @@ import {
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
-import { type Design, InteractionType, type Prisma } from '../generated/prisma/client';
+import { type Design, InteractionType, type Prisma, UserFeature } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ModularCatalogProvider } from './modular-catalog.provider';
 import { PUBLIC_MAPPING_SELECT, publicMappingOf } from '../modular-systems/modular-systems.service';
@@ -350,6 +351,7 @@ export class DesignsService {
     const storedScene = SceneDocumentSchema.parse(design.scene);
     this.assertSceneCapabilities(storedScene, submitted, capabilities);
     await this.assertFeatures(storedScene, submitted);
+    await this.assertMatchBacking(userId, design.roomId, storedScene, submitted);
     this.assertItemCount(submitted);
     this.assertRunItems(storedScene, submitted);
     // CV3-01b §6.3: one catalogue load (products, templates, pinned revisions, line options, modular systems) serves the
@@ -546,6 +548,7 @@ export class DesignsService {
     const stored = SceneDocumentSchema.parse(design.scene);
     this.assertSceneCapabilities(stored, parsed, capabilities);
     await this.assertFeatures(stored, parsed);
+    await this.assertMatchBacking(userId, design.roomId, stored, parsed);
     this.assertItemCount(parsed);
     this.assertRunItems(stored, parsed);
     const catalogue = await this.catalogFor(parsed, undefined, { templates: true, stored });
@@ -868,6 +871,47 @@ export class DesignsService {
         message: 'Placing scanned objects from the catalogue is not available yet.',
         details: { feature: 'match-origin-v1', flag: 'ROOM_MATCH_ENABLED' },
       });
+    }
+  }
+
+  /**
+   * M9-4 P1c (owner decision 2026-11-14: matcher placements do not use the plan quota, so the origin must be earned): an item whose origin
+   * BECOMES `MATCH` needs (1) an account with ROOM_DETECTOR, (2) to be the replacement (`capturedEdits[].replacedByItemId`) of a scanned
+   * object that a READY/PARTIAL matcher run of THIS room names in its proposal (the entry or a merged curtain member), and the design may hold
+   * at most `MATCH_PLACEMENT_CAP` such items. A manual placement therefore cannot be relabelled `MATCH` to dodge the quota. Stored MATCH items
+   * stay saveable. 422 `MATCH_ORIGIN_INVALID {reason}`.
+   */
+  private async assertMatchBacking(userId: string, roomId: string, stored: SceneDocument, scene: SceneDocument): Promise<void> {
+    const refuse = (reason: 'cap' | 'account' | 'not-a-scan-replacement') =>
+      new UnprocessableEntityException({ code: 'MATCH_ORIGIN_INVALID', message: 'Items placed from a scan match must replace a scanned object of this room.', details: { reason } });
+    if (scene.items.filter((item) => item.origin === 'MATCH').length > MATCH_PLACEMENT_CAP) throw refuse('cap');
+    const before = new Map(stored.items.map((item) => [item.id, item]));
+    const becoming = scene.items.filter((item) => item.origin === 'MATCH' && before.get(item.id)?.origin !== 'MATCH');
+    if (becoming.length === 0) return;
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { features: true } });
+    if (!user?.features.includes(UserFeature.ROOM_DETECTOR)) throw refuse('account');
+    const runs = await this.prisma.roomMatchRun.findMany({
+      where: { roomId, userId, status: { in: ['READY', 'PARTIAL'] } },
+      select: { proposal: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 5,
+    });
+    const named = new Set<string>();
+    for (const run of runs) {
+      const entries = (run.proposal as { entries?: unknown } | null)?.entries;
+      if (!Array.isArray(entries)) continue;
+      for (const e of entries as { capturedId?: unknown; place?: { members?: unknown } }[]) {
+        if (typeof e?.capturedId === 'string') named.add(e.capturedId);
+        if (Array.isArray(e?.place?.members)) for (const m of e.place.members) if (typeof m === 'string') named.add(m);
+      }
+    }
+    const replaces = new Map((scene.capturedEdits ?? []).flatMap((edit) => (edit.replacedByItemId ? [[edit.replacedByItemId, edit.capturedId] as const] : [])));
+    const room = await this.prisma.room.findUnique({ where: { id: roomId }, select: { document: true } });
+    const objects = (room?.document as { capturedObjects?: { id?: unknown }[] } | null)?.capturedObjects;
+    const inRoom = new Set(Array.isArray(objects) ? objects.flatMap((o) => (typeof o.id === 'string' ? [o.id] : [])) : []);
+    for (const item of becoming) {
+      const captured = replaces.get(item.id);
+      if (!captured || !named.has(captured) || !inRoom.has(captured)) throw refuse('not-a-scan-replacement');
     }
   }
 

@@ -1,5 +1,5 @@
 import { effectiveAnchor, type CapturedObject, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { capturedEditFor, capturedPermissions, countedPlacements, createLevelIndex, effectiveCapturedObjects, type LevelIndex } from '@keyif/scene-engine';
+import { capturedEditFor, capturedPermissions, createLevelIndex, MATCH_PLACEMENT_CAP, effectiveCapturedObjects, type LevelIndex } from '@keyif/scene-engine';
 import { withCapturedEdit } from '../capturedEdits';
 import type { EditorProduct } from '../editor.api';
 import { guestsOf } from '../guests';
@@ -122,8 +122,6 @@ export interface MatchApplyContext {
   room: RoomDocument;
   scene: SceneDocument;
   products: Readonly<Record<string, EditorProduct>>;
-  /** The plan's placements per design: a number, null (unlimited); undefined (unknown) places nothing. */
-  limit: number | null | undefined;
   newId: () => string;
   /** True when `after` has a BLOCK issue that `before` did not (the caller owns validation). */
   blocksNew: (before: SceneDocument, after: SceneDocument) => boolean;
@@ -164,7 +162,8 @@ export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick
     if (edit?.hidden || (!ctx.allowEdited && (edit?.move || edit?.colorHex))) { skip(object.id, 'edited'); continue; }
     // The scanned anchor (the box never changes anchor here), like `capturedReplaceRefusal`.
     if (!allowedAnchorsOf(product).includes(effectiveAnchor(object))) { skip(object.id, 'anchor'); continue; }
-    if (ctx.limit === undefined || (ctx.limit !== null && countedPlacements(scene, room) >= ctx.limit)) { skip(object.id, 'limit'); continue; }
+    // Matcher placements do not use the plan quota (owner decision 2026-11-14); the per-design cap of MATCH items is the abuse limit.
+    if (scene.items.filter((i) => i.origin === 'MATCH').length >= MATCH_PLACEMENT_CAP) { skip(object.id, 'limit'); continue; }
     const built = buildMatchedItem(room, scene, product, object, { index, ...(entry.place ? { at: { x: entry.place.x, z: entry.place.z } } : {}) });
     if (!built.ok) { skip(object.id, built.reason); continue; }
     const item = { id: ctx.newId(), ...built.item };

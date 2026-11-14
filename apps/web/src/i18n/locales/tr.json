@@ -4816,7 +4816,7 @@
         "BLOCKED_COLUMN": "Kolona çarpıyor",
         "LEVEL_MISMATCH": "Taradığınız yükseklikle uyuşmuyor",
         "anchor": "Bu ürün bu yüzeye konamaz",
-        "limit": "Plan sınırına ulaşıldı",
+        "limit": "Bir tasarıma taramadan en fazla 64 eşya yerleştirilir",
         "edited": "Bu eşyayı siz değiştirdiniz",
         "blocked": "Yerleşim kuralına aykırı",
         "gone": "Taramada artık yok",
