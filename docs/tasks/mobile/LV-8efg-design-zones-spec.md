@@ -15,7 +15,7 @@ read in that tree. **(unverified)** marks claims I did not confirm; they are col
 | select pieces of the floor, split into zones, own finish (colour or Katalog product, nearest paint "bunu satın al") | 8e | `FLOOR_ZONE` + new finish-only `CEILING_ZONE`, drawn in the plan, priced |
 | same for the ceiling | 8e | `CEILING_ZONE` (finish only, one ceiling plane); `CEILING_PRESET` stays blocked (Q4) |
 | "özel duvar": own colour/finish | 8f | `WALL_ZONE.finish`, drawn as bands on one wall |
-| own thickness (protrusion), opening / niche | 8f | `protrusion` 1-30 cm (lining), `niche` 2-10 cm (cap is the 10 cm wall body, §3.5) |
+| own thickness (protrusion), opening / niche | 8f | `protrusion` 1-30 cm (lining), `niche` 2-8 cm (`nicheMax`, §3.5) |
 | add a NEW wall not in the scan | 8f | `NEW_WALL` (a structure), drawn in the plan |
 | custom joinery (TV unit, wardrobe, shelves) | 8f | `JOINERY`: unpriced box with a finish (owner answer 2) |
 | real skylight, daylight in, sky visible, catalogue-selectable | 8g | `CEILING_OPENING`, roof host only; honest light model in §4.4 |
@@ -47,12 +47,12 @@ read in that tree. **(unverified)** marks claims I did not confirm; they are col
 
 | # | Amendment | Why |
 |---|---|---|
-| A1 | Finish zones of one surface and level must **not overlap** (BLOCK `DESIGN_ZONE_OVERLAPS_ZONE`, >= 0.05 m2 floor/ceiling, >= 1 cm2 wall); "later paints over earlier" is dropped | no polygon union exists: with overlap, "base area minus zones" and zone prices are inexact. Disjoint zones make price = sum, order irrelevant, no "Öne getir" |
+| A1 | Finish zones of one surface and level must **not overlap** (BLOCK `DESIGN_ZONE_OVERLAPS_ZONE`, >= 0.05 m2 floor/ceiling, >= 1 cm2 wall); "later paints over earlier" is dropped | no polygon union exists: with overlap, "base area minus zones" and zone prices are inexact. Disjoint zones make price = sum, no "Öne getir"; **one layering exception** (A5): a designed rise's own finish applies only where no finish-only zone of the same level covers it, resolved in `resolveDesign` |
 | A2 | New kind `CEILING_ZONE` (finish-only, one ceiling plane) | a ceiling finish zone has no carrier: `CEILING_PRESET` is blocked by Q4 and also changes geometry |
 | A3 | `WallZone` gains `bottom?` (0 <= bottom < top) | an accent panel or an upper band needs a start height |
 | A4 | The `DesignOpening` family splits off: `design-wall-openings-v1` (flag `DESIGN_WALL_OPENINGS_ENABLED`); `design-openings-v1` = `CEILING_OPENING` only | else declaring `design-openings-v1` for 8g would make a wall opening editable but invisible while 8f.2 is deferred. Nothing declares the key yet, so the split is free |
-| A5 | A finish zone must lie on **one level** (`DESIGN_ZONE_SPANS_LEVELS`) and is lifted onto scanned podiums too | the stage-1b lift uses the first triangle's centroid and designed rises only: a finish over a scanned podium renders under its top |
-| A6 | Niche depth capped at `WALL_THICKNESS` = 0.10 m (verified, `extrude.ts:40`) | the wall body is drawn 10 cm; a deeper niche would break through the outer face |
+| A5 | A finish zone must lie on **one level** (stored overlaps: the **earlier zone in array order wins**, the later is dropped with the code, as `designZones.ts:~253` does for rises) (`DESIGN_ZONE_SPANS_LEVELS`) and is lifted onto scanned podiums too | the stage-1b lift uses the first triangle's centroid and designed rises only: a finish over a scanned podium renders under its top |
+| A6 | Niche depth capped by `nicheMax(room, wallIndex)` = wall body - 0.02 m = **0.08 m today** (body `WALL_THICKNESS` 0.10, verified `extrude.ts:40`) | a niche of exactly 10 cm leaves no back wall; the cap is one function so LV-8k (real wall thickness) changes only it |
 
 Because stage 1b is unpushed with flags off, A2-A4 are additive edits to the schema before any deploy (`SCHEMA_VERSION` stays 1).
 
@@ -71,6 +71,13 @@ re-validate"). Therefore:
   **`designLayerIssues` on the layer**, not `validateRaisedAreas` (which would refuse overlapping or elevation-less zones). Unbuildable still
   reverts with a toast; layer issues keep the edit and turn the zone red (8b §3 rule). Split/band chords are not offered for zones in the
   drag model; "split by a line" (§2.2) is a creation tool that produces polygons.
+- **Re-levelling (blocking fix).** A plain `commit()` does not re-level floor items: `editor.store` ~4537-4568 only derives run poses, prunes curtains and validates; re-levelling
+  happens in `setRoom` through `relevelForRoom` (~1464-1491: `settleFloorItems`, `resupportGuests`, `deriveRunPoses`, verified). So **every zone commit that changes a rise** (create, move, delete,
+  `elevation` edit) runs those same steps under the new `effectiveRoom` **inside the same commit** (one undo step). Owner rule "never change existing items without approval" (8h §16): the re-level here
+  applies **only to items inside the area the user's own zone edit changes**, nothing else moves; a count notice shows "N eşya yeni seviyeye taşındı" (undo restores). 8e-1 test: item on the
+  floor, add a rise under it, one commit lifts it, one undo returns both; an item outside the zone is untouched.
+- **Versions and room saves.** Two independent versions exist: the design autosave `baseVersion` (`designs.service` ~343) and the room PATCH `updatedAt`. Undo does not undo a saved room change. An 8b room save
+  re-runs `designLayerIssues` under the new room and lists zones that became `DESIGN_ZONE_OVERLAPS_FACT` / `DESIGN_ZONE_OUTSIDE_ROOM` (WARN) in the room sheet before the owner confirms.
 - The shared sheet is `DesignZoneSheet` (bottom sheet, 8b sheet rules: dragged only by its grabber).
 
 ### 1.2 Surface selection (floor, ceiling, wall): extend what exists
@@ -95,9 +102,9 @@ by `{ productId, variantId?, key }`. **New in 8e:** the cost estimate on the car
 
 ### 1.4 Wall-id keying (8f; also 8g codes)
 Wall zones and joinery key by `wallId` (`room.walls[i].id`, verified in `resolveDesign`). Verified: `mintWallIds` exists (`wallIds.ts`), the
-API mints ids on a room write (`rooms.service.ts:~911`), `copyDocument` keeps wall ids (comment at `:1063`). A room **without** `walls[]`
+API mints ids through `ensureWallIds` (`rooms.service.ts:~911`), `copyDocument` keeps wall ids (comment at `:1063`). A room **without** `walls[]`
 (old scans) has no id to key by: every wall zone would be an orphan at once. So the zone sheet for a wall of such a room shows "Duvarlar
-numaralanıyor" and first calls the room write that mints ids (one PATCH, facts only, RoomPlan sign-off; request shape **unverified**).
+numaralanıyor" and first calls the room write that mints ids (`POST /rooms/:id/wall-ids`, `rooms.controller.ts:90-96`, `ensureWallIds`, idempotent, 409 `ROOM_CHANGED`; verified).
 No wall zone can be created before ids exist (`WALL_IDS_MISSING` is a UI state, not a stored code).
 
 ### 1.5 Dependencies the three parts share
@@ -112,8 +119,8 @@ zones and new-wall finishes), `Sheet`, i18n namespace `editor.design.*` (§7), t
 | `FLOOR_ZONE` | as stage 1b: `polygon`, `holes?`, `finish?`, `elevation?` (designed level, 2-60 cm absolute, the engine rule 0.02 stays) |
 | `CEILING_ZONE` (new, A2) | `{ kind, id, name?, groupId?, polygon (3-32), holes? (<= 8), finish: MaterialRef }`; finish **required**. Max **32** (`DESIGN_LIMITS.ceilingZones`); counts in the vertex total; joins family `design-zones-v1` (`designZoneFamilies`, `changedDesignZoneFamilies`, `designZoneVertexCount`, `FRAME_SHIFT_KINDS`, `shiftDesignZones` all learn it) |
 | Planes | a ceiling zone must lie wholly in ONE ceiling plane of the effective room: the flat main ceiling, one ceiling area, or the frame band (the plane model of `recessCeiling.ts` / `ceilingHoles.ts`, `CeilingPlaneKey`). BLOCK `DESIGN_ZONE_SPANS_PLANES` (details: the two plane keys). A zone straddling a ceiling step is refused; the owner splits at the step. **(unverified: a ready `planeAt(point)` helper; the engine step builds it from `ceilingFaces`)** |
-| Ceiling system | CV2-23 `ceilingSystem` other than FLAT plus any `CEILING_ZONE`: BLOCK `DESIGN_CEILING_CONCEPT_CONFLICT` with `reason: 'FINISH_ZONE_ON_SYSTEM'` until Katalog answers Q4 (default, same as the preset rule). `CEILING_PRESET` stays blocked exactly as in stage 1b |
-| Levels (A5) | a floor finish zone lies on one level: wholly inside one raised area (scanned or designed) or wholly outside all of them (`levelOfFootprint` exists in `floorPlacement.ts`, **(unverified: its fit for polygons; else `overlapPieces` against each raised region)**). BLOCK `DESIGN_ZONE_SPANS_LEVELS` names the raised area id. The render lift becomes that level's elevation (scanned podiums included; replaces the first-triangle-centroid rule) |
+| Ceiling system (`ceilingSystem` is **absent from this tree**: Q4's premise is unverified) | CV2-23 `ceilingSystem` other than FLAT plus any `CEILING_ZONE`: BLOCK `DESIGN_CEILING_CONCEPT_CONFLICT` with `reason: 'FINISH_ZONE_ON_SYSTEM'` until Katalog answers Q4 (default, same as the preset rule). `CEILING_PRESET` stays blocked exactly as in stage 1b |
+| Levels (A5) | a floor finish zone lies on one level: wholly inside one raised area (scanned or designed) or wholly outside all of them (`levelOfFootprint` takes rect footprints only, `floorPlacement.ts:374`, so the rule uses `overlapPieces` of the zone against each raised region; verified signature). BLOCK `DESIGN_ZONE_SPANS_LEVELS` names the raised area id. The render lift becomes that level's elevation (scanned podiums included; replaces the first-triangle-centroid rule) |
 | Overlap (A1) | two finish zones of the same surface and level: BLOCK `DESIGN_ZONE_OVERLAPS_ZONE` (`overlapPieces` area >= 0.05 m2, exact pairwise; because zones are disjoint the pairwise test is the whole test). The existing rise-vs-rise rule stays |
 | Rise | unchanged: `elevation` makes a designed level; overlap with a scanned raised area >= 0.05 m2 is refused (`DESIGN_ZONE_OVERLAPS_FACT`, owner answer 1); designed + scanned rises <= 32 |
 | Partition semantics | zones need not cover the floor; the remainder keeps the base finish. The owner sees "Geri kalan zemin: <base finish>, 18,4 m2" in the sheet header |
@@ -144,15 +151,14 @@ zones and new-wall finishes), `Sheet`, i18n namespace `editor.design.*` (§7), t
 
 ### 2.4 Pricing (replaces the 8b-stage rejection)
 1. `designLayerIssues`: remove `DESIGN_ZONE_PRODUCT_UNSUPPORTED` for `FLOOR_ZONE`, `CEILING_ZONE`, `WALL_ZONE`, `NEW_WALL` finishes. Keep it for `JOINERY`
-   (unpriced, owner answer 2) with `details.kind`. The API enforces it through the existing `assertDesignLayer` (BLOCK on new/changed, WARN stored).
+   (unpriced, owner answer 2) with `details.kind`. The API enforces it through the existing `assertDesignLayer` (its `effectiveRoom` call at `designs.service` ~929 is redundant with the caller's: drop it) (BLOCK on new/changed, WARN stored).
 2. `surfaceReferences(scene, room)` (room = `DesignRoom`) appends, from `designOf(room)`: floor zones, ceiling zones, wall zones and `structureFinishes`
    of `NEW_WALL` (today `surfaceReferences` only knows `scene.structureFinishes`), each as `SurfaceReference` with `zoneId` and the **net area**:
    floor/ceiling = `regionArea` (outline minus holes, verified), wall zone = span x (top - bottom) minus the scanned openings' rectangle overlap
    (axis-aligned in the wall frame), new wall = existing `structureArea`. Only refs with `productId` yield cost lines (free colour: none, unchanged).
 3. **Base reduction:** `cost.ts` subtracts the zone areas from the base area of the same target: base floor = `floorArea(room)` minus the sum of floor
    zones that carry a finish (priced or free colour; a rise-only zone without finish keeps the base finish); same for ceiling and, per wall index,
-   `wallArea(room, i)` minus its wall zones. Clamped at 0. A zone partly under a column over-reduces by the covered part (E, noted in the UI as
-   "yaklaşık"; no polygon clip against structures exists).
+   `wallArea(room, i)` minus its wall zones. Clamped at 0. The zone's net area subtracts structure footprints with `overlapPieces` (exact), so no over-reduction; overlaps below 0.05 m2 between zones are clamped (the sum may double-count them slightly, E).
 4. `SurfaceCostLine` gains `zoneIds?: string[]`; lines group by `{product, variant, target}` as today, so a zone and a base finish of the same product
    merge into one line with the summed area, waste and packs once (CV2-18 rules unchanged). `CostSheet`/`SurfaceCostLines.tsx` show "Bölge: Salon
    tezgâh önü" under the line. **api-client is regenerated** (the cost shape is in the OpenAPI types) and the share view / inquiry paths that call
@@ -179,9 +185,9 @@ ADR §6.1); stage 1b already refuses a room PATCH that shifts the frame while sh
 ### 3.1 Data (amended)
 | Kind | Fields / rules |
 |---|---|
-| `WALL_ZONE` | stage 1b + `bottom?` (A3). One of: finish only, `protrusion` (lining 1-30 cm), `niche` (recess 2-10 cm, A6). Zones on one wall must not overlap as rectangles in the wall frame (A1, BLOCK `WALL_ZONE_OVERLAPS_ZONE`, >= 1 cm2). Max 64 |
+| `WALL_ZONE` | stage 1b + `bottom?` (A3). One of: finish only, `protrusion` (lining 1-30 cm), `niche` (recess 2 cm to `nicheMax`, 8 cm today, A6). Zones on one wall must not overlap as rectangles in the wall frame (A1, BLOCK `WALL_ZONE_OVERLAPS_ZONE`, >= 1 cm2). Max 64 |
 | `NEW_WALL` | stage 1b (`x, z, width, depth, rotationY, drop?, finish?`); `openings` stay deferred (8f.2); default depth `WALL_THICKNESS` 0.10; max 16; inside the room within 1 mm (existing) |
-| `JOINERY` | stage 1b; `finish` library key or free colour only (`productId` finish refused, §2.4); `type` presets (§3.4); max 32 |
+| `JOINERY` | stage 1b (`baseY` is relative to the level the box stands on); `finish` library key or free colour only (`productId` finish refused, §2.4); `type` presets (§3.4); max 32 |
 | Lining below ceiling | a protrusion lining with `top` < ceiling (or `bottom` > 0) is **not** a structure (verified): to keep placement honest it is added to `designOf(room).obstacles` (new list, shared with joinery, §3.4) with its y range |
 
 ### 3.2 UI flows
@@ -193,7 +199,7 @@ drag its sides = `from`/`to`/`top`/`bottom`; drag the body = move along; "Tüm d
 The plan also shows the zone as a coloured stroke along the wall line; selecting a plan stroke selects the zone. Snap to scanned openings means a zone
 may meet a door/window edge; a **finish** zone over an opening is allowed and simply skips the opening area (render and price); a **protrusion/niche**
 over an opening is refused (`WALL_ZONE_BLOCKS_OPENING` exists; `WALL_ZONE_NICHE_OVER_OPENING` new, same test).
-**Lining and niche (8f-2).** In the same sheet: "Kalınlaştır" stepper 1-30 cm (lining) or "Niş" stepper 2-10 cm; switching one clears the other
+**Lining and niche (8f-2).** In the same sheet: "Kalınlaştır" stepper 1-30 cm (lining) or "Niş" stepper 2-8 cm; switching one clears the other
 (`WALL_ZONE_PROTRUSION_AND_NICHE` schema rule). Text states the effect: "Oda 8 cm daralır" (the lining narrows the room); "Niş duvar içine açılır".
 **New wall (8f-2).** Plan tool "Yeni duvar": two taps (start, end), thickness default 10 cm, height full or "Asılı" (`drop`); snapped to room walls
 and corners; the wall is then selectable like a structure and its **finish** uses the chooser (target `WALL`, both faces). The existing structure
@@ -232,8 +238,8 @@ height, base height (0-2.40); the sheet says "Fiyatlandırılmaz, yalnızca tasa
   existing structure rules; a new wall crossing a scanned column: `DESIGN_ZONE_OVERLAPS_FACT` with `details.structureId`.
 
 ### 3.5 Niche depth decision (A6)
-The scan carries no wall thickness; the shell draws a 10 cm body (`WALL_THICKNESS`). Cap 0.10 m, validator `WALL_ZONE_NICHE_TOO_DEEP` (BLOCK new, WARN stored); the schema
-upper bound 0.25 stays a parse bound so stored data never fails to parse. Real thickness data would lift the cap (open question Q2).
+The scan carries no wall thickness; the shell draws a 10 cm body (`WALL_THICKNESS`). `nicheMax(room, wallIndex) = body - 0.02` (0.08 m; the back wall stays 2 cm). Validator `WALL_ZONE_NICHE_TOO_DEEP` (BLOCK new/changed; a **stored** niche deeper than the cap WARNs and renders clamped). The schema
+upper bound 0.25 stays a parse bound so stored data never fails to parse. Real thickness (LV-8k) changes only `nicheMax` (open question 2).
 
 ### 3.6 Ordered plan
 1. **8f-1 Wall finish zones + selection:** schema `bottom`, `wallZonePieces`, pricing hooks (§2.4 wall part), `DesignWallZones`, wall strip editor, wall badges as targets,
@@ -249,8 +255,8 @@ upper bound 0.25 stays a parse bound so stored data never fails to parse. Real t
   home (`schema.prisma:1715-1760`, verified models), and no space on a higher level overlaps its footprint. `designs.service` checks it on a new/changed opening and returns
   `CEILING_OPENING_NOT_TOP_STOREY` (BLOCK). **(unverified: the exact join and whether a `HomeSpace` footprint overlap test exists.)** Room without a home/level: allowed with INFO `CEILING_OPENING_TOP_UNKNOWN`
   ("Çatı katı mı?"), the owner confirms, no data stored beyond the opening. The engine cannot know, so the editor receives a `ceilingExposure: 'TOP'|'COVERED'|'UNKNOWN'`
-  hint in the design detail (new response field, RoomPlan/API sign-off) only to grey the tool out early; the server remains the authority.
-- **Plane:** the opening lies wholly in the flat main ceiling plane (key `flat`). BLOCK `CEILING_OPENING_OVERLAPS_AREA` if it touches any ceiling area, frame band or sloped plane
+  hint in the design detail (new response field, RoomPlan/API sign-off) only to grey the tool out early; the server remains the authority. Exposure is **recomputed on every design GET** (a level added later makes a stored skylight lie): the opening then WARNs `CEILING_OPENING_NOT_TOP_STOREY` and the sky card hides.
+- **Plane:** a validator choice, not an engine limit (`ceilingHolePlanes` takes any `CeilingPlaneKey`, `ceilingHoles.ts` ~145): the opening lies wholly in the flat main ceiling plane (key `flat`); sloped roofs wait for LV-8j (depends on RoomPlan P3 and LV-8k wall tops; 8k touches `stairSolidObstacles`, `homeDollhouse`, `extrude`). BLOCK `CEILING_OPENING_OVERLAPS_AREA` if it touches any ceiling area, frame band or sloped plane
   (no sloped-roof skylights; the owner is told). Rectangular only (`x, z, width, depth, rotationY`), width/depth 0.30-3.0 m (E), <= 8 per design (existing cap).
 - **Clearance:** >= 0.50 m of flat ceiling to the room outline and to other openings (ADR/LV-8d C14 estimate): `CEILING_OPENING_CLEARANCE`; a ceiling-anchored item overlapping the opening polygon
   (+ 5 cm) or a recessed spot within 0.50 m: `CEILING_OPENING_ITEM` (BLOCK new, WARN stored), mount rule side.
@@ -265,7 +271,7 @@ Today three sources cut or leave the ceiling: recess holes (`ceilingHolePlanes`,
    `ceilingHolePlanes` merges them into the `flat` plane's `holes` (its type `holes: {guestId, polygon}[]` gains an `openingId`). Recess circles and openings use the same triangulation (earcut,
    `ceilingPlaneGeometry`) and the existing clearance check, so a spot hole and a skylight coexist in one plane. Overlap of two cuts: BLOCK `CEILING_OPENING_OVERLAPS_CUT` (names both).
 2. The stairwell cut cannot coexist with *any* hole source today. A ROOF-host room is the top storey and has no stair from above (stairwell ceiling rings come from a stair above, verified in
-   `roomStairView.ts`), so the combination is excluded by §4.1; if it ever occurs the existing dev warning fires and the ceiling stays uncut (documented limitation, not hidden).
+   `roomStairView.ts`), so the combination is excluded by §4.1 and guarded by a rule: BLOCK `CEILING_OPENING_STAIRWELL`, fed by the same stair data as `roomStairView` (`ceilingRings`), so the `RoomShell` ~705 all-or-nothing cut can never silently drop a skylight cut.
 3. The opening also cuts the **slab top** and the **shadow caster**: `RoomShell` already feeds the caster with `ceilingCutGeos?.slabTop ?? ceilingTopGeo` (verified, line 1865). Recess holes do not cut
    the caster (they are plane geometry only). 8g-1 makes a skylight cut `ceilingTopGeo` and `ceilingEdge`'s inner line through the same earcut path and passes the cut `slabTop` to `ShadowCaster`
    whenever the room has an opening; otherwise nothing changes (a room without an opening keeps byte-identical geometry and tests).
@@ -275,7 +281,7 @@ Today three sources cut or leave the ceiling: recess holes (`ceilingHolePlanes`,
 `OpeningSpec.openingType` is `'DOOR' | 'WINDOW'` only (verified), `operation` includes `FIXED`. A skylight product needs a Katalog value: **ask Katalog v2** for `openingType: 'WINDOW'` + `mount: 'ROOF'` (or a new
 `ROOFLIGHT`), published in the catalogue listing as a window product with `clearWidth/clearHeight`. 8g-3 binds `CEILING_OPENING.productId` (schema has it) and prices it **per piece** through the existing
 `openingLinePrice` (verified, `cost.ts`), one line per opening, size taken from the opening (the product's clear size must fit: `CEILING_OPENING_PRODUCT_SIZE`, BLOCK, tolerance 2 cm). Without a product
-the glass is a generic pane and the opening is unpriced ("Fiyatlandırılmaz, genel cam"). Product picker = the existing window catalogue sheet filtered to ROOF-mount products. Until Katalog adds the value, 8g-3 does not start.
+the glass is a generic pane and the opening is unpriced ("Fiyatlandırılmaz, genel cam"). Product picker = the existing window catalogue sheet filtered to ROOF-mount products. The catalogue manifest validator (`opening.ts`) fails `opening_mount_invalid` unless `mount === 'wall'`, and `OPENING_CATEGORY_TYPE` maps categories only to DOOR/WINDOW **(from the architect review; not re-read here)**: a roof-mount product needs a manifest and validator change, part of the Katalog sign-off. Until then 8g-3 does not start.
 
 ### 4.4 What "daylight in, sky visible" means today, and the minimum 8g ships (state this to the owner)
 Verified: the background is a flat colour (`sceneBackground`, `Viewport.tsx:163`; no sky object anywhere). The sun is one directional light with an on-demand shadow map (`ExteriorLight`), and the
@@ -284,7 +290,7 @@ shell's caster is the slab, walls and openings (`ShadowCaster`). Window daylight
 irradiance, nothing through a hole except what the sun's shadow map lets through.
 The minimum for 8g (the owner must be told this before it ships, owner decision 2026-11-14 item 5 stands):
 1. **Sky visible:** a procedural gradient sky card (`CanvasTexture`, no download, `MeshBasicMaterial`, no fog/tone mapping) above the opening at ceiling + 3 m, large enough to fill the view through the shaft,
-   drawn only when an opening exists; `MOON` mode darkens it. Seen from inside through the glass, and from above in `TOP_3D`/dollhouse it is hidden by the slab like everything else.
+   drawn only when an opening exists **and the camera is below the ceiling plane and `ceilingExposure !== 'COVERED'`**: in `TOP_3D`/dollhouse the ceiling and walls fade (`applyAlpha`, `RoomShell` ~549), so a card at ceiling+3 m would sit in front of the camera. `MOON` darkens it. The card is an isolated throwaway component (LV-8i replaces it).
 2. **Sun patch:** with the caster cut (§4.2.3) the directional sun shadow map lets a patch of sun through onto the floor and items. This is real only in `SUN` mode and depends on the existing sun
    direction control; the shell's sealed-room assumption is otherwise unchanged.
 3. **Sky fill:** `skylightFillLights(room, design, exterior, options)` returns the same `WindowFillLight` shape as `windowFillLights` (area light just below the glass facing down, intensity `gain x exterior
@@ -299,14 +305,14 @@ width, depth, "Kuyu yüksekliği"; rotate by 15 deg / "Duvara hizala"; glass cho
 The existing 8b handles move/resize it through the same adapter (kind `ceilingOpening`, rect).
 
 ### 4.6 Ordered plan
-1. **8g-1 Hole + geometry (flag `design-openings-v1`):** schema/limits (min sizes), validator codes, `ceilingOpeningHoles`, cut `slabTop`/caster, well and glass, plan symbol, API top-storey check and
+1. **8g-1 Hole + geometry (flag `design-openings-v1`):** reserve optional `planeId?` / `roofPlaneId?` on `CEILING_OPENING` (x,z = plan projection) for LV-8i/8j; schema/limits (min sizes), validator codes, `ceilingOpeningHoles`, cut `slabTop`/caster, well and glass, plan symbol, API top-storey check and
    exposure hint, generic glass, no light yet.
 2. **8g-2 Sky and light:** gradient card, `skylightFillLights` in the slot buckets, sun patch check on device, owner retest.
 3. **8g-3 Catalogue binding:** Katalog's roof-mount value, picker, per-piece price, size check.
 
 ## 5. 8b step 4 (3D "Düzenle" handles): what changes
-- **Sequence:** do 8b step 4 **after 8e-3**, so its 3D handle component is generic from the start and is not written twice.
-- **Generic source:** `AreaEditHandles3D` takes a `HandleSource` (`{ handles: HandleSpec[], applyDrag(...) }`) satisfied by both the 8b room lists and the zone adapter of §1.1. Floor zones, ceiling zones and
+- **Sequence (revised):** build `HandleSource` over the **room lists only** in 8b step 4, **before 8e**; 8e-3 then adds the zone adapter as a second source. No rework.
+- **Generic source:** `AreaEditHandles3D` takes a `HandleSource` (`{ handles: HandleSpec[], applyDrag(...) }`), first the 8b room lists, later also the zone adapter of §1.1. Floor zones, ceiling zones and
   skylight rectangles get 3D handles (horizontal drag plane, same camera rule: not editable below 75 deg from vertical, "Yukarıdan bak").
 - **Draft source switch not needed for zones:** zones commit to the scene on release, so `RoomShell` already re-renders from `scene.designZones`; the planned "RoomShell takes the draft room after release"
   hunk applies to the room lists only.
@@ -316,11 +322,12 @@ The existing 8b handles move/resize it through the same adapter (kind `ceilingOp
 ## 6. Capabilities, flags, headers
 | Key (family) | Flag (API, default false) | Required when | Declared by web in |
 |---|---|---|---|
-| `design-zones-v1` | `DESIGN_ZONES_ENABLED` | any `FLOOR_ZONE`, `CEILING_PRESET`, `CEILING_ZONE` | already (8e adds nothing) |
+| `design-zones-v1` | `DESIGN_ZONES_ENABLED` | any `FLOOR_ZONE`, `CEILING_PRESET`, `CEILING_ZONE` | when **8e-2 merges** (a declaring build must render what it round-trips); nothing is deployed before, stage 1b declares it with the flag off |
 | `design-walls-v1` | `DESIGN_WALLS_ENABLED` | any `WALL_ZONE`, `NEW_WALL`, `JOINERY` | **8f-3 merged**: a build that declares the key must render every kind the family holds (wall finish, lining, niche, new wall, joinery), else it would round-trip content it hides. 8f-1/2 stay behind the API flag; UI per step behind `features` |
 | `design-openings-v1` (A4: ceiling openings only) | `DESIGN_OPENINGS_ENABLED` | any `CEILING_OPENING` | 8g-1 |
 | `design-wall-openings-v1` (new, A4) | `DESIGN_WALL_OPENINGS_ENABLED` | any `DesignOpening` (wall zone `opening`, new wall `openings`) | not before 8f.2 |
 | `material-color-v1` | `MATERIAL_COLOR_ENABLED` | any `colorHex` (also zone finishes, verified to include zones in 1a) | already |
+Dev/e2e override `VITE_DECLARE_DESIGN_WALLS` / `VITE_DECLARE_DESIGN_OPENINGS` adds the key to `SUPPORTED_SCENE_CAPABILITIES` for the owner tests of 8f-1/2 and 8g-1 before the production declaration (default off). **A4 detection:** `changedDesignZoneFamilies` keys by `zone.kind` (`designZones.ts:~529`), so a nested `WALL_ZONE.opening` / `NEW_WALL.openings` needs explicit detection mapping to `design-wall-openings-v1`; the API `assertDesignFamily` text (`designs.service` ~898-905) says designed openings sit under `design-openings-v1`: it changes with the ADR amendment (ADR §5.1 table lists both keys).
 Touch points are the same five registries as ADR §5.2 (capabilities.ts, env.schema + .env examples, `SCENE_FEATURE_CHECKS`, `assertCopyFeatures` refusals, web `SUPPORTED_SCENE_CAPABILITIES`), plus the
 pinned list test. Rollout order is the ADR's: API (flags off) deployed before any client sends a key; rollback = flag off, never a schema/API revert once a layer exists. Web edit UI is gated by
 `features.designZones/designWalls/designOpenings` **and** `VITE_AREA_EDIT` (zone tools live in the 8b edit layer); no new Vite flag. 8e needs **no new capability key**; old builds protect themselves as in ADR §5.3.
@@ -328,7 +335,7 @@ pinned list test. Rollout order is the ADR's: API (flags off) deployed before an
 ## 7. i18n keys (Turkish first; `editor.design.*`, new)
 `zone.enter` Bölgele · `zone.add` Bölge ekle · `zone.rect` Dikdörtgen · `zone.draw` Çiz · `zone.splitLine` Çizgiyle böl · `zone.done` Bitti · `zone.delete` Bölgeyi sil · `zone.name` Bölge adı ·
 `zone.remainder` Geri kalan {{surface}}: {{finish}}, {{area}} m2 · `zone.badge` Tasarım · `zone.level.title` Seviye · `zone.level.off` Yalnızca kaplama · `zone.level.value` {{cm}} cm yükseklik ·
-`zone.area` {{area}} m2 (yaklaşık) · `ceilingZone.plane` Tavan: {{plane}} · `wall.strip` Duvar şeridi · `wall.all` Tüm duvar · `wall.ceilingToFloor` Tavandan zemine · `wall.ids` Duvarlar numaralanıyor ·
+`zone.area` {{area}} m2 · `ceilingZone.plane` Tavan: {{plane}} · `wall.strip` Duvar şeridi · `wall.all` Tüm duvar · `wall.ceilingToFloor` Tavandan zemine · `wall.ids` Duvarlar numaralanıyor ·
 `wall.lining` Kalınlaştır · `wall.liningEffect` Oda {{cm}} cm daralır · `wall.niche` Niş · `wall.nicheEffect` Niş duvar içine açılır · `newWall.add` Yeni duvar · `newWall.hanging` Asılı ·
 `joinery.add` Dolap / ünite · `joinery.type.{tv-unit,wardrobe,shelving,bench,custom}` · `joinery.unpriced` Fiyatlandırılmaz, yalnızca tasarım kutusu · `skylight.add` Tavana açıklık ekle ·
 `skylight.well` Kuyu yüksekliği · `skylight.glass` Genel cam · `skylight.unpriced` Fiyatlandırılmaz, genel cam · `skylight.topQuestion` Çatı katı mı? · `skylight.noLightPromise` Gün ışığı yaklaşık gösterilir ·
@@ -337,15 +344,18 @@ pinned list test. Rollout order is the ADR's: API (flags off) deployed before an
 ## 8. Sign-offs
 | Owner | Signs | Parts |
 |---|---|---|
-| RoomPlan (editor) | A1, A5, §1.1 adapter and kinds, `RoomShell` hunks (wall fade group, structure-finish read, caster cut), `extrude.ts` niche, `FloorPlanView` fills, `ceilingHoles.ts`, `validation.ts` codes, exposure hint field, mint-wall-ids PATCH, ordering of 8b step 4 | 8e, 8f, 8g |
-| Katalog v2 | A1 pricing arithmetic, `zoneIds` on `SurfaceCostLine` + api-client, `CEILING_ZONE` vs CV2-23 (Q4), roof-mount opening value + per-piece price, no price for joinery | 8e, 8f, 8g-3 |
+| RoomPlan (editor) | A1, A5, §1.1 adapter and kinds, `RoomShell` hunks (wall fade group, structure-finish read, caster cut), `extrude.ts` niche, `FloorPlanView` fills, `ceilingHoles.ts`, `validation.ts` codes, exposure hint field, mint-wall-ids PATCH, ordering of 8b step 4 (now before 8e), re-level in commit | 8e, 8f, 8g |
+| Katalog v2 | A1 pricing arithmetic, `zoneIds` on `SurfaceCostLine` + api-client, `CEILING_ZONE` vs CV2-23 (Q4), roof-mount opening value incl. manifest/validator (`opening_mount_invalid`, `OPENING_CATEGORY_TYPE`) + per-piece price, no price for joinery, `DESIGN_LIMITS.ceilingZones` | 8e, 8f, 8g-3 |
 | M9 | `obstacles` input of `resolveFloorPlacement` and `BLOCKED_JOINERY` at the matcher/auto-apply call; AI creates no zones | 8f-3 |
 | CV3 / modular | `JOINERY_RUN_OVERLAP`, joinery vs runs/compositions (gate before 8f-3 only) | 8f-3 |
+| Native phone reader owner | `HomeRoomOpenings`, `FloorPlanCanvas` draw no zones (read-only; confirm) | 8e-8g |
+| Sharing / copy owner | `assertCopyFeatures` refusals for the new keys | 8e-8g |
+| RoomPlan P3 | roof planes (LV-8j), `planeId` reservation | later |
 | Owner | answers in §10 (record each) | all |
 Each owner records a verdict in the sign-off table at the end of this file (all open). An architect sub-agent not involved in writing reviews this spec before any coding.
 
 ## 9. Tests, performance
-**Engine:** `CEILING_ZONE` parse/round-trip/unknown-kind unchanged; A1 overlap (touching edge ok, 0.05 m2 refused); level rule (zone on scanned podium lifted, straddle refused); plane rule; product
+**Engine:** re-level in one commit (§1.1); rise finish vs finish-only zone on it (layering exception); `CEILING_ZONE` parse/round-trip/unknown-kind unchanged; A1 overlap (touching edge ok, 0.05 m2 refused); level rule (zone on scanned podium lifted, straddle refused); plane rule; product
 finish accepted, joinery product refused; `surfaceReferences` zone areas (holes subtracted, wall zone minus openings), base reduction identity (base + zones = room area when zones have finishes), cost
 line merge by product, packs/waste once, unpublished zone product -> `unpriced`; `wallZonePieces` property test (pieces disjoint, area = rect - openings); `obstacles` y-range overlap
 (`JOINERY_ITEM_OVERLAP` incl. wall-hung item above), `BLOCKED_JOINERY`; `ceilingOpeningHoles` + recess hole coexistence, overlap -> `CEILING_OPENING_OVERLAPS_CUT`; `skylightFillLights` slot buckets (touch max 2),
@@ -357,9 +367,12 @@ no-opening room returns `[]`; goldens/`extrudeLegacyRegression`/`liveShapesUncha
 **Performance (targets, not measured):** 64 floor zones + 32 ceiling zones render <= 12 draw calls beyond today's (merged by finish); zone drag >= 30 fps (p95 frame <= 33 ms) on the owner's iPhone 17 Pro with
 32 raised + 64 ceiling areas + 64 zones; `resolveDesign` for 160 zones < 5 ms (E, as ADR); release -> settled <= 300 ms; wall strip drag has no 3D work per move. A measured JSON on the phone is a ship gate for 8e-3.
 
+### 9.1 Limits (binding ones)
+`DESIGN_ZONES_MAX` is 160 (`designZones.ts` ~12) while the per-kind caps add to 232 (64+16+64+16+32+8+32 `CEILING_ZONE`): the **binding limits are the 160 total, the 1300-vertex cap and the 30 KB layer budget**, not the per-kind caps. `ceilingZones: 32` is added to `DESIGN_LIMITS`. A realistic worst case (64 floor zones of ~8 vertices, 32 ceiling zones, 64 wall zones) fits 160 and ~1000 vertices; the byte budget is measured in 8e-1 and, if it binds, raised with the ADR owner (RoomPlan), not silently.
+
 ## 10. Open questions for the owner (defaults in force until answered)
 1. **No overlapping finish zones (A1)**: zones partition the surface (no "paint over"). Default: yes. Without it prices and base areas are inexact.
-2. **Niche depth** cap 10 cm (wall body in the shell); deeper needs real wall thickness. Default: 10 cm.
+2. **Niche depth** cap 8 cm (`nicheMax` = 10 cm wall body - 2 cm back wall); deeper needs real wall thickness (LV-8k). Default: 8 cm.
 3. **Ceiling zones**: finish-only kind in one ceiling plane (no frame-slope bands); presets (tray etc.) stay blocked until Katalog's Q4 (ADR §14 q6). Default: as written.
 4. **Joinery**: library/free colour, never priced, no paint suggestion. Default: yes (his answer 2). Should a later modular product replace it (`productId`)? Default: yes, reserved.
 5. **Skylight**: roof-top storey only, flat ceiling only, no sloped roofs, light = sun patch + sky fill + gradient sky (no real light transport). OK? Default: yes.
@@ -370,7 +383,7 @@ no-opening room returns `[]`; goldens/`extrudeLegacyRegression`/`liveShapesUncha
 ### Owner answers (2026-11-14/15, kot-plan window)
 
 1. **No overlapping finish zones: yes** (zones partition the surface).
-2. **Niche depth: deeper than 10 cm wanted.** Needs the real wall-thickness model: NEW PART **LV-8k** (below). First version of 8f keeps the 10 cm cap; the cap lifts when 8k lands.
+2. **Niche depth: deeper than 10 cm wanted.** Needs the real wall-thickness model: NEW PART **LV-8k** (below). First version of 8f keeps the cap `nicheMax` = 8 cm (10 cm body minus a 2 cm back wall); the cap lifts when 8k lands.
 3. Ceiling zones, joinery as unpriced box: as written. **Joinery may later be replaced by a modular product: yes, `productId` reserved.**
 4. **Skylight limits NOT accepted as the final answer.** Owner: "ben render yapacak olursam bütün ışıklandırmaların çalışmasını isterim, bir de ileride çatı da bulunacak ise eğimli çatılarda da bunu koyabilmesi gerekir." So: (a) first version stays as specified (flat ceiling, roof-top storey, sun patch + sky fill + gradient sky) as an interim; (b) two NEW PARTS: **LV-8i render lighting** (all lights work in a render: window/skylight light transport, shadowed area lights, bounce; its own plan, a rendering decision for the owner: real-time GI vs a render path/ray tracing, cost, phone limits) and **LV-8j sloped roof** (a roof model, roof-plane skylights).
 
@@ -382,7 +395,7 @@ no-opening room returns `[]`; goldens/`extrudeLegacyRegression`/`liveShapesUncha
 ## 11. Not verified in code
 1. Whether `FloorPlanView` draws designed rises/zones today; every inquiry/share call passes the design scene to `summarizeCost`.
 2. A ready `planeAt(point)` for ceilings; `levelOfFootprint` over a polygon; the ceiling slab thickness number; stacking of a niche hole with a real opening in `extrude.ts`.
-3. The structure editor's store reuse for `NEW_WALL`; `RoomShell` reading `structureFinishes` of the effective room; the exact mint-wall-ids request shape.
+3. The structure editor's store reuse for `NEW_WALL`; `RoomShell` reading `structureFinishes` of the effective room.
 4. The HomeSpace/HomeLevel join and a footprint-overlap helper for "top storey"; the room design detail carrying a new `ceilingExposure`.
 5. Whether `maxWindowFills` buckets accept a skylight light without recompiling lit materials mid-session (same bucket logic, expected yes); real device look of the sky card.
 6. WKWebView pointer behaviour for the wall strip (SVG, same as 8b plan; expected to work).
@@ -400,6 +413,6 @@ no-opening room returns `[]`; goldens/`extrudeLegacyRegression`/`liveShapesUncha
 ## 12. What only a human can test on the phone (retest list, by step)
 - **8e-3:** draw a rectangle and a free polygon on the floor; split by a line; drag a corner (labels name walls); set a colour, see the paint suggestion and its cost, tap "Bunu satın al", undo; pick a
   Katalog parquet for another zone; see both in the cost sheet; a zone half on your podium is refused; ceiling zone in the plan.
-- **8f-1/2:** tap a wall, draw an accent panel in the wall strip, drag its sides, colour it; lining 8 cm (room narrows), niche 8 cm in 3D; add a new wall in the plan; walls fade with their zones.
+- **8f-1/2:** tap a wall, draw an accent panel in the wall strip, drag its sides, colour it; lining 8 cm (room narrows), niche 6 cm in 3D; add a new wall in the plan; walls fade with their zones.
 - **8f-3:** TV unit on a wall, push a sofa into it (blocked), a wall lamp above it (allowed), a kitchen run touching it (refused).
 - **8g:** skylight on the top-storey room, see the sky from inside, the sun patch on the floor, switch to moon; recessed spots beside it; a covered room refuses.
