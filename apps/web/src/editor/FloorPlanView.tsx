@@ -26,6 +26,9 @@ import { useAreaHighlight } from './areaHighlight.store';
 import { useAreaEdit } from './areaEdit.store';
 import { AreaEditLayer } from './areaEdit/AreaEditLayer';
 import { AreaEditToolbar } from './areaEdit/AreaEditToolbar';
+import { designZonesEditEnabled } from './designZones/designZonesGate';
+import { DesignZonesPlanLayer } from './designZones/DesignZonesPlanLayer';
+import { DesignZonesPlanToolbar } from './designZones/DesignZonesPlanToolbar';
 import { labelPoint, regionLabelPoint } from './polygonLabel';
 import { PlanHomeStairs } from './PlanHomeStairs';
 import { isSlidingDoor, resolveOpeningProduct } from './openings';
@@ -495,8 +498,11 @@ export function FloorPlanView() {
         })}
         {/* LV-8b: the area edit layer (renders nothing while the flag, the list mode or the Düzenle chip is off). */}
         <AreaEditLayer />
+        {/* LV-8e-3: the zone layer (flag default off: nothing is mounted). */}
+        {designZonesEditEnabled() && <DesignZonesPlanLayer />}
       </svg>
       <AreaEditToolbar />
+      {designZonesEditEnabled() && <DesignZonesPlanToolbar />}
       {/* Room facts + selected-item clearances float above the bottom chrome. */}
       <div className="absolute bottom-[calc(0.75rem+3.5rem+0.75rem)] left-1/2 w-[min(92vw,560px)] -translate-x-1/2 rounded-2xl bg-ink-50/95 px-4 py-3 text-sm shadow-[0_6px_18px_rgba(26,23,20,0.16)] backdrop-blur md:bottom-[7.5rem]">
         <p>

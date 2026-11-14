@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { SceneDocumentSchema, emptyScene, type DesignZone, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { designLayerIssues, shiftDesignZones, snapDesignZones, withSnappedLayer } from './designZones';
-import { addZone, editZone, relevelUnderZoneChange, zoneHandles, zoneNetArea, zonePaintSuggestion, zoneSplit, type EditableZone } from './designZoneEdit';
+import { addZone, editZone, editZoneVertex, relevelUnderZoneChange, zoneHandles, zoneNetArea, zonePaintSuggestion, zoneSplit, type EditableZone } from './designZoneEdit';
 import { designOf, effectiveRoom } from './effectiveRoom';
 import { summarizeCost, type PricedProduct } from './cost';
 import { ceilingArea, floorArea, surfaceProductIds, surfaceReferences } from './surfaces';
@@ -341,6 +341,25 @@ describe('zoneSplit ("Çizgiyle böl")', () => {
 describe('addZone / editZone (scratch-room adapter over the 8b drag model)', () => {
   const room = baseRoom({ raisedAreas: [] });
   const z = (id: string, polygon: [number, number][]) => zones([floorZone(id, polygon)])[0] as EditableZone;
+
+  it('8e-3: a reverted drag says why, in layer wording (the web shows editor.issues.<code>)', () => {
+    const start = zones([floorZone('a', sq(1, 1, 1))]);
+    const out = editZone(room, start, 'a', { type: 'vertex', index: 2 }, [9, 9], { snap: false });
+    expect(out.ok ? [] : out.issues.map((i) => [i.code, i.severity, i.zoneIds])).toEqual([['DESIGN_ZONE_OUTSIDE_ROOM', 'BLOCK', ['a']]]);
+  });
+
+  it('editZoneVertex (8e-3): insert a corner at an edge midpoint, delete it again, add a hole; a refused command reverts', () => {
+    const start = zones([floorZone('a', sq(1, 1, 2))]);
+    const ins = editZoneVertex(room, start, 'a', { type: 'insert', edge: 0 });
+    expect(ins.ok && ins.zone.polygon).toHaveLength(5);
+    const del = ins.ok ? editZoneVertex(room, ins.zones, 'a', { type: 'delete', index: 1 }) : ins;
+    expect(del.ok && del.zone.polygon).toHaveLength(4);
+    const hole = editZoneVertex(room, start, 'a', { type: 'addHole' });
+    expect(hole.ok && hole.zone.holes).toHaveLength(1);
+    const tri = zones([floorZone('t', [[1, 1], [3, 1], [2, 3]])]);
+    expect(editZoneVertex(room, tri, 't', { type: 'delete', index: 0 })).toMatchObject({ ok: false, reverted: true });
+    expect(editZoneVertex(room, start, 'nope', { type: 'addHole' })).toMatchObject({ ok: false, reverted: true });
+  });
 
   it('addZone appends; an unbuildable zone is refused and the layer is returned unchanged; overlap keeps the zone with a BLOCK', () => {
     const start = zones([floorZone('a', sq(1, 1, 1))]);

@@ -35,6 +35,8 @@ import { SecondFingerCancel } from './SecondFingerCancel';
 import { RendererInfoProbe, rendererOverlayEnabled } from './RendererInfoProbe';
 import { useAreaEdit } from '../areaEdit.store';
 import { AreaEditHandles3D } from '../areaEdit/AreaEditHandles3D';
+import { designZonesEditEnabled } from '../designZones/designZonesGate';
+import { ZoneHandles3D } from '../designZones/ZoneHandles3D';
 import { AreaEditToolbar3D } from '../areaEdit/AreaEditToolbar3D';
 import { draftAreasOver } from '../areaEdit/draftShellRoom';
 import { areaEdit3dEnabled } from '../sheets/areaListGate';
@@ -188,6 +190,8 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       <CapturedObjectsMesh objects={captured} editable={canvasInteractive} />
       {/* LV-8b step 4: the 3D "Düzenle" handles of the selected zone (flags default off: nothing is mounted). */}
       {areaEdit3d && <AreaEditHandles3D />}
+      {/* LV-8e-3: the zone adapter of the same 3D handles (needs the zone flag as well). */}
+      {areaEdit3d && designZonesEditEnabled() && <ZoneHandles3D />}
       {!readOnly && sheet === 'lighting' &&
         (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
           <SunHandle room={room} scene={scene} />

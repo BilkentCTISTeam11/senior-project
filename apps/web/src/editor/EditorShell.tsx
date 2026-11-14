@@ -32,6 +32,8 @@ import { CostSheet, useCostSummary } from './sheets/CostSheet';
 import { ModularSheet } from './sheets/ModularSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
+import { designZonesEditEnabled } from './designZones/designZonesGate';
+import { DesignZonesPanel } from './designZones/DesignZonesPanel';
 
 /** Bottom offset of the phone bottom row while it rides on a small sheet (the sheet's height already holds the safe area). */
 export const LIFTED_BOTTOM =
@@ -350,6 +352,8 @@ export function EditorShell({
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'guests' && <GuestListSheet onClose={closeSheet} />}
+      {/* LV-8e-3: the zone panel (flag default off: nothing is mounted). */}
+      {!walking && designZonesEditEnabled() && <DesignZonesPanel />}
       {modularOpen && store.modularSheet && <ModularSheet key={modularSheetKey(store.modularSheet)} request={store.modularSheet} />}
 
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}

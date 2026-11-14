@@ -7,7 +7,7 @@ import { cachedWallIndex, labelsFor } from '@keyif/scene-engine';
 import { useEditorStore } from '../editor.store';
 import { useAreaHighlight } from '../areaHighlight.store';
 import { useAreaEdit, type DragView } from '../areaEdit.store';
-import { areaOf } from './areaEditDraft';
+import { areaOf, type PlanRoom } from './areaEditDraft';
 import { dragLines } from './AreaDragPreview';
 import { draftKindOf } from './AreaEditLayer';
 import { DOT_PX, HIT_PX, isEdit3dMode, isTooFlat, metresPerPxAt } from './areaEdit3d';
@@ -98,16 +98,29 @@ export function AreaEditHandles3D({ source = roomListsSource }: { source?: Handl
   useSyncSelectionFromList(active);
   // Leaving the modes that offer the handles (or the editor) drops any gesture that is still in the store.
   useEffect(() => {
-    if (!active) useAreaEdit.getState().cancelGesture();
+    // A gesture of the zone editor (LV-8e-3) is not ours to cancel.
+    if (!active && useAreaEdit.getState().gesture?.owner !== 'zones') useAreaEdit.getState().cancelGesture();
   }, [active]);
   if (!active || !hasZone) return null;
   return <ActiveHandles source={source} />;
 }
 
-function ActiveHandles({ source }: { source: HandleSource }) {
+/** What `ActiveHandles` re-computes the handles on: the room (wall names for the labels) and a token that changes with the selection and the edited data. */
+export interface HandleView {
+  room: PlanRoom | null;
+  selected: unknown;
+}
+
+/** The room-lists view (8b): the draft room and the selected list zone. */
+const useRoomListsView = (): HandleView => ({ room: useAreaEdit((s) => s.draftRoom), selected: useAreaEdit((s) => s.selected) });
+
+/**
+ * The handles of one source. Exported for the zone adapter of LV-8e-3 (`useView` and `previewY` are its two hooks; the defaults are the 8b room
+ * lists, byte-identical behaviour). `previewY` is the world y of the drag-preview outline when the gesture's area is not in the draft room.
+ */
+export function ActiveHandles({ source, useView = useRoomListsView, previewY }: { source: HandleSource; useView?: () => HandleView; previewY?: () => number | null }) {
   const { t } = useTranslation();
-  const room = useAreaEdit((s) => s.draftRoom);
-  const selected = useAreaEdit((s) => s.selected);
+  const { room, selected } = useView();
   const dragging = useAreaEdit((s) => s.gesture !== null);
   // `get` reads the live camera and renderer (they can be replaced, e.g. the ortho / perspective canvas remount).
   const get = useThree((st) => st.get);
@@ -182,9 +195,20 @@ function ActiveHandles({ source }: { source: HandleSource }) {
           </Html>
         ) : null,
       )}
-      <DragPreview3D />
+      <DragPreview3D previewY={previewY} />
     </group>
   );
+}
+
+/** World y of the drag-preview outline: the zone session's own plane (`previewY`) when it has one, else the draft area's (8b). */
+export function dragPreviewY(
+  s: { draftRoom: PlanRoom | null; gesture: { kind: 'raised' | 'ceiling'; areaId: string } | null },
+  previewY?: () => number | null,
+): number {
+  const own = previewY?.();
+  if (own != null) return own + 0.01;
+  const a = s.draftRoom && s.gesture ? areaOf(s.draftRoom, s.gesture.kind, s.gesture.areaId) : undefined;
+  return s.draftRoom && s.gesture && a ? planeElevation(s.draftRoom, s.gesture.kind, a) + 0.01 : 0;
 }
 
 /**
@@ -193,7 +217,7 @@ function ActiveHandles({ source }: { source: HandleSource }) {
  * named distances, whose text is set directly. The extruded shell is not touched; it follows on release (the draft is
  * published through the store). Not-buildable-now is red and the label carries the reason text (the shape cue of the plan's dash).
  */
-function DragPreview3D() {
+function DragPreview3D({ previewY }: { previewY?: () => number | null }) {
   const { t } = useTranslation();
   const tRef = useRef(t);
   useEffect(() => {
@@ -249,8 +273,7 @@ function DragPreview3D() {
     const off = useAreaEdit.subscribe((s, prev) => {
       if (s.gesture?.key !== key) {
         key = s.gesture?.key ?? null;
-        const a = s.draftRoom && s.gesture ? areaOf(s.draftRoom, s.gesture.kind, s.gesture.areaId) : undefined;
-        y = s.draftRoom && s.gesture && a ? planeElevation(s.draftRoom, s.gesture.kind, a) + 0.01 : 0;
+        y = dragPreviewY(s, previewY);
       }
       if (s.drag !== prev.drag || s.gesture !== prev.gesture) write(s.drag, s.gesture?.kind ?? null);
     });
@@ -258,7 +281,7 @@ function DragPreview3D() {
       off();
       write(null, null);
     };
-  }, [geometry]);
+  }, [geometry, previewY]);
 
   return (
     <>

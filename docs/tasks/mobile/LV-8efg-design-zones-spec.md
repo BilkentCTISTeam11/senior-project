@@ -71,6 +71,7 @@ re-validate"). Therefore:
   **`designLayerIssues` on the layer**, not `validateRaisedAreas` (which would refuse overlapping or elevation-less zones). Unbuildable still
   reverts with a toast; layer issues keep the edit and turn the zone red (8b §3 rule). Split/band chords are not offered for zones in the
   drag model; "split by a line" (§2.2) is a creation tool that produces polygons.
+- **Decision (8e-3 review, 2026-11-14): "refused" means BLOCK, not "not added".** A zone that overlaps a scanned podium (`DESIGN_ZONE_OVERLAPS_FACT`), another zone, spans levels or planes is KEPT by `addZone`/`editZone` and drawn red with the live text; the layer BLOCK stops the save. Only unbuildable shapes (geometry, outside the room, duplicate id, caps) are reverted.
 - **Re-levelling (blocking fix).** A plain `commit()` does not re-level floor items: `editor.store` ~4537-4568 only derives run poses, prunes curtains and validates; re-levelling
   happens in `setRoom` through `relevelForRoom` (~1464-1491: `settleFloorItems`, `resupportGuests`, `deriveRunPoses`, verified). So **every zone commit that changes a rise** (create, move, delete,
   `elevation` edit) runs those same steps under the new `effectiveRoom` **inside the same commit** (one undo step). Owner rule "never change existing items without approval" (8h §16): the re-level here

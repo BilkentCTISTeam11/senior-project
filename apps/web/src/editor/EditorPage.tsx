@@ -99,6 +99,7 @@ export function EditorPage() {
           curtainLayersEnabled: design.data!.features?.curtainLayers ?? false,
           skirtingEnabled: design.data!.features?.skirting ?? false,
           materialColorEnabled: design.data!.features?.materialColor ?? false,
+          designZonesEnabled: design.data!.features?.designZones ?? false,
           modularCatalog: modular?.catalog ?? null,
           ...(modular ? { modularVisibleProductIds: modular.visibleProductIds } : {}),
           modularEnabled: design.data!.features?.modular ?? false,

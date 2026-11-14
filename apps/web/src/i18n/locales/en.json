@@ -4863,6 +4863,84 @@
       "groupMixed": "Members have different heights"
     },
     "areaPreset": {},
+    "design": {
+      "title": "Zones",
+      "enter": "Zones",
+      "surface": {
+        "group": "Surface",
+        "FLOOR": "Floor",
+        "CEILING": "Ceiling"
+      },
+      "plane": {
+        "flat": "Ceiling: main plane",
+        "area": "Ceiling: lowered area {{n}}"
+      },
+      "zone": {
+        "add": "Add zone",
+        "rect": "Rectangle",
+        "draw": "Draw",
+        "splitLine": "Split by line",
+        "done": "Done",
+        "cancel": "Cancel",
+        "delete": "Delete zone",
+        "name": "Zone name",
+        "defaultName": "Zone {{n}}",
+        "details": "Selected zone",
+        "remainder": "Remaining {{surface}}: {{finish}}, {{area}} m²",
+        "badge": "Design",
+        "area": "{{area}} m²",
+        "list": "Zones",
+        "empty": "No zones yet. Pick a tool and draw in the plan.",
+        "moved": "Zone updated",
+        "bodyLabel": "Zone {{name}}"
+      },
+      "hint": {
+        "select": "Tap a zone in the plan to edit it.",
+        "rect": "Drag two corners or tap two points.",
+        "rectSecond": "Tap the opposite corner.",
+        "draw": "Tap the corners ({{n}}); close by tapping the first point or with Done.",
+        "split": "Draw the line's two ends, then tap a side: that side becomes a zone.",
+        "splitZone": "Draw the line that splits the selected zone, then tap a side.",
+        "planOnly": "The drawing tools work in the plan view."
+      },
+      "split": {
+        "side": "Make side {{n}} a zone",
+        "both": "Split the zone in two (piece {{n}})"
+      },
+      "level": {
+        "title": "Level",
+        "off": "Finish only",
+        "on": "Raised floor",
+        "rise": "Height (cm)",
+        "absolute": "{{cm}} cm above the floor in total"
+      },
+      "finish": {
+        "title": "Finish",
+        "current": "Current: {{name}}"
+      },
+      "paint": {
+        "estimate": "Estimated {{qty}} L ({{area}} m²) · {{total}}"
+      },
+      "cost": {
+        "title": "Cost impact",
+        "none": "This zone is not priced (a colour or a library material).",
+        "zoneLabel": "Zone: {{names}}"
+      },
+      "relevel": {
+        "moved": "{{count}} items moved to the new level",
+        "skipped": "{{count}} items were set by hand and were not moved"
+      },
+      "errors": {
+        "levelRange": "The level must be between 2 and 60 cm above the floor in total.",
+        "vertexCap": "A zone can have at most {{max}} corners.",
+        "split": {
+          "LINE": "The line does not split the zone in two; both ends must pass through it.",
+          "LINE_CROSSES_HOLE": "The line crosses a hole of the zone.",
+          "PIECE_TOO_SMALL": "A piece would be under 0.05 m²."
+        }
+      },
+      "ceilingOpening": "An opening of this ceiling (recessed spot / stairwell) crosses the zone's edge, so it is not drawn in 3D. Change the zone so it does not cross the opening."
+    },
     "areaEdit": {
       "edit": "Edit",
       "done": "Done",
@@ -4931,7 +5009,9 @@
         "CONVERT_AMBIGUOUS": "Several edges qualify; choose one.",
         "CEILING_SHAPE_CONFLICT": "A ceiling area defined by a line cannot have a centre opening.",
         "CEILING_HOLE_INVALID": "The centre opening is invalid.",
-        "CEILING_HOLES_UNSUPPORTED": "Ceiling areas cannot have centre openings yet."
+        "CEILING_HOLES_UNSUPPORTED": "Ceiling areas cannot have centre openings yet.",
+        "DESIGN_ZONE_OUTSIDE_ROOM": "The zone would leave the room.",
+        "DESIGN_ZONE_GEOMETRY": "The zone's shape is invalid."
       }
     },
     "wallName": {

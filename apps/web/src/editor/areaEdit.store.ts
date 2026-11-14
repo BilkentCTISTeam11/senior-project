@@ -39,6 +39,8 @@ export interface ActiveGesture {
   kind: AreaKind;
   areaId: string;
   handle: Handle;
+  /** LV-8e-3: the zone editor's 3D session also uses these transient fields; its gestures are tagged so the 8b layer never cancels them. */
+  owner?: 'zones';
 }
 
 /** What `AreaDragPreview` draws; replaced once per animation frame. */

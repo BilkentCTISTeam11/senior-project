@@ -16,7 +16,7 @@
 import type { CeilingArea, CeilingZone, DesignZone, FloorZone, PlacedItem, RaisedArea, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { isDesignZoneOfKind } from '@keyif/scene-schema';
 import { RAISED_MIN_AREA } from './areaLimits';
-import { applyDrag, handlesOf, type DragOptions, type EditableArea, type EditRoom, type Handle, type HandleSpec } from './areaEdit';
+import { addHole, applyDrag, deleteAreaVertex, handlesOf, insertVertexAtMidpoint, type DragOptions, type EditableArea, type EditRoom, type Handle, type HandleSpec } from './areaEdit';
 import { deriveSplitRegion } from './ceilingSplit';
 import { resupportGuests } from './ceilingCheck';
 import { designLayerIssues, type DesignLayerIssue, type DesignIssueCode, type ResolvedDesign } from './designZones';
@@ -154,6 +154,17 @@ function evaluate(room: RoomDocument, next: readonly DesignZone[], previous: rea
 const reverted = (zones: readonly DesignZone[], issues: DesignLayerIssue[]): ZoneEditResult => ({ ok: false, reverted: true, zones, issues });
 
 /**
+ * The live issues of the scratch area (`applyDrag` speaks in raised / ceiling AREA codes) in zone wording: outside the room, else an invalid shape.
+ * They make a reverted release say WHY (the layer codes are the ones the editor has texts for).
+ */
+function liveIssues(issues: readonly { code: string; message: string }[], zoneId: string): DesignLayerIssue[] {
+  const first = issues[0];
+  if (!first) return [];
+  const code: DesignIssueCode = /OUTSIDE/.test(first.code) ? 'DESIGN_ZONE_OUTSIDE_ROOM' : 'DESIGN_ZONE_GEOMETRY';
+  return [{ code, severity: 'BLOCK', zoneIds: [zoneId], message: first.message }];
+}
+
+/**
  * Appends a new floor or ceiling zone to the layer (a creation tool ended, a split chose a side). The layer rules run once: a zone that cannot
  * be built (bad shape, outside the room, duplicate id, over a cap) is refused and the layer is returned unchanged; any other issue (overlap,
  * spans a level or plane, over a scanned podium) keeps the zone and reports the BLOCK so the editor can draw it red.
@@ -218,13 +229,39 @@ export function editZone(
   if (!zone) return reverted(zones, []);
   const { room: scratch, kind } = zoneEditRoom(room, zones, zoneTarget(zone));
   const r = applyDrag(scratch, kind, zoneId, handle, point, opts);
-  if (!r.ok || r.area === null) return reverted(zones, []);
+  if (!r.ok || r.area === null) return reverted(zones, liveIssues(r.issues, zoneId));
   if (!r.changed) return { ok: true, zones, zone, changed: false, issues: [] };
-  const area = r.area;
+  return withArea(room, zones, zone, r.area);
+}
+
+/** A zone with the polygon and holes of an edited scratch area, run through the layer rules once (shared by the drag and the vertex commands). */
+function withArea(room: RoomDocument, zones: readonly DesignZone[], zone: EditableZone, area: EditableArea): ZoneEditResult {
   const updated = { ...zone, polygon: (area.polygon ?? zone.polygon).map(([x, z]) => [x, z] as Vec2), ...(area.holes?.length ? { holes: area.holes } : {}) } as EditableZone;
   if (!area.holes?.length && 'holes' in updated) delete (updated as { holes?: unknown }).holes;
-  const next = zones.map((z) => (z.id === zoneId ? updated : z));
-  return { ok: true, zones: next, zone: updated, changed: true, issues: evaluate(room, next, zones, zoneId) };
+  const next = zones.map((z) => (z.id === zone.id ? updated : z));
+  return { ok: true, zones: next, zone: updated, changed: true, issues: evaluate(room, next, zones, zone.id) };
+}
+
+/** The vertex commands of the 8b toolbar, for a zone: delete a corner, insert a corner at an edge midpoint, add a hole. */
+export type ZoneVertexOp = { type: 'delete'; index: number; hole?: number } | { type: 'insert'; edge: number; hole?: number } | { type: 'addHole' };
+
+/**
+ * One vertex command on a zone through the 8b `deleteAreaVertex` / `insertVertexAtMidpoint` / `addHole` of the scratch room (a refused command,
+ * e.g. fewer than three corners, reverts); the result goes through the layer rules once like `editZone`.
+ */
+export function editZoneVertex(room: RoomDocument, zones: readonly DesignZone[], zoneId: string, op: ZoneVertexOp): ZoneEditResult {
+  const zone = zones.find((z): z is EditableZone => z.id === zoneId && isEditableZone(z));
+  if (!zone) return reverted(zones, []);
+  const { room: scratch, kind } = zoneEditRoom(room, zones, zoneTarget(zone));
+  const r =
+    op.type === 'delete'
+      ? deleteAreaVertex(scratch, kind, zoneId, op.index, op.hole)
+      : op.type === 'insert'
+        ? insertVertexAtMidpoint(scratch, kind, zoneId, op.edge, op.hole)
+        : addHole(scratch, kind, zoneId);
+  if (!r.ok || r.area === null) return reverted(zones, liveIssues(r.issues, zoneId));
+  if (!r.changed) return { ok: true, zones, zone, changed: false, issues: [] };
+  return withArea(room, zones, zone, r.area);
 }
 
 // ───────────────────────────── re-level in the same commit ─────────────────────────────

@@ -417,6 +417,8 @@ export interface EditorState {
   skirtingEnabled: boolean;
   /** LV-8 ADR-1 `features.materialColor` (MATERIAL_COLOR_ENABLED): the free-colour field of the finish pickers shows only while it is on; a stored colour always renders. */
   materialColorEnabled: boolean;
+  /** LV-8e-3 `features.designZones` (DESIGN_ZONES_ENABLED): the zone editor ("Bölgeler") shows only while it is on (and `VITE_DESIGN_ZONES_EDIT`); stored zones always render. */
+  designZonesEnabled: boolean;
   /**
    * MOD-3b §3.1: the design-scoped modular catalogue (null = not loaded: the groups are then read-only), the product ids the
    * reader may see (what a save validates against) and the baseline of the loaded or last saved scene. `validateEditorScene`
@@ -606,6 +608,8 @@ export interface EditorState {
     skirtingEnabled?: boolean;
     /** LV-8 ADR-1: `features.materialColor`. */
     materialColorEnabled?: boolean;
+    /** LV-8e-3: `features.designZones`. */
+    designZonesEnabled?: boolean;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
     modularVisibleProductIds?: ReadonlySet<string>;
@@ -3755,6 +3759,7 @@ const state: EditorState = {
   curtainLayersEnabled: false,
   skirtingEnabled: false,
   materialColorEnabled: false,
+  designZonesEnabled: false,
   layerTarget: null,
   modularCatalog: null,
   modularVisibleProductIds: undefined,
@@ -3902,6 +3907,7 @@ const state: EditorState = {
     curtainLayersEnabled = false,
     skirtingEnabled = false,
     materialColorEnabled = false,
+    designZonesEnabled = false,
     modularCatalog = null,
     modularVisibleProductIds,
     modularEnabled = false,
@@ -3938,6 +3944,7 @@ const state: EditorState = {
       curtainLayersEnabled,
       skirtingEnabled,
       materialColorEnabled,
+      designZonesEnabled,
       modularCatalog,
       modularVisibleProductIds,
       modularBaseline,

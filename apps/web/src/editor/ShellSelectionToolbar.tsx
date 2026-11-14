@@ -24,6 +24,8 @@ import { resolveOpeningProduct } from './openings';
 import { openingFitContext } from './newRoomDefaults';
 import { effectiveStackSide, faceAction, faceButtonPressed, flipSideForFace, slideFaceChoice, slideProductSpec, slideSideBlocks, stackSideAction } from './slidingDoorUi';
 import { focusEditorMenu } from './capturedAccessibility';
+import { designZonesEditEnabled } from './designZones/designZonesGate';
+import { ZonesToolbarButton } from './designZones/ZonesToolbarButton';
 
 /**
  * Task 58-C (S10): the floating toolbar of a selected door/window, wall, floor, ceiling (addendum D) or structure.
@@ -75,16 +77,22 @@ export function ShellSelectionActions({ selection }: { selection: ShellSelection
       {selection.kind === 'opening' && <OpeningActions id={selection.id} />}
       {selection.kind === 'wall' && <WallActions index={selection.index} />}
       {selection.kind === 'floor' && (
-        <ToolbarButton label={t('editor.shell.material')} onClick={() => openSheet('floor')}>
-          <Paintbrush className="size-4" aria-hidden />
-        </ToolbarButton>
+        <>
+          <ToolbarButton label={t('editor.shell.material')} onClick={() => openSheet('floor')}>
+            <Paintbrush className="size-4" aria-hidden />
+          </ToolbarButton>
+          {designZonesEditEnabled() && <ZonesToolbarButton surface="FLOOR" />}
+        </>
       )}
       {selection.kind === 'ceiling' && (
         // Addendum D / 60-F: one ceiling surface (areas and frame included), edited under the "Duvar ve tavan" sheet's
         // Tavan chip.
-        <ToolbarButton label={t('editor.shell.material')} onClick={() => openSheet('wall', { target: selection })}>
-          <Paintbrush className="size-4" aria-hidden />
-        </ToolbarButton>
+        <>
+          <ToolbarButton label={t('editor.shell.material')} onClick={() => openSheet('wall', { target: selection })}>
+            <Paintbrush className="size-4" aria-hidden />
+          </ToolbarButton>
+          {designZonesEditEnabled() && <ZonesToolbarButton surface="CEILING" />}
+        </>
       )}
       {selection.kind === 'structure' && (
         <>

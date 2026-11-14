@@ -63,6 +63,7 @@ import { CeilingKornis } from './CeilingKornis';
 import { WallRail } from './WallRail';
 import { CeilingHolePreview } from './CeilingHolePreview';
 import { DesignFloorZones } from './DesignFloorZones';
+import { DesignCeilingZones } from './DesignCeilingZones';
 import { ceilingColorOf, refColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
@@ -598,6 +599,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const designZones = scene.designZones;
   const shellRoom = useMemo(() => effectiveRoom(room, { designZones }), [room, designZones]);
   const designFloorFinishes = designOf(shellRoom).floorFinishes;
+  // LV-8e-3: finish-only ceiling zones (priced and rendered before `DESIGN_ZONES_ENABLED` can be on anywhere).
+  const designCeilingZones = designOf(shellRoom).ceilingZones;
   const geometry = useMemo(() => extrudeRoom(shellRoom), [shellRoom]);
   // P3-6i: a stairwell cuts the floor (same object back without rings). The UNCUT `geometry.floor` stays the base of the
   // room's own ceiling and its shadow caster; the cut floor feeds the floor, its underside, the overlays and its caster.
@@ -1327,6 +1330,16 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         </group>
       ))}
       {designFloorFinishes.length > 0 && <DesignFloorZones finishes={designFloorFinishes} />}
+      {designCeilingZones.length > 0 && (
+        <DesignCeilingZones
+          zones={designCeilingZones}
+          alpha={ceilingAlpha}
+          holeFeed={holeFeed}
+          material={(zone) => (
+            <SurfaceMaterial product={resolveSurface(zone.finish, products, 'CEILING').product} variantId={zone.finish.variantId} materialKey={zone.finish.key} colorHex={zone.finish.colorHex} transparent doubleSided />
+          )}
+        />
+      )}
       {/* LV-8c (one merged mesh for all intervals): platform faces against the walls (where the risers above omit them), seen through a faded wall. They lie on
           the wall's inner face: polygon offset keeps the wall in front, no picking (would steal wall clicks), and no shadow
           caster (the wall faces already cast). */}

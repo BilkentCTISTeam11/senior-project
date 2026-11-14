@@ -4856,6 +4856,84 @@
       "groupMixed": "Üyeler farklı yüksekliklerde"
     },
     "areaPreset": {},
+    "design": {
+      "title": "Bölgeler",
+      "enter": "Bölgele",
+      "surface": {
+        "group": "Yüzey",
+        "FLOOR": "Zemin",
+        "CEILING": "Tavan"
+      },
+      "plane": {
+        "flat": "Tavan: ana düzlem",
+        "area": "Tavan: alçaltılmış alan {{n}}"
+      },
+      "zone": {
+        "add": "Bölge ekle",
+        "rect": "Dikdörtgen",
+        "draw": "Çiz",
+        "splitLine": "Çizgiyle böl",
+        "done": "Bitti",
+        "cancel": "Vazgeç",
+        "delete": "Bölgeyi sil",
+        "name": "Bölge adı",
+        "defaultName": "Bölge {{n}}",
+        "details": "Seçili bölge",
+        "remainder": "Geri kalan {{surface}}: {{finish}}, {{area}} m²",
+        "badge": "Tasarım",
+        "area": "{{area}} m²",
+        "list": "Bölgeler",
+        "empty": "Henüz bölge yok. Bir araç seçip planda çizin.",
+        "moved": "Bölge güncellendi",
+        "bodyLabel": "Bölge {{name}}"
+      },
+      "hint": {
+        "select": "Düzenlemek için plandaki bir bölgeye dokunun.",
+        "rect": "İki köşeyi sürükleyin veya iki noktaya dokunun.",
+        "rectSecond": "Karşı köşeye dokunun.",
+        "draw": "Köşelere dokunun ({{n}}); ilk noktaya dokunarak veya Bitti ile kapatın.",
+        "split": "Çizginin iki ucunu çizin, sonra bir tarafa dokunun: o taraf bölge olur.",
+        "splitZone": "Seçili bölgeyi bölecek çizgiyi çizin, sonra bir tarafa dokunun.",
+        "planOnly": "Çizim araçları plan görünümünde çalışır."
+      },
+      "split": {
+        "side": "{{n}}. taraf bölge olsun",
+        "both": "Bölgeyi iki parçaya böl ({{n}}. parça)"
+      },
+      "level": {
+        "title": "Seviye",
+        "off": "Yalnızca kaplama",
+        "on": "Yükseltilmiş zemin",
+        "rise": "Yükseklik (cm)",
+        "absolute": "Zeminden toplam {{cm}} cm"
+      },
+      "finish": {
+        "title": "Kaplama",
+        "current": "Şimdiki: {{name}}"
+      },
+      "paint": {
+        "estimate": "Tahmini {{qty}} L ({{area}} m²) · {{total}}"
+      },
+      "cost": {
+        "title": "Maliyet etkisi",
+        "none": "Bu bölge fiyatlandırılmaz (renk veya kütüphane malzemesi).",
+        "zoneLabel": "Bölge: {{names}}"
+      },
+      "relevel": {
+        "moved": "{{count}} eşya yeni seviyeye taşındı",
+        "skipped": "{{count}} eşya elle ayarlı olduğu için taşınmadı"
+      },
+      "errors": {
+        "levelRange": "Seviye zeminden toplam 2 ile 60 cm arasında olmalı.",
+        "vertexCap": "Bir bölge en fazla {{max}} köşeli olabilir.",
+        "split": {
+          "LINE": "Çizgi bölgeyi ikiye bölmüyor; iki ucu bölgenin içinden geçmeli.",
+          "LINE_CROSSES_HOLE": "Çizgi bölgedeki açıklıktan geçiyor.",
+          "PIECE_TOO_SMALL": "Bir parça 0,05 m²'den küçük kalırdı."
+        }
+      },
+      "ceilingOpening": "Bu tavan bölgesinin kenarını bir açıklık (gömme spot / merdiven boşluğu) kesiyor; 3B'de çizilmiyor. Bölgeyi açıklığı kesmeyecek şekilde değiştirin."
+    },
     "areaEdit": {
       "edit": "Düzenle",
       "done": "Bitti",
@@ -4924,7 +5002,9 @@
         "CONVERT_AMBIGUOUS": "Birden çok kenar uygun; birini seçin.",
         "CEILING_SHAPE_CONFLICT": "Çizgiyle tanımlı bir tavan alanında orta açıklık olamaz.",
         "CEILING_HOLE_INVALID": "Orta açıklık geçersiz.",
-        "CEILING_HOLES_UNSUPPORTED": "Tavan alanlarında henüz orta açıklık yok."
+        "CEILING_HOLES_UNSUPPORTED": "Tavan alanlarında henüz orta açıklık yok.",
+        "DESIGN_ZONE_OUTSIDE_ROOM": "Bölge odanın dışına taşıyor.",
+        "DESIGN_ZONE_GEOMETRY": "Bölgenin şekli geçersiz."
       }
     },
     "wallName": {

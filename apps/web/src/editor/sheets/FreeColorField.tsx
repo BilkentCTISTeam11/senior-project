@@ -2,12 +2,13 @@ import { useQueries } from '@tanstack/react-query';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type ColorHex, type MaterialRef } from '@keyif/scene-schema';
-import { nearestPaintProduct, normalizeColorHex, type PaintCandidate } from '@keyif/scene-engine';
+import { nearestPaintProduct, normalizeColorHex, zonePaintSuggestion, type DesignRoom, type EditableZone, type PaintCandidate, type PricedProduct } from '@keyif/scene-engine';
 import { useInfiniteProducts } from '../../catalog/catalog.api';
 import { fetchProductsBatch, type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { nearestBuiltinKey } from '../materials';
-import { productSurfaceRef, type SurfaceTarget } from '../surfaceProducts';
+import { formatPrice } from '../../catalog/catalog.api';
+import { pricedEditorSurface, productSurfaceRef, type SurfaceTarget } from '../surfaceProducts';
 
 /**
  * LV-8 ADR-1 §4.2: the products API has no paint or price-unit filter, so the candidates are the surface listing of this target,
@@ -34,6 +35,15 @@ export function candidatesOf(products: readonly EditorProduct[]): PaintCandidate
 }
 
 /**
+ * LV-8e-3: the zone a finish picker edits. With it the paint card also shows the estimated cost on the zone's NET area (`zonePaintSuggestion`,
+ * the same quantity rules as the cost lines). `room` is the EFFECTIVE room (the zone's net area is a design fact).
+ */
+export interface ZoneSuggestContext {
+  room: DesignRoom;
+  zone: EditableZone;
+}
+
+/**
  * The free-colour field of a finish picker (capability `material-color-v1`, shown only while `features.materialColor` is on).
  * Typing or picking a colour and pressing Uygula writes `{ key: nearest built-in, colorHex }` (one commit, one undo step);
  * the colour is never priced. While a free colour is applied, the nearest paint product that declares this surface is offered:
@@ -43,10 +53,12 @@ export function FreeColorField({
   target,
   current,
   onPick,
+  zoneSuggest,
 }: {
   target: SurfaceTarget;
   current: MaterialRef;
   onPick: (material: MaterialRef) => void;
+  zoneSuggest?: ZoneSuggestContext;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -114,7 +126,7 @@ export function FreeColorField({
           <p data-testid="free-color-unpriced" className="mt-2 text-xs text-ink-600">
             {t('editor.surfaceProducts.freeColor.unpriced')}
           </p>
-          <PaintSuggestion target={target} current={current} colorHex={current.colorHex as ColorHex} onPick={onPick} />
+          <PaintSuggestion target={target} current={current} colorHex={current.colorHex as ColorHex} onPick={onPick} {...(zoneSuggest ? { zoneSuggest } : {})} />
         </>
       )}
     </section>
@@ -126,11 +138,13 @@ function PaintSuggestion({
   current,
   colorHex,
   onPick,
+  zoneSuggest,
 }: {
   target: SurfaceTarget;
   current: MaterialRef;
   colorHex: ColorHex;
   onPick: (material: MaterialRef) => void;
+  zoneSuggest?: ZoneSuggestContext;
 }) {
   const { t } = useTranslation();
   const addProducts = useEditorStore((s) => s.addProducts);
@@ -165,6 +179,15 @@ function PaintSuggestion({
         {t('editor.surfaceProducts.freeColor.noPaint')}
       </p>
     );
+  // LV-8e-3: the estimate on the zone's net area (absent without a zone, or when the product has no price data).
+  const estimate = zoneSuggest
+    ? zonePaintSuggestion(
+        zoneSuggest.room,
+        { ...zoneSuggest.zone, finish: { ...current, colorHex } } as EditableZone,
+        candidates,
+        new Map<string, PricedProduct>([[product.id, { productId: product.id, name: product.name, price: product.price, currency: product.currency, vendor: product.vendor, variants: product.variants.map((v) => ({ id: v.id, name: v.name, priceDelta: v.priceDelta })), ...(pricedEditorSurface(product) ? { surface: pricedEditorSurface(product)! } : {}) }]]),
+      )
+    : null;
   return (
     <div data-testid="paint-suggestion" className="mt-2 flex items-center gap-2 text-sm">
       <span
@@ -174,6 +197,11 @@ function PaintSuggestion({
       />
       <span className="min-w-0 flex-1">
         {t('editor.surfaceProducts.freeColor.nearPaint', { name: product.name })}
+        {estimate?.total !== undefined && estimate.quantity !== undefined && (
+          <span data-testid="paint-estimate" className="block text-xs text-ink-600">
+            {t('editor.design.paint.estimate', { qty: estimate.quantity, area: estimate.area.toFixed(2), total: formatPrice(estimate.total, estimate.currency) })}
+          </span>
+        )}
       </span>
       <button
         type="button"
