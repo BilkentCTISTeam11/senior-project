@@ -80,6 +80,7 @@ const sameInstance = (a: Instance, b: Instance): boolean => {
     return (
       near(a.frame.centre, b.frame.centre, SAME) &&
       Math.abs(a.radius - b.radius) < SAME &&
+      Math.abs((a.radiusV ?? a.radius) - (b.radiusV ?? b.radius)) < SAME &&
       Math.abs(a.tube - b.tube) < SAME &&
       Math.abs(Math.abs(dot(cross(a.frame.u, a.frame.v), cross(b.frame.u, b.frame.v))) - 1) < 1e-6 &&
       Math.abs(a.arc - b.arc) < 1e-6 &&
@@ -104,12 +105,13 @@ const cross = (a: Point3, b: Point3): Point3 => [a[1] * b[2] - a[2] * b[1], a[2]
 const arcPoint = (ring: Extract<Instance, { kind: 'ring' }>, t: number): Point3 => {
   const angle = ring.start + ring.arc * t;
   const { centre: c, u, v } = ring.frame;
-  return [0, 1, 2].map((i) => c[i]! + ring.radius * (Math.cos(angle) * u[i]! + Math.sin(angle) * v[i]!)) as unknown as Point3;
+  const rv = ring.radiusV ?? ring.radius;
+  return [0, 1, 2].map((i) => c[i]! + ring.radius * Math.cos(angle) * u[i]! + rv * Math.sin(angle) * v[i]!) as unknown as Point3;
 };
 /** The box a ring or a flat disc fills. */
 const roundBounds = (instance: Extract<Instance, { kind: 'ring' | 'disc' }>) =>
   instance.kind === 'ring'
-    ? roundExtent(instance.frame, instance.radius, instance.radius, instance.start, instance.arc, { tube: instance.tube, halfThickness: 0 })
+    ? roundExtent(instance.frame, instance.radius, instance.radiusV ?? instance.radius, instance.start, instance.arc, { tube: instance.tube, halfThickness: 0 })
     : roundExtent(instance.frame, instance.radiusU, instance.radiusV, 0, 2 * Math.PI, { tube: 0, halfThickness: instance.thickness / 2 });
 
 /** The face of `a` that lies in the same plane as the same-facing face of `b` and overlaps it, if any. */
@@ -288,7 +290,7 @@ export function buildBlueprint(blueprint: Blueprint, size: BlueprintSize): Bluep
       }
       const mesh =
         instance.kind === 'ring'
-          ? ringMesh(instance.frame, instance.radius, instance.tube, instance.start, instance.arc, instance.segments, instance.sides)
+          ? ringMesh(instance.frame, instance.radius, instance.tube, instance.start, instance.arc, instance.segments, instance.sides, instance.radiusV ?? instance.radius)
           : discMesh(instance.frame, instance.radiusU, instance.radiusV, instance.thickness, instance.sides);
       push(plain, instance.material, mesh);
       continue;

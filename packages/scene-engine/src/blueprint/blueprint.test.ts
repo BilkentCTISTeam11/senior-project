@@ -922,6 +922,7 @@ describe('OC-11 rings and panels', () => {
     centre: [0, 0.56, 0],
     normal: [0, 0.829, 0.559],
     radius: 0.39,
+    ellipse: 1,
     tube: 0.012,
     arcStart: 0,
     arcEnd: 360,
@@ -938,7 +939,7 @@ describe('OC-11 rings and panels', () => {
     normal: [0, 1, 0],
     radii: [0.3, 0.2],
     thickness: 0.02,
-    fill: { kind: 'solid', pattern: 'parallel', count: 1, cordRadius: 0.002, angle: 0, hub: 0 },
+    fill: { kind: 'solid', pattern: 'parallel', count: 1, cordRadius: 0.002, angle: 0, hub: 0, sag: 0 },
     material: 'body',
     mirror: 'none',
     repeat: NO_REPEAT,
@@ -1046,7 +1047,7 @@ describe('OC-11 rings and panels', () => {
   });
 
   it('fills an ellipse with parallel cords whose ends lie on its edge, evenly across it', () => {
-    const made = blueprint({ ...bare, panels: [panel('seat', { fill: { kind: 'cords', pattern: 'parallel', count: 10, cordRadius: 0.002, angle: 90, hub: 0 } })] });
+    const made = blueprint({ ...bare, panels: [panel('seat', { fill: { kind: 'cords', pattern: 'parallel', count: 10, cordRadius: 0.002, angle: 90, hub: 0, sag: 0 } })] });
     const list = cords(expandBlueprint(made), 'seat');
     expect(list).toHaveLength(10);
     for (const cord of list) {
@@ -1065,7 +1066,7 @@ describe('OC-11 rings and panels', () => {
 
   it('fills radially from the centre or from a hub below it, and weaves two crossing families', () => {
     const radial = (hub: number) =>
-      cords(expandBlueprint(blueprint({ ...bare, panels: [panel('back', { normal: [0, 0, 1], centre: [0, 0.5, 0], radii: [0.3, 0.3], fill: { kind: 'cords', pattern: 'radial', count: 12, cordRadius: 0.002, angle: 90, hub } })] })), 'back');
+      cords(expandBlueprint(blueprint({ ...bare, panels: [panel('back', { normal: [0, 0, 1], centre: [0, 0.5, 0], radii: [0.3, 0.3], fill: { kind: 'cords', pattern: 'radial', count: 12, cordRadius: 0.002, angle: 90, hub, sag: 0 } })] })), 'back');
     const spokes = radial(0);
     expect(spokes).toHaveLength(12);
     for (const s of spokes) {
@@ -1079,7 +1080,7 @@ describe('OC-11 rings and panels', () => {
     }
     // A hub outside the shape is kept inside it.
     for (const s of radial(1)) expect(s.from[1]).toBeCloseTo(0.5 - 0.27, 9);
-    const woven = cords(expandBlueprint(blueprint({ ...bare, panels: [panel('cane', { fill: { kind: 'woven', pattern: 'parallel', count: 8, cordRadius: 0.002, angle: 0, hub: 0 } })] })), 'cane');
+    const woven = cords(expandBlueprint(blueprint({ ...bare, panels: [panel('cane', { fill: { kind: 'woven', pattern: 'parallel', count: 8, cordRadius: 0.002, angle: 0, hub: 0, sag: 0 } })] })), 'cane');
     expect(woven).toHaveLength(16);
     expect(woven.filter((c) => Math.abs(c.from[2] - c.to[2]) < 1e-9)).toHaveLength(8);
     expect(woven.filter((c) => Math.abs(c.from[0] - c.to[0]) < 1e-9)).toHaveLength(8);
@@ -1110,7 +1111,7 @@ describe('OC-11 rings and panels', () => {
       cylinders: [leg('leg', [-0.2, 0.37, 0.28], [-0.34, 0, 0.33], { radiusFrom: 0.008, radiusTo: 0.008, mirror: 'x' })],
       rings: [ring('hoop'), ring('edge', { centre: [0, 0.48, 0.19], radius: 0.13, tube: 0.035, material: 'handle' })],
       panels: [
-        panel('weave', { ring: 'hoop', fill: { kind: 'cords', pattern: 'radial', count: 48, cordRadius: 0.002, angle: 90, hub: 0.2 } }),
+        panel('weave', { ring: 'hoop', fill: { kind: 'cords', pattern: 'radial', count: 48, cordRadius: 0.002, angle: 90, hub: 0.2, sag: 0 } }),
         panel('cushion', { ring: 'edge', thickness: 0.07, material: 'handle' }),
       ],
     });
@@ -1185,12 +1186,113 @@ describe('OC-11 rings and panels', () => {
     const dense = blueprint({
       ...bare,
       panels: Array.from({ length: BLUEPRINT_LIMITS.panels }, (_, k) =>
-        panel(`p${k}`, { centre: [0, 0.05 + k * 0.04, 0], fill: { kind: 'woven', pattern: 'parallel', count: BLUEPRINT_LIMITS.cords, cordRadius: 0.001, angle: 0, hub: 0 } }),
+        panel(`p${k}`, { centre: [0, 0.05 + k * 0.04, 0], fill: { kind: 'woven', pattern: 'parallel', count: BLUEPRINT_LIMITS.cords, cordRadius: 0.001, angle: 0, hub: 0, sag: 0 } }),
       ),
     });
     const capped = buildBlueprint(dense, RING_SIZE);
     expect(capped.issues.map((i) => i.code)).toContain('INSTANCE_LIMIT');
     expect(capped.triangles).toBeLessThanOrEqual(BLUEPRINT_LIMITS.triangles);
+  });
+
+  it('hangs radial cords to a hub below the plane and parallel or woven cords in a bowl', () => {
+    const n = planeAxes([0, 1, 0])!.n;
+    const hung = (fill: Partial<Blueprint['panels'][number]['fill']>) =>
+      cords(
+        expandBlueprint(
+          blueprint({ ...bare, panels: [panel('seat', { centre: [0, 0.5, 0], radii: [0.3, 0.2], fill: { kind: 'cords', pattern: 'parallel', count: 6, cordRadius: 0.002, angle: 0, hub: 0, sag: 0, ...fill } })] }),
+          { box: { min: [-0.4, 0, -0.4], max: [0.4, 1, 0.4] } },
+        ),
+        'seat',
+      );
+    // Radial: one straight spoke each, from the hub 0.25 below the plane up to the rim on it.
+    const cone = hung({ pattern: 'radial', count: 8, sag: 0.25 });
+    expect(cone).toHaveLength(8);
+    for (const c of cone) {
+      expect(c.from).toEqual([expect.closeTo(0, 9), expect.closeTo(0.25, 9), expect.closeTo(0, 9)]);
+      expect(c.to[1]).toBeCloseTo(0.5, 9);
+    }
+    expect(n[1]).toBe(1);
+    // Parallel: each cord a polyline, level with the plane at its ends and lowest in its middle.
+    const bowl = hung({ sag: 0.2 });
+    const flat = hung({});
+    expect(flat).toHaveLength(6);
+    expect(bowl.length).toBeGreaterThan(flat.length);
+    expect(bowl.length % 6).toBe(0);
+    const pieces = bowl.length / 6;
+    const lowest = Math.min(...bowl.map((c) => Math.min(c.from[1], c.to[1])));
+    expect(lowest).toBeLessThan(0.5 - 0.15);
+    expect(lowest).toBeGreaterThanOrEqual(0.3 - 1e-9);
+    for (let k = 0; k < 6; k++) {
+      const line = bowl.slice(k * pieces, (k + 1) * pieces);
+      expect(line[0]!.from[1]).toBeCloseTo(0.5, 9);
+      expect(line[line.length - 1]!.to[1]).toBeCloseTo(0.5, 9);
+      // Joined end to end.
+      for (let j = 1; j < line.length; j++) expect(line[j]!.from).toEqual(line[j - 1]!.to);
+    }
+    // Woven: both families hang in the same bowl, so where they cross they are at one depth (the centre is deepest).
+    const woven = hung({ kind: 'woven', count: 5, sag: 0.2 });
+    const mids = woven.filter((c) => Math.abs(c.to[0]) < 1e-9 && Math.abs(c.to[2]) < 1e-9);
+    expect(mids.length).toBeGreaterThanOrEqual(1);
+    for (const c of mids) expect(c.to[1]).toBeCloseTo(0.3, 9);
+  });
+
+  it('keeps a sagging fill inside the box, outward, with the triangles it estimated, and makes a too deep sag shallower', () => {
+    const made = blueprint({
+      ...bare,
+      rings: [ring('hoop', { ellipse: 0.8 })],
+      panels: [
+        panel('weave', { ring: 'hoop', fill: { kind: 'woven', pattern: 'parallel', count: 24, cordRadius: 0.003, angle: 0, hub: 0, sag: 0.28 } }),
+        panel('spokes', { ring: 'hoop', fill: { kind: 'cords', pattern: 'radial', count: 32, cordRadius: 0.002, angle: 90, hub: 0.05, sag: 0.25 } }),
+      ],
+    });
+    const built = buildBlueprint(made, RING_SIZE);
+    // Nothing cut back, dropped or over budget (a lone hoop does not stand on the floor or fill the box).
+    expect(built.issues.map((i) => i.code).filter((code) => !['NOT_ON_FLOOR', 'BOUNDS_UNDERFILLED'].includes(code))).toEqual([]);
+    insideBox(built.bounds, RING_SIZE);
+    // The bowl hangs well below the hoop's lowest point.
+    expect(built.bounds.min[1]).toBeLessThan(0.56 - 0.39 * 0.8 * 0.559 - 0.012 - 0.05);
+    const instances = expandBlueprint(made, { box: { min: [-RING_SIZE.width / 2, 0, -RING_SIZE.depth / 2], max: [RING_SIZE.width / 2, RING_SIZE.height, RING_SIZE.depth / 2] } });
+    const estimate = instances.reduce(
+      (n, i) =>
+        n +
+        (i.kind === 'ring'
+          ? ringTriangleCount(i.segments, i.sides, i.arc)
+          : i.kind === 'disc'
+            ? discTriangleCount(i.sides)
+            : i.kind === 'frustum'
+              ? frustumTriangleCount(i.radiusFrom, i.radiusTo, i.sides)
+              : 0),
+      0,
+    );
+    expect(built.triangles).toBe(estimate);
+    expect(built.triangles).toBeLessThanOrEqual(BLUEPRINT_LIMITS.triangles);
+    for (const group of built.groups) expectOutward(group.mesh);
+    // A sag deeper than the box allows stops at the floor and is reported.
+    const deep = buildBlueprint(
+      blueprint({ ...bare, rings: [ring('hoop', { normal: [0, 1, 0], centre: [0, 0.3, 0], radius: 0.3 })], panels: [panel('seat', { ring: 'hoop', fill: { kind: 'cords', pattern: 'parallel', count: 10, cordRadius: 0.002, angle: 0, hub: 0, sag: 0.9 } })] }),
+      RING_SIZE,
+    );
+    expect(deep.issues).toContainEqual(expect.objectContaining({ code: 'PART_CLAMPED', part: 'seat' }));
+    insideBox(deep.bounds, RING_SIZE);
+    expect(deep.bounds.min[1]).toBeLessThan(0.05);
+  });
+
+  it('bends an oval ring, and a panel inside it takes the oval', () => {
+    const made = blueprint({ ...bare, rings: [ring('hoop', { normal: [0, 0, 1], centre: [0, 0.4, 0], radius: 0.3, ellipse: 0.5 })], panels: [panel('disc', { ring: 'hoop' })] });
+    const instances = expandBlueprint(made);
+    const hoop = instances.find((i): i is Extract<Instance, { kind: 'ring' }> => i.kind === 'ring')!;
+    expect(hoop.radiusV).toBeCloseTo(0.15, 12);
+    const disc = instances.find((i): i is Extract<Instance, { kind: 'disc' }> => i.kind === 'disc')!;
+    expect([disc.radiusU, disc.radiusV]).toEqual([0.3, expect.closeTo(0.15, 12)]);
+    const mesh = ringMesh(hoop.frame, hoop.radius, hoop.tube, hoop.start, hoop.arc, hoop.segments, hoop.sides, hoop.radiusV);
+    expectClosed(mesh);
+    expectOutward(mesh);
+    const built = buildBlueprint(made, RING_SIZE);
+    expect(built.bounds.max[0]).toBeCloseTo(0.312, 4);
+    expect(built.bounds.max[1]).toBeCloseTo(0.4 + 0.15 + 0.012, 4);
+    expect(built.bounds.min[1]).toBeCloseTo(0.4 - 0.15 - 0.012, 4);
+    // A round ring keeps no radiusV, so what was built before is built the same.
+    expect(expandBlueprint(blueprint({ ...bare, rings: [ring('hoop')] }))[0]).not.toHaveProperty('radiusV');
   });
 
   const ringDraft = (over: Record<string, unknown> = {}) => ({
@@ -1230,6 +1332,16 @@ describe('OC-11 rings and panels', () => {
     const made = result.blueprint!;
     expect(made.rings[0]).toMatchObject({ id: 'hoop', centre: [expect.closeTo(-0.348, 9), 0.56, expect.closeTo(0.064, 9)], normal: [0, 829, 559], radius: 0.39, tube: 0.012, arcStart: 0, arcEnd: 360 });
     expect(made.panels[0]).toMatchObject({ ring: 'hoop', fill: { kind: 'cords', pattern: 'radial', count: 48, cordRadius: 0.002, angle: 90, hub: 0.2 } });
+    // Drafts written before sag and ellipse hang flat and round.
+    expect(made.panels[0]!.fill.sag).toBe(0);
+    expect(made.rings[0]!.ellipse).toBe(1);
+    const oval = blueprintFromDraft({ ...draft, rings: [ringDraft({ ellipse: 0.8 })], panels: [panelDraft({ fill: { kind: 'woven', layout: 'parallel', count: 20, cordRadius: 3, angle: 0, hub: 0, sag: 280 } })] }, SIZE);
+    expect(oval.notes).toEqual([]);
+    expect(oval.blueprint!.rings[0]!.ellipse).toBe(0.8);
+    expect(oval.blueprint!.panels[0]!.fill.sag).toBeCloseTo(0.28, 12);
+    const wild = blueprintFromDraft({ ...draft, rings: [ringDraft({ ellipse: 7 })], panels: [panelDraft({ fill: { kind: 'cords', layout: 'radial', count: 4, cordRadius: 2, angle: 0, hub: 0, sag: 5000 } })] }, SIZE);
+    expect(wild.blueprint!.rings[0]!.ellipse).toBe(1);
+    expect(wild.blueprint!.panels[0]!.fill.sag).toBe(1);
     expect(made.panels[1]).toMatchObject({ ring: null, centre: [0, 1, 0], radii: [0.4, 0.25], thickness: 0.025, fill: { kind: 'solid' } });
   });
 

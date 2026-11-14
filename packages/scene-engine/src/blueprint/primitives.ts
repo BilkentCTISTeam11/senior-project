@@ -406,13 +406,22 @@ export function ringTriangleCount(segments: number, sides: number, arc: number):
 }
 
 /**
- * A tube of radius `tube` round the circle of radius `radius` in the plane `frame`, from angle `start` over `arc`
+ * A tube of radius `tube` round the circle of radius `radius` (an oval of half extent `radiusV` along `v`) in the plane `frame`, from angle `start` over `arc`
  * radians (towards `v` from `u`). A whole ring closes on itself; a part ring ends in flat caps. Smooth normals, UVs in
  * metres (along the centre line, round the tube).
  */
-export function ringMesh(frame: PlaneFrame, radius: number, tube: number, start: number, arc: number, segments: number, sides: number): MeshData {
+export function ringMesh(
+  frame: PlaneFrame,
+  radius: number,
+  tube: number,
+  start: number,
+  arc: number,
+  segments: number,
+  sides: number,
+  radiusV: number = radius,
+): MeshData {
   const sweep = Math.min(arc, 2 * Math.PI);
-  if (!(radius > 0) || !(tube > 0) || !(sweep > 0) || segments < 1 || sides < 3) return EMPTY;
+  if (!(radius > 0) || !(radiusV > 0) || !(tube > 0) || !(sweep > 0) || segments < 1 || sides < 3) return EMPTY;
   const { centre: c, u, v } = frame;
   const n = crossV(u, v);
   const full = isFullArc(sweep);
@@ -422,8 +431,12 @@ export function ringMesh(frame: PlaneFrame, radius: number, tube: number, start:
   const indices: number[] = [];
   const spine = (k: number) => {
     const angle = start + (sweep * k) / segments;
-    const radial = [0, 1, 2].map((i) => Math.cos(angle) * u[i]! + Math.sin(angle) * v[i]!);
-    return { radial, point: [0, 1, 2].map((i) => c[i]! + radial[i]! * radius), along: (sweep * k * radius) / segments };
+    // The outward direction square to the centre line in the plane: radial on a circle, (rv·cos, ru·sin) on an oval.
+    const [nu, nv] = [radiusV * Math.cos(angle), radius * Math.sin(angle)];
+    const length = Math.hypot(nu, nv);
+    const radial = [0, 1, 2].map((i) => (nu * u[i]! + nv * v[i]!) / length);
+    const point = [0, 1, 2].map((i) => c[i]! + radius * Math.cos(angle) * u[i]! + radiusV * Math.sin(angle) * v[i]!);
+    return { radial, point, along: (sweep * k * (radius + radiusV)) / 2 / segments };
   };
   const rings = full ? segments : segments + 1;
   for (let k = 0; k < rings; k++) {
@@ -454,7 +467,9 @@ export function ringMesh(frame: PlaneFrame, radius: number, tube: number, start:
     ] as const) {
       const angle = start + (sweep * k) / segments;
       // The tangent of the centre line at this end: the cap faces along it, away from the tube.
-      const tangent = [0, 1, 2].map((i) => sign * (-Math.sin(angle) * u[i]! + Math.cos(angle) * v[i]!));
+      const [tu, tv] = [-radius * Math.sin(angle), radiusV * Math.cos(angle)];
+      const tl = Math.hypot(tu, tv);
+      const tangent = [0, 1, 2].map((i) => (sign * (tu * u[i]! + tv * v[i]!)) / tl);
       const { point } = spine(k);
       const hub = positions.length / 3;
       positions.push(point[0]!, point[1]!, point[2]!);

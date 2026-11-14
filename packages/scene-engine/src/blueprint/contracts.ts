@@ -171,8 +171,13 @@ export const blueprintRingSchema = z
     centre: vec3,
     /** Any length but zero; it is normalised. */
     normal: vec3,
-    /** Radius of the tube's centre line. */
+    /** Radius of the tube's centre line (along the ring's right). */
     radius: finite.positive().max(2),
+    /**
+     * An oval ring: the ratio of its half extent along its top to `radius` (minor over major), 1 for a circle. A panel
+     * inside the ring takes the same oval.
+     */
+    ellipse: finite.min(0.2).max(1).default(1),
     /** Radius of the tube itself. */
     tube: finite.positive().max(0.2),
     arcStart: finite.min(-360).max(360).default(0),
@@ -205,6 +210,12 @@ export const blueprintFillSchema = z
      * chair's fan meets low in the seat. It is kept inside the shape.
      */
     hub: finite.min(-2).max(2).default(0),
+    /**
+     * Cords and woven fills: how deep the cords hang below the panel's plane at its centre, along -normal. Radial cords
+     * run to a hub this far below the plane (a cone); parallel and woven cords hang in a bowl that is this deep at the
+     * centre and level with the plane at the edge. 0 is a flat panel; solid fills ignore it. Kept inside the box.
+     */
+    sag: finite.min(0).max(1).default(0),
   })
   .strict();
 export type BlueprintFill = z.infer<typeof blueprintFillSchema>;

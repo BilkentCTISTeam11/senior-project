@@ -197,6 +197,7 @@ export const DRAFT_FIELD_LAYERS: Readonly<Record<string, DraftLayer>> = {
   'rings[].centre': 'structure',
   'rings[].normal': 'structure',
   'rings[].radius': 'structure',
+  'rings[].ellipse': 'structure',
   'rings[].arcStart': 'structure',
   'rings[].arcEnd': 'structure',
   'rings[].mirror': 'structure',

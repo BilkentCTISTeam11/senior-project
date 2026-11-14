@@ -49,6 +49,8 @@ export type Instance =
       role: BlueprintRole;
       frame: PlaneFrame;
       radius: number;
+      /** Half extent along `frame.v` of an oval ring; a circle when absent. */
+      radiusV?: number;
       tube: number;
       /** Radians from `frame.u` towards `frame.v`. */
       start: number;
@@ -429,10 +431,72 @@ function fitRound(
   return next;
 }
 
+/** Segments a sagging parallel or woven cord is built from, before the cap per panel below. */
+const SAG_SEGMENTS = 8;
+/** Sagging cords of one panel are built from at most this many segments together. */
+const SAG_PANEL_SEGMENTS = 384;
+
+/**
+ * A straight cord of a fill in its plane, with how deep each end and its middle hang as a share of `sag`: radial spokes
+ * run straight from the hub (1) to the rim (0); a chord hangs in the bowl, a parabola that is 0 at both ends.
+ */
+interface FlatCord {
+  from: Point3;
+  to: Point3;
+  /** Depth share at `from`, at `to`, and how far the middle hangs below the straight line between them. */
+  depthFrom: number;
+  depthTo: number;
+  bow: number;
+}
+
+/**
+ * Hangs the cords of a fill `sag` below their plane, along -normal, as straight segments; a sag that would reach out of
+ * `box` is made shallower (then `fitted`). A flat fill comes back as one segment per cord, as before.
+ */
+function hangCords(
+  frame: PlaneFrame,
+  cords: FlatCord[],
+  fill: BlueprintFill,
+  box: { min: Point3; max: Point3 } | undefined,
+): { segments: [Point3, Point3][]; fitted: boolean } {
+  const wanted = fill.sag ?? 0;
+  if (!(wanted > 0) || cords.length === 0) return { segments: cords.map((c) => [c.from, c.to]), fitted: false };
+  const n = normalOf(frame);
+  const pieces = cords.some((c) => c.bow > 0) ? Math.max(2, Math.min(SAG_SEGMENTS, Math.floor(SAG_PANEL_SEGMENTS / cords.length))) : 1;
+  // Every point of every cord: where it lies in the plane and its depth share.
+  const lines = cords.map((c) =>
+    Array.from({ length: pieces + 1 }, (_, k) => {
+      const t = k / pieces;
+      const flat = [0, 1, 2].map((i) => c.from[i]! + t * (c.to[i]! - c.from[i]!)) as unknown as Point3;
+      return { flat, depth: c.depthFrom + t * (c.depthTo - c.depthFrom) + 4 * c.bow * t * (1 - t) };
+    }),
+  );
+  // The deepest sag that keeps every point (and the cord round it) inside the box: each point is flat − depth·sag·n.
+  let sag = wanted;
+  if (box) {
+    const r = fill.cordRadius;
+    for (const line of lines) {
+      for (const { flat, depth } of line) {
+        for (let i = 0; i < 3; i++) {
+          const step = depth * n[i]!;
+          if (step > 1e-12) sag = Math.min(sag, Math.max(0, (flat[i]! - r - box.min[i]!) / step));
+          else if (step < -1e-12) sag = Math.min(sag, Math.max(0, (flat[i]! + r - box.max[i]!) / step));
+        }
+      }
+    }
+  }
+  const hang = (p: { flat: Point3; depth: number }): Point3 => [0, 1, 2].map((i) => p.flat[i]! - p.depth * sag * n[i]!) as unknown as Point3;
+  const segments: [Point3, Point3][] = [];
+  for (const line of lines) for (let k = 0; k < line.length - 1; k++) segments.push([hang(line[k]!), hang(line[k + 1]!)]);
+  return { segments, fitted: sag < wanted - 1e-4 };
+}
+
 /** The cords of a fill in a plane: chords of the ellipse in one direction, or spokes from its centre. */
-function fillCords(frame: PlaneFrame, radiusU: number, radiusV: number, fill: BlueprintFill): [Point3, Point3][] {
+function fillCords(frame: PlaneFrame, radiusU: number, radiusV: number, fill: BlueprintFill): FlatCord[] {
   const at = (x: number, y: number): Point3 => [0, 1, 2].map((i) => frame.centre[i]! + x * frame.u[i]! + y * frame.v[i]!) as unknown as Point3;
-  const out: [Point3, Point3][] = [];
+  // Depth share of the bowl at a point of the plane: 1 at the centre, 0 on the rim.
+  const bowl = (x: number, y: number) => Math.max(0, 1 - (x / radiusU) ** 2 - (y / radiusV) ** 2);
+  const out: FlatCord[] = [];
   const first = (fill.angle * Math.PI) / 180;
   if (fill.kind === 'cords' && fill.pattern === 'radial') {
     // The spokes meet at the hub, kept well inside the shape, and run out to the edge at equal angles.
@@ -445,7 +509,7 @@ function fillCords(frame: PlaneFrame, radiusU: number, radiusV: number, fill: Bl
       const b = (2 * hy * dy) / radiusV ** 2;
       const c = (hy / radiusV) ** 2 - 1;
       const t = (-b + Math.sqrt(Math.max(0, b * b - 4 * a * c))) / (2 * a);
-      out.push([at(0, hy), at(t * dx, hy + t * dy)]);
+      out.push({ from: at(0, hy), to: at(t * dx, hy + t * dy), depthFrom: 1, depthTo: 0, bow: 0 });
     }
     return out;
   }
@@ -464,7 +528,15 @@ function fillCords(frame: PlaneFrame, radiusU: number, radiusV: number, fill: Bl
       if (!(disc > 0)) continue;
       const root = Math.sqrt(disc);
       const [t0, t1] = [(-b - root) / (2 * a), (-b + root) / (2 * a)];
-      out.push([at(s * w[0] + t0 * d[0], s * w[1] + t0 * d[1]), at(s * w[0] + t1 * d[0], s * w[1] + t1 * d[1])]);
+      // Along the chord the bowl's depth is a parabola, 0 at both ends; its middle hangs as deep as the bowl there.
+      const [mx, my] = [s * w[0] + ((t0 + t1) / 2) * d[0], s * w[1] + ((t0 + t1) / 2) * d[1]];
+      out.push({
+        from: at(s * w[0] + t0 * d[0], s * w[1] + t0 * d[1]),
+        to: at(s * w[0] + t1 * d[0], s * w[1] + t1 * d[1]),
+        depthFrom: 0,
+        depthTo: 0,
+        bow: bowl(mx, my),
+      });
     }
   }
   return out;
@@ -546,7 +618,9 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
   for (const ring of blueprint.rings ?? []) {
     const axes = planeAxes(ring.normal);
     const { start, arc } = ringArc(ring.arcStart, ring.arcEnd);
-    const tube = Math.min(ring.tube, ring.radius * 0.95);
+    const ellipse = ring.ellipse ?? 1;
+    const radiusV = ring.radius * ellipse;
+    const tube = Math.min(ring.tube, radiusV * 0.95);
     const copies: { copy: RoundCopy; ring: typeof ring }[] = [];
     ringCopies.set(ring.id, copies);
     if (!axes) {
@@ -558,20 +632,21 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
       for (const [sx, sz] of mirrorFactors(ring.mirror)) {
         const frame: PlaneFrame = { centre: reflect(centre, sx, sz), u: reflect(axes.u, sx, sz), v: reflect(axes.v, sx, sz) };
         // A whole ring on its own mirror plane is its own image; a part ring only when its ends map onto each other.
-        if (copies.some((other) => sameRound(other.copy.frame, frame) && (arc >= 2 * Math.PI - 1e-9 || sameArc(other.copy.frame, frame, ring.radius, start, arc)))) continue;
-        const fitted = fitRound({ frame, radiusU: ring.radius, radiusV: ring.radius, fitted: false }, start, arc, { tube, halfThickness: 0 }, options.box);
+        if (copies.some((other) => sameRound(other.copy.frame, frame) && (arc >= 2 * Math.PI - 1e-9 || sameArc(other.copy.frame, frame, ring.radius, radiusV, start, arc)))) continue;
+        const fitted = fitRound({ frame, radiusU: ring.radius, radiusV, fitted: false }, start, arc, { tube, halfThickness: 0 }, options.box);
         if (!fitted) {
           report({ code: 'PART_DROPPED', part: ring.id, detail: 'the ring is too thick to fit the declared box' });
           continue;
         }
         copies.push({ copy: fitted, ring });
-        const { segments, sides } = ringSegments(fitted.radiusU, tube, arc);
+        const { segments, sides } = ringSegments(Math.max(fitted.radiusU, fitted.radiusV), tube, arc);
         out.push({
           kind: 'ring',
           part: ring.id,
           role: ring.role,
           frame: fitted.frame,
           radius: fitted.radiusU,
+          ...(ellipse !== 1 ? { radiusV: fitted.radiusV } : {}),
           tube,
           start,
           arc,
@@ -619,7 +694,7 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
     }
     for (const copy of copies) {
       if (copy.radiusU < BLUEPRINT_LIMITS.minSize || copy.radiusV < BLUEPRINT_LIMITS.minSize) continue;
-      const mark = copy.fitted && !inside ? { fitted: true } : {};
+      let mark = copy.fitted && !inside ? { fitted: true } : {};
       if (fill.kind === 'solid') {
         out.push({
           kind: 'disc',
@@ -635,7 +710,9 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
         });
         continue;
       }
-      for (const [from, to] of fillCords(copy.frame, copy.radiusU, copy.radiusV, fill)) {
+      const hung = hangCords(copy.frame, fillCords(copy.frame, copy.radiusU, copy.radiusV, fill), fill, options.box);
+      if (hung.fitted) mark = { fitted: true };
+      for (const [from, to] of hung.segments) {
         out.push({
           kind: 'frustum',
           part: panel.id,
@@ -656,9 +733,9 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
 }
 
 /** Whether two copies of a part ring cover the same points: their ends and their middles coincide. */
-function sameArc(a: PlaneFrame, b: PlaneFrame, radius: number, start: number, arc: number): boolean {
+function sameArc(a: PlaneFrame, b: PlaneFrame, radius: number, radiusV: number, start: number, arc: number): boolean {
   const point = (f: PlaneFrame, angle: number): Point3 =>
-    [0, 1, 2].map((i) => f.centre[i]! + radius * (Math.cos(angle) * f.u[i]! + Math.sin(angle) * f.v[i]!)) as unknown as Point3;
+    [0, 1, 2].map((i) => f.centre[i]! + radius * Math.cos(angle) * f.u[i]! + radiusV * Math.sin(angle) * f.v[i]!) as unknown as Point3;
   const [a0, a1, am] = [point(a, start), point(a, start + arc), point(a, start + arc / 2)];
   const [b0, b1, bm] = [point(b, start), point(b, start + arc), point(b, start + arc / 2)];
   return sameV3(am, bm) && ((sameV3(a0, b0) && sameV3(a1, b1)) || (sameV3(a0, b1) && sameV3(a1, b0)));
