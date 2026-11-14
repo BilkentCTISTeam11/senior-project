@@ -19,6 +19,7 @@ import {
   familyForProductId,
   otherFromVendorIds,
 } from './product-families.query';
+import { type ProductModularSeries, seriesForSystems } from './modular-series';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { assembleRecess, currentValidatedAssetOf, CEILING_RECESS_INPUT, CEILING_RECESS_SQL, hasCeilingRecess, NOT_CEILING_RECESS_INPUT } from './recess';
@@ -59,7 +60,7 @@ export interface ProductCard {
   /** CV2-05v-2a: the product's family (colour/material/size siblings), or null when it has none or fewer than two are visible. */
   family: ProductCardFamily | null;
   /** MOD-4: the ACTIVE modular system this product is a module of, or null (always null while MODULAR_ENABLED is off). */
-  modular: ProductModular | null;
+  modular: ProductCardModular | null;
 }
 
 /** MOD-4 §2: public identity of the product's ACTIVE modular system. */
@@ -67,6 +68,22 @@ export interface ProductModular {
   systemId: string;
   slug: string;
   name: string;
+}
+
+/**
+ * MOD-8 §6.2: a card's modular block. `series` is set only on the cards of a `GET /products` page with the series collapse on
+ * (`collapseSeries` and MODULAR_ENABLED); every other card path (favorites, home, vendor page, "other from vendor", AI
+ * candidates) carries null. The editor batch and the detail keep the plain `ProductModular`.
+ */
+export interface ProductCardModular extends ProductModular {
+  series: ProductModularSeries | null;
+}
+
+/** Hydration context of a page of cards: the list predicate (family `matches`, series price) and the MOD-8 series switch. */
+export interface CardContext {
+  where: Prisma.Sql;
+  /** MOD-8: fill `modular.series`; only `list()` sets it, and only with the series collapse actually on. */
+  series?: boolean;
 }
 
 export interface ProductPage {
@@ -174,14 +191,20 @@ export class ProductsService {
 
     const where = Prisma.join(conditions, ' AND ');
     const sort = q.sort ?? ProductSort.RELEVANCE;
+    // MOD-8 §2.1/§6.1: the series collapse is opt-in per request and ignored while MODULAR_ENABLED is off, so the SQL, the
+    // query count and the response are then exactly the CV2-05v-2b ones.
+    const series = q.collapseSeries === true && this.config.get('MODULAR_ENABLED');
 
     const [idRows, countRows, facetRows] = await Promise.all([
       // CV2-05v-2b: filters run per member, then the page is one representative per family (collapsedIdsSql orders it; every order
       // ends in the member id so OFFSET paging is stable) and `total` counts families once.
-      this.prisma.$queryRaw<{ id: string }[]>(collapsedIdsSql({ where, sort, query, limit: pageSize, offset: (page - 1) * pageSize })),
+      // MOD-8: with `series` the modules of one ACTIVE system are one group too (`gid = coalesce(system, family, id)`).
+      this.prisma.$queryRaw<{ id: string }[]>(
+        collapsedIdsSql({ where, sort, query, limit: pageSize, offset: (page - 1) * pageSize, ...(series ? { series } : {}) }),
+      ),
       internal.skipCount
         ? Promise.resolve([] as { count: bigint }[])
-        : this.prisma.$queryRaw<{ count: bigint }[]>(collapsedCountSql(where)),
+        : this.prisma.$queryRaw<{ count: bigint }[]>(series ? collapsedCountSql(where, { series }) : collapsedCountSql(where)),
       internal.skipFacets
         ? Promise.resolve([] as { colours: string[]; materials: string[]; styles: string[]; cities: string[] }[])
         : this.prisma.$queryRaw<
@@ -202,14 +225,14 @@ export class ProductsService {
     ]);
 
     const ids = idRows.map((r) => r.id);
-    const items = ids.length ? await this.cardsByIds(ids, { where }) : [];
+    const items = ids.length ? await this.cardsByIds(ids, series ? { where, series } : { where }) : [];
     const facets = facetRows[0] ?? { colours: [], materials: [], styles: [], cities: [] };
     return { items, page, pageSize, total: Number(countRows[0]?.count ?? 0), facets };
   }
 
   /** Every caller renders these publicly (catalog, favorites, "other from vendor", vendor page), so
    *  an id for a draft, deleted or unapproved-vendor product is silently dropped rather than shown. */
-  async cardsByIds(ids: string[], ctx?: { where: Prisma.Sql }): Promise<ProductCard[]> {
+  async cardsByIds(ids: string[], ctx?: CardContext): Promise<ProductCard[]> {
     const [rows, families, modular] = await Promise.all([
       this.prisma.product.findMany({
         where: { id: { in: ids }, ...PUBLIC_PRODUCT_INPUT, ...(this.config.get('RECESS_ENABLED') ? {} : NOT_CEILING_RECESS_INPUT) },
@@ -226,6 +249,11 @@ export class ProductsService {
       familiesForCards(this.prisma, ids, ctx?.where),
       this.modularByProductIds(ids),
     ]);
+    // MOD-8 §2.2: the series blocks of the page's systems, two queries for the whole page (none without `series`; with the flag
+    // off `modular` is empty, so nothing is read either).
+    const seriesBlocks = ctx?.series
+      ? await seriesForSystems(this.prisma, [...new Set([...modular.values()].map((m) => m.systemId))], ctx.where)
+      : new Map<string, ProductModularSeries>();
     const byId = new Map(rows.map((r) => [r.id, r]));
     return ids
       .flatMap((id) => {
@@ -256,8 +284,13 @@ export class ProductsService {
         vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
         category: { id: p.category.id, slug: p.category.slug, name: p.category.name },
         family: families.get(p.id) ?? null,
-        modular: modular.get(p.id) ?? null,
+        modular: this.cardModular(modular.get(p.id), seriesBlocks),
       }));
+  }
+
+  /** MOD-8: a card's modular block; `series` stays null outside a series-collapsed page. */
+  private cardModular(m: ProductModular | undefined, series: ReadonlyMap<string, ProductModularSeries>): ProductCardModular | null {
+    return m ? { ...m, series: series.get(m.systemId) ?? null } : null;
   }
 
   /**
