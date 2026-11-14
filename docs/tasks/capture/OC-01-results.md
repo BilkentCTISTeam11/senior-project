@@ -267,5 +267,5 @@ frame layer from scan landmarks, code checks) reached a model he accepted after 
 - Two faults were our code's, not the model's: a mirrored texture tile drew an X on plain linen (now always wrapped),
   and a rigid cushion floated over a lopsided bowl (now laid onto the cords). Rule 19 came from these.
 - The referee did not follow the owner: v5/v6 scored 80, the accepted line v7 scored 72 (rule 21).
-- Cost of the whole chair in the spike: about 5 USD of the ledger's 21.03; frame rounds 0.28–0.96 USD each.
+- Cost: the six frame rounds (v4–v9) came to 4.67 USD including referee calls, 0.28–1.32 USD each; the ledger stands at 21.03 of 30. The cost of v1–v3 was not separated out.
 - What the product needs from this (OC-10a): the same loop for a vendor — compare, mark, one sentence, one round.
