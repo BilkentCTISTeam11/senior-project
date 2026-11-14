@@ -24,50 +24,51 @@
   "bed": {
     "paramsFile": "params-24b1.json",
     "style": "baza-kapitone",
-    "colour": "bej"
+    "colour": "bej",
+    "lowStyle": "dosemeli-cerceve",
+    "lowColour": "adacayi"
+  },
+  "drape": {
+    "sizesFile": "bedding-sizes-v1.json",
+    "drapeFile": "drape-v1.json",
+    "version": 1
   },
   "widths": [
     {
       "member": "90",
       "w": 0.9,
       "l": 1.9,
-      "bedSize": "90x190",
-      "salesTr": "Tek kişilik"
+      "bedSize": "90x190"
     },
     {
       "member": "100",
       "w": 1.0,
       "l": 2.0,
-      "bedSize": "100x200",
-      "salesTr": "Tek kişilik geniş"
+      "bedSize": "100x200"
     },
     {
       "member": "120",
       "w": 1.2,
       "l": 2.0,
-      "bedSize": "120x200",
-      "salesTr": "1,5 kişilik"
+      "bedSize": "120x200"
     },
     {
       "member": "140",
       "w": 1.4,
       "l": 1.9,
-      "bedSize": "140x190",
-      "salesTr": "Çift kişilik"
+      "bedSize": "140x190"
     },
     {
       "member": "160",
       "w": 1.6,
       "l": 2.0,
-      "bedSize": "160x200",
-      "salesTr": "Çift kişilik"
+      "bedSize": "160x200"
     },
     {
       "member": "180",
       "w": 1.8,
       "l": 2.0,
-      "bedSize": "180x200",
-      "salesTr": "Çift kişilik geniş"
+      "bedSize": "180x200"
     }
   ],
   "looks": {
@@ -363,12 +364,16 @@
         "160",
         "180"
       ],
-      "lengthM": 1.32,
       "heightM": 0.055,
-      "overhangM": 0.0125,
+      "reachM": 0.055,
+      "panelM": 0.03,
+      "flareM": 0.08,
       "edgeRadiusM": 0.03,
-      "stepM": 0.025,
+      "stepM": 0.035,
+      "pathStepM": 0.035,
+      "cornerSegments": 4,
       "rippleM": 0.003,
+      "skirtRippleM": 0.012,
       "patterns": {
         "*": {
           "kind": "quilt",
@@ -377,7 +382,18 @@
         }
       },
       "baseColorPx": 2048,
-      "maxTriangles": 15000,
+      "maxTriangles": 20000,
+      "fold": {
+        "layers": 8,
+        "layerM": 0.03,
+        "staggerM": 0.008,
+        "edgeOpenM": 0.012,
+        "edgeFoldM": 0.02,
+        "stepM": 0.045,
+        "lowerStepM": 0.12,
+        "rippleM": 0.003,
+        "maxTriangles": 6000
+      },
       "renderBed": {}
     },
     "yatak-ortusu": {
@@ -398,12 +414,16 @@
         "160",
         "180"
       ],
-      "lengthM": 1.9,
       "heightM": 0.01,
-      "overhangM": 0.0125,
+      "reachM": 0.035,
+      "panelM": 0.012,
+      "flareM": 0.08,
       "edgeRadiusM": 0.012,
-      "stepM": 0.025,
+      "stepM": 0.035,
+      "pathStepM": 0.035,
+      "cornerSegments": 4,
       "rippleM": 0.0005,
+      "skirtRippleM": 0.006,
       "patterns": {
         "pike": {
           "kind": "none"
@@ -415,7 +435,18 @@
         }
       },
       "baseColorPx": 1024,
-      "maxTriangles": 15000,
+      "maxTriangles": 20000,
+      "fold": {
+        "layers": 8,
+        "layerM": 0.008,
+        "staggerM": 0.006,
+        "edgeOpenM": 0.006,
+        "edgeFoldM": 0.012,
+        "stepM": 0.045,
+        "lowerStepM": 0.12,
+        "rippleM": 0.002,
+        "maxTriangles": 6000
+      },
       "renderBed": {}
     },
     "yastik": {
@@ -472,49 +503,25 @@
           "titleTr": "Katlı büyük",
           "wM": 1.3,
           "dM": 0.57,
-          "hM": 0.04,
-          "edgeOpenM": 0.015,
-          "edgeFoldM": 0.03,
-          "stepM": 0.022,
-          "rippleM": 0.0015,
-          "grooves": [
-            {
-              "axis": "z",
-              "posM": -0.19,
-              "depth": 0.12,
-              "widthM": 0.012
-            },
-            {
-              "axis": "z",
-              "posM": 0.19,
-              "depth": 0.12,
-              "widthM": 0.012
-            }
-          ]
+          "layers": 3,
+          "layerM": 0.02,
+          "staggerM": 0.008,
+          "edgeOpenM": 0.008,
+          "edgeFoldM": 0.01,
+          "stepM": 0.03,
+          "rippleM": 0.002
         },
         "kucuk": {
           "titleTr": "Katlı küçük",
           "wM": 0.65,
           "dM": 0.45,
-          "hM": 0.05,
-          "edgeOpenM": 0.02,
-          "edgeFoldM": 0.025,
-          "stepM": 0.015,
-          "rippleM": 0.0015,
-          "grooves": [
-            {
-              "axis": "x",
-              "posM": 0.0,
-              "depth": 0.1,
-              "widthM": 0.012
-            },
-            {
-              "axis": "z",
-              "posM": 0.0,
-              "depth": 0.1,
-              "widthM": 0.012
-            }
-          ]
+          "layers": 4,
+          "layerM": 0.02,
+          "staggerM": 0.008,
+          "edgeOpenM": 0.01,
+          "edgeFoldM": 0.01,
+          "stepM": 0.025,
+          "rippleM": 0.002
         }
       },
       "baseColorPx": 1024,

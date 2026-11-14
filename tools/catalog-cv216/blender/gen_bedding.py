@@ -2,45 +2,54 @@
 
 Blender is a build tool only: this script runs headless (pinned image `renoda/blender:4.2.3` for the frozen run) and writes, per asset,
 
-    <out>/<assetId>/<assetId>.glb   glTF Y-up, metres, X = bed width, +Z = foot, origin bottom-centre of the bbox (min y 0, x / z centred)
-    <out>/<assetId>/studio.webp     studio render (Cycles CPU, fixed seed/threads, no denoise)
-    <out>/<assetId>/room.webp       the bedding on its matching B1 bed (built through gen_bed.py's builder)
-    <out>/<assetId>/receipt.json    {assetId, paramsSha256, scriptSha256, genBedSha256, bedParamsSha256, blender, imageDigest, outputs[...], measured}
+    <out>/<assetId>/<assetId>.glb        glTF Y-up, metres, X = bed width, +Z = foot, origin bottom-centre of the OUTER bbox (min y 0, x / z centred)
+    <out>/<assetId>/<assetId>.fold.glb   duvet and bedspread only: the folded model (Wp/2 x Lp/4, 8 layers), same material and textures, own bounds
+    <out>/<assetId>/studio.webp          studio render (Cycles CPU, fixed seed/threads, no denoise)
+    <out>/<assetId>/room.webp            the bedding on its matching B1 bed (highest bed style of params `bed`, gen_bed.py's builder)
+    <out>/<assetId>/room-low.webp        duvet / bedspread: the same on the lowest B1 bed (params `bed.lowStyle`)
+    <out>/<assetId>/fold.webp            duvet / bedspread: the folded model on a synthetic low host
+    <out>/<assetId>/receipt.json         {assetId, paramsSha256, sizesSha256, drapeSha256, scriptSha256, genBedSha256, bedParamsSha256, blender, imageDigest, outputs[...], measured}
 
-Server run (owner's SSH pane, no sudo, no network; the prototype is ONE pillow, ONE duvet and ONE blanket via --only):
+Server run (owner's SSH pane, no sudo, no network; the prototype is one draped duvet, one bedspread, one pillow, one throw via --only; the folded
+models come with the duvet and the bedspread):
 
     docker run --rm --network none -v ~/catalog-gen/cv216-24b:/work renoda/blender:4.2.3 \\
       env PYTHONHASHSEED=0 blender -b --factory-startup -P /work/gen_bedding.py -- \\
         --params /work/params-24b2.json --out /work/out-b2-proto \\
-        --only yastik-ranforce-gri-2li,yorgan-nevresim-ranforce-gri-160,battaniye-orgu-krem-buyuk \\
+        --only yorgan-nevresim-ranforce-gri-160,yatak-ortusu-pike-beyaz-160,yastik-ranforce-gri-2li,battaniye-orgu-krem-buyuk \\
         --image-digest "$(docker image inspect -f '{{.Id}}' renoda/blender:4.2.3)"
 
-The work directory needs gen_bedding.py, gen_common.py, gen_textile.py (helpers), gen_bed.py and params-24b1.json (room render bed) next to each other.
-CLI, receipt, atomic `.tmp-<id>` directories, the strict pinned-Blender guard and `--allow-other-blender` (dry run: receipt `"dryRun": true`,
-`imageDigest` `local-dry-run`, the importer's `freeze` refuses it) are the same as `gen_bed.py`; `--check-params` validates without `bpy`.
+The work directory needs gen_bedding.py, gen_common.py, gen_textile.py (helpers), gen_bed.py, params-24b1.json (room render bed), bedding-sizes-v1.json and
+drape-v1.json next to each other. `--check-params` validates the params, the size table and drape-v1.json (drift check) without `bpy`; `--write-drape PATH`
+(pure, no `bpy`) regenerates drape-v1.json from the size table. CLI, receipt, atomic `.tmp-<id>` directories, the strict pinned-Blender guard and
+`--allow-other-blender` (dry run: receipt `"dryRun": true`, `imageDigest` `local-dry-run`, the importer's `freeze` refuses it) are the same as `gen_bed.py`.
 
-Contract (CV2-24 rev 8 section 4 / 4.2), asserted per asset before the receipt is written and again by `test_gen_bedding.py`:
+Contract (CV2-24 rev 11 section 4.2a), asserted per asset before the receipt is written and again by `test_gen_bedding.py`:
 
-* tucked look, no cloth simulation: every product is a closed, parametric, seeded height-field slab (duvet, bedspread, throw) or a squashed superellipsoid
-  (pillow); nothing below the rest plane (min y = 0); origin bottom-centre; X = bed width, +Z = foot;
-* duvet + cover per mattress width: outer width W + 0.02 .. W + 0.03 (a 1.0-1.5 cm rolled edge a side), cover length 1.32 m for every member, 4-6 cm thick;
-  bedspread: same width rule, length 1.90 m, <= 1.2 cm thick; pillow 0.70 x 0.50 x 12-14 cm (1 adet) or two with a 2 cm gap, 1.42 wide (2'li);
-  throws: folded big 1.30 x 0.57 x 0.04, folded small 0.65 x 0.45 x 0.05;
-* the GLB bbox equals the asserted footprint within 1 mm (66-D reads geometricSize from the asset bounds);
+* DRAPING duvet + cover and bedspread on REAL retail sizes (bedding-sizes-v1.json): a top cover lying on the mattress (support footprint = mattress W + 0.025 by
+  mattress L + 0.008, head end at the mattress head end, foot edge at the bed bbox zmax) and a skirt (rolled edge, flare, vertical panel, rounded hem, rounded
+  foot corners, seeded hem ripple) hanging on the two sides and the foot; drape: Ds = (Wp - Wm)/2 - c, Df = (Lp - Lm) - c, down = max(Ds, Df); the rest plane
+  (underside of the top cover) is the plane y = down of the GLB; outer w = support w + 2 side, outer l = support l + foot, outer h = thickness + down;
+* the folded model of every duvet / bedspread: footprint Wp/2 x Lp/4, 8 layers (duvet 0.03, bedspread 0.008 each), staggered edges, <= 6 000 triangles;
+* pillow 0.70 x 0.50 x 12-14 cm (1 adet) or two with a 2 cm gap, 1.42 wide (2'li); throws are folded stacks (large 3 x 0.02 = 0.06, small 4 x 0.02 = 0.08),
+  footprints 1.30 x 0.57 and 0.65 x 0.45 unchanged;
+* the GLB bbox equals the asserted outer dims within 1 mm (66-D reads geometricSize from the asset bounds); min y 0; x / z centred;
 * opaque fabric with KHR_materials_sheen, baked base colour + ORM + normal (numpy, tileable), no glass-like material name, 0 glass primitives;
-* triangles: pillow <= 4 000, duvet / bedspread <= 15 000, throw <= 6 000; base colour 1024 (duvet 2048), ORM and normal 1024; file <= 4 MB;
-* the bed x family pick test (`pick_member` for duvet / bedspread, `fit_down` for pillows and throws, `fit_report`) runs against the 48 B1 beds of
-  params-24b1.json (pure, test_gen_bedding.py); both are local references, 66-D's real `pickFittingMember` is not on main yet.
+* triangles: pillow <= 4 000, draped duvet / bedspread <= 20 000, folded models and throws <= 6 000; base colour 1024 (duvet 2048), ORM and normal 1024; file
+  <= 4 MB (folded <= 2 MB);
+* the bed x family pick and state tests (`bedding_state`, `pick_match`, `fit_down`, fixtures) run against the 48 B1 beds of params-24b1.json (pure,
+  test_gen_bedding.py); they are local references, 66-D's real `pickFittingMember` is not on main yet.
 
 All geometry is built in DESIGN space (glTF axes) and mapped to Blender with (x, y, z) -> (x, -z, y), a proper rotation, exactly like gen_bed.py. The
-whole mesh (vertices, faces, UVs, bounds, volume, triangle count) is computed in pure Python first (`slab_mesh`, `pillow_mesh`, `mesh_parts`), so
-dimensions, watertightness, orientation and budgets are unit-tested without Blender; the bpy part only turns those meshes into objects.
-`gen_textile.py` and `gen_common.py` are used unchanged (helpers only).
+whole mesh (vertices, faces, UVs, bounds, volume, triangle count) is computed in pure Python first (`slab_mesh`, `skirt_mesh`, `stack_mesh`, `pillow_mesh`,
+`mesh_parts`, `fold_parts`), so dimensions, watertightness, orientation, clearance and budgets are unit-tested without Blender; the bpy part only turns those
+meshes into objects. `gen_textile.py` and `gen_common.py` are used unchanged (helpers only); `gen_bed.py` is not touched.
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import math
 import os
@@ -63,22 +72,39 @@ GENERATOR_TAG = "Renoda gen_bedding.py (CV2-24 B2)"
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,60}$")
 SHAPES = ("duvet", "bedspread", "pillow", "throw")
 LEAVES = ("yorgan-nevresim", "yatak-ortusu", "yastik", "battaniye")
+DRAPE_LEAVES = ("yorgan-nevresim", "yatak-ortusu")
 LOOK_KINDS = ("plain", "satin", "stripe", "linen", "waffle", "quilt", "knit", "plush", "muslin")
 PATTERN_KINDS = ("none", "quilt", "diamond")
-# contract constants (spec 4 / 4.2)
-WIDTH_MIN, WIDTH_MAX = 0.02, 0.03  # outer width - W for duvet and bedspread
-COVER_LENGTH, COVER_TOL = 1.32, (1.30, 1.35)
-SPREAD_LENGTH = 1.90
-LENGTH_SLACK = 0.015
-DUVET_H = (0.04, 0.06)
-SPREAD_H_MAX = 0.012
+# contract constants (spec 4 / 4.2 / 4.2a)
+SUPPORT_OVERHANG = 0.0125  # rolled edge a side: support w = Wm + 0.025
+FOOT_GAP = 0.008  # the B1 footGapM: support l = Lm + 0.008, so the foot edge is at the bed bbox zmax
+SUPPORT_W_RANGE = (0.02, 0.03)
+SUPPORT_L_TOL = 0.005
+DRAPE_TOL = 0.002  # Ds / Df / down against the formulas
+HEM_TOL = 0.005
 PILLOW_H = (0.12, 0.14)
 HEAD_ZONE_OFFSET = 0.10  # BED_HEAD_ZONE_OFFSET (66-D): pillow head edge at bbox.zmin + 0.10
 PILLOW_ALONG = 0.50
 FIT_OVERHANG = 0.02  # per side, the surfaceSupport footprint rule
+DRAPE_UNDERSIZE_MAX = 0.12  # 66-D / engine constant: a member narrower or shorter than the host top by more than this never drapes
+DRAPE_FLOOR_CLEARANCE = 0.02
+SEAT_FRACTION = 0.45
+FRAME_CLEARANCE = 0.005
 DIM_TOL = 0.001
 MAX_BYTES = 4 * 1024 * 1024
-BED_TOP_WIDTH_SLACK = 0.06
+MAX_FOLD_BYTES = 2 * 1024 * 1024
+MAX_FOLD_TRIANGLES = 6000
+DRAPE_MAX_TRIANGLES = 20000
+FOLD_LAYERS = 8
+# table of 4.2a.3 (pinned): top thickness, reach (side = foot), skirt panel thickness
+SLAB_PINS = {"duvet": {"heightM": 0.055, "reachM": 0.055, "panelM": 0.03, "edgeAllowanceM": 0.04, "foldLayerM": 0.03},
+             "bedspread": {"heightM": 0.010, "reachM": 0.035, "panelM": 0.012, "edgeAllowanceM": 0.02, "foldLayerM": 0.008}}
+# profile sampling of the skirt sweep: flare rows, vertical rows, hem cap points
+THROW_LAYERS = {"buyuk": (3, 0.02), "kucuk": (4, 0.02)}
+SKIRT_BLEND_M = 0.30  # path length over which the hem blends from Ds to Df, centred on each foot corner
+SKIRT_NFLARE, SKIRT_NVERT, SKIRT_NCAP = 4, 2, 5
+SKIRT_RING = (SKIRT_NFLARE + 1 + SKIRT_NVERT) * 2 + SKIRT_NCAP  # 19 vertices per ring (outer, cap, inner)
+SKIRT_HEM_INDEX = SKIRT_NFLARE + SKIRT_NVERT + (SKIRT_NCAP + 1) // 2  # ring index of the lowest hem vertex (cap theta = 90 deg)
 
 
 class ParamsError(ValueError):
@@ -149,7 +175,7 @@ def validate_params(p):
 
 
 def _validate_params(p):
-    _keys(p, ["blender", "set", "licence", "render", "bake", "geometry", "bed", "widths", "looks", "colourways", "leaves", "assets"], "params")
+    _keys(p, ["blender", "set", "licence", "render", "bake", "geometry", "bed", "drape", "widths", "looks", "colourways", "leaves", "assets"], "params")
     if p["blender"] != BLENDER_VERSION:
         raise ParamsError(f"blender must be {BLENDER_VERSION}")
     if p["set"] != SET_ID:
@@ -173,26 +199,32 @@ def _validate_params(p):
         raise ParamsError("geometry.maxBytes must be 4 MB")
     if p["geometry"]["overhangFitM"] != FIT_OVERHANG:
         raise ParamsError("geometry.overhangFitM must be 0.02")
-    _keys(p["bed"], ["paramsFile", "style", "colour"], "bed")
+    _keys(p["bed"], ["paramsFile", "style", "colour", "lowStyle", "lowColour"], "bed")
     _str(p["bed"]["paramsFile"], "bed.paramsFile")
     pf = p["bed"]["paramsFile"]
-    if os.path.basename(pf) != pf or pf in (".", "..") or not pf.endswith(".json") or "\\" in pf:
-        raise ParamsError("bed.paramsFile must be a bare .json file name next to the params")
+    _bare_json(pf, "bed.paramsFile")
+    for k in ("style", "colour", "lowStyle", "lowColour"):
+        _str(p["bed"][k], f"bed.{k}")
     bed_path = os.path.join(HERE, pf)
     if os.path.isfile(bed_path):
         with open(bed_path, "rb") as fh:
             bed_assets = json.loads(fh.read().decode("utf-8")).get("assets", [])
-        if not any(x.get("style") == p["bed"]["style"] and x.get("colour") == p["bed"]["colour"] for x in bed_assets):
-            raise ParamsError("bed.style / bed.colour must exist in the B1 bed params")
+        for sk, ck in (("style", "colour"), ("lowStyle", "lowColour")):
+            if not any(x.get("style") == p["bed"][sk] and x.get("colour") == p["bed"][ck] for x in bed_assets):
+                raise ParamsError(f"bed.{sk} / bed.{ck} must exist in the B1 bed params")
+    _keys(p["drape"], ["sizesFile", "drapeFile", "version"], "drape")
+    _bare_json(p["drape"]["sizesFile"], "drape.sizesFile")
+    _bare_json(p["drape"]["drapeFile"], "drape.drapeFile")
+    if p["drape"]["version"] != 1:
+        raise ParamsError("drape.version must be 1")
     # widths: the six mattress widths of the B1 beds
     if not isinstance(p["widths"], list) or len(p["widths"]) != 6:
         raise ParamsError("widths: six mattress widths expected")
     members = []
     for i, w in enumerate(p["widths"]):
-        _keys(w, ["member", "w", "l", "bedSize", "salesTr"], f"widths[{i}]")
+        _keys(w, ["member", "w", "l", "bedSize"], f"widths[{i}]")
         _num(w["w"], f"widths[{i}].w", 0.8, 2.0)
         _num(w["l"], f"widths[{i}].l", 1.8, 2.1)
-        _str(w["salesTr"], f"widths[{i}].salesTr")
         if w["member"] != str(round(w["w"] * 100)) or w["bedSize"] != G.size_label(w["w"], w["l"]):
             raise ParamsError(f"widths[{i}]: member / bedSize must be derived from w / l")
         members.append(w["member"])
@@ -241,7 +273,7 @@ def _validate_params(p):
         shape = lv.get("shape") if isinstance(lv, dict) else None
         if shape not in SHAPES or SHAPES.index(shape) != LEAVES.index(leaf):
             raise ParamsError(f"leaves.{leaf}.shape must be {SHAPES[LEAVES.index(leaf)]}")
-        slab = ["lengthM", "heightM", "overhangM", "edgeRadiusM", "stepM", "rippleM", "patterns"]
+        slab = ["heightM", "reachM", "panelM", "flareM", "edgeRadiusM", "stepM", "pathStepM", "cornerSegments", "rippleM", "skirtRippleM", "patterns", "fold"]
         extra = {"duvet": slab, "bedspread": slab, "pillow": ["widthM", "depthM", "heightM", "gapM", "exponents", "pinch", "seam", "dimple", "rings", "around"], "throw": []}[shape]
         _keys(lv, common + extra, f"leaves.{leaf}")
         _str(lv["titleTr"], f"leaves.{leaf}.titleTr")
@@ -251,7 +283,7 @@ def _validate_params(p):
         names.append(lv["material"])
         if lv["baseColorPx"] != (2048 if shape == "duvet" else 1024):
             raise ParamsError(f"leaves.{leaf}.baseColorPx: base colour 1024 (duvet 2048)")
-        want_tris = {"duvet": 15000, "bedspread": 15000, "pillow": 4000, "throw": 6000}[shape]
+        want_tris = {"duvet": DRAPE_MAX_TRIANGLES, "bedspread": DRAPE_MAX_TRIANGLES, "pillow": 4000, "throw": 6000}[shape]
         if lv["maxTriangles"] != want_tris:
             raise ParamsError(f"leaves.{leaf}.maxTriangles must be {want_tris}")
         if not isinstance(lv["colourways"], list) or len(lv["colourways"]) < 2 or len(set(lv["colourways"])) != len(lv["colourways"]):
@@ -262,14 +294,29 @@ def _validate_params(p):
         if shape in ("duvet", "bedspread"):
             if lv["members"] != members:
                 raise ParamsError(f"leaves.{leaf}.members must be the six widths {members}")
-            want_len = COVER_LENGTH if shape == "duvet" else SPREAD_LENGTH
-            if lv["lengthM"] != want_len:  # pinned: the cover is 1.32 m for every member, the bedspread 1.90 m
-                raise ParamsError(f"leaves.{leaf}.lengthM is pinned at {want_len}")
-            _num(lv["heightM"], f"leaves.{leaf}.heightM", *(DUVET_H if shape == "duvet" else (0.005, SPREAD_H_MAX)))
-            _num(lv["overhangM"], f"leaves.{leaf}.overhangM", WIDTH_MIN / 2 + 0.0005, WIDTH_MAX / 2 - 0.0005)
+            pins = SLAB_PINS[shape]
+            for k in ("heightM", "reachM", "panelM"):  # the table of 4.2a.3 is pinned
+                if lv[k] != pins[k]:
+                    raise ParamsError(f"leaves.{leaf}.{k} is pinned at {pins[k]} (spec 4.2a.3)")
+            _num(lv["flareM"], f"leaves.{leaf}.flareM", 0.05, 0.12)
             _num(lv["edgeRadiusM"], f"leaves.{leaf}.edgeRadiusM", 0.005, 0.05)
-            _num(lv["stepM"], f"leaves.{leaf}.stepM", 0.015, 0.05)
+            _num(lv["stepM"], f"leaves.{leaf}.stepM", 0.02, 0.06)
+            _num(lv["pathStepM"], f"leaves.{leaf}.pathStepM", 0.02, 0.06)
+            _int(lv["cornerSegments"], f"leaves.{leaf}.cornerSegments", 3, 12)
             _num(lv["rippleM"], f"leaves.{leaf}.rippleM", 0, 0.006)
+            _num(lv["skirtRippleM"], f"leaves.{leaf}.skirtRippleM", 0, 0.02)
+            fd = lv["fold"]
+            _keys(fd, ["layers", "layerM", "staggerM", "edgeOpenM", "edgeFoldM", "stepM", "lowerStepM", "rippleM", "maxTriangles"], f"leaves.{leaf}.fold")
+            if fd["layers"] != FOLD_LAYERS or fd["layerM"] != pins["foldLayerM"]:
+                raise ParamsError(f"leaves.{leaf}.fold: {FOLD_LAYERS} layers of {pins['foldLayerM']} m (spec 4.2a.6)")
+            if fd["maxTriangles"] != MAX_FOLD_TRIANGLES:
+                raise ParamsError(f"leaves.{leaf}.fold.maxTriangles must be {MAX_FOLD_TRIANGLES}")
+            _num(fd["staggerM"], f"leaves.{leaf}.fold.staggerM", 0.002, 0.02)
+            _num(fd["edgeOpenM"], f"leaves.{leaf}.fold.edgeOpenM", 0.003, 0.03)
+            _num(fd["edgeFoldM"], f"leaves.{leaf}.fold.edgeFoldM", 0.003, 0.03)
+            _num(fd["stepM"], f"leaves.{leaf}.fold.stepM", 0.02, 0.1)
+            _num(fd["lowerStepM"], f"leaves.{leaf}.fold.lowerStepM", 0.05, 0.2)
+            _num(fd["rippleM"], f"leaves.{leaf}.fold.rippleM", 0, 0.003)
             if not isinstance(lv["patterns"], dict) or not lv["patterns"]:
                 raise ParamsError(f"leaves.{leaf}.patterns: non-empty object expected")
             for k, pt in lv["patterns"].items():
@@ -300,24 +347,17 @@ def _validate_params(p):
             if not isinstance(lv["members"], dict) or sorted(lv["members"]) != ["buyuk", "kucuk"]:
                 raise ParamsError("leaves.battaniye.members: buyuk and kucuk")
             for mk, m in lv["members"].items():
-                _keys(m, ["titleTr", "wM", "dM", "hM", "edgeOpenM", "edgeFoldM", "stepM", "rippleM", "grooves"], f"leaves.battaniye.members.{mk}")
+                _keys(m, ["titleTr", "wM", "dM", "layers", "layerM", "staggerM", "edgeOpenM", "edgeFoldM", "stepM", "rippleM"], f"leaves.battaniye.members.{mk}")
                 _str(m["titleTr"], f"leaves.battaniye.members.{mk}.titleTr")
                 _num(m["wM"], "wM", 0.3, 1.5)
                 _num(m["dM"], "dM", 0.3, 1.0)
-                _num(m["hM"], "hM", 0.02, 0.08)
-                _num(m["edgeOpenM"], "edgeOpenM", 0.005, 0.05)
-                _num(m["edgeFoldM"], "edgeFoldM", 0.005, 0.05)
-                _num(m["stepM"], "stepM", 0.01, 0.05)
-                _num(m["rippleM"], "rippleM", 0, 0.004)
-                if not isinstance(m["grooves"], list) or len(m["grooves"]) > 4:
-                    raise ParamsError("grooves: at most four")
-                for g in m["grooves"]:
-                    _keys(g, ["axis", "posM", "depth", "widthM"], "groove")
-                    if g["axis"] not in ("x", "z"):
-                        raise ParamsError("groove.axis must be x or z")
-                    _num(g["posM"], "groove.posM", -0.8, 0.8)
-                    _num(g["depth"], "groove.depth", 0, 0.4)
-                    _num(g["widthM"], "groove.widthM", 0.004, 0.05)
+                if (m["layers"], m["layerM"]) != THROW_LAYERS[mk]:  # spec 4.2a.7: large 3 x 0.02 = 0.06, small 4 x 0.02 = 0.08
+                    raise ParamsError(f"leaves.battaniye.members.{mk}: layers x layerM must be {THROW_LAYERS[mk]}")
+                _num(m["staggerM"], "staggerM", 0.002, 0.02)
+                _num(m["edgeOpenM"], "edgeOpenM", 0.003, 0.05)
+                _num(m["edgeFoldM"], "edgeFoldM", 0.003, 0.05)
+                _num(m["stepM"], "stepM", 0.01, 0.1)
+                _num(m["rippleM"], "rippleM", 0, 0.003)
             _render_bed_map(p, lv, sorted(lv["members"]), "battaniye")
     if len(set(names)) != len(names):
         raise ParamsError("leaves: material names must be unique")
@@ -348,6 +388,12 @@ def _validate_params(p):
     return p
 
 
+def _bare_json(name, where):
+    _str(name, where)
+    if os.path.basename(name) != name or name in (".", "..") or not name.endswith(".json") or "\\" in name:
+        raise ParamsError(f"{where} must be a bare .json file name next to the params")
+
+
 def _render_bed_map(p, lv, member_keys, leaf):
     rb = lv["renderBed"]
     if not isinstance(rb, dict) or sorted(rb) != sorted(member_keys):
@@ -370,6 +416,18 @@ def read_params(path):
     return raw, params
 
 
+def read_inputs(params_path):
+    """Params + the frozen size table + drape-v1.json next to them, all validated, with the drift check between table and drape file (spec 4.2a.8).
+    Returns {raw, params, sizes, sizesRaw, drape, drapeRaw}; raises ParamsError / SizesError / ContractError."""
+    raw, params = read_params(params_path)
+    base = os.path.dirname(os.path.abspath(params_path))
+    sizes_raw, sizes = read_json_bytes(os.path.join(base, params["drape"]["sizesFile"]))
+    validate_sizes(sizes)
+    drape_raw, drape = read_json_bytes(os.path.join(base, params["drape"]["drapeFile"]))
+    check_drape_file(params, drape, sizes)
+    return {"raw": raw, "params": params, "sizes": sizes, "sizesRaw": sizes_raw, "drape": drape, "drapeRaw": drape_raw}
+
+
 def asset_view(p, a):
     """Everything one asset needs, resolved: leaf config, look, colourway, member data."""
     lv = p["leaves"][a["leaf"]]
@@ -381,36 +439,153 @@ def width_of(p, member):
     return next(w for w in p["widths"] if w["member"] == member)
 
 
-def title_tr(p, a):
+def title_tr(p, a, sizes=None):
     lv, look, cw = asset_view(p, a)
     shape = lv["shape"]
     if shape in ("duvet", "bedspread"):
         w = width_of(p, a["member"])
-        label = f"{look['titleTr']} {lv['titleTr']}, {cw['colourTr']}" if shape == "duvet" else f"{look['titleTr']} {lv['titleTr']}, {cw['colourTr']}"
-        return f"{label} \u2014 {w['salesTr']} ({round(w['w'] * 100)}\u00d7{round(w['l'] * 100)} yatak)"
+        s = sizes_of(p, sizes)["leaves"][a["leaf"]]["sizes"][a["member"]]
+        # spec 4.2a.2: `Ranforce Nevresim + Yorgan, Gri, Çift kişilik 200×220 (160×200 yatak için)`
+        return (f"{look['titleTr']} {lv['titleTr']}, {cw['colourTr']}, {s['salesTr']} {s['wCm']}×{s['lCm']} "
+                f"({round(w['w'] * 100)}×{round(w['l'] * 100)} yatak için)")
     if shape == "pillow":
-        size = f"{round(lv['widthM'] * 100)}\u00d7{round(lv['depthM'] * 100)}"
-        return f"{look['titleTr']} {lv['titleTr']}, {cw['colourTr']} \u2014 " + ("1 adet" if a["member"] == "1adet" else "2'li") + f" ({size})"
-    return f"{look['titleTr']} {lv['titleTr']}, {cw['colourTr']} \u2014 {lv['members'][a['member']]['titleTr']}"
+        size = f"{round(lv['widthM'] * 100)}×{round(lv['depthM'] * 100)}"
+        return f"{look['titleTr']} {lv['titleTr']}, {cw['colourTr']} — " + ("1 adet" if a["member"] == "1adet" else "2'li") + f" ({size})"
+    return f"{look['titleTr']} {lv['titleTr']}, {cw['colourTr']} — {lv['members'][a['member']]['titleTr']}"
+
+
+# ------------------------------------------------------------------------------------ real sizes and the drape (pure)
+
+
+class SizesError(ValueError):
+    pass
+
+
+def validate_sizes(sz):
+    """bedding-sizes-v1.json: exactly the six reference widths per drape leaf with integer centimetre sizes and the pinned edge allowance c."""
+    try:
+        _keys(sz, ["version", "note", "leaves"], "sizes")
+        if sz["version"] != 1:
+            raise ParamsError("sizes.version must be 1")
+        _keys(sz["leaves"], list(DRAPE_LEAVES), "sizes.leaves")
+        for leaf, shape in (("yorgan-nevresim", "duvet"), ("yatak-ortusu", "bedspread")):
+            lv = sz["leaves"][leaf]
+            _keys(lv, ["edgeAllowanceM", "sizes"], f"sizes.leaves.{leaf}")
+            if lv["edgeAllowanceM"] != SLAB_PINS[shape]["edgeAllowanceM"]:
+                raise ParamsError(f"sizes.leaves.{leaf}.edgeAllowanceM is pinned at {SLAB_PINS[shape]['edgeAllowanceM']}")
+            _keys(lv["sizes"], ["90", "100", "120", "140", "160", "180"], f"sizes.leaves.{leaf}.sizes")
+            for m, s in lv["sizes"].items():
+                _keys(s, ["wCm", "lCm", "salesTr"], f"sizes.leaves.{leaf}.sizes.{m}")
+                _int(s["wCm"], "wCm", 120, 260)
+                _int(s["lCm"], "lCm", 180, 280)
+                _str(s["salesTr"], "salesTr")
+    except ParamsError as error:
+        raise SizesError(str(error)) from error
+    except (TypeError, KeyError, AttributeError) as error:
+        raise SizesError(f"malformed sizes: {type(error).__name__}: {error}") from error
+    return sz
+
+
+def read_json_bytes(path):
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    return raw, json.loads(raw.decode("utf-8"))
+
+
+@functools.lru_cache(maxsize=8)
+def _cached_sizes(path, mtime):
+    return validate_sizes(read_json_bytes(path)[1])
+
+
+def sizes_of(p, sizes=None):
+    """The validated size table named by params `drape.sizesFile` (next to this script); `sizes` overrides it (tests)."""
+    if sizes is not None:
+        return sizes
+    path = os.path.join(HERE, p["drape"]["sizesFile"])
+    return _cached_sizes(path, os.path.getmtime(path))
+
+
+def drape_numbers(p, a, sizes=None):
+    """Spec 4.2a.3, per duvet / bedspread asset: real size Wp x Lp, reference mattress Wm x Lm, Ds, Df, down, support, outer, fold. Pure and deterministic;
+    every number is rounded to 1 micron so the JSON files and the meshes agree exactly."""
+    lv, _, _ = asset_view(p, a)
+    sz = sizes_of(p, sizes)["leaves"][a["leaf"]]
+    wd = width_of(p, a["member"])
+    s = sz["sizes"][a["member"]]
+    wp, lp = s["wCm"] / 100.0, s["lCm"] / 100.0
+    c = sz["edgeAllowanceM"]
+    ds = round((wp - wd["w"]) / 2.0 - c, 6)
+    df = round((lp - wd["l"]) - c, 6)
+    down = max(ds, df)
+    side = foot = lv["reachM"]
+    sw, sl = round(wd["w"] + 2 * SUPPORT_OVERHANG, 6), round(wd["l"] + FOOT_GAP, 6)
+    layers = lv["fold"]["layers"]
+    return {
+        "ref": {"w": wd["w"], "l": wd["l"]},
+        "realSize": {"w": round(wp, 6), "l": round(lp, 6)},
+        "ds": ds, "df": df,
+        "drape": {"side": side, "foot": foot, "down": down},
+        "support": {"w": sw, "l": sl},
+        "outer": {"w": round(sw + 2 * side, 6), "l": round(sl + foot, 6), "h": round(lv["heightM"] + down, 6)},
+        "fold": {"w": round(wp / 2.0, 6), "l": round(lp / 4.0, 6), "h": round(layers * lv["fold"]["layerM"], 6)},
+        "thickness": lv["heightM"],
+        "edgeAllowanceM": c,
+    }
+
+
+def build_drape_file(p, sizes=None):
+    """The frozen drape-v1.json content (spec 4.2a.8): per asset id {ref, realSize, drape, fold}, plus the version. Generated, never edited by hand."""
+    out = {}
+    for a in p["assets"]:
+        if a["leaf"] in DRAPE_LEAVES:
+            d = drape_numbers(p, a, sizes)
+            out[a["assetId"]] = {"ref": d["ref"], "realSize": d["realSize"], "drape": d["drape"], "fold": d["fold"]}
+    return {"version": p["drape"]["version"], "generatedFrom": p["drape"]["sizesFile"], "assets": out}
+
+
+def drape_file_bytes(p, sizes=None):
+    return (json.dumps(build_drape_file(p, sizes), sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def check_drape_file(p, drape, sizes=None):
+    """Drift check: the committed drape-v1.json must equal what the size table and the params derive. Raises ContractError listing the differences."""
+    want = build_drape_file(p, sizes)
+    bad = []
+    if drape.get("version") != want["version"]:
+        bad.append(f"version {drape.get('version')} != {want['version']}")
+    if sorted(drape.get("assets", {})) != sorted(want["assets"]):
+        bad.append("asset id set differs")
+    for aid, w in want["assets"].items():
+        if drape.get("assets", {}).get(aid) != w:
+            bad.append(f"{aid} differs")
+    if bad:
+        raise ContractError("drape-v1.json drifted from bedding-sizes-v1.json: " + "; ".join(bad[:8]))
+
+
+def load_drape(p):
+    return read_json_bytes(os.path.join(HERE, p["drape"]["drapeFile"]))
 
 
 # ------------------------------------------------------------------------------------ footprint (pure)
 
 
-def footprint(p, a):
+def footprint(p, a, sizes=None):
     """The asserted outer dims {w, l, h} (X width, Z length, Y height) and the nominal numbers of one asset. Pure, deterministic."""
     lv, _, _ = asset_view(p, a)
     shape = lv["shape"]
     if shape in ("duvet", "bedspread"):
+        d = drape_numbers(p, a, sizes)
         wd = width_of(p, a["member"])
-        return {"w": round(wd["w"] + 2 * lv["overhangM"], 6), "l": lv["lengthM"], "h": lv["heightM"], "nominalMattress": {"w": wd["w"], "l": wd["l"]}}
+        return {"w": d["outer"]["w"], "l": d["outer"]["l"], "h": d["outer"]["h"], "nominalMattress": {"w": wd["w"], "l": wd["l"]}, "realSize": d["realSize"],
+                "refMattress": d["ref"], "drape": d["drape"], "support": d["support"], "restPlaneY": d["drape"]["down"], "fold": d["fold"],
+                "foldLayers": {"layers": lv["fold"]["layers"], "layerT": lv["fold"]["layerM"]}}
     if shape == "pillow":
         n = lv["members"][a["member"]]
         # nominalMattress.w: the narrowest bed the member is meant for (1 adet: 90-120 beds, 2'li: >= 140 beds)
         nm = min(w["w"] for w in p["widths"] if (w["w"] >= 1.4) == (n == 2))
         return {"w": round(n * lv["widthM"] + (n - 1) * lv["gapM"], 6), "l": lv["depthM"], "h": lv["heightM"], "count": n, "nominalMattress": {"w": nm}}
     m = lv["members"][a["member"]]
-    return {"w": m["wM"], "l": m["dM"], "h": m["hM"], "nominalSeat": {"w": m["wM"]}}
+    return {"w": m["wM"], "l": m["dM"], "h": round(m["layers"] * m["layerM"], 6), "nominalSeat": {"w": m["wM"]}, "folds": {"layers": m["layers"], "layerT": m["layerM"], "stagger": m["staggerM"]}}
 
 
 # ------------------------------------------------------------------------------------ pure meshes
@@ -424,12 +599,14 @@ def edge_profile(d, r):
     return math.sqrt(max(1.0 - t * t, 0.0))
 
 
-def axis_grid(length, step, edge_r):
-    """Grid coordinates along one axis of a slab, -length/2 .. +length/2: uniform steps plus extra nodes inside the rolled edge. Ends are exact."""
+def axis_grid(length, step, edge_r, fracs=None):
+    """Grid coordinates along one axis of a slab, -length/2 .. +length/2: uniform steps plus extra nodes inside the rolled edge (`fracs`: fractions of the
+    edge radius, None = the default five nodes). Ends are exact."""
     half = length / 2.0
     n = max(1, math.ceil(length / step - 1e-9))
     pts = [-half + length * k / n for k in range(n + 1)]
-    for e in (0.0015, edge_r * 0.12, edge_r * 0.3, edge_r * 0.55, edge_r * 0.8):
+    nodes = (0.0015, edge_r * 0.12, edge_r * 0.3, edge_r * 0.55, edge_r * 0.8) if fracs is None else tuple(edge_r * f for f in fracs)
+    for e in nodes:
         if 0 < e < length / 4:
             pts += [-half + e, half - e]
     pts = sorted(round(v, 7) for v in pts)
@@ -443,17 +620,43 @@ def axis_grid(length, step, edge_r):
     return out
 
 
-def slab_spec(p, a):
-    """The height-field slab parameters of one duvet / bedspread / throw asset."""
+def pattern_of(p, a):
+    lv, _, _ = asset_view(p, a)
+    return lv["patterns"].get(p["colourways"][a["colourway"]]["look"], lv["patterns"].get("*"))
+
+
+def cover_spec(p, a, sizes=None):
+    """The top cover (height-field slab on the support footprint, rim on the rest plane) of one duvet / bedspread."""
     lv, look, _ = asset_view(p, a)
-    fp = footprint(p, a)
-    if lv["shape"] in ("duvet", "bedspread"):
-        pat = lv["patterns"].get(p["colourways"][a["colourway"]]["look"], lv["patterns"].get("*"))
-        return {"w": fp["w"], "l": fp["l"], "h": fp["h"], "rx": lv["edgeRadiusM"], "rz": lv["edgeRadiusM"], "step": lv["stepM"], "ripple": lv["rippleM"],
-                "pattern": pat, "grooves": [], "tile": look["tileM"]}
-    m = lv["members"][a["member"]]
-    return {"w": fp["w"], "l": fp["l"], "h": fp["h"], "rx": m["edgeOpenM"], "rz": m["edgeFoldM"], "step": m["stepM"], "ripple": m["rippleM"],
-            "pattern": {"kind": "none"}, "grooves": m["grooves"], "tile": look["tileM"]}
+    d = drape_numbers(p, a, sizes)
+    return {"w": d["support"]["w"], "l": d["support"]["l"], "h": lv["heightM"], "rx": lv["edgeRadiusM"], "rz": lv["edgeRadiusM"], "step": lv["stepM"],
+            "ripple": lv["rippleM"], "pattern": pattern_of(p, a), "grooves": [], "tile": look["tileM"]}
+
+
+def stack_specs(p, a, folded, sizes=None):
+    """The layer specs of a folded stack: the folded duvet / bedspread (`folded` True, Wp/2 x Lp/4, 8 layers) or a throw. Layer k lies on layer k-1 and is
+    inset `stagger` per layer on the open (+z) side; the -z side is the rounded fold. Returns (specs, layer offsets [(dy, dz)])."""
+    lv, look, _ = asset_view(p, a)
+    if folded:
+        fd = lv["fold"]
+        d = drape_numbers(p, a, sizes)
+        w, l = d["fold"]["w"], d["fold"]["l"]
+        layers, layer_t, stagger, r_open, r_fold, step, lower, ripple = fd["layers"], fd["layerM"], fd["staggerM"], fd["edgeOpenM"], fd["edgeFoldM"], fd["stepM"], fd["lowerStepM"], fd["rippleM"]
+        top_pattern = pattern_of(p, a) if lv["shape"] == "duvet" else {"kind": "none"}
+    else:
+        m = lv["members"][a["member"]]
+        w, l = m["wM"], m["dM"]
+        layers, layer_t, stagger, r_open, r_fold, step, ripple = m["layers"], m["layerM"], m["staggerM"], m["edgeOpenM"], m["edgeFoldM"], m["stepM"], m["rippleM"]
+        lower = 2.5 * step
+        top_pattern = {"kind": "none"}
+    specs, offs = [], []
+    for k in range(layers):
+        lk = round(l - k * stagger, 7)
+        top = k == layers - 1
+        specs.append({"w": w, "l": lk, "h": layer_t, "rx": r_open, "rz": max(r_open, r_fold), "rz_lo": r_fold, "rz_hi": r_open, "step": step if top else lower,
+                      "ripple": ripple, "pattern": top_pattern if top else {"kind": "none"}, "grooves": [], "tile": look["tileM"], "fracs": None if top else (0.35, 0.75)})
+        offs.append((round(k * layer_t, 7), round(-l / 2.0 + lk / 2.0, 7)))
+    return specs, offs
 
 
 def slab_waves(seed, ripple):
@@ -464,7 +667,10 @@ def slab_waves(seed, ripple):
 def slab_raw(spec, waves, x, z):
     """Un-normalised height at (x, z): rolled edge x puffed / pitted body + seeded ripples. Always >= 0, exactly 0 on the rim."""
     hx, hz = spec["w"] / 2.0, spec["l"] / 2.0
-    e = edge_profile(hx - abs(x), spec["rx"]) * edge_profile(hz - abs(z), spec["rz"])
+    if "rz_lo" in spec:  # asymmetric: the -z side is the folded roll, the +z side the open edge (stacks)
+        e = edge_profile(hx - abs(x), spec["rx"]) * edge_profile(hz + z, spec["rz_lo"]) * edge_profile(hz - z, spec["rz_hi"])
+    else:
+        e = edge_profile(hx - abs(x), spec["rx"]) * edge_profile(hz - abs(z), spec["rz"])
     body, pat = 1.0, spec["pattern"]
     if pat["kind"] == "quilt":  # puffed cells aligned to the rim
         cx, cz = spec["w"] / max(1, round(spec["w"] / pat["cellM"])), spec["l"] / max(1, round(spec["l"] / pat["cellM"]))
@@ -484,7 +690,7 @@ def slab_raw(spec, waves, x, z):
 def slab_mesh(spec, seed):
     """Closed slab: height-field top (rim at y 0, the peak normalised to exactly spec.h) + a flat fan bottom at y 0. Origin: x / z centred, min y 0.
     Returns {verts, uvs, faces}; faces are outward-wound (checked by `mesh_volume`)."""
-    xs, zs = axis_grid(spec["w"], spec["step"], spec["rx"]), axis_grid(spec["l"], spec["step"], spec["rz"])
+    xs, zs = axis_grid(spec["w"], spec["step"], spec["rx"], spec.get("fracs")), axis_grid(spec["l"], spec["step"], spec["rz"], spec.get("fracs"))
     nx, nz = len(xs), len(zs)
     waves = slab_waves(seed, spec["ripple"])
     raw = [[slab_raw(spec, waves, x, z) for z in zs] for x in xs]
@@ -506,16 +712,39 @@ def slab_mesh(spec, seed):
     return orient({"verts": verts, "uvs": uvs, "faces": faces})
 
 
-def asset_triangles(p, a):
-    """Triangle count of one asset from the grid / ring counts alone (equals the mesh count; tested)."""
+def asset_triangles(p, a, sizes=None):
+    """Triangle count of one asset (the draped model for duvet / bedspread) from the grid / ring counts alone (equals the mesh count; tested)."""
     lv, _, _ = asset_view(p, a)
     if lv["shape"] == "pillow":
         return lv["members"][a["member"]] * lv["around"] * (2 + 2 * (lv["rings"] - 2))
-    return slab_triangles(slab_spec(p, a))
+    if lv["shape"] == "throw":
+        return sum(slab_triangles(s) for s in stack_specs(p, a, False)[0])
+    return slab_triangles(cover_spec(p, a, sizes)) + skirt_triangles(p, a, sizes)
+
+
+def fold_triangles(p, a, sizes=None):
+    return sum(slab_triangles(s) for s in stack_specs(p, a, True, sizes)[0])
+
+
+def skirt_counts(p, a, sizes=None):
+    """(ns, nf, N): the samples per side segment, per foot segment and the whole path (pure arithmetic)."""
+    lv, _, _ = asset_view(p, a)
+    d = drape_numbers(p, a, sizes)
+    ns = max(2, 2 * math.ceil(d["support"]["l"] / lv["pathStepM"] / 2.0 - 1e-9))
+    nf = max(2, 2 * math.ceil(d["support"]["w"] / lv["pathStepM"] / 2.0 - 1e-9))
+    mseg = lv["cornerSegments"]
+    return ns, nf, 2 * (ns + 1) + (nf + 1) + 2 * (mseg - 1)
+
+
+def skirt_triangles(p, a, sizes=None):
+    """Triangles of the skirt sweep: 18 quads per path step, one triangle instead of two on the apex rows of the two corners, plus two 18-triangle end caps."""
+    lv, _, _ = asset_view(p, a)
+    n = skirt_counts(p, a, sizes)[2]
+    return 2 * (SKIRT_RING - 1) * (n - 1) - 2 * 2 * lv["cornerSegments"] + 2 * 18
 
 
 def slab_triangles(spec):
-    nx, nz = len(axis_grid(spec["w"], spec["step"], spec["rx"])), len(axis_grid(spec["l"], spec["step"], spec["rz"]))
+    nx, nz = len(axis_grid(spec["w"], spec["step"], spec["rx"], spec.get("fracs"))), len(axis_grid(spec["l"], spec["step"], spec["rz"], spec.get("fracs")))
     return 2 * (nx - 1) * (nz - 1) + 2 * (nx - 1) + 2 * (nz - 1)
 
 
@@ -589,23 +818,212 @@ def mesh_triangles(m):
     return sum(len(f) - 2 for f in m["faces"])
 
 
-def mesh_parts(p, a, seed):
-    """The meshes (design space) of one asset: one for slabs and the single pillow, two (1.42 m wide pair) for 2'li."""
+def smooth01(t):
+    t = min(max(t, 0.0), 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def translated(m, dx=0.0, dy=0.0, dz=0.0):
+    return {"verts": [(round(v[0] + dx, 7) + 0.0, round(v[1] + dy, 7) + 0.0, round(v[2] + dz, 7) + 0.0) for v in m["verts"]], "uvs": m["uvs"], "faces": m["faces"]}
+
+
+def cover_mesh(p, a, seed, sizes=None):
+    """The top cover: the height-field slab on the support footprint, its rim (and underside) on the rest plane y = down, centred in x, shifted -foot/2 in z."""
+    d = drape_numbers(p, a, sizes)
+    return translated(slab_mesh(cover_spec(p, a, sizes), seed), 0.0, d["drape"]["down"], -d["drape"]["foot"] / 2.0)
+
+
+def skirt_profile(drop, reach, panel, flare):
+    """One skirt cross-section for a hem `drop` below the rest plane: [(n, h)] outer face (flare then vertical, 7 points), the rounded hem cap (5 points) and
+    the inner face back up (7 points); n = distance outward from the support outline, h = distance below the rest plane. The panel is a knife edge at the rim
+    (inner = outer there) and `panel` thick from the end of the flare down; the cap is a half circle of radius panel / 2 whose lowest point is at h = drop."""
+    rh = panel / 2.0
+    hc = drop - rh
+    lf = min(flare, hc - 0.02)
+    hs = [lf * j / SKIRT_NFLARE for j in range(SKIRT_NFLARE + 1)] + [lf + (hc - lf) * i / SKIRT_NVERT for i in range(1, SKIRT_NVERT + 1)]
+    sm = [smooth01(h / lf) for h in hs]
+    pts = [(reach * sm[j], hs[j]) for j in range(len(hs))]
+    for k in range(1, SKIRT_NCAP + 1):
+        th = math.pi * k / (SKIRT_NCAP + 1)
+        pts.append(((reach - rh) + rh * math.cos(th), hc + rh * math.sin(th)))
+    pts += [((reach - panel) * sm[j], hs[j]) for j in range(len(hs) - 1, -1, -1)]
+    return pts
+
+
+def skirt_path(hw, zh, zf, step, mseg, n_ref, ns, nf):
+    """Samples of the skirt path around the support rectangle, head-left -> down the left side -> left foot corner -> foot -> right foot corner -> up the
+    right side: [{kind, p (rim point), alpha (outward normal angle), s (unrolled path length, corners measured at radius n_ref), t (corner progress), theta
+    (turned angle so far)}]."""
+    sl = zf - zh
+    arc = n_ref * math.pi / 2.0
+    out = []
+    for i in range(ns + 1):
+        out.append({"kind": "side", "p": (-hw, zh + sl * i / ns), "alpha": math.pi, "s": sl * i / ns, "t": 0.0, "theta": 0.0})
+    for k in range(1, mseg):
+        out.append({"kind": "corner", "p": (-hw, zf), "alpha": math.pi - (math.pi / 2.0) * k / mseg, "s": sl + arc * k / mseg, "t": k / mseg, "corner": 0, "theta": (math.pi / 2.0) * k / mseg})
+    s1 = sl + arc
+    for i in range(nf + 1):
+        out.append({"kind": "foot", "p": (-hw + 2 * hw * i / nf, zf), "alpha": math.pi / 2.0, "s": s1 + 2 * hw * i / nf, "t": 0.0, "theta": math.pi / 2.0})
+    s2 = s1 + 2 * hw
+    for k in range(1, mseg):
+        out.append({"kind": "corner", "p": (hw, zf), "alpha": math.pi / 2.0 - (math.pi / 2.0) * k / mseg, "s": s2 + arc * k / mseg, "t": k / mseg, "corner": 1, "theta": math.pi / 2.0 + (math.pi / 2.0) * k / mseg})
+    s3 = s2 + arc
+    for i in range(ns + 1):
+        out.append({"kind": "side", "p": (hw, zf - sl * i / ns), "alpha": 0.0, "s": s3 + sl * i / ns, "t": 0.0, "theta": math.pi})
+    return out
+
+
+def _dedupe_face(face, verts):
+    """Drop consecutive vertices that sit at the same position (a collapsed edge of a quad becomes a triangle); None when fewer than three remain."""
+    out = []
+    for v in face:
+        if out and verts[out[-1]] == verts[v]:
+            continue
+        out.append(v)
+    while len(out) > 1 and verts[out[0]] == verts[out[-1]]:
+        out.pop()
+    return tuple(out) if len(out) >= 3 else None
+
+
+def skirt_mesh(p, a, seed, sizes=None):
+    """The skirt of a duvet / bedspread: a profile swept (rolled edge flare, vertical panel, rounded hem) around the support rectangle (both sides and the foot,
+    rounded foot corners, NO skirt at the head), closed by two flat end caps. Returns {verts, uvs, faces, meta}; the surface is closed after welding the
+    vertices that share a position (the UV seam at the knife edge and the cap copies are separate vertices at one position, so each keeps its own UV).
+    UVs are the unrolled path length (u, the corners measured at the panel mid radius) and the unrolled profile length (v), in tiles of the look's tileM: the
+    side and foot panels map 1:1, only the thin rows of the corner cones are stretched (3D / UV area = n / n_ref)."""
+    lv, look, _ = asset_view(p, a)
+    d = drape_numbers(p, a, sizes)
+    dr = d["drape"]
+    down, reach, panel, flare = dr["down"], dr["side"], lv["panelM"], lv["flareM"]
+    hw, sl = d["support"]["w"] / 2.0, d["support"]["l"]
+    zc = -dr["foot"] / 2.0
+    zh, zf = zc - sl / 2.0, zc + sl / 2.0
+    tile = look["tileM"]
+    mseg = lv["cornerSegments"]
+    ns, nf, n_total = skirt_counts(p, a, sizes)
+    n_ref = reach - panel / 2.0
+    path = skirt_path(hw, zh, zf, lv["pathStepM"], mseg, n_ref, ns, nf)
+    assert len(path) == n_total
+    # hem drop per sample: Ds on the sides, Df at the foot, a smooth blend in the corners; a seeded ripple only RAISES the hem, and the ripple is shifted so
+    # the longest segment touches y = 0 exactly (min y = 0 and outer h = thickness + down)
+    rnd = random.Random(seed * 7919 + 13)
+    waves = [(rnd.uniform(4.0, 11.0), rnd.uniform(0.0, 2 * math.pi), rnd.uniform(0.5, 1.0)) for _ in range(3)]
+    raw = [sum(am * math.sin(2 * math.pi * f * s["s"] + ph) for f, ph, am in waves) for s in path]
+    lo, hi = min(raw), max(raw)
+    rip = [lv["skirtRippleM"] * (r - lo) / (hi - lo) for r in raw]
+    # the hem blends from Ds (sides) to Df (foot) over SKIRT_BLEND_M of path centred on each foot corner, so the hem slope stays gentle (a blend inside the
+    # tiny corner arc would shear the surface and stretch the UVs)
+    arc = n_ref * math.pi / 2.0
+    s_cl, s_cr = sl + arc / 2.0, sl + arc + 2.0 * hw + arc / 2.0
+    s_mid = (s_cl + s_cr) / 2.0
+    wts = []
+    for s in path:
+        if s["s"] <= s_mid:
+            u = (s["s"] - (s_cl - SKIRT_BLEND_M / 2.0)) / SKIRT_BLEND_M
+        else:
+            u = ((s_cr + SKIRT_BLEND_M / 2.0) - s["s"]) / SKIRT_BLEND_M
+        wts.append(smooth01(u))
+    base = [d["ds"] + (d["df"] - d["ds"]) * w for w in wts]
+    for s, w in zip(path, wts):
+        s["pure"] = "side" if w == 0.0 else ("foot" if w == 1.0 else "blend")
+    long_kind = {"side"} if d["ds"] >= d["df"] - 1e-9 else {"foot"}
+    cmin = min(r for r, s in zip(rip, path) if s["pure"] in long_kind)
+    hem_y = [min(down, max(0.0, down - b + r - cmin)) for b, r in zip(base, rip)]
+    verts, uvs, faces = [], [], []
+
+    def add(pos, uv):
+        verts.append((round(pos[0], 7) + 0.0, round(pos[1], 7) + 0.0, round(pos[2], 7) + 0.0))
+        uvs.append(uv)
+        return len(verts) - 1
+
+    rings, apex = [], {}
+    for i, s in enumerate(path):
+        prof = skirt_profile(down - hem_y[i], reach, panel, flare)
+        ca, sa = math.cos(s["alpha"]), math.sin(s["alpha"])
+        ls, acc = [], 0.0
+        for k, (n, h) in enumerate(prof):
+            if k:
+                acc += math.hypot(n - prof[k - 1][0], h - prof[k - 1][1])
+            ls.append(acc)
+        ring = []
+        for k, (n, h) in enumerate(prof):
+            pos = (s["p"][0] + n * ca, down - h, s["p"][1] + n * sa)
+            if s["kind"] == "corner" and k in (0, SKIRT_RING - 1):
+                key = (s["corner"], k)
+                if key not in apex:  # all samples of a corner share one apex vertex per chain end (no zero-area triangles); its UV is the middle one
+                    apex[key] = add(pos, ((s["s"] + n_ref * (math.pi / 2.0) * (0.5 - s["t"])) / tile, ls[k] / tile))
+                ring.append(apex[key])
+            else:
+                ring.append(add(pos, (s["s"] / tile, ls[k] / tile)))
+        rings.append({"ids": ring, "prof": prof})
+    for i in range(n_total - 1):
+        for k in range(SKIRT_RING - 1):
+            f = _dedupe_face((rings[i]["ids"][k], rings[i]["ids"][k + 1], rings[i + 1]["ids"][k + 1], rings[i + 1]["ids"][k]), verts)
+            if f:
+                faces.append(f)
+    for i, rev in ((0, True), (n_total - 1, False)):  # flat end caps with their own vertices and a planar (x, y) UV
+        s, prof = path[i], rings[i]["prof"]
+        ca, sa = math.cos(s["alpha"]), math.sin(s["alpha"])
+        cap = [add((s["p"][0] + n * ca, down - h, s["p"][1] + n * sa), ((s["p"][0] + n * ca) / tile, (down - h) / tile)) for n, h in prof]
+        rh = panel / 2.0
+        n_c, h_c = reach - rh, prof[SKIRT_NFLARE + SKIRT_NVERT][1]
+        centre = add((s["p"][0] + n_c * ca, down - h_c, s["p"][1] + n_c * sa), ((s["p"][0] + n_c * ca) / tile, (down - h_c) / tile))
+        m = SKIRT_NFLARE + SKIRT_NVERT
+        cap_faces = []
+        for j in range(m):
+            if j == m - 1:  # the hem diameter O_m - I_m passes through the fan centre: one pentagon, so no T-junction
+                cap_faces.append((cap[j], cap[j + 1], centre, cap[SKIRT_RING - 2 - j], cap[SKIRT_RING - 1 - j]))
+            else:
+                cap_faces.append((cap[j], cap[j + 1], cap[SKIRT_RING - 2 - j], cap[SKIRT_RING - 1 - j]))
+        chain = [cap[m]] + [cap[m + 1 + k] for k in range(SKIRT_NCAP)] + [cap[m + SKIRT_NCAP + 1]]
+        for k in range(len(chain) - 1):
+            cap_faces.append((centre, chain[k], chain[k + 1]))
+        for f in cap_faces:
+            g = _dedupe_face(f, verts)
+            if g:
+                faces.append(tuple(reversed(g)) if rev else g)
+    hem = [[s["pure"], verts[rings[i]["ids"][SKIRT_HEM_INDEX]][1]] for i, s in enumerate(path)]
+    out = orient({"verts": verts, "uvs": uvs, "faces": faces})
+    out["meta"] = {"hem": hem, "samples": n_total, "ring": SKIRT_RING}
+    return out
+
+
+def stack_mesh(p, a, seed, folded, sizes=None):
+    """The folded stacks (folded duvet / bedspread, throws): one closed slab per layer, layer k on layer k-1 and inset on the open side. Returns a list of meshes
+    (all inside the footprint of layer 0, which defines the bounds, centred in x and z, min y 0)."""
+    specs, offs = stack_specs(p, a, folded, sizes)
+    return [translated(slab_mesh(sp, seed + k), 0.0, dy, dz) for k, (sp, (dy, dz)) in enumerate(zip(specs, offs))]
+
+
+def mesh_parts(p, a, seed, sizes=None):
+    """The meshes (design space) of one asset: [cover, skirt] for draping slabs, the layer stack for a throw, one for the single pillow, two (1.42 m wide
+    pair) for 2'li."""
     lv, look, _ = asset_view(p, a)
     if lv["shape"] == "pillow":
         n = lv["members"][a["member"]]
         gap, w = lv["gapM"], lv["widthM"]
         centres = [0.0] if n == 1 else [-(w + gap) / 2, (w + gap) / 2]
         return [pillow_mesh(lv, seed + k, w, lv["depthM"], lv["heightM"], c, look["tileM"]) for k, c in enumerate(centres)]
-    return [slab_mesh(slab_spec(p, a), seed)]
+    if lv["shape"] == "throw":
+        return stack_mesh(p, a, seed, False)
+    return [cover_mesh(p, a, seed, sizes), skirt_mesh(p, a, seed, sizes)]
 
 
-def is_watertight(m):
-    """Every undirected edge in exactly two faces, running in opposite directions (a closed, consistently wound surface)."""
+def fold_parts(p, a, seed, sizes=None):
+    """The folded model of a duvet / bedspread (spec 4.2a.6): a stack of 8 layers on the footprint Wp/2 x Lp/4."""
+    return stack_mesh(p, a, seed + 101, True, sizes)
+
+
+def is_watertight(m, weld=False):
+    """Every undirected edge in exactly two faces, running in opposite directions (a closed, consistently wound surface). With `weld` the vertices that share a
+    position (the UV seams of the skirt) count as one; zero-length edges are ignored."""
+    canon = (lambda i: tuple(round(c, 6) for c in m["verts"][i])) if weld else (lambda i: i)
     directed = {}
     for f in m["faces"]:
         for k in range(len(f)):
-            e = (f[k], f[(k + 1) % len(f)])
+            e = (canon(f[k]), canon(f[(k + 1) % len(f)]))
+            if e[0] == e[1]:
+                continue
             directed[e] = directed.get(e, 0) + 1
     if any(c != 1 for c in directed.values()):
         return False
@@ -617,14 +1035,47 @@ def triangle_budget(p, a):
     return lv["maxTriangles"]
 
 
+def tri_areas(m):
+    """[(area, uv_area)] per triangle of a mesh (quads split along their first diagonal)."""
+    out = []
+    for f in m["faces"]:
+        for k in range(1, len(f) - 1):
+            ids = (f[0], f[k], f[k + 1])
+            v = [m["verts"][i] for i in ids]
+            u = [m["uvs"][i] for i in ids]
+            ab, ac = [v[1][j] - v[0][j] for j in range(3)], [v[2][j] - v[0][j] for j in range(3)]
+            cx = (ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0])
+            area = 0.5 * math.sqrt(cx[0] ** 2 + cx[1] ** 2 + cx[2] ** 2)
+            uv_area = abs(0.5 * ((u[1][0] - u[0][0]) * (u[2][1] - u[0][1]) - (u[1][1] - u[0][1]) * (u[2][0] - u[0][0])))
+            out.append((area, uv_area))
+    return out
+
+
+def mesh_facts(p, a, parts, sizes=None):
+    """Measured facts of the pure draped meshes [cover, skirt] (spec 4.2a.8): support footprint, rest plane, head / foot edge, hems and the skirt extent."""
+    cover, skirt = parts
+    d = drape_numbers(p, a, sizes)
+    lo, hi = mesh_bounds([cover])
+    meta = skirt["meta"]
+    side = [y for kind, y in meta["hem"] if kind == "side"]
+    foot = [y for kind, y in meta["hem"] if kind == "foot"]
+    slo, shi = mesh_bounds([skirt])
+    olo, ohi = mesh_bounds(parts)
+    return {"support": {"w": round(hi[0] - lo[0], 6), "l": round(hi[2] - lo[2], 6)}, "headEdgeZ": round(lo[2], 6), "footEdgeZ": round(hi[2], 6),
+            "restPlaneY": round(lo[1], 6), "coverTopY": round(hi[1], 6), "hemSide": {"min": round(min(side), 6), "max": round(max(side), 6)},
+            "hemFoot": {"min": round(min(foot), 6), "max": round(max(foot), 6)}, "skirtMinY": round(slo[1], 6),
+            "outer": {"w": round(ohi[0] - olo[0], 6), "h": round(ohi[1] - olo[1], 6), "l": round(ohi[2] - olo[2], 6)}, "minY": round(olo[1], 6),
+            "centre": {"x": round(olo[0] + ohi[0], 6), "z": round(olo[2] + ohi[2], 6)}, "drape": d["drape"]}
+
+
 # ------------------------------------------------------------------------------------ contract (pure)
 
 
-def check_contract(p, a, measured):
-    """Assert the spec 4 / 4.2 contract. `measured` = {min, max (glTF), triangles, bytes, materials [names], primitiveMaterials}. Raises ContractError listing
-    every failure; returns {} when all hold."""
+def check_contract(p, a, measured, sizes=None):
+    """Assert the GLB-level contract of the draped model / pillow / throw. `measured` = {min, max (glTF), triangles, bytes, materials [names],
+    primitiveMaterials}. Raises ContractError listing every failure; returns {} when all hold."""
     lv, _, _ = asset_view(p, a)
-    fp = footprint(p, a)
+    fp = footprint(p, a, sizes)
     lo, hi = measured["min"], measured["max"]
     outer = [round(hi[i] - lo[i], 6) for i in range(3)]
     bad = []
@@ -635,20 +1086,14 @@ def check_contract(p, a, measured):
 
     need(abs(outer[0] - fp["w"]) <= DIM_TOL and abs(outer[1] - fp["h"]) <= DIM_TOL and abs(outer[2] - fp["l"]) <= DIM_TOL,
          f"outer {outer} != asserted footprint {[fp['w'], fp['h'], fp['l']]} (1 mm)")
-    need(abs(lo[1]) <= DIM_TOL, f"min y {lo[1]} not 0 (nothing below the rest plane, origin bottom)")
+    need(abs(lo[1]) <= DIM_TOL, f"min y {lo[1]} not 0 (the lowest hem / the underside, origin bottom)")
     need(abs(lo[0] + hi[0]) <= 0.002 and abs(lo[2] + hi[2]) <= 0.002, "bbox not centred in x / z")
     shape = lv["shape"]
     if shape in ("duvet", "bedspread"):
-        wn = fp["nominalMattress"]["w"]
-        need(wn + WIDTH_MIN - 1e-9 <= outer[0] <= wn + WIDTH_MAX + 1e-9, f"outer width {outer[0]} not in [W + 0.02, W + 0.03] with W {wn}")
-        pinned = COVER_LENGTH if shape == "duvet" else SPREAD_LENGTH
-        need(outer[2] <= pinned + LENGTH_SLACK + 1e-9, f"length {outer[2]} > {pinned} + {LENGTH_SLACK}")
-        if shape == "duvet":
-            need(COVER_TOL[0] <= outer[2] <= COVER_TOL[1], f"cover length {outer[2]} outside {COVER_TOL}")
-            need(DUVET_H[0] <= outer[1] <= DUVET_H[1], f"duvet thickness {outer[1]} outside 4-6 cm")
-        else:
-            need(pinned - LENGTH_SLACK <= outer[2], f"bedspread length {outer[2]} too short")
-            need(outer[1] <= SPREAD_H_MAX + 1e-9, f"bedspread thickness {outer[1]} > 1.2 cm")
+        d = fp["drape"]
+        need(abs(outer[0] - fp["support"]["w"] - 2 * d["side"]) <= DIM_TOL, "outer w != support w + 2 side")
+        need(abs(outer[2] - fp["support"]["l"] - d["foot"]) <= DIM_TOL, "outer l != support l + foot")
+        need(abs(outer[1] - lv["heightM"] - d["down"]) <= DIM_TOL, "outer h != thickness + down")
     elif shape == "pillow":
         need(PILLOW_H[0] <= outer[1] <= PILLOW_H[1], f"pillow height {outer[1]} outside 12-14 cm")
         need(abs(outer[2] - 0.50) <= DIM_TOL, f"pillow along-Z {outer[2]} != 0.50")
@@ -662,35 +1107,212 @@ def check_contract(p, a, measured):
     return {}
 
 
+def check_fold_contract(p, a, measured, sizes=None):
+    """The folded GLB of a duvet / bedspread: footprint Wp/2 x Lp/4, 8 layers high, min y 0, centred, <= 6 000 triangles, <= 2 MB, same single fabric primitive."""
+    lv, _, _ = asset_view(p, a)
+    fd = footprint(p, a, sizes)["fold"]
+    lo, hi = measured["min"], measured["max"]
+    outer = [round(hi[i] - lo[i], 6) for i in range(3)]
+    bad = []
+    if not (abs(outer[0] - fd["w"]) <= DIM_TOL and abs(outer[2] - fd["l"]) <= DIM_TOL and abs(outer[1] - fd["h"]) <= DIM_TOL):
+        bad.append(f"folded outer {outer} != {[fd['w'], fd['h'], fd['l']]} (1 mm)")
+    if abs(lo[1]) > DIM_TOL:
+        bad.append(f"folded min y {lo[1]} not 0")
+    if abs(lo[0] + hi[0]) > 0.002 or abs(lo[2] + hi[2]) > 0.002:
+        bad.append("folded bbox not centred in x / z")
+    if measured["triangles"] > lv["fold"]["maxTriangles"]:
+        bad.append(f"folded {measured['triangles']} triangles > {lv['fold']['maxTriangles']}")
+    if measured["bytes"] > MAX_FOLD_BYTES:
+        bad.append(f"folded {measured['bytes']} bytes > {MAX_FOLD_BYTES}")
+    names = list(measured.get("materials", [])) + list(measured.get("primitiveMaterials", []))
+    if any(G.looks_like_glass(n) for n in names) or len(set(measured.get("primitiveMaterials", []))) != 1:
+        bad.append("folded model: one non-glass fabric primitive expected")
+    if bad:
+        raise ContractError("; ".join(bad))
+    return {}
+
+
+def check_facts(p, a, facts, sizes=None):
+    """Spec 4.2a.8 on the pure draped meshes (`mesh_facts`): the formulas, the support footprint, the rest plane, the head / foot edge and the hems."""
+    lv, _, _ = asset_view(p, a)
+    fp = footprint(p, a, sizes)
+    sz = sizes_of(p, sizes)["leaves"][a["leaf"]]
+    s = sz["sizes"][a["member"]]
+    wd = width_of(p, a["member"])
+    ds = (s["wCm"] / 100.0 - wd["w"]) / 2.0 - sz["edgeAllowanceM"]  # the formulas of 4.2a.3, recomputed here from the table
+    df = (s["lCm"] / 100.0 - wd["l"]) - sz["edgeAllowanceM"]
+    dr = facts["drape"]
+    bad = []
+
+    def need(ok, msg):
+        if not ok:
+            bad.append(msg)
+
+    need(abs(dr["down"] - max(ds, df)) <= DRAPE_TOL and abs(dr["down"] - fp["drape"]["down"]) <= DRAPE_TOL, f"down {dr['down']} != max(Ds {ds:.3f}, Df {df:.3f})")
+    sup = facts["support"]
+    need(wd["w"] + SUPPORT_W_RANGE[0] - 1e-9 <= sup["w"] <= wd["w"] + SUPPORT_W_RANGE[1] + 1e-9, f"support w {sup['w']} not in [W + 0.02, W + 0.03]")
+    need(abs(sup["l"] - (wd["l"] + FOOT_GAP)) <= SUPPORT_L_TOL, f"support l {sup['l']} != Lm + 0.008")
+    need(abs(sup["w"] - fp["support"]["w"]) <= DIM_TOL and abs(sup["l"] - fp["support"]["l"]) <= DIM_TOL, "support footprint != intent")
+    need(abs(facts["restPlaneY"] - dr["down"]) <= DIM_TOL, f"rest plane {facts['restPlaneY']} != down {dr['down']}")
+    need(abs(facts["coverTopY"] - dr["down"] - lv["heightM"]) <= DIM_TOL, "cover thickness != params")
+    need(abs(facts["footEdgeZ"] - (sup["l"] - dr["foot"]) / 2.0) <= DIM_TOL, "support foot edge is not at the origin + (support l - foot) / 2")
+    need(abs(facts["headEdgeZ"] - (-(sup["l"] + dr["foot"]) / 2.0)) <= DIM_TOL, "support head edge is not at the bbox head end")
+    rip = lv["skirtRippleM"]
+    for key, drop in (("hemSide", ds), ("hemFoot", df)):
+        h = facts[key]
+        need(h["min"] >= dr["down"] - drop - rip - HEM_TOL and h["max"] <= dr["down"] - drop + rip + HEM_TOL, f"{key} {h} outside down - drop = {dr['down'] - drop:.3f} (+- ripple)")
+    need(abs(facts["minY"]) <= DIM_TOL and facts["skirtMinY"] >= -DIM_TOL, "min y is not 0")
+    need(abs(facts["centre"]["x"]) <= 0.002 and abs(facts["centre"]["z"]) <= 0.002, "bbox not centred")
+    for k, v in (("w", fp["w"]), ("l", fp["l"]), ("h", fp["h"])):
+        need(abs(facts["outer"][k] - v) <= DIM_TOL, f"outer {k} {facts['outer'][k]} != {v}")
+    if bad:
+        raise ContractError("; ".join(bad))
+    return {}
+
+
+# ------------------------------------------------------------------------------------ B1 frames and the skirt clearance (pure)
+
+
+def frame_boxes(bed_params, style, size):
+    """Axis-aligned boxes [(name, x0, x1, y0, y1, z0, z1, head)] covering every solid, non-mattress part of one B1 bed that the skirt can meet (a mirror of
+    gen_bed.build_bed in design space; a Blender test checks the mirror against the real builder). `head` marks the head end (headboard, posts, boards):
+    the skirt has no head end, so those are excluded from the clearance test."""
+    d = G.derive(bed_params, style, size)
+    st = bed_params["styles"][style]
+    W, hx, bt, top, H = d["w"], d["outerW"] / 2.0, d["baseTop"], d["topY"], d["H"]
+    zmin, zmax, z0, z1 = d["zmin"], d["zmax"], d["z0"], d["z1"]
+    out = []
+    kind = st["kind"]
+    if kind in ("upholstered-divan", "upholstered-frame"):
+        leg = 0.07 if kind == "upholstered-divan" else 0.11
+        out.append(("base", -hx, hx, leg, bt, zmin, zmax, False))
+        out.append(("headboard", -hx, hx, bt, H, zmin, z0, True))
+        for fx in (-1, 1):
+            for fz, f_in in ((zmin, 0.07 if kind == "upholstered-divan" else 0.06), (zmax, 0.07 if kind == "upholstered-divan" else 0.06)):
+                cz = fz + f_in if fz == zmin else fz - f_in
+                cx = fx * (hx - f_in)
+                out.append(("foot", cx - 0.025, cx + 0.025, 0.0, leg + 0.005, cz - 0.025, cz + 0.025, fz == zmin))
+    elif kind == "wood-frame":
+        for sx in (-1, 1):
+            out.append(("rail", min(sx * W / 2, sx * hx), max(sx * W / 2, sx * hx), bt - 0.12, bt, zmin, zmax, False))
+            for fz in (zmin, zmax - 0.06):
+                out.append(("leg", min(sx * hx, sx * (hx - 0.06)), max(sx * hx, sx * (hx - 0.06)), 0.0, bt - 0.11, fz, fz + 0.06, fz == zmin))
+        out.append(("foot_rail", -W / 2, W / 2, bt - 0.12, bt, z1, zmax, False))
+        out.append(("deck", -W / 2, W / 2, bt - 0.035, bt, z0, z1, False))
+        out.append(("boards", -hx, hx, 0.12, H, zmin, z0, True))
+    else:
+        r_post, r_rail = 0.0125, 0.01
+        for sx in (-1, 1):
+            out.append(("side_rail", sx * (hx - r_rail) - r_rail, sx * (hx - r_rail) + r_rail, bt - 0.035 - r_rail, bt - 0.035 + r_rail, zmin, zmax, False))
+            out.append(("head_post", sx * (hx - r_post) - r_post, sx * (hx - r_post) + r_post, 0.0, H, zmin, zmin + 2 * r_post, True))
+            out.append(("foot_post", sx * (hx - 0.008) - 0.008, sx * (hx - 0.008) + 0.008, 0.0, bt + 0.1, zmax - 0.016, zmax, False))
+        out.append(("foot_bar", -hx + 0.008, hx - 0.008, bt - 0.035 - 0.008, bt - 0.035 + 0.008, zmax - 0.016, zmax, False))
+        out.append(("head_bars", -hx, hx, bt + 0.08 - 0.008, H, zmin, zmin + 0.025, True))
+        out.append(("deck", -W / 2, W / 2, bt - 0.02, bt, z0, z1, False))
+    return out
+
+
+def box_distance(pt, box):
+    """Euclidean distance from a point to an axis-aligned box (0 inside)."""
+    _, x0, x1, y0, y1, z0, z1, _ = box
+    dx = max(x0 - pt[0], 0.0, pt[0] - x1)
+    dy = max(y0 - pt[1], 0.0, pt[1] - y1)
+    dz = max(z0 - pt[2], 0.0, pt[2] - z1)
+    return math.sqrt(dx * dx + dy * dy + dz * dz)
+
+
+def skirt_clearance(p, a, bed_params, style, size, seed, dy=0.0, sizes=None):
+    """Smallest distance between any skirt vertex (below the rest plane) of asset `a` placed at its engine spot on the B1 bed and the frame boxes of the bed
+    (head end excluded). The engine rests the product at y = seat - down with the support foot edge at the bed bbox zmax; `dy` shifts it vertically."""
+    d = G.derive(bed_params, style, size)
+    dm = drape_numbers(p, a, sizes)
+    down, foot, sl = dm["drape"]["down"], dm["drape"]["foot"], dm["support"]["l"]
+    skirt = skirt_mesh(p, a, seed, sizes)
+    dz = d["zmax"] - (sl - foot) / 2.0
+    boxes = [b for b in frame_boxes(bed_params, style, size) if not b[7]]
+    best = 1e9
+    for v in skirt["verts"]:
+        if v[1] >= down - 1e-6:
+            continue
+        pt = (v[0], v[1] - down + d["topY"] + dy, v[2] + dz)
+        best = min(best, min(box_distance(pt, b) for b in boxes))
+    return best
+
+
 # ------------------------------------------------------------------------------------ fit against the B1 beds (pure)
 
 
 def bed_box(bed_params, style, size):
-    """The bed bbox facts the spots and the pick use (from gen_bed.derive): {w, d, zmin, zmax, topY, mattressW}."""
+    """The bed bbox facts the spots and the pick use (from gen_bed.derive): {w, d, zmin, zmax, topY, mattressW, H, seat}; seat = 0.45 H (the soft-seat plane)."""
     d = G.derive(bed_params, style, size)
-    return {"w": d["outerW"], "d": d["D"], "zmin": d["zmin"], "zmax": d["zmax"], "topY": d["topY"], "mattressW": d["w"], "mattressL": d["l"]}
+    return {"w": d["outerW"], "d": d["D"], "zmin": d["zmin"], "zmax": d["zmax"], "topY": d["topY"], "mattressW": d["w"], "mattressL": d["l"], "H": d["H"],
+            "seat": round(SEAT_FRACTION * d["H"], 6)}
 
 
-def family_members(p, assets, leaf, colourway):
-    """The SIZE family of one leaf x colourway: [{assetId, member, w, l}] ascending by width (width first, then length)."""
+def synthetic_hosts():
+    """Four low-seat hosts (spec 4.2a.5): w 1.64 x d 2.068 and w 0.94 x d 1.968, each at seat 0.414 and 0.279 (the 0.9 x H low-model rule with H 0.46 / 0.31)."""
+    out = []
+    for w, d, mw in ((1.64, 2.068, 1.6), (0.94, 1.968, 0.9)):
+        for h in (0.46, 0.31):
+            out.append({"id": f"synthetic-w{round(w * 100)}-seat{round(0.9 * h * 1000)}", "w": w, "d": d, "H": h, "seat": round(0.9 * h, 6), "mattressW": mw})
+    return out
+
+
+def family_members(p, assets, leaf, colourway, sizes=None):
+    """The SIZE family of one leaf x colourway: [{assetId, member, w, l (+ outerH, drape, fold, ref for draping members)}] ascending by width (then length)."""
     out = []
     for a in assets:
         if a["leaf"] == leaf and a["colourway"] == colourway:
-            fp = footprint(p, a)
-            out.append({"assetId": a["assetId"], "member": a["member"], "w": fp["w"], "l": fp["l"]})
+            fp = footprint(p, a, sizes)
+            m = {"assetId": a["assetId"], "member": a["member"], "w": fp["w"], "l": fp["l"]}
+            if "drape" in fp:
+                m.update({"outerH": fp["h"], "drape": fp["drape"], "fold": fp["fold"], "ref": fp["refMattress"]})
+            out.append(m)
     return sorted(out, key=lambda m: (m["w"], m["l"]))
 
 
+def support_dims(m):
+    """The footprint the engine uses for support: the bbox minus the drape (`supportDimsOf`), the bbox itself for a flat member."""
+    if "drape" in m:
+        return round(m["w"] - 2 * m["drape"]["side"], 6), round(m["l"] - m["drape"]["foot"], 6)
+    return m["w"], m["l"]
+
+
 def member_fits(member, host, overhang=FIT_OVERHANG):
-    """The surfaceSupport footprint rule on BOTH host axes: the member may overhang `overhang` per side of the host bbox width and depth."""
-    return member["w"] <= host["w"] + 2 * overhang + 1e-9 and member["l"] <= host["d"] + 2 * overhang + 1e-9
+    """The surfaceSupport footprint rule on BOTH host axes (support dims for a draping member): the member may overhang `overhang` per side. Rounded to a
+    micron so the exact tie of a 200-long member on a 190 bed (2.008 vs 1.968 + 0.04) counts as fitting; 66-D parity must round the same way."""
+    sw, sl = support_dims(member)
+    return round(sw - host["w"] - 2 * overhang, 6) <= 0 and round(sl - host["d"] - 2 * overhang, 6) <= 0
 
 
-def pick_member(members, host, overhang=FIT_OVERHANG):
-    """Local pure reference (66-D's pickFittingMember is not on main yet) of the duvet / bedspread width match (spec 5 R1): the widest member that
-    fits the host on both axes (None if none fits)."""
-    fitting = [m for m in members if member_fits(m, host, overhang)]
-    return max(fitting, key=lambda m: (m["w"], m["l"])) if fitting else None
+def fold_fits(member, host, overhang=FIT_OVERHANG):
+    f = member["fold"]
+    return round(f["w"] - host["w"] - 2 * overhang, 6) <= 0 and round(f["l"] - host["d"] - 2 * overhang, 6) <= 0
+
+
+def bedding_state(host, member):
+    """Reference of the engine's `beddingStateOf` (spec 5a.5) for a draping member on a host: 'draped' iff the support fits both axes, the hem clears the floor
+    (seat - down >= 0.02) and the member is not undersized (DRAPE_UNDERSIZE_MAX); else 'folded' iff the folded footprint fits; else None (fold-fit)."""
+    sw, sl = support_dims(member)
+    vertical = round(host["seat"] - member["drape"]["down"], 6) >= DRAPE_FLOOR_CLEARANCE
+    not_small = round(host["w"] - sw - DRAPE_UNDERSIZE_MAX, 6) <= 0 and round(host["d"] - sl - DRAPE_UNDERSIZE_MAX, 6) <= 0
+    if member_fits(member, host) and vertical and not_small:
+        return "draped"
+    return "folded" if fold_fits(member, host) else None
+
+
+def pick_match(members, host, chosen):
+    """Reference of 66-D's match-mode pick for duvets / bedspreads: the widest draped-eligible member; none -> the shopper's chosen member folded if it fits,
+    else the member with the largest folded footprint that fits; never a smaller draped member. Returns (member, state) or (None, None)."""
+    draped = [m for m in members if bedding_state(host, m) == "draped"]
+    if draped:
+        return max(draped, key=lambda m: (support_dims(m), m["w"])), "draped"
+    if chosen is not None and fold_fits(chosen, host):
+        return chosen, "folded"
+    fits = [m for m in members if fold_fits(m, host)]
+    if fits:
+        return max(fits, key=lambda m: (round(m["fold"]["w"] * m["fold"]["l"], 6), m["fold"]["w"])), "folded"
+    return None, None
 
 
 def fit_down(members, chosen, host, overhang=FIT_OVERHANG):
@@ -702,46 +1324,110 @@ def fit_down(members, chosen, host, overhang=FIT_OVERHANG):
 
 
 def placement(bed, shape, fp):
-    """Intervals {x: (lo, hi), z: (lo, hi)} of the product on the bed at its category spot (depth contract, spec 4):
-    pillows' head edge at zmin + 0.10 (centred in x), duvet / bedspread / throws foot edge at zmax."""
+    """Intervals {x: (lo, hi), z: (lo, hi)} of the product's SUPPORT footprint on the bed at its category spot (depth contract, spec 4): pillows' head edge at
+    zmin + 0.10 (centred in x), duvet / bedspread / throws foot edge at zmax (the support foot edge for a draping member)."""
     if shape == "pillow":
         z0 = bed["zmin"] + HEAD_ZONE_OFFSET
         return {"x": (-fp["w"] / 2, fp["w"] / 2), "z": (z0, z0 + fp["l"])}
-    return {"x": (-fp["w"] / 2, fp["w"] / 2), "z": (bed["zmax"] - fp["l"], bed["zmax"])}
+    sw, sl = (fp["support"]["w"], fp["support"]["l"]) if "support" in fp else (fp["w"], fp["l"])
+    return {"x": (-sw / 2, sw / 2), "z": (bed["zmax"] - sl, bed["zmax"])}
 
 
 def fit_report(p, bed_params, assets=None):
-    """The bed x family fit matrix: for every B1 bed x every duvet / bedspread family the picked member and the facts behind it (pure)."""
+    """The bed x family fit matrix: for every B1 bed x every family the picked member, its state and the facts behind it (pure)."""
     assets = assets if assets is not None else p["assets"]
     rows = []
     beds = [(a["style"], a["colour"], a["size"]) for a in bed_params["assets"]]
     for style, colour, size in beds:
         bed = bed_box(bed_params, style, size)
-        for leaf in ("yorgan-nevresim", "yatak-ortusu", "yastik", "battaniye"):
+        for leaf in LEAVES:
             for cid in p["leaves"][leaf]["colourways"]:
                 fam = family_members(p, assets, leaf, cid)
-                pick = pick_member(fam, bed) if leaf in ("yorgan-nevresim", "yatak-ortusu") else fit_down(fam, fam[-1], bed)  # fit-down starts from the largest member
-                rows.append({"bed": f"{style}/{colour}/{size}", "leaf": leaf, "colourway": cid, "pick": pick["member"] if pick else None, "bedW": bed["w"], "bedD": bed["d"]})
+                if leaf in DRAPE_LEAVES:
+                    chosen = next(m for m in fam if m["member"] == str(round(bed["mattressW"] * 100)))
+                    pick, state = pick_match(fam, bed, chosen)
+                else:
+                    pick, state = fit_down(fam, fam[-1], bed), None  # fit-down starts from the largest member
+                rows.append({"bed": f"{style}/{colour}/{size}", "leaf": leaf, "colourway": cid, "pick": pick["member"] if pick else None, "state": state, "bedW": bed["w"], "bedD": bed["d"]})
     return rows
 
 
-def fit_fixture(p, bed_params):
-    """Parity fixture for 66-D's pickFittingMember: one row per B1 bed x family with the host dims, the family members, the mode (match for duvet /
-    bedspread, fitDown for pillow / throw), the current member of the fit-down case (the largest) and the expected pick; plus the kept-small expectation."""
-    rows = []
+def _host_row(bed_id, host):
+    return {"id": bed_id, "w": host["w"], "d": host["d"], "h": host["H"], "seat": host["seat"], "seatFraction": SEAT_FRACTION}
+
+
+def fit_fixture(p, bed_params, drape=None, sizes=None):
+    """Parity fixture v2 for 66-D's pickFittingMember (spec 4.2a.5): 48 B1 beds + 4 synthetic low hosts, each x 25 families = 1 300 rows. Members carry the GLB
+    bounds (w, l), outerH, drape, fold and ref; the drape comes from the frozen drape-v1.json and its support (w - 2 side, l - foot) is asserted equal to the
+    generator's intent (`footprint`). Match rows (duvet / bedspread) carry `current` (the shopper's member: the one built for the host's mattress width),
+    `expectedPick` and `expectedState`; fitDown rows (pillow / throw) carry the current member (the largest), `expectedPick` and the kept-small expectation."""
+    drape = drape if drape is not None else load_drape(p)[1]
+    hosts = []
     for ba in bed_params["assets"]:
-        d = G.derive(bed_params, ba["style"], ba["size"])
         bed = bed_box(bed_params, ba["style"], ba["size"])
+        hosts.append((ba["assetId"], bed, bed["mattressW"]))
+    for sh in synthetic_hosts():
+        hosts.append((sh["id"], {"w": sh["w"], "d": sh["d"], "H": sh["H"], "seat": sh["seat"]}, sh["mattressW"]))
+    rows = []
+    for bed_id, host, mattress_w in hosts:
         for leaf in LEAVES:
             for cid in p["leaves"][leaf]["colourways"]:
-                fam = family_members(p, p["assets"], leaf, cid)
-                match = leaf in ("yorgan-nevresim", "yatak-ortusu")
-                pick = pick_member(fam, bed) if match else fit_down(fam, fam[-1], bed)
-                small = None if match else fit_down(fam, fam[0], bed)
-                rows.append({"bed": ba["assetId"], "host": {"w": bed["w"], "d": bed["d"], "h": d["H"]}, "leaf": leaf, "colourway": cid,
-                             "mode": "match" if match else "fitDown", "members": [{"member": m["member"], "w": m["w"], "l": m["l"], "assetId": m["assetId"]} for m in fam],
-                             "current": None if match else fam[-1]["member"], "expectedPick": pick["member"] if pick else None,
-                             "expectedWhenCurrentIsSmallest": small["member"] if small else None})
+                fam = family_members(p, p["assets"], leaf, cid, sizes)
+                for m in fam:
+                    if "drape" in m:  # non-circular: the engine side derives support from the frozen file
+                        fz = drape["assets"][m["assetId"]]
+                        sw, sl = round(m["w"] - 2 * fz["drape"]["side"], 6), round(m["l"] - fz["drape"]["foot"], 6)
+                        fp = footprint(p, next(x for x in p["assets"] if x["assetId"] == m["assetId"]), sizes)
+                        if (sw, sl) != (fp["support"]["w"], fp["support"]["l"]) or fz["drape"] != m["drape"] or fz["fold"] != m["fold"] or fz["ref"] != m["ref"]:
+                            raise ContractError(f"{m['assetId']}: drape-v1.json disagrees with the generator's intent")
+                match = leaf in DRAPE_LEAVES
+                row = {"bed": bed_id, "host": _host_row(bed_id, host), "leaf": leaf, "colourway": cid, "mode": "match" if match else "fitDown",
+                       "members": [{k: v for k, v in m.items()} for m in fam]}
+                if match:
+                    chosen = next(m for m in fam if m["member"] == str(round(mattress_w * 100)))
+                    pick, state = pick_match(fam, host, chosen)
+                    row.update({"current": chosen["member"], "expectedPick": pick["member"] if pick else None, "expectedState": state,
+                                "expectedWhenCurrentIsSmallest": None})
+                else:
+                    pick = fit_down(fam, fam[-1], host)
+                    small = fit_down(fam, fam[0], host)
+                    row.update({"current": fam[-1]["member"], "expectedPick": pick["member"] if pick else None, "expectedState": None,
+                                "expectedWhenCurrentIsSmallest": small["member"] if small else None})
+                rows.append(row)
+    return rows
+
+
+FIXTURE_FILES = ("fit-matrix-24b2.json", "explicit-size-matrix-24b2.json")
+
+
+def fixture_files(p, bed_params, drape, sizes=None):
+    """{file name: canonical bytes} of the two committed fixtures (sorted keys, one compact row per line, trailing newline)."""
+    rows = {"fit-matrix-24b2.json": fit_fixture(p, bed_params, drape, sizes), "explicit-size-matrix-24b2.json": explicit_size_fixture(p, bed_params, drape, sizes)}
+    # one compact row per line: reviewable diffs and about a quarter of the pretty-printed size
+    return {n: ("[\n" + ",\n".join(json.dumps(x, sort_keys=True, ensure_ascii=False, separators=(",", ":")) for x in r) + "\n]\n").encode("utf-8") for n, r in rows.items()}
+
+
+EXPLICIT_BEDS = (("baza-kapitone", "gri"), ("90x190", "100x200", "140x190", "180x200"))
+
+
+def explicit_size_fixture(p, bed_params, drape=None, sizes=None):
+    """The separate explicit-size table (spec 5a.10 item 6; not part of the 1 300-row parity matrix): the 12 sizes (6 per leaf) on the 90, 100, 140 and 180 B1
+    beds (style baza-kapitone, colour gri) with the expected state: equal -> draped; too large -> folded where the folded footprint fits, else None (fold-fit);
+    too small -> folded, never draped."""
+    drape = drape if drape is not None else load_drape(p)[1]
+    style, colour = EXPLICIT_BEDS[0]
+    rows = []
+    for size in EXPLICIT_BEDS[1]:
+        ba = next(x for x in bed_params["assets"] if x["style"] == style and x["colour"] == colour and x["size"] == size)
+        bed = bed_box(bed_params, style, size)
+        for leaf in DRAPE_LEAVES:
+            cid = p["leaves"][leaf]["colourways"][0]
+            for m in family_members(p, p["assets"], leaf, cid, sizes):
+                fz = drape["assets"][m["assetId"]]
+                if fz["drape"] != m["drape"]:
+                    raise ContractError(f"{m['assetId']}: drape-v1.json disagrees with the generator")
+                rows.append({"bed": ba["assetId"], "host": _host_row(ba["assetId"], bed), "leaf": leaf, "member": m["member"], "realSize": fz["realSize"], "ref": m["ref"],
+                             "drape": m["drape"], "fold": m["fold"], "w": m["w"], "l": m["l"], "outerH": m["outerH"], "expectedState": bedding_state(bed, m)})
     return rows
 
 
@@ -881,18 +1567,23 @@ def build_object(name, mesh, mat, smooth_angle):
     return C.make_obj(name, bm, mat, True, smooth=True, sharp_angle=smooth_angle)
 
 
-def bed_for(p, a, bed_params):
-    """The B1 bed the room render puts the asset on (gen_bed's builder): style / colour from the params, the size from the width or renderBed."""
+def bed_for(p, a, bed_params, low=False, override=None):
+    """The B1 bed the room render puts the asset on (gen_bed's builder): style / colour from the params (`bed`, or `bed.low*` for the lowest bed, or the
+    `--room-bed style/colour` override), the size from the width or renderBed."""
     lv, _, _ = asset_view(p, a)
     size = width_of(p, a["member"])["bedSize"] if lv["shape"] in ("duvet", "bedspread") else lv["renderBed"][a["member"]]
-    asset = next(x for x in bed_params["assets"] if x["style"] == p["bed"]["style"] and x["colour"] == p["bed"]["colour"] and x["size"] == size)
+    style, colour = (p["bed"]["lowStyle"], p["bed"]["lowColour"]) if low else ((override or (p["bed"]["style"], p["bed"]["colour"])))
+    asset = next(x for x in bed_params["assets"] if x["style"] == style and x["colour"] == colour and x["size"] == size)
     return asset, G.derive(bed_params, asset["style"], asset["size"])
 
 
 def spot_offset(bed, shape, fp):
-    """Design-space (x, y, z) of the product's bottom-centre on its bed (rests on the mattress top)."""
+    """Design-space (x, y, z) of the product's origin on its bed. Draping members follow the engine rule (spec 5a): y = seat - down so the rest plane lands on the
+    seat plane, z so that the SUPPORT foot edge is at the bed bbox zmax; the others rest on the mattress top at their category spot."""
     pl = placement(bed, shape, fp)
-    return (0.0, bed["topY"], (pl["z"][0] + pl["z"][1]) / 2)
+    if "drape" in fp:
+        return (0.0, bed["seat"] - fp["drape"]["down"], bed["zmax"] - (fp["support"]["l"] - fp["drape"]["foot"]) / 2.0)
+    return (0.0, bed["seat"], (pl["z"][0] + pl["z"][1]) / 2)
 
 
 def render_studio(p, fp, seed, samples, path):
@@ -904,7 +1595,8 @@ def render_studio(p, fp, seed, samples, path):
     C.world((0.78, 0.78, 0.80), 0.4)
     C.add_area("key", (-1.6 * s, -1.4 * s - 1.0, 2.2 * s + 0.8), (0, 0, 0.05), 1.6, 120 + 80 * s, (1.0, 0.95, 0.88))
     C.add_area("fill", (1.8 * s, -1.2 * s - 0.8, 1.2 * s + 0.6), (0, 0, 0.05), 2.0, 40 + 30 * s, (0.92, 0.95, 1.0))
-    C.camera((0.4 * s, -0.85 * s - 0.2, 0.75 * s + 0.2), (0.0, 0.0, fp["h"] / 2), 40)
+    k = 1.3 if "drape" in fp else 1.0  # the draping models are larger than the old slabs: pull the camera back so the skirt stays in frame
+    C.camera((0.4 * s * k, -0.85 * s * k - 0.2, 0.75 * s * k + 0.2), (0.0, 0.0, fp["h"] / 2), 40)
     C.setup_render(p["render"], seed, samples)
     C.render_to(path)
     C.clear_non_products()
@@ -933,65 +1625,140 @@ def bed_shas(bed_raw):
     return sha_of_files("gen_bed.py"), C.sha256_bytes(bed_raw)
 
 
-def generate_asset(p, bed_params, bed_raw, asset, directory, image_digest, params_sha, version, samples, do_render, dry_run):
+def make_objects(parts, mat, name, smooth_angle):
+    """Meshes -> one merged Blender object per material (a glTF primitive each)."""
+    for k, mesh in enumerate(parts):
+        build_object(f"{name}{k}", mesh, mat, smooth_angle)
+    merged = C.merge_by_material()
+    objs = []
+    for key in sorted(merged):
+        ob = merged[key]
+        ob.name = key
+        objs.append(ob)
+    return objs
+
+
+def clear_products():
     bpy = _bpy()
+    for ob in list(C.products()):
+        bpy.data.objects.remove(ob, do_unlink=True)
+    for me in [m for m in bpy.data.meshes if m.users == 0]:
+        bpy.data.meshes.remove(me)
+
+
+def export_model(parts, mat, mat_name, smooth_angle, textures, overrides, directory, filename, budget):
+    """Build, export and patch one GLB (textures + sheen); returns (glb bytes, glb_stats, tris). The Blender objects are removed again."""
+    objs = make_objects(parts, mat, mat_name, smooth_angle)
+    tris = C.tri_count(objs)
+    if tris > budget:
+        raise SystemExit(f"gen_bedding: {filename} has {tris} triangles (> {budget})")
+    raw_glb = os.path.join(directory, "_raw.glb")
+    C.export_glb(objs, raw_glb)
+    with open(raw_glb, "rb") as fh:
+        raw = fh.read()
+    os.remove(raw_glb)
+    clear_products()
+    glb = C.patch_glb(raw, textures, None, GENERATOR_TAG, overrides)
+    write_exclusive(os.path.join(directory, filename), glb)
+    return glb, C.glb_stats(glb), tris
+
+
+def render_scene_objects(parts, mat_name, look, tex_dir, sheen, smooth_angle, mat):
+    objs = make_objects(parts, mat, mat_name, smooth_angle)
+    for ob in objs:
+        ob.data.materials[0] = T.render_twin(look["kind"], None, ob.name, tex_dir, {"color": sheen[0], "roughness": sheen[1]})
+    return objs
+
+
+def render_on_bed(p, asset, bed_params, parts, fp, look, tex_dir, sheen, smooth_angle, mat, seed, samples, path, low=False, override=None):
+    bpy = _bpy()
+    objs = render_scene_objects(parts, p["leaves"][asset["leaf"]]["material"], look, tex_dir, sheen, smooth_angle, mat)
+    bed_asset, d = bed_for(p, asset, bed_params, low, override)
+    ov = bpy.data.objects.new("anchor_v", None)
+    rv = bpy.data.objects.new("anchor_h", None)
+    rv.rotation_euler = (0.0, 0.0, math.pi / 2)
+    for an in (ov, rv):
+        bpy.context.scene.collection.objects.link(an)
+    G.build_bed(bed_params, bed_asset, d, (ov, rv), seed)  # the matching B1 bed, through gen_bed.py's builder (procedural render materials)
+    x, y, z = spot_offset(bed_box(bed_params, bed_asset["style"], bed_asset["size"]), asset_view(p, asset)[0]["shape"], fp)
+    for ob in objs:
+        ob.location = B(x, y, z)
+    G.render_room(bed_params, d, seed, samples, path)
+    clear_products()
+    return {"style": bed_asset["style"], "colour": bed_asset["colour"], "size": bed_asset["size"], "topY": d["topY"]}
+
+
+def render_fold_on_low_host(p, asset, bed_params, parts, fp, look, tex_dir, sheen, mat, seed, samples, path):
+    """The folded model on a synthetic low host (a bare box, top at the 0.279 m seat of the spec's low hosts) at the foot zone, in the room rig."""
+    objs = render_scene_objects(parts, p["leaves"][asset["leaf"]]["material"], look, tex_dir, sheen, 0.6, mat)
+    ref = fp["refMattress"]
+    hw, hd, seat = ref["w"] + 0.04, ref["l"] + FOOT_GAP + 0.06, 0.279
+    host_mat = C.factor_mat("host_r", (0.30, 0.27, 0.23), 0.8)
+    C.box("host", B(0.0, seat / 2, 0.0), (hw, hd, seat), host_mat, 0.004, product=False)
+    for ob in objs:
+        ob.location = B(0.0, seat, hd / 2 - fp["fold"]["l"] / 2)
+    G.render_room(bed_params, {"D": hd}, seed, samples, path)
+    clear_products()
+    return {"hostW": hw, "hostD": hd, "seat": seat}
+
+
+def generate_asset(inputs, bed_params, bed_raw, asset, directory, image_digest, version, samples, do_render, dry_run, room_bed=None):
+    bpy = _bpy()
+    p, sizes = inputs["params"], inputs["sizes"]
     lv, look, cw = asset_view(p, asset)
     aid = asset["assetId"]
     seed = C.seed_of(aid)
-    fp = footprint(p, asset)
+    fp = footprint(p, asset, sizes)
+    draping = lv["shape"] in ("duvet", "bedspread")
     C.reset()
     C.configure_cycles(p["render"], seed, 1)
     mat_name = lv["material"]
     tex_dir = os.path.join(directory, "_tex")
     textures, bake_info = synth_textures(look, cw["color"], cw.get("color2"), C.seed_of(f"{asset['leaf']}-{asset['colourway']}") % 100003, lv["baseColorPx"], p["bake"]["ormPx"], p["bake"]["jpegQuality"], tex_dir, mat_name)
     mat = T.holder_mat(mat_name)
-    meshes = mesh_parts(p, asset, seed)
-    for k, mesh in enumerate(meshes):
-        build_object(f"{mat_name}{k}", mesh, mat, 0.6 if lv["shape"] != "pillow" else 3.2)
-    merged = C.merge_by_material()
-    export_objs = []
-    for key in sorted(merged):
-        ob = merged[key]
-        ob.name = key
-        export_objs.append(ob)
-    tris = C.tri_count(export_objs)
-    if tris > lv["maxTriangles"]:
-        raise SystemExit(f"gen_bedding: {aid} has {tris} triangles (> {lv['maxTriangles']})")
-    raw_glb = os.path.join(directory, "_raw.glb")
-    C.export_glb(export_objs, raw_glb)
-    with open(raw_glb, "rb") as fh:
-        raw = fh.read()
-    os.remove(raw_glb)
     sheen_colour, sheen_rough = sheen_of(look, cw["color"])
     overrides = {mat_name: {"doubleSided": True, "extensions": {"KHR_materials_sheen": {"sheenColorFactor": sheen_colour, "sheenRoughnessFactor": sheen_rough}}}}
-    glb = C.patch_glb(raw, textures, None, GENERATOR_TAG, overrides)
-    glb_path = os.path.join(directory, f"{aid}.glb")
-    write_exclusive(glb_path, glb)
-    stats = C.glb_stats(glb)
+    smooth_angle = 0.6 if lv["shape"] != "pillow" else 3.2
+    parts = mesh_parts(p, asset, seed, sizes)
+    glb, stats, tris = export_model(parts, mat, mat_name, smooth_angle, textures, overrides, directory, f"{aid}.glb", lv["maxTriangles"])
     measured_in = {"min": stats["min"], "max": stats["max"], "triangles": stats["triangles"], "bytes": len(glb), "materials": stats["materials"],
                    "primitiveMaterials": stats["primitiveMaterials"]}
+    facts = None
     try:
-        check_contract(p, asset, measured_in)
+        check_contract(p, asset, measured_in, sizes)
+        if draping:
+            facts = mesh_facts(p, asset, parts, sizes)
+            check_facts(p, asset, facts, sizes)
     except ContractError as error:
         raise SystemExit(f"gen_bedding: {aid} violates the bedding contract: {error}")
     outputs_names = [f"{aid}.glb"]
+    fold_info = fold_measured = fold_parts_list = None
+    if draping:
+        fold_parts_list = fold_parts(p, asset, seed, sizes)
+        fglb, fstats, ftris = export_model(fold_parts_list, mat, mat_name, 0.6, textures, overrides, directory, f"{aid}.fold.glb", lv["fold"]["maxTriangles"])
+        fmeasured_in = {"min": fstats["min"], "max": fstats["max"], "triangles": fstats["triangles"], "bytes": len(fglb), "materials": fstats["materials"],
+                        "primitiveMaterials": fstats["primitiveMaterials"]}
+        try:
+            check_fold_contract(p, asset, fmeasured_in, sizes)
+        except ContractError as error:
+            raise SystemExit(f"gen_bedding: {aid} folded model violates the contract: {error}")
+        fsize = [round(fstats["max"][i] - fstats["min"][i], 6) for i in range(3)]
+        fold_info = {"glb": f"{aid}.fold.glb", "w": fsize[0], "l": fsize[2], "h": fsize[1], "layers": lv["fold"]["layers"], "layerT": lv["fold"]["layerM"], "sha256": C.sha256_bytes(fglb)}
+        fold_measured = {"min": fstats["min"], "max": fstats["max"], "triangles": fstats["triangles"], "glbBytes": len(fglb), "intended": fp["fold"]}
+        outputs_names.append(f"{aid}.fold.glb")
+    sheen = (sheen_colour, sheen_rough)
+    render_facts = {}
     if do_render:
-        for ob in export_objs:
-            ob.data.materials[0] = T.render_twin(look["kind"], None, ob.name, tex_dir, {"color": sheen_colour, "roughness": sheen_rough})
         s_n = samples if samples else p["render"]["samples"]
+        objs = render_scene_objects(parts, mat_name, look, tex_dir, sheen, smooth_angle, mat)
         render_studio(p, fp, seed, s_n, os.path.join(directory, "studio.webp"))
-        bed_asset, d = bed_for(p, asset, bed_params)
-        ov = bpy.data.objects.new("anchor_v", None)
-        rv = bpy.data.objects.new("anchor_h", None)
-        rv.rotation_euler = (0.0, 0.0, math.pi / 2)
-        for an in (ov, rv):
-            bpy.context.scene.collection.objects.link(an)
-        G.build_bed(bed_params, bed_asset, d, (ov, rv), seed)  # the matching B1 bed, through gen_bed.py's builder (procedural render materials)
-        x, y, z = spot_offset(bed_box(bed_params, bed_asset["style"], bed_asset["size"]), lv["shape"], fp)
-        for ob in export_objs:
-            ob.location = B(x, y, z)
-        G.render_room(bed_params, d, seed, s_n, os.path.join(directory, "room.webp"))
+        clear_products()
+        render_facts["room"] = render_on_bed(p, asset, bed_params, parts, fp, look, tex_dir, sheen, smooth_angle, mat, seed, s_n, os.path.join(directory, "room.webp"), False, room_bed)
         outputs_names += ["studio.webp", "room.webp"]
+        if draping:
+            render_facts["roomLow"] = render_on_bed(p, asset, bed_params, parts, fp, look, tex_dir, sheen, smooth_angle, mat, seed, s_n, os.path.join(directory, "room-low.webp"), True)
+            render_facts["fold"] = render_fold_on_low_host(p, asset, bed_params, fold_parts_list, fp, look, tex_dir, sheen, mat, seed, s_n, os.path.join(directory, "fold.webp"))
+            outputs_names += ["room-low.webp", "fold.webp"]
     if os.path.isdir(tex_dir):
         for f in os.listdir(tex_dir):
             os.remove(os.path.join(tex_dir, f))
@@ -1017,15 +1784,20 @@ def generate_asset(p, bed_params, bed_raw, asset, directory, image_digest, param
     for key in ("nominalMattress", "nominalSeat"):
         if key in fp:
             measured[key] = fp[key]
-    if lv["shape"] in ("duvet", "bedspread"):
-        measured["coverLength" if lv["shape"] == "duvet" else "spreadLength"] = size[2]
+    if draping:
+        measured["facts"] = facts
+        measured["fold"] = fold_measured
+    if render_facts:
+        measured["renders"] = render_facts
     receipt = {
         "assetId": aid,
         "leaf": asset["leaf"],
         "colourway": asset["colourway"],
         "member": asset["member"],
-        "titleTr": title_tr(p, asset),
-        "paramsSha256": params_sha,
+        "titleTr": title_tr(p, asset, sizes),
+        "paramsSha256": C.sha256_bytes(inputs["raw"]),
+        "sizesSha256": C.sha256_bytes(inputs["sizesRaw"]),
+        "drapeSha256": C.sha256_bytes(inputs["drapeRaw"]),
         "scriptSha256": script_sha(),
         "genBedSha256": gen_bed_sha,
         "bedParamsSha256": bed_params_sha,
@@ -1036,13 +1808,18 @@ def generate_asset(p, bed_params, bed_raw, asset, directory, image_digest, param
         "outputs": outputs,
         "measured": measured,
     }
+    if draping:
+        receipt.update({"realSize": fp["realSize"], "refMattress": fp["refMattress"], "drape": fp["drape"], "support": fp["support"], "restPlaneY": fp["restPlaneY"], "fold": fold_info})
+    if "folds" in fp:
+        receipt["folds"] = fp["folds"]
     write_exclusive(os.path.join(directory, "receipt.json"), (json.dumps(receipt, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return receipt, tris
 
 
-def generate(params_path, out_dir, image_digest, allow_other_blender, only, samples, do_render):
+def generate(params_path, out_dir, image_digest, allow_other_blender, only, samples, do_render, room_bed=None):
     bpy = _bpy()
-    raw, p = read_params(params_path)
+    inputs = read_inputs(params_path)
+    p = inputs["params"]
     with open(os.path.join(os.path.dirname(os.path.abspath(params_path)), p["bed"]["paramsFile"]), "rb") as fh:
         bed_raw = fh.read()
     bed_params = json.loads(bed_raw.decode("utf-8"))
@@ -1054,7 +1831,6 @@ def generate(params_path, out_dir, image_digest, allow_other_blender, only, samp
         raise SystemExit("gen_bedding: --image-digest sha256:... of renoda/blender:4.2.3 is required")
     if os.environ.get("PYTHONHASHSEED") != "0" and not allow_other_blender:
         raise SystemExit("gen_bedding: PYTHONHASHSEED=0 is required")
-    params_sha = C.sha256_bytes(raw)
     assets = [a for a in p["assets"] if not only or a["assetId"] in only]
     if only and len(assets) != len(only):
         raise SystemExit("gen_bedding: --only names an unknown assetId")
@@ -1072,10 +1848,10 @@ def generate(params_path, out_dir, image_digest, allow_other_blender, only, samp
         if os.path.isdir(directory):
             shutil.rmtree(directory)
         os.makedirs(directory)
-        receipt, tris = generate_asset(p, bed_params, bed_raw, asset, directory, image_digest, params_sha, version, samples, do_render, allow_other_blender)
+        receipt, tris = generate_asset(inputs, bed_params, bed_raw, asset, directory, image_digest, version, samples, do_render, allow_other_blender, room_bed)
         os.rename(directory, final)
         print(json.dumps({"assetId": asset["assetId"], "seconds": round(time.time() - t0, 1), "triangles": tris, "measured": receipt["measured"]["outer"],
-                          "glbBytes": receipt["measured"]["glbBytes"], "outputs": receipt["outputs"]}, sort_keys=True))
+                          "glbBytes": receipt["measured"]["glbBytes"], "fold": receipt.get("fold"), "outputs": receipt["outputs"]}, sort_keys=True))
 
 
 def parse_args(argv):
@@ -1083,29 +1859,60 @@ def parse_args(argv):
     parser.add_argument("--params", required=True)
     parser.add_argument("--out")
     parser.add_argument("--check-params", action="store_true")
+    parser.add_argument("--write-drape", metavar="PATH", help="regenerate drape-v1.json from the size table (pure, no Blender) and exit")
+    parser.add_argument("--write-fixtures", metavar="DIR", help="regenerate fit-matrix-24b2.json (1 300 rows) and explicit-size-matrix-24b2.json (48 rows) in DIR (pure)")
     parser.add_argument("--image-digest")
     parser.add_argument("--only", help="comma separated assetIds")
     parser.add_argument("--samples", type=int)
     parser.add_argument("--no-render", action="store_true")
+    parser.add_argument("--room-bed", metavar="STYLE/COLOUR", help="room.webp bed style / colour (default: params bed), e.g. dosemeli-cerceve/adacayi for the lowest B1 bed")
     parser.add_argument("--allow-other-blender", action="store_true", help="local dry run on another Blender (receipt says so, `freeze` refuses it)")
     return parser.parse_args(argv)
 
 
 def main(argv):
     args = parse_args(argv)
-    if args.check_params:
+    if args.write_drape:
         try:
             raw, params = read_params(args.params)
-        except (ParamsError, ValueError) as error:
+            base = os.path.dirname(os.path.abspath(args.params))
+            sizes = validate_sizes(read_json_bytes(os.path.join(base, params["drape"]["sizesFile"]))[1])
+            data = drape_file_bytes(params, sizes)
+        except (ParamsError, SizesError, ValueError) as error:
             print(f"params_invalid: {error}", file=sys.stderr)
             return 2
-        print(json.dumps({"ok": True, "paramsSha256": C.sha256_bytes(raw), "assets": [a["assetId"] for a in params["assets"]]}))
+        with open(args.write_drape, "wb") as fh:
+            fh.write(data)
+        print(json.dumps({"ok": True, "drapeSha256": C.sha256_bytes(data), "assets": len(build_drape_file(params, sizes)["assets"])}))
+        return 0
+    if args.write_fixtures:
+        try:
+            inputs = read_inputs(args.params)
+            _, bed_params = read_json_bytes(os.path.join(os.path.dirname(os.path.abspath(args.params)), inputs["params"]["bed"]["paramsFile"]))
+            fixtures = fixture_files(inputs["params"], bed_params, inputs["drape"], inputs["sizes"])
+        except (ParamsError, SizesError, ContractError, ValueError, OSError) as error:
+            print(f"params_invalid: {error}", file=sys.stderr)
+            return 2
+        for name, data in fixtures.items():
+            with open(os.path.join(args.write_fixtures, name), "wb") as fh:
+                fh.write(data)
+        print(json.dumps({"ok": True, "files": {n: C.sha256_bytes(d) for n, d in fixtures.items()}}, sort_keys=True))
+        return 0
+    if args.check_params:
+        try:
+            inputs = read_inputs(args.params)
+        except (ParamsError, SizesError, ContractError, ValueError, OSError) as error:
+            print(f"params_invalid: {error}", file=sys.stderr)
+            return 2
+        print(json.dumps({"ok": True, "paramsSha256": C.sha256_bytes(inputs["raw"]), "sizesSha256": C.sha256_bytes(inputs["sizesRaw"]),
+                          "drapeSha256": C.sha256_bytes(inputs["drapeRaw"]), "assets": [a["assetId"] for a in inputs["params"]["assets"]]}))
         return 0
     if not args.out:
         print("--out is required", file=sys.stderr)
         return 2
     only = set(args.only.split(",")) if args.only else None
-    generate(args.params, args.out, args.image_digest, args.allow_other_blender, only, args.samples, not args.no_render)
+    room_bed = tuple(args.room_bed.split("/", 1)) if args.room_bed else None
+    generate(args.params, args.out, args.image_digest, args.allow_other_blender, only, args.samples, not args.no_render, room_bed)
     return 0
 
 

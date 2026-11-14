@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "note": "CV2-24 section 4.2a.2: real standard Turkish retail sizes, one distinct size per B1 reference mattress width. edgeAllowanceM is the cloth c used by the rolled edge and the thickness (section 4.2a.3). Frozen: a change of any number needs a new version, a drape-v1.json regeneration, an importer re-run and a scene note.",
+  "leaves": {
+    "yorgan-nevresim": {
+      "edgeAllowanceM": 0.04,
+      "sizes": {
+        "90": { "wCm": 155, "lCm": 215, "salesTr": "Tek kişilik" },
+        "100": { "wCm": 160, "lCm": 220, "salesTr": "Tek kişilik geniş" },
+        "120": { "wCm": 180, "lCm": 220, "salesTr": "1,5 kişilik" },
+        "140": { "wCm": 195, "lCm": 215, "salesTr": "Çift kişilik" },
+        "160": { "wCm": 200, "lCm": 220, "salesTr": "Çift kişilik" },
+        "180": { "wCm": 220, "lCm": 240, "salesTr": "King (battal)" }
+      }
+    },
+    "yatak-ortusu": {
+      "edgeAllowanceM": 0.02,
+      "sizes": {
+        "90": { "wCm": 150, "lCm": 200, "salesTr": "Tek kişilik" },
+        "100": { "wCm": 160, "lCm": 240, "salesTr": "Tek kişilik geniş" },
+        "120": { "wCm": 180, "lCm": 240, "salesTr": "1,5 kişilik" },
+        "140": { "wCm": 200, "lCm": 230, "salesTr": "Çift kişilik" },
+        "160": { "wCm": 200, "lCm": 240, "salesTr": "Çift kişilik" },
+        "180": { "wCm": 220, "lCm": 240, "salesTr": "King (battal)" }
+      }
+    }
+  }
+}

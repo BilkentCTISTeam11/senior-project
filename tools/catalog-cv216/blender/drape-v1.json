@@ -1,0 +1,1446 @@
+{
+  "assets": {
+    "yatak-ortusu-kapitone-gri-100": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.8
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      }
+    },
+    "yatak-ortusu-kapitone-gri-120": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.9
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      }
+    },
+    "yatak-ortusu-kapitone-gri-140": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.575,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.3,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      }
+    },
+    "yatak-ortusu-kapitone-gri-160": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      }
+    },
+    "yatak-ortusu-kapitone-gri-180": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      }
+    },
+    "yatak-ortusu-kapitone-gri-90": {
+      "drape": {
+        "down": 0.28,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.5,
+        "w": 0.75
+      },
+      "realSize": {
+        "l": 2.0,
+        "w": 1.5
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      }
+    },
+    "yatak-ortusu-kapitone-mavi-100": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.8
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      }
+    },
+    "yatak-ortusu-kapitone-mavi-120": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.9
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      }
+    },
+    "yatak-ortusu-kapitone-mavi-140": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.575,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.3,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      }
+    },
+    "yatak-ortusu-kapitone-mavi-160": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      }
+    },
+    "yatak-ortusu-kapitone-mavi-180": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      }
+    },
+    "yatak-ortusu-kapitone-mavi-90": {
+      "drape": {
+        "down": 0.28,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.5,
+        "w": 0.75
+      },
+      "realSize": {
+        "l": 2.0,
+        "w": 1.5
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      }
+    },
+    "yatak-ortusu-pike-beyaz-100": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.8
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      }
+    },
+    "yatak-ortusu-pike-beyaz-120": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.9
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      }
+    },
+    "yatak-ortusu-pike-beyaz-140": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.575,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.3,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      }
+    },
+    "yatak-ortusu-pike-beyaz-160": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      }
+    },
+    "yatak-ortusu-pike-beyaz-180": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      }
+    },
+    "yatak-ortusu-pike-beyaz-90": {
+      "drape": {
+        "down": 0.28,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.5,
+        "w": 0.75
+      },
+      "realSize": {
+        "l": 2.0,
+        "w": 1.5
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      }
+    },
+    "yatak-ortusu-pike-ekru-100": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.8
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      }
+    },
+    "yatak-ortusu-pike-ekru-120": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.9
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      }
+    },
+    "yatak-ortusu-pike-ekru-140": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.575,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.3,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      }
+    },
+    "yatak-ortusu-pike-ekru-160": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      }
+    },
+    "yatak-ortusu-pike-ekru-180": {
+      "drape": {
+        "down": 0.38,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      }
+    },
+    "yatak-ortusu-pike-ekru-90": {
+      "drape": {
+        "down": 0.28,
+        "foot": 0.035,
+        "side": 0.035
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.5,
+        "w": 0.75
+      },
+      "realSize": {
+        "l": 2.0,
+        "w": 1.5
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      }
+    },
+    "yorgan-nevresim-cizgili-lacivert-beyaz-100": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      }
+    },
+    "yorgan-nevresim-cizgili-lacivert-beyaz-120": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      }
+    },
+    "yorgan-nevresim-cizgili-lacivert-beyaz-140": {
+      "drape": {
+        "down": 0.235,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      }
+    },
+    "yorgan-nevresim-cizgili-lacivert-beyaz-160": {
+      "drape": {
+        "down": 0.16,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      }
+    },
+    "yorgan-nevresim-cizgili-lacivert-beyaz-180": {
+      "drape": {
+        "down": 0.36,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      }
+    },
+    "yorgan-nevresim-cizgili-lacivert-beyaz-90": {
+      "drape": {
+        "down": 0.285,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      }
+    },
+    "yorgan-nevresim-keten-haki-100": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      }
+    },
+    "yorgan-nevresim-keten-haki-120": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      }
+    },
+    "yorgan-nevresim-keten-haki-140": {
+      "drape": {
+        "down": 0.235,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      }
+    },
+    "yorgan-nevresim-keten-haki-160": {
+      "drape": {
+        "down": 0.16,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      }
+    },
+    "yorgan-nevresim-keten-haki-180": {
+      "drape": {
+        "down": 0.36,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      }
+    },
+    "yorgan-nevresim-keten-haki-90": {
+      "drape": {
+        "down": 0.285,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      }
+    },
+    "yorgan-nevresim-ranforce-bej-100": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      }
+    },
+    "yorgan-nevresim-ranforce-bej-120": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      }
+    },
+    "yorgan-nevresim-ranforce-bej-140": {
+      "drape": {
+        "down": 0.235,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      }
+    },
+    "yorgan-nevresim-ranforce-bej-160": {
+      "drape": {
+        "down": 0.16,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      }
+    },
+    "yorgan-nevresim-ranforce-bej-180": {
+      "drape": {
+        "down": 0.36,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      }
+    },
+    "yorgan-nevresim-ranforce-bej-90": {
+      "drape": {
+        "down": 0.285,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      }
+    },
+    "yorgan-nevresim-ranforce-beyaz-100": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      }
+    },
+    "yorgan-nevresim-ranforce-beyaz-120": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      }
+    },
+    "yorgan-nevresim-ranforce-beyaz-140": {
+      "drape": {
+        "down": 0.235,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      }
+    },
+    "yorgan-nevresim-ranforce-beyaz-160": {
+      "drape": {
+        "down": 0.16,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      }
+    },
+    "yorgan-nevresim-ranforce-beyaz-180": {
+      "drape": {
+        "down": 0.36,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      }
+    },
+    "yorgan-nevresim-ranforce-beyaz-90": {
+      "drape": {
+        "down": 0.285,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      }
+    },
+    "yorgan-nevresim-ranforce-gri-100": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      }
+    },
+    "yorgan-nevresim-ranforce-gri-120": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      }
+    },
+    "yorgan-nevresim-ranforce-gri-140": {
+      "drape": {
+        "down": 0.235,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      }
+    },
+    "yorgan-nevresim-ranforce-gri-160": {
+      "drape": {
+        "down": 0.16,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      }
+    },
+    "yorgan-nevresim-ranforce-gri-180": {
+      "drape": {
+        "down": 0.36,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      }
+    },
+    "yorgan-nevresim-ranforce-gri-90": {
+      "drape": {
+        "down": 0.285,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      }
+    },
+    "yorgan-nevresim-ranforce-toz-pembe-100": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      }
+    },
+    "yorgan-nevresim-ranforce-toz-pembe-120": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      }
+    },
+    "yorgan-nevresim-ranforce-toz-pembe-140": {
+      "drape": {
+        "down": 0.235,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      }
+    },
+    "yorgan-nevresim-ranforce-toz-pembe-160": {
+      "drape": {
+        "down": 0.16,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      }
+    },
+    "yorgan-nevresim-ranforce-toz-pembe-180": {
+      "drape": {
+        "down": 0.36,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      }
+    },
+    "yorgan-nevresim-ranforce-toz-pembe-90": {
+      "drape": {
+        "down": 0.285,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      }
+    },
+    "yorgan-nevresim-saten-antrasit-100": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      }
+    },
+    "yorgan-nevresim-saten-antrasit-120": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      }
+    },
+    "yorgan-nevresim-saten-antrasit-140": {
+      "drape": {
+        "down": 0.235,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      }
+    },
+    "yorgan-nevresim-saten-antrasit-160": {
+      "drape": {
+        "down": 0.16,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      }
+    },
+    "yorgan-nevresim-saten-antrasit-180": {
+      "drape": {
+        "down": 0.36,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      }
+    },
+    "yorgan-nevresim-saten-antrasit-90": {
+      "drape": {
+        "down": 0.285,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      }
+    },
+    "yorgan-nevresim-saten-ekru-100": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      }
+    },
+    "yorgan-nevresim-saten-ekru-120": {
+      "drape": {
+        "down": 0.26,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      }
+    },
+    "yorgan-nevresim-saten-ekru-140": {
+      "drape": {
+        "down": 0.235,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      }
+    },
+    "yorgan-nevresim-saten-ekru-160": {
+      "drape": {
+        "down": 0.16,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      }
+    },
+    "yorgan-nevresim-saten-ekru-180": {
+      "drape": {
+        "down": 0.36,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      }
+    },
+    "yorgan-nevresim-saten-ekru-90": {
+      "drape": {
+        "down": 0.285,
+        "foot": 0.055,
+        "side": 0.055
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      }
+    }
+  },
+  "generatedFrom": "bedding-sizes-v1.json",
+  "version": 1
+}
