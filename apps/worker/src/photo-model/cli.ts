@@ -10,8 +10,12 @@
  *        (`box` renders a plain box of that size: the baseline a model must beat)
  *   pnpm --filter @keyif/worker photo-model looks <productDir> <rendersDir> <outDir>
  *   pnpm --filter @keyif/worker photo-model scan <scan.glb> <width> <depth> <height> <outDir> [--yaw deg]
- *        (OC-11: a poor scan read as a measurement: `scan-measure.json` with its feet and slices in the blueprint's
- *        millimetres, and `scan-aligned.glb`, the scan turned and normalised as measured; see `scan-measure.ts`)
+ *        [--slice-top metres] [--slices mm,mm,...]
+ *        (OC-11, OC-10a part 3a: a poor scan read as a measurement: `scan-measure.json` with its yaw-free size
+ *        verdict, whether its turn is trusted, and its feet and slices in the blueprint's millimetres, and
+ *        `scan-aligned.glb`, the scan turned and normalised as measured; see `scan-measure.ts`. Slices are cut every
+ *        40 mm up to `--slice-top` (default 0.44 m), or at exactly the heights of `--slices`. Only a GLB: another
+ *        raw format is converted by the worker (`../photo-model-scan.ts`), which this tooling may not import.)
  *
  * A product directory holds `spec.json`, `photos/` and optionally `video.*` and `looks.json`. The last line on stdout
  * is one JSON object; everything else goes to stderr.
@@ -35,7 +39,8 @@ import { composeLooks } from './looks.js';
 import { prepareProduct, readPrepared, readProductSpec } from './prepare.js';
 import { buildParametricBox, normalizeGlb, readGlb, writeGlb } from '../glb.js';
 import { renderViewsAndCloseups, silhouetteScore, VIEW_NAMES } from './render.js';
-import { measureScan, worldTriangles } from './scan-measure.js';
+import { measureScan } from './scan-measure.js';
+import { formatOfFileName, NO_CONVERTERS, readScanSource } from './scan-source.js';
 import { contactSheet } from './sheet.js';
 
 const TMP_ROOT = join(tmpdir(), 'keyif-photo-model');
@@ -169,8 +174,20 @@ async function main(): Promise<unknown> {
     const yawRaw = flags.get('yaw');
     const yawDeg = yawRaw === undefined ? undefined : Number(yawRaw);
     if (yawDeg !== undefined && !Number.isFinite(yawDeg)) throw new Error('--yaw must be a number of degrees');
-    const doc = await normalizeGlb(await readGlb(await readFile(source)));
-    const { measure } = measureScan(worldTriangles(doc), { width, depth, height }, yawDeg === undefined ? {} : { yawDeg });
+    const format = formatOfFileName(source) ?? 'GLB';
+    if (format !== 'GLB') throw new Error(`photo-model scan reads a GLB; a ${format} is converted by the worker (src/photo-model-scan.ts)`);
+    if (flags.has('slices') && flags.has('slice-top')) throw new Error('give --slices or --slice-top, not both');
+    const sliceTop = flags.has('slice-top') ? Number(flags.get('slice-top')) : undefined;
+    if (sliceTop !== undefined && !(Number.isFinite(sliceTop) && sliceTop >= 0 && sliceTop <= 3)) throw new Error('--slice-top must be metres in 0..3');
+    const sliceHeights = flags.has('slices') ? flags.get('slices')!.split(',').filter((item) => item.trim() !== '').map((item) => Number(item) / 1000) : undefined;
+    const scan = await readScanSource(await readFile(source), format, NO_CONVERTERS);
+    if (!scan.ok) throw new Error(`${scan.code}: ${scan.message}`);
+    const { doc } = scan;
+    const { measure } = measureScan(scan.triangles, { width, depth, height }, {
+      ...(yawDeg === undefined ? {} : { yawDeg }),
+      ...(sliceTop === undefined ? {} : { sliceTop }),
+      ...(sliceHeights === undefined ? {} : { sliceHeights }),
+    });
     // The same turn on the file itself, normalised again: the scan as it was measured, for looking at.
     const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0]!;
     const pivot = doc.createNode('keyif-scan-yaw');
@@ -185,7 +202,7 @@ async function main(): Promise<unknown> {
     await mkdir(outDir, { recursive: true });
     await writeFile(join(outDir, 'scan-measure.json'), `${JSON.stringify(measure, null, 2)}\n`);
     await writeFile(join(outDir, 'scan-aligned.glb'), aligned);
-    return { command, outDir, alignment: measure.alignment, scanSize: measure.scanSize, feet: measure.feet.length, slices: measure.slices.map((slice) => slice.clusters.length) };
+    return { command, outDir, alignment: measure.alignment, scanSize: measure.scanSize, footprint: measure.footprint, size: measure.size, feet: measure.feet.length, slices: measure.slices.map((slice) => slice.clusters.length) };
   }
   throw new Error('Usage: photo-model prepare | build | score | render | looks | scan (see the header of cli.ts)');
 }

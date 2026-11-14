@@ -10,6 +10,16 @@
  * Everything is reported in the blueprint's millimetres: x from the left face, y up, z from the back face, with the
  * scan's own bounds centred in the declared box (the scan is not scaled; the size mismatch is reported).
  *
+ * OC-10a part 3a (D4, review B6) — the same reading for any product, not one chair:
+ *   - size is compared without naming an axis: height, and the long and short side of the smallest rectangle around the
+ *     footprint, against the declared height and the sorted declared width and depth (`footprintRectangle`,
+ *     `compareSize`). A scan that arrives turned by any angle, or with width and depth swapped, compares the same;
+ *   - the turn that places feet and slices in the blueprint's frame is trusted only when the scan's mirror share reaches
+ *     `SYMMETRY_TRUSTED` (`alignment.trusted`); below it the landmarks must not be used (`FRAME_UNMEASURED`). Where two
+ *     mirror planes a quarter turn apart are equally good (a table, a shelf), the declared width and depth choose;
+ *   - slices are cut at the heights the caller gives (from the draft: up to the underside of its lowest part that is
+ *     not frame), `DEFAULT_SLICE_TOP` when it gives none.
+ *
  * Pure functions over a flat array of world positions (metres, glTF frame: y up, +Z front), so they test without a file.
  */
 import { type Document } from '@gltf-transform/core';
@@ -112,6 +122,130 @@ export function subsample(positions: Float32Array, stride: number): Float32Array
   return new Float32Array(out);
 }
 
+/** The convex hull of points on the floor plan (x, z), counter-clockwise, without repeating the first point. */
+export function convexHull(points: readonly (readonly [number, number])[]): [number, number][] {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (sorted.length < 3) return sorted.map(([x, z]) => [x, z]);
+  const cross = (o: readonly [number, number], a: readonly [number, number], b: readonly [number, number]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list: readonly (readonly [number, number])[]) => {
+    const out: (readonly [number, number])[] = [];
+    for (const p of list) {
+      while (out.length >= 2 && cross(out[out.length - 2]!, out[out.length - 1]!, p) <= 0) out.pop();
+      out.push(p);
+    }
+    out.pop();
+    return out;
+  };
+  return [...half(sorted), ...half(sorted.reverse())].map(([x, z]) => [x, z]);
+}
+
+export interface FootprintRectangle {
+  /** The rectangle's long and short side, metres. */
+  long: number;
+  short: number;
+  /** The direction of the long side on the floor plan, radians from +X towards +Z, in [0, π). Unstable for a square or round footprint; the sides are not. */
+  angle: number;
+}
+
+/**
+ * The smallest rectangle (by area) around the footprint: every vertex dropped onto the floor plan. One side of that
+ * rectangle lies along an edge of the convex hull, so each hull edge is tried. The result does not depend on how the
+ * scan is turned about the up axis, which is the point: a per-axis extent of a turned box is not its size.
+ */
+export function footprintRectangle(positions: Float32Array): FootprintRectangle {
+  const points: [number, number][] = [];
+  for (let i = 0; i + 2 < positions.length; i += 3) points.push([positions[i]!, positions[i + 2]!]);
+  const hull = convexHull(points);
+  if (hull.length === 0) return { long: 0, short: 0, angle: 0 };
+  let best = { area: Infinity, along: 0, across: 0, angle: 0 };
+  for (let i = 0; i < hull.length; i++) {
+    const [a, b] = [hull[i]!, hull[(i + 1) % hull.length]!];
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (length < 1e-12 && hull.length > 1) continue;
+    const [ux, uz] = length < 1e-12 ? [1, 0] : [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+    let [u0, u1, v0, v1] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const [x, z] of hull) {
+      const [u, v] = [x * ux + z * uz, -x * uz + z * ux];
+      u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+    }
+    const [along, across] = [u1 - u0, v1 - v0];
+    if (along * across < best.area) best = { area: along * across, along, across, angle: Math.atan2(uz, ux) };
+  }
+  const turn = best.along >= best.across ? best.angle : best.angle + Math.PI / 2;
+  return { long: Math.max(best.along, best.across), short: Math.min(best.along, best.across), angle: ((turn % Math.PI) + Math.PI) % Math.PI };
+}
+
+/** D4's starting values: beyond `ask` the vendor is asked (the pipeline's own tolerance, `validateGlb`); beyond `record` it is only written down. */
+export const SIZE_THRESHOLDS = { record: 1.15, ask: 1.35 } as const;
+
+/** `MATCH`: within `record`. `RECORDED`: beyond `record`, not beyond `ask`. `MISMATCH`: beyond `ask` (check code `SIZE_MISMATCH`). */
+export type SizeVerdict = 'MATCH' | 'RECORDED' | 'MISMATCH';
+
+export interface SizeComparison {
+  verdict: SizeVerdict;
+  /** Millimetres. `long` and `short` are the footprint rectangle's sides for the scan, the larger and smaller of width and depth for the declared size. */
+  scan: { long: number; short: number; height: number };
+  declared: { long: number; short: number; height: number };
+  /** Scan over declared per dimension (above 1: the scan is larger), three decimals. */
+  ratio: { long: number; short: number; height: number };
+  /** The largest of the three as larger-over-smaller (always at least 1): what the thresholds are applied to. */
+  worst: number;
+  worstDimension: 'long' | 'short' | 'height';
+  thresholds: { record: number; ask: number };
+}
+
+/**
+ * The scan's size against the declared one with no axis named: height against height, the footprint rectangle's long
+ * side against the larger of width and depth, its short side against the smaller. All in metres. A quarter turn, or
+ * width and depth entered the other way round, changes nothing here.
+ */
+export function compareSize(
+  scan: { long: number; short: number; height: number },
+  declared: { width: number; depth: number; height: number },
+  thresholds: { record: number; ask: number } = SIZE_THRESHOLDS,
+): SizeComparison {
+  const sorted = { long: Math.max(declared.width, declared.depth), short: Math.min(declared.width, declared.depth), height: declared.height };
+  const mm = (value: number) => Math.round(value * 1000);
+  const keys = ['long', 'short', 'height'] as const;
+  const signed = (k: (typeof keys)[number]) => scan[k] / Math.max(1e-6, sorted[k]);
+  const apart = (k: (typeof keys)[number]) => Math.max(scan[k], sorted[k]) / Math.max(1e-6, Math.min(scan[k], sorted[k]));
+  const worstDimension = keys.reduce((a, b) => (apart(b) > apart(a) ? b : a));
+  const worst = apart(worstDimension);
+  const round3 = (value: number) => Math.round(value * 1000) / 1000;
+  return {
+    verdict: worst > thresholds.ask ? 'MISMATCH' : worst > thresholds.record ? 'RECORDED' : 'MATCH',
+    scan: { long: mm(scan.long), short: mm(scan.short), height: mm(scan.height) },
+    declared: { long: mm(sorted.long), short: mm(sorted.short), height: mm(sorted.height) },
+    ratio: { long: round3(signed('long')), short: round3(signed('short')), height: round3(signed('height')) },
+    worst: round3(worst),
+    worstDimension,
+    thresholds: { record: thresholds.record, ask: thresholds.ask },
+  };
+}
+
+/**
+ * The mirror share (see `mirrorShare`, 20 mm voxels) from which the chosen turn is trusted to place landmarks in the
+ * blueprint's frame. Set in part 3a from what was at hand on 2026-11-14, which is two scans of the owner's:
+ *   - the Corta chair's phone scan, whose turn (2°) the spike's frame run used and the owner's review bore out: 0.50;
+ *   - the mirrored wardrobe's photogrammetry, which holds the room and not the product: 0.217.
+ * Reconstructions of catalogue models from one side (half orbit) and a ghosted one read 0.40 to 0.53 with the right
+ * turn. The value sits under the one known-good scan, not midway, because a wrong trust spends a paid frame call on
+ * wrong landmarks while a wrong distrust only flags the frame. Two scans are not a calibration: part 6 revisits it.
+ * The share also depends on the product's size against the 20 mm voxel (the same shape at 40 % scale read 0.89
+ * instead of 0.53), so it is compared only on scans at their real size.
+ */
+export const SYMMETRY_TRUSTED = 0.45;
+
+/** Two mirror planes a quarter turn apart count as equally good when their shares differ by at most this. */
+const QUARTER_TURN_TIE = 0.05;
+
+/**
+ * Which of two equally symmetric turns a quarter apart was taken: `single-plane` (there was no second one),
+ * `by-declared-size` (the one whose width and depth fit the declared ones), `undecided` (the declared footprint is
+ * square, or both fit alike: the first is kept; for a shape with four-fold symmetry either is right).
+ */
+export type QuarterTurn = 'single-plane' | 'by-declared-size' | 'undecided';
+
 export interface YawChoice {
   /** Radians about +Y applied to the normalised scan. */
   yaw: number;
@@ -119,14 +253,23 @@ export interface YawChoice {
   symmetry: number;
   /** Where the highest vertices lie after turning: negative z means at the back, as a seat's back should be. */
   topZ: number;
+  /** Only when a declared size was given: how a second mirror plane a quarter turn away was dealt with. */
+  quarterTurn?: QuarterTurn;
 }
 
 /**
  * The turn about the up axis that makes the scan mirror-symmetric left to right with its highest part at the back.
  * Angles are tried every `stepDeg` over half a turn; the better of the two facings of the best plane is the one whose
- * top (the highest `topShare` of vertices) lies behind the centre.
+ * top (the highest `topShare` of vertices) lies behind the centre (for a product that is the same front and back the
+ * facing does not matter).
+ *
+ * With `declared` (metres), a product with two mirror planes is not left a quarter turn off: when the turn a quarter
+ * further is as symmetric (within 0.05), the one whose extents fit the declared width (x) and depth (z) is taken.
  */
-export function chooseYaw(positions: Float32Array, options: { stepDeg?: number; cell?: number; topShare?: number } = {}): YawChoice {
+export function chooseYaw(
+  positions: Float32Array,
+  options: { stepDeg?: number; cell?: number; topShare?: number; declared?: { width: number; depth: number } } = {},
+): YawChoice {
   const step = options.stepDeg ?? 1;
   const cell = options.cell ?? 0.02;
   let best = { yaw: 0, symmetry: -1 };
@@ -134,6 +277,26 @@ export function chooseYaw(positions: Float32Array, options: { stepDeg?: number; 
     const yaw = (deg * Math.PI) / 180;
     const share = mirrorShare(normalisePositions(rotateYaw(positions, yaw)), cell);
     if (share > best.symmetry) best = { yaw, symmetry: share };
+  }
+  let quarterTurn: QuarterTurn | undefined;
+  if (options.declared) {
+    quarterTurn = 'single-plane';
+    const { width, depth } = options.declared;
+    const other = best.yaw + Math.PI / 2;
+    const otherShare = mirrorShare(normalisePositions(rotateYaw(positions, other)), cell);
+    if (otherShare >= best.symmetry - QUARTER_TURN_TIE) {
+      // How far the turned extents are from the declared width and depth, as the sum of the two log ratios.
+      const misfit = (yaw: number) => {
+        const { min, max } = boundsOf(rotateYaw(positions, yaw));
+        return Math.abs(Math.log(Math.max(1e-6, max[0] - min[0]) / width)) + Math.abs(Math.log(Math.max(1e-6, max[2] - min[2]) / depth));
+      };
+      const [kept, turned] = [misfit(best.yaw), misfit(other)];
+      if (Math.max(width, depth) / Math.min(width, depth) < 1.05 || Math.abs(kept - turned) < 0.05) quarterTurn = 'undecided';
+      else {
+        quarterTurn = 'by-declared-size';
+        if (turned < kept) best = { yaw: other, symmetry: otherShare };
+      }
+    }
   }
   const topZ = (yaw: number) => {
     const turned = normalisePositions(rotateYaw(positions, yaw));
@@ -147,9 +310,10 @@ export function chooseYaw(positions: Float32Array, options: { stepDeg?: number; 
     return n === 0 ? 0 : sum / n;
   };
   const forward = topZ(best.yaw);
-  if (forward <= 0) return { yaw: best.yaw, symmetry: best.symmetry, topZ: forward };
+  const extra = quarterTurn ? { quarterTurn } : {};
+  if (forward <= 0) return { yaw: best.yaw, symmetry: best.symmetry, topZ: forward, ...extra };
   const turned = best.yaw + Math.PI;
-  return { yaw: turned, symmetry: best.symmetry, topZ: topZ(turned) };
+  return { yaw: turned, symmetry: best.symmetry, topZ: topZ(turned), ...extra };
 }
 
 export interface Cluster {
@@ -246,6 +410,30 @@ export interface Slice { height: number; clusters: Cluster[] }
 export const slices = (triangles: Float32Array, heights: readonly number[], options: { cell?: number; minCount?: number } = {}): Slice[] =>
   heights.map((height) => ({ height, clusters: clusters2d(section(triangles, height), options.cell ?? 0.02, options.minCount ?? 2) }));
 
+/** D4: where the slices stop when the draft has no part that is not frame, metres. */
+export const DEFAULT_SLICE_TOP = 0.44;
+const MAX_SLICES = 64;
+
+/**
+ * The heights to slice at, metres: every `step` from the floor up to and including `top` (the underside of the lowest
+ * part of the draft that is not frame). Nothing when `top` is below one step; at most 64 levels (the step widens).
+ */
+export function sliceHeightsTo(top: number = DEFAULT_SLICE_TOP, step = 0.04): number[] {
+  if (!(Number.isFinite(top) && Number.isFinite(step) && step > 0)) throw new Error('slice top and step must be finite, the step positive');
+  const count = Math.floor(top / step + 1e-9);
+  const stride = Math.max(1, Math.ceil(count / MAX_SLICES));
+  const out: number[] = [];
+  for (let n = stride; n <= count; n += stride) out.push(Math.round(n * step * 1000) / 1000);
+  return out;
+}
+
+/** A caller's list of slice heights (metres) made usable: finite, above the floor, to the millimetre, ascending, no repeats. */
+export function cleanSliceHeights(heights: readonly number[]): number[] {
+  if (heights.some((h) => !Number.isFinite(h) || h <= 0)) throw new Error('slice heights must be positive numbers of metres');
+  if (heights.length > MAX_SLICES) throw new Error(`at most ${MAX_SLICES} slice heights`);
+  return [...new Set(heights.map((h) => Math.round(h * 1000) / 1000))].filter((h) => h > 0).sort((a, b) => a - b);
+}
+
 /**
  * Legs whose tip the scan lost: a thin cluster of the lowest slice with no foot below it (within `near` on the floor
  * plan) is followed to the nearest thin cluster of the next slice, and that line is carried down to the floor.
@@ -281,8 +469,22 @@ export interface MmCluster {
 
 export interface ScanMeasure {
   /** Degrees about +Y applied to the normalised scan; how symmetric it is then; where its top lies (mm, negative = back). */
-  alignment: { yawDeg: number; symmetry: number; topZmm: number; method: string };
-  /** The scan's size after turning, mm (x, y, z), and the declared size it is placed in. */
+  alignment: {
+    yawDeg: number;
+    symmetry: number;
+    topZmm: number;
+    method: string;
+    /** D4: the turn may place landmarks only when `symmetry` reaches `symmetryThreshold`; otherwise the frame is `FRAME_UNMEASURED`. */
+    trusted: boolean;
+    symmetryThreshold: number;
+    /** Absent when the yaw was given. */
+    quarterTurn?: QuarterTurn;
+  };
+  /** The smallest rectangle around the footprint, mm, and its long side's direction in the scan as it arrived (degrees from +X towards +Z, 0..180). Does not depend on the turn. */
+  footprint: { long: number; short: number; angleDeg: number };
+  /** The yaw-free size comparison (D4, D5 `SIZE_MISMATCH`). */
+  size: SizeComparison;
+  /** The scan's size after turning, mm (x, y, z), and the declared size it is placed in. Per-axis: meaningful only when `alignment.trusted`. */
   scanSize: { x: number; y: number; z: number };
   declared: { x: number; y: number; z: number };
   /** F1.. by size; the centre of each floor contact. */
@@ -298,12 +500,24 @@ export interface ScanMeasure {
 export function measureScan(
   raw: Float32Array,
   declared: { width: number; depth: number; height: number },
-  options: { yawDeg?: number; sliceStep?: number; sliceTop?: number; stride?: number; floorBand?: number; minCount?: number } = {},
+  options: {
+    yawDeg?: number;
+    /** Slice heights in metres (from the draft). Takes precedence over `sliceStep` and `sliceTop`. */
+    sliceHeights?: readonly number[];
+    sliceStep?: number;
+    sliceTop?: number;
+    stride?: number;
+    floorBand?: number;
+    minCount?: number;
+    symmetryThreshold?: number;
+    sizeThresholds?: { record: number; ask: number };
+  } = {},
 ): { measure: ScanMeasure; aligned: Float32Array } {
   const normalised = normalisePositions(raw);
   const stride = options.stride ?? Math.max(1, Math.floor(normalised.length / 3 / 40_000));
-  const choice = options.yawDeg === undefined
-    ? chooseYaw(subsample(normalised, stride))
+  const rectangle = footprintRectangle(normalised);
+  const choice: YawChoice = options.yawDeg === undefined
+    ? chooseYaw(subsample(normalised, stride), { declared: { width: declared.width, depth: declared.depth } })
     : { yaw: (options.yawDeg * Math.PI) / 180, symmetry: mirrorShare(normalisePositions(rotateYaw(subsample(normalised, stride), (options.yawDeg * Math.PI) / 180)), 0.02), topZ: Number.NaN };
   const aligned = normalisePositions(rotateYaw(normalised, choice.yaw));
   const { min, max } = boundsOf(aligned);
@@ -318,10 +532,8 @@ export function measureScan(
     count: cluster.count,
   });
   const minCount = options.minCount ?? 3;
-  const step = options.sliceStep ?? 0.04;
-  const top = options.sliceTop ?? 0.44;
-  const heights: number[] = [];
-  for (let h = step; h <= top + 1e-9; h += step) heights.push(Math.round(h * 1000) / 1000);
+  const heights = options.sliceHeights ? cleanSliceHeights(options.sliceHeights) : sliceHeightsTo(options.sliceTop ?? DEFAULT_SLICE_TOP, options.sliceStep ?? 0.04);
+  const threshold = options.symmetryThreshold ?? SYMMETRY_TRUSTED;
   const cuts = slices(aligned, heights, { minCount: 2 });
   const found = floorFeet(aligned, { floorBand: options.floorBand ?? 0.015, minCount });
   const lost = cuts.length >= 2 ? extrapolatedFeet(found, cuts[0]!, cuts[1]!) : [];
@@ -338,9 +550,14 @@ export function measureScan(
         symmetry: Math.round(choice.symmetry * 1000) / 1000,
         topZmm: Number.isFinite(choice.topZ) ? mm(choice.topZ) : Number.NaN,
         method: options.yawDeg === undefined
-          ? 'turned about up in 1° steps to the most mirror-symmetric left-right (20 mm voxels), then the facing whose highest 3 % of vertices lie behind the centre (the back of the hoop is its top)'
+          ? 'turned about up in 1° steps to the most mirror-symmetric left-right (20 mm voxels); of two such turns a quarter apart, the one that fits the declared width and depth; then the facing whose highest 3 % of vertices lie behind the centre'
           : 'turned by the given yaw',
+        trusted: choice.symmetry >= threshold,
+        symmetryThreshold: threshold,
+        ...(choice.quarterTurn ? { quarterTurn: choice.quarterTurn } : {}),
       },
+      footprint: { long: mm(rectangle.long), short: mm(rectangle.short), angleDeg: Math.round(((rectangle.angle * 180) / Math.PI) * 10) / 10 },
+      size: compareSize({ long: rectangle.long, short: rectangle.short, height: max[1] - min[1] }, declared, options.sizeThresholds),
       scanSize: { x: mm(max[0] - min[0]), y: mm(max[1] - min[1]), z: mm(max[2] - min[2]) },
       declared: { x: mm(declared.width), y: mm(declared.height), z: mm(declared.depth) },
       feet,
