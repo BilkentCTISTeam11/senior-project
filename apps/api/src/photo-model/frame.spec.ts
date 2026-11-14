@@ -118,6 +118,43 @@ describe('OC-11 landmarks from the scan', () => {
     expect(scan.dropped).toBe(1);
     expect(scan.loose.map((l) => l.name)).toEqual(['S160.2']);
   });
+
+  // OC-10a part 3a: the worker says whether its feet and slices may be used as landmarks.
+  const base = { id: 'B1', x: 410, y: 0, z: 350, sizeX: 600.4, sizeZ: 420, count: 900 };
+  it('a file of the older worker (no `landmarksUsable`, no `bases`) is usable and reads exactly as before', () => {
+    const scan = scanLandmarks(measure, BOX);
+    expect(scan).toMatchObject({ usable: true, blockedBy: [], bases: [], baseCount: 0 });
+    expect([scan.feet.length, scan.chains.length, scan.loose.length, scan.dropped, scan.notes.length]).toEqual([3, 3, 1, 1, 2]);
+  });
+  it('a usable file of the new worker gives the same feet and chains, and its wide floor contacts as bases', () => {
+    const legacy = scanLandmarks(measure, BOX);
+    const scan = scanLandmarks({
+      ...measure, alignment: { ...measure.alignment, trusted: true, facing: 'top-at-back' }, landmarksUsable: true, landmarksBlockedBy: [], bases: [base],
+    }, BOX);
+    expect({ feet: scan.feet, chains: scan.chains, loose: scan.loose, dropped: scan.dropped, notes: scan.notes })
+      .toEqual({ feet: legacy.feet, chains: legacy.chains, loose: legacy.loose, dropped: legacy.dropped, notes: legacy.notes });
+    expect(scan).toMatchObject({ usable: true, blockedBy: [], baseCount: 1 });
+    expect(scan.bases).toEqual([{ name: 'B1', what: expect.stringMatching(/stands on a base/), x: 410, y: 0, z: 350, sizeX: 600, sizeZ: 420 }]);
+  });
+  it.each([
+    ['YAW_UNTRUSTED', /YAW_UNTRUSTED \(its turn about the up axis cannot be trusted\)/],
+    ['FACING_UNDECIDED', /FACING_UNDECIDED \(which side is its front could not be decided\)/],
+    ['SIZE_MISMATCH', /SIZE_MISMATCH \(its size does not match the declared size\)/],
+  ] as const)('blocked by %s: no feet, no chains, no loose points, no bases, and a note that names the reason', (block, text) => {
+    const scan = scanLandmarks({ ...measure, landmarksUsable: false, landmarksBlockedBy: [block], bases: [base] }, BOX);
+    expect(scan).toEqual({ feet: [], chains: [], loose: [], dropped: 0, notes: [expect.stringMatching(text)], usable: false, blockedBy: [block], bases: [], baseCount: 1 });
+    expect(scan.notes[0]).toMatch(/the frame is unmeasured/);
+  });
+  it('blocked for several reasons names each; an unknown reason or none still blocks', () => {
+    const both = scanLandmarks({ ...measure, landmarksUsable: false, landmarksBlockedBy: ['SIZE_MISMATCH', 'YAW_UNTRUSTED'] }, BOX);
+    expect(both.blockedBy).toEqual(['YAW_UNTRUSTED', 'SIZE_MISMATCH']);
+    expect(both.notes[0]).toMatch(/YAW_UNTRUSTED.*SIZE_MISMATCH/);
+    for (const landmarksBlockedBy of [undefined, [], ['SOMETHING_NEW']]) {
+      const scan = scanLandmarks({ ...measure, landmarksUsable: false, landmarksBlockedBy } as unknown as ScanMeasureJson, BOX);
+      expect(scan).toMatchObject({ usable: false, blockedBy: [], feet: [], chains: [], loose: [] });
+      expect(scan.notes[0]).toMatch(/no reason given/);
+    }
+  });
 });
 
 describe('OC-11 points written as a landmark plus an offset', () => {

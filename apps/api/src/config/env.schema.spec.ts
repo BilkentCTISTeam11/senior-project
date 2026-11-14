@@ -126,6 +126,13 @@ describe('OC-10a part 5: the photo model settings', () => {
         .toThrow(/AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: must not exceed AI_CAPTURE_MONTHLY_BUDGET_USD/);
     }
   });
+  it('review 4: a hand-built config without the build ceiling reads it as 0 (builds off) instead of throwing', () => {
+    const values: Record<string, unknown> = {
+      AI_CAPTURE_PRECHECK_MODEL: 'p', AI_CAPTURE_BUILD_MODEL: 'b', AI_CAPTURE_JUDGE_MODEL: 'j', AI_CAPTURE_MONTHLY_BUDGET_USD: 10, AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: 5,
+    };
+    expect(new AppConfigService({ get: (name: string) => values[name] } as never).aiCapture)
+      .toMatchObject({ monthlyBudgetMicroUsd: 10_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n, buildMonthlyBudgetMicroUsd: 0n });
+  });
   it('exposes them through `photoModel`, the budget in micro-USD', () => {
     const values: Record<string, unknown> = { PHOTO_MODEL_ENABLED: false, PHOTO_MODEL_MAX_ROUNDS: 6, PHOTO_MODEL_PRODUCT_BUDGET_USD: 6 };
     expect(new AppConfigService({ get: (name: string) => values[name] } as never).photoModel).toEqual({ enabled: false, maxRounds: 6, productBudgetMicroUsd: 6_000_000n });

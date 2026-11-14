@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { AppConfigService } from '../config/app-config.service';
 import { AiClient, captureRequestSize } from './ai.client';
 import type { AiError } from './ai.errors';
-import { AI_CAPTURE_FEATURES, type AiFeature, type AiImageBlock, type AiInputMessage, type AiRequest } from './ai.types';
+import { AI_CAPTURE_FEATURES, isCaptureBuildFeature, type AiFeature, type AiImageBlock, type AiInputMessage, type AiRequest } from './ai.types';
 import type { AiLease, AiLeaseService } from './ai-lease.service';
 import type { AiUsageService } from './ai-usage.service';
 
@@ -54,13 +54,17 @@ const answer = (over: Record<string, unknown> = {}) => ({ stop_reason: 'end_turn
   usage: { input_tokens: 10, output_tokens: 3, cache_read_input_tokens: 20, cache_creation_input_tokens: 30 }, ...over });
 
 /** A plain-JSON `capture-build` call (no schema) with two photos. */
-const build = (over: Partial<AiRequest<{ value: number }>> = {}): AiRequest<{ value: number }> => ({
+// OC-10a part 5 review 6: a build feature must run under the `build` lease scope; the helper adds it unless a test sets one.
+const build = (over: Partial<AiRequest<{ value: number }>> = {}): AiRequest<{ value: number }> => withBuildScope({
   feature: 'capture-build', vendorId: V1, operationId: 'op-1', systemPrefix: 'Stable instructions',
   messages: [{ role: 'user', content: [text('Photo 0'), jpeg(), text('Photo 1'), png({ cache: true }), text('Task')] }],
   effort: 'high', maxTokens: 24_000, timeoutMs: 100_000,
   parse: (value) => z.object({ value: z.number() }).strict().parse(value),
   ...over,
-});
+}, over);
+function withBuildScope<R extends AiRequest<{ value: number }>>(request: R, over: object): R {
+  return !('leaseScope' in over) && isCaptureBuildFeature(request.feature) ? { ...request, leaseScope: 'build' } : request;
+}
 const existing = (feature: AiFeature, over: Partial<AiRequest<{ value: number }>> = {}): AiRequest<{ value: number }> => ({
   feature, operationId: 'op-1', systemPrefix: 'Stable instructions', schema: SCHEMA,
   messages: [{ role: 'user', content: [text('Private input')] }], effort: 'low', maxTokens: 100,
@@ -306,21 +310,28 @@ describe('AiClient OC-04 04b: capture transport', () => {
       expect(mock.stream).toHaveBeenCalledTimes(2); expect(mock.create).not.toHaveBeenCalled();
     });
     it('requires timeoutMs for capture, at most the lease TTL minus 5 s, before any lease or SDK call', async () => {
-      for (const timeoutMs of [undefined, 115_001, Number.POSITIVE_INFINITY, Number.NaN]) {
-        for (const feature of AI_CAPTURE_FEATURES) {
+      // OC-10a part 5: the TTL is the global one (120 s here) for the pre-check and the judge, and the build scope's 400 s for
+      // the build features, whatever the global one is.
+      for (const feature of AI_CAPTURE_FEATURES) {
+        const over = isCaptureBuildFeature(feature) ? 395_001 : 115_001;
+        for (const timeoutMs of [undefined, over, Number.POSITIVE_INFINITY, Number.NaN]) {
           await expect(client.generate(build({ feature, schema: SCHEMA, effort: 'low', maxTokens: 100, timeoutMs }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
         }
       }
       nothingSent();
-      await expect(client.generate(build({ timeoutMs: 115_000 }))).resolves.toMatchObject({ data: { value: 1 } });
+      const judge = { feature: 'capture-judge', schema: SCHEMA, effort: 'low', maxTokens: 100 } as const;
+      mock.final.mockResolvedValue(answer()); // a bare object: a call with a schema is read strictly
+      await expect(client.generate(build({ ...judge, timeoutMs: 115_000 }))).resolves.toMatchObject({ data: { value: 1 } });
+      await expect(client.generate(build({ timeoutMs: 395_000 }))).resolves.toMatchObject({ data: { value: 1 } });
       ai.leaseTtlSeconds = 900;
-      await expect(client.generate(build({ timeoutMs: 895_000 }))).resolves.toMatchObject({ data: { value: 1 } });
-      await expect(client.generate(build({ timeoutMs: 895_001 }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+      await expect(client.generate(build({ ...judge, timeoutMs: 895_000 }))).resolves.toMatchObject({ data: { value: 1 } });
+      await expect(client.generate(build({ ...judge, timeoutMs: 895_001 }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+      await expect(client.generate(build({ timeoutMs: 395_001 }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
       // The existing features keep their optional timeoutMs, unbounded by the lease.
       await expect(client.generate(existing('brief', { timeoutMs: 200_000 }))).resolves.toMatchObject({ data: { value: 1 } });
     });
     it('uses a caller-owned vendor lease: renewed once, never released, no own lease taken; another subject is refused', async () => {
-      const own: AiLease = { subject: `vendor:${V1}`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
+      const own: AiLease = { subject: `vendor:${V1}:build`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
       await expect(client.generate(build({ lease: own }))).resolves.toMatchObject({ data: { value: 1 } });
       expect(own.renew).toHaveBeenCalledOnce(); expect(own.release).not.toHaveBeenCalled(); expect(acquire).not.toHaveBeenCalled();
       await expect(client.generate(build({ lease: { ...own, subject: 'vendor:someone-else' } }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });

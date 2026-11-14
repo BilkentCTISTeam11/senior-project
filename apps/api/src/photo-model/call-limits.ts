@@ -8,6 +8,8 @@
  * - deadline = 1.5 x the longest call: draft, repair and fix 88 s -> 135 s; frame and revise 242 s -> 365 s;
  * - output cap = 1.25 x the most output tokens (thinking included), rounded up: draft, repair and fix 8 385 -> 12 000; frame
  *   and revise 23 249 -> 32 000, which is `AI_TOKEN_CAPS['capture-build']`.
+ * The frame fix has one sample (21 s, 2 169 tokens) but answers with the whole frame again, and a frame answer reached 19 455
+ * tokens, so it gets the frame's limits (owner decision, 2026-11-14).
  */
 import { AI_LEASE_SCOPES, type AiCaptureFeature, type AiLeaseScope } from '../ai/ai.types';
 
@@ -20,13 +22,13 @@ const LONG = { maxTokens: 32_000, timeoutMs: 365_000 } as const;
 
 /**
  * The paid tasks of one round (spec D1). `fix` is the one combined call that gets every failing check or the build's error;
- * `frameFix` the one call that gets the frame's loose ends.
+ * `frameFix` the one call that gets the frame's loose ends and returns the whole frame.
  */
 export const PHOTO_MODEL_CALL_LIMITS = {
   draft: SHORT,
   repair: SHORT,
   fix: SHORT,
-  frameFix: SHORT,
+  frameFix: LONG,
   frame: LONG,
   revise: LONG,
 } as const satisfies Record<string, { maxTokens: number; timeoutMs: number }>;

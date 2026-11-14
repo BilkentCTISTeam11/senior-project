@@ -55,7 +55,9 @@ export class AppConfigService {
       judgeModel: this.get('AI_CAPTURE_JUDGE_MODEL'),
       monthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_MONTHLY_BUDGET_USD') * 1_000_000)),
       vendorMonthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD') * 1_000_000)),
-      buildMonthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD') * 1_000_000)),
+      // A config built by hand without the key (a test, an older caller) reads 0, builds off: the judge and the pre-check, which
+      // never use it, must not throw on it.
+      buildMonthlyBudgetMicroUsd: BigInt(Math.round((Number(this.get('AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD') ?? 0) || 0) * 1_000_000)),
     };
   }
 

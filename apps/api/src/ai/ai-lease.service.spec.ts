@@ -39,11 +39,12 @@ describe('AiLeaseService', () => {
     await expect(build.renew()).rejects.toMatchObject({ code: 'AI_BUSY' });
     await expect(service.acquire('vendor:v1:build')).resolves.toMatchObject({ ttlMs: 60_000 });
   });
-  it('OC-10a part 5: a TTL that is not a positive whole number of seconds is refused before the store is asked', async () => {
+  it('OC-10a part 5: a TTL that is not a whole number of seconds from 1 to 900 (the env cap) is refused before the store is asked', async () => {
     const { store } = memoryStore();
     const service = new AiLeaseService(config, store);
-    for (const ttlSeconds of [0, -1, 1.5, Number.NaN]) await expect(service.acquire('vendor:v1:build', { ttlSeconds })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    for (const ttlSeconds of [0, -1, 1.5, Number.NaN, 901, Number.POSITIVE_INFINITY]) await expect(service.acquire('vendor:v1:build', { ttlSeconds })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
     expect(store.acquire).not.toHaveBeenCalled();
+    await expect(service.acquire('vendor:v1:build', { ttlSeconds: 900 })).resolves.toMatchObject({ ttlMs: 900_000 });
   });
 
   it('lets exactly one concurrent request per subject through, and other subjects proceed', async () => {

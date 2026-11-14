@@ -162,11 +162,31 @@ const roundMm = (p: Mm3): Mm3 => ({ x: round(p.x), y: round(p.y), z: round(p.z) 
 // The scan's landmarks
 
 export interface ScanCluster { id: string; x: number; y: number; z: number; sizeX: number; sizeZ: number; count: number; extrapolated?: boolean }
+/** Why a scan's feet and slices may not be used as landmarks (the worker's `LandmarkBlock`). */
+export type ScanLandmarkBlock = 'YAW_UNTRUSTED' | 'FACING_UNDECIDED' | 'SIZE_MISMATCH';
+/**
+ * `scan-measure.json` as the worker writes it, as far as this file reads it. The fields marked optional are written since
+ * OC-10a part 3a; a file without them comes from the older worker (the spike's stored runs) and is read as before.
+ */
 export interface ScanMeasureJson {
-  alignment: { yawDeg: number; symmetry: number; topZmm: number; method: string };
+  alignment: {
+    yawDeg: number; symmetry: number; topZmm: number; method: string;
+    /** Whether the turn about the up axis can be believed. */
+    trusted?: boolean;
+    /** Which way the product faces after the turn, when that could be decided. */
+    facing?: 'top-at-back' | 'symmetric' | 'undecided';
+  };
+  /**
+   * Whether `feet`, `bases` and `slices` may be used as landmarks in the blueprint's frame. False: the frame is
+   * `FRAME_UNMEASURED` (spec D4) and `landmarksBlockedBy` lists every reason. Absent (older worker): usable.
+   */
+  landmarksUsable?: boolean;
+  landmarksBlockedBy?: ScanLandmarkBlock[];
   scanSize: { x: number; y: number; z: number };
   declared: { x: number; y: number; z: number };
   feet: ScanCluster[];
+  /** Floor contacts wider than a foot (a plinth, a box on its bottom): their centre and extent. Absent: none known. */
+  bases?: ScanCluster[];
   slices: { y: number; clusters: ScanCluster[] }[];
 }
 
@@ -181,7 +201,24 @@ export interface ScanLandmarks {
   /** How many clusters were wider than `thin` (the melted bowl and the web of cords): not bars, left out. */
   dropped: number;
   notes: string[];
+  /**
+   * False when the scan says its feet and slices cannot be placed (`landmarksUsable: false`): feet, chains, loose points and
+   * bases are then empty, `blockedBy` holds the reasons and `notes` names them; the frame is `FRAME_UNMEASURED`.
+   */
+  usable: boolean;
+  blockedBy: ScanLandmarkBlock[];
+  /** The wide floor contacts, B1.. : centre and extent in mm. Empty when blocked (their places cannot be trusted either). */
+  bases: (Landmark & { sizeX: number; sizeZ: number })[];
+  /** How many wide floor contacts the scan has, also when blocked: more than none means it stands on a base, not only on legs. */
+  baseCount: number;
 }
+
+const BLOCK_TEXT: Readonly<Record<ScanLandmarkBlock, string>> = {
+  YAW_UNTRUSTED: 'its turn about the up axis cannot be trusted',
+  FACING_UNDECIDED: 'which side is its front could not be decided',
+  SIZE_MISMATCH: 'its size does not match the declared size',
+};
+const BLOCKS = Object.keys(BLOCK_TEXT) as ScanLandmarkBlock[];
 
 /**
  * The scan's feet and thin structures as named points. Feet are mirrored into pairs where the mirror image of one lies
@@ -196,6 +233,15 @@ export function scanLandmarks(measure: ScanMeasureJson, box: BoxMm, options: { t
   const centre = options.centre ?? 30;
   const mid = box.width / 2;
   const notes: string[] = [];
+  const wide = Array.isArray(measure.bases) ? measure.bases : [];
+  // A file of the older worker has no `landmarksUsable`: it is read as usable, as it always was. Only an explicit false blocks.
+  if (measure.landmarksUsable === false) {
+    const given = Array.isArray(measure.landmarksBlockedBy) ? measure.landmarksBlockedBy : [];
+    const blockedBy = BLOCKS.filter((block) => given.includes(block));
+    const why = blockedBy.length ? blockedBy.map((block) => `${block} (${BLOCK_TEXT[block]})`).join(', ') : 'no reason given';
+    notes.push(`the scan's feet and legs were not used as landmarks: ${why}; the frame is unmeasured`);
+    return { feet: [], chains: [], loose: [], dropped: 0, notes, usable: false, blockedBy, bases: [], baseCount: wide.length };
+  }
   const feet = measure.feet.map((foot) => ({ ...foot }));
   // Centre feet on the plane, then pairs.
   for (const foot of feet) {
@@ -259,7 +305,11 @@ export function scanLandmarks(measure: ScanMeasureJson, box: BoxMm, options: { t
   const loose: Landmark[] = levels.flatMap((level) =>
     level.clusters.filter((c) => !used.has(c.id)).map((c) => ({ name: c.id, what: `a thin piece the scan cuts at ${level.y} mm (${c.sizeX} × ${c.sizeZ} mm across)`, x: c.x, y: level.y, z: c.z })),
   );
-  return { feet: footMarks, chains, loose, dropped, notes };
+  const bases = wide.map((base) => ({
+    name: base.id, what: `a wide floor contact (${round(base.sizeX)} × ${round(base.sizeZ)} mm): the product stands on a base here, not on a leg`,
+    x: round(base.x), y: 0, z: round(base.z), sizeX: round(base.sizeX), sizeZ: round(base.sizeZ),
+  }));
+  return { feet: footMarks, chains, loose, dropped, notes, usable: true, blockedBy: [], bases, baseCount: bases.length };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -30,6 +30,8 @@ export interface AiLeaseStore {
   close(): Promise<void>;
 }
 export const AI_LEASE_STORE = Symbol('AI_LEASE_STORE');
+/** The longest a lease may live without renewal, whatever asks for it (the env schema's own cap on AI_LEASE_TTL_SECONDS). */
+export const MAX_LEASE_TTL_SECONDS = 900;
 
 const RENEW_SCRIPT = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) end return 0`;
 const RELEASE_SCRIPT = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0`;
@@ -76,7 +78,8 @@ export class AiLeaseService implements OnModuleDestroy {
    */
   async acquire(subject: string, options: { ttlSeconds?: number } = {}): Promise<AiLease> {
     const ttlSeconds = options.ttlSeconds ?? this.config.ai.leaseTtlSeconds;
-    if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0) throw new AiError('AI_REQUEST_INVALID');
+    // At most 900 s, the ceiling of AI_LEASE_TTL_SECONDS itself: a lease that outlives a crashed holder blocks its subject that long.
+    if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0 || ttlSeconds > MAX_LEASE_TTL_SECONDS) throw new AiError('AI_REQUEST_INVALID');
     const ttlMs = ttlSeconds * 1000;
     const key = `keyif:ai:lease:${subject}`;
     const token = randomUUID();

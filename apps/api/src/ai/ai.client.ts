@@ -178,6 +178,10 @@ interface SdkCallOptions { signal: AbortSignal; timeout: number; maxRetries: 0 }
 const VENDOR_PROFILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 type CaptureLimits = { monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint };
+/** OC-10a part 5: the build ceiling as the client and the look-ahead both read it: a missing or unusable value is 0 (off). */
+function buildCeilingOf(limits: { buildMonthlyBudgetMicroUsd?: unknown }): bigint {
+  return typeof limits.buildMonthlyBudgetMicroUsd === 'bigint' ? limits.buildMonthlyBudgetMicroUsd : 0n;
+}
 /** OC-10a part 5: the build ceiling's side of a check; given only for `capture-build` and `capture-review`. */
 type CaptureBuildCheck = { spent: bigint; othersInFlight: bigint; budgetMicroUsd: bigint };
 
@@ -221,6 +225,26 @@ export class CaptureReserves {
   get buildMicroUsd(): bigint { return this.build; }
   get vendorCount(): number { return this.byVendor.size; }
   vendorMicroUsd(vendorId: string): bigint { return this.byVendor.get(vendorId) ?? 0n; }
+  /** Budget checks between their first spend read and their comparison, and the releases held back for them. */
+  private pendingChecks = 0;
+  private readonly heldReleases: { vendorId: string; amount: bigint; build: boolean }[] = [];
+  /**
+   * OC-10a part 5 review 1: a budget check reads the recorded spend (awaits) and then compares it with the reserves. A call
+   * that writes its ledger row and releases its reserve between those two steps would be counted in neither. So a check
+   * announces itself here before its first read, and a release that arrives while any check is announced is held until the
+   * last one has compared (`endCheck`). Held reserves stay in every tally: the error is on the refusing side only.
+   */
+  beginCheck(): void { this.pendingChecks += 1; }
+  endCheck(): void {
+    this.pendingChecks -= 1;
+    if (this.pendingChecks > 0) return;
+    for (const held of this.heldReleases.splice(0)) this.shift(held.vendorId, held.amount, 0n, held.build);
+  }
+  /** Gives a finished call's reserve back: at once, or after the checks now between their reads and their comparison. */
+  release(vendorId: string, amount: bigint, build = false): void {
+    if (this.pendingChecks > 0) this.heldReleases.push({ vendorId, amount, build });
+    else this.shift(vendorId, amount, 0n, build);
+  }
   /** Moves one call's reserve for `vendorId` from `from` to `to` (0n = none); `build` for a call of a build feature. */
   shift(vendorId: string, from: bigint, to: bigint, build = false): void {
     this.total += to - from;
@@ -259,6 +283,9 @@ export class AiClient {
     if (scope !== undefined && !(Object.hasOwn(AI_LEASE_SCOPES, scope) && (AI_LEASE_SCOPES[scope].features as readonly AiFeature[]).includes(input.feature))) {
       throw new AiError('AI_REQUEST_INVALID');
     }
+    // A build call must run under `build`: on the plain `vendor:<id>` lease it would answer the vendor's pre-check with AI_BUSY
+    // for minutes.
+    if (isCaptureBuildFeature(input.feature) && scope !== 'build') throw new AiError('AI_REQUEST_INVALID');
     // OC-04 04b: a capture call must set its deadline, and the deadline must end before its lease could expire: the lease is renewed
     // once before the call, and one that expired mid-call would let a second call of the same vendor start. OC-10a part 5: the
     // TTL is the scope's own (400 s for `build`), else the global one; a caller-owned lease is held to the TTL it was taken with.
@@ -281,8 +308,7 @@ export class AiClient {
     }
     // OC-10a part 5: the build features are also off while their own ceiling is 0 (the default). Read only for a build feature,
     // so the judge and the pre-check never depend on it; a build feature without a usable value is off (fails closed).
-    const buildSetting: unknown = isCaptureBuildFeature(input.feature) ? captureLimits!.buildMonthlyBudgetMicroUsd : undefined;
-    const buildBudget = !isCaptureBuildFeature(input.feature) ? undefined : typeof buildSetting === 'bigint' ? buildSetting : 0n;
+    const buildBudget = isCaptureBuildFeature(input.feature) ? buildCeilingOf(captureLimits!) : undefined;
     if (buildBudget !== undefined && !(buildBudget > 0n)) throw new AiError('AI_BUDGET_EXCEEDED');
     const { key, baseUrl, monthlyBudgetMicroUsd } = this.config.ai;
     if (!key.trim()) throw new AiError('AI_NOT_CONFIGURED');
@@ -324,7 +350,7 @@ export class AiClient {
       if (request.signal?.aborted) throw new AiError('AI_ABORTED');
       return await this.dispatch(request, input, { key, model, baseUrl }, endAt, request.timeoutMs === undefined ? DEFAULT_SDK_TIMEOUT_MS : Number.POSITIVE_INFINITY, afterCount);
     } finally {
-      if (reserve.amount > 0n) this.captureReserves.shift(input.vendorId!, reserve.amount, 0n, reserve.build);
+      if (reserve.amount > 0n) this.captureReserves.release(input.vendorId!, reserve.amount, reserve.build);
       await ownLease?.release();
     }
   }
@@ -350,7 +376,10 @@ export class AiClient {
    * OC-04 (D2, one hard total): a capture call must fit three ceilings at once: the whole-app ceiling (all rows), all capture
    * features together, and this vendor's capture features, each for this UTC month, with the other capture reserves in flight
    * added (`CaptureReserves`). On success this call's reserve becomes `worstCase`, in the same synchronous step as the comparison,
-   * so two calls whose reads overlap cannot both pass on the same headroom. What remains possible: other API processes and
+   * so two calls whose reads overlap cannot both pass on the same headroom. The spend reads come first and await, so a call that
+   * finishes meanwhile could have its row missed by the reads and its reserve gone by the comparison: reserves released while a
+   * check is between its first read and its comparison are held until then (`CaptureReserves.beginCheck`), so such a call is
+   * still counted (once or, if a read did see its row, twice: the refusing side). What remains possible: other API processes and
    * existing-feature calls in flight (one worst case each), and a call aborted after the provider started it being billed before
    * its row is written. An aborted call is booked at its worst case, so near a ceiling the reserve refuses calls that would have
    * fit; for `capture-build` on Opus at the 80K prompt limit one worst case is 1.04 USD (80 000 tokens written to the cache 0.40,
@@ -361,19 +390,25 @@ export class AiClient {
   private async reserveWithinCaptureBudgets(
     vendorId: string, reserve: { amount: bigint; build: boolean }, worstCase: bigint, limits: CaptureLimits, appBudget: bigint, buildBudget?: bigint,
   ): Promise<void> {
-    const appSpent = await this.usage.monthlySpendMicroUsd();
-    const captureSpent = await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES });
-    const vendorSpent = await this.usage.vendorMonthlySpendMicroUsd(vendorId, AI_CAPTURE_FEATURES);
-    const buildSpent = buildBudget === undefined ? undefined : await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_BUILD_FEATURES });
-    // From here to the shift nothing awaits: the comparison and the reserve are one step for the event loop.
-    const othersInFlight = this.captureReserves.totalMicroUsd - reserve.amount;
-    const vendorOthersInFlight = this.captureReserves.vendorMicroUsd(vendorId) - reserve.amount;
-    const build = buildBudget === undefined ? undefined
-      : { spent: buildSpent!, othersInFlight: this.captureReserves.buildMicroUsd - reserve.amount, budgetMicroUsd: buildBudget };
-    const crossed = captureCeilingsCrossed({ appSpent, captureSpent, vendorSpent, othersInFlight, vendorOthersInFlight, worstCase, limits, appBudget, build });
-    if (crossed.app || crossed.capture || crossed.vendor || crossed.build) throw new AiError('AI_BUDGET_EXCEEDED');
-    this.captureReserves.shift(vendorId, reserve.amount, worstCase, reserve.build);
-    reserve.amount = worstCase;
+    this.captureReserves.beginCheck();
+    try {
+      const appSpent = await this.usage.monthlySpendMicroUsd();
+      const captureSpent = await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES });
+      const vendorSpent = await this.usage.vendorMonthlySpendMicroUsd(vendorId, AI_CAPTURE_FEATURES);
+      const buildSpent = buildBudget === undefined ? undefined : await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_BUILD_FEATURES });
+      // From here to the shift nothing awaits: the comparison and the reserve are one step for the event loop.
+      const othersInFlight = this.captureReserves.totalMicroUsd - reserve.amount;
+      const vendorOthersInFlight = this.captureReserves.vendorMicroUsd(vendorId) - reserve.amount;
+      const build = buildBudget === undefined ? undefined
+        : { spent: buildSpent!, othersInFlight: this.captureReserves.buildMicroUsd - reserve.amount, budgetMicroUsd: buildBudget };
+      const crossed = captureCeilingsCrossed({ appSpent, captureSpent, vendorSpent, othersInFlight, vendorOthersInFlight, worstCase, limits, appBudget, build });
+      if (crossed.app || crossed.capture || crossed.vendor || crossed.build) throw new AiError('AI_BUDGET_EXCEEDED');
+      this.captureReserves.shift(vendorId, reserve.amount, worstCase, reserve.build);
+      reserve.amount = worstCase;
+    } finally {
+      // Releases held back for this check (and any other still reading) are applied once the last one has compared.
+      this.captureReserves.endCheck();
+    }
   }
 
   /**
@@ -389,17 +424,23 @@ export class AiClient {
     const model = modelForFeature(feature, this.config);
     const worstCase = this.worstCaseCost(model, MAX_PROMPT_TOKENS, maxTokens);
     const limits = this.config.aiCapture;
-    const appSpent = await this.usage.monthlySpendMicroUsd();
-    const captureSpent = await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES });
-    const vendorSpent = await this.usage.vendorMonthlySpendMicroUsd(vendorId, AI_CAPTURE_FEATURES);
-    const build = !isCaptureBuildFeature(feature) ? undefined : {
-      spent: await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_BUILD_FEATURES }),
-      othersInFlight: this.captureReserves.buildMicroUsd, budgetMicroUsd: limits.buildMonthlyBudgetMicroUsd,
-    };
-    return captureCeilingsCrossed({
-      appSpent, captureSpent, vendorSpent, othersInFlight: this.captureReserves.totalMicroUsd,
-      vendorOthersInFlight: this.captureReserves.vendorMicroUsd(vendorId), worstCase, limits, appBudget: this.config.ai.monthlyBudgetMicroUsd, build,
-    });
+    // As in the client's own check: reserves released during the reads are held until the comparison, and a missing build
+    // ceiling is 0 (the look-ahead then says `build`, as `generate` would refuse).
+    this.captureReserves.beginCheck();
+    try {
+      const appSpent = await this.usage.monthlySpendMicroUsd();
+      const captureSpent = await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES });
+      const vendorSpent = await this.usage.vendorMonthlySpendMicroUsd(vendorId, AI_CAPTURE_FEATURES);
+      const buildSpent = isCaptureBuildFeature(feature) ? await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_BUILD_FEATURES }) : undefined;
+      const build = buildSpent === undefined ? undefined
+        : { spent: buildSpent, othersInFlight: this.captureReserves.buildMicroUsd, budgetMicroUsd: buildCeilingOf(limits) };
+      return captureCeilingsCrossed({
+        appSpent, captureSpent, vendorSpent, othersInFlight: this.captureReserves.totalMicroUsd,
+        vendorOthersInFlight: this.captureReserves.vendorMicroUsd(vendorId), worstCase, limits, appBudget: this.config.ai.monthlyBudgetMicroUsd, build,
+      });
+    } finally {
+      this.captureReserves.endCheck();
+    }
   }
 
   private client(key: string, baseUrl: string): Anthropic {

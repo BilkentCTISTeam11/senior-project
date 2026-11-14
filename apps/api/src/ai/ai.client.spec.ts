@@ -6,7 +6,7 @@ import { deprecatedAiEnvWarning, envSchema, validateEnv } from '../config/env.sc
 import { AppConfigService as Config } from '../config/app-config.service';
 import { AiClient, CaptureReserves } from './ai.client';
 import { AiError } from './ai.errors';
-import { AI_CAPTURE_BUILD_FEATURES, AI_CAPTURE_FEATURES, AI_CAPTURE_MODEL_SETTING, AI_TOKEN_CAPS, isCaptureFeature, modelForFeature, type AiFeature, type AiRequest } from './ai.types';
+import { AI_CAPTURE_BUILD_FEATURES, AI_CAPTURE_FEATURES, AI_CAPTURE_MODEL_SETTING, AI_TOKEN_CAPS, isCaptureBuildFeature, isCaptureFeature, modelForFeature, type AiFeature, type AiRequest } from './ai.types';
 import type { AiLease, AiLeaseService } from './ai-lease.service';
 import type { AiUsageService } from './ai-usage.service';
 
@@ -437,8 +437,11 @@ describe('AiClient SDK boundary', () => {
     let capture: { precheckModel: string; buildModel: string; judgeModel: string; monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint; buildMonthlyBudgetMicroUsd: bigint };
     let appSpend: bigint; let captureSpend: bigint; let vendorSpend: ReturnType<typeof vi.fn>;
     let captureClient: AiClient;
-    const build = (over: Partial<AiRequest<{ value: number }>> = {}): AiRequest<{ value: number }> =>
-      ({ ...request(), feature: 'capture-build', vendorId: V1, maxTokens: 24_000, timeoutMs: 60_000, ...over });
+    // OC-10a part 5 review 6: a build feature must run under the `build` lease scope; the helper adds it unless a test sets one.
+    const build = (over: Partial<AiRequest<{ value: number }>> = {}): AiRequest<{ value: number }> => {
+      const made: AiRequest<{ value: number }> = { ...request(), feature: 'capture-build', vendorId: V1, maxTokens: 24_000, timeoutMs: 60_000, ...over };
+      return !('leaseScope' in over) && isCaptureBuildFeature(made.feature) ? { ...made, leaseScope: 'build' } : made;
+    };
     const reserves = () => ({ total: captureClient.captureReserves.totalMicroUsd, vendors: captureClient.captureReserves.vendorCount });
     /** A streamed message request that answers only when released, so a call stays in flight (OC-04 04b: capture streams). */
     const holdCreate = async () => {
@@ -484,8 +487,9 @@ describe('AiClient SDK boundary', () => {
       expect(mock.stream.mock.calls[0]![0]).toMatchObject({ model: 'claude-opus-5-5', max_tokens: 24_000 });
       expect(mock.create).not.toHaveBeenCalled();
       expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'capture-build', model: 'claude-opus-5-5', vendorId: V1 });
-      expect(acquire).toHaveBeenCalledWith(`vendor:${V1}`);
+      expect(acquire).toHaveBeenCalledWith(`vendor:${V1}:build`, { ttlSeconds: 400 });
       await captureClient.generate(build({ feature: 'capture-precheck', maxTokens: 2048 }));
+      expect(acquire).toHaveBeenLastCalledWith(`vendor:${V1}`);
       expect(mock.stream.mock.calls[1]![0].model).toBe('claude-haiku-5-5');
     });
     it.each(['claude-haku-typo', 'Claude-Opus-5-5'])('an unpriced capture model (%s) fails only capture calls; the existing features keep working', async (bad) => {
@@ -636,7 +640,7 @@ describe('AiClient SDK boundary', () => {
         mock.count.mockResolvedValue({ input_tokens: 0 });
         capture.vendorMonthlyBudgetMicroUsd = OPUS_BUILD_OUTPUT_ONLY;
         const release = await holdCreate();
-        const own: AiLease = { subject: `vendor:${V1}`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn() };
+        const own: AiLease = { subject: `vendor:${V1}:build`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn() };
         const calls = [0, 1, 2].map(() => captureClient.generate(build({ lease: own })).then(() => 'ok', (e: AiError) => e.code));
         await vi.waitFor(() => expect(mock.final).toHaveBeenCalledOnce());
         release();

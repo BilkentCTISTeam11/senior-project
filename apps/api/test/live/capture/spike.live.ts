@@ -1041,6 +1041,8 @@ async function runFrame(session: Session, cell: SourceCell, model: SpikeModel): 
   const hoop = geometry.hoop ?? ringGeomOf(draftHoop);
   if (!hoop) throw new Error('the draft\'s hoop has no direction');
   const scan = scanLandmarks(measure, box);
+  // The worker (OC-10a part 3a) may say its feet and legs cannot be placed; a frame call without them would be paid for nothing.
+  if (!scan.usable) throw new Error(`the scan's landmarks are not usable (${scan.blockedBy.join(', ') || 'no reason given'}): the frame mode needs them`);
   const landmarks: Landmark[] = [...hoopLandmarks(hoop), ...(geometry.hub ? hubLandmarks(geometry.hub) : []), ...scan.feet, ...scan.chains.flatMap((chain) => chain.points), ...scan.loose];
   const scanFacts = { feet: scan.feet.length, scanSize: measure.scanSize, notes: scan.notes, dropped: scan.dropped };
   // The back leg's turn in the scan (where its trace is furthest forward): what the owner calls the legs' meeting point.

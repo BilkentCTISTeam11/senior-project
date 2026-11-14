@@ -4,10 +4,10 @@ import { PHOTO_MODEL_CALL_LIMITS, PHOTO_MODEL_FEATURE, PHOTO_MODEL_LEASE_SCOPE, 
 
 /** OC-10a part 5: the job's call limits are the spec's part 0 numbers and fit what the client admits. */
 describe('photo model call limits', () => {
-  it('draft, repair, fix and frame fix: 12 000 tokens and 135 s; frame and revise: 32 000 tokens and 365 s', () => {
+  it('draft, repair and fix: 12 000 tokens and 135 s; frame, frame fix (the whole frame again) and revise: 32 000 tokens and 365 s', () => {
     expect(PHOTO_MODEL_CALL_LIMITS).toEqual({
       draft: { maxTokens: 12_000, timeoutMs: 135_000 }, repair: { maxTokens: 12_000, timeoutMs: 135_000 },
-      fix: { maxTokens: 12_000, timeoutMs: 135_000 }, frameFix: { maxTokens: 12_000, timeoutMs: 135_000 },
+      fix: { maxTokens: 12_000, timeoutMs: 135_000 }, frameFix: { maxTokens: 32_000, timeoutMs: 365_000 },
       frame: { maxTokens: 32_000, timeoutMs: 365_000 }, revise: { maxTokens: 32_000, timeoutMs: 365_000 },
     });
   });

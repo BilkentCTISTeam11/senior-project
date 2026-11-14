@@ -114,6 +114,23 @@ builds. Release tags go on `main` after the PR is merged: `git tag v0.2.0 && git
 **Rollback**: `infra/deploy.sh <previous tag>`. Migrations only move forward; rolling back across
 a migration that dropped or renamed something needs a database restore (section 5).
 
+**Capture budgets (OC-10a part 5, from the release that carries commit `4dfe6906` on)**:
+
+- The default of `AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD` moved from 5 to 20 (owner decision, 2026-11-14). Check
+  `infra/.env.production` before the deploy:
+  - a file that **omits** the key gets 20 with the deploy: the judge's and the pre-check's ceiling per vendor
+    quadruples without anyone setting it. Write the value you want into the file.
+  - a file that **sets 5** keeps 5. Judge and pre-check are as before, but a vendor's photo-model builds stop once the
+    vendor has spent about 3.96 USD in the month: every build call must fit its worst case of 1.04 USD under the
+    ceiling, and a product's own cap is 6 USD (`PHOTO_MODEL_PRODUCT_BUDGET_USD`). Set 20 when builds are to run.
+- New, off by default: `AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD` (0 = no build call is sent; it must not exceed
+  `AI_CAPTURE_MONTHLY_BUDGET_USD` or the API refuses to start), `PHOTO_MODEL_ENABLED`, `PHOTO_MODEL_MAX_ROUNDS`,
+  `PHOTO_MODEL_PRODUCT_BUDGET_USD`. Nothing reads the three `PHOTO_MODEL_*` settings until the job is built.
+- `AI_LEASE_TTL_SECONDS` is not to be raised for builds: they take a lease of their own that lives 400 s.
+- For OC-10a part 7 (the runner), not built: log a warning at start when the job is enabled and the vendor ceiling is
+  below the product budget plus 1.04 USD (a product could then never reach its cap), or the build ceiling is 0 (the
+  switch is on and no build can run).
+
 **Blender on the server (OC-02, from this release on)**:
 
 0. Once, before the first deploy of this release: add `BLENDER_RUNNER_TOKEN=<value>` to `infra/.env.production`, with a
