@@ -356,18 +356,18 @@ export class RoomsService {
     // removal (the admin route holds `FOR UPDATE` on the users row until it has nulled the summaries) or a DETECTOR withdrawal (its transaction updates the
     // active consent row and nulls the summaries) either commits before this read, and the summary is not written, or waits for this transaction, and
     // its purge then runs after our write. `features` is a `"UserFeature"[]` column (the literal is coerced to the enum).
-    const flagged = await tx.$queryRaw<unknown[]>`SELECT 1 FROM users WHERE id = ${userId} AND 'ROOM_DETECTOR' = ANY(features) FOR SHARE`;
-    if (flagged.length === 0) return drop('not_flagged');
-    const consented = await tx.$queryRaw<unknown[]>`SELECT 1 FROM user_consents WHERE user_id = ${userId} AND type = 'DETECTOR' AND withdrawn_at IS NULL FOR SHARE`;
-    if (consented.length === 0) return drop('no_consent');
     const resolved = resolveDetectionSummary(dto.detectionSummary, room.document.capturedObjects, dto.capturedObjects.length);
     if ('reason' in resolved) return drop(resolved.reason);
-    // Review S2: the summary is best effort, a failed write (a CHECK violation, a column missing in a deploy slip) must not fail the scan. A failed statement
-    // aborts a Postgres transaction and a JS try/catch cannot undo that, so the UPDATE runs inside a SAVEPOINT that is rolled back to on error. (Writing
-    // after the commit instead would reopen the S1 race: the flag or consent could change in between.) The error is not rethrown, so its DETAIL (it
-    // carries the row, i.e. the document and the summary) never reaches the 5xx logger.
+    // Review S2 (and the advisor's scope note): every raw statement below can raise (a CHECK violation, a column missing in a deploy slip, an enum or
+    // operator mismatch in the locking reads), and a failed statement aborts a Postgres transaction that a JS try/catch cannot repair. So the locking reads
+    // AND the UPDATE all run inside one SAVEPOINT that is rolled back to on any error; the scan is saved without the summary and the error (whose DETAIL
+    // carries the row) is not rethrown, so it never reaches the 5xx logger. (Writing after the commit instead would reopen the S1 race.)
     await tx.$executeRaw`SAVEPOINT lane_summary_sp`;
     try {
+      const flagged = await tx.$queryRaw<unknown[]>`SELECT 1 FROM users WHERE id = ${userId} AND 'ROOM_DETECTOR' = ANY(features) FOR SHARE`;
+      if (flagged.length === 0) { await tx.$executeRaw`RELEASE SAVEPOINT lane_summary_sp`; return drop('not_flagged'); }
+      const consented = await tx.$queryRaw<unknown[]>`SELECT 1 FROM user_consents WHERE user_id = ${userId} AND type = 'DETECTOR' AND withdrawn_at IS NULL FOR SHARE`;
+      if (consented.length === 0) { await tx.$executeRaw`RELEASE SAVEPOINT lane_summary_sp`; return drop('no_consent'); }
       await tx.$executeRaw`UPDATE rooms SET detection_summary = ${resolved.json}::jsonb WHERE id = ${room.id}`;
       await tx.$executeRaw`RELEASE SAVEPOINT lane_summary_sp`;
     } catch {
