@@ -130,12 +130,24 @@ compositions, AI layout) and M9-4's auto-apply goes through `applyAiProposal`. A
 function, proposed signature (pure, in `scene-engine` next to `floorElevationAt`):
 
 ```ts
-resolveFloorPlacement(
-  room: Pick<RoomDocument, 'raisedAreas' | 'floorPolygon'>,   // + walls/structures if the magnet must respect them
-  footprint: readonly Vec2[],                                  // the item's corners in room coordinates
-  previous?: { level: number },                                // hysteresis: keep the level until the other fits fully
-): { y: number; position: Vec2; reason: 'FLAT' | 'ON_LEVEL' | 'SNAPPED_TO_EDGE' | 'STEPPED_UP' | 'BLOCKED_STRADDLE' }
+resolveFloorPlacement(input: {
+  room: Pick<RoomDocument, 'raisedAreas' | 'floorPolygon' | 'structures'> & { walls?: ... };  // wall segments + RoomStructure footprints
+  footprint: readonly Vec2[];                       // the item's corners in room coordinates
+  previous?: { levelId: string | null };            // hysteresis; raised-area id, null = room floor (never an index)
+  observedBaseY?: number;                           // metres above the room floor: where the scanned box stood (matcher hint)
+}): {
+  y: number; position: Vec2; levelId: string | null;
+  reason: 'FLAT' | 'ON_LEVEL' | 'SNAPPED_TO_EDGE' | 'STEPPED_UP' | 'BLOCKED_STRADDLE' | 'BLOCKED_WALL' | 'BLOCKED_COLUMN';
+}
 ```
+
+Added after M9's review (2026-11-14): walls and structures are inputs, so the edge magnet and any position change
+never push an item into a wall or a column (it returns `BLOCKED_WALL` / `BLOCKED_COLUMN` instead); `observedBaseY`
+prefers the level the scan saw the item on (a sofa scanned on the podium) when the footprint fits fully on it and
+`|observedBaseY − levelY| ≤ 5 cm`, so auto-apply does not drop podium items to the floor; the result carries the
+level identity (`levelId`) and hysteresis takes `previous.levelId`; `BLOCKED_STRADDLE` returns the **input position
+unchanged** with the y of the lower level, so the editor can show the red state; the function is **pure and
+deterministic** (no store access), so M9's matcher worker can call it server-side.
 
 Rules: the item stands on a level only when its footprint fits **fully** on it; otherwise it magnets to the nearest
 `stepEdges` edge of its current level; pushed past the edge with the footprint fitting fully on the upper level it
