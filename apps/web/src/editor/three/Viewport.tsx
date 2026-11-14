@@ -33,6 +33,11 @@ import { SunHandle } from './SunHandle';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
 import { SecondFingerCancel } from './SecondFingerCancel';
 import { RendererInfoProbe, rendererOverlayEnabled } from './RendererInfoProbe';
+import { useAreaEdit } from '../areaEdit.store';
+import { AreaEditHandles3D } from '../areaEdit/AreaEditHandles3D';
+import { AreaEditToolbar3D } from '../areaEdit/AreaEditToolbar3D';
+import { draftAreasOver } from '../areaEdit/draftShellRoom';
+import { areaEdit3dEnabled } from '../sheets/areaListGate';
 
 /**
  * Safety net for stuck drags. If a drag's own onPointerUp/onPointerCancel never runs (a lost
@@ -137,10 +142,13 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   // CV2-14b: which fixtures really cast light; the other `on` fixtures only glow.
   const litIds = useLitFixtureIds(room, scene, products);
   // Task 40: while the structures panel has unsaved edits, draw those instead of the saved ones.
-  const shellRoom = useMemo(
-    () => (room && structureDrafts ? { ...room, structures: structureDrafts } : room),
-    [room, structureDrafts],
-  );
+  // LV-8b step 4: with the 3D flag on, the room lists of the draft the plan shows (published on commit / release only).
+  const areaEdit3d = areaEdit3dEnabled();
+  const draftAreaRoom = useAreaEdit((s) => (areaEdit3d ? s.draftRoom : null));
+  const shellRoom = useMemo(() => {
+    const withStructures = room && structureDrafts ? { ...room, structures: structureDrafts } : room;
+    return withStructures && draftAreaRoom ? draftAreasOver(withStructures, draftAreaRoom) : withStructures;
+  }, [room, structureDrafts, draftAreaRoom]);
 
   // LV-8 ADR-1 §3.4: the walker's eye height follows the designed floor levels (the same room object without a layer).
   const designZones = scene?.designZones;
@@ -178,6 +186,8 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       {/* P3-6i: the home's stairs (read-only, no pointer, no fade); already stale-frame checked. */}
       <HomeStairsLayer view={stairView} />
       <CapturedObjectsMesh objects={captured} editable={canvasInteractive} />
+      {/* LV-8b step 4: the 3D "Düzenle" handles of the selected zone (flags default off: nothing is mounted). */}
+      {areaEdit3d && <AreaEditHandles3D />}
       {!readOnly && sheet === 'lighting' &&
         (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
           <SunHandle room={room} scene={scene} />
@@ -335,6 +345,7 @@ export function Viewport() {
       <SelectedItemToolbar />
       <InspectDimensionsLabel />
       <ShellSelectionToolbar />
+      {areaEdit3dEnabled() && <AreaEditToolbar3D />}
     </div>
   );
 }

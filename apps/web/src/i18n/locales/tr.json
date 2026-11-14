@@ -4861,6 +4861,8 @@
       "undo": "Geri al",
       "redo": "İleri al",
       "selectHint": "Düzenlemek için plandaki bir alana dokunun.",
+      "lookDown": "Yukarıdan bak: kolları sürüklemek için kamerayı daha dik bir açıya getirin.",
+      "select3dHint": "Düzenlemek için alan listesinden bir alan seçin.",
       "addStep": "Basamak ekle",
       "drawStepHint": "Basamağın iki ucunu çizin (iki noktaya dokunun veya sürükleyin).",
       "drawStepSecond": "İkinci noktaya dokunun.",

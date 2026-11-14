@@ -28,7 +28,7 @@ const sync = () => vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallb
 let plan: Plan;
 const mount = (...args: Parameters<typeof roomWith>) => (plan = mountPlan(roomWith(...args)));
 const key = (el: Element) => el.getAttribute('data-handle');
-const select = (id: string, kind: 'raised' | 'ceiling' = 'raised') => act(() => useAreaHighlight.getState().select(id) && undefined) ?? kind;
+const select = (id: string, kind: 'raised' | 'ceiling' = 'raised') => (act(() => void useAreaHighlight.getState().select(id)), kind);
 
 beforeEach(() => {
   window.localStorage.clear();

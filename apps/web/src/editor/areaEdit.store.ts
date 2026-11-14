@@ -78,6 +78,10 @@ interface State {
   parsed: ParsedLists | null;
   /** "Düzenle" chip: handles and tap-to-select on the plan. On by default while the list is open. */
   editing: boolean;
+  /** LV-8b step 4: the 3D "Düzenle" toggle (separate from the plan's `editing`; reset with the draft, off by default). */
+  edit3d: boolean;
+  /** LV-8b step 4: the 3D camera looks too flat for a horizontal handle plane (polar > 75 deg): handles dim, the toolbar says "Yukarıdan bak". */
+  lowAngle3d: boolean;
   /** LV-8b step 2: the API accepts ceiling rings (`ceilingHolesEnabled`), so "Orta açıklık ekle" is offered for ceiling areas. */
   ceilingHoles: boolean;
   selected: Selection | null;
@@ -107,6 +111,8 @@ interface Actions {
   reset: (draft: ListDraft) => void;
   publish: (room: PlanRoom | null, parsed: ParsedLists | null) => void;
   setEditing: (on: boolean) => void;
+  setEdit3d: (on: boolean) => void;
+  setLowAngle3d: (on: boolean) => void;
   setCeilingHoles: (on: boolean) => void;
   select: (sel: Selection | null) => void;
   setVertex: (v: State['vertex']) => void;
@@ -139,6 +145,8 @@ const writeSnap = (on: boolean) => {
 };
 
 const BLANK = {
+  edit3d: false,
+  lowAngle3d: false,
   history: null,
   draftRoom: null,
   parsed: null,
@@ -177,6 +185,8 @@ export const useAreaEdit = create<State & Actions>((set, get) => ({
   reset: (draft) => set({ history: resetEditHistory(draft), notice: null, issues: [], vertex: null, drag: null, gesture: null, addStep: null, pendingConvert: null }),
   publish: (draftRoom, parsed) => set({ draftRoom, parsed }),
   setEditing: (editing) => set({ editing, ...(editing ? {} : { selected: null, vertex: null, drag: null, gesture: null, addStep: null, pendingConvert: null }) }),
+  setEdit3d: (edit3d) => set({ edit3d, lowAngle3d: false, ...(edit3d ? {} : { drag: null, gesture: null }) }),
+  setLowAngle3d: (lowAngle3d) => set((s) => (s.lowAngle3d === lowAngle3d ? s : { lowAngle3d })),
   select: (selected) => set({ selected, vertex: null, notice: null, pendingConvert: null, pendingAnnounce: null, announce: '' }),
   setCeilingHoles: (ceilingHoles) => set({ ceilingHoles }),
   setVertex: (vertex) => set({ vertex }),

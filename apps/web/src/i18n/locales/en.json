@@ -4868,6 +4868,8 @@
       "undo": "Undo",
       "redo": "Redo",
       "selectHint": "Tap an area on the plan to edit it.",
+      "lookDown": "Look from above: tilt the camera steeper to drag the handles.",
+      "select3dHint": "Pick an area in the list to edit it.",
       "addStep": "Add step",
       "drawStepHint": "Draw the two ends of the step (tap two points or drag).",
       "drawStepSecond": "Tap the second point.",

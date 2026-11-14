@@ -45,7 +45,7 @@ describe('named distance labels in the shipped copy', () => {
 
 describe('i18n: every new string and every engine code, both locales', () => {
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
-  const locales = { tr: JSON.parse(read('../../i18n/locales/tr.json')), en: JSON.parse(read('../../i18n/locales/en.json')) } as Record<string, Json>;
+  const locales = { tr: JSON.parse(read('../../i18n/locales/tr.json')), en: JSON.parse(read('../../i18n/locales/en.json')) } as { tr: Json; en: Json };
   const get = (obj: Json, path: string): Json | undefined => path.split('.').reduce<Json | undefined>((o, k) => (o && typeof o === 'object' ? (o as { [k: string]: Json })[k] : undefined), obj);
 
   it('every code areaEdit.ts can emit has a text under areaEdit.errors or the raised / ceiling errors', () => {

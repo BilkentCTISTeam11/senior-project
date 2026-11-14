@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
-  applyDrag,
   areaRegionArea,
   areaShape,
   cachedWallIndex,
@@ -35,6 +34,7 @@ import { useAreaEdit, type DragView } from '../areaEdit.store';
 import { isMultiTouchGesture, onSecondFinger } from '../three/touchGesture';
 import type { AreaKind } from '../sheets/areaListDraft';
 import { AreaDragPreview } from './AreaDragPreview';
+import { computeDragView } from './handleSource';
 import { areaOf, type PlanRoom } from './areaEditDraft';
 import { addVertexCommand, applyAddStep, deleteSelectedVertex, finishRelease, handleKey, nudgeHandle, selectArea } from './areaEditActions';
 import { planMapper, type PlanMapper } from './planMapper';
@@ -83,8 +83,6 @@ const unframe = (id: number | null) => {
   if (id !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id);
 };
 
-const slotOf = (h: Handle): number | null => (h.type === 'end' || h.type === 'line' ? (h.line === 'second' ? 1 : 0) : null);
-
 /** The zones under a point, smallest first (the smallest-area zone is picked; the same spot again cycles). */
 export function zonesAt(room: PlanRoom, p: Vec2): { kind: AreaKind; id: string }[] {
   const hits: { kind: AreaKind; id: string; size: number }[] = [];
@@ -105,7 +103,7 @@ export function pickZone(room: PlanRoom, p: Vec2, current: string | null): { kin
 }
 
 /** The list a zone is in according to the DRAFT (the truth), which can be one render ahead of the published plan room. */
-function draftKindOf(id: string): AreaKind | null {
+export function draftKindOf(id: string): AreaKind | null {
   const d = useAreaEdit.getState().history?.draft;
   if (!d) return null;
   if (d.raised.some((r) => r.key === id)) return 'raised';
@@ -268,19 +266,7 @@ export function AreaEditLayer() {
     if (run.current !== rt) return;
     const m = planMapper(rt.svg);
     const p = m.toRoom(rt.last.x, rt.last.y);
-    const r = applyDrag(rt.room, rt.kind, rt.areaId, rt.handle, p, optsFor(rt, m));
-    const slot = slotOf(rt.handle);
-    const chord = slot !== null ? r.preview.chords[slot] : null;
-    const view: DragView = {
-      ok: r.ok,
-      issues: r.issues,
-      point: r.point,
-      snapKind: r.snap.kind,
-      ...(r.snap.angleDeg !== undefined ? { angleDeg: r.snap.angleDeg } : {}),
-      preview: r.preview,
-      labels: rt.handle.type === 'body' || rt.handle.type === 'line' ? null : labelsFor(rt.index, r.point),
-      chord: chord ? { lengthM: chordInfo(rt.index, chord).lengthM, angleDeg: chordInfo(rt.index, chord).angleDeg } : null,
-    };
+    const view: DragView = computeDragView(rt, p, optsFor(rt, m));
     useAreaEdit.getState().setDrag(view);
   }, [optsFor]);
 
@@ -610,7 +596,6 @@ export function AreaEditLayer() {
                 onPointerUp={end}
                 onPointerCancel={() => cancel()}
               onLostPointerCapture={() => cancel()}
-                onLostPointerCapture={() => cancel()}
                 onKeyDown={(e) => onKey(e, spec)}
               >
                 <circle cx={x} cy={z} r={hit} fill="transparent" />

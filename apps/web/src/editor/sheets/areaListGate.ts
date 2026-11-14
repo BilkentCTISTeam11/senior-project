@@ -57,3 +57,11 @@ export function areaListsEnabled(view: { shapesSupported?: number } | null | und
 export function areaEditEnabled(flag?: string): boolean {
   return (flag ?? (import.meta.env.VITE_AREA_EDIT as string | undefined)) === '1';
 }
+
+/**
+ * LV-8b step 4: the 3D "Düzenle" handles (`editor.areaEdit3d`). A sub-flag of the plan editor: it needs `VITE_AREA_EDIT=1` AND
+ * `VITE_AREA_EDIT_3D=1`, both default OFF. Flag off = today's 3D exactly (no handle, no draft source switch, no button).
+ */
+export function areaEdit3dEnabled(flag?: string, editFlag?: string): boolean {
+  return areaEditEnabled(editFlag) && (flag ?? (import.meta.env.VITE_AREA_EDIT_3D as string | undefined)) === '1';
+}
