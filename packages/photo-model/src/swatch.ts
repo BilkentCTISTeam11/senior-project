@@ -5,6 +5,7 @@
  * light or a dim corner does not tint the product.
  */
 import sharp from 'sharp';
+import { decodePhoto, type DecodedPhoto } from './photos.js';
 
 const TILE = 256;
 /** A patch smaller than this in the photo has no pattern worth repeating. */
@@ -37,7 +38,19 @@ const hex = (rgb: readonly number[]) => `#${rgb.map((v) => Math.round(Math.max(0
  * patch is too small to use.
  */
 export async function swatchTile(
-  photo: Buffer,
+  photo: Uint8Array,
+  rect: readonly [number, number, number, number],
+  width: number,
+  quarterTurn: boolean,
+  colour: string,
+  tiling: SwatchTiling = 'mirror',
+): Promise<SwatchTile | null> {
+  return swatchTileDecoded(await decodePhoto(photo), rect, width, quarterTurn, colour, tiling);
+}
+
+/** `swatchTile` on a photo that is already decoded (`decodePhoto`). */
+export async function swatchTileDecoded(
+  upright: DecodedPhoto,
   rect: readonly [number, number, number, number],
   width: number,
   quarterTurn: boolean,
@@ -45,8 +58,7 @@ export async function swatchTile(
   tiling: SwatchTiling = 'mirror',
 ): Promise<SwatchTile | null> {
   // Raw pixels, three channels whatever the file had: a second JPEG generation here would blur a fine grain.
-  const upright = await sharp(photo).rotate().removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
-  const { width: w, height: h, channels } = upright.info;
+  const { width: w, height: h, channels } = upright;
   if (channels !== 3) return null;
   const left = Math.round(rect[0] * w);
   const top = Math.round(rect[1] * h);
@@ -55,7 +67,7 @@ export async function swatchTile(
   // The largest square in the middle of the patch: a tile has one scale in both directions.
   const side = Math.min(patchW, patchH);
   if (side < MIN_PATCH_PX) return null;
-  const square = sharp(upright.data, { raw: { width: w, height: h, channels } }).extract({ left: left + Math.floor((patchW - side) / 2), top: top + Math.floor((patchH - side) / 2), width: side, height: side }).resize(TILE, TILE);
+  const square = sharp(upright.data, { raw: { width: w, height: h, channels: 3 } }).extract({ left: left + Math.floor((patchW - side) / 2), top: top + Math.floor((patchH - side) / 2), width: side, height: side }).resize(TILE, TILE);
   const sharpPixels = await square.clone().raw().toBuffer();
   // Light that changes slowly across the patch (a gradient, a soft shadow) is not pattern: divide it out.
   const light = await square.clone().blur(TILE / 5).raw().toBuffer();

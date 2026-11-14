@@ -64,7 +64,7 @@ const model = { uri: 'file:///c/Models/model.usdz', bytes: 2_097_152 };
 const grantedAt = '2026-11-14T09:00:00.000Z';
 const grantRow = (overrides: Partial<Consent> = {}): Consent => ({ type: 'OBJECT_CAPTURE', grantedAt, withdrawnAt: null, textVersion: 1, ...overrides });
 const owned = (userId: string, at = grantedAt) => ({ evidenceUserId: userId, evidenceConsentVersion: '1', evidenceGrantedAt: at });
-const index = (locale: string) => LEGAL_INDEX.find((entry) => entry.type === 'OBJECT_CAPTURE' && entry.version === 1 && entry.locale === locale)!;
+const index = (locale: string, version = 1) => LEGAL_INDEX.find((entry) => entry.type === 'OBJECT_CAPTURE' && entry.version === version && entry.locale === locale)!;
 const originalOS = Platform.OS;
 const wrap = (screen: React.ReactNode) => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>{screen}</SafeAreaProvider>;
 
@@ -232,6 +232,29 @@ describe('the consent step of the scan flow', () => {
     await waitFor(() => expect(client.POST).toHaveBeenCalledWith('/api/v1/vendor/consents/object-capture/grant',
       { body: { textVersion: 1, textSha256: index('tr').sha256, locale: 'tr', client: 'mobile' } }));
   });
+  it.each(['en', 'tr'] as const)('with a newer text (latest 2, required 1) grants version 2 with its own hash, and a version 1 grant is not asked again (%s)', async (locale) => {
+    await i18n.changeLanguage(locale);
+    mockAccountData.objectCaptureConsent = { enabled: true, grantable: true, latest: 2, required: 1 };
+    expect(index(locale, 2).sha256).not.toBe(index(locale, 1).sha256);
+    const screen = await choose();
+    await waitFor(() => expect(screen.getByTestId('object-capture-consent')).toBeTruthy());
+    await fireEvent.press(screen.getByRole('checkbox', { name: i18n.t('objectCapture.consent.checkbox') }));
+    await fireEvent.press(screen.getByRole('button', { name: i18n.t('objectCapture.consent.grant') }));
+    await waitFor(() => expect(client.POST).toHaveBeenCalledWith('/api/v1/vendor/consents/object-capture/grant',
+      { body: { textVersion: 2, textSha256: index(locale, 2).sha256, locale, client: 'mobile' } }));
+    await screen.unmount();
+
+    // An account that holds only a version 1 grant meets the required version: granted, no step, frames under that grant.
+    jest.clearAllMocks();
+    mockAccountData.consents = [grantRow({ textVersion: 1 })];
+    expect(objectCaptureConsentState(mockAccountData, null, true)).toBe('granted');
+    const granted = await choose();
+    await waitFor(() => expect(granted.getByRole('button', { name: i18n.t('objectCapture.flow.start') })).toBeTruthy());
+    expect(granted.queryByTestId('object-capture-consent')).toBeNull();
+    await fireEvent.press(granted.getByRole('button', { name: i18n.t('objectCapture.flow.start') }));
+    await waitFor(() => expect(capture.reconstructObjectWithEvidence).toHaveBeenCalledWith(captureId, { userId: 'user', consentVersion: 1, grantedAt }));
+    expect(client.POST).not.toHaveBeenCalled();
+  });
   it('declining is an equal choice: the scan goes on without frames, and the choice is remembered for this user and version', async () => {
     const screen = await choose();
     await waitFor(() => expect(screen.getByTestId('object-capture-consent')).toBeTruthy());
@@ -252,9 +275,9 @@ describe('the consent step of the scan flow', () => {
     await waitFor(() => expect(again.getByRole('button', { name: 'Start product scan' })).toBeTruthy());
     expect(again.queryByTestId('object-capture-consent')).toBeNull();
     await again.unmount();
-    mockAccountData.objectCaptureConsent = { enabled: true, grantable: true, latest: 2, required: 2 };
+    mockAccountData.objectCaptureConsent = { enabled: true, grantable: true, latest: 99, required: 99 };
     const newer = await choose();
-    // This build holds no version 2 text, so there is nothing to show: the step is skipped, not failed.
+    // This build holds no version 99 text, so there is nothing to show: the step is skipped, not failed.
     await waitFor(() => expect(newer.getByRole('button', { name: 'Start product scan' })).toBeTruthy());
     await newer.unmount();
     mockAccountData.objectCaptureConsent = { enabled: true, grantable: true, latest: 1, required: 1 };
@@ -498,7 +521,7 @@ describe('the scan photos row of the More tab', () => {
     await waitFor(() => expect(screen.queryByTestId('more-consent')).toBeNull());
   });
   it('shows the state without a button while a grant would be refused or this build lacks the text', async () => {
-    mockAccountData.objectCaptureConsent = { enabled: true, grantable: true, latest: 2, required: 2 };
+    mockAccountData.objectCaptureConsent = { enabled: true, grantable: true, latest: 99, required: 99 };
     const screen = await render(wrap(<RoleMore />));
     expect(screen.getByText(i18n.t('objectCapture.consent.rowOff'))).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Scan photos consent/ })).toBeNull();

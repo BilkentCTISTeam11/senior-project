@@ -60,8 +60,13 @@ MAX_LINES = 64
 LINE_CAP = 1024
 STDERR_TAIL = 4096
 INPUTS = ('model.glb', 'model.fbx', 'model.usdz')
+# The same closed list as RUNNER_OUTPUTS in apps/worker/src/blender-runner/runner-link.ts. The last four are the
+# photo model's diagonal views (OC-10a part 3b).
 OUTPUTS = ('model.glb', 'model.usdz', 'analysis.json', 'metrics.json',
-           'front.png', 'back.png', 'left.png', 'right.png', 'top.png', 'bottom.png')
+           'front.png', 'back.png', 'left.png', 'right.png', 'top.png', 'bottom.png',
+           'front_left.png', 'front_right.png', 'top_front.png', 'back_left.png')
+# One PNG output: 1.5 MiB, as RUNNER_PNG_BYTES in runner-link.ts (a 768 px photo-model view; it was 1 MiB for 256 px).
+PNG_CAP = 1536 * 1024
 JOB_KEYS = frozenset(('input', 'outputs', 'args', 'timeoutSeconds', 'threads'))
 STATE_FILE = 'keyif-runner.state'
 STATES = (b'waiting', b'connected', b'busy')
@@ -84,7 +89,7 @@ def output_cap(name: str) -> int:
     if name.endswith('.json'):
         return 2 * 1024 * 1024
     if name.endswith('.png'):
-        return 1024 * 1024
+        return PNG_CAP
     return 60 * 1024 * 1024
 
 

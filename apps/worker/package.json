@@ -31,6 +31,7 @@
     "@gltf-transform/extensions": "4.5.0",
     "@gltf-transform/functions": "4.5.0",
     "@keyif/jobs": "workspace:*",
+    "@keyif/photo-model": "workspace:*",
     "@keyif/scene-engine": "workspace:*",
     "@keyif/scene-schema": "workspace:*",
     "bullmq": "6.3.4",

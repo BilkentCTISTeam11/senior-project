@@ -747,7 +747,7 @@ os.mkfifo(os.path.join(d, 'metrics.json'))
 os.mkdir(os.path.join(d, 'front.png'))
 open(os.path.join(d, 'shared'), 'wb').write(b'x')
 os.link(os.path.join(d, 'shared'), os.path.join(d, 'back.png'))
-open(os.path.join(d, 'left.png'), 'wb').write(b'x' * (1024 * 1024 + 1))
+open(os.path.join(d, 'left.png'), 'wb').write(b'x' * (1536 * 1024 + 1))
 '''
         names = ['model.glb', 'analysis.json', 'metrics.json', 'front.png', 'back.png', 'left.png', 'right.png']
         started = time.monotonic()

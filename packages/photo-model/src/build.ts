@@ -1,9 +1,12 @@
 /**
- * OC-01 — one build of the photo route: a model's draft + the product's declared size and prepared photos → GLB,
- * validation facts, renders and a contact sheet. Pure orchestration; nothing here talks to a database, a queue or a
- * model.
+ * OC-01 — one build of the photo route: a model's draft + the product's declared size and its photos → a GLB and what
+ * was done to make it. Pure: nothing here talks to a database, a queue, storage, a model or Blender, and nothing is
+ * kept between two builds (no module-level state), so it can run in a `worker_threads` thread (`thread.ts`).
+ *
+ * OC-10a part 1b: this is the half of the old worker build that needs the photo files. Normalising the model,
+ * validating it against the asset budget and rendering it stay with the worker (`apps/worker/src/photo-model/build.ts`
+ * for the CLI, the render job in production), which is given the GLB written here and never a photo file.
  */
-import { DEFAULT_ASSET_BUDGET } from '@keyif/jobs';
 import {
   MATERIAL_LOOKS,
   blueprintFromDraft,
@@ -12,13 +15,10 @@ import {
   type BlueprintIssue,
   type BlueprintSize,
 } from '@keyif/scene-engine/blueprint';
-import { inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from '../glb.js';
-import { closeupFrame, normaliseShift, type Closeup, type CloseupFrame } from './closeups.js';
 import { blueprintGlb } from './glb.js';
-import { rectifyQuad, sampleColour, type Quad } from './rectify.js';
-import { renderViewsAndCloseups, VIEW_NAMES, type ViewName } from './render.js';
-import { swatchTile } from './swatch.js';
-import { contactSheet } from './sheet.js';
+import { photoDecoder } from './photos.js';
+import { rectifyDecoded, sampleDecoded, type Quad } from './rectify.js';
+import { swatchTileDecoded } from './swatch.js';
 
 /** A sampled patch with more spread than this (0-255) is an edge, a highlight or a pattern, not a flat colour. */
 const FLAT_PATCH = 14;
@@ -34,7 +34,9 @@ export interface ColourChoice {
   used: 'stated' | 'sampled';
 }
 
-export interface PhotoModelBuild {
+/** What a build did. Plain data: it crosses a thread boundary and is stored as JSON. */
+export interface PhotoModelDraftBuild {
+  /** True when a GLB was written. */
   ok: boolean;
   /** Adjustments made while reading the draft, or why it could not be read. */
   notes: string[];
@@ -45,48 +47,43 @@ export interface PhotoModelBuild {
   /** Materials that asked for a pattern from a photo, and what became of each. */
   swatches: { material: string; outcome: 'used' | 'off' | 'reflective' | 'no-photo' | 'too-small'; repeat: number | null; photoColour: string | null }[];
   triangles: number;
+  /** Size of the GLB written here (not normalised). */
   bytes: number;
+  /** The builder's bounds, in metres, before any normalising: how far the render job will move the model. */
   bounds: { min: number[]; max: number[] } | null;
-  /** What the production pipeline would say about the normalised model at the declared size. */
-  validation: { code: string; message: string }[];
-  /** The close-ups that were rendered, and what each shows in the draft's millimetres. */
-  closeups: { id: string; widthPx: number; heightPx: number; shown: CloseupFrame['shown'] }[];
-  ms: { build: number; render: number };
+  /** Photos decoded for this build: each photo that was read, once. */
+  photosDecoded: number;
+  ms: { build: number };
 }
 
-export interface PhotoModelOutput {
-  report: PhotoModelBuild;
+export interface PhotoModelDraftOutput {
+  report: PhotoModelDraftBuild;
   blueprint: Blueprint | null;
-  /** The normalised model, as the production pipeline would store it. */
-  glb: Buffer | null;
-  renders: Partial<Record<ViewName, Buffer>>;
-  /** One PNG per close-up that was asked for, by its id. */
-  closeups: Record<string, Buffer>;
-  /** Reference photos above, renders below. */
-  sheet: Buffer | null;
-  /** Renders only (no vendor photo in it). */
-  renderSheet: Buffer | null;
+  /** The model as built: the declared box's floor centre at the origin, not normalised, not validated. */
+  glb: Uint8Array | null;
 }
 
-export interface PhotoModelOptions {
+export interface PhotoModelBuildOptions {
   /** `stated` keeps the model's colours; `sampled` replaces one with a flat patch measured in a photo. */
   colour: 'stated' | 'sampled';
   /** Whether a front photo in the draft is rectified and put on the fronts. */
   frontPhoto: boolean;
   /** Whether a material's swatch region is made into a tiling texture. */
   swatch: boolean;
-  render: { tmpRoot: string; sizePx: number; samples: number; signal?: AbortSignal; closeups?: readonly Closeup[] } | null;
 }
 
-export async function buildPhotoModel(
+/**
+ * Builds the GLB of a draft. `photos` are the product's photos as files (JPEG, PNG or WebP bytes), in the order the
+ * draft numbers them. Each photo the draft reads is decoded once, whatever the number of materials that sample it.
+ */
+export async function buildPhotoModelGlb(
   draft: unknown,
   size: BlueprintSize,
-  photos: readonly Buffer[],
-  options: PhotoModelOptions,
-): Promise<PhotoModelOutput> {
+  photos: readonly Uint8Array[],
+  options: PhotoModelBuildOptions,
+): Promise<PhotoModelDraftOutput> {
   const started = Date.now();
-  const empty = { blueprint: null, glb: null, renders: {}, closeups: {}, sheet: null, renderSheet: null };
-  const report: PhotoModelBuild = {
+  const report: PhotoModelDraftBuild = {
     ok: false,
     notes: [],
     issues: [],
@@ -96,24 +93,36 @@ export async function buildPhotoModel(
     triangles: 0,
     bytes: 0,
     bounds: null,
-    validation: [],
-    closeups: [],
-    ms: { build: 0, render: 0 },
+    photosDecoded: 0,
+    ms: { build: 0 },
+  };
+  const done = (blueprint: Blueprint | null, glb: Uint8Array | null): PhotoModelDraftOutput => {
+    report.ms.build = Date.now() - started;
+    return { report, blueprint, glb };
   };
   const read = blueprintFromDraft(draft, size);
   report.notes = read.notes;
-  if (!read.blueprint) return { ...empty, report };
+  if (!read.blueprint) return done(null, null);
   const blueprint = read.blueprint;
   if (blueprint.frontPhoto && !options.frontPhoto) {
     blueprint.frontPhoto = null;
     report.frontPhoto = 'off';
   }
 
+  // Every read of a photo this build is going to make, so that each photo is decoded once and let go after its last.
+  const reads: number[] = [];
+  for (const material of blueprint.materials) {
+    if (material.sample) reads.push(material.sample.photo);
+    if (material.swatch && options.swatch && !MATERIAL_LOOKS[material.preset].reflective) reads.push(material.swatch.photo);
+  }
+  if (blueprint.frontPhoto) reads.push(blueprint.frontPhoto.photo);
+  const decoder = photoDecoder(photos, reads);
+
   for (const material of blueprint.materials) {
     const choice: ColourChoice = { material: material.id, stated: material.color, sampled: null, spread: null, used: 'stated' };
-    const photo = material.sample ? photos[material.sample.photo] : undefined;
+    const photo = material.sample ? await decoder.take(material.sample.photo) : undefined;
     if (material.sample && photo) {
-      const sample = await sampleColour(photo, material.sample.x, material.sample.y);
+      const sample = sampleDecoded(photo, material.sample.x, material.sample.y);
       choice.sampled = sample.hex;
       choice.spread = Math.round(sample.spread * 10) / 10;
       // Glass and mirror have no colour of their own in a photo; a busy patch is not a material colour either.
@@ -130,12 +139,12 @@ export async function buildPhotoModel(
   // one, so no face is left waiting for an image that does not exist.
   let texture: Buffer | undefined;
   if (blueprint.frontPhoto) {
-    const photo = photos[blueprint.frontPhoto.photo];
+    const photo = await decoder.take(blueprint.frontPhoto.photo);
     const aspect = size.width / size.height;
     const width = aspect >= 1 ? FRONT_TEXTURE_PX : Math.max(16, Math.round(FRONT_TEXTURE_PX * aspect));
     const height = aspect >= 1 ? Math.max(16, Math.round(FRONT_TEXTURE_PX / aspect)) : FRONT_TEXTURE_PX;
     const corners: Quad = blueprint.frontPhoto.corners;
-    const rectified = photo ? await rectifyQuad(photo, corners, width, height) : null;
+    const rectified = photo ? await rectifyDecoded(photo, corners, width, height) : null;
     if (rectified) texture = rectified;
     else {
       blueprint.frontPhoto = null;
@@ -146,7 +155,10 @@ export async function buildPhotoModel(
   const build = buildBlueprint(blueprint, size);
   report.issues = build.issues;
   report.triangles = build.triangles;
-  if (build.groups.length === 0) return { ...empty, blueprint, report };
+  if (build.groups.length === 0) {
+    report.photosDecoded = decoder.decodes;
+    return done(blueprint, null);
+  }
   report.bounds = build.bounds;
   if (texture) {
     if (build.groups.some((group) => group.photo)) report.frontPhoto = 'used';
@@ -160,15 +172,15 @@ export async function buildPhotoModel(
   const swatches = new Map<string, { jpeg: Buffer; repeat: number }>();
   for (const material of blueprint.materials) {
     if (!material.swatch) continue;
-    const entry: PhotoModelBuild['swatches'][number] = { material: material.id, outcome: 'off', repeat: null, photoColour: null };
+    const entry: PhotoModelDraftBuild['swatches'][number] = { material: material.id, outcome: 'off', repeat: null, photoColour: null };
     report.swatches.push(entry);
     if (!options.swatch) continue;
-    const photo = photos[material.swatch.photo];
+    const photo = MATERIAL_LOOKS[material.preset].reflective ? undefined : await decoder.take(material.swatch.photo);
     if (MATERIAL_LOOKS[material.preset].reflective) entry.outcome = 'reflective';
     else if (!photo) entry.outcome = 'no-photo';
     else {
       const [left, top, right, bottom] = material.swatch.rect;
-      const tile = await swatchTile(photo, [left, top, right, bottom], material.swatch.width, material.swatch.quarterTurn, material.color, 'wrap');
+      const tile = await swatchTileDecoded(photo, [left, top, right, bottom], material.swatch.width, material.swatch.quarterTurn, material.color, 'wrap');
       // Always wrapped, never mirrored: a mirrored tile invents a symmetry the product does not have (a slanted weave
       // became an X on the owner's cushion, a braid became diamonds). The pattern keeps its own direction.
       entry.outcome = tile ? 'used' : 'too-small';
@@ -180,35 +192,9 @@ export async function buildPhotoModel(
     }
   }
 
-  // Normalise as the pipeline does, and judge, save and render that: what is seen is what would be stored.
-  const normalised = await normalizeGlb(await readGlb(await blueprintGlb(blueprint, build, { ...(texture ? { front: texture } : {}), swatches })));
-  const glb = await writeGlb(normalised);
+  const glb = blueprintGlb(blueprint, build, { ...(texture ? { front: texture } : {}), swatches });
   report.bytes = glb.length;
-  const facts = await inspectGlb(normalised);
-  report.validation = validateGlb(facts, glb.length, DEFAULT_ASSET_BUDGET, size).map((issue) => ({ code: issue.code, message: issue.message }));
-  if (!facts.hasDefaultScene) report.validation.push({ code: 'NO_DEFAULT_SCENE', message: 'The file has no default scene.' });
-  if (facts.primitivesWithoutNormals > 0) report.validation.push({ code: 'MISSING_NORMALS', message: 'A primitive has no normals.' });
+  report.photosDecoded = decoder.decodes;
   report.ok = true;
-  report.ms.build = Date.now() - started;
-  if (!options.render) return { report, blueprint, glb, renders: {}, closeups: {}, sheet: null, renderSheet: null };
-
-  const renderStarted = Date.now();
-  // A close-up is asked for in the draft's coordinates. The model that is rendered was moved by normalising it, so
-  // each camera is moved the same way: by the centre and the floor of the bounds the builder reported.
-  const wanted = options.render.closeups ?? [];
-  const shift = normaliseShift(build.bounds);
-  const frames = wanted.map((closeup) => closeupFrame(closeup, size, shift));
-  const { views: renders, closeups: closeupPngs } = await renderViewsAndCloseups(glb, size, frames, options.render);
-  report.ms.render = Date.now() - renderStarted;
-  report.closeups = wanted.map((closeup, i) => ({ id: closeup.id, widthPx: frames[i]!.widthPx, heightPx: frames[i]!.heightPx, shown: frames[i]!.shown }));
-  const row = VIEW_NAMES.map((view) => renders[view]);
-  return {
-    report,
-    blueprint,
-    glb,
-    renders,
-    closeups: Object.fromEntries(wanted.map((closeup, i) => [closeup.id, closeupPngs[i]!])),
-    sheet: await contactSheet([photos.slice(0, 6), row]),
-    renderSheet: await contactSheet([row]),
-  };
+  return done(blueprint, glb);
 }

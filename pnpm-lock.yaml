@@ -586,6 +586,9 @@ importers:
       '@keyif/jobs':
         specifier: workspace:*
         version: link:../../packages/jobs
+      '@keyif/photo-model':
+        specifier: workspace:*
+        version: link:../../packages/photo-model
       '@keyif/scene-engine':
         specifier: workspace:*
         version: link:../../packages/scene-engine
@@ -694,6 +697,31 @@ importers:
       tsup:
         specifier: 8.5.1
         version: 8.5.1(@swc/core@1.16.2)(jiti@2.7.0)(postcss@8.5.28)(supports-color@10.2.2)(tsx@4.23.13)(typescript@5.9.3)(yaml@2.9.0)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 5.0.0
+        version: 5.0.0(@types/node@22.20.2)(jsdom@20.0.3(supports-color@10.2.2))(vite@8.3.0(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.0))
+
+  packages/photo-model:
+    dependencies:
+      '@keyif/scene-engine':
+        specifier: workspace:*
+        version: link:../scene-engine
+      sharp:
+        specifier: 0.35.4
+        version: 0.35.4(@types/node@22.20.2)
+      zod:
+        specifier: 4.6.1
+        version: 4.6.1
+    devDependencies:
+      tsup:
+        specifier: 8.5.1
+        version: 8.5.1(@swc/core@1.16.2)(jiti@2.7.0)(postcss@8.5.28)(supports-color@10.2.2)(tsx@4.23.13)(typescript@5.9.3)(yaml@2.9.0)
+      tsx:
+        specifier: 4.23.13
+        version: 4.23.13
       typescript:
         specifier: 5.9.3
         version: 5.9.3

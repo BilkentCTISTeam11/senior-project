@@ -1,21 +1,19 @@
 /**
- * OC-01c step A: the fixed looks of a product. `<productDir>/looks.json` names at most eight parts worth a closer look:
- * where each is in one prepared photo and which rectangle of the model's front, left side or back it corresponds to. They are written by
- * a person and stored beside the product, so whoever builds the model does not choose the referee's evidence.
+ * OC-01c step A: the fixed looks of a product. A look names a part worth a closer look: where it is in one photo and
+ * which rectangle of the model's front, left side or back it corresponds to. They are written by a person and stored
+ * beside the product, so whoever builds the model does not choose the referee's evidence.
  *
- * `composeLooks` makes, per look, one image with the photo crop on the left and the model's close-up render of the
- * same part on the right, and one contact sheet of the six overall renders.
+ * This file is the composing half (OC-10a part 1b): reading a list of looks, cutting a rectangle out of a photo, and
+ * putting a photo crop beside a render of the same part as one image; and the sheet of the six overall renders. All
+ * of it works on bytes in memory. Reading a product directory and writing the files is the worker's
+ * (`apps/worker/src/photo-model/looks.ts`).
  */
-import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, extname, join } from 'node:path';
 import sharp from 'sharp';
 import { z } from 'zod';
 import type { BlueprintSize } from '@keyif/scene-engine/blueprint';
 import { ID_PATTERN, MAX_CLOSEUPS, regionProblem, regionSchema, repeatedId, type Closeup } from './closeups.js';
-import { readPrepared, type PreparedImage } from './prepare.js';
-import { VIEW_NAMES } from './render.js';
 import { contactSheet } from './sheet.js';
+import { VIEW_NAMES, type ViewName } from './views.js';
 
 /** Each half of a composed look, and each render on the sheet, is fitted into a square of this size. */
 export const LOOK_CELL_PX = 512;
@@ -26,8 +24,6 @@ const MIN_RECT = 0.01;
 const NEUTRAL = '#8a8a8a';
 const DIVIDER = '#1c1c1c';
 const DIVIDER_PX = 4;
-/** What sharp reads without help; a HEIC original was converted by `prepare`, so its prepared copy is used. */
-const READABLE = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 
 const unit = z.number().min(0).max(1);
 const lookSchema = z
@@ -35,7 +31,7 @@ const lookSchema = z
     id: z.string().regex(ID_PATTERN),
     /** Short English text: what the look shows. It is given to the referee as the image's label. */
     what: z.string().trim().min(1).max(160),
-    /** Index into `prepared/index.json`. */
+    /** Index into the product's photos (`prepared/index.json` in a product directory). */
     photo: z.number().int().min(0),
     /** The part in that prepared photo, 0..1 from its top-left corner. */
     rect: z.object({ left: unit, top: unit, right: unit, bottom: unit }).strict(),
@@ -81,19 +77,8 @@ export function cropRect(rect: Look['rect'], width: number, height: number, pad 
   return { left, top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };
 }
 
-/**
- * Where a look's crop comes from: the original in `photos/` that the prepared photo was made from, when it is a file
- * sharp can read and it is still there (it has more pixels than the prepared copy); otherwise the prepared copy. A
- * video frame (`video@12.0s`) has no original, and a source that is not a plain file name is never followed.
- */
-export function cropSource(entry: Pick<PreparedImage, 'file' | 'source'>, hasOriginal: (name: string) => boolean): { from: 'original' | 'prepared'; name: string } {
-  const plain = entry.source !== '' && entry.source === basename(entry.source) && !entry.source.startsWith('.') && !entry.source.includes('\\');
-  if (plain && READABLE.has(extname(entry.source).toLowerCase()) && hasOriginal(entry.source)) return { from: 'original', name: entry.source };
-  return { from: 'prepared', name: entry.file };
-}
-
 /** Cuts `rect` (0..1 of the upright image) out of a photo. The photo is turned upright first, then cut, as in `swatch.ts`. */
-async function cropPhoto(photo: Buffer, rect: Look['rect']): Promise<{ png: Buffer; crop: PixelRect; of: { width: number; height: number } }> {
+export async function cropPhoto(photo: Uint8Array, rect: Look['rect']): Promise<{ png: Buffer; crop: PixelRect; of: { width: number; height: number } }> {
   const upright = await sharp(photo).rotate().removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
   const { width, height, channels } = upright.info;
   const crop = cropRect(rect, width, height);
@@ -101,11 +86,11 @@ async function cropPhoto(photo: Buffer, rect: Look['rect']): Promise<{ png: Buff
   return { png, crop, of: { width, height } };
 }
 
-const cell = (image: Buffer) =>
+const cell = (image: Uint8Array) =>
   sharp(image).resize({ width: LOOK_CELL_PX, height: LOOK_CELL_PX, fit: 'contain', background: NEUTRAL }).flatten({ background: NEUTRAL }).png().toBuffer();
 
 /** One look as one image: the photo crop on the left, the render close-up on the right, a thin divider between. No text. */
-export async function composeLook(photoCrop: Buffer, closeup: Buffer): Promise<Buffer> {
+export async function composeLook(photoCrop: Uint8Array, closeup: Uint8Array): Promise<Buffer> {
   const divider = await sharp({ create: { width: DIVIDER_PX, height: LOOK_CELL_PX, channels: 3, background: DIVIDER } }).png().toBuffer();
   return sharp({ create: { width: LOOK_CELL_PX * 2, height: LOOK_CELL_PX, channels: 3, background: NEUTRAL } })
     .composite([
@@ -117,47 +102,11 @@ export async function composeLook(photoCrop: Buffer, closeup: Buffer): Promise<B
     .toBuffer();
 }
 
-export interface LooksResult {
-  looks: { id: string; what: string; file: string; source: 'original' | 'prepared'; sourceFile: string; crop: PixelRect; of: { width: number; height: number }; width: number; height: number; bytes: number }[];
-  sheet: { file: string; width: number; height: number; bytes: number };
-}
-
-const sized = async (jpeg: Buffer) => {
-  const meta = await sharp(jpeg).metadata();
-  return { width: meta.width, height: meta.height, bytes: jpeg.length };
-};
-
 /**
- * Writes `look-<id>.jpg` for every look of the product and `sheet-renders.jpg` into `outDir`. `rendersDir` holds the
- * six overall renders and one `closeup-<id>.png` per look, as `build --closeups` or `render --closeups` wrote them.
+ * The six overall renders as one sheet: three by two, in the order of `VIEW_NAMES`, without gaps (1536 x 1024 for
+ * 512 px cells). A JPEG.
  */
-export async function composeLooks(productDir: string, rendersDir: string, outDir: string, size: BlueprintSize): Promise<LooksResult> {
-  const { index } = await readPrepared(productDir);
-  const looks = parseLooks(JSON.parse(await readFile(join(productDir, 'looks.json'), 'utf8')), size, index.length);
-  // Everything is read before anything is written: a missing render must not leave half a set behind.
-  const closeups = new Map<string, Buffer>();
-  for (const look of looks) {
-    const path = join(rendersDir, `closeup-${look.id}.png`);
-    if (!existsSync(path)) throw new Error(`No close-up render for the look "${look.id}" (${path}): render with --closeups first`);
-    closeups.set(look.id, await readFile(path));
-  }
-  const views = await Promise.all(VIEW_NAMES.map((view) => readFile(join(rendersDir, `${view}.png`))));
-
-  await mkdir(outDir, { recursive: true });
-  const result: LooksResult = { looks: [], sheet: { file: 'sheet-renders.jpg', width: 0, height: 0, bytes: 0 } };
-  for (const look of looks) {
-    const entry = index[look.photo]!;
-    const source = cropSource(entry, (name) => existsSync(join(productDir, 'photos', name)));
-    const photo = await readFile(source.from === 'original' ? join(productDir, 'photos', source.name) : join(productDir, 'prepared', source.name));
-    const { png, crop, of } = await cropPhoto(photo, look.rect);
-    const jpeg = await composeLook(png, closeups.get(look.id)!);
-    const file = `look-${look.id}.jpg`;
-    await writeFile(join(outDir, file), jpeg);
-    result.looks.push({ id: look.id, what: look.what, file, source: source.from, sourceFile: source.name, crop, of, ...(await sized(jpeg)) });
-  }
-  // Three by two, in the order of VIEW_NAMES, without gaps: 1536 x 1024 for 512 px cells.
-  const sheet = await contactSheet([views.slice(0, 3), views.slice(3)], LOOK_CELL_PX, 0);
-  await writeFile(join(outDir, result.sheet.file), sheet);
-  result.sheet = { file: result.sheet.file, ...(await sized(sheet)) };
-  return result;
+export function rendersSheet(views: Readonly<Record<ViewName, Uint8Array>>): Promise<Buffer> {
+  const row = VIEW_NAMES.map((view) => views[view]);
+  return contactSheet([row.slice(0, 3), row.slice(3)], LOOK_CELL_PX, 0);
 }

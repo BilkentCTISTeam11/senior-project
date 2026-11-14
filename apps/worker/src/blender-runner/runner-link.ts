@@ -33,7 +33,18 @@ export class BlenderInfrastructureError extends Error {
 }
 
 export const RUNNER_INPUTS = ['model.glb', 'model.fbx', 'model.usdz'] as const;
-export const RUNNER_OUTPUTS = ['model.glb', 'model.usdz', 'analysis.json', 'metrics.json', 'front.png', 'back.png', 'left.png', 'right.png', 'top.png', 'bottom.png'] as const;
+/**
+ * Every file a job may ask for: a closed list, the same one in infra/docker/blender-runner.py (`OUTPUTS`). The last
+ * four are the photo model's diagonal views (OC-10a part 3b; its `front.png` and `left.png` were already here).
+ */
+export const RUNNER_OUTPUTS = ['model.glb', 'model.usdz', 'analysis.json', 'metrics.json', 'front.png', 'back.png', 'left.png', 'right.png', 'top.png', 'bottom.png',
+  'front_left.png', 'front_right.png', 'top_front.png', 'back_left.png'] as const;
+/**
+ * The cap of one PNG output, here and in blender-runner.py (`output_cap`). It was 1 MiB while every PNG was a
+ * 256 px preview; a 768 px photo-model view of the owner's chair is 0.58 to 0.60 MB and a busier one is larger
+ * (OC-10a D8 allows 1.5 MB). The size in pixels is checked per job by the worker (convert.ts), not here.
+ */
+export const RUNNER_PNG_BYTES = 1536 * 1024;
 export const RUNNER_LIMITS = {
   maxArgs: 8,
   /** Linux refuses a longer single argument; the other modes have the same limit. */
@@ -58,7 +69,7 @@ export const RUNNER_LIMITS = {
 
 /** The same caps as the other modes apply to each output. */
 export function runnerOutputCap(name: string): number {
-  return name.endsWith('.json') ? 2 * 1024 * 1024 : name.endsWith('.png') ? 1024 * 1024 : 60 * 1024 * 1024;
+  return name.endsWith('.json') ? 2 * 1024 * 1024 : name.endsWith('.png') ? RUNNER_PNG_BYTES : 60 * 1024 * 1024;
 }
 
 export interface RunnerJob {

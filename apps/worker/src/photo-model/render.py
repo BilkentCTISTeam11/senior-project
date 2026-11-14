@@ -1,8 +1,17 @@
 """OC-01 photo-model renders.
 
-Arguments after `--`: work dir, mode (views | masks), size in px, samples, declared width, depth, height in metres,
-then for masks a comma-separated list of yaw angles in degrees, and for views optionally a list of close-ups:
-`x,y,scale,width,height[,left|back]` each, separated by `;` (see `closeups.ts`, which works them out).
+Arguments after `--`, in one of two forms (OC-10a part 3b):
+ - the worker's Blender path (`convert.ts` `blenderWorkspace`, every mode of it: runner, docker, local): the model's
+   path, the path of the first output, then the arguments below. Outputs are written beside the first output, under
+   the names the job asked for (`front.png`, `front_left.png`, ...);
+ - the CLI's local runner (`blender/runner.ts`): the work directory, which holds `model.glb` and takes the outputs,
+   then the arguments below.
+The first argument tells which: a directory is the second form.
+
+The arguments: mode (views | masks), size in px, samples, declared width, depth, height in metres, then for masks a
+comma-separated list of yaw angles in degrees, and for views optionally a list of close-ups:
+`x,y,scale,width,height[,left|back]` each, separated by `;` (see `closeups.ts`, which works them out). The
+production render job asks for the six overall views only: no close-ups, no masks.
 
 glTF (x, y, z) is Blender (x, -z, y): the product's front (+Z in glTF) faces Blender -Y. The six views and the masks
 frame a box of the declared size whose floor centre is the origin, so a built model and a reference model are framed
@@ -14,17 +23,24 @@ import bpy, sys, os, math
 from mathutils import Vector
 
 argv = sys.argv[sys.argv.index('--') + 1:]
-work, mode = argv[0], argv[1]
-size, samples = int(argv[2]), int(argv[3])
-width, depth, height = (float(value) for value in argv[4:7])
+if os.path.isdir(argv[0]):
+    work, model = argv[0], os.path.join(argv[0], 'model.glb')
+    argv = argv[1:]
+else:
+    model, work = argv[0], os.path.dirname(argv[1])
+    argv = argv[2:]
+# From here on `argv` starts at the mode, whichever form was used: the indices below are one less than they were.
+mode = argv[0]
+size, samples = int(argv[1]), int(argv[2])
+width, depth, height = (float(value) for value in argv[3:6])
 if mode not in ('views', 'masks'):
     raise SystemExit('unknown mode')
-yaws = [float(value) for value in argv[7].split(',')] if mode == 'masks' and len(argv) > 7 else [0.0]
+yaws = [float(value) for value in argv[6].split(',')] if mode == 'masks' and len(argv) > 6 else [0.0]
 # Close-ups: where each looks (metres to the right of the origin and above the floor), how many metres its longer
 # side covers, and its size in pixels.
 closeups = []
-if mode == 'views' and len(argv) > 7 and argv[7]:
-    for entry in argv[7].split(';'):
+if mode == 'views' and len(argv) > 6 and argv[6]:
+    for entry in argv[6].split(';'):
         fields = entry.split(',')
         x, y, scale, wide, high = fields[:5]
         view = fields[5] if len(fields) > 5 else 'front'
@@ -33,7 +49,7 @@ if mode == 'views' and len(argv) > 7 and argv[7]:
         closeups.append((float(x), float(y), float(scale), int(wide), int(high), view))
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=os.path.join(work, 'model.glb'))
+bpy.ops.import_scene.gltf(filepath=model)
 scene = bpy.context.scene
 scene.render.engine = 'CYCLES'
 scene.cycles.device = 'CPU'

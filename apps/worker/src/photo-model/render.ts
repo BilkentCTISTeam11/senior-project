@@ -4,10 +4,10 @@ import sharp from 'sharp';
 import type { BlueprintSize } from '@keyif/scene-engine/blueprint';
 import { runBlenderLocal } from '../blender/runner.js';
 import { buildParametricBox, normalizeGlb, readGlb, writeGlb } from '../glb.js';
+import { VIEW_NAMES, type ViewName } from '@keyif/photo-model';
 import { closeupArgument, type CloseupFrame } from './closeups.js';
 
-export const VIEW_NAMES = ['front', 'front_left', 'front_right', 'left', 'top_front', 'back_left'] as const;
-export type ViewName = (typeof VIEW_NAMES)[number];
+export { VIEW_NAMES, type ViewName } from '@keyif/photo-model';
 export const MASK_VIEWS = ['front', 'side', 'top'] as const;
 
 export interface RenderOptions {

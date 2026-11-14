@@ -7,7 +7,7 @@ const GAP = 8;
  * Lays `rows` out top to bottom; every image is fitted into a `cell × cell` square. Returns a JPEG. `gap` is the
  * white space around every cell: 0 gives a sheet of exactly columns × rows cells.
  */
-export async function contactSheet(rows: readonly (readonly Buffer[])[], cell = 320, gap = GAP): Promise<Buffer> {
+export async function contactSheet(rows: readonly (readonly Uint8Array[])[], cell = 320, gap = GAP): Promise<Buffer> {
   const used = rows.filter((row) => row.length > 0);
   const columns = Math.max(1, ...used.map((row) => row.length));
   const width = columns * cell + (columns + 1) * gap;

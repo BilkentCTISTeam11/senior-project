@@ -1,8 +1,10 @@
 /**
  * OC-01 — pixels of a photo, straightened and measured. `rectifyQuad` maps the four corners of a product's front in a
- * photo onto an upright rectangle (a homography); `sampleColour` reads the colour of a small flat patch.
+ * photo onto an upright rectangle (a homography); `sampleColour` reads the colour of a small flat patch. Each has a
+ * twin that takes a photo already decoded (`photos.ts`), which is what a build uses: a photo is decoded once.
  */
 import sharp from 'sharp';
+import { decodePhoto, type DecodedPhoto } from './photos.js';
 
 export type Point = readonly [number, number];
 /** Top-left, top-right, bottom-right, bottom-left. */
@@ -78,19 +80,25 @@ export function usableQuad(quad: Quad, minArea = 0.02): boolean {
  * Straightens the region `quad` (normalised corners) of `image` into a `width × height` JPEG. Returns null when the
  * quad cannot be used.
  */
-export async function rectifyQuad(image: Buffer, quad: Quad, width: number, height: number): Promise<Buffer | null> {
+export async function rectifyQuad(image: Uint8Array, quad: Quad, width: number, height: number): Promise<Buffer | null> {
+  if (!usableQuad(quad) || !unitSquareTo(quad)) return null;
+  return rectifyDecoded(await decodePhoto(image), quad, width, height);
+}
+
+/** `rectifyQuad` on a photo that is already decoded (`decodePhoto`). */
+export async function rectifyDecoded(photo: DecodedPhoto, quad: Quad, width: number, height: number): Promise<Buffer | null> {
   if (!usableQuad(quad)) return null;
   const map = unitSquareTo(quad);
   if (!map) return null;
-  const { data, info } = await sharp(image).rotate().removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data } = photo;
   const out = Buffer.alloc(width * height * 3);
-  const sx = info.width - 1;
-  const sy = info.height - 1;
+  const sx = photo.width - 1;
+  const sy = photo.height - 1;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const [nx, ny] = map((x + 0.5) / width, (y + 0.5) / height);
-      const px = Math.max(0, Math.min(sx, nx * info.width - 0.5));
-      const py = Math.max(0, Math.min(sy, ny * info.height - 0.5));
+      const px = Math.max(0, Math.min(sx, nx * photo.width - 0.5));
+      const py = Math.max(0, Math.min(sy, ny * photo.height - 0.5));
       const x0 = Math.floor(px);
       const y0 = Math.floor(py);
       const x1 = Math.min(sx, x0 + 1);
@@ -98,10 +106,10 @@ export async function rectifyQuad(image: Buffer, quad: Quad, width: number, heig
       const fx = px - x0;
       const fy = py - y0;
       for (let c = 0; c < 3; c++) {
-        const p00 = data[(y0 * info.width + x0) * 3 + c]!;
-        const p10 = data[(y0 * info.width + x1) * 3 + c]!;
-        const p01 = data[(y1 * info.width + x0) * 3 + c]!;
-        const p11 = data[(y1 * info.width + x1) * 3 + c]!;
+        const p00 = data[(y0 * photo.width + x0) * 3 + c]!;
+        const p10 = data[(y0 * photo.width + x1) * 3 + c]!;
+        const p01 = data[(y1 * photo.width + x0) * 3 + c]!;
+        const p11 = data[(y1 * photo.width + x1) * 3 + c]!;
         out[(y * width + x) * 3 + c] = Math.round((p00 * (1 - fx) + p10 * fx) * (1 - fy) + (p01 * (1 - fx) + p11 * fx) * fy);
       }
     }
@@ -117,15 +125,20 @@ export interface ColourSample {
 }
 
 /** The colour of a square patch centred on the normalised point (x, y); the patch is `fraction` of the image width. */
-export async function sampleColour(image: Buffer, x: number, y: number, fraction = 0.04): Promise<ColourSample> {
-  const { data, info } = await sharp(image).rotate().removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  const half = Math.max(2, Math.round((info.width * fraction) / 2));
-  const cx = Math.round(Math.max(0, Math.min(1, x)) * (info.width - 1));
-  const cy = Math.round(Math.max(0, Math.min(1, y)) * (info.height - 1));
+export async function sampleColour(image: Uint8Array, x: number, y: number, fraction = 0.04): Promise<ColourSample> {
+  return sampleDecoded(await decodePhoto(image), x, y, fraction);
+}
+
+/** `sampleColour` on a photo that is already decoded (`decodePhoto`): reads the patch only, decodes nothing. */
+export function sampleDecoded(photo: DecodedPhoto, x: number, y: number, fraction = 0.04): ColourSample {
+  const { data } = photo;
+  const half = Math.max(2, Math.round((photo.width * fraction) / 2));
+  const cx = Math.round(Math.max(0, Math.min(1, x)) * (photo.width - 1));
+  const cy = Math.round(Math.max(0, Math.min(1, y)) * (photo.height - 1));
   const channels: number[][] = [[], [], []];
-  for (let py = Math.max(0, cy - half); py <= Math.min(info.height - 1, cy + half); py++) {
-    for (let px = Math.max(0, cx - half); px <= Math.min(info.width - 1, cx + half); px++) {
-      for (let c = 0; c < 3; c++) channels[c]!.push(data[(py * info.width + px) * 3 + c]!);
+  for (let py = Math.max(0, cy - half); py <= Math.min(photo.height - 1, cy + half); py++) {
+    for (let px = Math.max(0, cx - half); px <= Math.min(photo.width - 1, cx + half); px++) {
+      for (let c = 0; c < 3; c++) channels[c]!.push(data[(py * photo.width + px) * 3 + c]!);
     }
   }
   const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
