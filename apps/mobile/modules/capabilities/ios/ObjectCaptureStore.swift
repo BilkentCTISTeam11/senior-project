@@ -136,7 +136,9 @@ struct ObjectCaptureStore {
     }
   }
 
-  static func list() throws -> [[String: Any]] {
+  /// `sizes: false` leaves `bytes` at 0: the housekeeping list runs on every return to the foreground and must not walk
+  /// every file of every capture on the main queue.
+  static func list(sizes: Bool = true) throws -> [[String: Any]] {
     let root = try objectCaptureRoot()
     guard FileManager.default.fileExists(atPath: root.path) else { return [] }
     let entries = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])
@@ -155,7 +157,7 @@ struct ObjectCaptureStore {
       guard let record = read.values, let createdAt = record["createdAt"], let productId = record["productId"],
         let productName = record["productName"], let vendorId = record["vendorId"] else { return nil }
       var bytes = 0
-      if let iterator = FileManager.default.enumerator(at: store.folder, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey], options: []) {
+      if sizes, let iterator = FileManager.default.enumerator(at: store.folder, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey], options: []) {
         for case let file as URL in iterator where isCapturePathContained(file, in: store.folder) {
           if let values = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]), values.isRegularFile == true {
             bytes += values.fileSize ?? 0

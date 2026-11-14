@@ -14,7 +14,7 @@ import { ErrorText } from '../ui/ErrorText';
 import { AppBar, Button, Card, Field, Screen, Spinner } from '../ui';
 import { useVendorMe } from '../vendor/vendor.api';
 import { sameGrant, useObjectCaptureConsent } from './consent';
-import { evidenceIdle, flushEvidence } from './evidenceUpload';
+import { evidenceIdle, evidenceInFlight, flushEvidence } from './evidenceUpload';
 import {
   OBJECT_CAPTURE_MAX_AGE_DAYS, cancelReconstruction, discardObjectCapture, getObjectCaptureSupport, listObjectCaptures,
   objectCaptureErrorMessage, reconstructObject, reconstructObjectWithEvidence, removeObjectCaptureEvidence,
@@ -92,9 +92,12 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     const generation = scope.current.generation;
     scope.current.busy = true;
     setFlow({ step: 'loading' }); setError(null);
-    // A running outbox flush deletes and trims captures: list only once it is done.
-    void evidenceIdle().then(() => listObjectCaptures()).then(async (captures) => {
-      const remaining: StoredObjectCapture[] = [];
+    // A running outbox flush deletes and trims captures, so it gets two seconds to finish. The scan never waits longer
+    // for the evidence upload: after that the list is read beside the flush, and what the flush may still delete is
+    // left out below.
+    let idle = true;
+    void evidenceIdle().then((settled) => { idle = settled; return listObjectCaptures(); }).then(async (captures) => {
+      let remaining: StoredObjectCapture[] = [];
       const uploaded: Record<string, UploadReceipt> = {};
       const attempts: Record<string, number> = {};
       let waiting = false;
@@ -103,6 +106,8 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
         const receipt = await readUploadReceipt(capture.captureId);
         // The model is sent and its reference frames still wait (06c-2): not offered here; the outbox below sends them.
         if (receipt?.evidence && (capture.evidenceCount ?? 0) > 0) { waiting = true; continue; }
+        // The flush is sending this capture's frames right now and deletes it when it is done.
+        if (!idle && evidenceInFlight() === capture.captureId) continue;
         if (receipt) {
           try { await discardSavedCapture(capture.captureId, receipt); continue; }
           catch { uploaded[capture.captureId] = receipt; }
@@ -116,6 +121,12 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
         remaining.push(capture);
       }
       if (!scope.current.active || scope.current.generation !== generation) return;
+      if (!idle && remaining.length) {
+        // Read beside a flush: a capture it finished meanwhile is gone. Offer only what is still on the phone.
+        const present = new Set((await listObjectCaptures().catch(() => captures)).map((capture) => capture.captureId));
+        remaining = remaining.filter((capture) => present.has(capture.captureId));
+        if (!scope.current.active || scope.current.generation !== generation) return;
+      }
       setSaved(remaining); setReceipts(uploaded); setUncertainUploads(attempts);
       setFlow({ step: remaining.length ? 'resume' : 'picker' });
       // The app's root flushes on sign-in and on foreground; this covers a vendor who simply comes back to this screen.

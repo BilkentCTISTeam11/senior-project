@@ -115,7 +115,8 @@ export const CONSENT_WAIT_MS = 3_000;
 
 /**
  * The consent as the scan flow needs it.
- * - `state` is `loading` for at most `CONSENT_WAIT_MS`; after that it is `off` for the life of this screen (this scan).
+ * - `state` is `loading` for at most `CONSENT_WAIT_MS`; after that it is `off` until the account is read. One slow
+ *   answer does not switch the consent off for as long as the screen stays open.
  * - `request` is set only while frames may be selected for this user.
  * - `grant` is what is known now, whatever `state` says: it decides whether existing frames may be deleted or sent.
  */
@@ -145,9 +146,10 @@ export function useObjectCaptureConsent(): {
   useEffect(() => {
     if (ready) return;
     const timer = setTimeout(() => setGaveUp(true), CONSENT_WAIT_MS);
-    return () => clearTimeout(timer);
+    // Leaving the wait (the account was read, or the screen closes) starts it afresh for the next one.
+    return () => { clearTimeout(timer); setGaveUp(false); };
   }, [ready]);
-  const state = gaveUp ? 'off' : ready ? objectCaptureConsentState(me.data, declined.version, !!text) : 'loading';
+  const state = ready ? objectCaptureConsentState(me.data, declined.version, !!text) : gaveUp ? 'off' : 'loading';
   const granted = state === 'granted' ? currentObjectCaptureGrant(me.data) : null;
   const give = useCallback(async () => { if (text) await grantObjectCaptureConsent(text); }, [text]);
   const decline = useCallback(async () => {

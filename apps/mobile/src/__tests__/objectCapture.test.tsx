@@ -153,3 +153,14 @@ it('asks the newer native module for frames with the consenting user, the consen
   await capture.trimObjectCaptureToEvidence('capture'); expect(withEvidence.trimObjectCaptureToEvidence).toHaveBeenCalledWith('capture');
   await capture.removeObjectCaptureEvidence('capture'); expect(withEvidence.removeObjectCaptureEvidence).toHaveBeenCalledWith('capture');
 });
+
+it('lists without folder sizes through the newer native function, and through the full list with an older dev client', async () => {
+  native.listObjectCaptures.mockResolvedValue([{ captureId: id, bytes: 9 }]);
+  await expect(capture.listObjectCapturesBrief()).resolves.toEqual([{ captureId: id, bytes: 9 }]);
+  const brief = { ...native, listObjectCapturesBrief: jest.fn().mockResolvedValue([{ captureId: id, bytes: 0 }]) };
+  requireOptionalNativeModule.mockReturnValue(brief);
+  native.listObjectCaptures.mockClear();
+  await expect(capture.listObjectCapturesBrief()).resolves.toEqual([{ captureId: id, bytes: 0 }]);
+  expect(native.listObjectCaptures).not.toHaveBeenCalled();
+  expect(getObjectCaptureSupport()).toBe('supported');
+});

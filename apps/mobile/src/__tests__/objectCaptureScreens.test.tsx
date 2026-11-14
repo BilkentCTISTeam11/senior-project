@@ -47,7 +47,7 @@ jest.mock('../api/queryClient', () => ({ queryClient: { invalidateQueries: jest.
 jest.mock('../objectCapture/consent', () => ({ sameGrant: () => false, useObjectCaptureConsent: () => ({ state: 'off', text: null, userId: 'user', grant: 'unknown', request: null, give: jest.fn(), decline: jest.fn() }) }));
 let mockEvidenceResult: 'sent' | 'pending' | 'failed' | null = null;
 jest.mock('../objectCapture/useEvidenceOutbox', () => ({ useEvidenceOutbox: () => mockEvidenceResult }));
-jest.mock('../objectCapture/evidenceUpload', () => ({ flushEvidence: jest.fn(async () => {}), evidenceIdle: jest.fn(async () => {}) }));
+jest.mock('../objectCapture/evidenceUpload', () => ({ flushEvidence: jest.fn(async () => {}), evidenceIdle: jest.fn(async () => true), evidenceInFlight: jest.fn(() => null) }));
 const model = { uri: 'file:///container/model.usdz', bytes: 2_097_152 };
 const saved = (vendorId = 'vendor', hasModel = false): StoredObjectCapture => ({
   captureId: '00000000-0000-4000-8000-000000000001', imageCount: hasModel ? 0 : 24, hasModel, bytes: model.bytes,

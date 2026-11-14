@@ -15,7 +15,7 @@ import {
   activeObjectCaptureGrant, CONSENT_WAIT_MS, currentObjectCaptureGrant, objectCaptureConsentState, objectCaptureGrantKnowledge,
   readObjectCaptureDecline, sameGrant,
 } from '../objectCapture/consent';
-import { evidenceIdle, flushEvidence, purgeLocalEvidence } from '../objectCapture/evidenceUpload';
+import { evidenceIdle, evidenceInFlight, flushEvidence, purgeLocalEvidence } from '../objectCapture/evidenceUpload';
 import * as capture from '../objectCapture/objectCapture';
 import type { StoredObjectCapture } from '../objectCapture/objectCapture';
 import type { ScanProduct } from '../objectCapture/model';
@@ -55,7 +55,7 @@ jest.mock('../objectCapture/objectCapture', () => ({
   removeObjectCaptureEvidence: jest.fn(), cancelReconstruction: jest.fn(), discardObjectCapture: jest.fn(), useObjectReconstructionProgress: () => 0,
 }));
 jest.mock('../objectCapture/useEvidenceOutbox', () => ({ useEvidenceOutbox: () => null }));
-jest.mock('../objectCapture/evidenceUpload', () => ({ flushEvidence: jest.fn(async () => {}), evidenceIdle: jest.fn(async () => {}), purgeLocalEvidence: jest.fn(async () => {}) }));
+jest.mock('../objectCapture/evidenceUpload', () => ({ flushEvidence: jest.fn(async () => {}), evidenceIdle: jest.fn(async () => true), evidenceInFlight: jest.fn(() => null), purgeLocalEvidence: jest.fn(async () => {}) }));
 jest.mock('../product/ar', () => ({ viewInAR: jest.fn(), cancelARQuickLook: jest.fn(), arErrorKey: () => 'ar.errors.interrupted' }));
 
 const captureId = '00000000-0000-4000-8000-000000000001';
@@ -71,7 +71,8 @@ const wrap = (screen: React.ReactNode) => <SafeAreaProvider initialMetrics={{ fr
 beforeEach(async () => {
   jest.clearAllMocks(); jest.useRealTimers(); await AsyncStorage.clear();
   mockAccount.data = mockAccountData; mockAccount.isError = false;
-  jest.mocked(evidenceIdle).mockResolvedValue(undefined);
+  jest.mocked(evidenceIdle).mockResolvedValue(true);
+  jest.mocked(evidenceInFlight).mockReturnValue(null);
   jest.mocked(flushEvidence).mockResolvedValue(undefined);
   jest.mocked(purgeLocalEvidence).mockResolvedValue(undefined);
   Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
@@ -393,21 +394,47 @@ describe('the consent step of the scan flow', () => {
     expect(screen.queryByRole('button', { name: 'Start product scan' })).toBeNull();
     await act(async () => { await jest.advanceTimersByTimeAsync(CONSENT_WAIT_MS + 1); });
     expect(screen.getByRole('button', { name: 'Start product scan' })).toBeTruthy();
-    // The account arrives late: this scan stays without the step and without frames.
+    await screen.unmount();
+  });
+  it('one slow answer does not switch the consent off for good: the step comes back when the account is read', async () => {
+    jest.useFakeTimers();
+    mockAccount.data = undefined;
+    const screen = await choose();
+    await act(async () => { await jest.advanceTimersByTimeAsync(CONSENT_WAIT_MS + 1); });
+    expect(screen.getByRole('button', { name: 'Start product scan' })).toBeTruthy();
     mockAccount.data = mockAccountData;
-    await fireEvent.press(screen.getByRole('button', { name: 'Start product scan' }));
+    await screen.rerender(wrap(<ObjectCaptureScanScreen />));
     await act(async () => { await jest.advanceTimersByTimeAsync(1); });
-    expect(screen.queryByTestId('object-capture-consent')).toBeNull();
-    expect(capture.reconstructObjectWithEvidence).not.toHaveBeenCalled();
+    expect(screen.getByTestId('object-capture-consent')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start product scan' })).toBeNull();
   });
   it('lists the saved captures only after a running outbox flush is done', async () => {
-    let idle!: () => void;
+    let idle!: (settled: boolean) => void;
     jest.mocked(evidenceIdle).mockReturnValue(new Promise((resolve) => { idle = resolve; }));
     const screen = await render(wrap(<ObjectCaptureScanScreen />));
     expect(capture.listObjectCaptures).not.toHaveBeenCalled();
-    await act(async () => { idle(); });
+    await act(async () => { idle(true); });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Select product: Chair' })).toBeTruthy());
     expect(capture.listObjectCaptures).toHaveBeenCalledTimes(1);
+  });
+  it('a flush that never settles does not keep the scan screen loading', async () => {
+    // The wait gave up (`false`): the flush still sends one capture's frames and has finished another since the list.
+    const sending = '00000000-0000-4000-8000-00000000000a', finished = '00000000-0000-4000-8000-00000000000b';
+    const withModel = (id: string): StoredObjectCapture => ({ ...ownCapture(), captureId: id });
+    jest.mocked(evidenceIdle).mockResolvedValue(false);
+    jest.mocked(evidenceInFlight).mockReturnValue(sending);
+    jest.mocked(capture.listObjectCaptures)
+      .mockResolvedValueOnce([withModel(sending), withModel(finished), ownCapture()])
+      .mockResolvedValue([withModel(sending), ownCapture()]);
+    mockAccountData.consents = [grantRow()];
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Continue scanning Chair' })).toHaveLength(1));
+    // Only the capture the flush does not touch is offered; nothing was deleted from here.
+    expect(screen.getAllByRole('button', { name: /^Discard saved scan/ })).toHaveLength(1);
+    expect(capture.discardObjectCapture).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Continue scanning Chair' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Upload for review' })).toBeTruthy());
+    expect(capture.reconstructObjectWithEvidence).toHaveBeenCalledWith(captureId, { userId: 'user', consentVersion: 1, grantedAt });
   });
   it('tells on an unfinished capture in how many days it will be deleted', async () => {
     const now = Date.parse('2026-11-14T12:00:00Z');

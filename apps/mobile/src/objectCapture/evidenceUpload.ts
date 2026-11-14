@@ -3,7 +3,7 @@ import { API_URL } from '../config';
 import { currentObjectCaptureGrant, loadConsentMe, sameGrant } from './consent';
 import { evidenceOutcome, EVIDENCE_PENDING_LIMIT_MS, nextEvidenceState, type EvidenceState } from './evidence';
 import {
-  discardObjectCapture, listObjectCaptures, removeObjectCaptureEvidence, trimObjectCaptureToEvidence,
+  discardObjectCapture, listObjectCapturesBrief, removeObjectCaptureEvidence, trimObjectCaptureToEvidence,
   type EvidenceFrame, type StoredObjectCapture,
 } from './objectCapture';
 import { discardSavedCapture, readUploadReceipt, rememberUpload, sweepUploadKeys } from './uploadReceipts';
@@ -144,10 +144,14 @@ async function run(): Promise<void> {
   if (useSession.getState().status !== 'authenticated') return;
   let captures: StoredObjectCapture[];
   // BUSY (a capture or a reconstruction runs) or no Object Capture on this phone: nothing to do now.
-  try { captures = await listObjectCaptures(); } catch { return; }
+  try { captures = await listObjectCapturesBrief(); } catch { return; }
   // Listing has pruned what is too old; the keys of captures that are gone go with them.
   await sweepUploadKeys(captures.map((capture) => capture.captureId)).catch(() => {});
-  for (const capture of captures) await settle(capture).catch(() => {});
+  for (const capture of captures) {
+    inFlight = capture.captureId;
+    await settle(capture).catch(() => {});
+  }
+  inFlight = null;
 }
 
 let running: Promise<void> | null = null;
@@ -156,8 +160,23 @@ let queued = false;
  * Sends every waiting frame set, one flush at a time. A call during a flush makes it run once more, so a receipt written
  * meanwhile is not missed. Never rejects.
  */
-/** Resolves when no flush is running (at once when none is). */
-export function evidenceIdle(): Promise<void> { return running ?? Promise.resolve(); }
+/** How long a screen waits for a running flush before it goes on. Nothing a vendor does depends on the evidence upload. */
+export const EVIDENCE_IDLE_WAIT_MS = 2_000;
+/**
+ * Resolves `true` when no flush is running, at once or within `EVIDENCE_IDLE_WAIT_MS`; `false` when one still runs after
+ * that (a slow upload). The caller then goes on beside it: see `evidenceInFlight`.
+ */
+export function evidenceIdle(): Promise<boolean> {
+  if (!running) return Promise.resolve(true);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    running.then(() => true),
+    new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), EVIDENCE_IDLE_WAIT_MS); }),
+  ]).finally(() => clearTimeout(timer));
+}
+let inFlight: string | null = null;
+/** The capture the running flush is working on (its frames may be on their way), or null. */
+export function evidenceInFlight(): string | null { return running ? inFlight : null; }
 
 export function flushEvidence(): Promise<void> {
   if (running) { queued = true; return running; }
@@ -174,9 +193,11 @@ export function flushEvidence(): Promise<void> {
  * without Object Capture holds no frames and resolves.
  */
 export async function purgeLocalEvidence(userId: string): Promise<void> {
+  // At most two seconds for a running flush. After that the purge goes on beside it: a set that is on its way arrives
+  // after the server's withdrawal and is refused there, and the flush then finds its capture already gone.
   await evidenceIdle();
   let captures: StoredObjectCapture[];
-  try { captures = await listObjectCaptures(); }
+  try { captures = await listObjectCapturesBrief(); }
   catch (error) {
     if (error && typeof error === 'object' && 'code' in error && error.code === 'UNSUPPORTED') return;
     throw error;

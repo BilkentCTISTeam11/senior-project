@@ -40,6 +40,7 @@ type ObjectCaptureModule = {
   // OC-06 06c. Never in `functions` below: an older dev client lacks them and must keep its vendor card. Each is
   // checked where it is used.
   reconstructObjectWithEvidence?(captureId: string, options: { userId: string; consentVersion: string; grantedAt: string }): Promise<ObjectReconstructionResult>;
+  listObjectCapturesBrief?(): Promise<StoredObjectCapture[]>;
   trimObjectCaptureToEvidence?(captureId: string): Promise<void>;
   removeObjectCaptureEvidence?(captureId: string): Promise<void>;
 };
@@ -108,6 +109,10 @@ export function reconstructObjectWithEvidence(captureId: string, request: Eviden
   return invoke((native) => typeof native.reconstructObjectWithEvidence === 'function'
     ? native.reconstructObjectWithEvidence(captureId, { userId: request.userId, consentVersion: String(request.consentVersion), grantedAt: request.grantedAt })
     : native.reconstructObject(captureId));
+}
+/** The stored captures without their folder sizes (`bytes` is 0): cheap enough for every return to the foreground. */
+export function listObjectCapturesBrief(): Promise<StoredObjectCapture[]> {
+  return invoke((native) => typeof native.listObjectCapturesBrief === 'function' ? native.listObjectCapturesBrief() : native.listObjectCaptures());
 }
 /** After the model was accepted, while the frames still wait: everything but the frames is deleted. */
 export function trimObjectCaptureToEvidence(captureId: string): Promise<void> {

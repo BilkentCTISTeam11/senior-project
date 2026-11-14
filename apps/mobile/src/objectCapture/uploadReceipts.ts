@@ -66,7 +66,9 @@ export async function rememberUpload(captureId: string, receipt: UploadReceipt):
 export async function discardSavedCapture(captureId: string, receipt?: UploadReceipt): Promise<void> {
   // A failed storage write must not delete the only recoverable local copy.
   if (receipt) await rememberUpload(captureId, receipt);
-  await discardObjectCapture(captureId);
+  // The outbox and the scan screen can both come to delete an accepted capture: one of them finds it already gone.
+  try { await discardObjectCapture(captureId); }
+  catch (error) { if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'NOT_FOUND') throw error; }
   await clearUncertainUpload(captureId);
   await AsyncStorage.removeItem(key(captureId));
   pending.delete(captureId);

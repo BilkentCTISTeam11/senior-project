@@ -2,13 +2,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { queryClient } from '../api/queryClient';
 import { evidenceOutcome, EVIDENCE_PENDING_LIMIT_MS, nextEvidenceState, type EvidenceState } from '../objectCapture/evidence';
 import {
-  EVIDENCE_MIN_INTERVAL_MS, EVIDENCE_RETRY_DELAY_MS, evidenceResult, flushEvidence, postEvidence, purgeLocalEvidence,
+  EVIDENCE_IDLE_WAIT_MS, EVIDENCE_MIN_INTERVAL_MS, EVIDENCE_RETRY_DELAY_MS, evidenceIdle, evidenceInFlight, evidenceResult, flushEvidence,
+  postEvidence, purgeLocalEvidence,
 } from '../objectCapture/evidenceUpload';
 import * as native from '../objectCapture/objectCapture';
 import type { StoredObjectCapture } from '../objectCapture/objectCapture';
 import { findSentScanAsset } from '../objectCapture/products.api';
 import { recoverSentUpload } from '../objectCapture/upload';
-import { readUploadReceipt, rememberUpload, type UploadReceipt } from '../objectCapture/uploadReceipts';
+import { discardSavedCapture, readUploadReceipt, rememberUpload, type UploadReceipt } from '../objectCapture/uploadReceipts';
 
 // OC-06 06c-2: the answer classes, the state machine, the multipart request and the outbox, against a native stub.
 
@@ -16,7 +17,7 @@ const mockSession = { status: 'authenticated', principal: { id: 'user-a', role: 
   getValidAccessToken: jest.fn(), refresh: jest.fn(), onUnauthorized: jest.fn() };
 jest.mock('../auth/session', () => ({ useSession: { getState: () => mockSession }, getSessionVersion: jest.fn(), signOutSuspended: jest.fn() }));
 jest.mock('../objectCapture/objectCapture', () => ({
-  listObjectCaptures: jest.fn(), discardObjectCapture: jest.fn(), trimObjectCaptureToEvidence: jest.fn(), removeObjectCaptureEvidence: jest.fn(),
+  listObjectCapturesBrief: jest.fn(), discardObjectCapture: jest.fn(), trimObjectCaptureToEvidence: jest.fn(), removeObjectCaptureEvidence: jest.fn(),
 }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn(), POST: jest.fn() }, useMe: jest.fn() }));
 jest.mock('../api/queryClient', () => ({ queryClient: { fetchQuery: jest.fn(), invalidateQueries: jest.fn() } }));
@@ -81,7 +82,7 @@ beforeEach(async () => {
   mockSession.principal = { id: 'user-a', role: 'VENDOR_USER', vendorId: 'vendor' };
   mockSession.getValidAccessToken.mockResolvedValue('token');
   mockSession.refresh.mockResolvedValue('fresh');
-  jest.mocked(native.listObjectCaptures).mockResolvedValue([]);
+  jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([]);
   jest.mocked(native.discardObjectCapture).mockResolvedValue(undefined);
   jest.mocked(native.trimObjectCaptureToEvidence).mockResolvedValue(undefined);
   jest.mocked(native.removeObjectCaptureEvidence).mockResolvedValue(undefined);
@@ -185,7 +186,7 @@ describe('flushEvidence', () => {
   it('sends the waiting frames, then deletes the capture and its receipt', async () => {
     const id = nextId();
     await rememberUpload(id, receipt());
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(id)]);
     FakeXHR.answers = [{ status: 201, body: {} }];
     await flushEvidence();
     expect(FakeXHR.instances).toHaveLength(1);
@@ -196,7 +197,7 @@ describe('flushEvidence', () => {
   it('leaves a capture without an evidence receipt alone', async () => {
     const plain = nextId(), none = nextId();
     await rememberUpload(plain, { assetId, productId });
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(plain), stored(none)]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(plain), stored(none)]);
     await flushEvidence();
     expect(FakeXHR.instances).toHaveLength(0);
     expect(native.discardObjectCapture).not.toHaveBeenCalled();
@@ -205,7 +206,7 @@ describe('flushEvidence', () => {
     jest.useFakeTimers();
     const id = nextId();
     await rememberUpload(id, receipt());
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(id)]);
     FakeXHR.answers = ['network', { status: 503, body: { code: 'EVIDENCE_BUSY' } }];
     const flush = flushEvidence();
     await jest.advanceTimersByTimeAsync(EVIDENCE_RETRY_DELAY_MS + 1);
@@ -230,7 +231,7 @@ describe('flushEvidence', () => {
   it('waits at once when evidence storage is unavailable', async () => {
     const id = nextId();
     await rememberUpload(id, receipt());
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(id)]);
     FakeXHR.answers = [{ status: 503, body: { code: 'EVIDENCE_STORAGE_UNAVAILABLE' } }];
     await flushEvidence();
     expect(FakeXHR.instances).toHaveLength(1);
@@ -240,7 +241,7 @@ describe('flushEvidence', () => {
   it('does not try while the server says evidence storage is off', async () => {
     const id = nextId();
     await rememberUpload(id, receipt());
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(id)]);
     jest.mocked(queryClient.fetchQuery).mockResolvedValue(me({ enabled: false }));
     await flushEvidence();
     expect(FakeXHR.instances).toHaveLength(0);
@@ -252,7 +253,7 @@ describe('flushEvidence', () => {
   ] as const)('deletes the frames on the final answer %s %s', async (status, code) => {
     const id = nextId();
     await rememberUpload(id, receipt());
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(id)]);
     FakeXHR.answers = [{ status, body: { code, message: 'x' } }];
     await flushEvidence();
     expect(FakeXHR.instances).toHaveLength(1);
@@ -263,7 +264,7 @@ describe('flushEvidence', () => {
   it('deletes without sending when a different user is signed in', async () => {
     const id = nextId();
     await rememberUpload(id, receipt());
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(id)]);
     mockSession.principal = { id: 'user-b', role: 'VENDOR_USER', vendorId: 'vendor' };
     await flushEvidence();
     expect(FakeXHR.instances).toHaveLength(0);
@@ -276,7 +277,7 @@ describe('flushEvidence', () => {
       jest.mocked(native.discardObjectCapture).mockClear();
       const id = nextId();
       await rememberUpload(id, receipt());
-      jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
+      jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(id)]);
       jest.mocked(queryClient.fetchQuery).mockResolvedValue(account);
       await flushEvidence();
       expect(FakeXHR.instances).toHaveLength(0);
@@ -286,7 +287,7 @@ describe('flushEvidence', () => {
   it('deletes pending frames seven days after the first attempt', async () => {
     const id = nextId();
     await rememberUpload(id, receipt({ firstAt: Date.now() - EVIDENCE_PENDING_LIMIT_MS - 1, attempts: 5 }));
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(id)]);
     await flushEvidence();
     expect(FakeXHR.instances).toHaveLength(0);
     expect(native.discardObjectCapture).toHaveBeenCalledWith(id);
@@ -295,13 +296,13 @@ describe('flushEvidence', () => {
   it('keeps everything while signed out, while the account cannot be read, and while the native side is busy', async () => {
     const id = nextId();
     await rememberUpload(id, receipt());
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(id)]);
     mockSession.status = 'anonymous'; mockSession.principal = null;
     await flushEvidence();
     mockSession.status = 'authenticated'; mockSession.principal = { id: 'user-a', role: 'VENDOR_USER', vendorId: 'vendor' };
     jest.mocked(queryClient.fetchQuery).mockRejectedValueOnce(new Error('offline'));
     await flushEvidence();
-    jest.mocked(native.listObjectCaptures).mockRejectedValueOnce({ code: 'BUSY' });
+    jest.mocked(native.listObjectCapturesBrief).mockRejectedValueOnce({ code: 'BUSY' });
     await flushEvidence();
     expect(FakeXHR.instances).toHaveLength(0);
     expect(native.discardObjectCapture).not.toHaveBeenCalled();
@@ -310,7 +311,7 @@ describe('flushEvidence', () => {
   it('keeps the plain receipt when the folder cannot be deleted, so the scan screen finishes the cleanup', async () => {
     const id = nextId();
     await rememberUpload(id, receipt());
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(id)]);
     jest.mocked(native.discardObjectCapture).mockRejectedValue({ code: 'BUSY' });
     FakeXHR.answers = [{ status: 201, body: {} }];
     await flushEvidence();
@@ -319,17 +320,17 @@ describe('flushEvidence', () => {
   it('runs once more when it is asked again during a flush', async () => {
     const id = nextId();
     let release!: (captures: StoredObjectCapture[]) => void;
-    jest.mocked(native.listObjectCaptures).mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    jest.mocked(native.listObjectCapturesBrief).mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
     const first = flushEvidence();
     // A model is accepted meanwhile: its receipt is written and a flush is asked for.
     await rememberUpload(id, receipt());
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(id)]);
     FakeXHR.answers = [{ status: 201, body: {} }];
     const second = flushEvidence();
     // The folder was on the phone all along (a receipt is only ever written for a listed capture); it had no receipt yet.
     release([stored(id)]);
     await Promise.all([first, second]);
-    expect(native.listObjectCaptures).toHaveBeenCalledTimes(2);
+    expect(native.listObjectCapturesBrief).toHaveBeenCalledTimes(2);
     expect(native.discardObjectCapture).toHaveBeenCalledWith(id);
   });
 });
@@ -339,13 +340,13 @@ describe('an accepted model', () => {
   const asset = { id: assetId, status: 'PENDING' as const, rejectionReason: null };
   it('keeps the folder and writes the evidence receipt first when frames of the signed-in user wait', async () => {
     jest.mocked(findSentScanAsset).mockResolvedValue(asset);
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored('accepted', { evidenceCount: 0, evidence: [] })]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored('accepted', { evidenceCount: 0, evidence: [] })]);
     const result = await recoverSentUpload({ ...input, evidence: { userId: 'user-a', consentVersion: 1, grantedAt, frames: 10 } }, 1, jest.fn());
     expect(result).toEqual({ asset, cleanupFailed: false });
     expect(native.discardObjectCapture).not.toHaveBeenCalled();
     expect(await readUploadReceipt('accepted')).toEqual({ assetId, productId, evidence: { state: 'PENDING', attempts: 0, firstAt: expect.any(Number), userId: 'user-a', consentVersion: 1, grantedAt } });
     await flushEvidence();
-    expect(native.listObjectCaptures).toHaveBeenCalled();
+    expect(native.listObjectCapturesBrief).toHaveBeenCalled();
   });
   it.each([
     ['no frames were selected', undefined],
@@ -359,11 +360,59 @@ describe('an accepted model', () => {
   });
 });
 
+describe('a flush that never settles (a slow upload)', () => {
+  it('holds a waiting screen for two seconds at most, names the capture it works on, and lets a withdrawal purge beside it', async () => {
+    jest.useFakeTimers();
+    expect(await evidenceIdle()).toBe(true);
+    const sending = nextId(), unsent = nextId();
+    await rememberUpload(sending, receipt());
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(sending), stored(unsent)]);
+    // No answer is queued: the request stays open, as on a connection that stalls.
+    const flush = flushEvidence();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(FakeXHR.instances).toHaveLength(1);
+    expect(evidenceInFlight()).toBe(sending);
+
+    let idle: boolean | undefined;
+    void evidenceIdle().then((value) => { idle = value; });
+    await jest.advanceTimersByTimeAsync(EVIDENCE_IDLE_WAIT_MS - 100);
+    expect(idle).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(200);
+    expect(idle).toBe(false);
+
+    // Withdrawal: after the same two seconds the purge deletes this user's frames, the set on its way included.
+    let purged = false;
+    void purgeLocalEvidence('user-a').then(() => { purged = true; });
+    await jest.advanceTimersByTimeAsync(EVIDENCE_IDLE_WAIT_MS + 100);
+    expect(purged).toBe(true);
+    expect(native.discardObjectCapture).toHaveBeenCalledWith(sending);
+    expect(native.removeObjectCaptureEvidence).toHaveBeenCalledWith(unsent);
+
+    // The stalled request ends at last; the flush finds its capture already gone and ends quietly.
+    jest.mocked(native.discardObjectCapture).mockRejectedValue({ code: 'NOT_FOUND' });
+    FakeXHR.instances[0]!.status = 201; FakeXHR.instances[0]!.responseText = '{}'; FakeXHR.instances[0]!.onload?.();
+    await jest.advanceTimersByTimeAsync(1);
+    await flush;
+    expect(evidenceInFlight()).toBeNull();
+    expect(await evidenceIdle()).toBe(true);
+    expect(await readUploadReceipt(sending)).toBeNull();
+  });
+  it('treats a capture that is already gone as deleted, and still reports any other failure', async () => {
+    await rememberUpload('gone', { assetId, productId });
+    jest.mocked(native.discardObjectCapture).mockRejectedValueOnce({ code: 'NOT_FOUND' });
+    await expect(discardSavedCapture('gone', { assetId, productId })).resolves.toBeUndefined();
+    expect(await readUploadReceipt('gone')).toBeNull();
+    jest.mocked(native.discardObjectCapture).mockRejectedValueOnce({ code: 'BUSY' });
+    await expect(discardSavedCapture('busy', { assetId, productId })).rejects.toEqual({ code: 'BUSY' });
+    expect(await readUploadReceipt('busy')).toEqual({ assetId, productId });
+  });
+});
+
 describe('retention from the root (no scan screen opened)', () => {
   it('deletes another user’s frames, and frames nobody is on record for, of captures whose model is not sent yet', async () => {
     const foreign = nextId(), ownerless = nextId(), own = nextId(), leftover = nextId(), empty = nextId();
     const noOwner = { productId, productName: 'Chair', vendorId: 'vendor' };
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([
       stored(foreign, { meta: { ...stored(foreign).meta, evidenceUserId: 'user-b' } }),   // model kept, frames go
       stored(ownerless, { imageCount: 30, hasModel: false, meta: noOwner }),              // images kept, frames go
       stored(own),                                                                         // untouched
@@ -382,7 +431,7 @@ describe('retention from the root (no scan screen opened)', () => {
     await AsyncStorage.setItem('keyif.object-capture.uncertain.gone', '123');
     await AsyncStorage.setItem('keyif.object-capture.consent-declined.user-a', '1');
     await AsyncStorage.setItem('keyif.locale', 'tr');
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(kept.toUpperCase())]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(kept.toUpperCase())]);
     await flushEvidence();
     expect([...(await AsyncStorage.getAllKeys())].sort()).toEqual([
       'keyif.locale', 'keyif.object-capture.consent-declined.user-a', `keyif.object-capture.uploaded.${kept}`,
@@ -390,14 +439,14 @@ describe('retention from the root (no scan screen opened)', () => {
   });
   it('sweeps nothing when the captures cannot be listed', async () => {
     await AsyncStorage.setItem('keyif.object-capture.uploaded.unknown', JSON.stringify(receipt()));
-    jest.mocked(native.listObjectCaptures).mockRejectedValue({ code: 'BUSY' });
+    jest.mocked(native.listObjectCapturesBrief).mockRejectedValue({ code: 'BUSY' });
     await flushEvidence();
     expect(await AsyncStorage.getItem('keyif.object-capture.uploaded.unknown')).not.toBeNull();
   });
   it('waits, and deletes nothing, when the server says nothing about the consent (an older server)', async () => {
     const id = nextId();
     await rememberUpload(id, receipt());
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(id)]);
     jest.mocked(queryClient.fetchQuery).mockResolvedValue({ consents: [] });
     await flushEvidence();
     expect(FakeXHR.instances).toHaveLength(0);
@@ -408,7 +457,7 @@ describe('retention from the root (no scan screen opened)', () => {
     jest.useFakeTimers();
     const id = nextId();
     await rememberUpload(id, receipt());
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(id)]);
     FakeXHR.answers = [{ status: 403 }, { status: 404, body: '<html>' }];
     const flush = flushEvidence();
     await jest.advanceTimersByTimeAsync(EVIDENCE_RETRY_DELAY_MS + 1);
@@ -423,7 +472,7 @@ describe('purgeLocalEvidence (withdrawal)', () => {
   it('deletes the withdrawing user’s frames and ownerless frames, and nobody else’s', async () => {
     const sent = nextId(), unsent = nextId(), other = nextId(), plain = nextId(), ownerless = nextId();
     await rememberUpload(sent, receipt());
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([
       stored(sent),                                                              // model sent, frames waiting: the whole capture goes
       stored(unsent),                                                            // model not sent yet: only the frames go
       stored(other, { meta: { ...stored(other).meta, evidenceUserId: 'user-b' } }),
@@ -437,14 +486,14 @@ describe('purgeLocalEvidence (withdrawal)', () => {
     expect(jest.mocked(native.removeObjectCaptureEvidence).mock.calls.map(([id]) => id)).toEqual([unsent, ownerless]);
   });
   it('resolves on a phone without Object Capture: there are no frames', async () => {
-    jest.mocked(native.listObjectCaptures).mockRejectedValueOnce({ code: 'UNSUPPORTED' });
+    jest.mocked(native.listObjectCapturesBrief).mockRejectedValueOnce({ code: 'UNSUPPORTED' });
     await expect(purgeLocalEvidence('user-a')).resolves.toBeUndefined();
   });
   it('rejects when the captures cannot be listed or a frame set cannot be deleted, after trying the rest', async () => {
-    jest.mocked(native.listObjectCaptures).mockRejectedValueOnce({ code: 'BUSY' });
+    jest.mocked(native.listObjectCapturesBrief).mockRejectedValueOnce({ code: 'BUSY' });
     await expect(purgeLocalEvidence('user-a')).rejects.toEqual({ code: 'BUSY' });
     const first = nextId(), second = nextId();
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(first), stored(second)]);
+    jest.mocked(native.listObjectCapturesBrief).mockResolvedValue([stored(first), stored(second)]);
     jest.mocked(native.removeObjectCaptureEvidence).mockRejectedValueOnce({ code: 'CAPTURE_FAILED' });
     await expect(purgeLocalEvidence('user-a')).rejects.toEqual({ code: 'CAPTURE_FAILED' });
     expect(native.removeObjectCaptureEvidence).toHaveBeenCalledTimes(2);

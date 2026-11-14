@@ -203,6 +203,18 @@ public class CapabilitiesModule: Module {
             consentVersion: options["consentVersion"] ?? "", grantedAt: options["grantedAt"] ?? ""), promise: promise)
       }
     }.runOnQueue(.main)
+    // The same list without folder sizes (`bytes` is 0), for the outbox that runs on every return to the foreground.
+    AsyncFunction("listObjectCapturesBrief") { (promise: Promise) in
+      MainActor.assumeIsolated {
+        #if targetEnvironment(simulator)
+        promise.reject("UNSUPPORTED", "UNSUPPORTED")
+        #else
+        guard permitsCapabilityEntry(self.activeOperation) else { promise.reject("BUSY", "BUSY"); return }
+        do { promise.resolve(try ObjectCaptureStore.list(sizes: false)) }
+        catch { promise.reject("CAPTURE_FAILED", "CAPTURE_FAILED") }
+        #endif
+      }
+    }.runOnQueue(.main)
     AsyncFunction("trimObjectCaptureToEvidence") { (captureId: String, promise: Promise) in
       MainActor.assumeIsolated {
         #if targetEnvironment(simulator)
