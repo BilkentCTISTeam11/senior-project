@@ -92,6 +92,7 @@ import { VendorPlanPage } from './pages/vendor/VendorPlanPage';
 import { VendorLocationsPage } from './pages/vendor/VendorLocationsPage';
 import { VendorStorePage } from './pages/vendor/VendorStorePage';
 import { VendorSettingsPage } from './pages/vendor/VendorSettingsPage';
+import { VendorProfilePage } from './pages/vendor/VendorProfilePage';
 import { VendorInvitePage } from './pages/auth/VendorInvitePage';
 import { AdminInvitePage } from './pages/auth/AdminInvitePage';
 import { VendorStockPage } from './pages/vendor/VendorStockPage';
@@ -400,6 +401,8 @@ export const router = createBrowserRouter([
       { path: 'store', Component: VendorStorePage },
       { path: 'store/locations', Component: VendorLocationsPage },
       { path: 'settings', Component: VendorSettingsPage },
+      // z8tj1j04hq: the user's own profile settings; no VendorRoute, so every store status (PENDING too) reaches it.
+      { path: 'profile', Component: VendorProfilePage },
       { path: 'settings/password', element: <ChangePasswordPage backTo="/vendor/settings" /> },
       { path: 'appeal', Component: VendorAppealPage },
       {

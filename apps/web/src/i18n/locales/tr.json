@@ -5702,6 +5702,25 @@
       "INVITE_PENDING": "Bu adrese bekleyen bir davet zaten var."
     }
   },
+  "vendorProfile": {
+    "title": "Profil ayarları",
+    "subtitle": "Kendi satıcı hesabınız: arayüz dili ve hesap güvenliği.",
+    "open": "Profil ayarları",
+    "openHint": "Arayüz dili (TR/EN) ve hesap bilgileriniz.",
+    "back": "Ekip & Ayarlar",
+    "account": "Hesap",
+    "name": "Ad",
+    "email": "E-posta",
+    "store": "Mağaza",
+    "role": "Mağazadaki rol",
+    "language": "Arayüz dili",
+    "languageHint": "Seçim tüm satıcı paneline hemen uygulanır ve hesabınıza kaydedilir.",
+    "saved": "Dil tercihi kaydedildi.",
+    "saveFailed": "Dil bu tarayıcıda değişti ama hesabınıza kaydedilemedi.",
+    "embeddedHint": "Mobil uygulamada arayüz dili uygulamanın dil ayarını izler.",
+    "security": "Güvenlik",
+    "securityHint": "Şifrenizi değiştirdiğinizde diğer cihazlardaki oturumlar kapanır."
+  },
   "vendorAppeal": {
     "title": "Hesap Kararı ve İtiraz",
     "subtitle": "Karar gerekçesini inceleyin ve belgeyle yeniden değerlendirme isteyin.",
