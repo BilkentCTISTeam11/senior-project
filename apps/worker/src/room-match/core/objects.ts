@@ -1,0 +1,245 @@
+import { capturedPermissions, wallsOf } from '@keyif/scene-engine';
+import { matchCategoryForCaptureKey, toCaptureKey, type CapturedObject, type RoomDocument } from '@keyif/scene-schema';
+import type { Dims } from './group.js';
+
+/**
+ * The room's captured objects as the matcher sees them (port of tools/m9-match/m9_match/trial/objects.py, plus the plausibility rules R1 to R4
+ * of spec 3.5). Pure functions of the validated room document; nothing is read from or written to anywhere else.
+ */
+
+/** Wall-type things: width and depth are not interchangeable and they hang on a wall. */
+export const WALL_PREFIXES = ['decor.mirror', 'decor.wall_art', 'appliances.range_hood', 'climate.air_conditioner', 'textiles.curtain', 'kitchen.wall_cabinet', 'textiles.blind'] as const;
+export const NON_REPLACEABLE_PREFIXES = ['structure.'] as const;
+export const KITCHEN_APPLIANCES = ['appliances.refrigerator', 'appliances.oven', 'appliances.dishwasher', 'appliances.hob', 'appliances.range', 'appliances.microwave', 'appliances.freezer'] as const;
+export const A_KITCHEN_CATEGORIES = ['kitchen.base_cabinet', 'kitchen.wall_cabinet', 'kitchen.tall_cabinet'] as const;
+export const ADJACENT_GAP_M = 0.15;
+const startsWithAny = (s: string, prefixes: readonly string[]) => prefixes.some((p) => s.startsWith(p));
+
+/** Capture category (longest prefix wins) -> [catalogue slug, compatibility 0..1]. Anything else falls back to the capture-key slug table at 1.0 (and its children at 0.6). */
+export const COMPAT: Readonly<Record<string, ReadonlyArray<readonly [string, number]>>> = {
+  'seating.chair': [['sandalye', 1], ['misafir-sandalyesi', 1], ['calisma-koltugu', 0.5], ['tabure', 0.4]],
+  'seating.armchair': [['koltuk', 1], ['berjer', 1], ['armut-koltuk', 0.9], ['puf', 0.3]],
+  'seating.lounge_chair': [['berjer', 1], ['koltuk', 0.9], ['armut-koltuk', 0.8]],
+  'seating.sofa': [['kanepe', 1], ['moduler-kanepe', 0.9], ['koltuk', 0.35]],
+  'seating.corner_sofa': [['moduler-kanepe', 1], ['kanepe', 0.9]],
+  'tables.coffee': [['sehpa', 1], ['yan-sehpa', 0.8], ['puf', 0.3]],
+  'tables.side': [['yan-sehpa', 1], ['sehpa', 0.9], ['komodin', 0.4]],
+  'tables.dining': [['yemek-masasi', 1], ['calisma-masasi', 0.3]],
+  'tables.console': [['konsol-dresuar', 1], ['sifonyer', 0.5], ['tv-unitesi', 0.5], ['dolap', 0.4]],
+  tables: [['sehpa', 0.8], ['yan-sehpa', 0.8], ['yemek-masasi', 0.7], ['calisma-masasi', 0.4], ['puf', 0.3]],
+  'decor.plant': [['bitki', 1]],
+  'decor.mirror': [['ayna', 1]],
+  'decor.wall_art': [['tablo', 1]],
+  'lighting.chandelier': [['avize-sarkit', 1], ['plafonyer', 0.4]],
+  'textiles.rug': [['hali', 1]],
+  'textiles.curtain': [['perde', 1], ['stor', 0.5]],
+  'storage.bookcase': [['kitaplik', 1], ['duvar-rafi', 0.5], ['dolap', 0.4]],
+  'storage.tv_unit': [['tv-unitesi', 1], ['konsol-dresuar', 0.8], ['dolap', 0.4]],
+  'storage.sideboard': [['konsol-dresuar', 1], ['dolap', 0.6], ['sifonyer', 0.5]],
+  'storage.cabinet': [['dolap', 1], ['konsol-dresuar', 0.8], ['sifonyer', 0.8], ['tv-unitesi', 0.6], ['vitrin', 0.6], ['mutfak-dolabi', 0.6], ['kitaplik', 0.5], ['ayakkabilik-portmanto', 0.5], ['gardirop', 0.4]],
+  'kitchen.wall_cabinet': [['mutfak-dolabi', 1], ['dolap', 0.4], ['duvar-rafi', 0.4]],
+  'kitchen.tall_cabinet': [['mutfak-dolabi', 1], ['dolap', 0.5], ['gardirop', 0.4]],
+  'kitchen.base_cabinet': [['mutfak-dolabi', 1], ['dolap', 0.5], ['konsol-dresuar', 0.4]],
+  'lighting.wall_sconce': [['duvar-aplik', 1]],
+  'lighting.spotlight': [['spot', 1], ['ray-spot', 0.5]],
+};
+
+/** {catalogue slug: compatibility} for a capture category. `childrenOf` is the catalogue's slug tree (parent slug -> child slugs). */
+export function compatFor(category: string, childrenOf?: ReadonlyMap<string, readonly string[]>): Record<string, number> {
+  const parts = category.split('.');
+  while (parts.length) {
+    const key = parts.join('.');
+    const hit = COMPAT[key];
+    if (hit) return Object.fromEntries(hit);
+    parts.pop();
+  }
+  const slug = matchCategoryForCaptureKey(category);
+  if (!slug) return {};
+  const out: Record<string, number> = { [slug]: 1 };
+  for (const ch of childrenOf?.get(slug) ?? []) out[ch] ??= 0.6;
+  return out;
+}
+
+export interface MatchObject {
+  id: string;
+  category: string;
+  source: string;
+  w: number; h: number; d: number;
+  colorHex: string | null;
+  x: number; y: number; z: number;
+  rotationY: number;
+  replaceable: boolean;
+  skipReason: string | null;
+  wallType: boolean;
+}
+export const dimsOf = (o: Pick<MatchObject, 'w' | 'h' | 'd'>): Dims => [o.w, o.h, o.d];
+
+/**
+ * The visible captured objects, sorted by (category, id). Hidden objects are skipped; structure and anything the editor cannot replace is kept
+ * in the list as not replaceable (it still takes part in the plausibility rules). `capped` is the number of objects dropped over `maxObjects`
+ * (the largest by volume stay).
+ */
+export function objectsFromRoom(room: Pick<RoomDocument, 'capturedObjects'>, maxObjects = 64): { objects: MatchObject[]; capped: number } {
+  const all: MatchObject[] = [];
+  for (const o of room.capturedObjects) {
+    if (!o.visible) continue;
+    const category = toCaptureKey(o.category, undefined, o.rawCategory);
+    const structure = startsWithAny(category, NON_REPLACEABLE_PREFIXES);
+    const permitted = capturedPermissions(o as CapturedObject).replace;
+    all.push({
+      id: o.id, category, source: o.source ?? '', w: o.width, h: o.height, d: o.depth, colorHex: o.colorHex ?? null,
+      x: o.position.x, y: o.position.y, z: o.position.z, rotationY: o.rotationY,
+      replaceable: !structure && permitted,
+      skipReason: structure ? 'structure (never replaced)' : permitted ? null : 'not replaceable in the editor',
+      wallType: startsWithAny(category, WALL_PREFIXES),
+    });
+  }
+  let kept = all;
+  if (all.length > maxObjects) {
+    kept = [...all].sort((a, b) => b.w * b.h * b.d - a.w * a.h * a.d || (a.id < b.id ? -1 : 1)).slice(0, maxObjects);
+  }
+  kept.sort((a, b) => (a.category < b.category ? -1 : a.category > b.category ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return { objects: kept, capped: all.length - kept.length };
+}
+
+// ---------------------------------------------------------------- footprints
+
+type Pt = [number, number];
+export function footprint(o: Pick<MatchObject, 'w' | 'd' | 'x' | 'z' | 'rotationY'>, grow = 0): Pt[] {
+  const c = Math.cos(o.rotationY);
+  const s = Math.sin(o.rotationY);
+  const hw = o.w / 2 + grow;
+  const hd = o.d / 2 + grow;
+  return ([[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]] as const).map(([dx, dz]) => [o.x + dx * c + dz * s, o.z - dx * s + dz * c] as Pt);
+}
+
+function segDist(p: Pt, a: Pt, b: Pt): number {
+  const vx = b[0] - a[0];
+  const vz = b[1] - a[1];
+  const l = vx * vx + vz * vz;
+  const t = l === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vz) / l));
+  return Math.hypot(p[0] - (a[0] + t * vx), p[1] - (a[1] + t * vz));
+}
+
+function inside(p: Pt, poly: readonly Pt[]): boolean {
+  let res = false;
+  for (let i = 0; i < poly.length; i++) {
+    const [x1, z1] = poly[i]!;
+    const [x2, z2] = poly[(i + 1) % poly.length]!;
+    if (z1 > p[1] !== z2 > p[1] && p[0] < ((x2 - x1) * (p[1] - z1)) / (z2 - z1) + x1) res = !res;
+  }
+  return res;
+}
+
+/** Metres between the two floor footprints (0 when they touch or overlap). */
+export function footprintGap(a: MatchObject, b: MatchObject): number {
+  const pa = footprint(a);
+  const pb = footprint(b);
+  if (pa.some((p) => inside(p, pb)) || pb.some((p) => inside(p, pa))) return 0;
+  let best = Infinity;
+  for (const [poly, other] of [[pa, pb], [pb, pa]] as const) for (const p of poly) for (let i = 0; i < 4; i++) best = Math.min(best, segDist(p, other[i]!, other[(i + 1) % 4]!));
+  return best;
+}
+
+// ---------------------------------------------------------------- A-candidates (kitchen)
+
+/** {object id: reason}: kitchen base/wall/tall cabinets, and storage boxes adjacent to a kitchen appliance. A planner flag: nothing is built from it. */
+export function kitchenCandidates(objects: readonly MatchObject[], gap = ADJACENT_GAP_M): Map<string, { reason: string; adjacentTo: string[] }> {
+  const out = new Map<string, { reason: string; adjacentTo: string[] }>();
+  const appliances = objects.filter((o) => startsWithAny(o.category, KITCHEN_APPLIANCES));
+  for (const o of objects) {
+    if (!o.replaceable) continue;
+    if (startsWithAny(o.category, A_KITCHEN_CATEGORIES)) out.set(o.id, { reason: `kitchen cabinet (${o.category})`, adjacentTo: [] });
+    else if (o.category.startsWith('storage.cabinet')) {
+      const near = appliances.filter((a) => footprintGap(o, a) <= gap).map((a) => a.id);
+      if (near.length) out.set(o.id, { reason: 'storage box adjacent to a kitchen appliance', adjacentTo: near });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- plausibility rules (spec 3.5 L1b): they only demote, never delete
+
+export const HOB_RADIUS_M = 1.5;
+export const HOB_GAP_Y = [0.5, 1.2] as const;
+export const AC_NEAR_M = 0.8;
+export const COOKING = ['appliances.hob', 'appliances.oven', 'appliances.range'] as const;
+
+export interface Conflict { rule: 'R1' | 'R2'; default: string; alternatives: string[]; members: string[] }
+
+/**
+ * R1: a range hood needs a hob, oven or range within 1.5 m horizontally and 0.5 to 1.2 m below it. Otherwise it is a "Hangisi?" card whose default
+ * is the wall air conditioner when an AC object lies within 0.8 m, else "none" (salon 5: the hood mark was the AC, the stove 6 m away).
+ * R2 (room-only part): a ceiling fan and a chandelier whose centres are within 0.4 m or whose footprints overlap by IoU >= 0.5 are one object read twice.
+ */
+export function plausibilityRules(objects: readonly MatchObject[]): Conflict[] {
+  const out: Conflict[] = [];
+  const cooking = objects.filter((o) => startsWithAny(o.category, COOKING));
+  const acs = objects.filter((o) => o.category.startsWith('climate.air_conditioner'));
+  for (const hood of objects.filter((o) => o.category.startsWith('appliances.range_hood'))) {
+    const bottom = hood.y - hood.h / 2;
+    const supported = cooking.some((c) => {
+      const gap = bottom - (c.y + c.h / 2);
+      return Math.hypot(c.x - hood.x, c.z - hood.z) <= HOB_RADIUS_M && gap >= HOB_GAP_Y[0] && gap <= HOB_GAP_Y[1];
+    });
+    if (supported) continue;
+    const ac = acs.find((a) => Math.hypot(a.x - hood.x, a.y - hood.y, a.z - hood.z) <= AC_NEAR_M);
+    out.push({ rule: 'R1', default: ac ? 'climate.air_conditioner' : 'none', alternatives: ['appliances.range_hood', 'climate.air_conditioner', 'none'], members: [hood.id, ...(ac ? [ac.id] : [])] });
+  }
+  const fans = objects.filter((o) => o.category.startsWith('climate.ceiling_fan'));
+  for (const fan of fans) {
+    for (const ch of objects.filter((o) => o.category.startsWith('lighting.chandelier'))) {
+      if (Math.hypot(fan.x - ch.x, fan.z - ch.z) <= 0.4 || iou(fan, ch) >= 0.5) {
+        out.push({ rule: 'R2', default: 'lighting.chandelier', alternatives: ['lighting.chandelier', 'climate.ceiling_fan', 'none'], members: [ch.id, fan.id] });
+      }
+    }
+  }
+  return out;
+}
+
+/** Axis-aligned overlap of the two footprints' bounding squares (the detector's `detectorFootprint` is a square too). */
+function iou(a: MatchObject, b: MatchObject): number {
+  const ra = Math.max(a.w, a.d) / 2;
+  const rb = Math.max(b.w, b.d) / 2;
+  const ox = Math.max(0, Math.min(a.x + ra, b.x + rb) - Math.max(a.x - ra, b.x - rb));
+  const oz = Math.max(0, Math.min(a.z + ra, b.z + rb) - Math.max(a.z - ra, b.z - rb));
+  const i = ox * oz;
+  const u = 4 * ra * ra + 4 * rb * rb - i;
+  return u > 0 ? i / u : 0;
+}
+
+/** R3: a curtain box over an interior door (door narrower than 1.2 m, at least half of the box width over it) is a detector false positive. */
+export const CURTAIN_DOOR_MAX_WIDTH = 1.2;
+export const CURTAIN_DOOR_OVERLAP = 0.5;
+const CURTAIN_WALL_REACH_M = 0.6;
+
+export function curtainOverDoor(room: Pick<RoomDocument, 'floorPolygon' | 'openings'>, o: MatchObject, span = Math.max(o.w, o.d)): boolean {
+  const walls = wallsOf(room.floorPolygon);
+  let best: { wall: (typeof walls)[number]; dist: number } | undefined;
+  for (const w of walls) {
+    const dist = segDist([o.x, o.z], w.start, w.end);
+    if (!best || dist < best.dist) best = { wall: w, dist };
+  }
+  if (!best || best.dist > CURTAIN_WALL_REACH_M) return false;
+  const { wall } = best;
+  const along = (o.x - wall.start[0]) * wall.dir[0] + (o.z - wall.start[1]) * wall.dir[1];
+  const from = along - span / 2;
+  const to = along + span / 2;
+  return room.openings.some((op) => {
+    if (op.type !== 'DOOR' || op.wallIndex !== wall.index || op.width >= CURTAIN_DOOR_MAX_WIDTH) return false;
+    return Math.min(to, op.offset + op.width) - Math.max(from, op.offset) >= CURTAIN_DOOR_OVERLAP * span - 1e-9;
+  });
+}
+
+/** R4: a detector object fully inside (grown by 0.05 m) the box of a RoomPlan object of another category is demoted (the A1c test). */
+export const NESTED_GROW_M = 0.05;
+export function nestedInRoomPlanBox(o: MatchObject, others: readonly MatchObject[]): string | null {
+  if (o.source !== 'DETECTOR') return null;
+  for (const host of others) {
+    if (host.id === o.id || host.source !== 'ROOMPLAN' || host.category === o.category) continue;
+    const poly = footprint(host, NESTED_GROW_M);
+    if (!footprint(o).every((p) => inside(p, poly))) continue;
+    if (o.y - o.h / 2 >= host.y - host.h / 2 - NESTED_GROW_M && o.y + o.h / 2 <= host.y + host.h / 2 + NESTED_GROW_M) return host.id;
+  }
+  return null;
+}
