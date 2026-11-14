@@ -196,7 +196,7 @@ describe('catalogue vectors against the real schema', () => {
       await c.query('DELETE FROM catalog_source_images WHERE product_image_id = $1', [imageId]);
       await c.query('DELETE FROM catalog_source_products WHERE product_id = $1', [productId]);
       if (source) {
-        await c.query(`INSERT INTO catalog_source_products (id, batch_id, source, product_key, product_id) VALUES ($1, $2, $3, $4, $5)`, [randomUUID(), randomUUID(), source, 'B07TESTKEY', productId]);
+        await c.query(`INSERT INTO catalog_source_products (id, batch_id, source, product_key, product_id) VALUES ($1, $2, $3, $4, $5)`, [randomUUID(), randomUUID(), source, ['abo', 'renoda-fixture', 'renoda-sam3d'].includes(source) ? `${source}:family:${'a'.repeat(32)}` : `${source}:dbcheck`, productId]);
       }
       if (licence) {
         await c.query(
