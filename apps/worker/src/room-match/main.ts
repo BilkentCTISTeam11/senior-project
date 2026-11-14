@@ -7,6 +7,7 @@ import { withTimeout } from '../timeout.js';
 import { loadMatcherConfig } from './config.js';
 import { createCropReader } from './crop-reader.js';
 import { runMatch } from './engine.js';
+import { databaseRoleProblem } from './role-check.js';
 import { markExhausted, processMatchJob } from './run.js';
 import { sweepStuckRuns } from './sweep.js';
 
@@ -29,6 +30,14 @@ if (!config.ROOM_MATCH_ENABLED) {
   process.on('SIGTERM', stop);
 } else {
   const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 3 });
+  // A database restart emits 'error' on an idle client; unhandled it would crash the process.
+  pool.on('error', () => log.error('matcher database connection failure'));
+  const problem = await databaseRoleProblem(pool);
+  if (problem) {
+    log.error(`matcher refuses to start: ${problem}`);
+    await pool.end().catch(() => undefined);
+    process.exit(1);
+  }
   const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
   const queue = new Queue<RoomMatchJob>(ROOM_MATCH_QUEUE, { connection });
   const crops = createCropReader(config);

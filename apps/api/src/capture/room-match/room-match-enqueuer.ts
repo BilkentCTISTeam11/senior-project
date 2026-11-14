@@ -6,6 +6,7 @@ import {
   ROOM_MATCH_NO_CROPS,
   ROOM_MATCH_PHOTO_FALLBACK_DELAY_MS,
   ROOM_MATCH_QUEUE,
+  ROOM_MATCH_RETRYABLE_CODES,
   roomMatchCropSetHash,
   roomMatchFallbackJobId,
   roomMatchJobId,
@@ -46,15 +47,18 @@ export class RoomMatchEnqueuer {
   /**
    * The room document was written (Save, a geometry edit, a retype). SIZE always; PHOTO too when the room already has crops (the
    * document changed under them). `photoFallback` (Save only) adds the delayed PHOTO job that covers a crop manifest that never arrives.
+   * Each pass has its own failure scope: a Redis blip on SIZE must not stop the PHOTO row or the fallback from being written.
    */
   async onRoomSaved(roomId: string, opts: { photoFallback?: boolean } = {}): Promise<void> {
     if (!this.enabled) return;
     await this.guarded(roomId, async () => {
       const room = await this.openRoom(roomId);
       if (!room) return;
-      await this.enqueue(room, 'SIZE');
-      await this.enqueue(room, 'PHOTO');
-      if (opts.photoFallback) await this.enqueueFallback(room);
+      const steps: (() => Promise<void>)[] = [() => this.enqueue(room, 'SIZE'), () => this.enqueue(room, 'PHOTO')];
+      if (opts.photoFallback) steps.push(() => this.enqueueFallback(room));
+      const results = await Promise.allSettled(steps.map((step) => step()));
+      const failed = results.find((r) => r.status === 'rejected');
+      if (failed) throw (failed as PromiseRejectedResult).reason;
     });
   }
 
@@ -65,6 +69,32 @@ export class RoomMatchEnqueuer {
       const room = await this.openRoom(roomId);
       if (room) await this.enqueue(room, 'PHOTO');
     });
+  }
+
+  /**
+   * PHOTO runs of rooms that no longer have a crop row (crops purged by a withdrawal, a flag removal, the retention sweep or the owner):
+   * their proposals were made from photos that are gone, so they go too. SIZE runs hold geometry and colour only and stay.
+   */
+  async dropPhotoRunsWithoutCrops(scope: { roomId?: string; userId?: string } = {}): Promise<number> {
+    try {
+      return await this.prisma.$executeRaw`
+        DELETE FROM room_match_runs r WHERE r.pass = 'PHOTO'
+          AND (${scope.roomId ?? null}::text IS NULL OR r.room_id = ${scope.roomId ?? null})
+          AND (${scope.userId ?? null}::text IS NULL OR r.user_id = ${scope.userId ?? null})
+          AND NOT EXISTS (SELECT 1 FROM room_object_crops c WHERE c.room_id = r.room_id)`;
+    } catch (error) {
+      this.log.warn({ event: 'room_match.drop_photo_runs_failed', err: (error as Error).name });
+      return 0;
+    }
+  }
+
+  /** A deleted room keeps no proposals (rooms are soft-deleted, so the foreign-key cascade does not fire). */
+  async dropRoomRuns(roomId: string): Promise<void> {
+    try {
+      await this.prisma.roomMatchRun.deleteMany({ where: { roomId } });
+    } catch (error) {
+      this.log.warn({ event: 'room_match.drop_runs_failed', err: (error as Error).name });
+    }
   }
 
   private async guarded(roomId: string, work: () => Promise<void>): Promise<void> {
@@ -86,32 +116,50 @@ export class RoomMatchEnqueuer {
 
   /** A live capture room of a flagged account, with its document hash. `null` means "nothing to match" (never an error). */
   private async openRoom(roomId: string): Promise<{ id: string; userId: string; docHash: string } | null> {
-    const rows = await this.prisma.$queryRaw<{ user_id: string; doc_hash: string }[]>`
-      SELECT user_id, md5(document::text) AS doc_hash FROM rooms
-      WHERE id = ${roomId} AND deleted_at IS NULL AND source = 'CAPTURE' AND user_id IS NOT NULL`;
-    const row = rows[0];
-    if (!row || !(await this.gate.isFlagged(row.user_id))) return null;
-    return { id: roomId, userId: row.user_id, docHash: row.doc_hash };
+    // The cheap lookup and the gate first: the document hash is only computed for an account the matcher is on for.
+    const owner = await this.prisma.$queryRaw<{ user_id: string }[]>`
+      SELECT user_id FROM rooms WHERE id = ${roomId} AND deleted_at IS NULL AND source = 'CAPTURE' AND user_id IS NOT NULL`;
+    const userId = owner[0]?.user_id;
+    if (!userId || !(await this.gate.isFlagged(userId))) return null;
+    const rows = await this.prisma.$queryRaw<{ doc_hash: string }[]>`SELECT md5(document::text) AS doc_hash FROM rooms WHERE id = ${roomId}`;
+    return rows[0] ? { id: roomId, userId, docHash: rows[0].doc_hash } : null;
   }
 
-  private async cropHash(roomId: string, pass: RoomMatchPass): Promise<string | null> {
+  /**
+   * SIZE: `none`. PHOTO: the hash of the room's MATCH crops (GEN photos exist for 3D generation under another consent and are not read),
+   * or null when there are none or the owner no longer holds the photo consent (a withdrawal whose purge is still pending).
+   */
+  private async cropHash(room: { id: string; userId: string }, pass: RoomMatchPass): Promise<string | null> {
     if (pass === 'SIZE') return ROOM_MATCH_NO_CROPS;
-    const crops = await this.prisma.roomObjectCrop.findMany({ where: { roomId }, select: { storageKey: true, sha256: true } });
-    return crops.length ? roomMatchCropSetHash(crops) : null;
+    const crops = await this.prisma.roomObjectCrop.findMany({
+      where: { roomId: room.id, kind: 'MATCH' },
+      select: { storageKey: true, sha256: true, azimuthBin: true, meta: true },
+    });
+    if (!crops.length) return null;
+    const consented = await this.gate.assertConsent(room.userId, 'OBJECT_PHOTOS').then(() => true, () => false);
+    return consented ? roomMatchCropSetHash(crops) : null;
   }
 
   private async enqueue(room: { id: string; userId: string; docHash: string }, pass: RoomMatchPass): Promise<void> {
-    const cropHash = await this.cropHash(room.id, pass);
-    if (cropHash === null) return; // PHOTO without crops: nothing to look at
+    const cropHash = await this.cropHash(room, pass);
+    if (cropHash === null) return; // PHOTO without usable crops: nothing to look at
     const key = { roomId: room.id, pass, docHash: room.docHash, cropHash, matcherVersion: MATCHER_VERSION };
     await this.prisma.roomMatchRun.createMany({ data: [{ ...key, userId: room.userId }], skipDuplicates: true });
-    const run = await this.prisma.roomMatchRun.findUnique({
-      where: { roomId_pass_docHash_cropHash_matcherVersion: key },
-      select: { id: true, status: true },
-    });
-    // Only a run that still waits needs a job; a run that is already RUNNING, READY, FAILED or SUPERSEDED is left alone (the same
-    // input would give the same result, and the sweep owns the stuck ones).
-    if (!run || run.status !== 'QUEUED') return;
+    const where = { roomId_pass_docHash_cropHash_matcherVersion: key };
+    const run = await this.prisma.roomMatchRun.findUnique({ where, select: { id: true, status: true, errorCode: true } });
+    if (!run) return;
+    // QUEUED: waits for its job. SUPERSEDED: the room is back at this exact input (an undo). FAILED for an infrastructure reason: the same
+    // input may succeed now. All others (RUNNING, READY, PARTIAL, FAILED for a deterministic reason) are left alone.
+    const reopen = run.status === 'SUPERSEDED' || (run.status === 'FAILED' && (ROOM_MATCH_RETRYABLE_CODES as readonly string[]).includes(run.errorCode ?? ''));
+    if (reopen) {
+      const opened = await this.prisma.roomMatchRun.updateMany({
+        where: { id: run.id, status: run.status },
+        data: { status: 'QUEUED', errorCode: null, finishedAt: null, attempts: 0, updatedAt: new Date() },
+      });
+      if (opened.count !== 1) return;
+    } else if (run.status !== 'QUEUED') {
+      return;
+    }
     await this.add({ type: 'match-room', roomId: room.id, pass, runId: run.id }, { jobId: roomMatchJobId({ roomId: room.id, pass, docHash: room.docHash, cropHash }) });
   }
 
@@ -122,10 +170,29 @@ export class RoomMatchEnqueuer {
     );
   }
 
+  /**
+   * BullMQ keeps a finished job under its deterministic id for 1 to 7 days and ignores a second `add` of that id, so a retained completed or
+   * failed job is removed first (a job that still waits, is delayed or active is left alone: it will run).
+   */
   private async add(job: RoomMatchJob, opts: { jobId: string; delay?: number }): Promise<void> {
-    await Promise.race([
-      this.queue.add('match-room', job, { ...ROOM_MATCH_JOB_OPTIONS, ...opts }),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Queue add timed out')), ENQUEUE_TIMEOUT_MS).unref()),
-    ]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        (async () => {
+          const existing = await this.queue.getJob(opts.jobId);
+          if (existing) {
+            const state = await existing.getState();
+            if (state !== 'failed' && state !== 'completed') return;
+            await existing.remove();
+          }
+          await this.queue.add('match-room', job, { ...ROOM_MATCH_JOB_OPTIONS, ...opts });
+        })(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Queue add timed out')), ENQUEUE_TIMEOUT_MS);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }

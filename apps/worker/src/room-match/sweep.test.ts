@@ -41,17 +41,19 @@ describe('sweepStuckRuns (M9-4 §3.2)', () => {
   it('retries a retained failed job and removes a retained completed one before adding (BullMQ ignores a second add of the same id)', async () => {
     const failed = queue({ state: 'failed' });
     await sweepStuckRuns(fake([run()]).db, failed.q as never);
-    expect(failed.job!.retry).toHaveBeenCalled();
+    expect(failed.job!.retry).toHaveBeenCalledWith('failed', { resetAttemptsMade: true });
     expect(failed.q.add).not.toHaveBeenCalled();
     const completed = queue({ state: 'completed' });
     await sweepStuckRuns(fake([run()]).db, completed.q as never);
     expect(completed.job!.remove).toHaveBeenCalled();
     expect(completed.q.add).toHaveBeenCalledTimes(1);
   });
-  it('leaves a job that is still waiting, delayed or active alone', async () => {
+  it('leaves a run whose job is still waiting, delayed or active alone: not re-opened, not counted, never ended STUCK', async () => {
     for (const state of ['waiting', 'delayed', 'active']) {
       const { q, job } = queue({ state });
-      await sweepStuckRuns(fake([run()]).db, q as never);
+      const { db, updates } = fake([run(), run({ id: 'run-2', attempts: SWEEP_MAX_REOPENS })]);
+      expect(await sweepStuckRuns(db, q as never)).toBe(0);
+      expect(updates).toEqual([]);
       expect(q.add).not.toHaveBeenCalled();
       expect(job!.retry).not.toHaveBeenCalled();
       expect(job!.remove).not.toHaveBeenCalled();

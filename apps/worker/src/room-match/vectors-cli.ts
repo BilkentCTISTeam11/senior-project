@@ -17,7 +17,8 @@ import { backfill, countPending, EMBEDDERS, insertVector, SIGLIP2_BASE_MODEL } f
  */
 const env = z.object({
   DATABASE_URL: z.string().min(1),
-  ASSET_PUBLIC_URL: z.string().url().optional(),
+  // Compose passes an empty string for an unset variable.
+  ASSET_PUBLIC_URL: z.string().optional().transform((v) => v?.trim() || undefined).pipe(z.string().url().optional()),
 }).parse(process.env);
 
 const USAGE = 'usage: vectors-cli plan|run|import --revision <rev> [--model siglip2-base] [--embedder <name>] [--file <jsonl>] [--limit N] [--yes --expect-database <name>]';
@@ -43,6 +44,7 @@ async function main(): Promise<number> {
   const known = ['model', 'revision', 'embedder', 'file', 'limit', 'yes', 'expect-database'];
   for (const name of flags.keys()) if (!known.includes(name)) throw new Error(`unsupported flag --${name}`);
   const model = String(flags.get('model') ?? SIGLIP2_BASE_MODEL);
+  if (model !== SIGLIP2_BASE_MODEL) throw new Error(`--model must be ${SIGLIP2_BASE_MODEL} (the only embedding space with an index)`);
   const revision = flags.get('revision');
   const write = command !== 'plan';
   const yes = flags.get('yes') === true;

@@ -24,14 +24,22 @@ export class RoomMatchService {
     if (!this.config.get('ROOM_MATCH_ENABLED') || !(await this.gate.isFlagged(userId))) throw disabled();
     const room = await this.prisma.room.findFirst({ where: { id: roomId, userId, deletedAt: null }, select: { id: true } });
     if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
-    const run = await this.prisma.roomMatchRun.findFirst({
+    const runs = await this.prisma.roomMatchRun.findMany({
       where: { roomId, userId, status: { not: 'SUPERSEDED' } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 20,
     });
-    if (!run) return { run: null };
+    // The newest run that holds a proposal for the room as it is now wins (a newer PHOTO run that failed must not hide a usable SIZE
+    // proposal); without one, the newest run tells the status (QUEUED, RUNNING, FAILED with its code).
+    const doc = (await this.prisma.$queryRaw<{ h: string }[]>`SELECT md5(document::text) AS h FROM rooms WHERE id = ${roomId}`)[0]?.h;
+    const proposalStatuses = ROOM_MATCH_PROPOSAL_STATUSES as readonly string[];
+    const run = runs.find((r) => proposalStatuses.includes(r.status) && r.docHash === doc) ?? runs[0];
+    if (!run) return { run: null, stale: false };
     const status = run.status as RoomMatchStatus;
     const hasProposal = (ROOM_MATCH_PROPOSAL_STATUSES as readonly string[]).includes(status);
     return {
+      // `stale`: the run was made for an older document than the room has now (the editor must not apply it).
+      stale: run.docHash !== doc,
       run: {
         id: run.id,
         pass: run.pass as RoomMatchPass,

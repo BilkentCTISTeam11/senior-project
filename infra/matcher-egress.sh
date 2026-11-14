@@ -10,6 +10,11 @@
 # `matcher-egress` network of docker-compose.prod.yml (bridge br-kmatcher, 172.29.77.0/24, matcher 172.29.77.10, default route via that
 # bridge), and its postgres and valkey traffic goes over the compose default network, which this ruleset does not touch.
 # R2 and Cloudflare addresses change: run `apply` again from a timer (for example hourly) and after every deploy. The deploy check is `check`.
+# The rules live in the kernel only: after a reboot the container (restart: unless-stopped) starts before them. Run `apply` from a systemd
+# unit ordered Before=docker.service (a oneshot with ExecStart=/path/infra/matcher-egress.sh apply; `iifname` is a string match, so the
+# bridge need not exist yet) as well as from the timer.
+# Known limits, not hidden: the allow-list is IP:443 of the bucket hosts (shared Cloudflare anycast addresses, not a host name filter), and
+# Docker's embedded DNS stays usable, which is a slow exfiltration channel.
 #
 # STATUS: written on a macOS development host and NOT run on Linux (no nftables there). The spec claims no egress restriction until
 # `apply` and `check` have passed on the server and the owner has seen the result.
@@ -49,8 +54,11 @@ apply() {
   done < <(allowed_hosts "${1:-}")
   [[ ${#ips[@]} -gt 0 ]] || die "no IPv4 address resolved for the bucket hosts; nothing was changed"
   local set_elements; set_elements="$(printf '%s\n' "${ips[@]}" | sort -u | paste -sd, -)"
-  nft delete table inet "$TABLE" 2>/dev/null || true
+  # One atomic transaction (`add` creates it if missing, `delete` clears it, then it is defined again): a syntax error or a load failure
+  # leaves the previous ruleset in place, and there is no moment without one.
   nft -f - <<RULES
+add table inet $TABLE
+delete table inet $TABLE
 table inet $TABLE {
   set allowed_v4 { type ipv4_addr; elements = { $set_elements } }
   chain forward {
@@ -59,6 +67,12 @@ table inet $TABLE {
     # Docker daemon's resolver, which is not forwarded traffic).
     iifname "$BRIDGE" ip daddr @allowed_v4 tcp dport 443 accept
     iifname "$BRIDGE" oifname "$BRIDGE" accept
+    iifname "$BRIDGE" counter drop
+  }
+  chain input {
+    # Traffic to the host itself (the bridge gateway: sshd, published ports, metrics) is not forwarded traffic: drop it too.
+    type filter hook input priority -10; policy accept;
+    iifname "$BRIDGE" ct state established,related accept
     iifname "$BRIDGE" counter drop
   }
 }
@@ -71,13 +85,15 @@ remove() { [[ "$(id -u)" == 0 ]] || die "run as root"; nft delete table inet "$T
 check() {
   local id; id="$(docker ps -q --filter "$CONTAINER_FILTER" | head -n1)"
   [[ -n "$id" ]] || die "the matcher container is not running"
-  local probe='fetch(process.argv[1],{signal:AbortSignal.timeout(8000),redirect:"manual"}).then(r=>{console.log("reachable "+r.status);process.exit(0)},e=>{console.log("blocked "+(e.cause&&e.cause.code||e.name));process.exit(3)})'
+  # A drop shows as a connect timeout; a DNS failure (ENOTFOUND) is not proof of a block, so only a timeout counts as "blocked".
+  local probe='fetch(process.argv[1],{signal:AbortSignal.timeout(8000),redirect:"manual"}).then(r=>{console.log("reachable "+r.status);process.exit(0)},e=>{const c=(e.cause&&e.cause.code)||e.name;console.log((c==="UND_ERR_CONNECT_TIMEOUT"||c==="ETIMEDOUT"||c==="TimeoutError"||c==="AbortError"?"blocked ":"error ")+c);process.exit(3)})'
   local host fail=0 out
   while read -r host; do
     out="$(docker exec "$id" node -e "$probe" "https://$host/" || true)"
     echo "allowed  $host: $out"; [[ "$out" == reachable* ]] || fail=1
   done < <(allowed_hosts "${1:-}")
-  for host in example.com 1.1.1.1; do
+  local gateway; gateway="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{if eq .IPAddress "172.29.77.10"}}{{.Gateway}}{{end}}{{end}}' "$id" 2>/dev/null || true)"
+  for host in example.com 1.1.1.1 ${gateway:+"$gateway"}; do
     out="$(docker exec "$id" node -e "$probe" "https://$host/" || true)"
     echo "denied   $host: $out"; [[ "$out" == blocked* ]] || fail=1
   done

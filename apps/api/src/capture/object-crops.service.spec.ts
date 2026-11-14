@@ -208,6 +208,16 @@ describe('ObjectCropsService', () => {
       await expect(service.setManifest(USER, ROOM, { objects: [{ objectRef: REF, crops: [{ index: 9, meta: {} }] }] } as never)).rejects.toBeDefined();
       expect(matcher.onCropManifest).not.toHaveBeenCalled();
     });
+    it('deleting crops, purging a room or an account and the retention sweep drop the PHOTO runs whose crops are gone', async () => {
+      const matcher = { onCropManifest: vi.fn(), dropPhotoRunsWithoutCrops: vi.fn(async () => 0) };
+      const service = new ObjectCropsService(h.prisma as never, h.gate as never, h.storage as never, undefined, matcher as never);
+      await service.deleteAll(USER, ROOM);
+      expect(matcher.dropPhotoRunsWithoutCrops).toHaveBeenLastCalledWith({ roomId: ROOM, userId: USER });
+      await service.purgeObjectData(USER, ROOM);
+      expect(matcher.dropPhotoRunsWithoutCrops).toHaveBeenLastCalledWith({ roomId: ROOM, userId: USER });
+      await service.purgeObjectData(USER);
+      expect(matcher.dropPhotoRunsWithoutCrops).toHaveBeenLastCalledWith({ userId: USER });
+    });
     it('without an enqueuer (scripts, older tests) the manifest works as before', async () => {
       await put(h);
       expect(await h.service.setManifest(USER, ROOM, dto)).toEqual({ updated: 1 });

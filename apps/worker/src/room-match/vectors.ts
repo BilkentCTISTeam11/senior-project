@@ -38,10 +38,17 @@ export function rgbToLab(r: number, g: number, b: number): [number, number, numb
  * column with the reference method of tools/m9-match; the column is `lab real[3]`, nullable, and the backfill is idempotent per revision.
  */
 export async function dominantLab(image: Buffer): Promise<[number, number, number]> {
+  await assertRasterImage(image);
   // `stats()` reads the pipeline's input, not its output, so the flattened small copy is rendered first.
   const small = await sharp(image, { limitInputPixels: 50_000_000 }).flatten({ background: '#ffffff' }).resize(64, 64, { fit: 'inside' }).png().toBuffer();
   const { dominant } = await sharp(small).stats();
   return rgbToLab(dominant.r, dominant.g, dominant.b);
+}
+
+/** Catalogue photos are JPEG, PNG or WebP. libvips would also open SVG, TIFF, GIF or PDF-like input: refused before any decode. */
+export async function assertRasterImage(image: Buffer): Promise<void> {
+  const { format } = await sharp(image, { limitInputPixels: 50_000_000, failOn: 'error' }).metadata();
+  if (format !== 'jpeg' && format !== 'png' && format !== 'webp') throw new Error('image format is not allowed');
 }
 
 // ───────────────────────────── rows ─────────────────────────────
@@ -143,6 +150,7 @@ export async function backfill(
     if (opts.signal?.aborted) break;
     try {
       const bytes = await fetchImage(image.url);
+      await assertRasterImage(bytes); // before the embedder decodes it too
       const [vec, lab] = await Promise.all([embedder.embed(bytes), dominantLab(bytes)]);
       if (await insertVector(db, { imageId: image.id, model: embedder.model, revision: embedder.revision, vec, lab })) result.written++;
       else result.skipped++;

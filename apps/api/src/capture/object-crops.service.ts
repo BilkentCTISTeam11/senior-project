@@ -200,7 +200,9 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
 
   async deleteAll(userId: string, roomId: string): Promise<{ deleted: number }> {
     await this.assertOwnedRoom(userId, roomId);
-    return { deleted: await this.purgeRoom(userId, roomId) };
+    const deleted = await this.purgeRoom(userId, roomId);
+    await this.matcher?.dropPhotoRunsWithoutCrops({ roomId, userId }); // M9-4: proposals made from photos that are gone
+    return { deleted };
   }
 
   /**
@@ -261,6 +263,8 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
         this.log.warn({ event: 'generated_models.purge_failed', scope: roomId ? 'room' : 'account', err: redact((error as Error).message) });
       }
     }
+    // M9-4: PHOTO match runs whose crops are gone go with them (the rows that remain after a failed purge keep their runs: the sweep retries).
+    await this.matcher?.dropPhotoRunsWithoutCrops(roomId ? { roomId, userId } : { userId });
     const pending = failed > 0 || generated.failed > 0;
     this.log.log({ event: 'object_data.purged', scope: roomId ? 'room' : 'account', purge: pending ? 'pending' : 'done', crops, ...generated });
     return { purge: pending ? 'pending' : 'done', crops, generated };
@@ -357,7 +361,7 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
 
   /** The scheduled sweep: only the process that gets the database advisory lock runs it (null: another one does). */
   async sweepExclusive(now = new Date()): Promise<{ removed: number; failed: number; generated?: GeneratedPurgeResult } | null> {
-    return this.prisma.$transaction(
+    const result = await this.prisma.$transaction(
       async (tx) => {
         const [row] = await tx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(${SWEEP_LOCK_KEY}::bigint) AS locked`;
         if (!row?.locked) return null;
@@ -368,5 +372,8 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
       },
       { timeout: 600_000, maxWait: 5_000 },
     );
+    // M9-4: after the commit (the crop rows are gone for every connection), the PHOTO runs of rooms without crops go too.
+    if (result) await this.matcher?.dropPhotoRunsWithoutCrops();
+    return result;
   }
 }

@@ -17,6 +17,9 @@ export class RoomMatchRunResponse {
 }
 
 export class RoomMatchResponse {
-  @ApiProperty({ nullable: true, type: RoomMatchRunResponse, description: 'The latest run that is not SUPERSEDED, or null when the room has none yet.' })
+  @ApiProperty({ description: 'True when the run was made for an older document than the room has now: do not apply its proposal.' })
+  stale!: boolean;
+
+  @ApiProperty({ nullable: true, type: RoomMatchRunResponse, description: 'The newest run with a proposal for the current document, else the newest run that is not SUPERSEDED, or null when the room has none yet.' })
   run!: RoomMatchRunResponse | null;
 }

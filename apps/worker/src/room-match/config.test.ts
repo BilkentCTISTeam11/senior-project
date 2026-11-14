@@ -31,7 +31,15 @@ describe('matcher environment (M9-4 §3.1)', () => {
   it('lists the API private key, the asset write key and the fal and JWT secrets as forbidden', () => {
     for (const name of ['S3_PRIVATE_SECRET_ACCESS_KEY', 'S3_SECRET_ACCESS_KEY', 'FAL_KEY', 'JWT_ACCESS_SECRET']) expect(FORBIDDEN_MATCHER_ENV).toContain(name);
   });
-  it('requires a database URL', () => {
-    expect(() => loadMatcherConfig({})).toThrow(/DATABASE_URL/);
+  it('requires a database URL only while the matcher is on', () => {
+    expect(() => loadMatcherConfig({ ROOM_MATCH_ENABLED: 'true' })).toThrow(/DATABASE_URL/);
+    expect(loadMatcherConfig({}).ROOM_MATCH_ENABLED).toBe(false); // an idle matcher needs nothing
+  });
+  it('in production also refuses any variable that looks like a credential, except its own S3_MATCHER_* pair', () => {
+    for (const name of ['ADMIN_PASSWORD', 'MAPTILER_API_KEY', 'POSTGRES_PASSWORD', 'CLOUDFLARE_TUNNEL_TOKEN', 'CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS']) {
+      expect(() => loadMatcherConfig({ ...base, NODE_ENV: 'production', [name]: 'x' })).toThrow(name);
+    }
+    expect(loadMatcherConfig({ ...base, ...s3, NODE_ENV: 'production' }).S3_MATCHER_SECRET_ACCESS_KEY).toBe('secret');
+    expect(loadMatcherConfig({ ...base, GITHUB_TOKEN: 'dev-only' }).ROOM_MATCH_ENABLED).toBe(false); // development machines are not policed by name
   });
 });

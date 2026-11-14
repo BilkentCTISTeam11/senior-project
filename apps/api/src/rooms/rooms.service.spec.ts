@@ -1121,6 +1121,19 @@ describe('M9-4 matcher enqueue points (§3.2)', () => {
     await service.update('owner', 'room', { ceilingHeight: 2.8 });
     expect(matcher.onRoomSaved).not.toHaveBeenCalled();
   });
+  it('deleting a room drops its match runs after the crop purge', async () => {
+    const dropRoomRuns = vi.fn(async () => undefined);
+    (service as unknown as { matcher: unknown }).matcher = { ...matcher, dropRoomRuns };
+    tx.room.findFirst.mockResolvedValue(record);
+    const original = prisma.room;
+    prisma.room = { findFirst: vi.fn(async () => record) } as never;
+    try {
+      await service.remove('owner', 'room');
+    } finally {
+      prisma.room = original;
+    }
+    expect(dropRoomRuns).toHaveBeenCalledWith('room');
+  });
   it('without a matcher (older constructions) saving still works', async () => {
     (service as unknown as { matcher: unknown }).matcher = undefined;
     await expect(service.update('owner', 'room', { ceilingHeight: 2.9 })).resolves.toBeTruthy();

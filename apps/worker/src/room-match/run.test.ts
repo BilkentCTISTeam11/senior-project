@@ -16,6 +16,7 @@ const store = vi.hoisted(() => ({
 vi.mock('./db.js', () => ({
   getRun: async (_db: unknown, id: string) => store.runs.get(id),
   getRoom: async () => store.room,
+  findRun: async (_db: unknown, key: Record<string, string>) => [...store.runs.values()].find((r) => r.room_id === key.roomId && r.pass === key.pass && r.doc_hash === key.docHash && r.crop_hash === key.cropHash && r.matcher_version === key.version),
   listCrops: async () => store.crops,
   ensureRun: async (_db: unknown, key: Record<string, string>) => {
     store.ensured++;
@@ -56,7 +57,7 @@ const ROOM = 'room-1';
 const DOC = 'a'.repeat(32);
 const document = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [4, 0], [4, 4], [0, 4]], ceilingHeight: 2.6 });
 const crop = (n: number): CropRow & Record<string, unknown> => ({ object_ref: 'o', kind: 'MATCH', index: n, storage_key: `u/${USER}/rooms/${ROOM}/crops/o/${n}.jpg`, sha256: `${n}`.repeat(64), bytes: 1, width: 1, height: 1, azimuth_bin: 0, meta: null });
-const cropHash = (rows: CropRow[]) => roomMatchCropSetHash(rows.map((c) => ({ storageKey: c.storage_key, sha256: c.sha256 })));
+const cropHash = (rows: CropRow[]) => roomMatchCropSetHash(rows.map((c) => ({ storageKey: c.storage_key, sha256: c.sha256, azimuthBin: c.azimuth_bin, meta: c.meta })));
 
 const run = (over: Partial<RunRow> & Record<string, unknown> = {}): RunRow & Record<string, unknown> => ({
   id: 'run-1', room_id: ROOM, user_id: USER, pass: 'SIZE', status: 'QUEUED' as RoomMatchStatus, doc_hash: DOC, crop_hash: 'none', matcher_version: MATCHER_VERSION, attempts: 0, created_at: new Date(10), ...over,
@@ -126,6 +127,27 @@ describe('processMatchJob status transitions (M9-4 §3.3)', () => {
     expect(await go(job(), engine)).toBe('SUPERSEDED');
     expect(status()).toBe('SUPERSEDED');
     expect(engine).not.toHaveBeenCalled();
+  });
+  it('a superseded run leaves a QUEUED run for the document the room holds now (the sweep queues it)', async () => {
+    put(run());
+    store.room = { ...store.room!, doc_hash: 'b'.repeat(32) };
+    expect(await go(job(), async () => ok)).toBe('SUPERSEDED');
+    const current = [...store.runs.values()].find((r) => r.doc_hash === 'b'.repeat(32));
+    expect(current).toMatchObject({ pass: 'SIZE', status: 'QUEUED', matcher_version: MATCHER_VERSION });
+  });
+  it('a room or crop set that changed while the engine worked supersedes the run instead of writing its proposal', async () => {
+    put(run());
+    expect(await go(job(), async () => { store.room = { ...store.room!, doc_hash: 'c'.repeat(32) }; return ok; })).toBe('SUPERSEDED');
+    expect(status()).toBe('SUPERSEDED');
+    store.runs.clear(); store.room = { ...store.room!, doc_hash: DOC }; store.crops = [crop(0)];
+    put(run({ pass: 'PHOTO', crop_hash: cropHash([crop(0)] as never) }));
+    expect(await go(job({ pass: 'PHOTO' }), async () => { store.crops = []; return ok; })).toBe('SUPERSEDED'); // the crops were purged meanwhile
+    expect(status()).toBe('SUPERSEDED');
+  });
+  it('an engine that returns no proposal ends FAILED / INVALID_INPUT instead of violating the READY CHECK', async () => {
+    put(run());
+    expect(await go(job(), async () => ({ ...ok, proposal: undefined } as never))).toBe('FAILED');
+    expect(store.runs.get('run-1')).toMatchObject({ error_code: 'INVALID_INPUT' });
   });
   it('a deleted room, a non-capture room or another owner ends FAILED / ROOM_GONE', async () => {
     for (const room of [{ deleted_at: new Date() }, { source: 'CONFIGURATOR_RECT' }, { user_id: 'someone-else' }]) {
@@ -209,7 +231,11 @@ describe('retry policy', () => {
     expect(await markExhausted({} as never, failed(3))).toBe(true);
     expect(store.runs.get('run-1')).toMatchObject({ status: 'FAILED', error_code: 'RETRIES_EXHAUSTED' });
   });
-  it('a fallback job (no run id) has no run to mark', async () => {
-    expect(await markExhausted({} as never, failed(3, 3, undefined))).toBe(false);
+  it('a fallback job (no run id) ends the run of the room\'s current document and crops', async () => {
+    store.crops = [crop(0)];
+    put(run({ pass: 'PHOTO', status: 'RUNNING', crop_hash: cropHash([crop(0)] as never) }));
+    expect(await markExhausted({} as never, { ...failed(3, 3, undefined), data: job({ pass: 'PHOTO', runId: undefined }) })).toBe(true);
+    expect(store.runs.get('run-1')).toMatchObject({ status: 'FAILED', error_code: 'RETRIES_EXHAUSTED' });
+    expect(await markExhausted({} as never, { ...failed(3, 3, undefined), data: job({ pass: 'SIZE', runId: undefined }) })).toBe(false); // no such run
   });
 });

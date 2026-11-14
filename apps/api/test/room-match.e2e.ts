@@ -69,6 +69,7 @@ describe('M9-4 matcher enqueue and read route, ROOM_MATCH_ENABLED=true', () => {
     const read = await t.http().get(`/api/v1/rooms/${roomId}/match`).set(bearer(a.token)).expect(200);
     expect(read.headers['cache-control']).toBe('no-store');
     expect(read.body.run).toMatchObject({ id: rows[0]!.id, pass: 'SIZE', status: 'QUEUED', proposal: null, errorCode: null, decisions: {} });
+    expect(read.body.stale).toBe(false);
     expect(JSON.stringify(read.body)).not.toContain(hash);
   });
 
@@ -81,7 +82,7 @@ describe('M9-4 matcher enqueue and read route, ROOM_MATCH_ENABLED=true', () => {
     const manifest = { objects: [{ objectRef, crops: [{ index: 0, meta: { score: 0.9 } }] }] };
     await t.http().put(`/api/v1/capture/rooms/${roomId}/object-crops/manifest`).set(bearer(a.token)).send(manifest).expect(200);
     await t.http().put(`/api/v1/capture/rooms/${roomId}/object-crops/manifest`).set(bearer(a.token)).send(manifest).expect(200);
-    const stored = await t.prisma.roomObjectCrop.findMany({ where: { roomId }, select: { storageKey: true, sha256: true } });
+    const stored = await t.prisma.roomObjectCrop.findMany({ where: { roomId }, select: { storageKey: true, sha256: true, azimuthBin: true, meta: true } });
     const hash = await docHash(t, roomId);
     const photo = (await runs(t, roomId)).filter((r) => r.pass === 'PHOTO');
     expect(photo.map((r) => r.cropHash)).toEqual([roomMatchCropSetHash(stored)]);
@@ -127,7 +128,7 @@ describe('M9-4 matcher enqueue and read route, ROOM_MATCH_ENABLED=true', () => {
     await t.prisma.roomMatchRun.update({ where: { id: size!.id }, data: { status: 'READY', proposal, counts: { objects: 1 }, finishedAt: new Date() } });
     expect((await t.http().get(`/api/v1/rooms/${roomId}/match`).set(bearer(a.token)).expect(200)).body.run).toMatchObject({ status: 'READY', proposal, counts: { objects: 1 } });
     await t.prisma.roomMatchRun.update({ where: { id: size!.id }, data: { status: 'SUPERSEDED' } });
-    expect((await t.http().get(`/api/v1/rooms/${roomId}/match`).set(bearer(a.token)).expect(200)).body).toEqual({ run: null });
+    expect((await t.http().get(`/api/v1/rooms/${roomId}/match`).set(bearer(a.token)).expect(200)).body).toEqual({ run: null, stale: false });
   });
 
   it('the table refuses malformed rows (status, pass, SIZE with crops, oversized or missing proposal, free-text error, duplicate identity)', async () => {
@@ -145,6 +146,26 @@ describe('M9-4 matcher enqueue and read route, ROOM_MATCH_ENABLED=true', () => {
     await expect(insert({ decisions: [] })).rejects.toThrow();
     await expect(insert({ pass: 'SIZE', docHash: size!.docHash, cropHash: 'none', matcherVersion: size!.matcherVersion })).rejects.toThrow(); // same identity
     await expect(insert({ status: 'READY', proposal: { ok: true }, errorCode: null })).resolves.toBeTruthy();
+  });
+
+  it('crop deletion drops the PHOTO runs, a room delete drops all runs, and the old SIZE proposal survives a newer failed PHOTO run', async () => {
+    const a = await account(t);
+    const roomId = await save(t, a.token);
+    const objectRef = randomUUID();
+    await t.http().put(`/api/v1/capture/rooms/${roomId}/object-crops/${objectRef}/0`).set(bearer(a.token)).set('content-type', 'image/jpeg').set('x-crop-azimuth-bin', '1').send(tinyJpeg()).expect(200);
+    await t.http().put(`/api/v1/capture/rooms/${roomId}/object-crops/manifest`).set(bearer(a.token)).send({ objects: [{ objectRef, crops: [{ index: 0, meta: { score: 0.9 } }] }] }).expect(200);
+    // A late manifest revision changes the crop set (meta is part of it): a second PHOTO run.
+    await t.http().put(`/api/v1/capture/rooms/${roomId}/object-crops/manifest`).set(bearer(a.token)).send({ objects: [{ objectRef, crops: [{ index: 0, meta: { score: 0.5 } }] }] }).expect(200);
+    expect((await runs(t, roomId)).filter((r) => r.pass === 'PHOTO')).toHaveLength(2);
+    // The READY SIZE proposal stays visible while the newer PHOTO run failed.
+    const [size] = (await runs(t, roomId)).filter((r) => r.pass === 'SIZE');
+    await t.prisma.roomMatchRun.update({ where: { id: size!.id }, data: { status: 'READY', proposal: { version: 1, entries: [] }, finishedAt: new Date() } });
+    await t.prisma.roomMatchRun.updateMany({ where: { roomId, pass: 'PHOTO' }, data: { status: 'FAILED', errorCode: 'RETRIES_EXHAUSTED' } });
+    expect((await t.http().get(`/api/v1/rooms/${roomId}/match`).set(bearer(a.token)).expect(200)).body.run).toMatchObject({ id: size!.id, status: 'READY' });
+    await t.http().delete(`/api/v1/capture/rooms/${roomId}/object-crops`).set(bearer(a.token)).expect(200);
+    expect((await runs(t, roomId)).map((r) => r.pass)).toEqual(['SIZE']);
+    await t.http().delete(`/api/v1/rooms/${roomId}`).set(bearer(a.token)).expect(204);
+    expect(await runs(t, roomId)).toHaveLength(0);
   });
 
   it('runs follow the room and the account: deleting the room (hard) cascades the run rows', async () => {

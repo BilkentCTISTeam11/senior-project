@@ -512,3 +512,31 @@ stub ends every run FAILED / `NOT_IMPLEMENTED` without a retry. Deviations from 
     (`@keyif/jobs`) in the same commit. The consumer lock is 120 s: a CPU-bound pass must yield to the event loop. Add tables to
     `infra/matcher-db-role.sql` only when the algorithm needs them. Catalogue vectors are read with `model = 'siglip2-base'` and the revision
     of the matcher version.
+
+### 10a. Changes after the P1a reviews (docs/tasks/mobile/M9-4-P1a-code-review.md, M9-4-P1a-security-review.md)
+
+- **Crop set hash** now includes the azimuth bin and the manifest `meta` (not only key and sha256), so a late or revised manifest is a new PHOTO
+  run. MATCH crops only: GEN photos (OBJECT_PHOTOS_GEN, 3D generation) are neither read nor hashed; this narrows §3.4, which named GEN.
+- **Consent and purge.** PHOTO runs are queued only while the owner holds OBJECT_PHOTOS. Deleting crops, purging a room or an account, the
+  retention sweep and a room delete drop the PHOTO runs whose crops are gone (all runs of a deleted room); the matcher re-reads room and crops
+  after the engine and supersedes the run instead of writing a proposal for photos that are gone.
+- **Run life cycle.** A SUPERSEDED run moves back to QUEUED when the room returns to that exact input (undo); a FAILED run with an infrastructure
+  code (`RETRIES_EXHAUSTED`, `STUCK`) opens again on the next enqueue; a retained completed or failed BullMQ job is removed before the same id is
+  added; each pass of one Save has its own failure scope; a superseded run leaves a QUEUED row for the room's current document (the sweep queues
+  it); the fallback job's exhausted run is found by the room's current hashes. The sweep leaves a run alone while its job waits, is delayed or
+  active, and resets a retried job's attempts.
+- **GET** returns the newest run that holds a proposal for the current document (a newer failed PHOTO run does not hide a usable SIZE proposal),
+  else the newest run; `stale: true` marks a run made for an older document (the editor must not apply it).
+- **Matcher hardening.** The matcher checks its own database role at start (refuses a superuser or a role that reads `users` or `designs`);
+  credential-looking variables are refused in production; `DATABASE_URL` is needed only while the matcher is on; `pg.Pool` error handler; column
+  grants only (rooms: five columns, crops: metadata columns, runs: insert identity columns and update result columns, `statement_timeout`);
+  the role script asks for the password. Catalogue grants arrive with P1b. Backfill: raster formats only (jpeg, png, webp) before any decode, `--model` limited to
+  `siglip2-base`. `infra/matcher-egress.sh`: one atomic nft transaction, an `input` chain for the bridge gateway, probes require a timeout and
+  include the gateway, and the boot-time unit is documented. Still not run on Linux.
+- **Not done in P1a, to carry forward.** (1) A Valkey ACL for the matcher (its `REDIS_URL` reaches every queue: the compose Valkey has no
+  users); (2) an internal-only compose network with just postgres and valkey (the matcher is on `default` plus the egress bridge); (3) run
+  retention (a cap per room and a prune of old SUPERSEDED/FAILED rows; P1a runs end FAILED anyway) ; (4) a re-run trigger after a
+  `MATCHER_VERSION` bump (runs are created on save and manifest only; P1b needs a sweep or CLI that creates the missing runs); (5) the
+  matcher does not re-read ROOM_DETECTOR or consent at run time (it cannot read `users`): a fallback job queued before a revocation still runs
+  on geometry and colour; (6) the eslint import ban is a literal-pattern lint (`../../src/config.js` slips through); the env refusal, the own
+  env file and the role check are the boundary; (7) log lines carry the run and room id (as the API logs do).

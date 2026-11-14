@@ -19,7 +19,8 @@ export const matcherEnvSchema = z.object({
   /** Off by default: the process then idles and consumes nothing. */
   ROOM_MATCH_ENABLED: bool.default(false),
   /** The matcher's own database role (infra/matcher-db-role.sql): SELECT on rooms, crops and catalogue, INSERT/UPDATE on room_match_runs. */
-  DATABASE_URL: z.string().min(1),
+  /** Required while the matcher is on (checked in `matcherEnvProblems`): an idle matcher needs no database. */
+  DATABASE_URL: optional,
   REDIS_URL: z.string().default('redis://localhost:6379'),
   /** Private bucket (the crops) and the matcher's own Object-Read-only token. All three together or none (P1b reads crops with them). */
   S3_ENDPOINT: optional.pipe(z.string().url().optional()),
@@ -52,8 +53,18 @@ export const FORBIDDEN_MATCHER_ENV = [
 ] as const;
 
 /** Names (never values) of the problems that stop the matcher from starting. */
+/** In production any variable that looks like a credential is refused too (a name the list above does not know yet), except the matcher's own. */
+const CREDENTIAL_NAME = /(SECRET|TOKEN|PASSWORD|API_KEY|HMAC|PRIVATE_KEY)/;
+
 export function matcherEnvProblems(env: NodeJS.ProcessEnv): string[] {
-  const problems = FORBIDDEN_MATCHER_ENV.filter((name) => (env[name] ?? '').trim() !== '').map((name) => `${name} must not be set in the matcher environment`);
+  const forbidden = new Set<string>(FORBIDDEN_MATCHER_ENV.filter((name) => (env[name] ?? '').trim() !== ''));
+  if (env.NODE_ENV === 'production') {
+    for (const [name, value] of Object.entries(env)) {
+      if ((value ?? '').trim() !== '' && CREDENTIAL_NAME.test(name) && !name.startsWith('S3_MATCHER_')) forbidden.add(name);
+    }
+  }
+  const problems = [...forbidden].map((name) => `${name} must not be set in the matcher environment`);
+  if (['true', '1'].includes((env.ROOM_MATCH_ENABLED ?? '').trim()) && !(env.DATABASE_URL ?? '').trim()) problems.push('DATABASE_URL is required while ROOM_MATCH_ENABLED is on');
   const s3 = [env.S3_PRIVATE_BUCKET, env.S3_MATCHER_ACCESS_KEY_ID, env.S3_MATCHER_SECRET_ACCESS_KEY].map((v) => (v ?? '').trim() !== '');
   if (s3.some(Boolean) && !s3.every(Boolean)) {
     problems.push('S3_PRIVATE_BUCKET, S3_MATCHER_ACCESS_KEY_ID and S3_MATCHER_SECRET_ACCESS_KEY must be set together or not at all');

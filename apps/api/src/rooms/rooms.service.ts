@@ -895,6 +895,8 @@ export class RoomsService {
     });
     // M9-1b3: test-account object crops have no undo window; a failure here never undoes the delete (the sweep retries).
     await this.objectCrops.purgeRoomBestEffort(userId, id);
+    // M9-4: a deleted room keeps no match proposals (soft delete: the foreign-key cascade does not fire).
+    await this.matcher?.dropRoomRuns(id);
   }
 
   // ───────────────────────── internals ─────────────────────────

@@ -14,6 +14,11 @@ describe('rgbToLab', () => {
     near(rgbToLab(255, 0, 0), [53.24, 80.09, 67.2]);
     near(rgbToLab(0, 128, 0), [46.23, -51.7, 49.9]);
   });
+  it('refuses a format that is not jpeg, png or webp before decoding it', async () => {
+    const gif = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#fff' } }).gif().toBuffer();
+    await expect(dominantLab(gif)).rejects.toThrow(/format/);
+    await expect(dominantLab(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'))).rejects.toThrow();
+  });
   it('dominantLab reads a flat image, and a transparent background counts as white', async () => {
     const red = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#ff0000' } }).png().toBuffer();
     const [L, a] = await dominantLab(red);

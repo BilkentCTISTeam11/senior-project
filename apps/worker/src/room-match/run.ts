@@ -9,7 +9,7 @@ import {
 import { RoomDocumentSchema } from '@keyif/scene-schema';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
-import { claimRun, ensureRun, failRun, finishWithProposal, getRoom, getRun, listCrops, supersedeOlder, supersedeRun, type MatchDb, type RunRow } from './db.js';
+import { claimRun, ensureRun, failRun, findRun, finishWithProposal, getRoom, getRun, listCrops, supersedeOlder, supersedeRun, type CropRow, type MatchDb, type RunRow } from './db.js';
 import { MATCH_LIMITS, type MatchContext, type RunMatch } from './engine.js';
 
 /** The run record holds at most this many bytes of proposal (CHECK in migration 20261114120000, spec §3.3). */
@@ -63,6 +63,9 @@ export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promi
   const crops = run.pass === 'PHOTO' ? await listCrops(db, run.room_id) : [];
   if (room.doc_hash !== run.doc_hash || cropHashOf(run.pass, crops) !== run.crop_hash) {
     await supersedeRun(db, run.id);
+    // The room has no run for what it holds now (a writer that queues nothing changed it: ensureWallIds, the generated-model purge): leave a
+    // QUEUED row for it, which the sweep queues. The API's own enqueue points do this with a job at once.
+    await openRunForCurrentRoom(db, { roomId: run.room_id, pass: run.pass }, version).catch(() => undefined);
     log.info({ runId: run.id, pass: run.pass }, 'match run superseded: the room changed');
     return 'SUPERSEDED';
   }
@@ -87,7 +90,18 @@ export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promi
     log.info({ runId: run.id, pass: run.pass, errorCode: result.errorCode }, 'match run failed');
     return 'FAILED';
   }
-  if (Buffer.byteLength(JSON.stringify(result.proposal ?? null)) > PROPOSAL_MAX_BYTES) {
+  if (result.proposal === undefined || result.proposal === null) {
+    await failRun(db, run.id, ROOM_MATCH_ERROR_CODES.INVALID_INPUT); // the engine contract: a proposal object, always
+    return 'FAILED';
+  }
+  // The crops are read once at the start; a purge or a new upload meanwhile must not leave a proposal made from photos that are gone.
+  const after = await getRoom(db, run.room_id);
+  const cropsAfter = run.pass === 'PHOTO' ? await listCrops(db, run.room_id) : [];
+  if (!after || after.deleted_at || after.doc_hash !== run.doc_hash || cropHashOf(run.pass, cropsAfter) !== run.crop_hash) {
+    await supersedeRun(db, run.id);
+    return 'SUPERSEDED';
+  }
+  if (Buffer.byteLength(JSON.stringify(result.proposal)) > PROPOSAL_MAX_BYTES) {
     await failRun(db, run.id, ROOM_MATCH_ERROR_CODES.PROPOSAL_TOO_LARGE);
     return 'FAILED';
   }
@@ -105,13 +119,13 @@ export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promi
   return status;
 }
 
-const cropHashOf = (pass: RoomMatchPass, crops: { storage_key: string; sha256: string }[]): string =>
+const cropHashOf = (pass: RoomMatchPass, crops: Pick<CropRow, 'storage_key' | 'sha256' | 'azimuth_bin' | 'meta'>[]): string =>
   pass === 'SIZE' || crops.length === 0
     ? ROOM_MATCH_NO_CROPS
-    : roomMatchCropSetHash(crops.map((c) => ({ storageKey: c.storage_key, sha256: c.sha256 })));
+    : roomMatchCropSetHash(crops.map((c) => ({ storageKey: c.storage_key, sha256: c.sha256, azimuthBin: c.azimuth_bin, meta: c.meta })));
 
 /** The delayed PHOTO fallback has no run row: open the one for the room's current document and crops (idempotent). */
-async function openRunForCurrentRoom(db: MatchDb, job: RoomMatchJob, version: string): Promise<RunRow | undefined> {
+async function openRunForCurrentRoom(db: MatchDb, job: Pick<RoomMatchJob, 'roomId' | 'pass'>, version: string): Promise<RunRow | undefined> {
   const room = await getRoom(db, job.roomId);
   if (!room || room.deleted_at || room.source !== 'CAPTURE' || !room.user_id) return undefined;
   const crops = job.pass === 'PHOTO' ? await listCrops(db, job.roomId) : [];
@@ -123,7 +137,13 @@ async function openRunForCurrentRoom(db: MatchDb, job: RoomMatchJob, version: st
 }
 
 /** After BullMQ's last attempt: the run ends FAILED / RETRIES_EXHAUSTED (a code, never the error text). */
-export async function markExhausted(db: MatchDb, job: { data: RoomMatchJob; attemptsMade: number; opts: { attempts?: number } }): Promise<boolean> {
-  if (job.attemptsMade < (job.opts.attempts ?? 1) || !job.data.runId) return false;
-  return failRun(db, job.data.runId, ROOM_MATCH_ERROR_CODES.RETRIES_EXHAUSTED);
+export async function markExhausted(db: MatchDb, job: { data: RoomMatchJob; attemptsMade: number; opts: { attempts?: number } }, version = MATCHER_VERSION): Promise<boolean> {
+  if (job.attemptsMade < (job.opts.attempts ?? 1)) return false;
+  if (job.data.runId) return failRun(db, job.data.runId, ROOM_MATCH_ERROR_CODES.RETRIES_EXHAUSTED);
+  // The delayed PHOTO fallback has no run id: its run is the one for what the room holds now.
+  const room = await getRoom(db, job.data.roomId);
+  if (!room) return false;
+  const crops = await listCrops(db, job.data.roomId);
+  const run = await findRun(db, { roomId: job.data.roomId, pass: job.data.pass, docHash: room.doc_hash, cropHash: cropHashOf(job.data.pass, crops), version });
+  return run ? failRun(db, run.id, ROOM_MATCH_ERROR_CODES.RETRIES_EXHAUSTED) : false;
 }

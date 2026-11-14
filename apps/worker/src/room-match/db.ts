@@ -48,11 +48,14 @@ export interface CropRow {
   azimuth_bin: number;
   meta: unknown;
 }
-/** Metadata only; the bytes are read through the crop reader, one object at a time. */
+/**
+ * Metadata only; the bytes are read through the crop reader, one object at a time. MATCH crops only: GEN photos exist for 3D generation
+ * under their own consent (OBJECT_PHOTOS_GEN), which matching does not hold (spec §6).
+ */
 export async function listCrops(db: MatchDb, roomId: string): Promise<CropRow[]> {
   return (await db.query<CropRow>(
     `SELECT object_ref, kind, index, storage_key, sha256, bytes, width, height, azimuth_bin, meta
-     FROM room_object_crops WHERE room_id = $1 ORDER BY object_ref, kind, index`, [roomId],
+     FROM room_object_crops WHERE room_id = $1 AND kind = 'MATCH' ORDER BY object_ref, kind, index`, [roomId],
   )).rows;
 }
 
@@ -78,6 +81,18 @@ export async function ensureRun(
   )).rows[0];
   if (!row) throw new Error('room_match_runs: the run row vanished after the insert');
   return row;
+}
+
+/** The run of an exact input, if it exists. */
+export async function findRun(
+  db: MatchDb,
+  key: { roomId: string; pass: RoomMatchPass; docHash: string; cropHash: string; version: string },
+): Promise<RunRow | undefined> {
+  return (await db.query<RunRow>(
+    `SELECT ${RUN_COLUMNS} FROM room_match_runs
+     WHERE room_id = $1 AND pass = $2 AND doc_hash = $3 AND crop_hash = $4 AND matcher_version = $5`,
+    [key.roomId, key.pass, key.docHash, key.cropHash, key.version],
+  )).rows[0];
 }
 
 /** QUEUED (or RUNNING after a crash or a retry) becomes RUNNING. False: the run is final or gone; there is nothing to do. */

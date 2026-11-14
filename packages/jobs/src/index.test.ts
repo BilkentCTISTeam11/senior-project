@@ -56,7 +56,15 @@ describe('room-match contracts (M9-4 P1a)', () => {
     // Upper case sorts before lower case in code-unit order; a locale collation would not.
     const upper = { storageKey: 'B', sha256: '1' };
     const lower = { storageKey: 'a', sha256: '1' };
-    expect(roomMatchCropSetHash([lower, upper])).toBe(createHash('md5').update('B:1\na:1').digest('hex'));
+    expect(roomMatchCropSetHash([lower, upper])).toBe(createHash('md5').update('B:1::null\na:1::null').digest('hex'));
+  });
+  it('a revised manifest (meta) or azimuth bin changes the crop-set hash, key order of meta does not', () => {
+    const base = { storageKey: 'k', sha256: 's' };
+    const h = roomMatchCropSetHash([{ ...base, meta: { a: 1, b: { c: 2, d: 3 } }, azimuthBin: 1 }]);
+    expect(roomMatchCropSetHash([{ ...base, meta: { b: { d: 3, c: 2 }, a: 1 }, azimuthBin: 1 }])).toBe(h);
+    expect(roomMatchCropSetHash([{ ...base, meta: { a: 2, b: { c: 2, d: 3 } }, azimuthBin: 1 }])).not.toBe(h);
+    expect(roomMatchCropSetHash([{ ...base, meta: { a: 1, b: { c: 2, d: 3 } }, azimuthBin: 2 }])).not.toBe(h);
+    expect(roomMatchCropSetHash([{ ...base, azimuthBin: 1 }])).not.toBe(roomMatchCropSetHash([{ ...base, azimuthBin: 1, meta: {} }]));
   });
   it('only allows the documented status moves', () => {
     expect(canMoveRoomMatchRun('QUEUED', 'RUNNING')).toBe(true);
@@ -68,7 +76,7 @@ describe('room-match contracts (M9-4 P1a)', () => {
     expect(canMoveRoomMatchRun('READY', 'RUNNING')).toBe(false);
     expect(canMoveRoomMatchRun('PARTIAL', 'READY')).toBe(false);
     expect(canMoveRoomMatchRun('QUEUED', 'READY')).toBe(false);
-    for (const to of ROOM_MATCH_STATUSES) expect(canMoveRoomMatchRun('SUPERSEDED', to)).toBe(false);
+    for (const to of ROOM_MATCH_STATUSES) expect(canMoveRoomMatchRun('SUPERSEDED', to)).toBe(to === 'QUEUED');
   });
   it('retries three times with exponential backoff', () => {
     expect(ROOM_MATCH_JOB_OPTIONS.attempts).toBe(3);

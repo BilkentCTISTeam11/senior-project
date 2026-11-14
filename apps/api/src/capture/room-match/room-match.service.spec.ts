@@ -10,10 +10,11 @@ const run = (over: Record<string, unknown> = {}) => ({
   createdAt: new Date('2026-11-14T10:00:00Z'), updatedAt: new Date(), finishedAt: new Date('2026-11-14T10:00:05Z'), ...over,
 });
 
-function build(opts: { enabled?: boolean; flagged?: boolean; room?: boolean; run?: ReturnType<typeof run> | null } = {}) {
+function build(opts: { enabled?: boolean; flagged?: boolean; room?: boolean; run?: ReturnType<typeof run> | null; runs?: ReturnType<typeof run>[]; doc?: string } = {}) {
   const prisma = {
     room: { findFirst: vi.fn(async () => (opts.room === false ? null : { id: ROOM })) },
-    roomMatchRun: { findFirst: vi.fn(async () => (opts.run === undefined ? run() : opts.run)) },
+    roomMatchRun: { findMany: vi.fn(async () => (opts.runs ?? (opts.run === undefined ? [run()] : opts.run ? [opts.run] : []))) },
+    $queryRaw: vi.fn(async () => [{ h: opts.doc ?? 'x' }]),
   };
   const service = new RoomMatchService(prisma as never, { get: () => opts.enabled ?? true } as never, { isFlagged: async () => opts.flagged ?? true } as never);
   return { service, prisma };
@@ -35,14 +36,28 @@ describe('RoomMatchService.latest', () => {
   it('reads the latest run that is not superseded, scoped to the owner', async () => {
     const { service, prisma } = build();
     await service.latest(USER, ROOM);
-    expect(prisma.roomMatchRun.findFirst).toHaveBeenCalledWith({ where: { roomId: ROOM, userId: USER, status: { not: 'SUPERSEDED' } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
+    expect(prisma.roomMatchRun.findMany).toHaveBeenCalledWith({ where: { roomId: ROOM, userId: USER, status: { not: 'SUPERSEDED' } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20 });
   });
   it('answers run: null for a room without a run', async () => {
-    expect(await build({ run: null }).service.latest(USER, ROOM)).toEqual({ run: null });
+    expect(await build({ run: null }).service.latest(USER, ROOM)).toEqual({ run: null, stale: false });
   });
   it('returns the proposal of READY and PARTIAL runs only, never from a queued, running or failed one', async () => {
     for (const status of ['READY', 'PARTIAL']) expect((await build({ run: run({ status }) }).service.latest(USER, ROOM)).run?.proposal).toEqual({ version: 1, entries: [] });
     for (const status of ['QUEUED', 'RUNNING', 'FAILED']) expect((await build({ run: run({ status, proposal: { leaked: true } }) }).service.latest(USER, ROOM)).run?.proposal).toBeNull();
+  });
+  it('a newer failed PHOTO run does not hide the READY SIZE proposal of the current document', async () => {
+    const size = run({ id: 'size', pass: 'SIZE', status: 'READY', createdAt: new Date('2026-11-14T10:00:00Z') });
+    const photo = run({ id: 'photo', pass: 'PHOTO', status: 'FAILED', proposal: null, errorCode: 'RETRIES_EXHAUSTED', createdAt: new Date('2026-11-14T10:01:00Z') });
+    const out = await build({ runs: [photo, size] }).service.latest(USER, ROOM);
+    expect(out.run).toMatchObject({ id: 'size', status: 'READY' });
+    expect(out.stale).toBe(false);
+    // Without a proposal the newest run tells the status.
+    expect((await build({ runs: [photo, run({ id: 'q', status: 'QUEUED', createdAt: new Date(0) })] }).service.latest(USER, ROOM)).run?.id).toBe('photo');
+  });
+  it('a proposal for an older document is only returned as stale, never as current', async () => {
+    const out = await build({ runs: [run({ docHash: 'old' })], doc: 'new' }).service.latest(USER, ROOM);
+    expect(out.stale).toBe(true);
+    expect(out.run?.id).toBe('r1');
   });
   it('exposes ids, status and codes only (no document or crop hashes)', async () => {
     const out = (await build({ run: run({ status: 'FAILED', errorCode: 'NOT_IMPLEMENTED', proposal: null }) }).service.latest(USER, ROOM)).run!;

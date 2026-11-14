@@ -144,16 +144,23 @@ export const ROOM_MATCH_SWEEP_MS = 10 * 60_000;
 export const ROOM_MATCH_STATUSES = ['QUEUED', 'RUNNING', 'READY', 'PARTIAL', 'FAILED', 'SUPERSEDED'] as const;
 export type RoomMatchStatus = typeof ROOM_MATCH_STATUSES[number];
 
-/** Allowed status moves. FAILED may be opened again by a retry or a sweep; SUPERSEDED is final; READY and PARTIAL only get replaced. */
+/**
+ * Allowed status moves. FAILED may be opened again by a retry, a sweep or a new enqueue of the same input after an infrastructure failure.
+ * READY and PARTIAL only get replaced. SUPERSEDED moves back to QUEUED only when the room returns to that exact document and crop set
+ * (an undo): the enqueuer then recomputes it.
+ */
 const ROOM_MATCH_TRANSITIONS: Record<RoomMatchStatus, readonly RoomMatchStatus[]> = {
   QUEUED: ['RUNNING', 'FAILED', 'SUPERSEDED'],
   RUNNING: ['RUNNING', 'QUEUED', 'READY', 'PARTIAL', 'FAILED', 'SUPERSEDED'],
   READY: ['SUPERSEDED'],
   PARTIAL: ['SUPERSEDED'],
   FAILED: ['QUEUED', 'RUNNING', 'SUPERSEDED'],
-  SUPERSEDED: [],
+  SUPERSEDED: ['QUEUED'],
 };
 export const canMoveRoomMatchRun = (from: RoomMatchStatus, to: RoomMatchStatus): boolean => ROOM_MATCH_TRANSITIONS[from].includes(to);
+/** Error codes of runs that failed for infrastructure reasons: a new enqueue of the same input opens them again. */
+export const ROOM_MATCH_RETRYABLE_CODES = ['RETRIES_EXHAUSTED', 'STUCK'] as const;
+
 /** Statuses that hold a proposal the editor may show. */
 export const ROOM_MATCH_PROPOSAL_STATUSES = ['READY', 'PARTIAL'] as const satisfies readonly RoomMatchStatus[];
 
@@ -174,9 +181,21 @@ export const ROOM_MATCH_ERROR_CODES = {
 } as const;
 export type RoomMatchErrorCode = typeof ROOM_MATCH_ERROR_CODES[keyof typeof ROOM_MATCH_ERROR_CODES];
 
-/** Hash of a room's crop set: md5 of the `storage_key:sha256` lines in UTF-16 code-unit order (not the database collation). */
-export function roomMatchCropSetHash(crops: readonly { storageKey: string; sha256: string }[]): string {
-  const lines = crops.map((c) => `${c.storageKey}:${c.sha256}`).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+/** JSON with sorted keys, so the same value always hashes the same (jsonb and JS disagree on key order). */
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value ?? null);
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  const entries = Object.entries(value as Record<string, unknown>).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(',')}}`;
+}
+
+/**
+ * Hash of a room's crop set: md5 of one line per crop, `storage_key:sha256:azimuth_bin:meta`, in UTF-16 code-unit order (not the database
+ * collation). `meta` (the phone manifest) and the azimuth bin are part of it on purpose: the manifest PUT only updates them, and a late or
+ * revised manifest must give a new PHOTO run (the matcher reads them). Spec 3.2 named only key and sha256; this is a deliberate extension.
+ */
+export function roomMatchCropSetHash(crops: readonly { storageKey: string; sha256: string; azimuthBin?: number | null; meta?: unknown }[]): string {
+  const lines = crops.map((c) => `${c.storageKey}:${c.sha256}:${c.azimuthBin ?? ''}:${stableJson(c.meta ?? null)}`).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return createHash('md5').update(lines.join('\n')).digest('hex');
 }
 /** The crop hash of a SIZE run, and of a PHOTO run whose room has no crops. */
