@@ -79,6 +79,10 @@ product's door frames, routed band, grips and real handles "much better". From t
     and each layer carries an automatic check against the photos before its output is used: texture direction and
     scale against the swatch patch, frame paths against the frame views, parts not passing through each other, size
     against the scan. A failed check sends the part back or marks it for review; it never ships silently.
+20. **Scan repair v2 goes live with the next deploy** (owner, 2026-11-14): `SCAN_REPAIR_VERSION` is set to v2 on the
+    live server as part of the next deploy of this branch, after the usual backup; setting it back is the rollback.
+21. **The referee's score does not rank or gate photo-model versions** (2026-11-14): the owner-approved chair v7
+    scored 72 while v5 and v6, which he had corrected, scored 80. The vendor's acceptance and the code checks decide.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
