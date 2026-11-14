@@ -423,23 +423,43 @@ it('shares the level tabs and the selection between the plan and the 3D view', a
   view.done();
 });
 
-it('"Sadece bu kat": a small switch next to the level tabs in 3D, off by default, maps to the dollhouse levelMode', async () => {
+it('E31: a level tab in 3D shows that level alone; "Tümü" (3D only) shows every level; the old "Sadece bu kat" switch is gone', async () => {
   const view = await render();
-  expect(view.element.querySelector('[data-testid="home-only-level"]')).toBeNull(); // plan: nothing to switch
+  const levelTabs = () => [...view.element.querySelectorAll('[role="tablist"]')].at(-1)!;
+  expect([...levelTabs().querySelectorAll('[role="tab"]')].map((b) => b.textContent)).toEqual(['Ground', 'First']); // plan: no "Tümü"
   await click(button(view.element, 'homes.dollhouse.tab3d'));
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   const box = () => view.element.querySelector('[data-testid="dollhouse"]')!;
-  const toggle = view.element.querySelector<HTMLInputElement>('[data-testid="home-only-level"]')!;
-  expect(toggle.checked).toBe(false);
-  expect(toggle.closest('label')!.textContent).toBe('homes.dollhouse.onlyLevel');
-  expect(box().getAttribute('data-mode')).toBe('upTo');
-  await click(toggle);
-  expect(toggle.checked).toBe(true);
+  expect(view.element.querySelector('[data-testid="home-only-level"]')).toBeNull();
+  expect([...levelTabs().querySelectorAll('[role="tab"]')].map((b) => b.textContent)).toEqual(['Ground', 'First', 'homes.dollhouse.allLevels']);
+  // Default: the chosen level alone.
+  expect(box().getAttribute('data-level')).toBe('l1');
   expect(box().getAttribute('data-mode')).toBe('only');
   await click(button(view.element, 'First'));
   expect(box().getAttribute('data-level')).toBe('l2');
-  expect(box().getAttribute('data-mode')).toBe('only'); // the choice follows the level tabs
-  await click(toggle);
+  expect(box().getAttribute('data-mode')).toBe('only'); // not the floor below with it
+  // "Tümü": every level (the top level, with the ones below it).
+  await click(button(view.element, 'homes.dollhouse.allLevels'));
+  expect(box().getAttribute('data-level')).toBe('l2');
+  expect(box().getAttribute('data-mode')).toBe('upTo');
+  expect(button(view.element, 'homes.dollhouse.allLevels')!.getAttribute('aria-selected')).toBe('true');
+  expect(button(view.element, 'First')!.getAttribute('aria-selected')).toBe('false');
+  // The room list names the rooms of every level, and the "rename this level" button has no level to act on.
+  const names = [...view.element.querySelectorAll('[data-testid="home-room-list"] li')].map((li) => li.textContent ?? '').join('|');
+  for (const n of ['Salon', 'Bad', 'Attic']) expect(names).toContain(n);
+  expect(view.element.querySelector('[aria-label^="homes.renameLevelNamed"]')).toBeNull();
+  // Back to one level.
+  await click(button(view.element, 'Ground'));
+  expect(box().getAttribute('data-level')).toBe('l1');
+  expect(box().getAttribute('data-mode')).toBe('only');
+  expect(view.element.querySelector('[aria-label^="homes.renameLevelNamed"]')).not.toBeNull();
+  // The plan keeps the level and has no "Tümü"; coming back to 3D after "Tümü" keeps "Tümü".
+  await click(button(view.element, 'homes.dollhouse.allLevels'));
+  await click(button(view.element, 'homes.dollhouse.tabPlan'));
+  expect([...levelTabs().querySelectorAll('[role="tab"]')].map((b) => b.textContent)).toEqual(['Ground', 'First']);
+  expect(button(view.element, 'Ground')!.getAttribute('aria-selected')).toBe('true');
+  await click(button(view.element, 'homes.dollhouse.tab3d'));
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   expect(box().getAttribute('data-mode')).toBe('upTo');
   view.done();
 });

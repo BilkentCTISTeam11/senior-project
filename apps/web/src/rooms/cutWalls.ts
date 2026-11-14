@@ -25,7 +25,7 @@ type WallSkip = ReturnType<typeof sharedWallSkips>[number];
 
 /** P3-6m: the lifted stretches of one room's own walls as cap skips (every height: the wall is not cut there). */
 function liftSkips(lifts: readonly DollhouseWallLift[], spaceId: string): WallSkip[] {
-  return lifts.filter((l) => l.spaceId === spaceId && l.bodyId === undefined).map((l) => ({ wallIndex: l.wallIndex, u0: l.u0, u1: l.u1, y0: -Infinity, y1: Infinity }));
+  return lifts.filter((l) => l.spaceId === spaceId && l.bodyId === undefined).map((l) => ({ wallIndex: l.wallIndex, u0: l.u0, u1: l.u1, y0: -Infinity, y1: Infinity, corners: true }));
 }
 
 /** P3-6m: what the classic 3B reads from `Dollhouse.wallLifts`: the room walls and the shared bodies that are not cut low. */

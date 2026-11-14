@@ -6894,7 +6894,7 @@
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out",
       "reset": "Reset view",
-      "onlyLevel": "This floor only"
+      "allLevels": "All"
     },
     "overview": {
       "tab": "Overview",
