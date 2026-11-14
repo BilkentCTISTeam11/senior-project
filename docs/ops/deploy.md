@@ -4,8 +4,8 @@
 > `renoda.app`: follow [deploy-ai-server.md](deploy-ai-server.md). This page describes the planned
 > VPS setup; the environment variables, backup/restore and sizing sections apply to both.
 
-Target: one Hetzner Cloud VPS (≥ 8 GB RAM because the Blender container needs ~1.5 GB per
-conversion), Ubuntu 24.04, Docker Engine + Compose v2. Everything else is external SaaS:
+Target: one Hetzner Cloud VPS, x86-64 (≥ 8 GB RAM because the Blender container is limited to 4 GB and needs
+~1.5 GB per conversion), Ubuntu 24.04, Docker Engine + Compose v2. Everything else is external SaaS:
 Cloudflare R2 (assets + backups), Resend (mail), MapTiler (map tiles + geocoding).
 
 ## One-time VPS setup
@@ -56,8 +56,8 @@ templates and, only with `--create-admin`, the admin from `ADMIN_EMAIL`/`ADMIN_P
 `pnpm seed` against a live database: it creates the admin with default credentials and the legacy demo vendors with the
 public password `vendor12345` (deploy-ai-server.md §4.2).
 
-FBX conversion (Blender) does not work in this composition as written: see _Known limitations_
-in deploy-ai-server.md.
+Blender runs in the `blender` service (OC-02): the worker listens on a Unix socket and the locked-down Blender container
+connects to it; no service mounts the Docker socket. See "Blender on the server" in deploy-ai-server.md, section 3.
 
 ## Backups and restore (NFR-REL-05)
 
@@ -81,5 +81,5 @@ Test the restore on a scratch database before relying on it.
 
 ## Sizing note
 
-Postgres ~1 GB, Valkey ~0.3, API ~0.5, worker ~0.5, Blender ~1.5 during a conversion, Caddy
-negligible → 8 GB is comfortable; 4 GB is not (Tech Stack §2).
+Postgres ~1 GB, Valkey ~0.3, API ~0.5 (limited to 1 GB), worker ~0.5, Blender ~1.5 during a conversion (limited to
+4 GB), Caddy negligible → 8 GB is comfortable; 4 GB is not (Tech Stack §2).

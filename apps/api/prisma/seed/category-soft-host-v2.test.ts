@@ -36,9 +36,14 @@ describe('CV2-24 soft-host v2 migration (pure, no database)', () => {
     expect(sha(resolve(__dirname, 'category-soft-host-v1.json'))).toBe('fdc798dce023a14e994d6737b9f7d3a3ef1316b8bc956d934b22f60dc89db3d5');
     expect(sha(resolve(__dirname, '../scripts/genCategorySoftHost.ts'))).toBe('f038ee458970d475524696aa7dbd23f8c9b38da385fc835960a3395930225d32');
   });
-  it('sorts after every other migration directory', () => {
+  // OC-05 added a later migration (capture evidence, unrelated to categories). What this migration needs is to run after
+  // the ones it builds on, not to be the last one for ever.
+  it('sorts after the migrations it builds on (main\'s latest when it was written)', () => {
     const names = readdirSync(resolve(__dirname, '../migrations'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
-    expect(names.at(-1)).toBe(SOFT_HOST_V2_MIGRATION);
+    const at = names.indexOf(SOFT_HOST_V2_MIGRATION);
+    expect(at).toBeGreaterThan(names.indexOf('20261111120000_search_prefix'));
+    expect(at).toBeGreaterThan(names.indexOf('20261110120200_catalog_cv222_widening'));
+    expect(names.indexOf('20261111120000_search_prefix')).toBeGreaterThanOrEqual(0);
     expect(names).toContain('20261110120200_catalog_cv222_widening');
   });
   it('has the guard SQL: lock timeout, equals-from UPDATE only, no other DDL/DML', () => {

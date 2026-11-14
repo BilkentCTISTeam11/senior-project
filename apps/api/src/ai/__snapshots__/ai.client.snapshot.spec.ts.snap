@@ -1,0 +1,421 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > brief (plain): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > brief (user-timeout-medium): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"medium"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"medium"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 12000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 12000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > brief (vendor): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > existing (plain): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > existing (user-timeout-medium): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"medium"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"medium"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 12000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 12000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > existing (vendor): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > layout-repair (plain): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > layout-repair (user-timeout-medium): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"medium"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"medium"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 12000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 12000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > layout-repair (vendor): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > notes (plain): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > notes (user-timeout-medium): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"medium"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"medium"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 12000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 12000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > notes (vendor): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > relations (plain): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > relations (user-timeout-medium): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"medium"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"medium"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 12000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 12000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > relations (vendor): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > room (plain): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > room (user-timeout-medium): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"medium"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"medium"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 12000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 12000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > room (vendor): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > selection (plain): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > selection (user-timeout-medium): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"medium"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"medium"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 12000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 12000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
+
+exports[`AiClient wire snapshots of the existing features (OC-04 04a) > selection (vendor): body, count body and options are byte-identical 1`] = `
+{
+  "body": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"max_tokens":100,"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countBody": "{"model":"claude-haiku-5-5","system":[{"type":"text","text":"Stable instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]},{"role":"assistant","content":[{"type":"text","text":"Reply"}]},{"role":"user","content":[{"type":"text","text":"Third"}]}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"value":{"type":"number"}},"required":["value"],"additionalProperties":false}},"effort":"low"}}",
+  "countOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "createOptions": {
+    "keys": "signal,timeout,maxRetries",
+    "maxRetries": 0,
+    "signal": true,
+    "timeout": 30000,
+  },
+  "sdk": "{"apiKey":"test-only-never-network","baseURL":"https://api.anthropic.com","timeout":30000,"maxRetries":0,"logLevel":"off","openTelemetry":false}",
+}
+`;
