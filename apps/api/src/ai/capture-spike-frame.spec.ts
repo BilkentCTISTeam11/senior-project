@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barsToCylinders, checkConnections, countProblems, DEFAULT_BEND, draftGeometry, fillet, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, replaceFrame, resolvePoint, ringGeomOf, ringPoint, scanLandmarks, statedCountsOf, type FrameBar, type Landmark, type RingGeom, type ScanMeasureJson } from '../../test/live/capture/frame';
+import { barsToCylinders, checkConnections, countProblems, DEFAULT_BEND, draftGeometry, fillet, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, rectangleCorners, replaceFrame, resolvePoint, ringGeomOf, ringPoint, scanLandmarks, statedCountsOf, type FrameBar, type Landmark, type RingGeom, type ScanMeasureJson } from '../../test/live/capture/frame';
 import { FRAME_CHECK_SCHEMA, FRAME_SCHEMA, frameCheckTask, frameFixTask, frameTask, type ProductFacts } from '../../test/live/capture/prompts';
 
 /**
@@ -186,6 +186,54 @@ describe('OC-11 bars to cylinders', () => {
     expect(barsToCylinders({ joints: [], bars: [{ ...bar, via: [{ at: 'A + (0, 0, 300)', bend: 0 }] }] }, marks, BOX, style).rings).toEqual([]);
   });
 
+  it('squares a U bar with equalLegs into a true rectangle and reports its two end pieces', () => {
+    // A crooked U: hoop contact high at the front, hub contact low at the back, pieces of 150 and 40 mm.
+    const marks: Landmark[] = [{ name: 'H', x: 600, y: 350, z: 600, what: '' }, { name: 'R', x: 445, y: 244, z: 293, what: '' }];
+    const arm: FrameBar = { id: 'arm', from: 'H', via: [{ at: 'H + (0, -150, 0)', bend: 0 }, { at: 'R + (0, -40, 0)', bend: 0 }], to: 'R', mirror: 'x', radius: null, equalLegs: true, photos: [], why: '' };
+    const built = barsToCylinders({ joints: [], bars: [arm] }, marks, BOX, style);
+    expect(built.legs).toHaveLength(1);
+    const legs = built.legs[0]!;
+    expect(legs.squared).toBe(true);
+    expect(Math.abs(legs.first - legs.last)).toBeLessThanOrEqual(1);
+    expect(legs.runAngle).toBeLessThanOrEqual(0.5);
+    const [first, run, last] = built.cylinders as { from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number } }[];
+    const d = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => ({ x: b.x - a.x, y: b.y - a.y, z: b.z - a.z });
+    const dotp = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => a.x * b.x + a.y * b.y + a.z * b.z;
+    // The end pieces are square to the run (within the rounding of whole mm).
+    const [p1, p2, p3] = [d(first!.from, first!.to), d(run!.from, run!.to), d(last!.from, last!.to)];
+    expect(Math.abs(dotp(p1, p2)) / (Math.hypot(p1.x, p1.y, p1.z) * Math.hypot(p2.x, p2.y, p2.z))).toBeLessThan(0.02);
+    expect(Math.abs(dotp(p3, p2)) / (Math.hypot(p3.x, p3.y, p3.z) * Math.hypot(p2.x, p2.y, p2.z))).toBeLessThan(0.02);
+    // Without the flag the bar is left as written and not measured.
+    expect(barsToCylinders({ joints: [], bars: [{ ...arm, equalLegs: false }] }, marks, BOX, style).legs).toEqual([]);
+    // With the wrong number of bends it is reported, not squared.
+    const odd = barsToCylinders({ joints: [], bars: [{ ...arm, via: [arm.via[0]!] }] }, marks, BOX, style);
+    expect(odd.legs[0]!.squared).toBe(false);
+    expect(odd.notes.some((n) => /equalLegs needs exactly two bends/.test(n))).toBe(true);
+    const r = rectangleCorners({ x: 0, y: 100, z: 0 }, { x: 0, y: 0, z: 10 }, { x: 0, y: 50, z: 200 }, { x: 0, y: 100, z: 300 });
+    expect(r.b.y - 100).toBeCloseTo(r.c.y - 100, 9);
+    expect(r.b.z).toBeCloseTo(0, 9);
+  });
+
+  it('puts a T-joint on another bar\'s piece wherever the program moves its bends, whatever the order of the bars', () => {
+    const marks: Landmark[] = [{ name: 'H', x: 600, y: 350, z: 600, what: '' }, { name: 'R', x: 445, y: 244, z: 293, what: '' }, { name: 'F1', x: 695, y: 0, z: 679, what: '' }];
+    const arm: FrameBar = { id: 'arm', from: 'H', via: [{ at: 'H + (0, -150, 0)', bend: 0 }, { at: 'R + (0, -40, 0)', bend: 0 }], to: 'R', mirror: 'x', radius: null, equalLegs: true, photos: [], why: '' };
+    const leg: FrameBar = { id: 'leg', from: 'F1', via: [], to: 'arm.seg2@0.25', mirror: 'x', radius: null, photos: [], why: '' };
+    const built = barsToCylinders({ joints: [], bars: [leg, arm] }, marks, BOX, style);
+    expect(built.refused).toEqual([]);
+    const run = (built.cylinders as { id: string; from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number } }[]).find((c) => c.id === 'arm_2')!;
+    const end = (built.cylinders as { id: string; to: { x: number; y: number; z: number } }[]).find((c) => c.id === 'leg')!.to;
+    expect(Math.abs(end.x - (run.from.x + 0.25 * (run.to.x - run.from.x)))).toBeLessThanOrEqual(1);
+    expect(Math.abs(end.y - (run.from.y + 0.25 * (run.to.y - run.from.y)))).toBeLessThanOrEqual(1);
+    expect(Math.abs(end.z - (run.from.z + 0.25 * (run.to.z - run.from.z)))).toBeLessThanOrEqual(1);
+    const geometry = { hoop: null, hub: null };
+    expect(checkConnections(built.polylines, geometry, BOX).ends.find((e) => e.bar === 'leg' && e.end === 'to')!.touches).toBe('bar arm');
+    // Two bars that end on each other cannot be ordered: both are refused.
+    const loop = barsToCylinders({ joints: [], bars: [{ ...leg, id: 'a', to: 'b.seg1@0.5' }, { ...leg, id: 'b', to: 'a.seg1@0.5' }] }, marks, BOX, style);
+    expect(loop.refused.map((r) => r.id).sort()).toEqual(['a', 'b']);
+    // A piece that does not exist is an unknown point.
+    expect(barsToCylinders({ joints: [], bars: [arm, { ...leg, to: 'arm.seg9@0.5' }] }, marks, BOX, style).refused[0]!.why).toMatch(/not a landmark/);
+  });
+
   it('keeps a curve within its straight pieces and leaves a nearly straight corner alone', () => {
     const f = fillet({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 40 }, { x: 0, y: 40, z: 40 }, 100)!;
     expect(f.radius).toBeCloseTo(18, 6);
@@ -233,7 +281,7 @@ describe('OC-11 bars to cylinders', () => {
     expect(frameAnswerOf(null)).toBeNull();
     expect(frameAnswerOf({ topology: 'three legs' })).toBeNull();
     const answer = frameAnswerOf({ topology: 't', joints: [{ id: 'k', at: 'F1' }], bars: [{ id: 'b', from: 'F1', via: ['k', { at: 'F2', bend: 0 }, { at: 'F1', bend: 'wide' }, 7], to: 'F2', mirror: 'sideways', radius: '7', photos: [1, 'x'] }] })!;
-    expect(answer.bars[0]).toEqual({ id: 'b', from: 'F1', via: [{ at: 'k', bend: null }, { at: 'F2', bend: 0 }, { at: 'F1', bend: null }], to: 'F2', mirror: 'none', radius: null, photos: [1], why: '' });
+    expect(answer.bars[0]).toEqual({ id: 'b', from: 'F1', via: [{ at: 'k', bend: null }, { at: 'F2', bend: 0 }, { at: 'F1', bend: null }], to: 'F2', mirror: 'none', radius: null, equalLegs: false, photos: [1], why: '' });
     const svg = landmarkMapSvg({ box: BOX, hoop: ringGeomOf(hoopOf(DRAFT)!), landmarks, chains: [], bars: [{ id: 'b', mirror: 'x', radius: 7, points: [{ x: 695, y: 0, z: 679 }, { x: 410, y: 303, z: 627 }] }], title: 'a & b' });
     expect(svg.startsWith('<svg')).toBe(true);
     expect(svg).toContain('a &amp; b');

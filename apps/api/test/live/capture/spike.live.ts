@@ -8,7 +8,7 @@ import { isSpikeModel, spikeCostMicroUsd, spikeWorstCaseMicroUsd, type SpikeMode
 import { jsonOf } from '../../../src/ai/ai-plain-json';
 import { armDraftOf, armOutcome, builderCallOf, builderInputsHash, draftDiff, experimentArms, experimentCellName, layerCell, layerCounts, medianDeltas, runSettingsMismatch, textHash, type ArmOutcome, type BuilderArm, type BuilderCall, type DraftLayer, type ExperimentArm } from './experiment';
 import sharp from 'sharp';
-import { barsToCylinders, checkConnections, countProblems, draftGeometry, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, metalMaterials, replaceFrame, ringGeomOf, scanLandmarks, statedCountsOf, type EndCheck, type FrameAnswer, type FramePolyline, type Landmark, type ScanMeasureJson } from './frame';
+import { barsToCylinders, checkConnections, countProblems, draftGeometry, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, metalMaterials, replaceFrame, ringGeomOf, scanLandmarks, statedCountsOf, type EndCheck, type EqualLegs, type FrameAnswer, type FramePolyline, type Landmark, type ScanMeasureJson } from './frame';
 import { blueprintTask, detailTask, FRAME_CHECK_SCHEMA, FRAME_SCHEMA, frameCheckTask, frameFixTask, frameTask, LOOKS_EVIDENCE_NOTE, ownerFeedbackOf, ownerReviewTask, ownerReviseTask, type OwnerPoint, REFEREE_V2_SCHEMA, REFEREE_V2_VIEWS, refereeTask, refereeV2Of, refereeV2Task, repairTask, reviewOf, reviewTask, SCORE_SCHEMA, SYSTEM, type ProductFacts, type RefereeV2, type RefereeV2Score, type Review } from './prompts';
 import { closeupsOfLooks, hashInputs, inputsHash, looksOf, refereeCalls, rescoreCellName, RUN_ID, sceneEngineStale, scoreSpreads, sourceCells, spreadCell, type LookRef, type SourceCell, type Spread } from './rescore';
 import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './spend';
@@ -945,7 +945,7 @@ async function runRevise(session: Session, cell: SourceCell, model: SpikeModel, 
 /** The looks that show the frame, in the order they are given; the others are not about the frame. */
 const FRAME_LOOKS = ['frame-side', 'frame-back', 'bend', 'legs'] as const;
 
-interface FrameRound { round: number; built: boolean; issues: string[]; validation: string[]; triangles: number; bars: number; cylinders: number; bends: number; refused: { id: string; why: string }[]; notes: string[]; dangling: EndCheck[] }
+interface FrameRound { round: number; built: boolean; issues: string[]; validation: string[]; triangles: number; bars: number; cylinders: number; bends: number; refused: { id: string; why: string }[]; notes: string[]; dangling: EndCheck[]; legs: EqualLegs[] }
 
 interface FrameResult {
   run: string;
@@ -1106,11 +1106,11 @@ async function runFrame(session: Session, cell: SourceCell, model: SpikeModel): 
     const draftText = `${JSON.stringify(made.replaced.draft, null, 2)}\n`;
     const roundDir = join(out, `round-${round}`);
     mkdirSync(roundDir, { recursive: true });
-    writeJson(join(roundDir, 'frame-build.json'), { bars: made.bars, polylines: made.built.polylines, notes: made.built.notes, refused: made.built.refused, removed: made.replaced.removed, connections: made.connections, counts: made.counts, stated });
+    writeJson(join(roundDir, 'frame-build.json'), { bars: made.bars, legs: made.built.legs, polylines: made.built.polylines, notes: made.built.notes, refused: made.built.refused, removed: made.replaced.removed, connections: made.connections, counts: made.counts, stated });
     const build = made.built.cylinders.length > 0 ? await buildWithCloseups(session.signal, dir, draftText, roundDir, looks) : { ok: false, issues: [], validation: [] };
     rounds.push({
       round, built: build.ok === true, issues: codes(build.issues), validation: codes(build.validation), triangles: number(build.triangles) ?? 0,
-      bars: made.bars.bars.length, cylinders: made.built.cylinders.length, bends: made.built.rings.length, refused: made.built.refused, notes: made.built.notes, dangling: made.connections.dangling,
+      bars: made.bars.bars.length, cylinders: made.built.cylinders.length, bends: made.built.rings.length, refused: made.built.refused, notes: made.built.notes, dangling: made.connections.dangling, legs: made.built.legs,
     });
     return { ok: build.ok === true, draftText };
   };

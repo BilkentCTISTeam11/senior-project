@@ -267,11 +267,11 @@ export function scanLandmarks(measure: ScanMeasureJson, box: BoxMm, options: { t
 const POINT = /^\s*([A-Za-z][A-Za-z0-9_.@-]*?)\s*(?:([+-])\s*\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\))?\s*$/;
 
 /** "F1", "hoop.back-top + (0, -20, 15)" or "L2.120 - (5, 0, 0)" → the point, or an error saying why not. */
-export function resolvePoint(text: string, table: ReadonlyMap<string, Mm3>): Mm3 | { error: string } {
+export function resolvePoint(text: string, table: ReadonlyMap<string, Mm3>, extra?: (name: string) => Mm3 | undefined): Mm3 | { error: string } {
   const match = POINT.exec(text);
   if (!match) return { error: `"${text}" is not a landmark or "landmark + (dx, dy, dz)"` };
   const [, name, sign, dx, dy, dz] = match;
-  const base = table.get(name!);
+  const base = table.get(name!) ?? extra?.(name!);
   if (!base) return { error: `"${name}" is not a landmark or a joint defined before it` };
   const k = sign === '-' ? -1 : 1;
   return sign ? { x: base.x + k * Number(dx), y: base.y + k * Number(dy), z: base.z + k * Number(dz) } : { ...base };
@@ -284,7 +284,18 @@ export const FRAME_MIRRORS = ['none', 'x'] as const;
 export interface FrameJoint { id: string; at: string }
 /** A bend of a bar: where, and the radius of its curve in mm (null: the usual `DEFAULT_BEND`; 0: a sharp, welded corner). */
 export interface FrameVia { at: string; bend: number | null }
-export interface FrameBar { id: string; from: string; via: FrameVia[]; to: string; mirror: (typeof FRAME_MIRRORS)[number]; radius: number | null; photos: number[]; why: string }
+export interface FrameBar {
+  id: string;
+  from: string;
+  via: FrameVia[];
+  to: string;
+  mirror: (typeof FRAME_MIRRORS)[number];
+  radius: number | null;
+  /** A U bar (from, two bends, to) whose two end pieces are equal and square: the program makes it a true rectangle. */
+  equalLegs?: boolean;
+  photos: number[];
+  why: string;
+}
 /** The radius of a bent steel bar's curve when the answer gives none, mm. */
 export const DEFAULT_BEND = 40;
 export interface FrameAnswer { topology: string; joints: FrameJoint[]; bars: FrameBar[]; uncertain: string[] }
@@ -305,6 +316,7 @@ export function frameAnswerOf(json: unknown): FrameAnswer | null {
       to: String(b.to ?? ''),
       mirror: b.mirror === 'x' ? 'x' : 'none',
       radius: typeof b.radius === 'number' && Number.isFinite(b.radius) ? b.radius : null,
+      equalLegs: b.equalLegs === true,
       photos: Array.isArray(b.photos) ? b.photos.filter((p): p is number => Number.isInteger(p)) : [],
       why: typeof b.why === 'string' ? b.why : '',
     })),
@@ -313,6 +325,24 @@ export function frameAnswerOf(json: unknown): FrameAnswer | null {
 }
 
 export interface FramePolyline { id: string; mirror: 'none' | 'x'; radius: number; points: Mm3[] }
+
+/** The two end pieces of a bar built with equalLegs, mm, and the angle between its middle run and the line joining its ends. */
+export interface EqualLegs { bar: string; first: number; last: number; runAngle: number; squared: boolean }
+
+/** `<bar>.seg<k>@<t>`: the point a fraction t (0..1) along the k-th straight piece of a bar (1 is from → first bend). */
+const SEGMENT_POINT = /^([A-Za-z][A-Za-z0-9_-]*)\.seg(\d+)@(\d*\.?\d+)$/;
+
+/**
+ * The corners of a U bar made a true rectangle: the ends `a` and `d` stay, and both bends move to the ends plus one and
+ * the same offset, the mean of the two end pieces as given, made square to the line from `a` to `d`. The middle run is
+ * then parallel to that line and the two end pieces are equal.
+ */
+export function rectangleCorners(a: Mm3, b: Mm3, c: Mm3, d: Mm3): { b: Mm3; c: Mm3 } {
+  const u = unit(sub(d, a));
+  let w = scale3(add(sub(b, a), sub(c, d)), 0.5);
+  w = sub(w, scale3(u, dot(w, u)));
+  return { b: add(a, w), c: add(d, w) };
+}
 
 export interface FrameBuild {
   /** The straight pieces, in the draft's form (mm from the left face, the floor and the back face). */
@@ -324,6 +354,8 @@ export interface FrameBuild {
   notes: string[];
   /** Bars that could not be built, with why. */
   refused: { id: string; why: string }[];
+  /** The U bars built with equalLegs, measured as built. */
+  legs: EqualLegs[];
 }
 
 const sub = (a: Mm3, b: Mm3): Mm3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
@@ -394,27 +426,73 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, la
   const cylinders: Json[] = [];
   const rings: Json[] = [];
   const polylines: FramePolyline[] = [];
+  const legs: EqualLegs[] = [];
   const ids = new Set<string>();
   const repeat = { count: 1, step: { x: 0, y: 0, z: 0 } };
-  for (const bar of answer.bars) {
+  // The corners of every bar built so far, for points written as `<bar>.seg<k>@<t>` (a T-joint on that bar).
+  const built = new Map<string, Mm3[]>();
+  const onBar = (name: string): Mm3 | undefined => {
+    const m = SEGMENT_POINT.exec(name);
+    const corners = m ? built.get(m[1]!) : undefined;
+    const k = m ? Number(m[2]) : 0;
+    if (!corners || k < 1 || k >= corners.length) return undefined;
+    const t = Math.max(0, Math.min(1, Number(m![3])));
+    return add(corners[k - 1]!, scale3(sub(corners[k]!, corners[k - 1]!), t));
+  };
+  const waitsFor = (bar: FrameBar): boolean =>
+    [bar.from, ...bar.via.map((v) => v.at), bar.to].some((text) => {
+      const m = SEGMENT_POINT.exec((POINT.exec(text) ?? [])[1] ?? '');
+      return m !== null && !built.has(m[1]!) && answer.bars.some((other) => other.id === m[1] && other !== bar);
+    });
+  // Bars that end on another bar wait until it is built; a bar waiting on one that never comes is refused below.
+  const order: FrameBar[] = [];
+  let pending = [...answer.bars];
+  while (pending.length > 0) {
+    const ready = pending.filter((bar) => !waitsFor(bar));
+    if (ready.length === 0) break;
+    for (const bar of ready) {
+      order.push(bar);
+      built.set(bar.id, []);
+    }
+    pending = pending.filter((bar) => !ready.includes(bar));
+  }
+  built.clear();
+  for (const bar of pending) refused.push({ id: bar.id, why: 'it ends on a bar that waits on it in turn' });
+  for (const bar of order) {
     if (!bar.id || ids.has(bar.id)) {
       refused.push({ id: bar.id, why: bar.id ? 'two bars share this id' : 'a bar needs an id' });
       continue;
     }
     ids.add(bar.id);
     const texts = [{ at: bar.from, bend: 0 }, ...bar.via, { at: bar.to, bend: 0 }];
-    const resolved = texts.map((v) => resolvePoint(v.at, table));
+    const resolved = texts.map((v) => resolvePoint(v.at, table, onBar));
     const error = resolved.find((p): p is { error: string } => 'error' in p);
     if (error) {
       refused.push({ id: bar.id, why: error.error });
       continue;
     }
     const all = (resolved as Mm3[]).map((p, i) => ({ p: settle(p, `bar ${bar.id} point ${i}`), bend: texts[i]!.bend }));
+    if (bar.equalLegs) {
+      if (all.length === 4) {
+        const square = rectangleCorners(all[0]!.p, all[1]!.p, all[2]!.p, all[3]!.p);
+        all[1] = { ...all[1]!, p: settle(square.b, `bar ${bar.id} first bend`) };
+        all[2] = { ...all[2]!, p: settle(square.c, `bar ${bar.id} second bend`) };
+        const [first, last] = [length(sub(all[1]!.p, all[0]!.p)), length(sub(all[3]!.p, all[2]!.p))];
+        const run = unit(sub(all[2]!.p, all[1]!.p));
+        const ends = unit(sub(all[3]!.p, all[0]!.p));
+        const runAngle = (Math.acos(Math.max(-1, Math.min(1, Math.abs(dot(run, ends))))) * 180) / Math.PI;
+        legs.push({ bar: bar.id, first: tenth(first), last: tenth(last), runAngle: tenth(runAngle), squared: true });
+      } else {
+        notes.push(`bar ${bar.id}: equalLegs needs exactly two bends (from, two vias, to); it has ${all.length - 2}: left as written`);
+        legs.push({ bar: bar.id, first: 0, last: 0, runAngle: 0, squared: false });
+      }
+    }
     const corners = all.filter((c, i) => i === 0 || length(sub(c.p, all[i - 1]!.p)) >= 1);
     if (corners.length < 2) {
       refused.push({ id: bar.id, why: 'its ends are the same point' });
       continue;
     }
+    built.set(bar.id, corners.map((c) => c.p));
     let mirror = bar.mirror;
     if (mirror === 'x' && corners.every((c) => c.p.x === mid)) {
       notes.push(`bar ${bar.id}: mirrored, but it lies on the centre plane: built once`);
@@ -487,7 +565,7 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, la
     });
     rings.push(...bends);
   }
-  return { cylinders, rings, polylines, notes, refused };
+  return { cylinders, rings, polylines, notes, refused, legs };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

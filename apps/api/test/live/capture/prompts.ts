@@ -388,11 +388,11 @@ export const ownerReviewTask = (product: ProductFacts, photoCount: number, draft
  * the current draft's ring, and on the frame as the owner's phone scan measured it) with bars. `frame.ts` turns the bars
  * into cylinders and puts them in the draft in place of its frame; the rope, the bowl, the cushion and the hub stay.
  */
-const POINT_TEXT = 'a landmark\'s or a joint\'s name, or a name plus an offset in mm: "F2", "hoop.back-top + (0, -15, -30)", "L1.120 - (0, 0, 10)". The offset is (dx, dy, dz) in the box\'s axes: x to the right face, y up, z to the front.';
+const POINT_TEXT = 'a landmark\'s or a joint\'s name, or a name plus an offset in mm: "F2", "hoop.back-top + (0, -15, -30)", "L1.120 - (0, 0, 10)". The offset is (dx, dy, dz) in the box\'s axes: x to the right face, y up, z to the front. A point on another bar, for a T-joint, is "<bar>.seg<k>@<t>": t (0 to 1) along that bar\'s k-th straight piece, piece 1 running from its "from" to its first bend ("side_arm.seg2@0.33").';
 const bar = {
   type: 'object',
   additionalProperties: false,
-  required: ['id', 'from', 'via', 'to', 'mirror', 'radius', 'photos', 'why'],
+  required: ['id', 'from', 'via', 'to', 'mirror', 'radius', 'equalLegs', 'photos', 'why'],
   properties: {
     id: { type: 'string', description: 'A short name: back_leg, floor_rail, cradle...' },
     from: { type: 'string', description: `Where the bar starts: ${POINT_TEXT}` },
@@ -412,6 +412,7 @@ const bar = {
     to: { type: 'string', description: `Where the bar ends: ${POINT_TEXT}` },
     mirror: { type: 'string', enum: ['none', 'x'], description: '"x" when the same bar is on the other side too, mirrored about the centre plane x = W/2; "none" for a bar on the centre plane or one that has no twin.' },
     radius: { anyOf: [{ type: 'integer' }, { type: 'null' }], description: 'The bar\'s radius in mm, or null for the frame\'s usual radius.' },
+    equalLegs: { type: 'boolean', description: 'true for a U bar (from, exactly two bends, to) whose two end pieces are the same length: the program moves its two bends so that it is a true rectangle (end pieces equal and square, the middle run parallel to the line between its ends). false otherwise.' },
     photos: { type: 'array', items: { type: 'integer' }, description: 'The photos (numbered as above, from 0) where you see this bar.' },
     why: { type: 'string', description: 'One line: what the bar is and what it meets at each end.' },
   },
@@ -480,6 +481,7 @@ const frameRules = (scan: FrameScanFacts) =>
     `- Every point is ${POINT_TEXT} The program resolves it; you write no bare coordinates.`,
     '- A bar runs from "from" through the "via" bends to "to"; one bent bar is one entry with its bends in via. Bent steel is curved where it bends: each via gives the radius of its curve (null for the usual 40 mm, 0 only for a sharp welded corner).',
     '- A bar may pass a hub ring point or a hoop point on its way (as a via): it touches the ring there without ending.',
+    '- A bar that ends on another bar part-way along it (a T-joint) names the point on that bar as "<bar>.seg<k>@<t>", so it stays on the bar wherever the program puts its bends. A U bar with equal end pieces sets equalLegs: true.',
     '- Every end of every bar touches what holds it: the floor, the hub, the hoop\'s tube or another bar. The program measures every end and sends back any end left in the air. A bar that ends on another bar ends at a joint both use (define it once in joints) or at a landmark the other bar passes through; a bar that holds the hoop ends on a hoop point (the centre line of its tube) or within the tube\'s radius of it; a bar that meets the hub ends on a hubring point (or within its tube\'s radius of one), each bar at its own side.',
     '- mirror "x" builds the bar and its twin on the other side of the centre plane x = W/2. A bar on the centre plane is not mirrored.',
     '- A piece that reaches the floor is a leg; the rest are rails and struts. Everything is the frame\'s black steel at its usual radius unless you give a radius.',
