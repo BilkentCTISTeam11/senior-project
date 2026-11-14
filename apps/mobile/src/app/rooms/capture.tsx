@@ -55,6 +55,24 @@ export default function Capture() {
   const [consentGranted, setConsentGranted] = useState(false);
   const [notice, setNotice] = useState(false);
   const consentCard = nextConsentCard(me.data, declined, owner);
+  const startButton = useRef<View>(null);
+  const hadConsentCard = useRef(false);
+  /** VoiceOver focus back to "Taramayı başlat" when a consent card or the scan notice closes (its focused control is gone). */
+  const focusStart = () => {
+    if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
+    const task = InteractionManager.runAfterInteractions(() => {
+      const handle = findNodeHandle(startButton.current);
+      if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
+    });
+    return task;
+  };
+  useEffect(() => {
+    if (consentCard) { hadConsentCard.current = true; return; }
+    if (!hadConsentCard.current) return;
+    hadConsentCard.current = false;
+    setConsentGranted(false);
+    return focusStart()?.cancel;
+  }, [consentCard]);
   const homeAvailable = isHomeCaptureAvailable();
   const homeIntroHeader = useRef<Text>(null);
   const homeStartButton = useRef<View>(null);
@@ -298,6 +316,7 @@ export default function Capture() {
               />
             )}
             <Button
+              ref={startButton}
               testID="capture-start"
               variant={homeCue ? 'secondary' : 'primary'}
               loading={busy}
@@ -394,10 +413,12 @@ export default function Capture() {
       <ScanNotice
         visible={notice}
         photos={consentCurrent(me.data, 'OBJECT_PHOTOS')}
-        onCancel={() => setNotice(false)}
+        onCancel={() => { setNotice(false); focusStart(); }}
         onContinue={() => {
           setNotice(false);
-          void capture(false);
+          // The native scan is presented only after the sheet's fade-out: a native view controller cannot be presented while an
+          // RN Modal is still dismissing on iOS.
+          setTimeout(() => { void capture(false); }, 400);
         }}
       />
     </Screen>

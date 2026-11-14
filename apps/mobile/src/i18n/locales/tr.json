@@ -2984,6 +2984,9 @@
     }
   },
   "consent": {
+    "privacyHint": "Tarayıcıda açılır",
+    "withdrawHint": "Geri çekme onayını açar",
+    "grantHint": "İzin metnini açar",
     "privacyLink": "KVKK aydınlatma metni",
     "allow": "İzin ver",
     "notNow": "Şimdi değil",

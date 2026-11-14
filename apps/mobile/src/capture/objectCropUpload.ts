@@ -74,10 +74,6 @@ const GEN_FILE = /^([0-9A-Fa-f-]{36})\/gen-([0-3])\.jpg$/;
 const GEN_PARALLEL = 3;
 const GEN_PER_OBJECT = 4;
 
-export function cropsFlagged(me: Pick<Me, 'entitlements'> & { features?: readonly string[] } | undefined): boolean {
-  return !!me?.features?.includes('ROOM_DETECTOR') && !!me.entitlements.captureEnabled;
-}
-
 /**
  * Pairs each RoomPlan object id kept in the saved room with the id the server gave that object. The server assigns new
  * ids on create and keeps the order, so `sent[i]` is `saved[i]`. Any count or category mismatch pairs nothing: crops

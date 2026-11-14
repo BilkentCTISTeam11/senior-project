@@ -18,18 +18,21 @@ import { LegalText } from './LegalText';
  * M9-3c: one optional consent card (T2 DETECTOR, T3 OBJECT_PHOTOS, T3b OBJECT_PHOTOS_GEN). The text is the `@keyif/legal` Turkish text,
  * granted with its version and sha256. "Şimdi değil" only closes the card (the caller decides how long); nothing is stored or sent.
  */
-export function DetectorConsentCard({ type, me, onDismiss, onGranted, focusOnMount = false, testID }: {
+export function DetectorConsentCard({ type, me, onDismiss, onGranted, onBusyChange, focusOnMount = false, testID }: {
   type: DetectorConsentType;
   me: Me | undefined;
   onDismiss: () => void;
   onGranted?: () => void;
+  /** Lets a hosting modal ignore its back button while the grant request runs. */
+  onBusyChange?: (busy: boolean) => void;
   /** Move VoiceOver focus to the heading when the card appears (after the previous card was granted). */
   focusOnMount?: boolean;
   testID?: string;
 }) {
   const { t, i18n } = useTranslation();
   const text = consentText(type);
-  const updateRequired = consentUpdateRequired(me, type);
+  const [outdated, setOutdated] = useState(false);
+  const updateRequired = outdated || consentUpdateRequired(me, type);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const heading = useRef<Text>(null);
@@ -47,21 +50,26 @@ export function DetectorConsentCard({ type, me, onDismiss, onGranted, focusOnMou
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    onBusyChange?.(true);
     setError(null);
     try {
       await grantDetectorConsent(type);
       // The weights are downloaded only now (the sync itself re-checks the consent in `/me`).
       if (type === 'DETECTOR') void syncDetectorModel(queryClient.getQueryData<Me>(['me']));
-      announce(t('consent.saved'));
+      // After the focus move to the next card (which would otherwise cut it off).
+      setTimeout(() => announce(t('consent.saved')), 600);
       onGranted?.();
     } catch (failure) {
       const key = consentErrorKey(failure);
       // The account lost the flag, or the chain moved: `/me` decides what is shown next.
+      // The server refuses this text version for good: stop offering the grant.
+      if (key === 'outdated') setOutdated(true);
       if (key === 'disabled' || key === 'prerequisite') void queryClient.invalidateQueries({ queryKey: ['me'] });
       setError(t(`consent.errors.${key}`));
     } finally {
       busyRef.current = false;
       setBusy(false);
+      onBusyChange?.(false);
     }
   }
   const turkishOnly = !i18n.language.startsWith('tr');
@@ -73,15 +81,15 @@ export function DetectorConsentCard({ type, me, onDismiss, onGranted, focusOnMou
       <Pressable
         testID={`${testID ?? 'consent'}-privacy`}
         accessibilityRole="link"
-        accessibilityLabel={t('consent.privacyLink')}
+        accessibilityHint={t('consent.privacyHint')}
         hitSlop={8}
-        onPress={() => { void Linking.openURL(`${WEB_URL}/privacy`); }}
+        onPress={() => { Linking.openURL(`${WEB_URL}/privacy`).catch(() => setError(t('consent.errors.generic'))); }}
         style={{ minHeight: 44, justifyContent: 'center' }}
       >
         <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.emerald[600], textDecorationLine: 'underline', fontSize: typography.sizes[14] }}>{t('consent.privacyLink')}</Text>
       </Pressable>
-      {updateRequired && <Text testID={`${testID ?? 'consent'}-update`} accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('consent.updateRequired')}</Text>}
-      <ErrorText testID={`${testID ?? 'consent'}-error`}>{error}</ErrorText>
+      {updateRequired && <Text testID={`${testID ?? 'consent'}-update`} accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{t('consent.updateRequired')}</Text>}
+      <ErrorText testID={`${testID ?? 'consent'}-error`} style={{ color: colors.danger }}>{error}</ErrorText>
       <View style={{ gap: spacing[2] }}>
         {!updateRequired && (
           <Button testID={`${testID ?? 'consent'}-allow`} loading={busy} onPress={() => { void grant(); }}>{t('consent.allow')}</Button>

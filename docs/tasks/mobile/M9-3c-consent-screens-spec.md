@@ -59,9 +59,10 @@ is invented.** Branch `feature/m9-5-consent` (cut from `origin/main` 534f7591). 
    `CONSENT_TEXT_NOT_APPROVED`, handled in §4.1). Releasing to non-test users stays blocked by the lawyer, not by a phone flag.
 4. **Declining is not stored.** "Şimdi değil" hides the card for this app process (in-memory set keyed owner+type+version, reset on
    sign-out); it comes back at the next launch and is always reachable from Settings. No negative record, no server call.
-5. **Withdrawal order:** (1) mark the type and its dependants withdrawn in the `/me` cache at once (a running upload re-reads the cache per
-   crop and stops), (2) local purge (the CAPTURE pattern), (3) the API call, (4) invalidate `['me']`. If the API call fails the cache mark
-   is undone, the local purge stays done, and the user can retry; the sweep (§4.6) is idempotent. A grant writes its new row into the
+5. **Withdrawal order:** (1) cancel running `/me` fetches and mark the type and its dependants withdrawn in the cache (a running upload
+   re-reads the cache per crop and stops; the sweep waits while this provisional mark lives), (2) the API call, (3) invalidate `['me']`,
+   (4) the phone purge. If the API call fails nothing is deleted locally, `/me` is refetched (no snapshot is restored, the mark stays
+   until the refetch: fail closed) and the user can retry. A grant writes its new row into the cache (same owner only) before the refetch. A grant writes its new row into the
    cache before the refetch, so the model sync never reads a stale `/me`.
 6. **The evidence binds to the source document:** the grant sends the package entry's sha256 of the Markdown bytes, not a hash of the
    rendered `Text` nodes; the link row and the buttons are chrome. The privacy link has no `?locale=` (as `PrivacyConsent.tsx`). The
@@ -104,7 +105,7 @@ is invented.** Branch `feature/m9-5-consent` (cut from `origin/main` 534f7591). 
   heading (first line of the package text). Granted: subtitle "verildi: <date>" (`consentGiven` style), meta **İzni geri çek**.
   Not granted: subtitle "verilmedi", meta **İzin ver** when the prerequisite is current (opens the same card in a modal), disabled
   otherwise. A row whose version is behind `required` shows "güncelleme gerekli" and no grant action.
-- **Withdraw.** Tapping opens a confirm modal with the **T5 text of that type** (verbatim) and **Geri çek** (danger) / **Vazgeç**.
+- **Withdraw.** Tapping (any active row, also an outdated one) opens a confirm modal with the **T5 text of that type** (verbatim) and **Geri çek** (danger) / **Vazgeç**.
   Confirm -> local purge (§4.6 table) -> `POST .../:type/withdraw` -> invalidate `['me']` -> a result card: `done` -> "İznin geri
   çekildi. Silme işlemi başlatıldı; Renoda'daki dosyaların silindi."; `pending` -> "İznin geri çekildi. Bazı dosyalar şu an
   silinemedi; kısa süre içinde yeniden denenecek." (T5, verbatim, live region + `announce`). API failure -> the existing
@@ -131,8 +132,8 @@ GEN pass requires OBJECT_PHOTOS_GEN current (else `gen.skipped`/no views). Nothi
 
 ### 4.5 Phone-side crops without OBJECT_PHOTOS. Because native always records crops (MATCH and GEN views, whenever the detector runs), JS
 removes them: `purgeCropsWithoutConsent()` calls `deleteObjectCrops(owner)` when the account is flagged and OBJECT_PHOTOS is not current.
-`startCapture` schedules it when a scan settles, **success or failure** (so also after a normaliser failure), at 0 / 5 / 20 / 60 s
-(the sidecar commits behind the encoder queues; timers are `unref`ed); the root sweep and a settings mount are backstops. It never runs
+`startCapture` schedules it when a scan settles, **success or failure** (so also after a normaliser failure), at 5 / 20 / 60 s
+(the sidecar commits behind the encoder queues, so never at 0 s; timers are `unref`ed); the root sweep component repeats it on every foreground. It never runs
 while a scan runs (`isScanRunning`, `detectorState.ts`). Residual, stated plainly: for seconds to a minute after a scan, **DETECTOR-only
 users have crop JPEGs on the phone, so T2's "Saklanmaz" and the absent photo line of T4 are not literally true until native gains a
 `crops:false` option** (owner item 3). Users with OBJECT_PHOTOS but without OBJECT_PHOTOS_GEN keep native-written GEN views for up to
@@ -151,8 +152,8 @@ users have crop JPEGs on the phone, so T2's "Saklanmaz" and the absent photo lin
   owner is deleted** (over-deletion vs T5's "tarama dosyalarındaki tanıma bilgileri"; owner item 4).
 - **Sweep** `sweepDetectorData` runs from a null component `DetectorConsentSweep` in `RootLayout` (customers, authenticated; it uses
   `useMe`, so `/me` is fetched on every foreground: accepted). Model and crops follow the current state, once per owner and state.
-  **Raw scans:** for the latest DETECTOR `withdrawnAt` newer than a **persisted per-owner marker** (AsyncStorage), whatever the
-  current state (a re-grant elsewhere must not skip a purge T5 promised); cutoff = `withdrawnAt` + 2 min (server vs phone clock),
+  It also acts for a person who withdrew and then lost the flag. **Raw scans:** for the latest DETECTOR `withdrawnAt` newer than a **persisted per-owner marker** (AsyncStorage), whatever the
+  current state (a re-grant elsewhere must not skip a purge T5 promised); cutoff = `withdrawnAt` + 5 min (server vs phone clock),
   **capped at a later re-grant's `grantedAt`** so scans made under the new consent survive. The marker is written only after every
   job succeeded. Never deletes scans for a person who never withdrew (old test scans stay). Skipped while a scan runs.
 

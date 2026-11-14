@@ -151,7 +151,7 @@ export function surfacePickList(state: SurfaceState): { cls: string; productId: 
 }
 
 /**
- * OBJECT_PHOTOS is current for the account: the ROOM_DETECTOR flag and capture entitlement (the crop gate of `cropsFlagged`) and an active
+ * OBJECT_PHOTOS is current for the account: the ROOM_DETECTOR flag and capture entitlement and an active
  * DETECTOR then OBJECT_PHOTOS consent at the server's required text version (the chain of the server gate). Lane thumbnails are recorded
  * only then; native gets no `surfaceCrops` otherwise.
  */

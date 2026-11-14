@@ -4,6 +4,7 @@ import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import { DetectorConsentSettings } from '../capture/DetectorConsentSettings';
 import { purgeLocalForWithdrawal } from '../capture/detectorConsentPurge';
+import { isWithdrawalInFlight } from '../capture/detectorState';
 import i18n from '../i18n';
 
 jest.mock('../api/client', () => ({ client: { POST: jest.fn() } }));
@@ -64,33 +65,30 @@ describe('withdrawal', () => {
     const screen = await open([row('DETECTOR')], /Object recognition\./);
     const dialog = within(screen.getByTestId('consent-withdraw-dialog'));
     expect(dialog.getByText('Nesne tanıma iznini geri çek?')).toBeTruthy();
-    expect(dialog.getByText('• Odalarına daha önce eklenen eşya kutuları kalır; istersen odadan silebilirsin. [Q4, L7]')).toBeTruthy();
+    expect(dialog.getByText('Odalarına daha önce eklenen eşya kutuları kalır; istersen odadan silebilirsin. [Q4, L7]')).toBeTruthy();
     expect(dialog.getByText('Withdraw')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('consent-withdraw-cancel'));
     expect(purgeLocalForWithdrawal).not.toHaveBeenCalled();
     expect(POST).not.toHaveBeenCalled();
   });
   it.each([
-    ['DETECTOR', [row('DETECTOR'), row('OBJECT_PHOTOS'), row('OBJECT_PHOTOS_GEN')], /Object recognition\./, 'Nesne tanıma iznini geri çek?'],
-    ['OBJECT_PHOTOS', [row('DETECTOR'), row('OBJECT_PHOTOS'), row('OBJECT_PHOTOS_GEN')], /Object photos\./, 'Nesne fotoğrafı iznini geri çek?'],
-    ['OBJECT_PHOTOS_GEN', [row('DETECTOR'), row('OBJECT_PHOTOS'), row('OBJECT_PHOTOS_GEN')], /3D model generation\./, '3B model iznini geri çek?'],
-  ] as const)('%s: marks the cache first, purges the phone, then calls the API, then shows the T5 result', async (type, consents, label, title) => {
+    ['DETECTOR', /Object recognition\./, 'Nesne tanıma iznini geri çek?', 'DETECTOR,OBJECT_PHOTOS,OBJECT_PHOTOS_GEN'],
+    ['OBJECT_PHOTOS', /Object photos\./, 'Nesne fotoğrafı iznini geri çek?', 'OBJECT_PHOTOS,OBJECT_PHOTOS_GEN'],
+    ['OBJECT_PHOTOS_GEN', /3D model generation\./, '3B model iznini geri çek?', 'OBJECT_PHOTOS_GEN'],
+  ] as const)('%s: marks the cache, calls the API, then purges the phone, then shows the T5 result', async (type, label, title, cascade) => {
     const order: string[] = [];
-    (purgeLocalForWithdrawal as jest.Mock).mockImplementation(async () => {
-      const cached = queryClient.getQueryData(['me']) as { consents: { type: string; withdrawnAt: string | null }[] };
-      order.push(`purge:${cached.consents.filter((c) => c.withdrawnAt).map((c) => c.type).join(',')}`);
-      return true;
-    });
-    POST.mockImplementation(() => { order.push('api'); return ok({ purge: 'done' }); });
-    const screen = await open([...consents], label);
+    const withdrawnInCache = () => (queryClient.getQueryData(['me']) as { consents: { type: string; withdrawnAt: string | null }[] }).consents.filter((c) => c.withdrawnAt).map((c) => c.type).sort().join(',');
+    (purgeLocalForWithdrawal as jest.Mock).mockImplementation(async () => { order.push('purge'); return true; });
+    POST.mockImplementation(() => { order.push(`api:${withdrawnInCache()}`); return ok({ purge: 'done' }); });
+    const screen = await open([row('DETECTOR'), row('OBJECT_PHOTOS'), row('OBJECT_PHOTOS_GEN')], label);
     expect(within(screen.getByTestId('consent-withdraw-dialog')).getByText(title)).toBeTruthy();
+    expect(within(screen.getByTestId('consent-withdraw-dialog')).getByText('TASLAK — avukat onayı gerekir.')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('consent-withdraw-confirm'));
     await waitFor(() => expect(screen.getByTestId('consent-withdraw-result')).toBeTruthy());
     expect(purgeLocalForWithdrawal).toHaveBeenCalledWith('customer', type);
     expect(POST).toHaveBeenCalledWith('/api/v1/users/me/consents/{type}/withdraw', { params: { path: { type } } });
-    // The cascade is already visible in the cache when the phone purge runs (so a running upload stops first).
-    const cascade = { DETECTOR: 'DETECTOR,OBJECT_PHOTOS,OBJECT_PHOTOS_GEN', OBJECT_PHOTOS: 'OBJECT_PHOTOS,OBJECT_PHOTOS_GEN', OBJECT_PHOTOS_GEN: 'OBJECT_PHOTOS_GEN' }[type];
-    expect(order).toEqual([`purge:${[...cascade.split(',')].sort((a, b) => ['DETECTOR', 'OBJECT_PHOTOS', 'OBJECT_PHOTOS_GEN'].indexOf(a) - ['DETECTOR', 'OBJECT_PHOTOS', 'OBJECT_PHOTOS_GEN'].indexOf(b)).join(',')}`, 'api']);
+    // The cascade is already marked in the cache when the API call runs (a running upload stops first); the phone purge follows the answer.
+    expect(order).toEqual([`api:${cascade.split(',').sort().join(',')}`, 'purge']);
     expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['me'] });
     expect(screen.getByText("İznin geri çekildi. Silme işlemi başlatıldı; Renoda'daki dosyaların silindi.")).toBeTruthy();
   });
@@ -100,22 +98,30 @@ describe('withdrawal', () => {
     await fireEvent.press(screen.getByTestId('consent-withdraw-confirm'));
     await waitFor(() => expect(screen.getByText('İznin geri çekildi. Bazı dosyalar şu an silinemedi; kısa süre içinde yeniden denenecek.')).toBeTruthy());
   });
-  it('an API failure keeps the dialog for a retry and undoes the cache mark', async () => {
+  it('an API failure keeps the dialog for a retry, leaves the phone data alone and refetches /me (no snapshot restore)', async () => {
     POST.mockReturnValue(fail(500, 'BOOM'));
     const screen = await open([row('DETECTOR')], /Object recognition\./);
     await fireEvent.press(screen.getByTestId('consent-withdraw-confirm'));
     await waitFor(() => expect(screen.getByText('The consent could not be withdrawn. Try again.')).toBeTruthy());
     expect(screen.getByTestId('consent-withdraw-dialog')).toBeTruthy();
-    const cached = queryClient.getQueryData(['me']) as { consents: { withdrawnAt: string | null }[] };
-    expect(cached.consents.every((c) => c.withdrawnAt === null)).toBe(true);
+    expect(purgeLocalForWithdrawal).not.toHaveBeenCalled();
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['me'] });
     expect(screen.queryByTestId('consent-withdraw-result')).toBeNull();
+    expect(isWithdrawalInFlight()).toBe(false);
   });
-  it('a sign-out during the purge stops before the API call', async () => {
-    (purgeLocalForWithdrawal as jest.Mock).mockImplementation(async () => { useSession.setState({ principal: { id: 'other', role: 'END_USER', email: 'o@test.local' } }); return true; });
+  it('a sign-out during the API call stops before the phone purge', async () => {
+    POST.mockImplementation(async () => {
+      useSession.setState({ principal: { id: 'other', role: 'END_USER', email: 'o@test.local' } });
+      return { data: { purge: 'done' }, response: { ok: true, status: 202 } };
+    });
     const screen = await open([row('DETECTOR')], /Object recognition\./);
     await fireEvent.press(screen.getByTestId('consent-withdraw-confirm'));
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    expect(POST).not.toHaveBeenCalled();
+    expect(purgeLocalForWithdrawal).not.toHaveBeenCalled();
+  });
+  it('an outdated active row can still be withdrawn', async () => {
+    const screen = await open([row('DETECTOR', { textVersion: 0 })], /Object recognition\./);
+    expect(screen.getByTestId('consent-withdraw-dialog')).toBeTruthy();
   });
 });
 

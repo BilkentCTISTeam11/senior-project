@@ -1,6 +1,6 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
-import { cropFiles, cropsFlagged, genFiles, pairSavedObjects, uploadObjectCrops, type CropUploadDeps } from '../capture/objectCropUpload';
+import { cropFiles, genFiles, pairSavedObjects, uploadObjectCrops, type CropUploadDeps } from '../capture/objectCropUpload';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { sampleScanV2 } from '../capture/sample';
 import { objectCropStats } from '../capture/objectCrops';
@@ -80,10 +80,6 @@ describe('uploadObjectCrops', () => {
     expect(await uploadObjectCrops(job, d)).toEqual({ skipped: 'off', uploaded: 0, failed: 0 });
     expect(objectCropStats).not.toHaveBeenCalled();
     expect(d.put).not.toHaveBeenCalled();
-    expect(cropsFlagged({ entitlements: { captureEnabled: true } as never, features: [] })).toBe(false);
-    expect(cropsFlagged({ entitlements: { captureEnabled: false } as never, features: ['ROOM_DETECTOR'] })).toBe(false);
-    expect(cropsFlagged({ entitlements: { captureEnabled: true } as never, features: ['ROOM_DETECTOR'] })).toBe(true);
-    expect(cropsFlagged(undefined)).toBe(false);
   });
   it('no raw scan or no native module: skipped', async () => {
     expect((await uploadObjectCrops({ ...job, rawScanId: null }, deps())).skipped).toBe('none');

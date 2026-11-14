@@ -2,14 +2,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Me } from '@keyif/api-client';
 import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
-import { consentCurrent, detectorAccountFlagged, type ConsentMe, type DetectorConsentType } from './detectorConsent';
-import { clearDetectorModel, isScanRunning } from './detectorState';
+import { consentCurrent, detectorAccountFlagged, sweepMarkerKey, type ConsentMe, type DetectorConsentType } from './detectorConsent';
+import { clearDetectorModel, isScanRunning, isWithdrawalInFlight } from './detectorState';
 import { deleteObjectCrops } from './objectCrops';
 import { deleteRoomScans } from './rawScans';
 
 /**
  * M9-3c: what the phone removes when a detector consent is withdrawn or missing (spec M9-3 §4, phone column). Everything here is
- * idempotent, never throws, and runs for flagged accounts only. Pending home scans are NOT touched: the home capture has no detector
+ * idempotent, never throws, and runs for flagged accounts (the sweep also for a withdrawn DETECTOR row after the flag is gone). Pending home scans are NOT touched: the home capture has no detector
  * yet (3h adds that purge).
  */
 
@@ -37,24 +37,26 @@ export async function purgeCropsWithoutConsent(ownerKey: string): Promise<void> 
   if (!detectorAccountFlagged(me) || consentCurrent(me, 'OBJECT_PHOTOS')) return;
   await deleteObjectCrops(ownerKey).catch(() => {});
 }
-/** The sidecar is committed behind the encoder queues, after the scan result: retried for about a minute (also after a failed scan). */
-export const CROP_PURGE_DELAYS_MS = [0, 5_000, 20_000, 60_000] as const;
+/**
+ * The sidecar is committed behind the encoder queues, after the scan result, so there is no attempt at 0 s (it could delete under the
+ * encoders): retried at 5, 20 and 60 s (also after a failed scan). `DetectorConsentSweep` repeats it when the app returns to the foreground.
+ */
+export const CROP_PURGE_DELAYS_MS = [5_000, 20_000, 60_000] as const;
 export function schedulePurgeCropsWithoutConsent(ownerKey: string): void {
   for (const delay of CROP_PURGE_DELAYS_MS) {
-    if (delay === 0) void purgeCropsWithoutConsent(ownerKey);
-    else {
+    {
       const timer = setTimeout(() => void purgeCropsWithoutConsent(ownerKey), delay) as unknown as { unref?: () => void };
       timer.unref?.(); // never keeps a test process alive
     }
   }
 }
 
-const SWEEP_MARGIN_MS = 2 * 60 * 1000;
-const markerKey = (ownerKey: string) => `keyif.detectorSweep.${ownerKey}`;
+const SWEEP_MARGIN_MS = 5 * 60 * 1000; // the CAPTURE purge's skew margin (server time vs the phone's clock)
+const markerKey = sweepMarkerKey;
 
 /**
  * The raw-scan cutoff of one withdrawal: scans made before it carry detector data. `withdrawnAt` is a server time and scan ids carry the
- * phone's clock, so a 2-minute margin is added; a later re-grant caps it, so a scan made under the new consent is never removed.
+ * phone's clock, so a 5-minute margin is added; a later re-grant caps it, so a scan made under the new consent is never removed.
  */
 export function withdrawalCutoff(me: ConsentMe | undefined, withdrawnAt: number): number {
   const regrants = (me?.consents ?? []).filter((c) => c.type === 'DETECTOR' && !c.withdrawnAt && Date.parse(c.grantedAt) > withdrawnAt).map((c) => Date.parse(c.grantedAt));
@@ -74,14 +76,19 @@ useSession.subscribe((state, previous) => {
  * scans stay. Skipped while a scan runs.
  */
 export async function sweepDetectorData(me: Me | undefined, ownerKey: string): Promise<void> {
-  if (isScanRunning() || !detectorAccountFlagged(me)) return;
+  if (isScanRunning() || isWithdrawalInFlight()) return;
+  // A person who withdrew and then lost the flag still gets the purge T5 promised; people who never held a DETECTOR row are not touched.
+  if (!detectorAccountFlagged(me) && !(me?.consents ?? []).some((c) => c.type === 'DETECTOR')) return;
   const detectorOk = consentCurrent(me, 'DETECTOR');
   const photosOk = consentCurrent(me, 'OBJECT_PHOTOS');
   const withdrawals = (me?.consents ?? []).filter((c) => c.type === 'DETECTOR' && c.withdrawnAt).map((c) => Date.parse(c.withdrawnAt!)).filter(Number.isFinite);
   const withdrawnAt = withdrawals.length ? Math.max(...withdrawals) : undefined;
   const marker = Number(await AsyncStorage.getItem(markerKey(ownerKey)).catch(() => null)) || 0;
   const scansDue = withdrawnAt !== undefined && withdrawnAt > marker;
-  if (detectorOk && photosOk && !scansDue) return;
+  if (detectorOk && photosOk && !scansDue) {
+    swept.delete(ownerKey); // everything granted: a later withdrawal of the same shape must run again
+    return;
+  }
   const key = `${detectorOk ? 'd' : '-'}${photosOk ? 'p' : '-'}:${scansDue ? withdrawnAt : ''}`;
   if (swept.get(ownerKey) === key) return;
   const jobs: Promise<unknown>[] = [];

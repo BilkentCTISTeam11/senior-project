@@ -83,3 +83,38 @@ it('keeps the lawyer-draft legal strings identical in both locales (English rend
   expect(tr.consent.legal.draft).toBe('TASLAK — avukat onayı gerekir.');
   expect(tr.consent.legal.withdraw.DETECTOR.items).toContain('Odalarına daha önce eklenen eşya kutuları kalır; istersen odadan silebilirsin. [Q4, L7]');
 });
+
+// Literals copied from docs/tasks/mobile/M9-3-consent-texts-tr.md (T4, T5): a silent edit of a lawyer draft fails here.
+it('pins the T4 and T5 drafts verbatim', () => {
+  expect(tr.consent.legal.notice).toEqual({
+    title: 'Taramadan önce',
+    items: ['Odada kimse olmasın.', 'Ekranları kapat, belgeleri ve fotoğrafları kaldır.'],
+    detectorOn: 'Eşya tanıma açık.',
+    photos: 'Eşyaların küçük fotoğrafları çekilecek.',
+  });
+  expect(tr.consent.legal.withdraw).toEqual({
+    DETECTOR: { title: 'Nesne tanıma iznini geri çek?', items: [
+      'Bundan sonraki taramalarda eşyalar otomatik tanınmaz.',
+      'Nesne fotoğrafı ve 3B model izinlerin de geri çekilir.',
+      "Renoda'daki fotoğrafların ve 3B modellerin silinir.",
+      "fal.ai'ye daha önce gönderilmiş fotoğraflar orada en fazla 7 gün içinde silinir; bunu öne çekemiyoruz.",
+      'Telefonundaki tanıma modeli ve tarama dosyalarındaki tanıma bilgileri (kamera konumları dahil), uygulamayı bu telefonda bir dahaki açışında silinir.',
+      'Odalarına daha önce eklenen eşya kutuları kalır; istersen odadan silebilirsin. [Q4, L7]',
+    ] },
+    OBJECT_PHOTOS: { title: 'Nesne fotoğrafı iznini geri çek?', items: [
+      'Bundan sonra fotoğraf çekilmez ve 3B model üretilmez.',
+      "Renoda'daki nesne fotoğrafların, ekip kopyaları ve 3B modellerin silinir.",
+      "fal.ai'ye gönderilmiş fotoğraflar orada en fazla 7 gün içinde silinir.",
+      'Telefonundaki fotoğraflar, uygulamayı bu telefonda bir dahaki açışında silinir.',
+    ] },
+    OBJECT_PHOTOS_GEN: { title: '3B model iznini geri çek?', items: [
+      'Bundan sonra fotoğrafların yurt dışına gönderilmez.',
+      'Üretilmiş 3B modellerin silinir.',
+      "fal.ai'deki fotoğraflar orada en fazla 7 gün içinde silinir.",
+    ] },
+  });
+  expect(tr.consent.legal.after).toEqual({
+    done: "İznin geri çekildi. Silme işlemi başlatıldı; Renoda'daki dosyaların silindi.",
+    pending: 'İznin geri çekildi. Bazı dosyalar şu an silinemedi; kısa süre içinde yeniden denenecek.',
+  });
+});

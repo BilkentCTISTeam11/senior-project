@@ -37,6 +37,11 @@ let readiness: DetectorReadiness = { state: 'off' };
 let scansRunning = 0;
 /** A native single-room scan is running: the consent sweep must not touch the scan's sidecar folders meanwhile. */
 export const isScanRunning = () => scansRunning > 0;
+let withdrawalsInFlight = 0;
+/** A consent withdrawal is between its cache mark and its API answer: the cache holds a provisional withdrawn row, the sweep must wait. */
+export const isWithdrawalInFlight = () => withdrawalsInFlight > 0;
+export const withdrawalStarted = () => { withdrawalsInFlight += 1; };
+export const withdrawalEnded = () => { withdrawalsInFlight = Math.max(0, withdrawalsInFlight - 1); };
 export const scanStarted = () => { scansRunning += 1; };
 export const scanEnded = () => { scansRunning = Math.max(0, scansRunning - 1); };
 let generation = 0;

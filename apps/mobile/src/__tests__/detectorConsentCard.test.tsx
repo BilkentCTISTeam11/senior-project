@@ -115,7 +115,9 @@ it.each([
   await fireEvent.press(screen.getByTestId('card-allow'));
   await waitFor(() => expect(screen.getByText(message)).toBeTruthy());
   expect(screen.onGranted).not.toHaveBeenCalled();
-  expect(screen.getByTestId('card-allow').props.accessibilityState.disabled).toBe(false);
+  // A refused text version is final (no grant button); every other failure allows a retry.
+  if (code === 'CONSENT_OUTDATED' || code === 'VALIDATION_FAILED') expect(screen.queryByTestId('card-allow')).toBeNull();
+  else expect(screen.getByTestId('card-allow').props.accessibilityState.disabled).toBe(false);
   if (code === 'DETECTOR_DISABLED' || code === 'CONSENT_PREREQUISITE') expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['me'] });
   expect(new ApiError(0, 'NETWORK_ERROR', 'x').statusCode).toBe(0);
 });
@@ -126,4 +128,12 @@ it('asks for an app update, without a grant button, when the server needs a newe
   expect(screen.getByTestId('card-update')).toBeTruthy();
   expect(screen.queryByTestId('card-allow')).toBeNull();
   expect(screen.getByTestId('card-decline')).toBeTruthy();
+});
+
+it('after the server refuses this text version for good, the grant button goes away', async () => {
+  POST.mockReturnValue(fail(400, 'CONSENT_OUTDATED'));
+  const screen = await renderCard('DETECTOR');
+  await fireEvent.press(screen.getByTestId('card-allow'));
+  await waitFor(() => expect(screen.getByTestId('card-update')).toBeTruthy());
+  expect(screen.queryByTestId('card-allow')).toBeNull();
 });

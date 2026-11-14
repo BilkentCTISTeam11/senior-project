@@ -10,7 +10,7 @@ import { deleteRoomScans } from '../capture/rawScans';
 jest.mock('../capture/objectCrops', () => ({ deleteObjectCrops: jest.fn() }));
 jest.mock('../capture/rawScans', () => ({ deleteRoomScans: jest.fn() }));
 jest.mock('../capture/homeCaptureControl', () => ({ purgeHomeCaptures: jest.fn() }));
-jest.mock('../capture/detectorState', () => ({ clearDetectorModel: jest.fn(), isScanRunning: jest.fn() }));
+jest.mock('../capture/detectorState', () => ({ clearDetectorModel: jest.fn(), isScanRunning: jest.fn(), isWithdrawalInFlight: jest.fn() }));
 
 const requirements = { CAPTURE: 4, DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1, TRAINING: 1 };
 const row = (type: string, extra: Record<string, unknown> = {}) => ({ type, grantedAt: '2026-11-10T10:00:00Z', withdrawnAt: null, textVersion: 1, ...extra });
@@ -25,6 +25,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   const { isScanRunning } = jest.requireMock('../capture/detectorState') as { isScanRunning: jest.Mock };
   isScanRunning.mockReturnValue(false);
+  (jest.requireMock('../capture/detectorState') as { isWithdrawalInFlight: jest.Mock }).isWithdrawalInFlight.mockReturnValue(false);
   [deleteObjectCrops, deleteRoomScans, clearDetectorModel].forEach((fn) => (fn as jest.Mock).mockResolvedValue(undefined));
   // A sign-in resets the in-memory sweep marks, as at a real launch.
   useSession.setState({ status: 'authenticated', principal: principal('x') });
@@ -72,20 +73,22 @@ describe('crops without OBJECT_PHOTOS', () => {
     await purgeCropsWithoutConsent('owner');
     expect(deleteObjectCrops).not.toHaveBeenCalled();
   });
-  it('after a scan it retries for about a minute (the sidecar commits late), without keeping a process alive', () => {
+  it('after a scan it retries at 5, 20 and 60 s (the sidecar commits late; never at 0 s)', () => {
     jest.useFakeTimers();
     queryClient.setQueryData(['me'], me([row('DETECTOR')]));
     schedulePurgeCropsWithoutConsent('owner');
+    expect(deleteObjectCrops).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(5_000);
     expect(deleteObjectCrops).toHaveBeenCalledTimes(1);
-    jest.advanceTimersByTime(60_000);
-    expect(deleteObjectCrops).toHaveBeenCalledTimes(4);
+    jest.advanceTimersByTime(55_000);
+    expect(deleteObjectCrops).toHaveBeenCalledTimes(3);
     jest.useRealTimers();
   });
 });
 
 describe('/me-driven sweep', () => {
-  it('does nothing for an unflagged account or when everything is granted', async () => {
-    await sweepDetectorData(me(detectorWithdrawn, []), 'owner');
+  it('does nothing for an account that never held a DETECTOR row, or when everything is granted', async () => {
+    await sweepDetectorData(me([], []), 'owner');
     await sweepDetectorData(me([row('DETECTOR'), row('OBJECT_PHOTOS')]), 'owner');
     expect(clearDetectorModel).not.toHaveBeenCalled();
     expect(deleteObjectCrops).not.toHaveBeenCalled();
@@ -95,7 +98,7 @@ describe('/me-driven sweep', () => {
     await sweepDetectorData(me(detectorWithdrawn), 'owner');
     expect(clearDetectorModel).toHaveBeenCalledTimes(1);
     expect(deleteObjectCrops).toHaveBeenCalledWith('owner');
-    expect(deleteRoomScans).toHaveBeenCalledWith('owner', withdrawnMs + 2 * 60 * 1000);
+    expect(deleteRoomScans).toHaveBeenCalledWith('owner', withdrawnMs + 5 * 60 * 1000);
     expect(homeCaptureControl.purgeHomeCaptures).not.toHaveBeenCalled();
     await sweepDetectorData(me(detectorWithdrawn), 'owner');
     expect(deleteRoomScans).toHaveBeenCalledTimes(1);
@@ -122,6 +125,26 @@ describe('/me-driven sweep', () => {
     expect(clearDetectorModel).toHaveBeenCalled();
     expect(deleteObjectCrops).toHaveBeenCalled();
     expect(deleteRoomScans).not.toHaveBeenCalled();
+  });
+  it('a person who withdrew and then lost the flag still gets the purge T5 promised', async () => {
+    await sweepDetectorData(me(detectorWithdrawn, []), 'owner');
+    expect(clearDetectorModel).toHaveBeenCalled();
+    expect(deleteObjectCrops).toHaveBeenCalledWith('owner');
+    expect(deleteRoomScans).toHaveBeenCalledTimes(1);
+  });
+  it('waits while a withdrawal is between its cache mark and the API answer (the mark is provisional)', async () => {
+    const { isWithdrawalInFlight } = jest.requireMock('../capture/detectorState') as { isWithdrawalInFlight: jest.Mock };
+    isWithdrawalInFlight.mockReturnValue(true);
+    await sweepDetectorData(me(detectorWithdrawn), 'owner');
+    expect(deleteRoomScans).not.toHaveBeenCalled();
+    expect(clearDetectorModel).not.toHaveBeenCalled();
+  });
+  it('purges again when the same state shape returns after an all-granted state', async () => {
+    const photosWithdrawn = me([row('DETECTOR'), row('OBJECT_PHOTOS', { withdrawnAt: WITHDRAWN })]);
+    await sweepDetectorData(photosWithdrawn, 'owner');
+    await sweepDetectorData(me([row('DETECTOR'), row('OBJECT_PHOTOS')]), 'owner');
+    await sweepDetectorData(photosWithdrawn, 'owner');
+    expect(deleteObjectCrops).toHaveBeenCalledTimes(2);
   });
   it('is skipped while a scan runs and retried after a failure', async () => {
     const { isScanRunning } = jest.requireMock('../capture/detectorState') as { isScanRunning: jest.Mock };

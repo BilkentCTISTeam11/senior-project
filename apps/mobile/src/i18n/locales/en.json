@@ -2992,6 +2992,9 @@
     }
   },
   "consent": {
+    "privacyHint": "Opens in the browser",
+    "withdrawHint": "Opens the withdrawal confirmation",
+    "grantHint": "Opens the consent text",
     "privacyLink": "Privacy notice (KVKK)",
     "allow": "Allow",
     "notNow": "Not now",

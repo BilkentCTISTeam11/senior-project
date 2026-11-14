@@ -86,3 +86,6 @@ export function nextConsentCard(me: ConsentMe | undefined, declined: Readonly<Re
 }
 
 export const declineKey = (owner: string | undefined, type: DetectorConsentType, version: number) => `${owner ?? ''}:${type}:${version}`;
+
+/** AsyncStorage key of the last DETECTOR withdrawal whose raw-scan purge ran on this phone (per owner; wiped with the account). */
+export const sweepMarkerKey = (ownerKey: string) => `keyif.detectorSweep.${ownerKey}`;

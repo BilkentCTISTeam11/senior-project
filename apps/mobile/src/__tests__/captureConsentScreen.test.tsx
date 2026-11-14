@@ -87,14 +87,16 @@ it('declining closes the card, sends nothing and still lets the person scan (wit
 it('granting calls the API, the model sync follows the refreshed /me, and the next card is offered', async () => {
   const state = { consents: [] as unknown[] };
   (useMe as jest.Mock).mockImplementation(() => me(state.consents));
+  queryClient.setQueryData(['me'], me([]).data);
   (client.POST as jest.Mock).mockImplementation(async () => {
     state.consents = [row('DETECTOR')];
     return { data: { type: 'DETECTOR', textVersion: 1, grantedAt: '2026-11-14T10:00:00Z', created: true }, response: { ok: true, status: 200 } };
   });
   const screen = await renderScreen();
+  (syncDetectorModel as jest.Mock).mockClear(); // the mount effect already synced once (with no consent: it clears)
   await fireEvent.press(screen.getByTestId('capture-consent-card-DETECTOR-allow'));
   await waitFor(() => expect(client.POST).toHaveBeenCalledWith('/api/v1/users/me/consents/{type}', expect.objectContaining({ params: { path: { type: 'DETECTOR' } } })));
-  await waitFor(() => expect(syncDetectorModel).toHaveBeenCalled());
+  await waitFor(() => expect(syncDetectorModel).toHaveBeenCalledWith(expect.objectContaining({ consents: expect.arrayContaining([expect.objectContaining({ type: 'DETECTOR', withdrawnAt: null })]) })));
   await act(async () => { await screen.rerender(<SafeAreaProvider><Capture /></SafeAreaProvider>); });
   expect(screen.getByTestId('capture-consent-card-OBJECT_PHOTOS')).toBeTruthy();
 });
@@ -109,10 +111,12 @@ describe('T4 scan notice', () => {
     expect(screen.getByTestId('scan-notice')).toBeTruthy();
     const notice = within(screen.getByTestId('scan-notice'));
     expect(notice.getByText('Taramadan önce')).toBeTruthy();
-    expect(notice.getByText('• Eşya tanıma açık.')).toBeTruthy();
+    expect(notice.getByText('Eşya tanıma açık.')).toBeTruthy();
     expect(notice.queryByText(/fotoğrafları çekilecek/)).toBeNull();
     expect(startCapture).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('scan-notice-continue'));
+    // Deferred past the sheet's fade-out (a native view controller cannot be presented under a dismissing Modal).
+    expect(startCapture).not.toHaveBeenCalled();
     await waitFor(() => expect(startCapture).toHaveBeenCalledTimes(1));
   });
   it('adds the photo line when OBJECT_PHOTOS is current', async () => {
@@ -120,7 +124,7 @@ describe('T4 scan notice', () => {
     (useMe as jest.Mock).mockReturnValue(me([row('DETECTOR'), row('OBJECT_PHOTOS')]));
     const screen = await renderScreen();
     await fireEvent.press(screen.getByTestId('capture-start'));
-    expect(screen.getByText('• Eşya tanıma açık. Eşyaların küçük fotoğrafları çekilecek.')).toBeTruthy();
+    expect(screen.getByText('Eşya tanıma açık. Eşyaların küçük fotoğrafları çekilecek.')).toBeTruthy();
   });
   it('Vazgeç closes it without scanning', async () => {
     ready();
