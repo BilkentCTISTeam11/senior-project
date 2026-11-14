@@ -78,7 +78,11 @@ import {
 import {
   areaCapIssue,
   captureAreaIssue,
+  keepAreaOrigin,
+  keepFrameOrigin,
   resolveAreaList,
+  stripAreaOrigin,
+  stripFrameOrigin,
   stripNullDisplay,
   stripNullSplit,
 } from './room-area-guards';
@@ -213,9 +217,10 @@ export class RoomsService {
       polygon,
       dto.ceilingHeight,
       dto.openings ?? [],
-      dto.raisedAreas === undefined ? [] : dto.raisedAreas,
-      dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
-      dto.ceilingFrame,
+      // LV-3s §4.0/§4.2: a client never sets `origin` on a create route.
+      dto.raisedAreas === undefined ? [] : stripAreaOrigin(dto.raisedAreas),
+      dto.ceilingAreas === undefined ? [] : stripAreaOrigin(dto.ceilingAreas),
+      stripFrameOrigin(dto.ceilingFrame),
       dto.structures === undefined ? [] : dto.structures,
     ).then((r) => r.room);
   }
@@ -230,9 +235,10 @@ export class RoomsService {
       dto.floorPolygon,
       dto.ceilingHeight,
       dto.openings ?? [],
-      dto.raisedAreas === undefined ? [] : dto.raisedAreas,
-      dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
-      dto.ceilingFrame,
+      // LV-3s §4.0/§4.2: a client never sets `origin` on a create route.
+      dto.raisedAreas === undefined ? [] : stripAreaOrigin(dto.raisedAreas),
+      dto.ceilingAreas === undefined ? [] : stripAreaOrigin(dto.ceilingAreas),
+      stripFrameOrigin(dto.ceilingFrame),
       dto.structures === undefined ? [] : dto.structures,
     ).then((r) => r.room);
   }
@@ -253,9 +259,9 @@ export class RoomsService {
       doc.ceilingHeight,
       // A template opening whose kind does not fit its type (a bad template row) loses the kind instead of a 400.
       doc.openings.map(({ id: _id, kind, ...o }) => (kind && kindAllowed(kind, o.type) ? { ...o, kind } : o)),
-      doc.raisedAreas,
-      doc.ceilingAreas,
-      doc.ceilingFrame,
+      stripAreaOrigin(doc.raisedAreas),
+      stripAreaOrigin(doc.ceilingAreas),
+      stripFrameOrigin(doc.ceilingFrame),
       doc.structures ?? [],
     ).then((r) => r.room);
   }
@@ -310,11 +316,13 @@ export class RoomsService {
     // create checks quota before geometry. A failure rolls back both room and consent.
     // P3-2g-f §12 A1: capture-local structure ids must be unique too (which wall would an opening name?).
     assertUniqueStructureIds(dto.structures);
-    const captureAreas = captureAreaIssue(dto.raisedAreas, dto.ceilingAreas);
+    const captureAreas = captureAreaIssue(dto.raisedAreas, dto.ceilingAreas, dto.ceilingFrame);
     if (captureAreas) throw new BadRequestException({ code: 'CAPTURE_AREAS_UNSUPPORTED', message: captureAreas });
     const captured = captureStructureIds(dto.structures, dto.structureOpenings ?? []);
+    // LV-3s §5: the capture routes take `ceilingFrame` (validated with the other ceiling data in `buildDocument`). Its `origin`, like
+    // the areas', is accepted here only: descriptive, never trusted.
     const created = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
-      dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captured.structures, capturedObjects,
+      dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), dto.ceilingFrame, captured.structures, capturedObjects,
       { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome, intoLiveHome: options.intoLiveHome, structureOpeningsInput: captured.structureOpenings });
     if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
     return created;
@@ -323,7 +331,7 @@ export class RoomsService {
   async update(
     userId: string,
     id: string,
-    dto: UpdateRoomDto,
+    dtoSent: UpdateRoomDto,
     /** CV2-16d0c: extra writes that must land with the room or not at all; runs in the transaction after the fan-out (a throw rolls everything back). */
     inTransaction?: (
       tx: Prisma.TransactionClient,
@@ -331,6 +339,14 @@ export class RoomsService {
       document: RoomDocument,
     ) => Promise<void>,
   ): Promise<RoomView> {
+    // LV-3s §4.0: `origin` is server-owned on PATCH; it is removed from every incoming area and from the frame before anything
+    // reads them (the stale-client guards, the schema parse). `keepAreaOrigin` / `keepFrameOrigin` set it from the stored document.
+    const dto: UpdateRoomDto = {
+      ...dtoSent,
+      ...(dtoSent.raisedAreas !== undefined ? { raisedAreas: stripAreaOrigin(dtoSent.raisedAreas) } : {}),
+      ...(dtoSent.ceilingAreas !== undefined ? { ceilingAreas: stripAreaOrigin(dtoSent.ceilingAreas) } : {}),
+      ...(dtoSent.ceilingFrame !== undefined ? { ceilingFrame: stripFrameOrigin(dtoSent.ceilingFrame) } : {}),
+    };
     // LV-8a: a marked list replaces the stored list as sent, so the 409 compare-and-set below is its only protection against
     // overwriting a list another client changed. `{name, shapes}` carries no list and stays a rename.
     const existing = await this.prisma.room.findFirst({ where: { id, userId, deletedAt: null } });
@@ -383,13 +399,16 @@ export class RoomsService {
       this.log.warn(`Room ${id}: more than one area list item without the shapes marker (a list-aware client forgot it).`);
     const raisedAreasInput =
       dto.raisedAreas !== undefined
-        ? resolveAreaList(dto.raisedAreas, {
-            kind: 'raised',
-            marked,
-            stored: current.raisedAreas,
-            frames: storedRaisedFrames,
-            onUnmarkedFullList,
-          })
+        ? keepAreaOrigin(
+            resolveAreaList(dto.raisedAreas, {
+              kind: 'raised',
+              marked,
+              stored: current.raisedAreas,
+              frames: storedRaisedFrames,
+              onUnmarkedFullList,
+            }),
+            { stored: current.raisedAreas, frames: storedRaisedFrames },
+          )
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.raisedAreas)
           : current.raisedAreas;
@@ -403,16 +422,19 @@ export class RoomsService {
       dto.ceilingFrame !== undefined && (dto.ceilingFrame !== null || current.ceilingFrame !== undefined);
     const ceilingAreasInput =
       dto.ceilingAreas !== undefined
-        ? keepStoredCeilingTransitions(
-            resolveAreaList(dto.ceilingAreas, {
-              kind: 'ceiling',
-              marked,
-              stored: current.ceilingAreas,
-              frames: storedCeilingFrames,
-              emptyKeepsAll,
-              onUnmarkedFullList,
-            }),
-            current.ceilingAreas,
+        ? keepAreaOrigin(
+            keepStoredCeilingTransitions(
+              resolveAreaList(dto.ceilingAreas, {
+                kind: 'ceiling',
+                marked,
+                stored: current.ceilingAreas,
+                frames: storedCeilingFrames,
+                emptyKeepsAll,
+                onUnmarkedFullList,
+              }),
+              current.ceilingAreas,
+            ),
+            { stored: current.ceilingAreas, frames: storedCeilingFrames },
           )
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.ceilingAreas)
@@ -422,7 +444,7 @@ export class RoomsService {
     // LV-5e: a frame object sent without `transition` (old client) keeps the stored one.
     const ceilingFrameInput =
       dto.ceilingFrame !== undefined
-        ? keepStoredFrameTransition(dto.ceilingFrame, current.ceilingFrame)
+        ? keepFrameOrigin(keepStoredFrameTransition(dto.ceilingFrame, current.ceilingFrame), current.ceilingFrame)
         : current.ceilingFrame;
     // When only the polygon is re-sent, columns keep their place like the areas, and an interior
     // wall attached to a room wall moves with that wall (re-checked in buildDocument either way).
@@ -1004,6 +1026,10 @@ export class RoomsService {
     const document = RoomDocumentSchema.parse(room.document);
     const copy = await this.persistDocument(tx, userId, room.name, {
       ...document,
+      // LV-3s §4.7: provenance belongs to the scanned room, not to its copies.
+      raisedAreas: document.raisedAreas.map(({ origin: _o, ...area }) => area),
+      ceilingAreas: document.ceilingAreas.map(({ origin: _o, ...area }) => area),
+      ...(document.ceilingFrame ? { ceilingFrame: (({ origin: _o, ...frame }) => frame)(document.ceilingFrame) } : {}),
       capturedObjects: [],
       openings: document.openings.map((o) => ({ ...o, id: openingIds.get(o.id)! })),
     });

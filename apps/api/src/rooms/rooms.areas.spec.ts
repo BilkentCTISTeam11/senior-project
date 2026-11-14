@@ -549,8 +549,6 @@ describe('LV-8a §10: re-anchoring the new carriers', () => {
     expect(refused.response.details).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'CEILING_HOLES_UNSUPPORTED' })]));
   });
 
-  // LV-3s (`origin` on areas: strip on create / PATCH, keep by id, geometry-compared list gains bandSplit points and holes) is not
-  // merged on this branch: the area schema has no `origin`. Nothing is implemented here; the tests below are the placeholders.
   it('a preset anchor moves only when it is a point; other parameters and a non-point anchor stay', async () => {
     await service.update('owner', 'room', {
       floorPolygon: newFloor,
@@ -568,8 +566,6 @@ describe('LV-8a §10: re-anchoring the new carriers', () => {
     expect(written().ceilingAreas[0].preset.params).toEqual({ anchor: [1.5, 1.5], gap: 0.1 });
   });
 
-  it.todo('LV-3s: `origin` is stripped from a created / PATCHed area and kept by id, on every path (marked and unmarked, create, PATCH, copyDocument)');
-  it.todo('LV-3s: the geometry comparison that keeps `origin` by id includes bandSplit points and holes vertices');
 });
 
 function sortedPolygon(poly: number[][]) {
@@ -601,5 +597,207 @@ describe('LV-8a: display-only keys are not geometry', () => {
     await service.update('owner', 'room', { raisedAreas: [A, { ...RING, elevation: 0.25 }], shapes: 2, baseUpdatedAt: baseUpdatedAt() });
     expect(tx.design.findMany).toHaveBeenCalled();
     expect(writtenData()).toMatchObject({ captureStatus: 'PENDING' });
+  });
+});
+
+describe('LV-3s: provenance (`origin`) on areas and the ceiling frame', () => {
+  const ORIGIN = { source: 'SCAN', confidence: 'MEDIUM', scanElevation: 0.304, analysis: 'lv2-1' };
+  const SCAN_A = { ...rect('A', 0.5, 0.5, 1.003, 1.004, 0.304), origin: ORIGIN };
+  const SPLIT_C = {
+    id: 'S', x: 0, z: 0, width: 10, depth: 4, elevation: 0.2,
+    split: { a: [0, 4], b: [10, 4], side: -1 }, origin: { source: 'SCAN', analysis: 'lv2-1' },
+  };
+  const FRAME = { width: 0.4, elevation: 0.15, origin: { source: 'SCAN', scanElevation: 0.151, analysis: 'lv2-1' } };
+  const patch = (dto: Record<string, unknown>, marked = true) =>
+    service.update('owner', 'room', { ...dto, ...(marked ? { shapes: 2 } : {}), baseUpdatedAt: baseUpdatedAt() } as never);
+  const stripOrigin = ({ origin: _o, ...rest }: Record<string, unknown>) => rest;
+  const cm = (n: number) => Math.round(n * 100) / 100;
+  const centimetred = (a: typeof SCAN_A) => ({ ...a, x: cm(a.x), z: cm(a.z), width: cm(a.width), depth: cm(a.depth), elevation: cm(a.elevation) });
+
+  it('a PATCH with the geometry rounded to the centimetre (the web editor) keeps SCAN, marked and unmarked', async () => {
+    store({ raisedAreas: [SCAN_A] });
+    await patch({ raisedAreas: [stripOrigin(centimetred(SCAN_A))] }, true);
+    expect(written().raisedAreas[0].origin).toEqual(ORIGIN);
+    await patch({ raisedAreas: [stripOrigin(centimetred(SCAN_A))] }, false);
+    expect(written().raisedAreas[0].origin).toEqual(ORIGIN);
+  });
+
+  it('a 1 cm change of the height, a polygon vertex, the transition or a split line turns the origin to USER and keeps the reading', async () => {
+    const user = { ...ORIGIN, source: 'USER' };
+    store({ raisedAreas: [SCAN_A] });
+    await patch({ raisedAreas: [stripOrigin({ ...centimetred(SCAN_A), elevation: 0.31 })] });
+    expect(written().raisedAreas[0].origin).toEqual(user);
+    expect(written().raisedAreas[0].origin.scanElevation).toBe(0.304);
+
+    const poly = { id: 'P', x: 1, z: 1, width: 2, depth: 2, elevation: 0.1, polygon: [[1, 1], [3, 1], [1, 3]], origin: ORIGIN };
+    store({ ceilingAreas: [poly] });
+    await patch({ ceilingAreas: [stripOrigin({ ...poly, polygon: [[1, 1], [3, 1], [1, 3.01]], depth: 2.01 })] });
+    expect(written().ceilingAreas[0].origin).toEqual(user);
+
+    const chamfered = { ...rect('T', 1, 1, 2, 2, 0.2), transition: { kind: 'CHAMFER', run: 0.1 }, origin: ORIGIN };
+    store({ ceilingAreas: [chamfered] });
+    await patch({ ceilingAreas: [stripOrigin({ ...chamfered, transition: { kind: 'CHAMFER', run: 0.11 } })] });
+    expect(written().ceilingAreas[0].origin).toEqual(user);
+
+    store({ ceilingAreas: [SPLIT_C] });
+    await patch({ ceilingAreas: [stripOrigin({ ...SPLIT_C, split: { a: [0, 4.01], b: [10, 4.01], side: -1 } })] });
+    expect(written().ceilingAreas[0].origin).toMatchObject({ source: 'USER', analysis: 'lv2-1' });
+  });
+
+  it('bandSplit chords and hole vertices count as geometry', async () => {
+    const band = { ...BAND, origin: ORIGIN };
+    store({ raisedAreas: [band] });
+    await patch({ raisedAreas: [stripOrigin({ ...band, bandSplit: { ...BAND.bandSplit, second: { a: [9.02, 0], b: [9.02, SIZE], side: 1 } } })] });
+    expect(written().raisedAreas[0].origin.source).toBe('USER');
+    const ring = { ...RING, origin: ORIGIN };
+    store({ raisedAreas: [ring] });
+    await patch({ raisedAreas: [stripOrigin({ ...ring, holes: [square(4, 4, 1).reverse()] })] }); // same hole
+    expect(written().raisedAreas[0].origin.source).toBe('SCAN');
+    await patch({ raisedAreas: [stripOrigin({ ...ring, holes: [square(4, 4, 1.05).reverse()] })] });
+    expect(written().raisedAreas[0].origin.source).toBe('USER');
+  });
+
+  it('a name-only, ceiling-height-only or another-area-only change flips nothing', async () => {
+    store({ raisedAreas: [SCAN_A, RING] });
+    await patch({ ceilingHeight: 3.1, raisedAreas: [stripOrigin(SCAN_A), RING] });
+    expect(written().raisedAreas.find((a: Area) => a.id === 'A').origin).toEqual(ORIGIN);
+    await patch({ raisedAreas: [stripOrigin(SCAN_A), { ...RING, elevation: 0.25 }] });
+    expect(written().raisedAreas.find((a: Area) => a.id === 'A').origin).toEqual(ORIGIN);
+    await service.update('owner', 'room', { name: 'renamed' } as never);
+    expect(writtenData()).not.toHaveProperty('document');
+  });
+
+  it('an unchanged frame keeps SCAN and a changed one turns USER; sending the frame without origin keeps it', async () => {
+    store({ ceilingFrame: FRAME });
+    await patch({ ceilingFrame: { width: 0.4, elevation: 0.15 } });
+    expect(written().ceilingFrame.origin).toEqual(FRAME.origin);
+    await patch({ ceilingFrame: { width: 0.41, elevation: 0.15 } });
+    expect(written().ceilingFrame.origin).toEqual({ ...FRAME.origin, source: 'USER' });
+    await patch({ ceilingFrame: null });
+    expect(written().ceilingFrame).toBeUndefined();
+  });
+
+  it('the room frame origin moving (new polygon) is not a geometry change', async () => {
+    store({ raisedAreas: [{ ...SCAN_A, x: 2, z: 2 }], ceilingFrame: FRAME });
+    // the new polygon's minimum corner is (1, 1): the client sends the area in the new frame or leaves the list out
+    await patch({ floorPolygon: [[1, 1], [11, 1], [11, 11], [1, 11]], raisedAreas: [stripOrigin({ ...SCAN_A, x: 3, z: 3 })] });
+    expect(written().raisedAreas[0].origin).toEqual(ORIGIN);
+    await patch({ floorPolygon: [[1, 1], [11, 1], [11, 11], [1, 11]] });
+    expect(written().raisedAreas[0].origin).toEqual(ORIGIN);
+    expect(written().ceilingFrame.origin).toEqual(FRAME.origin);
+  });
+
+  it('a client origin on PATCH is ignored: not stored for a new id, not taking over a stored one', async () => {
+    store({ raisedAreas: [SCAN_A] });
+    const forged = { source: 'SCAN', scanElevation: 4 };
+    await patch({ raisedAreas: [{ ...stripOrigin(centimetred(SCAN_A)), origin: forged }, { ...rect('N', 5, 5), origin: forged }] });
+    expect(written().raisedAreas[0].origin).toEqual(ORIGIN);
+    expect(byId(written().raisedAreas, 'N')).not.toHaveProperty('origin');
+    store({ raisedAreas: [A], ceilingFrame: { width: 0.4, elevation: 0.15 } });
+    await patch({ raisedAreas: [{ ...A, origin: forged }], ceilingFrame: { width: 0.4, elevation: 0.15, origin: forged } }, false);
+    expect(written().raisedAreas[0]).not.toHaveProperty('origin');
+    expect(written().ceilingFrame).not.toHaveProperty('origin');
+  });
+
+  it('a new id has no origin; deleting and re-adding an area loses it', async () => {
+    store({ raisedAreas: [SCAN_A] });
+    await patch({ raisedAreas: [stripOrigin({ ...SCAN_A, id: 'A2' })] });
+    expect(written().raisedAreas[0]).not.toHaveProperty('origin');
+    await patch({ raisedAreas: [] });
+    expect(written().raisedAreas).toEqual([]);
+    store({ raisedAreas: [SCAN_A] });
+    await patch({ raisedAreas: [] });
+    store({ raisedAreas: [] });
+    await patch({ raisedAreas: [stripOrigin(SCAN_A)] });
+    expect(written().raisedAreas[0]).not.toHaveProperty('origin');
+  });
+
+  it('an old client that drops `split` (the guard restores it) and one that re-sends a ring as its rectangle change nothing', async () => {
+    store({ ceilingAreas: [SPLIT_C, { ...rect('c2', 1, 6, 1, 1), origin: ORIGIN }] });
+    // unmarked, several stored: the one item replaces SPLIT_C in place, sent as the rounded rectangle without the split
+    await patch({ ceilingAreas: [{ id: 'S', x: 0, z: 0, width: 10, depth: 4, elevation: 0.2 }] }, false);
+    const s = byId(written().ceilingAreas, 'S');
+    expect(s.split).toBeDefined();
+    expect(s.origin).toEqual(SPLIT_C.origin);
+    const ring = { ...RING, origin: ORIGIN };
+    store({ raisedAreas: [ring, A] });
+    await patch({ raisedAreas: [{ id: 'RING', x: 3, z: 3, width: 3, depth: 3, elevation: 0.2 }] }, false);
+    expect(byId(written().raisedAreas, 'RING').origin).toEqual(ORIGIN);
+    expect(byId(written().raisedAreas, 'RING').holes).toBeDefined();
+  });
+
+  it('create routes ignore a client origin; capture routes keep it (SCAN or USER) and accept a ceilingFrame', async () => {
+    tx.room.create.mockImplementation(async ({ data }) => ({ ...base, ...data }));
+    tx.userConsent.findMany.mockResolvedValue([]);
+    const forged = { source: 'SCAN', analysis: 'lv2-1' };
+    await service.createRect('owner', {
+      name: 'r', width: 4, depth: 4, ceilingHeight: 2.6,
+      raisedAreas: [{ ...rect('A', 0.5, 0.5), origin: forged }], ceilingAreas: [{ ...rect('c', 2, 2), origin: forged }], ceilingFrame: { width: 0.3, elevation: 0.1, origin: forged },
+    } as never);
+    const doc = () => tx.room.create.mock.calls.at(-1)?.[0].data.document;
+    expect(doc().raisedAreas[0]).not.toHaveProperty('origin');
+    expect(doc().ceilingAreas[0]).not.toHaveProperty('origin');
+    expect(doc().ceilingFrame).not.toHaveProperty('origin');
+
+    const capture = (extra: Record<string, unknown>) =>
+      service.createCapture('owner', { name: 'scan', consent: true, consentVersion: 3, floorPolygon: floor, ceilingHeight: 3, openings: [], capturedObjects: [], ...extra } as never);
+    await capture({ raisedAreas: [{ ...rect('A', 0.5, 0.5), origin: ORIGIN }], ceilingAreas: [{ ...rect('c', 2, 2), origin: { source: 'USER', scanElevation: 0.2 } }] });
+    expect(doc().raisedAreas[0].origin).toEqual(ORIGIN);
+    expect(doc().ceilingAreas[0].origin).toEqual({ source: 'USER', scanElevation: 0.2 });
+    await capture({ ceilingFrame: FRAME });
+    expect(doc().ceilingFrame).toMatchObject({ width: 0.4, origin: FRAME.origin });
+    // validated: a bad origin is refused like any bad area
+    const bad = await rejection(capture({ raisedAreas: [{ ...rect('A', 0.5, 0.5), origin: { source: 'SCAN', scanElevation: 9 } }] }));
+    expect(bad.response.code).toBe('RAISED_AREA_INVALID');
+    const badAnalysis = await rejection(capture({ ceilingFrame: { width: 0.4, elevation: 0.1, origin: { source: 'SCAN', analysis: 'Bad Value' } } }));
+    expect(badAnalysis.response.code).toBe('CEILING_AREA_INVALID');
+  });
+
+  it('copyDocument drops origin from the areas and the frame', async () => {
+    tx.room.create.mockImplementation(async ({ data }) => ({ ...base, ...data }));
+    store({ raisedAreas: [SCAN_A], ceilingAreas: [SPLIT_C], ceilingFrame: FRAME });
+    await service.copyDocument(tx as never, 'owner', base as never, new Map());
+    const copy = tx.room.create.mock.calls.at(-1)?.[0].data.document;
+    expect(copy.raisedAreas[0]).not.toHaveProperty('origin');
+    expect(copy.ceilingAreas[0]).not.toHaveProperty('origin');
+    expect(copy.ceilingFrame).not.toHaveProperty('origin');
+    expect(copy.raisedAreas[0].elevation).toBe(0.304);
+  });
+
+  it('malformed holes or numbers on a stored scanned area are a 400, never a 500 (marked and unmarked)', async () => {
+    const ring = { ...RING, origin: ORIGIN };
+    for (const holes of [[1], [[null]], 'x']) {
+      for (const marked of [true, false]) {
+        store({ raisedAreas: [ring, A] });
+        const refused = await rejection(patch({ raisedAreas: [stripOrigin({ ...ring, holes })] }, marked));
+        expect(refused.status).toBe(400);
+      }
+    }
+    store({ ceilingAreas: [{ ...rect('c', 2, 2), origin: ORIGIN }] });
+    expect((await rejection(patch({ ceilingAreas: [{ ...rect('c', 2, 2), holes: [1] }] }))).status).toBe(400);
+    store({ ceilingFrame: FRAME });
+    expect((await rejection(patch({ ceilingFrame: { width: 'x', elevation: 0.15, transition: 5 } }))).status).toBe(400);
+  });
+
+  it('values 0.2 mm apart across a centimetre rounding boundary are not an edit', async () => {
+    store({ raisedAreas: [{ ...SCAN_A, x: 1.2349 }] });
+    await patch({ raisedAreas: [stripOrigin({ ...SCAN_A, x: 1.2351 })] });
+    expect(written().raisedAreas[0].origin.source).toBe('SCAN');
+  });
+
+  it('a new polygon frame with a restored split (unmarked) keeps origin', async () => {
+    store({ ceilingAreas: [SPLIT_C, { ...rect('c2', 1, 6, 1, 1), origin: ORIGIN }] });
+    await patch({
+      floorPolygon: [[1, 1], [11, 1], [11, 11], [1, 11]],
+      ceilingAreas: [{ id: 'S', x: 1, z: 1, width: 10, depth: 4, elevation: 0.2 }],
+    }, false);
+    expect(byId(written().ceilingAreas, 'S').split).toBeDefined();
+    expect(byId(written().ceilingAreas, 'S').origin).toEqual(SPLIT_C.origin);
+  });
+
+  it('a capture with a frame and a ceiling area is refused', async () => {
+    tx.userConsent.findMany.mockResolvedValue([]);
+    const refused = await rejection(service.createCapture('owner', { name: 's', consent: true, consentVersion: 3, floorPolygon: floor, ceilingHeight: 3, openings: [], capturedObjects: [], ceilingAreas: [rect('c', 2, 2)], ceilingFrame: FRAME } as never));
+    expect(refused.response.code).toBe('CAPTURE_AREAS_UNSUPPORTED');
   });
 });

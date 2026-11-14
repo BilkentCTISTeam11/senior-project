@@ -4793,6 +4793,8 @@
       "stepDown": "Down 1 cm",
       "stepUp": "Up 1 cm",
       "scannedHint": "Shape from the scan. To change it, delete it and add a rectangle or a step.",
+      "originScanned": "Measured from the scan (≈ {{cm}} cm)",
+      "originEdited": "From the scan, corrected by hand (scan: ≈ {{cm}} cm)",
       "groupDetach": "Detach",
       "groupDetachConfirm": "{{count}} areas will become separate rows; the group information is removed.",
       "limit": "The maximum number of areas is reached ({{count}}).",

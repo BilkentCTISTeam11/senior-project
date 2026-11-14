@@ -4786,6 +4786,8 @@
       "stepDown": "1 cm azalt",
       "stepUp": "1 cm artır",
       "scannedHint": "Taramadan gelen şekil. Değiştirmek için silip dikdörtgen ya da basamak ekleyin.",
+      "originScanned": "Taramadan ölçüldü (≈ {{cm}} cm)",
+      "originEdited": "Taramadan, elle düzeltildi (tarama: ≈ {{cm}} cm)",
       "groupDetach": "Ayır",
       "groupDetachConfirm": "{{count}} alan ayrı satırlara ayrılacak; grup bilgisi silinir.",
       "limit": "En fazla alan sayısına ulaşıldı ({{count}}).",
