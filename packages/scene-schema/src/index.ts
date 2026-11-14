@@ -209,6 +209,17 @@ export const CapturedObjectSchema = z.object({
 export type CapturedObject = z.infer<typeof CapturedObjectSchema>;
 
 /**
+ * LV-8a: display-only generator record (never geometry). Deliberately permissive: an unknown newer `kind` must
+ * parse (a schema failure would drop the whole list through `homes.service` `.catch([])`); the `kind` regex, the
+ * parameter count, parameter types (number, string or point) and the size are validator checks (`AREA_GROUP_INVALID`).
+ */
+export const AreaPresetSchema = z.object({
+  kind: z.string(),
+  params: z.record(z.string(), z.unknown()),
+});
+export type AreaPreset = z.infer<typeof AreaPresetSchema>;
+
+/**
  * Shared base of a raised-floor / dropped-ceiling area. x/z/width/depth are the minimum corner and
  * size of the (bounding) rectangle in room coordinates. When `polygon` is set it is the true
  * outline (room coordinates, CCW, simple), and the rectangle fields are its bounding rectangle.
@@ -222,6 +233,13 @@ const AreaBaseSchema = z.object({
   depth: z.number().finite().positive(),
   elevation: z.number().finite().positive(),
   polygon: z.array(Vec2Schema).min(3).max(64).optional(),
+  /**
+   * LV-8a, permissive on purpose: no length limits here (hole count, hole vertices, `groupId` pattern are validator
+   * checks) so a document above a cap still parses everywhere. Either winding is accepted.
+   */
+  holes: z.array(z.array(Vec2Schema)).optional(),
+  groupId: z.string().optional(),
+  preset: AreaPresetSchema.optional(),
 });
 
 /**
@@ -240,12 +258,20 @@ export const CeilingSplitSchema = AreaSplitSchema;
 export type CeilingSplit = z.infer<typeof CeilingSplitSchema>;
 
 /**
+ * LV-8a: a two-line area ("basamak"): the connected piece adjacent to the chord of `first` on `first.side`, further
+ * cut by `second` the same way. The server derives `polygon` and the bounding rectangle (see `deriveBandRegion`).
+ */
+export const AreaBandSchema = z.object({ first: AreaSplitSchema, second: AreaSplitSchema });
+export type AreaBand = z.infer<typeof AreaBandSchema>;
+
+/**
  * One raised floor area: the minimum corner and size of a rectangle, or (LV-4m) a `split` region: the
  * room cut along a straight line, the piece on `side` standing `elevation` above the base floor. With a
  * `split` the server derives `polygon` and the bounding rectangle. A free `polygon` is not supported yet.
  */
 export const RaisedAreaSchema = AreaBaseSchema.extend({
   split: AreaSplitSchema.optional(),
+  bandSplit: AreaBandSchema.optional(),
 });
 export type RaisedArea = z.infer<typeof RaisedAreaSchema>;
 
@@ -264,6 +290,7 @@ export type CeilingTransition = z.infer<typeof CeilingTransitionSchema>;
 /** A positioned dropped-ceiling area (task 15): a rectangle, a free `polygon`, or a `split` region. */
 export const CeilingAreaSchema = AreaBaseSchema.extend({
   split: CeilingSplitSchema.optional(),
+  bandSplit: AreaBandSchema.optional(),
   transition: CeilingTransitionSchema.optional(),
 });
 export type CeilingArea = z.infer<typeof CeilingAreaSchema>;

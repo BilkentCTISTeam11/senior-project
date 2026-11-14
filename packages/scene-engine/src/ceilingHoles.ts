@@ -8,7 +8,7 @@ import { ceilingFrameOpenPolygon } from './ceilingAreas';
 import { distancePointToSegment } from './geometry';
 import { itemDims } from './itemDims';
 import { ensureCounterClockwise, pointInPolygon, signedArea } from './polygon';
-import { raisedAreaCorners } from './raisedAreas';
+import { areaOutline } from './raisedAreas';
 import { isCeilingRecessGuest } from './recessPlacement';
 import { ceilingRecessCutouts, ceilingRecessModelOf, type CeilingPlaneKey } from './recessCeiling';
 import type { ProductDims } from './validation';
@@ -170,7 +170,7 @@ export function ceilingHolePlanes(
     } else {
       const area = room.ceilingAreas[Number(planeKey.slice('area:'.length))];
       if (!area) continue;
-      plane = { outline: raisedAreaCorners(area) };
+      plane = { outline: areaOutline(area) }; // LV-8a: the true outline (a band or free polygon), not its bounding rectangle
     }
     const polygons = ceilingHolePolygons(plane, circles, options.segments);
     if (polygons.holes.length || polygons.dropped.length)

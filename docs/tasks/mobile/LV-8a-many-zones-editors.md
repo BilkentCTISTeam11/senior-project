@@ -115,7 +115,7 @@ CeilingAreaSchema = AreaBaseSchema.extend({ split?, bandSplit?, transition?, gro
 - **Delete** removes one area; the others keep their levels; the removed region falls back to the base (floor) or the
   main ceiling. The list says so in one line (§8). **No "merge steps" in 8a.**
 - **Guaranteed cases (floors), each a test in `bandSplit.test.ts` / `raisedAreas.test.ts` (names in §11):**
-  F1 two parallel steps on a 5 x 4 m room: `A = band(L1,L2) 0.15`, `B = split(L2) 0.30`: levels 0/0.15/0.30 at x=1/2/4;
+  F1 two parallel steps on a 5 x 4 m room: `A = band(L1,L2) 0.15`, `B = split(L2) 0.30`: levels 0/0.15/0.30 at x=0.5/2/4 (an edge belongs to the raised level, so a point on the line x=1 reads 0.15);
   tops' area sum equals the stepped part exactly (no crack, within 1e-6); two risers, the second from 0.15 to 0.30;
   `stepEdges` equals the emitted risers (LV-FP invariant). F2 step + platform: a 2 x 1 platform (0.40) at a wall and a
   0.20 rectangle step flush against its front edge, same width: shared-edge riser 0.20 -> 0.40; with a disjoint band
@@ -136,8 +136,7 @@ CeilingAreaSchema = AreaBaseSchema.extend({ split?, bandSplit?, transition?, gro
   keep LV-5e behaviour, so existing area + frame rooms cannot start failing) whose bounding boxes overlap and where at
   least one has a `transition`: triangulate both face sets (reuse `clipFacesToFootprint`'s triangulation cache), clip each
   face pair to convex pieces of positive area, evaluate both planes at the clip vertices (planes are linear, so vertices
-  decide). **Allowed** iff one face is nowhere more than 1 cm above the other over the whole overlap (a slope under a
-  flat one, a flat inside a slope's lower part, a slope next to a slope). **Refused** with `CEILING_OVERLAP_CROSSING`
+  decide). **Allowed** iff one face is nowhere more than 1 cm above the other over the whole overlap (a flat inside a slope's lower part, a slope next to a slope; "a slope under a flat one" is reachable only when the flat lies above the slope, because a chamfer starts at the MAIN height at its free edge). **Refused** with `CEILING_OVERLAP_CROSSING`
   `{areaId, otherAreaId}` when the faces cross (each is more than 1 cm above the other somewhere). Flat-flat overlap, also
   coplanar, is never refused (plan `[x,z]` UVs and one material make it invisible; 8e/8f finishes reopen that).
 - A `CHAMFER` on a band slopes up to the **main** height at both chords, even beside a deeper area (the pair rule then decides).
@@ -154,7 +153,7 @@ CeilingAreaSchema = AreaBaseSchema.extend({ split?, bandSplit?, transition?, gro
 | raised areas / ceiling areas | 32 / 64 **target**; `areaLimits.ts` exports `RAISED_MAX = 1`, `CEILING_MAX = 1` until the step-2 commit flips both (shared validators run in `buildDocument` ~l.1167, so lifting them in step 1 would let a deployed API accept N areas before the step-2 guards exist); step-1 tests inject the caps (`TOO_MANY_RAISED_AREAS`, `TOO_MANY_CEILING_AREAS`, texts say the numbers) | API precheck **before any derive**, then `validate*` |
 | vertices per room, **stored** outlines + holes (a rectangle counts 4, a derived region its stored polygon) | raised 1024, ceiling 2048 (`RAISED_VERTEX_BUDGET`, `CEILING_VERTEX_BUDGET`) | precheck counts the vertices **sent**; `validate*` recounts after derive |
 | vertices per outline / hole, holes per raised area | 64 / 3-32, 8 (`RAISED_HOLES_LIMIT`) | schema (64) + validator |
-| minimum area / edge | 0.05 m² raised, 0.02 m² ceiling; 2 cm | validator (`RAISED_POLYGON_INVALID` / `CEILING_POLYGON_INVALID`) |
+| minimum area / edge | 0.05 m² raised; ceiling polygon/split/band min 0.05 m², deliberate (today's rule; 0.02 would loosen it); 2 cm | validator (`RAISED_POLYGON_INVALID` / `CEILING_POLYGON_INVALID`) |
 | `preset` | <= 16 params, <= 1 KB JSON, one preset per group | validator `AREA_GROUP_INVALID` |
 
 Caps live in the validators, not in the zod types: polygon stays `max(64)`, **holes, hole vertices, regexes, `kind` and `params` limits are validator checks, not zod** (an unknown newer group `kind` must parse; `homes.service.ts:172` `.catch([])` would drop every raised area on one failure and `update()` runs `RoomDocumentSchema.parse` on the stored document and would throw). Caps live in the validators, not in the zod array types: a document above a cap must still parse everywhere (a schema
@@ -334,7 +333,7 @@ Test file names are new; all assert N >= 3 areas (raised 3, ceiling 3 with one o
 
 **Budgets** (Node, laptop; the test multiplies by 3 when `CI` is set, like `layout/performance.test.ts`; numbers are **targets, not
 measured**: the implementer records the measured values in the commit and sets the bound to several times them):
-`validateRaisedAreas` at 32 areas (16 rectangles, 8 splits, 8 bands) + 2 rings of 8 holes <= 30 ms; `validateCeilingAreas` at
+`validateRaisedAreas` at 32 raised areas (16 rectangles, 8 splits, 8 bands) + 2 rings of 8 holes = 34 areas (test cap 40) <= 30 ms; `validateCeilingAreas` at
 64 areas (an 8 x 8 coffer grid inside a border, 4 chamfered) <= 80 ms; `extrudeRoom` with 32 + 64 <= 200 ms; `ceilingFaces` memo hit
 <= 1 ms; API `PATCH` with 32 + 64 areas end to end <= 400 ms on `keyif_roomplan_e2e`. Test `areas.performance.test.ts`; plus an
 asymptotic guard: doubling the area count must not multiply validation time by more than 6 (catches an accidental O(n³)). Pointer

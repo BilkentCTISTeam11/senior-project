@@ -28,7 +28,8 @@ import {
 import { ceilingFaces, type CeilingFace } from './ceilingSurface';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, pointInPolygon, signedArea, wallsOf } from './polygon';
-import { raisedOutline } from './raisedAreas';
+import { raisedOutline, raisedHoles } from './raisedAreas';
+import { regionTriangles } from './areaRegion';
 import { raisedRiserSegments, raisedWallCapSegments } from './floorProfile';
 import { type WallCapQuad } from './wallCoincidence';
 import { isHangingWall, structureBottom, structureCorners } from './structures';
@@ -351,6 +352,34 @@ function planeMesh(poly: readonly Vec2[], y: number, up: boolean): MeshData {
     if (up) indices.set([tris[i]!, tris[i + 2]!, tris[i + 1]!], i);
     else indices.set([tris[i]!, tris[i + 1]!, tris[i + 2]!], i);
   }
+  return { positions, normals, uvs, indices };
+}
+
+/**
+ * LV-8a: `planeMesh` for an outline with holes (a ring platform). The vertices are the outline then each hole; the
+ * triangles come from earcut with hole indices (the bridge cut is internal, triangulation only, never stored). `holes`
+ * are the clockwise copies of `raisedHoles`. With no hole this is not used (`planeMesh` keeps its exact output).
+ */
+export function planeMeshWithHoles(poly: readonly Vec2[], holes: readonly (readonly Vec2[])[], y: number, up: boolean): MeshData {
+  const pts: Vec2[] = [...poly, ...holes.flat()];
+  const tris = regionTriangles({ outline: [...poly], holes: holes.map((h) => [...h]) });
+  const positions = new Float32Array(pts.length * 3);
+  const normals = new Float32Array(pts.length * 3);
+  const uvs = new Float32Array(pts.length * 2);
+  pts.forEach(([x, z], i) => {
+    positions.set([x, y, z], i * 3);
+    normals.set([0, up ? 1 : -1, 0], i * 3);
+    uvs.set([x, z], i * 2);
+  });
+  const index = new Map<Vec2, number>();
+  pts.forEach((p, i) => index.set(p, i));
+  const indices = new Uint32Array(tris.length * 3);
+  tris.forEach((t, k) => {
+    const [a, b, c] = t.map((p) => index.get(p)!) as [number, number, number];
+    // `regionTriangles` returns counter-clockwise triangles; `planeMesh` flips them for an upward face.
+    if (up) indices.set([a, c, b], k * 3);
+    else indices.set([a, b, c], k * 3);
+  });
   return { positions, normals, uvs, indices };
 }
 
@@ -766,11 +795,16 @@ export function extrudeRoom(
   const raisedTops: MeshData[] = [];
   const raisedRisers: MeshData[] = [];
   for (const raised of room.raisedAreas ?? []) {
-    raisedTops.push(planeMesh(raisedOutline(raised), raised.elevation, true));
+    const holes = raisedHoles(raised);
+    raisedTops.push(
+      holes.length > 0
+        ? planeMeshWithHoles(raisedOutline(raised), holes, raised.elevation, true)
+        : planeMesh(raisedOutline(raised), raised.elevation, true),
+    );
   }
   // Omit only the portions of each edge that coincide with a room wall.
   for (const r of raisedRiserSegments(poly, room.raisedAreas ?? [])) {
-    raisedRisers.push(riserMesh(r.start, r.dir, r.from, r.to, r.elevation));
+    raisedRisers.push(riserMesh(r.start, r.dir, r.from, r.to, r.elevation, r.yLow ?? 0));
   }
   // LV-8c: close each platform against the walls it touches (the risers above omit those portions).
   const raisedWallCaps: MeshData[] = raisedWallCapSegments(poly, room.raisedAreas ?? []).map((c) =>

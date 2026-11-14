@@ -5,7 +5,7 @@ import {
   type RoomDocument,
   type Vec2,
 } from '@keyif/scene-schema';
-import { footprintInsidePolygon, polygonsOverlap } from './geometry';
+import { footprintInsidePolygon } from './geometry';
 import { offsetPolygon, offsetPolygonPerEdge } from './offset';
 import {
   ensureCounterClockwise,
@@ -14,7 +14,11 @@ import {
   validatePolygon,
   wallsOf,
 } from './polygon';
-import { areaOutline, raisedAreaCorners } from './raisedAreas';
+import { areaOutline, overlapsRaisedArea, polygonMatchesRegion, polygonMatchesRegionCm, raisedAreaCorners } from './raisedAreas';
+import { deriveBandRegion } from './bandSplit';
+import { CEILING_MAX, CEILING_VERTEX_BUDGET, type AreaCaps } from './areaLimits';
+import { validateAreaGroups } from './areaGroups';
+import { ceilingAreaPairIssues } from './ceilingAreaPairs';
 import { clipConvex } from './structureOpenings';
 import { deriveSplitRegion } from './ceilingSplit';
 import { ceilingSurfaceFaces, minFaceHeightAt, type CeilingMembersField } from './ceilingSurface';
@@ -31,16 +35,40 @@ export type CeilingAreaIssueCode =
   | 'CEILING_FRAME_ELEVATION_RANGE'
   | 'CEILING_FRAME_HEADROOM'
   | 'CEILING_FRAME_TOO_WIDE'
-  | 'CEILING_TRANSITION_INVALID';
+  | 'CEILING_TRANSITION_INVALID'
+  // LV-8a
+  | 'CEILING_BAND_INVALID'
+  | 'CEILING_BAND_LINES_CROSS'
+  | 'CEILING_OVERLAP_CROSSING'
+  | 'CEILING_HOLES_UNSUPPORTED'
+  | 'AREA_GROUP_INVALID'
+  | 'AREA_STEP_SHAPE';
 
 export interface CeilingAreaIssue {
   code: CeilingAreaIssueCode;
   message: string;
   areaId?: string;
+  /** LV-8a: the second area of a pair issue (crossing slopes). */
+  otherAreaId?: string;
 }
 
 /** Smallest area (m²) a dropped region, or the piece of the room a step leaves, may have. */
 const MIN_REGION_AREA = 0.05;
+/** Bounding box of an outline. */
+function outlineBox(outline: readonly Vec2[]): { minX: number; minZ: number; maxX: number; maxZ: number } {
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxZ = -Infinity;
+  for (const [x, z] of outline) {
+    if (x < minX) minX = x;
+    if (z < minZ) minZ = z;
+    if (x > maxX) maxX = x;
+    if (z > maxZ) maxZ = z;
+  }
+  return { minX, minZ, maxX, maxZ };
+}
+
 /** Shortest allowed step line (metres). */
 const MIN_SPLIT_LENGTH = 0.1;
 
@@ -51,13 +79,20 @@ export function ceilingAreaOutline(
   return areaOutline(area);
 }
 
-/** True if the area outline and the axis-aligned rectangle overlap with positive area. */
+/**
+ * True if the area outline and a raised area overlap with positive area. LV-8a: a raised polygon (a split region, a band, a
+ * ring or any free polygon, holes excluded) is compared on its TRUE outline, so a ring or L-shaped platform no longer raises a
+ * false headroom conflict through its bounding rectangle.
+ */
 function outlineOverlapsRectangle(
   outline: readonly Vec2[],
-  rect: Pick<CeilingArea, 'x' | 'z' | 'width' | 'depth'> & { polygon?: readonly Vec2[]; split?: unknown },
+  rect: Pick<CeilingArea, 'x' | 'z' | 'width' | 'depth'> & {
+    polygon?: readonly Vec2[];
+    split?: unknown;
+    holes?: readonly (readonly Vec2[])[];
+  },
 ): boolean {
-  // LV-4m: a raised side (a polygon, possibly concave) is compared on its true outline.
-  if (rect.polygon && rect.split) return polygonsOverlap(outline, areaOutline(rect));
+  if (rect.polygon) return overlapsRaisedArea(outline, rect);
   const subject = ensureCounterClockwise(outline);
   const clipped = clipConvex(subject, raisedAreaCorners(rect));
   return clipped.length >= 3 && polygonArea(clipped) > 1e-9;
@@ -442,18 +477,76 @@ export function ceilingFrameTransitionGeometry(
  * The whole-room ceiling frame (task 15 follow-up) is validated separately, since it is not one of
  * `room.ceilingAreas` — it has no position/size of its own, only a border width and a drop.
  */
-export function validateCeilingAreas(
-  room: Pick<
-    RoomDocument,
-    'floorPolygon' | 'ceilingHeight' | 'ceilingAreas' | 'raisedAreas' | 'ceilingFrame'
-  >,
-): CeilingAreaIssue[] {
+type CeilingValidateRoom = Pick<
+  RoomDocument,
+  'floorPolygon' | 'ceilingHeight' | 'ceilingAreas' | 'raisedAreas' | 'ceilingFrame'
+>;
+
+const ceilingMemo = new WeakMap<
+  object,
+  {
+    floorPolygon: CeilingValidateRoom['floorPolygon'];
+    areas: CeilingValidateRoom['ceilingAreas'];
+    raised: CeilingValidateRoom['raisedAreas'];
+    frame: CeilingValidateRoom['ceilingFrame'];
+    height: number;
+    max: number;
+    issues: CeilingAreaIssue[];
+  }
+>();
+
+/**
+ * LV-8a: `caps.ceilingMax` defaults to the SHIPPED `CEILING_MAX` (1); tests inject 64. The result is memoised per room object
+ * (a copy is returned). With two or more areas, bands, the slope pair rule (`ceilingAreaPairIssues`) and the ceiling-vs-raised
+ * headroom loop (AABB prefilter) apply; a room with 0 or 1 area takes today's path.
+ */
+export function validateCeilingAreas(room: CeilingValidateRoom, caps?: AreaCaps): CeilingAreaIssue[] {
+  const max = caps?.ceilingMax ?? CEILING_MAX;
+  const memo = ceilingMemo.get(room);
+  if (
+    memo &&
+    memo.floorPolygon === room.floorPolygon &&
+    memo.areas === room.ceilingAreas &&
+    memo.raised === room.raisedAreas &&
+    memo.frame === room.ceilingFrame &&
+    memo.height === room.ceilingHeight &&
+    memo.max === max
+  ) {
+    return [...memo.issues];
+  }
+  const issues = computeCeilingIssues(room, max);
+  ceilingMemo.set(room, {
+    floorPolygon: room.floorPolygon,
+    areas: room.ceilingAreas,
+    raised: room.raisedAreas,
+    frame: room.ceilingFrame,
+    height: room.ceilingHeight,
+    max,
+    issues,
+  });
+  return [...issues];
+}
+
+function computeCeilingIssues(room: CeilingValidateRoom, max: number): CeilingAreaIssue[] {
   const issues: CeilingAreaIssue[] = [];
-  if (room.ceilingAreas.length > 1) {
+  if (room.ceilingAreas.length > max) {
     issues.push({
       code: 'TOO_MANY_CEILING_AREAS',
-      message: 'Only one dropped ceiling area is supported.',
+      message:
+        max === 1
+          ? 'Only one dropped ceiling area is supported.'
+          : `At most ${max} dropped ceiling areas are supported.`,
     });
+    return issues; // over the cap: no per-area or pair work
+  }
+  // O(n) first: the corner total of every stored outline.
+  const corners = room.ceilingAreas.reduce((sum, a) => sum + (a.polygon?.length ?? 4), 0);
+  if (corners > CEILING_VERTEX_BUDGET) {
+    issues.push({
+      code: 'TOO_MANY_CEILING_AREAS',
+      message: `The dropped ceiling areas have ${corners} corners in total; at most ${CEILING_VERTEX_BUDGET} are supported.`,
+    });
+    return issues;
   }
   for (const area of room.ceilingAreas) {
     const issuesBefore = issues.length;
@@ -499,11 +592,50 @@ export function validateCeilingAreas(
           message: 'Both sides of the ceiling step must be at least 0.05 m².',
           areaId: area.id,
         });
+      } else if (
+        // LV-8a: the stored polygon must be the derived region (raised does this today; ceilings did not).
+        !issues.some((i) => i.areaId === area.id && i.code === 'CEILING_POLYGON_INVALID') &&
+        (!area.polygon || !polygonMatchesRegionCm(area, derived.polygon))
+      ) {
+        issues.push({
+          code: 'CEILING_POLYGON_INVALID',
+          message: 'The dropped ceiling outline must be the region of its step line, with a matching bounding rectangle.',
+          areaId: area.id,
+        });
+      }
+    }
+    if (area.holes && area.holes.length > 0) {
+      issues.push({
+        code: 'CEILING_HOLES_UNSUPPORTED',
+        message: 'A dropped ceiling area cannot have holes yet; use an overlapping border and panel instead.',
+        areaId: area.id,
+      });
+    }
+    if (area.split && area.bandSplit) {
+      issues.push({
+        code: 'CEILING_BAND_INVALID',
+        message: 'A dropped ceiling area is either a split or a band, not both.',
+        areaId: area.id,
+      });
+    } else if (area.bandSplit) {
+      const band = deriveBandRegion(room.floorPolygon, area.bandSplit);
+      if (!band.ok) {
+        issues.push({
+          code: band.code === 'BAND_LINES_CROSS' ? 'CEILING_BAND_LINES_CROSS' : 'CEILING_BAND_INVALID',
+          message: band.reason,
+          areaId: area.id,
+        });
+      } else if (!area.polygon || !polygonMatchesRegionCm(area, band.polygon)) {
+        issues.push({
+          code: 'CEILING_POLYGON_INVALID',
+          message: 'The dropped ceiling outline must be the region of its two step lines, with a matching bounding rectangle.',
+          areaId: area.id,
+        });
       }
     }
     // A derived region snapped to 1e-6 may sit a hair outside the room: those areas get a 1e-5 m tolerance.
     const inside =
-      area.polygon || area.split
+      area.polygon || area.split || area.bandSplit
         ? outlineInsideRoomTolerant(outline, room.floorPolygon)
         : footprintInsidePolygon(outline, room.floorPolygon);
     if (!inside) {
@@ -527,7 +659,17 @@ export function validateCeilingAreas(
         areaId: area.id,
       });
     }
+    const box = outlineBox(outline);
     for (const floor of room.raisedAreas) {
+      // AABB prefilter: the 64 x 32 headroom loop only runs the exact overlap where the boxes meet.
+      if (
+        box.maxX < floor.x ||
+        box.minX > floor.x + floor.width ||
+        box.maxZ < floor.z ||
+        box.minZ > floor.z + floor.depth
+      ) {
+        continue;
+      }
       if (!outlineOverlapsRectangle(outline, floor)) continue;
       if (room.ceilingHeight - area.elevation - floor.elevation < MIN_HEADROOM - HEADROOM_EPSILON) {
         issues.push({
@@ -545,12 +687,24 @@ export function validateCeilingAreas(
       if (!chamfer.ok) {
         issues.push({ code: 'CEILING_TRANSITION_INVALID', message: chamfer.reason, areaId: area.id });
       }
+    } else if (area.transition?.kind === 'FULL' && area.bandSplit) {
+      issues.push({
+        code: 'CEILING_TRANSITION_INVALID',
+        message: 'A two-line step cannot slope fully; it needs a free edge. Use a chamfer or a vertical step.',
+        areaId: area.id,
+      });
     } else if (area.transition?.kind === 'FULL') {
       const full = fullSplitGeometry(room.floorPolygon, area, room.ceilingHeight);
       if (!full.ok) {
         issues.push({ code: 'CEILING_TRANSITION_INVALID', message: full.reason, areaId: area.id });
       }
     }
+  }
+  for (const g of validateAreaGroups(room.ceilingAreas)) issues.push(g);
+  // LV-8a §4: slope pairs. Only where a transition is involved, and only when nothing earlier is wrong (the faces of an
+  // invalid area are a fallback). Frame pairs keep LV-5e behaviour.
+  if (room.ceilingAreas.length > 1 && issues.length === 0 && room.ceilingAreas.some((a) => a.transition)) {
+    for (const p of ceilingAreaPairIssues(room)) issues.push(p);
   }
   if (room.ceilingFrame) {
     const framePrior = issues.length;

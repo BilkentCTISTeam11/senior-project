@@ -5,7 +5,7 @@ import { riserMesh, wallCapMesh, WALL_THICKNESS, type MeshData } from './extrude
 import { raisedRiserSegments, raisedWallCapSegments } from './floorProfile';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise } from './polygon';
-import { raisedOutline } from './raisedAreas';
+import { raisedOutline, raisedHoles } from './raisedAreas';
 import { isHangingWall, structureCorners } from './structures';
 import type { StairLayout } from './stairs';
 import type { HomePlanSpace } from './homePlan';
@@ -417,8 +417,9 @@ export interface CutFloorInput {
     depth: number;
     elevation: number;
     polygon?: readonly Vec2[];
-    /** The polygon counts only together with a split (LV-4m). */
+    /** LV-8a: a polygon counts with or without a split; `holes` are cut out of the top. */
     split?: unknown;
+    holes?: readonly (readonly Vec2[])[];
   }[];
   raisedTops: readonly MeshData[];
   raisedRisers: readonly MeshData[];
@@ -495,7 +496,7 @@ export function cutRoomFloor(input: CutFloorInput): CutFloorResult | null {
         else keep.push([t0, t1]);
       }
       if (!removed) return [input.raisedRisers[i]!];
-      return keep.map(([t0, t1]) => riserMesh(s.start, s.dir, t0, t1, s.elevation));
+      return keep.map(([t0, t1]) => riserMesh(s.start, s.dir, t0, t1, s.elevation, s.yLow ?? 0));
     });
   }
   // LV-8c: a wall cap stands on the wall line; where the opening reaches that wall (just inside it) the cap is removed.
