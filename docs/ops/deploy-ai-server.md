@@ -138,6 +138,9 @@ a migration that dropped or renamed something needs a database restore (section 
    `CAPTURE_PRECHECK_ENABLED` stays `false` until the owner switches it (OC-08c). It needs both capture budgets above 0
    and an approved `OBJECT_CAPTURE` text; it stores no photo. Migration `20261114180000_capture_prechecks` (one table)
    ships with it; its rollback is in `apps/api/prisma/rollbacks/`.
+   The migration must be applied before any client calls `GET vendor/products/:id/capture-precheck`: that read is not
+   behind the switch (it calls no model) and answers 500 while the table is missing. `infra/deploy.sh` runs
+   `prisma migrate deploy` before the new API takes traffic; do not ship a client that reads it against an older API.
 5. Rollback: the previous tag brings back `BLENDER_MODE: 'off'` and removes the `blender` service
    (`up --remove-orphans`).
 

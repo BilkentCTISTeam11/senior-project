@@ -4791,7 +4791,7 @@ export interface paths {
         /** The newest pre-check of the product, with the size compared against the size declared now; null when there is none. Calls no model. */
         get: operations["VendorCapturePrecheckController_latest_v1"];
         put?: never;
-        /** Check 1–2 photos of a product (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; the first one a straight view of the front) before or at the start of a shoot: the proposed route, why a scan cannot work, whether the declared size fits, what to prepare, which photo views are missing. The photos are not kept. Needs the caller's current OBJECT_CAPTURE consent. It never blocks a shoot: on any error show "the check is not available now". 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 429 CAPTURE_PRECHECK_DAILY_LIMIT (30 a day per store), AI_BUSY, AI_RATE_LIMITED; 502 AI_OUTPUT_FAILED; 503 CAPTURE_PRECHECK_UNAVAILABLE, AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, EVIDENCE_BUSY; 504 AI_TIMEOUT */
+        /** Check 1–2 photos of a product (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; the first one a straight view of the front) before or at the start of a shoot: the proposed route, why a scan cannot work, whether the declared size fits, what to prepare, which photo views are missing. The photos are not kept. Needs the caller's current OBJECT_CAPTURE consent. It never blocks a shoot: on any error show "the check is not available now". 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 429 CAPTURE_PRECHECK_DAILY_LIMIT (30 a day per store; Retry-After says when it ends), AI_BUSY, AI_RATE_LIMITED, or 10 a minute per user; 502 AI_OUTPUT_FAILED; 503 CAPTURE_PRECHECK_UNAVAILABLE, AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, EVIDENCE_BUSY; 504 AI_TIMEOUT */
         post: operations["VendorCapturePrecheckController_check_v1"];
         delete?: never;
         options?: never;
@@ -5605,16 +5605,14 @@ export interface components {
             precheck: components["schemas"]["CapturePrecheckResponse"] | null;
         };
         CapturePrecheckPhotos: {
-            /** @description The photo route's required views not covered yet; each inner list is satisfied by any one of its slots */
-            missing: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP")[][];
+            /** @description Of these one or two photos only: the photo route's required views that none of them shows; each inner list is satisfied by any one of its slots. It says nothing about photos taken earlier (what a whole photo set lacks is the photo-set route's answer). */
+            missingFromThese: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP")[][];
             /** @description One entry per photo sent, in order: the view it shows, or null */
             slots: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP" | null)[];
         };
         CapturePrecheckResponse: {
             advice: components["schemas"]["CapturePrecheckAdvice"][];
             blockers: ("THIN_PARTS" | "SEE_THROUGH" | "MIRROR" | "CHROME" | "HIGH_GLOSS")[];
-            /** @enum {string|null} */
-            complexity: "SIMPLE" | "MEDIUM" | "COMPLEX" | null;
             /** Format: date-time */
             createdAt: string;
             /**
@@ -5623,8 +5621,6 @@ export interface components {
              */
             id: string | null;
             photos: components["schemas"]["CapturePrecheckPhotos"];
-            /** @enum {string|null} */
-            reflective: "NONE" | "PARTS" | "MAIN_SURFACE" | null;
             /**
              * @description The proposed route. A proposal: nothing is locked by it.
              * @enum {string}

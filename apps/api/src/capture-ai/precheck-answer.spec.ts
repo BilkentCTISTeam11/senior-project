@@ -50,6 +50,13 @@ describe('precheckAnswerOf', () => {
     expect(precheckAnswerOf({ ...GOOD, frontal: 'true' }, 1)).toMatchObject({ frontal: true, frontRatio: 1.2 });
   });
 
+  it('keeps a ratio only when the first photo is also sorted as FRONT: the two must agree for it to be a reading', () => {
+    for (const photoSlots of [['DIAGONAL_LEFT'], ['OTHER'], ['SIDE', 'FRONT'], [], undefined]) {
+      expect(precheckAnswerOf({ ...GOOD, photoSlots }, 2)).toMatchObject({ frontal: true, frontRatio: null });
+    }
+    expect(precheckAnswerOf({ ...GOOD, photoSlots: ['FRONT', 'SIDE'] }, 2)).toMatchObject({ frontal: true, frontRatio: 1.2 });
+  });
+
   it('gives one slot per photo sent: cut, padded with null, unknown and OTHER as null', () => {
     expect(precheckAnswerOf({ ...GOOD, photoSlots: ['FRONT', 'SIDE', 'BACK'] }, 2)!.photoSlots).toEqual(['FRONT', 'SIDE']);
     expect(precheckAnswerOf({ ...GOOD, photoSlots: ['diagonal_left'] }, 2)!.photoSlots).toEqual(['DIAGONAL_LEFT', null]);

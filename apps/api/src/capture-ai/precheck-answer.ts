@@ -13,7 +13,10 @@ export interface StoredPrecheck {
   blockers: CaptureScanBlocker[];
   /** Whether the first photo is a straight view of the front; null when the answer did not say. */
   frontal: boolean | null;
-  /** Width over height of the front face, 0.05 to 20; null when the photo is not frontal or the value is not usable. */
+  /**
+   * Width over height of the front face, 0.05 to 20; null unless the first photo is frontal and its slot is FRONT (the two
+   * must agree for the number to be a reading), or when the value is not usable.
+   */
   frontRatio: number | null;
   conditions: CapturePrecheckConditionCode[];
   /** One entry per photo sent, in order: its slot, or null when it fits none or the answer named none. */
@@ -56,8 +59,8 @@ const truth = (value: unknown): boolean | null =>
  *
  *  - an unknown complexity or reflectivity becomes null (nothing is assumed);
  *  - unknown or repeated blockers and conditions are dropped;
- *  - `frontal` that is not a boolean becomes null; a ratio outside 0.05 to 20 becomes null; a ratio beside `frontal: false`
- *    (or no `frontal`) is dropped, because off axis the depth leaks into the apparent width;
+ *  - `frontal` that is not a boolean becomes null; a ratio outside 0.05 to 20 becomes null; a ratio is kept only when
+ *    `frontal` is true and the first photo's slot is FRONT, because off axis the depth leaks into the apparent width;
  *  - `photoSlots` is cut or padded with null to the `photoCount` photos that were sent; an unknown slot is null.
  */
 export function precheckAnswerOf(json: unknown, photoCount: number): StoredPrecheck | null {
@@ -68,15 +71,16 @@ export function precheckAnswerOf(json: unknown, photoCount: number): StoredPrech
     if (!route) return null;
     const frontal = truth(answer.frontal);
     const given = Array.isArray(answer.photoSlots) ? answer.photoSlots : [];
+    const photoSlots = Array.from({ length: Math.max(0, photoCount) }, (_, index) => oneOf(CAPTURE_PHOTO_SLOTS, given[index]));
     return {
       route,
       complexity: oneOf(CAPTURE_COMPLEXITIES, answer.complexity),
       reflective: oneOf(CAPTURE_REFLECTIVE, answer.reflective),
       blockers: eachOf(CAPTURE_SCAN_BLOCKERS, answer.blockers),
       frontal,
-      frontRatio: frontal === true ? ratio(answer.frontRatio) : null,
+      frontRatio: frontal === true && photoSlots[0] === 'FRONT' ? ratio(answer.frontRatio) : null,
       conditions: eachOf(CAPTURE_PRECHECK_CONDITION_CODES, answer.conditions),
-      photoSlots: Array.from({ length: Math.max(0, photoCount) }, (_, index) => oneOf(CAPTURE_PHOTO_SLOTS, given[index])),
+      photoSlots,
     };
   } catch {
     // A getter that throws, a proxy: whatever it was, it is not an answer.

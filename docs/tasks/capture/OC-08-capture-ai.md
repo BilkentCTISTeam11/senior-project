@@ -212,15 +212,28 @@ A pre-check never blocks a shoot: on any error the client shows "the check is no
   `MIRROR`, `CHROME`, `HIGH_GLOSS`), `frontal`, `frontRatio`, `conditions` (the six condition codes) and one photo
   slot per photo. Code derives the rest at read: the route proposal, `scanWarning`, the size verdict and the advice
   (`USE_PHOTO_ROUTE`, `CHECK_SIZE`, `PHOTO_NOT_FRONTAL` are in no enum of the model's answer).
+- **The model is not given the declared size** (prompt `precheck-v2`, after the review of 08c): the ratio exists to
+  check that size, and knowing it could only pull the ratio toward it. Only the photos are sent. This replaces "the
+  pre-check sends one or two photos and the size" in part 5.
+- **The size is compared only on a reading:** the first photo is frontal, is sorted as `FRONT`, and has a ratio.
+  Otherwise the verdict is `UNKNOWN` and, for the vendor's own photos, the advice says why (`PHOTO_NOT_FRONTAL`).
 - **A blocker is a warning** (owner, 2026-11-14): any blocker, or a main surface that reflects, makes the proposal
   `PHOTO` and sets `scanWarning: true`. The client keeps the scan button behind a "scan anyway" confirm. No route of
   the API reads a pre-check to refuse a scan.
 - Photo views use OC-10a's slot names (`FRONT`, `DIAGONAL_LEFT`, `DIAGONAL_RIGHT`, `SIDE`, `BACK`, `CLOSEUP`) from one
-  list in `@keyif/scene-schema`; `photos.missing` names the required groups (front, one diagonal, side) not covered.
-- The vendor's answer holds codes and booleans only: no ratio, model, cost or prompt version.
-- Differences from the text above: the advice codes `MORE_LIGHT` ... `CLEAR_SURROUNDINGS` are the model's
-  "conditions" and the three others are code's; the daily cap counts every `capture-precheck` ledger row of the
-  vendor (failed calls included, since they may be billed); the interceptor factory is `framesInterceptor`.
+  list in `@keyif/scene-schema`. `photos.missingFromThese` names the required groups (front, one diagonal, side) that
+  the one or two photos of this check do not show; what a whole photo set lacks is OC-10a's answer.
+- The vendor's answer holds codes and booleans only: no ratio, model, cost or prompt version. `complexity` and
+  `reflective` are stored for OC-10 and not sent.
+- **Limits.** 10 a minute per signed-in user (`@ThrottlePerUser`) and 10 a minute per address. 30 a day per vendor,
+  counted from the vendor's `capture-precheck` ledger rows of the UTC day that carry a cost (billed, or booked at the
+  worst case after a timeout or a broken stream). Known limits of that count: it is read before the call and reserves
+  nothing, so requests of one vendor that run at the same moment can pass 30 by one or two; and a call that fails in
+  the token-count step writes no ledger row, so it is not counted. The vendor's monthly ceiling bounds the spend in
+  both cases. The 429 carries `Retry-After` to the next UTC day and a sentence that names no day.
+- A client that closes the connection aborts the model call (the client books it).
+- Other differences from the text above: the advice codes `MORE_LIGHT` ... `CLEAR_SURROUNDINGS` are the model's
+  "conditions" and the three others are code's; the interceptor factory is `framesInterceptor`.
 
 ### 3. Leave check (with OC-06c)
 

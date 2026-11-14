@@ -1512,8 +1512,8 @@
       },
       "CapturePrecheckPhotos": {
         "properties": {
-          "missing": {
-            "description": "The photo route's required views not covered yet; each inner list is satisfied by any one of its slots",
+          "missingFromThese": {
+            "description": "Of these one or two photos only: the photo route's required views that none of them shows; each inner list is satisfied by any one of its slots. It says nothing about photos taken earlier (what a whole photo set lacks is the photo-set route's answer).",
             "items": {
               "items": {
                 "enum": [
@@ -1552,7 +1552,7 @@
         },
         "required": [
           "slots",
-          "missing"
+          "missingFromThese"
         ],
         "type": "object"
       },
@@ -1577,18 +1577,6 @@
             },
             "type": "array"
           },
-          "complexity": {
-            "enum": [
-              "SIMPLE",
-              "MEDIUM",
-              "COMPLEX",
-              null
-            ],
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -1603,18 +1591,6 @@
           },
           "photos": {
             "$ref": "#/components/schemas/CapturePrecheckPhotos"
-          },
-          "reflective": {
-            "enum": [
-              "NONE",
-              "PARTS",
-              "MAIN_SURFACE",
-              null
-            ],
-            "type": [
-              "string",
-              "null"
-            ]
           },
           "route": {
             "description": "The proposed route. A proposal: nothing is locked by it.",
@@ -1653,8 +1629,6 @@
           "route",
           "scanWarning",
           "blockers",
-          "complexity",
-          "reflective",
           "size",
           "advice",
           "photos"
@@ -28499,7 +28473,7 @@
             "bearer": []
           }
         ],
-        "summary": "Check 1–2 photos of a product (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; the first one a straight view of the front) before or at the start of a shoot: the proposed route, why a scan cannot work, whether the declared size fits, what to prepare, which photo views are missing. The photos are not kept. Needs the caller's current OBJECT_CAPTURE consent. It never blocks a shoot: on any error show \"the check is not available now\". 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 429 CAPTURE_PRECHECK_DAILY_LIMIT (30 a day per store), AI_BUSY, AI_RATE_LIMITED; 502 AI_OUTPUT_FAILED; 503 CAPTURE_PRECHECK_UNAVAILABLE, AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, EVIDENCE_BUSY; 504 AI_TIMEOUT",
+        "summary": "Check 1–2 photos of a product (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; the first one a straight view of the front) before or at the start of a shoot: the proposed route, why a scan cannot work, whether the declared size fits, what to prepare, which photo views are missing. The photos are not kept. Needs the caller's current OBJECT_CAPTURE consent. It never blocks a shoot: on any error show \"the check is not available now\". 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 429 CAPTURE_PRECHECK_DAILY_LIMIT (30 a day per store; Retry-After says when it ends), AI_BUSY, AI_RATE_LIMITED, or 10 a minute per user; 502 AI_OUTPUT_FAILED; 503 CAPTURE_PRECHECK_UNAVAILABLE, AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, EVIDENCE_BUSY; 504 AI_TIMEOUT",
         "tags": [
           "vendor"
         ]

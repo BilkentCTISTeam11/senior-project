@@ -1,14 +1,12 @@
 import {
   BadRequestException, Body, type CallHandler, Controller, type ExecutionContext, Get, HttpCode, Injectable, type NestInterceptor, NotFoundException, Param,
-  ParseUUIDPipe, Post, Req, UploadedFiles, UseFilters, UseInterceptors,
+  ParseUUIDPipe, Post, Req, Res, UploadedFiles, UseFilters, UseInterceptors,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import {
-  CAPTURE_ADVICE_CODES, CAPTURE_COMPLEXITIES, CAPTURE_PHOTO_SLOTS, CAPTURE_REFLECTIVE, CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS, CAPTURE_SIZE_VERDICTS,
-} from '@keyif/scene-schema';
+import { CAPTURE_ADVICE_CODES, CAPTURE_PHOTO_SLOTS, CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS, CAPTURE_SIZE_VERDICTS } from '@keyif/scene-schema';
 import { IsIn, IsOptional } from 'class-validator';
-import { type Request } from 'express';
+import { type Request, type Response } from 'express';
 import { type Observable } from 'rxjs';
 import { AiErrorFilter } from '../ai/ai-http';
 import { type AuthUser } from '../auth/auth.types';
@@ -19,6 +17,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { ThrottlePerUser } from '../rate-limit/per-user-throttle';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 import { CapturePrecheckService } from './capture-precheck.service';
@@ -42,9 +41,11 @@ class CapturePrecheckPhotos {
   slots!: (string | null)[];
   @ApiProperty({
     type: 'array', items: { type: 'array', items: { type: 'string', enum: [...CAPTURE_PHOTO_SLOTS] } },
-    description: 'The photo route\'s required views not covered yet; each inner list is satisfied by any one of its slots',
+    description:
+      'Of these one or two photos only: the photo route\'s required views that none of them shows; each inner list is satisfied by any one of its slots. ' +
+      'It says nothing about photos taken earlier (what a whole photo set lacks is the photo-set route\'s answer).',
   })
-  missing!: string[][];
+  missingFromThese!: string[][];
 }
 
 export class CapturePrecheckResponse implements VendorPrecheck {
@@ -55,8 +56,6 @@ export class CapturePrecheckResponse implements VendorPrecheck {
   @ApiProperty({ description: 'A scan of this product is expected to fail: warn, propose photos, and keep "scan anyway" behind a confirm. The API never refuses a scan because of it.' })
   scanWarning!: boolean;
   @ApiProperty({ type: 'array', items: { type: 'string', enum: [...CAPTURE_SCAN_BLOCKERS] } }) blockers!: VendorPrecheck['blockers'];
-  @ApiProperty({ type: 'string', enum: CAPTURE_COMPLEXITIES, nullable: true }) complexity!: VendorPrecheck['complexity'];
-  @ApiProperty({ type: 'string', enum: CAPTURE_REFLECTIVE, nullable: true }) reflective!: VendorPrecheck['reflective'];
   @ApiProperty({ enum: CAPTURE_SIZE_VERDICTS, description: 'The declared size against the first photo, compared at this read' }) size!: VendorPrecheck['size'];
   @ApiProperty({ type: [CapturePrecheckAdvice] }) advice!: VendorPrecheck['advice'];
   @ApiProperty({ type: CapturePrecheckPhotos }) photos!: VendorPrecheck['photos'];
@@ -100,7 +99,10 @@ export class VendorCapturePrecheckController {
 
   @Post()
   @HttpCode(200)
+  // 10 a minute per signed-in user (the spec's limit), and the same per address on top (the global guard runs before
+  // authentication and keys on the address, so it alone would be shared by every phone behind one NAT).
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ThrottlePerUser(10, 60_000)
   @UseInterceptors(CapturePrecheckGateInterceptor, PrecheckPhotosInterceptor)
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -119,7 +121,7 @@ export class VendorCapturePrecheckController {
       'start of a shoot: the proposed route, why a scan cannot work, whether the declared size fits, what to prepare, which photo views are missing. ' +
       'The photos are not kept. Needs the caller\'s current OBJECT_CAPTURE consent. It never blocks a shoot: on any error show "the check is not ' +
       'available now". 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; ' +
-      '429 CAPTURE_PRECHECK_DAILY_LIMIT (30 a day per store), AI_BUSY, AI_RATE_LIMITED; 502 AI_OUTPUT_FAILED; 503 CAPTURE_PRECHECK_UNAVAILABLE, ' +
+      '429 CAPTURE_PRECHECK_DAILY_LIMIT (30 a day per store; Retry-After says when it ends), AI_BUSY, AI_RATE_LIMITED, or 10 a minute per user; 502 AI_OUTPUT_FAILED; 503 CAPTURE_PRECHECK_UNAVAILABLE, ' +
       'AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, EVIDENCE_BUSY; 504 AI_TIMEOUT',
   })
   @ApiOkResponse({ type: CapturePrecheckResponse })
@@ -130,9 +132,20 @@ export class VendorCapturePrecheckController {
     @UploadedFiles() files: Express.Multer.File[] | undefined,
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<CapturePrecheckResponse> {
     const product = await this.product(productId, vendorId, user, req);
-    return this.prechecks.run({ vendorId, userId: user.id, product, source: dto.source ?? 'PHOTOS', photos: (files ?? []).map((file) => file.buffer) });
+    // A client that went away (the response closed before it was written) cuts the model call off.
+    const gone = new AbortController();
+    const onClose = () => { if (!res.writableFinished) gone.abort(); };
+    res.once('close', onClose);
+    try {
+      return await this.prechecks.run({
+        vendorId, userId: user.id, product, source: dto.source ?? 'PHOTOS', photos: (files ?? []).map((file) => file.buffer), signal: gone.signal,
+      });
+    } finally {
+      res.off('close', onClose);
+    }
   }
 
   @Get()

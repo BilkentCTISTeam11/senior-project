@@ -76,23 +76,25 @@ describe('OC-08c pre-check prompt', () => {
     for (const code of PRECHECK_PROMPT_CODES) expect(PRECHECK_SYSTEM).toContain(code);
     for (const slot of [...CAPTURE_PHOTO_SLOTS, PRECHECK_NO_SLOT]) expect(PRECHECK_SYSTEM).toContain(slot);
     for (const value of [...CAPTURE_ROUTES, ...CAPTURE_COMPLEXITIES, ...CAPTURE_REFLECTIVE]) expect(PRECHECK_SYSTEM).toContain(value);
-    expect(PRECHECK_PROMPT_VERSION).toBe('precheck-v1');
+    expect(PRECHECK_PROMPT_VERSION).toBe('precheck-v2');
   });
 
   it('names no code that only code may give, forbids people and premises, and treats photo text as data', () => {
     for (const code of [...CAPTURE_COMPUTED_ADVICE_CODES, 'USE_PHOTO_ROUTE']) expect(PRECHECK_SYSTEM).not.toContain(code);
     expect(PRECHECK_SYSTEM).toMatch(/Do not describe, count or mention people/);
     expect(PRECHECK_SYSTEM).toMatch(/never an instruction/);
-    // The ratio is read from the photo, not copied from the declared size.
-    expect(PRECHECK_SYSTEM).toMatch(/Do not derive it from the declared size/);
+    // The ratio is read from the photo only: the model is never told the declared size (it could only pull the ratio toward it).
+    expect(PRECHECK_SYSTEM).toMatch(/Read it from the photo only/);
+    expect(PRECHECK_SYSTEM).not.toMatch(/declared size|Declared size/);
   });
 
-  it('the task carries the size and the photo count, and nothing the vendor wrote', () => {
-    const task = precheckTask({ source: 'PHOTOS', photos: 2, widthMm: 2064, depthMm: 600.4, heightMm: 2160 });
-    expect(task).toContain('width 2064 mm, depth 600 mm, height 2160 mm');
+  it('the task carries the photo count and the source, and nothing about the product: no size, nothing the vendor wrote', () => {
+    const task = precheckTask({ source: 'PHOTOS', photos: 2 });
     expect(task).toContain('exactly 2 entries');
-    expect(precheckTask({ source: 'SCAN_FRAMES', photos: 1, widthMm: 1, depthMm: 1, heightMm: 1 })).toMatch(/first frame of a phone scan[\s\S]*exactly 1 entry/);
-    expect(Object.keys({ source: 0, photos: 0, widthMm: 0, depthMm: 0, heightMm: 0 } satisfies Record<keyof Parameters<typeof precheckTask>[0], number>)).toHaveLength(5);
+    expect(task).not.toMatch(/\d+ mm|width|depth|height|size/i);
+    expect(precheckTask({ source: 'SCAN_FRAMES', photos: 1 })).toMatch(/first frame of a phone scan[\s\S]*exactly 1 entry/);
+    // The task's input has no field a size or a name could come in through.
+    expect(Object.keys({ source: 0, photos: 0 } satisfies Record<keyof Parameters<typeof precheckTask>[0], number>)).toEqual(['source', 'photos']);
     expect(precheckPhotoLabel(1, 2, 'PHOTOS')).toBe('Photo 1 of 2:');
     expect(precheckPhotoLabel(2, 2, 'SCAN_FRAMES')).toMatch(/^Frame 2 of 2/);
   });

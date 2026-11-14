@@ -60,13 +60,15 @@ describe('a pre-check that answers', () => {
     const t = setup();
     const view = await t.service.run(request(), NOW);
     expect(view).toStrictEqual({
-      id: 'row-1', createdAt: NOW.toISOString(), source: 'PHOTOS', route: 'PHOTO', scanWarning: true, blockers: ['THIN_PARTS', 'SEE_THROUGH'], complexity: 'COMPLEX',
-      reflective: 'NONE', size: 'UNKNOWN', advice: [{ code: 'USE_PHOTO_ROUTE', params: {} }, { code: 'CLEAR_SURROUNDINGS', params: {} }],
-      photos: { slots: ['FRONT', null], missing: [['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE']] },
+      id: 'row-1', createdAt: NOW.toISOString(), source: 'PHOTOS', route: 'PHOTO', scanWarning: true, blockers: ['THIN_PARTS', 'SEE_THROUGH'],
+      size: 'UNKNOWN', advice: [{ code: 'USE_PHOTO_ROUTE', params: {} }, { code: 'CLEAR_SURROUNDINGS', params: {} }],
+      photos: { slots: ['FRONT', null], missingFromThese: [['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE']] },
     });
+    // Complexity and reflectivity are kept for the build job (OC-10) and not sent to the vendor.
+    expect(t.rows[0]!.answer).toMatchObject({ complexity: 'COMPLEX', reflective: 'NONE' });
     // Stored: what the model read (its own route SCAN), not what code derived from it.
     expect(t.rows[0]).toMatchObject({
-      productId: 'product-1', vendorId: VENDOR, requestedById: 'user-1', source: 'PHOTOS', promptVersion: 'precheck-v1', model: 'claude-haiku-5-5', aiCallId: 'call-1',
+      productId: 'product-1', vendorId: VENDOR, requestedById: 'user-1', source: 'PHOTOS', promptVersion: 'precheck-v2', model: 'claude-haiku-5-5', aiCallId: 'call-1',
       answer: { route: 'SCAN', blockers: ['THIN_PARTS', 'SEE_THROUGH'], frontRatio: 1.2, photoSlots: ['FRONT', null] },
     });
     expect(t.rows[0]!.operationId).toMatch(/^precheck-[0-9a-f-]{36}$/);
@@ -84,7 +86,7 @@ describe('a pre-check that answers', () => {
     expect(setup({ ttl: 20 }).service.gate()).toBe('ON');
   });
 
-  it('sends the re-encoded photos and the size, and nothing a vendor wrote', async () => {
+  it('sends the re-encoded photos and nothing else about the product: no size, nothing a vendor wrote', async () => {
     const t = setup();
     await t.service.run(request({ photos: [jpeg], product: { id: 'product-1', width: 2.064, depth: 0.6, height: 2.16 } }), NOW);
     const content = t.requests[0]!.messages[0]!.content;
@@ -92,7 +94,9 @@ describe('a pre-check that answers', () => {
     const image = content[1] as { data: string; mediaType: string };
     expect(image.mediaType).toBe('image/jpeg');
     expect(Buffer.from(image.data, 'base64').subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
-    expect((content[2] as { text: string }).text).toContain('width 2064 mm, depth 600 mm, height 2160 mm');
+    const said = JSON.stringify([t.requests[0]!.systemPrefix, content.filter((block) => block.type === 'text')]);
+    // The declared size would only pull the ratio toward itself; the comparison happens in code afterwards.
+    expect(said).not.toMatch(/2064|2160|\b600\b|\d mm|declared/i);
     expect(JSON.stringify(content.filter((block) => block.type === 'text'))).not.toMatch(/product-1|user-1|name|category/i);
   });
 
@@ -113,7 +117,7 @@ describe('a pre-check that answers', () => {
 
   it('the vendor JSON has no ratio, model, cost, call id or prompt version', async () => {
     const json = JSON.stringify(await setup().service.run(request(), NOW));
-    for (const secret of ['1.2', 'frontRatio', 'frontal', 'haiku', 'call-1', 'precheck-v1', 'operationId', 'Usd', VENDOR]) expect(json).not.toContain(secret);
+    for (const secret of ['1.2', 'frontRatio', 'frontal', 'haiku', 'call-1', 'precheck-v', 'operationId', 'Usd', 'COMPLEX', 'complexity', 'reflective', VENDOR]) expect(json).not.toContain(secret);
   });
 
   it('a paid answer that cannot be stored is still returned, with id null', async () => {
@@ -158,6 +162,8 @@ describe('what is refused before anything is spent', () => {
     expect(error).toBeInstanceOf(AiHttpException);
     expect(error).toMatchObject({ publicCode: 'CAPTURE_PRECHECK_DAILY_LIMIT', retryAfterSeconds: 14 * 3600 });
     expect((error as AiHttpException).getStatus()).toBe(429);
+    // The client builds "when" from Retry-After; the sentence names no day.
+    expect(JSON.stringify((error as AiHttpException).getResponse())).not.toMatch(/tomorrow|today'?s? .*again/i);
     expect(t.store.callsSince).toHaveBeenCalledWith(VENDOR, new Date('2026-11-14T00:00:00.000Z'));
     expect(t.generate).not.toHaveBeenCalled();
     // One below the cap goes through.
@@ -177,6 +183,35 @@ describe('what is refused before anything is spent', () => {
     const t = setup();
     await expect(t.service.run(request({ vendorId: 'not-a-uuid' }), NOW)).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(t.generate).not.toHaveBeenCalled();
+  });
+});
+
+describe('a client that goes away', () => {
+  it('the request\'s signal reaches the model call, so the client cuts it off and books it', async () => {
+    const t = setup();
+    const gone = new AbortController();
+    await t.service.run(request({ signal: gone.signal }), NOW);
+    expect(t.requests[0]!.signal).toBe(gone.signal);
+    // Without one, none is invented.
+    const plain = setup();
+    await plain.service.run(request(), NOW);
+    expect(plain.requests[0]).not.toHaveProperty('signal');
+  });
+
+  it('gone before the call: nothing is sent; gone while waiting for the vendor\'s lease: no further try', async () => {
+    const before = setup();
+    const gone = new AbortController();
+    gone.abort();
+    await expect(before.service.run(request({ signal: gone.signal }), NOW)).rejects.toMatchObject({ code: 'AI_ABORTED' });
+    expect(before.generate).not.toHaveBeenCalled();
+
+    const waiting = setup();
+    const leaving = new AbortController();
+    waiting.generate.mockRejectedValue(new AiError('AI_BUSY'));
+    waiting.sleep.mockImplementationOnce(async () => { leaving.abort(); });
+    await expect(waiting.service.run(request({ signal: leaving.signal }), NOW)).rejects.toMatchObject({ code: 'AI_ABORTED' });
+    expect(waiting.generate).toHaveBeenCalledOnce();
+    expect(waiting.store.insert).not.toHaveBeenCalled();
   });
 });
 

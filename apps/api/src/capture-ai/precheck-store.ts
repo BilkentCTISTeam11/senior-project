@@ -27,11 +27,14 @@ export class CapturePrecheckStore {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * One vendor's `capture-precheck` ledger rows since `since` (the start of the UTC day): every call that reached the
-   * provider or was booked at its worst case, answered or not. The in-memory throttle forgets on deploy; the ledger does not.
+   * One vendor's `capture-precheck` ledger rows since `since` (the start of the UTC day) that carry a cost: every call that
+   * was billed or booked at its worst case, answered or not. A row without a cost (nothing was sent) does not use up the day;
+   * a call that fails in the token-count step writes no row at all. The in-memory throttle forgets on deploy; the ledger does
+   * not. The count is read before the call and nothing is reserved, so requests of one vendor that run at the same moment can
+   * pass the cap by one or two; the vendor's monthly ceiling still bounds the spend.
    */
   callsSince(vendorId: string, since: Date): Promise<number> {
-    return this.prisma.aiCall.count({ where: { vendorId, feature: 'capture-precheck', createdAt: { gte: since } } });
+    return this.prisma.aiCall.count({ where: { vendorId, feature: 'capture-precheck', createdAt: { gte: since }, costMicroUsd: { not: null } } });
   }
 
   insert(input: PrecheckInsert): Promise<PrecheckRow> {

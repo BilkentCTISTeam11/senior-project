@@ -34,6 +34,8 @@ export interface PrecheckRequest {
   source: PrecheckSource;
   /** The uploaded photos as received (1 or 2 JPEG). */
   photos: readonly Buffer[];
+  /** Aborted when the client went away: the call is cut off (and booked by the client) instead of running for nobody. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -77,7 +79,7 @@ export class CapturePrecheckService {
    *  1. 503 while off; 400 FRAMES_COUNT unless 1 or 2 photos;
    *  2. 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED: the caller's own current grant, as the evidence upload requires it
    *     (the consent text covers the pre-check's photos: sent, not kept);
-   *  3. 429 CAPTURE_PRECHECK_DAILY_LIMIT at 30 ledger rows of this vendor today;
+   *  3. 429 CAPTURE_PRECHECK_DAILY_LIMIT at 30 billed ledger rows of this vendor today (`CapturePrecheckStore.callsSince`);
    *  4. each photo through `processFrame` (baseline JPEG, at most 25 megapixels, EXIF dropped, at most 1280 px);
    *  5. the call, retried for a few seconds while the vendor's lease is taken (`AI_BUSY`), then 429 from the AI error filter;
    *  6. the row. A paid answer that cannot be stored is still returned (`id: null`).
@@ -91,7 +93,7 @@ export class CapturePrecheckService {
     if (!VENDOR_PROFILE_ID.test(request.vendorId)) throw new ServiceUnavailableException(PRECHECK_UNAVAILABLE);
     await this.evidence.assertObjectCaptureConsent(request.userId);
     if ((await this.store.callsSince(request.vendorId, utcDayStart(now))) >= PRECHECK_VENDOR_DAILY) {
-      throw new AiHttpException(429, 'CAPTURE_PRECHECK_DAILY_LIMIT', 'This store has used today\'s checks. Try again tomorrow.', { limit: PRECHECK_VENDOR_DAILY }, secondsToNextUtcDay(now));
+      throw new AiHttpException(429, 'CAPTURE_PRECHECK_DAILY_LIMIT', 'This store has used today\'s checks.', { limit: PRECHECK_VENDOR_DAILY }, secondsToNextUtcDay(now));
     }
 
     const photos: Buffer[] = [];
@@ -104,9 +106,9 @@ export class CapturePrecheckService {
     }
 
     const operationId = `precheck-${randomUUID()}`;
-    const { width, depth, height } = request.product;
-    const task = precheckTask({ source: request.source, photos: photos.length, widthMm: width * 1000, depthMm: depth * 1000, heightMm: height * 1000 });
-    const result = await this.call(() => this.ai.generate<StoredPrecheck>({
+    // The declared size is not sent: it is what the answer's ratio is compared with afterwards.
+    const task = precheckTask({ source: request.source, photos: photos.length });
+    const result = await this.call(request.signal, () => this.ai.generate<StoredPrecheck>({
       feature: 'capture-precheck',
       vendorId: request.vendorId,
       operationId,
@@ -118,6 +120,7 @@ export class CapturePrecheckService {
       timeoutMs: precheckCallTimeoutMs(this.config.ai.leaseTtlSeconds),
       // No usable route is an invalid answer: the client books it as `invalid_output` and throws AI_INVALID_OUTPUT.
       parse: (json) => precheckAnswerOf(json, photos.length) ?? (undefined as unknown as StoredPrecheck),
+      ...(request.signal ? { signal: request.signal } : {}),
     }));
 
     const answer = result.data;
@@ -145,10 +148,12 @@ export class CapturePrecheckService {
 
   /**
    * `AI_BUSY` means the vendor's lease is taken by another capture call of that vendor; nothing was sent or booked. It is tried
-   * again a few times before the error is passed on (429 with Retry-After). Every other error is passed on at once.
+   * again a few times before the error is passed on (429 with Retry-After). Every other error is passed on at once. A client
+   * that went away ends the waiting: nothing is sent for it.
    */
-  private async call<T>(attempt: () => Promise<T>): Promise<T> {
+  private async call<T>(signal: AbortSignal | undefined, attempt: () => Promise<T>): Promise<T> {
     for (let tried = 1; ; tried++) {
+      if (signal?.aborted) throw new AiError('AI_ABORTED');
       try {
         return await attempt();
       } catch (error) {

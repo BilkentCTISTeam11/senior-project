@@ -2,7 +2,7 @@ import { CAPTURE_SCAN_BLOCKERS } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import type { StoredPrecheck } from './precheck-answer';
 import {
-  PRECHECK_VENDOR_DAILY, precheckAdvice, precheckCallTimeoutMs, precheckGate, precheckMessage, precheckRoute, precheckSizeVerdict, secondsToNextUtcDay,
+  PRECHECK_VENDOR_DAILY, precheckAdvice, precheckCallTimeoutMs, precheckFrontRead, precheckGate, precheckMessage, precheckRoute, precheckSizeVerdict, secondsToNextUtcDay,
   storedPrecheckOf, utcDayStart, vendorPrecheck, type PrecheckRow,
 } from './precheck-rules';
 
@@ -68,6 +68,8 @@ describe('size check (in code)', () => {
   it('is UNKNOWN when nothing was compared: not frontal, no ratio, or no usable declared size', () => {
     expect(precheckSizeVerdict(read({ frontal: false, frontRatio: null }), size(1, 1, 1))).toBe('UNKNOWN');
     expect(precheckSizeVerdict(read({ frontal: null, frontRatio: 3 }), size(1, 1, 1))).toBe('UNKNOWN');
+    expect(precheckSizeVerdict(read({ frontRatio: 3, photoSlots: ['DIAGONAL_RIGHT'] }), size(1, 1, 1))).toBe('UNKNOWN');
+    expect(precheckSizeVerdict(read({ frontRatio: 3, photoSlots: [] }), size(1, 1, 1))).toBe('UNKNOWN');
     expect(precheckSizeVerdict(read({ frontRatio: null }), size(1, 1, 1))).toBe('UNKNOWN');
     for (const bad of [size(0, 1, 1), size(1, 1, 0), size(1, -1, 1), size(Number.NaN, 1, 1)]) expect(precheckSizeVerdict(read({ frontRatio: 3 }), bad)).toBe('UNKNOWN');
   });
@@ -91,17 +93,22 @@ describe('route rule (OC-00 rule 17, owner 2026-11-14)', () => {
 });
 
 describe('advice (built by code)', () => {
-  const base = { route: 'SCAN' as const, size: 'OK' as const, frontal: true, source: 'PHOTOS' as const, conditions: [] };
+  const base = { route: 'SCAN' as const, size: 'OK' as const, frontal: true, frontRead: true, source: 'PHOTOS' as const, conditions: [] };
   it('USE_PHOTO_ROUTE for a photo proposal, CHECK_SIZE for a mismatch, PHOTO_NOT_FRONTAL for a vendor photo that is not frontal, then the conditions', () => {
     expect(precheckAdvice(base)).toEqual([]);
     expect(precheckAdvice({ ...base, route: 'PHOTO', size: 'MISMATCH', conditions: ['MORE_LIGHT', 'CLEAR_SURROUNDINGS'] }).map((a) => a.code))
       .toEqual(['USE_PHOTO_ROUTE', 'CHECK_SIZE', 'MORE_LIGHT', 'CLEAR_SURROUNDINGS']);
-    expect(precheckAdvice({ ...base, size: 'UNKNOWN', frontal: false }).map((a) => a.code)).toEqual(['PHOTO_NOT_FRONTAL']);
+    expect(precheckAdvice({ ...base, size: 'UNKNOWN', frontal: false, frontRead: false }).map((a) => a.code)).toEqual(['PHOTO_NOT_FRONTAL']);
     expect(precheckAdvice({ ...base, route: 'EITHER' })).toEqual([]);
   });
   it('says nothing about a frame of a running scan not being frontal, nor when the answer did not say', () => {
-    expect(precheckAdvice({ ...base, size: 'UNKNOWN', frontal: false, source: 'SCAN_FRAMES' })).toEqual([]);
-    expect(precheckAdvice({ ...base, size: 'UNKNOWN', frontal: null })).toEqual([]);
+    expect(precheckAdvice({ ...base, size: 'UNKNOWN', frontal: false, frontRead: false, source: 'SCAN_FRAMES' })).toEqual([]);
+    expect(precheckAdvice({ ...base, size: 'UNKNOWN', frontal: null, frontRead: false })).toEqual([]);
+  });
+  it('says why the size was not checked when the photo is called frontal but gave no reading (no ratio, or not sorted as FRONT)', () => {
+    expect(precheckAdvice({ ...base, size: 'UNKNOWN', frontal: true, frontRead: false }).map((a) => a.code)).toEqual(['PHOTO_NOT_FRONTAL']);
+    // With a reading that is only uncertain (12 to 20 % apart) nothing is said: the photo was fine.
+    expect(precheckAdvice({ ...base, size: 'UNKNOWN', frontal: true, frontRead: true })).toEqual([]);
   });
   it('each entry is { code, params: {} }, each code once', () => {
     expect(precheckAdvice({ ...base, conditions: ['MORE_LIGHT', 'MORE_LIGHT'] })).toEqual([{ code: 'MORE_LIGHT', params: {} }]);
@@ -114,23 +121,42 @@ describe('vendor projection', () => {
     const view = vendorPrecheck(row({ route: 'SCAN', complexity: 'COMPLEX', blockers: ['THIN_PARTS', 'SEE_THROUGH'], photoSlots: ['FRONT', 'DIAGONAL_LEFT'] }), declared);
     expect(view).toStrictEqual({
       id: 'p1', createdAt: '2026-11-14T12:00:00.000Z', source: 'PHOTOS', route: 'PHOTO', scanWarning: true, blockers: ['THIN_PARTS', 'SEE_THROUGH'],
-      complexity: 'COMPLEX', reflective: 'NONE', size: 'OK', advice: [{ code: 'USE_PHOTO_ROUTE', params: {} }],
-      photos: { slots: ['FRONT', 'DIAGONAL_LEFT'], missing: [['SIDE']] },
+      size: 'OK', advice: [{ code: 'USE_PHOTO_ROUTE', params: {} }],
+      photos: { slots: ['FRONT', 'DIAGONAL_LEFT'], missingFromThese: [['SIDE']] },
     });
   });
   it('carries codes and booleans only: no ratio, model, cost, prompt version or call id', () => {
     const stored = { ...row({ frontRatio: 1.2345 }), model: 'claude-haiku-5-5', promptVersion: 'precheck-v1', aiCallId: 'call-1', operationId: 'precheck-x', vendorId: 'v' };
     const view = vendorPrecheck(stored, declared);
     expect([...keys(JSON.parse(JSON.stringify(view)))].sort()).toEqual(
-      ['advice', 'blockers', 'code', 'complexity', 'createdAt', 'id', 'missing', 'params', 'photos', 'reflective', 'route', 'scanWarning', 'size', 'slots', 'source'],
+      ['advice', 'blockers', 'code', 'createdAt', 'id', 'missingFromThese', 'params', 'photos', 'route', 'scanWarning', 'size', 'slots', 'source'],
     );
+    // Stored for the build job (OC-10), not sent to a vendor.
+    expect(view).not.toHaveProperty('complexity');
+    expect(view).not.toHaveProperty('reflective');
     const json = JSON.stringify(view);
-    for (const secret of ['1.2345', 'frontRatio', 'frontal', 'haiku', 'precheck-v1', 'call-1', 'precheck-x', 'vendorId']) expect(json).not.toContain(secret);
+    for (const secret of ['1.2345', 'frontRatio', 'frontal', 'haiku', 'precheck-v1', 'call-1', 'precheck-x', 'vendorId', 'MEDIUM', 'NONE']) expect(json).not.toContain(secret);
   });
   it('derives the size at read from the size declared now', () => {
     const stored = row({ frontRatio: 1.2 });
     expect(vendorPrecheck(stored, { width: 2.064, depth: 0.6, height: 2.16 })).toMatchObject({ size: 'MISMATCH', advice: [{ code: 'CHECK_SIZE' }] });
     expect(vendorPrecheck(stored, { width: 2.592, depth: 0.6, height: 2.16 })).toMatchObject({ size: 'OK', advice: [] });
+  });
+  it('the size is compared only when the first photo is frontal, sorted as FRONT and has a ratio; otherwise the vendor is told why', () => {
+    const wrong = { width: 2.064, depth: 0.6, height: 2.16 };
+    expect(vendorPrecheck(row({ frontRatio: 1.2 }), wrong)).toMatchObject({ size: 'MISMATCH' });
+    for (const noReading of [row({ frontRatio: 1.2, photoSlots: ['DIAGONAL_LEFT'] }), row({ frontRatio: null }), row({ frontal: false, frontRatio: null }), row({ frontRatio: 1.2, photoSlots: [null, 'FRONT'] })]) {
+      const view = vendorPrecheck(noReading, wrong)!;
+      expect(view.size).toBe('UNKNOWN');
+      expect(view.advice.map((a) => a.code)).toEqual(['PHOTO_NOT_FRONTAL']);
+    }
+    // The answer did not say whether the photo is frontal: nothing is claimed.
+    expect(vendorPrecheck(row({ frontal: null, frontRatio: null }), wrong)).toMatchObject({ size: 'UNKNOWN', advice: [] });
+    expect(precheckFrontRead({ frontal: true, frontRatio: 1.2, photoSlots: ['FRONT'] })).toBe(true);
+    expect(precheckFrontRead({ frontal: true, frontRatio: 1.2, photoSlots: [] })).toBe(false);
+  });
+  it('photos.missingFromThese is about the photos of this check only', () => {
+    expect(vendorPrecheck(row({ photoSlots: ['SIDE'] }), declared)!.photos).toEqual({ slots: ['SIDE'], missingFromThese: [['FRONT'], ['DIAGONAL_LEFT', 'DIAGONAL_RIGHT']] });
   });
   it('nothing in it refuses a scan: a warning leaves the route a proposal and adds no state', () => {
     const view = vendorPrecheck(row({ blockers: ['MIRROR'] }), declared)!;
