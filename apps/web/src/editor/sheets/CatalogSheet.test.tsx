@@ -187,7 +187,7 @@ it('hides real React Query placeholder cards while a category or search response
   mocks.tree = [node('decor')];
   const card = { id: 'cached', name: 'Cached product', price: 1, currency: 'TRY', width: 1, depth: 1, height: 1, vendor: { companyName: 'Vendor' } };
   const page = { items: [card], page: 1, pageSize: 40, total: 1 } as ProductPage;
-  client.setQueryData(['products', 'infinite', { q: undefined, category: undefined, kind: 'OBJECT', has3d: true, anchorType: undefined, pageSize: 40 }], { pages: [page], pageParams: [1] });
+  client.setQueryData(['products', 'infinite', { q: undefined, category: undefined, kind: 'OBJECT', has3d: true, anchorType: undefined, pageSize: 40 }, { collapseSeries: true }], { pages: [page], pageParams: [1] });
   let resolve!: (page: ProductPage) => void;
   vi.mocked(api).mockImplementation(() => new Promise<ProductPage>(done => { resolve = done; }) as ReturnType<typeof api>);
   render();
@@ -314,7 +314,9 @@ it('keeps the catalogue open with a notice when replace or bundle placement is r
   );
   expect(closed).not.toHaveBeenCalled();
   vi.mocked(fetchProductsBatch).mockResolvedValue([full]);
+  // MOD-8: the add list is its own query (`collapseSeries`), so it loads its page instead of reusing the replace list's.
   await act(async () => root.render(<QueryClientProvider client={client}><CatalogSheet onClose={closed} /></QueryClientProvider>));
+  await vi.waitFor(() => expect(host.querySelector('[data-product-id="surface-card"]')).not.toBeNull());
   await act(async () => [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('Surface card'))!.click());
   expect(host.querySelector('[role="status"]')?.textContent).toContain('editor.surface.noHost');
   expect(closed).not.toHaveBeenCalled();

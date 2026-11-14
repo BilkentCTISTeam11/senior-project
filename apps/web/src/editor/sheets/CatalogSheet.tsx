@@ -185,7 +185,14 @@ export function CatalogSheet({
     mountable: mountable || undefined,
     pageSize: 40,
   };
-  const products = useInfiniteProducts(query, { ...CATALOG_CACHE, enabled: !showSimilar && !branchPending });
+  // MOD-8: the add list (where MOD-4 offers the configurator) shows one card per modular series; replace, add-on-top and the
+  // "similar" view keep single modules.
+  const collapseSeries = mode === 'add' && !addingOnTop;
+  const products = useInfiniteProducts(query, {
+    ...CATALOG_CACHE,
+    enabled: !showSimilar && !branchPending,
+    collapseSeries,
+  });
   const addItem = useEditorStore((s) => s.addItem);
   const addCurtainToLayer = useEditorStore((s) => s.addCurtainToLayer);
   const layerCount = useEditorStore((s) => s.scene?.curtainRails?.find((r) => r.id === layer?.railId)?.layers?.length ?? 1);
@@ -308,7 +315,9 @@ export function CatalogSheet({
     try {
       if (!plain && mode === 'add' && !addingOnTop && modular && useEditorStore.getState().modularEnabled) {
         rememberModularSlug({ id: modular.systemId, slug: modular.slug });
-        setModularChoice({ productId, slug: modular.slug });
+        // MOD-8: a series card stands for the whole system: it opens the configurator directly (no single/configure choice).
+        if (modular.series) useEditorStore.getState().openModularSheet({ mode: 'new', systemSlug: modular.slug });
+        else setModularChoice({ productId, slug: modular.slug });
         return;
       }
       const [full] = await fetchProductsBatch([productId]);
@@ -392,81 +401,97 @@ export function CatalogSheet({
     }
   };
 
-  const renderCard = (p: ProductCard) => (
-    <div
-      key={p.id}
-      data-product-id={p.id}
-      className="flex flex-col overflow-hidden rounded-xl bg-white ring-1 ring-ink-200 transition-shadow hover:ring-emerald-500"
-    >
-      <button
-        type="button"
-        disabled={atLimit || adding === p.id}
-        onClick={() => void add(p.id, false, p.modular ?? null)}
-        className="flex flex-col text-left disabled:opacity-50"
+  const renderCard = (p: ProductCard) => {
+    // MOD-8: a series card shows the system name, its module count and the lowest module price; no family swatches.
+    const series = p.modular?.series ?? null;
+    return (
+      <div
+        key={p.id}
+        data-product-id={p.id}
+        className="flex flex-col overflow-hidden rounded-xl bg-white ring-1 ring-ink-200 transition-shadow hover:ring-emerald-500"
       >
-        <div className="relative aspect-[4/3] bg-ink-100">
-          {p.thumbnailUrl && (
-            <img
-              src={p.thumbnailUrl}
-              alt=""
-              className="size-full object-cover"
-              loading="lazy"
-            />
-          )}
-          <div className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
-            {p.has3d && (
-              <span className="rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
-                3D
-              </span>
+        <button
+          type="button"
+          disabled={atLimit || adding === p.id}
+          onClick={() => void add(p.id, false, p.modular ?? null)}
+          className="flex flex-col text-left disabled:opacity-50"
+        >
+          <div className="relative aspect-[4/3] bg-ink-100">
+            {p.thumbnailUrl && (
+              <img
+                src={p.thumbnailUrl}
+                alt=""
+                className="size-full object-cover"
+                loading="lazy"
+              />
             )}
-            {p.anchorType === 'SURFACE' && (
-              <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px]">
-                {t('catalog.surfaceBadge')}
-              </span>
-            )}
-            {p.mountable && (
-              <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
-                <BrickWall className="size-3" aria-hidden />
-                {t('catalog.mountableBadge')}
-              </span>
-            )}
-            {p.modular && modularEnabled && (
-              <span data-testid="card-modular-badge" className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
-                {t('catalog.modularBadge')}
+            <div className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
+              {p.has3d && (
+                <span className="rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
+                  3D
+                </span>
+              )}
+              {p.anchorType === 'SURFACE' && (
+                <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px]">
+                  {t('catalog.surfaceBadge')}
+                </span>
+              )}
+              {p.mountable && (
+                <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
+                  <BrickWall className="size-3" aria-hidden />
+                  {t('catalog.mountableBadge')}
+                </span>
+              )}
+              {p.modular && modularEnabled && (
+                <span data-testid="card-modular-badge" className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
+                  {t('catalog.modularBadge')}
+                </span>
+              )}
+            </div>
+            {p.bundleItemCount > 0 && (
+              <span className="absolute left-1.5 top-1.5 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                {t('catalog.bundleBadge', { count: p.bundleItemCount })}
               </span>
             )}
           </div>
-          {p.bundleItemCount > 0 && (
-            <span className="absolute left-1.5 top-1.5 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-              {t('catalog.bundleBadge', { count: p.bundleItemCount })}
-            </span>
-          )}
-        </div>
-        <div className="p-2">
-          <p className="line-clamp-2 text-[13px] font-medium leading-snug">{p.name}</p>
-          <p className="truncate text-xs text-ink-500">{p.vendor.companyName}</p>
-          <p className="mt-1 text-[13px] font-semibold">
-            {p.family && p.family.priceMin < p.family.priceMax
-              ? t('catalog.family.priceFrom', {
-                  price: formatPrice(p.family.priceMin, p.currency),
-                  suffix: trAblativeSuffix(p.family.priceMin),
-                })
-              : formatPrice(p.price, p.currency)}
-          </p>
-          <p className="text-[11px] text-ink-500">
-            {Math.round(p.width * 100)}×{Math.round(p.depth * 100)}×{Math.round(p.height * 100)}{' '}
-            cm
-          </p>
-        </div>
-      </button>
-      <CatalogSwatches
-        card={p}
-        disabled={atLimit}
-        busyId={adding}
-        onPick={(swatch) => void add(swatch.productId)}
-      />
-    </div>
-  );
+          <div className="p-2">
+            <p className="line-clamp-2 text-[13px] font-medium leading-snug">{series ? p.modular!.name : p.name}</p>
+            <p className="truncate text-xs text-ink-500">{p.vendor.companyName}</p>
+            <p className="mt-1 text-[13px] font-semibold">
+              {series
+                ? t('catalog.series.modulesFrom', {
+                    price: formatPrice(series.priceMin, series.currency),
+                    suffix: trAblativeSuffix(series.priceMin),
+                  })
+                : p.family && p.family.priceMin < p.family.priceMax
+                ? t('catalog.family.priceFrom', {
+                    price: formatPrice(p.family.priceMin, p.currency),
+                    suffix: trAblativeSuffix(p.family.priceMin),
+                  })
+                : formatPrice(p.price, p.currency)}
+            </p>
+            <p className="text-[11px] text-ink-500" data-testid={series ? 'card-series-modules' : undefined}>
+              {series ? (
+                t('catalog.series.modules', { count: series.moduleCount })
+              ) : (
+                <>
+                  {Math.round(p.width * 100)}×{Math.round(p.depth * 100)}×{Math.round(p.height * 100)} cm
+                </>
+              )}
+            </p>
+          </div>
+        </button>
+        {!series && (
+          <CatalogSwatches
+            card={p}
+            disabled={atLimit}
+            busyId={adding}
+            onPick={(swatch) => void add(swatch.productId)}
+          />
+        )}
+      </div>
+    );
+  };
 
   const views = ['similar', 'all'] as const;
   const choice = modularChoice && (
