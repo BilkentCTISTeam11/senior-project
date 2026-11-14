@@ -249,7 +249,7 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
           <Tabs
             tabs={levels.map((l) => ({ id: l.id, label: l.name }))}
             value={levelId}
-            onChange={setPicked}
+            onChange={(level) => { setPicked(level); setSelected(null); }}
             label={t('homes.plan.levels')}
             idPrefix={TABS}
           />
@@ -265,7 +265,9 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
               levelId={levelId}
               selectedSpaceId={editor ? null : selected}
               openSelected={!editor}
-              onSelect={(spaceId) => { if (editor) return; setSelected(spaceId); postToHost({ type: 'homeRoom/selected', spaceId }); }}
+              outerWalls={editor ? undefined : 'tall'}
+              // A tap on the already open room closes it again (back to every wall low); the host has no panel-close message.
+              onSelect={(spaceId) => { if (editor) return; if (spaceId === selected) { setSelected(null); return; } setSelected(spaceId); postToHost({ type: 'homeRoom/selected', spaceId }); }}
               draft={editor ? { rev: appliedRev ?? 0 } : undefined}
               focus={editor ? focus ?? undefined : undefined}
               levelMode={levelMode}

@@ -76,6 +76,19 @@ it('renders the dollhouse, posts ready once and homeRoom/selected on a room tap,
   expect(house().dataset.selected).toBe('s1');
   // P3-6p: the phone's room view opens the selected room (opt-in prop of the shared web component).
   expect(state.props.at(-1)!.openSelected).toBe(true);
+  expect(state.props.at(-1)!.outerWalls).toBe('tall'); // like the web home page
+  // A second tap on the open room closes it (no new host message).
+  await act(async () => house().click());
+  expect(house().dataset.selected).toBe('');
+});
+
+it('a level change clears the room selection', async () => {
+  const { container } = await render();
+  const house = () => container.querySelector<HTMLElement>('[data-testid="dollhouse"]')!;
+  await act(async () => house().click());
+  expect(house().dataset.selected).toBe('s1');
+  await act(async () => { [...container.querySelectorAll<HTMLElement>('[role="tab"]')][1]!.click(); });
+  expect(house().dataset.selected).toBe('');
 });
 
 it('shows level tabs sorted by sortOrder and switches the level passed to the dollhouse', async () => {
@@ -367,6 +380,7 @@ it('editor mode: the dollhouse camera azimuth goes to the host as homeStair/came
   await render('/embed/home/h1?editor=1');
   const camera = () => messages(postMessage).filter((m) => m.type === 'homeStair/camera');
   expect(state.props.at(-1)!.openSelected).toBe(false); // the stair editor preview opens nothing
+  expect(state.props.at(-1)!.outerWalls).toBeUndefined(); // editor keeps the default
   const report = last().onCameraAzimuth as (a: number) => void;
   expect(report).toBeTypeOf('function');
   vi.useFakeTimers();

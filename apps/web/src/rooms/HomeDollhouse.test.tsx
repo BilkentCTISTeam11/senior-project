@@ -1337,6 +1337,23 @@ describe('P3-6o: walls between the camera and the focus fade (classic 3B)', () =
       // The open room's own inner walls stay too (seen from inside, target beyond them).
       for (const [id, m] of fakes) if (id.startsWith('s-a:')) expect(m.opacity, id).toBe(1);
     });
+    it('outerWalls="tall": the open room\'s OUTER walls are not exempt from the segment rule (only its inner walls and bodies are), so they fade like its neighbours\' coplanar ones', async () => {
+      const hh = two();
+      element = document.createElement('div');
+      document.body.appendChild(element);
+      root = createRoot(element);
+      await act(async () => { root!.render(<HomeDollhouse home={hh} levelId="l1" selectedSpaceId="s-a" onSelect={vi.fn()} openSelected outerWalls="tall" />); });
+      attachFakes();
+      const room = vi.mocked(engine.homeDollhouseStairs).mock.results.at(-1)!.value.rooms.find((r: engine.DollhouseRoomGeometry) => r.spaceId === 's-a') as engine.DollhouseRoomGeometry;
+      const north = engine.roomWallRects([room]).find((r) => Math.abs(r.az - r.bz) < 1e-6 && Math.abs(r.az - Math.min(...engine.roomWallRects([room]).map((q) => q.az))) < 1e-6)!;
+      // The camera stands in the open room, the orbit target lies beyond its north (outer) wall: that wall is between them and fades.
+      await move([2, 1.6, 1.5], [2, 1, -4]);
+      expect(fakes.get(north.id)!.opacity).toBeCloseTo(engine.WALL_GHOST_ALPHA, 9);
+      const exempt = vi.mocked(engine.wallOccluders).mock.calls.flatMap((c) => [...(c[0].segmentExempt ?? [])]);
+      expect(exempt).not.toContain(north.id);
+      // The wall towards the neighbour is an inner wall (a shared body): still exempt (see the test above).
+      expect(exempt.some((id) => id.startsWith('body:'))).toBe(true);
+    });
     it('selecting the neighbour flips the open side: the camera that was in the neighbour\'s room now stays, the one in the first room fades', async () => {
       const hh = two();
       const { lift } = await mountOpen(hh, 's-b');

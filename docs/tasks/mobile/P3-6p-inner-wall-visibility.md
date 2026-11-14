@@ -1,16 +1,19 @@
 # P3-6p — inner walls in the classic home 3B: open the chosen room (B), depth section later (A)
 
-Status: spec, rev 1 (2026-11-14). Owner decision "Önce B, sonra A" on `P3-6p-inner-wall-visibility-options.md`. Builds on E31
+Status: rev 1.1; part B built (1f0d6a27, 85ab7dd3), rail fade d80788a3 (2026-11-14). Owner decision "Önce B, sonra A" on `P3-6p-inner-wall-visibility-options.md`. Builds on E31
 (`P3-6o` rev 3 §7, `P3-3f` shared walls). Part 1 (B) is the build spec; part 2 (A) is a later section with open questions.
-Code cites are the working tree of `renoda-roomplan-fix` on 2026-11-14 (symbol names are the stable handle: another session has
-UNCOMMITTED edits in `HomeDollhouse.tsx`, `wallFade.ts`, `homeDollhouse.ts`: wall handrails fade with their host wall (`railFadeId`,
-`wallHandrailParts`) and `wallOccluders` got a `previous` hysteresis; B composes with both, see 1.9).
+Code cites are the working tree of `renoda-roomplan-fix` on 2026-11-14 (symbol names are the stable handle). The wall-handrail fade
+(`railFadeId`, `wallHandrailParts`) and the `wallOccluders` `previous` hysteresis are committed (d80788a3); B composes with both, see 1.9.
+Rev 1.1 fixes found while building B (85ab7dd3): (a) a shared body's material is reset when its stance changes (whole -> split -> whole),
+so no ghost alpha stays on it; (b) an uncut whole body is not clipped by the open room's cut (clipping follows the stance).
+Rev 1.1 (review): the open room's OUTER walls are NOT exempt from the segment rule (1.6); the phone embed passes `outerWalls="tall"` and
+clears the selection on a level change and on a second tap of the open room (1.2).
 
 ## 0. Today (verified in code)
 - Selection: `HomeDollhouse` gets `selectedSpaceId`; the home page passes `selected` (HomeDetailPage.tsx:288), set by the room chips
   (`listsOf` -> `setSelected`, :293) and by a tap on a floor mesh (HomeDollhouse.tsx:156 `onSelect`); cleared by the panel close button
   (`closePanel`, HomeDetailPage.tsx:166, close button :404) and a level-tab change (:380). The stair editor passes `selectedSpaceId={null}` and `highlightSpaceIds`
-  (StairEditorPanel.tsx:730); `EmbedHomeView` (phone WebView) passes `selected` too, without `outerWalls`.
+  (StairEditorPanel.tsx:730); `EmbedHomeView` (phone WebView) passes `selected` too (rev 1.1: with `outerWalls="tall"` like the web page).
 - `tall` (HomeDollhouse.tsx:762): rooms of every shown stair (home page) or the edited stair's lower/upper room (editor). A tall room has
   no clip plane, no cap (`buildWallCaps(..., excludeSpaceIds)`, cutWalls.ts:59), its walls are fade candidates with a normal
   (`roomWallRects`, wallFade.ts:127) and fade by `wallsFacingOut` (wallFade.ts:99). Every other room: one clip plane at
@@ -37,7 +40,7 @@ their "inside". Every other room keeps the E22b low cut. One room open at a time
 | Stair room on the home page (stair of a shown level) | Already tall; B adds the body rule (1.3), no selection needed |
 | Stair editor preview (`highlightSpaceIds` lower/upper) | Same as above; nothing else opens (`selectedSpaceId` is null there) |
 | Selected room not in `shown` (another level tab), invalid room | Nothing opens |
-| `EmbedHomeView` / `outerWalls="low"` callers | Opt-in prop `openSelected` (default false); the home page sets it. Embed: open question 3 |
+| `EmbedHomeView` / `outerWalls="low"` callers | Opt-in prop `openSelected` (default false); the home page and the phone room view (non-editor) set it. The phone clears the selection on a level change and when the open room is tapped again (the host sends nothing on its panel close; no new message) |
 
 `openRoom = openSelected && selectedSpaceId in shown ? selectedSpaceId : null`. Effective set `tallNow = tall ∪ {openRoom}`.
 
@@ -91,10 +94,12 @@ Case table for a body between R (open/tall) and N:
 - Walls with a room beyond them and no body (not merged): R's wall is tall like all its walls and fades by its own outward normal.
 
 ## 1.6 Fade evaluation
-- R's walls and its B-bodies are "facing-only": the target-segment rule must not fade them, otherwise an orbit target on the far side of R's own
+- R's INNER walls and its B-bodies are "facing-only": the target-segment rule must not fade them, otherwise an orbit target on the far side of R's own
   inner wall (the usual case: the target is the home centre) would hide the wall you stand in front of. `wallOccluders` gets
   `segmentExempt?: ReadonlySet<string>` (ids skip the focus-point loop; the 0.3 m near rule stays). The home passes the ids of R's walls
-  (`${R}:${i}`, R's lifted-part ids) and of its bodies (`body:id`, `body:id:lift`).
+  (`${R}:${i}`, R's lifted-part ids) and of its bodies (`body:id`, `body:id:lift`). Rev 1.1: R's OUTER walls (the `outerWalls="tall"` lifts of R) are
+  left out of that set: they keep both rules like every other room's outer wall, so a wall and its coplanar neighbour's wall fade together.
+  Test: "outerWalls=\"tall\": the open room's OUTER walls are not exempt" in `HomeDollhouse.test.tsx`.
 - Stairs' box rule (step 3) keeps working on bodies: its filter `r.nx === undefined` (:343) breaks (a B body now has a normal on one edge). Change it
   to `r.id.startsWith('body:')`.
 - `evaluateFade(true)` runs when `fadeRects` changes, so the selection change is a new wall set: no ramp from opaque, then the 120 ms ramp
@@ -118,10 +123,10 @@ part). The band's cap has a gap where an opening crosses `cutN`. A hall with no 
   count changes; stair rooms already do this).
 - Gate: on the phone with Evim, orbit with R selected >= 30 fps (same as P3-6o §3); no new transparent mesh outside the 120 ms ramp.
 
-## 1.9 Composition with the uncommitted rail-fade WIP
+## 1.9 Composition with the rail fade (d80788a3)
 `railFadeId(part, tall, wholeLifts)` returns `body:${id}` for a rail on a body. For an opened (split) body the rail's host group is the upper part,
 so it must return `body:${id}${LIFT_ID}` for a split body; pass `splitBodies` (ids with a band) and use `tallNow`. A rail on R's wall follows
-`${R}:${i}` (already, via `tall.has`). Hysteresis (`previous`) needs no change: B only adds ids.
+`${R}:${i}` (already, via `tall.has`). Hysteresis (`previous`) needs no change: B only adds ids. Built in 1f0d6a27 / 85ab7dd3 on top of d80788a3.
 
 ## 1.10 Tests (existing style)
 Engine, `packages/scene-engine/src/wallFade.test.ts` (next to `wallsFacingOut (E31)`):
@@ -150,11 +155,25 @@ Web, `HomeDollhouse.test.tsx` (fixture of "E31: outer walls", two rooms 0.2 m ap
 4. Kamerayı seçili odanın içine al: iç duvarlar yerinde ve opak kalmalı, hedef duvarın arkasında olsa bile.
 5. Komşu odayı seç: önceki oda alçalır, yenisi yükselir; aynı anda ikisi açık olmamalı.
 6. Kapı/pencere olan bir iç duvarda: boşluklar gerçek yüksekliğinde görünmeli.
-7. Merdiven odası ("Stairs"): seçmeden de iç duvarları yüksek; komşu odanın alçak duvarında boşluk oluşmamalı.
-8. Telefonda yörüngede dönerken akıcılık (>= 30 fps), titreme ve duvarın görünüp kaybolması (flicker) yok.
-9. Panelin kapat düğmesi veya kat sekmesi: seçim kalkar, duvarlar yine alçak.
+7. Merdiven odası ("Stairs"): seçmeden de iç duvarları yüksek; komşu odanın alçak duvarında boşluk oluşmamalı. Merdivenlerin kutu kuralı gereği: açık odanın içindeyken kamera ile bir merdiven arasındaki bir gövde (ortak duvar) yine de şeffaflaşabilir; bu bilerek böyle ("segment kuralları değişmedi"), hata değil.
+8. Telefonda yörüngede dönerken akıcılık (>= 30 fps), titreme ve duvarın görünüp kaybolması (flicker) yok. Kaydet: fps değeri.
+9. Panelin kapat düğmesi veya kat sekmesi: seçim kalkar, duvarlar yine alçak (web). Telefon: kat sekmesi değişince veya açık odaya tekrar dokununca seçim kalkar (telefonun oda paneli kapanınca ana uygulama WebView'a mesaj göndermez).
+10. Telefon eşliği: telefonda dış duvarlar yüksek (webdeki gibi), kat sekmesi/panel kapatınca seçim kalkar.
 
-## 1.12 Out of scope
+## 1.12 Requirement traceability (E31 / E32 owner list)
+| Owner requirement | Commit | Test |
+|---|---|---|
+| Levels pinned to the ground | 95a24408 (merge of the walls branch) | overview/level tests of that merge (HomeOverview, overviewStage tests) |
+| Floor 1 outer walls do not block the view | 95a24408; tall/outer wall fade: walls-branch e31 commits | `HomeDollhouse.test.tsx` "E31: outer walls at full height", "Evim: the outer walls fade while the camera sees their outer side" |
+| Merdivenler and room lists in Genel bakis | ca9f489e | HomeDetailPage tests (lists) |
+| Stair moves only by drag | ca9f489e | stair editor / HomeDetailPage tests |
+| Wall handrail fades with its wall | d80788a3 | `HomeDollhouse.test.tsx` P3-6m `railFadeId` tests |
+| Jitter hysteresis | d80788a3 | `wallFade.test.ts` `previous`; "keeps a hidden wall hidden through the hold margin" |
+| Inner walls B (open room) | 1f0d6a27, 85ab7dd3 | "P3-6p: the selected room opens", "P3-6p: the open room fades ...", `wallFade.test.ts` / `cutWalls.test.ts` |
+| Phone parity (tall outer walls, selection clears) | rev 1.1 (uncommitted at writing) | `EmbedHomeView.test.tsx` |
+Test names are the handles; the exact commit-to-test mapping of the overview rows must be confirmed against the merge before the retest.
+
+## 1.13 Out of scope
 Per-wall heights animation, no-selection behaviour (part 2), the stair editor opening other rooms, a user toggle, the overview (`HomeOverview` keeps
 its stage cut), ceilings, any data change.
 
@@ -171,13 +190,19 @@ direction, `s = dot(mid - target, dir) > 0`), low otherwise. No transparency. Ne
 - Selection overrides: B's open room stays tall regardless of `s`.
 - Cost: per-wall plane updates each camera change (< 100 walls), re-rendering materials with `needsUpdate` only when a wall crosses its band.
 - Test: pure `innerWallHeights(camera, target, walls, previous)` in the engine plus web ramp tests.
-Open questions for A (owner, later): see Q1 and Q2 below (carried from the options note).
+- The eased height must be a per-wall uniform or scale, NOT a change in the number of `clippingPlanes` (three re-links the program when the count changes, a hitch
+  per wall).
+- "Never while the user holds still" is a test (no height change and no frame requested without a camera or target change).
+- LV-8c (`renoda-lv-specs`, feature/lv-8c-closed-faces, cedef1f4) adds `raisedWallCaps` / `droppedCeilingWallCaps` to the `extrudeRoom` output and leaves
+  `HomeDollhouse` / `homeDollhouse.ts` alone on purpose. After the LV-8c branch lands, `homeDollhouse` should adopt them for the open room (a raised floor's
+  side shows open when R's tall wall fades). Owner: P3 window.
+Owner answers for A: Q2 below (acceptable with a hysteresis band and a 250 ms ease).
 
 # Review pass 2 (critical read of rev 1) and fixes applied above
 1. A body has two rects under one id; first draft gave both a normal: it would fade from both sides. Fixed (1.3: one edge only).
 2. `r.nx === undefined` (:343) used to mean "is a body"; a normal on a B body drops it from the stairs' box rule. Fixed (1.6).
-3. Target-segment rule would hide the wall you look at from inside R (target beyond it). Fixed with `segmentExempt` (1.6). Risk kept: R's outer walls
-   also become facing-only while selected (they no longer fade because the target is behind them; the room editor's rule only).
+3. Target-segment rule would hide the wall you look at from inside R (target beyond it). Fixed with `segmentExempt` (1.6). Rev 1.1: the exemption covers only R's
+   inner walls and bodies; R's outer walls keep both rules (they used to differ from the neighbours' coplanar outer walls).
 4. A faded stair-room body would leave a hole in the low neighbour; the band (1.4) generalises to every one-tall-endpoint body and changes one existing test.
 5. Rebuilding `caps`/`bodyVisuals` on every tap would drop frames on 17 rooms: split `baseTall`/`tallNow` (1.8). `bodyVisuals` materials carry the base clip, so opened
    bodies need their own materials (1.8); otherwise the base clip (taller cut) would hide the band's top.
@@ -186,11 +211,10 @@ Open questions for A (owner, later): see Q1 and Q2 below (carried from the optio
 8. Nested pair with R larger: R's tall wall duplicates the neighbour's low wall; `only` set widened (1.5). Remaining: R smaller leaves two walls 7 cm apart (as stair rooms today).
 9. Not verified here (needs a run): that three re-links the program when R's `clippingPlanes` prop goes to undefined without `needsUpdate` (stair rooms do it today, E31 tests
    pass); that `bodyCapFor` at `cutN` matches the band's section for bodies shorter than the room (cap uses body extent). First task of the build: both as web tests.
-10. Deselect: chips never toggle; only the panel close button and a level tab clear the selection (1.11 step 9 says so).
+10. Deselect: chips never toggle; on the web the panel close button and a level tab clear the selection; on the phone a level tab and a second tap on the open room do (1.11 step 9).
 
-# Open questions for the owner
-1. With nothing selected, should inner walls stay low (B only) or follow the depth section (A) right away? Recommend: ship B alone, test on the phone, then decide A.
-2. Is a wall that rises and sinks while orbiting (A) acceptable, or must walls only fade? Recommend: acceptable only with the hysteresis band and 250 ms ease; otherwise stay with B.
-3. Should the phone's room view (`EmbedHomeView`, WebView) also open the selected room? Recommend: yes, same `openSelected` prop (it already passes `selected`), so the phone test covers it.
-4. When a tall inner wall fades, the low band of the wall stays (the neighbour keeps its low wall and cap). Or should the whole wall vanish like an outer wall (neighbour left with a gap)?
-   Recommend: keep the band.
+# Owner answers (2026-11-14)
+1. B first, then A (B built; A stays Part 2).
+2. A is acceptable with a hysteresis band and a 250 ms ease.
+3. The phone room view opens the selected room too (done, rev 1.1: `outerWalls="tall"` and selection clearing).
+4. When a tall inner wall fades, keep the low band (as built).

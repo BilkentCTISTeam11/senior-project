@@ -932,14 +932,16 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
     return [...walls, ...lifted, ...bodyWallRects(candidates, inside)];
   }, [shown, shownBodies, tall, lowWalls, stances, wallLifts, wholeLifts]);
   // P3-6p: the open room's walls and the bodies it stands at fade only by the camera seeing their outer side (`wallOccluders` segmentExempt): an
-  // orbit target beyond the wall you stand in front of must not hide it.
+  // orbit target beyond the wall you stand in front of must not hide it. The room's outer walls are not exempt (see below).
   const fadeExempt = useMemo(() => {
     const out = new Set<string>();
     if (openRoom === null) return out;
-    for (const r of fadeRects) if (r.id.startsWith(`${openRoom}:`)) out.add(r.id);
+    // Its OUTER walls keep both rules like every other room's: the neighbours' coplanar outer walls do, and walls must fade together.
+    const outerIds = new Set(outer.filter((l) => l.spaceId === openRoom && l.bodyId === undefined).map((l) => `${l.spaceId}:${l.wallIndex}`));
+    for (const r of fadeRects) if (r.id.startsWith(`${openRoom}:`) && !outerIds.has(r.id)) out.add(r.id);
     for (const b of shownBodies) if (b.a.spaceId === openRoom || b.b.spaceId === openRoom) { out.add(`body:${b.id}`); out.add(`body:${b.id}${LIFT_ID}`); }
     return out;
-  }, [openRoom, fadeRects, shownBodies]);
+  }, [openRoom, fadeRects, shownBodies, outer]);
   const fmin = fadeFocus?.min.join(), fmax = fadeFocus?.max.join();
   // The focus boxes: the editor's stair, else the box of every stair whose flight is shown (plan extent of its mesh, at mid-rise).
   const fadeBoxes = useMemo<FadeBox[]>(() => {
