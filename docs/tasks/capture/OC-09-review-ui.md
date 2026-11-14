@@ -442,3 +442,14 @@ No migration. No new setting. No model call is added by any part.
 6. **Running a pre-check in the browser.** (a) Not in OC-09: the page shows the stored result; a new check comes from
    the phone or with OC-10a's photo upload (proposed, part W9 stays last). (b) Build it now with its own consent step
    on the web, about two more days. (c) Never on the web; the phone only.
+
+## Owner answers (2026-11-14)
+
+1. **Admin score:** a plain number with the three part scores and a "can be several points off" line, in the list
+   too; no sorting, no colour.
+2. **Shoot photos on the admin page:** shown as thumbnails through the API; each admin's first look at a set is
+   written to the audit log.
+3. **Repair before/after for the vendor:** the vendor sees both (this changes the spec's proposal of admins only).
+4. **Tone of the Turkish advice:** short and direct, polite plural ("…yeniden çekin.").
+5. Not asked, orchestrator's choice (the simpler, reversible option): "scan anyway" offers only "Scan anyway" and
+   "Cancel" until the photo route exists; running a pre-check from the browser is not part of OC-09.
