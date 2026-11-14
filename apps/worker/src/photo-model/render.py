@@ -58,6 +58,34 @@ def nodes_of(datablock):
     return datablock.node_tree
 
 
+# The studio light, and the room that reflected rays see instead of it (see the world below).
+STUDIO_STRENGTH = 0.5
+ROOM_STRENGTH = 3.0
+# Non-metals at least this rough are matte or satin: they do not mirror the room.
+MATTE_ROUGHNESS = 0.3
+
+
+def temper_sheen(material, factor):
+    """Scales the specular of an opaque, matte or satin non-metal; leaves every other material as it is."""
+    tree = getattr(material, 'node_tree', None)
+    if tree is None:
+        return
+    for node in tree.nodes:
+        if node.type != 'BSDF_PRINCIPLED':
+            continue
+        def value(name, fallback):
+            socket = node.inputs.get(name)
+            return fallback if socket is None or socket.is_linked else socket.default_value
+        transmission = value('Transmission Weight', value('Transmission', 0))
+        if value('Metallic', 0) >= 0.5 or value('Roughness', 0.5) < MATTE_ROUGHNESS or value('Alpha', 1) < 0.999 or transmission > 0:
+            continue
+        for name in ('Specular IOR Level', 'Specular'):
+            socket = node.inputs.get(name)
+            if socket is not None and not socket.is_linked:
+                socket.default_value = socket.default_value * factor
+                break
+
+
 def direction(azimuth, elevation):
     """Unit vector from the target to a viewer at `azimuth` (0 = in front, + = the viewer's right) and `elevation`."""
     a, e = math.radians(azimuth), math.radians(elevation)
@@ -112,7 +140,7 @@ if mode == 'views':
         grey = tree.nodes.new('ShaderNodeRGBToBW')
         tree.links.new(environment.outputs['Color'], grey.inputs['Color'])
         tree.links.new(grey.outputs['Val'], background.inputs['Color'])
-        background.inputs['Strength'].default_value = 0.5
+        background.inputs['Strength'].default_value = STUDIO_STRENGTH
         backdrop = tree.nodes.new('ShaderNodeBackground')
         backdrop.inputs['Color'].default_value = (0.74, 0.74, 0.76, 1)
         rays = tree.nodes.new('ShaderNodeLightPath')
@@ -120,16 +148,23 @@ if mode == 'views':
         lit = background.outputs[0]
         # A mirror in an empty studio reflects a dark void above a grey floor and reads as a two-tone brown slab. What a
         # mirror, chrome or gloss surface reflects is therefore a room: Blender's bundled interior environment (CC0),
-        # seen by reflected rays only. Every surface has a faint reflection, so matte surfaces and the floor come out
-        # a little lighter and warmer than under the studio light alone (measured: about 5 % on a matte white box):
-        # renders made before this change are not strictly comparable with later ones.
+        # seen by reflected rays only. The floor has a faint reflection of it and comes out a little lighter and warmer
+        # than under the studio light alone: renders made before this change are not strictly comparable with later ones.
         interior = os.path.join(os.path.dirname(studio), 'interior.exr')
         if os.path.exists(interior):
             room = tree.nodes.new('ShaderNodeTexEnvironment')
             room.image = bpy.data.images.load(interior)
             reflected = tree.nodes.new('ShaderNodeBackground')
             tree.links.new(room.outputs['Color'], reflected.inputs['Color'])
-            reflected.inputs['Strength'].default_value = 3.0
+            reflected.inputs['Strength'].default_value = ROOM_STRENGTH
+            # The room is this bright so that a mirror reads as one. A surface that is not meant to mirror it saw it as
+            # bright in its sheen: a near-black powder-coated bar came out mid-grey and metallic (measured on a 50 mm
+            # #1e1e20 bar: 85 of 255, now 41; chrome and mirror unchanged; a matte white box 225, now 222). So the
+            # specular of an opaque matte or satin non-metal is scaled by the studio's strength over the room's: it
+            # sees the room as bright as the light that lights it. Mirror, chrome, brushed metal, gloss and glass keep
+            # theirs. Renders made before this change show such surfaces lighter.
+            for material in bpy.data.materials:
+                temper_sheen(material, STUDIO_STRENGTH / ROOM_STRENGTH)
             glossy = tree.nodes.new('ShaderNodeMixShader')
             tree.links.new(rays.outputs['Is Glossy Ray'], glossy.inputs[0])
             tree.links.new(background.outputs[0], glossy.inputs[1])

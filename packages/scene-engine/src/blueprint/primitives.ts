@@ -129,9 +129,11 @@ export function frustumTriangleCount(radiusFrom: number, radiusTo: number, sides
 
 /**
  * A cylinder or cone frustum from `from` (radius `radiusFrom`) to `to` (radius `radiusTo`): smooth sides, flat caps.
- * A cap of zero radius is left out (a cone tip).
+ * A cap of zero radius is left out (a cone tip). UVs are metres: on the sides U runs round and V along the axis, so a
+ * leg's grain runs up it as on the upright faces of a box; `alongU` swaps them, U along and V round, as on a ring, so a
+ * cord and a hoop of one rope material show its pattern the same way.
  */
-export function frustumMesh(from: Point3, to: Point3, radiusFrom: number, radiusTo: number, sides = 20): MeshData {
+export function frustumMesh(from: Point3, to: Point3, radiusFrom: number, radiusTo: number, sides = 20, alongU = false): MeshData {
   const axis = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
   const length = Math.hypot(axis[0]!, axis[1]!, axis[2]!);
   if (!(length > 0) || sides < 3 || (radiusFrom <= 1e-6 && radiusTo <= 1e-6)) return EMPTY;
@@ -165,7 +167,8 @@ export function frustumMesh(from: Point3, to: Point3, radiusFrom: number, radius
     ] as const) {
       positions.push(end[0] + dir[0]! * radius, end[1] + dir[1]! * radius, end[2] + dir[2]! * radius);
       normals.push(n[0]! / nl, n[1]! / nl, n[2]! / nl);
-      uvs.push(angle * mean, along);
+      if (alongU) uvs.push(along, angle * mean);
+      else uvs.push(angle * mean, along);
     }
   }
   for (let k = 0; k < sides; k++) {
@@ -438,25 +441,27 @@ export function ringMesh(
     const point = [0, 1, 2].map((i) => c[i]! + radius * Math.cos(angle) * u[i]! + radiusV * Math.sin(angle) * v[i]!);
     return { radial, point, along: (sweep * k * (radius + radiusV)) / 2 / segments };
   };
-  const rings = full ? segments : segments + 1;
-  for (let k = 0; k < rings; k++) {
+  // Every cross-section has a seam vertex (the first one again), and a whole ring ends on a copy of its first
+  // cross-section: U and V then grow without a jump, so a tile repeats round the tube and along it without a squeezed
+  // stripe. The seam round the tube is on its inner side (towards the ring's centre), where it is least seen.
+  const column = sides + 1;
+  for (let k = 0; k <= segments; k++) {
     const { radial, point, along } = spine(k);
-    for (let j = 0; j < sides; j++) {
+    for (let j = 0; j <= sides; j++) {
       const phi = (2 * Math.PI * j) / sides;
-      const d = [0, 1, 2].map((i) => Math.cos(phi) * radial[i]! + Math.sin(phi) * n[i]!);
+      const turn = Math.PI + phi;
+      const d = [0, 1, 2].map((i) => Math.cos(turn) * radial[i]! + Math.sin(turn) * n[i]!);
       positions.push(point[0]! + d[0]! * tube, point[1]! + d[1]! * tube, point[2]! + d[2]! * tube);
       normals.push(d[0]!, d[1]!, d[2]!);
       uvs.push(along, phi * tube);
     }
   }
   for (let k = 0; k < segments; k++) {
-    const k1 = (k + 1) % rings;
     for (let j = 0; j < sides; j++) {
-      const j1 = (j + 1) % sides;
-      const a = k * sides + j;
-      const b = k1 * sides + j;
-      const cc = k1 * sides + j1;
-      const d = k * sides + j1;
+      const a = k * column + j;
+      const b = (k + 1) * column + j;
+      const cc = (k + 1) * column + j + 1;
+      const d = k * column + j + 1;
       indices.push(a, b, cc, a, cc, d);
     }
   }
@@ -476,7 +481,7 @@ export function ringMesh(
       normals.push(tangent[0]!, tangent[1]!, tangent[2]!);
       uvs.push(0, 0);
       for (let j = 0; j < sides; j++) {
-        const i = k * sides + j;
+        const i = k * column + j;
         positions.push(positions[i * 3]!, positions[i * 3 + 1]!, positions[i * 3 + 2]!);
         normals.push(tangent[0]!, tangent[1]!, tangent[2]!);
         uvs.push(uvs[i * 2 + 1]!, 0);
@@ -492,17 +497,22 @@ export function discSides(radiusU: number, radiusV: number): number {
   return Math.max(24, Math.min(96, Math.round((2 * Math.PI * Math.max(radiusU, radiusV)) / 0.03)));
 }
 
-/** Triangles of a disc mesh: the rim and two caps. */
-export function discTriangleCount(sides: number): number {
-  return sides * 4;
+/** Concentric rows of vertices from the centre out to the rim in each face of a domed disc. */
+export const DOME_RINGS = 6;
+
+/** Triangles of a disc mesh: the rim and two caps (flat fans, or `DOME_RINGS` rows each when domed). */
+export function discTriangleCount(sides: number, dome = 0): number {
+  return dome > 0 ? sides * 2 + 2 * sides * (2 * DOME_RINGS - 1) : sides * 4;
 }
 
 /**
  * A flat elliptic slab: half extents `radiusU` along `u` and `radiusV` along `v`, `thickness` across the plane, centred
- * on it. Flat caps, a smooth rim; UVs in metres.
+ * on it. Flat caps, a smooth rim; UVs in metres. With `dome` > 0 both faces bulge out into a lens: at a point that is the
+ * share ρ of the way from the centre to the rim, each face stands `dome`·(1 − ρ²) beyond the flat slab.
  */
-export function discMesh(frame: PlaneFrame, radiusU: number, radiusV: number, thickness: number, sides: number): MeshData {
+export function discMesh(frame: PlaneFrame, radiusU: number, radiusV: number, thickness: number, sides: number, dome = 0): MeshData {
   if (!(radiusU > 0) || !(radiusV > 0) || !(thickness > 0) || sides < 3) return EMPTY;
+  if (dome > 0) return domedDiscMesh(frame, radiusU, radiusV, thickness, sides, dome);
   const { centre: c, u, v } = frame;
   const n = crossV(u, v);
   const half = thickness / 2;
@@ -511,8 +521,9 @@ export function discMesh(frame: PlaneFrame, radiusU: number, radiusV: number, th
   const uvs: number[] = [];
   const indices: number[] = [];
   const at = (angle: number, h: number) => [0, 1, 2].map((i) => c[i]! + Math.cos(angle) * radiusU * u[i]! + Math.sin(angle) * radiusV * v[i]! + h * n[i]!);
-  // Rim: a column of two vertices per side, normals square to the ellipse.
-  for (let k = 0; k < sides; k++) {
+  // Rim: a column of two vertices per side, normals square to the ellipse; the first column again closes it, so U
+  // grows without a jump.
+  for (let k = 0; k <= sides; k++) {
     const angle = (2 * Math.PI * k) / sides;
     const nu = Math.cos(angle) / radiusU;
     const nv = Math.sin(angle) / radiusV;
@@ -526,7 +537,7 @@ export function discMesh(frame: PlaneFrame, radiusU: number, radiusV: number, th
     }
   }
   for (let k = 0; k < sides; k++) {
-    const k1 = (k + 1) % sides;
+    const k1 = k + 1;
     indices.push(k * 2, k1 * 2, k1 * 2 + 1, k * 2, k1 * 2 + 1, k * 2 + 1);
   }
   for (const facing of [-1, 1]) {
@@ -543,6 +554,63 @@ export function discMesh(frame: PlaneFrame, radiusU: number, radiusV: number, th
       uvs.push(radiusU + Math.cos(angle) * radiusU, radiusV + Math.sin(angle) * radiusV);
     }
     for (let k = 0; k < sides; k++) indices.push(hub, hub + 1 + k, hub + 1 + ((k + 1) % sides));
+  }
+  return meshOf(positions, normals, uvs, indices);
+}
+
+/** A disc whose faces bulge into a lens (see `discMesh`): rows of vertices from the centre out, smooth normals. */
+function domedDiscMesh(frame: PlaneFrame, radiusU: number, radiusV: number, thickness: number, sides: number, dome: number): MeshData {
+  const { centre: c, u, v } = frame;
+  const n = crossV(u, v);
+  const half = thickness / 2;
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const at = (angle: number, rho: number, facing: number) => {
+    const [x, y] = [Math.cos(angle) * rho * radiusU, Math.sin(angle) * rho * radiusV];
+    const h = facing * (half + dome * (1 - rho * rho));
+    return { p: [0, 1, 2].map((i) => c[i]! + x * u[i]! + y * v[i]! + h * n[i]!), x, y };
+  };
+  for (let k = 0; k <= sides; k++) {
+    const angle = (2 * Math.PI * k) / sides;
+    const nu = Math.cos(angle) / radiusU;
+    const nv = Math.sin(angle) / radiusV;
+    const nl = Math.hypot(nu, nv);
+    const rim = [0, 1, 2].map((i) => (nu * u[i]! + nv * v[i]!) / nl);
+    for (const h of [-half, half]) {
+      const p = at(angle, 1, Math.sign(h)).p;
+      positions.push(p[0]!, p[1]!, p[2]!);
+      normals.push(rim[0]!, rim[1]!, rim[2]!);
+      uvs.push(angle * Math.max(radiusU, radiusV), h + half);
+    }
+  }
+  for (let k = 0; k < sides; k++) indices.push(k * 2, (k + 1) * 2, (k + 1) * 2 + 1, k * 2, (k + 1) * 2 + 1, k * 2 + 1);
+  for (const facing of [-1, 1]) {
+    // The face's height above the slab is dome·(1 − (x/ru)² − (y/rv)²); its outward normal is facing·n minus the slope.
+    const centre = positions.length / 3;
+    const top = at(0, 0, facing).p;
+    positions.push(top[0]!, top[1]!, top[2]!);
+    normals.push(n[0] * facing, n[1] * facing, n[2] * facing);
+    uvs.push(radiusU, radiusV);
+    for (let r = 1; r <= DOME_RINGS; r++) {
+      const rho = r / DOME_RINGS;
+      for (let k = 0; k < sides; k++) {
+        const angle = (2 * Math.PI * k) / sides;
+        const { p, x, y } = at(angle, rho, facing);
+        const [gu, gv] = [(2 * dome * x) / (radiusU * radiusU), (2 * dome * y) / (radiusV * radiusV)];
+        const normal = [0, 1, 2].map((i) => facing * n[i]! + gu * u[i]! + gv * v[i]!);
+        const length = Math.hypot(normal[0]!, normal[1]!, normal[2]!);
+        positions.push(p[0]!, p[1]!, p[2]!);
+        normals.push(normal[0]! / length, normal[1]! / length, normal[2]! / length);
+        uvs.push(radiusU + x, radiusV + y);
+      }
+    }
+    const row = (r: number, k: number) => centre + 1 + (r - 1) * sides + (k % sides);
+    for (let k = 0; k < sides; k++) indices.push(centre, row(1, k), row(1, k + 1));
+    for (let r = 1; r < DOME_RINGS; r++) {
+      for (let k = 0; k < sides; k++) indices.push(row(r, k), row(r + 1, k), row(r + 1, k + 1), row(r, k), row(r + 1, k + 1), row(r, k + 1));
+    }
   }
   return meshOf(positions, normals, uvs, indices);
 }

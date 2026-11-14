@@ -216,6 +216,17 @@ export const blueprintFillSchema = z
      * centre and level with the plane at the edge. 0 is a flat panel; solid fills ignore it. Kept inside the box.
      */
     sag: finite.min(0).max(1).default(0),
+    /**
+     * Radial cords only: the spokes end on a small round hub of this radius at the hub point (at the bottom of the cone
+     * when they sag) instead of meeting in one point, and the hub itself is built in the cords' material: a closed ring
+     * round a thin disc, as the fan of a string chair meets in a small round knot. 0 is no hub. Kept well inside the shape.
+     */
+    hubRadius: finite.min(0).max(0.2).default(0),
+    /**
+     * Solid fills only: how far each face of the slab bulges out at its centre, beyond the flat slab (a lens: 0 at the rim,
+     * `dome` at the centre on both faces), for a plump cushion. 0 is a flat slab.
+     */
+    dome: finite.min(0).max(0.2).default(0),
   })
   .strict();
 export type BlueprintFill = z.infer<typeof blueprintFillSchema>;

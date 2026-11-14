@@ -4,11 +4,12 @@ import { buildBlueprint } from './build';
 import { BLUEPRINT_LIMITS, blueprintSchema, type Blueprint } from './contracts';
 import { BLUEPRINT_DRAFT_SCHEMA, blueprintFromDraft } from './draft';
 import { BLUEPRINT_EXAMPLE_DRAFT, BLUEPRINT_EXAMPLE_SIZE as SIZE } from './example';
-import { CORD_SIDES, FRAME_RECESS, HANDLE, autoHandleSide, expandBlueprint, frontPieces, frontsGridLines, ringArc, type Instance } from './expand';
+import { CORD_SIDES, FRAME_RECESS, HANDLE, HUB_TUBE, autoHandleSide, expandBlueprint, frontPieces, frontsGridLines, ringArc, type Instance } from './expand';
 import {
   boxTriangleCount,
   discMesh,
   discTriangleCount,
+  DOME_RINGS,
   planeAxes,
   ringMesh,
   ringSegments,
@@ -898,7 +899,8 @@ describe('OC-01b front detail', () => {
 describe('OC-11 rings and panels', () => {
   /** Every edge of a closed surface is shared by exactly two triangles (vertices are matched by position). */
   const expectClosed = (mesh: MeshData) => {
-    const key = (i: number) => vertex(mesh, i).map((v) => v.toFixed(6)).join(',');
+    // A coordinate a hair below zero is zero: "-0.000000" is the same place as "0.000000".
+    const key = (i: number) => vertex(mesh, i).map((v) => (Math.abs(v) < 5e-7 ? 0 : v).toFixed(6)).join(',');
     const edges = new Map<string, number>();
     for (let t = 0; t < mesh.indices.length; t += 3) {
       const tri = [0, 1, 2].map((k) => key(mesh.indices[t + k]!));
@@ -1410,5 +1412,169 @@ describe('OC-11 rings and panels', () => {
     const fill = { kind: 'cords', pattern: 'radial', count: 4, cordRadius: 0.002, angle: 0 };
     const withPanel = blueprintSchema.parse({ ...stored, panels: [{ ...panel('p'), fill }] });
     expect(withPanel.panels[0]!.fill.hub).toBe(0);
+  });
+  /** Largest jump of U and of V inside one triangle of a mesh: a seam without its own vertices shows as a jump. */
+  const uvJump = (mesh: MeshData) => {
+    let [du, dv] = [0, 0];
+    for (let t = 0; t < mesh.indices.length; t += 3) {
+      const tri = [mesh.indices[t]!, mesh.indices[t + 1]!, mesh.indices[t + 2]!];
+      const us = tri.map((i) => mesh.uvs[i * 2]!);
+      const vs = tri.map((i) => mesh.uvs[i * 2 + 1]!);
+      du = Math.max(du, Math.max(...us) - Math.min(...us));
+      dv = Math.max(dv, Math.max(...vs) - Math.min(...vs));
+    }
+    return { du, dv };
+  };
+
+  it('lays a ring\'s UVs in metres along the tube and round it, without a jump at either seam', () => {
+    const frame = frameOf([0, 0.5, 0], [0, 0.866, 0.5]);
+    const { segments, sides } = ringSegments(0.39, 0.018, 2 * Math.PI);
+    const mesh = ringMesh(frame, 0.39, 0.018, 0, 2 * Math.PI, segments, sides, 0.38);
+    const us = Array.from({ length: mesh.uvs.length / 2 }, (_, i) => mesh.uvs[i * 2]!);
+    const vs = Array.from({ length: mesh.uvs.length / 2 }, (_, i) => mesh.uvs[i * 2 + 1]!);
+    // U runs once round the centre line (about its length), V once round the tube.
+    expect(Math.max(...us)).toBeCloseTo(Math.PI * (0.39 + 0.38), 6);
+    expect(Math.max(...vs)).toBeCloseTo(2 * Math.PI * 0.018, 6);
+    const { du, dv } = uvJump(mesh);
+    expect(du).toBeLessThanOrEqual((Math.PI * (0.39 + 0.38)) / segments + 1e-6);
+    expect(dv).toBeLessThanOrEqual((2 * Math.PI * 0.018) / sides + 1e-6);
+    // The seam vertices cost no triangles.
+    expect(mesh.indices.length / 3).toBe(ringTriangleCount(segments, sides, 2 * Math.PI));
+    expectClosed(mesh);
+    expectOutward(mesh);
+    const disc = discMesh(frame, 0.2, 0.2, 0.02, 32);
+    // The rim of a disc closes on a copy of its first column too.
+    expect(uvJump(disc).du).toBeLessThanOrEqual((2 * Math.PI * 0.2) / 32 + 0.2 + 1e-6);
+  });
+
+  it('gives the cords of a panel U along the cord and V round it, as a ring, while a leg keeps V along it', () => {
+    const made = blueprint({ ...bare, panels: [panel('seat', { fill: { kind: 'cords', pattern: 'parallel', count: 4, cordRadius: 0.003, angle: 0, hub: 0, sag: 0, hubRadius: 0, dome: 0 } })] });
+    const spokes = cords(expandBlueprint(made), 'seat');
+    expect(spokes.every((c) => c.alongU === true)).toBe(true);
+    const built = buildBlueprint(made, RING_SIZE);
+    const mesh = built.groups[0]!.mesh;
+    const longest = Math.max(...spokes.map((c) => Math.hypot(c.to[0] - c.from[0], c.to[1] - c.from[1], c.to[2] - c.from[2])));
+    const us = Array.from({ length: mesh.uvs.length / 2 }, (_, i) => mesh.uvs[i * 2]!);
+    expect(Math.max(...us)).toBeCloseTo(longest, 6);
+    const leg = frustumMesh([0, 0, 0], [0, 0.4, 0], 0.01, 0.01, 8);
+    const vs = Array.from({ length: leg.uvs.length / 2 }, (_, i) => leg.uvs[i * 2 + 1]!);
+    expect(Math.max(...vs)).toBeCloseTo(0.4, 6);
+    const along = frustumMesh([0, 0, 0], [0, 0.4, 0], 0.01, 0.01, 8, true);
+    expect(along.positions).toEqual(leg.positions);
+    expect(Math.max(...Array.from({ length: along.uvs.length / 2 }, (_, i) => along.uvs[i * 2]!))).toBeCloseTo(0.4, 6);
+  });
+
+  it('ends radial cords on a round hub of hubRadius and builds the hub at the bottom of the cone in the cords\' material', () => {
+    const fill = { kind: 'cords' as const, pattern: 'radial' as const, count: 12, cordRadius: 0.003, angle: 90, hub: 0.05, sag: 0.25, dome: 0 };
+    const box = { min: [-0.4, 0, -0.4] as const, max: [0.4, 1, 0.4] as const };
+    const seat = (hubRadius: number) => blueprint({ ...bare, panels: [panel('seat', { centre: [0, 0.5, 0], radii: [0.3, 0.25], material: 'body', fill: { ...fill, hubRadius } })] });
+    const plain = expandBlueprint(seat(0), { box });
+    const hubbed = expandBlueprint(seat(0.04), { box });
+    // Without a hub nothing changes: the spokes meet in one point and nothing else is built.
+    expect(plain.every((i) => i.kind === 'frustum')).toBe(true);
+    const point = cords(plain, 'seat')[0]!.from;
+    for (const c of cords(plain, 'seat')) expect(c.from).toEqual(point);
+    // With one, each spoke starts on a circle of that radius round the same point, at the same depth.
+    for (const c of cords(hubbed, 'seat')) {
+      expect(c.from[1]).toBeCloseTo(point[1], 6);
+      expect(Math.hypot(c.from[0] - point[0], c.from[2] - point[2])).toBeCloseTo(0.04, 6);
+    }
+    const ringPart = hubbed.find((i): i is Extract<Instance, { kind: 'ring' }> => i.kind === 'ring')!;
+    const discPart = hubbed.find((i): i is Extract<Instance, { kind: 'disc' }> => i.kind === 'disc')!;
+    expect(ringPart).toMatchObject({ part: 'seat', material: 'body', radius: 0.04, tube: expect.closeTo(0.003 * HUB_TUBE, 12), arc: 2 * Math.PI });
+    expect(discPart).toMatchObject({ part: 'seat', material: 'body', radiusU: 0.04, radiusV: 0.04, thickness: 0.006 });
+    expect(ringPart.frame.centre).toEqual(point.map((value) => expect.closeTo(value, 9)));
+    expect(discPart.frame.centre).toEqual(ringPart.frame.centre);
+    // A hub far too large for the shape is kept small next to it.
+    const huge = expandBlueprint(seat(0.2), { box }).find((i): i is Extract<Instance, { kind: 'ring' }> => i.kind === 'ring')!;
+    expect(huge.radius).toBeCloseTo(0.25 * 0.25, 12);
+    // Parallel and woven fills have no hub.
+    const parallel = expandBlueprint(blueprint({ ...bare, panels: [panel('seat', { fill: { ...fill, pattern: 'parallel', hubRadius: 0.04 } })] }), { box });
+    expect(parallel.every((i) => i.kind === 'frustum')).toBe(true);
+  });
+
+  it('keeps a hub that would hang out of the box inside it, with the cords, and within the triangle estimate', () => {
+    const made = blueprint({
+      ...bare,
+      rings: [ring('hoop', { ellipse: 0.98 })],
+      panels: [panel('spokes', { ring: 'hoop', fill: { kind: 'cords', pattern: 'radial', count: 48, cordRadius: 0.003, angle: 90, hub: 0.06, sag: 0.9, hubRadius: 0.04, dome: 0 } })],
+    });
+    const built = buildBlueprint(made, RING_SIZE);
+    insideBox(built.bounds, RING_SIZE);
+    expect(built.issues).toContainEqual(expect.objectContaining({ code: 'PART_CLAMPED', part: 'spokes' }));
+    // The hub stands on the floor: the sag stopped where its ring touches it (a polygon lies a hair inside its circle).
+    expect(built.bounds.min[1]).toBeLessThan(0.0005);
+    const estimate = expandBlueprint(made, { box: { min: [-RING_SIZE.width / 2, 0, -RING_SIZE.depth / 2], max: [RING_SIZE.width / 2, RING_SIZE.height, RING_SIZE.depth / 2] } }).reduce(
+      (n, i) => n + (i.kind === 'ring' ? ringTriangleCount(i.segments, i.sides, i.arc) : i.kind === 'disc' ? discTriangleCount(i.sides, i.dome ?? 0) : i.kind === 'frustum' ? frustumTriangleCount(i.radiusFrom, i.radiusTo, i.sides) : 0),
+      0,
+    );
+    expect(built.triangles).toBe(estimate);
+    for (const group of built.groups) expectOutward(group.mesh);
+  });
+
+  it('domes a solid panel into a closed lens that bulges dome beyond the slab at its centre, and fits it in the box', () => {
+    const frame = frameOf([0, 0.4, 0], [0, 1, 0]);
+    const flat = discMesh(frame, 0.2, 0.2, 0.06, 48);
+    const domed = discMesh(frame, 0.2, 0.2, 0.06, 48, 0.03);
+    expect(domed.indices.length / 3).toBe(discTriangleCount(48, 0.03));
+    expect(discTriangleCount(48, 0.03)).toBe(48 * 2 + 2 * 48 * (2 * DOME_RINGS - 1));
+    expect(discTriangleCount(48, 0)).toBe(discTriangleCount(48));
+    expectClosed(domed);
+    expectOutward(domed);
+    expectUnitNormals(domed);
+    // The flat slab is 60 mm thick; the lens is 60 at its rim and 120 at its centre.
+    expect(bounds(flat).max[1]! - bounds(flat).min[1]!).toBeCloseTo(0.06, 6);
+    expect(bounds(domed).max[1]!).toBeCloseTo(0.4 + 0.03 + 0.03, 6);
+    expect(bounds(domed).min[1]!).toBeCloseTo(0.4 - 0.03 - 0.03, 6);
+    expect(bounds(domed).max[0]!).toBeCloseTo(0.2, 6);
+    // Halfway out, a face stands three quarters of the dome beyond the slab.
+    const half = Array.from({ length: domed.positions.length / 3 }, (_, i) => vertex(domed, i)).filter((p) => Math.abs(Math.hypot(p[0]!, p[2]!) - 0.2 * (3 / DOME_RINGS)) < 1e-6 && p[1]! > 0.4);
+    expect(half.length).toBeGreaterThan(0);
+    for (const p of half) expect(p[1]).toBeCloseTo(0.4 + 0.03 + 0.03 * (1 - 0.25), 6);
+
+    const cushion = (dome: number, y = 0.2) =>
+      blueprint({
+        ...bare,
+        rings: [ring('edge', { normal: [0, 1, 0], centre: [0, y, 0], radius: 0.17, tube: 0.03 })],
+        panels: [panel('cushion', { ring: 'edge', thickness: 0.06, fill: { kind: 'solid', pattern: 'parallel', count: 1, cordRadius: 0.002, angle: 0, hub: 0, sag: 0, hubRadius: 0, dome } })],
+      });
+    const plain = buildBlueprint(cushion(0), RING_SIZE);
+    const plump = buildBlueprint(cushion(0.035), RING_SIZE);
+    // A flat cushion is built as before; the plump one is counted, bounded and fitted with its dome.
+    expect(expandBlueprint(cushion(0)).find((i) => i.kind === 'disc')).not.toHaveProperty('dome');
+    expect(plain.bounds.max[1]! - plain.bounds.min[1]!).toBeCloseTo(0.06, 6);
+    expect(plump.bounds.max[1]! - plump.bounds.min[1]!).toBeCloseTo(0.06 + 0.07, 6);
+    expect(plump.issues.filter((i) => i.code === 'PART_CLAMPED')).toEqual([]);
+    const sides = expandBlueprint(cushion(0)).find((i): i is Extract<Instance, { kind: 'disc' }> => i.kind === 'disc')!.sides;
+    expect(plump.triangles).toBe(plain.triangles - discTriangleCount(sides) + discTriangleCount(sides, 0.035));
+    // A cushion whose ring lies on the floor has no room for a dome below it: the dome is made lower and that is said.
+    const low = buildBlueprint(cushion(0.035, 0.03), RING_SIZE);
+    insideBox(low.bounds, RING_SIZE);
+    expect(low.issues).toContainEqual(expect.objectContaining({ code: 'PART_CLAMPED', part: 'cushion' }));
+  });
+
+  it('reads hubRadius and dome from a draft in millimetres, only for the fills that use them, and 0 when absent', () => {
+    const base = structuredClone(BLUEPRINT_EXAMPLE_DRAFT);
+    const fillSchema = ((BLUEPRINT_DRAFT_SCHEMA.properties as Record<string, { items: { properties: { fill: { required: string[] } } } }>).panels!.items.properties.fill);
+    expect(fillSchema.required).toEqual(expect.arrayContaining(['hubRadius', 'dome']));
+    const read = (fill: Record<string, unknown>, over: Record<string, unknown> = {}) => blueprintFromDraft({ ...base, rings: [ringDraft()], panels: [panelDraft({ fill, ...over })] }, SIZE);
+    const hubbed = read({ kind: 'cords', layout: 'radial', count: 48, cordRadius: 3, angle: 90, hub: 60, sag: 280, hubRadius: 40, dome: 25 });
+    expect(hubbed.notes).toEqual([]);
+    expect(hubbed.blueprint!.panels[0]!.fill).toMatchObject({ hubRadius: 0.04, dome: 0 });
+    const plump = read({ kind: 'solid', layout: 'parallel', count: 1, cordRadius: 0, angle: 0, hub: 0, sag: 0, hubRadius: 40, dome: 35 }, { thickness: 60 });
+    expect(plump.blueprint!.panels[0]!.fill).toMatchObject({ hubRadius: 0, dome: 0.035 });
+    const wild = read({ kind: 'cords', layout: 'radial', count: 8, cordRadius: 3, angle: 0, hub: 0, sag: 0, hubRadius: 9000, dome: 'x' });
+    expect(wild.blueprint!.panels[0]!.fill).toMatchObject({ hubRadius: 0.2, dome: 0 });
+    const negative = read({ kind: 'solid', layout: 'parallel', count: 1, cordRadius: 0, angle: 0, hub: 0, sag: 0, hubRadius: -5, dome: -5 }, { thickness: 60 });
+    expect(negative.blueprint!.panels[0]!.fill).toMatchObject({ hubRadius: 0, dome: 0 });
+    // A draft written before them, and a stored blueprint without them, have neither, and build as before.
+    const old = read({ kind: 'cords', layout: 'radial', count: 48, cordRadius: 2, angle: 90, hub: 200 });
+    expect(old.blueprint!.panels[0]!.fill).toMatchObject({ hubRadius: 0, dome: 0 });
+    const stored = JSON.parse(JSON.stringify(old.blueprint)) as { panels: { fill: Record<string, unknown> }[] };
+    delete stored.panels[0]!.fill.hubRadius;
+    delete stored.panels[0]!.fill.dome;
+    const parsed = blueprintSchema.parse(stored);
+    expect(parsed.panels[0]!.fill).toMatchObject({ hubRadius: 0, dome: 0 });
+    expect(buildBlueprint(parsed, SIZE)).toEqual(buildBlueprint(old.blueprint!, SIZE));
   });
 });

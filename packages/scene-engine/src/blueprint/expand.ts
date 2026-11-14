@@ -42,6 +42,8 @@ export type Instance =
       material: string;
       /** A cord of a panel fill whose panel was moved or shrunk to fit the declared box. */
       fitted?: boolean;
+      /** UVs with U along the axis and V round it, as on a ring (cords of a panel fill). */
+      alongU?: boolean;
     }
   | {
       kind: 'ring';
@@ -69,6 +71,8 @@ export type Instance =
       radiusU: number;
       radiusV: number;
       thickness: number;
+      /** How far each face bulges out at the centre (a lens); flat when absent. */
+      dome?: number;
       sides: number;
       material: string;
       fitted?: boolean;
@@ -431,6 +435,21 @@ function fitRound(
   return next;
 }
 
+/** The highest dome (up to `dome`) with which a slab of `thickness` in `copy` stays inside `box`. */
+function fitDome(copy: RoundCopy, thickness: number, dome: number, box: { min: Point3; max: Point3 } | undefined): number {
+  if (!box || !(dome > 0)) return dome;
+  const flat = roundExtent(copy.frame, copy.radiusU, copy.radiusV, 0, 2 * Math.PI, { tube: 0, halfThickness: thickness / 2 });
+  const n = normalOf(copy.frame);
+  let fitted = dome;
+  for (let i = 0; i < 3; i++) {
+    const across = Math.abs(n[i]!);
+    if (across < 1e-9) continue;
+    const room = Math.min(flat.min[i]! - box.min[i]!, box.max[i]! - flat.max[i]!);
+    fitted = Math.min(fitted, Math.max(0, room / across));
+  }
+  return fitted;
+}
+
 /** Segments a sagging parallel or woven cord is built from, before the cap per panel below. */
 const SAG_SEGMENTS = 8;
 /** Sagging cords of one panel are built from at most this many segments together. */
@@ -458,9 +477,11 @@ function hangCords(
   cords: FlatCord[],
   fill: BlueprintFill,
   box: { min: Point3; max: Point3 } | undefined,
-): { segments: [Point3, Point3][]; fitted: boolean } {
+  /** Points of other parts that hang with the cords (the hub), each with how far it reaches round itself. */
+  probes: { flat: Point3; depth: number; reach: number }[] = [],
+): { segments: [Point3, Point3][]; fitted: boolean; sag: number } {
   const wanted = fill.sag ?? 0;
-  if (!(wanted > 0) || cords.length === 0) return { segments: cords.map((c) => [c.from, c.to]), fitted: false };
+  if (!(wanted > 0) || cords.length === 0) return { segments: cords.map((c) => [c.from, c.to]), fitted: false, sag: 0 };
   const n = normalOf(frame);
   const pieces = cords.some((c) => c.bow > 0) ? Math.max(2, Math.min(SAG_SEGMENTS, Math.floor(SAG_PANEL_SEGMENTS / cords.length))) : 1;
   // Every point of every cord: where it lies in the plane and its depth share.
@@ -474,21 +495,32 @@ function hangCords(
   // The deepest sag that keeps every point (and the cord round it) inside the box: each point is flat − depth·sag·n.
   let sag = wanted;
   if (box) {
-    const r = fill.cordRadius;
-    for (const line of lines) {
-      for (const { flat, depth } of line) {
-        for (let i = 0; i < 3; i++) {
-          const step = depth * n[i]!;
-          if (step > 1e-12) sag = Math.min(sag, Math.max(0, (flat[i]! - r - box.min[i]!) / step));
-          else if (step < -1e-12) sag = Math.min(sag, Math.max(0, (flat[i]! + r - box.max[i]!) / step));
-        }
+    const points = [...lines.flat().map((p) => ({ ...p, reach: fill.cordRadius })), ...probes];
+    for (const { flat, depth, reach: r } of points) {
+      for (let i = 0; i < 3; i++) {
+        const step = depth * n[i]!;
+        if (step > 1e-12) sag = Math.min(sag, Math.max(0, (flat[i]! - r - box.min[i]!) / step));
+        else if (step < -1e-12) sag = Math.min(sag, Math.max(0, (flat[i]! + r - box.max[i]!) / step));
       }
     }
   }
   const hang = (p: { flat: Point3; depth: number }): Point3 => [0, 1, 2].map((i) => p.flat[i]! - p.depth * sag * n[i]!) as unknown as Point3;
   const segments: [Point3, Point3][] = [];
   for (const line of lines) for (let k = 0; k < line.length - 1; k++) segments.push([hang(line[k]!), hang(line[k + 1]!)]);
-  return { segments, fitted: sag < wanted - 1e-4 };
+  return { segments, fitted: sag < wanted - 1e-4, sag };
+}
+
+/** The tube of a radial fill's hub ring, as a share of the cord radius: a little thicker than a cord, as a knot is. */
+export const HUB_TUBE = 1.5;
+
+/**
+ * Where the spokes of a radial fill meet: `hy` along the panel's top from its centre (the hub point, kept well inside
+ * the shape) and the radius of the round hub they end on (0 for none), kept small next to the shape.
+ */
+function radialHub(radiusU: number, radiusV: number, fill: BlueprintFill): { hy: number; radius: number } {
+  const radius = Math.max(0, Math.min(fill.hubRadius ?? 0, 0.25 * Math.min(radiusU, radiusV)));
+  const room = 0.9 * radiusV - radius;
+  return { hy: -Math.max(-room, Math.min(room, fill.hub)), radius };
 }
 
 /** The cords of a fill in a plane: chords of the ellipse in one direction, or spokes from its centre. */
@@ -499,8 +531,9 @@ function fillCords(frame: PlaneFrame, radiusU: number, radiusV: number, fill: Bl
   const out: FlatCord[] = [];
   const first = (fill.angle * Math.PI) / 180;
   if (fill.kind === 'cords' && fill.pattern === 'radial') {
-    // The spokes meet at the hub, kept well inside the shape, and run out to the edge at equal angles.
-    const hy = -Math.max(-0.9 * radiusV, Math.min(0.9 * radiusV, fill.hub));
+    // The spokes meet at the hub, kept well inside the shape, and run out to the edge at equal angles. With a round hub
+    // they start on its rim.
+    const { hy, radius: hub } = radialHub(radiusU, radiusV, fill);
     for (let k = 0; k < fill.count; k++) {
       const phi = first + (2 * Math.PI * k) / fill.count;
       const [dx, dy] = [Math.cos(phi), Math.sin(phi)];
@@ -509,7 +542,7 @@ function fillCords(frame: PlaneFrame, radiusU: number, radiusV: number, fill: Bl
       const b = (2 * hy * dy) / radiusV ** 2;
       const c = (hy / radiusV) ** 2 - 1;
       const t = (-b + Math.sqrt(Math.max(0, b * b - 4 * a * c))) / (2 * a);
-      out.push({ from: at(0, hy), to: at(t * dx, hy + t * dy), depthFrom: 1, depthTo: 0, bow: 0 });
+      out.push({ from: at(hub * dx, hy + hub * dy), to: at(t * dx, hy + t * dy), depthFrom: 1, depthTo: 0, bow: 0 });
     }
     return out;
   }
@@ -661,7 +694,11 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
 
   for (const panel of blueprint.panels ?? []) {
     const fill = panel.fill;
-    const reach = fill.kind === 'solid' ? { tube: 0, halfThickness: panel.thickness / 2 } : { tube: fill.cordRadius, halfThickness: 0 };
+    const dome = fill.kind === 'solid' ? Math.max(0, fill.dome ?? 0) : 0;
+    // A round hub's ring is a little thicker than a cord: the panel is fitted with room for it.
+    const hubbed = fill.kind === 'cords' && fill.pattern === 'radial' && (fill.hubRadius ?? 0) > 0;
+    const reach =
+      fill.kind === 'solid' ? { tube: 0, halfThickness: panel.thickness / 2 + dome } : { tube: fill.cordRadius * (hubbed ? HUB_TUBE : 1), halfThickness: 0 };
     let copies: RoundCopy[] = [];
     const inside = panel.ring === null ? undefined : ringCopies.get(panel.ring);
     if (inside) {
@@ -696,6 +733,9 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
       if (copy.radiusU < BLUEPRINT_LIMITS.minSize || copy.radiusV < BLUEPRINT_LIMITS.minSize) continue;
       let mark = copy.fitted && !inside ? { fitted: true } : {};
       if (fill.kind === 'solid') {
+        // A panel inside a ring sits where the ring was fitted; a dome that would bulge out of the box is made lower.
+        const domed = inside ? fitDome(copy, panel.thickness, dome, options.box) : dome;
+        if (domed < dome - 1e-6) mark = { fitted: true };
         out.push({
           kind: 'disc',
           part: panel.id,
@@ -704,14 +744,35 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
           radiusU: copy.radiusU,
           radiusV: copy.radiusV,
           thickness: panel.thickness,
+          ...(domed > 0 ? { dome: domed } : {}),
           sides: discSides(copy.radiusU, copy.radiusV),
           material: panel.material,
           ...mark,
         });
         continue;
       }
-      const hung = hangCords(copy.frame, fillCords(copy.frame, copy.radiusU, copy.radiusV, fill), fill, options.box);
+      // A round hub at the meeting point of radial spokes hangs as deep as the spokes' ends: it is fitted with them.
+      const hub = fill.kind === 'cords' && fill.pattern === 'radial' ? radialHub(copy.radiusU, copy.radiusV, fill) : { hy: 0, radius: 0 };
+      const hubAt = (x: number, y: number): Point3 => [0, 1, 2].map((i) => copy.frame.centre[i]! + x * copy.frame.u[i]! + y * copy.frame.v[i]!) as unknown as Point3;
+      const hubTube = fill.cordRadius * HUB_TUBE;
+      const probes =
+        hub.radius > 0
+          ? Array.from({ length: 16 }, (_, k) => {
+              const phi = (2 * Math.PI * k) / 16;
+              return { flat: hubAt(hub.radius * Math.cos(phi), hub.hy + hub.radius * Math.sin(phi)), depth: 1, reach: hubTube };
+            })
+          : [];
+      const hung = hangCords(copy.frame, fillCords(copy.frame, copy.radiusU, copy.radiusV, fill), fill, options.box, probes);
       if (hung.fitted) mark = { fitted: true };
+      if (hub.radius > 0) {
+        // A closed ring the spokes end on, round a thin disc, in the plane of the panel at the bottom of the cone.
+        const n = normalOf(copy.frame);
+        const flat = hubAt(0, hub.hy);
+        const frame: PlaneFrame = { centre: [0, 1, 2].map((i) => flat[i]! - hung.sag * n[i]!) as unknown as Point3, u: copy.frame.u, v: copy.frame.v };
+        const { segments, sides } = ringSegments(hub.radius, hubTube, 2 * Math.PI);
+        out.push({ kind: 'ring', part: panel.id, role: panel.role, frame, radius: hub.radius, tube: hubTube, start: 0, arc: 2 * Math.PI, segments, sides, material: panel.material, ...mark });
+        out.push({ kind: 'disc', part: panel.id, role: panel.role, frame, radiusU: hub.radius, radiusV: hub.radius, thickness: 2 * fill.cordRadius, sides: discSides(hub.radius, hub.radius), material: panel.material, ...mark });
+      }
       for (const [from, to] of hung.segments) {
         out.push({
           kind: 'frustum',
@@ -724,6 +785,7 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
           sides: CORD_SIDES,
           section: 'round',
           material: panel.material,
+          alongU: true,
           ...mark,
         });
       }

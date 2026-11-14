@@ -5,7 +5,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BLUEPRINT_EXAMPLE_DRAFT, BLUEPRINT_EXAMPLE_SIZE as SIZE } from '@keyif/scene-engine/blueprint';
 import { buildParametricBox, inspectGlb, readGlb, writeGlb } from '../glb.js';
-import { buildPhotoModel } from './build.js';
+import { buildPhotoModel, tubeMaterials } from './build.js';
 import { linearFromHex } from './glb.js';
 import { pickSpread, prepareProduct, readPrepared, readProductSpec, sharpness } from './prepare.js';
 import { rectifyQuad, sampleColour, unitSquareTo, usableQuad, type Quad } from './rectify.js';
@@ -191,6 +191,64 @@ describe('OC-01 swatch', () => {
       // Below white there is room for a faint pattern; pure white has none.
       if (level < 0xff) expect(level - low).toBeGreaterThan(8);
     }
+  });
+
+  it('wraps a tile for a tube without mirroring it: one patch across, its edges meeting, its slant kept', async () => {
+    /** Stripes slanting down to the right, as the wraps of a rope round a hoop. */
+    const slanted = () => {
+      const w = 400, h = 300;
+      const pixels = Buffer.alloc(w * h * 3);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) pixels.fill(Math.floor((x + y) / 12) % 2 ? 150 : 100, (y * w + x) * 3, (y * w + x) * 3 + 3);
+      return sharp(pixels, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
+    };
+    const tile = (await swatchTile(await slanted(), [0.25, 0, 0.75, 1], 0.4, false, '#8a6a4a', 'wrap'))!;
+    const { data, info } = await raw(tile.jpeg);
+    expect([info.width, info.height]).toEqual([256, 256]);
+    // The tile holds the 0.4 m square once across.
+    expect(tile.repeat).toBeCloseTo(0.4, 6);
+    const at = (x: number, y: number) => data[(y * 256 + x) * 3]!;
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 3) sum += data[i]!;
+    expect(Math.abs(sum / (256 * 256) - 0x8a)).toBeLessThan(5);
+    // Its left edge continues its right edge and its top its bottom, as when it repeats.
+    let seam = 0, across = 0;
+    for (let k = 0; k < 256; k++) {
+      seam += Math.abs(at(0, k) - at(255, k)) + Math.abs(at(k, 0) - at(k, 255));
+      across += Math.abs(at(0, k) - at(128, k)) + Math.abs(at(k, 0) - at(k, 128));
+    }
+    expect(seam / 512).toBeLessThan(across / 512 / 2);
+    // In its middle the stripes still slant one way: along the slant the colour holds, across it it changes.
+    let along = 0, against = 0;
+    for (let k = -20; k <= 20; k++) {
+      along += Math.abs(at(128 + k, 128 - k) - at(128, 128));
+      against += Math.abs(at(128 + k, 128 + k) - at(128, 128));
+    }
+    expect(along).toBeLessThan(against / 2);
+  });
+
+  it('wraps the tiles of materials that are only rings or cords, and mirrors every other', async () => {
+    const swatch = { photo: 0, left: 0.25, top: 0, right: 0.75, bottom: 1, widthMm: 400, quarterTurn: false };
+    const repeat = { count: 1, step: { x: 0, y: 0, z: 0 } };
+    const draft = {
+      ...BLUEPRINT_EXAMPLE_DRAFT,
+      materials: [...BLUEPRINT_EXAMPLE_DRAFT.materials.map((m) => (m.id === 'body' ? { ...m, swatch } : m)), { id: 'rope', preset: 'fabric', color: '#8e8577', sample: null, swatch }, { id: 'cane', preset: 'wood_matte', color: '#a07850', sample: null, swatch }],
+      rings: [{ id: 'hoop', role: 'frame', centre: { x: 750, y: 1200, z: 300 }, normal: { x: 0, y: 0, z: 1 }, radius: 300, tube: 15, ellipse: 1, arcStart: 0, arcEnd: 360, material: 'rope', mirror: 'none', repeat }],
+      panels: [
+        { id: 'seat', role: 'panel', ring: 'hoop', centre: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 0 }, halfWidth: 0, halfHeight: 0, thickness: 0, fill: { kind: 'cords', layout: 'radial', count: 12, cordRadius: 3, angle: 0, hub: 0, sag: 0, hubRadius: 30, dome: 0 }, material: 'rope', mirror: 'none', repeat },
+        { id: 'top', role: 'top', ring: null, centre: { x: 750, y: 300, z: 300 }, normal: { x: 0, y: 1, z: 0 }, halfWidth: 200, halfHeight: 200, thickness: 20, fill: { kind: 'woven', layout: 'parallel', count: 10, cordRadius: 3, angle: 0, hub: 0, sag: 0, hubRadius: 0, dome: 0 }, material: 'cane', mirror: 'none', repeat },
+      ],
+    };
+    const blueprint = (await buildPhotoModel(draft, SIZE, [], { ...PLAIN, swatch: false })).blueprint!;
+    expect([...tubeMaterials(blueprint)].sort()).toEqual(['cane', 'rope']);
+    // The same material on a box as well keeps its mirrored tile.
+    const shared = { ...blueprint, boxes: [...blueprint.boxes, { ...blueprint.boxes[0]!, id: 'block', material: 'rope' }] };
+    expect([...tubeMaterials(shared)]).toEqual(['cane']);
+    const out = await buildPhotoModel(draft, SIZE, [await striped()], PLAIN);
+    const sizes = Object.fromEntries(
+      (await readGlb(out.glb!)).getRoot().listMaterials().filter((m) => m.getBaseColorTexture()).map((m) => [m.getName(), m.getBaseColorTexture()!.getSize()![0]]),
+    );
+    expect(sizes).toEqual({ melamine_0: 512, fabric_4: 256, wood_matte_5: 256 });
+    expect(out.report.swatches.find((s) => s.material === 'rope')).toMatchObject({ outcome: 'used', repeat: 0.4 });
   });
 
   it('reads a greyscale photo', async () => {

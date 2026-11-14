@@ -12,8 +12,16 @@ const MIN_PATCH_PX = 64;
 /** The share of a tile's pixels that must stay below white after the colour is set. */
 const HEADROOM_QUANTILE = 0.995;
 
+/**
+ * How the patch is made to repeat. `mirror`: the patch and its three mirror images, a `2·TILE` square, which repeats
+ * without a seam whatever the patch shows, but turns a slanted or V-shaped pattern (a braid, a knit) into large
+ * diamonds. `wrap`: the patch itself, `TILE` square, cross-faded towards its edges into a copy of itself shifted by half
+ * a tile, so that its edges meet; the pattern keeps its own direction, at the cost of a little blur near the edges.
+ */
+export type SwatchTiling = 'mirror' | 'wrap';
+
 export interface SwatchTile {
-  /** A `2·TILE` square JPEG: the patch and its three mirror images. */
+  /** A square JPEG: `2·TILE` for a mirrored tile, `TILE` for a wrapped one. */
   jpeg: Buffer;
   /** Metres that one repeat of the tile covers on the product. */
   repeat: number;
@@ -34,6 +42,7 @@ export async function swatchTile(
   width: number,
   quarterTurn: boolean,
   colour: string,
+  tiling: SwatchTiling = 'mirror',
 ): Promise<SwatchTile | null> {
   // Raw pixels, three channels whatever the file had: a second JPEG generation here would blur a fine grain.
   const upright = await sharp(photo).rotate().removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
@@ -77,6 +86,23 @@ export async function swatchTile(
   }
   let tile = sharp(pixels, { raw: { width: TILE, height: TILE, channels: 3 } });
   if (quarterTurn) tile = sharp(await tile.rotate(90).raw().toBuffer(), { raw: { width: TILE, height: TILE, channels: 3 } });
+  if (tiling === 'wrap') {
+    const own = await tile.raw().toBuffer();
+    const out = Buffer.alloc(own.length);
+    const half = TILE / 2;
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        // 1 in the middle of the tile, 0 on its edges, where the shifted copy (whose edges are the patch's middle) shows.
+        const weight = Math.sin((Math.PI * (x + 0.5)) / TILE) * Math.sin((Math.PI * (y + 0.5)) / TILE);
+        const shifted = (((y + half) % TILE) * TILE + ((x + half) % TILE)) * 3;
+        const at = (y * TILE + x) * 3;
+        for (let c = 0; c < 3; c++) out[at + c] = Math.round(weight * own[at + c]! + (1 - weight) * own[shifted + c]!);
+      }
+    }
+    const jpeg = await sharp(out, { raw: { width: TILE, height: TILE, channels: 3 } }).jpeg({ quality: 86 }).toBuffer();
+    // The tile holds the square once across.
+    return { jpeg, repeat: width * (side / patchW), photoColour: hex(photoMean) };
+  }
   const base = await tile.png().toBuffer();
   const [flop, flip, both] = await Promise.all([sharp(base).flop().toBuffer(), sharp(base).flip().toBuffer(), sharp(base).flip().flop().toBuffer()]);
   const jpeg = await sharp({ create: { width: TILE * 2, height: TILE * 2, channels: 3, background: '#000000' } })

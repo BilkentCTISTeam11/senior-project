@@ -33,7 +33,7 @@ export const MATERIAL_LOOKS: Readonly<Record<MaterialPreset, MaterialLook>> = {
   metal_chrome: look(1, 0.08, { reflective: true }),
   metal_brushed: look(1, 0.35, { reflective: true }),
   metal_brass: look(1, 0.25, { reflective: true }),
-  metal_painted: look(0, 0.45),
+  metal_painted: look(0, 0.6),
   mirror: look(1, 0.02, { reflective: true }),
   glass_clear: look(0, 0.05, { alpha: 0.25, reflective: true, glass: true }),
   glass_smoked: look(0, 0.08, { alpha: 0.5, reflective: true, glass: true }),

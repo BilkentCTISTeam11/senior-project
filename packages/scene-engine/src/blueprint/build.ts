@@ -59,7 +59,7 @@ const triangleCost = (instance: Instance): number => {
     return boxTriangleCount(size, instance.bevel);
   }
   if (instance.kind === 'ring') return ringTriangleCount(instance.segments, instance.sides, instance.arc);
-  if (instance.kind === 'disc') return discTriangleCount(instance.sides);
+  if (instance.kind === 'disc') return discTriangleCount(instance.sides, instance.dome ?? 0);
   return instance.section === 'square'
     ? squareBarTriangleCount(instance.radiusFrom, instance.radiusTo)
     : frustumTriangleCount(instance.radiusFrom, instance.radiusTo, instance.sides);
@@ -91,6 +91,7 @@ const sameInstance = (a: Instance, b: Instance): boolean => {
     return (
       near(a.frame.centre, b.frame.centre, SAME) &&
       Math.abs(a.thickness - b.thickness) < SAME &&
+      Math.abs((a.dome ?? 0) - (b.dome ?? 0)) < SAME &&
       Math.abs(Math.abs(dot(cross(a.frame.u, a.frame.v), cross(b.frame.u, b.frame.v))) - 1) < 1e-6 &&
       Math.abs(a.radiusU - b.radiusU) < SAME &&
       Math.abs(a.radiusV - b.radiusV) < SAME
@@ -112,7 +113,7 @@ const arcPoint = (ring: Extract<Instance, { kind: 'ring' }>, t: number): Point3 
 const roundBounds = (instance: Extract<Instance, { kind: 'ring' | 'disc' }>) =>
   instance.kind === 'ring'
     ? roundExtent(instance.frame, instance.radius, instance.radiusV ?? instance.radius, instance.start, instance.arc, { tube: instance.tube, halfThickness: 0 })
-    : roundExtent(instance.frame, instance.radiusU, instance.radiusV, 0, 2 * Math.PI, { tube: 0, halfThickness: instance.thickness / 2 });
+    : roundExtent(instance.frame, instance.radiusU, instance.radiusV, 0, 2 * Math.PI, { tube: 0, halfThickness: instance.thickness / 2 + (instance.dome ?? 0) });
 
 /** The face of `a` that lies in the same plane as the same-facing face of `b` and overlaps it, if any. */
 function coplanarFace(a: Extract<Instance, { kind: 'box' }>, b: Extract<Instance, { kind: 'box' }>): (typeof FACES)[number] | null {
@@ -291,7 +292,7 @@ export function buildBlueprint(blueprint: Blueprint, size: BlueprintSize): Bluep
       const mesh =
         instance.kind === 'ring'
           ? ringMesh(instance.frame, instance.radius, instance.tube, instance.start, instance.arc, instance.segments, instance.sides, instance.radiusV ?? instance.radius)
-          : discMesh(instance.frame, instance.radiusU, instance.radiusV, instance.thickness, instance.sides);
+          : discMesh(instance.frame, instance.radiusU, instance.radiusV, instance.thickness, instance.sides, instance.dome ?? 0);
       push(plain, instance.material, mesh);
       continue;
     }
@@ -303,7 +304,7 @@ export function buildBlueprint(blueprint: Blueprint, size: BlueprintSize): Bluep
       const mesh =
         instance.section === 'square'
           ? squareBarMesh(instance.from, instance.to, instance.radiusFrom, instance.radiusTo)
-          : frustumMesh(instance.from, instance.to, instance.radiusFrom, instance.radiusTo, instance.sides);
+          : frustumMesh(instance.from, instance.to, instance.radiusFrom, instance.radiusTo, instance.sides, instance.alongU === true);
       push(plain, instance.material, mesh);
       continue;
     }
