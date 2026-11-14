@@ -23,6 +23,8 @@ const payload = (finishKeys: string[] = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
   rules: { maxModules: 8, openEnd: 'WARN' },
 });
 
+const REP = { price: 4242, currency: 'TRY' };
+
 const row = (moduleKey: string, finishKey: string, price = 1000, matches = true): SeriesMappingRow => ({ moduleKey, finishKey, price, currency: 'TRY', matches });
 
 describe('seriesBlockOf (MOD-8 §2.2/§6.3/§6.8)', () => {
@@ -34,7 +36,7 @@ describe('seriesBlockOf (MOD-8 §2.2/§6.3/§6.8)', () => {
       row('arm-l', 'a'), row('mid', 'a'),
       row('ottoman', 'c'),
     ];
-    const block = seriesBlockOf(payload(), rows)!;
+    const block = seriesBlockOf(payload(), rows, REP)!;
     expect(block.finishes).toEqual([
       { key: 'b', labelTr: 'b-tr', labelEn: 'b-en', colourHex: null },
       { key: 'd', labelTr: 'd-tr', labelEn: 'd-en', colourHex: null },
@@ -47,26 +49,28 @@ describe('seriesBlockOf (MOD-8 §2.2/§6.3/§6.8)', () => {
   it(`caps the dots at ${SERIES_FINISH_LIMIT} and counts every buildable finish`, () => {
     const keys = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
     const rows = keys.flatMap((f) => [row('arm-l', f), row('corner', f)]);
-    const block = seriesBlockOf(payload(keys), rows)!;
+    const block = seriesBlockOf(payload(keys), rows, REP)!;
     expect(block.finishes.map((f) => f.key)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
     expect(block.finishCount).toBe(8);
     expect(block.finishes[0]!.colourHex).toBe('#112233');
   });
 
-  it('takes the price over the matching rows only, and falls back to all rows when none matches', () => {
+  it('takes the price over the matching rows only, and uses the representative price (never a non-matching row) when none matches', () => {
     const rows = [row('arm-l', 'a', 500, false), row('corner', 'a', 900, true), row('mid', 'a', 700, true)];
-    expect(seriesBlockOf(payload(), rows)!.priceMin).toBe(700);
-    expect(seriesBlockOf(payload(), rows.map((r) => ({ ...r, matches: false })))!.priceMin).toBe(500);
+    expect(seriesBlockOf(payload(), rows, REP)!.priceMin).toBe(700);
+    // Stale mapping: the matching card is a module the revision no longer lists; the cheaper non-matching row is not used.
+    const stale = [...rows.map((r) => ({ ...r, matches: false })), row('retired', 'a', 4300, true)];
+    expect(seriesBlockOf(payload(), stale, { price: 4300, currency: 'EUR' })).toMatchObject({ priceMin: 4300, currency: 'EUR' });
   });
 
   it('ignores rows of module keys no longer in the revision, and is null without any visible row', () => {
-    expect(seriesBlockOf(payload(), [])).toBeNull();
-    expect(seriesBlockOf(payload(), [row('retired', 'a')])).toBeNull();
-    expect(seriesBlockOf(payload(), [row('retired', 'a', 1), row('mid', 'a', 50)])).toMatchObject({ moduleCount: 1, priceMin: 50 });
+    expect(seriesBlockOf(payload(), [], REP)).toBeNull();
+    expect(seriesBlockOf(payload(), [row('retired', 'a')], REP)).toBeNull();
+    expect(seriesBlockOf(payload(), [row('retired', 'a', 1), row('mid', 'a', 50)], REP)).toMatchObject({ moduleCount: 1, priceMin: 50 });
   });
 
   it('lists no finish for a revision without presets (nothing builds)', () => {
-    const block = seriesBlockOf({ ...payload(), presets: [] }, [row('mid', 'a')])!;
+    const block = seriesBlockOf({ ...payload(), presets: [] }, [row('mid', 'a')], REP)!;
     expect(block.finishes).toEqual([]);
     expect(block.finishCount).toBe(0);
   });
@@ -80,7 +84,7 @@ describe('seriesForSystems / activeRevisionPayloads (one batch per page)', () =>
 
   it('makes no query for an empty page', async () => {
     const d = db();
-    expect((await seriesForSystems(d as never, [], Prisma.sql`true`)).size).toBe(0);
+    expect((await seriesForSystems(d as never, new Map(), Prisma.sql`true`)).size).toBe(0);
     expect(d.modularSystem.findMany).not.toHaveBeenCalled();
     expect(d.$queryRaw).not.toHaveBeenCalled();
   });
@@ -90,13 +94,13 @@ describe('seriesForSystems / activeRevisionPayloads (one batch per page)', () =>
       { systemId: 's1', moduleKey: 'arm-l', finishKey: 'a', price: new Prisma.Decimal(1200), currency: 'TRY', matches: true },
       { systemId: 's1', moduleKey: 'corner', finishKey: 'a', price: '800', currency: 'TRY', matches: true },
     ]);
-    const out = await seriesForSystems(d as never, ['s1', 's1', 's2'], Prisma.sql`p.price <= ${900}`);
+    const out = await seriesForSystems(d as never, new Map([['s1', REP], ['s2', REP]]), Prisma.sql`p.price <= ${900}`, Prisma.sql`p.visible_test`);
     expect(d.modularSystem.findMany).toHaveBeenCalledTimes(1);
     expect(d.modularSystem.findMany.mock.calls[0]![0]).toMatchObject({ where: { id: { in: ['s1', 's2'] }, status: 'ACTIVE' } });
     expect(d.$queryRaw).toHaveBeenCalledTimes(1);
     const sql = (d.$queryRaw.mock.calls[0]![0] as Prisma.Sql).sql;
     expect(sql).toMatch(/coalesce\(\(p\.price <= \?\), false\) AS matches/);
-    expect(sql).toMatch(/p\.status = 'ACTIVE' AND p\.deleted_at IS NULL AND p\.taken_down_at IS NULL AND v\.status = 'APPROVED'/);
+    expect(sql).toMatch(/AND p\.visible_test$/);
     expect(out.get('s1')).toEqual({ moduleCount: 2, finishes: [{ key: 'a', labelTr: 'a-tr', labelEn: 'a-en', colourHex: '#112233' }], finishCount: 1, priceMin: 800, currency: 'TRY' });
     expect(out.has('s2')).toBe(false);
   });
@@ -146,7 +150,7 @@ describe('ProductsService.list collapseSeries (MOD-8 §6.1)', () => {
     vendor: { id: 'v', slug: 'v', companyName: 'V', catalogImportVendor: null },
     category: { id: 'c', slug: 'c', name: 'C', placementRule: null }, images: [], assets: [], _count: { bundleMembers: 0 },
   };
-  const make = (modularOn: boolean) => {
+  const make = (modularOn: boolean, recessOn = false) => {
     const sqls: string[] = [];
     const prisma = {
       $queryRaw: vi.fn(async (sql: Prisma.Sql) => {
@@ -161,7 +165,7 @@ describe('ProductsService.list collapseSeries (MOD-8 §6.1)', () => {
       modularSystemProduct: { findMany: vi.fn().mockResolvedValue([{ productId: 'm1', system: { id: 's1', slug: 'elvas', name: 'Elvas' } }]) },
       modularSystem: { findMany: vi.fn().mockResolvedValue([{ id: 's1', currentRevision: { payload: { ...payload(), presets: [{ key: 'one', labelTr: 'Tek', shape: 'STRAIGHT', chain: ['mid'] }] } } }]) },
     };
-    const config = { get: (key: string) => (key === 'MODULAR_ENABLED' ? modularOn : false) } as unknown as AppConfigService;
+    const config = { get: (key: string) => (key === 'MODULAR_ENABLED' ? modularOn : key === 'RECESS_ENABLED' ? recessOn : false) } as unknown as AppConfigService;
     return { prisma, sqls, service: new ProductsService(prisma as unknown as PrismaService, config) };
   };
 
@@ -175,6 +179,17 @@ describe('ProductsService.list collapseSeries (MOD-8 §6.1)', () => {
       series: { moduleCount: 1, finishes: [{ key: 'a', labelTr: 'a-tr', labelEn: 'a-en', colourHex: '#112233' }], finishCount: 1, priceMin: 900, currency: 'TRY' },
     });
     expect(prisma.modularSystem.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the series mapping with the listing visibility: recessed ceiling products hidden while RECESS_ENABLED is off', async () => {
+    const off = make(true, false);
+    await off.service.list({ collapseSeries: true });
+    const mappingOff = off.sqls.find((s) => /AS matches/.test(s))!;
+    expect(mappingOff).toMatch(/WHERE ms\.system_id = ANY\([^]*AND NOT EXISTS \(SELECT 1 FROM assets_3d ra WHERE ra\.product_id = p\.id[^]*recess_shape = 'CIRCLE'\)$/);
+    const on = make(true, true);
+    await on.service.list({ collapseSeries: true });
+    const mappingOn = on.sqls.find((s) => /AS matches/.test(s))!;
+    expect(mappingOn.slice(mappingOn.indexOf('WHERE ms.system_id'))).not.toMatch(/recess_shape/);
   });
 
   it('without the parameter: the plain collapse and series null (no series query)', async () => {

@@ -195,21 +195,49 @@ describe('MOD-8 series card (API)', () => {
     expect((ordinary.items as Json[]).every((c) => c.modular === null || c.modular.series === null)).toBe(true);
   });
 
-  it('reads the series blocks in one batch per page (no N+1)', async () => {
+  it('reads the series blocks in one batch per page (no N+1), the raw mapping read included', async () => {
+    const one = await approvedVendor();
+    await system(one);
+    const three = await approvedVendor();
+    for (let i = 0; i < 3; i++) await system(three);
+    const count = async (vendor: Vendor) => {
+      const systems = vi.spyOn(t.prisma.modularSystem, 'findMany');
+      const mapping = vi.spyOn(t.prisma.modularSystemProduct, 'findMany');
+      const raw = vi.spyOn(t.prisma, '$queryRaw');
+      try {
+        const page = await seriesList(vendor);
+        const sqls = raw.mock.calls.map((c) => (c[0] as unknown as { sql: string }).sql);
+        return {
+          cards: page.items.length as number,
+          systems: systems.mock.calls.length,
+          mapping: mapping.mock.calls.length,
+          seriesRaw: sqls.filter((sql) => /AS matches/.test(sql)).length,
+          raw: sqls.length,
+        };
+      } finally {
+        systems.mockRestore();
+        mapping.mockRestore();
+        raw.mockRestore();
+      }
+    };
+    const a = await count(one);
+    const b = await count(three);
+    expect([a.cards, b.cards]).toEqual([1, 3]);
+    // The page's ACTIVE revisions once, MOD-4's identity once, the series mapping rows once, whatever the number of systems.
+    for (const c of [a, b]) expect([c.systems, c.mapping, c.seriesRaw]).toEqual([1, 1, 1]);
+    expect(b.raw).toBe(a.raw);
+  });
+
+  it('newest dates a series by its oldest visible mapped product, not by its representative', async () => {
     const vendor = await approvedVendor();
-    await system(vendor);
-    await system(vendor);
-    const systems = vi.spyOn(t.prisma.modularSystem, 'findMany');
-    const mapping = vi.spyOn(t.prisma.modularSystemProduct, 'findMany');
-    try {
-      const page = await seriesList(vendor);
-      expect(page.items).toHaveLength(2);
-      expect(systems).toHaveBeenCalledTimes(1); // the page's ACTIVE revisions, once
-      expect(mapping).toHaveBeenCalledTimes(1); // MOD-4's modular identity, once
-    } finally {
-      systems.mockRestore();
-      mapping.mockRestore();
-    }
+    const s = await system(vendor);
+    const DAY = 86_400_000;
+    // The representative (armless chair, dove: cheapest) is brand new; one other module is 30 days old.
+    await t.prisma.product.update({ where: { id: s.products.get('laf-sofa:dove')! }, data: { createdAt: new Date(Date.now() - 30 * DAY) } });
+    const plain = await product(vendor, null, 999, { createdAt: new Date(Date.now() - 10 * DAY) });
+    const page = await seriesList(vendor, { sort: 'newest' });
+    expect(page.total).toBe(2);
+    expect(ids(page)).toEqual([plain, s.products.get('armless-chair:dove')]);
   });
 
   it('with MODULAR_ENABLED off the parameter is ignored: byte-identical page and no modular read', async () => {

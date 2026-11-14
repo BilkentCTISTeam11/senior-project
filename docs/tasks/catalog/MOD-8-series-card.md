@@ -126,7 +126,8 @@ URL after use so a reload does not fight a later user choice. Same for the edito
    (`catalog.series.modulesFrom`), not "…'den başlayan", so a module price is not read as a sofa price.
 4. **Member filter.** With series grouping on, the card-member filter is `(SERIES IS NOT NULL OR CARD_MEMBER_FILTER)` in both
    `collapsedIdsSql` and `collapsedCountSql`: a module that is a non-picker family member still belongs to its series card.
-   `moduleCount` counts module keys over the same visible mapped products. Test.
+   `moduleCount` counts module keys over the same visible mapped products. Test. (Tested at SQL level only: every `FamilyAxis`
+   value is a picker axis today, so a non-picker member cannot be created in the database yet.)
 5. **Family split (documented).** When only some members of a family are modules, the mapped members go to the series card and
    the rest stay a family card; that family card's swatches may still link to the module products' own pages. Accepted for v1
    (no such data today); test pins the behaviour. Authoring validation is unchanged.
@@ -141,10 +142,15 @@ URL after use so a reload does not fight a later user choice. Same for the edito
    sheet's `initialFinish` follows the same rule.
 9. **Labels.** `finishes[]` carry `labelTr` and `labelEn` (no request locale in the catalogue API); the web picks with the
    existing `labelOf`.
-10. **Series lookup SQL:** a plain `LEFT JOIN modular_system_products ms ON ms.product_id = p.id LEFT JOIN modular_systems s ON
-    s.id = ms.system_id AND s.status = 'ACTIVE'` with `SERIES = s.id` (one system per product: no fan-out). Finishes and modules
-    come from the ACTIVE system's current revision through one shared public helper (ACTIVE ⇒ publishedRev = currentRev, as
-    `publicView`).
+10. **Series lookup SQL (as implemented):** `LEFT JOIN LATERAL (SELECT ms.system_id FROM modular_system_products ms JOIN
+    modular_systems s ON s.id = ms.system_id WHERE ms.product_id = p.id AND s.status = 'ACTIVE' LIMIT 1) sr ON true` with
+    `SERIES = sr.system_id`. Not a plain join: a product mapped through its variants has one mapping row per variant
+    (`modular_system_products_variant_uniq`), all of one system, so a plain join would repeat the product row. Finishes and
+    modules come from the ACTIVE system's current revision through one shared public helper
+    (`apps/api/src/modular-systems/active-revision.ts`; ACTIVE ⇒ publishedRev = currentRev, also used by `publicView`). The
+    series mapping read uses the listing's visibility (PUBLIC_WHERE, plus the ceiling-recess gate while RECESS_ENABLED is off).
+    `priceMin` uses the product's own price also for a variant-mapped row (no `priceDelta`), consistent with the listing's price
+    filter and sort; when no current-module row matches (stale mapping) it is the representative card's price.
 11. **Known limitations (noted, not fixed):** the series card's thumbnail is the representative module's image (may be a single
     seat); module `/p/` pages lose their listing links (no sitemap in the repo today; product pages stay reachable from the
     configurator and direct links).

@@ -251,10 +251,8 @@ export class ProductsService {
     ]);
     // MOD-8 §2.2: the series blocks of the page's systems, two queries for the whole page (none without `series`; with the flag
     // off `modular` is empty, so nothing is read either).
-    const seriesBlocks = ctx?.series
-      ? await seriesForSystems(this.prisma, [...new Set([...modular.values()].map((m) => m.systemId))], ctx.where)
-      : new Map<string, ProductModularSeries>();
     const byId = new Map(rows.map((r) => [r.id, r]));
+    const seriesBlocks = ctx?.series ? await this.seriesBlocks(ids, byId, modular, ctx.where) : new Map<string, ProductModularSeries>();
     return ids
       .flatMap((id) => {
         const row = byId.get(id);
@@ -286,6 +284,26 @@ export class ProductsService {
         family: families.get(p.id) ?? null,
         modular: this.cardModular(modular.get(p.id), seriesBlocks),
       }));
+  }
+
+  /**
+   * MOD-8 §2.2: the series blocks of a series-collapsed page. Each system's representative is its card on the page (one per
+   * system after the collapse); the mapping read uses the listing's own visibility, recess gate included (CV2-04g §9.1).
+   */
+  private seriesBlocks(
+    ids: readonly string[],
+    byId: ReadonlyMap<string, { price: Prisma.Decimal; currency: string }>,
+    modular: ReadonlyMap<string, ProductModular>,
+    where: Prisma.Sql,
+  ): Promise<Map<string, ProductModularSeries>> {
+    const representatives = new Map<string, { price: number; currency: string }>();
+    for (const id of ids) {
+      const m = modular.get(id);
+      const row = byId.get(id);
+      if (m && row && !representatives.has(m.systemId)) representatives.set(m.systemId, { price: Number(row.price), currency: row.currency });
+    }
+    const visible = this.config.get('RECESS_ENABLED') ? PUBLIC_WHERE : Prisma.sql`${PUBLIC_WHERE} AND NOT ${CEILING_RECESS_SQL}`;
+    return seriesForSystems(this.prisma, representatives, where, visible);
   }
 
   /** MOD-8: a card's modular block; `series` stays null outside a series-collapsed page. */
