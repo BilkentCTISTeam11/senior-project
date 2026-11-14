@@ -8,7 +8,7 @@ import { backfill, countPending, EMBEDDERS, insertVector, SIGLIP2_BASE_MODEL } f
  * Ops CLI of the catalogue vector table (M9-4 §3.4). Run through the `vector-backfill` compose service (profile `ops`):
  *
  *   plan   --revision <rev>                          counts the images that lack a vector (reads only)
- *   run    --embedder <name> [--limit N] --yes ...   embeds pending catalogue images (needs a registered embedder: none in P1a)
+ *   run    --embedder <name> [--limit N] --yes ...   embeds pending catalogue images (--embedder siglip2-onnx; needs ROOM_MATCH_EMBEDDER_MODEL and _SHA256)
  *   import --file vectors.jsonl --revision <rev> ... writes precomputed vectors, one JSON per line {"imageId","vec":[768],"lab":[L,a,b]}
  *
  * Reads are the default. Anything that writes needs `--yes` and `--expect-database <name>` (it must equal the connected database), so a wrong
@@ -75,7 +75,7 @@ async function main(): Promise<number> {
 
     const name = flags.get('embedder');
     const make = typeof name === 'string' ? EMBEDDERS[name] : undefined;
-    if (!make) { console.error(`no embedder '${String(name)}' is registered (registered: ${Object.keys(EMBEDDERS).join(', ') || 'none; the runtime is the P0 go/no-go'})`); return 2; }
+    if (!make) { console.error(`no embedder '${String(name)}' is registered (registered: ${Object.keys(EMBEDDERS).join(', ')})`); return 2; }
     if (!env.ASSET_PUBLIC_URL) throw new Error('ASSET_PUBLIC_URL is required to fetch the catalogue images');
     const embedder = await make();
     if (embedder.model !== model || embedder.revision !== revision) throw new Error('the embedder is not the --model/--revision asked for');

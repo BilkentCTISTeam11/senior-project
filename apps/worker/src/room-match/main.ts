@@ -8,9 +8,11 @@ import { loadMatcherConfig } from './config.js';
 import { makeCatalogueReader } from './catalogue.js';
 import { createCropReader } from './crop-reader.js';
 import { runMatch } from './engine.js';
+import { createOnnxEmbedder } from './onnx-embedder.js';
 import { databaseRoleProblem } from './role-check.js';
 import { markExhausted, processMatchJob } from './run.js';
 import { sweepStuckRuns } from './sweep.js';
+import type { ImageEmbedder } from './vectors.js';
 
 /**
  * The `matcher` process (M9-4 §3.1): the `room-match` queue consumer, concurrency 1, in its own container with its own database role, its own
@@ -43,7 +45,17 @@ if (!config.ROOM_MATCH_ENABLED) {
   const queue = new Queue<RoomMatchJob>(ROOM_MATCH_QUEUE, { connection });
   const crops = createCropReader(config);
   const catalogue = makeCatalogueReader(pool, MATCHER_EMBEDDING);
-  const embedder = undefined; // registered with the ONNX embedder (config.ROOM_MATCH_EMBEDDER_MODEL)
+  // The ONNX embedder is loaded once per process; a pinned file that is missing or whose sha256 differs is a configuration error, not a quiet downgrade.
+  let embedder: ImageEmbedder | undefined;
+  if (config.ROOM_MATCH_EMBEDDER_MODEL && config.ROOM_MATCH_EMBEDDER_SHA256) {
+    try {
+      embedder = await createOnnxEmbedder({ modelPath: config.ROOM_MATCH_EMBEDDER_MODEL, sha256: config.ROOM_MATCH_EMBEDDER_SHA256 });
+    } catch (e) {
+      log.error({ err: (e as Error).message }, 'matcher refuses to start: the image embedder could not be loaded');
+      await pool.end().catch(() => undefined);
+      process.exit(1);
+    }
+  } else log.warn('no embedder model configured: PHOTO passes end PARTIAL with the SIZE result');
   if (!crops) log.warn('no private bucket settings: PHOTO passes run without crop bytes');
 
   const worker = new Worker<RoomMatchJob>(
@@ -52,7 +64,7 @@ if (!config.ROOM_MATCH_ENABLED) {
     // A long CPU-bound pass must yield to the event loop (P1b), or the 2 min lock expires and BullMQ runs the job again.
     { connection, concurrency: 1, lockDuration: 120_000 },
   );
-  worker.on('ready', () => log.info({ queue: ROOM_MATCH_QUEUE, version: MATCHER_VERSION, crops: !!crops }, 'matcher ready'));
+  worker.on('ready', () => log.info({ queue: ROOM_MATCH_QUEUE, version: MATCHER_VERSION, crops: !!crops, embedder: !!embedder }, 'matcher ready'));
   worker.on('error', () => log.error('matcher queue connection failure'));
   worker.on('completed', (job, outcome) => log.info({ jobId: job.id, outcome }, 'match job done'));
   worker.on('failed', (job, err) => {

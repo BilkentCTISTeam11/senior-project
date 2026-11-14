@@ -29,6 +29,9 @@ export const matcherEnvSchema = z.object({
   S3_PRIVATE_BUCKET: optional,
   S3_MATCHER_ACCESS_KEY_ID: optional,
   S3_MATCHER_SECRET_ACCESS_KEY: optional,
+  /** The ONNX image embedder (SigLIP 2 base, fp32) and the sha256 that pins the file. Both together or none (none: PHOTO runs end PARTIAL). */
+  ROOM_MATCH_EMBEDDER_MODEL: optional,
+  ROOM_MATCH_EMBEDDER_SHA256: optional.pipe(z.string().regex(/^[0-9a-f]{64}$/).optional()),
   /** Public catalogue images (the vector backfill CLI fetches from this origin only). */
   ASSET_PUBLIC_URL: optional.pipe(z.string().url().optional()),
 });
@@ -69,6 +72,8 @@ export function matcherEnvProblems(env: NodeJS.ProcessEnv): string[] {
   if (s3.some(Boolean) && !s3.every(Boolean)) {
     problems.push('S3_PRIVATE_BUCKET, S3_MATCHER_ACCESS_KEY_ID and S3_MATCHER_SECRET_ACCESS_KEY must be set together or not at all');
   }
+  const model = [env.ROOM_MATCH_EMBEDDER_MODEL, env.ROOM_MATCH_EMBEDDER_SHA256].map((v) => (v ?? '').trim() !== '');
+  if (model.some(Boolean) && !model.every(Boolean)) problems.push('ROOM_MATCH_EMBEDDER_MODEL and ROOM_MATCH_EMBEDDER_SHA256 must be set together or not at all');
   if (s3.every(Boolean) && !(env.S3_ENDPOINT ?? '').trim()) problems.push('S3_ENDPOINT is required with the private bucket settings');
   return problems;
 }

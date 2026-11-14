@@ -15,8 +15,18 @@ export interface ImageEmbedder {
   readonly revision: string;
   embed(image: Buffer): Promise<Float32Array>;
 }
-/** No embedder is registered in P1a. P1b/P0 adds `siglip2-onnx` (or the sidecar) here and nowhere else. */
-export const EMBEDDERS: Record<string, () => Promise<ImageEmbedder>> = {};
+/**
+ * Registered embedders for the backfill CLI. `siglip2-onnx` is the matcher's own runtime (P0 go: ONNX Runtime fp32, parity measured): it reads
+ * ROOM_MATCH_EMBEDDER_MODEL and ROOM_MATCH_EMBEDDER_SHA256 and is imported lazily so the CLI's other commands never load the native module.
+ */
+export const EMBEDDERS: Record<string, () => Promise<ImageEmbedder>> = {
+  'siglip2-onnx': async () => {
+    const modelPath = process.env.ROOM_MATCH_EMBEDDER_MODEL?.trim();
+    const sha256 = process.env.ROOM_MATCH_EMBEDDER_SHA256?.trim();
+    if (!modelPath || !sha256) throw new Error('siglip2-onnx needs ROOM_MATCH_EMBEDDER_MODEL and ROOM_MATCH_EMBEDDER_SHA256');
+    return (await import('./onnx-embedder.js')).createOnnxEmbedder({ modelPath, sha256 });
+  },
+};
 
 // ───────────────────────────── colour ─────────────────────────────
 

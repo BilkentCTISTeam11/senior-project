@@ -146,6 +146,11 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    # The SigLIP 2 image embedder (ONNX, ~372 MB, Apache-2.0): never in the repo or the image. The operator puts the file in a host directory
+    # (MATCHER_MODEL_DIR, default ./matcher-models next to the compose file) and pins its sha256 in infra/.env.matcher; the matcher refuses
+    # a file whose hash differs. Without it a PHOTO run ends PARTIAL and carries the SIZE result.
+    volumes:
+      - ${MATCHER_MODEL_DIR:-./matcher-models}:/models:ro
     cap_drop:
       - ALL
     security_opt:
@@ -172,8 +177,9 @@ services:
     #   docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.tunnel.yml --env-file infra/.env.production \
     #     run --rm vector-backfill plan --revision <rev>
     # It gets only the database and the public asset origin (no bucket token, no JWT, no mail), and a read-only root. A write needs `--yes`
-    # and `--expect-database keyif`. No embedder is registered in P1a (the runtime waits for the P0 go/no-go), so `run` refuses and
-    # `import` loads precomputed vectors. Whether the catalogue images may be embedded at all is the licence question of spec §6.
+    # and `--expect-database keyif`. `run --embedder siglip2-onnx` embeds with the same ONNX file and sha256 pin as the matcher (the operator's
+    # MATCHER_MODEL_DIR mounted read-only; ROOM_MATCH_EMBEDDER_MODEL / _SHA256 from the shell or .env.production); `import` loads precomputed
+    # vectors. Whether the catalogue images may be embedded at all is the licence question of spec §6.
     image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/api:${IMAGE_TAG:-latest}
     profiles: ['ops']
     entrypoint: ['node', '/app/worker/dist/room-match/vectors-cli.js']
@@ -184,9 +190,13 @@ services:
       HOME: /tmp
       DATABASE_URL: ${DATABASE_URL:-}
       ASSET_PUBLIC_URL: ${ASSET_PUBLIC_URL:-}
+      ROOM_MATCH_EMBEDDER_MODEL: ${ROOM_MATCH_EMBEDDER_MODEL:-/models/siglip2-base-patch16-224-vision-fp32.onnx}
+      ROOM_MATCH_EMBEDDER_SHA256: ${ROOM_MATCH_EMBEDDER_SHA256:-}
     read_only: true
     tmpfs:
       - /tmp
+    volumes:
+      - ${MATCHER_MODEL_DIR:-./matcher-models}:/models:ro
     cap_drop:
       - ALL
     security_opt:

@@ -99,7 +99,14 @@ describe('backfill', () => {
     controller.abort();
     expect(await backfill(db, embedder(), { limit: 2, assetPublicUrl: PUBLIC, fetchImage: async () => bytes, signal: controller.signal })).toEqual({ written: 0, failed: 0, skipped: 0 });
   });
-  it('has no embedder registered in P1a (the runtime waits for the P0 go/no-go)', () => {
-    expect(Object.keys(EMBEDDERS)).toEqual([]);
+  it('registers the ONNX SigLIP 2 embedder (P0 go) and it needs its model settings', async () => {
+    expect(Object.keys(EMBEDDERS)).toEqual(['siglip2-onnx']);
+    const saved = { m: process.env.ROOM_MATCH_EMBEDDER_MODEL, s: process.env.ROOM_MATCH_EMBEDDER_SHA256 };
+    delete process.env.ROOM_MATCH_EMBEDDER_MODEL;
+    delete process.env.ROOM_MATCH_EMBEDDER_SHA256;
+    try { await expect(EMBEDDERS['siglip2-onnx']!()).rejects.toThrow(/ROOM_MATCH_EMBEDDER_MODEL/); } finally {
+      if (saved.m !== undefined) process.env.ROOM_MATCH_EMBEDDER_MODEL = saved.m;
+      if (saved.s !== undefined) process.env.ROOM_MATCH_EMBEDDER_SHA256 = saved.s;
+    }
   });
 });

@@ -42,6 +42,7 @@
     "ioredis": "6.0.0",
     "meshoptimizer": "1.2.0",
     "obj2gltf": "3.2.0",
+    "onnxruntime-node": "1.31.1",
     "pg": "8.23.0",
     "pino": "10.3.1",
     "sharp": "0.35.4",

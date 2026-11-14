@@ -42,4 +42,11 @@ describe('matcher environment (M9-4 §3.1)', () => {
     expect(loadMatcherConfig({ ...base, ...s3, NODE_ENV: 'production' }).S3_MATCHER_SECRET_ACCESS_KEY).toBe('secret');
     expect(loadMatcherConfig({ ...base, GITHUB_TOKEN: 'dev-only' }).ROOM_MATCH_ENABLED).toBe(false); // development machines are not policed by name
   });
+  it('takes the embedder model path and its sha256 together or not at all', () => {
+    const sha = 'a'.repeat(64);
+    expect(loadMatcherConfig({ ...base, ROOM_MATCH_EMBEDDER_MODEL: '/models/m.onnx', ROOM_MATCH_EMBEDDER_SHA256: sha })).toMatchObject({ ROOM_MATCH_EMBEDDER_MODEL: '/models/m.onnx', ROOM_MATCH_EMBEDDER_SHA256: sha });
+    expect(loadMatcherConfig({ ...base, ROOM_MATCH_EMBEDDER_MODEL: ' ', ROOM_MATCH_EMBEDDER_SHA256: '' }).ROOM_MATCH_EMBEDDER_MODEL).toBeUndefined();
+    expect(() => loadMatcherConfig({ ...base, ROOM_MATCH_EMBEDDER_MODEL: '/models/m.onnx' })).toThrow(/EMBEDDER_MODEL and ROOM_MATCH_EMBEDDER_SHA256/);
+    expect(() => loadMatcherConfig({ ...base, ROOM_MATCH_EMBEDDER_MODEL: '/m.onnx', ROOM_MATCH_EMBEDDER_SHA256: 'xyz' })).toThrow(/SHA256/);
+  });
 });
