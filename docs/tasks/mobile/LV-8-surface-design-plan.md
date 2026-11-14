@@ -1,0 +1,72 @@
+# LV-8 — Surface design: many zones, visual editing, finishes (plan)
+
+Status: plan rev 1, 2026-11-14. Written after the owner's first manual test of LV-5e / LV-4m (relayed by the M9
+window). Not a spec yet: it splits the owner's eight points into parts, says what already exists and what needs his
+decision. Nothing here is approved for coding.
+
+## 0. What the owner found (his points)
+
+1 one sloped ceiling / one level change per room; he needs many · 2 how a diagonal step is placed and measured ·
+3 glass in the ceiling (skylight) · 4 his home: raised floor zoning the floor in two; sloped ceiling frame that runs
+fully sloped to the corners and then a flat ledge with spotlights; "the many ceilings and floors found online" ·
+5 through a faded wall the diagonal step and raised floor look open · 6 select floor/ceiling/other surfaces, split
+into zones, give zones their own finishes · 7 typing coordinates is unusable, needs in-room visual editing · 8 a
+raised-floor edge acts as a wall for products (magnet), pushed further the product climbs up.
+
+## 1. What exists today (main + PR #144 specs)
+
+- Raised floor: one area, rectangle or one `split` (LV-4m). Ceiling: one frame **or** one area (LV-5c/5e).
+- Specs written, not built: LV-4 (up to 32 raised areas, free polygons, holes, shared-edge risers) and LV-5b (up to 64
+  ceiling areas, overlap, lowest wins). They fix point 1 in the model; the **editors** for them (list editor, frame
+  as a row beside areas) are part of those specs and are the first thing to build.
+- Floor finishes by zone (`floorFinishes: [{polygon, material}]`) is "not assigned" in LV-00. Walls have colours and
+  skirting per wall; floor/ceiling have one material per room.
+- Diagonal step (LV-5c/LV-4m): drawn from **two points** (a, b) on the room plan plus a side tap; the server derives
+  the region. Whether the owner placed one point or two, and which wall it is measured from, is not shown in the UI
+  (point 2). The draft keeps the line exactly, but no distance labels exist.
+
+## 2. Parts (order proposed)
+
+| Part | Content | Answers | Depends on |
+|---|---|---|---|
+| **LV-8a** list editors | Many raised areas and many ceiling areas, frame as a row, rows highlight their area; = LV-4 / LV-5b-s editor parts | 1 | LV-4 §5–§7, LV-5b-s; sign-offs (M9, Katalog, RoomPlan) |
+| **LV-8b** visual in-room editing | Draw and edit zones directly on the 3D room / plan: drag corners and edges, snap to walls and other zones, dimension labels from the nearest walls (cm), no coordinate fields. Zone = polygon (rect, L, free) | 2, 7 | LV-8a model |
+| **LV-8c** closed edges | Risers and step faces rendered double-sided / capped so faded walls and cut-aways never show an open step; same for slope faces | 5 | investigation: which pass draws them one-sided (extrude / RoomShell / wall fade) |
+| **LV-8d** ceiling kinds | Presets built from areas: tray with flat ledge (frame + slope + ledge band + spot row), coffered grid, cove, beam grid, island panel; frame `FULL` slope to corners then ledge | 4 | LV-8a/8b; CV2-23 ceiling types (Katalog) |
+| **LV-8e** floor zones | Floor split into zones, each with level (raised/sunken) **and** finish (material/colour), e.g. kitchen tile vs salon parquet, step between them | 4, 6 | LV-8a/8b; Katalog v2 finishes model (surface finishes as products, CV2) |
+| **LV-8f** surface selection and finishes | Select floor, ceiling, wall pieces; split into zones; per-zone finish and custom wall; the same zone tool for walls | 6 | LV-8b, LV-8e, Katalog v2 |
+| **LV-8g** skylight | A ceiling zone of kind GLASS (opening in the slab: light, transparent, frame), with headroom and roof assumptions stated | 3 | LV-8a; building-architect input (structural, not a scan item) |
+| **LV-8h** edge as wall | A raised-floor edge becomes a placement boundary: items magnet to it; pushed past it they step up to the upper level (and down) | 8 | LV-4 `floorElevationAt`; placement code (editor store, snapping) |
+
+Dependencies in short: model and list editors first (8a), then the visual tool (8b) which the rest reuse; 8c can
+start now (it is a rendering bug); 8h needs only the existing raised areas plus the placement code.
+
+## 3. What this changes in existing specs
+
+- LV-4 and LV-5b-s stop being "later"; they become the first build (8a), ahead of LV-2 and LV-3 whose captures depend on
+  them anyway (they must not propose more than one area before the editors exist).
+- Limits stay as decided (32 raised, 64 ceiling areas, 8 holes). Zones for finishes (8e/8f) get their own limit,
+  proposed 64 per surface.
+- Scan work (LV-1 scans, LV-2, LV-3) is unchanged and independent; the owner postponed the scans while testing.
+
+## 4. Decisions needed from the owner
+
+1. **Order.** Proposed: 8c (open faces bug) now, then 8a, 8b, 8h, then 8d/8e/8f/8g. Or does he want the visual tool
+   (8b) before the list editors?
+2. **Diagonal step (point 2):** is the problem that he does not see which wall the line starts from, or that one tap
+   felt like enough? Proposed: two ends dragged on the plan with live cm labels from the two nearest walls, and the
+   lower side shown shaded.
+3. **Finishes (6):** zones carry a colour/material from the existing finish products (Katalog v2), or free colours
+   too? Custom walls = what exactly (a wall piece with its own colour, a different thickness, an opening)?
+4. **Ceilings "found online" (4):** collect his reference photos/links so the preset list (8d) is built from real
+   examples, not guessed. Which three first?
+5. **Skylight (3):** decorative glass panel in the ceiling, or a real opening with an outside view and daylight?
+6. **Edge as wall (8):** the step-up when pushed: automatic climb, or only allowed when the item's footprint fits
+   fully on the upper level?
+
+## 5. Cost and ownership
+
+- Model/engine/API/web for 8a–8h are editor work (RoomPlan window owns the editor store and placement; M9 owns the
+  detector/demo; Katalog v2 owns finishes and CV2-23 ceiling types). This window writes the specs and builds the
+  scan-facing parts. Each of 8a–8h gets its own spec with architect review before code, as for LV-1…LV-7.
+- Rough size: 8c small; 8a, 8h medium; 8b large; 8d–8g each medium to large and shared with Katalog.
