@@ -5,6 +5,7 @@ export * from './geometry';
 export * from './headroom';
 export * from './raisedAreas';
 export * from './floorPlacement';
+export * from './relevelDiffs';
 export * from './areaLimits';
 export * from './areaGroups';
 export * from './areaRegion';

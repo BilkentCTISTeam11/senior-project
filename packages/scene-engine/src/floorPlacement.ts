@@ -659,3 +659,24 @@ function magnet(
   if (safetyOf(input.room, shiftParts(parts, dx, dz), ignoreStructures) !== 'ok') return null;
   return { dx, dz, edge: first };
 }
+
+/**
+ * LV-8h step 3 (budget-0 solver callers: AI layout candidates): the height a FLOOR footprint stands at, resolved by level
+ * (`resolveFloorPlacement` with no `previous`, no `from`, no attraction, so no position ever changes). A room without raised
+ * areas returns exactly what `floorElevationAt` returns (0), without building an index, so those rooms stay byte-identical.
+ */
+export function floorYForFootprint(
+  room: FloorPlacementInput['room'],
+  footprint: Footprint | (() => Footprint),
+  options?: { ignoreStructures?: boolean; index?: LevelIndex },
+): number {
+  // A flat room returns before the footprint is built (a thunk is never called) and before any index exists.
+  if (room.raisedAreas.length === 0) return 0;
+  return resolveFloorPlacement({
+    room,
+    footprint: typeof footprint === 'function' ? footprint() : footprint,
+    ...(options?.ignoreStructures ? { ignoreStructures: true } : {}),
+    // One index per room revision: `createLevelIndex` is memoised on the `raisedAreas` array identity.
+    index: options?.index ?? createLevelIndex(room),
+  }).y;
+}
