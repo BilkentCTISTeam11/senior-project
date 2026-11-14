@@ -2646,6 +2646,17 @@
       "reconstructionFailed": "3D model oluşturulamadı. Fotoğrafların duruyor; tekrar dene.",
       "finishFailed": "Tarama bitirilemedi. Fotoğrafların duruyor; kayıtlı taramadan devam et."
     },
+    "consent": {
+      "title": "Tarama fotoğrafları",
+      "draft": "Bu metin taslaktır; avukat onayından sonra yayımlanır.",
+      "checkbox": "Metni okudum; tarama fotoğraflarımın saklanmasına ve yapay zekâ ile kontrol edilmesine izin veriyorum.",
+      "grant": "İzin ver ve devam et",
+      "decline": "İzin vermeden devam et",
+      "grantFailed": "İzin kaydedilemedi. Tekrar dene veya izin vermeden devam et.",
+      "row": "Tarama fotoğrafları izni",
+      "rowOff": "İzin verilmedi. Tarama fotoğrafların telefonundan çıkmaz.",
+      "withdrawConfirm": "Tarama fotoğrafları iznini geri çekmek istiyor musun? Saklanan tarama fotoğrafların kullanılmaz olur ve silinir; bu telefonda bekleyenler de silinir. Taramaların ve modellerin kalır."
+    },
     "flow": {
       "title": "Ürününü 3D tara",
       "entryHint": "Bu iPhone’da 3D model oluştur ve incelemeye gönder.",
@@ -2722,6 +2733,7 @@
         "FAILED": "Model işlenemedi"
       },
       "cleanupFailed": "Başarıyla yüklendi. Kayıtlı tarama silinemedi; Kayıtlı taramalar’dan daha sonra sil.",
+      "evidenceNotSent": "Referans fotoğrafları gönderilemedi. Modelin bundan etkilenmez.",
       "pollTimeout": "10 dakika sonra kontrolü durdurduk. Modeli web panelinden takip et.",
       "statusError": "Model durumu yüklenemedi. Tekrar dene veya web panelini aç.",
       "openPanel": "Web panelinde aç",

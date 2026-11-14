@@ -7,12 +7,15 @@ struct ObjectCaptureStore {
   var images: URL { folder.appendingPathComponent("Images", isDirectory: true) }
   var snapshots: URL { folder.appendingPathComponent("Snapshots", isDirectory: true) }
   var model: URL { folder.appendingPathComponent("Models/model.usdz") }
+  /// OC-06 06c: the reference frames kept beside the scan (ObjectCaptureEvidence.swift), with consent only.
+  var evidence: URL { folder.appendingPathComponent(ObjectCaptureEvidenceLimits.folder, isDirectory: true) }
+  private var metaFile: URL { folder.appendingPathComponent("meta.json") }
 
   init(id: UUID) throws {
     self.id = id
     folder = try objectCaptureRoot().appendingPathComponent(id.uuidString, isDirectory: true)
     guard isCapturePathContained(folder, in: try objectCaptureRoot()) else { throw CaptureFileError.notFound }
-    for child in [images, snapshots, model, folder.appendingPathComponent("meta.json")] {
+    for child in [images, snapshots, model, evidence, folder.appendingPathComponent("meta.json")] {
       guard isCapturePathContained(child, in: folder) else { throw CaptureFileError.notFound }
     }
   }
@@ -71,6 +74,50 @@ struct ObjectCaptureStore {
   }
 
   func discard() throws { try FileManager.default.removeItem(at: folder) }
+
+  // meta.json stays `[String: String]`: `list()` parses it as that, and a file it cannot parse is pruned.
+  var meta: [String: String]? {
+    guard let data = try? Data(contentsOf: metaFile) else { return nil }
+    return (try? JSONSerialization.jsonObject(with: data)) as? [String: String]
+  }
+  var evidenceFiles: [[String: Any]] { objectCaptureEvidenceFiles(folder: folder) }
+  var hasEvidence: Bool { FileManager.default.fileExists(atPath: evidence.path) }
+
+  /// Frames for `userId`: kept when they are that user's, replaced when they are someone else's, selected from `Images/`
+  /// when there are none. Never throws; without frames the scan goes on as before. Not on the main thread (it decodes images).
+  func prepareEvidence(userId: String, consentVersion: String) {
+    guard !userId.isEmpty, var record = meta else { return }
+    if hasEvidence {
+      if record["evidenceUserId"] == userId { return }
+      guard (try? removeEvidence()) != nil else { return }
+      record = meta ?? record
+    }
+    guard selectObjectCaptureEvidence(images: images, folder: folder) > 0 else { return }
+    record["evidenceUserId"] = userId
+    record["evidenceConsentVersion"] = consentVersion
+    // Frames without their owner on record are never sent: drop them when the record cannot be written.
+    if (try? JSONSerialization.data(withJSONObject: record).write(to: metaFile, options: .atomic)) == nil { try? removeEvidence() }
+  }
+
+  /// Deletes the frames and their owner's record; the images and the model stay.
+  func removeEvidence() throws {
+    let fm = FileManager.default
+    for url in [evidence, folder.appendingPathComponent(ObjectCaptureEvidenceLimits.temporaryFolder, isDirectory: true)]
+    where fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
+    guard var record = meta, record["evidenceUserId"] != nil || record["evidenceConsentVersion"] != nil else { return }
+    record["evidenceUserId"] = nil
+    record["evidenceConsentVersion"] = nil
+    try JSONSerialization.data(withJSONObject: record).write(to: metaFile, options: .atomic)
+  }
+
+  /// OC-06 06c-2: after the model was accepted and while the frames still wait: everything but `Evidence/` and `meta.json` goes.
+  func trimToEvidence() throws {
+    let fm = FileManager.default
+    for url in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+    where url.lastPathComponent != ObjectCaptureEvidenceLimits.folder && url.lastPathComponent != "meta.json" {
+      try fm.removeItem(at: url)
+    }
+  }
   func removeRawImages() throws {
     for url in [images, snapshots] where FileManager.default.fileExists(atPath: url.path) {
       try FileManager.default.removeItem(at: url)
@@ -81,11 +128,14 @@ struct ObjectCaptureStore {
     let root = try objectCaptureRoot()
     guard FileManager.default.fileExists(atPath: root.path) else { return [] }
     let entries = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])
+    let now = Date()
     return entries.compactMap { url -> [String: Any]? in
-      guard let id = UUID(uuidString: url.lastPathComponent), let store = try? ObjectCaptureStore(id: id),
-        let data = try? Data(contentsOf: store.folder.appendingPathComponent("meta.json")),
-        let record = (try? JSONSerialization.jsonObject(with: data)) as? [String: String],
-        let createdAt = record["createdAt"], let productId = record["productId"],
+      guard let id = UUID(uuidString: url.lastPathComponent), let store = try? ObjectCaptureStore(id: id) else { return nil }
+      // OC-06 local retention: a folder older than 14 days, or one whose record does not parse (it could never be listed,
+      // so never deleted), is removed here. Callers hold no capture or reconstruction while listing (BUSY otherwise).
+      let record = store.meta
+      if shouldPruneObjectCapture(createdAt: record?["createdAt"], now: now) { try? store.discard(); return nil }
+      guard let record, let createdAt = record["createdAt"], let productId = record["productId"],
         let productName = record["productName"], let vendorId = record["vendorId"] else { return nil }
       var bytes = 0
       if let iterator = FileManager.default.enumerator(at: store.folder, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey], options: []) {
@@ -95,8 +145,11 @@ struct ObjectCaptureStore {
           }
         }
       }
+      var meta = ["productId": productId, "productName": productName, "vendorId": vendorId]
+      for key in ["evidenceUserId", "evidenceConsentVersion"] { if let value = record[key] { meta[key] = value } }
+      let evidence = store.evidenceFiles
       return ["captureId": id.uuidString, "imageCount": store.imageCount, "hasModel": store.hasCompletedModel,
-              "bytes": bytes, "createdAt": createdAt, "meta": ["productId": productId, "productName": productName, "vendorId": vendorId]]
+              "bytes": bytes, "createdAt": createdAt, "meta": meta, "evidenceCount": evidence.count, "evidence": evidence]
     }.sorted { ($0["createdAt"] as? String ?? "") > ($1["createdAt"] as? String ?? "") }
   }
 }

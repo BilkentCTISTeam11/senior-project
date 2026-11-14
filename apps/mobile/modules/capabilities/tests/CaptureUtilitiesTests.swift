@@ -170,12 +170,52 @@ struct CaptureUtilitiesTests {
     assert(normalRelease.takeRelease(sessionReleased: true))
     assert(!normalRelease.takeSettlement(dismissed: true, sessionReleased: true, timedOut: true))
 
+    // OC-06 06c-1 evidence selection.
+    assert(evidenceRuns(count: 0, runs: 10).isEmpty && evidenceRuns(count: 5, runs: 0).isEmpty)
+    assert(evidenceRuns(count: 3, runs: 10) == [0..<1, 1..<2, 2..<3])
+    assert(evidenceRuns(count: 10, runs: 10).map(\.count) == Array(repeating: 1, count: 10))
+    let runs = evidenceRuns(count: 87, runs: 10)
+    assert(runs.count == 10 && runs.first!.lowerBound == 0 && runs.last!.upperBound == 87)
+    assert(zip(runs, runs.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound })
+    assert(runs.allSatisfy { $0.count == 8 || $0.count == 9 })
+    assert(evidenceCandidates(run: 4..<4, max: 8).isEmpty && evidenceCandidates(run: 0..<5, max: 0).isEmpty)
+    assert(evidenceCandidates(run: 10..<15, max: 8) == [10, 11, 12, 13, 14])
+    let spaced = evidenceCandidates(run: 100..<180, max: 8)
+    assert(spaced == [105, 115, 125, 135, 145, 155, 165, 175])
+    assert(evidenceCandidates(run: 0..<9, max: 8).count == 8 && Set(evidenceCandidates(run: 0..<9, max: 8)).count == 8)
+    assert(pickSharpest([]) == nil && pickSharpest([nil, nil]) == nil && pickSharpest([nil, .nan, .infinity]) == nil)
+    assert(pickSharpest([1, 5, 3]) == 1 && pickSharpest([nil, 2, nil, 9]) == 3)
+    assert(pickSharpest([4, 4, 4, 4, 4]) == 2, "a tie goes to the middle")
+    assert(pickSharpest([7, 1, 1, 7]) == 0, "equal distance from the middle: the first is kept")
+    assert(pickSharpest([7, nil, 7, 1, 1]) == 2)
+    assert(laplacianVariance([], width: 0, height: 0) == nil && laplacianVariance([UInt8](repeating: 9, count: 8), width: 4, height: 2) == nil)
+    assert(laplacianVariance([UInt8](repeating: 90, count: 64), width: 8, height: 8) == 0, "a flat image has no edges")
+    let checker: [UInt8] = (0..<64).map { (i: Int) -> UInt8 in (i / 8 + i % 8) % 2 == 0 ? 0 : 255 }
+    let ramp: [UInt8] = (0..<64).map { (i: Int) -> UInt8 in UInt8(i % 8 * 30) }
+    assert(laplacianVariance(checker, width: 8, height: 8)! > laplacianVariance(ramp, width: 8, height: 8)!)
+    assert(laplacianVariance(ramp, width: 8, height: 8)! == 0, "a linear ramp has a zero Laplacian")
+    assert(evidenceTargetSize(width: 0, height: 10, maxEdge: 1600) == nil)
+    assert(evidenceTargetSize(width: 800, height: 600, maxEdge: 1600)! == (800, 600), "never enlarged")
+    assert(evidenceTargetSize(width: 4032, height: 3024, maxEdge: 1600)! == (1600, 1200))
+    assert(evidenceTargetSize(width: 3024, height: 4032, maxEdge: 1600)! == (1200, 1600))
+    assert(evidenceTargetSize(width: 5000, height: 3, maxEdge: 1600)! == (1600, 1))
+    let t0 = Date(timeIntervalSince1970: 1_000)
+    assert(orderCaptureImages(names: ["b.heic", "a.heic", "c.heic"], dates: [t0, t0.addingTimeInterval(2), t0.addingTimeInterval(1)]) == ["b.heic", "c.heic", "a.heic"])
+    assert(orderCaptureImages(names: ["img10.heic", "img9.heic", "IMG2.heic"], dates: [nil, t0, t0]) == ["IMG2.heic", "img9.heic", "img10.heic"], "a missing date: numeric name order")
+    assert(orderCaptureImages(names: ["10.heic", "9.heic"], dates: [t0, t0]) == ["9.heic", "10.heic"], "equal dates: the name decides")
+    assert(orderCaptureImages(names: ["x"], dates: []) == ["x"])
+    let now = ISO8601DateFormatter().date(from: "2026-11-14T12:00:00Z")!
+    assert(shouldPruneObjectCapture(createdAt: nil, now: now) && shouldPruneObjectCapture(createdAt: "yesterday", now: now))
+    assert(!shouldPruneObjectCapture(createdAt: "2026-11-01T12:00:00Z", now: now))
+    assert(shouldPruneObjectCapture(createdAt: "2026-10-31T11:59:59Z", now: now))
+    assert(!shouldPruneObjectCapture(createdAt: "2026-11-20T12:00:00Z", now: now), "a clock set back never prunes")
+
     let cache = ObjectCaptureSupportCache()
     assert(cache.value == "unsupported")
     cache.store(true)
     DispatchQueue.concurrentPerform(iterations: 100) { _ in assert(cache.value == "supported") }
     cache.store(false)
     assert(cache.value == "unsupported")
-    print("PASS: frame thermal/rate, busy gate, wall matching/mod-pi yaw/rigid fit; detection blocking/low-light warning, UUID, space, labels, containment, throttle, BUSY, sticky interruption/grace, empty-folder cleanup, timeout settlement/late release, support cache")
+    print("PASS: frame thermal/rate, busy gate, wall matching/mod-pi yaw/rigid fit; detection blocking/low-light warning, UUID, space, labels, containment, throttle, BUSY, sticky interruption/grace, empty-folder cleanup, timeout settlement/late release, support cache, evidence runs/candidates/sharpest/Laplacian/target size/order, capture prune")
   }
 }

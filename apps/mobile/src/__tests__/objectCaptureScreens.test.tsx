@@ -43,6 +43,11 @@ jest.mock('../objectCapture/objectCapture', () => ({
 }));
 jest.mock('../product/ar', () => ({ viewInAR: jest.fn(), cancelARQuickLook: jest.fn(), arErrorKey: () => 'ar.errors.interrupted' }));
 jest.mock('../api/queryClient', () => ({ queryClient: { invalidateQueries: jest.fn() } }));
+// OC-06 06b/06c: the consent step and the frame upload have their own suites (objectCaptureConsent, objectCaptureEvidence).
+jest.mock('../objectCapture/consent', () => ({ useObjectCaptureConsent: () => ({ state: 'off', text: null, request: null, grant: jest.fn(), decline: jest.fn() }) }));
+let mockEvidenceResult: 'sent' | 'pending' | 'failed' | null = null;
+jest.mock('../objectCapture/useEvidenceOutbox', () => ({ useEvidenceOutbox: () => mockEvidenceResult }));
+jest.mock('../objectCapture/evidenceUpload', () => ({ flushEvidence: jest.fn(async () => {}) }));
 const model = { uri: 'file:///container/model.usdz', bytes: 2_097_152 };
 const saved = (vendorId = 'vendor', hasModel = false): StoredObjectCapture => ({
   captureId: '00000000-0000-4000-8000-000000000001', imageCount: hasModel ? 0 : 24, hasModel, bytes: model.bytes,
@@ -215,6 +220,15 @@ it.each(['ADMIN_REVIEW', 'VALIDATED', 'REJECTED', 'FAILED'] as const)('renders t
   await fireEvent.press(screen.getByRole('button', { name: 'Open in web panel' }));
   expect(router.push).toHaveBeenCalledWith({ pathname: '/vendor-panel', params: { path: `/vendor/products/${mockProduct.id}/model` } });
   await fireEvent.press(screen.getByRole('button', { name: 'Done' })); expect(router.replace).toHaveBeenCalledWith('/(vendor)/vendor');
+});
+
+it.each([['failed', true], ['pending', false], ['sent', false], [null, false]] as const)('says quietly that the reference photos were not sent only when the result is %s', async (result, shown) => {
+  mockRoute.params = mockParams; mockEvidenceResult = result;
+  jest.mocked(loadScanAsset).mockResolvedValue({ id: mockParams.assetId, status: 'ADMIN_REVIEW', rejectionReason: null });
+  const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+  await waitFor(() => expect(screen.getByText(i18n.t('objectCapture.flow.status.ADMIN_REVIEW'))).toBeTruthy());
+  expect(screen.getByTestId('object-capture-evidence').props.children).toBe(shown ? 'The reference photos could not be sent. Your model is not affected.' : '');
+  mockEvidenceResult = null;
 });
 
 it.each(['PENDING', 'SUSPENDED'])('redirects both scan routes for an unapproved %s vendor', async (status) => {

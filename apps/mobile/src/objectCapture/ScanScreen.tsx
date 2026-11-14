@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, findNodeHandle, Modal, Platform, Text, View } from 'react-native';
+import { ConsentCard } from '../legal/ConsentCard';
 import { useSession } from '../auth/session';
 import { queryClient } from '../api/queryClient';
 import { viewInAR, cancelARQuickLook, arErrorKey } from '../product/ar';
@@ -12,15 +13,18 @@ import { colors, spacing, typography } from '../theme';
 import { ErrorText } from '../ui/ErrorText';
 import { AppBar, Button, Card, Field, Screen, Spinner } from '../ui';
 import { useVendorMe } from '../vendor/vendor.api';
+import { useObjectCaptureConsent } from './consent';
+import { useEvidenceOutbox } from './useEvidenceOutbox';
 import {
-  cancelReconstruction, getObjectCaptureSupport, listObjectCaptures,
-  objectCaptureErrorMessage, reconstructObject, startObjectCapture, useObjectReconstructionProgress,
+  cancelReconstruction, discardObjectCapture, getObjectCaptureSupport, listObjectCaptures,
+  objectCaptureErrorMessage, reconstructObject, reconstructObjectWithEvidence, removeObjectCaptureEvidence,
+  startObjectCapture, useObjectReconstructionProgress,
   type ObjectCaptureMeta, type ObjectReconstructionResult, type StoredObjectCapture,
 } from './objectCapture';
 import { canResumeCapture, canScanVendorProduct, currentModelState, isScanId, isScannableProduct, type ScanProduct } from './model';
 import { useScanProducts } from './products.api';
 import { ScanProgress } from './Progress';
-import { recoverSentUpload, UploadUncertainError, uploadErrorMessage, uploadObjectCapture } from './upload';
+import { recoverSentUpload, UploadUncertainError, uploadErrorMessage, uploadObjectCapture, type UploadInput } from './upload';
 import { discardSavedCapture, readUncertainUpload, readUploadReceipt, type UploadReceipt } from './uploadReceipts';
 
 type Step = 'loading' | 'loadError' | 'resume' | 'picker' | 'tips' | 'capturing' | 'reconstructing' | 'reviewLoading' | 'review' | 'uploading' | 'accepted' | 'uncertain';
@@ -50,6 +54,11 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
   const [uncertainUploads, setUncertainUploads] = useState<Record<string, number>>({});
   const [finishing, setFinishing] = useState(false);
   const [checking, setChecking] = useState(false);
+  // OC-06 06b: asked before the first scan; frames are selected and sent only with it.
+  const consent = useObjectCaptureConsent();
+  const [consentBusy, setConsentBusy] = useState(false);
+  // Frames that still wait for an earlier model go out while this screen is open and when the app returns (06c-2).
+  useEvidenceOutbox();
   const navigation = useNavigation();
   const [confirm, setConfirm] = useState<{ action: () => void } | null>(null);
   const [leaving, setLeaving] = useState<{ action: () => void } | null>(null);
@@ -85,9 +94,15 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
       for (const capture of captures) {
         if (!scope.current.active || scope.current.generation !== generation) return;
         const receipt = await readUploadReceipt(capture.captureId);
+        // The model is sent and its reference frames still wait (06c-2): not offered here; the outbox below sends them.
+        if (receipt?.evidence && (capture.evidenceCount ?? 0) > 0) continue;
         if (receipt) {
           try { await discardSavedCapture(capture.captureId, receipt); continue; }
           catch { uploaded[capture.captureId] = receipt; }
+        }
+        // Only frames are left and nothing says which model they belong to: they can never be sent.
+        if (!receipt && !capture.hasModel && capture.imageCount === 0 && (capture.evidenceCount ?? 0) > 0) {
+          try { await discardObjectCapture(capture.captureId); continue; } catch { /* listed, with Discard */ }
         }
         const startedAt = await readUncertainUpload(capture.captureId);
         if (startedAt !== null) attempts[capture.captureId] = startedAt;
@@ -126,15 +141,25 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     else router.back();
   };
 
-  const buildModel = async (captureId: string, meta: ObjectCaptureMeta, hasModel = false, startedAt?: number) => {
+  // The frames of a model go with it only when they were selected for the user who is signed in and consents now.
+  const evidenceOf = (model: ObjectReconstructionResult): UploadInput['evidence'] => {
+    const request = consent.request;
+    return request && model.evidence?.length && model.evidenceUserId === request.userId
+      ? { userId: request.userId, consentVersion: Number(model.evidenceConsentVersion) || request.consentVersion, frames: model.evidence.length }
+      : undefined;
+  };
+  const buildModel = async (captureId: string, meta: ObjectCaptureMeta, hasModel = false, startedAt?: number, evidenceUserId?: string) => {
     const generation = scope.current.generation;
     reconstructing.current = captureId;
     cancelPending.current = false; setCancelling(false);
     setError(null);
     setFlow({ step: hasModel ? 'reviewLoading' : 'reconstructing', captureId, meta });
     try {
+      const request = consent.request;
+      // Frames of another user, or of a user who no longer consents, are deleted before anything else (06b).
+      if (evidenceUserId && evidenceUserId !== request?.userId) await removeObjectCaptureEvidence(captureId).catch(() => {});
       // For a completed capture this only retrieves its cached file URL; no photogrammetry starts.
-      const model = await reconstructObject(captureId);
+      const model = request ? await reconstructObjectWithEvidence(captureId, request) : await reconstructObject(captureId);
       if (alive(generation)) {
         setFlow({ step: startedAt === undefined ? 'review' : 'uncertain', captureId, meta, model, startedAt });
         if (startedAt !== undefined) setError(t('objectCapture.flow.uploadErrors.uncertain'));
@@ -154,7 +179,8 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
   const resume = (capture: StoredObjectCapture) => {
     if (scope.current.busy || receipts[capture.captureId] || !canResumeCapture(capture, vendorId)) return;
     scope.current.busy = true;
-    void buildModel(capture.captureId, capture.meta, capture.hasModel, uncertainUploads[capture.captureId]);
+    void buildModel(capture.captureId, { productId: capture.meta.productId, productName: capture.meta.productName, vendorId: capture.meta.vendorId },
+      capture.hasModel, uncertainUploads[capture.captureId], capture.meta.evidenceUserId);
   };
   const discard = async (captureId: string, fromReview = false) => {
     if (scope.current.busy || preview.current) return;
@@ -210,7 +236,8 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     const meta = flow.meta;
     setError(null); setUploadProgress(0); setFinishing(false); setFlow({ ...flow, step: 'uploading' });
     let acceptedId: string | null = null;
-    const operation = uploadObjectCapture({ captureId: flow.captureId, productId: meta.productId, vendorId, uri: flow.model.uri, bytes: flow.model.bytes }, {
+    const operation = uploadObjectCapture({ captureId: flow.captureId, productId: meta.productId, vendorId, uri: flow.model.uri, bytes: flow.model.bytes,
+      evidence: evidenceOf(flow.model) }, {
       onProgress: (value) => { if (alive(generation)) { setUploadProgress(value); setFinishing((current) => value === 0 ? false : value === 1 || current); } },
       onAccepted: (asset) => {
         acceptedId = asset.id;
@@ -240,7 +267,7 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     const meta = flow.meta;
     try {
       const result = await recoverSentUpload({ captureId: flow.captureId, productId: meta.productId, vendorId,
-        uri: flow.model.uri, bytes: flow.model.bytes }, flow.startedAt, (asset) => {
+        uri: flow.model.uri, bytes: flow.model.bytes, evidence: evidenceOf(flow.model) }, flow.startedAt, (asset) => {
         if (alive(generation)) setFlow({ ...current, step: 'accepted', assetId: asset.id });
       });
       if (!alive(generation)) return;
@@ -285,7 +312,16 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
   const shown = [...new Map(products.data?.pages.flatMap((page) => page.items).map((product) => [product.id, product])).values()]
     .filter(isScannableProduct)
     .filter((product) => product.name.toLocaleLowerCase(i18n.language).includes(search.trim().toLocaleLowerCase(i18n.language)));
-  const title = t(`objectCapture.flow.titles.${flow.step}`);
+  // The consent step stands in for the tips until it is answered; the scan itself never depends on the answer.
+  const consentStep = flow.step === 'tips' && (consent.state === 'ask' || consent.state === 'loading');
+  const answerConsent = async (grant: boolean) => {
+    if (consentBusy) return;
+    setConsentBusy(true); setError(null);
+    try { await (grant ? consent.grant() : consent.decline()); }
+    catch { setError(t('objectCapture.consent.grantFailed')); }
+    finally { setConsentBusy(false); }
+  };
+  const title = consentStep ? t('objectCapture.consent.title') : t(`objectCapture.flow.titles.${flow.step}`);
   const copy = (value: string) => <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{value}</Text>;
   return <Screen scroll padded={false}>
     <AppBar title={title} titleRef={titleRef} back={flow.step !== 'capturing' && flow.step !== 'accepted'} onBack={back} safeArea={false} />
@@ -324,7 +360,13 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
         </Card>)}
         {products.hasNextPage && <Button accessibilityLabel={t('objectCapture.flow.loadMore')} variant="secondary" loading={products.isFetchingNextPage} onPress={() => { void products.fetchNextPage(); }}>{t('objectCapture.flow.loadMore')}</Button>}
       </>}
-      {flow.step === 'tips' && <>
+      {consentStep && (consent.state === 'ask' && consent.text
+        ? <ConsentCard testID="object-capture-consent" text={consent.text} busy={consentBusy} error={null}
+            labels={{ checkbox: t('objectCapture.consent.checkbox'), grant: t('objectCapture.consent.grant'),
+              decline: t('objectCapture.consent.decline'), draft: t('objectCapture.consent.draft') }}
+            onGrant={() => { void answerConsent(true); }} onDecline={() => { void answerConsent(false); }} />
+        : <Spinner />)}
+      {flow.step === 'tips' && !consentStep && <>
         <Card style={{ gap: spacing[3] }}><Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.flow.tips.title')}</Text>{['lighting', 'surface', 'walk', 'server'].map((key) => <Text key={key} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t(`objectCapture.flow.tips.${key}`)}</Text>)}</Card>
         <Button accessibilityLabel={t('objectCapture.flow.start')} onPress={() => { void start(); }}>{t('objectCapture.flow.start')}</Button>
       </>}

@@ -2,7 +2,20 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isScanId } from './model';
 import { discardObjectCapture } from './objectCapture';
 
-export type UploadReceipt = { assetId: string; productId: string };
+/**
+ * OC-06 06c-2: frames that still wait to be sent for an accepted model (the state machine's EVIDENCE_PENDING). `userId` and
+ * `consentVersion` are the consenting user's; the text's hash and locale travel with the grant, not with the frames.
+ */
+export type EvidenceReceipt = { state: 'PENDING'; attempts: number; firstAt: number; userId: string; consentVersion: number };
+export type UploadReceipt = { assetId: string; productId: string; evidence?: EvidenceReceipt };
+function evidenceReceipt(value: unknown): EvidenceReceipt | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { state, attempts, firstAt, userId, consentVersion } = value as Record<string, unknown>;
+  return state === 'PENDING' && typeof attempts === 'number' && Number.isFinite(attempts) &&
+    typeof firstAt === 'number' && Number.isFinite(firstAt) && typeof userId === 'string' && !!userId &&
+    typeof consentVersion === 'number' && Number.isFinite(consentVersion)
+    ? { state, attempts, firstAt, userId, consentVersion } : undefined;
+}
 const key = (captureId: string) => `keyif.object-capture.uploaded.${captureId}`;
 // Keep an accepted upload protected in this process even if storage temporarily fails.
 const pending = new Map<string, UploadReceipt>();
@@ -38,7 +51,9 @@ export async function readUploadReceipt(captureId: string): Promise<UploadReceip
   if (!parsed || typeof parsed !== 'object' || !('assetId' in parsed) || !('productId' in parsed) ||
     typeof parsed.assetId !== 'string' || typeof parsed.productId !== 'string' ||
     !isScanId(parsed.assetId) || !isScanId(parsed.productId)) throw new Error('Invalid upload receipt');
-  return { assetId: parsed.assetId, productId: parsed.productId };
+  // An older receipt has no `evidence`; a malformed one is read as a plain receipt (the capture is then discarded as before).
+  const evidence = 'evidence' in parsed ? evidenceReceipt(parsed.evidence) : undefined;
+  return { assetId: parsed.assetId, productId: parsed.productId, ...(evidence ? { evidence } : {}) };
 }
 
 export async function rememberUpload(captureId: string, receipt: UploadReceipt): Promise<void> {

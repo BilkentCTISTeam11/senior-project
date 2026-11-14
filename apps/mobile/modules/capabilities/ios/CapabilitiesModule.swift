@@ -191,23 +191,32 @@ public class CapabilitiesModule: Module {
       }
     }.runOnQueue(.main)
     AsyncFunction("reconstructObject") { [self] (captureId: String, promise: Promise) in
+      MainActor.assumeIsolated { self.startObjectReconstruction(captureId, evidence: nil, promise: promise) }
+    }.runOnQueue(.main)
+    // OC-06 06c: new functions, not new arguments, so an older dev client keeps working without frames (bridge contract).
+    // As `reconstructObject`, and selects the reference frames first when `options` names the consenting user.
+    AsyncFunction("reconstructObjectWithEvidence") { [self] (captureId: String, options: [String: String], promise: Promise) in
+      MainActor.assumeIsolated {
+        let userId = options["userId"] ?? ""
+        self.startObjectReconstruction(captureId,
+          evidence: userId.isEmpty ? nil : (userId: userId, consentVersion: options["consentVersion"] ?? ""), promise: promise)
+      }
+    }.runOnQueue(.main)
+    AsyncFunction("trimObjectCaptureToEvidence") { (captureId: String, promise: Promise) in
       MainActor.assumeIsolated {
         #if targetEnvironment(simulator)
         promise.reject("UNSUPPORTED", "UNSUPPORTED")
         #else
-        guard (try? captureUUID(captureId)) != nil else { promise.reject("NOT_FOUND", "NOT_FOUND"); return }
-        guard permitsCapabilityEntry(self.activeOperation) else { promise.reject("BUSY", "BUSY"); return }
-        guard ObjectCapturePresentation.isSupported else { promise.reject("UNSUPPORTED", "UNSUPPORTED"); return }
-        guard let store = try? ObjectCaptureStore.existing(captureId) else { promise.reject("NOT_FOUND", "NOT_FOUND"); return }
-        self.activeOperation = .reconstruction
-        let operation = ObjectReconstruction(store: store, progress: { [weak self] fraction in
-          self?.sendEvent("onObjectReconstructionProgress", ["captureId": store.id.uuidString, "fraction": fraction])
-        }) { [weak self] result, code in
-          self?.reconstruction = nil; self?.activeOperation = nil
-          if let code { promise.reject(code, code) } else { promise.resolve(result) }
-        }
-        self.reconstruction = operation
-        operation.start()
+        self.objectCaptureFileWork(captureId, promise) { try $0.trimToEvidence() }
+        #endif
+      }
+    }.runOnQueue(.main)
+    AsyncFunction("removeObjectCaptureEvidence") { (captureId: String, promise: Promise) in
+      MainActor.assumeIsolated {
+        #if targetEnvironment(simulator)
+        promise.reject("UNSUPPORTED", "UNSUPPORTED")
+        #else
+        self.objectCaptureFileWork(captureId, promise) { try $0.removeEvidence() }
         #endif
       }
     }.runOnQueue(.main)
@@ -286,6 +295,37 @@ public class CapabilitiesModule: Module {
       }
     }
   }
+
+  @MainActor private func startObjectReconstruction(_ captureId: String, evidence: (userId: String, consentVersion: String)?, promise: Promise) {
+    #if targetEnvironment(simulator)
+    promise.reject("UNSUPPORTED", "UNSUPPORTED")
+    #else
+    guard (try? captureUUID(captureId)) != nil else { promise.reject("NOT_FOUND", "NOT_FOUND"); return }
+    guard permitsCapabilityEntry(self.activeOperation) else { promise.reject("BUSY", "BUSY"); return }
+    guard ObjectCapturePresentation.isSupported else { promise.reject("UNSUPPORTED", "UNSUPPORTED"); return }
+    guard let store = try? ObjectCaptureStore.existing(captureId) else { promise.reject("NOT_FOUND", "NOT_FOUND"); return }
+    self.activeOperation = .reconstruction
+    let operation = ObjectReconstruction(store: store, evidence: evidence, progress: { [weak self] fraction in
+      self?.sendEvent("onObjectReconstructionProgress", ["captureId": store.id.uuidString, "fraction": fraction])
+    }) { [weak self] result, code in
+      self?.reconstruction = nil; self?.activeOperation = nil
+      if let code { promise.reject(code, code) } else { promise.resolve(result) }
+    }
+    self.reconstruction = operation
+    operation.start()
+    #endif
+  }
+
+  #if !targetEnvironment(simulator)
+  /// A file change on one stored capture, refused while any capture or reconstruction runs.
+  @MainActor private func objectCaptureFileWork(_ captureId: String, _ promise: Promise, _ work: (ObjectCaptureStore) throws -> Void) {
+    guard (try? captureUUID(captureId)) != nil else { promise.reject("NOT_FOUND", "NOT_FOUND"); return }
+    guard permitsCapabilityEntry(self.activeOperation) else { promise.reject("BUSY", "BUSY"); return }
+    guard let store = try? ObjectCaptureStore.existing(captureId) else { promise.reject("NOT_FOUND", "NOT_FOUND"); return }
+    do { try work(store); promise.resolve() }
+    catch { promise.reject("CAPTURE_FAILED", "CAPTURE_FAILED") }
+  }
+  #endif
 
   private var homeCapture: HomeCapturePresenter?
 

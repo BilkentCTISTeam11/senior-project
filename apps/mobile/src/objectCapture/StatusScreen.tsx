@@ -14,6 +14,7 @@ import { canScanVendorProduct, isScanId, isProcessingAsset, type ScanAsset } fro
 import { getObjectCaptureSupport } from './objectCapture';
 import { assetPollLimit, pollScanAsset } from './polling';
 import { loadScanAsset } from './products.api';
+import { useEvidenceOutbox } from './useEvidenceOutbox';
 
 export function ObjectCaptureStatusScreen() {
   const { t } = useTranslation();
@@ -44,6 +45,8 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   const active = useRef(false);
   const stopPolling = useRef<(() => void) | null>(null);
   const expiresAt = useRef<number | null>(null);
+  // OC-06 06c-2: the scan's reference frames are sent from here too; the model's status never depends on them.
+  const evidenceFailed = useEvidenceOutbox(assetId) === 'failed';
   const startPolling = useCallback(() => {
     if (!active.current) return;
     stopPolling.current?.();
@@ -79,6 +82,7 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
       </Text>
       <Text testID="object-capture-reason" accessibilityRole={reason ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{reason}</Text>
       <Text accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{cleanupFailed ? t('objectCapture.flow.cleanupFailed') : ''}</Text>
+      <Text testID="object-capture-evidence" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{evidenceFailed ? t('objectCapture.flow.evidenceNotSent') : ''}</Text>
       <Text testID="object-capture-timeout" accessibilityRole={timedOut ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{timedOut ? t('objectCapture.flow.pollTimeout') : ''}</Text>
       <Text testID="object-capture-status-error" accessibilityRole={error ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{error ? t('objectCapture.flow.statusError') : ''}</Text>
       {error && !timedOut && <Button accessibilityLabel={t('common.retry')} variant="secondary" onPress={startPolling}>{t('common.retry')}</Button>}

@@ -15,6 +15,7 @@ jest.mock('../vendor/status', () => ({ refetchVendorStatus: jest.fn() }));
 jest.mock('../api/queryClient', () => ({ queryClient: {} }));
 jest.mock('../objectCapture/products.api', () => ({ findSentScanAsset: jest.fn() }));
 jest.mock('../config', () => ({ API_URL: 'https://api.test/api/v1' }));
+jest.mock('../objectCapture/evidenceUpload', () => ({ flushEvidence: jest.fn(async () => {}) }));
 
 class FakeXHR {
   static instances: FakeXHR[] = [];

@@ -3,6 +3,8 @@ import { getSessionVersion, signOutSuspended, useSession } from '../auth/session
 import { API_URL } from '../config';
 import i18n from '../i18n';
 import { refetchVendorStatus } from '../vendor/status';
+import { nextEvidenceState } from './evidence';
+import { flushEvidence } from './evidenceUpload';
 import { isScanId, type ScanAsset } from './model';
 import { findSentScanAsset } from './products.api';
 import { clearUncertainUpload, discardSavedCapture, rememberUncertainUpload, rememberUpload } from './uploadReceipts';
@@ -20,17 +22,29 @@ export function uploadErrorMessage(error: unknown): string {
   return i18n.t(`objectCapture.flow.uploadErrors.${key}`);
 }
 
-export type UploadInput = { captureId: string; productId: string; vendorId: string; uri: string; bytes: number };
+/**
+ * `evidence` (OC-06 06c-2): the capture holds reference frames selected for `userId` under that user's consent. The
+ * caller sets it only while that user is signed in and still consents; without it the frames are deleted with the capture.
+ */
+export type UploadInput = { captureId: string; productId: string; vendorId: string; uri: string; bytes: number;
+  evidence?: { userId: string; consentVersion: number; frames: number } };
 type UploadResult = { asset: ScanAsset; cleanupFailed: boolean };
 
 async function acceptUpload(input: UploadInput, asset: ScanAsset, onAccepted: (asset: ScanAsset) => void): Promise<UploadResult> {
   onAccepted(asset);
-  const receipt = { assetId: asset.id, productId: input.productId };
+  const evidence = input.evidence;
+  const owner = !!evidence && useSession.getState().principal?.id === evidence.userId;
+  const sending = nextEvidenceState('MODEL_READY', { type: 'MODEL_ACCEPTED', frames: evidence?.frames ?? 0, owner }) === 'EVIDENCE_SENDING';
+  const receipt = { assetId: asset.id, productId: input.productId,
+    ...(sending && evidence ? { evidence: { state: 'PENDING' as const, attempts: 0, firstAt: Date.now(), userId: evidence.userId, consentVersion: evidence.consentVersion } } : {}) };
   let cleanupFailed = false;
   try {
     // Persist acceptance BEFORE deleting files. A relaunch never offers a marked capture for upload.
     await rememberUpload(input.captureId, receipt);
-    await discardSavedCapture(input.captureId);
+    // With frames waiting the folder stays until they are sent (or given up); the outbox deletes it then. The scan's
+    // success never waits for that upload.
+    if (sending) void flushEvidence();
+    else await discardSavedCapture(input.captureId);
   } catch { cleanupFailed = true; }
   return { asset, cleanupFailed };
 }

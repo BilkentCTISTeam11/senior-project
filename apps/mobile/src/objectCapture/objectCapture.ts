@@ -6,12 +6,21 @@ import i18n from '../i18n';
 export type ObjectCaptureSupport = 'supported' | 'unsupported';
 export type ObjectCaptureMeta = { productId: string; productName: string; vendorId: string };
 export type ObjectCaptureResult = { captureId: string; imageCount: number };
-export type ObjectReconstructionResult = { uri: string; bytes: number };
+/** OC-06 06c: a reference frame kept beside a scan (a small JPEG in the capture's `Evidence/` folder). */
+export type EvidenceFrame = { uri: string; bytes: number };
+/** Who the frames were selected for. Frames are sent only while that user is signed in and still consents (06b). */
+export type EvidenceOwner = { evidenceUserId?: string; evidenceConsentVersion?: string };
+/** The consenting user and the consent's version, passed with a reconstruction that should select frames. */
+export type EvidenceRequest = { userId: string; consentVersion: number };
+export type ObjectReconstructionResult = { uri: string; bytes: number; evidence?: EvidenceFrame[] } & EvidenceOwner;
 export type StoredObjectCapture = ObjectCaptureResult & {
   hasModel: boolean;
   bytes: number;
   createdAt: string;
-  meta: ObjectCaptureMeta;
+  meta: ObjectCaptureMeta & EvidenceOwner;
+  // Absent with a dev client older than this bundle (bridge contract): then there are no frames.
+  evidenceCount?: number;
+  evidence?: EvidenceFrame[];
 };
 export type ObjectReconstructionProgress = { captureId: string; fraction: number };
 
@@ -23,6 +32,11 @@ type ObjectCaptureModule = {
   discardObjectCapture(captureId: string): Promise<void>;
   listObjectCaptures(): Promise<StoredObjectCapture[]>;
   addListener(event: 'onObjectReconstructionProgress', listener: (event: ObjectReconstructionProgress) => void): { remove(): void };
+  // OC-06 06c. Never in `functions` below: an older dev client lacks them and must keep its vendor card. Each is
+  // checked where it is used.
+  reconstructObjectWithEvidence?(captureId: string, options: { userId: string; consentVersion: string }): Promise<ObjectReconstructionResult>;
+  trimObjectCaptureToEvidence?(captureId: string): Promise<void>;
+  removeObjectCaptureEvidence?(captureId: string): Promise<void>;
 };
 const functions = ['getObjectCaptureSupport', 'startObjectCapture', 'reconstructObject',
   'cancelReconstruction', 'discardObjectCapture', 'listObjectCaptures', 'addListener'] as const;
@@ -83,6 +97,20 @@ export function startObjectCapture(meta: ObjectCaptureMeta): Promise<ObjectCaptu
 }
 export function reconstructObject(captureId: string): Promise<ObjectReconstructionResult> {
   return invoke((native) => native.reconstructObject(captureId));
+}
+/** As `reconstructObject`, and selects the reference frames first. Without the native function: no frames, as before. */
+export function reconstructObjectWithEvidence(captureId: string, request: EvidenceRequest): Promise<ObjectReconstructionResult> {
+  return invoke((native) => typeof native.reconstructObjectWithEvidence === 'function'
+    ? native.reconstructObjectWithEvidence(captureId, { userId: request.userId, consentVersion: String(request.consentVersion) })
+    : native.reconstructObject(captureId));
+}
+/** After the model was accepted, while the frames still wait: everything but the frames is deleted. */
+export function trimObjectCaptureToEvidence(captureId: string): Promise<void> {
+  return invoke(async (native) => { await native.trimObjectCaptureToEvidence?.(captureId); });
+}
+/** Deletes a capture's frames; its images and model stay. */
+export function removeObjectCaptureEvidence(captureId: string): Promise<void> {
+  return invoke(async (native) => { await native.removeObjectCaptureEvidence?.(captureId); });
 }
 export function cancelReconstruction(captureId: string): Promise<void> {
   return invoke((native) => native.cancelReconstruction(captureId));

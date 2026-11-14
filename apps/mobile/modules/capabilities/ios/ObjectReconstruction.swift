@@ -17,10 +17,13 @@ final class ObjectReconstruction {
   private var savedIdleTimer: Bool?
   private var settled = false
   private var throttle = ReconstructionProgressThrottle()
+  /// OC-06 06c-1: set when JS asked for reference frames in this call (the consenting user and the consent's version).
+  private let evidence: (userId: String, consentVersion: String)?
 
-  init(store: ObjectCaptureStore, progress: @escaping (Double) -> Void,
-       completion: @escaping ([String: Any]?, String?) -> Void) {
+  init(store: ObjectCaptureStore, evidence: (userId: String, consentVersion: String)? = nil,
+       progress: @escaping (Double) -> Void, completion: @escaping ([String: Any]?, String?) -> Void) {
     self.store = store; captureId = store.id.uuidString
+    self.evidence = evidence
     self.progress = progress; self.completion = completion
   }
 
@@ -54,6 +57,15 @@ final class ObjectReconstruction {
     if let requestedError { return requestedError }
     if store.hasCompletedModel { return nil }
     guard store.imageCount > 0 else { return "NOT_FOUND" }
+    if let evidence {
+      // Before the session exists and off the main actor: the phone is cool, and a kill here costs seconds, not the
+      // reconstruction. Selection never fails the scan.
+      let store = self.store
+      await Task.detached(priority: .userInitiated) {
+        store.prepareEvidence(userId: evidence.userId, consentVersion: evidence.consentVersion)
+      }.value
+      if let requestedError { return requestedError }
+    }
     do {
       var config = PhotogrammetrySession.Configuration()
       config.sampleOrdering = .sequential
@@ -95,8 +107,13 @@ final class ObjectReconstruction {
       completion(nil, code)
     } else {
       do {
-        let result = try store.modelResult()
+        var result = try store.modelResult()
         try store.removeRawImages()
+        // The frames on disk and whose they are; JS sends them only for that user (OC-06 06b).
+        result["evidence"] = store.evidenceFiles
+        if let record = store.meta {
+          for key in ["evidenceUserId", "evidenceConsentVersion"] { if let value = record[key] { result[key] = value } }
+        }
         // Completion is the explicit exception to the 4 Hz intermediate-progress limit.
         progress(1)
         completion(result, nil)

@@ -2654,6 +2654,17 @@
       "reconstructionFailed": "The 3D model could not be created. Your photos are kept; try again.",
       "finishFailed": "The scan could not be finished. Your photos are kept; continue from the saved scan."
     },
+    "consent": {
+      "title": "Scan photos",
+      "draft": "This text is a draft; it is published after the lawyer's approval.",
+      "checkbox": "I have read the text; I allow my scan photos to be kept and checked with AI.",
+      "grant": "Allow and continue",
+      "decline": "Continue without allowing",
+      "grantFailed": "The consent could not be saved. Try again or continue without allowing.",
+      "row": "Scan photos consent",
+      "rowOff": "Not given. Your scan photos do not leave your phone.",
+      "withdrawConfirm": "Withdraw the scan photos consent? Your stored scan photos become unusable and are deleted, and so are the ones waiting on this phone. Your scans and models stay."
+    },
     "flow": {
       "title": "Scan a product in 3D",
       "entryHint": "Create a 3D model on this iPhone and send it for review.",
@@ -2730,6 +2741,7 @@
         "FAILED": "Model processing failed"
       },
       "cleanupFailed": "Uploaded successfully. The saved scan could not be removed; discard it later from Saved scans.",
+      "evidenceNotSent": "The reference photos could not be sent. Your model is not affected.",
       "pollTimeout": "We stopped checking after 10 minutes. Follow the model in the web panel.",
       "statusError": "The model status could not be loaded. Try again or open the web panel.",
       "openPanel": "Open in web panel",
