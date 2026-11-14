@@ -11,8 +11,10 @@ import {
   clampComposition,
   compositionBounds,
   findCompositionSpot,
+  layoutComposition,
   modularMappingKey,
   presetToComposition,
+  reanchorComposition,
 } from './compositions';
 import { orientedStorageSpot, type StorageWallSpot } from './compositionOrient';
 import { SYSTEM_ID, catalogOf, compositionOf, membersOf, moduleDef, revisionOf, sceneOf, straightModules } from './compositionTestKit';
@@ -135,21 +137,61 @@ describe('MOD-9b orientedStorageSpot', () => {
     expect(blocks).toEqual([]);
   });
 
-  it('puts an L group into the nearest room corner with its handedness, both backs flush', () => {
+  /** Every member's back direction (−Z turned), rounded to the axes, as a sorted set of strings. */
+  const backs = (comp: Composition): string[] => {
+    const layout = layoutComposition(comp, storage);
+    if (!layout.ok) throw new Error('layout');
+    return [...new Set([...layout.transforms.values()].map(({ rotationY: t }) => `${Math.round(-Math.sin(t)) || 0},${Math.round(-Math.cos(t)) || 0}`))].sort();
+  };
+
+  it('puts an L group (L_RIGHT from the head) into the nearest corner with its handedness: front into the room, both backs on their walls', () => {
     // Near the south-west corner: the head arm on the west wall, the other arm along the south wall.
     const sw = orient(lGroup(), room, { x: 0.5, z: 0.2 });
     expect(sw.spot!.corner).toBe(true);
+    expect(front(sw.spot!)).toEqual([1, 0]);
+    expect(backs(sw.placed!)).toEqual(['-1,0', '0,-1']);
     let rect = compositionBounds(sw.placed!, storage)!.rect;
     expect(rect.minX).toBeCloseTo(FLUSH, 6);
     expect(rect.minZ).toBeCloseTo(FLUSH, 6);
     expect(sw.blocks).toEqual([]);
-    // Near the north-east corner.
+    // Near the north-east corner: the head on the east wall, the other arm's back on the north wall.
     const ne = orient(lGroup(), room, { x: 3.7, z: 2.7 });
     expect(ne.spot!.corner).toBe(true);
+    expect(front(ne.spot!)).toEqual([-1, 0]);
+    expect(backs(ne.placed!)).toEqual(['0,1', '1,0']);
     rect = compositionBounds(ne.placed!, storage)!.rect;
     expect(4 - rect.maxX).toBeCloseTo(FLUSH, 6);
     expect(3 - rect.maxZ).toBeCloseTo(FLUSH, 6);
     expect(ne.blocks).toEqual([]);
+  });
+
+  it('an L_LEFT group (anchored on the other arm, so the second arm turns left of the head) takes the mirrored corner wall', () => {
+    const base = lGroup();
+    const moved = reanchorComposition(base, storage, base.modules.at(-1)!.itemId);
+    if (!moved.ok) throw new Error(moved.reason);
+    const sw = orient(moved.comp, room, { x: 0.5, z: 0.2 });
+    expect(sw.spot!.corner).toBe(true);
+    // Mirrored handedness: in the south-west corner the head now stands on the SOUTH wall (front +Z), not the west one.
+    expect(front(sw.spot!)).toEqual([0, 1]);
+    expect(backs(sw.placed!)).toEqual(['-1,0', '0,-1']);
+    const rect = compositionBounds(sw.placed!, storage)!.rect;
+    expect(rect.minX).toBeCloseTo(FLUSH, 6);
+    expect(rect.minZ).toBeCloseTo(FLUSH, 6);
+    expect(sw.blocks).toEqual([]);
+  });
+
+  it('accept: a refused spot continues the search with the next one', () => {
+    const comp = run('cx3');
+    const scene = sceneOf(membersOf(comp, storage, mapping), [comp]);
+    const first = orientedStorageSpot(scene, room, comp, storage, dims, { x: 2, z: 0.4 })!;
+    const seen: StorageWallSpot[] = [];
+    const next = orientedStorageSpot(scene, room, comp, storage, dims, { x: 2, z: 0.4 }, {
+      accept: (spot) => (seen.push(spot), seen.length > 1),
+    })!;
+    expect(seen[0]).toEqual(first);
+    expect(next).toEqual(seen[1]);
+    expect(next.position).not.toEqual(first.position);
+    expect(orientedStorageSpot(scene, room, comp, storage, dims, { x: 2, z: 0.4 }, { accept: () => false })).toBeNull();
   });
 
   it('an L group with no usable corner orients its head arm only', () => {

@@ -76,6 +76,10 @@ interior accessories (CV3-09 / `WARDROBE`); free modules for storage; moving the
   group about its centre so its −Z faces that wall (rotation snapped to the wall's direction), then translate it flush
   (padded rectangle, 7a-5). Used by `addComposition` (new group) and the drop of a moved group; not by nudge, rotate or
   remove-module (they keep today's behaviour). Sofas never call it.
+- **Limitations (9b, v1):** WALL-anchored items (radiators, wall shelves) are not obstacles for the orient-to-wall search
+  (validation then reports `ITEM_OVERLAP` as a WARNING); a wall up to 1° off the axis counts as on the axis, so the group
+  loses a few cm at one end of it. Each spot is judged again after the clamp (its wall snap may slide the group into an
+  opening frame or a door swing); a refused spot continues the search.
 - **Height:** layout stays 2D. The group's vertical checks (ceiling, windows, `TOO_TALL_FOR_ROOM`) already use each member
   item's product height through `validateScene`.
 - No change to stacking, connectors sides or self-overlap.

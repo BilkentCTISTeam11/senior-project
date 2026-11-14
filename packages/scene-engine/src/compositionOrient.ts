@@ -18,7 +18,7 @@ import {
 } from './compositions';
 import { distancePointToSegment } from './geometry';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
-import { itemRoomIssues, type IssueCode, type ProductDims } from './validation';
+import { itemRoomChecker, type IssueCode, type ProductDims } from './validation';
 
 /** §8.3: only walls within this of the room axes (1°) are oriented to; the clamp works on the axis-aligned rectangle. */
 export const STORAGE_WALL_AXIS_TOLERANCE = Math.PI / 180;
@@ -30,7 +30,7 @@ const ALONG_STEP = 0.1;
 const INSET = 1e-6;
 
 /** §8.3: a candidate stretch is skipped when a member would get one of these (the validation codes, judged by validation). */
-const STORAGE_SKIP_CODES: ReadonlySet<IssueCode> = new Set<IssueCode>(['OPENING_FRAME_COLLISION', 'DOOR_SWING']);
+export const STORAGE_SKIP_CODES: ReadonlySet<IssueCode> = new Set<IssueCode>(['OPENING_FRAME_COLLISION', 'DOOR_SWING']);
 
 /** {@link orientedStorageSpot}'s answer: the new anchor pose. `corner` is true when an L group stands in a room corner. */
 export interface StorageWallSpot {
@@ -104,8 +104,14 @@ const acrossCentre = (frame: ReturnType<typeof frameOf>, probe: CompositionSpotP
  * neighbouring wall) is tried, the corner nearest `start` first, with the group's rectangle flush to both walls; when none
  * fits, the head arm alone is oriented as for a straight run.
  *
- * Limitations (v1): slanted walls are never oriented to; a curved or reflex corner is not a corner; members missing from
- * `scene` are not checked against openings.
+ * `options.accept` (MOD-9b review): a final say on each spot that passed; returning false continues the search with the
+ * next one. The editor uses it to re-check the spot after its clamp, whose wall snap may slide the group up to 12 cm (into a
+ * corner) and so into an opening frame or a door swing.
+ *
+ * Limitations (v1): slanted walls are never oriented to, and a wall up to 1° off the axis is treated as on the axis, so
+ * the group loses a few cm at one end of it; a curved or reflex corner is not a corner; WALL-anchored items (radiators,
+ * wall shelves) are not obstacles (validation then reports `ITEM_OVERLAP` as a WARNING); members missing from `scene` are
+ * not checked against openings.
  */
 export function orientedStorageSpot(
   scene: SceneDocument,
@@ -114,6 +120,7 @@ export function orientedStorageSpot(
   rev: ModularSystemRevPayload,
   dims: ReadonlyMap<string, ProductDims>,
   start: { x: number; z: number },
+  options: { accept?: (spot: StorageWallSpot) => boolean } = {},
 ): StorageWallSpot | null {
   const polygon = ensureCounterClockwise(room.floorPolygon);
   const walls = wallsOf(polygon);
@@ -126,11 +133,12 @@ export function orientedStorageSpot(
 
   const memberIds = comp.modules.map((m) => m.itemId);
   const others = (scene.compositions ?? []).filter((c) => c.id !== comp.id);
+  const check = itemRoomChecker(room, scene, dims);
   /** Validation's opening-frame / door-swing verdict for the group with its anchor at `turned` + the given position. */
   const blocked = (turned: Composition, position: { x: number; z: number }): boolean => {
     const at: Composition = { ...turned, position };
     const laid = applyCompositionLayout({ ...scene, compositions: [...others, at] }, at.id, rev, room);
-    return itemRoomIssues(room, laid, dims, memberIds).some((i) => STORAGE_SKIP_CODES.has(i.code));
+    return check(laid, memberIds).some((i) => STORAGE_SKIP_CODES.has(i.code));
   };
   const turnedTo = (wall: WallSegment): Composition =>
     rotateComposition(comp, rev, normaliseAngle(facing(axisNormal(wall)) - comp.rotationY));
@@ -172,7 +180,8 @@ export function orientedStorageSpot(
       const c2 = acrossCentre(frameOf(other), probe);
       const [cx, cz] = f1.alongX ? [c2, c1] : [c1, c2];
       const position = tryAt(turned, probe, cx, cz);
-      if (position) return { position, rotationY: turned.rotationY, corner: true };
+      const spot = position && { position, rotationY: turned.rotationY, corner: true };
+      if (spot && (!options.accept || options.accept(spot))) return spot;
     }
   }
 
@@ -191,7 +200,8 @@ export function orientedStorageSpot(
     for (const along of alongOrder(from, min, max)) {
       const [cx, cz] = frame.alongX ? [along, across] : [across, along];
       const position = tryAt(turned, probe, cx, cz);
-      if (position) return { position, rotationY: turned.rotationY, corner: false };
+      const spot = position && { position, rotationY: turned.rotationY, corner: false };
+      if (spot && (!options.accept || options.accept(spot))) return spot;
     }
   }
   return null;
