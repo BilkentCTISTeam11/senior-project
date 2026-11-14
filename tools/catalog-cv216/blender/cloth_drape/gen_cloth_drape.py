@@ -44,6 +44,9 @@ import gen_bed as G  # noqa: E402
 import gen_textile as T  # noqa: E402
 
 BLENDER_PINNED = "4.2.3"
+MATTRESS_EDGE_R = 0.025  # params-24b1 geometry.edgeRadiusM (the B1 mattress rolled top edge)
+FLOOR_CLEARANCE = 0.02  # DRAPE_FLOOR_CLEARANCE of the engine
+GATES = {"coverageMarginM": 0.05, "frameClearanceM": 0.005, "maxTriangles": 20000}
 STYLES = ("baza-kapitone", "ahsap-karyola", "metal-karyola", "dosemeli-cerceve")
 # tuned defaults (the table in the plan doc lists what was tried); per leaf, overridable with --tune '{"key": value}'
 DEFAULTS = {
@@ -54,7 +57,7 @@ DEFAULTS = {
     "yatak-ortusu": {"gridM": 0.025, "startGap": 0.008, "frames": 150, "quality": 10, "mass": 0.08, "air": 1.5, "tension": 6.0, "compression": 2.0,
                      "shear": 4.0, "bending": 0.05, "bendingDamping": 0.5, "collisionQuality": 4, "distance": 0.003, "colliderOuter": 0.003,
                      "friction": 8.0, "selfCollision": False, "selfDistance": 0.005, "pinInsetM": 0.10, "perturbM": 0.025, "perturbWaveM": 0.25,
-                     "perturbRampM": 0.2, "cornerLiftM": 0.06, "cornerRadiusM": 0.15, "tileM": None, "targetTris": 0, "planarDeg": 0.5, "thicknessM": 0.004},
+                     "perturbRampM": 0.2, "cornerLiftM": 0.06, "cornerRadiusM": 0.30, "tileM": None, "targetTris": 0, "planarDeg": 0.5, "thicknessM": 0.004},
 }
 
 
@@ -213,12 +216,48 @@ def facts_of(verts, env, sh):
                 if dd < best:
                     best, wbox = dd, b[0]
         clear[st] = {"minM": round(best, 4), "box": wbox}
-    inside = sum(1 for v in verts if abs(v[0]) < hw - 0.002 and env["z0"] + 0.002 < v[2] < env["z1"] - 0.002 and mb + 0.002 < v[1] < -0.002)
+    # exact penetration into the B1 mattress shape (sharp vertical corners, rolled top edge r 0.025) at the vertices and the edge midpoints of the sheet
+    pts = list(verts)
+    seen = set()
+    for fc in sh["faces"]:
+        for a, b in zip(fc, fc[1:] + fc[:1]):
+            e = (min(a, b), max(a, b))
+            if e not in seen:
+                seen.add(e)
+                pts.append(tuple((verts[a][i] + verts[b][i]) / 2 for i in range(3)))
+    pen = [mattress_penetration(p, env) for p in pts]
+    inside = sum(1 for d in pen if d > 0)
+    max_pen = max(pen)
     top = [v[1] for v in verts if abs(v[0]) < hw - 0.05 and env["z0"] + 0.05 < v[2] < env["z1"] - 0.05]
     lowest = min(verts, key=lambda v: v[1])
-    return {"minY": round(min(ys), 4), "lowestAt": [round(c, 3) for c in lowest], "coverage": coverage, "hems": hems, "clearance": clear, "vertsInsideMattress": inside,
+    return {"minY": round(min(ys), 4), "lowestAt": [round(c, 3) for c in lowest], "coverage": coverage, "hems": hems, "clearance": clear, "mattressPenetration": {"points": inside, "maxM": round(max(0.0, max_pen), 5), "checked": len(pts)},
             "top": {"min": round(min(top), 4), "max": round(max(top), 4)}, "headRowZ": {"min": round(min(v[2] for v in head), 4), "max": round(max(v[2] for v in head), 4)},
             "realDrop": {"left": round(-min(v[1] for v in left), 4), "right": round(-min(v[1] for v in right), 4), "foot": round(-min(v[1] for v in foot), 4)}}
+
+
+def mattress_penetration(p, env):
+    """Depth (> 0) of a point inside the B1 mattress shape in SIM space (top y = 0): planar side walls, sharp vertical corners, the top edge rolled off by
+    gen_bed.edge_drop(d, 0.025); <= 0 outside."""
+    x, y, z = p
+    d = min(env["w"] / 2 - abs(x), z - env["z0"], env["z1"] - z)
+    if d <= 0:
+        return d
+    top = -G.edge_drop(d, MATTRESS_EDGE_R)
+    return min(d, top - y, y + env["mattressH"])
+
+
+def gates_of(facts, info, tris):
+    """The production gates on the settled mesh; returns {name: {value, limit, ok}}."""
+    g = {
+        "coverage": {"value": facts["coverage"]["marginBelowMattressM"], "limit": GATES["coverageMarginM"], "ok": facts["coverage"]["marginBelowMattressM"] >= GATES["coverageMarginM"]},
+        "frameClearance": {"value": min(c["minM"] for c in facts["clearance"].values()), "limit": GATES["frameClearanceM"]},
+        "mattressPenetration": {"value": facts["mattressPenetration"]["maxM"], "limit": 0.0, "ok": facts["mattressPenetration"]["points"] == 0},
+        "floor": {"value": info["down"], "limit": round(info["minTopY"] - FLOOR_CLEARANCE, 4)},
+        "triangles": {"value": tris, "limit": GATES["maxTriangles"], "ok": tris <= GATES["maxTriangles"]},
+    }
+    g["frameClearance"]["ok"] = g["frameClearance"]["value"] >= GATES["frameClearanceM"]
+    g["floor"]["ok"] = info["down"] <= g["floor"]["limit"] + 1e-9
+    return g
 
 
 def normalise(verts, env, sl):
@@ -258,14 +297,33 @@ def B(x, y, z):
     return (x, -z, y)
 
 
+def mattress_collider(env, mat):
+    """The mattress envelope like the B1 `puffed` mattress: planar side walls with SHARP vertical corners, only the four TOP edges rolled (r 0.025)."""
+    bm = C.bmesh.new()
+    C.bmesh.ops.create_cube(bm, size=1.0)
+    w, l, h = env["w"], env["z1"] - env["z0"], env["mattressH"]
+    cz = (env["z0"] + env["z1"]) / 2
+    for v in bm.verts:
+        x, y, z = v.co.x * w, v.co.y * l, v.co.z * h  # blender axes: y = -design z, z = design y
+        v.co = C.Vector((x, y - cz, z - h / 2))
+    top = [e for e in bm.edges if all(vv.co.z > -1e-6 for vv in e.verts)]
+    C.bmesh.ops.bevel(bm, geom=top, offset=MATTRESS_EDGE_R, offset_type="OFFSET", segments=6, profile=0.5, affect="EDGES", clamp_overlap=True)
+    me = C.bpy.data.meshes.new("c_mattress")
+    bm.to_mesh(me)
+    bm.free()
+    ob = C.bpy.data.objects.new("c_mattress", me)
+    C.bpy.context.scene.collection.objects.link(ob)
+    me.materials.append(mat)
+    return ob
+
+
 def build_colliders(env, tune):
     bpy = bpy_()
     mat = C.factor_mat("collider", (0.5, 0.5, 0.5), 0.8)
     obs = []
     # the mattress envelope: flat top, rolled edge 0.025 (the B1 mattress edge radius)
     hw = env["w"] / 2
-    ob = C.box("c_mattress", B(0.0, -env["mattressH"] / 2, (env["z0"] + env["z1"]) / 2), (env["w"], env["z1"] - env["z0"], env["mattressH"]), mat, 0.025, 4, product=False)
-    obs.append(ob)
+    obs.append(mattress_collider(env, mat))
     for k, b in enumerate(env["boxes"]):
         name, x0, x1, y0, y1, z0, z1, head = b
         obs.append(C.box(f"c{k}", B((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), (x1 - x0, z1 - z0, y1 - y0), mat, 0.0, 1, product=False))
@@ -552,6 +610,7 @@ def run(args):
         sl = round(env["l"] + GB.FOOT_GAP, 6)
         pp = post_process(verts, sh, tune)
         vn, info = normalise(pp["verts"], env, sl)
+        info["minTopY"] = min(d["topY"] for d in env["derive"].values())
         # UVs are the plane's own (head edge at v = 0); after normalisation the mesh is translated, UVs are not
         mesh_n = {"verts": vn, "uvs": pp["uvs"], "faces": pp["faces"]}
         glb, gstats, tris, tex_dir, look, sheen, mat = export_glb(inputs, asset, mesh_n, args.out)
@@ -563,10 +622,13 @@ def run(args):
               "colourway": args.colourway, "sizeMode": args.size_mode, "clothSize": {"w": wp, "l": lp}, "seed": seed, "tune": tune, "runs": runs,
               "identicalInProcess": len({(x["simVertsSha256"], x["postVertsSha256"], x["glbSha256"]) for x in runs}) == 1, "triangles": result["tris"], "glbBytes": result["glbBytes"],
               "bbox": {"min": result["gstats"]["min"], "max": result["gstats"]["max"]}, "normalised": info, "facts": facts,
-              "seatMinusDown": floor_check(env, info["down"]), "mattress": {"w": env["w"], "l": env["l"], "deepestH": env["mattressH"]}}
+              "seatMinusDown": floor_check(env, info["down"]), "gates": gates_of(facts, info, result["tris"]), "mattress": {"w": env["w"], "l": env["l"], "deepestH": env["mattressH"]}}
     with open(os.path.join(args.out, "report.json"), "w") as fh:
         json.dump(report, fh, indent=1, sort_keys=True)
-    print("CLOTH_REPORT " + json.dumps({k: report[k] for k in ("runs", "identicalInProcess", "triangles", "glbBytes", "normalised", "facts", "seatMinusDown")}, sort_keys=True))
+    report["gatesOk"] = all(g["ok"] for g in report["gates"].values())
+    with open(os.path.join(args.out, "report.json"), "w") as fh:
+        json.dump(report, fh, indent=1, sort_keys=True)
+    print("CLOTH_REPORT " + json.dumps({k: report[k] for k in ("runs", "identicalInProcess", "triangles", "glbBytes", "normalised", "facts", "seatMinusDown", "gates", "gatesOk")}, sort_keys=True))
     if args.renders and args.renders != "none":
         samples = args.samples
         for spec in args.renders.split(","):
@@ -583,6 +645,9 @@ def run(args):
             render_view(inputs, bed_params, env, asset, result["mesh"], info, result["look"], result["tex_dir"], result["sheen"], result["mat"], style, colour, view,
                         pill, path, samples)
             print(f"RENDER {path} {round(time.time() - t0, 1)}s")
+    if not report["gatesOk"]:
+        print("CLOTH_GATES_FAILED " + json.dumps({k: v for k, v in report["gates"].items() if not v["ok"]}, sort_keys=True))
+        return 3
     return 0
 
 
