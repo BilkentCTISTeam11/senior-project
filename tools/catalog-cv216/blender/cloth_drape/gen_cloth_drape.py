@@ -46,14 +46,20 @@ import gen_textile as T  # noqa: E402
 BLENDER_PINNED = "4.2.3"
 MATTRESS_EDGE_R = 0.025  # params-24b1 geometry.edgeRadiusM (the B1 mattress rolled top edge)
 FLOOR_CLEARANCE = 0.02  # DRAPE_FLOOR_CLEARANCE of the engine
-GATES = {"coverageMarginM": 0.05, "frameClearanceM": 0.005, "maxTriangles": 20000}
+GATES = {"coverageMarginM": 0.05, "frameClearanceM": 0.005, "maxTriangles": 20000, "hemOutsideFrameM": 0.05, "printThroughDeg": 20.0}
 STYLES = ("baza-kapitone", "ahsap-karyola", "metal-karyola", "dosemeli-cerceve")
 # tuned defaults (the table in the plan doc lists what was tried); per leaf, overridable with --tune '{"key": value}'
+# keys every leaf has (the rev 15 tent and the rev 2 pressure knobs); a leaf's DEFAULTS entry overrides them
+COMMON = {"collider": "bed", "solidifyOffset": 1.0, "tentLoftM": 0.03, "tentShoulderR": 0.06, "tentHemDropM": 0.30, "tentOutM": 0.15, "tentOutFootM": 0.04, "tentCornerR": 0.05,
+          "tentDepthM": 0.62, "hemExtraM": 0.0, "pressure": 0.0, "loft0": 0.01, "pressureFactor": 1.0, "targetLoftM": 0.0, "internalMaxM": 0.0,
+          "internalStiff": 15.0, "rollM": 0.02, "flatInsetM": 0.15, "exportTop": False}
 DEFAULTS = {
-    "yorgan-nevresim": {"gridM": 0.03, "startGap": 0.012, "frames": 150, "quality": 10, "mass": 0.12, "air": 1.5, "tension": 8.0, "compression": 3.0,
-                        "shear": 5.0, "bending": 0.15, "bendingDamping": 0.5, "collisionQuality": 4, "distance": 0.004, "colliderOuter": 0.004,
-                        "friction": 8.0, "selfCollision": False, "selfDistance": 0.006, "pinInsetM": 0.10, "perturbM": 0.025, "perturbWaveM": 0.30,
-                        "perturbRampM": 0.2, "cornerLiftM": 0.06, "cornerRadiusM": 0.08, "tileM": None, "targetTris": 9000, "planarDeg": 0.5, "thicknessM": 0.006, "pressure": 0.5, "loft0": 0.01, "pressureFactor": 3.0, "targetLoftM": 0.05, "internalMaxM": 0.06, "internalStiff": 20.0, "rollM": 0.09, "flatInsetM": 0.15, "exportTop": True},
+    # rev 15 duvet: a stiff single sheet on the invisible TENT (never on the bed), thick (2.5 cm solidify inward), square corners
+    "yorgan-nevresim": {"collider": "tent", "gridM": 0.03, "startGap": 0.01, "frames": 150, "quality": 10, "mass": 0.15, "air": 1.5, "tension": 15.0,
+                        "compression": 2.0, "shear": 5.0, "bending": 3.0, "bendingDamping": 1.0, "collisionQuality": 4, "distance": 0.004,
+                        "colliderOuter": 0.004, "friction": 10.0, "selfCollision": False, "selfDistance": 0.006, "pinInsetM": 0.10, "perturbM": 0.005,
+                        "perturbWaveM": 0.30, "perturbRampM": 0.2, "cornerLiftM": 0.08, "cornerRadiusM": 0.12, "tileM": None, "targetTris": 9000,
+                        "planarDeg": 0.5, "thicknessM": 0.025, "solidifyOffset": -1.0, "hemExtraM": 0.05, "tentHemDropM": 0.29},
     "yatak-ortusu": {"gridM": 0.025, "startGap": 0.008, "frames": 150, "quality": 10, "mass": 0.08, "air": 1.5, "tension": 6.0, "compression": 2.0,
                      "shear": 4.0, "bending": 0.05, "bendingDamping": 0.5, "collisionQuality": 4, "distance": 0.003, "colliderOuter": 0.003,
                      "friction": 8.0, "selfCollision": False, "selfDistance": 0.005, "pinInsetM": 0.10, "perturbM": 0.025, "perturbWaveM": 0.25,
@@ -106,7 +112,61 @@ def envelope(inputs, bed_params, member):
             boxes.append((f"{st}:{name}", x0, x1, y0 - d["topY"], y1 - d["topY"], bz0, bz1, head))
     floor = -min(d["topY"] for d in ds.values())
     return {"w": d0["w"], "l": d0["l"], "z0": d0["z0"], "z1": d0["z1"], "zmax": d0["zmax"], "mattressH": mh, "boxes": boxes, "floor": floor, "derive": ds,
-            "size": size}
+            "size": size, "hxMax": max(d["outerW"] for d in ds.values()) / 2.0, "zMin": min(d["zmin"] for d in ds.values())}
+
+
+def _tent_side(r, yh, oh):
+    """One tent side: shoulder arc radius r leaving the plateau horizontally, then a straight slope reaching offset oh at depth yh. Returns (theta1, k, y1)."""
+    def f(th):
+        y1 = r * (1 - math.cos(th))
+        return r * math.sin(th) + (yh - y1) / math.tan(th) - oh
+
+    lo, hi = 1e-3, math.pi / 2 - 1e-6
+    for _ in range(80):  # f decreases in theta
+        mid = (lo + hi) / 2
+        if f(mid) > 0:
+            lo = mid
+        else:
+            hi = mid
+    th1 = (lo + hi) / 2
+    return th1, 1 / math.tan(th1), r * (1 - math.cos(th1))
+
+
+def _tent_offset(y, r, th1, k, y1):
+    if y <= y1:
+        return r * math.sin(math.acos(max(-1.0, min(1.0, 1 - y / r))))
+    return r * math.sin(th1) + k * (y - y1)
+
+
+def tent_profile(env, tune):
+    """rev 15 TENT collider profile (pure). The cloth never touches the real bed: it rests on a smooth invisible tent whose plateau is the mattress top
+    raised by `tentLoftM` (the duvet's loft), whose shoulder is a circular arc of radius `tentShoulderR` leaving the plateau horizontally, and whose sides
+    then run straight outward-and-down so that at the hem depth (`tentHemDropM` below the MATTRESS top) they are `tentOutM` (long sides) / `tentOutFootM`
+    (foot) outside the widest frame face. Returns {samples [(Y below the tent top, side offset, foot offset)], per-side slope numbers, arc lengths, loft}."""
+    r, loft = tune["tentShoulderR"], tune["tentLoftM"]
+    yh = tune["tentHemDropM"] + loft
+    sides = {"side": (env["hxMax"] - env["w"] / 2.0) + tune["tentOutM"], "foot": (env["zmax"] - env["z1"]) + tune["tentOutFootM"]}
+    par = {k: _tent_side(r, yh, oh) for k, oh in sides.items()}
+    ys = set()
+    for th1, k, y1 in par.values():
+        ys.update(round(r * (1 - math.cos(th1 * i / 8)), 7) for i in range(9))
+    y = 0.0
+    while y < tune["tentDepthM"]:
+        y = min(y + 0.04, tune["tentDepthM"])
+        ys.add(round(y, 7))
+    samples = [(yy, round(_tent_offset(yy, r, *par["side"]), 7), round(_tent_offset(yy, r, *par["foot"]), 7)) for yy in sorted(ys)]
+    out = {"samples": samples, "loft": loft}
+    for name, (th1, k, y1) in par.items():
+        out[name] = {"slopeFromHorizontalDeg": round(math.degrees(math.atan2(1.0, k)), 2), "k": round(k, 5),
+                     "arcToHem": round(r * th1 + (yh - y1) * math.sqrt(1 + k * k), 6), "offsetAtHem": round(sides[name], 6)}
+    return out
+
+
+def tent_sheet_size(env, tune):
+    """The sheet that reaches the hem depth along the tent: Wp = W + 2 (arc + hemExtra), Lp = (z1 - z0) + arc + hemExtra."""
+    tp = tent_profile(env, tune)
+    return (round(env["w"] + 2 * (tp["side"]["arcToHem"] + tune["hemExtraM"]), 4),
+            round(env["z1"] - env["z0"] + tp["foot"]["arcToHem"] + tune["hemExtraM"], 4))
 
 
 def plane_grid(wp, lp, step, z0):
@@ -222,6 +282,60 @@ def facts_of(verts, env, sh):
     hem_top = max(v[1] for v in hem)
     where = max(hem, key=lambda v: v[1])
     coverage = {"highestHemY": round(hem_top, 4), "marginBelowMattressM": round(mb - hem_top, 4), "at": [round(c, 3) for c in where], "covered": hem_top < mb}
+    # rev 15: how far the hem sits OUTSIDE the outer face of the widest frame (horizontal, 2D distance to the frame footprint x in +-hxMax, z <= zmax;
+    # negative = the hem is above / inside the frame footprint)
+    hx, zm = env["hxMax"], env["zmax"]
+
+    def outside(v):
+        ox, oz = abs(v[0]) - hx, v[2] - zm
+        if ox > 0 and oz > 0:
+            return math.hypot(ox, oz)
+        if ox > 0 or oz > 0:
+            return max(ox, oz)
+        return max(ox, oz)
+
+    hem_out = [(outside(v), v) for v in hem]
+    worst = min(hem_out, key=lambda t: t[0])
+    sides_out = {"left": min(outside(v) for v in left), "right": min(outside(v) for v in right), "foot": min(outside(v) for v in foot)}
+    hem_frame = {"minM": round(worst[0], 4), "at": [round(c, 3) for c in worst[1]], "perSideMinM": {k: round(v, 4) for k, v in sides_out.items()},
+                 "hemHeightBelowFrameTopM": {st: round(-(min(v[1] for v in hem) - (d["baseTop"] - d["topY"])), 4) for st, d in env["derive"].items()}}
+    # rev 15: print-through: the largest bend between neighbouring quads of the simulated skirt in the band around the mattress bottom (where the
+    # mattress / base step would print), on the straight sides and the foot only (the corners fold on purpose); a control band higher up for comparison
+    pts_ = verts
+
+    def qn(fc):
+        a, b, c, d4 = (pts_[i] for i in fc[:4]) if len(fc) == 4 else (pts_[fc[0]], pts_[fc[1]], pts_[fc[2]], pts_[fc[2]])
+        u = [c[i] - a[i] for i in range(3)]
+        w = [d4[i] - b[i] for i in range(3)]
+        n = (u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
+        ln = math.sqrt(sum(t * t for t in n)) or 1.0
+        return tuple(t / ln for t in n)
+
+    top_faces = sh["faces"][: len(sh["faces"]) // 2] if sh.get("nTop") else sh["faces"]
+    cents = [tuple(sum(pts_[i][a] for i in fc) / len(fc) for a in range(3)) for fc in top_faces]
+
+    def straight(cn):
+        side = abs(cn[0]) > hw + 0.01 and env["z0"] + 0.15 < cn[2] < env["z1"] - 0.15
+        footz = cn[2] > env["z1"] + 0.01 and abs(cn[0]) < hw - 0.15
+        return side or footz
+
+    nrm = [qn(fc) for fc in top_faces]
+    emap = {}
+    for fi, fc in enumerate(top_faces):
+        for a, b in zip(fc, fc[1:] + fc[:1]):
+            emap.setdefault((min(a, b), max(a, b)), []).append(fi)
+    bands = {"mattressBottom": (mb - 0.03, mb + 0.03), "control": (-0.15, -0.09)}
+    pt = {}
+    for name, (y0, y1) in bands.items():
+        best = 0.0
+        for fl in emap.values():
+            if len(fl) != 2:
+                continue
+            a, b = fl
+            if all(straight(cents[i]) and y0 <= cents[i][1] <= y1 for i in (a, b)):
+                dot = max(-1.0, min(1.0, sum(nrm[a][t] * nrm[b][t] for t in range(3))))
+                best = max(best, math.degrees(math.acos(dot)))
+        pt[name] = round(best, 2)
     ys = [v[1] for v in verts]
     clear = {}
     for st in STYLES:
@@ -249,7 +363,7 @@ def facts_of(verts, env, sh):
     max_pen = max(pen)
     top = [v[1] for v in verts if abs(v[0]) < hw - 0.05 and env["z0"] + 0.05 < v[2] < env["z1"] - 0.05]
     lowest = min(verts, key=lambda v: v[1])
-    return {"minY": round(min(ys), 4), "lowestAt": [round(c, 3) for c in lowest], "coverage": coverage, "hems": hems, "clearance": clear, "mattressPenetration": {"points": inside, "maxM": round(max(0.0, max_pen), 5), "checked": len(pts)},
+    return {"minY": round(min(ys), 4), "lowestAt": [round(c, 3) for c in lowest], "coverage": coverage, "hemOutsideFrame": hem_frame, "printThroughDeg": pt, "hems": hems, "clearance": clear, "mattressPenetration": {"points": inside, "maxM": round(max(0.0, max_pen), 5), "checked": len(pts)},
             "top": {"min": round(min(top), 4), "max": round(max(top), 4)}, "headRowZ": {"min": round(min(v[2] for v in head), 4), "max": round(max(v[2] for v in head), 4)},
             "realDrop": {"left": round(-min(v[1] for v in left), 4), "right": round(-min(v[1] for v in right), 4), "foot": round(-min(v[1] for v in foot), 4)}}
 
@@ -301,6 +415,10 @@ def gates_of(facts, info, tris):
         "triangles": {"value": tris, "limit": GATES["maxTriangles"], "ok": tris <= GATES["maxTriangles"]},
     }
     g["frameClearance"]["ok"] = g["frameClearance"]["value"] >= GATES["frameClearanceM"]
+    if facts.get("tent"):  # rev 15 gates: the hem outside the frame, no print-through of the mattress / base step
+        g["hemOutsideFrame"] = {"value": facts["hemOutsideFrame"]["minM"], "limit": GATES["hemOutsideFrameM"], "ok": facts["hemOutsideFrame"]["minM"] >= GATES["hemOutsideFrameM"]}
+        g["printThrough"] = {"value": facts["printThroughDeg"]["mattressBottom"], "limit": GATES["printThroughDeg"],
+                             "ok": facts["printThroughDeg"]["mattressBottom"] <= GATES["printThroughDeg"]}
     if "postMesh" in facts:
         pm = facts["postMesh"]
         g["postMattress"] = {"value": pm["maxPenetrationM"], "limit": 0.0, "ok": pm["mattressPoints"] == 0}
@@ -368,9 +486,56 @@ def mattress_collider(env, mat):
     return ob
 
 
+def tent_collider(env, tune, mat):
+    """The tent of `tent_profile` as a closed mesh: rings of rounded rectangles around the mattress footprint (extended 0.6 m past the head end so the side
+    skirt near the headboard behaves like the rest of the side), top cap at the plateau, bottom cap at `tentDepthM`."""
+    tp = tent_profile(env, tune)
+    hw, za, zb, rc0 = env["w"] / 2.0, env["z0"] - 0.6, env["z1"], tune["tentCornerR"]
+    seg = 10
+    centres = [(hw - rc0, zb - rc0, 0.0), (-(hw - rc0), zb - rc0, 0.5 * math.pi), (-(hw - rc0), za + rc0, math.pi), (hw - rc0, za + rc0, 1.5 * math.pi)]
+    bm = C.bmesh.new()
+    rings = []
+    for (yy, off_s, off_f) in tp["samples"]:
+        ring = []
+        for cx, cz, a0 in centres:
+            # corner: elliptic arc with the side offset in x and the foot offset in z (the head end uses the side offset)
+            rz = rc0 + (off_f if cz > 0 else off_s)
+            rx = rc0 + off_s
+            for i in range(seg + 1):
+                a = a0 + 0.5 * math.pi * i / seg
+                ring.append(bm.verts.new(B(cx + rx * math.cos(a), tp["loft"] - yy, cz + rz * math.sin(a))))
+        rings.append(ring)
+    n = len(rings[0])
+    for r0, r1 in zip(rings, rings[1:]):
+        for i in range(n):
+            j = (i + 1) % n
+            bm.faces.new([r0[i], r0[j], r1[j], r1[i]])
+    bm.faces.new(rings[0])
+    bm.faces.new(list(reversed(rings[-1])))
+    C.bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = C.bpy.data.meshes.new("c_tent")
+    bm.to_mesh(me)
+    bm.free()
+    ob = C.bpy.data.objects.new("c_tent", me)
+    C.bpy.context.scene.collection.objects.link(ob)
+    me.materials.append(mat)
+    return ob
+
+
 def build_colliders(env, tune):
     bpy = bpy_()
     mat = C.factor_mat("collider", (0.5, 0.5, 0.5), 0.8)
+    if tune["collider"] == "tent":  # rev 15: the cloth only meets the tent (and the floor); the real bed is used for the checks only
+        obs = [tent_collider(env, tune, mat), C.box("c_floor", B(0.0, env["floor"] - 0.05, 0.0), (6.0, 6.0, 0.1), mat, 0.0, 1, product=False)]
+        for ob in obs:
+            ob.modifiers.new("Collision", "COLLISION")
+            cs = ob.collision
+            cs.thickness_outer = tune["colliderOuter"]
+            cs.thickness_inner = 0.02
+            cs.cloth_friction = tune["friction"]
+            cs.damping = 0.5
+            cs.use_culling = True
+        return obs
     obs = []
     # the mattress envelope: flat top, rolled edge 0.025 (the B1 mattress edge radius)
     hw = env["w"] / 2
@@ -407,7 +572,8 @@ def build_cloth(env, tune, wp, lp, seed):
     else:
         lift = [0.0] * len(sh["xz"])
     bm = C.bmesh.new()
-    vs = [bm.verts.new(B(x, round(tune["startGap"] + lift[k] + perturbation(seed, tune, env, x, z), 7), z)) for k, (x, z) in enumerate(sh["xz"])]
+    base_y = tune["tentLoftM"] if tune["collider"] == "tent" else 0.0
+    vs = [bm.verts.new(B(x, round(base_y + tune["startGap"] + lift[k] + perturbation(seed, tune, env, x, z), 7), z)) for k, (x, z) in enumerate(sh["xz"])]
     uvl = bm.loops.layers.uv.new("UVMap")
     for fc in sh["faces"]:
         f = bm.faces.new([vs[k] for k in fc])
@@ -555,7 +721,7 @@ def post_process(verts, sh, tune):
     if tune["thicknessM"] > 0:
         so = ob.modifiers.new("Solidify", "SOLIDIFY")
         so.thickness = tune["thicknessM"]
-        so.offset = 1.0
+        so.offset = tune["solidifyOffset"]
         so.use_rim = True
         so.use_even_offset = False
         so.use_quality_normals = True
@@ -623,12 +789,19 @@ def pillow_objects(inputs, member, top_y, bed, look_tex_dir):
     return objs
 
 
-CAMERAS = {
-    "room": None,  # gen_bed.render_room's own camera
-    "corner": ((1.75, None, 0.62), (0.55, None, 0.25), 38),
-    "ref": ((-1.45, None, 1.7), (0.05, None, 0.3), 35),
-    "match": ((-1.35, None, 1.85), (0.1, None, 0.3), 33),  # the owner reference's 3/4 foot-corner view, soft indoor light  # foot-left, high: the owner reference's angle
-}
+def camera_for(view, D):
+    """(location, target, lens) in Blender coordinates for the non-room views; the foot is at Blender -y, design +x is Blender +x."""
+    if view == "corner":
+        return (1.75, -D / 2 - 1.15, 0.62), (0.55, -D / 2 + 0.25, 0.25), 38
+    if view == "ref":
+        return (-1.45, -D / 2 - 1.75, 1.7), (0.05, -0.15, 0.3), 35
+    if view == "match":  # the owner reference: elevated 3/4 view from the foot on the +x side (the foot face lower left, the +x side lower right)
+        return (1.55, -D / 2 - 1.55, 1.9), (-0.12, -0.2, 0.3), 33
+    if view == "side":  # low view of the +x side
+        return (2.45, -0.35, 0.55), (0.0, -0.25, 0.3), 35
+    if view == "foot":  # low view of the foot, slightly from +x
+        return (0.45, -D / 2 - 2.4, 0.62), (0.0, -D / 2, 0.3), 35
+    raise SystemExit(f"cloth_drape: unknown view {view}")
 
 
 def render_view(inputs, bed_params, env, asset, mesh_n, info, look, tex_dir, sheen, mat, style, colour, view, pillows, path, samples):
@@ -657,15 +830,14 @@ def render_view(inputs, bed_params, env, asset, mesh_n, info, look, tex_dir, she
     if view == "room":
         G.render_room(bed_params, d, 7, samples, path)
     else:
-        (cx, _, cz), (tx, _, tz), lens = CAMERAS[view][0], CAMERAS[view][1], CAMERAS[view][2]
-        cy, ty = (-D / 2 - 1.15, -D / 2 + 0.25) if view == "corner" else ((-D / 2 - 1.75, -0.15) if view == "ref" else (-D / 2 - 1.55, -0.2))
+        cam_loc, cam_tgt, lens = camera_for(view, D)
         plaster = C.plaster_mat()
         yw = D / 2 + 0.05
         C.box("floor", (0, 0, -0.05), (6.5, 6.5, 0.1), C.parquet_mat(), 0, product=False)
         C.box("wall_back", (0, yw, 1.35), (6.5, 0.1, 2.7), plaster, 0, product=False)
         C.box("wall_left", (-2.7, 0, 1.35), (0.1, 6.5, 2.7), plaster, 0, product=False)
         C.box("wall_right", (2.7, 0, 1.35), (0.1, 6.5, 2.7), plaster, 0, product=False)
-        if view == "match":  # no sun: soft, even indoor light like the reference screenshot
+        if view in ("match", "side", "foot"):  # no sun: soft, even indoor light like the reference screenshot
             C.world((0.95, 0.95, 0.95), 0.55)
             C.add_area("key", (-1.2, -D / 2 - 1.6, 2.6), (0, -0.2, 0.4), 3.5, 160, (1.0, 0.97, 0.93))
             C.add_area("fill", (1.8, -D / 2 - 0.8, 2.2), (0, 0, 0.4), 3.0, 60, (1.0, 0.98, 0.95))
@@ -676,7 +848,7 @@ def render_view(inputs, bed_params, env, asset, mesh_n, info, look, tex_dir, she
             C.add_area("fill", (1.8, -D / 2 - 2.0, 2.3), (0, 0, 0.6), 3.0, 120, (1.0, 0.95, 0.9))
             C.add_area("fill2", (-1.6, -D / 2 - 1.4, 2.4), (0, 0, 0.7), 3.0, 70, (1.0, 0.97, 0.93))
             exposure = 0.7 if view == "corner" else 0.2
-        C.camera((cx, cy, cz), (tx, ty, tz), lens)
+        C.camera(cam_loc, cam_tgt, lens)
         C.setup_render(p["render"], 7, samples, exposure=exposure)
         C.render_to(path)
         C.clear_non_products()
@@ -691,7 +863,8 @@ def run(args):
         raise SystemExit(f"cloth_drape: Blender {version} is not the pinned {BLENDER_PINNED}")
     inputs, bed_params = load_inputs()
     p = inputs["params"]
-    tune = dict(DEFAULTS[args.leaf])
+    tune = dict(COMMON)
+    tune.update(DEFAULTS[args.leaf])
     if args.tune:
         tune.update(json.loads(args.tune))
     if tune["tileM"] is None:
@@ -699,7 +872,10 @@ def run(args):
         tune["tileM"] = p["looks"][cw["look"]]["tileM"]
     asset = next(a for a in p["assets"] if a["leaf"] == args.leaf and a["member"] == args.member and a["colourway"] == args.colourway)
     env = envelope(inputs, bed_params, args.member)
-    wp, lp = cloth_size(inputs, args.leaf, args.member, args.size_mode, bed_params, tune["rollM"])
+    if tune["collider"] == "tent":
+        wp, lp = tent_sheet_size(env, tune)
+    else:
+        wp, lp = cloth_size(inputs, args.leaf, args.member, args.size_mode, bed_params, tune["rollM"])
     seed = C.seed_of(f"{args.leaf}-{args.member}")
     os.makedirs(args.out, exist_ok=True)
     runs = []
@@ -714,6 +890,9 @@ def run(args):
         pp = post_process(verts, sh, tune)
         facts["postMesh"] = post_checks(pp, env)
         facts["closedShell"] = tune["pressure"] > 0 and not tune["exportTop"]
+        facts["tent"] = tune["collider"] == "tent"
+        if facts["tent"]:
+            facts["tentProfile"] = {k: v for k, v in tent_profile(env, tune).items() if k != "samples"}
         vn, info = normalise(pp["verts"], env, sl)
         info["minTopY"] = min(d["topY"] for d in env["derive"].values())
         # UVs are the plane's own (head edge at v = 0); after normalisation the mesh is translated, UVs are not

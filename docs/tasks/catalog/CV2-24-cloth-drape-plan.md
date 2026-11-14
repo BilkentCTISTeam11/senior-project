@@ -1,5 +1,43 @@
 # CV2-24 B4e: cloth-simulated duvet / bedspread drape (prototype and plan)
 
+## Rev 15 reference analysis (owner verdict on the pressure duvet: "olmamış")
+
+Owner's two defects: (1) the reference (IKEA Kreativ) does not bring the duvet skirt back onto the bed frame, the skirt keeps travelling OUTWARD past the
+frame so it reads full; (2) in ours the mattress / base step can still be read through the cloth.
+
+Measured on `/private/tmp/claude-501/owner-reference-duvet.png` (1014 x 906 px; pixel positions x, y from the top left; metric values are estimates from
+the frame's foot face, ~547 px for a ~1.6-1.7 m wide frame at the foot, i.e. ~3 mm/px near the foot, less towards the head; the camera is elevated ~35-40
+deg, so vertical image distances are foreshortened):
+
+- **Geometry of the view.** The headboard is upper right (x 515-930, y 180-505); the turn-down line under the pillows runs from (390, 355) to (895, 490),
+  parallel to the headboard, so that is the head edge. The FOOT edge of the duvet runs from (55, 598) to (628, 860); the black band under it is the
+  frame's FOOT face (top edge ~(118, 582)-(590, 835), bottom edge ~(125, 640)-(600, 875)). The camera stands in front of the foot, towards the bed side
+  that appears lower right: that long side faces the camera ((628, 860)-(895, 490)); the far long side ((390, 355)-(55, 598)) is seen edge-on from above.
+- **Side skirt slope from the top edge.** No crease marks the top edge anywhere: the plateau rolls into the skirt over a soft shoulder. On the far side
+  the skirt is seen edge-on and reads nearly horizontal (a "wing", ~10-20 deg below horizontal at the foot end). On the foot face the skirt descends from
+  the plateau to the frame-top line over a shaded band of ~40-60 px, a steep but not vertical fall (~60-75 deg from horizontal) with an outward belly.
+  On the near long side the skirt covers the frame entirely down to the silhouette; no frame side face is visible.
+- **Hem outside the frame's outer face.** At the far foot corner the hem tip (55, 598) is ~63 px outside the frame's corner (118, 582): about **15-20 cm
+  outside the side face**, roughly at frame-top height (16 px lower, ~4-6 cm below the frame top). Along the foot the hem runs on or just outside the
+  frame top edge (0-5 px, ~0-2 cm outside) and never tucks under it. On the near long side the frame's side face is hidden completely.
+- **Hem height relative to the frame top.** Foot: at the frame top (within ~1-2 cm). Far foot corner (wing): ~4-6 cm below the frame top, floating
+  outward. Near foot corner: the pointed tip (628, 860) drops to ~15 px above the frame's bottom corner (600, 875), i.e. most of the frame height (~12-15 cm
+  below its top). The hem is NOT level: a wing on one side, a hanging point on the other.
+- **The wing on the left.** The far side's skirt sticks out sideways almost horizontally, its edge a ~8-10 px thick rounded rim (~2.5-3 cm quilt edge),
+  widest at the foot corner and tapering towards the head.
+- **Pointed foot corner.** The near foot corner forms one pointed tip hanging lower than the hem beside it, with soft diagonal shading (no pleats, no
+  tight folds).
+- **No mattress / base break anywhere.** No horizontal crease, step or change of shading at mattress-bottom height on any visible part of the skirt; the
+  mattress is not visible at all. The only visible bed parts are the frame's foot face below the hem and the headboard.
+- **Turn-down band at the head.** A folded-back band of ~25-35 px (~10-15 cm) across the full width under the pillows, ending in a clean edge line.
+- **Top.** Perfectly smooth, no wrinkles, only a broad light gradient. The duvet reads 2.5-4 cm thick at its edge.
+
+Consequences: the skirt must lean OUTWARD and end free in the air outside the frame (15-20 cm at the corners), be thick and smooth, and never follow the
+bed's own shape (no step can print through if the cloth never meets the bed). Rev 15 drapes the cloth over an invisible smooth "tent" (plateau = mattress
+top + loft, rounded shoulder, straight outward slope ending well outside the widest frame face); the real bed is used only for the checks. Our B1 beds
+differ from the reference's low frame: the mattress sits ON the base (0.225-0.235 m of mattress side above the frame top), so covering the mattress side
+forces the hem lower than in the reference, and the outward travel must come from the slope, not from a near-horizontal wing alone.
+
 ## 0. Update (rev 2, owner decisions 2026-11-14): the PRESSURE duvet is now the duvet default
 
 Owner decisions: (1) try a pressure (inflated) duvet for a filled shoulder and an outward flaring skirt; (2) bedspread foot corner r 0.30 accepted;
