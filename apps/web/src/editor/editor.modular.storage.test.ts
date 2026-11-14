@@ -2,8 +2,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   MODULAR_WALL_CLEARANCE,
   SNAP_INSET,
+  clampComposition,
   compositionBounds,
   defaultConnectors,
+  findCompositionSpot,
+  layoutComposition,
   modularCatalogOf,
   presetToComposition,
   type ModularCatalogEntry,
@@ -11,13 +14,15 @@ import {
 import {
   ModularSystemRevPayloadSchema,
   rectangularRoomPolygon,
+  type Composition,
   type ModularModuleType,
   type RoomDocument,
   type Vec2,
 } from '@keyif/scene-schema';
 import { counterIds } from '../configurator/modular.logic';
+import { dimsOf } from './editor.store';
 import { product, room as baseRoom, state } from './recessTestKit';
-import { SYSTEM_ID, issueCodes, loadGroup, presetDraft, storedGroup } from './modularStore.fixtures';
+import { SYSTEM_ID, allProducts, issueCodes, loadGroup, presetDraft, rev as sofaRev, storedGroup } from './modularStore.fixtures';
 
 /**
  * MOD-9b (spec MOD-9 §8.3): `addComposition` of a STORAGE system stands the new group with its back to the nearest wall that
@@ -57,6 +62,12 @@ const add = (preset: string, start?: { x: number; z: number }) =>
 const added = () => state().scene!.compositions!.at(-1)!;
 /** The anchor's front (+Z turned by its rotation), rounded to the room axes. */
 const front = (rotationY: number): Vec2 => [Math.round(Math.sin(rotationY)) || 0, Math.round(Math.cos(rotationY)) || 0];
+/** Every member's back direction (−Z turned), rounded to the axes. */
+const backs = (comp: Composition): string[] => {
+  const layout = layoutComposition(comp, payload);
+  if (!layout.ok) throw new Error('layout');
+  return [...new Set([...layout.transforms.values()].map(({ rotationY: t }) => `${Math.round(-Math.sin(t)) || 0},${Math.round(-Math.cos(t)) || 0}`))].sort();
+};
 const blocks = () => issueCodes().filter((c) => c.startsWith('BLOCK:'));
 const FLUSH = MODULAR_WALL_CLEARANCE + SNAP_INSET;
 const empty = (room: RoomDocument = baseRoom) =>
@@ -103,6 +114,9 @@ describe('MOD-9b addComposition of a STORAGE system', () => {
     expect(blocks()).toEqual([]);
     empty();
     expect(add('l', { x: 0.4, z: 0.2 }).ok).toBe(true);
+    // The head's front points into the room; every member's back is on one of the corner's two walls.
+    expect(front(added().rotationY)).toEqual([1, 0]);
+    expect(backs(added())).toEqual(['-1,0', '0,-1']);
     const rect = compositionBounds(added(), payload)!.rect;
     expect(rect.minX).toBeCloseTo(FLUSH, 6);
     expect(rect.minZ).toBeCloseTo(FLUSH, 6);
@@ -116,11 +130,38 @@ describe('MOD-9b addComposition of a STORAGE system', () => {
     expect(blocks()).toEqual([]);
   });
 
-  it('a sofa next to the east wall keeps today\'s path: no turn (a storage run there turns, above)', () => {
-    const result = state().addComposition(presetDraft('straight'), { systemId: SYSTEM_ID, rev: 1, start: { x: 4.5, z: 3 } });
-    expect(result.ok).toBe(true);
+  it('a sofa next to the east wall keeps today\'s path exactly: findCompositionSpot then the clamp, no turn', () => {
+    const start = { x: 4.5, z: 3 };
+    const draft = presetDraft('straight');
+    // Today's path computed by hand on the empty scene (the room has no structures).
+    const pinned = { ...draft, systemId: SYSTEM_ID, systemRev: 1 } as Composition;
+    const dims = dimsOf(Object.fromEntries(allProducts.map((p) => [p.id, p])));
+    const spot = findCompositionSpot(state().scene!, baseRoom, pinned, sofaRev, dims, start);
+    if (!spot.ok) throw new Error('no spot');
+    const expected = clampComposition({ ...pinned, position: spot.position }, sofaRev, baseRoom, { obstacles: [] });
+    if (!expected.ok) throw new Error(expected.reason);
+    expect(state().addComposition(draft, { systemId: SYSTEM_ID, rev: 1, start }).ok).toBe(true);
     const comp = added();
     expect(comp.rotationY).toBe(0);
+    expect(comp.position.x).toBeCloseTo(expected.comp.position.x, 9);
+    expect(comp.position.z).toBeCloseTo(expected.comp.position.z, 9);
+    expect(blocks()).toEqual([]);
+  });
+
+  it('re-judges a spot after the clamp: a wall snap into a door frame refuses it and takes the next spot', () => {
+    // A door (no swing) at the south end of the east wall. The first spot leaves the run 8.5 cm off the east wall, clear of
+    // the 6 cm frame; the clamp's wall snap (12 cm) would pull it into the corner, into the frame.
+    empty({
+      ...baseRoom,
+      openings: [{ id: 'd', wallIndex: 1, type: 'DOOR', offset: 0, width: 0.8, height: 2.1, sillHeight: 0, swing: 'NONE' }],
+    });
+    const half = (0.414 + 0.415 + 0.414) / 2 + MODULAR_WALL_CLEARANCE;
+    expect(add('run', { x: 6 - 0.08 - half, z: 0.3 }).ok).toBe(true);
+    const rect = compositionBounds(added(), payload)!.rect;
+    expect(front(added().rotationY)).toEqual([0, 1]);
+    expect(rect.minZ).toBeCloseTo(FLUSH, 6);
+    // The next spot along the wall (10 cm further), out of the snap's reach.
+    expect(6 - rect.maxX).toBeCloseTo(0.08 + 0.1 + MODULAR_WALL_CLEARANCE, 6);
     expect(blocks()).toEqual([]);
   });
 });
