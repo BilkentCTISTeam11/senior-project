@@ -189,4 +189,5 @@ Order: 5a → 5b → 5c; 5p can run in parallel on the owner's phone once a DEBU
 ## Owner answers (2026-11-14)
 - Q1 scope: **A in the first release; B in the same release if the device test reaches the provisional numbers.**
 - Q2 the scoped capture-layout rule (the connection diff touches only spaces named in the body): **approved.**
-- Q3 (C probe timing) and Q4 (file protection) were not asked yet; the recommendations in §7 stand until he decides.
+- Q3 (C probe timing): the C probe runs only after A has shipped, on a DEBUG build (relayed by M9, 2026-11-14).
+- Q4 (file protection): if C works, the saved map uses iOS `complete` file protection, is excluded from backup, and is kept 14 days / at most 10 maps (relayed by M9, 2026-11-14).
