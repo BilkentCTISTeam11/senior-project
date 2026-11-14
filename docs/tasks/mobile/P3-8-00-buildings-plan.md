@@ -50,7 +50,9 @@ A mall is not a separate part: it is a building whose units are shops (P3-8a, un
 3. "Copy a level" is decided after P3-8a is in use; P3-8b stays a stub.
 4. An optional north angle per home and per building, set by the user on the plan; no address or coordinates.
 5. No PDF library in the app: the web sheet uses the browser's own print-to-PDF. On the phone `expo-print` needs a native
-   module and a dev-client rebuild; that rebuild is confirmed with the owner when the phone part of P3-8c is built.
+   module and a dev-client rebuild; that rebuild is confirmed with the owner when the phone part of P3-8c is built. This
+   is **not final**: at 8c-2 the owner is asked again with a concrete comparison (guaranteed A3 size, CI-testable output,
+   an MIT PDF library with an embedded Turkish font).
 
 Quota and numbers, confirmed by the owner on 2026-11-14 after seeing that one building can hold up to 50 homes × 30
 rooms = 1 500 rooms: a building counts as **one unit**; premium plans may open **3 buildings**; the free plan none.
@@ -96,7 +98,7 @@ licence-clean one (web-ifc is MPL-2.0; IfcOpenShell is LGPL and needs review; no
 ## 6. Order of work
 
 1. P3-8c-1 (drawing model, DXF, net area table, web): independent, smallest, immediately useful.
-2. P3-8a (building model and unit schedule, web first); the premium building quota number is still open (P3-8a §11).
+2. P3-8a (building model and unit schedule, web first); the owner set 3 buildings per premium plan (§3).
 3. P3-8c-2 (sheet), then P3-8b once its decision is taken, then P3-8c-3 and P3-8d.
 
 Quota note for the owner (P3-8a §8): "a building counts as one unit" means one building of 50 homes × 30 rooms is a

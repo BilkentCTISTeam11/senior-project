@@ -1,6 +1,6 @@
 # P3-8a — Building model: buildings, building levels, homes as units (spec)
 
-Status: spec, rev 2.1, 2026-11-14. Part of [P3-8-00-buildings-plan.md](P3-8-00-buildings-plan.md). The owner took the
+Status: spec, rev 2.2, 2026-11-14 (rev 2.1 plus M9's independent review: quota formula, composite key, ETag, CSV wording). Part of [P3-8-00-buildings-plan.md](P3-8-00-buildings-plan.md). The owner took the
 recommendations of P3-8-00 §3 on 2026-11-14 (one owner, a building is one unit with at most 50 homes and none on the
 free plan, an optional north angle). Rev 1 was reviewed by a software architect ("rework": locks, mapping rule, delete,
 quota, footprint cost) and a building architect (unit identity, level kinds, mezzanines, unit schedule); rev 2 is the
@@ -113,7 +113,15 @@ model BuildingUnitLevel {
 }
 ```
 
-(`Home` and `HomeLevel` only gain the back-relations Prisma needs; no columns.)
+(`Home` gains the back-relation Prisma needs. `HomeLevel` gains the back-relation and **one unique index**
+`@@unique([id, homeId])`, the target of the composite foreign key `BuildingUnitLevel (homeLevelId, homeId) → home_levels
+(id, home_id)`; in the Prisma block above that relation is written `fields: [homeLevelId, homeId], references: [id,
+homeId]`. No columns are added to either model.)
+
+**Migration** (timestamped after main's `20261113120000_capture_evidence` and after M9's `20261114…` ones, e.g.
+`20261116…`; re-checked at each merge, see `P3-prep-merge-readiness.md`): the four tables and enums; the unique index on
+`home_levels (id, home_id)`; raw SQL for the placement CHECK (`bx`, `bz`, `b_rotation_y` all null or all set) and the
+partial unique index on `building_units (building_id, unit_no) WHERE unit_no IS NOT NULL`.
 
 **Rules** (service-validated):
 - **Level mapping**: many home levels may map to one building level (split levels, a raised area level, a mezzanine
@@ -161,7 +169,9 @@ server keeps a per-process in-memory cache (production runs one API container, `
 more instances each keeps its own, which stays correct because the key carries the version) keyed by
 `(homeId, home.updatedAt, levelId)`; every room write bumps `home.updatedAt`
 through `lockRoomHome`, and the key is read **before** the geometry, so a stale entry is never served as fresh. The
-`ETag` is the hash of the keys of the units on that level.
+footprints are returned **in each unit's home frame** and the client applies the placement, so the cached geometry does
+not depend on `bx/bz/bRotationY/by` or on the level mapping; the `ETag` is the hash of the unit keys plus each unit's
+`BuildingUnit.updatedAt` and its mapping rows (placement and mapping are building writes that do not bump the home).
 
 **5.2 Locks.** One global order: building row, then home rows in id order, then the user row. Building writes take
 `FOR NO KEY UPDATE` on the building and never lock homes, except unit add/remove, which reads the home `FOR SHARE` to
@@ -186,7 +196,8 @@ net alan", not a deed area).
   a party wall); 90° grid. Stacking snaps (align with the unit above or below) come later.
 - Overlaps of two units on one building level: shown and saved with a warning.
 - **North angle** (owner decision 4): radians, measured counter-clockwise **in plan view** from the building frame's −z
-  axis (the plan's "up") to north. Standalone homes keep their own north angle (P3-8c-2); once a home is a unit, the
+  axis (the plan's "up") to north. Standalone homes keep their own north angle (`homes.north_angle`, added in the same migration as 8c-1's outer wall
+  thickness so there is one `homes` migration); once a home is a unit, the
   building's angle is used and the home's is ignored.
 - Building view: building levels as slabs, units as extruded footprints in a neutral colour per unit kind, unit numbers;
   rotate and zoom; a level selector isolates one level; tap a unit → its home overview. Labelled "yaklaşık yerleşim".
@@ -195,10 +206,13 @@ net alan", not a deed area).
 
 ## 8. Quota (owner decisions 1 and 2)
 
-- `PlanDefinition.buildingQuota` (free 0, premium plans the owner's number; proposal 3) and a new user action
+- `PlanDefinition.buildingQuota` (free 0, premium 3: confirmed by the owner 2026-11-14) and a new user action
   `'building.create'` checked under the user lock, after any home lock, like `assertRoomCreate`.
-- "A building counts as one unit": `rooms.used` changes from distinct homes to distinct `COALESCE(building_id, home_id)`
-  over live homes (the building id from `BuildingUnit`). Consequence the owner should see: a building of 50 homes ×
+- "A building counts as one unit": today `rooms.used` is `count(DISTINCT COALESCE(s.home_id, r.id))` over live rooms
+  (`entitlements.service.ts:317-323`), which also counts legacy rooms that have no home. The building version is
+  `count(DISTINCT COALESCE(bu.building_id, s.home_id, r.id))` with `LEFT JOIN building_units bu ON bu.home_id = s.home_id`,
+  still over live rooms (a soft-deleted home's unit row stays, but its rooms are deleted, so it adds nothing). An e2e
+  test covers a legacy home-less room, a home in a building, a home in two states (in and out of the building). Consequence the owner should see: a building of 50 homes ×
   30 rooms is one unit, up to 1 500 rooms; the cap of 50 homes per building and 30 rooms per home bound it.
 - Removing a home from a building, or deleting a building, makes its homes count again; when that goes over the plan,
   nothing is deleted, but creating new rooms or homes is blocked until under the limit (as a downgrade does today).
@@ -208,7 +222,8 @@ net alan", not a deed area).
 - One owner: nothing of another user is ever shown or linked.
 - No address, no coordinates, no ada/parsel; the north angle is relative. Unit and bağımsız bölüm numbers and the deed
   area are typed by the owner about his own property and shown only to him.
-- No building data in design sharing, exports or any copy.
+- No building data in design sharing, in P3-8c files or in any copy. The one export that carries building data is the
+  unit schedule CSV (§6), owner-only.
 
 ## 10. Tests
 
@@ -220,12 +235,14 @@ net alan", not a deed area).
 - Quota: building create on free (refused), the COALESCE count, removal making homes count again.
 - Footprints: closing the gaps (two rooms 0.2 m apart become one outline), vertex cap, cache invalidation by a room
   write, ETag changes, floor-polygon-only query (assert no `document` in the response).
-- Schedule: sums, open area separate, unplaced rooms noted, the wording.
+- Schedule: sums, open area separate, unplaced rooms noted, the wording. `GET /buildings/:id` and the schedule never
+  read room documents (assert no `document` key in the response), because a premium user can reach about 4 500 rooms
+  (3 buildings × 50 homes × 30 rooms, plus homes of their own).
 - Web: building view, tap to home overview, layout mode save and undo, overlap warning; performance on 50 × 8.
 
 ## 11. Open points
 
-1. Premium building quota number (proposal 3 per plan).
+1. ~~Premium building quota number~~ decided: 3 per premium plan.
 2. Whether a villa may be a one-unit building later, so P3-9 can put it on a plot.
 3. Phone building view and layout mode: after the web version is in use.
 4. Joining another user's building (owner option B): its own phase.

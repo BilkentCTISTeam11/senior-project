@@ -1,6 +1,6 @@
 # P3-8c — Plan export: DXF per level and a net area table (spec)
 
-Status: spec, rev 2.1, 2026-11-14 (rev 2 plus five clarifications from the orchestrator's check, §11). Part of [P3-8-00-buildings-plan.md](P3-8-00-buildings-plan.md). Rev 1 was reviewed by
+Status: spec, rev 2.2, 2026-11-14 (rev 2.1 plus M9's independent review: net area as its own field, door pairing, migration, LV interface, privacy, axis map, phone table; §11). Part of [P3-8-00-buildings-plan.md](P3-8-00-buildings-plan.md). Rev 1 was reviewed by
 a software architect ("approve with changes") and a building architect ("do not build until layers, tolerance, outer
 walls, doors and wording are in"); both are applied here (§11).
 
