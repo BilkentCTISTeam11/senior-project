@@ -292,8 +292,8 @@ Owner: rows like "Kirlent ×6" did not say what or where the items were. Changes
 - **Photo.** The row thumbnail is unchanged (OBJECT_PHOTOS path, no consent change). Without a crop, a reason line ("fotoğraf kapalı",
   "sayım, fotoğraf yok", "fotoğraf yok") shows in dev builds only.
 - **Cushion carrier.** A cushion only looks at beds, sofas and chairs within 30 cm: "yatakta" or "koltuk/kanepede". When every item of
-  the row is on a bed the slug is `CUSHION_BED_SLUG` (pillows), otherwise the class slug. **TODO:** `yastik` (under dekorasyon, CV2-22 W0b)
-  is not in this branch's catalogue data, so `CUSHION_BED_SLUG` is `null` and cushions keep `kirlent`; set it when the slug ships.
+  the row is on a bed or a sofa the slug is `kirlent` (decided 2026-11-14 with catalog-v2: `yastik` is the sleeping-pillow
+  leaf, never a detector cushion); `CUSHION_BED_SLUG` was removed.
 - **Tests.** Jest: normalisation of `at`, places, slug choice, row lines, focus/hide/dismiss, no-position and count-only rows, dev-only photo
   reason, cushion carrier, plan dots. Host Swift: room-local conversion with known numbers, no `world`/absolute key in the result, no-frame
   and count-only rows.

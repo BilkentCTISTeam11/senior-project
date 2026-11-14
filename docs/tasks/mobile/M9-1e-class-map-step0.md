@@ -92,5 +92,6 @@ classes against the current 61-label model) are never visited, and nothing in JS
   dekorasyon (yastik, yorgan-nevresim, yatak-ortusu, battaniye), bilgisayar-yazici +FLOOR, lavabo +WALL. The class map
   remap to the CV2-22 keys (decor.box, decor.waste_bin, appliances.vacuum, appliances.robot_vacuum, security.camera,
   security.smoke_detector, kitchen.base_cabinet) needs main merged into the M9 branch first (`merge/m9-main` plan);
-  planned after the scan round. Open: whether detector `cushion` should target `kirlent` or the new `yastik` leaf —
-  ask catalog-v2 when the remap is done.
+  planned after the scan round. Decided 2026-11-14 (catalog-v2): `cushion` targets `kirlent` on every host, never `yastik`
+  (the bed sleeping-pillow leaf); box/trash -> `kutu-sepet`, vacuum/robot -> `supurge`, camera/smoke -> `guvenlik-dedektor`,
+  kitchen_units -> `mutfak-dolabi` (interim class override `DETECTOR_CLASS_CATEGORY_OVERRIDE` until registry keys exist).
