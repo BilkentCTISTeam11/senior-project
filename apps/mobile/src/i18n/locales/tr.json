@@ -1776,6 +1776,8 @@
   "capture": {
     "home": {
       "resume": {
+        "loadError": "Ev yüklenemedi. Bağlantını kontrol edip tekrar dene.",
+        "full": "Bu evde zaten {{count}} oda var, bundan fazlası eklenemez.",
         "start": "Odaya devam / oda ekle",
         "startHint": "Bu eve yeni odalar ekler; eski odalar değişmez.",
         "introTitle": "Bu eve oda ekle",
@@ -1860,6 +1862,7 @@
         "generic": "Ev taraması başlatılamadı."
       },
       "review": {
+        "levelUnknown": "Kat belirlenmedi: yerleşim modunda katı seçin.",
         "title": "Ev taraması",
         "interrupted_one": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Kaldığın yerden devam etme sonraki sürümde gelecek.",
         "interrupted_other": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Kaldığın yerden devam etme sonraki sürümde gelecek.",

@@ -144,6 +144,25 @@ describe('capture.tsx entry (§2.1)', () => {
     expect(screen.getByTestId('capture-home-start').props.accessibilityState.disabled).toBe(true);
     expect(useHomeCaptureStore.getState().resume).toEqual({});
   });
+  it('P3-5a: a failed home load shows an error with a retry, and the start button stays off until it loads', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ resumeHome: 'home-7' });
+    const refetch = jest.fn();
+    jest.mocked(useHome).mockReturnValue({ data: undefined, isError: true, refetch } as never);
+    const screen = await wrap(<Capture />);
+    expect(screen.getByTestId('capture-home-resume-error')).toHaveTextContent(new RegExp(i18n.t('capture.home.resume.loadError')));
+    expect(screen.getByTestId('capture-home-start').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByTestId('capture-home-resume-retry'));
+    expect(refetch).toHaveBeenCalled();
+  });
+  it('P3-5a: a cancelled resume scan drops its resume entry', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ resumeHome: 'home-7' });
+    jest.mocked(useHome).mockReturnValue({ data: { id: 'home-7', name: 'Kadıköy evi', spaces: [] } } as never);
+    jest.mocked(homeCapture.startHomeCapture).mockRejectedValue(Object.assign(new Error('CANCELLED'), { code: 'CANCELLED' }));
+    const screen = await wrap(<Capture />);
+    await fireEvent.press(screen.getByTestId('capture-home-start'));
+    await act(async () => { await fireEvent.press(screen.getByTestId('capture-home-begin')); });
+    expect(useHomeCaptureStore.getState().resume).toEqual({});
+  });
   it('records a consent ticked on this screen for the scan’s first room', async () => {
     (useMe as jest.Mock).mockReturnValue(me(true, []));
     jest.mocked(homeCapture.startHomeCapture).mockResolvedValue({ sessionId: SESSION, rooms: 1, endReason: 'finished' });

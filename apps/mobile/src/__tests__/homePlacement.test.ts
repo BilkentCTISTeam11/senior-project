@@ -4,7 +4,7 @@ import { captureTransform, sampleScanV2 } from '../capture/sample';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import type { CaptureResultV2, CaptureTransform } from '../capture/types';
 import type { HomeCaptureLayoutFile } from '../capture/homeCapture';
-import { chipSpace, defaultLevelName, distinctElevations, layoutPlacement, roomHeights, roomName, sameChipSpace, spacePlacement, spaceChip } from '../capture/homePlacement';
+import { applyResumeGroup, chipSpace, defaultLevelName, distinctElevations, layoutPlacement, roomHeights, roomName, sameChipSpace, spacePlacement, spaceChip } from '../capture/homePlacement';
 
 /** Column-major 4x4 product a·b (RoomPlan transforms). */
 function compose(a: CaptureTransform, b: CaptureTransform): CaptureTransform {
@@ -138,5 +138,20 @@ describe('names and chips (D2, D3)', () => {
     expect(roomName(rooms, 0, t)).toBe('Yatak odası');
     expect(roomName(rooms, 3, t)).toBe('Yatak odası 2');
     expect(roomName(rooms, 1, t)).toBe('Oda 2');
+  });
+});
+
+describe('applyResumeGroup (P3-5)', () => {
+  const placed = { placed: true as const, levelElevation: 0, x: 4, z: 0, rotationY: 0.3, elevation: 0.1, estimated: false };
+  it('adds the group yaw to the room rotation and rotates then shifts the position', () => {
+    const group = { dx: 10, dz: 2, yaw: Math.PI / 2, dy: 2.8 };
+    const out = applyResumeGroup(placed, group);
+    const [rx, rz] = rotateY([4, 0], group.yaw);
+    expect(out).toMatchObject({ placed: true, levelElevation: 2.8, rotationY: 0.3 + Math.PI / 2, elevation: 0.1 });
+    expect((out as { x: number }).x).toBeCloseTo(rx + 10, 3);
+    expect((out as { z: number }).z).toBeCloseTo(rz + 2, 3);
+  });
+  it('an unplaced room only follows the level height (dy), without a position', () => {
+    expect(applyResumeGroup({ placed: false, levelElevation: 0.1 }, { dx: 5, dz: 5, yaw: 1, dy: 2.8 })).toEqual({ placed: false, levelElevation: 2.9 });
   });
 });

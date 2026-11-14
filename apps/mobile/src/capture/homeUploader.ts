@@ -1,4 +1,5 @@
 import { ApiError, unwrap, type Me } from '@keyif/api-client';
+import { HOME_ROOMS_LIMIT } from './savedHomes';
 import { interiorWallAxis } from '@keyif/scene-engine';
 import { compensateOriginShift, RoomStructureSchema, StructureOpeningSchema, type SpaceKind, type Vec2 } from '@keyif/scene-schema';
 import { create } from 'zustand';
@@ -242,7 +243,7 @@ function localFailure(key: string, error: unknown): boolean {
   return count >= LOCAL_ERROR_LIMIT;
 }
 
-const HOME_ROOMS_CAP = 30;
+const HOME_ROOMS_CAP = HOME_ROOMS_LIMIT;
 /**
  * The per-home room cap of a HOME_LIMIT error, or null for any other home limit. Older servers send no `what`: those
  * stay a plain `limit` pause.
@@ -461,7 +462,9 @@ function placementOf(layout: HomeCaptureLayoutFile | null, index: number, room: 
   const own = layoutPlacement(layout, index, room.frame ? { ...room.frame, floorY: 0 } : null, fallbackElevation(layout, index));
   if (!resume) return own;
   // P3-5a G2: the session's own frame is not the home's; without a group its rooms stay unplaced (stored at the home origin, user places them).
-  return resume.group ? applyResumeGroup(own, resume.group) : { placed: false, levelElevation: own.levelElevation };
+  // Its own elevation is in the session's datum, which can differ from the home's on day two, so the level is the home's lowest one
+  // (ground when the levels are not known yet); the review says the level is for the user to choose.
+  return resume.group ? applyResumeGroup(own, resume.group) : { placed: false, levelElevation: resume.levels?.length ? Math.min(...resume.levels) : 0 };
 }
 
 function liveRoomsForNames(ledger: HomeCaptureLedger) {
@@ -578,7 +581,8 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
       pendingMutations.delete(key);
       useHomeCaptureStore.setState((state) => {
         const { [sessionId]: _gone, ...sessions } = state.sessions;
-        return { sessions };
+        const { [sessionId]: _resume, ...resume } = state.resume;
+        return { sessions, resume };
       });
       return;
     }
@@ -596,15 +600,24 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
       ledger.consentAcceptedAt = accepted.at;
     }
     // P3-5a: a session started on an existing home posts its rooms into that home; kept in the ledger from here on.
-    const resumeStart = useHomeCaptureStore.getState().resume[sessionId];
-    if (resumeStart && !ledger.resume) {
-      ledger.resume = { homeId: resumeStart.homeId };
-      if (!ledger.homeId) ledger.homeId = resumeStart.homeId;
-    }
     const save = async () => {
       await writeHomeCaptureLedger(ownerKey, sessionId, ledger);
       check();
     };
+    // The intent is written to the ledger before any room is posted (the session folder only exists once the scan has started, so
+    // this is the earliest point): an app kill after this pass cannot turn the resumed session into a second home.
+    const resumeStart = useHomeCaptureStore.getState().resume[sessionId];
+    if (resumeStart) {
+      if (!ledger.resume) {
+        ledger.resume = { homeId: resumeStart.homeId };
+        if (!ledger.homeId) ledger.homeId = resumeStart.homeId;
+        await save();
+      }
+      useHomeCaptureStore.setState((state) => {
+        const { [sessionId]: _taken, ...resume } = state.resume;
+        return { resume };
+      });
+    }
     // Review edits are applied here, inside the queue, so a pass never overwrites them with an older ledger. They
     // are saved at once; if that fails (storage, sign-out), they go back on the queue for the next pass.
     const mutations = pendingMutations.get(key) ?? [];
@@ -722,7 +735,7 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
         await save();
       } catch (error) {
         if (error instanceof Stopped) throw error;
-        ledger.resume.levels = [];
+        // `levels` stays unset: a later pass tries again (nothing is persisted for a failure).
       }
     }
 

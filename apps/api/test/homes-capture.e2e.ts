@@ -268,7 +268,7 @@ describe('homes capture', () => {
     await save(u, body({ homeId, levelElevation: 10.2 }));
     // 600 connections: seeded USER rows (lifts without openings); a new capture link is one too many.
     await t.prisma.homeConnection.createMany({ data: Array.from({ length: 600 }, () => ({ homeId, kind: 'LIFT' as const, spaceAId: a.spaceId })) });
-    const conn = await layout(u, homeId, { levels: [], spaces: [], connections: [doorLink(oa, ob)] }).expect(422);
+    const conn = await layout(u, homeId, { levels: [], spaces: [oa, ob].map((o) => ({ captureKey: o.key, placed: false })), connections: [doorLink(oa, ob)] }).expect(422);
     expect(conn.body).toMatchObject({ code: 'HOME_LIMIT', details: { what: 'connections', limit: 600 } });
     expect(await t.prisma.homeConnection.count({ where: { homeId, source: 'CAPTURE' } })).toBe(0);
     // P3-quota: 30 live rooms per home (HOME_LIMITS.rooms replaced the 200-space check): seed raw rooms and spaces up to it.
@@ -461,6 +461,23 @@ describe('homes capture', () => {
     const cleared = (await layout(u, homeId, { levels: [{ elevation: 0, name: 'Zemin kat' }], spaces: [place(ka), place(kb, { x: 4 })], connections: [] }).expect(200)).body;
     expect(cleared.connections).toEqual([]);
     expect(cleared.spaces).toHaveLength(3);
+  });
+
+  it('P3-5a review: a connection naming none of its two spaces in spaces is 400 CONNECTION_SPACE_NOT_NAMED and inserts nothing', async () => {
+    const u = await user();
+    const { homeId, ka, kb, oa, ob } = await twoRooms(u);
+    const k3 = randomUUID();
+    await save(u, body({ captureKey: k3, homeId, name: 'Yatak odası', roomType: 'BEDROOM', placed: false }));
+    for (let i = 0; i < 2; i++) {
+      const res = await layout(u, homeId, { levels: [], spaces: [{ captureKey: k3, placed: false }], connections: [doorLink(oa, ob)] }).expect(400);
+      expect(res.body).toMatchObject({ code: 'CONNECTION_SPACE_NOT_NAMED', details: { ref: 'connections[0]' } });
+    }
+    expect(await t.prisma.homeConnection.count({ where: { homeId } })).toBe(0);
+    // Naming one side is enough: the link is in scope, inserted once and not duplicated by a second PUT.
+    const desired = { levels: [{ elevation: 0, name: 'Zemin kat' }], spaces: [place(ka), place(kb, { x: 4 })], connections: [doorLink(oa, ob)] };
+    await layout(u, homeId, desired).expect(200);
+    await layout(u, homeId, desired).expect(200);
+    expect(await t.prisma.homeConnection.count({ where: { homeId } })).toBe(1);
   });
 
   it('P3-6 R5: a CAPTURE stair edited by PATCH becomes USER and survives the same layout again', async () => {

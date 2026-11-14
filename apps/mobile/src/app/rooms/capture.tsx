@@ -189,7 +189,7 @@ export default function Capture() {
     setBusy(true);
     try {
       const name = resumeId !== null ? (resumeData.data?.name ?? t('capture.home.defaultName')).slice(0, 80) : homeName.trim().slice(0, 80) || t('capture.home.defaultName');
-      // The uploader posts every room of this session with this homeId (moved into its ledger by the first pass).
+      // The uploader posts every room of this session with this homeId (written into its ledger by the first pass, before any room is posted).
       if (resumeId !== null) useHomeCaptureStore.setState((state) => ({ resume: { ...state.resume, [sessionId]: { homeId: resumeId } } }));
       const result = await startHomeCapture({ ownerKey, sessionId, homeName: name });
       if (useSession.getState().principal?.id !== ownerKey) return;
@@ -199,7 +199,14 @@ export default function Capture() {
     } catch (error) {
       if (useSession.getState().principal?.id !== ownerKey) return;
       const code = captureNativeErrorCode(error);
-      if (code === 'CANCELLED') return;
+      if (code === 'CANCELLED') {
+        // No session was kept: the resume intent of this scan goes with it.
+        useHomeCaptureStore.setState((state) => {
+          const { [sessionId]: _cancelled, ...resume } = state.resume;
+          return { resume };
+        });
+        return;
+      }
       const known = ['BUSY', 'CAMERA_DENIED', 'INTERRUPTED', 'STORAGE_FAILED', 'UNSUPPORTED'];
       setMessage(t(code && known.includes(code) ? `capture.home.errors.${code}` : 'capture.home.errors.generic'));
     } finally {
@@ -296,6 +303,12 @@ export default function Capture() {
               >
                 {t(resumeId ? 'capture.home.resume.start' : 'capture.home.start')}
               </Button>
+            )}
+            {homeAvailable && resumeId !== null && resumeData.isError && !resumeData.data && (
+              <View testID="capture-home-resume-error" style={{ gap: spacing[2] }}>
+                <ErrorText>{t('capture.home.resume.loadError')}</ErrorText>
+                <Button testID="capture-home-resume-retry" size="sm" variant="secondary" onPress={() => { void resumeData.refetch(); }}>{t('common.retry')}</Button>
+              </View>
             )}
             {homeAvailable && homeIntro && (
               <Card testID="capture-home-intro" style={{ gap: spacing[3] }}>

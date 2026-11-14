@@ -1779,6 +1779,8 @@
   "capture": {
     "home": {
       "resume": {
+        "loadError": "Could not load the home. Check your connection and try again.",
+        "full": "This home already has {{count}} rooms, the most it can hold.",
         "start": "Continue / add rooms",
         "startHint": "Adds new rooms to this home; the existing rooms stay as they are.",
         "introTitle": "Add rooms to this home",
@@ -1863,6 +1865,7 @@
         "generic": "The home scan could not start."
       },
       "review": {
+        "levelUnknown": "Floor not set: choose the floor of the new rooms in Adjust placement.",
         "title": "Home scan",
         "interrupted_one": "The scan stopped early; {{count}} room was saved. Resuming arrives in a later version.",
         "interrupted_other": "The scan stopped early; {{count}} rooms were saved. Resuming arrives in a later version.",

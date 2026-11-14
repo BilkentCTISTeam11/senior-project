@@ -58,6 +58,19 @@ describe('P3-5a: "Odaya devam / oda ekle" on the home screen', () => {
     await fireEvent.press(button);
     expect(router.push).toHaveBeenCalledWith('/rooms/capture?resumeHome=h1');
   });
+  it('a home with 30 live rooms shows a note instead of the button; 29 still has it', async () => {
+    const withRooms = (count: number) => ({ ...home, spaces: Array.from({ length: count }, (_, i) => ({ ...home.spaces[0]!, id: `s-${i}`, room: { ...home.spaces[0]!.room, id: `r-${i}` } })) });
+    (client.GET as jest.Mock).mockImplementation(async (path: string) => ({ data: path === '/api/v1/homes/{id}' ? withRooms(30) : [], response: { ok: true, status: 200 } }));
+    const full = await render(<HomeScreen />, { wrapper });
+    expect(await full.findByTestId('home-add-rooms-full')).toHaveTextContent(i18n.t('capture.home.resume.full', { count: 30 }));
+    expect(full.queryByTestId('home-add-rooms')).toBeNull();
+    await cleanup();
+    queryClient.clear();
+    (client.GET as jest.Mock).mockImplementation(async (path: string) => ({ data: path === '/api/v1/homes/{id}' ? withRooms(29) : [], response: { ok: true, status: 200 } }));
+    const open = await render(<HomeScreen />, { wrapper });
+    expect(await open.findByTestId('home-add-rooms')).toBeTruthy();
+    expect(open.queryByTestId('home-add-rooms-full')).toBeNull();
+  });
   it('is hidden where home capture is unavailable', async () => {
     jest.mocked(homeCapture.isHomeCaptureAvailable).mockReturnValue(false);
     const screen = await render(<HomeScreen />, { wrapper });

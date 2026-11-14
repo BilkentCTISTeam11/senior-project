@@ -36,6 +36,7 @@ jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn() }, Redirect: () => null, useLocalSearchParams: jest.fn(), useNavigation: () => mockNavigation,
   useFocusEffect: jest.fn((callback: () => void) => jest.requireActual('react').useEffect(callback, [callback])),
 }));
+jest.mock('../capture/homeCapture', () => ({ ...jest.requireActual('../capture/homeCapture'), isHomeCaptureAvailable: jest.fn(() => true) }));
 jest.mock('../capture/HomeRoomOpenings', () => ({ HomeRoomOpenings: jest.fn(() => null) }));
 jest.mock('../rooms/openRoom', () => ({ openRoom: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../ui/Toast', () => ({ ...jest.requireActual('../ui/Toast'), toast: { show: jest.fn() } }));
@@ -120,11 +121,14 @@ describe('layout mode on the home screen', () => {
     expect(screen.getByTestId('placement-rescan-line').props.children).toBe('Rooms placed by hand are not placed automatically by later scans.');
     expect(screen.getByTestId('placement-footer').props.children).toBe('This plan rests on the scan and on manual adjustment; it is not an exact measurement.');
     expect(screen.queryByTestId('home-placement-enter')).toBeNull();
+    // P3-5a: "Odaya devam / oda ekle" is offered outside the layout mode only (a scan session mid-edit would race the draft).
+    expect(screen.queryByTestId('home-add-rooms')).toBeNull();
     expect(screen.getByTestId('placement-snap').props.value).toBe(true); // snaps are on by default
     await fireEvent.press(screen.getByTestId('placement-cancel'));
     expect(Alert.alert).not.toHaveBeenCalled();
     expect(screen.queryByTestId('placement-panel')).toBeNull();
     expect(screen.getByTestId('home-placement-enter')).toBeTruthy();
+    expect(screen.getByTestId('home-add-rooms')).toBeTruthy();
   });
   it('has no entry for a home with fewer than two rooms', async () => {
     current = placementHome({}, [space('s-a', 'l1', 'Salon', 4, 3)]);

@@ -6,7 +6,7 @@ import { Alert, BackHandler, Pressable, ScrollView, Text, View } from 'react-nat
 import { useTranslation } from 'react-i18next';
 import { renameHome, renameHomeLevel, useHome } from '../../capture/homeCapture.api';
 import { isHomeCaptureAvailable } from '../../capture/homeCapture';
-import { doorLinkCount, dollhouseRoomCount, hasDollhouseRooms, levelsWithSpaces, polygonArea } from '../../capture/savedHomes';
+import { doorLinkCount, dollhouseRoomCount, HOME_ROOMS_LIMIT, hasDollhouseRooms, levelsWithSpaces, polygonArea } from '../../capture/savedHomes';
 import { HomeAreaTableCard } from '../../capture/HomeAreaTableCard';
 import { HomeOverlapCard } from '../../capture/HomeOverlapCard';
 import { HomeStairsCard } from '../../capture/HomeStairsCard';
@@ -103,8 +103,11 @@ export default function HomeScreen() {
         ? <Button testID="home-open-3d" variant="secondary" onPress={() => router.push(`/homes/${data.id}/3d`)}>{t('homes.open3d')}</Button>
         : <Text testID="home-no-3d" style={{ color: colors.ink[500] }}>{t('homes.no3d')}</Text>}
       {/* P3-5a: a new scan session that adds rooms to this home (the new rooms are placed by hand, P3-5 §3). */}
-      {!placement.active && isHomeCaptureAvailable() && <Button testID="home-add-rooms" variant="secondary" accessibilityHint={t('capture.home.resume.startHint')}
-        onPress={() => router.push(`/rooms/capture?resumeHome=${encodeURIComponent(data.id)}`)}>{t('capture.home.resume.start')}</Button>}
+      {/* `data.spaces` are the live rooms only (GET /homes/:id filters deleted ones); a full home cannot take more. */}
+      {!placement.active && isHomeCaptureAvailable() && (data.spaces.length >= HOME_ROOMS_LIMIT
+        ? <Text testID="home-add-rooms-full" style={{ color: colors.ink[500] }}>{t('capture.home.resume.full', { count: HOME_ROOMS_LIMIT })}</Text>
+        : <Button testID="home-add-rooms" variant="secondary" accessibilityHint={t('capture.home.resume.startHint')}
+          onPress={() => router.push(`/rooms/capture?resumeHome=${encodeURIComponent(data.id)}`)}>{t('capture.home.resume.start')}</Button>)}
       <Card testID="home-plan-card">
         {placement.view
           // P3-3d: the layout mode draws the draft laid over the home; one stable component, so the camera survives the switch.

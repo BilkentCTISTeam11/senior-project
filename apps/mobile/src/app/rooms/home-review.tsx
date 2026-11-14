@@ -147,6 +147,9 @@ export default function HomeReview() {
       <AppBar title={t('capture.home.review.title')} back safeArea={false} />
       <View style={{ gap: spacing[4] }}>
         <Text testID="home-review-summary" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{summary}</Text>
+        {sessionView.ledger.resume && !sessionView.ledger.resume.group && roomCount > 0 && (
+          <Text testID="home-review-level-unknown" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.home.review.levelUnknown')}</Text>
+        )}
         {model.interrupted && (
           <Card testID="home-review-interrupted">
             <Text accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE}>
