@@ -183,3 +183,19 @@ describe('M9-4 P1c rows, freshness and revert', () => {
     expect(planMatchRevert({ scene: s, proposal, decisions, remove: withoutItems }, ['i1']).removed).toEqual(['i1']);
   });
 });
+
+describe('M9-4 P1c: an ordinary swap or a refusal makes a matcher item the user\'s own placement', () => {
+  it('demoteMatchItems turns only the listed MATCH items into MANUAL in one commit', async () => {
+    const { useEditorStore } = await import('../editor.store');
+    const mk = (id: string, origin: 'MATCH' | 'MANUAL'): PlacedItem => ({ id, productId: 'p1', variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin });
+    const room = scanRoom([]);
+    useEditorStore.getState().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room, scene: scene({ items: [mk('a', 'MATCH'), mk('b', 'MATCH'), mk('c', 'MANUAL')] }), products: [product('p1'), product('p2')] });
+    const past = useEditorStore.getState().past.length;
+    useEditorStore.getState().demoteMatchItems(['a', 'c']);
+    expect(useEditorStore.getState().scene!.items.map((i) => i.origin)).toEqual(['MANUAL', 'MATCH', 'MANUAL']);
+    expect(useEditorStore.getState().past.length).toBe(past + 1);
+    // The ordinary replace (a product outside the matcher's candidates) is the user's own placement now.
+    expect(useEditorStore.getState().replaceItem('b', product('p2')).ok).toBe(true);
+    expect(useEditorStore.getState().scene!.items.find((i) => i.id === 'b')).toMatchObject({ productId: 'p2', origin: 'MANUAL' });
+  });
+});

@@ -628,6 +628,8 @@ export interface EditorState {
   applyMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean; removeItemIds?: readonly string[] }) => MatchApplyPlan | null;
   /** M9-4 P1c: what `applyMatchPicks` would do on the current scene (nothing is committed). */
   previewMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean }) => MatchApplyPlan | null;
+  /** M9-4 P1c: turns matcher items into the user's own (MANUAL) placements in one commit: what the editor does when the server refuses their origin, so the save can go through the normal quota check. */
+  demoteMatchItems: (ids: readonly string[]) => void;
   /** M9-4 P1c: removes matcher items (`planMatchRevert`) in ONE commit; the boxes come back. */
   revertMatch: (context: { proposal: MatchProposal | null; decisions: MatchDesignDecisions | undefined }, only?: readonly string[]) => MatchRevertPlan | null;
   /** M9-4 P1c: hides several scanned boxes in ONE commit (a "Hangisi?" answer, "Hiçbiri"). */
@@ -4169,6 +4171,13 @@ const state: EditorState = {
     });
     return plan;
   },
+  demoteMatchItems: (ids) => {
+    const wanted = new Set(ids);
+    get().commit((scene) => {
+      if (!scene.items.some((i) => wanted.has(i.id) && i.origin === 'MATCH')) return scene;
+      return { ...scene, items: scene.items.map((i) => (wanted.has(i.id) && i.origin === 'MATCH' ? { ...i, origin: 'MANUAL' as const } : i)) };
+    });
+  },
   hideCapturedMany: (ids) => {
     const room = get().room;
     const known = ids.filter((id) => room?.capturedObjects.some((o) => o.id === id));
@@ -5003,7 +5012,10 @@ const state: EditorState = {
       scene.lighting.fixtures?.find((fixture) => fixture.itemId === itemId),
       target ? { id: target.productId } : undefined,
     );
-    get().commit(() => stamped.scene);
+    // M9-4 P1c: a matcher item the user swaps for another product through the ordinary replace is the user's own placement now: origin MANUAL, so
+    // it uses the plan quota (a swap among the matcher's candidates goes through `applyMatchPicks` and keeps MATCH).
+    const own = target?.origin === 'MATCH' ? { ...stamped.scene, items: stamped.scene.items.map((i) => (i.id === itemId ? { ...i, origin: 'MANUAL' as const } : i)) } : stamped.scene;
+    get().commit(() => own);
     if (stamped.dropped) set({ placementNotice: 'editor.opticNotAccepted', placementNoticeSeq: get().placementNoticeSeq + 1 });
     return { ok: true, value: undefined };
   },

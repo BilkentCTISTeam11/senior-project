@@ -37,10 +37,13 @@ export function placeEventItems<T extends PlacedItemRef>(
   room: Pick<RoomDocument, 'floorPolygon'>,
   knownProducts: { has(productId: string): boolean },
 ): T[] {
-  const exempt = exemptDefaultSpotIds(scene as Pick<SceneDocument, 'lighting' | 'items'>, room);
+  // Same set the quota exempts: computed over the non-matcher items (a matcher item never takes a default spot's exemption slot).
+  const exempt = exemptDefaultSpotIds({ ...(scene as Pick<SceneDocument, 'lighting' | 'items'>), items: scene.items.filter((item) => item.origin !== 'MATCH') as unknown as SceneDocument['items'] }, room);
   return newlyPlacedItems(
     previous,
-    // M9-4 P1c: an item the scan-to-editor matcher placed (origin MATCH) is not a user's placement choice either; a later swap by the user is MANUAL.
+    // M9-4 P1c: an item the scan-to-editor matcher placed (origin MATCH, quota-free) is not a user's placement choice either. The server keeps the
+    // origin only for an item whose product is one of the matcher's candidates for its scan (`assertMatchBacking`); any other swap is a MANUAL placement
+    // (the editor sets it), which logs a PLACE event and uses the quota like any other.
     scene.items.filter((item) => !exempt.has(item.id) && item.origin !== 'MATCH'),
     knownProducts,
   );

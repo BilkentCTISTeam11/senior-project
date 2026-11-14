@@ -332,3 +332,45 @@ describe('MOD-3b §3.1: EditorPage wires the modular catalogue', () => {
     act(() => root.unmount());
   });
 });
+
+describe('M9-4 P1c: a refused matcher origin never bricks the save', () => {
+  let root: ReturnType<typeof createRoot>;
+  const refused = () => new ApiError({ statusCode: 422, code: 'MATCH_ORIGIN_INVALID', message: 'x', details: { reason: 'not-a-scan-replacement', itemIds: ['m1'] } });
+  const item = (id: string, origin: 'MATCH' | 'MANUAL') => ({ id, productId: 'p', variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR' as const, origin });
+  beforeEach(() => {
+    mocks.mutateAsync.mockReset();
+    mocks.design = {};
+    mocks.room = {};
+    useEditorStore.getState().load({ designId: 'd', roomId: 'r', name: 'D', version: 1, products: [], room: roomDoc as never, scene: { ...emptyScene('r'), items: [item('m1', 'MATCH'), item('k', 'MATCH')] } });
+    useEditorStore.setState({ dirty: true });
+    root = createRoot(document.createElement('div'));
+    act(() => root.render(<EditorPage />));
+  });
+  afterEach(() => act(() => root.unmount()));
+
+  it('turns the listed items into the user\'s own placements and saves once more (the other matcher item keeps its origin)', async () => {
+    mocks.mutateAsync.mockRejectedValueOnce(refused());
+    mocks.mutateAsync.mockImplementationOnce(async () => ({ version: 2, scene: useEditorStore.getState().scene }));
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(2);
+    const retried = mocks.mutateAsync.mock.calls[1]![0].scene.items as { id: string; origin: string }[];
+    expect(retried.map((i) => [i.id, i.origin])).toEqual([['m1', 'MANUAL'], ['k', 'MATCH']]);
+    expect(useEditorStore.getState().dirty).toBe(false);
+    expect(mocks.shell.props!.saveError ?? null).toBeNull();
+  });
+
+  it('demotes once only: a second refusal is a plain save error, and a quota refusal after the demotion shows the normal quota message', async () => {
+    mocks.mutateAsync.mockRejectedValue(refused());
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(2);
+    expect(mocks.shell.props!.saveError).toBeTruthy();
+    mocks.mutateAsync.mockReset();
+    mocks.navigate.mockReset();
+    useEditorStore.getState().load({ designId: 'd', roomId: 'r', name: 'D', version: 1, products: [], room: roomDoc as never, scene: { ...emptyScene('r'), items: [item('m1', 'MATCH')] } });
+    useEditorStore.setState({ dirty: true });
+    mocks.mutateAsync.mockRejectedValueOnce(refused()).mockRejectedValueOnce(new ApiError({ statusCode: 403, code: 'QUOTA_EXCEEDED', message: 'x' }));
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    // The demoted item now uses the quota: the normal quota path follows (a manual save goes to the plans page, an autosave shows the message).
+    expect(mocks.navigate).toHaveBeenCalledWith('/plans', { state: { reason: 'quota' } });
+  });
+});

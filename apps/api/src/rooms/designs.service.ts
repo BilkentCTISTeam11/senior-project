@@ -19,6 +19,7 @@ import {
   SCENE_CAPABILITIES,
   type SceneCapability,
   type RoomDocument,
+  matchCategoryForCaptureKey,
   type SceneDocument,
   SceneDocumentSchema,
 } from '@keyif/scene-schema';
@@ -351,7 +352,6 @@ export class DesignsService {
     const storedScene = SceneDocumentSchema.parse(design.scene);
     this.assertSceneCapabilities(storedScene, submitted, capabilities);
     await this.assertFeatures(storedScene, submitted);
-    await this.assertMatchBacking(userId, design.roomId, storedScene, submitted);
     this.assertItemCount(submitted);
     this.assertRunItems(storedScene, submitted);
     // CV3-01b §6.3: one catalogue load (products, templates, pinned revisions, line options, modular systems) serves the
@@ -363,6 +363,8 @@ export class DesignsService {
 
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
     const roomDoc = RoomDocumentSchema.parse(room.document);
+    // M9-4 P1c: matcher-origin items are earned (after the room load: its scanned objects are needed, no second read).
+    await this.assertMatchBacking(userId, design.roomId, storedScene, submitted, roomDoc);
     // CV3-03 §7: the server stores derived run poses (and the guests carried with them), never the client's cache.
     const scene = this.normalise(roomDoc, submitted, catalogue, storedScene);
     await this.assertProductRules(roomDoc, scene, storedScene);
@@ -548,7 +550,6 @@ export class DesignsService {
     const stored = SceneDocumentSchema.parse(design.scene);
     this.assertSceneCapabilities(stored, parsed, capabilities);
     await this.assertFeatures(stored, parsed);
-    await this.assertMatchBacking(userId, design.roomId, stored, parsed);
     this.assertItemCount(parsed);
     this.assertRunItems(stored, parsed);
     const catalogue = await this.catalogFor(parsed, undefined, { templates: true, stored });
@@ -558,6 +559,7 @@ export class DesignsService {
     // list every issue. Save refuses them (`assertCompositions`).
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
     const roomDoc = RoomDocumentSchema.parse(room.document);
+    await this.assertMatchBacking(userId, design.roomId, stored, parsed, roomDoc);
     // CV3-03 §7: the same normalisation (and its re-parse) as a save, so check answers what a save would store.
     const normalised = this.normalise(roomDoc, parsed, catalogue, stored);
     const { validation, cost } = await this.evaluate(design.roomId, normalised, stored, undefined, catalogue, roomDoc);
@@ -877,59 +879,86 @@ export class DesignsService {
   /**
    * M9-4 P1c (owner decision 2026-11-14: matcher placements do not use the plan quota, so the origin must be earned and stays earned). Every item
    * with origin `MATCH` in the submitted scene must be either KEPT or EARNED, and the design holds at most `MATCH_PLACEMENT_CAP` of them:
-   * - kept: the stored item is the same id, `MATCH`, same product and anchor, and it still replaces a scanned object of this room
-   *   (`capturedEdits[].replacedByItemId`); moving, rotating or deleting it is free, and it survives a later run, a superseded run or none;
-   * - earned: an account with ROOM_DETECTOR, the item replaces a scanned object of THIS room that a READY, PARTIAL or SUPERSEDED matcher
-   *   run of this room names in its proposal (the entry or a merged curtain member). Superseded runs count so that undo/redo after a room edit works.
-   * A detached item, a swapped product, a manual placement relabelled `MATCH` all fall to "earned" and fail it without the link.
-   * 422 `MATCH_ORIGIN_INVALID {reason: cap | account | not-a-scan-replacement}`.
+   * - kept: the stored item is the same id, `MATCH`, same product and anchor, and it still replaces the SAME scanned object
+   *   (`capturedEdits[].replacedByItemId`, compared with the stored edit); moving, rotating or deleting it is free and it survives a missing or
+   *   superseded run;
+   * - earned: an account with ROOM_DETECTOR, the item replaces a scanned object of THIS room that a READY, PARTIAL or SUPERSEDED matcher run of
+   *   this room names in its proposal (the entry, or a merged curtain member through its leader), and its product is one of that entry's
+   *   candidates (an entry that asks a question has none: then the product's category must be one of the question's classes). Superseded runs
+   *   count so undo/redo after a room edit works.
+   * A detached item, a re-pointed one, a swapped product, a manual placement relabelled `MATCH` all fall to "earned". The client turns refused
+   * items into MANUAL placements (`itemIds`) and saves again, where the normal quota applies.
+   * 422 `MATCH_ORIGIN_INVALID {reason: cap | account | not-a-scan-replacement | product, itemIds}`.
    */
-  private async assertMatchBacking(userId: string, roomId: string, stored: SceneDocument, scene: SceneDocument): Promise<void> {
-    const refuse = (reason: 'cap' | 'account' | 'not-a-scan-replacement') =>
-      new UnprocessableEntityException({ code: 'MATCH_ORIGIN_INVALID', message: 'Items placed from a scan match must replace a scanned object of this room.', details: { reason } });
+  private async assertMatchBacking(userId: string, roomId: string, stored: SceneDocument, scene: SceneDocument, roomDoc: RoomDocument): Promise<void> {
+    const refuse = (reason: 'cap' | 'account' | 'not-a-scan-replacement' | 'product', itemIds: readonly string[]) =>
+      new UnprocessableEntityException({
+        code: 'MATCH_ORIGIN_INVALID',
+        message: 'Items placed from a scan match must replace a scanned object of this room.',
+        details: { reason, itemIds: itemIds.slice(0, 64) },
+      });
     const matched = scene.items.filter((item) => item.origin === 'MATCH');
-    if (matched.length > MATCH_PLACEMENT_CAP) throw refuse('cap');
+    if (matched.length > MATCH_PLACEMENT_CAP) throw refuse('cap', matched.map((item) => item.id));
     if (matched.length === 0) return;
-    const replaces = new Map((scene.capturedEdits ?? []).flatMap((edit) => (edit.replacedByItemId ? [[edit.replacedByItemId, edit.capturedId] as const] : [])));
+    const linkOf = (s: SceneDocument) => new Map((s.capturedEdits ?? []).flatMap((edit) => (edit.replacedByItemId ? [[edit.replacedByItemId, edit.capturedId] as const] : [])));
+    const replaces = linkOf(scene);
+    const storedLinks = linkOf(stored);
     const before = new Map(stored.items.map((item) => [item.id, item]));
     const wasKept = (item: SceneDocument['items'][number]) => {
       const was = before.get(item.id);
-      return was?.origin === 'MATCH' && was.productId === item.productId && was.anchor === item.anchor && replaces.has(item.id);
+      return was?.origin === 'MATCH' && was.productId === item.productId && was.anchor === item.anchor && replaces.has(item.id) && storedLinks.get(item.id) === replaces.get(item.id);
     };
+    const inRoom = new Set(roomDoc.capturedObjects.map((o) => o.id));
+    // In memory first: an item with no scan link, or whose scan this room does not have, is never backed, whatever the database says.
+    const unlinked = matched.filter((item) => !replaces.has(item.id) || !inRoom.has(replaces.get(item.id)!));
+    if (unlinked.length > 0) throw refuse('not-a-scan-replacement', unlinked.map((item) => item.id));
     const earning = matched.filter((item) => !wasKept(item));
-    if (earning.length === 0 && matched.every((item) => replaces.has(item.id))) {
-      // Kept items still need their scan to exist in this room (a retype cannot remove it, but a stale edit could point nowhere).
-      return this.assertScansInRoom(roomId, matched.map((item) => replaces.get(item.id)!), refuse('not-a-scan-replacement'));
-    }
-    // In-memory refusal first: an item without a scan link is never backed, whatever the database says.
-    if (matched.some((item) => !replaces.has(item.id))) throw refuse('not-a-scan-replacement');
     if (earning.length === 0) return;
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { features: true } });
-    if (!user?.features.includes(UserFeature.ROOM_DETECTOR)) throw refuse('account');
+    if (!user?.features.includes(UserFeature.ROOM_DETECTOR)) throw refuse('account', earning.map((item) => item.id));
+    // At most RUN_KEEP_PER_ROOM rows per room (the API prunes), only the proposals.
     const runs = await this.prisma.roomMatchRun.findMany({
       where: { roomId, userId, status: { in: ['READY', 'PARTIAL', 'SUPERSEDED'] }, proposal: { not: Prisma.DbNull } },
       select: { proposal: true },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 5,
     });
-    const named = new Set<string>();
+    interface Named { candidates: Set<string>; classes: string[] }
+    const named = new Map<string, Named>();
+    const note = (capturedId: string, entry: { candidates?: { productId?: unknown }[]; question?: { options?: unknown }; conflict?: { alternatives?: unknown } }) => {
+      const into = named.get(capturedId) ?? { candidates: new Set<string>(), classes: [] };
+      for (const c of Array.isArray(entry.candidates) ? entry.candidates : []) if (typeof c?.productId === 'string') into.candidates.add(c.productId);
+      for (const o of [...(Array.isArray(entry.question?.options) ? entry.question.options : []), ...(Array.isArray(entry.conflict?.alternatives) ? entry.conflict.alternatives : [])])
+        if (typeof o === 'string' && o !== 'none') into.classes.push(o);
+      named.set(capturedId, into);
+    };
     for (const run of runs) {
       const entries = (run.proposal as { entries?: unknown } | null)?.entries;
       if (!Array.isArray(entries)) continue;
-      for (const e of entries as { capturedId?: unknown; place?: { members?: unknown } }[]) {
-        if (typeof e?.capturedId === 'string') named.add(e.capturedId);
-        if (Array.isArray(e?.place?.members)) for (const m of e.place.members) if (typeof m === 'string') named.add(m);
+      for (const e of entries as { capturedId?: unknown; candidates?: { productId?: unknown }[]; question?: { options?: unknown }; conflict?: { alternatives?: unknown }; place?: { members?: unknown } }[]) {
+        if (typeof e?.capturedId !== 'string') continue;
+        note(e.capturedId, e);
+        // A merged curtain run is placed through its leader: its members share the leader's candidates.
+        if (Array.isArray(e.place?.members)) for (const m of e.place.members) if (typeof m === 'string' && m !== e.capturedId) note(m, e);
       }
     }
-    for (const item of earning) if (!named.has(replaces.get(item.id)!)) throw refuse('not-a-scan-replacement');
-    await this.assertScansInRoom(roomId, matched.map((item) => replaces.get(item.id)!), refuse('not-a-scan-replacement'));
-  }
-
-  private async assertScansInRoom(roomId: string, capturedIds: readonly string[], error: Error): Promise<void> {
-    const room = await this.prisma.room.findUnique({ where: { id: roomId }, select: { document: true } });
-    const objects = (room?.document as { capturedObjects?: { id?: unknown }[] } | null)?.capturedObjects;
-    const inRoom = new Set(Array.isArray(objects) ? objects.flatMap((o) => (typeof o.id === 'string' ? [o.id] : [])) : []);
-    if (!capturedIds.every((id) => inRoom.has(id))) throw error;
+    const unnamed = earning.filter((item) => !named.has(replaces.get(item.id)!));
+    if (unnamed.length > 0) throw refuse('not-a-scan-replacement', unnamed.map((item) => item.id));
+    // An entry that asks a question has no candidates: its product is judged by category below.
+    const needClass = earning.filter((item) => named.get(replaces.get(item.id)!)!.candidates.size === 0);
+    const wrong = earning.filter((item) => {
+      const n = named.get(replaces.get(item.id)!)!;
+      return n.candidates.size > 0 && !n.candidates.has(item.productId);
+    });
+    if (wrong.length > 0) throw refuse('product', wrong.map((item) => item.id));
+    if (needClass.length > 0) {
+      const products = await this.prisma.product.findMany({ where: { id: { in: [...new Set(needClass.map((item) => item.productId))] } }, select: { id: true, category: { select: { slug: true, parent: { select: { slug: true } } } } } });
+      const slugOf = new Map(products.map((p) => [p.id, [p.category.slug, p.category.parent?.slug]]));
+      const bad = needClass.filter((item) => {
+        const slugs = slugOf.get(item.productId) ?? [];
+        const allowed = named.get(replaces.get(item.id)!)!.classes.map((key) => matchCategoryForCaptureKey(key));
+        return !slugs.some((slug) => slug !== undefined && allowed.includes(slug));
+      });
+      if (bad.length > 0) throw refuse('product', bad.map((item) => item.id));
+    }
   }
 
   /**

@@ -151,6 +151,9 @@ export function EditorPage() {
     // CV2-19 C: a new-room default surface product the server refuses (delisted since the page loaded) is put back to the built-in
     // key (only the target the refusal names) and the save is retried, once per target, so a stale default can never leave the design dirty and unsaveable.
     const restored = new Set<string>();
+    // M9-4 P1c: the server refused the matcher origin of some items (their scan or product is no longer backed by a run): they become the user's own
+    // placements and the save goes again once; if that hits the quota the normal quota message follows. Never a dead autosave.
+    let demoted = false;
     for (;;) {
       const sent = useEditorStore.getState();
       try {
@@ -174,6 +177,14 @@ export function EditorPage() {
           && useEditorStore.getState().restoreBuiltinSurfaces(e.field)) {
           restored.add(e.field);
           continue;
+        }
+        if (!demoted && isApiError(e) && e.code === 'MATCH_ORIGIN_INVALID') {
+          const ids = (e.details as { itemIds?: unknown } | undefined)?.itemIds;
+          if (Array.isArray(ids) && ids.length > 0) {
+            demoted = true;
+            useEditorStore.getState().demoteMatchItems(ids.filter((id): id is string => typeof id === 'string'));
+            continue;
+          }
         }
         if (isApiError(e) && e.code === 'VERSION_CONFLICT') message = t('editor.conflict');
         else if (isApiError(e) && e.code === 'SCENE_CAPABILITY_REQUIRED') {

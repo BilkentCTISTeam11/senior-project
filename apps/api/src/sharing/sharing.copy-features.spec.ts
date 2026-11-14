@@ -53,3 +53,20 @@ describe('copy refusal for skirting presets (CV2-25a1)', () => {
     expect(await refusal(service(true, true, true).assertCopyFeatures(tx, board({ profile: 'chamfered' })))).toBeNull();
   });
 });
+
+describe('M9-4 P1c: a design copy demotes matcher items', () => {
+  it('turns MATCH into MANUAL and the recipient\'s quota counts them (the owner\'s exemption does not travel)', async () => {
+    const { countedPlacements } = await import('@keyif/scene-engine');
+    const { emptyScene, rectangularRoomPolygon } = await import('@keyif/scene-schema');
+    const { demoteMatchOrigin } = await import('./sharing.service');
+    const base = emptyScene('room');
+    const mk = (id: string, origin: 'MANUAL' | 'MATCH') => ({ id, productId: 'p', variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR' as const, origin });
+    const scene = { ...base, items: [mk('a', 'MATCH'), mk('b', 'MATCH'), mk('c', 'MANUAL')] };
+    const room = { floorPolygon: rectangularRoomPolygon(5, 4) };
+    expect(countedPlacements(scene, room)).toBe(1);
+    const copy = demoteMatchOrigin(scene);
+    expect(copy.items.map((i) => i.origin)).toEqual(['MANUAL', 'MANUAL', 'MANUAL']);
+    expect(countedPlacements(copy, room)).toBe(3);
+    expect(scene.items[0]!.origin).toBe('MATCH'); // the original is untouched
+  });
+});
