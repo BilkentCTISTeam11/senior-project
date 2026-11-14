@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { DecodeMutex, DecoderBusyError, EVIDENCE_PIXEL_LIMIT, FrameRejectedError, isJpeg, processFrame } from './evidence-frames';
+import { DecodeMutex, DecoderBusyError, EVIDENCE_MAX_EDGE, EVIDENCE_PIXEL_LIMIT, FrameRejectedError, isJpeg, processFrame, PRODUCT_PHOTO_MAX_EDGE } from './evidence-frames';
 
 /** Counts pixel decodes (`toBuffer`) of every sharp instance, so a test can prove a refusal happened before any decode. */
 const decodes = vi.hoisted(() => ({ count: 0 }));
@@ -84,6 +84,19 @@ describe('OC-05 frame processing (real sharp)', () => {
     for (const text of ['Exif', 'PhoneMaker', 'GPS', 'http://ns.adobe.com']) expect(frame.data.includes(Buffer.from(text))).toBe(false);
     expect(frame.bytes).toBe(frame.data.length);
     expect(frame.sha256).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it('OC-10a: a product photo is kept at 2048 px on the long side when the route asks for it; the default stays 1280; the output is baseline', async () => {
+    expect([EVIDENCE_MAX_EDGE, PRODUCT_PHOTO_MAX_EDGE]).toEqual([1280, 2048]);
+    const input = await solid(4000, 3000).jpeg().toBuffer();
+    const scan = await processFrame(input);
+    expect([scan.width, scan.height]).toEqual([1280, 960]);
+    const photo = await processFrame(input, undefined, PRODUCT_PHOTO_MAX_EDGE);
+    expect([photo.width, photo.height]).toEqual([2048, 1536]);
+    expect(await sharp(photo.data).metadata()).toMatchObject({ format: 'jpeg', isProgressive: false });
+    // A photo smaller than the edge is not enlarged.
+    const small = await processFrame(await solid(1600, 900).jpeg().toBuffer(), undefined, PRODUCT_PHOTO_MAX_EDGE);
+    expect([small.width, small.height]).toEqual([1600, 900]);
   });
 
   it('keeps a small baseline JPEG at its size', async () => {

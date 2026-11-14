@@ -9426,6 +9426,116 @@
         ],
         "type": "object"
       },
+      "PhotoSetPhotoResponse": {
+        "properties": {
+          "height": {
+            "type": "integer"
+          },
+          "index": {
+            "description": "The photo's number in the set, from 0; it never changes",
+            "type": "integer"
+          },
+          "slot": {
+            "enum": [
+              "FRONT",
+              "DIAGONAL_LEFT",
+              "DIAGONAL_RIGHT",
+              "SIDE",
+              "BACK",
+              "CLOSEUP",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "description": "Pixels as stored (at most 2048 on the long side)",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "slot",
+          "width",
+          "height"
+        ],
+        "type": "object"
+      },
+      "PhotoSetReadResponse": {
+        "properties": {
+          "photoSet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoSetResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The product's live photo set, or null"
+          }
+        },
+        "required": [
+          "photoSet"
+        ],
+        "type": "object"
+      },
+      "PhotoSetResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the photos are deleted at the latest; adding photos does not move it",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Withdraw the set with DELETE vendor/capture-evidence/{id}",
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxPhotos": {
+            "type": "integer"
+          },
+          "missing": {
+            "description": "The required views no photo of the set shows; each inner list is satisfied by any one of its slots. Empty for a complete set.",
+            "items": {
+              "items": {
+                "enum": [
+                  "FRONT",
+                  "DIAGONAL_LEFT",
+                  "DIAGONAL_RIGHT",
+                  "SIDE",
+                  "BACK",
+                  "CLOSEUP"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoSetPhotoResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "expiresAt",
+          "photos",
+          "missing",
+          "maxPhotos"
+        ],
+        "type": "object"
+      },
       "PlacementPoseDto": {
         "properties": {
           "id": {
@@ -28474,6 +28584,178 @@
           }
         ],
         "summary": "Check 1–2 photos of a product (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; the first one a straight view of the front) before or at the start of a shoot: the proposed route, why a scan cannot work, whether the declared size fits, what to prepare, which photo views are missing. The photos are not kept. Needs the caller's current OBJECT_CAPTURE consent. It never blocks a shoot: on any error show \"the check is not available now\". 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 429 CAPTURE_PRECHECK_DAILY_LIMIT (30 a day per store; Retry-After says when it ends), AI_BUSY, AI_RATE_LIMITED, or 10 a minute per user; 502 AI_OUTPUT_FAILED; 503 CAPTURE_PRECHECK_UNAVAILABLE, AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, EVIDENCE_BUSY; 504 AI_TIMEOUT",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-set": {
+      "get": {
+        "operationId": "VendorProductPhotoSetController_read_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoSetReadResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The product's photo set: each photo's number, view and size, and the required views still missing. `photoSet` is null when there is none. 503 PHOTO_MODEL_UNAVAILABLE",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorProductPhotoSetController_create_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "photos": {
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "maxItems": 12,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "replace": {
+                    "default": "false",
+                    "enum": [
+                      "true",
+                      "false"
+                    ],
+                    "type": "string"
+                  },
+                  "slots": {
+                    "description": "The view of each photo, comma-separated, in the order of the files (for example \"FRONT,DIAGONAL_LEFT,SIDE\"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE, BACK, CLOSEUP",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "slots",
+                  "photos"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoSetResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create the product's photo set from 3–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; kept at 2048 px on the long side), each with its view; a front, a diagonal and a side view are required. Needs the caller's OBJECT_CAPTURE consent of text version 2 or later. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 400 PHOTO_SLOTS_MISSING; 409 PHOTO_SET_EXISTS (send replace=true to replace it)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-set/photos": {
+      "post": {
+        "operationId": "VendorProductPhotoSetController_append_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "photos": {
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "maxItems": 12,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "slots": {
+                    "description": "The view of each photo, comma-separated, in the order of the files (for example \"FRONT,DIAGONAL_LEFT,SIDE\"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE, BACK, CLOSEUP",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "slots",
+                  "photos"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoSetResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add photos behind the last one of the product's photo set, up to 12 in the set; the photos already there keep their numbers. Only the person who created the set may add to it. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY",
         "tags": [
           "vendor"
         ]

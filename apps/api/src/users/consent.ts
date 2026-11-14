@@ -27,6 +27,30 @@ export const isDetectorConsentType = (value: string): value is DetectorConsentTy
 export const OBJECT_CAPTURE_CONSENT = 'OBJECT_CAPTURE' as const;
 export type ObjectCaptureConsentType = typeof OBJECT_CAPTURE_CONSENT;
 
+/**
+ * OC-10a (spec D3, review B2): what a set of photos is kept for decides which OBJECT_CAPTURE text its uploader must have
+ * granted. Version 1 ("Scan photos") covers photos taken during a scan, used to check and repair a model. Product photos
+ * (no scan; a model is built from them and pieces of them become part of it) need version 2. The values are those of the
+ * `CaptureEvidencePurpose` enum.
+ */
+export const OBJECT_CAPTURE_PURPOSE_VERSION = { SCAN_FRAMES: 1, PRODUCT_PHOTOS: 2 } as const;
+export type ObjectCapturePurpose = keyof typeof OBJECT_CAPTURE_PURPOSE_VERSION;
+
+/** The version an active OBJECT_CAPTURE row needs for `purpose`: the purpose's own, and never below the policy's (a re-consent raises both). */
+export function objectCaptureRequiredVersion(policy: ConsentPolicy, purpose: ObjectCapturePurpose): number {
+  return Math.max(policy.required.OBJECT_CAPTURE, OBJECT_CAPTURE_PURPOSE_VERSION[purpose]);
+}
+
+/**
+ * Whether the text a purpose needs can be granted here in at least one locale: it exists in `packages/legal`, and in production
+ * it is released (not a draft, effective date passed: OC-00 rule 13, the lawyer's written approval). While this is false no
+ * photos may be taken in for the purpose, whatever consent rows the database holds: the route is dark.
+ */
+export function isObjectCapturePurposeReleased(texts: ConsentTexts, policy: ConsentPolicy, purpose: ObjectCapturePurpose, production: boolean): boolean {
+  const version = objectCaptureRequiredVersion(policy, purpose);
+  return CONSENT_LOCALES.some((locale) => isTextGrantable(texts, OBJECT_CAPTURE_CONSENT, version, locale, production));
+}
+
 /** Every type that is granted through `ConsentsService.grant` against a text in `packages/legal`. */
 export type GrantableConsentType = DetectorConsentType | ObjectCaptureConsentType;
 

@@ -12,18 +12,22 @@ import { DEFAULT_CONSENT_POLICY } from '../users/consent';
 import { ConsentPolicyModule } from '../users/consent-policy.module';
 import { CaptureEvidenceModule } from './capture-evidence.module';
 import { CaptureEvidenceService } from './capture-evidence.service';
+import { PHOTO_MODEL_ASSET_TIER } from './evidence-purpose';
+import { ProductPhotoSetService } from './product-photo-set.service';
 
-type Row = { id: string; productId: string; status: string; repairSourceAssetId: string | null; version: number; isCurrent: boolean };
+type Row = { id: string; productId: string; status: string; repairSourceAssetId: string | null; version: number; isCurrent: boolean; tier?: string };
 
 /** The approve/reject transaction as the admin controller drives it, with the evidence expiry statements recorded. */
 function fixture(target: Row) {
   const assets: Row[] = [target];
   const expired: unknown[][] = [];
+  const statements: string[] = [];
   const order: string[] = [];
   const tx = {
     $queryRaw: vi.fn(async (strings: TemplateStringsArray) => { order.push('lock:product'); expect(strings.join('?')).toMatch(/FROM products/); return [{ kind: 'OBJECT' }]; }),
     $executeRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       order.push('evidence:expire');
+      statements.push(strings.join('?').replace(/\s+/g, ' ').trim());
       expect(strings.join('?')).toMatch(/UPDATE capture_evidence SET expires_at = LEAST\(expires_at, now\(\)\)/);
       expired.push(values); return 1;
     }),
@@ -43,7 +47,7 @@ function fixture(target: Row) {
   const audit = { record: vi.fn(async () => undefined) } as unknown as AuditService;
   const service = new CaptureEvidenceService(prisma, {} as EvidenceStorage, audit, DEFAULT_CONSENT_POLICY);
   const controller = new AdminAssetsController(prisma, audit, { presignReviewGet: vi.fn() } as unknown as StorageService, service);
-  return { controller, expired, order };
+  return { controller, expired, order, statements };
 }
 const admin = { id: 'admin-1' } as AuthUser;
 
@@ -60,6 +64,28 @@ describe('OC-05 approve and reject hooks', () => {
     const f = fixture({ id: 'child', productId: 'p', status: 'ADMIN_REVIEW', repairSourceAssetId: 'root', version: 2, isCurrent: false });
     await f.controller.approve('child', admin);
     expect(f.expired).toEqual([['root']]);
+  });
+
+  it('OC-10a (review B1): approving a photo-model asset also expires the product\'s PRODUCT_PHOTOS set, in the approve transaction', async () => {
+    // SEAM (part 10): the tier value arrives with part 10's enum migration; the rule is keyed on the asset's tier.
+    expect(PHOTO_MODEL_ASSET_TIER).toBe('TIER3_PHOTO_MODEL');
+    const f = fixture({ id: 'model', productId: 'p', status: 'ADMIN_REVIEW', repairSourceAssetId: null, version: 3, isCurrent: false, tier: PHOTO_MODEL_ASSET_TIER });
+    await f.controller.approve('model', admin);
+    // Its own (empty) scan rule first, then the product's photo set, by product and purpose.
+    expect(f.expired).toEqual([['model'], ['p']]);
+    expect(f.statements[1]).toBe("UPDATE capture_evidence SET expires_at = LEAST(expires_at, now()) WHERE product_id = ? AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()");
+    expect(f.order.filter(step => step === 'evidence:expire')).toHaveLength(2);
+    expect(f.order.indexOf('evidence:expire')).toBeGreaterThan(f.order.indexOf('asset:write'));
+    expect(f.order[0]).toBe('lock:product');
+  });
+
+  it('OC-10a: approving a scan, a team model or a parametric model leaves the product\'s photo set alone', async () => {
+    for (const tier of ['TIER3_VENDOR_SCAN', 'TIER1_TEAM', 'TIER2_PARAMETRIC']) {
+      const f = fixture({ id: 'root', productId: 'p', status: 'ADMIN_REVIEW', repairSourceAssetId: null, version: 1, isCurrent: false, tier });
+      await f.controller.approve('root', admin);
+      expect(f.expired).toEqual([['root']]);
+      expect(f.statements[0]).toContain('WHERE asset_id = ?');
+    }
   });
 
   it('rejecting expires nothing', async () => {
@@ -79,7 +105,7 @@ describe('OC-05 wiring: the approve hook cannot be silently absent in the app', 
 
   it('the evidence module is global, exports the service, keeps EvidenceStorage private, and is part of AppModule', () => {
     expect(Reflect.getMetadata(GLOBAL_MODULE_METADATA, CaptureEvidenceModule)).toBe(true);
-    expect(Reflect.getMetadata(MODULE_METADATA.EXPORTS, CaptureEvidenceModule)).toEqual([CaptureEvidenceService]);
+    expect(Reflect.getMetadata(MODULE_METADATA.EXPORTS, CaptureEvidenceModule)).toEqual([CaptureEvidenceService, ProductPhotoSetService]);
     expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, CaptureEvidenceModule)).toContain(EvidenceStorage);
     // OC-08 part 4: the upload reads the OBJECT_CAPTURE versions from the consent policy, which is not global.
     expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, CaptureEvidenceModule)).toEqual([ConsentPolicyModule]);

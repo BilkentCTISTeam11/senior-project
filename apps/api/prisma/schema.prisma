@@ -1254,13 +1254,19 @@ model Asset3D {
 /// follow from the id (`evidence/<id>/00.jpg` … `11.jpg`) and are never stored. Deleted only by the sweep, after `expiresAt`
 /// (30 days, or earlier on approval, replacement or withdrawal); the row stays as a record with `frames` emptied.
 /// Partial indexes (raw SQL, migration 20261113120000_capture_evidence): (expires_at) and (product_id) WHERE purged_at IS NULL.
+/// OC-10a (raw SQL, migration 20261114200000_capture_evidence_purpose): a partial UNIQUE index, one PRODUCT_PHOTOS set at
+/// its full 30-day term per product, and the CHECKs that tie slots, asset and consent version to the purpose.
 model CaptureEvidence {
   id              String    @id @default(uuid(7))
   /// All three SET NULL: the row outlives them until its objects are gone (a NULL owner makes the row due for the sweep).
   vendorId        String?   @map("vendor_id")
   productId       String?   @map("product_id")
-  /// The root scan (repair_source_asset_id IS NULL), never a repair child.
+  /// The root scan (repair_source_asset_id IS NULL), never a repair child. Always NULL for PRODUCT_PHOTOS (database CHECK).
   assetId         String?   @map("asset_id")
+  /// OC-10a: what the photos are for. A missing asset makes a row due for the sweep only for SCAN_FRAMES (`evidence-sql.ts`).
+  purpose         CaptureEvidencePurpose @default(SCAN_FRAMES)
+  /// OC-10a: one `CapturePhotoSlot` per frame, in key order, for PRODUCT_PHOTOS; `[]` for SCAN_FRAMES (database CHECKs).
+  slots           Json      @default("[]")
   uploadedById    String?   @map("uploaded_by_id")
   frameCount      Int       @map("frame_count")
   /// `[{ width, height, bytes, sha256 }]` in key order; `[]` until the objects are written and after the purge.
@@ -1283,6 +1289,12 @@ model CaptureEvidence {
 
   @@index([assetId])
   @@map("capture_evidence")
+}
+
+/// OC-10a (spec D2): scan frames belong to a root scan; product photos belong to the product alone (the photo-model route).
+enum CaptureEvidencePurpose {
+  SCAN_FRAMES
+  PRODUCT_PHOTOS
 }
 
 enum CaptureJudgementTrigger {

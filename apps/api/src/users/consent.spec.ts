@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { getLegalDocument } from '@keyif/legal';
-import { CONSENT_CASCADE, CONSENT_PREREQUISITE, DEFAULT_CONSENT_POLICY, DETECTOR_CONSENT_TYPES, isConsentRowCurrent, isDetectorConsentType, isTextGrantable, legalConsentTexts } from './consent';
+import {
+  CONSENT_CASCADE, CONSENT_PREREQUISITE, type ConsentTexts, DEFAULT_CONSENT_POLICY, DETECTOR_CONSENT_TYPES, isConsentRowCurrent, isDetectorConsentType,
+  isObjectCapturePurposeReleased, isTextGrantable, legalConsentTexts, OBJECT_CAPTURE_PURPOSE_VERSION, objectCaptureRequiredVersion,
+} from './consent';
 
 const row = (textVersion: number | null, withdrawnAt: Date | null = null) => ({ textVersion, withdrawnAt });
 
@@ -55,5 +58,30 @@ describe('consent policy (M9-3b)', () => {
       expect(isTextGrantable(legalConsentTexts, 'OBJECT_CAPTURE', latest, locale, false)).toBe(true);
     }
     expect(isTextGrantable(legalConsentTexts, 'OBJECT_CAPTURE', latest + 1, 'tr', false)).toBe(false);
+  });
+
+  it('OC-10a (review B2): scan frames need text version 1, product photos version 2; a raised policy raises both, never lowers one', () => {
+    expect(OBJECT_CAPTURE_PURPOSE_VERSION).toEqual({ SCAN_FRAMES: 1, PRODUCT_PHOTOS: 2 });
+    expect(objectCaptureRequiredVersion(DEFAULT_CONSENT_POLICY, 'SCAN_FRAMES')).toBe(1);
+    expect(objectCaptureRequiredVersion(DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS')).toBe(2);
+    const raised = { ...DEFAULT_CONSENT_POLICY, required: { ...DEFAULT_CONSENT_POLICY.required, OBJECT_CAPTURE: 3 } };
+    expect(objectCaptureRequiredVersion(raised, 'SCAN_FRAMES')).toBe(3);
+    expect(objectCaptureRequiredVersion(raised, 'PRODUCT_PHOTOS')).toBe(3);
+  });
+
+  it('OC-10a: no OBJECT_CAPTURE version 2 is shipped, so product photos are released nowhere; scan frames stay as they were', () => {
+    for (const locale of ['tr', 'en']) expect(legalConsentTexts.sha256('OBJECT_CAPTURE', 2, locale)).toBeUndefined();
+    expect(isObjectCapturePurposeReleased(legalConsentTexts, DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', true)).toBe(false);
+    expect(isObjectCapturePurposeReleased(legalConsentTexts, DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', false)).toBe(false);
+    // Version 1 is a draft: grantable in development, not in production (unchanged by this part).
+    expect(isObjectCapturePurposeReleased(legalConsentTexts, DEFAULT_CONSENT_POLICY, 'SCAN_FRAMES', false)).toBe(true);
+    expect(isObjectCapturePurposeReleased(legalConsentTexts, DEFAULT_CONSENT_POLICY, 'SCAN_FRAMES', true)).toBe(false);
+  });
+
+  it('OC-10a: a version 2 that is a draft opens development only; released in one locale it opens production', () => {
+    const texts = (approved: (locale: string) => boolean): ConsentTexts => ({ sha256: (_type, version) => (version <= 2 ? 'a'.repeat(64) : undefined), approved: (_type, _version, locale) => approved(locale) });
+    expect(isObjectCapturePurposeReleased(texts(() => false), DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', true)).toBe(false);
+    expect(isObjectCapturePurposeReleased(texts(() => false), DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', false)).toBe(true);
+    expect(isObjectCapturePurposeReleased(texts((locale) => locale === 'tr'), DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', true)).toBe(true);
   });
 });

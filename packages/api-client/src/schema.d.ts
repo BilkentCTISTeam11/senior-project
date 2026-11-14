@@ -4799,6 +4799,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/products/{productId}/photo-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The product's photo set: each photo's number, view and size, and the required views still missing. `photoSet` is null when there is none. 503 PHOTO_MODEL_UNAVAILABLE */
+        get: operations["VendorProductPhotoSetController_read_v1"];
+        put?: never;
+        /** Create the product's photo set from 3–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; kept at 2048 px on the long side), each with its view; a front, a diagonal and a side view are required. Needs the caller's OBJECT_CAPTURE consent of text version 2 or later. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 400 PHOTO_SLOTS_MISSING; 409 PHOTO_SET_EXISTS (send replace=true to replace it) */
+        post: operations["VendorProductPhotoSetController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/photo-set/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add photos behind the last one of the product's photo set, up to 12 in the set; the photos already there keep their numbers. Only the person who created the set may add to it. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY */
+        post: operations["VendorProductPhotoSetController_append_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/profile": {
         parameters: {
             query?: never;
@@ -7860,6 +7895,37 @@ export interface components {
             licenceName: string;
             licenceUrl: string | null;
             sourceUrl: string | null;
+        };
+        PhotoSetPhotoResponse: {
+            height: number;
+            /** @description The photo's number in the set, from 0; it never changes */
+            index: number;
+            /** @enum {string|null} */
+            slot: "FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP" | null;
+            /** @description Pixels as stored (at most 2048 on the long side) */
+            width: number;
+        };
+        PhotoSetReadResponse: {
+            /** @description The product's live photo set, or null */
+            photoSet: components["schemas"]["PhotoSetResponse"] | null;
+        };
+        PhotoSetResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the photos are deleted at the latest; adding photos does not move it
+             */
+            expiresAt: string;
+            /**
+             * Format: uuid
+             * @description Withdraw the set with DELETE vendor/capture-evidence/{id}
+             */
+            id: string;
+            maxPhotos: number;
+            /** @description The required views no photo of the set shows; each inner list is satisfied by any one of its slots. Empty for a complete set. */
+            missing: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP")[][];
+            photos: components["schemas"]["PhotoSetPhotoResponse"][];
         };
         PlacementPoseDto: {
             /**
@@ -17604,6 +17670,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CapturePrecheckResponse"];
+                };
+            };
+        };
+    };
+    VendorProductPhotoSetController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoSetReadResponse"];
+                };
+            };
+        };
+    };
+    VendorProductPhotoSetController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    photos: string[];
+                    /**
+                     * @default false
+                     * @enum {string}
+                     */
+                    replace?: "true" | "false";
+                    /** @description The view of each photo, comma-separated, in the order of the files (for example "FRONT,DIAGONAL_LEFT,SIDE"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE, BACK, CLOSEUP */
+                    slots: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoSetResponse"];
+                };
+            };
+        };
+    };
+    VendorProductPhotoSetController_append_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    photos: string[];
+                    /** @description The view of each photo, comma-separated, in the order of the files (for example "FRONT,DIAGONAL_LEFT,SIDE"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE, BACK, CLOSEUP */
+                    slots: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoSetResponse"];
                 };
             };
         };

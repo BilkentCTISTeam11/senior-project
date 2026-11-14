@@ -14,7 +14,8 @@ import { AuditService } from '../audit/audit.service';
 import { ConsentType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EVIDENCE_MAX_FRAMES, EvidenceStorage } from '../storage/evidence-storage.service';
-import { CONSENT_POLICY, consentLockKey, type ConsentPolicy, isConsentRowCurrent } from '../users/consent';
+import { CONSENT_POLICY, consentLockKey, type ConsentPolicy, isConsentRowCurrent, type ObjectCapturePurpose, objectCaptureRequiredVersion } from '../users/consent';
+import { isPhotoModelAssetTier } from './evidence-purpose';
 import { LIVE_EVIDENCE } from './evidence-sql';
 import { type ProcessedFrame, processFrame } from './evidence-frames';
 import { frameHttpError } from './frame-errors';
@@ -82,25 +83,26 @@ export class CaptureEvidenceService {
   }
 
   /**
-   * OC-08 part 4: the uploader's current OBJECT_CAPTURE consent, granted on `vendor/consents/object-capture` (the upload never
-   * writes one). Always enforced. Returns the version the set records: the newest active row's.
+   * OC-08 part 4: the caller's current OBJECT_CAPTURE consent, granted on `vendor/consents/object-capture` (no route here ever
+   * writes one). Always enforced. OC-08c: also for a route that sends photos to the model without keeping them (the pre-check).
+   * Throws 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED; returns the granted version.
+   *
+   * OC-10a (review B2): the version needed depends on what the photos are for (`objectCaptureRequiredVersion`): scan frames 1,
+   * product photos 2. A grant of version 1 is OUTDATED for product photos.
    */
-  /**
-   * OC-08c: the same check for a route that sends photos to the model without keeping them (the pre-check). Throws 400
-   * OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED exactly as the upload does; returns the granted version.
-   */
-  assertObjectCaptureConsent(userId: string): Promise<number> {
-    return this.consentVersionOf(this.prisma, userId);
+  assertObjectCaptureConsent(userId: string, purpose: ObjectCapturePurpose = 'SCAN_FRAMES'): Promise<number> {
+    return this.objectCaptureConsentVersion(this.prisma, userId, purpose);
   }
 
-  private async consentVersionOf(db: Pick<Prisma.TransactionClient, 'userConsent'>, userId: string): Promise<number> {
-    const required = this.policy.required.OBJECT_CAPTURE;
+  /** The same check on the caller's client (a transaction that holds the person's consent lock). Returns the version a set records: the newest active row's. */
+  async objectCaptureConsentVersion(db: Pick<Prisma.TransactionClient, 'userConsent'>, userId: string, purpose: ObjectCapturePurpose = 'SCAN_FRAMES'): Promise<number> {
+    const required = objectCaptureRequiredVersion(this.policy, purpose);
     const details = { requiredVersion: required, latestVersion: this.policy.latest.OBJECT_CAPTURE };
     // A row without the text's hash was written by the upload itself before 08a, from a bare number the client sent: it
     // never went through a grant, so it does not count.
     const rows = await db.userConsent.findMany({ where: { userId, type: ConsentType.OBJECT_CAPTURE, withdrawnAt: null, textSha256: { not: null } }, select: { textVersion: true, withdrawnAt: true } });
     if (rows.length === 0) {
-      throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_REQUIRED', message: 'Consent to keep the scan photos is required.', details });
+      throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_REQUIRED', message: purpose === 'SCAN_FRAMES' ? 'Consent to keep the scan photos is required.' : 'Consent to keep the product photos is required.', details });
     }
     const current = rows.filter((row) => isConsentRowCurrent('OBJECT_CAPTURE', row, required));
     if (current.length === 0) {
@@ -170,7 +172,7 @@ export class CaptureEvidenceService {
     const [asset] = await this.prisma.$queryRaw<AssetRow[]>`
       SELECT id, status, tier, repair_source_asset_id FROM assets_3d WHERE id = ${input.assetId} AND product_id = ${input.productId}`;
     await assertEligibleAsset(this.prisma, asset);
-    await this.consentVersionOf(this.prisma, input.userId);
+    await this.objectCaptureConsentVersion(this.prisma, input.userId);
   }
 
   private async insertUnderLocks(tx: Prisma.TransactionClient, input: EvidenceUpload, frameCount: number) {
@@ -194,7 +196,7 @@ export class CaptureEvidenceService {
     // waits for this transaction and then expires the new set. Taken before the first capture_evidence statement, so this
     // transaction never holds an evidence row while it waits (no deadlock with the withdrawal, which locks those rows).
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${consentLockKey(input.userId)}, 0))`;
-    const consentVersion = await this.consentVersionOf(tx, input.userId);
+    const consentVersion = await this.objectCaptureConsentVersion(tx, input.userId);
     // One live set per asset: the earlier one goes.
     await tx.$executeRaw`
       UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
@@ -227,12 +229,28 @@ export class CaptureEvidenceService {
   /**
    * §5 approval: inside the approve transaction (the caller holds the product lock, then the asset). Approving a repair child
    * expires the evidence of the scan it came from; approving a root expires its own.
+   *
+   * OC-10a (spec D2, review B1): a photo model has no evidence under its asset id, so the rule above would let its photos
+   * outlive the approval. Approving an asset of the photo-model tier therefore also expires the product's live PRODUCT_PHOTOS
+   * set, in the same transaction. Approving a scan leaves the product set alone.
+   *
+   * SEAM (part 10): the tier value does not exist yet (`isPhotoModelAssetTier`), so no asset can take this branch today. With
+   * the tier, accept may also pass the version's own `evidenceId` to expire exactly the set the model was built from; until
+   * then the product's one live set is the one (replacing a set cancels its run, so a model under review was built from it).
    */
-  async expireForApprovedAsset(tx: Prisma.TransactionClient, asset: { id: string; repairSourceAssetId: string | null }): Promise<number> {
+  async expireForApprovedAsset(
+    tx: Pick<Prisma.TransactionClient, '$executeRaw'>,
+    asset: { id: string; repairSourceAssetId: string | null; productId?: string | null; tier?: string | null },
+  ): Promise<number> {
     const root = asset.repairSourceAssetId ?? asset.id;
-    return tx.$executeRaw`
+    const scans = await tx.$executeRaw`
       UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
       WHERE asset_id = ${root} AND purged_at IS NULL AND expires_at > now()`;
+    if (!isPhotoModelAssetTier(asset.tier) || !asset.productId) return scans;
+    const photos = await tx.$executeRaw`
+      UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
+      WHERE product_id = ${asset.productId} AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()`;
+    return scans + photos;
   }
 
   /** The vendor withdraws a set: it expires at once. Repeating it is fine; another vendor's set is 404. */

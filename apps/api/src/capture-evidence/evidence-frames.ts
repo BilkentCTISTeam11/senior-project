@@ -7,6 +7,12 @@ import sharp, { type Metadata } from 'sharp';
  */
 export const EVIDENCE_PIXEL_LIMIT = 25_000_000;
 export const EVIDENCE_MAX_EDGE = 1280;
+/**
+ * OC-10a (owner, 2026-11-14): photos of a product photo set are kept at 2048 px on the long side, so that a mark or a fabric
+ * swatch cut from them stays sharp. Scan frames and the pre-check stay at `EVIDENCE_MAX_EDGE`. One decode of a photo at the
+ * pixel limit costs the same either way (the limit is on the input); the output of one photo is about 12 MB of pixels.
+ */
+export const PRODUCT_PHOTO_MAX_EDGE = 2048;
 export const EVIDENCE_JPEG_QUALITY = 85;
 /** How long a request waits for the process-wide decoder before it gives up with 503. */
 export const DECODE_WAIT_MS = 10_000;
@@ -116,17 +122,18 @@ export async function inspectFrame(input: Buffer): Promise<{ width: number; heig
 
 /**
  * One frame, start to end: `inspectFrame`, then — inside the process-wide decoder mutex — decode with `failOn: 'error'` and
- * `limitInputPixels`, apply the EXIF orientation, fit inside 1280 px and re-encode as JPEG q85. sharp writes no input metadata
- * (EXIF, GPS, ICC, XMP, comments) unless asked to, and nothing here asks. Callers process frames one at a time.
+ * `limitInputPixels`, apply the EXIF orientation, fit inside `maxEdge` (1280 px unless the route says otherwise) and re-encode
+ * as baseline JPEG q85. sharp writes no input metadata (EXIF, GPS, ICC, XMP, comments) unless asked to, and nothing here asks.
+ * Callers process frames one at a time.
  */
-export async function processFrame(input: Buffer, decoder: DecodeMutex = frameDecoder): Promise<ProcessedFrame> {
+export async function processFrame(input: Buffer, decoder: DecodeMutex = frameDecoder, maxEdge: number = EVIDENCE_MAX_EDGE): Promise<ProcessedFrame> {
   await inspectFrame(input);
   return decoder.run(async () => {
     try {
       const { data, info } = await sharp(input, { failOn: 'error', limitInputPixels: EVIDENCE_PIXEL_LIMIT, sequentialRead: true })
         .rotate()
-        .resize({ width: EVIDENCE_MAX_EDGE, height: EVIDENCE_MAX_EDGE, fit: 'inside', withoutEnlargement: true })
-        .jpeg({ quality: EVIDENCE_JPEG_QUALITY })
+        .resize({ width: maxEdge, height: maxEdge, fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality: EVIDENCE_JPEG_QUALITY, progressive: false })
         .toBuffer({ resolveWithObject: true });
       return { data, width: info.width, height: info.height, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') };
     } catch {

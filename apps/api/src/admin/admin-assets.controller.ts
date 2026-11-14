@@ -154,7 +154,8 @@ export class AdminAssetsController {
       try { await setCurrent(tx, identity.productId, id); }
       catch (error) { if (error instanceof PromotionTargetError) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' }); throw error; }
       // OC-05 §5: the approved model needs no photos; its root scan's evidence expires in this transaction (the sweep deletes it).
-      await this.evidence?.expireForApprovedAsset(tx, { id: asset.id, repairSourceAssetId: asset.repairSourceAssetId });
+      // OC-10a: for a photo model (its tier, part 10) the product's photo set expires here as well.
+      await this.evidence?.expireForApprovedAsset(tx, { id: asset.id, repairSourceAssetId: asset.repairSourceAssetId, productId: asset.productId, tier: asset.tier });
       const linked = await tx.modelRequest.findUnique({ where: { deliveredAssetId: id } });
       if (linked && linked.productId !== asset.productId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' });
       // A team-made model for a Tier 1 request delivers the request with the approval (V31).
