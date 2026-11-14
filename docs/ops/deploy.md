@@ -25,6 +25,10 @@ every variable; drop the tunnel-only `PUBLIC_HOST`, `MOBILE_HOST`, `CLOUDFLARE_T
 - `DATABASE_URL=postgresql://keyif:<POSTGRES_PASSWORD>@postgres:5432/keyif?schema=public`
 - `REDIS_URL=redis://valkey:6379`
 - `S3_*` → R2 bucket (S3 API endpoint of the account, `S3_FORCE_PATH_STYLE=true`), `ASSET_PUBLIC_URL` → the bucket's public/custom domain
+- optional `S3_PRIVATE_BUCKET` / `S3_PRIVATE_ACCESS_KEY_ID` / `S3_PRIVATE_SECRET_ACCESS_KEY` → a second, private R2 bucket
+  (`renoda-private`: no custom domain, r2.dev off, no CORS) with its own Object Read & Write token, required in production
+  and refused when it is the asset token; unset keeps the detector download off (deploy-ai-server.md §1 step 3). The asset
+  token must then be Object Read & Write on the asset bucket only, never an Admin token (it would reach the private bucket)
 - `MAIL_PROVIDER=resend`, `RESEND_API_KEY`, `MAIL_FROM` on a verified domain
 - `MAPTILER_API_KEY`, `WEB_PUBLIC_URL=https://<domain>`, `API_PUBLIC_URL=https://<domain>`, `CORS_ORIGINS=https://<domain>`
 - fresh 32+ char `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`, `ADMIN_EMAIL` / `ADMIN_PASSWORD`
