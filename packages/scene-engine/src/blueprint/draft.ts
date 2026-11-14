@@ -222,7 +222,7 @@ export const BLUEPRINT_DRAFT_SCHEMA: Json = object({
         },
         'What fills the panel.',
       ),
-      restsOn: nullable(string('For a solid panel that lies on a panel of cords (a cushion in the bowl of a string chair): the id of that cords panel. The program then moves this panel, and the ring it fills, along the cords panel\'s normal until its lowest surface rests on the cords as they hang, so you need not work out its height; its place across the seat and its direction stay as you give them. Null otherwise.')),
+      restsOn: nullable(string('For a solid panel that lies on a panel of cords (a cushion in the bowl of a string chair): the id of that cords panel. The program then lays this panel, and the ring it fills, on the cords as they hang: it turns it flat onto the cords under its rim and moves it along the cords panel\'s normal until it rests on them, so you need not work out its height or its tilt; its place across the seat stays as you give it. Null otherwise.')),
       material,
       mirror,
       repeat,

@@ -668,6 +668,53 @@ function restOffset(bowl: Bowl, points: { point: Point3; reach: number }[]): { o
   return { offset, pastRim };
 }
 
+/**
+ * The turn that lays a round part flat on the cords under its rim: a plane is fitted (least squares) to the height of
+ * `bowl`'s cords under the part's rim and the part's normal is turned onto that plane's. In a bowl whose cords meet off
+ * centre the cords are steep on the short side and shallow on the long one, and a cushion lies tilted across them; kept
+ * parallel to the rim it would touch on one edge and float everywhere else. Null when it already lies flat.
+ */
+function restTurn(bowl: Bowl, frame: PlaneFrame, radiusU: number, radiusV: number): ((p: Point3) => Point3) | null {
+  const n = normalOf(bowl.frame);
+  const SAMPLES = 48;
+  const rows: [number, number, number][] = [];
+  for (let k = 0; k < SAMPLES; k++) {
+    const phi = (2 * Math.PI * k) / SAMPLES;
+    const rel = [0, 1, 2].map((i) => frame.centre[i]! + radiusU * Math.cos(phi) * frame.u[i]! + radiusV * Math.sin(phi) * frame.v[i]! - bowl.frame.centre[i]!) as unknown as Point3;
+    const [x, y] = [unitDot(rel, bowl.frame.u), unitDot(rel, bowl.frame.v)];
+    rows.push([x, y, -bowlDepth(bowl, x, y).depth * bowl.sag]);
+  }
+  const mean = [0, 1, 2].map((i) => rows.reduce((sum, row) => sum + row[i]!, 0) / SAMPLES);
+  let [sxx, sxy, syy, sxh, syh] = [0, 0, 0, 0, 0];
+  for (const row of rows) {
+    const [x, y, h] = [row[0] - mean[0]!, row[1] - mean[1]!, row[2] - mean[2]!];
+    sxx += x * x;
+    sxy += x * y;
+    syy += y * y;
+    sxh += x * h;
+    syh += y * h;
+  }
+  const det = sxx * syy - sxy * sxy;
+  if (!(Math.abs(det) > 1e-18)) return null;
+  const [b, c] = [(sxh * syy - syh * sxy) / det, (syh * sxx - sxh * sxy) / det];
+  const m = normalOf(frame);
+  const side = unitDot(m, n) < 0 ? -1 : 1;
+  const raw = [0, 1, 2].map((i) => side * (n[i]! - b * bowl.frame.u[i]! - c * bowl.frame.v[i]!));
+  const length = Math.hypot(...raw);
+  const to = raw.map((value) => value / length) as unknown as Point3;
+  const axis: Point3 = [m[1] * to[2] - m[2] * to[1], m[2] * to[0] - m[0] * to[2], m[0] * to[1] - m[1] * to[0]];
+  const sin = Math.hypot(...axis);
+  const cos = unitDot(m, to);
+  if (sin < 1e-6) return null;
+  const k = axis.map((value) => value / sin) as unknown as Point3;
+  // Rodrigues' rotation about k by the angle between the two normals.
+  return (p) => {
+    const kxp: Point3 = [k[1] * p[2] - k[2] * p[1], k[2] * p[0] - k[0] * p[2], k[0] * p[1] - k[1] * p[0]];
+    const kp = unitDot(k, p);
+    return [0, 1, 2].map((i) => p[i]! * cos + kxp[i]! * sin + k[i]! * kp * (1 - cos)) as unknown as Point3;
+  };
+}
+
 /** The arc of a ring in radians: from `arcStart` over the positive turn to `arcEnd`; an empty or reversed one is whole. */
 export function ringArc(arcStart: number, arcEnd: number): { start: number; arc: number } {
   let sweep = arcEnd - arcStart;
@@ -827,8 +874,9 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
       }
     }
     /**
-     * Moves a copy of a solid panel (and the copy of the ring it fills) along the normal of the bowl it rests on, the
-     * nearest copy of that panel's bowl, until its lowest surface lies on the cords. When that would leave the box it
+     * Lays a copy of a solid panel (and the copy of the ring it fills) on the bowl it rests on, the nearest copy of that
+     * panel's bowl: it is turned flat onto the cords under its rim (`restTurn`) and moved along the bowl's normal until
+     * its lowest surface lies on them. When that would leave the box it
      * stays as given; either way a footprint past the bowl's rim, or a move that cannot be made, is reported.
      */
     const restOnBowl = (copy: RoundCopy, domed: number): void => {
@@ -841,13 +889,15 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
       const bowl = under.reduce((best, b) => (distance(b) < distance(best) ? b : best));
       const rings = inside ? out.filter((i): i is Extract<Instance, { kind: 'ring' }> => i.kind === 'ring' && i.part === panel.ring && sameV3(i.frame.centre, copy.frame.centre)) : [];
       const tube = rings.reduce((most, ring) => Math.max(most, ring.tube), 0);
-      const { offset, pastRim } = restOffset(bowl, restingPoints(copy.frame, copy.radiusU, copy.radiusV, panel.thickness / 2, domed, tube));
+      const turn = restTurn(bowl, copy.frame, copy.radiusU + tube, copy.radiusV + tube) ?? ((p: Point3) => p);
+      const turned: PlaneFrame = { ...copy.frame, u: turn(copy.frame.u), v: turn(copy.frame.v) };
+      const { offset, pastRim } = restOffset(bowl, restingPoints(turned, copy.radiusU, copy.radiusV, panel.thickness / 2, domed, tube));
       const n = normalOf(bowl.frame);
       const centre = [0, 1, 2].map((i) => copy.frame.centre[i]! + offset * n[i]!) as unknown as Point3;
-      const moved: PlaneFrame = { ...copy.frame, centre };
+      const moved: PlaneFrame = { ...turned, centre };
       if (options.box) {
         const reach = { tube: 0, halfThickness: panel.thickness / 2 + domed };
-        const extents = [roundExtent(moved, copy.radiusU, copy.radiusV, 0, 2 * Math.PI, reach), ...rings.map((ring) => roundExtent({ ...ring.frame, centre }, ring.radius, ring.radiusV ?? ring.radius, ring.start, ring.arc, { tube: ring.tube, halfThickness: 0 }))];
+        const extents = [roundExtent(moved, copy.radiusU, copy.radiusV, 0, 2 * Math.PI, reach), ...rings.map((ring) => roundExtent({ centre, u: turn(ring.frame.u), v: turn(ring.frame.v) }, ring.radius, ring.radiusV ?? ring.radius, ring.start, ring.arc, { tube: ring.tube, halfThickness: 0 }))];
         const box = options.box;
         const leaves = extents.some((e) => [0, 1, 2].some((i) => e.min[i]! < box.min[i]! - FIT_SLACK || e.max[i]! > box.max[i]! + FIT_SLACK));
         if (leaves) {
@@ -857,7 +907,7 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
       }
       if (pastRim) report({ code: 'PART_CLAMPED', part: panel.id, detail: `it reaches past the rim of "${panel.restsOn}": it rests on the cords at the rim` });
       copy.frame = moved;
-      for (const ring of rings) ring.frame = { ...ring.frame, centre };
+      for (const ring of rings) ring.frame = { centre, u: turn(ring.frame.u), v: turn(ring.frame.v) };
     };
     for (const copy of copies) {
       if (copy.radiusU < BLUEPRINT_LIMITS.minSize || copy.radiusV < BLUEPRINT_LIMITS.minSize) continue;

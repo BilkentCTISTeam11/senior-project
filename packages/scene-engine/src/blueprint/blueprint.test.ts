@@ -1599,6 +1599,39 @@ describe('OC-11 rings and panels', () => {
       for (let i = 0; i < 3; i++) expect(Math.abs(moved[i]!)).toBeCloseTo((along * Math.abs(tilt[i]!)) / unit, 6);
     });
 
+    it('lays the cushion tilted across a bowl whose cords meet off centre, so no side of it floats', () => {
+      const lopsided = chair(0, 'seat');
+      lopsided.panels[1] = { ...lopsided.panels[1]!, fill: { ...spokes, hub: 0.15 } };
+      const made = expandBlueprint(lopsided, { box: seatBox });
+      const disc = discOf(made);
+      const rim = rimOf(made);
+      const normal = (frame: { u: readonly number[]; v: readonly number[] }) => [frame.u[1]! * frame.v[2]! - frame.u[2]! * frame.v[1]!, frame.u[2]! * frame.v[0]! - frame.u[0]! * frame.v[2]!, frame.u[0]! * frame.v[1]! - frame.u[1]! * frame.v[0]!];
+      const n = normal(disc.frame);
+      const unit = Math.hypot(...tilt);
+      const along = (n[0]! * tilt[0] + n[1]! * tilt[1] + n[2]! * tilt[2]) / unit;
+      // It is turned off the hoop's plane by some degrees, as one rigid piece with the ring of its edge.
+      expect(Math.hypot(...n)).toBeCloseTo(1, 6);
+      expect(along).toBeLessThan(Math.cos((5 * Math.PI) / 180));
+      expect(along).toBeGreaterThan(Math.cos((45 * Math.PI) / 180));
+      const rimNormal = normal(rim.frame);
+      for (let i = 0; i < 3; i++) expect(rimNormal[i]).toBeCloseTo(n[i]!, 9);
+      // Nothing cuts in, and under every quarter of its rim a cord is close: kept parallel to the hoop one side would hang free.
+      expect(clearance(made)).toBeGreaterThanOrEqual(-1e-6);
+      const quarters = [Infinity, Infinity, Infinity, Infinity];
+      for (const cord of cords(made, 'seat')) {
+        for (let k = 0; k <= 40; k++) {
+          const r = [0, 1, 2].map((i) => cord.from[i]! + (k / 40) * (cord.to[i]! - cord.from[i]!) - disc.frame.centre[i]!);
+          const dot = (b: readonly number[]) => r[0]! * b[0]! + r[1]! * b[1]! + r[2]! * b[2]!;
+          const [x, y, h] = [dot(disc.frame.u), dot(disc.frame.v), dot(n)];
+          const s = Math.hypot(x, y);
+          if (Math.abs(s - disc.radiusU) > rim.tube) continue;
+          const quarter = Math.floor(((Math.atan2(y, x) + 2 * Math.PI) % (2 * Math.PI)) / (Math.PI / 2)) % 4;
+          quarters[quarter] = Math.min(quarters[quarter]!, Math.hypot(s - disc.radiusU, h) - rim.tube - cord.radiusFrom);
+        }
+      }
+      for (const gap of quarters) expect(gap).toBeLessThan(0.03);
+    });
+
     it('rests on the panel whatever their order, and leaves a cushion without restsOn exactly where it was', () => {
       const made = chair(-0.12, 'seat');
       const swapped = { ...made, panels: [made.panels[1]!, made.panels[0]!] };
