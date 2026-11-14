@@ -88,7 +88,7 @@ The table header is in English and is kept short. Abbreviations:
 | Bed, wardrobe, bookcase, TV unit, sideboard | RP bed/storage (+storage attributes) | 16 storage boxes of unknown role | product or GENERIC | `yatak`, `gardirop`, `kitaplik`, `tv-unitesi`, `konsol-dresuar` | CHOOSE/GEN | storage role is ambiguous; no wardrobe generator (CV3-09) | m9, cv2 |
 | Kitchen run (base/wall/tall) | RP storage in kitchen section, stove/oven/dishwasher/fridge | A-candidates flagged only (`objects.py:187`) | CV3 configured modules (`config`, `kitchenRuns`) | `mutfak-modulu` templates (hidden) | Q ("Mutfağı modüllerle kur?") | `CUSTOM_FURNITURE_ENABLED` off (`env.schema.ts:29`); depth/height nearly fixed | m9 + CV3 |
 | Fridge, oven, dishwasher, washer, hob | RP | 1 each; 0 fit for dishwasher | product, or a slot in the run | `buzdolabi` 6, `firin` 1, `bulasik-makinesi` 1 | CHOOSE/GEN | thin catalogue | cv2 |
-| Range hood | DET (WALL) + rule | 1 false hood = AC (fact a) | product above the hob | `davlumbaz` 4 | Q if no hob within 1.5 m | new plausibility rule R1 (§3.5) | m9 |
+| Range hood | DET (WALL) + rule | 1 false hood = AC (fact a) | product above the hob | `davlumbaz` 4 | evidence, else Q (no default) | new plausibility rule R1 (§3.5) | m9 |
 | Wall AC | DET | 4 marks for truth 1; glass conflicts | product | `klima` 14 (portable only, CV2-00:168) | CHOOSE/GEN | no split units in the catalogue | cv2 |
 | TV | RP television, DET | | product | `televizyon` 1 | GEN | catalogue | cv2 |
 | Hinged doors | RP door (size, isOpen, wall) | 4; 0 products fit at 5 cm | `OpeningFinish {style,color}` at the exact size, or `productId` when within 5 cm | `kapi` (G1 widths 76/86/96) | AUTO style + CHOOSE product | no opening size params (F13) | m9, cv2 |
@@ -275,7 +275,7 @@ The table header is in English and is kept short. Abbreviations:
 
 Each entry: `capturedId`, `groupId`, `kind` (`replace` | `opening-finish` | `surface-guest` | `baseboard` | `kitchen-config` | `question`), `tier`,
 `candidates[≤3]` {`productId, variantId, score, components, sizeDeltaCm{w,d,h}, imageId`}, `generic {templateId}`,
-`conflict? {rule, default, alternatives[]}`, `question? {key, options[]}`, `reasonTr`.
+`conflict? {rule, decision 'decided'|'question', chosen|null, default|null, alternatives[], members[], evidence[], score}`, `question? {key, options[]}`, `reasonTr`.
 The proposal holds **no photo bytes and no world coordinates**, only ids, scores and room-local numbers.
 
 ### 3.8 Editor decision UI (web, also inside the phone WebView)
@@ -591,8 +591,8 @@ embedding space is `MATCHER_EMBEDDING` in `@keyif/jobs` (model `siglip2-base`, r
 5. **Catalogue filter** adds `taken_down_at IS NULL` and vendor `APPROVED` (the public listing rule); the reference's SQL had neither.
 6. **L0 low-tier skip and R2** need detector tiers and C4 conflict groups, which are not in the room document (F11). R2 is the room-only part: a
    chandelier and a ceiling fan within 0.4 m (or footprint IoU >= 0.5), default chandelier. Replaceable = not `structure.*` and `capturedPermissions().replace`.
-7. **R1** (hood needs a hob/oven/range within 1.5 m horizontally and 0.5 to 1.2 m below the hood; else a "Hangisi?" question defaulting to the AC
-   within 0.8 m), **R3** (a DETECTOR curtain box over an interior door narrower than 1.2 m, at least half its width), **R4** (a DETECTOR box fully
+7. **R1** (evidence-based, 3.5: no fixed default; undecided is a `which-one` question with no preselected answer, no candidates and no generic model),
+   **R3** (a DETECTOR curtain box over an interior door narrower than 1.2 m, at least half its width), **R4** (a DETECTOR box fully
    inside a RoomPlan box of another class, grown 0.05 m) demote to KEEP or a question; R3/R4 objects are left out of the groups. R3 is re-derived from
    `apps/api/src/scripts/m9-trial/trial-scene.ts` of the M9 worktree (that file is not in this branch).
 8. **No `variantId`** in candidates (the matcher reads no variant data); **no names, URLs or storage keys** in the proposal (ids and numbers only).
@@ -637,7 +637,7 @@ the catalogue id columns are `text`, not `uuid`; the first draft's `uuid[]` cast
 `{version:1, roomId, docHash, pass:'SIZE'|'PHOTO', entries[]}`; one entry per matched or demoted captured object, sorted by group then id:
 `capturedId, groupId|null, kind ('replace'|'question'|'kitchen-config'), tier ('CHOOSE'|'GENERIC'|'KEEP'; AUTO reserved), approximate?:true,
 basis ('photo'|'size'), candidates[<=3] {productId, score, components{category, appearance|null, colour|null, size, material|null}, sizeDeltaCm{w,d,h},
-fits, imageId|null, colourDE|null}, generic?{templateId}, conflict?{rule 'R1'|'R2', default, alternatives[], members[]}, question?{key
+fits, imageId|null, colourDE|null}, generic?{templateId}, conflict?{rule 'R1'|'R2', decision, chosen, default (null for R1), alternatives[], members[], evidence[], score}, question?{key
 'which-one'|'kitchen-modules', options[]}, mergedInto?, place?{x,z,width,members[]}, reasonCode, reasonTr`. Run record: `counts`, `params` (thresholds,
 weights, `partialReasons`), `catalogue_version`, `partial` -> status PARTIAL. Group members share candidates; an editor applies a group as one choice.
 
@@ -679,4 +679,10 @@ ML review, 2 BLOCK and 5 SHOULD; code review, 10 SHOULD; all applied unless list
 - **Found after the reviews (advisor):** BullMQ keeps jobs that carry a priority in the `prioritized` set, outside `wait`, so a back-pressure gate on
   `getWaitingCount()` never sees its own (prioritized) re-runs: the gate counts `wait` plus `prioritized` (checked against the real Redis in the db-check). A crop
   whose bytes differ from its row's sha256 is refused (as in the reference), not embedded.
+- **R1 review fixes (docs/tasks/mobile/M9-4-P1b-r1-review.md):** an undecided R1 question carries no candidates, no `approximate` and no `generic` (they were an implicit
+  hood choice); a hood decided as an AC while a separate AC object stands beside it stays a box (`R1_AC_DUPLICATE`) and the real AC carries the match (no two AC
+  cards for one unit); height, ceiling distance and depth are one fact and count at most 1.0 together; the photo term has a dead band of 0.02 cosine and a scale of
+  0.05 (a 0.025 difference no longer decides); the cabinet term counts wall cabinets only, on the same wall line, beside (not overlapping) the box; a decided
+  reason says "matched" only when a product exists. For P1d: the `cooktop` term gives +1 for "no cooking appliance within 1.2 m", but a built-in hob is often
+  undetected, so that term can over-favour the AC; weights, margin 3.0, dead band and `APPROX_MIN_SIZE` 0.5 are named constants to tune on real scans.
 

@@ -111,6 +111,8 @@ describe('processMatchJob and the sweep against the real schema', () => {
     expect((await getRun(pool, run4.id))!.status).toBe('FAILED');
   });
   it('the sweep opens stuck runs again, ends exhausted ones STUCK, and leaves fresh runs alone', async () => {
+    // The e2e database is shared with the API's e2e runs, which leave old QUEUED rows of this version behind: the sweep takes the oldest 50, so clear them first.
+    await pool.query("DELETE FROM room_match_runs WHERE status IN ('QUEUED', 'RUNNING') AND user_id <> $1", [userId]);
     const roomId = await newRoom();
     const stuck = await ensureRun(pool, await key(roomId, { docHash: 's1' }));
     const exhausted = await ensureRun(pool, await key(roomId, { docHash: 's2' }));

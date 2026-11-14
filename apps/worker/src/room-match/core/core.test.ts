@@ -233,17 +233,19 @@ describe('plausibility rules (R1 to R4) and kitchen flags', () => {
     const [c] = plausibilityRules([hood, stove, oven], { ceilingHeight: 2.7 });
     expect(c).toMatchObject({ rule: 'R1', decision: 'question', chosen: null, default: null, members: ['h'] });
     expect(c!.alternatives).toEqual(['appliances.range_hood', 'climate.air_conditioner', 'none']);
-    // cooktop +1, height +0.5, near the ceiling +0.5, shallow +0.5: favours the AC, but below the margin of 3
-    expect(c!.score).toBe(2.5);
-    expect([term(c!, 'cooktop'), term(c!, 'height'), term(c!, 'ceiling'), term(c!, 'depth')]).toEqual([1, 0.5, 0.5, 0.5]);
+    // cooktop +1; height, ceiling and depth are one fact (high shallow box on a wall): 1.5 capped to 1.0 together: favours the AC, below the margin of 3
+    expect(c!.score).toBe(2);
+    expect([term(c!, 'cooktop'), term(c!, 'height'), term(c!, 'ceiling'), term(c!, 'depth')]).toEqual([1, 0.3333, 0.3333, 0.3333]);
   });
 
   it('R1 decides "air conditioner" only when the evidence clearly favours it: a separate AC object beside it, or a crop that looks like air conditioners', () => {
-    expect(plausibilityRules([hood, stove, oven, ac], { ceilingHeight: 2.7 })[0]).toMatchObject({ decision: 'decided', chosen: 'climate.air_conditioner', members: ['h', 'a'], score: 3.5 });
+    expect(plausibilityRules([hood, stove, oven, ac], { ceilingHeight: 2.7 })[0]).toMatchObject({ decision: 'decided', chosen: 'climate.air_conditioner', members: ['h', 'a'], score: 3 });
     const photo = (d: number) => plausibilityRules([hood, stove, oven], { ceilingHeight: 2.7, photoAcMinusHood: new Map([['h', d]]) })[0]!;
-    expect(photo(0.1)).toMatchObject({ decision: 'decided', chosen: 'climate.air_conditioner' }); // +1.5 (clamped): 4.0
-    expect(photo(0.02)).toMatchObject({ decision: 'question' }); // +0.4: 2.9, just under the margin
-    expect(photo(-0.1)).toMatchObject({ decision: 'question', score: 1 }); // the crop looks like a hood: the evidence pulls back
+    expect(photo(0.1)).toMatchObject({ decision: 'decided', chosen: 'climate.air_conditioner', score: 3.5 }); // (0.1 - 0.02 dead band) / 0.05 = 1.6, clamped to 1.5
+    expect(photo(0.075)).toMatchObject({ decision: 'decided' }); // +1.1: 3.1
+    expect(photo(0.05)).toMatchObject({ decision: 'question', score: 2.6 });
+    expect(photo(0.02)).toMatchObject({ decision: 'question', score: 2 }); // inside the dead band: no evidence at all
+    expect(photo(-0.1)).toMatchObject({ decision: 'question', score: 0.5 }); // the crop looks like a hood: the evidence pulls back
   });
 
   it('R1 decides "hood" when wall cabinets flank it, a cooktop is near (but the window fails) and it is low and deep', () => {
@@ -254,6 +256,11 @@ describe('plausibility rules (R1 to R4) and kitchen flags', () => {
     expect(c).toMatchObject({ rule: 'R1', decision: 'decided', chosen: 'appliances.range_hood', score: -3.5 });
     expect(term(c!, 'cabinets')).toBe(-1.5);
     expect(plausibilityRules([lowHood, hob, cab('l', -0.6)])[0]).toMatchObject({ decision: 'question' }); // one cabinet: -2.5, not enough
+    const turned = (id: string, x: number) => ({ ...cab(id, x), rotationY: Math.PI / 2 }); // on a perpendicular wall: not flanking
+    expect(plausibilityRules([lowHood, hob, turned('l', -0.6), turned('r', 0.6)])[0]).toMatchObject({ decision: 'question' });
+    const tall = (id: string, x: number) => ({ ...cab(id, x), category: 'kitchen.tall_cabinet' });
+    expect(term(plausibilityRules([lowHood, hob, tall('l', -0.6), tall('r', 0.6)])[0]!, 'cabinets')).toBeUndefined(); // wall cabinets only
+    expect(plausibilityRules([{ ...lowHood, rotationY: Math.PI / 2 }, hob, { ...cab('l', 0), rotationY: Math.PI / 2, x: 0, z: -0.6 }, { ...cab('r', 0), rotationY: Math.PI / 2, x: 0, z: 0.6 }])[0]!.evidence!.map((e) => e.term)).toContain('cabinets'); // a rotated wall: the width axis turns with it
   });
 
   it('R1: the 0.5 to 1.2 m window is measured from the hob top to the hood bottom (bottoms, not centres)', () => {

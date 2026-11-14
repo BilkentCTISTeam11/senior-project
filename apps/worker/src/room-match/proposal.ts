@@ -61,7 +61,7 @@ export interface MatchProposal {
   entries: ProposalEntry[];
 }
 
-export interface DemotedObject { id: string; reasonCode: 'R3' | 'R4'; reasonTr: string }
+export interface DemotedObject { id: string; reasonCode: 'R3' | 'R4' | 'R1_AC_DUPLICATE'; reasonTr: string }
 
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 const maxAbsDelta = (d: { w: number; d: number; h: number }) => Math.max(Math.abs(d.w), Math.abs(d.d), Math.abs(d.h));
@@ -152,8 +152,10 @@ export function buildProposal(input: ProposalInput): MatchProposal {
       if (conflict) {
         entry.conflict = conflict;
         if (conflict.rule === 'R1' && conflict.decision === 'decided' && id === conflict.members[0]) {
-          entry.reasonCode = conflict.chosen === 'climate.air_conditioner' ? 'R1_AC' : 'R1_HOOD';
-          entry.reasonTr = conflict.chosen === 'climate.air_conditioner' ? 'Ocak yok: kanıtlar klima diyor, klima olarak eşleştirildi' : 'Davlumbaz olarak eşleştirildi';
+          if (entry.candidates.length) {
+            entry.reasonCode = conflict.chosen === 'climate.air_conditioner' ? 'R1_AC' : 'R1_HOOD';
+            entry.reasonTr = conflict.chosen === 'climate.air_conditioner' ? 'Ocak yok: kanıtlar klima diyor, klima olarak eşleştirildi' : 'Davlumbaz olarak eşleştirildi';
+          }
         }
         // R1 undecided: the hood-or-AC box is the doubtful one; R2: the fan (the default is the chandelier). Both become a question.
         const doubtful = conflict.decision === 'question' && (conflict.rule === 'R1' ? id === conflict.members[0] : id === conflict.members[1]);
@@ -162,13 +164,17 @@ export function buildProposal(input: ProposalInput): MatchProposal {
           entry.question = { key: 'which-one', options: conflict.alternatives };
           entry.reasonCode = conflict.rule;
           entry.reasonTr = conflict.rule === 'R1' ? 'Hangisi? Kanıt yetersiz: davlumbaz mı klima mı?' : 'Hangisi? Avize ve tavan vantilatörü aynı yerde';
+          // An R1 question preselects nothing, so it carries no product, no approximate flag and no generic model of either kind (those would be
+          // an implicit hood choice); the user picks first and the editor then asks for candidates of that class.
+          if (conflict.rule === 'R1') { entry.candidates = []; delete entry.approximate; delete entry.generic; }
         }
       }
       entries.push(entry);
     }
   }
   for (const d of input.demoted) {
-    entries.push({ capturedId: d.id, groupId: null, kind: 'replace', tier: 'KEEP', basis: 'size', candidates: [], reasonCode: d.reasonCode, reasonTr: d.reasonTr });
+    const conflict = conflictOf.get(d.id);
+    entries.push({ capturedId: d.id, groupId: null, kind: 'replace', tier: 'KEEP', basis: 'size', candidates: [], ...(conflict ? { conflict } : {}), reasonCode: d.reasonCode, reasonTr: d.reasonTr });
   }
   entries.sort((a, b) => ((a.groupId ?? '~') < (b.groupId ?? '~') ? -1 : (a.groupId ?? '~') > (b.groupId ?? '~') ? 1 : a.capturedId < b.capturedId ? -1 : a.capturedId > b.capturedId ? 1 : 0));
   return { version: PROPOSAL_VERSION, roomId: input.roomId, docHash: input.docHash, pass: input.pass, entries };

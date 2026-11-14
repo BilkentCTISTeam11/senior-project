@@ -191,6 +191,7 @@ describe('M9-4 matcher enqueue and read route, ROOM_MATCH_ENABLED=true', () => {
     const ancient = await make(1, 'SUPERSEDED', 45 * day);
     for (let n = 2; n < 2 + RUN_KEEP_PER_ROOM + 4; n++) await make(n, n % 2 ? 'FAILED' : 'SUPERSEDED', (n + 1) * 60_000);
     const enqueuer = t.app.get(RoomMatchEnqueuer);
+    try {
     const deleted = await enqueuer.pruneRoomRuns(roomId);
     const left = await runs(t, roomId);
     expect(deleted).toBe(6); // the 45-day SUPERSEDED row and the five of the 12 recent rows that fall outside the newest 8
@@ -200,5 +201,8 @@ describe('M9-4 matcher enqueue and read route, ROOM_MATCH_ENABLED=true', () => {
     expect(left.filter((r) => r.status === 'QUEUED').length).toBe(2); // the Save's own SIZE run and the aged one
     expect(left.filter((r) => ['FAILED', 'SUPERSEDED'].includes(r.status)).length).toBeLessThanOrEqual(RUN_KEEP_PER_ROOM);
     expect(await enqueuer.pruneRoomRuns(roomId)).toBe(0); // idempotent
+    } finally {
+      await t.prisma.roomMatchRun.deleteMany({ where: { roomId } }); // the aged QUEUED/RUNNING rows would look stuck to the matcher's own db-check
+    }
   });
 });

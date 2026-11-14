@@ -206,9 +206,12 @@ export const R1_WEIGHTS = {
   /** Wall cabinets flanking the box on its wall: 0.5 for one, 1.5 for two or more (a hood sits between them). */
   cabinetsOne: 0.5,
   cabinetsFlanking: 1.5,
-  /** Photo: (best AC cosine - best hood cosine) / PHOTO_COS_SCALE, clamped to +-PHOTO_MAX. */
+  /** Photo: (|best AC cosine - best hood cosine| - deadBand) / photoScale with the sign of the difference, clamped to +-photoMax. */
   photoScale: 0.05,
+  photoDeadBand: 0.02,
   photoMax: 1.5,
+  /** Height, ceiling distance and depth describe one fact (a high shallow box on a wall): together they count at most this much, either sign. */
+  geometryCap: 1.0,
 } as const;
 
 /**
@@ -226,7 +229,7 @@ export function plausibilityRules(objects: readonly MatchObject[], ctx: { ceilin
   // `appliances.range` is a prefix of `appliances.range_hood`: match whole keys (or their children), never the hood itself.
   const cooking = objects.filter((o) => COOKING.some((p) => o.category === p || o.category.startsWith(`${p}.`)));
   const acs = objects.filter((o) => o.category.startsWith('climate.air_conditioner'));
-  const cabinets = objects.filter((o) => o.category.startsWith('kitchen.wall_cabinet') || o.category.startsWith('kitchen.tall_cabinet'));
+  const cabinets = objects.filter((o) => o.category.startsWith('kitchen.wall_cabinet'));
   const horizontal = (a: MatchObject, b: MatchObject) => Math.hypot(a.x - b.x, a.z - b.z);
   for (const hood of objects.filter((o) => o.category.startsWith('appliances.range_hood'))) {
     const supported = cooking.some((c) => {
@@ -240,9 +243,15 @@ export function plausibilityRules(objects: readonly MatchObject[], ctx: { ceilin
     const evidence: R1Evidence[] = [];
     const add = (term: string, value: number) => { if (value !== 0) evidence.push({ term, value }); };
     add('cooktop', cooking.some((c) => horizontal(c, hood) <= NO_COOKTOP_M) ? -W.noCooktop : W.noCooktop);
-    add('height', centreY > 2.1 ? W.heightHigh : centreY <= 1.9 ? -W.heightHigh : 0);
-    if (ctx.ceilingHeight !== undefined && ctx.ceilingHeight - (hood.y + hood.h) <= 0.3) add('ceiling', W.nearCeiling);
-    add('depth', hood.d <= 0.3 ? W.depth : hood.d >= 0.35 ? -W.depth : 0);
+    const geometry = [
+      ['height', centreY > 2.1 ? W.heightHigh : centreY <= 1.9 ? -W.heightHigh : 0],
+      ['ceiling', ctx.ceilingHeight !== undefined && ctx.ceilingHeight - (hood.y + hood.h) <= 0.3 ? W.nearCeiling : 0],
+      ['depth', hood.d <= 0.3 ? W.depth : hood.d >= 0.35 ? -W.depth : 0],
+    ] as const;
+    const geometrySum = geometry.reduce((a, [, v]) => a + v, 0);
+    // The three are correlated: past the cap they are scaled down together (each keeps its sign and its share).
+    const shrink = Math.abs(geometrySum) > W.geometryCap ? W.geometryCap / Math.abs(geometrySum) : 1;
+    for (const [term, v] of geometry) add(term, Math.round(v * shrink * 10000) / 10000);
     if (ac) add('acObject', W.acObject);
     // Wall cabinets beside the box, left and right along its wall (its width axis is (cos r, -sin r)), overlapping it vertically.
     const t = [Math.cos(hood.rotationY), -Math.sin(hood.rotationY)] as const;
@@ -253,12 +262,15 @@ export function plausibilityRules(objects: readonly MatchObject[], ctx: { ceilin
       const along = dx * t[0] + dz * t[1];
       const across = Math.abs(dx * -t[1] + dz * t[0]);
       const edgeGap = Math.abs(along) - (hood.w + c.w) / 2;
-      if (across <= 0.5 && edgeGap <= 0.3 && c.y < hood.y + hood.h && c.y + c.h > hood.y) sides.add(Math.sign(along) || 1);
+      // beside it (not overlapping it), on the same wall line (its yaw within 0.3 rad of the hood's, either facing), overlapping it vertically
+      const yaw = Math.abs(Math.atan2(Math.sin(c.rotationY - hood.rotationY), Math.cos(c.rotationY - hood.rotationY)));
+      const sameWall = yaw <= 0.3 || Math.abs(yaw - Math.PI) <= 0.3;
+      if (sameWall && across <= 0.5 && edgeGap >= -0.1 && edgeGap <= 0.3 && c.y < hood.y + hood.h && c.y + c.h > hood.y) sides.add(Math.sign(along) || 1);
     }
     if (sides.size >= 2) add('cabinets', -W.cabinetsFlanking);
     else if (sides.size === 1) add('cabinets', -W.cabinetsOne);
     const photo = ctx.photoAcMinusHood?.get(hood.id);
-    if (photo !== undefined) add('photo', Math.max(-W.photoMax, Math.min(W.photoMax, photo / W.photoScale)));
+    if (photo !== undefined) add('photo', Math.sign(photo) * Math.min(W.photoMax, Math.max(0, Math.abs(photo) - W.photoDeadBand) / W.photoScale));
     const score = Math.round(evidence.reduce((s, e) => s + e.value, 0) * 1000) / 1000;
     const decided = Math.abs(score) >= R1_DECIDE_MARGIN;
     out.push({

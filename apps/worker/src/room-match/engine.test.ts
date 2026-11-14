@@ -24,7 +24,7 @@ const inputOf = (room: ReturnType<typeof roomOf>, pass: 'SIZE' | 'PHOTO' = 'SIZE
 const prod = (productId: string, slug: string, w: number, h: number, d: number): Product => ({ productId, slug, familyId: null, dims: [w, h, d], anchor: 'FLOOR', boundsOk: true });
 function catalogue(products: Product[], opts: { gallery?: Gallery; galleryRows?: Array<{ productId: string; imageId: string; sortOrder: number; vec: Float32Array }>; colours?: Map<string, readonly [number, number, number]> } = {}): CatalogueReader & { loads: number; galleries: number } {
   const data: CatalogueData = { products, childrenOf: new Map(), colours: new Map(opts.colours ?? []), proxyTemplates: [], version: 'v1' };
-  const reader = { loads: 0, galleries: 0, async load() { reader.loads++; return data; }, async gallery(ids: readonly string[]) { reader.galleries++; return opts.galleryRows ? Gallery.fromRows(opts.galleryRows.filter((r) => ids.includes(r.productId))) : (opts.gallery ?? Gallery.fromRows([])); } };
+  const reader = { loads: 0, galleries: 0, slugs: new Set<string>(), async load(slugsOf: (c: Map<string, string[]>) => ReadonlySet<string>) { reader.loads++; for (const s of slugsOf(new Map())) reader.slugs.add(s); return data; }, async gallery(ids: readonly string[]) { reader.galleries++; return opts.galleryRows ? Gallery.fromRows(opts.galleryRows.filter((r) => ids.includes(r.productId))) : (opts.gallery ?? Gallery.fromRows([])); } };
   return reader;
 }
 const proposalOf = (r: Awaited<ReturnType<typeof runMatch>>): MatchProposal => { if (r.kind !== 'proposal') throw new Error('expected a proposal'); return r.proposal as MatchProposal; };
@@ -90,16 +90,31 @@ describe('matcher engine (P1b)', () => {
     const base = obj('base', 'kitchen.base_cabinet', 0.6, 0.9, 0.6, { position: { x: 1, y: 0, z: 1 } });
     const cat = catalogue([prod('hood-p', 'davlumbaz', 0.9, 0.5, 0.5), prod('klima-p', 'klima', 0.9, 0.3, 0.2)]);
     const withAc = proposalOf(await runMatch(inputOf(roomOf([hoodBox, acBox, base])), { crops: undefined, catalogue: cat, yieldFn: noYield }));
+    expect(cat.slugs.has('klima')).toBe(true); // a hood in the room loads the air-conditioner products for the photo evidence and the re-class
+    // The separate AC object stands for the unit: the hood box keeps its box (no second AC card), the real AC carries the match.
     expect(withAc.entries.find((e) => e.capturedId === 'hood')).toMatchObject({
-      kind: 'replace', reasonCode: 'R1_AC', conflict: { rule: 'R1', decision: 'decided', chosen: 'climate.air_conditioner' },
+      kind: 'replace', tier: 'KEEP', candidates: [], reasonCode: 'R1_AC_DUPLICATE', conflict: { rule: 'R1', decision: 'decided', chosen: 'climate.air_conditioner' },
     });
-    expect(withAc.entries.find((e) => e.capturedId === 'hood')!.candidates[0]!.productId).toBe('klima-p'); // matched as an AC
+    expect(withAc.entries.find((e) => e.capturedId === 'ac')!.candidates[0]!.productId).toBe('klima-p');
     expect(withAc.entries.find((e) => e.capturedId === 'base')).toMatchObject({ kind: 'kitchen-config', tier: 'KEEP', question: { key: 'kitchen-modules' } });
     const alone = proposalOf(await runMatch(inputOf(roomOf([hoodBox, base])), { crops: undefined, catalogue: cat, yieldFn: noYield }));
     expect(alone.entries.find((e) => e.capturedId === 'hood')).toMatchObject({
       kind: 'question', tier: 'KEEP', question: { key: 'which-one', options: ['appliances.range_hood', 'climate.air_conditioner', 'none'] },
       conflict: { rule: 'R1', decision: 'question', default: null, chosen: null }, reasonCode: 'R1',
     });
+    // An undecided R1 question preselects nothing: no product, no approximate flag, no generic model (that would be a silent hood choice).
+    const q = alone.entries.find((e) => e.capturedId === 'hood')!;
+    expect(q.candidates).toEqual([]);
+    expect(q.approximate).toBeUndefined();
+    expect(q.generic).toBeUndefined();
+  });
+
+  it('R1 decided as a hood keeps the hood and matches it as one (reason R1_HOOD)', async () => {
+    const hood = obj('hood', 'appliances.range_hood', 0.6, 0.5, 0.45, { position: { x: 3, y: 1.35, z: 1 } });
+    const hob = obj('hob', 'appliances.hob', 0.6, 0.9, 0.6, { position: { x: 3, y: 0, z: 2 } }); // 1 m away, gap 0.45 m: near but outside the 0.5 to 1.2 window
+    const cab = (id: string, x: number) => obj(id, 'kitchen.wall_cabinet', 0.6, 0.7, 0.35, { position: { x, y: 1.4, z: 1 } });
+    const p = proposalOf(await runMatch(inputOf(roomOf([hood, hob, cab('l', 2.4), cab('r', 3.6)])), { crops: undefined, catalogue: catalogue([prod('hood-p', 'davlumbaz', 0.6, 0.5, 0.45)]), yieldFn: noYield }));
+    expect(p.entries.find((e) => e.capturedId === 'hood')).toMatchObject({ kind: 'replace', tier: 'CHOOSE', reasonCode: 'R1_HOOD', conflict: { decision: 'decided', chosen: 'appliances.range_hood' } });
   });
 
   it('R3 and R4 keep the box of a curtain over an interior door and of a detector box inside another box, and leave them out of the groups', async () => {
@@ -183,9 +198,14 @@ describe('matcher engine (P1b)', () => {
       const cat = catalogue([prod('hood-p', 'davlumbaz', 0.9, 0.5, 0.5), prod('klima-p', 'klima', 0.9, 0.3, 0.2)], { galleryRows });
       const looksAc = proposalOf(await runMatch(inputOf(roomOf([hoodBox]), 'PHOTO', [crop('hood', 0)]), ctxOf(cat, embedder(pad(1, 0)))));
       expect(looksAc.entries[0]).toMatchObject({ kind: 'replace', reasonCode: 'R1_AC', conflict: { decision: 'decided' } });
+      expect(looksAc.entries[0]!.candidates[0]).toMatchObject({ productId: 'klima-p', imageId: 'img-ac' }); // matched as an air conditioner
       expect(looksAc.entries[0]!.conflict!.evidence!.map((e) => e.term)).toContain('photo');
       const looksHood = proposalOf(await runMatch(inputOf(roomOf([hoodBox]), 'PHOTO', [crop('hood', 0)]), ctxOf(cat, embedder(pad(0, 1)))));
-      expect(looksHood.entries[0]).toMatchObject({ kind: 'question', conflict: { decision: 'question', default: null } });
+      expect(looksHood.entries[0]).toMatchObject({ kind: 'question', candidates: [], conflict: { decision: 'question', default: null } });
+      // no air-conditioner product in the catalogue: decided as an AC but nothing to offer, so the reason is not "matched"
+      const noAcProduct = proposalOf(await runMatch(inputOf(roomOf([hoodBox]), 'PHOTO', [crop('hood', 0)]), ctxOf(catalogue([prod('hood-p', 'davlumbaz', 0.9, 0.5, 0.5)], { galleryRows }), embedder(pad(1, 0)))));
+      expect(noAcProduct.entries[0]).toMatchObject({ candidates: [], tier: 'KEEP' });
+      expect(noAcProduct.entries[0]!.reasonCode).not.toMatch(/^R1_AC/);
     });
 
     it('is PARTIAL and equals the SIZE result without an embedder or a bucket', async () => {

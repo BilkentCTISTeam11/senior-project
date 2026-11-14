@@ -177,8 +177,12 @@ export const runMatch: RunMatch = async (input, ctx) => {
   }
   const conflicts = plausibilityRules(planObjects, { ceilingHeight: room.ceilingHeight, photoAcMinusHood });
   // A hood box the evidence clearly says is the air conditioner is matched as one; one that stays undecided is asked about, with no preselected answer.
-  const reclass = new Set(conflicts.filter((c) => c.rule === 'R1' && c.decision === 'decided' && c.chosen === 'climate.air_conditioner').map((c) => c.members[0]!));
-  const matchObjects = planObjects.map((o) => (reclass.has(o.id) ? { ...o, category: 'climate.air_conditioner' } : o));
+  const decidedAc = conflicts.filter((c) => c.rule === 'R1' && c.decision === 'decided' && c.chosen === 'climate.air_conditioner');
+  // With a separate AC object beside it the hood box is the same unit read twice: it stays a box and the real AC carries the match.
+  const reclassDuplicate = new Set(decidedAc.filter((c) => c.members.length > 1).map((c) => c.members[0]!));
+  const reclass = new Set(decidedAc.filter((c) => c.members.length === 1).map((c) => c.members[0]!));
+  for (const id of reclassDuplicate) demoted.push({ id, reasonCode: 'R1_AC_DUPLICATE', reasonTr: 'Aynı klima iki kez algılanmış: kutu kalsın, klima ayrı eşleştirildi' });
+  const matchObjects = planObjects.filter((o) => !reclassDuplicate.has(o.id)).map((o) => (reclass.has(o.id) ? { ...o, category: 'climate.air_conditioner' } : o));
   const vecOf = (id: string) => objVecs?.get(id);
   const appearance = (memberIds: readonly string[], category: string): AppSims => {
     const gal = galleries.get(category);
