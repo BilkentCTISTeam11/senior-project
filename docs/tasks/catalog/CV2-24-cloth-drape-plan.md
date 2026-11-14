@@ -1,5 +1,128 @@
 # CV2-24 B4e: cloth-simulated duvet / bedspread drape (prototype and plan)
 
+## Rev 16 reference analysis (the owner's three IKEA Kreativ screenshots, 2026-11-14)
+
+The owner sent three more Kreativ screenshots (`/private/tmp/claude-501/kreativ-ref/k1-low-side.png` 3022 x 1716, `k2-three-quarter.png` 1222 x 656,
+`k3-top.png` 764 x 854; visual targets only, nothing copied). Owner on k1: "bu kadar iniyor" (it only drops this much). They change the target from a
+skirt to a SLAB. Measurements below; pixel positions refer to each image as given. Metric values are estimates scaled from the MALM frame: Queen outer
+width about 1.77 m, so ~3.7 mm/px in k3; the side panel is ~20-25 cm tall.
+
+- **The duvet is a thick puffy slab lying on the mattress top, not a skirt.**
+  - k1: the edge facing the camera reads as a fat rounded roll. Near the foot end it is ~40 px tall in the 2564 px wide display, against ~60 px for the
+    frame side panel, i.e. a roll ~6-10 cm thick.
+  - k2: the near long edge is a soft rounded rim of ~25-35 px.
+  - The top is smooth with a gentle loft; no wrinkles.
+- **Short drop.**
+  - k1 and k2: on the long sides the duvet edge sticks out past the frame's side panel and droops only a few cm. In k1 the edge near the foot overhangs the
+    frame face by ~50 px against a ~60 px panel, ~12-15 cm. Its lowest point lies about at the frame top.
+  - The frame side panel stays fully visible below it (k1: the whole dark panel from the foot to the headboard; k2: the black band under the near long
+    edge). The duvet does not try to cover the side of the bed.
+- **Foot.**
+  - k2: the duvet overhangs the foot by roughly 10 cm.
+  - The near foot corner droops further into a soft pointed tip, to about the frame's mid-height (k2 ~(850, 585) against the frame top ~(775, 520)).
+  - The far foot corner sticks out almost horizontally as a wing (k2 ~(1100, 330)).
+  - The foot hem is slightly wavy, with no tight folds.
+- **Top view (k3).**
+  - The outline is a near-rectangle with slightly wavy edges: x 148 → 650 (~502 px ≈ 1.86 m) against the frame's ~478 px (≈ 1.77 m). So ~4-20 px
+    (≈ 2-7 cm) wider than the frame on each side, and ~17 cm per side wider than a 1.52 m Queen mattress.
+  - The duvet starts ~135 px (≈ 0.5 m) after the frame's head end. The pillows lie on the mattress, not on the duvet; the white fitted sheet shows between
+    and around the pillows and at the head-side mattress edge.
+  - A turn-down band runs across the full width at the duvet's head end: ~90 px in plan (y 285 → 375), ≈ 25-33 cm including its rounded fold.
+- **Consequence.** Covering the mattress side is NOT the duvet's job: on the screenshots it is the fitted sheet's (white, tight on the mattress). The owner
+  said earlier that the sheet must sit tight on the sponge. The "coverage of the mattress side >= 5 cm" gate is therefore dropped for the duvet. A FITTED
+  SHEET (çarşaf) asset covers the mattress top and sides down to the mattress bottom.
+
+## Rev 16b slab duvet + fitted sheet: method, results, honest comparison
+
+Status: the duvet default in `gen_cloth_drape.py` (`tentShape: "plateau"`). It replaces rev 15 and the rev 16 belly variant. That variant was built and
+then stopped when the screenshots arrived; its renders are kept as `mA-*` / `mC-*`. The bedspread is unchanged.
+
+**Duvet method:**
+- **Collider: a wide flat plateau, never the bed.** The plateau sits at the duvet's loft height (mattress top + 0.075). It reaches 0.12 m past the widest
+  frame face on the long sides and 0.10 m past the foot face, with an edge radius of 0.04 m and a short vertical face below.
+- **Sheet size:** only 0.07 m larger than the plateau per edge. The edge therefore rolls over and droops a few cm; nothing reaches down the bed side.
+- **Head end:** the sheet starts 0.55 m after the mattress head end (`headOffsetM`), so the pillows lie on the fitted sheet, as in k3.
+- **Cloth:** grid 0.03, bending 2. The inner top is pinned. The perturbation is small (wave 8 mm) with a corner lift of 2 cm.
+- **Foot corners:** rounded r 0.10, but by mapping the corner square onto the quarter disc (`cornerMap`) instead of dropping grid nodes. This gives a smooth
+  outline and no stair-step crumples.
+- **Post-process:**
+  - a crown of 2.5 cm (gentle loft on the top);
+  - planar dissolve, then collapse decimate on the flat top only (target 7 000);
+  - a **6 cm shell** grown inward, using Solidify in "complex" mode with a ROUND boundary: a fat rounded edge;
+  - the shell drops to 60 % thickness in the corner folds.
+- **Why the Bevel modifier was dropped:** it was tried for the rounded rim. It left run-to-run noise in a few UVs: 5 bytes of TEXCOORD_0 differed between
+  runs in one process, found by diffing the GLB buffer views. So it was replaced.
+- **Turn-down band:** a separate soft slab (`gen_bedding.slab_mesh`), 0.28 × 0.035 m with rounded edges, on the duvet top at the head edge. It is part of
+  the same GLB and material.
+- **Texture:** a smooth cotton look (prototype override: the look's field becomes the `satin` field, relief × 0.3). No weave or slub streaks.
+
+**Fitted sheet (çarşaf), procedural (`fitted_sheet`):**
+- A closed 3 mm shell, 4 mm outside the mattress envelope. It follows the rolled top edge (r 0.025) and runs down the sides to 2 mm above the mattress
+  bottom (the base top on B1), with corners rounded by the offset.
+- 1 228 triangles, 347 KB with the duvet's texture set (a sheet material of its own is still to do).
+- One per (width, mattress height): 0.225 / 0.23 / 0.235. Alternatively the engine scales its side height to the host mattress.
+- Penetration into the mattress: 0. Each face's winding is set explicitly. A wrong cap winding rendered the sheet top black in the first top-view render;
+  fixed.
+- The duvet's checks now treat the sheet's outer surface as part of the mattress.
+
+**Gates:**
+- The coverage gate is dropped for the duvet, because covering the mattress side is the sheet's job. It is still reported, as not gated.
+- Kept: zero penetration (mattress + sheet, raw and final mesh), frame clearance, hem outside the frame >= 0.05, floor rule, triangles <= 20 000.
+
+| Duvet | sheet (m) | tris | GLB bytes | `down` | hem outside frame min (foot / L / R) | side hem highest / lowest (below mattress top) | foot hem highest / lowest | side / foot overhang | outer w x l x h | off-centre x / z | frame clearance raw / final | penetration | final self-x |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 90 | 1.376 x 1.551 | 9 492 | 528 924 | 0.0967 | 0.098 (0.117 / 0.098 / 0.100) | +0.008 / -0.093 | -0.003 / -0.020 | 0.202 / 0.162 | 1.330 x 1.523 x 0.227 | -0.8 / -1.6 mm | 0.110 / 0.077 | 0 | 770 |
+| 160 | 2.076 x 1.651 | 11 946 | 582 912 | 0.0963 | 0.094 (0.115 / 0.103 / 0.094) | +0.010 / -0.095 | -0.003 / -0.020 | 0.203 / 0.166 | 2.030 x 1.628 x 0.226 | +2.3 / -1.7 mm | 0.106 / 0.072 | 0 | 842 |
+| 180 | 2.276 x 1.651 | 12 508 | 595 276 | 0.0994 | 0.101 (0.115 / 0.101 / 0.107) | +0.007 / -0.095 | -0.008 / -0.020 | 0.201 / 0.165 | 2.227 x 1.625 x 0.229 | +1.2 / -1.4 mm | 0.111 / 0.077 | 0 | 1 079 |
+
+- All gates pass. `seat - down` is >= 0.38 on every style.
+- The side hem sits at about the mattress top level, 9-10 cm outside the frame face; only the foot corners droop, to about 9.5 cm below the mattress top.
+- "final self-x" counts face pairs where the 6 cm shell crosses itself in corner folds. It is not gated, and nothing showed in the renders.
+
+**Determinism:** duvet 160, Blender 5.2.2 arm64. Two in-process runs with `-t 1` and a process with default threads gave:
+- raw sim `2c90b4273a341534c5c4837f4425abbf0993f8bc28ec6c522eccc31760d4f479`
+- final vertices `849bac348e4da1063bc78090fcc92fadf99a5e32dc8b054a6f9367ff1862cdf8`
+- GLB `898b521914a329b7176235682454e4e7e74c35100847ffc645612e8e44039599`
+- fitted sheets 160: h225 `46ee43e2…`, h230 `18e442cd…`, h235 `cb2532e4…`
+
+All are identical in both processes. Simulation ~11-22 s per width.
+
+**Contract numbers for the re-derivation (wt-24c not touched):**
+- side overhang 0.201-0.203 and foot overhang 0.162-0.166 (from the mattress edge);
+- `down` 0.096-0.099;
+- height above the rest plane = outer h - down ≈ 0.13 (loft 0.075 + crown 0.025 + turn-down band);
+- **the support footprint starts 0.55 m after the mattress head end** (support l = L + 0.008 - 0.55), a new engine rule;
+- off-centre at most 2.3 mm.
+
+**Renders** (`/private/tmp/claude-501/b4e-renders/`). Each image shows the Kreativ screenshot left, then ahsap-karyola (wood frame), then
+baza-kapitone (divan):
+- `rev16-low-side.png`: the reference is a crop of k1;
+- `rev16-three-quarter.png`;
+- `rev16-top.png`;
+- singles `fB-…-kside / k34 / ktop-…-pillows.webp`.
+
+**Honest comparison:**
+- **Now right:**
+  - It is a thick slab lying on the mattress top, with no skirt.
+  - The long edges stick out past the frame and droop only a little.
+  - The frame and base sides are fully visible.
+  - The foot corners droop into soft pointed tips.
+  - The top view is a near-rectangle a bit wider than the frame, with the turn-down at the head and the pillows on the white sheet.
+  - The white fitted sheet hides the mattress sponge on the baza bed.
+- **Still different:**
+  1. Ours reads **firm and board-like**. The Kreativ duvet billows: its edge roll is softer and fatter and droops unevenly along the side, and its near
+     foot corner drops to about mid-frame. Ours drops ~9.5 cm and the long-side edge is almost straight.
+  2. Our turn-down band is a **separate flat plank** with crisp edges. The Kreativ band is a soft fold that blends into the duvet.
+  3. Our outline is straight. Kreativ's is slightly wavy.
+  4. On our B1 beds the mattress sits on the base, so the white sheet shows as a tall white band between the duvet and the base. On MALM the mattress sits
+     inside the frame. This is a bed difference, not a duvet one.
+  5. The low-side camera does not reproduce k1's very low, close framing, so that comparison is only indicative.
+  6. Pillows and cushions are placeholders; the flanged pillowcases are a later pillow task.
+- **Next levers:**
+  - softer bending (1) with a larger edge droop (`hemExtraM` 0.10-0.12) for the billow;
+  - a stronger corner lift for an uneven near-corner drop;
+  - a simulated turn-down: a second, shorter sheet folded over, instead of the plank.
+
 ## Rev 15 reference analysis (owner verdict on the pressure duvet: "olmamış")
 
 Owner's two defects: (1) the reference (IKEA Kreativ) does not bring the duvet skirt back onto the bed frame, the skirt keeps travelling OUTWARD past the

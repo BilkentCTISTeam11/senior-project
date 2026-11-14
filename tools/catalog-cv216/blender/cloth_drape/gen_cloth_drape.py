@@ -49,17 +49,26 @@ FLOOR_CLEARANCE = 0.02  # DRAPE_FLOOR_CLEARANCE of the engine
 GATES = {"coverageMarginM": 0.05, "frameClearanceM": 0.005, "maxTriangles": 20000, "hemOutsideFrameM": 0.05, "printThroughDeg": 20.0}
 STYLES = ("baza-kapitone", "ahsap-karyola", "metal-karyola", "dosemeli-cerceve")
 # tuned defaults (the table in the plan doc lists what was tried); per leaf, overridable with --tune '{"key": value}'
+TUNE = {}  # the active tune (read by export_glb for the look override)
 # keys every leaf has (the rev 15 tent and the rev 2 pressure knobs); a leaf's DEFAULTS entry overrides them
 COMMON = {"collider": "bed", "solidifyOffset": 1.0, "tentLoftM": 0.03, "tentShoulderR": 0.06, "tentHemDropM": 0.30, "tentOutM": 0.15, "tentOutFootM": 0.04, "tentCornerR": 0.05,
           "tentDepthM": 0.62, "hemExtraM": 0.0, "pressure": 0.0, "loft0": 0.01, "pressureFactor": 1.0, "targetLoftM": 0.0, "internalMaxM": 0.0,
-          "internalStiff": 15.0, "rollM": 0.02, "flatInsetM": 0.15, "exportTop": False}
+          "internalStiff": 15.0, "rollM": 0.02, "flatInsetM": 0.15, "exportTop": False, "tentShape": "line", "crownM": 0.0, "crownRampM": 0.35,
+          "cornerThinInsetM": 0.02, "cornerThickFactor": 1.0, "rimBevelM": 0.0, "smoothLook": False, "reliefScale": 1.0, "cornerMap": False,
+          "headOffsetM": 0.0, "plateauOverSideM": 0.12, "plateauOverFootM": 0.10, "plateauEdgeR": 0.04, "turnDownM": 0.0, "turnDownH": 0.03,
+          "fittedSheet": False, "sheetOffsetM": 0.004, "sheetThickM": 0.003, "rimRound": False}
 DEFAULTS = {
-    # rev 15 duvet: a stiff single sheet on the invisible TENT (never on the bed), thick (2.5 cm solidify inward), square corners
-    "yorgan-nevresim": {"collider": "tent", "gridM": 0.03, "startGap": 0.01, "frames": 150, "quality": 10, "mass": 0.15, "air": 1.5, "tension": 15.0,
-                        "compression": 2.0, "shear": 5.0, "bending": 3.0, "bendingDamping": 1.0, "collisionQuality": 4, "distance": 0.004,
-                        "colliderOuter": 0.004, "friction": 10.0, "selfCollision": False, "selfDistance": 0.006, "pinInsetM": 0.10, "perturbM": 0.005,
-                        "perturbWaveM": 0.30, "perturbRampM": 0.2, "cornerLiftM": 0.08, "cornerRadiusM": 0.12, "tileM": None, "targetTris": 9000,
-                        "planarDeg": 0.5, "thicknessM": 0.025, "solidifyOffset": -1.0, "hemExtraM": 0.05, "tentHemDropM": 0.29},
+    # rev 16b duvet (owner's Kreativ screenshots): a thick puffy SLAB on the mattress top: simulated over a wide plateau 12 cm past the frame sides and 10 cm
+    # past the foot, so the edge rolls over and droops only a few cm (no skirt); starts 0.55 m after the mattress head end (pillows lie on the fitted sheet),
+    # turn-down band at the head, 6 cm shell with a rounded rim, smooth cotton look. Covering the mattress side is the fitted sheet's job (fittedSheet).
+    "yorgan-nevresim": {"collider": "tent", "tentShape": "plateau", "gridM": 0.03, "startGap": 0.01, "frames": 150, "quality": 10, "mass": 0.15, "air": 1.5,
+                        "tension": 15.0, "compression": 2.0, "shear": 5.0, "bending": 2.0, "bendingDamping": 1.0, "collisionQuality": 4, "distance": 0.004,
+                        "colliderOuter": 0.004, "friction": 10.0, "selfCollision": False, "selfDistance": 0.006, "pinInsetM": 0.10, "perturbM": 0.008,
+                        "perturbWaveM": 0.30, "perturbRampM": 0.1, "cornerLiftM": 0.02, "cornerRadiusM": 0.10, "cornerMap": True, "tileM": None,
+                        "targetTris": 7000, "planarDeg": 0.5, "thicknessM": 0.06, "solidifyOffset": -1.0, "hemExtraM": 0.07, "tentLoftM": 0.075,
+                        "plateauOverSideM": 0.12, "plateauOverFootM": 0.10, "plateauEdgeR": 0.04, "tentDepthM": 0.2, "crownM": 0.025, "crownRampM": 0.4,
+                        "rimBevelM": 0.0, "rimRound": True, "cornerThickFactor": 0.6, "smoothLook": True, "reliefScale": 0.3, "headOffsetM": 0.55, "turnDownM": 0.28,
+                        "turnDownH": 0.035, "fittedSheet": True},
     "yatak-ortusu": {"gridM": 0.025, "startGap": 0.008, "frames": 150, "quality": 10, "mass": 0.08, "air": 1.5, "tension": 6.0, "compression": 2.0,
                      "shear": 4.0, "bending": 0.05, "bendingDamping": 0.5, "collisionQuality": 4, "distance": 0.003, "colliderOuter": 0.003,
                      "friction": 8.0, "selfCollision": False, "selfDistance": 0.005, "pinInsetM": 0.10, "perturbM": 0.025, "perturbWaveM": 0.25,
@@ -146,6 +155,42 @@ def tent_profile(env, tune):
     r, loft = tune["tentShoulderR"], tune["tentLoftM"]
     yh = tune["tentHemDropM"] + loft
     sides = {"side": (env["hxMax"] - env["w"] / 2.0) + tune["tentOutM"], "foot": (env["zmax"] - env["z1"]) + tune["tentOutFootM"]}
+    if tune["tentShape"] == "plateau":
+        # rev 16 SLAB: a wide flat plateau at the duvet's top-of-loft height, reaching `plateauOverSideM` beyond the widest frame face on the long sides and
+        # `plateauOverFootM` beyond the foot face, with a rounded edge of radius `plateauEdgeR`, then a short vertical face; the sheet is only slightly larger
+        # than the plateau, so the edge rolls over and droops a few cm (no skirt)
+        re = tune["plateauEdgeR"]
+        side0 = (env["hxMax"] - env["w"] / 2.0) + tune["plateauOverSideM"] - re
+        foot0 = (env["zmax"] - env["z1"]) + tune["plateauOverFootM"] - re
+        ys = sorted({round(re * (1 - math.cos(0.5 * math.pi * i / 10)), 7) for i in range(11)} | {round(re + 0.03 * i, 7) for i in range(1, 6)})
+
+        def arc(y):
+            return re * math.sin(math.acos(max(-1.0, min(1.0, 1 - y / re)))) if y < re else re
+
+        samples = [(y, round(side0 + arc(y), 7), round(foot0 + arc(y), 7)) for y in ys]
+        out = {"samples": samples, "loft": loft, "shape": "plateau"}
+        for name, base in (("side", side0), ("foot", foot0)):
+            out[name] = {"plateauOffset": round(base, 6), "edgeR": re, "arcToHem": round(base + 0.5 * math.pi * re, 6), "offsetAtHem": round(base + re, 6)}
+        return out
+    if tune["tentShape"] == "ellipse":
+        # rev 16: a convex BELLY: a quarter ellipse per side, leaving the plateau horizontally (the shoulder) and arriving at the hem depth vertically, with
+        # semi-axes (offset at the hem, hem depth); below the hem depth the tent goes straight down
+        ts = [0.5 * math.pi * i / 24 for i in range(25)]
+        samples, ys = [], sorted({round(yh * (1 - math.cos(t)), 7) for t in ts} | {round(yh + 0.04 * i, 7) for i in range(1, 40) if yh + 0.04 * i <= tune["tentDepthM"]})
+
+        def ell(y, a):
+            if y >= yh:
+                return a
+            return a * math.sqrt(max(0.0, 1 - (1 - y / yh) ** 2))
+
+        samples = [(y, round(ell(y, sides["side"]), 7), round(ell(y, sides["foot"]), 7)) for y in ys]
+        out = {"samples": samples, "loft": loft, "shape": "ellipse"}
+        for name, a in sides.items():
+            pts = [(a * math.sin(t), yh * (1 - math.cos(t))) for t in [0.5 * math.pi * i / 400 for i in range(401)]]
+            arc = sum(math.dist(p, q) for p, q in zip(pts, pts[1:]))
+            out[name] = {"chordFromHorizontalDeg": round(math.degrees(math.atan2(yh, a)), 2), "arcToHem": round(arc, 6), "offsetAtHem": round(a, 6),
+                         "shoulderRadiusM": round(a * a / yh, 4)}
+        return out
     par = {k: _tent_side(r, yh, oh) for k, oh in sides.items()}
     ys = set()
     for th1, k, y1 in par.values():
@@ -162,11 +207,84 @@ def tent_profile(env, tune):
     return out
 
 
+def turn_down_band(env, tune, pp_verts, seed):
+    """rev 16: the head turn-down as its own soft slab (gen_bedding.slab_mesh) lying on the duvet top from the duvet's head edge, `turnDownM` long,
+    `turnDownH` thick, as wide as the duvet's flat top plus half the rolled edge. Returns a pure mesh in SIM space."""
+    tp = tent_profile(env, tune)
+    hw = env["w"] / 2.0
+    zs = env["z0"] + tune["headOffsetM"]
+    region = [v[1] for v in pp_verts if zs <= v[2] <= zs + tune["turnDownM"] and abs(v[0]) < hw - 0.05]
+    ytop = max(region) if region else tune["tentLoftM"]
+    w = 2 * (hw + tp["side"]["plateauOffset"]) - 0.04  # inside the rolled edge: the fold sits on the flat top
+    spec = {"w": round(w, 6), "l": tune["turnDownM"], "h": tune["turnDownH"], "rx": 0.03, "rz": 0.03, "step": 0.03, "ripple": 0.0015,
+            "pattern": {"kind": "none"}, "grooves": [], "tile": tune["tileM"]}
+    m = GB.slab_mesh(spec, seed)
+    return GB.translated(m, 0.0, ytop - 0.006, zs + tune["turnDownM"] / 2.0)
+
+
+def fitted_sheet(env, mattress_h, tune):
+    """rev 16 FITTED SHEET (çarşaf), procedural: a thin closed shell hugging the mattress envelope `sheetOffsetM` outside it, over the top (following the
+    rolled top edge, r 0.025) and down the sides to 2 mm above the mattress bottom (= the base top on B1); corners round with the offset. SIM space (mattress
+    top y = 0). Returns {verts, uvs, faces}."""
+    hw, z0, z1 = env["w"] / 2.0, env["z0"], env["z1"]
+    R = MATTRESS_EDGE_R
+    seg = 6
+    ys = [R * (1 - math.cos(0.5 * math.pi * i / 6)) for i in range(7)] + [R + (mattress_h - 0.002 - R) * i / 4 for i in range(1, 5)]
+
+    def inset(y):
+        return R - math.sqrt(max(0.0, R * R - (R - y) ** 2)) if y < R else 0.0
+
+    verts, rings = [], []
+    for off, top in ((tune["sheetOffsetM"] + tune["sheetThickM"], tune["sheetOffsetM"] + tune["sheetThickM"]), (tune["sheetOffsetM"], tune["sheetOffsetM"])):
+        layer = []
+        for y in ys:
+            ring = []
+            ex, ez0, ez1 = hw - inset(y), z0 + inset(y), z1 - inset(y)
+            for cx, cz, a0 in ((ex, ez1, 0.0), (-ex, ez1, 0.5 * math.pi), (-ex, ez0, math.pi), (ex, ez0, 1.5 * math.pi)):
+                for i in range(seg + 1):
+                    a = a0 + 0.5 * math.pi * i / seg
+                    ring.append(len(verts))
+                    verts.append((round(cx + off * math.cos(a), 7), round(top - y if y > 0 else top, 7), round(cz + off * math.sin(a), 7)))
+            layer.append(ring)
+        rings.append(layer)
+    tagged = []  # (face, +1 = must face away from the mattress centre, -1 = towards it, 'down' = the bottom rim)
+    n = len(rings[0][0])
+    outer, inner = rings
+    for lay, sign in ((outer, 1), (inner, -1)):
+        for r0, r1 in zip(lay, lay[1:]):
+            for i in range(n):
+                j = (i + 1) % n
+                tagged.append(((r0[i], r1[i], r1[j], r0[j]), sign))
+    for i in range(n):  # bottom rim between the outer and the inner layer
+        j = (i + 1) % n
+        tagged.append(((outer[-1][i], inner[-1][i], inner[-1][j], outer[-1][j]), "down"))
+    tagged.append((tuple(outer[0]), "up"))  # top caps: outer faces up, inner faces down (towards the mattress)
+    tagged.append((tuple(inner[0]), "down"))
+    centre = (0.0, -mattress_h / 2.0, (z0 + z1) / 2.0)
+    faces = []
+    for fc, want in tagged:  # explicit winding per face (a wrong cap winding rendered black under smooth shading)
+        pts = [verts[k] for k in fc]
+        nx = ny = nz = 0.0
+        for a, b in zip(pts, pts[1:] + pts[:1]):
+            nx += (a[1] - b[1]) * (a[2] + b[2])
+            ny += (a[2] - b[2]) * (a[0] + b[0])
+            nz += (a[0] - b[0]) * (a[1] + b[1])
+        if want == "up":
+            ok = ny > 0
+        elif want == "down":
+            ok = ny < 0
+        else:
+            c = [sum(p[i] for p in pts) / len(pts) - centre[i] for i in range(3)]
+            ok = (nx * c[0] + ny * c[1] + nz * c[2]) * want > 0
+        faces.append(fc if ok else tuple(reversed(fc)))
+    return {"verts": verts, "uvs": [(v[0] / tune["tileM"], v[2] / tune["tileM"]) for v in verts], "faces": faces}
+
+
 def tent_sheet_size(env, tune):
     """The sheet that reaches the hem depth along the tent: Wp = W + 2 (arc + hemExtra), Lp = (z1 - z0) + arc + hemExtra."""
     tp = tent_profile(env, tune)
     return (round(env["w"] + 2 * (tp["side"]["arcToHem"] + tune["hemExtraM"]), 4),
-            round(env["z1"] - env["z0"] + tp["foot"]["arcToHem"] + tune["hemExtraM"], 4))
+            round(env["z1"] - env["z0"] - tune["headOffsetM"] + tp["foot"]["arcToHem"] + tune["hemExtraM"], 4))
 
 
 def plane_grid(wp, lp, step, z0):
@@ -177,14 +295,14 @@ def plane_grid(wp, lp, step, z0):
     return xs, zs
 
 
-def sheet(wp, lp, step, z0, radius, tile):
+def sheet(wp, lp, step, z0, radius, tile, corner_map=False):
     """The flat sheet as a grid of quads with the two foot corners rounded (`radius`, 0 = square): grid nodes outside the rounded rectangle and the faces that
     touch them are dropped. Returns {xz, ij, faces, uvs, head (indices of the head row), hem (boundary indices except the head row)}. Pure."""
     xs, zs = plane_grid(wp, lp, step, z0)
     hx, z1 = wp / 2, z0 + lp
 
     def inside(x, z):
-        if radius <= 0:
+        if radius <= 0 or corner_map:
             return True
         cx = min(max(x, -hx + radius), hx - radius)
         cz = min(z, z1 - radius)  # only the two FOOT corners are rounded: a rounded head corner lifts the side hem next to the headboard
@@ -204,6 +322,17 @@ def sheet(wp, lp, step, z0, radius, tile):
             q = [(i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)]
             if all(k in keep for k in q):
                 faces.append(tuple(keep[k] for k in q))
+    if corner_map and radius > 0:
+        # rev 16: the corner square is MAPPED onto the quarter disc (square-to-disc, boundary edges of the square fixed) instead of dropping grid nodes:
+        # a smooth arc outline, no stair-step hem that crumples at the corner tips
+        def mapped(x, z):
+            dx, dz = abs(x) - (hx - radius), z - (z1 - radius)
+            if dx <= 0 or dz <= 0:
+                return x, z
+            sc = max(dx, dz) / math.hypot(dx, dz)
+            return math.copysign(hx - radius + dx * sc, x), z1 - radius + dz * sc
+
+        xz = [tuple(round(c, 7) for c in mapped(x, z)) for x, z in xz]
     used = sorted({v for fc in faces for v in fc})
     remap = {old: new for new, old in enumerate(used)}
     xz = [xz[k] for k in used]
@@ -372,10 +501,11 @@ def mattress_penetration(p, env):
     """Depth (> 0) of a point inside the B1 mattress shape in SIM space (top y = 0): planar side walls, sharp vertical corners, the top edge rolled off by
     gen_bed.edge_drop(d, 0.025); <= 0 outside."""
     x, y, z = p
-    d = min(env["w"] / 2 - abs(x), z - env["z0"], env["z1"] - z)
+    inf = env.get("inflate", 0.0)  # rev 16: the fitted sheet's outer surface (mattress + sheet offset + thickness) counts as the mattress
+    d = min(env["w"] / 2 + inf - abs(x), z - env["z0"] + inf, env["z1"] + inf - z)
     if d <= 0:
         return d
-    top = -G.edge_drop(d, MATTRESS_EDGE_R)
+    top = inf - G.edge_drop(d, MATTRESS_EDGE_R + inf)
     return min(d, top - y, y + env["mattressH"])
 
 
@@ -408,15 +538,17 @@ def post_checks(pp, env):
 def gates_of(facts, info, tris):
     """The production gates on the settled mesh; returns {name: {value, limit, ok}}."""
     g = {
-        "coverage": {"value": facts["coverage"]["marginBelowMattressM"], "limit": GATES["coverageMarginM"], "ok": facts["coverage"]["marginBelowMattressM"] >= GATES["coverageMarginM"]},
+        "coverage": {"value": facts["coverage"]["marginBelowMattressM"], "limit": GATES["coverageMarginM"],
+                     "ok": facts.get("slab", False) or facts["coverage"]["marginBelowMattressM"] >= GATES["coverageMarginM"], "gated": not facts.get("slab", False)},
         "frameClearance": {"value": min(c["minM"] for c in facts["clearance"].values()), "limit": GATES["frameClearanceM"]},
         "mattressPenetration": {"value": facts["mattressPenetration"]["maxM"], "limit": 0.0, "ok": facts["mattressPenetration"]["points"] == 0},
         "floor": {"value": info["down"], "limit": round(info["minTopY"] - FLOOR_CLEARANCE, 4)},
         "triangles": {"value": tris, "limit": GATES["maxTriangles"], "ok": tris <= GATES["maxTriangles"]},
     }
     g["frameClearance"]["ok"] = g["frameClearance"]["value"] >= GATES["frameClearanceM"]
-    if facts.get("tent"):  # rev 15 gates: the hem outside the frame, no print-through of the mattress / base step
+    if facts.get("tent"):  # rev 15 / 16 gate: the hem outside the frame
         g["hemOutsideFrame"] = {"value": facts["hemOutsideFrame"]["minM"], "limit": GATES["hemOutsideFrameM"], "ok": facts["hemOutsideFrame"]["minM"] >= GATES["hemOutsideFrameM"]}
+    if facts.get("tent") and not facts.get("slab"):  # rev 15 gate: no print-through of the mattress / base step (the rev 16 slab never reaches that band)
         g["printThrough"] = {"value": facts["printThroughDeg"]["mattressBottom"], "limit": GATES["printThroughDeg"],
                              "ok": facts["printThroughDeg"]["mattressBottom"] <= GATES["printThroughDeg"]}
     if "postMesh" in facts:
@@ -558,7 +690,7 @@ def build_colliders(env, tune):
 
 def build_cloth(env, tune, wp, lp, seed):
     bpy = bpy_()
-    sh = sheet(wp, lp, tune["gridM"], env["z0"], tune["cornerRadiusM"], tune["tileM"])
+    sh = sheet(wp, lp, tune["gridM"], env["z0"] + tune["headOffsetM"], tune["cornerRadiusM"], tune["tileM"], tune["cornerMap"])
     hw = env["w"] / 2
     pressure = tune["pressure"] > 0
     if pressure:
@@ -693,6 +825,13 @@ def post_process(verts, sh, tune):
     bm.free()
     ob = bpy.data.objects.new("pp", me)
     bpy.context.scene.collection.objects.link(ob)
+    thin = sh.get("thin") or []
+    if thin and not (sh.get("nTop") and tune["exportTop"]):
+        vgt = ob.vertex_groups.new(name="thick")
+        ths = set(thin)
+        vgt.add([k for k in range(len(base["verts"])) if k not in ths], 1.0, "REPLACE")
+    else:
+        thin = []
     if flat:  # only the flat top (away from the shoulders and the hang) may be collapsed: chords on the curved shoulder would cut into the bed
         vgf = ob.vertex_groups.new(name="flat")
         vgf.add(flat, 1.0, "REPLACE")
@@ -725,6 +864,20 @@ def post_process(verts, sh, tune):
         so.use_rim = True
         so.use_even_offset = False
         so.use_quality_normals = True
+        if tune["rimRound"]:  # rev 16: Solidify "complex" mode with a ROUND boundary: a rounded quilt edge (the Bevel modifier left UV noise run to run)
+            so.solidify_mode = "NON_MANIFOLD"
+            so.nonmanifold_boundary_mode = "ROUND"
+            so.nonmanifold_thickness_mode = "CONSTRAINTS"
+        if thin:  # rev 16: thinner shell in the corner folds, where the full thickness crosses itself
+            so.vertex_group = "thick"
+            so.thickness_vertex_group = tune["cornerThickFactor"]
+        if tune["rimBevelM"] > 0:  # rev 16: a rounded quilt edge instead of the square solidify rim
+            bv = ob.modifiers.new("RimBevel", "BEVEL")
+            bv.width = tune["rimBevelM"]
+            bv.segments = 2
+            bv.limit_method = "ANGLE"
+            bv.angle_limit = math.radians(70)
+            bv.harden_normals = False
     dg = bpy.context.evaluated_depsgraph_get()
     em = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
     uvd = em.uv_layers[0].data
@@ -737,7 +890,8 @@ def post_process(verts, sh, tune):
             vi = em.loops[li].vertex_index
             if out_uv[vi] is None:
                 out_uv[vi] = tuple(uvd[li].uv)
-    out_uv = [u if u is not None else (0.0, 0.0) for u in out_uv]
+    # quantise the UVs: the bevel / decimate interpolation leaves run-to-run noise in the last float bits of a few UVs (seen as 5 differing bytes)
+    out_uv = [(round(u[0], 5) + 0.0, round(u[1], 5) + 0.0) if u is not None else (0.0, 0.0) for u in out_uv]
     bpy.data.objects.remove(ob, do_unlink=True)
     bpy.data.meshes.remove(me)
     bpy.data.meshes.remove(em)
@@ -753,6 +907,8 @@ def export_glb(inputs, asset, mesh, directory):
     textures dir, look, sheen)."""
     p = inputs["params"]
     lv, look, cw = GB.asset_view(p, asset)
+    if TUNE.get("smoothLook"):  # rev 16 look: a smooth cotton field (no weave / slub streaks) with a weaker relief (prototype; production = a params change)
+        look = dict(look, kind="satin", reliefM=round(look["reliefM"] * TUNE["reliefScale"], 6))
     mat_name = lv["material"]
     tex_dir = os.path.join(directory, "_tex")
     textures, _ = GB.synth_textures(look, cw["color"], cw.get("color2"), C.seed_of(f"{asset['leaf']}-{asset['colourway']}") % 100003, lv["baseColorPx"],
@@ -764,8 +920,21 @@ def export_glb(inputs, asset, mesh, directory):
     path = os.path.join(directory, name)
     if os.path.exists(path):
         os.remove(path)
-    glb, stats, tris = GB.export_model([mesh], mat, mat_name, 3.2, textures, overrides, directory, name, lv["maxTriangles"])
+    glb, stats, tris = GB.export_model(mesh if isinstance(mesh, list) else [mesh], mat, mat_name, 3.2, textures, overrides, directory, name, lv["maxTriangles"])
     return glb, stats, tris, tex_dir, look, (sheen_colour, sheen_rough), mat
+
+
+def export_textures_for(inputs, asset, directory):
+    """(textures, overrides) of the duvet material, re-synthesised (used for the fitted-sheet GLB in the prototype; the sheet gets its own material later)."""
+    p = inputs["params"]
+    lv, look, cw = GB.asset_view(p, asset)
+    if TUNE.get("smoothLook"):
+        look = dict(look, kind="satin", reliefM=round(look["reliefM"] * TUNE["reliefScale"], 6))
+    mat_name = lv["material"]
+    textures, _ = GB.synth_textures(look, cw["color"], cw.get("color2"), C.seed_of(f"{asset['leaf']}-{asset['colourway']}") % 100003, lv["baseColorPx"],
+                                    p["bake"]["ormPx"], p["bake"]["jpegQuality"], os.path.join(directory, "_tex"), mat_name)
+    sc, sr = GB.sheen_of(look, cw["color"])
+    return textures, {mat_name: {"doubleSided": True, "extensions": {"KHR_materials_sheen": {"sheenColorFactor": sc, "sheenRoughnessFactor": sr}}}}
 
 
 def pillow_objects(inputs, member, top_y, bed, look_tex_dir):
@@ -801,6 +970,12 @@ def camera_for(view, D):
         return (2.45, -0.35, 0.55), (0.0, -0.25, 0.3), 35
     if view == "foot":  # low view of the foot, slightly from +x
         return (0.45, -D / 2 - 2.4, 0.62), (0.0, -D / 2, 0.3), 35
+    if view == "kside":  # Kreativ k1: low view along the long side, from beyond the foot, bed at the right
+        return (-1.25, -D / 2 - 1.55, 0.78), (0.45, 0.25, 0.45), 26
+    if view == "k34":  # Kreativ k2: 3/4 view from the long side, head on the left, foot on the right
+        return (-2.15, -D / 2 - 0.35, 1.55), (0.05, -0.15, 0.38), 32
+    if view == "ktop":  # Kreativ k3: straight down, head at the top of the image
+        return (0.0, -0.001, 4.2), (0.0, 0.0, 0.0), 35
     raise SystemExit(f"cloth_drape: unknown view {view}")
 
 
@@ -808,7 +983,7 @@ def render_view(inputs, bed_params, env, asset, mesh_n, info, look, tex_dir, she
     bpy = bpy_()
     p = inputs["params"]
     C.clear_non_products()  # the simulation scene (colliders, the cloth object) must not render
-    objs = GB.make_objects([mesh_n], mat, p["leaves"][asset["leaf"]]["material"], 3.2)
+    objs = GB.make_objects(mesh_n if isinstance(mesh_n, list) else [mesh_n], mat, p["leaves"][asset["leaf"]]["material"], 3.2)
     for ob in objs:
         ob.data.materials[0] = T.render_twin(look["kind"], None, ob.name, tex_dir, {"color": sheen[0], "roughness": sheen[1]})
     bed_asset = next(x for x in bed_params["assets"] if x["style"] == style and x["colour"] == colour and x["size"] == env["size"])
@@ -823,8 +998,17 @@ def render_view(inputs, bed_params, env, asset, mesh_n, info, look, tex_dir, she
     x, y, z = 0.0, bed["seat"] - info["down"], bed["zmax"] - (info["support"]["l"] - info["drape"]["foot"]) / 2.0  # the engine rule (spec 5a)
     for ob in objs:
         ob.location = B(x, y, z)
+    if TUNE.get("fittedSheet"):  # rev 16: the fitted sheet for THIS bed's mattress height, on the mattress
+        sh_m = fitted_sheet(env, d["mattressH"], TUNE)
+        smat = C.factor_mat("sheet_r", (0.86, 0.86, 0.84), 0.85)
+        sob = GB.build_object("fitted_sheet", GB.translated(sh_m, 0.0, bed["seat"], 0.0), smat, 1.2)
+        sob["product"] = True
     if pillows:
-        for ob in pillow_objects(inputs, asset["member"], bed["seat"] + max(v[1] for v in mesh_n["verts"]) - info["down"] - 0.003, bed, tex_dir):
+        if TUNE.get("headOffsetM", 0) > 0:
+            top_y = bed["seat"] + TUNE["sheetOffsetM"] + TUNE["sheetThickM"]
+        else:
+            top_y = bed["seat"] + max(v[1] for v in mesh_n["verts"]) - info["down"] - 0.003
+        for ob in pillow_objects(inputs, asset["member"], top_y, bed, tex_dir):
             ob["product"] = True
     D = d["D"]
     if view == "room":
@@ -837,7 +1021,7 @@ def render_view(inputs, bed_params, env, asset, mesh_n, info, look, tex_dir, she
         C.box("wall_back", (0, yw, 1.35), (6.5, 0.1, 2.7), plaster, 0, product=False)
         C.box("wall_left", (-2.7, 0, 1.35), (0.1, 6.5, 2.7), plaster, 0, product=False)
         C.box("wall_right", (2.7, 0, 1.35), (0.1, 6.5, 2.7), plaster, 0, product=False)
-        if view in ("match", "side", "foot"):  # no sun: soft, even indoor light like the reference screenshot
+        if view in ("match", "side", "foot", "kside", "k34", "ktop"):  # no sun: soft, even indoor light like the reference screenshot
             C.world((0.95, 0.95, 0.95), 0.55)
             C.add_area("key", (-1.2, -D / 2 - 1.6, 2.6), (0, -0.2, 0.4), 3.5, 160, (1.0, 0.97, 0.93))
             C.add_area("fill", (1.8, -D / 2 - 0.8, 2.2), (0, 0, 0.4), 3.0, 60, (1.0, 0.98, 0.95))
@@ -865,13 +1049,19 @@ def run(args):
     p = inputs["params"]
     tune = dict(COMMON)
     tune.update(DEFAULTS[args.leaf])
+    TUNE.clear()
+    TUNE.update(tune)
     if args.tune:
         tune.update(json.loads(args.tune))
+        TUNE.update(tune)
     if tune["tileM"] is None:
         cw = p["colourways"][args.colourway]
         tune["tileM"] = p["looks"][cw["look"]]["tileM"]
+    TUNE.update(tune)
     asset = next(a for a in p["assets"] if a["leaf"] == args.leaf and a["member"] == args.member and a["colourway"] == args.colourway)
     env = envelope(inputs, bed_params, args.member)
+    if tune["fittedSheet"]:  # the duvet must clear the fitted sheet's outer surface, not only the mattress
+        env["inflate"] = tune["sheetOffsetM"] + tune["sheetThickM"]
     if tune["collider"] == "tent":
         wp, lp = tent_sheet_size(env, tune)
     else:
@@ -887,26 +1077,74 @@ def run(args):
         sl = round(env["l"] + GB.FOOT_GAP, 6)
         hw0 = env["w"] / 2
         sh["flat"] = [k for k, (x, z) in enumerate(sh["xz"]) if abs(x) <= hw0 - tune["flatInsetM"] and z <= env["z1"] - tune["flatInsetM"]]
+        z1c = env["z1"]
+        sh["thin"] = [k for k, (x, z) in enumerate(sh["xz"]) if abs(x) > hw0 + tune["cornerThinInsetM"] and z > z1c + tune["cornerThinInsetM"]]
+        if tune["crownM"] > 0:  # rev 16: a gentle loft crown on the top (0 at the shoulder band, full crownM in the middle), smooth cosine ramps
+            def ramp(dist):
+                t = min(1.0, max(0.0, dist / tune["crownRampM"]))
+                return 0.5 - 0.5 * math.cos(math.pi * t)
+
+            def crown(x, z):
+                return tune["crownM"] * ramp(hw0 - 0.03 - abs(x)) * ramp(z - env["z0"] - tune["headOffsetM"] - 0.03) * ramp(z1c - 0.03 - z)
+
+            verts = [(v[0], v[1] + crown(x, z), v[2]) for v, (x, z) in zip(verts, sh["xz"])]
+        hi = max(verts, key=lambda v: v[1])
+        facts["highestAt"] = [round(c, 4) for c in hi]
         pp = post_process(verts, sh, tune)
         facts["postMesh"] = post_checks(pp, env)
+        hp = max(pp["verts"], key=lambda v: v[1])
+        facts["postMesh"]["highestAt"] = [round(c, 4) for c in hp]
         facts["closedShell"] = tune["pressure"] > 0 and not tune["exportTop"]
         facts["tent"] = tune["collider"] == "tent"
+        facts["slab"] = tune["tentShape"] == "plateau"
+        if facts["slab"]:  # rev 16: the hem must still be outside the frame; the mattress side is the fitted sheet's job
+            pass
         if facts["tent"]:
             facts["tentProfile"] = {k: v for k, v in tent_profile(env, tune).items() if k != "samples"}
-        vn, info = normalise(pp["verts"], env, sl)
+        parts_sim = [pp]
+        if tune["turnDownM"] > 0:
+            parts_sim.append(turn_down_band(env, tune, pp["verts"], seed))
+        sl_eff = round(sl - tune["headOffsetM"], 6)  # the duvet's support starts headOffset after the mattress head end (rev 16)
+        allv = [v for m in parts_sim for v in m["verts"]]
+        vn_all, info = normalise(allv, env, sl_eff)
         info["minTopY"] = min(d["topY"] for d in env["derive"].values())
+        info["headOffsetM"] = tune["headOffsetM"]
         # UVs are the plane's own (head edge at v = 0); after normalisation the mesh is translated, UVs are not
-        mesh_n = {"verts": vn, "uvs": pp["uvs"], "faces": pp["faces"]}
+        mesh_parts, k0 = [], 0
+        for m in parts_sim:
+            mesh_parts.append({"verts": vn_all[k0:k0 + len(m["verts"])], "uvs": m["uvs"], "faces": m["faces"]})
+            k0 += len(m["verts"])
+        vn = vn_all
+        mesh_n = mesh_parts
         glb, gstats, tris, tex_dir, look, sheen, mat = export_glb(inputs, asset, mesh_n, args.out)
-        runs.append({"run": r, "simVertsSha256": vert_hash(verts), "postVertsSha256": vert_hash(vn), "glbSha256": C.sha256_bytes(glb), "seconds": round(time.time() - t0, 1), **stats})
+        gdoc, gbin = C.parse_glb(glb)
+        if os.environ.get("CLOTH_KEEP_GLB"):
+            with open(os.path.join(args.out, f"run{r}.glb"), "wb") as fh:
+                fh.write(glb)
+        runs.append({"run": r, "simVertsSha256": vert_hash(verts), "postVertsSha256": vert_hash(vn), "glbSha256": C.sha256_bytes(glb),
+                     "glbJsonSha256": C.sha256_bytes(json.dumps(gdoc, sort_keys=True).encode()), "glbBinSha256": C.sha256_bytes(gbin), "seconds": round(time.time() - t0, 1), **stats})
         result = {"verts": vn, "info": info, "facts": facts, "tris": tris, "glbBytes": len(glb), "gstats": gstats, "mesh": mesh_n, "tex_dir": tex_dir, "look": look,
                   "sheen": sheen, "mat": mat}
     info, facts = result["info"], result["facts"]
+    sheets = {}
+    if tune["fittedSheet"]:
+        for mh in sorted({d["mattressH"] for d in env["derive"].values()}):
+            sm = fitted_sheet(env, mh, tune)
+            lo = [min(v[i] for v in sm["verts"]) for i in range(3)]
+            hi_ = [max(v[i] for v in sm["verts"]) for i in range(3)]
+            smn = GB.translated(sm, -(lo[0] + hi_[0]) / 2, -lo[1], -(lo[2] + hi_[2]) / 2)
+            pen = max(mattress_penetration(v, dict(env, mattressH=mh, inflate=0.0)) for v in sm["verts"])
+            name = f"carsaf-{args.member}-h{round(mh * 1000)}.glb"
+            sglb, sstats, stris = GB.export_model([smn], result["mat"], p["leaves"][args.leaf]["material"], 1.2,
+                                                  *export_textures_for(inputs, asset, args.out), args.out, name, 20000)
+            sheets[name] = {"triangles": stris, "bytes": len(sglb), "sha256": C.sha256_bytes(sglb), "outer": [round(hi_[i] - lo[i], 4) for i in range(3)],
+                            "bottomAboveMattressBottomM": 0.002, "maxPenetrationIntoMattressM": round(max(0.0, pen), 5), "topAboveMattressM": round(hi_[1], 4)}
+    report_sheets = sheets
     report = {"blender": version, "threads": os.environ.get("CLOTH_THREADS", "?"), "leaf": args.leaf, "member": args.member,
               "colourway": args.colourway, "sizeMode": args.size_mode, "clothSize": {"w": wp, "l": lp}, "seed": seed, "tune": tune, "runs": runs,
               "identicalInProcess": len({(x["simVertsSha256"], x["postVertsSha256"], x["glbSha256"]) for x in runs}) == 1, "triangles": result["tris"], "glbBytes": result["glbBytes"],
               "bbox": {"min": result["gstats"]["min"], "max": result["gstats"]["max"]}, "normalised": info, "facts": facts,
-              "seatMinusDown": floor_check(env, info["down"]), "gates": gates_of(facts, info, result["tris"]), "mattress": {"w": env["w"], "l": env["l"], "deepestH": env["mattressH"]}}
+              "seatMinusDown": floor_check(env, info["down"]), "gates": gates_of(facts, info, result["tris"]), "mattress": {"w": env["w"], "l": env["l"], "deepestH": env["mattressH"]}, "fittedSheets": report_sheets}
     with open(os.path.join(args.out, "report.json"), "w") as fh:
         json.dump(report, fh, indent=1, sort_keys=True)
     report["gatesOk"] = all(g["ok"] for g in report["gates"].values())
