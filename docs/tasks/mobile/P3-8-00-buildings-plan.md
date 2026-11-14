@@ -52,6 +52,9 @@ A mall is not a separate part: it is a building whose units are shops (P3-8a, un
 5. No PDF library in the app: the web sheet uses the browser's own print-to-PDF. On the phone `expo-print` needs a native
    module and a dev-client rebuild; that rebuild is confirmed with the owner when the phone part of P3-8c is built.
 
+Quota and numbers, confirmed by the owner on 2026-11-14 after seeing that one building can hold up to 50 homes × 30
+rooms = 1 500 rooms: a building counts as **one unit**; premium plans may open **3 buildings**; the free plan none.
+
 The original questions and recommendations follow.
 
 1. **Who owns a building and its homes.** `Home.userId` is one owner, and "room owner = home owner" holds (P3-0).
