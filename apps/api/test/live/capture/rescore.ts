@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { REFEREE_V2_SCORES, type RefereeV2, type RefereeV2Score } from './prompts';
+import { REFEREE_V2_SCORES, type RefereeV2, type RefereeV2Score } from './spike-prompts';
 
 /** How many referee calls one model gets: 1 to 5, 3 unless said otherwise. */
 export function refereeCalls(raw: string | undefined): number {

@@ -5,7 +5,8 @@
  * with bars between those points, each end a landmark or a landmark plus an offset in mm; this file turns the bars into
  * cylinders and puts them in the draft in place of its frame. Everything else in the draft stays.
  *
- * Pure: no files, no network. The spike's frame mode (`spike.live.ts`) feeds it and builds what it returns.
+ * Pure: no files, no network. Moved here from the spike by OC-10a part 1a, unchanged: the job's `FRAME` step will call
+ * it, and the spike's frame mode (`apps/api/test/live/capture/spike.live.ts`) still feeds it and builds what it returns.
  */
 import { blueprintFromDraft, expandBlueprint, planeAxes, type Point3 } from '@keyif/scene-engine/blueprint';
 

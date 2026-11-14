@@ -4,23 +4,20 @@ import { join } from 'node:path';
 import { BLUEPRINT_DRAFT_SCHEMA } from '@keyif/scene-engine/blueprint';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
-  armDraftOf,
   armOutcome,
   builderCallOf,
   builderInputsHash,
-  DRAFT_FIELD_LAYERS,
-  draftDiff,
   experimentArms,
   experimentCellName,
-  fieldLayer,
   layerCell,
   layerCounts,
   medianDeltas,
   runSettingsMismatch,
   textHash,
-  type DraftDifference,
 } from '../../test/live/capture/experiment';
-import { blueprintTask, detailTask, LOOKS_EVIDENCE_NOTE, ownerFeedbackOf, ownerReviewTask, ownerReviseTask, REFEREE_V2_VIEWS, reviewTask, type ProductFacts } from '../../test/live/capture/prompts';
+import { detailTask, LOOKS_EVIDENCE_NOTE, ownerFeedbackOf, ownerReviewTask, REFEREE_V2_VIEWS, reviewTask } from '../../test/live/capture/spike-prompts';
+import { armDraftOf, DRAFT_FIELD_LAYERS, draftDiff, fieldLayer, type DraftDifference } from '../photo-model/draft-diff';
+import { blueprintTask, ownerReviseTask, type ProductFacts } from '../photo-model/prompts';
 import { inputsHash, hashInputs, sourceCells, spread } from '../../test/live/capture/rescore';
 import type { LedgerEntry } from '../../test/live/capture/spend';
 

@@ -8,18 +8,18 @@ const base = {
   S3_ENDPOINT: 'http://localhost:9000', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's', ASSET_PUBLIC_URL: 'http://localhost:9000/b',
 };
 const MODELS = ['AI_CAPTURE_PRECHECK_MODEL', 'AI_CAPTURE_BUILD_MODEL', 'AI_CAPTURE_JUDGE_MODEL'] as const;
-const BUDGETS = ['AI_MONTHLY_BUDGET_USD', 'AI_CAPTURE_MONTHLY_BUDGET_USD', 'AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD'] as const;
+const BUDGETS = ['AI_MONTHLY_BUDGET_USD', 'AI_CAPTURE_MONTHLY_BUDGET_USD', 'AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD', 'AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD', 'PHOTO_MODEL_PRODUCT_BUDGET_USD'] as const;
 
 describe('OC-04 capture settings', () => {
   let error: ReturnType<typeof vi.spyOn>;
   beforeEach(() => { error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined); });
   afterEach(() => { error.mockRestore(); });
 
-  it('defaults: Haiku precheck, Opus build and judge, capture off (0), 5 USD per vendor; nothing logged', () => {
+  it('defaults: Haiku precheck, Opus build and judge, capture off (0), builds off (0), 20 USD per vendor (OC-10a, was 5); nothing logged', () => {
     expect(validateEnv(base)).toMatchObject({
       AI_MODEL: 'claude-haiku-5-5', AI_MONTHLY_BUDGET_USD: 20,
       AI_CAPTURE_PRECHECK_MODEL: 'claude-haiku-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-5', AI_CAPTURE_JUDGE_MODEL: 'claude-opus-5-5',
-      AI_CAPTURE_MONTHLY_BUDGET_USD: 0, AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: 5,
+      AI_CAPTURE_MONTHLY_BUDGET_USD: 0, AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: 20, AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: 0,
     });
     expect(error).not.toHaveBeenCalled();
   });
@@ -74,12 +74,12 @@ describe('OC-04 capture settings', () => {
     const values: Record<string, unknown> = {
       AI_MODEL: 'claude-haiku-5-5', ANTHROPIC_API_KEY: '', AI_BASE_URL: '', AI_MONTHLY_BUDGET_USD: 200, AI_LEASE_TTL_SECONDS: 120, AI_DRAFT_DAILY_LIMIT: 20,
       AI_CAPTURE_PRECHECK_MODEL: 'claude-haiku-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-5', AI_CAPTURE_JUDGE_MODEL: 'claude-opus-5-5',
-      AI_CAPTURE_MONTHLY_BUDGET_USD: 180, AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: 0.5,
+      AI_CAPTURE_MONTHLY_BUDGET_USD: 180, AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: 0.5, AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: 160,
     };
     const facade = new AppConfigService({ get: (name: string) => values[name] } as never);
     expect(facade.aiCapture).toEqual({
       precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5',
-      monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 500_000n,
+      monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 500_000n, buildMonthlyBudgetMicroUsd: 160_000_000n,
     });
     expect(facade.ai).toEqual({ model: 'claude-haiku-5-5', key: '', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120, draftDailyLimit: 20 });
   });
@@ -103,5 +103,31 @@ describe('OC-08c pre-check switch', () => {
     expect(validateEnv(base).CAPTURE_PRECHECK_ENABLED).toBe(false);
     expect(validateEnv({ ...base, CAPTURE_PRECHECK_ENABLED: 'true' }).CAPTURE_PRECHECK_ENABLED).toBe(true);
     expect(validateEnv({ ...base, CAPTURE_PRECHECK_ENABLED: 'false' }).CAPTURE_PRECHECK_ENABLED).toBe(false);
+  });
+});
+
+describe('OC-10a part 5: the photo model settings', () => {
+  it('everything is off by default: the switch false, the build ceiling 0; the caps are 6 rounds and 6 USD per product', () => {
+    expect(validateEnv(base)).toMatchObject({
+      PHOTO_MODEL_ENABLED: false, PHOTO_MODEL_MAX_ROUNDS: 6, PHOTO_MODEL_PRODUCT_BUDGET_USD: 6, AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: 0, AI_LEASE_TTL_SECONDS: 120,
+    });
+  });
+  it('reads the switch and the caps; a malformed round count refuses the start', () => {
+    expect(validateEnv({ ...base, PHOTO_MODEL_ENABLED: 'true', PHOTO_MODEL_MAX_ROUNDS: '3', PHOTO_MODEL_PRODUCT_BUDGET_USD: '4.5' }))
+      .toMatchObject({ PHOTO_MODEL_ENABLED: true, PHOTO_MODEL_MAX_ROUNDS: 3, PHOTO_MODEL_PRODUCT_BUDGET_USD: 4.5 });
+    for (const bad of ['-1', '1.5', 'six', '101']) expect(() => validateEnv({ ...base, PHOTO_MODEL_MAX_ROUNDS: bad })).toThrow('PHOTO_MODEL_MAX_ROUNDS');
+  });
+  it('the build ceiling is inside the capture ceiling: the start is refused when it is above it, naming both settings', () => {
+    const budgets = { AI_MONTHLY_BUDGET_USD: '200', AI_CAPTURE_MONTHLY_BUDGET_USD: '200' };
+    expect(validateEnv({ ...base, ...budgets, AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: '160' }).AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD).toBe(160);
+    expect(validateEnv({ ...base, ...budgets, AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: '200' }).AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD).toBe(200);
+    for (const [capture, build] of [['200', '200.01'], ['', '1'], ['10', '160']]) {
+      expect(() => validateEnv({ ...base, AI_MONTHLY_BUDGET_USD: '200', AI_CAPTURE_MONTHLY_BUDGET_USD: capture, AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: build }))
+        .toThrow(/AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: must not exceed AI_CAPTURE_MONTHLY_BUDGET_USD/);
+    }
+  });
+  it('exposes them through `photoModel`, the budget in micro-USD', () => {
+    const values: Record<string, unknown> = { PHOTO_MODEL_ENABLED: false, PHOTO_MODEL_MAX_ROUNDS: 6, PHOTO_MODEL_PRODUCT_BUDGET_USD: 6 };
+    expect(new AppConfigService({ get: (name: string) => values[name] } as never).photoModel).toEqual({ enabled: false, maxRounds: 6, productBudgetMicroUsd: 6_000_000n });
   });
 });

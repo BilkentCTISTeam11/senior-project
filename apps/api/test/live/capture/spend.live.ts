@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { isSpikeModel, spikeCostMicroUsd, spikeWorstCaseMicroUsd } from './pricing';
 import { jsonOf } from '../../../src/ai/ai-plain-json';
-import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, type LedgerEntry } from './spend';
+import { estimatePromptTokens } from '../../../src/photo-model/image-budget';
+import { appendLedger, cellTotals, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, type LedgerEntry } from './spend';
 
 /**
  * The money rules of the OC-01 spike, without the network: nothing here calls a model or costs anything. It lives

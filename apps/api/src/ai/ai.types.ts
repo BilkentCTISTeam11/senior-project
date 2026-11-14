@@ -14,9 +14,12 @@ export const AI_TOKEN_CAPS = {
   relations: 6144,
   'layout-repair': 3072,
   // OC-04 capture features (see AI_CAPTURE_FEATURES). Precheck: 2048, to be measured in 04b's live check (Haiku spends most of its
-  // output on thinking). Build and review: 24 000 (a blueprint, OC-01). Judge: 6 000 (measured in OC-01: up to 1 783 used).
+  // output on thinking). Review: 24 000 (a blueprint, OC-01; no caller). Judge: 6 000 (measured in OC-01: up to 1 783 used).
+  // Build: 32 000 (OC-10a part 0: the owner's revision wrote 23 249 tokens, thinking included, 751 under the old cap of 24 000;
+  // 1.25 x the most seen, rounded up). Only the frame and revise tasks ask for it; the other tasks' own caps are in
+  // `photo-model/call-limits.ts`.
   'capture-precheck': 2048,
-  'capture-build': 24_000,
+  'capture-build': 32_000,
   'capture-review': 24_000,
   'capture-judge': 6000,
   // AI-15: designer notes, one best-effort call after the proposal is finished (no retry, so first = cap). AI-16 F4: 512 -> 768
@@ -39,6 +42,36 @@ export type AiCaptureFeature = (typeof AI_CAPTURE_FEATURES)[number];
 
 export function isCaptureFeature(feature: AiFeature): feature is AiCaptureFeature {
   return (AI_CAPTURE_FEATURES as readonly AiFeature[]).includes(feature);
+}
+
+/**
+ * OC-10a part 5: the capture features that build a model. Inside the capture ceiling they have a ceiling of their own
+ * (`AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD`), so that builds, at about ten times a judgement each, cannot use up what the judge
+ * and the pre-check run on.
+ */
+export const AI_CAPTURE_BUILD_FEATURES = ['capture-build', 'capture-review'] as const satisfies readonly AiCaptureFeature[];
+
+export function isCaptureBuildFeature(feature: AiFeature): feature is (typeof AI_CAPTURE_BUILD_FEATURES)[number] {
+  return (AI_CAPTURE_BUILD_FEATURES as readonly AiFeature[]).includes(feature);
+}
+
+/**
+ * The lease scopes of a capture call (`AiRequest.leaseScope`): which features may ask for one, and the scope's own lease TTL
+ * in seconds (null = the global `AI_LEASE_TTL_SECONDS`, 120 by default).
+ * - `judge` (OC-08): `vendor:<id>:judge`, the global TTL.
+ * - `build` (OC-10a part 5): `vendor:<id>:build`, 400 s. The longest build call the spike measured took 242 s; its deadline is
+ *   1.5 x that, 365 s (`photo-model/call-limits.ts`), and the lease must outlive the deadline by more than the client's 5 s
+ *   margin. The global TTL is the TTL of every other AI lease, a customer's proposal lease included, so it is not raised.
+ */
+export const AI_LEASE_SCOPES = {
+  judge: { features: ['capture-judge'], ttlSeconds: null },
+  build: { features: AI_CAPTURE_BUILD_FEATURES, ttlSeconds: 400 },
+} as const satisfies Record<string, { features: readonly AiCaptureFeature[]; ttlSeconds: number | null }>;
+export type AiLeaseScope = keyof typeof AI_LEASE_SCOPES;
+
+/** The lease TTL of a scope in seconds: its own, or the global one when it has none or no scope is given. */
+export function leaseTtlSecondsOf(scope: AiLeaseScope | undefined, globalTtlSeconds: number): number {
+  return (scope ? AI_LEASE_SCOPES[scope].ttlSeconds : null) ?? globalTtlSeconds;
 }
 
 /** The model settings `modelForFeature` reads (`AppConfigService.ai` and `.aiCapture` satisfy it). */
@@ -107,6 +140,7 @@ export interface AiRequest<T> {
    * the SDK request timeout from what is left of it and cuts the call off itself shortly after, whatever the SDK or the network
    * does. A pipeline passes the time left to its deadline; default 60 s. OC-04 04b: required for a capture feature, and at most
    * the lease TTL minus 5 s (the client renews the lease once before the call, never during it); the count step gets at most 30 s.
+   * OC-10a part 5: the lease TTL is the scope's (`AI_LEASE_SCOPES`: 400 s for `build`), or a caller-owned lease's own.
    */
   timeoutMs?: number;
   /**
@@ -118,8 +152,10 @@ export interface AiRequest<T> {
    * OC-08: a capture call may run under a lease subject of its own, `vendor:<vendorId>:judge` for `'judge'`, so that a vendor's
    * judge and its pre-check never answer each other with `AI_BUSY`. Only the lease changes: the in-process reserve and the vendor
    * ceiling stay keyed on `vendorId`. Refused (`AI_REQUEST_INVALID`) on any other feature.
+   * OC-10a part 5: `'build'` (`vendor:<vendorId>:build`) for `capture-build` and `capture-review` only; its lease lives 400 s
+   * instead of the global TTL (`AI_LEASE_SCOPES`), so a build call may take up to 395 s.
    */
-  leaseScope?: 'judge';
+  leaseScope?: AiLeaseScope;
 }
 
 export interface AiResult<T> {

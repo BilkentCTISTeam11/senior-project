@@ -6,12 +6,15 @@ import { join, resolve, sep } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { isSpikeModel, spikeCostMicroUsd, spikeWorstCaseMicroUsd, type SpikeModel } from './pricing';
 import { jsonOf } from '../../../src/ai/ai-plain-json';
-import { armDraftOf, armOutcome, builderCallOf, builderInputsHash, draftDiff, experimentArms, experimentCellName, layerCell, layerCounts, medianDeltas, runSettingsMismatch, textHash, type ArmOutcome, type BuilderArm, type BuilderCall, type DraftLayer, type ExperimentArm } from './experiment';
+import { armDraftOf, draftDiff, type DraftLayer } from '../../../src/photo-model/draft-diff';
+import { armOutcome, builderCallOf, builderInputsHash, experimentArms, experimentCellName, layerCell, layerCounts, medianDeltas, runSettingsMismatch, textHash, type ArmOutcome, type BuilderArm, type BuilderCall, type ExperimentArm } from './experiment';
 import sharp from 'sharp';
-import { barsToCylinders, checkConnections, countProblems, draftGeometry, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, metalMaterials, replaceFrame, ringGeomOf, scanLandmarks, statedCountsOf, type EndCheck, type EqualLegs, type FrameAnswer, type FramePolyline, type Landmark, type ScanMeasureJson } from './frame';
-import { blueprintTask, detailTask, FRAME_CHECK_SCHEMA, FRAME_SCHEMA, frameCheckTask, frameFixTask, frameTask, LOOKS_EVIDENCE_NOTE, ownerFeedbackOf, ownerReviewTask, ownerReviseTask, type OwnerPoint, REFEREE_V2_SCHEMA, REFEREE_V2_VIEWS, refereeTask, refereeV2Of, refereeV2Task, repairTask, reviewOf, reviewTask, SCORE_SCHEMA, SYSTEM, type ProductFacts, type RefereeV2, type RefereeV2Score, type Review } from './prompts';
+import { barsToCylinders, checkConnections, countProblems, draftGeometry, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, metalMaterials, replaceFrame, ringGeomOf, scanLandmarks, statedCountsOf, type EndCheck, type EqualLegs, type FrameAnswer, type FramePolyline, type Landmark, type ScanMeasureJson } from '../../../src/photo-model/frame';
+import { estimatePromptTokens } from '../../../src/photo-model/image-budget';
+import { blueprintTask, FRAME_SCHEMA, frameFixTask, frameTask, ownerReviseTask, type OwnerPoint, repairTask, SYSTEM, type ProductFacts } from '../../../src/photo-model/prompts';
+import { detailTask, FRAME_CHECK_SCHEMA, frameCheckTask, LOOKS_EVIDENCE_NOTE, ownerFeedbackOf, ownerReviewTask, REFEREE_V2_SCHEMA, REFEREE_V2_VIEWS, refereeTask, refereeV2Of, refereeV2Task, reviewOf, reviewTask, SCORE_SCHEMA, type RefereeV2, type RefereeV2Score, type Review } from './spike-prompts';
 import { closeupsOfLooks, hashInputs, inputsHash, looksOf, refereeCalls, rescoreCellName, RUN_ID, sceneEngineStale, scoreSpreads, sourceCells, spreadCell, type LookRef, type SourceCell, type Spread } from './rescore';
-import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './spend';
+import { appendLedger, cellTotals, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './spend';
 
 /**
  * OC-01 spike (opt-in, paid, never in CI): photos + declared size → a model's blueprint → the worker builds and renders

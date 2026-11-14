@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { spikeCostMicroUsd, spikeWorstCaseMicroUsd } from '../../test/live/capture/pricing';
-import { REFEREE_V2_SCHEMA, REFEREE_V2_VIEWS, refereeTask, refereeV2Of, refereeV2Task, reviewOf, SCORE_SCHEMA, type ProductFacts } from '../../test/live/capture/prompts';
+import { REFEREE_V2_SCHEMA, REFEREE_V2_VIEWS, refereeTask, refereeV2Of, refereeV2Task, reviewOf, SCORE_SCHEMA } from '../../test/live/capture/spike-prompts';
 import { closeupsOfLooks, inputsHash, looksOf, newerThan, refereeCalls, rescoreCellName, sceneEngineStale, scoreSpreads, sourceCells, spread, spreadCell } from '../../test/live/capture/rescore';
-import { estimateImageTokens, estimatePromptTokens } from '../../test/live/capture/spend';
+import { estimateImageTokens, estimatePromptTokens } from '../photo-model/image-budget';
+import type { ProductFacts } from '../photo-model/prompts';
 
 /**
  * OC-01c step A: the parts of the capture spike's rescore mode that need no network. The spike itself is an opt-in

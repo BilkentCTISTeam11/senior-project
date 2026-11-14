@@ -8,7 +8,8 @@ import { jsonOf } from './ai-plain-json';
 import { AI_EXISTING_FEATURE_MODELS, aiCostMicroUsd, assertAiModelPriced } from './ai-pricing';
 import { AiError, AiInvalidOutputError, AiRefusalError, AiTruncatedError } from './ai.errors';
 import {
-  AI_CAPTURE_FEATURES, AI_CAPTURE_IMAGE_DATA_CHARS, AI_TOKEN_CAPS, isCaptureFeature, modelForFeature,
+  AI_CAPTURE_BUILD_FEATURES, AI_CAPTURE_FEATURES, AI_CAPTURE_IMAGE_DATA_CHARS, AI_LEASE_SCOPES, AI_TOKEN_CAPS, isCaptureBuildFeature, isCaptureFeature,
+  leaseTtlSecondsOf, modelForFeature,
   type AiCaptureFeature, type AiFeature, type AiOutcome, type AiRequest, type AiResult, type AiUsage,
 } from './ai.types';
 import { AiLeaseService } from './ai-lease.service';
@@ -177,22 +178,30 @@ interface SdkCallOptions { signal: AbortSignal; timeout: number; maxRetries: 0 }
 const VENDOR_PROFILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 type CaptureLimits = { monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint };
+/** OC-10a part 5: the build ceiling's side of a check; given only for `capture-build` and `capture-review`. */
+type CaptureBuildCheck = { spent: bigint; othersInFlight: bigint; budgetMicroUsd: bigint };
 
-/** OC-04 (D2): which of the three ceilings a capture call of `worstCase` would cross; used by the client's check and by OC-08's look-ahead. */
-export type CaptureCeilingsCrossed = { app: boolean; capture: boolean; vendor: boolean };
+/**
+ * OC-04 (D2): which of the ceilings a capture call of `worstCase` would cross; used by the client's check and by the runners'
+ * look-ahead. OC-10a part 5: `build` is the ceiling of the build features inside the capture ceiling; always false for the
+ * judge and the pre-check, which it does not bind.
+ */
+export type CaptureCeilingsCrossed = { app: boolean; capture: boolean; vendor: boolean; build: boolean };
 
 /**
  * The one comparison of a capture budget check: the month's recorded spend plus the other capture reserves in flight in this
- * process plus this call's worst case, against the whole-app ceiling, the all-capture ceiling and the vendor's capture ceiling.
+ * process plus this call's worst case, against the whole-app ceiling, the all-capture ceiling and the vendor's capture ceiling,
+ * and for a build feature also the build features' spend and reserves against the build ceiling.
  */
 export function captureCeilingsCrossed(input: {
   appSpent: bigint; captureSpent: bigint; vendorSpent: bigint; othersInFlight: bigint; vendorOthersInFlight: bigint;
-  worstCase: bigint; limits: CaptureLimits; appBudget: bigint;
+  worstCase: bigint; limits: CaptureLimits; appBudget: bigint; build?: CaptureBuildCheck;
 }): CaptureCeilingsCrossed {
   return {
     app: input.appSpent + input.othersInFlight + input.worstCase > input.appBudget,
     capture: input.captureSpent + input.othersInFlight + input.worstCase > input.limits.monthlyBudgetMicroUsd,
     vendor: input.vendorSpent + input.vendorOthersInFlight + input.worstCase > input.limits.vendorMonthlyBudgetMicroUsd,
+    build: input.build ? input.build.spent + input.build.othersInFlight + input.worstCase > input.build.budgetMicroUsd : false,
   };
 }
 
@@ -205,13 +214,17 @@ export function captureCeilingsCrossed(input: {
  */
 export class CaptureReserves {
   private total = 0n;
+  private build = 0n;
   private readonly byVendor = new Map<string, bigint>();
   get totalMicroUsd(): bigint { return this.total; }
+  /** OC-10a part 5: the part of the total that belongs to build calls (`capture-build`, `capture-review`). */
+  get buildMicroUsd(): bigint { return this.build; }
   get vendorCount(): number { return this.byVendor.size; }
   vendorMicroUsd(vendorId: string): bigint { return this.byVendor.get(vendorId) ?? 0n; }
-  /** Moves one call's reserve for `vendorId` from `from` to `to` (0n = none). */
-  shift(vendorId: string, from: bigint, to: bigint): void {
+  /** Moves one call's reserve for `vendorId` from `from` to `to` (0n = none); `build` for a call of a build feature. */
+  shift(vendorId: string, from: bigint, to: bigint, build = false): void {
     this.total += to - from;
+    if (build) this.build += to - from;
     const next = this.vendorMicroUsd(vendorId) + to - from;
     if (next === 0n) this.byVendor.delete(vendorId);
     else this.byVendor.set(vendorId, next);
@@ -241,9 +254,17 @@ export class AiClient {
     // pass a verified VendorProfile.id (a made-up one is recorded detached and escapes the per-vendor ceiling, not the others).
     const capture = isCaptureFeature(input.feature);
     if (capture && (input.userId !== undefined || !VENDOR_PROFILE_ID.test(input.vendorId ?? ''))) throw new AiError('AI_REQUEST_INVALID');
+    // OC-08, OC-10a part 5: a lease scope belongs to its own features (`judge` to the judge, `build` to the build features).
+    const scope = request.leaseScope;
+    if (scope !== undefined && !(Object.hasOwn(AI_LEASE_SCOPES, scope) && (AI_LEASE_SCOPES[scope].features as readonly AiFeature[]).includes(input.feature))) {
+      throw new AiError('AI_REQUEST_INVALID');
+    }
     // OC-04 04b: a capture call must set its deadline, and the deadline must end before its lease could expire: the lease is renewed
-    // once before the call, and one that expired mid-call would let a second call of the same vendor start.
-    if (capture && !(typeof request.timeoutMs === 'number' && request.timeoutMs <= this.config.ai.leaseTtlSeconds * 1000 - LEASE_MARGIN_MS)) {
+    // once before the call, and one that expired mid-call would let a second call of the same vendor start. OC-10a part 5: the
+    // TTL is the scope's own (400 s for `build`), else the global one; a caller-owned lease is held to the TTL it was taken with.
+    const scopeTtlSeconds = leaseTtlSecondsOf(scope, this.config.ai.leaseTtlSeconds);
+    const leaseTtlMs = request.lease?.ttlMs ?? scopeTtlSeconds * 1000;
+    if (capture && !(typeof request.timeoutMs === 'number' && request.timeoutMs <= leaseTtlMs - LEASE_MARGIN_MS)) {
       throw new AiError('AI_REQUEST_INVALID');
     }
     if (!capture) {
@@ -258,6 +279,11 @@ export class AiClient {
     if (capture && !(captureLimits!.monthlyBudgetMicroUsd > 0n && captureLimits!.vendorMonthlyBudgetMicroUsd > 0n)) {
       throw new AiError('AI_BUDGET_EXCEEDED');
     }
+    // OC-10a part 5: the build features are also off while their own ceiling is 0 (the default). Read only for a build feature,
+    // so the judge and the pre-check never depend on it; a build feature without a usable value is off (fails closed).
+    const buildSetting: unknown = isCaptureBuildFeature(input.feature) ? captureLimits!.buildMonthlyBudgetMicroUsd : undefined;
+    const buildBudget = !isCaptureBuildFeature(input.feature) ? undefined : typeof buildSetting === 'bigint' ? buildSetting : 0n;
+    if (buildBudget !== undefined && !(buildBudget > 0n)) throw new AiError('AI_BUDGET_EXCEEDED');
     const { key, baseUrl, monthlyBudgetMicroUsd } = this.config.ai;
     if (!key.trim()) throw new AiError('AI_NOT_CONFIGURED');
     // Only the requested feature's model is asserted to be priced: a bad capture model setting never stops an existing feature.
@@ -271,14 +297,17 @@ export class AiClient {
 
     // S-3: at most one spending request per user (or vendor) at a time. A caller-owned lease spans a whole
     // multi-call proposal; otherwise this call takes (and always releases) its own.
-    // OC-08: a capture call's own lease scope (`vendor:<id>:judge`); the reserve and the ceilings below still use `vendorId`.
-    if (request.leaseScope !== undefined && !(input.feature === 'capture-judge' && request.leaseScope === 'judge')) throw new AiError('AI_REQUEST_INVALID');
-    const vendorSubject = request.leaseScope ? `vendor:${input.vendorId}:${request.leaseScope}` : `vendor:${input.vendorId}`;
+    // OC-08: a capture call's own lease scope (`vendor:<id>:judge`, `vendor:<id>:build`; checked above); the reserve and the
+    // ceilings below still use `vendorId`.
+    const vendorSubject = scope ? `vendor:${input.vendorId}:${scope}` : `vendor:${input.vendorId}`;
     const subject = input.userId ? `user:${input.userId}` : input.vendorId ? vendorSubject : undefined;
     if (request.lease && request.lease.subject !== subject) throw new AiError('AI_REQUEST_INVALID');
-    const ownLease = subject && !request.lease ? await this.leases.acquire(subject) : undefined;
+    // A scope with a TTL of its own takes its lease with it; every other lease is taken exactly as before.
+    const ownTtlSeconds = scope ? AI_LEASE_SCOPES[scope].ttlSeconds : null;
+    const ownLease = !subject || request.lease ? undefined
+      : ownTtlSeconds === null ? await this.leases.acquire(subject) : await this.leases.acquire(subject, { ttlSeconds: ownTtlSeconds });
     // This call's capture reserve (micro-USD); released in `finally`, after the ledger row was written or the call failed.
-    const reserve = { amount: 0n };
+    const reserve = { amount: 0n, build: buildBudget !== undefined };
     try {
       await (request.lease ?? ownLease)?.renew();
       let afterCount: ((countedInputTokens: number) => Promise<void>) | undefined;
@@ -286,16 +315,16 @@ export class AiClient {
         const vendorId = input.vendorId!;
         const limits = captureLimits!;
         // OC-04 capture step 2: before the count, an output-only worst case (the prompt is not known yet).
-        await this.reserveWithinCaptureBudgets(vendorId, reserve, this.worstCaseCost(model, 0, input.maxTokens), limits, monthlyBudgetMicroUsd);
+        await this.reserveWithinCaptureBudgets(vendorId, reserve, this.worstCaseCost(model, 0, input.maxTokens), limits, monthlyBudgetMicroUsd, buildBudget);
         // Step 3: after the count, the counted prompt as a cache write plus `maxTokens` of output replaces the reserve.
-        afterCount = (counted) => this.reserveWithinCaptureBudgets(vendorId, reserve, this.worstCaseCost(model, counted, input.maxTokens), limits, monthlyBudgetMicroUsd);
+        afterCount = (counted) => this.reserveWithinCaptureBudgets(vendorId, reserve, this.worstCaseCost(model, counted, input.maxTokens), limits, monthlyBudgetMicroUsd, buildBudget);
       } else {
         await this.assertWithinMonthlyBudget(model, input.maxTokens, monthlyBudgetMicroUsd);
       }
       if (request.signal?.aborted) throw new AiError('AI_ABORTED');
       return await this.dispatch(request, input, { key, model, baseUrl }, endAt, request.timeoutMs === undefined ? DEFAULT_SDK_TIMEOUT_MS : Number.POSITIVE_INFINITY, afterCount);
     } finally {
-      if (reserve.amount > 0n) this.captureReserves.shift(input.vendorId!, reserve.amount, 0n);
+      if (reserve.amount > 0n) this.captureReserves.shift(input.vendorId!, reserve.amount, 0n, reserve.build);
       await ownLease?.release();
     }
   }
@@ -324,20 +353,26 @@ export class AiClient {
    * so two calls whose reads overlap cannot both pass on the same headroom. What remains possible: other API processes and
    * existing-feature calls in flight (one worst case each), and a call aborted after the provider started it being billed before
    * its row is written. An aborted call is booked at its worst case, so near a ceiling the reserve refuses calls that would have
-   * fit; for `capture-build` on Opus at the 80K prompt limit one worst case is 0.88 USD.
+   * fit; for `capture-build` on Opus at the 80K prompt limit one worst case is 1.04 USD (80 000 tokens written to the cache 0.40,
+   * 32 000 of output 0.64; it was 0.88 with the cap of 24 000).
+   * OC-10a part 5: a build feature must also fit the build ceiling (`buildBudget`; the build features' recorded spend plus the
+   * build reserves in flight), so builds stop at their own ceiling while a judgement still passes.
    */
   private async reserveWithinCaptureBudgets(
-    vendorId: string, reserve: { amount: bigint }, worstCase: bigint, limits: CaptureLimits, appBudget: bigint,
+    vendorId: string, reserve: { amount: bigint; build: boolean }, worstCase: bigint, limits: CaptureLimits, appBudget: bigint, buildBudget?: bigint,
   ): Promise<void> {
     const appSpent = await this.usage.monthlySpendMicroUsd();
     const captureSpent = await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES });
     const vendorSpent = await this.usage.vendorMonthlySpendMicroUsd(vendorId, AI_CAPTURE_FEATURES);
+    const buildSpent = buildBudget === undefined ? undefined : await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_BUILD_FEATURES });
     // From here to the shift nothing awaits: the comparison and the reserve are one step for the event loop.
     const othersInFlight = this.captureReserves.totalMicroUsd - reserve.amount;
     const vendorOthersInFlight = this.captureReserves.vendorMicroUsd(vendorId) - reserve.amount;
-    const crossed = captureCeilingsCrossed({ appSpent, captureSpent, vendorSpent, othersInFlight, vendorOthersInFlight, worstCase, limits, appBudget });
-    if (crossed.app || crossed.capture || crossed.vendor) throw new AiError('AI_BUDGET_EXCEEDED');
-    this.captureReserves.shift(vendorId, reserve.amount, worstCase);
+    const build = buildBudget === undefined ? undefined
+      : { spent: buildSpent!, othersInFlight: this.captureReserves.buildMicroUsd - reserve.amount, budgetMicroUsd: buildBudget };
+    const crossed = captureCeilingsCrossed({ appSpent, captureSpent, vendorSpent, othersInFlight, vendorOthersInFlight, worstCase, limits, appBudget, build });
+    if (crossed.app || crossed.capture || crossed.vendor || crossed.build) throw new AiError('AI_BUDGET_EXCEEDED');
+    this.captureReserves.shift(vendorId, reserve.amount, worstCase, reserve.build);
     reserve.amount = worstCase;
   }
 
@@ -347,6 +382,8 @@ export class AiClient {
    * one call of `feature` at the largest prompt the client admits (80K tokens written to the cache) plus `maxTokens` of output,
    * which is never less than what the client reserves after its count, and compares it as `reserveWithinCaptureBudgets` does
    * (same spend sums, same in-process reserves, same comparison). It reserves nothing and calls no provider.
+   * OC-10a part 5: for a build feature it also answers `build`, the build ceiling (the photo-model runner's look-ahead: a run
+   * waits for budget when `build`, `capture` or `app` is crossed, and for the vendor's next month when `vendor` is).
    */
   async captureCeilings(feature: AiCaptureFeature, vendorId: string, maxTokens: number): Promise<CaptureCeilingsCrossed> {
     const model = modelForFeature(feature, this.config);
@@ -355,9 +392,13 @@ export class AiClient {
     const appSpent = await this.usage.monthlySpendMicroUsd();
     const captureSpent = await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES });
     const vendorSpent = await this.usage.vendorMonthlySpendMicroUsd(vendorId, AI_CAPTURE_FEATURES);
+    const build = !isCaptureBuildFeature(feature) ? undefined : {
+      spent: await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_BUILD_FEATURES }),
+      othersInFlight: this.captureReserves.buildMicroUsd, budgetMicroUsd: limits.buildMonthlyBudgetMicroUsd,
+    };
     return captureCeilingsCrossed({
       appSpent, captureSpent, vendorSpent, othersInFlight: this.captureReserves.totalMicroUsd,
-      vendorOthersInFlight: this.captureReserves.vendorMicroUsd(vendorId), worstCase, limits, appBudget: this.config.ai.monthlyBudgetMicroUsd,
+      vendorOthersInFlight: this.captureReserves.vendorMicroUsd(vendorId), worstCase, limits, appBudget: this.config.ai.monthlyBudgetMicroUsd, build,
     });
   }
 
@@ -390,7 +431,7 @@ export class AiClient {
     const output_config = input.schema
       ? { format: { type: 'json_schema' as const, schema: input.schema }, effort: input.effort }
       : { effort: input.effort };
-    // OC-04 04b: the capture features are streamed (an answer is up to 24 000 tokens) and may carry images; the existing features
+    // OC-04 04b: the capture features are streamed (an answer is up to 32 000 tokens) and may carry images; the existing features
     // keep `messages.create` and their messages exactly as parsed.
     const streamed = isCaptureFeature(input.feature);
     const messages = streamed ? captureWireMessages((input as CaptureInput).messages) : (input as ExistingInput).messages;
@@ -409,7 +450,7 @@ export class AiClient {
     }
     if (request.signal?.aborted) throw new AiError('AI_ABORTED');
     // OC-04 04b review item 1: a capture count that answered with no time left must not book a message that was never sent (an
-    // Opus build's worst case is 0.88 USD). Same test as `bounded`'s own; the existing features keep their pre-OC-04 path.
+    // Opus build's worst case is 1.04 USD). Same test as `bounded`'s own; the existing features keep their pre-OC-04 path.
     if (streamed && Math.floor(endAt - Date.now()) <= 0) throw new AiError('AI_TIMEOUT');
 
     const started = performance.now();

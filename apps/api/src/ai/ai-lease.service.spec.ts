@@ -20,6 +20,32 @@ const config = { ai: { leaseTtlSeconds: 60 } } as AppConfigService;
 describe('AiLeaseService', () => {
   afterEach(() => vi.useRealTimers());
 
+  it('OC-10a part 5: a lease takes the TTL it is given and renews by it; without one the global TTL, as before', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));
+    const { store } = memoryStore();
+    const service = new AiLeaseService(config, store);
+    const build = await service.acquire('vendor:v1:build', { ttlSeconds: 400 });
+    const judge = await service.acquire('vendor:v1:judge');
+    expect([build.ttlMs, judge.ttlMs]).toEqual([400_000, 60_000]);
+    expect(vi.mocked(store.acquire).mock.calls.map(([key, , ttl]) => [key, ttl])).toEqual([['keyif:ai:lease:vendor:v1:build', 400_000], ['keyif:ai:lease:vendor:v1:judge', 60_000]]);
+    // 61 s later the judge's lease is gone and the build's is alive; its renewal extends by 400 s again.
+    vi.advanceTimersByTime(61_000);
+    await expect(judge.renew()).rejects.toMatchObject({ code: 'AI_BUSY' });
+    await build.renew();
+    expect(vi.mocked(store.renew).mock.calls.at(-1)![2]).toBe(400_000);
+    vi.advanceTimersByTime(399_000);
+    await expect(service.acquire('vendor:v1:build')).rejects.toMatchObject({ code: 'AI_BUSY' });
+    vi.advanceTimersByTime(2_000);
+    await expect(build.renew()).rejects.toMatchObject({ code: 'AI_BUSY' });
+    await expect(service.acquire('vendor:v1:build')).resolves.toMatchObject({ ttlMs: 60_000 });
+  });
+  it('OC-10a part 5: a TTL that is not a positive whole number of seconds is refused before the store is asked', async () => {
+    const { store } = memoryStore();
+    const service = new AiLeaseService(config, store);
+    for (const ttlSeconds of [0, -1, 1.5, Number.NaN]) await expect(service.acquire('vendor:v1:build', { ttlSeconds })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    expect(store.acquire).not.toHaveBeenCalled();
+  });
+
   it('lets exactly one concurrent request per subject through, and other subjects proceed', async () => {
     const { store } = memoryStore();
     const service = new AiLeaseService(config, store);

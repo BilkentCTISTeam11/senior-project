@@ -13,7 +13,8 @@ import { pickJudgeImages, type JudgeImagePlan, type JudgeKind } from '../../src/
 import { JUDGE_PROMPT_VERSION, JUDGE_SYSTEM, judgeFrameLabel, judgeRenderLabel, judgeTask } from '../../src/capture-ai/judge-prompt';
 import { JUDGE_SCHEMA, JUDGE_SCHEMA_VERSION } from '../../src/capture-ai/judge-schema';
 import { isSpikeModel, spikeCostMicroUsd, spikeWorstCaseMicroUsd, type SpikeModel } from './capture/pricing';
-import { appendLedger, estimatePromptTokens, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './capture/spend';
+import { estimatePromptTokens } from '../../src/photo-model/image-budget';
+import { appendLedger, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './capture/spend';
 
 /**
  * OC-08 08b-0, the instrument (opt-in, paid, never in CI): the capture judge's prompt, schema and image budget, run on

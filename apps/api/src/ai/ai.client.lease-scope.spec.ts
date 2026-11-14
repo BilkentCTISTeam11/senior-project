@@ -155,16 +155,16 @@ describe('AiClient.captureCeilings', () => {
   });
   it('names only the ceiling that would be crossed, with the reserves in flight added', async () => {
     const none = clientWith({ vendor: 5_000_000n - WORST });
-    expect(await none.client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: false, capture: false, vendor: false });
+    expect(await none.client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: false, capture: false, vendor: false, build: false });
     expect(none.vendorMonthlySpendMicroUsd).toHaveBeenCalledWith(V1, expect.arrayContaining(['capture-judge', 'capture-precheck']));
     // One micro-USD more of this vendor's spend, or a reserve of this vendor in flight, crosses its ceiling alone.
-    expect(await clientWith({ vendor: 5_000_000n - WORST + 1n }).client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: false, capture: false, vendor: true });
+    expect(await clientWith({ vendor: 5_000_000n - WORST + 1n }).client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: false, capture: false, vendor: true, build: false });
     none.client.captureReserves.shift(V1, 0n, 1n);
-    expect(await none.client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: false, capture: false, vendor: true });
+    expect(await none.client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: false, capture: false, vendor: true, build: false });
     // Another vendor's reserve counts for the capture and app ceilings only.
-    expect(await none.client.captureCeilings('capture-judge', V2, 6000)).toEqual({ app: false, capture: false, vendor: false });
-    expect(await clientWith({ capture: 10_000_000n - WORST + 1n }).client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: false, capture: true, vendor: false });
-    expect(await clientWith({ app: 20_000_000n }).client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: true, capture: false, vendor: false });
+    expect(await none.client.captureCeilings('capture-judge', V2, 6000)).toEqual({ app: false, capture: false, vendor: false, build: false });
+    expect(await clientWith({ capture: 10_000_000n - WORST + 1n }).client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: false, capture: true, vendor: false, build: false });
+    expect(await clientWith({ app: 20_000_000n }).client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: true, capture: false, vendor: false, build: false });
   });
   it('reserves nothing, takes no lease and calls no provider', async () => {
     const { client, acquire } = clientWith({});

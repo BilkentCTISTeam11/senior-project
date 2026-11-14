@@ -11,6 +11,11 @@ import { AiError } from './ai.errors';
 export interface AiLease {
   /** `user:<id>` or `vendor:<id>`. A call may only use a lease of its own subject. */
   readonly subject: string;
+  /**
+   * OC-10a part 5: how long this lease lives after it is taken or renewed. Every lease of `AiLeaseService` carries it; a capture
+   * call under a caller-owned lease is held to it (a lease without it, as in a test double, is held to its scope's TTL).
+   */
+  readonly ttlMs?: number;
   /** Extends the lease; throws `AI_BUSY` when it expired or was lost, so the caller stops spending. */
   renew(): Promise<void>;
   /** Idempotent and never throws. */
@@ -64,9 +69,15 @@ export class AiLeaseService implements OnModuleDestroy {
   private readonly logger = new Logger(AiLeaseService.name);
   constructor(private readonly config: AppConfigService, @Inject(AI_LEASE_STORE) private readonly store: AiLeaseStore) {}
 
-  /** Rejects with `AI_BUSY` when another request of this subject is in flight, `AI_UNAVAILABLE` when the store is down. */
-  async acquire(subject: string): Promise<AiLease> {
-    const ttlMs = this.config.ai.leaseTtlSeconds * 1000;
+  /**
+   * Rejects with `AI_BUSY` when another request of this subject is in flight, `AI_UNAVAILABLE` when the store is down.
+   * OC-10a part 5: `ttlSeconds` is the lease's own TTL (a scope's, `AI_LEASE_SCOPES`); without it the global
+   * `AI_LEASE_TTL_SECONDS`, as before. A renewal extends by the same TTL the lease was taken with.
+   */
+  async acquire(subject: string, options: { ttlSeconds?: number } = {}): Promise<AiLease> {
+    const ttlSeconds = options.ttlSeconds ?? this.config.ai.leaseTtlSeconds;
+    if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0) throw new AiError('AI_REQUEST_INVALID');
+    const ttlMs = ttlSeconds * 1000;
     const key = `keyif:ai:lease:${subject}`;
     const token = randomUUID();
     let acquired: boolean;
@@ -84,6 +95,7 @@ export class AiLeaseService implements OnModuleDestroy {
     const logger = this.logger;
     return {
       subject,
+      ttlMs,
       async renew() {
         if (released || Date.now() >= expiresAt) throw new AiError('AI_BUSY');
         const started = Date.now();

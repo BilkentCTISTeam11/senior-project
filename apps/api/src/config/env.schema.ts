@@ -140,8 +140,17 @@ export const envSchema = z.object({
    * above it). 0 (the default) turns capture off: nothing is sent.
    */
   AI_CAPTURE_MONTHLY_BUDGET_USD: budgetUsd(0),
-  /** OC-04: ceiling per UTC month for one vendor's capture features. 0 also turns capture off. */
-  AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: budgetUsd(5),
+  /**
+   * OC-04: ceiling per UTC month for one vendor's capture features. 0 also turns capture off. OC-10a (owner, 2026-11-14): 20,
+   * was 5: three products at their photo-model cap of 6 USD, or about ten typical ones, plus judgements.
+   */
+  AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: budgetUsd(20),
+  /**
+   * OC-10a part 5: ceiling per UTC month for `capture-build` and `capture-review` together, inside
+   * AI_CAPTURE_MONTHLY_BUDGET_USD (the start is refused when it is above it), so that builds cannot use up what the judge and
+   * the pre-check run on. 0 (the default) turns the build features off; the judge and the pre-check do not read it.
+   */
+  AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: budgetUsd(0),
   AI_LEASE_TTL_SECONDS: z.coerce.number().int().min(10).max(900).default(120),
   /**
    * OC-08 08b-1: the capture judge's runner (`CaptureJudgeRunner`). While false (the default), or while either capture ceiling is
@@ -153,6 +162,15 @@ export const envSchema = z.object({
    * capture ceiling is 0, the route answers 503 before reading its body and nothing is sent to the provider.
    */
   CAPTURE_PRECHECK_ENABLED: bool.default(false),
+  /**
+   * OC-10a (spec D11): the photo model job. While false (the default) nothing is enrolled or claimed and rows wait. Nothing reads
+   * it yet (the runner is part 7); it also needs AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD and both capture ceilings above 0.
+   */
+  PHOTO_MODEL_ENABLED: bool.default(false),
+  /** OC-10a (owner answer 2): correction rounds per product over all of its runs (corrections, answers, added photos). */
+  PHOTO_MODEL_MAX_ROUNDS: z.coerce.number().int().min(0).max(100).default(6),
+  /** OC-10a (owner answer 2): USD per product over all of its runs, read from the ledger (`operationId = pm-<runId>`). */
+  PHOTO_MODEL_PRODUCT_BUDGET_USD: budgetUsd(6),
   /**
    * OC-08 08b-2 (owner decision 2): the limits of the three-step band a vendor sees beside the advice, as
    * `reshootBelow,goodFrom` (e.g. `45,70`). Empty (the default): no band, the vendor sees the advice only; the owner sets it
@@ -222,6 +240,10 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   // OC-04 D2 (one hard total): the capture ceiling lies inside the whole-app ceiling.
   if (result.data.AI_CAPTURE_MONTHLY_BUDGET_USD > result.data.AI_MONTHLY_BUDGET_USD) {
     throw new Error('Invalid environment configuration:\n  AI_CAPTURE_MONTHLY_BUDGET_USD: must not exceed AI_MONTHLY_BUDGET_USD (one shared AI budget)');
+  }
+  // OC-10a part 5: the build ceiling is a share of the capture ceiling, never a second budget beside it.
+  if (result.data.AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD > result.data.AI_CAPTURE_MONTHLY_BUDGET_USD) {
+    throw new Error('Invalid environment configuration:\n  AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: must not exceed AI_CAPTURE_MONTHLY_BUDGET_USD (the build ceiling is inside the capture ceiling)');
   }
   // OC-05: names settings only, never their values.
   const evidenceError = evidenceStorageError(result.data, raw.S3_REVIEW_BUCKET);

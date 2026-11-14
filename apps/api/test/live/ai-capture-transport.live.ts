@@ -10,7 +10,8 @@ import { AiLeaseService } from '../../src/ai/ai-lease.service';
 import { aiCostMicroUsd } from '../../src/ai/ai-pricing';
 import type { AiUsageService } from '../../src/ai/ai-usage.service';
 import type { AiCallRecord, AiRequest } from '../../src/ai/ai.types';
-import { appendLedger, estimatePromptTokens, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './capture/spend';
+import { estimatePromptTokens } from '../../src/photo-model/image-budget';
+import { appendLedger, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './capture/spend';
 import { MemoryLeaseStore, RecordingUsage } from './live-support';
 
 /**

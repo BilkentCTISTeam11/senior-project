@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { barsToCylinders, checkConnections, countProblems, DEFAULT_BEND, deviationFromLine, fitArmToLine, lineToSegment, draftGeometry, fillet, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, rectangleCorners, replaceFrame, resolvePoint, ringGeomOf, ringPoint, scanLandmarks, statedCountsOf, type FrameBar, type Landmark, type RingGeom, type ScanMeasureJson } from '../../test/live/capture/frame';
-import { FRAME_CHECK_SCHEMA, FRAME_SCHEMA, frameCheckTask, frameFixTask, frameTask, type ProductFacts } from '../../test/live/capture/prompts';
+import { barsToCylinders, checkConnections, countProblems, DEFAULT_BEND, deviationFromLine, fitArmToLine, lineToSegment, draftGeometry, fillet, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, rectangleCorners, replaceFrame, resolvePoint, ringGeomOf, ringPoint, scanLandmarks, statedCountsOf, type FrameBar, type Landmark, type RingGeom, type ScanMeasureJson } from './frame';
+// The frame check is a spike-only task (OC-10a spec, "Stays spike-only"); its schema and text are still tested here beside the frame's.
+import { FRAME_CHECK_SCHEMA, frameCheckTask } from '../../test/live/capture/spike-prompts';
+import { FRAME_SCHEMA, frameFixTask, frameTask, type ProductFacts } from './prompts';
 
 /**
  * OC-11: the frame layer of the capture spike's frame mode: landmarks, points written as a landmark plus an offset,

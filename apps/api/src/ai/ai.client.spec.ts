@@ -6,7 +6,7 @@ import { deprecatedAiEnvWarning, envSchema, validateEnv } from '../config/env.sc
 import { AppConfigService as Config } from '../config/app-config.service';
 import { AiClient, CaptureReserves } from './ai.client';
 import { AiError } from './ai.errors';
-import { AI_CAPTURE_FEATURES, AI_CAPTURE_MODEL_SETTING, AI_TOKEN_CAPS, isCaptureFeature, modelForFeature, type AiFeature, type AiRequest } from './ai.types';
+import { AI_CAPTURE_BUILD_FEATURES, AI_CAPTURE_FEATURES, AI_CAPTURE_MODEL_SETTING, AI_TOKEN_CAPS, isCaptureFeature, modelForFeature, type AiFeature, type AiRequest } from './ai.types';
 import type { AiLease, AiLeaseService } from './ai-lease.service';
 import type { AiUsageService } from './ai-usage.service';
 
@@ -434,7 +434,7 @@ describe('AiClient SDK boundary', () => {
     const V1 = '0192f3a4-5b6c-7d8e-9f01-23456789abcd';
     const V2 = '0192f3a4-5b6c-7d8e-af01-23456789abce';
     const EXISTING = ['brief', 'room', 'selection', 'relations', 'layout-repair', 'notes', 'existing'] as const;
-    let capture: { precheckModel: string; buildModel: string; judgeModel: string; monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint };
+    let capture: { precheckModel: string; buildModel: string; judgeModel: string; monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint; buildMonthlyBudgetMicroUsd: bigint };
     let appSpend: bigint; let captureSpend: bigint; let vendorSpend: ReturnType<typeof vi.fn>;
     let captureClient: AiClient;
     const build = (over: Partial<AiRequest<{ value: number }>> = {}): AiRequest<{ value: number }> =>
@@ -450,7 +450,9 @@ describe('AiClient SDK boundary', () => {
     };
     beforeEach(() => {
       capture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5',
-        monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n };
+        // OC-10a part 5: the build ceiling equals the capture ceiling here, so it is never the first one crossed in these tests
+        // (its own tests are in ai.client.build-scope.spec.ts).
+        monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n, buildMonthlyBudgetMicroUsd: 180_000_000n };
       config.ai.monthlyBudgetMicroUsd = 200_000_000n;
       (config.ai as typeof config.ai & { leaseTtlSeconds: number }).leaseTtlSeconds = 120;
       mock.final.mockResolvedValue({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"value":1}' }],
@@ -473,7 +475,8 @@ describe('AiClient SDK boundary', () => {
       }
       expect([...AI_CAPTURE_FEATURES].sort()).toEqual(['capture-build', 'capture-judge', 'capture-precheck', 'capture-review']);
       expect(Object.keys(AI_CAPTURE_MODEL_SETTING).sort()).toEqual([...AI_CAPTURE_FEATURES].sort());
-      expect(AI_TOKEN_CAPS).toMatchObject({ 'capture-precheck': 2048, 'capture-build': 24_000, 'capture-review': 24_000, 'capture-judge': 6000 });
+      // OC-10a part 5: the build cap is 32 000 (the frame and revise tasks); the review, which has no caller, keeps 24 000.
+      expect(AI_TOKEN_CAPS).toMatchObject({ 'capture-precheck': 2048, 'capture-build': 32_000, 'capture-review': 24_000, 'capture-judge': 6000 });
     });
     it('runs a capture feature on its own model (OC-04 04b: through the streamed path), and records that model', async () => {
       await expect(captureClient.generate(build())).resolves.toMatchObject({ model: 'claude-opus-5-5' });
@@ -566,12 +569,13 @@ describe('AiClient SDK boundary', () => {
       await expect(captureClient.generate(build())).resolves.toMatchObject({ model: 'claude-opus-5-5' });
       expect(mock.stream).toHaveBeenCalledOnce();
     });
-    it('reads all three sums at both steps, books an aborted Opus build at 0.88 USD, and fails closed when a sum cannot be read', async () => {
+    it('reads all three sums (and, for a build, the build features\' sum: OC-10a part 5) at both steps, books an aborted Opus build of 24 000 tokens at 0.88 USD, and fails closed when a sum cannot be read', async () => {
       mock.count.mockResolvedValue({ input_tokens: 80_000 });
       mock.final.mockRejectedValue(new mock.errors.APIUserAbortError('x'));
       await expect(captureClient.generate(build())).rejects.toMatchObject({ code: 'AI_ABORTED' });
       expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'aborted', model: 'claude-opus-5-5', estimatedCostMicroUsd: OPUS_BUILD_WORST });
-      expect(spend.mock.calls).toEqual([[], [{ features: AI_CAPTURE_FEATURES }], [], [{ features: AI_CAPTURE_FEATURES }]]);
+      const sums = [[], [{ features: AI_CAPTURE_FEATURES }], [{ features: AI_CAPTURE_BUILD_FEATURES }]];
+      expect(spend.mock.calls).toEqual([...sums, ...sums]);
       expect(vendorSpend.mock.calls).toEqual([[V1, AI_CAPTURE_FEATURES], [V1, AI_CAPTURE_FEATURES]]);
       mock.count.mockClear();
       vendorSpend.mockRejectedValue(new AiError('AI_ACCOUNTING_FAILED'));

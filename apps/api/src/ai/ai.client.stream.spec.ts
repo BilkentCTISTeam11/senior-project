@@ -78,7 +78,7 @@ describe('AiClient OC-04 04b: real SDK streaming against a local SSE server', ()
     process.on('unhandledRejection', unhandled);
     const ai = { key: 'test-only-never-network', model: 'claude-haiku-5-5', baseUrl, monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120 };
     const aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5',
-      monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n };
+      monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n, buildMonthlyBudgetMicroUsd: 180_000_000n };
     const lease = { subject: `vendor:${V1}`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
     client = new AiClient({ ai, aiCapture } as unknown as AppConfigService,
       { record, monthlySpendMicroUsd: vi.fn().mockResolvedValue(0n), vendorMonthlySpendMicroUsd: vi.fn().mockResolvedValue(0n) } as unknown as AiUsageService,

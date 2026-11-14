@@ -47,7 +47,7 @@ export class AppConfigService {
    */
   get aiCapture(): {
     precheckModel: string; buildModel: string; judgeModel: string;
-    monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint;
+    monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint; buildMonthlyBudgetMicroUsd: bigint;
   } {
     return {
       precheckModel: this.get('AI_CAPTURE_PRECHECK_MODEL'),
@@ -55,6 +55,19 @@ export class AppConfigService {
       judgeModel: this.get('AI_CAPTURE_JUDGE_MODEL'),
       monthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_MONTHLY_BUDGET_USD') * 1_000_000)),
       vendorMonthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD') * 1_000_000)),
+      buildMonthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD') * 1_000_000)),
+    };
+  }
+
+  /**
+   * OC-10a part 5 (spec D11): the photo model job's switch and its caps per product. Nothing reads them yet: the runner (part 7)
+   * enrols and claims only while `enabled`, and the caps bind a product over all of its runs (parts 7 and 9).
+   */
+  get photoModel(): { enabled: boolean; maxRounds: number; productBudgetMicroUsd: bigint } {
+    return {
+      enabled: this.get('PHOTO_MODEL_ENABLED'),
+      maxRounds: this.get('PHOTO_MODEL_MAX_ROUNDS'),
+      productBudgetMicroUsd: BigInt(Math.round(this.get('PHOTO_MODEL_PRODUCT_BUDGET_USD') * 1_000_000)),
     };
   }
 
