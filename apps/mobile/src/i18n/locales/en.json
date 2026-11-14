@@ -627,6 +627,14 @@
     }
   },
   "homes": {
+    "netArea": "{{area}} m² (net area from scan)",
+    "areaTable": {
+      "title": "Area table",
+      "expand": "Expand the table",
+      "collapse": "Collapse the table",
+      "caption": "Areas are shown as {{label}} (net area from the scan).",
+      "subtotal": "subtotal"
+    },
     "overlap": {
       "text": "{{a}} and {{b}} overlap by {{share}}%",
       "hint": "The same place may have been scanned twice",

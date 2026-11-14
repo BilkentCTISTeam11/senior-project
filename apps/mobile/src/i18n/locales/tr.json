@@ -624,6 +624,14 @@
     }
   },
   "homes": {
+    "netArea": "{{area}} m² (taramadan net alan)",
+    "areaTable": {
+      "title": "Alan tablosu",
+      "expand": "Tabloyu aç",
+      "collapse": "Tabloyu kapat",
+      "caption": "Alanlar {{label}} olarak gösterilir.",
+      "subtotal": "ara toplam"
+    },
     "overlap": {
       "text": "{{a}} ve {{b}} %{{share}} üst üste",
       "hint": "Aynı yer iki kez taranmış olabilir",

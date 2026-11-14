@@ -1,11 +1,12 @@
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { Box, Pencil } from 'lucide-react-native';
-import { homeViewAngle, type HomePlanInput } from '@keyif/scene-engine';
+import { homePlan, homeViewAngle, type HomePlanInput } from '@keyif/scene-engine';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { renameHome, renameHomeLevel, useHome } from '../../capture/homeCapture.api';
 import { doorLinkCount, dollhouseRoomCount, hasDollhouseRooms, levelsWithSpaces, polygonArea } from '../../capture/savedHomes';
+import { HomeAreaTableCard } from '../../capture/HomeAreaTableCard';
 import { HomeOverlapCard } from '../../capture/HomeOverlapCard';
 import { HomeStairsCard } from '../../capture/HomeStairsCard';
 import { useHomeRoomActions, useHomeWriteGuard } from '../../capture/useHomeRoomActions';
@@ -34,6 +35,13 @@ export default function HomeScreen() {
   const data = home.data;
   // The plan is drawn aligned to the walls: one angle per home.
   const viewAngle = useMemo(() => (data ? homeViewAngle(data as unknown as HomePlanInput) : 0), [data?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // "taramadan net alan" per room (P3-8c); the geometric `area` stays what the placement code reads.
+  const netAreas = useMemo(() => {
+    const out = new Map<string, number>();
+    if (!data) return out;
+    for (const level of data.levels) for (const r of homePlan(data as unknown as HomePlanInput, level.id).rooms) out.set(r.spaceId, r.netArea);
+    return out;
+  }, [data]);
   const roomActions = useHomeRoomActions(data);
   const placement = useHomePlacement(data, viewAngle);
   // The level tab the plan shows, so the layout mode opens on it.
@@ -116,7 +124,7 @@ export default function HomeScreen() {
           const room = space.room;
           const parts = [
             space.roomType ? t(`roomType.${space.roomType}`) : null,
-            room.invalid ? null : t('homes.area', { area: polygonArea(room.floorPolygon).toFixed(1) }),
+            room.invalid ? null : t('homes.netArea', { area: (netAreas.get(space.id) ?? polygonArea(room.floorPolygon)).toFixed(1) }),
             room.invalid ? null : t('homes.doorLinks', { count: doorLinkCount(data.connections, space.id) }),
           ].filter(Boolean) as string[];
           return <Card key={space.id} testID={`home-room-${space.id}`}>
@@ -132,6 +140,7 @@ export default function HomeScreen() {
           </Card>;
         })}
       </View>)}
+      {!placement.active && <HomeAreaTableCard home={data} />}
     </ScrollView>
     {roomActions.element}
     {dialog?.kind === 'home' && <NameDialog title={t('homes.renameHome')} initial={data.name} onClose={() => setDialog(null)}
