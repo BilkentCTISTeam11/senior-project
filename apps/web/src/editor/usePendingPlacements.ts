@@ -6,7 +6,9 @@ import { fetchProductsBatch } from './editor.api';
 import { useEditorStore } from './editor.store';
 import {
   handoffHandled,
+  keyPlaced,
   markHandoffHandled,
+  pendingKeyId,
   pendingStorageKey,
   PENDING_TRAY_MAX,
   readPendingEntries,
@@ -84,23 +86,36 @@ export function usePendingPlacements(designId: string | undefined, loaded: boole
       if (inflight.current.has(message.handoffId)) return;
       inflight.current.add(message.handoffId);
       try {
-        const wanted = [...new Map(message.productIds.map((id) => [id.toLowerCase(), id.toLowerCase()] as const)).values()];
-        const products = await fetchProductsBatch(wanted);
+        // M9-1f B1: `items` (when the host sent them) are one chip each: a keyed one is unique by its key, an unkeyed one by its product. An older
+        // host sends `productIds` only: one chip per product, as before.
+        const sent: { productId: string; key?: string | undefined }[] = message.items ?? message.productIds.map((productId) => ({ productId }));
+        const raw = sent.map((item) => ({ productId: item.productId.toLowerCase(), key: item.key }));
+        const seen = new Set<string>();
+        const wanted = raw.filter((item) => {
+          const identity = item.key ?? `p:${item.productId}`;
+          if (seen.has(identity)) return false;
+          seen.add(identity);
+          return true;
+        });
+        const products = await fetchProductsBatch([...new Set(wanted.map((item) => item.productId))]);
         const live = useEditorStore.getState();
         // A design that closed or turned read-only meanwhile gets nothing; the host re-sends after its next `ready`.
         if (live.designId !== designId || !live.scene || !live.room || live.readOnly) return;
         live.addProducts(products);
         const byId = new Map(products.map((p) => [p.id.toLowerCase(), p]));
         let used = countedPlacements(live.scene, live.room);
-        const queued: { productId: string; source: PendingPlacement['source'] }[] = [];
+        const queued: { productId: string; source: PendingPlacement['source']; key?: string }[] = [];
+        const inTray = new Set(useEditorStore.getState().pendingPlacements.map((e) => e.id));
         let skipped = 0;
-        for (const id of wanted) {
-          const product = byId.get(id);
+        for (const item of wanted) {
+          // A keyed chip that is already in the tray or was placed before is not a new item: neither added nor counted as skipped.
+          if (item.key && (inTray.has(pendingKeyId(item.key)) || keyPlaced(designId, item.key))) continue;
+          const product = byId.get(item.productId);
           if (!product || !trayable(product) || placeDecision(product, used, limit) !== 'place') {
             skipped += 1;
             continue;
           }
-          queued.push({ productId: product.id, source: message.source ?? 'capture' });
+          queued.push({ productId: product.id, source: message.source ?? 'capture', ...(item.key ? { key: item.key } : {}) });
           used += 1;
         }
         const room = Math.max(0, PENDING_TRAY_MAX - useEditorStore.getState().pendingPlacements.length);

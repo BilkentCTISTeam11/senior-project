@@ -183,7 +183,8 @@ import { buildPlacedItem } from './buildPlacedItem';
 import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
 import { placeDecision } from './placementLimit';
-import { type PendingPlacement, type PendingPlaceResult, newPendingId } from './pendingPlacements';
+import { type PendingPlacement, type PendingPlaceResult, PENDING_KEY, keyPlaced, markKeyPlaced, newPendingId, pendingKeyId } from './pendingPlacements';
+import { getCarrierLookup, notifyKeyPlaced, planCarrierGuest, type CarrierRef } from './match/carrierPlacement';
 import { isHostItem, onTopSpot, showsGuestList, siblingDims } from './guests';
 import {
   changesRunContent,
@@ -357,7 +358,11 @@ export interface EditorState {
   pendingPick: { guestId: string; entryId: string } | null;
   /** Products of the last hand-off that could not even enter the tray (no model, plan limit, unavailable); a dismissible count. */
   pendingSkipped: number;
-  addPendingPlacements: (entries: { productId: string; source: PendingPlacement['source'] }[]) => PendingPlacement[];
+  /**
+   * Adds chips (one quota check per item is the caller's). A keyed entry (M9-1f B1) has the deterministic id `pend-<key>`: one already in the
+   * tray, or whose key was placed before (`placedKeys` of this design), is not added again. Returns the chips actually added.
+   */
+  addPendingPlacements: (entries: { productId: string; source: PendingPlacement['source']; key?: string }[]) => PendingPlacement[];
   removePendingPlacement: (id: string) => void;
   setPendingSkipped: (count: number) => void;
   /** Tap on a chip: places the product the way the catalogue does (a SURFACE product opens the host pick, the chip then goes on placing). */
@@ -3155,6 +3160,71 @@ function pickSurface(guest: PlacedItem): { ok: true } | { ok: false; notice: str
   return { ok: true };
 }
 
+/**
+ * M9-1f B1: tray chips that already showed a carrier note ("replace the carrier first" / "cannot carry"); their second tap opens the host
+ * pick instead, so a refused carrier is never a dead end. Not persisted (a reload starts the chip fresh).
+ */
+const carrierWarned = new Set<string>();
+
+/** A tray chip is done: it leaves the tray and a keyed one records its key (a rebuild never re-adds it) and tells the decision hook. */
+function finishPendingChip(entryId: string): void {
+  const state = useEditorStore.getState();
+  const entry = state.pendingPlacements.find((e) => e.id === entryId);
+  carrierWarned.delete(entryId);
+  useEditorStore.setState((s) => ({
+    pendingPlacements: s.pendingPlacements.filter((e) => e.id !== entryId),
+    pendingPick: s.pendingPick?.entryId === entryId ? null : s.pendingPick,
+  }));
+  if (entry?.key) recordPlacedKey(state.designId, entry.key);
+}
+function recordPlacedKey(designId: string | null, key: string): void {
+  if (designId) markKeyPlaced(designId, key);
+  notifyKeyPlaced(key);
+}
+
+/**
+ * The carrier path of `placePendingPlacement` (M9-1f B1): the guard set of the paths it bypasses (`addItem`, `pickSurface`), then the pure plan
+ * (`planCarrierGuest`), then ONE commit (MANUAL origin). Undefined: not applicable here, the caller takes the host pick. A refusal is a
+ * chip note; its second tap takes the host pick.
+ */
+function placeOnCarrier(entry: PendingPlacement, product: EditorProduct, carrier: CarrierRef): PendingPlaceResult | undefined {
+  const store = useEditorStore.getState();
+  const { room, scene } = store;
+  if (!room || !scene) return undefined;
+  if (store.dragging || store.cameraMode === 'WALKTHROUGH') return { ok: false, reason: 'missing' };
+  // A recessed ceiling spot with no resolved depth is never placed as an ordinary spot (the notice is the same as `addItem`'s).
+  const flagOff = ceilingRecessProductRefusal(product);
+  if (flagOff) {
+    useEditorStore.setState({ placementNotice: flagOff, placementNoticeSeq: store.placementNoticeSeq + 1 });
+    return { ok: false, reason: flagOff };
+  }
+  // The authoritative batch geometry of the guest, as `addItem` re-hydrates it.
+  if (!store.products[product.id] || (product.resolvedRecessDepth ?? 0) > 0 || product.recessPlacementReason) store.addProducts([product]);
+  const products = useEditorStore.getState().products;
+  const plan = planCarrierGuest(
+    { room, scene, guestProduct: product, carrier, guestId: newId() },
+    { dims: dimsOf(products), hostEligible, support: (items, guest) => supportGuestDetailed(room, items, products, guest, true) },
+  );
+  if (!plan.ok) {
+    if (plan.kind === 'noCarrier') return undefined;
+    carrierWarned.add(entry.id);
+    const params = { carrierId: carrier.carrierId };
+    return plan.kind === 'cannotCarry'
+      ? { ok: false, reason: plan.reason ?? 'editor.pending.carrierCannotCarry', params }
+      : { ok: false, reason: 'editor.pending.carrierNotReplaced', params };
+  }
+  if (plan.guest.parentItemId && isRunLocked(scene, plan.guest.parentItemId)) return { ok: false, reason: RUN_LOCKED };
+  // An open host pick (or its tray link) is cancelled first: this placement replaces it.
+  if (store.surfacePick || store.pendingPick) store.cancelSurfacePick();
+  const before = useEditorStore.getState().scene;
+  useEditorStore.getState().commit((s) => ({ ...s, items: [...s.items, plan.guest] }));
+  // A refused commit keeps its own notice (a run lock) and the chip.
+  if (useEditorStore.getState().scene === before) return { ok: false, reason: RUN_LOCKED };
+  useEditorStore.setState({ ...selectionPatch({ item: plan.guest.id }), placementNotice: null });
+  finishPendingChip(entry.id);
+  return { ok: true, state: 'placed' };
+}
+
 /** Reason a root drag frame was refused (a carried recessed guest no longer fits), shown once when the drag ends. */
 let refusedDragNotice: string | null = null;
 /** CV2-04g (S2b): the values of `refusedDragNotice` (clearance numbers), shown with it at the drop. */
@@ -3551,15 +3621,26 @@ const state: EditorState = {
   pendingPick: null,
   pendingSkipped: 0,
   addPendingPlacements: (entries) => {
-    const added = entries.map((entry) => ({ id: newPendingId(), productId: entry.productId, source: entry.source }));
+    const { pendingPlacements: current, designId } = get();
+    const taken = new Set(current.map((e) => e.id));
+    const added: PendingPlacement[] = [];
+    for (const entry of entries) {
+      const key = entry.key !== undefined && PENDING_KEY.test(entry.key) ? entry.key : undefined;
+      const id = key ? pendingKeyId(key) : newPendingId();
+      if (taken.has(id) || (key && designId && keyPlaced(designId, key))) continue;
+      taken.add(id);
+      added.push({ id, productId: entry.productId, source: entry.source, ...(key ? { key } : {}) });
+    }
     if (added.length) set((s) => ({ pendingPlacements: [...s.pendingPlacements, ...added] }));
     return added;
   },
-  removePendingPlacement: (id) =>
+  removePendingPlacement: (id) => {
+    carrierWarned.delete(id);
     set((s) => ({
       pendingPlacements: s.pendingPlacements.filter((entry) => entry.id !== id),
       pendingPick: s.pendingPick?.entryId === id ? null : s.pendingPick,
-    })),
+    }));
+  },
   setPendingSkipped: (count) => set({ pendingSkipped: count }),
   placePendingPlacement: (id) => {
     const { pendingPlacements, products, room, scene, readOnly, placementLimit } = get();
@@ -3575,6 +3656,16 @@ const state: EditorState = {
     const decision = placeDecision(product, countedPlacements(scene, room), placementLimit);
     if (decision === 'no3d') return { ok: false, reason: 'editor.no3dModel' };
     if (decision === 'quota') return { ok: false, reason: 'editor.placementLimit' };
+    // M9-1f B1: a keyed chip whose lane item rested on a scanned carrier goes onto that carrier's replacement (one commit, MANUAL origin).
+    // A chip without a usable carrier (no proposal, item or carrier, a product that is not a plain SURFACE guest, a second tap after a note)
+    // takes today's path below: the host pick.
+    let carrierPending = false;
+    const carrier = entry.key && !carrierWarned.has(id) ? getCarrierLookup()(entry.key) : undefined;
+    if (carrier === 'pending') carrierPending = true;
+    else if (carrier && product.anchorType === 'SURFACE' && !isRecessGuest(productDimsOf(product)) && !product.recessPlacementReason) {
+      const outcome = placeOnCarrier(entry, product, carrier);
+      if (outcome) return outcome;
+    }
     const result = get().addItem(product);
     if (!result.ok) {
       // The chip says what is missing; the generic host notice would only repeat it.
@@ -3583,9 +3674,11 @@ const state: EditorState = {
     }
     if (get().surfacePick?.guest.id === result.value) {
       set({ pendingPick: { guestId: result.value, entryId: id } });
+      // The tray is hidden while the pick is open, so a "waiting for the position" reason goes through the notice line.
+      if (carrierPending) set({ placementNotice: 'editor.pending.carrierPending', placementNoticeSeq: get().placementNoticeSeq + 1 });
       return { ok: true, state: 'picking' };
     }
-    set((s) => ({ pendingPlacements: s.pendingPlacements.filter((e) => e.id !== id) }));
+    finishPendingChip(id);
     return { ok: true, state: 'placed' };
   },
   placementHint: null,
@@ -3686,6 +3779,7 @@ const state: EditorState = {
     if (get().scene === before) return false;
     // M9-1f part 2: a tray chip goes when its guest is placed, not when its pick opens.
     const link = get().pendingPick;
+    const linkedChip = link?.guestId === guest.id ? get().pendingPlacements.find((e) => e.id === link.entryId) : undefined;
     set((s) => ({
       surfacePick: null,
       ...selectionPatch({ item: guest.id }),
@@ -3694,6 +3788,11 @@ const state: EditorState = {
         ? { pendingPlacements: s.pendingPlacements.filter((e) => e.id !== link.entryId), pendingPick: null }
         : {}),
     }));
+    // M9-1f B1: a keyed chip placed by the host pick records its key too.
+    if (linkedChip) {
+      carrierWarned.delete(linkedChip.id);
+      if (linkedChip.key) recordPlacedKey(get().designId, linkedChip.key);
+    }
     return true;
   },
   moveSurfaceGuest: (id, origin, direction, grabOffset = { x: 0, z: 0 }, grabLift = 0) => {
@@ -3925,6 +4024,7 @@ const state: EditorState = {
     const surfaceValidationBaseline = previousSurfaceBindingsOf(saved);
     const customFurnitureBaseline = editorFurnitureBaseline(saved, templates);
     const modularBaseline = modularBaselineFor(saved, room, modularCatalog, modularVisibleProductIds);
+    carrierWarned.clear();
     set({
       surfacePick: null,
       // The tray itself is the persisted per-design record, hydrated by `usePendingPlacements` after a load (a reload of the same

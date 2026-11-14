@@ -19,7 +19,11 @@ const ack = { type: 'placePendingAck', handoffId: 'h-1' };
 const samples: unknown[] = [
   pending, JSON.stringify(pending), { ...pending, source: 'home' }, { ...pending, source: 'b1' }, { ...pending, source: 'x' }, { ...pending, source: undefined },
   { ...pending, productIds: [] }, { ...pending, productIds: Array.from({ length: 8 }, () => id) }, { ...pending, productIds: Array.from({ length: 9 }, () => id) },
-  { ...pending, productIds: ['nope'] }, { ...pending, productIds: [id.toUpperCase()] }, { ...pending, handoffId: '' }, { ...pending, handoffId: 'x'.repeat(64) },
+  { ...pending, productIds: ['nope'] },
+  { ...pending, items: [{ productId: id, key: `s-${id}` }] }, { ...pending, items: [{ productId: id }] }, { ...pending, items: [{ productId: id.toUpperCase(), key: `s-${id}` }] },
+  { ...pending, items: [{ productId: '0192f0a1-7c3e-7000-8000-000000000002' }] }, { ...pending, items: [] }, { ...pending, items: Array.from({ length: 9 }, () => ({ productId: id })) },
+  { ...pending, items: Array.from({ length: 8 }, () => ({ productId: id })) }, { ...pending, items: [{ productId: id, key: 's-short' }] }, { ...pending, items: [{ productId: id, key: id }] },
+  { ...pending, items: [{ productId: id, key: `s-${id}`, extra: 1 }] }, { ...pending, items: 'x' }, { ...pending, items: [{ key: `s-${id}` }] }, { ...pending, productIds: [id.toUpperCase()] }, { ...pending, handoffId: '' }, { ...pending, handoffId: 'x'.repeat(64) },
   { ...pending, handoffId: 'x'.repeat(65) }, { ...pending, designId: '' }, { ...pending, designId: 'x'.repeat(65) }, { ...pending, designId: undefined }, { type: 'placePending' }, JSON.stringify({ ...pending, pad: 'x'.repeat(33 * 1024) }), ack, JSON.stringify(ack), { ...ack, handoffId: '' }, { ...ack, handoffId: 'x'.repeat(65) }, { type: 'placePendingAck' },
 ];
 
@@ -38,13 +42,24 @@ describe('embed protocol: placePending in the web and mobile copies', () => {
     expect(web.parseHostToWeb({ ...pending, productIds: [] })).toBeNull();
     expect(web.parseWebToHost(ack)).not.toBeNull();
   });
+  it('accepts per-item chips with a key and refuses items outside productIds or with a malformed key (the whole message is then ignored)', () => {
+    const keyed = { ...pending, items: [{ productId: id, key: `s-${id}` }, { productId: id, key: 's-0192f0a1-7c3e-7000-8000-000000000009' }] };
+    expect(web.parseHostToWeb(keyed)).toMatchObject({ type: 'placePending', items: keyed.items });
+    expect(mobile.parseHostToWeb(keyed)).not.toBeNull();
+    for (const bad of [{ ...pending, items: [{ productId: '0192f0a1-7c3e-7000-8000-000000000002' }] }, { ...pending, items: [{ productId: id, key: 's-short' }] }, { ...pending, items: [] }]) {
+      expect(web.parseHostToWeb(bad)).toBeNull();
+      expect(mobile.parseHostToWeb(bad)).toBeNull();
+    }
+    // The message stays far under the raw cap with 8 keyed items.
+    expect(JSON.stringify({ ...pending, items: Array.from({ length: 8 }, () => ({ productId: id, key: `s-${id}` })) }).length).toBeLessThan(web.MAX_HOST_MESSAGE_CHARS);
+  });
   it('use the same raw host message cap', () => {
     const limit = (src: string) => /MAX_HOST_MESSAGE_CHARS = ([^;]+);/.exec(src)?.[1];
     expect(limit(mobileSource)).toBe(limit(webSource));
     expect(web.MAX_HOST_MESSAGE_CHARS).toBe(32 * 1024);
   });
   it('declare identical placePending and placePendingAck schema blocks', () => {
-    const blocks = (source: string) => [...source.matchAll(/z\.object\(\{\s*(?:\/\/[^\n]*\n\s*)*type: z\.literal\('placePending(?:Ack)?'\)[\s\S]*?\}\),/g)]
+    const blocks = (source: string) => [...source.matchAll(/z\.object\(\{\s*(?:\/\/[^\n]*\n\s*)*type: z\.literal\('placePending(?:Ack)?'\)[\s\S]*?\}\)(?:\.refine\([^\n]*\))?,/g)]
       .map((m) => m[0].replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' '));
     expect(blocks(webSource)).toHaveLength(2);
     expect(blocks(mobileSource)).toEqual(blocks(webSource));

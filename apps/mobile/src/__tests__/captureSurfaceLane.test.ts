@@ -166,8 +166,11 @@ describe('normalizeCapture and the store', () => {
 });
 
 describe('catalogue slugs and the allowlist mirrors', () => {
-  it('rows without a catalogue category are the ones the card hides', () => {
-    expect(surfaceRowSlug({ key: 'textiles.cushion' })).toBeUndefined();
+  it('lane rows use the suggestion table: only a key with no match category is hidden', () => {
+    // M9-1f B1: lane rows are suggestion-only, so a cushion suggests `kirlent` (the editor table has no entry for it; the replace flow is unchanged).
+    expect(surfaceRowSlug({ key: 'textiles.cushion' })).toBe('kirlent');
+    expect(catalogCategoryForCaptureKey('textiles.cushion')).toBeUndefined();
+    expect(surfaceRowSlug({ key: 'not.a.key' })).toBeUndefined();
     // CV2-22 (main) gave small appliances a catalogue leaf, so that row is no longer hidden.
     expect(surfaceRowSlug({ key: 'appliances.small' })).toBe('kucuk-ev-aleti');
     expect(surfaceRowSlug({ key: 'lighting.table_lamp' })).toBe('masa-lambasi');

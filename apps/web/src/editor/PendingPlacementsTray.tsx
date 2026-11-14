@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '../lib/cn';
 import { fetchProductsBatch } from './editor.api';
+import { capturedLabel } from './capturedEdits';
 import { useEditorStore } from './editor.store';
 
 /**
@@ -13,7 +14,7 @@ import { useEditorStore } from './editor.store';
  * region.
  */
 export function PendingPlacementsTray({ className }: { className?: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const entries = useEditorStore((s) => s.pendingPlacements);
   const products = useEditorStore((s) => s.products);
   const skipped = useEditorStore((s) => s.pendingSkipped);
@@ -40,8 +41,14 @@ export function PendingPlacementsTray({ className }: { className?: string }) {
     const result = useEditorStore.getState().placePendingPlacement(id);
     if (result.ok) return clear(id);
     if (result.reason === 'editor.surface.noHost') fail(id, t('editor.pending.needHost'));
-    else if (result.reason.startsWith('editor.')) fail(id, t(result.reason));
-    else fail(id, t('editor.pending.failed'));
+    else if (result.reason.startsWith('editor.')) {
+      // M9-1f B1: a carrier note names the scanned object ("masa", "kanepe") the chip's item rested on.
+      const params = result.params;
+      const carrier = params ? useEditorStore.getState().room?.capturedObjects.find((o) => o.id === params.carrierId) : undefined;
+      fail(id, params
+        ? t(result.reason, { carrier: carrier ? capturedLabel(carrier, i18n.language).toLocaleLowerCase(i18n.language) : t('editor.pending.carrierFallback') })
+        : t(result.reason));
+    } else fail(id, t('editor.pending.failed'));
   };
   const remove = (id: string) => {
     const index = useEditorStore.getState().pendingPlacements.findIndex((e) => e.id === id);

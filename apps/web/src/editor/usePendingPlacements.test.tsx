@@ -6,7 +6,7 @@ import { emptyScene, rectangularRoomPolygon, type RoomDocument } from '@keyif/sc
 import { receivePlacePending, resetPlacePendingForTests, takePlacePending } from '../embed/placePending';
 import { fetchProductsBatch } from './editor.api';
 import { useEditorStore } from './editor.store';
-import { handoffHandled, pendingStorageKey, readPendingEntries, resetPendingStorageForTests, writePendingEntries, HANDLED_TTL_MS } from './pendingPlacements';
+import { handoffHandled, markKeyPlaced, pendingKeyId, pendingStorageKey, readPendingEntries, resetPendingStorageForTests, writePendingEntries, HANDLED_TTL_MS } from './pendingPlacements';
 import { usePendingPlacements } from './usePendingPlacements';
 
 const posted = vi.hoisted(() => [] as unknown[]);
@@ -170,5 +170,63 @@ it('never takes a bundle from a hand-off', async () => {
   expect(addItem).not.toHaveBeenCalled();
   expect(useEditorStore.getState().pendingPlacements).toHaveLength(0);
   expect(useEditorStore.getState().pendingSkipped).toBe(1);
+  await view.unmount();
+});
+
+const K = (n: number) => `s-00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const withItems = (handoffId: string, items: { productId: string; key?: string }[]) => ({ ...message(handoffId, [...new Set(items.map((i) => i.productId))]), items });
+
+it('M9-1f B1: items become one chip each; a keyed chip has the deterministic id and keeps its key, an unkeyed one is unique by product', async () => {
+  vi.mocked(fetchProductsBatch).mockResolvedValue([prod(ids[0]!, { anchorType: 'SURFACE' }), prod(ids[1]!)] as never);
+  const view = await mount();
+  await send(withItems('i1', [{ productId: ids[0]!, key: K(1) }, { productId: ids[0]!, key: K(2) }, { productId: ids[0]!, key: K(1) }, { productId: ids[1]! }, { productId: ids[1]! }]));
+  const chips = useEditorStore.getState().pendingPlacements;
+  expect(chips.map((e) => [e.productId, e.key])).toEqual([[ids[0], K(1)], [ids[0], K(2)], [ids[1], undefined]]);
+  expect(chips.slice(0, 2).map((e) => e.id)).toEqual([pendingKeyId(K(1)), pendingKeyId(K(2))]);
+  expect(vi.mocked(fetchProductsBatch).mock.calls[0]![0]).toEqual([ids[0], ids[1]]);
+  // The persisted tray keeps the key; a remount reads it back.
+  expect(readPendingEntries('design').map((e) => e.key)).toEqual([K(1), K(2), undefined]);
+  expect(posted).toEqual([{ type: 'placePendingAck', handoffId: 'i1' }]);
+  await view.unmount();
+});
+
+it('M9-1f B1: the plan quota is checked once per item, so three keyed items of one product use three slots', async () => {
+  vi.mocked(fetchProductsBatch).mockResolvedValue([prod(ids[0]!, { anchorType: 'SURFACE' })] as never);
+  const view = await mount(2);
+  await send(withItems('i2', [1, 2, 3].map((n) => ({ productId: ids[0]!, key: K(n) }))));
+  expect(useEditorStore.getState().pendingPlacements).toHaveLength(2);
+  expect(useEditorStore.getState().pendingSkipped).toBe(1);
+  await view.unmount();
+});
+
+it('M9-1f B1: a repeated hand-off id, a remount and a new hand-off with the same keys add nothing twice; a placed key is never re-added', async () => {
+  vi.mocked(fetchProductsBatch).mockResolvedValue([prod(ids[0]!, { anchorType: 'SURFACE' })] as never);
+  const first = await mount();
+  await send(withItems('i3', [{ productId: ids[0]!, key: K(1) }, { productId: ids[0]!, key: K(2) }]));
+  await send(withItems('i3', [{ productId: ids[0]!, key: K(1) }, { productId: ids[0]!, key: K(2) }]));
+  expect(useEditorStore.getState().pendingPlacements).toHaveLength(2);
+  await first.unmount();
+  useEditorStore.setState({ pendingPlacements: [] });
+  const second = await mount();
+  expect(useEditorStore.getState().pendingPlacements).toHaveLength(2); // hydrated, with their keys
+  await send(withItems('i3', [{ productId: ids[0]!, key: K(1) }]));
+  expect(useEditorStore.getState().pendingPlacements).toHaveLength(2);
+  // A different hand-off id with the same keys (a rebuild): still two chips, and not counted as skipped.
+  await send(withItems('i4', [{ productId: ids[0]!, key: K(1) }, { productId: ids[0]!, key: K(2) }]));
+  expect(useEditorStore.getState().pendingPlacements).toHaveLength(2);
+  expect(useEditorStore.getState().pendingSkipped).toBe(0);
+  // A key placed earlier (its chip gone) is not brought back.
+  markKeyPlaced('design', K(3));
+  await send(withItems('i5', [{ productId: ids[0]!, key: K(3) }]));
+  expect(useEditorStore.getState().pendingPlacements.map((e) => e.key)).toEqual([K(1), K(2)]);
+  expect(useEditorStore.getState().pendingSkipped).toBe(0);
+  await second.unmount();
+});
+
+it('M9-1f B1: an older host (productIds only, no items) still gets one chip per product', async () => {
+  vi.mocked(fetchProductsBatch).mockResolvedValue([prod(ids[0]!), prod(ids[1]!)] as never);
+  const view = await mount();
+  await send(message('i6', [ids[0]!, ids[1]!]));
+  expect(useEditorStore.getState().pendingPlacements.map((e) => [e.productId, e.key])).toEqual([[ids[0], undefined], [ids[1], undefined]]);
   await view.unmount();
 });

@@ -8,9 +8,10 @@ import { useEditorStore } from './editor.store';
 import { fetchProductsBatch } from './editor.api';
 import { PendingPlacementsTray } from './PendingPlacementsTray';
 import { registerSurfaceCameraTarget } from './surfaceCamera';
+import { setCarrierLookup } from './match/carrierPlacement';
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string, o?: { name?: string; count?: number }) => `${key}${o?.name ? `:${o.name}` : ''}${o?.count !== undefined ? `:${o.count}` : ''}` }),
+  useTranslation: () => ({ i18n: { language: 'tr' }, t: (key: string, o?: { name?: string; count?: number; carrier?: string }) => `${key}${o?.name ? `:${o.name}` : ''}${o?.count !== undefined ? `:${o.count}` : ''}${o?.carrier ? `:${o.carrier}` : ''}` }),
 }));
 vi.mock('./editor.api', () => ({ fetchProductsBatch: vi.fn() }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -175,4 +176,21 @@ it('shows and dismisses the skipped count', async () => {
   expect(element.querySelector('[data-testid="pending-status"]')?.textContent).toBe('editor.pending.skipped:2');
   await click(element.querySelector('button'));
   expect(state().pendingSkipped).toBe(0);
+});
+
+it('M9-1f B1: a carrier note names the scanned object the chip rested on, and the second tap opens the host pick', async () => {
+  load([hostItem]);
+  const box = { id: 'box-1', category: 'seating.sofa', rawCategory: 'sofa', source: 'ROOMPLAN' as const, width: 1, depth: 1, height: 0.8, position: { x: 3, y: 0, z: 3 }, rotationY: 0, visible: true, userCorrected: false };
+  useEditorStore.setState({ room: { ...room, capturedObjects: [box] } });
+  const key = 's-00000000-0000-4000-8000-000000000001';
+  setCarrierLookup((k) => k === key ? { carrierId: 'box-1', carrierCategory: 'sofa', local: [0, 0] } : undefined);
+  try {
+    state().addPendingPlacements([{ productId: 'lamp-product', source: 'capture', key }]);
+    await render();
+    await click(q('pending-place-lamp-product'));
+    expect(q('pending-error-lamp-product')?.textContent).toBe('editor.pending.carrierNotReplaced:kanepe');
+    expect(state().pendingPlacements).toHaveLength(1);
+    await click(q('pending-place-lamp-product'));
+    expect(state().surfacePick).not.toBeNull(); // no dead end: the normal host pick
+  } finally { setCarrierLookup(null); }
 });
