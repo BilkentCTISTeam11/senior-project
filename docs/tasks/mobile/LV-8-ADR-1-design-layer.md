@@ -413,6 +413,15 @@ chosen. Not planned.
 6. Owner/Katalog: CV2-23 grid/slat/coffered `ceilingSystem` plus an LV tray preset in the same room (Q4): allowed
    together, or one ceiling concept per design?
 
+### Owner answers (2026-11-14, in the kot-plan window)
+
+1. **Podium overlap: refused** (a design cannot remove a scanned podium; a separate explicit "demolish" kind may come later).
+2. **Joinery in 8f: an unpriced box with a finish** until CV3/modular defines products.
+3. **Designed doors/windows through a scanned wall: deferred** (8f.2 and the Katalog products).
+4. **Free-colour paint suggestion: only paints that declare the surface target**; none → no suggestion.
+5. and 6. **Not yet answered.** Defaults in force until he answers: four capability families with four flags; one ceiling
+   concept per design (`ceilingSystem` other than FLAT plus a `CEILING_PRESET` is blocked, `DESIGN_CEILING_CONCEPT_CONFLICT`).
+
 ## Sign-off
 
 | Owner | Name / date | Verdict | Notes |
