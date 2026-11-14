@@ -790,7 +790,8 @@ describe('P3-6m: the wall handrail and the wall behind it (classic 3B)', () => {
   it('RIGHT: the stair\'s rooms stand tall (no clip plane on their walls, no cap), the other rooms stay cut with their caps', async () => {
     const h = evimHome('RIGHT');
     await render(h, upperLevel(h));
-    expect(element.querySelectorAll('mesh[name^="stair-wall-rail-"]')).toHaveLength(1);
+    // The rails are split by the wall they stand on (one mesh per host wall).
+    expect(element.querySelectorAll('mesh[name^="stair-wall-rail-"]').length).toBeGreaterThan(0);
     const tallGroups = wallGroups().filter((g) => tallIds.has(groupSpace(g)));
     expect(tallGroups.length).toBeGreaterThan(0);
     for (const g of tallGroups) for (const m of g.querySelectorAll('mesh:not([name^="wall-lift-"])')) expect(clipped(m)).toBe(false);
@@ -970,6 +971,58 @@ describe('P3-6o: walls between the camera and the focus fade (classic 3B)', () =
     expect(fakes.get(pose.wall)!.opacity).toBe(1);
     expect(fakes.get(pose.wall)!.transparent).toBe(false);
     expect(fakes.get(pose.wall)!.depthWrite).toBe(true);
+  });
+
+  it('a wall handrail (rail and brackets) takes the opacity of the wall it is mounted on; a rail whose wall does not fade stays opaque', async () => {
+    const railings = {
+      inner: { kind: 'NONE', height: 1.1, spacing: 0.15, style: 'SQUARE' }, outer: { kind: 'BALUSTER', height: 1.1, spacing: 0.15, style: 'SQUARE' },
+      edgeHeight: 1.1, newel: { at: 'START', finial: 'BALL' }, stairwellGuard: true, guard: { style: 'SQUARE' }, wallHandrail: 'RIGHT',
+    };
+    const hr = { ...evimFixture, connections: [{ ...conn, params: { ...conn.params, railings } }] } as unknown as HomeDetail;
+    await render(hr, upper);
+    attachFakes();
+    const stair = vi.mocked(engine.homeDollhouseStairs).mock.results.at(-1)!.value.stairs[0] as engine.DollhouseStair;
+    const parts = stair.wallHandrailParts ?? [];
+    expect(parts.length).toBeGreaterThan(0);
+    const railGroups = [...element.querySelectorAll('group[name^="rail-host-"]')];
+    expect(railGroups).toHaveLength(parts.filter((p) => p.spaceId !== undefined).length);
+    const hostOf = (g: Element) => {
+      const i = Number(/-(\d+)$/.exec(g.getAttribute('name')!)![1]);
+      const p = parts[i]!;
+      return p.bodyId !== undefined ? `body:${p.bodyId}` : `${p.spaceId}:${p.wallIndex}`;
+    };
+    const wallFor = (g: Element) => { const id = hostOf(g); return fakes.get(id) ?? fakes.get(id.replace(/:lift$/, '')); };
+    const pose = behindPose();
+    await move(pose.above, pose.target);
+    await move(pose.camera, pose.target);
+    // Whatever faded: the rail of a faded wall is exactly as faded; the rail of a wall that did not fade stays opaque.
+    let faded = 0, kept = 0;
+    for (const g of railGroups) {
+      const wall = wallFor(g);
+      const rail = matOf(g);
+      if (!wall) { expect(rail.opacity).toBe(1); continue; }
+      expect(rail.opacity).toBeCloseTo(wall.opacity, 9);
+      expect(rail.transparent).toBe(wall.transparent);
+      expect(rail.depthWrite).toBe(wall.depthWrite);
+      if (wall.opacity < 1) faded++; else kept++;
+    }
+    expect(faded + kept).toBeGreaterThan(0);
+    expect(faded).toBeGreaterThan(0);
+    // Back above: all opaque again.
+    await move(pose.above, pose.target);
+    for (const g of railGroups) expect(matOf(g).opacity).toBe(1);
+  });
+
+  it('the occluder test keeps a hidden wall hidden through the hold margin (hysteresis): the previous result is passed on', async () => {
+    await render(h, upper);
+    attachFakes();
+    const pose = behindPose();
+    await move(pose.camera, pose.target);
+    const occluders = vi.mocked(engine.wallOccluders);
+    occluders.mockClear();
+    await move([pose.camera[0] + 0.5, pose.camera[1], pose.camera[2]], pose.target);
+    const first = occluders.mock.calls[0]![0];
+    expect(first.previous).toBeInstanceOf(Set);
   });
 
   it('the tall walls and the lifted stretches of cut rooms are the candidates; the optional fadeFocus box adds its 4 corners at mid height; a new tall set is evaluated afresh at once', async () => {

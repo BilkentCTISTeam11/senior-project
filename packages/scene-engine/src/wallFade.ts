@@ -22,7 +22,14 @@ export type WallRect = { id: string; ax: number; az: number; bx: number; bz: num
 type P3 = readonly [number, number, number];
 const EPS = 1e-9;
 
-function segmentCrossesRect(c: P3, f: P3, w: WallRect): boolean {
+/**
+ * Hysteresis of `wallOccluders` for a wall that is already hidden: its rectangle is this much (m) bigger along and above/below it,
+ * and the camera may be this far on the focus side of its plane, before it counts as clear. A camera sliding along an edge of the
+ * rectangle then does not flip the wall every few frames (each flip restarts the ramp, which reads as flicker).
+ */
+export const WALL_OCCLUDER_HOLD = 0.12;
+
+function segmentCrossesRect(c: P3, f: P3, w: WallRect, hold = 0): boolean {
   const ex = w.bx - w.ax;
   const ez = w.bz - w.az;
   const len = Math.hypot(ex, ez);
@@ -33,13 +40,13 @@ function segmentCrossesRect(c: P3, f: P3, w: WallRect): boolean {
   const dc = nx * (c[0] - w.ax) + nz * (c[2] - w.az);
   const df = nx * (f[0] - w.ax) + nz * (f[2] - w.az);
   // Strictly between the endpoints: both ends clearly on opposite sides (an end on the plane is not a crossing).
-  if (!((dc > EPS && df < -EPS) || (dc < -EPS && df > EPS))) return false;
-  const t = dc / (dc - df);
+  if (!((dc > EPS - hold && df < -EPS) || (dc < -EPS + hold && df > EPS))) return false;
+  const t = Math.min(1, Math.max(0, dc / (dc - df)));
   const px = c[0] + t * (f[0] - c[0]);
   const pz = c[2] + t * (f[2] - c[2]);
   const py = c[1] + t * (f[1] - c[1]);
   const u = ((px - w.ax) * ex + (pz - w.az) * ez) / len;
-  return u >= 0 && u <= len && py >= w.y0 && py <= w.y1;
+  return u >= -hold && u <= len + hold && py >= w.y0 - hold && py <= w.y1 + hold;
 }
 
 function planDistance(px: number, pz: number, w: WallRect): number {
@@ -60,18 +67,21 @@ export function wallOccluders(input: {
   focusPoints: readonly (readonly [number, number, number])[];
   walls: readonly WallRect[];
   nearWall?: number;
+  /** The result of the previous evaluation: those walls get the `WALL_OCCLUDER_HOLD` margin (hysteresis). */
+  previous?: ReadonlySet<string>;
 }): Set<string> {
   const { camera, focusPoints, walls } = input;
   const near = input.nearWall ?? WALL_NEAR_DISTANCE;
   const out = new Set<string>();
   for (const w of walls) {
     if (Math.hypot(w.bx - w.ax, w.bz - w.az) < 1e-6) continue;
-    if (camera[1] >= w.y0 && camera[1] <= w.y1 && planDistance(camera[0], camera[2], w) <= near) {
+    const hold = input.previous?.has(w.id) ? WALL_OCCLUDER_HOLD : 0;
+    if (camera[1] >= w.y0 - hold && camera[1] <= w.y1 + hold && planDistance(camera[0], camera[2], w) <= (near > 0 ? near + hold : near)) {
       out.add(w.id);
       continue;
     }
     for (const f of focusPoints) {
-      if (segmentCrossesRect(camera, f, w)) {
+      if (segmentCrossesRect(camera, f, w, hold)) {
         out.add(w.id);
         break;
       }

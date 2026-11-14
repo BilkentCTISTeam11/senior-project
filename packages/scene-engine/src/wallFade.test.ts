@@ -203,3 +203,24 @@ describe('Evim stair home', () => {
     expect(hall).toEqual([]);
   });
 });
+
+describe('wallOccluders hysteresis (previous)', () => {
+  const wall: WallRect = { id: 'w', ax: 0, az: 0, bx: 4, bz: 0, y0: 0, y1: 3 };
+  const focus: [number, number, number] = [2, 1, -3];
+  it('a hidden wall stays hidden just past the end of its rectangle, a clear one does not flip on until it is really crossed', () => {
+    // The segment from the camera to the focus crosses the wall plane 0.05 m beyond its end (u = 4.05).
+    const cam: [number, number, number] = [5.3, 1, 3];
+    const f: [number, number, number] = [2.8, 1, -3];
+    const out = (previous?: Set<string>) => wallOccluders({ camera: cam, focusPoints: [f], walls: [wall], nearWall: 0, ...(previous ? { previous } : {}) });
+    expect(out().has('w')).toBe(false);
+    expect(out(new Set(['w'])).has('w')).toBe(true);
+    expect(out(new Set(['other'])).has('w')).toBe(false);
+  });
+  it('a hidden wall stays hidden while the camera is within the hold band on the focus side of its plane', () => {
+    const cam: [number, number, number] = [2, 1, -0.05];
+    expect(wallOccluders({ camera: cam, focusPoints: [focus], walls: [wall], nearWall: 0 }).has('w')).toBe(false);
+    expect(wallOccluders({ camera: cam, focusPoints: [focus], walls: [wall], nearWall: 0, previous: new Set(['w']) }).has('w')).toBe(true);
+    // Clearly past the band: clear.
+    expect(wallOccluders({ camera: [2, 1, -1], focusPoints: [focus], walls: [wall], nearWall: 0, previous: new Set(['w']) }).has('w')).toBe(false);
+  });
+});
