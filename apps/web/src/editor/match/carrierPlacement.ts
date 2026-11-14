@@ -47,6 +47,8 @@ export type CarrierPlan =
   | { ok: false; kind: 'cannotCarry'; reason: string | null };
 
 const finite = (n: number) => Number.isFinite(n);
+const MIN_RATIO = 0.5;
+const MAX_RATIO = 2;
 
 /**
  * The host of a carrier: the item that replaced the captured box (`capturedEdits` is an array, searched by `capturedId`).
@@ -103,8 +105,10 @@ export function planCarrierGuest(input: CarrierPlanInput, deps: CarrierDeps): Ca
   //    `z = -lx s + lz c`), after scaling the offset per axis by hostDims / boxDims so a cushion at the end of a long scanned sofa lands at the end
   //    of a shorter product. 2. Carried rigidly from the box pose to the host pose (the `carryGuests` delta: rotate by hostRot - boxRot, translate
   //    to the host centre). Together this is `host + R(hostRot) * scaled`, whatever the replacement slid or clamped.
-  const sx = box.width > 0 && finite(hostDims.width / box.width) ? hostDims.width / box.width : 1;
-  const sz = box.depth > 0 && finite(hostDims.depth / box.depth) ? hostDims.depth / box.depth : 1;
+  //    The ratios are clamped to [0.5, 2]: a degenerate scanned box (0.1 m wide) must not fling the offset 20x before the support clamp.
+  const ratio = (host: number, scanned: number) => (scanned > 0 && finite(host / scanned) ? Math.min(MAX_RATIO, Math.max(MIN_RATIO, host / scanned)) : 1);
+  const sx = ratio(hostDims.width, box.width);
+  const sz = ratio(hostDims.depth, box.depth);
   const lx = carrier.local[0] * sx, lz = carrier.local[1] * sz;
   const bc = Math.cos(box.rotationY), bs = Math.sin(box.rotationY);
   const worldX = box.x + lx * bc + lz * bs, worldZ = box.z - lx * bs + lz * bc;

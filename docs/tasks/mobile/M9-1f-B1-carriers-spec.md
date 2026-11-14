@@ -75,6 +75,7 @@ Consequences (section 7): no `det:<clusterId>` saved object, so **lane crops sti
 | G5 | A per-category GLB yaw offset (parent risk, abc plan O7) would rotate the guest around the carrier centre | the clamp keeps it on the top |
 | G6 | Count-only rows ("≈N") have no items | row only |
 | G7 | `beside` and `room` items have no server position (Q3 (a) allowed it) | tray host pick |
+| G8 | Two linked items near the same end of a replacement that is shorter than the scanned carrier: each guest is clamped on its own after the per-axis scaling (ratio clamped to [0.5, 2]), with no sibling nudge, so they can end up stacked at the same x | valid supported guests; the user moves one (the host pick path does avoid siblings through `onTopSpot`; B1 code review S7, known limitation) |
 
 ## 7. Owner decisions needed
 

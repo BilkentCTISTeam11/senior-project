@@ -133,21 +133,62 @@ describe('buildCapturePayload: detectionSummary and the index remap', () => {
     // The suggested table sits exactly under the lamp but is not a carrier.
     expect(captureCarriers({ input, meta, level: null, typeConfirmed: [true, true, false, false, false, false], saveColors: false }).has(2)).toBe(false);
   });
+  it('a level source (a step converted to a raised floor, `level.convertedIds`) takes no payload position and no carrier; later carriers shift down', () => {
+    const step = obj('storage', 2, 0.5, 2, 1, 0, { category: 'structure.step', source: 'MANUAL', rawCategory: undefined, height: 0.2 });
+    const input = room([step, sofa, table]);
+    const level = { enabled: true, wallIndex: 0, along: 1, length: 2, depth: 1, elevation: 0.2, sourceIndex: 0 };
+    const built = buildCapturePayload({ input, meta: null, level, typeConfirmed: [false, false, false], saveColors: false, surfaceRows: rows });
+    expect(built.convertedIds).toEqual([0]);
+    expect(built.payload.capturedObjects).toHaveLength(2);
+    expect([...built.carriers.entries()]).toEqual([[1, 0], [2, 1]]);
+    expect(built.payload.detectionSummary!.lane[0]!.items[0]).toMatchObject({ id: ID(1), carrierIndex: 0 });
+    expect(built.payload.detectionSummary!.lane[1]!.items[0]).toMatchObject({ id: ID(3), carrierIndex: 1 });
+    // A lamp standing on the converted step has no carrier (the step is not in the payload).
+    const onStep = buildCapturePayload({ input, meta: null, level, typeConfirmed: [false, false, false], saveColors: false, surfaceRows: [lane('table_lamp', 'lighting.table_lamp', [item(9, [2, 0.5])])] });
+    expect(onStep.payload.detectionSummary!.lane[0]!.items[0]).not.toHaveProperty('carrierIndex');
+  });
   it('a carrier that was converted drops the link and the item stays', () => {
     const column = obj('table', 3, 3, 1, 1, 0, { category: 'structure.column', source: 'MANUAL' });
     const built = buildCapturePayload({ input: room([column]), meta: null, level: null, typeConfirmed: [true], saveColors: false, surfaceRows: [rows[1]!] });
     expect(built.payload.capturedObjects).toEqual([]);
     expect(built.payload.detectionSummary!.lane[0]!.items).toEqual([{ id: ID(3), size: [0.3, 0.3] }]);
   });
+  it('review S6: a row that fails the schema is dropped (or loses only its carrier link), the other rows and their links stay, one warning names the path', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const long = obj('storage', 5, 5, 14, 0.6); // a 14 m storage run: an item 6.5 m from its centre is a valid link on the phone but `local` is limited to 5 m
+      const far = lane('decoration', 'decor', [item(5, [11.5, 5]), item(6, [5, 5])]);
+      const good = lane('table_lamp', 'lighting.table_lamp', [item(3, [3, 3])]);
+      const badKey = lane('cushion', 'wrong.key', [item(1, [1, 1])]);
+      const summary = buildDetectionSummary([badKey, far, good], [sofa as SurfaceObject, table as SurfaceObject, long as SurfaceObject], new Map([[0, 0], [1, 1], [2, 2]]))!;
+      expect(summary.lane.map((r) => r.cls)).toEqual(['decoration', 'table_lamp']); // the bad-key row is dropped, the rest stay
+      expect(summary.lane[0]!.items.map((i) => ({ id: i.id, link: 'carrierIndex' in i }))).toEqual([{ id: ID(5), link: false }, { id: ID(6), link: false }]); // links stripped from the failing row only
+      expect(summary.lane[1]!.items[0]).toMatchObject({ id: ID(3), carrierIndex: 1 });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toMatch(/cushion: row unknown lane class or key/);
+      expect(String(warn.mock.calls[0]![0])).toMatch(/decoration: items\.0\.local\.0/);
+    } finally { warn.mockRestore(); }
+  });
+  it('review S6: nothing is warned for a clean summary, and an all-failing summary is undefined', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(buildDetectionSummary(rows, [sofa as SurfaceObject, table as SurfaceObject], new Map([[0, 0], [1, 1]]))).toBeDefined();
+      expect(warn).not.toHaveBeenCalled();
+      expect(buildDetectionSummary([lane('cushion', 'wrong.key', [item(1)])], [], new Map())).toBeUndefined();
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally { warn.mockRestore(); }
+  });
   it('bounds: a count-only row keeps its approximate count, six items fit, an unknown class or key is omitted whole', () => {
     const six = lane('cushion', 'textiles.cushion', [1, 2, 3, 4, 5, 6].map((n) => item(n, [1, 1])));
     const countOnly = lane('microwave', 'appliances.microwave', [], { count: 3, approx: true });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {}); // the dropped rows below warn once each (review S6)
     const summary = buildDetectionSummary([six, countOnly], [sofa as SurfaceObject], new Map([[0, 0]]))!;
     expect(summary.lane[0]!.items).toHaveLength(6);
     expect(summary.lane[1]).toEqual({ cls: 'microwave', key: 'appliances.microwave', count: 3, approx: true, items: [] });
     expect(buildDetectionSummary([lane('sofa_x', 'furniture', [item(1)])], [], new Map())).toBeUndefined();
     expect(buildDetectionSummary([lane('cushion', 'wrong.key', [item(1)])], [], new Map())).toBeUndefined();
     expect(buildDetectionSummary([], [], new Map())).toBeUndefined();
+    warn.mockRestore();
   });
 });
 
@@ -284,6 +325,24 @@ describe('hand-off items', () => {
     const picks = Object.fromEntries(many.map((row, i) => [row.cls, { productId: PRODUCT(i + 1), name: `P${i}` }]));
     expect(surfaceHandoffItems(state(many, picks), objects, carriers).length).toBeLessThanOrEqual(8);
     expect(surfaceHandoffItems(state(many, picks, { surfaceDismissed: ['cushion'] }), objects, carriers).some((e) => e.productId === PRODUCT(1))).toBe(false);
+  });
+  it('review S5: every picked class keeps an entry; the extra linked items are dealt round-robin up to 8 (4 classes x 3 linked items = 2 each)', () => {
+    const rich = [obj('sofa', 1, 1, 2, 1), obj('table', 4, 1, 2, 1)].map(asSurface);
+    const rows = [
+      lane('cushion', 'textiles.cushion', [item(1, [1, 1]), item(2, [1.5, 1]), item(3, [0.5, 1])]),
+      lane('table_lamp', 'lighting.table_lamp', [item(4, [4, 1]), item(5, [4.5, 1]), item(6, [3.5, 1])]),
+      lane('decoration', 'decor', [item(7, [4, 1.2]), item(8, [4.2, 1]), item(9, [3.8, 1])]),
+      lane('small_appliance', 'appliances.small', [item(10, [4, 0.8]), item(11, [4.4, 0.9]), item(12, [3.6, 0.9])]),
+    ];
+    const picks = { cushion: { productId: PRODUCT(1), name: 'A' }, table_lamp: { productId: PRODUCT(2), name: 'B' }, decoration: { productId: PRODUCT(3), name: 'C' }, small_appliance: { productId: PRODUCT(4), name: 'D' } };
+    const out = surfaceHandoffItems(state(rows, picks), rich, all(rich));
+    expect(out).toHaveLength(8);
+    expect([...new Set(out.map((e) => e.productId))]).toEqual([PRODUCT(1), PRODUCT(2), PRODUCT(3), PRODUCT(4)]);
+    for (const productId of [PRODUCT(1), PRODUCT(2), PRODUCT(3), PRODUCT(4)]) expect(out.filter((e) => e.productId === productId)).toHaveLength(2);
+    expect(out.every((e) => e.key)).toBe(true);
+    // Eight picked classes (one linked item each) keep one entry each; three classes with 3 linked items fill 8 as 3 + 3 + 2.
+    const three = surfaceHandoffItems(state(rows.slice(0, 3), picks), rich, all(rich));
+    expect(three.map((e) => e.productId)).toEqual([PRODUCT(1), PRODUCT(1), PRODUCT(1), PRODUCT(2), PRODUCT(2), PRODUCT(2), PRODUCT(3), PRODUCT(3)]);
   });
   it('pendingHandoff: the incoming place product first, unkeyed, deduplicated; items are a subset of productIds; cap 8', () => {
     const items = [{ productId: PRODUCT(1), key: `s-${ID(1)}` }, { productId: PRODUCT(1), key: `s-${ID(2)}` }, { productId: PRODUCT(1), key: `s-${ID(1)}` }, { productId: PRODUCT(2) }, { productId: 'nope' }, { productId: PRODUCT(3), key: 'bad-key' }];

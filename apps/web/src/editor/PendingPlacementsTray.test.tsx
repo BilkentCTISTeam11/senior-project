@@ -194,3 +194,24 @@ it('M9-1f B1: a carrier note names the scanned object the chip rested on, and th
     expect(state().surfacePick).not.toBeNull(); // no dead end: the normal host pick
   } finally { setCarrierLookup(null); }
 });
+
+it('M9-1f B1: a warned chip re-runs the carrier plan on its next tap: once the replacement exists the guest is placed on it (no host pick)', async () => {
+  load([]);
+  const box = { id: 'box-1', category: 'seating.sofa', rawCategory: 'sofa', source: 'ROOMPLAN' as const, width: 1, depth: 1, height: 0.8, position: { x: 3, y: 0, z: 3 }, rotationY: 0, visible: true, userCorrected: false };
+  useEditorStore.setState({ room: { ...room, capturedObjects: [box] } });
+  const key = 's-00000000-0000-4000-8000-000000000001';
+  setCarrierLookup((k) => k === key ? { carrierId: 'box-1', carrierCategory: 'sofa', local: [0.1, 0] } : undefined);
+  try {
+    state().addPendingPlacements([{ productId: 'lamp-product', source: 'capture', key }]);
+    await render();
+    await click(q('pending-place-lamp-product'));
+    expect(q('pending-error-lamp-product')?.textContent).toBe('editor.pending.carrierNotReplaced:kanepe');
+    // The AUTO apply lands: the replacement host and the edit that links it to the box.
+    useEditorStore.setState((s) => ({ scene: { ...s.scene!, items: [hostItem], capturedEdits: [{ capturedId: 'box-1', replacedByItemId: 'host' }] } }));
+    await click(q('pending-place-lamp-product'));
+    expect(state().surfacePick).toBeNull(); // not the host pick
+    expect(state().pendingPlacements).toHaveLength(0);
+    const guest = state().scene!.items.find((item) => item.productId === 'lamp-product');
+    expect(guest).toMatchObject({ anchor: 'SURFACE', parentItemId: 'host', origin: 'MANUAL' });
+  } finally { setCarrierLookup(null); }
+});

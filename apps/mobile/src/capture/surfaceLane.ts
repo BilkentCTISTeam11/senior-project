@@ -221,8 +221,9 @@ export function shownSurfaceRows(state: Pick<SurfaceState, 'meta' | 'surfaceDism
 /**
  * The capture body's `detectionSummary` (input form): for each shown, not dismissed row its key, count and items (id, size) and, for an
  * item on a carrier that survives into the payload, `carrierIndex` (the carrier's index in the PAYLOAD `capturedObjects`, via `carriers`:
- * review index -> payload index) and the carrier-local offset. Keys and numbers only. Undefined when there is nothing to send or the
- * result does not pass the shared schema (never throws: a summary is a courtesy of the scan).
+ * review index -> payload index) and the carrier-local offset. Keys and numbers only. Each row is validated on its own: a row that fails
+ * the shared schema is retried without its carrier links, then dropped (one console.warn with the issue path); undefined when nothing is left
+ * or the whole still fails (never throws: a summary is a courtesy of the scan).
  */
 export function buildDetectionSummary(rows: readonly SurfaceSuggestion[], objects: readonly SurfaceObject[], carriers: ReadonlyMap<number, number>): DetectionSummaryInput | undefined {
   if (!rows.length) return undefined;
@@ -237,8 +238,25 @@ export function buildDetectionSummary(rows: readonly SurfaceSuggestion[], object
       }),
     };
   });
-  const parsed = DetectionSummaryInputSchema.safeParse({ version: 1, lane });
-  return parsed.success ? parsed.data : undefined;
+  // Per row: one long `storage` run (a `local` over 5 m) or one row that fails its class limit must not take every other row (and every
+  // chip key) with it. A failing row is retried without its carrier links, then dropped; one console.warn names the first issue path.
+  const issues: string[] = [];
+  const failure = (cls: string, error: { issues: readonly { path: readonly PropertyKey[]; message: string }[] }) => {
+    const issue = error.issues[0];
+    issues.push(`${cls}: ${issue ? `${issue.path.slice(2).map(String).join('.') || 'row'} ${issue.message}` : 'invalid'}`);
+  };
+  const kept: (typeof lane)[number][] = [];
+  for (const candidate of lane) {
+    const first = DetectionSummaryInputSchema.safeParse({ version: 1, lane: [candidate] });
+    if (first.success) { kept.push(candidate); continue; }
+    failure(candidate.cls, first.error);
+    const plain = { ...candidate, items: candidate.items.map(({ id, size }) => ({ id, size })) };
+    if (DetectionSummaryInputSchema.safeParse({ version: 1, lane: [plain] }).success) kept.push(plain);
+  }
+  const parsed = kept.length ? DetectionSummaryInputSchema.safeParse({ version: 1, lane: kept }) : undefined;
+  if (parsed && !parsed.success) failure('summary', parsed.error);
+  if (issues.length) console.warn(`[detectionSummary] dropped: ${issues.join('; ')}`);
+  return parsed?.success ? parsed.data : undefined;
 }
 
 export interface SurfaceHandoffItem { productId: string; key?: string }
@@ -247,15 +265,24 @@ export const SURFACE_LINKED_PER_CLASS = 3;
 /**
  * The class picks as hand-off items (M9-1f B1): a picked class with items resting on a carrier becomes one keyed chip per linked item
  * (`s-<cluster id>`, at most 3 per class); a class with no linked item stays one unkeyed entry (the B2 rule). `keyed: false` (no summary
- * reached the server) keeps every class unkeyed. At most 8 entries in total, in row order.
+ * reached the server) keeps every class unkeyed. At most 8 entries in total, in row order; every picked class keeps at least one entry and the
+ * extra linked items are dealt round-robin (so four classes with three linked items each give two chips each, not three, three, two and none).
  */
 export function surfaceHandoffItems(state: SurfaceState, objects: readonly SurfaceObject[], carriers: { has(index: number): boolean }, keyed = true): SurfaceHandoffItem[] {
-  const out: SurfaceHandoffItem[] = [];
-  for (const pick of surfacePickList(state)) {
+  const classes = surfacePickList(state).map((pick) => {
     const row = surfaceRows(state).find((r) => r.cls === pick.cls);
     const linked = keyed && row ? surfaceItemPlaces(row, objects, { carriers }).filter((place) => place.link).slice(0, SURFACE_LINKED_PER_CLASS) : [];
-    if (linked.length) for (const place of linked) out.push({ productId: pick.productId, key: `s-${place.id}` });
-    else out.push({ productId: pick.productId });
+    const entries: SurfaceHandoffItem[] = linked.length ? linked.map((place) => ({ productId: pick.productId, key: `s-${place.id}` })) : [{ productId: pick.productId }];
+    return entries;
+  });
+  // Every picked class keeps at least one entry (at most 8 classes); the extras of the linked classes are dealt round-robin, in row order, up to 8 in total.
+  const taken = classes.map(() => 1);
+  let spare = SURFACE_PICK_MAX - classes.length;
+  for (let progressed = true; progressed && spare > 0;) {
+    progressed = false;
+    for (let i = 0; i < classes.length && spare > 0; i += 1) {
+      if (taken[i]! < classes[i]!.length) { taken[i] = taken[i]! + 1; spare -= 1; progressed = true; }
+    }
   }
-  return out.slice(0, SURFACE_PICK_MAX);
+  return classes.flatMap((entries, i) => entries.slice(0, taken[i]));
 }

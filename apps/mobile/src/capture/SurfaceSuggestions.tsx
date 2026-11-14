@@ -170,6 +170,8 @@ function SurfaceCard({ ownerKey, rawScanId, disabled, photos = false, onShowPlan
     announce(next.message);
   }, [signature]);
   // M9-1f B1: only the rows the user could see (and dismiss) may go into the capture's detection summary.
+  // While the catalogue counts load no row is shown, so `surfaceShown` is empty: a Save in that window sends no summary and no keys (it degrades to the
+  // unkeyed B2 hand-off; accepted, the counts normally arrive long before the user reaches Save).
   useEffect(() => { setSurfaceShown(signature ? signature.split('|') : []); }, [signature]);
   if (!rows.length) return null;
   return <Card testID="capture-surface" style={{ gap: spacing[3] }}>

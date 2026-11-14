@@ -10,8 +10,8 @@
  */
 
 export type PendingSource = 'capture' | 'home' | 'b1';
-/** M9-1f B1: a keyed chip is a lane item that rested on a scanned carrier: `s-` and the cluster UUID (38 characters), the same shape as the protocol and the decisions. */
-export const PENDING_KEY = /^s-[0-9a-f-]{36}$/;
+/** M9-1f B1: a keyed chip is a lane item that rested on a scanned carrier: `s-` and the lowercase cluster UUID (38 characters), the one strict shape of the protocol (both copies, same text), the phone's `PENDING_KEY` and the decisions (a parity test compares them). */
+export const PENDING_KEY = /^s-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** The deterministic id of a keyed chip (`pend-` + key: 43 characters, under the sanitizer's 64), so a replayed hand-off or a rebuild never adds it twice. Unkeyed chips keep random ids. */
 export const pendingKeyId = (key: string): string => `pend-${key}`;
 export interface PendingPlacement { id: string; productId: string; source: PendingSource; key?: string }
@@ -69,7 +69,7 @@ function sanitize(raw: unknown): StoredRecord {
   for (const item of Array.isArray(value.placedKeys) ? (value.placedKeys as unknown[]) : []) {
     const p = item as Partial<PlacedKey> | null;
     if (!p || typeof p.key !== 'string' || !PENDING_KEY.test(p.key) || typeof p.at !== 'number' || !Number.isFinite(p.at)) continue;
-    if (now - p.at > HANDLED_TTL_MS || placedKeys.some((existing) => existing.key === p.key)) continue;
+    if (placedKeys.some((existing) => existing.key === p.key)) continue; // no TTL: the guest stays in the design, so its key stays (cap only)
     placedKeys.push({ key: p.key, at: p.at });
   }
   return { entries, handled: handled.slice(-HANDLED_MAX), placedKeys: placedKeys.slice(-PLACED_KEYS_MAX) };
@@ -133,7 +133,7 @@ export function keyPlaced(designId: string, key: string): boolean {
   return read(designId).placedKeys.some((p) => p.key === key);
 }
 
-/** Records that a keyed chip was placed; the list is capped (oldest first out) and each key is forgotten after 30 days. */
+/** Records that a keyed chip was placed; the list is capped at 40 (oldest first out) and has no TTL (the placed guest stays in the design). */
 export function markKeyPlaced(designId: string, key: string): void {
   if (!PENDING_KEY.test(key)) return;
   const record = read(designId);

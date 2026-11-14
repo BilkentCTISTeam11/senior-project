@@ -123,14 +123,47 @@ describe('planCarrierGuest (pure)', () => {
     expect(result.guest.position.z).toBeCloseTo(2.5 - 0.3 * s + 0.1 * c, 6);
     expect(result.guest.rotationY).toBeCloseTo(0.3, 9);
   });
-  it('a host scaled against the box: the offset scales per axis (a cushion at the end of a long scanned sofa stays on the shorter product)', () => {
-    const result = plan({ objects: [box('box-1', 3, 3, { rawCategory: 'sofa', width: 2.2, depth: 0.9 })], items: [hostOf('host-1', 'sofa-p', 3, 3)], product: cushion, carrier: ref([1.0, 0]) });
+  it('a host scaled against the box: the x offset scales by hostWidth / boxWidth (a cushion at the end of a long scanned sofa stays on the shorter product)', () => {
+    const result = plan({ objects: [box('box-1', 3, 3, { rawCategory: 'sofa', width: 2.2, depth: 0.9 })], items: [hostOf('host-1', 'sofa-p', 3, 3)], product: cushion, carrier: ref([0.5, 0]) });
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      // 1.0 x (1.8 / 2.2) = 0.818, then the clamp keeps the 0.4 m cushion inside the 1.8 m top.
-      expect(result.guest.position.x).toBeLessThanOrEqual(3 + 0.9 - 0.2 + 0.05 + 1e-9);
-      expect(result.guest.position.x).toBeGreaterThan(3.5);
-    }
+    if (!result.ok) return;
+    // 0.5 x (1.8 / 2.2) = 0.409; unscaled it would be 0.5. Both are inside the clamp (0.9 + 0.02 - 0.2), so the scaling alone decides.
+    expect(result.guest.position.x).toBeCloseTo(3 + 0.5 * (1.8 / 2.2), 3);
+    expect(result.guest.position.x).not.toBeCloseTo(3.5, 2);
+    expect(result.guest.position.z).toBeCloseTo(3, 6);
+  });
+  it('the depth axis scales too: a table 0.8 m deep on a 1.6 m deep scanned box halves the z offset, x is unchanged', () => {
+    const result = plan({ objects: [box('box-1', 3, 3, { width: 1.2, depth: 1.6 })], items: [hostOf('host-1', 'table-p', 3, 3)], carrier: ref([0.2, 0.2]) });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.guest.position.x).toBeCloseTo(3.2, 6);
+    expect(result.guest.position.z).toBeCloseTo(3.1, 6); // 0.2 x (0.8 / 1.6)
+  });
+  it('the per-axis ratios are clamped to [0.5, 2]: a degenerate 0.3 m scanned box scales the offset 2x, not 4x', () => {
+    const result = plan({ objects: [box('box-1', 3, 3, { width: 0.3, depth: 0.8 })], items: [hostOf('host-1', 'table-p', 3, 3)], carrier: ref([0.1, 0]) });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.guest.position.x).toBeCloseTo(3.2, 6); // 1.2 / 0.3 = 4 -> 2; unclamped 3.4 would also fit the top, so the clamp is what is tested
+    const small = plan({ objects: [box('box-1', 3, 3, { width: 4, depth: 0.8 })], items: [hostOf('host-1', 'table-p', 3, 3)], carrier: ref([1, 0]) });
+    expect(small.ok).toBe(true);
+    if (small.ok) expect(small.guest.position.x).toBeCloseTo(3.5, 6); // 1.2 / 4 = 0.3 -> 0.5; unclamped 0.3 would give 3.3
+  });
+  it('a host turned a quarter turn from the box (rotation delta pi/2): the offset [0.3, 0.1] lands at x = hx + 0.1, z = hz - 0.3', () => {
+    const result = plan({ objects: [box('box-1', 3, 3, { rotationY: 0 })], items: [hostOf('host-1', 'table-p', 3, 3, { rotationY: Math.PI / 2 })], carrier: ref([0.3, 0.1]) });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.guest.position.x).toBeCloseTo(3.1, 6);
+    expect(result.guest.position.z).toBeCloseTo(2.7, 6);
+    expect(result.guest.rotationY).toBeCloseTo(Math.PI / 2, 9);
+  });
+  it('a box turned by the user per design (0.4 + 0.3) and a host turned again afterwards (1.2): the guest follows the host frame, whatever the delta', () => {
+    const edits = [{ capturedId: 'box-1', replacedByItemId: 'host-1', move: { dx: 0.5, dz: 0, dRotationY: 0.3 } }];
+    const result = plan({ objects: [box('box-1', 3, 3, { rotationY: 0.4 })], items: [hostOf('host-1', 'table-p', 3.5, 3, { rotationY: 1.2 })], edits, carrier: ref([0.3, 0.1]) });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const c = Math.cos(1.2), s = Math.sin(1.2);
+    expect(result.guest.position.x).toBeCloseTo(3.5 + 0.3 * c + 0.1 * s, 6);
+    expect(result.guest.position.z).toBeCloseTo(3 - 0.3 * s + 0.1 * c, 6);
+    expect(result.guest.rotationY).toBeCloseTo(1.2, 9);
   });
   it('a WALL-anchored replacement, a host that cannot carry, and a guest too big for the top are refused', () => {
     expect(plan({ items: [hostOf('host-1', 'table-p', 3, 3, { anchor: 'WALL', wallIndex: 0 })], carrier: ref([0, 0]) })).toMatchObject({ ok: false, kind: 'cannotCarry' });
@@ -324,11 +357,16 @@ describe('placePendingPlacement for a keyed chip (store)', () => {
     // Survives a reload of the persisted record (the in-memory copy is not the truth).
     resetPendingStorageForTests();
     expect(keyPlaced('design-1', KEY2)).toBe(true);
-    // A malformed key is not recorded, a stored one older than 30 days is forgotten.
+    // A malformed key is not recorded; a placed key has no TTL (its guest stays in the design) and only the cap of 40 forgets the oldest.
     markKeyPlaced('design-1', 'bad');
     expect(keyPlaced('design-1', 'bad')).toBe(false);
     const stored = JSON.parse(window.localStorage.getItem('keyif.pendingPlacements.v1:design-1')!) as { placedKeys: { key: string; at: number }[] };
     window.localStorage.setItem('keyif.pendingPlacements.v1:design-1', JSON.stringify({ ...stored, placedKeys: [{ key: KEY2, at: Date.now() - HANDLED_TTL_MS - 1000 }] }));
-    expect(keyPlaced('design-1', KEY2)).toBe(false);
+    expect(keyPlaced('design-1', KEY2)).toBe(true);
+    const many = Array.from({ length: 41 }, (_, i) => `s-00000000-0000-4000-8000-${String(i + 100).padStart(12, '0')}`);
+    for (const key of many) markKeyPlaced('design-1', key);
+    expect(keyPlaced('design-1', many[0]!)).toBe(false); // 41st key: the oldest (KEY2, then many[0]) fell off the 40-key cap
+    expect(keyPlaced('design-1', many[1]!)).toBe(true);
+    expect(keyPlaced('design-1', many[40]!)).toBe(true);
   });
 });

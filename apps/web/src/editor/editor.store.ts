@@ -3161,8 +3161,9 @@ function pickSurface(guest: PlacedItem): { ok: true } | { ok: false; notice: str
 }
 
 /**
- * M9-1f B1: tray chips that already showed a carrier note ("replace the carrier first" / "cannot carry"); their second tap opens the host
- * pick instead, so a refused carrier is never a dead end. Not persisted (a reload starts the chip fresh).
+ * M9-1f B1: tray chips that already showed a carrier note ("replace the carrier first" / "cannot carry"). A warned chip still re-runs the
+ * carrier plan on its next tap (the replacement may have landed since): it places when the plan is ok, else it opens the host pick without a
+ * second note, so a refused carrier is never a dead end. Not persisted (a reload starts the chip fresh).
  */
 const carrierWarned = new Set<string>();
 
@@ -3185,9 +3186,9 @@ function recordPlacedKey(designId: string | null, key: string): void {
 /**
  * The carrier path of `placePendingPlacement` (M9-1f B1): the guard set of the paths it bypasses (`addItem`, `pickSurface`), then the pure plan
  * (`planCarrierGuest`), then ONE commit (MANUAL origin). Undefined: not applicable here, the caller takes the host pick. A refusal is a
- * chip note; its second tap takes the host pick.
+ * chip note, shown once: a chip that was warned before (`warned`) returns undefined for a refused plan (no second note), so the host pick opens.
  */
-function placeOnCarrier(entry: PendingPlacement, product: EditorProduct, carrier: CarrierRef): PendingPlaceResult | undefined {
+function placeOnCarrier(entry: PendingPlacement, product: EditorProduct, carrier: CarrierRef, warned: boolean): PendingPlaceResult | undefined {
   const store = useEditorStore.getState();
   const { room, scene } = store;
   if (!room || !scene) return undefined;
@@ -3206,7 +3207,7 @@ function placeOnCarrier(entry: PendingPlacement, product: EditorProduct, carrier
     { dims: dimsOf(products), hostEligible, support: (items, guest) => supportGuestDetailed(room, items, products, guest, true) },
   );
   if (!plan.ok) {
-    if (plan.kind === 'noCarrier') return undefined;
+    if (plan.kind === 'noCarrier' || warned) return undefined;
     carrierWarned.add(entry.id);
     const params = { carrierId: carrier.carrierId };
     return plan.kind === 'cannotCarry'
@@ -3657,13 +3658,13 @@ const state: EditorState = {
     if (decision === 'no3d') return { ok: false, reason: 'editor.no3dModel' };
     if (decision === 'quota') return { ok: false, reason: 'editor.placementLimit' };
     // M9-1f B1: a keyed chip whose lane item rested on a scanned carrier goes onto that carrier's replacement (one commit, MANUAL origin).
-    // A chip without a usable carrier (no proposal, item or carrier, a product that is not a plain SURFACE guest, a second tap after a note)
-    // takes today's path below: the host pick.
+    // A chip without a usable carrier (no proposal, item or carrier, a product that is not a plain SURFACE guest) takes today's path below: the
+    // host pick. A chip that was warned before re-runs the plan (the replacement may exist now) and falls to the host pick without a second note.
     let carrierPending = false;
-    const carrier = entry.key && !carrierWarned.has(id) ? getCarrierLookup()(entry.key) : undefined;
+    const carrier = entry.key ? getCarrierLookup()(entry.key) : undefined;
     if (carrier === 'pending') carrierPending = true;
     else if (carrier && product.anchorType === 'SURFACE' && !isRecessGuest(productDimsOf(product)) && !product.recessPlacementReason) {
-      const outcome = placeOnCarrier(entry, product, carrier);
+      const outcome = placeOnCarrier(entry, product, carrier, carrierWarned.has(id));
       if (outcome) return outcome;
     }
     const result = get().addItem(product);
