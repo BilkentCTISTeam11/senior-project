@@ -53,8 +53,7 @@ highlights its area in the plan.
 
 The owner needs as many steps as he likes. A `split` covers all of the room on one side of a line, so two parallel
 steps nest and LV-4's no-overlap rule refuses them. This spec therefore also defines the **band step** (see
-`LV-8-surface-design-plan.md` §3): a raised area derived from **two lines** and the room outline (a `bandSplit {a, b,
-c, d, side}` carrying two lines, server-derived polygon like `split`), or an ordered list of splits clipped by the
+`LV-8-surface-design-plan.md` §3): a raised area derived from **two lines** and the room outline (a `bandSplit {first, second}` carrying two `AreaSplit` lines, server-derived polygon like `split`; fixed in `LV-8a-many-zones-editors.md` §3), or an ordered list of splits clipped by the
 areas above them. Guaranteed and tested: two parallel steps (three levels), a step plus a platform, two diagonal
 steps that do not cross; crossing lines are refused with a named code. A step's height is relative to the level it
 starts from; the list shows absolute levels. The exact representation is fixed in the 8a spec.
@@ -125,7 +124,7 @@ starts from; the list shows absolute levels. The exact representation is fixed i
     centimetre precision, the stored `polygon` and `holes` are kept;
   - an older client holds one area and would delete the others.
   The marker is a DTO field, not left to the implementer, and it is **one marker shared with LV-5b**: the room update
-  DTO gains `shapes?: 2` (optional integer; clients built on this change send it); native phone readers that look
+  DTO gains `shapes?: number` (optional integer 2–9; clients built on this change send it; one marker shared with LV-5b, rules in `LV-8a-many-zones-editors.md` §9); native phone readers that look
   only at the first ceiling area (`HomeRoomOpenings.tsx` reads `ceilingAreas[0]` and clears the list on "Bu bir
   dolap") are fixed in 8a before any room holds more than one area. Without it the server applies both rules above and keeps every
   stored area the payload does not mention beyond the first; with it the payload is taken as the full list.

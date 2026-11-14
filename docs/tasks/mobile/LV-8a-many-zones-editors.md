@@ -67,12 +67,16 @@ RaisedAreaSchema  = AreaBaseSchema.extend({ split?, bandSplit?: AreaBandSchema, 
 CeilingAreaSchema = AreaBaseSchema.extend({ split?, bandSplit?, transition?, groupId?, preset? });
 ```
 
-- **Meaning.** The band is the piece of the room on `first.side` of line `first` **and** on `second.side` of line
-  `second`. `side` is explicit on both (raised: the side that goes up; ceiling: the side that drops), like `split`.
+- **Meaning.** The band is the connected piece **adjacent to the chord** of `first` (the maximal interior chord through the
+  midpoint of a-b, as `deriveSplitRegion` defines it) that lies on `first.side`, further cut by `second` the same way. It is
+  not "everything on `first.side`" in a non-convex room. `side` is explicit on both (raised: goes up; ceiling: drops).
+  The midpoint of `second.a-b` must lie **strictly inside `r1.polygon`**, else `BAND_INVALID` ("İkinci çizgi birinci çizginin
+  tarafında olmalı").
 - **Derivation (server and web, one engine function `deriveBandRegion(floorPolygon, band)` in new `bandSplit.ts`):**
   1. `r1 = deriveSplitRegion(floor, first)`; `r2 = deriveSplitRegion(floor, second)` (room chords `r1.cut`, `r2.cut`).
-  2. Crossing: the two chords properly intersect in their interiors (tolerance 1e-9) -> `BAND_LINES_CROSS`. Touching at a
-     wall point or sharing an endpoint is allowed (two diagonals meeting at a wall).
+  2. Crossing: the two chords intersect with the crossing point **at least 1 cm from both ends of both chords** ->
+     `BAND_LINES_CROSS`. Closer to an end (touching at a wall point, sharing an endpoint, two diagonals meeting at a wall) is
+     allowed. The 1 cm margin keeps the verdict stable under `shiftArea`'s 1 mm rounding and the web's cm rounding (F3 tests both).
   3. `region = deriveSplitRegion(r1.polygon, second)` (the second line cuts the first region; the polygon argument may be
      any simple polygon). Failure -> `BAND_INVALID`. Region area >= 0.05 m², every edge >= 2 cm, both line lengths >= 0.10 m.
   4. The server stores `polygon` (snapped to 1e-6 unless that pushes a vertex outside the room, as `rederiveSplitArea`
@@ -86,18 +90,27 @@ CeilingAreaSchema = AreaBaseSchema.extend({ split?, bandSplit?, transition?, gro
   row; rows above keep their absolute level and the plan shows the new riser. No cascade in 8a (open question 2).
   Ceilings use the same rule on the drop (`startLevel` = ceiling height across the line).
 - **Operation "Basamak ekle" (`addStep(room, kind, {a, b, side, rise})`, pure, in `areaSteps.ts`, shared by web and phone).**
-  A new line **divides the one area it passes through** (the host) into two; the tapped side takes `start + rise`.
-  Host = the raised area containing the chord midpoint, else the base; for ceilings the area giving the lowest face at the
-  midpoint (tie: lowest list index), else the main ceiling.
+  The new line is first checked against **every** existing chord (all areas, not only the host): a crossing (1 cm rule above)
+  is refused `*_BAND_LINES_CROSS`. Host = the raised area containing the chord midpoint, else the base (ceilings: the area
+  giving the lowest face there, tie lowest index, else the main ceiling). The tapped `side` is the piece that takes
+  `start + rise`; the other piece keeps the host's level.
 
   | Host | Result |
   |---|---|
-  | base (floor) / main ceiling | new `split` on the line, ids new |
-  | `split` A | `band(A.line, new line)` keeps A's id and level; far piece `split(new line)` with the new level |
-  | `bandSplit` A | two bands: near keeps A's id and level, far piece new id and new level |
+  | base / main ceiling, tapped side holds no area | new `split` on the line |
+  | base, tapped side holds an area X whose chord is parallel or non-crossing | new area = `band(new line, X's nearest chord)` (X stays), else refused `AREA_STEP_SHAPE` |
+  | `split` A, tapped side = the side away from A's line | `A' = band(A.line, new)` keeps A's id and level; tapped piece `split(new)` gets a new id and the new level |
+  | `split` A, tapped side = the side toward A's line | the **tapped piece** is `band(A.line, new)` and takes the new level with **A's id**; the far piece is `split(new)` with a new id and A's old level |
+  | `bandSplit` A | two bands; the tapped piece takes the new level; the id stays with the piece that keeps A's level |
   | rectangle, free polygon, ring, area with `transition`, group member | refused `AREA_STEP_SHAPE` ("Bu alan çizgiyle bölünemez") |
-  | new line crosses a host chord | refused `RAISED_BAND_LINES_CROSS` / `CEILING_BAND_LINES_CROSS` |
-  | resulting level `<= 0` (floor) or `rise` makes the far level 0 | level 0: no far area is emitted; `< 0`: `RAISED_ELEVATION_RANGE` |
+  | level 0 (floor) / main ceiling | no area is emitted for that piece; `< 0` floor: `RAISED_ELEVATION_RANGE` |
+
+  End to end, the owner's three cases: **(1) two parallel steps** = tap line L1 (base host) -> `split(L1) 0.15`; tap L2 on the
+  far side with +15 (host = that split, tapped side away) -> `band(L1,L2) 0.15` + `split(L2) 0.30` = three levels, 2 risers.
+  **(2) step + platform:** "Dikdörtgen" adds the 2 x 1 m platform and a second "Dikdörtgen" the step flush to its edge (no
+  host cut involved, shared-edge riser); a step line through a rectangle is refused, which is the stated limit.
+  **(3) two non-crossing diagonals:** same flow as (1) with diagonal lines; a second line crossing the first chord is refused
+  with the named code, one meeting it at a wall point is accepted.
 
 - **Delete** removes one area; the others keep their levels; the removed region falls back to the base (floor) or the
   main ceiling. The list says so in one line (§8). **No "merge steps" in 8a.**
@@ -106,7 +119,8 @@ CeilingAreaSchema = AreaBaseSchema.extend({ split?, bandSplit?, transition?, gro
   tops' area sum equals the stepped part exactly (no crack, within 1e-6); two risers, the second from 0.15 to 0.30;
   `stepEdges` equals the emitted risers (LV-FP invariant). F2 step + platform: a 2 x 1 platform (0.40) at a wall and a
   0.20 rectangle step flush against its front edge, same width: shared-edge riser 0.20 -> 0.40; with a disjoint band
-  step elsewhere. F3 two non-crossing diagonal steps (`band` + `split`), including lines that meet at a wall point.
+  step elsewhere. F3 two non-crossing diagonal steps (`band` + `split`), including lines that meet at a wall point, **re-checked after rounding
+  every line point to 1 mm and to 1 cm** (same verdict).
   F4 refusals: crossing band lines `RAISED_BAND_LINES_CROSS`; two splits whose regions nest `RAISED_AREAS_OVERLAP`
   (with `otherAreaId`); a platform inside a step area `RAISED_AREAS_OVERLAP` ("8b: halkalı alan").
 - **Limit stated to the owner:** a step with a platform standing *on* it, a ring around a step, or three lines on one
@@ -126,6 +140,7 @@ CeilingAreaSchema = AreaBaseSchema.extend({ split?, bandSplit?, transition?, gro
   flat one, a flat inside a slope's lower part, a slope next to a slope). **Refused** with `CEILING_OVERLAP_CROSSING`
   `{areaId, otherAreaId}` when the faces cross (each is more than 1 cm above the other somewhere). Flat-flat overlap, also
   coplanar, is never refused (plan `[x,z]` UVs and one material make it invisible; 8e/8f finishes reopen that).
+- A `CHAMFER` on a band slopes up to the **main** height at both chords, even beside a deeper area (the pair rule then decides).
 - `CHAMFER` is allowed on a band (both chords wall to wall are free edges, the LV-5e partly-free-edge rule is unchanged);
   `FULL` on a band is refused `CEILING_TRANSITION_INVALID` (it needs one free edge). `AREA_STEP_SHAPE` also covers "cut an
   area that has a transition" (set "Dik" first).
@@ -136,13 +151,13 @@ CeilingAreaSchema = AreaBaseSchema.extend({ split?, bandSplit?, transition?, gro
 
 | Limit | Value | Where enforced |
 |---|---|---|
-| raised areas / ceiling areas | 32 / 64 (`TOO_MANY_RAISED_AREAS`, `TOO_MANY_CEILING_AREAS`, texts say the numbers) | API precheck **before any derive**, then `validate*` |
+| raised areas / ceiling areas | 32 / 64 **target**; `areaLimits.ts` exports `RAISED_MAX = 1`, `CEILING_MAX = 1` until the step-2 commit flips both (shared validators run in `buildDocument` ~l.1167, so lifting them in step 1 would let a deployed API accept N areas before the step-2 guards exist); step-1 tests inject the caps (`TOO_MANY_RAISED_AREAS`, `TOO_MANY_CEILING_AREAS`, texts say the numbers) | API precheck **before any derive**, then `validate*` |
 | vertices per room, **stored** outlines + holes (a rectangle counts 4, a derived region its stored polygon) | raised 1024, ceiling 2048 (`RAISED_VERTEX_BUDGET`, `CEILING_VERTEX_BUDGET`) | precheck counts the vertices **sent**; `validate*` recounts after derive |
 | vertices per outline / hole, holes per raised area | 64 / 3-32, 8 (`RAISED_HOLES_LIMIT`) | schema (64) + validator |
 | minimum area / edge | 0.05 m² raised, 0.02 m² ceiling; 2 cm | validator (`RAISED_POLYGON_INVALID` / `CEILING_POLYGON_INVALID`) |
 | `preset` | <= 16 params, <= 1 KB JSON, one preset per group | validator `AREA_GROUP_INVALID` |
 
-Caps live in the validators, not in the zod array types: a document above a cap must still parse everywhere (a schema
+Caps live in the validators, not in the zod types: polygon stays `max(64)`, **holes, hole vertices, regexes, `kind` and `params` limits are validator checks, not zod** (an unknown newer group `kind` must parse; `homes.service.ts:172` `.catch([])` would drop every raised area on one failure and `update()` runs `RoomDocumentSchema.parse` on the stored document and would throw). Caps live in the validators, not in the zod array types: a document above a cap must still parse everywhere (a schema
 failure would make `homes.service.ts:172` turn the list into `[]` through `.catch([])`). A 40-vertex room holds about 24
 split areas under the 1024 budget; the message says "toplam köşe sayısı" so it is not read as an area limit.
 
@@ -155,15 +170,15 @@ New raised codes (all carry `areaId`, pairs also `otherAreaId?`; add it to `Rais
 | `RAISED_HOLE_INVALID` | hole outside the outer by < 2 cm, touching another hole, self-intersecting |
 | `RAISED_AREAS_OVERLAP` | two areas overlap with positive area (shared edge/point allowed, 1 cm tolerance) |
 | `RAISED_NEIGHBOUR_SAME_HEIGHT` | areas sharing an edge differ by < 2 cm |
-| `RAISED_NO_BASE` | area sum (outline minus holes) covers the room (overlap is already refused, so a sum test is enough) |
+| `RAISED_NO_BASE` | **only with >= 2 areas**: area sum (outline minus holes) covers the room (a single rectangle covering the room stays valid as today) |
 | `CEILING_BAND_INVALID`, `CEILING_BAND_LINES_CROSS`, `CEILING_OVERLAP_CROSSING`, `CEILING_HOLES_UNSUPPORTED`, `AREA_GROUP_INVALID` | as above |
 
 `RAISED_POLYGON_UNSUPPORTED` is no longer emitted (keep the union member and i18n key for old API answers).
 
 **Keeping validation fast:** counts and vertex sum first (O(n)); per area one derive, memoised per area object
-(`WeakMap`, like `triangulationCache`); raised overlap: AABB prefilter with an x-sorted sweep, then triangle-pair tests only
+(`WeakMap`, like `triangulationCache`); raised overlap: AABB prefilter (a 32- or 64-area pair loop is trivial), then triangle-pair tests only
 for pairs whose boxes overlap, early exit per pair, triangulation cached per outline; ceiling pairs only where a
-transition is involved (§4); `validate*` results memoised per room object. A rooms with 0 or 1 area takes today's
+transition is involved (§4; a face-pair clip is **new code**, `clipFacesToFootprint` clips only against a footprint). The real cost is the 64 x 32 ceiling-vs-raised headroom loop (`ceilingAreas.ts` ~l.452-463), which gets the same AABB prefilter; `validate*` results memoised per room object. A rooms with 0 or 1 area takes today's
 code path (no pair loop).
 
 ## 6. Engine changes by file (step 1)
@@ -178,6 +193,7 @@ code path (no pair loop).
   `yLow` follows. 0/1 plain-area rooms keep the current branch.
 - `extrude.ts`: top faces with holes by a bridge cut before ear clipping (triangulation only, never stored), tested with
   rings of 1 and 8 holes; floor risers from the new segments; ceiling code untouched except `ceilingAreaOutline` for bands.
+- `ceilingAreas.ts`: the ceiling validator (~l.405-425) never compares a stored `polygon` to the derived region (raised does via `sameRegion`): add the same parity for ceiling `split` and `bandSplit` (`CEILING_POLYGON_INVALID`).
 - `ceilingAreas.ts`: `outlineOverlapsRectangle` uses `raisedOutline`/holes (concave-safe `polygonsOverlap`), so a ring or
   L-shaped platform no longer raises a false `CEILING_FLOOR_HEADROOM_CONFLICT`; headroom is checked per raised area over its
   true outline, the frame included (LV-4 §5.2). `ceilingHoles.ts:171-172` builds an area plane from `raisedAreaCorners(area)`
@@ -185,8 +201,8 @@ code path (no pair loop).
 
 ## 7. Decision 4: groups and presets (display-only)
 
-- Fields on both area kinds: `groupId?: string` (1-40, `[A-Za-z0-9_-]`), `preset?: {kind: /^[A-Z][A-Z0-9_]{0,23}$/, params:
-  Record<string, number | string | Vec2>}`. `preset` sits on **one** member per group (the first in array order); the others
+- Fields on both area kinds: `groupId?: string`, `preset?: {kind: string, params: Record<string, number | string | Vec2>}` (zod permissive; the
+  validator enforces 1-40 `[A-Za-z0-9_-]`, kind `/^[A-Z][A-Z0-9_]{0,23}$/`, size). `preset` sits on **one** member per group (the first in array order); the others
   carry `groupId` only. Geometry never depends on either (like `role`).
 - Validator `AREA_GROUP_INVALID`: `preset` without `groupId`, two presets in one group, size caps of §5. Nothing else is
   checked: members are ordinary areas, so every reader works with no knowledge of groups.
@@ -230,7 +246,7 @@ Değiştirmek için silip dikdörtgen ya da basamak ekleyin." Nothing in 8a conv
   row when a line no longer fits after a wall edit (`RAISED_BAND_INVALID` / `CEILING_BAND_INVALID`).
 
 **Phone (WebView sheet, same React tree):** same component; the sheet snaps to full height with more than 3 rows
-**(unverified: `sheetSnap.ts` not read)**; tap targets 44 pt; add buttons sticky at the bottom; no extra native code. The native
+(`sheetSnap.ts` has three user-driven snaps; no auto-snap exists); tap targets 44 pt; add buttons sticky at the bottom; no extra native code. The native
 review (`HomeRoomOpenings`, §9) shows ceiling areas as a list.
 
 **i18n (`apps/web/src/i18n/locales/{tr,en}.json`; mobile locale file path unverified):** new `editor.areaList.*`:
@@ -250,7 +266,7 @@ Meaning: "this client knows `polygon, holes, split, bandSplit, groupId, preset, 
 
 | Payload | Server rule |
 |---|---|
-| **marked** (`shapes >= 2`) | the list is the full list; no membership guard, no key-restore guard; `split: null` removes `split` only; `groupId/preset: null` stripped; `transition` guard as today |
+| **marked** (`shapes >= 2`) | the list is the full list; no membership guard, no key-restore guard; `split: null` removes `split` (and `polygon` only per the B2 rule below); `groupId/preset: null` stripped; `transition` guard as today |
 | unmarked, stored list <= 1 | today's behaviour (the payload is the list) |
 | unmarked, raised, stored > 1 | payload of <= 1 item replaces `stored[0]` (old clients hold `raisedAreas[0]`); the rest are kept in order |
 | unmarked, ceiling, stored > 1, `ceilingFrame` key **absent** (old phone) | payload of <= 1 item replaces `stored[0]`; `ceilingAreas: []` deletes only the first |
@@ -259,8 +275,11 @@ Meaning: "this client knows `polygon, holes, split, bandSplit, groupId, preset, 
 | unmarked, ceiling, `ceilingFrame: null`, no stored frame (old web, area mode) | payload of <= 1 item replaces `stored[0]` |
 | unmarked, > 1 items | the payload is the full list (log it: a list-aware client forgot the marker) |
 | unmarked item with a stored id, no `polygon/holes/bandSplit`, rectangle equal to the stored bounding rectangle at cm precision (`nearStored`), and `split` undefined, **or `null` while the stored area has no `split`** | restore `polygon, holes, split, bandSplit, groupId, preset` from the stored area (ring re-sent as its bounding rectangle; old web's `split: null` on a raised free polygon, l.673); elevation of the payload wins |
+| unmarked **unchanged ring/band/free polygon** from old web: `parseRect` returns the stored object (`raisedSideDraft.ts:77`) and `DimensionsTab.tsx:673` adds `split: null`, so it arrives as `{...stored, polygon, holes, split: null}`; today `keepStoredAreaSteps` skips it (`split !== undefined`, ~l.1417) and `stripNullSplit` (~l.1438) deletes `polygon` but keeps `holes` = a bounding rectangle with holes | **`split: null` removes `polygon` only when the stored same-id area has a `split` or there is no stored match; `holes`, `bandSplit`, `groupId`, `preset`, `origin` are never stripped by it** (applies to every payload, marked or not) |
 | unmarked item with `polygon` equal to the stored one at cm precision but without `holes/bandSplit/groupId/preset` | restore those keys |
 | unmarked item whose geometry differs | a user edit: nothing restored; `groupId/preset` dropped (detach) |
+
+**LV-3s `origin` handling (strip on create/PATCH, keep by id) runs on every path, marked and unmarked.** A marked full-list PATCH requires `baseUpdatedAt` (the 409 `ROOM_CHANGED`, ~l.315, is the only protection against replacing a list another client changed): the web and phone send it; the server answers 400 `BASE_REQUIRED` to `shapes` without it.
 
 Both frames of `storedRaisedFrames` / `storedCeilingFrames` (as stored and shifted by an incoming polygon's minimum corner) are
 tried exactly as today. Stored order is stable (no sorting) so "replaces `stored[0]`" is well defined. Deployment: API + web
@@ -275,6 +294,8 @@ never `[]` unless the list really is empty); `RoomInteriorBody` (`homeCapture.ap
 forward safety, not data safety: the old build's `[]` is already handled by row 4 of the table. `FloorPlanCanvas.tsx` (l.551
 raised, l.619 ceiling) draws holes (evenodd) and the highlight; `scan-summary.tsx:55` counts areas (no change needed);
 `capture/levels.ts`, `structures.ts:147` validate with one-element lists (they build a new room: no change, listed in §11).
+
+**Display-only keys must not look like geometry:** `ceilingShapeChanged` (`rooms.service.ts` ~l.92-95) stringifies whole areas, so a `groupId`/`preset` edit would load all designs, run `assertDesignsFit` and raise `ROOM_DESIGNS_CHANGED`; strip `groupId`, `preset` (and `origin`) there, and check `roomCaptureFingerprint` (~l.448) the same way **(unverified: its implementation not read)**. Read side: `sharing.views.ts:33-34` passes raw areas, so `preset/groupId` leak: omit them (as `origin`); `SharePage.tsx` zod-parses the room, which strips `holes` until its schema is current (a shared ring would render filled): covered by the schema step and a share test.
 
 ## 10. Decision 7: re-anchoring and LV-3s `origin`
 
@@ -305,8 +326,8 @@ Test file names are new; all assert N >= 3 areas (raised 3, ceiling 3 with one o
 | engine | `structures.ts:150` `maxFloorElevationUnder` (loops all), `:309` | check with concave/ring | `structures.many.test.ts` |
 | engine | `compositions.ts:1082`, `validation.ts`, `elevation.ts`, `captureChecks.ts:138-143`, `ceilingFit.ts`, `ceilingCheck.ts`, `mountRules.ts`, `wallReproject.ts`, `openingBindings.ts`, `openingsBelowRaisedFloor.ts`, `stairFromScan.ts:252`, `layout/candidates.ts`, `runs/layout.ts`, `runs/parts.ts` | read through `floorElevationAt`/`ceilingElevationAt`/`minCeilingOverFootprint`/`raisedOutline`; no edit expected | one `areasReaders.test.ts` table, one assertion per file |
 | engine (RoomPlan) | `stairwell.ts:449-505` (index loop + `raisedRiserSegments`), `roomStairwell.ts:57,77,169`, `homePlan.ts:35`, `homeDollhouse.ts:198,374` | `CutFloorInput.raisedAreas` gains `polygon?/holes?`; shared-edge risers change cut-outs | their existing suites + a 2-area case |
-| API | `rooms.service.ts` `update` guards, `buildDocument` precheck/shift/rederive/`stripNullSplit`, `room.dto.ts` item schemas (3 places), `homes.service.ts:172,194,228` (`.catch([])`), `sharing.views.ts:33-34` | §5, §9, §10 | `rooms.many.e2e.ts` (below) |
-| web | `DimensionsTab.tsx` (l.363-365, 452-458, 673), `raisedSideDraft.ts`, `FloorPlanView.tsx:122-190`, `PlacedItemMesh.tsx:1720` (`raisedAreas[0]` drag plane: all areas via `floorElevationAt`), `RoomShell.tsx` hole planes, `lowestCeilingOverItem.ts`, `ceilingHoleSelectors.ts`, `rooms.api.ts:195-198` (wire types: `holes, bandSplit, groupId, preset, shapes`), `editor.store.ts` (reads through `floorElevationAt`, **unverified lines**) | §8 | web tests of §12 |
+| API | `rooms.service.ts` `update` guards, `buildDocument` precheck/shift/rederive/`stripNullSplit`, `room.dto.ts` item schemas (3 places), `homes.service.ts:172,194,228` (`.catch([])`), `home.response.ts:50` and web `homes.api.ts:34` (typed `RaisedArea[]`: widen), `sharing.views.ts:33-34` | §5, §9, §10 | `rooms.many.e2e.ts` (below) |
+| web | `DimensionsTab.tsx` (l.239, 363-365, 452-458, 673, 696, 725, 827, 955 `replacesRect`), `raisedSideDraft.ts:195` (`isSaved`, `[0]`) and `liftOpeningsToRaisedFloor` (l.148) + the doorsBelow note (they move into `AreaListSection` as a per-row action for the row's area), `raisedSideDraft.ts`, `FloorPlanView.tsx:122-190`, `PlacedItemMesh.tsx:1720` (`raisedAreas[0]` drag plane: all areas via `floorElevationAt`), `RoomShell.tsx` hole planes, `lowestCeilingOverItem.ts`, `ceilingHoleSelectors.ts`, `rooms.api.ts:195-198` (wire types: `holes, bandSplit, groupId, preset, shapes`), `editor.store.ts` (no direct area reads; only `floorElevationAt`/`ceilingElevationAt`, ~l.1632: verified by review) | §8 | web tests of §12 |
 | phone | `HomeRoomOpenings.tsx` (§9), `homeCapture.api.ts:81`, `FloorPlanCanvas.tsx:551,619`, `scan-summary.tsx:55`, `capture-review.tsx:96-108`, `capture/levels.ts`, `structures.ts:147`, `interiorWallEdits.ts:157` (`maxDropCm` reduces over all areas), `interiorWalls.ts` (`raisedAreas: []`, known), `placementLayout.ts:201` | §9 | mobile tests of §12 |
 
 ## 12. Decision 9 and 10: performance and tests
@@ -349,24 +370,28 @@ refactored, only branched around.
   `defaultSpots.ts`, `curtainRails.ts`, `ceilingHoles.ts`, `recessCeiling.ts`.
 - **M9:** `layout/candidates.ts`, `runs/layout.ts`, `runs/parts.ts`, `compositions.ts`, `stairFromScan.ts` (readers only), and the
   AI layout and `resolveFloorPlacement` (8h) call the generalised helpers.
-- **Architects / owner:** departures from earlier specs: ceiling `holes` deferred (LV-5b §3), band instead of ordered clipping (LV-8 §3
-  allowed either), platform-on-step refused until 8b, no rise cascade.
+- **Owner (confirmation needed):** ceiling `holes` deferred to 8b/8d: **departs from LV-5b §3, which the owner decided**.
+  Architects: band instead of ordered clipping (LV-8 §3 allowed either), platform-on-step refused until 8b, no rise cascade.
+  `LV-4-multi-polygon-floors.md` §3b (`bandSplit {first, second}`) and §4 (shared marker `shapes`) are edited to match.
+  Hole winding: either accepted, normalised on the server in `buildDocument` (part of 8a).
 
 **Order (each step reviewable, committed locally; no push before the owner's go):**
 1. **Engine + schema** (1a schema, validators, heights, bands, `addStep`; 1b geometry, riser/hole path, ceiling pair rule, reader fixes).
-   Checks: scene-engine and scene-schema suites, regression hashes, performance test, fuzz. Ships nothing user-visible.
-2. **API:** caps precheck, shift/derive of new carriers, marker + §9 table, DTO (3 places), `api-client` regeneration, e2e. Checks: API
+   Caps stay `RAISED_MAX = CEILING_MAX = 1` in `areaLimits.ts` (tests inject 32/64). Checks: scene-engine and scene-schema suites,
+   regression hashes, performance test, fuzz. Ships nothing user-visible.
+2. **API:** flips both caps to 32/64 in the same commit as the guards; caps precheck, shift/derive of new carriers, marker + §9 table, DTO (3 places), `api-client` regeneration, e2e. Checks: API
    e2e on `keyif_roomplan_e2e`/Redis 13, regression JSON.
 3. **Web:** list editors, plan highlight and rings, i18n tr/en, draft undo. Checks: web tests, phone-width and WebView smoke, manual list
-   with 32 + 64 rows on the test phone. Deploys with step 2.
+   with 32 + 64 rows on the test phone. Deploys with step 2; the add buttons are gated (hidden unless the API reports the marker as supported, e.g. a capability flag) until step 2 is live.
 4. **Phone readers:** `HomeRoomOpenings`, `homeCapture.api.ts`, `FloorPlanCanvas`. Checks: mobile tests; ships after the API is live.
+Steps 2-3 are **not revertible** once a room holds such data: an older API zod-strips `bandSplit`/`holes`, emits `RAISED_POLYGON_UNSUPPORTED`, and its `length > 1` check answers 400 to every PATCH of that room. Web (step 3) ships before the phone (step 4) and old TestFlight builds exist, so the server rules of §9 are the real protection.
 LV-3/LV-5b-d captures may propose more than one area only after step 3 is live.
 
 **Unverified or open (do not treat as decided facts):**
-1. Whether the web client parses fetched rooms with zod (a strip would lose the new keys on a re-send): not read in `rooms.api.ts`.
+1. Read side: old engines treat a polygon without `split` as its bounding rectangle (`raisedPolygon`); the web does not zod-parse fetched rooms (only `SharePage`, verified by review).
 2. Rise cascade (stairs where the owner raises one step and expects those above to follow): decided no for 8a; owner to confirm.
 3. Platform on a step in 8a: decided refused; if the owner wants it, derive holes from contained areas (breaks when the platform
    touches the boundary), which would move into 8a.
-4. `sheetSnap.ts` behaviour with long lists; mobile locale file location; budget numbers of §12 (targets only).
-5. Editor undo across room PATCHes (assumed absent); `editor.store.ts` read sites (taken from LV-4m, not re-read).
+4. `sheetSnap.ts` has three user-driven snaps (review): the "full height with more than 3 rows" idea is a design, not existing behaviour; mobile locale file location; budget numbers of §12 (targets only).
+5. Editor undo across room PATCHes (assumed absent); `roomCaptureFingerprint` internals.
 6. Line numbers in `mobile/src/capture/{flow,levels,structures}.ts` moved upstream; recheck at implementation.
