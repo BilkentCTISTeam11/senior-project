@@ -44,9 +44,10 @@ const sq = rectArea('sq', 0.2, 0.2, 1, 1, 0.1);
 const three = room(RECT_5X4, { raisedAreas: [sq, tri, ring] });
 
 describe('raised readers with several areas, holes and free polygons (LV-8a)', () => {
-  it('ships the caps as 1 and tests inject 32', () => {
-    expect(RAISED_MAX).toBe(1);
-    expect(codes(three, {})).toContain('TOO_MANY_RAISED_AREAS');
+  it('ships the caps as 32 (flipped with the API guards); an injected cap of 1 still refuses three', () => {
+    expect(RAISED_MAX).toBe(32);
+    expect(codes(three, { raisedMax: 1 })).toContain('TOO_MANY_RAISED_AREAS');
+    expect(codes(three, {})).toEqual([]);
     expect(codes(three, CAPS)).toEqual([]);
   });
 
@@ -94,18 +95,19 @@ describe('raised readers with several areas, holes and free polygons (LV-8a)', (
 });
 
 describe('gates and early return (LV-8a)', () => {
-  it('a free polygon or ring is RAISED_POLYGON_UNSUPPORTED at the shipped caps; passes with N > 1 caps or allowFreePolygons', () => {
+  it('a free polygon or ring is RAISED_POLYGON_UNSUPPORTED at a cap of 1; passes with the default caps, N > 1 caps or allowFreePolygons', () => {
     const one = room(RECT_5X4, { raisedAreas: [tri] });
-    expect(codes(one, {})).toEqual(['RAISED_POLYGON_UNSUPPORTED']);
+    expect(codes(one, { raisedMax: 1 })).toEqual(['RAISED_POLYGON_UNSUPPORTED']);
+    expect(codes(one, {})).toEqual([]);
     expect(codes(one, { allowFreePolygons: true })).toEqual([]);
     expect(codes(one, { raisedMax: 32 })).toEqual([]);
-    expect(codes(room(RECT_5X4, { raisedAreas: [ring] }), {})).toEqual(['RAISED_POLYGON_UNSUPPORTED']);
+    expect(codes(room(RECT_5X4, { raisedAreas: [ring] }), { raisedMax: 1 })).toEqual(['RAISED_POLYGON_UNSUPPORTED']);
     expect(codes(one, { raisedMax: 1, allowFreePolygons: false })).toEqual(['RAISED_POLYGON_UNSUPPORTED']);
   });
 
   it('over the cap the list is only TOO_MANY_RAISED_AREAS (no pair loop)', () => {
     const two = room(RECT_5X4, { raisedAreas: [rectArea('a', 0.5, 0.5, 1, 1, 0.1), rectArea('b', 1, 1, 1, 1, 0.3)] });
-    expect(codes(two, {})).toEqual(['TOO_MANY_RAISED_AREAS']);
+    expect(codes(two, { raisedMax: 1 })).toEqual(['TOO_MANY_RAISED_AREAS']);
   });
 });
 
@@ -223,5 +225,13 @@ describe('validateRaisedAreas for N areas (LV-8a §5)', () => {
     expect(first).toEqual(second);
     expect(first).not.toBe(second);
     expect(first.map((i) => i.code)).toEqual(['RAISED_AREA_OUTSIDE']);
+  });
+});
+
+describe('AREA_ID_DUPLICATE', () => {
+  it('raised: two areas with one id are refused alone, naming the id; unique ids pass', () => {
+    const dup = room(RECT_5X4, { raisedAreas: [rectArea('a', 0.5, 0.5, 1, 1, 0.1), rectArea('a', 3, 2, 1, 1, 0.3)] });
+    expect(validateRaisedAreas(dup, CAPS)).toEqual([expect.objectContaining({ code: 'AREA_ID_DUPLICATE', areaId: 'a' })]);
+    expect(codes(room(RECT_5X4, { raisedAreas: [rectArea('a', 0.5, 0.5, 1, 1, 0.1), rectArea('b', 3, 2, 1, 1, 0.3)] }))).toEqual([]);
   });
 });

@@ -34,7 +34,7 @@ import {
   strictlyInsideRing,
   type AreaRegion,
 } from './areaRegion';
-import { validateAreaGroups } from './areaGroups';
+import { firstDuplicateId, validateAreaGroups } from './areaGroups';
 
 export type RaisedAreaIssueCode =
   | 'TOO_MANY_RAISED_AREAS'
@@ -53,6 +53,7 @@ export type RaisedAreaIssueCode =
   | 'RAISED_NEIGHBOUR_SAME_HEIGHT'
   | 'RAISED_NO_BASE'
   | 'AREA_GROUP_INVALID'
+  | 'AREA_ID_DUPLICATE'
   | 'AREA_STEP_SHAPE';
 
 export interface RaisedAreaIssue {
@@ -252,6 +253,11 @@ function computeRaisedIssues(room: PairRoom, max: number, allowFree: boolean): R
     });
     return issues;
   }
+  const duplicate = firstDuplicateId(areas);
+  if (duplicate !== undefined) {
+    issues.push({ code: 'AREA_ID_DUPLICATE', message: 'Two raised areas share one id.', areaId: duplicate });
+    return issues;
+  }
   const regions: { id: string; area: (typeof areas)[number]; region: AreaRegion }[] = [];
   for (const area of areas) {
     const before = issues.length;
@@ -336,7 +342,7 @@ function validateOneRaised(
     }
   } else if (area.polygon) {
     // A free polygon or ring (stored, scanned or imported): simple, big enough, matching its bounding rectangle.
-    // Gated until the API step: at the shipped caps (1/1) it is still unsupported.
+    // With a cap of 1 (injected) a free polygon stays unsupported; the default caps (32/64) allow it.
     if (!allowFree) {
       push('RAISED_POLYGON_UNSUPPORTED', 'A raised floor area must be a rectangle.');
       return null;

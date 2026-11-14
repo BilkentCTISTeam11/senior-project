@@ -49,10 +49,47 @@ const CEILING_TRANSITION_SCHEMA: SchemaObject = {
   ],
 };
 
+const AREA_SPLIT_LINE_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['a', 'b', 'side'],
+  properties: {
+    a: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+    b: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+    side: { type: 'number', enum: [1, -1] },
+  },
+};
+
+/** LV-8a: two step lines ("basamak"): the piece beside the chord of `first` on its `side`, further cut by `second`. */
+const AREA_BAND_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['first', 'second'],
+  properties: { first: AREA_SPLIT_LINE_SCHEMA, second: AREA_SPLIT_LINE_SCHEMA },
+};
+
+/** LV-8a: display-only generator record of a grouped area; never geometry. `kind` is validated server side (`A-Z0-9_`, <= 24). */
+const AREA_PRESET_SCHEMA: SchemaObject = {
+  type: 'object',
+  nullable: true, // input only: `null` detaches the area from its preset (like `transition: null`)
+  required: ['kind', 'params'],
+  properties: {
+    kind: { type: 'string', example: 'COFFER_GRID' },
+    params: { type: 'object', additionalProperties: true, description: 'At most 16 numbers, texts or [x, z] points; at most 1 KB' },
+  },
+};
+
+const AREA_GROUP_ID_SCHEMA: SchemaObject = {
+  type: 'string',
+  nullable: true, // input only: `null` detaches the area from its group
+  pattern: '^[A-Za-z0-9_-]{1,40}$',
+  description: 'LV-8a display-only group label; geometry never depends on it. A share view omits it',
+};
+
 /**
  * LV-5c: one dropped-ceiling area. `polygon` is the true outline (room coordinates, CCW) and `split` a
  * straight ceiling step (line a-b, `side` = sign of cross(b - a, p - a) of the lower region). The
- * server re-derives `polygon` and the bounding x/z/width/depth from `split`; client values are not trusted.
+ * server re-derives `polygon` and the bounding x/z/width/depth from `split` (LV-8a: and from `bandSplit`, the piece
+ * between two step lines); client values are not trusted. A `polygon` without `split`/`bandSplit` is a free polygon,
+ * kept as sent. `groupId` / `preset` are display-only. Ceiling `holes` are refused (CEILING_HOLES_UNSUPPORTED).
  */
 const CEILING_AREA_ITEM_SCHEMA: SchemaObject = {
   type: 'object',
@@ -71,23 +108,23 @@ const CEILING_AREA_ITEM_SCHEMA: SchemaObject = {
       items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
     },
     split: {
-      type: 'object',
-      nullable: true, // input only: `null` makes the area a plain rectangle (LV-4m-2)
-      required: ['a', 'b', 'side'],
-      properties: {
-        a: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-        b: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-        side: { type: 'number', enum: [1, -1] },
-      },
+      ...AREA_SPLIT_LINE_SCHEMA,
+      nullable: true, // input only: `null` makes the area a plain rectangle (LV-4m-2); a stored free polygon, ring or band keeps its outline
     },
+    bandSplit: AREA_BAND_SCHEMA,
     transition: CEILING_TRANSITION_SCHEMA,
+    groupId: AREA_GROUP_ID_SCHEMA,
+    preset: AREA_PRESET_SCHEMA,
   },
 };
 
 /**
  * LV-4m-2: the raised floor area. Same `polygon`/`split` as the ceiling item (the raised side is the one on `side` of
- * the line a-b). The server re-derives `polygon` and the bounding rectangle from `split`; `split: null` on input makes
- * the area a plain rectangle. A raised `polygon` without `split` is rejected.
+ * the line a-b). The server re-derives `polygon` and the bounding rectangle from `split` and from `bandSplit` (LV-8a: the
+ * step between two lines); `split: null` on input makes the area a plain rectangle (a stored free polygon, ring or band
+ * keeps its outline, holes and band). LV-8a: a `polygon` without `split` is a free polygon (a scanned or imported
+ * shape), stored and validated as given; `holes` (at most 8, 3-32 corners each, either winding, normalised to clockwise by
+ * the server) cut rings out of it. `groupId` / `preset` are display-only.
  */
 const RAISED_AREA_ITEM_SCHEMA: SchemaObject = {
   type: 'object',
@@ -101,6 +138,14 @@ const RAISED_AREA_ITEM_SCHEMA: SchemaObject = {
     elevation: { type: 'number' },
     polygon: CEILING_AREA_ITEM_SCHEMA.properties!.polygon!,
     split: CEILING_AREA_ITEM_SCHEMA.properties!.split!,
+    bandSplit: AREA_BAND_SCHEMA,
+    holes: {
+      type: 'array',
+      maxItems: 8,
+      items: { type: 'array', minItems: 3, maxItems: 32, items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } },
+    },
+    groupId: AREA_GROUP_ID_SCHEMA,
+    preset: AREA_PRESET_SCHEMA,
   },
 };
 
@@ -246,7 +291,7 @@ class RoomBaseDto {
   @Type(() => OpeningInputDto)
   openings?: OpeningInputDto[];
   @ApiPropertyOptional({
-    description: 'At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)',
+    description: 'At most 32 raised floor areas in metres: a rectangle, the piece on one side of a straight line (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes`',
     type: 'array',
     items: RAISED_AREA_ITEM_SCHEMA,
   })
@@ -254,7 +299,7 @@ class RoomBaseDto {
   raisedAreas?: unknown;
   @ApiPropertyOptional({
     description:
-      'At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops',
+      'At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops',
     type: 'array',
     items: CEILING_AREA_ITEM_SCHEMA,
   })
@@ -324,6 +369,20 @@ export class CapturedObjectVisibilityDto {
 
 export class UpdateRoomDto {
   @ApiPropertyOptional({ format: 'date-time' }) @IsOptional() @IsISO8601() baseUpdatedAt?: string;
+  @ApiPropertyOptional({
+    minimum: 2,
+    maximum: 9,
+    description:
+      'LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, ' +
+      '`groupId`, `preset` and `transition` and sends full lists. A marked list replaces the stored list as sent and needs ' +
+      '`baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that ' +
+      'stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. Never stored',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(2)
+  @Max(9)
+  shapes?: number;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 80) name?: string;
   @ApiPropertyOptional({ description: 'metres' })
   @IsOptional()
@@ -360,14 +419,18 @@ export class UpdateRoomDto {
   @Type(() => OpeningInputDto)
   openings?: OpeningInputDto[];
   @ApiPropertyOptional({
-    description: 'Replaces the raised floor area (empty array removes it)',
+    description:
+      'Replaces the raised floor areas (empty array removes them). With `shapes` (>= 2) the list is the full list (at most 32). ' +
+      'Without it, a room that stores several areas keeps the ones this list does not replace (see `shapes`)',
     type: 'array',
     items: RAISED_AREA_ITEM_SCHEMA,
   })
   @Allow()
   raisedAreas?: unknown;
   @ApiPropertyOptional({
-    description: 'Replaces the dropped ceiling area (empty array removes it)',
+    description:
+      'Replaces the dropped ceiling areas (empty array removes them). With `shapes` (>= 2) the list is the full list (at most 64). ' +
+      'Without it, a room that stores several areas keeps the ones this list does not replace (see `shapes`)',
     type: 'array',
     items: CEILING_AREA_ITEM_SCHEMA,
   })
@@ -495,7 +558,7 @@ export class CapturedObjectInputDto {
  */
 export class CaptureRoomDto {
   @ApiPropertyOptional({
-    description: 'At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)',
+    description: 'At most 32 raised floor areas in metres: a rectangle, the piece on one side of a straight line (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes`',
     type: 'array',
     items: RAISED_AREA_ITEM_SCHEMA,
   })
@@ -504,7 +567,7 @@ export class CaptureRoomDto {
 
   @ApiPropertyOptional({
     description:
-      'At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops',
+      'At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops',
     type: 'array',
     items: CEILING_AREA_ITEM_SCHEMA,
   })

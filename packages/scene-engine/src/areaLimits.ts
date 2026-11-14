@@ -1,15 +1,12 @@
 /**
  * LV-8a: the caps on raised and dropped-ceiling areas, in one place for the API and the web.
  *
- * `RAISED_MAX` / `CEILING_MAX` are the SHIPPED values (1). The target is 32 / 64, but the API step flips them in the
- * same commit as its guards (precheck before any derive); lifting them here earlier would let a deployed API accept N
- * areas before those guards exist. The validators take the caps as an optional parameter so tests inject 32 / 64.
+ * Step 2 (API): flipped from the shipped 1 / 1 to 32 / 64 in the same commit as the API guards (precheck before any
+ * derive, the `shapes` stale-client marker and its table in `rooms.service.ts`). The validators still take the caps as an
+ * optional parameter, so tests can inject other values.
  */
-export const RAISED_MAX = 1;
-export const CEILING_MAX = 1;
-/** The target caps the step-2 commit flips to; tests inject these. */
-export const RAISED_TARGET_MAX = 32;
-export const CEILING_TARGET_MAX = 64;
+export const RAISED_MAX = 32;
+export const CEILING_MAX = 64;
 
 /** Vertices per room over every stored outline and hole (a rectangle counts 4, a derived region its stored polygon). */
 export const RAISED_VERTEX_BUDGET = 1024;
@@ -32,8 +29,7 @@ export interface AreaCaps {
   ceilingMax?: number;
   /**
    * A raised polygon without `split`/`bandSplit` (a free polygon or ring) validates only when the injected cap allows
-   * several areas or this is set; at the shipped caps (1/1) it stays `RAISED_POLYGON_UNSUPPORTED`, so nothing new is live
-   * before the API step.
+   * several areas or this is set (the default caps 32/64 allow it; a cap of 1 keeps `RAISED_POLYGON_UNSUPPORTED`).
    */
   allowFreePolygons?: boolean;
 }

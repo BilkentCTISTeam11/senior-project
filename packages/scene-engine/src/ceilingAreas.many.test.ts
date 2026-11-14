@@ -22,10 +22,11 @@ const drop = (id: string, x: number, z: number, w: number, d: number, elevation:
 const withAreas = (areas: CeilingArea[], extra: Partial<StepRoom> = {}) => room(RECT_5X4, { ceilingAreas: areas, ...extra });
 
 describe('validateCeilingAreas with N areas (LV-8a §4)', () => {
-  it('ships the cap as 1; tests inject 64', () => {
-    expect(CEILING_MAX).toBe(1);
+  it('ships the cap as 64 (flipped with the API guards); an injected cap of 1 still refuses two', () => {
+    expect(CEILING_MAX).toBe(64);
     const two = withAreas([drop('a', 0.5, 0.5, 1, 1, 0.1), drop('b', 3, 2, 1, 1, 0.1)]);
-    expect(codes(two, {})).toContain('TOO_MANY_CEILING_AREAS');
+    expect(codes(two, { ceilingMax: 1 })).toContain('TOO_MANY_CEILING_AREAS');
+    expect(codes(two, {})).toEqual([]);
     expect(codes(two)).toEqual([]);
     const sixtyFive = Array.from({ length: 65 }, (_, i) => drop(`a${i}`, 0.05 * i, 0.5, 0.04, 0.5, 0.1));
     expect(codes(withAreas(sixtyFive))).toContain('TOO_MANY_CEILING_AREAS');
@@ -125,7 +126,7 @@ describe('validateCeilingAreas with N areas (LV-8a §4)', () => {
   it('over the cap the list is only TOO_MANY_CEILING_AREAS', () => {
     const t = { kind: 'CHAMFER', run: 0.5 } as const;
     const two = withAreas([drop('a', 1, 1, 2, 2, 0.3, { transition: t }), drop('b', 2, 1, 2, 2, 0.3, { transition: t })]);
-    expect(codes(two, {})).toEqual(['TOO_MANY_CEILING_AREAS']);
+    expect(codes(two, { ceilingMax: 1 })).toEqual(['TOO_MANY_CEILING_AREAS']);
   });
 
   it('parity accepts a polygon saved by a client that rounds every point to 1 cm, and still rejects a real mismatch', () => {
@@ -201,5 +202,13 @@ describe('validateCeilingAreas with N areas (LV-8a §4)', () => {
     expect(ceilingElevationAt(r, 2, 2)).toBeCloseTo(2.4, 9);
     expect(ceilingElevationAt(r, 1, 1)).toBeCloseTo(2.6, 9);
     expect(ceilingElevationAt(r, 4.4, 0.9)).toBeCloseTo(2.5, 9);
+  });
+});
+
+describe('AREA_ID_DUPLICATE (ceiling)', () => {
+  it('two ceiling areas with one id are refused alone, naming the id', () => {
+    const dup = withAreas([drop('a', 0.5, 0.5, 1, 1, 0.1), drop('a', 3, 2, 1, 1, 0.1)]);
+    expect(issues(dup)).toEqual([expect.objectContaining({ code: 'AREA_ID_DUPLICATE', areaId: 'a' })]);
+    expect(codes(withAreas([drop('a', 0.5, 0.5, 1, 1, 0.1), drop('b', 3, 2, 1, 1, 0.1)]))).toEqual([]);
   });
 });

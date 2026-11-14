@@ -50,3 +50,13 @@ export function validateAreaGroups(areas: readonly GroupedArea[]): AreaGroupIssu
   }
   return issues;
 }
+
+/** The first area id that occurs twice, in list order; `undefined` when every id is unique. */
+export function firstDuplicateId(areas: readonly { id: string }[]): string | undefined {
+  const seen = new Set<string>();
+  for (const a of areas) {
+    if (seen.has(a.id)) return a.id;
+    seen.add(a.id);
+  }
+  return undefined;
+}

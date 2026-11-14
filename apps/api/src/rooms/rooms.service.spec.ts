@@ -750,10 +750,9 @@ describe('LV-5c: ceiling step in the room document', () => {
     });
   });
 
-  it('rejects a second ceiling area before deriving anything', async () => {
-    await expect(
-      service.update('owner', 'room', { ceilingAreas: [{ ...step, id: 'a' }, { ...step, id: 'b' }] }),
-    ).rejects.toMatchObject({ response: { code: 'CEILING_AREA_INVALID', message: 'Only one dropped ceiling area is supported.' } });
+  it('LV-8a: a second ceiling area is accepted now that the cap is 64 (it was refused at 1 before the API step)', async () => {
+    await service.update('owner', 'room', { ceilingAreas: [{ ...step, id: 'a' }, { ...step, id: 'b' }] });
+    expect(writtenDocument().ceilingAreas.map((a: { id: string }) => a.id)).toEqual(['a', 'b']);
   });
 
   it('rejects a free polygon whose rectangle is not its bounding box', async () => {
@@ -953,12 +952,14 @@ describe('LV-4m-2: raised side in the room document', () => {
     });
   });
 
-  it('still rejects a free raised polygon without a split', async () => {
-    await expect(
-      service.update('owner', 'room', {
-        raisedAreas: [{ id: 'p', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3, polygon: [[0, 0], [4, 0], [4, 4], [0, 4]] }],
-      }),
-    ).rejects.toMatchObject({ response: { details: expect.arrayContaining([expect.objectContaining({ code: 'RAISED_POLYGON_UNSUPPORTED' })]) } });
+  it('LV-8a: a free raised polygon (no split) is stored as sent; a rectangle that is not its bounding box is RAISED_POLYGON_INVALID', async () => {
+    const triangle = { id: 'p', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3, polygon: [[0, 0], [4, 0], [0, 4]] };
+    await service.update('owner', 'room', { raisedAreas: [triangle] });
+    expect(written().raisedAreas[0]).toMatchObject({ polygon: triangle.polygon, x: 0, z: 0, width: 4, depth: 4 });
+    expect(written().raisedAreas[0]).not.toHaveProperty('split');
+    await expect(service.update('owner', 'room', { raisedAreas: [{ ...triangle, width: 2 }] })).rejects.toMatchObject({
+      response: { details: expect.arrayContaining([expect.objectContaining({ code: 'RAISED_POLYGON_INVALID' })]) },
+    });
   });
 
   it('re-derives when only a wall changes, and shifts the line with a new polygon origin', async () => {

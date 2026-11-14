@@ -84,3 +84,18 @@ describe('UpdateRoomDto.capturedObjectVisibility (P3-2g-f §12 A2)', () => {
     expect(errors.every((m) => m.includes('capturedObjectVisibility')), JSON.stringify(errors)).toBe(true);
   });
 });
+
+describe('UpdateRoomDto.shapes (LV-8a stale-client marker)', () => {
+  const update = (value: unknown) => pipe.transform(value, { type: 'body', metatype: UpdateRoomDto });
+
+  it('accepts an integer from 2 to 9 next to a full list, and is optional', async () => {
+    expect((await update({ name: 'x' })).shapes).toBeUndefined();
+    for (const shapes of [2, 3, 9]) expect((await update({ shapes, raisedAreas: [], baseUpdatedAt: '2026-01-01T00:00:00.000Z' })).shapes).toBe(shapes);
+  });
+
+  it('refuses 0, 1, 10, a fraction and text; the create routes do not take it (forbidNonWhitelisted)', async () => {
+    for (const shapes of [0, 1, 10, 2.5, 'two']) expect((await messages(() => update({ shapes }))).length).toBeGreaterThan(0);
+    const capture = await messages(() => pipe.transform(body({ shapes: 2 }), { type: 'body', metatype: CaptureRoomDto }));
+    expect(capture.join(' ')).toContain('shapes');
+  });
+});

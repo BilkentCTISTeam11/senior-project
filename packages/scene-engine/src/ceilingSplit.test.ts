@@ -309,7 +309,8 @@ describe('ceiling step validation and queries (LV-5c)', () => {
         },
       ],
     };
-    expect(validateRaisedAreas(roomWithPolygon).map((i) => i.code)).toContain('RAISED_POLYGON_UNSUPPORTED');
+    expect(validateRaisedAreas(roomWithPolygon, { raisedMax: 1 }).map((i) => i.code)).toContain('RAISED_POLYGON_UNSUPPORTED');
+    expect(validateRaisedAreas(roomWithPolygon)).toEqual([]);
     expect(validateRaisedAreas(roomWithPolygon, { allowFreePolygons: true })).toEqual([]);
     expect(validateRaisedAreas(roomWithPolygon, { raisedMax: 32 })).toEqual([]);
   });

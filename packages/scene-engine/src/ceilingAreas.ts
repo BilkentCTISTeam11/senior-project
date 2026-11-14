@@ -17,7 +17,7 @@ import {
 import { areaOutline, overlapsRaisedArea, polygonMatchesRegion, polygonMatchesRegionCm, raisedAreaCorners } from './raisedAreas';
 import { deriveBandRegion } from './bandSplit';
 import { CEILING_MAX, CEILING_VERTEX_BUDGET, type AreaCaps } from './areaLimits';
-import { validateAreaGroups } from './areaGroups';
+import { firstDuplicateId, validateAreaGroups } from './areaGroups';
 import { ceilingAreaPairIssues } from './ceilingAreaPairs';
 import { clipConvex } from './structureOpenings';
 import { deriveSplitRegion } from './ceilingSplit';
@@ -42,6 +42,7 @@ export type CeilingAreaIssueCode =
   | 'CEILING_OVERLAP_CROSSING'
   | 'CEILING_HOLES_UNSUPPORTED'
   | 'AREA_GROUP_INVALID'
+  | 'AREA_ID_DUPLICATE'
   | 'AREA_STEP_SHAPE';
 
 export interface CeilingAreaIssue {
@@ -496,7 +497,7 @@ const ceilingMemo = new WeakMap<
 >();
 
 /**
- * LV-8a: `caps.ceilingMax` defaults to the SHIPPED `CEILING_MAX` (1); tests inject 64. The result is memoised per room object
+ * LV-8a: `caps.ceilingMax` defaults to `CEILING_MAX` (64); tests may inject another cap. The result is memoised per room object
  * (a copy is returned). With two or more areas, bands, the slope pair rule (`ceilingAreaPairIssues`) and the ceiling-vs-raised
  * headroom loop (AABB prefilter) apply; a room with 0 or 1 area takes today's path.
  */
@@ -546,6 +547,11 @@ function computeCeilingIssues(room: CeilingValidateRoom, max: number): CeilingAr
       code: 'TOO_MANY_CEILING_AREAS',
       message: `The dropped ceiling areas have ${corners} corners in total; at most ${CEILING_VERTEX_BUDGET} are supported.`,
     });
+    return issues;
+  }
+  const duplicate = firstDuplicateId(room.ceilingAreas);
+  if (duplicate !== undefined) {
+    issues.push({ code: 'AREA_ID_DUPLICATE', message: 'Two dropped ceiling areas share one id.', areaId: duplicate });
     return issues;
   }
   for (const area of room.ceilingAreas) {

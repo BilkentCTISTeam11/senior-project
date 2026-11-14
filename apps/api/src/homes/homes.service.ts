@@ -169,7 +169,12 @@ const RoomGeometrySchema = z.object({
   // P3-2g §5.1: read leniently; a malformed array degrades to none instead of making the whole space invalid.
   structures: RoomStructureSchema.array().nullish().transform((v) => v ?? []).catch([]),
   // P3-3c C0: raised floor areas for the dollhouse, read leniently like `structures`.
-  raisedAreas: RaisedAreaSchema.array().nullish().transform((v) => v ?? []).catch([]),
+  // LV-8a: per area, so one malformed area (or a newer shape) drops only itself, never the whole list.
+  raisedAreas: z
+    .array(z.unknown())
+    .nullish()
+    .transform((v) => (v ?? []).flatMap((area) => { const parsed = RaisedAreaSchema.safeParse(area); return parsed.success ? [parsed.data] : []; }))
+    .catch([]),
   // P3-6k: only the captured objects whose category mentions a stair (see the query); the engine decides what counts.
   stairObjects: z.array(z.unknown()).nullish().transform((v) => v ?? []).catch([]),
 }).transform(({ stairObjects, ...geometry }) => ({ ...geometry, hasCapturedStairs: hasCapturedStairs(stairObjects), stairObjects: stairScanObjectsOf(stairObjects) }));
