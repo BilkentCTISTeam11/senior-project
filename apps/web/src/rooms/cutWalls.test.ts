@@ -90,7 +90,7 @@ describe('P3-6p bodyStance and the band cap', () => {
     openings: [{ u0: 0.4, u1: 1.3, y0: 0.5, y1: 2.0 }, { u0: 1.8, u1: 2.6, y0: 1.2, y1: 1.8 }],
     confidence: 'normal', placementFlag: false, loadBearingNote: false, thickHint: false,
   } as unknown as SharedWallBody);
-  const area = (positions: readonly number[], indices: readonly number[]) => {
+  const area = (positions: ArrayLike<number>, indices: ArrayLike<number>) => {
     let a = 0;
     for (let i = 0; i + 2 < indices.length; i += 3) {
       const p = (k: number) => [positions[indices[i + k]! * 3]!, positions[indices[i + k]! * 3 + 2]!] as const;
