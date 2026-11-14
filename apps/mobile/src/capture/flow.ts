@@ -204,10 +204,11 @@ export function isInteriorWallRejection(error: unknown): boolean {
 
 /**
  * M9-1f B1: whether the API refused the body because of its `detectionSummary` (an API without the field answers a 400 "property
- * detectionSummary should not exist"), so the room is retried once without it. Deliberately disjoint from `isInteriorWallRejection`: only a
- * 400 whose text or issue path names the field.
+ * detectionSummary should not exist"), or a 413 (review N6: the summary pushed a large scan over the body limit), so the room is retried once
+ * without it. Deliberately disjoint from `isInteriorWallRejection`: a 400 whose text or issue path names the field, or any 413.
  */
 export function isDetectionSummaryRejection(error: unknown): boolean {
+  if (error instanceof ApiError && error.statusCode === 413) return true;
   if (!(error instanceof ApiError) || error.statusCode !== 400) return false;
   const details: unknown[] = Array.isArray(error.details) ? error.details : [];
   return [error.message, ...details].some((text) => typeof text === 'string' ? /detectionSummary/.test(text)

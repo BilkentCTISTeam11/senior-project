@@ -6,7 +6,7 @@ import { emptyScene, rectangularRoomPolygon, type RoomDocument } from '@keyif/sc
 import { receivePlacePending, resetPlacePendingForTests, takePlacePending } from '../embed/placePending';
 import { fetchProductsBatch } from './editor.api';
 import { useEditorStore } from './editor.store';
-import { handoffHandled, markKeyPlaced, pendingKeyId, pendingStorageKey, readPendingEntries, resetPendingStorageForTests, writePendingEntries, HANDLED_TTL_MS } from './pendingPlacements';
+import { clearAllPendingTrays, handoffHandled, markKeyPlaced, pendingKeyId, pendingStorageKey, readPendingEntries, resetPendingStorageForTests, writePendingEntries, HANDLED_TTL_MS } from './pendingPlacements';
 import { usePendingPlacements } from './usePendingPlacements';
 
 const posted = vi.hoisted(() => [] as unknown[]);
@@ -229,4 +229,23 @@ it('M9-1f B1: an older host (productIds only, no items) still gets one chip per 
   await send(message('i6', [ids[0]!, ids[1]!]));
   expect(useEditorStore.getState().pendingPlacements.map((e) => [e.productId, e.key])).toEqual([[ids[0], undefined], [ids[1], undefined]]);
   await view.unmount();
+});
+
+it('M9-1f N5: clearAllPendingTrays removes every design record and the in-memory copy, and leaves other keys alone', () => {
+  writePendingEntries('design', [{ id: 'a', productId: ids[0]!, source: 'capture' }]);
+  writePendingEntries('other', [{ id: 'b', productId: ids[1]!, source: 'home' }]);
+  window.localStorage.setItem('keyif.unrelated', 'x');
+  expect(readPendingEntries('design')).toHaveLength(1);
+  clearAllPendingTrays();
+  expect(window.localStorage.getItem(pendingStorageKey('design'))).toBeNull();
+  expect(window.localStorage.getItem(pendingStorageKey('other'))).toBeNull();
+  expect(window.localStorage.getItem('keyif.unrelated')).toBe('x');
+  expect(readPendingEntries('design')).toEqual([]);
+  expect(readPendingEntries('other')).toEqual([]);
+});
+
+it('M9-1f N5: clearAllPendingTrays never throws when storage is blocked', () => {
+  const spy = vi.spyOn(Storage.prototype, 'key').mockImplementation(() => { throw new Error('blocked'); });
+  expect(() => clearAllPendingTrays()).not.toThrow();
+  spy.mockRestore();
 });

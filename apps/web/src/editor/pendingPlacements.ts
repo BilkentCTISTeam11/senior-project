@@ -141,6 +141,24 @@ export function markKeyPlaced(designId: string, key: string): void {
   write(designId, { entries: record.entries, handled: record.handled, placedKeys: [...record.placedKeys, { key, at: Date.now() }].slice(-PLACED_KEYS_MAX) });
 }
 
+/**
+ * Review N5: every design's tray record (and the in-memory copy) goes when the session ends (logout, revoked session, account deletion), so a
+ * shared browser keeps no product ids or hand-off ids of the previous user. Never throws.
+ */
+export function clearAllPendingTrays(): void {
+  memory.clear();
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key?.startsWith(KEY)) keys.push(key);
+    }
+    for (const key of keys) window.localStorage.removeItem(key);
+  } catch {
+    // Blocked storage: nothing was persisted.
+  }
+}
+
 /** Tests only. */
 export function resetPendingStorageForTests(): void {
   memory.clear();

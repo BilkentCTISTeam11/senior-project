@@ -169,6 +169,21 @@ describe('buildCapturePayload: detectionSummary and the index remap', () => {
       expect(String(warn.mock.calls[0]![0])).toMatch(/decoration: items\.0\.local\.0/);
     } finally { warn.mockRestore(); }
   });
+  it('review S3: only candidate-class rows with items are sent; count-only rows and box/trash_can/hob/security_camera/smoke_detector never are', () => {
+    const rowsIn = [
+      lane('cushion', 'textiles.cushion', [item(1, [1, 1])]),
+      lane('decoration', 'decor', [item(2, [3, 3])]),
+      lane('microwave', 'appliances.microwave', [], { count: 2, approx: true }),
+      lane('hob', 'appliances.hob', [item(3, [3, 3])]),
+      lane('box', 'decor', [item(4, [3, 3])]),
+      lane('trash_can', 'decor', [item(5, [3, 3])]),
+      lane('security_camera', 'electronics', [item(6, [3, 3])]),
+      lane('smoke_detector', 'electronics', [item(7, [3, 3])]),
+    ];
+    const summary = buildDetectionSummary(rowsIn, [sofa as SurfaceObject, table as SurfaceObject], new Map([[0, 0], [1, 1]]))!;
+    expect(summary.lane.map((r) => r.cls)).toEqual(['cushion', 'decoration']);
+    expect(buildDetectionSummary(rowsIn.slice(2), [], new Map())).toBeUndefined();
+  });
   it('review S6: nothing is warned for a clean summary, and an all-failing summary is undefined', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     try {
@@ -178,13 +193,13 @@ describe('buildCapturePayload: detectionSummary and the index remap', () => {
       expect(warn).toHaveBeenCalledTimes(1);
     } finally { warn.mockRestore(); }
   });
-  it('bounds: a count-only row keeps its approximate count, six items fit, an unknown class or key is omitted whole', () => {
+  it('bounds: six items fit, a count-only row is not sent (review S3), an unknown class or key is omitted whole', () => {
     const six = lane('cushion', 'textiles.cushion', [1, 2, 3, 4, 5, 6].map((n) => item(n, [1, 1])));
     const countOnly = lane('microwave', 'appliances.microwave', [], { count: 3, approx: true });
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {}); // the dropped rows below warn once each (review S6)
     const summary = buildDetectionSummary([six, countOnly], [sofa as SurfaceObject], new Map([[0, 0]]))!;
     expect(summary.lane[0]!.items).toHaveLength(6);
-    expect(summary.lane[1]).toEqual({ cls: 'microwave', key: 'appliances.microwave', count: 3, approx: true, items: [] });
+    expect(summary.lane).toHaveLength(1); // review S3: the count-only row (no items) is not sent
     expect(buildDetectionSummary([lane('sofa_x', 'furniture', [item(1)])], [], new Map())).toBeUndefined();
     expect(buildDetectionSummary([lane('cushion', 'wrong.key', [item(1)])], [], new Map())).toBeUndefined();
     expect(buildDetectionSummary([], [], new Map())).toBeUndefined();
@@ -275,6 +290,23 @@ describe('saveCapture: detectionSummary on the wire', () => {
     expect(bodyOf(2)).not.toHaveProperty('detectionSummary');
     expect(bodyOf(2)).not.toHaveProperty('structures');
   });
+  it('review N6: a 413 (summary pushed the body over the limit) retries once without the summary', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    start();
+    (client.POST as jest.Mock)
+      .mockResolvedValueOnce({ error: { statusCode: 413, code: 'PAYLOAD_TOO_LARGE', message: 'Payload too large' }, response: { ok: false, status: 413 } })
+      .mockResolvedValueOnce(created);
+    expect(await saveCapture({ detection: true })).toBe('design');
+    expect(client.POST).toHaveBeenCalledTimes(2);
+    expect(bodyOf(1)).not.toHaveProperty('detectionSummary');
+    expect(useCaptureStore.getState().detectionSent).toBe(false);
+  });
+  it('review N6: a 413 of the body without a summary is not retried', async () => {
+    start({ surfaceShown: [] });
+    (client.POST as jest.Mock).mockResolvedValueOnce({ error: { statusCode: 413, code: 'PAYLOAD_TOO_LARGE', message: 'Payload too large' }, response: { ok: false, status: 413 } });
+    await expect(saveCapture({ detection: true })).rejects.toMatchObject({ statusCode: 413 });
+    expect(client.POST).toHaveBeenCalledTimes(1);
+  });
   it('another 400 (or a 5xx) is not retried as a summary rejection', async () => {
     start();
     (client.POST as jest.Mock).mockResolvedValueOnce(refused('VALIDATION_FAILED', ['name must be shorter than or equal to 80 characters']));
@@ -291,6 +323,8 @@ describe('saveCapture: detectionSummary on the wire', () => {
     expect(isDetectionSummaryRejection(new ApiError(400, 'VALIDATION_FAILED', 'Invalid', [{ path: ['detectionSummary', 'lane', 0], message: 'x' }]))).toBe(true);
     expect(isDetectionSummaryRejection(new ApiError(500, 'INTERNAL', 'property detectionSummary should not exist'))).toBe(false);
     expect(isDetectionSummaryRejection(new Error('detectionSummary'))).toBe(false);
+    expect(isDetectionSummaryRejection(new ApiError(413, 'PAYLOAD_TOO_LARGE', 'Payload too large'))).toBe(true);
+    expect(isInteriorWallRejection(new ApiError(413, 'PAYLOAD_TOO_LARGE', 'Payload too large'))).toBe(false);
   });
   it('setSurfaceShown ignores an unchanged list and a saved room', () => {
     start({ surfaceShown: [] });
@@ -318,6 +352,10 @@ describe('hand-off items', () => {
     expect(surfaceHandoffItems(s, objects, carriers, false)).toEqual([{ productId: PRODUCT(1) }, { productId: PRODUCT(2) }]);
     // No eligible carrier: unkeyed.
     expect(surfaceHandoffItems(s, objects, new Set(), true)).toEqual([{ productId: PRODUCT(1) }, { productId: PRODUCT(2) }]);
+  });
+  it('review S3: a class the summary does not carry gets no key (hob, count-only rows), a candidate class keeps it', () => {
+    const s = state([lane('hob', 'appliances.hob', [item(8, [3, 5])]), lane('decoration', 'decor', [item(9, [3, 5])])], { hob: { productId: PRODUCT(1), name: 'H' }, decoration: { productId: PRODUCT(2), name: 'D' } });
+    expect(surfaceHandoffItems(s, objects, carriers)).toEqual([{ productId: PRODUCT(1) }, { productId: PRODUCT(2), key: `s-${ID(9)}` }]);
   });
   it('caps the whole list at 8 and a dismissed row is never listed', () => {
     const many = ['cushion', 'table_lamp', 'decoration', 'small_appliance', 'microwave', 'hob', 'box', 'trash_can', 'security_camera', 'smoke_detector']

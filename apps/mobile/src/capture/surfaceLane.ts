@@ -1,5 +1,5 @@
 import type { Me } from '@keyif/api-client';
-import { DetectionSummaryInputSchema, getCaptureKeyDef, LANE_CARRIER_CATEGORIES, matchCategoryForCaptureKey } from '@keyif/scene-schema';
+import { DetectionSummaryInputSchema, getCaptureKeyDef, LANE_CANDIDATE_CLASSES, LANE_CARRIER_CATEGORIES, matchCategoryForCaptureKey } from '@keyif/scene-schema';
 import type { DetectionSummaryInput, RoomDocument } from '@keyif/scene-schema';
 import {
   DETECTOR_CLASSES,
@@ -218,14 +218,20 @@ export function shownSurfaceRows(state: Pick<SurfaceState, 'meta' | 'surfaceDism
   return surfaceRows(state).filter((row) => shown.includes(row.cls));
 }
 
+/** Review S3: a row is described in the summary only when the matcher consumes its class and it has items. */
+const summaryRow = (row: Pick<SurfaceSuggestion, 'cls' | 'items'>): boolean => LANE_CANDIDATE_CLASSES.includes(row.cls) && row.items.length > 0;
+
 /**
  * The capture body's `detectionSummary` (input form): for each shown, not dismissed row its key, count and items (id, size) and, for an
  * item on a carrier that survives into the payload, `carrierIndex` (the carrier's index in the PAYLOAD `capturedObjects`, via `carriers`:
  * review index -> payload index) and the carrier-local offset. Keys and numbers only. Each row is validated on its own: a row that fails
  * the shared schema is retried without its carrier links, then dropped (one console.warn with the issue path); undefined when nothing is left
- * or the whole still fails (never throws: a summary is a courtesy of the scan).
+ * or the whole still fails (never throws: a summary is a courtesy of the scan). Review S3 (minimisation): only rows of a matcher candidate class
+ * (`LANE_CANDIDATE_CLASSES`) that have items are sent; count-only rows and the classes nothing consumes (box, trash_can, hob, security_camera,
+ * smoke_detector) never leave the phone.
  */
-export function buildDetectionSummary(rows: readonly SurfaceSuggestion[], objects: readonly SurfaceObject[], carriers: ReadonlyMap<number, number>): DetectionSummaryInput | undefined {
+export function buildDetectionSummary(allRows: readonly SurfaceSuggestion[], objects: readonly SurfaceObject[], carriers: ReadonlyMap<number, number>): DetectionSummaryInput | undefined {
+  const rows = allRows.filter(summaryRow);
   if (!rows.length) return undefined;
   const lane = rows.map((row) => {
     const places = surfaceItemPlaces(row, objects, { carriers });
@@ -271,7 +277,7 @@ export const SURFACE_LINKED_PER_CLASS = 3;
 export function surfaceHandoffItems(state: SurfaceState, objects: readonly SurfaceObject[], carriers: { has(index: number): boolean }, keyed = true): SurfaceHandoffItem[] {
   const classes = surfacePickList(state).map((pick) => {
     const row = surfaceRows(state).find((r) => r.cls === pick.cls);
-    const linked = keyed && row ? surfaceItemPlaces(row, objects, { carriers }).filter((place) => place.link).slice(0, SURFACE_LINKED_PER_CLASS) : [];
+    const linked = keyed && row && summaryRow(row) ? surfaceItemPlaces(row, objects, { carriers }).filter((place) => place.link).slice(0, SURFACE_LINKED_PER_CLASS) : [];
     const entries: SurfaceHandoffItem[] = linked.length ? linked.map((place) => ({ productId: pick.productId, key: `s-${place.id}` })) : [{ productId: pick.productId }];
     return entries;
   });
