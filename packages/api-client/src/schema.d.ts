@@ -2959,8 +2959,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Rename (null follows the primary room); stale baseUpdatedAt → 409 HOME_CHANGED */
-        patch: operations["HomesController_rename_v1"];
+        /** Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED */
+        patch: operations["HomesController_update_v1"];
         trace?: never;
     };
     "/api/v1/homes/{id}/capture-layout": {
@@ -5488,6 +5488,10 @@ export interface components {
             levels: components["schemas"]["HomeLevelResponse"][];
             /** @description Home name, or the primary room’s name when none was set */
             name: string;
+            /** @description P3-8a/8c: the plan’s north direction, radians; null = not set */
+            northAngle: number | null;
+            /** @description P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered */
+            outerWallThickness: number | null;
             /** @description Entries not applied; the rest of the layout was */
             skipped: components["schemas"]["CaptureSkippedResponse"][];
             /** @description Live spaces, lowest level first */
@@ -6750,6 +6754,10 @@ export interface components {
             levels: components["schemas"]["HomeLevelResponse"][];
             /** @description Home name, or the primary room’s name when none was set */
             name: string;
+            /** @description P3-8a/8c: the plan’s north direction, radians; null = not set */
+            northAngle: number | null;
+            /** @description P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered */
+            outerWallThickness: number | null;
             /** @description Live spaces, lowest level first */
             spaces: components["schemas"]["HomeSpaceResponse"][];
             /**
@@ -8712,8 +8720,12 @@ export interface components {
              * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
              */
             baseUpdatedAt?: string;
-            /** @description null shows the primary room’s name */
-            name: string | null;
+            /** @description null shows the primary room’s name; absent leaves the name unchanged */
+            name?: string | null;
+            /** @description P3-8a/8c: the plan’s north direction, radians; null clears it; absent leaves it unchanged */
+            northAngle?: number | null;
+            /** @description P3-8c: the user’s estimate of the outer wall thickness, metres; null clears it; absent leaves it unchanged */
+            outerWallThickness?: number | null;
         };
         UpdateLevelDto: {
             /**
@@ -14254,7 +14266,7 @@ export interface operations {
             };
         };
     };
-    HomesController_rename_v1: {
+    HomesController_update_v1: {
         parameters: {
             query?: never;
             header?: never;

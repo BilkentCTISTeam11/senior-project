@@ -268,3 +268,32 @@ describe('HomesService.afterRoomDocument: the scan pose follows an origin shift 
     expect(zero.tx.homeSpace.update).not.toHaveBeenCalled();
   });
 });
+
+describe('HomesService.updateHome (P3-8c)', () => {
+  it('refuses an empty body and an out-of-range thickness before any lock', async () => {
+    const { service, prisma } = setup();
+    await expect(service.updateHome('user', 'home', {})).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.updateHome('user', 'home', { outerWallThickness: 2 })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.updateHome('user', 'home', { outerWallThickness: 0.01 })).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('takes the §5.1 lock with baseUpdatedAt (409 on a stale value) and writes only the given fields', async () => {
+    const { service, tx } = setup();
+    // The lock finds nothing and no home exists: 404 (the lock statement itself is covered by the moveSpace tests).
+    await expect(service.updateHome('user', 'home', { outerWallThickness: 0.3, baseUpdatedAt: '2026-11-14T10:00:00.000Z' })).rejects.toBeInstanceOf(NotFoundException);
+    expect(tx.home.updateMany.mock.calls.length + tx.$queryRaw.mock.calls.length).toBeGreaterThan(0);
+
+    const update = vi.fn(async () => ({}));
+    const lock = vi.spyOn(service, 'lock').mockResolvedValue(undefined);
+    vi.spyOn(service, 'get').mockResolvedValue({} as never);
+    const prisma2 = (service as unknown as { prisma: { $transaction: (fn: (t: unknown) => unknown) => unknown } }).prisma;
+    prisma2.$transaction = async (fn) => fn({ home: { update } });
+    await service.updateHome('user', 'home', { outerWallThickness: 0.3, baseUpdatedAt: '2026-11-14T10:00:00.000Z' });
+    expect(lock).toHaveBeenCalledWith(expect.anything(), 'user', 'home', '2026-11-14T10:00:00.000Z');
+    expect(update).toHaveBeenLastCalledWith({ where: { id: 'home' }, data: { outerWallThickness: 0.3 } });
+    await service.updateHome('user', 'home', { name: null, northAngle: null, outerWallThickness: null });
+    expect(update).toHaveBeenLastCalledWith({ where: { id: 'home' }, data: { name: null, outerWallThickness: null, northAngle: null } });
+  });
+});
+

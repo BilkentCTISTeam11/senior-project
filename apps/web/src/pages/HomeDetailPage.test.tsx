@@ -846,3 +846,14 @@ it('the rooms offered on the card and the strip are the ones the canvas model dr
   expect(names).toEqual(['Salon', 'Bad']);
   view.done();
 });
+
+it('P3-8c-1: the page shows the area table and "Planı dışa aktar" opens the export dialog (Escape closes it)', async () => {
+  const { element, done } = await render();
+  expect(element.querySelector('[data-testid="area-table"]')).not.toBeNull();
+  await click(button(element, 'homes.export.button'));
+  const dlg = element.querySelector('[role="dialog"]');
+  expect(dlg?.textContent).toContain('homes.export.title');
+  await key(dlg!, 'Escape');
+  expect(element.querySelector('[role="dialog"]')).toBeNull();
+  done();
+});

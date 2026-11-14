@@ -1698,6 +1698,10 @@ model Home {
   userId    String    @map("user_id")
   /// null = show the primary room's name (no dual write).
   name      String?
+  /// P3-8c: the user's estimate of the outer wall thickness, metres (0.05..1.0); null = not entered. Never changes an area.
+  outerWallThickness Float? @map("outer_wall_thickness")
+  /// P3-8a/8c: the plan's north direction, radians; null = not set.
+  northAngle         Float? @map("north_angle")
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")

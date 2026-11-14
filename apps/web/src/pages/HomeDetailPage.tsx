@@ -1,4 +1,4 @@
-import { ArrowLeft, DoorOpen, Edit3, MapPinned, MoreHorizontal, X } from 'lucide-react';
+import { ArrowLeft, DoorOpen, Download, Edit3, MapPinned, MoreHorizontal, X } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
@@ -14,7 +14,9 @@ import { placementSearch } from '../editor/usePlaceProduct';
 import { toErrorText } from '../lib/errorText';
 import { cn } from '../lib/cn';
 import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
+import { AreaTableCard } from '../rooms/AreaTableCard';
 import { OverlapCard } from '../rooms/OverlapCard';
+import { PlanExportDialog } from '../rooms/PlanExportDialog';
 import { HomePlacementPanel, PlacementConfirm } from '../rooms/HomePlacementPanel';
 import { HomePlanSvg } from '../rooms/HomePlanSvg';
 import { StairEditorPanel, type StairEditorCloseReason } from '../rooms/StairEditorPanel';
@@ -60,6 +62,9 @@ export function HomeDetailPage() {
   /** E31: "Tümü" — the 3D view draws every level; otherwise the chosen level alone (the owner: two floors only when asked for). */
   const [allLevels, setAllLevels] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
+  /** P3-8c-1: the plan export dialog, and the level marked ±0,00 (null = the entrance level), shared with the area table. */
+  const [exportOpen, setExportOpen] = useState(false);
+  const [zeroLevelId, setZeroLevelId] = useState<string | null>(null);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const [stairEdit, setStairEdit] = useState<{ connectionId: string | null } | null>(null);
@@ -243,7 +248,7 @@ export function HomeDetailPage() {
                     <span className="block text-xs text-ink-500">
                       {room.invalid
                         ? t('homes.invalidRoom')
-                        : [typeOf(room), t('homes.area', { area: fmtArea(room.area) }), links > 0 ? t('homes.doorLinks', { count: links }) : '', room.placed ? '' : t('homes.plan.notPlaced')].filter(Boolean).join(' · ')}
+                        : [typeOf(room), t('homes.areaNet', { area: fmtArea(room.netArea) }), links > 0 ? t('homes.doorLinks', { count: links }) : '', room.placed ? '' : t('homes.plan.notPlaced')].filter(Boolean).join(' · ')}
                     </span>
                   </span>
                 </button>
@@ -332,6 +337,9 @@ export function HomeDetailPage() {
           <Button size="sm" variant="secondary" disabled={placing} onClick={() => openRename({ kind: 'home', name: home.name })}>
             <Edit3 className="size-4" aria-hidden />{t('homes.renameHome')}
           </Button>
+          <Button size="sm" variant="secondary" disabled={placing} onClick={() => setExportOpen(true)}>
+            <Download className="size-4" aria-hidden />{t('homes.export.button')}
+          </Button>
           {levels.length >= 2 && !showAll && (
             <Button size="sm" variant="ghost" disabled={placing} aria-label={t('homes.renameLevelNamed', { name: level.name })} onClick={() => openRename({ kind: 'level', name: level.name })}>
               <Edit3 className="size-4" aria-hidden />{t('homes.renameLevel')}
@@ -399,7 +407,7 @@ export function HomeDetailPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h2 className="truncate text-base font-semibold">{selectedRoom.name}</h2>
-                    <p className="text-xs text-ink-500">{typeOf(selectedRoom)} · {t('homes.area', { area: fmtArea(selectedRoom.area) })}</p>
+                    <p className="text-xs text-ink-500">{typeOf(selectedRoom)} · {t('homes.areaNet', { area: fmtArea(selectedRoom.netArea) })}</p>
                   </div>
                   <Button size="sm" variant="ghost" aria-label={t('homes.panel.close')} onClick={closePanel}><X className="size-4" aria-hidden /></Button>
                 </div>
@@ -420,6 +428,8 @@ export function HomeDetailPage() {
       )}
 
       {openDialog}
+      {!placing && <AreaTableCard home={home} zeroLevelId={zeroLevelId} />}
+      {exportOpen && <PlanExportDialog home={home} zeroLevelId={zeroLevelId} onZeroLevelChange={setZeroLevelId} onClose={() => setExportOpen(false)} />}
       {pendingView && (
         <PlacementConfirm
           title={t('homes.placement.discardTitle')}
@@ -491,6 +501,9 @@ function OverviewTab({ home, overviewHome, stage, goStage, viewAngle, designs, d
   const { t, i18n } = useTranslation();
   const fmt = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
   const levelOf = (id: string | null) => home.levels.find((l) => l.id === id);
+  /** `homePlan`'s net area (P3-8c); the polygon area when the plan does not carry the room. */
+  const netAreaOf = (s: HomeDetail['spaces'][number]) =>
+    homePlan(home, s.levelId).rooms.find((r) => r.spaceId === s.id)?.netArea ?? polygonArea(s.room.floorPolygon.map((p) => [p[0], p[1]] as [number, number]));
   const level = stage.stage === 'out' ? undefined : levelOf(stage.levelId);
   const drawable = new Set(overviewHome.rooms.map((r) => r.spaceId));
   const levelRooms = level ? home.spaces.filter((s) => s.levelId === level.id && drawable.has(s.id)) : [];
@@ -571,7 +584,7 @@ function OverviewTab({ home, overviewHome, stage, goStage, viewAngle, designs, d
               <div className="min-w-0 flex-1">
                 <h2 data-testid="overview-room-name" className="truncate text-base font-semibold">{roomName(space)}</h2>
                 <p className="truncate text-xs text-ink-500">
-                  {space.roomType ? t(`roomType.${space.roomType}`) : t(`homes.kind.${space.kind}`)} · {t('homes.area', { area: fmt(polygonArea(space.room.floorPolygon.map((p) => [p[0], p[1]] as [number, number]))) })}
+                  {space.roomType ? t(`roomType.${space.roomType}`) : t(`homes.kind.${space.kind}`)} · {t('homes.areaNet', { area: fmt(netAreaOf(space)) })}
                 </p>
               </div>
               <Button data-testid="overview-design" aria-disabled={!openReady || undefined} onClick={() => onDesign({ id: space.room.id, name: roomName(space) })}>

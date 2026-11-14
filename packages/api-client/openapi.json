@@ -1347,6 +1347,20 @@
             "description": "Home name, or the primary room’s name when none was set",
             "type": "string"
           },
+          "northAngle": {
+            "description": "P3-8a/8c: the plan’s north direction, radians; null = not set",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "outerWallThickness": {
+            "description": "P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "skipped": {
             "description": "Entries not applied; the rest of the layout was",
             "items": {
@@ -1371,6 +1385,8 @@
           "id",
           "name",
           "customName",
+          "outerWallThickness",
+          "northAngle",
           "levels",
           "spaces",
           "connections",
@@ -5583,6 +5599,20 @@
             "description": "Home name, or the primary room’s name when none was set",
             "type": "string"
           },
+          "northAngle": {
+            "description": "P3-8a/8c: the plan’s north direction, radians; null = not set",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "outerWallThickness": {
+            "description": "P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "spaces": {
             "description": "Live spaces, lowest level first",
             "items": {
@@ -5600,6 +5630,8 @@
           "id",
           "name",
           "customName",
+          "outerWallThickness",
+          "northAngle",
           "levels",
           "spaces",
           "connections",
@@ -13062,18 +13094,31 @@
             "type": "string"
           },
           "name": {
-            "description": "null shows the primary room’s name",
+            "description": "null shows the primary room’s name; absent leaves the name unchanged",
             "maxLength": 80,
             "minLength": 1,
             "type": [
               "string",
               "null"
             ]
+          },
+          "northAngle": {
+            "description": "P3-8a/8c: the plan’s north direction, radians; null clears it; absent leaves it unchanged",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "outerWallThickness": {
+            "description": "P3-8c: the user’s estimate of the outer wall thickness, metres; null clears it; absent leaves it unchanged",
+            "maximum": 1,
+            "minimum": 0.05,
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
-        "required": [
-          "name"
-        ],
         "type": "object"
       },
       "UpdateLevelDto": {
@@ -22982,7 +23027,7 @@
         ]
       },
       "patch": {
-        "operationId": "HomesController_rename_v1",
+        "operationId": "HomesController_update_v1",
         "parameters": [
           {
             "in": "path",
@@ -23020,7 +23065,7 @@
             "bearer": []
           }
         ],
-        "summary": "Rename (null follows the primary room); stale baseUpdatedAt → 409 HOME_CHANGED",
+        "summary": "Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED",
         "tags": [
           "homes"
         ]
