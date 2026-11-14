@@ -52,6 +52,7 @@ export function KorkulukSection({ view, dispatch }: Props) {
     {!curved && <Choice id="wall-handrail" label={L('korkuluk.wallHandrail')} value={r.wallHandrail}
       options={(['NONE', 'LEFT', 'RIGHT', 'BOTH'] as const).map((k) => ({ value: k, label: L(`korkuluk.wall.${k}`) }))}
       onPick={(value) => dispatch({ type: 'setWallHandrail', value })} />}
+    {view.type === 'U' && view.well.mode === 'INFILL' && view.well.infill?.kind === 'LOW_WALL' && <SwitchRow id="infill-handrail" label={L('goz.handrailOnTop')} hint={t('homes.stairs.editor.handrailOnTopHint')} value={view.well.infill.handrailOnTop ?? false} onChange={(handrailOnTop) => dispatch({ type: 'setInfill', handrailOnTop })} />}
     <Choice id="newel-at" label={L('korkuluk.newels')} value={r.newel.at}
       options={(['NONE', 'START', 'TURNS', 'START_TURNS'] as const).filter((k) => !curved || k === 'NONE' || k === 'START').map((k) => ({ value: k, ...cardOf(t, `NEWEL_${k}` as 'NEWEL_NONE') }))}
       onPick={(at) => dispatch({ type: 'setNewel', at })} />

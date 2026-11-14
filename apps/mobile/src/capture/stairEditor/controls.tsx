@@ -193,13 +193,15 @@ export function Choice<T extends string>({ id, label, value, options, onPick, di
   </View>;
 }
 
-export function SwitchRow({ id, label, value, onChange, disabled }: { id: string; label: string; value: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+export function SwitchRow({ id, label, value, onChange, disabled, hint }: { id: string; label: string; value: boolean; onChange: (v: boolean) => void; disabled?: boolean; hint?: string }) {
   const ro = useContext(StairDisabledContext);
   const off = !!disabled || ro;
-  return <View style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
+  const row = <View style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
     <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1, color: colors.ink[950] }}>{label}</Text>
     <Switch testID={`stair-${id}`} accessibilityLabel={label} accessibilityRole="switch" accessibilityState={{ checked: value, disabled: off }} value={value} disabled={off} onValueChange={onChange} />
   </View>;
+  if (!hint) return row;
+  return <View style={{ gap: spacing[1] }}>{row}<Text testID={`stair-${id}-hint`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], fontSize: typography.sizes[14] }}>{hint}</Text></View>;
 }
 
 export function SectionBox({ id, title, children }: { id: string; title: string; children: ReactNode }) {

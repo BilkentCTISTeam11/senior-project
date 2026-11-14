@@ -95,3 +95,55 @@ describe('P3-6n "yine de kaydet"', () => {
     expect(body.acknowledgeConflicts).toBeUndefined();
   });
 });
+
+describe('web parity: reasons line, wall names, nested rooms, wording', () => {
+  const nestedHome = () => {
+    const h = homeWith(straight([1, 3]), [column]) as unknown as { spaces: unknown[] };
+    h.spaces.push(space('s-c', 'l1')); // same polygon as s-a on the same level: scanned inside each other
+    return h as unknown as HomeDetail;
+  };
+  it('names the room a solid conflict is nested with, in the issue row and in the confirm', async () => {
+    const screen = await open(nestedHome());
+    await press(screen, 'stair-width-inc');
+    expect(screen.getByTestId('stair-issue-nested-s-a')).toHaveTextContent('Bu oda s-c ile iç içe taranmış');
+    await press(screen, 'stair-save');
+    expect(screen.getByTestId('stair-solid-item-0')).toHaveTextContent(/s-a: kolon/);
+    expect(screen.getByTestId('stair-solid-nested-0')).toHaveTextContent('Bu oda s-c ile iç içe taranmış');
+  });
+  it('shows no nested line without nested rooms', async () => {
+    const screen = await open(homeWith(straight([1, 3]), [column]));
+    await press(screen, 'stair-width-inc');
+    expect(screen.queryByTestId('stair-issue-nested-s-a')).toBeNull();
+    await press(screen, 'stair-save');
+    expect(screen.queryByTestId('stair-solid-nested-0')).toBeNull();
+  });
+  it('the confirm uses the web wording: title, body, button, and the save button count', async () => {
+    const screen = await open(homeWith(straight([1, 3]), [column]));
+    await press(screen, 'stair-width-inc');
+    expect(screen.getByTestId('stair-save')).toHaveTextContent('1 çakışma var, yine de kaydet');
+    await press(screen, 'stair-save');
+    expect(screen.getByText('Çakışmalara rağmen kaydedilsin mi?')).toBeTruthy();
+    expect(screen.getByText('Merdiven şu katı cisimlerle çakışıyor; yine de kaydedilirse çakışma kayıt altında kalır.')).toBeTruthy();
+    expect(screen.getByTestId('stair-solid-confirm')).toHaveTextContent('Yine de kaydet');
+    await i18n.changeLanguage('en');
+    expect(i18n.t('homes.stairs.editor.saveAnyway', { n: 2 })).toBe('Save anyway (2 conflicts)');
+    expect(i18n.t('homes.stairs.editor.solidTitle')).toBe('Save despite the conflicts?');
+  });
+  it('lists why Save is off above it (and not while Save is enabled or the stair is unchanged)', async () => {
+    const screen = await open(homeWith(straight([4, 3])));
+    expect(screen.queryByTestId('stair-save-blocked')).toBeNull();
+    await press(screen, 'stair-width-inc');
+    expect(screen.getByTestId('stair-save-blocked')).toHaveTextContent(/^Kaydedilemiyor: Merdiven odasının dışında: önce taşıyın veya alana sığdırın/);
+    await cleanup();
+    const ok = await open(homeWith(straight([1, 3])));
+    await press(ok, 'stair-width-inc');
+    expect(ok.queryByTestId('stair-save-blocked')).toBeNull();
+  });
+  it('numbers a wall conflict like the web ("duvar N") in the confirm', async () => {
+    const screen = await open(homeWith(straight([1.96, 3])));
+    await press(screen, 'stair-width-inc');
+    expect(screen.getByTestId('stair-save')).toHaveTextContent('1 çakışma var, yine de kaydet');
+    await press(screen, 'stair-save');
+    expect(screen.getByTestId('stair-solid-item-0')).toHaveTextContent(/s-a: duvar 2/);
+  });
+});
