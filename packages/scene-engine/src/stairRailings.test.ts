@@ -272,9 +272,9 @@ describe('LOW_WALL handrail on top', () => {
     const wells = g.paths.filter((q) => q.kind === 'well');
     expect(wells).toHaveLength(well.topPaths.length);
     wells[0]!.points.forEach((q, i) => {
-      // the path follows the wall top (rail top = top + 0.04)
+      // the path follows the wall top (rail top = top + 0.05)
       expect(wells[0]!.surface[i]).toBeGreaterThan(0);
-      expect(q[1]).toBeCloseTo(wells[0]!.surface[i]! + 0.04, 9);
+      expect(q[1]).toBeCloseTo(wells[0]!.surface[i]! + 0.05, 9);
     });
     expect(g.paths.some((q) => q.kind === 'inner')).toBe(false);
     expect(g.paths.some((q) => q.kind === 'outer')).toBe(true);

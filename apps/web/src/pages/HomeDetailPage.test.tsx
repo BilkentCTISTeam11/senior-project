@@ -612,6 +612,20 @@ it('writes a stage change to the URL as a new history entry, keeps the other par
   view.done();
 });
 
+it('retest 6: the overview tab has the same room list under it (all levels), and a row opens that room\'s stage', async () => {
+  const view = await render('', { overview: true });
+  const lists = view.element.querySelector('[data-testid="overview-lists"]')!;
+  expect(lists).not.toBeNull();
+  const rows = [...lists.querySelectorAll<HTMLElement>('[data-testid="home-room-list"] button')];
+  expect(rows.length).toBeGreaterThan(0);
+  expect(overviewOf(view.element)).not.toBeNull();
+  const salon = rows.find((b) => b.textContent?.includes('Salon'))!;
+  await click(salon);
+  expect(search(view.router).get('stage')).toBe('room');
+  expect(search(view.router).get('room')).toBe('s-a');
+  view.done();
+});
+
 it('the page draws no navigation bar of its own (HomeOverview has it): no back button, header or level list; a level change goes to the URL', async () => {
   const view = await render('', { overview: true });
   const bar = () => ['overview-bar', 'overview-back', 'overview-header', 'overview-levels'].map((id) => view.element.querySelector(`[data-testid="${id}"]`));

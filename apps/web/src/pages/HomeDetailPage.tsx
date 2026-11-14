@@ -194,6 +194,7 @@ export function HomeDetailPage() {
   };
 
   const listRooms = allRooms ?? plan.rooms;
+  const overviewListRooms = view === 'overview' ? home.levels.flatMap((l) => homePlan(home, l.id).rooms) : [];
   const tabItems = [...levels.map((l) => ({ id: l.id, label: l.name })), ...(view === '3d' ? [{ id: ALL_LEVELS, label: t('homes.dollhouse.allLevels') }] : [])];
   const tabValue = showAll ? ALL_LEVELS : levelId;
   const viewTabs = (
@@ -215,6 +216,43 @@ export function HomeDetailPage() {
       label={t('homes.dollhouse.views')}
       idPrefix={VIEWS}
     />
+  );
+  /** The stairs card and the rooms list: shared by the plan tab (a room click selects it) and the overview tab (a room click opens its stage). */
+  const listsOf = (rooms: typeof listRooms, onPick: (room: (typeof listRooms)[number]) => void, showPlacing: boolean, selectedId: string | null) => (
+    <>
+      {stairGone && <Alert tone="danger" className="mt-3">{t('homes.stairs.gone')}</Alert>}
+      {stairCardVisible(home) && !showPlacing && <StairsCard home={home} onAdd={() => { setStairGone(false); setStairEdit({ connectionId: null }); }} onEdit={(connectionId) => { setStairGone(false); setStairEdit({ connectionId }); }} />}
+      <h2 className="mt-5 text-sm font-semibold">{t('homes.roomsHeading')}</h2>
+      {rooms.length === 0 ? (
+        <p className="mt-2 text-sm text-ink-500">{t('homes.noRooms')}</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-ink-200 rounded-xl border border-ink-200 bg-white" data-testid="home-room-list">
+          {rooms.map((room) => {
+            const links = linkCount(room.spaceId);
+            return (
+              <li key={room.spaceId}>
+                <button
+                  type="button"
+                  disabled={room.invalid}
+                  aria-pressed={room.spaceId === selectedId}
+                  onClick={() => onPick(room)}
+                  className={cn('flex w-full items-center gap-3 p-3 text-left hover:bg-ink-50 focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:text-ink-500', room.spaceId === selectedId && 'bg-copper-100')}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{room.name}</span>
+                    <span className="block text-xs text-ink-500">
+                      {room.invalid
+                        ? t('homes.invalidRoom')
+                        : [typeOf(room), t('homes.area', { area: fmtArea(room.area) }), links > 0 ? t('homes.doorLinks', { count: links }) : '', room.placed ? '' : t('homes.plan.notPlaced')].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
   );
   const content = (
     <>
@@ -252,38 +290,7 @@ export function HomeDetailPage() {
           </DollhouseBoundary>
         )}
       </TabPanel>
-      {stairGone && <Alert tone="danger" className="mt-3">{t('homes.stairs.gone')}</Alert>}
-      {stairCardVisible(home) && !placing && <StairsCard home={home} onAdd={() => { setStairGone(false); setStairEdit({ connectionId: null }); }} onEdit={(connectionId) => { setStairGone(false); setStairEdit({ connectionId }); }} />}
-      <h2 className="mt-5 text-sm font-semibold">{t('homes.roomsHeading')}</h2>
-      {listRooms.length === 0 ? (
-        <p className="mt-2 text-sm text-ink-500">{t('homes.noRooms')}</p>
-      ) : (
-        <ul className="mt-2 divide-y divide-ink-200 rounded-xl border border-ink-200 bg-white" data-testid="home-room-list">
-          {listRooms.map((room) => {
-            const links = linkCount(room.spaceId);
-            return (
-              <li key={room.spaceId}>
-                <button
-                  type="button"
-                  disabled={room.invalid}
-                  aria-pressed={room.spaceId === selected}
-                  onClick={() => setSelected(room.spaceId)}
-                  className={cn('flex w-full items-center gap-3 p-3 text-left hover:bg-ink-50 focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:text-ink-500', room.spaceId === selected && 'bg-copper-100')}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{room.name}</span>
-                    <span className="block text-xs text-ink-500">
-                      {room.invalid
-                        ? t('homes.invalidRoom')
-                        : [typeOf(room), t('homes.area', { area: fmtArea(room.area) }), links > 0 ? t('homes.doorLinks', { count: links }) : '', room.placed ? '' : t('homes.plan.notPlaced')].filter(Boolean).join(' · ')}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      {listsOf(listRooms, (room) => setSelected(room.spaceId), placing, selected)}
     </>
   );
 
@@ -345,7 +352,20 @@ export function HomeDetailPage() {
       {!placing && <OverlapCard home={home} />}
       {/* The view tabs are rendered once, above both branches, so a stage change (or a switch of view) never remounts the focused tab. */}
       {viewTabs}
-      {overview ?? (
+      {overview ? (
+        <>
+          {overview}
+          {/* Same lists as under the plan: the stairs card and every room of the home; a room opens its overview stage. */}
+          <div data-testid="overview-lists">
+            {listsOf(
+              overviewListRooms,
+              (room) => { const sp = home.spaces.find((x) => x.id === room.spaceId); if (sp) goStage({ stage: 'room', levelId: sp.levelId, spaceId: sp.id }); },
+              false,
+              stage?.stage === 'room' ? stage.spaceId : null,
+            )}
+          </div>
+        </>
+      ) : (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="min-w-0">
             {levels.length >= 2 ? (

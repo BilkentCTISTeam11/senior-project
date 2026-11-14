@@ -15,7 +15,7 @@ import { clampTarget, easeInOut, FOV, roomWallVisibility, type CameraFrame } fro
 import { buildGeos, RoomMesh, WebglBoundary, type Registry, type RoomGeos } from './HomeDollhouse';
 import type { HomeDetail } from './homes.api';
 import { overviewRooms } from './overviewHome';
-import { labelSize, offsetNestedLabels, pixelsPerMetre, scaleBar, visibleLabelIds, type LabelBox } from './overviewLabels';
+import { labelSize, nestedLabelIds, offsetNestedLabels, pixelsPerMetre, scaleBar, visibleLabelIds, type LabelBox } from './overviewLabels';
 import {
   contextBand, initialStage, lerpStageTarget, levelsByElevation, moveDuration, overviewHomeFrom, stageTarget, stageUp,
   type OrbitLimits, type OverviewHome, type OverviewStair, type OverviewState, type StageTarget,
@@ -485,7 +485,7 @@ function Scene(props: SceneProps) {
       }
       // Room stage: only the focused room's label (the others sit over the stair and the neighbours); level stage: all, overlap rule.
       const st = current.current.state;
-      const keep = visibleLabelIds(boxes, st.stage === 'room' ? st.spaceId : null);
+      const keep = visibleLabelIds(boxes, st.stage === 'room' ? st.spaceId : null, nestedLabelIds(boxes, l.nestedPairs));
       for (const label of l.labels) {
         const el = l.labelEls.current.get(label.id);
         const p = at.get(label.id);

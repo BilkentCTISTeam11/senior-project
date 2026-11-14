@@ -4,7 +4,7 @@ import { homeDollhouse, type DollhouseInput } from './homeDollhouse';
 import type { HomePlanConnection } from './homePlan';
 import { homeStairs } from './homeStairs';
 import { stairCompliance } from './stairCompliance';
-import { HANDRAIL_THICKNESS, stairRailings, TOP_JOIN_DISTANCE, TOP_JOIN_RISE_LENGTH } from './stairRailings';
+import { HANDRAIL_THICKNESS, WELL_TOP_RAIL_THICKNESS, stairRailings, TOP_JOIN_DISTANCE, TOP_JOIN_RISE_LENGTH } from './stairRailings';
 import { stairLayout, stairMesh, type StairInput } from './stairs';
 import { stairwellOpening } from './stairwell';
 import { nearWallContact, stairContactWalls, stairWallContact } from './stairWalls';
@@ -79,7 +79,8 @@ describe('h1.3 low wall raised to the guard', () => {
   it('pins the join constants to stairRailings', () => {
     expect(WELL_TOP_JOIN_DISTANCE).toBe(TOP_JOIN_DISTANCE);
     expect(WELL_TOP_JOIN_RISE_LENGTH).toBe(TOP_JOIN_RISE_LENGTH);
-    expect(WELL_HANDRAIL_THICKNESS).toBe(HANDRAIL_THICKNESS);
+    expect(WELL_HANDRAIL_THICKNESS).toBe(WELL_TOP_RAIL_THICKNESS);
+    expect(WELL_TOP_RAIL_THICKNESS).toBeGreaterThan(HANDRAIL_THICKNESS); // retest: the top rail on a low well wall is 5 x 5 cm
   });
 
   it('without a guard (or with one that is far) the well is unchanged', () => {
@@ -96,7 +97,7 @@ describe('h1.3 low wall raised to the guard', () => {
     expect(w.guardJoin).not.toBeNull();
     expect(w.guardJoin!.raise).toBeGreaterThan(0);
     // handrail on top: wall top = guard top - handrail thickness at the end
-    expect(near(w.mesh!, E[0], E[2], 0.1)).toBeCloseTo(G[1] - 0.04, 6);
+    expect(near(w.mesh!, E[0], E[2], 0.1)).toBeCloseTo(G[1] - WELL_TOP_RAIL_THICKNESS, 6);
     expect(near(w.mesh!, E[0], E[2], 0.1)).toBeGreaterThan(near(plain.mesh!, E[0], E[2], 0.1));
     expect(maxY(w.mesh!)).toBeLessThanOrEqual(G[1] - 0.04 + 1e-6);
     // the wall elsewhere is unchanged: same top over the rest (max y away from the end)
@@ -125,7 +126,7 @@ describe('h1.3 low wall raised to the guard', () => {
       let top = -Infinity;
       for (let i = 0; i < g!.wellRaised!.mesh!.positions.length; i += 3)
         if (Math.hypot(g!.wellRaised!.mesh!.positions[i]! - last[0], g!.wellRaised!.mesh!.positions[i + 2]! - last[2]) < 0.2) top = Math.max(top, g!.wellRaised!.mesh!.positions[i + 1]!);
-      expect(top).toBeCloseTo(H + 1.1 - 0.04, 6);
+      expect(top).toBeCloseTo(H + 1.1 - WELL_TOP_RAIL_THICKNESS, 6);
     }
   });
 

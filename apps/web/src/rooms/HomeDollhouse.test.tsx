@@ -347,7 +347,7 @@ it('tints the lower room blue and the upper room amber, with a coloured slab edg
   expect(color('floor-s-a')).toBe(HIGHLIGHT_HEX.lower.floor);
   expect(color('floor-s-c')).toBe(HIGHLIGHT_HEX.upper.floor);
   expect(color('slab-edge-s-a')).toBe(HIGHLIGHT_HEX.lower.edge);
-  expect(color('slab-edge-s-c')).toBe(HIGHLIGHT_HEX.upper.edge);
+  expect(color('slab-edge-s-c')).toBe('#dcdad5'); // the upper room's amber edge looked like a red line under the walls: neutral
   await act(async () => { root!.render(<HomeDollhouse home={withStair()} levelId="l2" selectedSpaceId="s-a" onSelect={vi.fn()} highlightSpaceIds={{ lower: 's-a' }} />); });
   expect(color('floor-s-a')).toBe('#e0a86a');
   expect(color('slab-edge-s-a')).toBe(HIGHLIGHT_HEX.lower.edge);

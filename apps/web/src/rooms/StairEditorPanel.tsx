@@ -479,6 +479,9 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
     : issue.code === 'STAIR_SOLID_CONFLICT' ? t('homes.stairs.editor.issueSolid', { part: solidPart(issue.conflict?.obstaclePart ?? ''), room: spaceName(issue.conflict?.spaceId ?? null) })
     : issue.code === 'STAIR_GEOMETRY_UNRESOLVED' ? t('homes.stairs.editor.issueSolidUnresolved')
     : t(`homes.stairs.issues.${issue.code}`));
+  const saveBlockedTexts = !readOnly && dirty && !payload && !(solidOnly && ackPayload) && !conflicted
+    ? [...new Set(validation.issues.map(issueText))]
+    : [];
   const noStairRoom = !home.spaces.some((s) => usable(s) && stairRoomEligible(s));
   const paramsField = error?.kind === 'params' ? String(error.path[0] ?? '') : '';
   const invalidField = (key: string) => paramsField === key;
@@ -710,7 +713,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
               <TabPanel idPrefix={VIEWS} id={view}>
                 {view === 'plan' ? (
                   planLevel && (
-                    <HomePlanSvg key={planLevel} home={draftHome} levelId={planLevel} onPlanPoint={(point: Vec2) => request({ type: 'moveCentreTo', point })}
+                    <HomePlanSvg key={planLevel} home={draftHome} levelId={planLevel}
                       {...(fitExtent ? { fitExtent } : {})} viewAngle={viewAngle} {...(canDrag ? { dragStairId: connectionId ?? DRAFT_ID, onStairDrag, onStairRotate: (dir: 1 | -1) => request({ type: 'rotate', quarterTurns: dir }) } : {})} />
                   )
                 ) : (
@@ -802,7 +805,13 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
           </div>
           )}
 
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+          {/* Kaydet is off because of blocking issues: say so next to it (the issue list can be out of view in the scrolling side column). */}
+          {saveBlockedTexts.length > 0 && (
+            <p data-testid="stair-save-blocked" id="stair-save-blocked" className="mt-4 text-sm font-medium text-danger-700">
+              {t('homes.stairs.editor.saveBlockedWhy')} {saveBlockedTexts.join(' · ')}
+            </p>
+          )}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               {connectionId && <Button size="sm" variant="danger" disabled={busy} data-testid="stair-delete" onClick={() => setConfirm('delete')}>{t('homes.stairs.editor.delete')}</Button>}
             </div>
@@ -811,7 +820,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
               {solidOnly && !payload ? (
                 <Button size="sm" data-testid="stair-save" data-solid-ack="true" loading={busy} disabled={!ackPayload || !dirty || conflicted || busy} onClick={() => setConfirm('solid')}>{t('homes.stairs.editor.saveAnyway', { n: solidList.length })}</Button>
               ) : (
-                <Button size="sm" data-testid="stair-save" loading={busy} disabled={!payload || !dirty || conflicted || busy} onClick={() => void save()}>{t('homes.stairs.editor.save')}</Button>
+                <Button size="sm" data-testid="stair-save" loading={busy} {...(saveBlockedTexts.length > 0 ? { 'aria-describedby': 'stair-save-blocked' } : {})} disabled={!payload || !dirty || conflicted || busy} onClick={() => void save()}>{t('homes.stairs.editor.save')}</Button>
               )}
             </div>
           </div>

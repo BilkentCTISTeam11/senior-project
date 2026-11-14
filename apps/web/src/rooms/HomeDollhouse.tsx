@@ -146,7 +146,8 @@ export const RoomMesh = memo(function RoomMesh({ room, geos, selected, highlight
   wholeLifts?: ReadonlySet<number>;
 }) {
   const floorColor = selected ? SELECTED : highlight ? HIGHLIGHT_HEX[highlight].floor : TONE_HEX[roomTone(room)];
-  const edgeColor = highlight ? HIGHLIGHT_HEX[highlight].edge : WALL;
+  // Retest: the upper room's amber slab edge read as a red line on the floor under the walls: only the lower room keeps a coloured edge (the floor tint still marks both).
+  const edgeColor = highlight === 'lower' ? HIGHLIGHT_HEX.lower.edge : WALL;
   const t = room.transform;
   // Wall groups are shown or hidden imperatively (`visible`) by the scene on camera change: no React render per frame.
   return (
