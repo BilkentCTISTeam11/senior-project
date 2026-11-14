@@ -2503,7 +2503,9 @@
         "CORNER_SOFA_RIGHT": "Corner sofa (arm right)",
         "CHAISE": "Chaise",
         "CONSOLE": "Console / table",
-        "OTTOMAN": "Ottoman"
+        "OTTOMAN": "Ottoman",
+        "UNIT": "Unit",
+        "CORNER_UNIT": "Corner unit"
       },
       "sides": {
         "LEFT": "left",
@@ -2692,6 +2694,8 @@
         "connector-face": "Connector “{{b}}” of module {{a}} is more than 5 mm off its face.",
         "connector-mates": "The mating of connector “{{b}}” of module {{a}} is wrong.",
         "free": "{{a}}: only an ottoman is free, and it has no connectors.",
+        "type-kind": "{{a}}: this module type is not allowed in this kind of system.",
+        "free-kind": "{{a}}: free modules exist only in sofa systems.",
         "preset-module": "Preset “{{a}}” uses the unknown module “{{b}}”.",
         "preset-layout": "Preset “{{a}}” cannot be laid out: {{reason}}",
         "preset-overlap": "Modules of preset “{{a}}” overlap.",

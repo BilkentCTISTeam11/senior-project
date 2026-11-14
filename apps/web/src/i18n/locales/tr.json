@@ -2502,7 +2502,9 @@
         "CORNER_SOFA_RIGHT": "Köşe kanepe (sağ kol)",
         "CHAISE": "Şezlong",
         "CONSOLE": "Ara sehpa (konsol)",
-        "OTTOMAN": "Puf"
+        "OTTOMAN": "Puf",
+        "UNIT": "Ünite",
+        "CORNER_UNIT": "Köşe ünite"
       },
       "sides": {
         "LEFT": "sol",
@@ -2691,6 +2693,8 @@
         "connector-face": "{{a}} modülünde “{{b}}” bağlantısı yüzeyinden 5 mm’den fazla uzakta.",
         "connector-mates": "{{a}} modülünde “{{b}}” bağlantısının eşleşme tanımı hatalı.",
         "free": "{{a}}: yalnızca puf serbesttir ve bağlantısı olmaz.",
+        "type-kind": "{{a}}: bu modül tipi bu sistem türünde kullanılamaz.",
+        "free-kind": "{{a}}: serbest modül yalnızca kanepe sistemlerinde olabilir.",
         "preset-module": "“{{a}}” düzeni olmayan “{{b}}” modülünü kullanıyor.",
         "preset-layout": "“{{a}}” düzeni dizilemiyor: {{reason}}",
         "preset-overlap": "“{{a}}” düzeninde modüller üst üste biniyor.",
