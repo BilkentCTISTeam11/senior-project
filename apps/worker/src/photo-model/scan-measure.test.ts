@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundsOf, chooseYaw, cleanSliceHeights, clusters2d, compareSize, convexHull, DEFAULT_SLICE_TOP, extrapolatedFeet, floorFeet, footprintRectangle, measureScan, rotateYaw, section, SIZE_THRESHOLDS, sliceHeightsTo, slices, SYMMETRY_TRUSTED, type Vec3 } from './scan-measure.js';
+import { boundsOf, chooseYaw, cleanSliceHeights, clusters2d, compareSize, convexHull, DEFAULT_SLICE_TOP, dropStrays, extrapolatedFeet, finiteTriangles, floorContacts, floorFeet, footprintRectangle, measureScan, mirrorShare, rotateYaw, section, SIZE_THRESHOLDS, sliceHeightsTo, slices, SYMMETRY_TRUSTED, type Vec3 } from './scan-measure.js';
 
 /** A thin square tube (4 long faces, 8 triangles) from `a` to `b`, `r` metres from its axis: a scanned leg. */
 function bar(a: Vec3, b: Vec3, r = 0.006): number[] {
@@ -289,3 +289,349 @@ describe('OC-10a part 3a: feet and slices for any product', () => {
     expect(measureScan(tripod(), { width: 0.6, depth: 0.7, height: 0.8 }).measure.slices.map((slice) => slice.y)).toEqual([40, 80, 120, 160, 200, 240, 280, 320, 360, 400, 440]);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Review of part 3a (914da18c): the cases its tests did not cover.
+
+/**
+ * The surface of a box as a fine mesh: every face cut into squares of about `step` metres, two triangles each, with
+ * shared corners. Centred on x and z, standing on y = `y0`. `faces` leaves some out (`bottom`, `top`).
+ */
+function meshBox(width: number, height: number, depth: number, step: number, at: { x?: number; y?: number; z?: number } = {}, skip: readonly string[] = []): number[] {
+  const out: number[] = [];
+  const [x0, y0, z0] = [(at.x ?? 0) - width / 2, at.y ?? 0, (at.z ?? 0) - depth / 2];
+  const face = (name: string, origin: Vec3, u: Vec3, v: Vec3) => {
+    if (skip.includes(name)) return;
+    const [nu, nv] = [Math.max(1, Math.round(Math.hypot(...u) / step)), Math.max(1, Math.round(Math.hypot(...v) / step))];
+    const at2 = (i: number, j: number): Vec3 => [origin[0] + (u[0] * i) / nu + (v[0] * j) / nv, origin[1] + (u[1] * i) / nu + (v[1] * j) / nv, origin[2] + (u[2] * i) / nu + (v[2] * j) / nv];
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) out.push(...at2(i, j), ...at2(i + 1, j), ...at2(i + 1, j + 1), ...at2(i, j), ...at2(i + 1, j + 1), ...at2(i, j + 1));
+  };
+  face('bottom', [x0, y0, z0], [width, 0, 0], [0, 0, depth]);
+  face('top', [x0, y0 + height, z0], [width, 0, 0], [0, 0, depth]);
+  face('back', [x0, y0, z0], [width, 0, 0], [0, height, 0]);
+  face('front', [x0, y0, z0 + depth], [width, 0, 0], [0, height, 0]);
+  face('left', [x0, y0, z0], [0, 0, depth], [0, height, 0]);
+  face('right', [x0 + width, y0, z0], [0, 0, depth], [0, height, 0]);
+  return out;
+}
+
+/** A 1.6 × 0.45 × 0.8 m sideboard whose right half the scan melted: it sags, the same front and back. */
+function damagedSideboard(): Float32Array {
+  const mesh = meshBox(1.6, 0.8, 0.45, 0.04);
+  for (let i = 0; i < mesh.length; i += 3) if (mesh[i]! > 0.02) mesh[i + 1] = mesh[i + 1]! * (1 - 0.45 * Math.min(1, mesh[i]! / 0.4));
+  return new Float32Array(mesh);
+}
+
+/** A desk, finely meshed: four legs, a level top and a modesty panel under it at the back. Its front is not its back. */
+const desk = (): Float32Array =>
+  new Float32Array([
+    ...[[-0.55, -0.25], [0.55, -0.25], [0.55, 0.25], [-0.55, 0.25]].flatMap(([x, z]) => bar([x!, 0, z!], [x!, 0.72, z!])),
+    ...meshBox(1.2, 0.03, 0.6, 0.02, { y: 0.72 }),
+    ...meshBox(1.0, 0.4, 0.02, 0.02, { y: 0.3, z: -0.24 }),
+  ]);
+
+/** A prism over a right triangle with legs `a` (x) and `b` (z), `height` tall, closed. */
+function wedge(a: number, b: number, height: number): Float32Array {
+  const c: Vec3[] = [[0, 0, 0], [a, 0, 0], [0, 0, b], [0, height, 0], [a, height, 0], [0, height, b]];
+  const tri = (i: number, j: number, k: number) => [...c[i]!, ...c[j]!, ...c[k]!];
+  return new Float32Array([...tri(0, 1, 2), ...tri(3, 4, 5), ...tri(0, 1, 4), ...tri(0, 4, 3), ...tri(1, 2, 5), ...tri(1, 5, 4), ...tri(2, 0, 3), ...tri(2, 3, 5)]);
+}
+
+describe('review B1: a two-plane product with one damaged side', () => {
+  const declared = { width: 1.6, depth: 0.45, height: 0.8 };
+
+  it('is the shape the review describes: most symmetric a quarter turn off', () => {
+    const blind = chooseYaw(damagedSideboard());
+    const { min, max } = boundsOf(rotateYaw(damagedSideboard(), blind.yaw));
+    expect(max[0] - min[0]).toBeCloseTo(0.45, 2);
+    expect(blind.symmetry).toBeGreaterThan(blind.crossSymmetry + 0.05);
+  });
+
+  it('is never trusted a quarter turn off: the declared size turns it back, or the turn is not trusted', () => {
+    for (const deg of [0, 25, 90, 140]) {
+      const { measure } = measureScan(rotateYaw(damagedSideboard(), rad(deg)), declared, { sliceHeights: [] });
+      expect(measure.size.verdict).toBe('MATCH');
+      if (measure.alignment.trusted) {
+        expect(Math.abs(measure.scanSize.x - 1600)).toBeLessThanOrEqual(30);
+        expect(Math.abs(measure.scanSize.z - 450)).toBeLessThanOrEqual(30);
+        expect(measure.alignment.quarterTurn).toBe('by-declared-size');
+      } else {
+        expect(measure.landmarksUsable).toBe(false);
+        expect(measure.landmarksBlockedBy).toContain('YAW_UNTRUSTED');
+      }
+    }
+  });
+
+  it('takes the quarter-turned one when it fits clearly better and is itself symmetric enough', () => {
+    const { measure } = measureScan(damagedSideboard(), declared, { sliceHeights: [], symmetryThreshold: 0.3 });
+    expect(measure.alignment.quarterTurn).toBe('by-declared-size');
+    expect(measure.alignment.trusted).toBe(true);
+    expect(Math.abs(measure.scanSize.x - 1600)).toBeLessThanOrEqual(30);
+    // The share reported is the taken turn's, not the better one's a quarter away.
+    expect(measure.alignment.symmetry).toBeLessThan(measure.alignment.frontBackSymmetry);
+  });
+
+  it('does not trust a turn whose width and depth contradict the declared ones while the rectangle agrees', () => {
+    // The true turn's share is under this threshold, so the quarter turn stays; it must not be trusted.
+    const { measure } = measureScan(damagedSideboard(), declared, { sliceHeights: [], symmetryThreshold: 0.9 });
+    expect(Math.abs(measure.scanSize.x - 450)).toBeLessThanOrEqual(30);
+    expect(measure.alignment.symmetry).toBeGreaterThanOrEqual(0.9);
+    expect(measure.alignment.quarterTurn).toBe('contradicts-declared-size');
+    expect(measure.alignment.trusted).toBe(false);
+    expect(measure.landmarksUsable).toBe(false);
+    // A given yaw is held to the same.
+    const given = measureScan(damagedSideboard(), declared, { sliceHeights: [], yawDeg: 90 }).measure;
+    expect(given.alignment.quarterTurn).toBe('contradicts-declared-size');
+    expect(given.alignment.trusted).toBe(false);
+  });
+});
+
+describe('review M1: front and back', () => {
+  it('does not call landmarks usable when the top is level and the front differs from the back', () => {
+    const declared = { width: 1.2, depth: 0.6, height: 0.75 };
+    const readings = [0, 180].map((deg) => measureScan(rotateYaw(desk(), rad(deg)), declared, { sliceHeights: [] }).measure);
+    for (const measure of readings) {
+      expect(measure.alignment.trusted).toBe(true);
+      expect(measure.alignment.facing).toBe('undecided');
+      expect(measure.alignment.frontBackSymmetry).toBeLessThan(measure.alignment.symmetry - 0.05);
+      expect(measure.landmarksUsable).toBe(false);
+      expect(measure.landmarksBlockedBy).toEqual(['FACING_UNDECIDED']);
+    }
+    // Why it matters: where the top's centre lies is rounding, so which way round the desk comes out is chance.
+    expect(readings.every((measure) => Math.abs(measure.alignment.topZmm) < 20)).toBe(true);
+  });
+
+  it('calls a product that is the same front and back symmetric, and one with a tall back top-at-back', () => {
+    const level = measureScan(rotateYaw(table(), rad(30)), { width: 1.2, depth: 0.6, height: 0.75 }, { sliceHeights: [] }).measure;
+    expect(level.alignment.facing).toBe('symmetric');
+    expect(level.landmarksUsable).toBe(true);
+    expect(level.landmarksBlockedBy).toEqual([]);
+    for (const deg of [0, 180, 77]) {
+      const seat = measureScan(rotateYaw(tripod(), rad(deg)), { width: 0.6, depth: 0.7, height: 0.8 }, { sliceHeights: [] }).measure;
+      expect(seat.alignment.facing).toBe('top-at-back');
+      expect(seat.alignment.topZmm).toBeLessThan(-20);
+      expect(seat.landmarksUsable).toBe(true);
+    }
+  });
+});
+
+describe('review M2: a footprint with several smallest rectangles', () => {
+  it('reads a triangular footprint the same at every turn, as the rectangle nearest the declared sides', () => {
+    for (const deg of [0, 10, 45, 100, 200, 315]) {
+      const turned = rotateYaw(wedge(0.5, 0.5, 0.7), rad(deg));
+      const square = measureScan(turned, { width: 0.5, depth: 0.5, height: 0.7 }, { sliceHeights: [] }).measure;
+      expect(square.size.verdict).toBe('MATCH');
+      expect(square.footprint).toMatchObject({ long: 500, short: 500 });
+      const oblong = measureScan(turned, { width: 0.354, depth: 0.707, height: 0.7 }, { sliceHeights: [] }).measure;
+      expect(oblong.size.verdict).toBe('MATCH');
+      expect(oblong.footprint).toMatchObject({ long: 707, short: 354 });
+      // Without a declared size: the one nearest a square, again whatever the turn.
+      const bare = footprintRectangle(turned);
+      expect(bare.long).toBeCloseTo(0.5, 4);
+      expect(bare.short).toBeCloseTo(0.5, 4);
+    }
+  });
+});
+
+describe('review M3: sizes and corners that are not numbers', () => {
+  const scan = { long: 1, short: 0.5, height: 2 };
+
+  it('refuses a declared size that is not three positive numbers instead of matching it', () => {
+    const bad: unknown[] = [Number.NaN, undefined, null, 0, -1, Infinity, '1'];
+    for (const value of bad) {
+      for (const key of ['width', 'depth', 'height'] as const) {
+        const declared = { width: 1, depth: 0.5, height: 2, [key]: value } as { width: number; depth: number; height: number };
+        expect(() => compareSize(scan, declared)).toThrow('declared');
+        expect(() => measureScan(box(1, 2, 0.5), declared)).toThrow('declared');
+      }
+    }
+    expect(() => compareSize({ long: Number.NaN, short: 0.5, height: 2 }, { width: 1, depth: 0.5, height: 2 })).toThrow('scan');
+    expect(() => compareSize(scan, { width: 1, depth: 0.5, height: 2 }, { record: Number.NaN, ask: 1.35 })).toThrow('thresholds');
+  });
+
+  it('leaves out a triangle with a corner that is not finite; the rest reads as it would without it', () => {
+    const declared = { width: 1, depth: 0.5, height: 2 };
+    const clean = measureScan(box(1, 2, 0.5), declared, { sliceHeights: [] }).measure;
+    for (const value of [Number.NaN, Infinity, -Infinity]) {
+      const dirty = new Float32Array([...box(1, 2, 0.5), 0, 0, 0, value, 0.1, 0, 0, 0.1, 0.1]);
+      expect(finiteTriangles(dirty)).toHaveLength(12 * 9);
+      const measure = measureScan(dirty, declared, { sliceHeights: [] }).measure;
+      expect(measure.footprint).toEqual(clean.footprint);
+      expect(measure.size).toEqual(clean.size);
+      expect(measure.footprint.long).toBe(1000);
+    }
+    const whole = box(1, 2, 0.5);
+    expect(finiteTriangles(whole)).toBe(whole);
+    expect(() => measureScan(new Float32Array([0, 0, 0, Number.NaN, 0, 0, 0, 1, 0]), declared)).toThrow('no triangle');
+    expect(() => measureScan(new Float32Array([]), declared)).toThrow('no triangle');
+  });
+});
+
+describe('review M4: feet are what stands on the floor, not corners', () => {
+  it('reads a box standing on its bottom, with or without a bottom face, as one base and no feet', () => {
+    for (const skip of [[], ['bottom']]) {
+      const wardrobe = new Float32Array(meshBox(0.9, 2, 0.5, 2, {}, skip));
+      const contacts = floorContacts(wardrobe);
+      expect(contacts.feet).toHaveLength(0);
+      expect(contacts.bases).toHaveLength(1);
+      expect(contacts.bases[0]!.size[0]).toBeCloseTo(0.9, 2);
+      expect(contacts.bases[0]!.size[1]).toBeCloseTo(0.5, 2);
+      expect(contacts.bases[0]!.centre[0]).toBeCloseTo(0, 2);
+      const { measure } = measureScan(rotateYaw(wardrobe, rad(20)), { width: 0.9, depth: 0.5, height: 2 }, { sliceHeights: [0.04, 0.08] });
+      expect(measure.feet).toEqual([]);
+      expect(measure.bases).toHaveLength(1);
+      expect(measure.bases[0]).toMatchObject({ id: 'B1', y: 0 });
+      expect(Math.abs(measure.bases[0]!.x - 450)).toBeLessThanOrEqual(5);
+      expect(Math.abs(measure.bases[0]!.sizeX - 900)).toBeLessThanOrEqual(15);
+    }
+  });
+
+  it('reads a coarse square leg as one foot, not one per corner', () => {
+    const legs = [[-0.5, -0.2], [0.5, -0.2], [0.5, 0.2], [-0.5, 0.2]];
+    // 60 mm square legs of eight triangles each, open at both ends, and the same with closed ends.
+    const open = new Float32Array([...legs.flatMap(([x, z]) => bar([x!, 0, z!], [x!, 0.7, z!], 0.03)), ...box(1.2, 0.03, 0.6).map((value, i) => (i % 3 === 1 ? value + 0.7 : value))]);
+    const closed = new Float32Array([...legs.flatMap(([x, z]) => meshBox(0.06, 0.7, 0.06, 1, { x: x!, z: z! })), ...box(1.2, 0.03, 0.6).map((value, i) => (i % 3 === 1 ? value + 0.7 : value))]);
+    for (const mesh of [open, closed]) {
+      const contacts = floorContacts(mesh);
+      expect(contacts.bases).toHaveLength(0);
+      expect(contacts.feet).toHaveLength(4);
+      for (const [x, z] of legs) expect(contacts.feet.some((foot) => Math.hypot(foot.centre[0] - x!, foot.centre[1] - z!) < 0.005)).toBe(true);
+      // The same higher up: a slice through a coarse leg is one cluster at the leg's centre.
+      const [mid] = slices(mesh, [0.35]);
+      expect(mid!.clusters).toHaveLength(4);
+      expect(mid!.clusters.every((cluster) => Math.abs(cluster.size[0] - 0.06) < 0.002)).toBe(true);
+    }
+  });
+
+  it('reads a finely meshed solid base as one base, and a crumb beside dense legs as nothing', () => {
+    const pedestal = floorContacts(new Float32Array(meshBox(0.5, 0.4, 0.5, 0.01)));
+    expect(pedestal.feet).toHaveLength(0);
+    expect(pedestal.bases).toHaveLength(1);
+    const corners = [[-0.3, -0.3], [0.3, -0.3], [0.3, 0.3], [-0.3, 0.3]];
+    const crumb = [0, 0, 0, 0.004, 0, 0, 0, 0.004, 0.004, 0, 0, 0, 0.004, 0.004, 0, 0, 0, 0.004];
+    const stool = new Float32Array([...corners.flatMap(([x, z]) => meshBox(0.04, 0.5, 0.04, 0.004, { x: x!, z: z! })), ...meshBox(0.7, 0.03, 0.7, 0.05, { y: 0.5 }), ...crumb]);
+    expect(floorContacts(new Float32Array(crumb)).feet).toHaveLength(1);
+    const contacts = floorContacts(stool);
+    expect(contacts.feet).toHaveLength(4);
+    expect(contacts.feet.every((foot) => Math.hypot(foot.centre[0], foot.centre[1]) > 0.3)).toBe(true);
+  });
+});
+
+describe('review M5: feet carried down from the slices', () => {
+  /** Four legs splayed 200 mm outward over 450 mm of height. */
+  const splayed = (): Float32Array =>
+    new Float32Array([
+      ...[[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([sx, sz]) => bar([0.3 * sx!, 0, 0.3 * sz!], [0.1 * sx!, 0.45, 0.1 * sz!])),
+      ...box(0.3, 0.03, 0.3).map((value, i) => (i % 3 === 1 ? value + 0.45 : value)),
+    ]);
+
+  it('invents no foot from slice heights far above the floor', () => {
+    const { measure } = measureScan(splayed(), { width: 0.6, depth: 0.6, height: 0.48 }, { sliceHeights: [0.3, 0.4] });
+    expect(measure.feet).toHaveLength(4);
+    expect(measure.feet.some((foot) => foot.extrapolated)).toBe(false);
+  });
+
+  it('does not carry a leg down onto a foot that is already where the line lands', () => {
+    const mesh = splayed();
+    const feet = floorFeet(mesh);
+    const [low, next] = slices(mesh, [0.2, 0.3]);
+    // From 0.2 m each leg's cluster is 89 mm from its foot (beyond `near`), and its line lands on that foot.
+    expect(extrapolatedFeet(feet, low!, next!, { maxLow: 1 })).toEqual([]);
+    expect(extrapolatedFeet(feet, low!, next!)).toEqual([]);
+    // Without the feet the lines are followed, when the caller allows that height, and only then.
+    expect(extrapolatedFeet([], low!, next!, { maxLow: 1 })).toHaveLength(4);
+    expect(extrapolatedFeet([], low!, next!)).toEqual([]);
+    // A base under the landing point is a contact too.
+    expect(extrapolatedFeet([], low!, next!, { maxLow: 1, bases: [{ centre: [0, 0], size: [0.7, 0.7], count: 9 }] })).toEqual([]);
+  });
+});
+
+describe('review M6: trusted is the turn; usable is the landmarks', () => {
+  it('does not call the landmarks of a scan at the wrong scale usable, though its turn is trusted', () => {
+    const small = new Float32Array(Array.from(rotateYaw(tripod(), rad(40)), (value) => value * 0.4));
+    const { measure } = measureScan(small, { width: 0.56, depth: 0.6, height: 0.8 });
+    expect(measure.alignment.trusted).toBe(true);
+    expect(measure.alignment.facing).toBe('top-at-back');
+    expect(measure.size.verdict).toBe('MISMATCH');
+    expect(measure.size.worst).toBeCloseTo(2.5, 1);
+    expect(measure.landmarksUsable).toBe(false);
+    expect(measure.landmarksBlockedBy).toEqual(['SIZE_MISMATCH']);
+    // Every reason is listed.
+    const melted = measureScan(meltedTripod(), { width: 0.56, depth: 0.6, height: 2 }).measure;
+    expect(melted.landmarksBlockedBy).toEqual(expect.arrayContaining(['YAW_UNTRUSTED', 'SIZE_MISMATCH']));
+    expect(measureScan(tripod(), { width: 0.56, depth: 0.6, height: 0.8 }).measure).toMatchObject({ landmarksUsable: true, landmarksBlockedBy: [] });
+  });
+});
+
+describe('review, minor findings', () => {
+  it('decides on the numbers it prints', () => {
+    // 1.3504 prints as 1.35, which is not beyond 1.35.
+    const size = compareSize({ long: 1.3504, short: 0.5, height: 2 }, { width: 1, depth: 0.5, height: 2 });
+    expect(size.worst).toBe(1.35);
+    expect(size.verdict).toBe('RECORDED');
+    expect(compareSize({ long: 1.1504, short: 0.5, height: 2 }, { width: 1, depth: 0.5, height: 2 }).verdict).toBe('MATCH');
+    // A threshold equal to the printed share is reached.
+    const declared = { width: 0.6, depth: 0.7, height: 0.8 };
+    const printed = measureScan(meltedTripod(), declared, { yawDeg: 0 }).measure.alignment.symmetry;
+    expect(measureScan(meltedTripod(), declared, { yawDeg: 0, symmetryThreshold: printed }).measure.alignment.trusted).toBe(true);
+  });
+
+  it('prints a direction of 0 up to 180 degrees, never 180', () => {
+    const { measure } = measureScan(rotateYaw(box(1.2, 0.75, 0.5), rad(0.02)), { width: 1.2, depth: 0.5, height: 0.75 }, { sliceHeights: [] });
+    expect(measure.footprint.angleDeg).toBe(0);
+  });
+
+  it('reports where the top lies when the yaw is given, as a number', () => {
+    const { alignment } = measureScan(tripod(), { width: 0.6, depth: 0.7, height: 0.8 }, { yawDeg: 0 }).measure;
+    expect(Number.isFinite(alignment.topZmm)).toBe(true);
+    expect(alignment.topZmm).toBeLessThan(-20);
+    expect(alignment.facing).toBe('top-at-back');
+    expect(JSON.parse(JSON.stringify(alignment)).topZmm).toBe(alignment.topZmm);
+  });
+
+  it('puts a point and its mirror image into mirrored voxels, also on a voxel boundary', () => {
+    // Half a voxel and one and a half voxels either side of the plane, exact in binary.
+    const points = new Float32Array([-0.75, 0, 0, -0.25, 0, 0, 0.25, 0, 0, 0.75, 0, 0]);
+    expect(mirrorShare(points, 0.5)).toBe(1);
+    expect(mirrorShare(new Float32Array([-0.75, 0, 0, 0.25, 0, 0, 0.75, 0, 0, 1.25, 0, 0]), 0.5)).toBeLessThan(1);
+  });
+
+  it('takes slice heights up to 3 m, and counts them after removing repeats', () => {
+    expect(() => cleanSliceHeights([0.1, 3.5])).toThrow('3 m');
+    expect(() => cleanSliceHeights([0.0004])).toThrow();
+    expect(cleanSliceHeights([0.1, 3])).toEqual([0.1, 3]);
+    const repeated = Array.from({ length: 200 }, (_, i) => 0.01 * ((i % 50) + 1));
+    expect(cleanSliceHeights(repeated)).toHaveLength(50);
+    expect(() => sliceHeightsTo(4)).toThrow('3 m');
+  });
+
+  it('leaves out a stray piece far from the product, and keeps a piece that is merely loose', () => {
+    const declared = { width: 1.2, depth: 0.5, height: 0.75 };
+    const stray = [1.5, 0.3, 0, 1.52, 0.3, 0, 1.5, 0.32, 0.02];
+    const withStray = new Float32Array([...box(1.2, 0.75, 0.5), ...stray]);
+    // What it would do to the size: 0.9 m beyond the box's side makes the long side 2.1 m.
+    expect(footprintRectangle(withStray).long).toBeGreaterThan(2);
+    const { measure } = measureScan(withStray, declared, { sliceHeights: [] });
+    expect(measure.size.verdict).toBe('MATCH');
+    expect(measure.footprint).toMatchObject({ long: 1200, short: 500 });
+    expect(measure.stray).toEqual({ triangles: 1, pieces: 1 });
+    expect(measureScan(withStray, declared, { sliceHeights: [], strayGap: Infinity }).measure.size.verdict).toBe('MISMATCH');
+    // The table's legs and top share no corner: five pieces, all within reach of each other, all kept.
+    expect(dropStrays(table()).dropped).toEqual({ triangles: 0, pieces: 0 });
+    expect(measureScan(table(), { width: 1.2, depth: 0.6, height: 0.75 }).measure.stray).toEqual({ triangles: 0, pieces: 0 });
+    // A stray high above does not make the product taller either.
+    const above = new Float32Array([...box(1.2, 0.75, 0.5), 0, 1.6, 0, 0.02, 1.6, 0, 0, 1.62, 0.02]);
+    expect(measureScan(above, declared, { sliceHeights: [] }).measure.size.scan.height).toBe(750);
+  });
+
+  it('measures a million corners in a few seconds', () => {
+    const big = new Float32Array(meshBox(1.2, 0.75, 0.5, 0.0045));
+    expect(big.length / 3).toBeGreaterThan(1_000_000);
+    const started = Date.now();
+    const { measure } = measureScan(rotateYaw(big, rad(20)), { width: 1.2, depth: 0.5, height: 0.75 });
+    expect(Date.now() - started).toBeLessThan(8000);
+    expect(measure.footprint).toMatchObject({ long: 1200, short: 500 });
+    expect(measure.size.verdict).toBe('MATCH');
+  }, 30_000);
+});
+

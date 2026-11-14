@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('node:child_process', () => ({ execFile: vi.fn() }));
 vi.mock('./config.js', () => ({ config: { BLENDER_MODE: 'local', WORKER_TMP_DIR: '/tmp', BLENDER_DOCKER_IMAGE: 'keyif-blender:test' } }));
 import { config } from './config.js';
-import { ConversionError, fullGlbObjectKey, glbToUsdz, mobileGlbObjectKey, usdzObjectKey } from './convert.js';
+import { ConversionError, fullGlbObjectKey, glbToUsdz, mobileGlbObjectKey, plumbingFailure, usdzObjectKey } from './convert.js';
 
 let python: string;
 beforeEach(() => {
@@ -63,6 +63,38 @@ describe('GLB to USDZ Blender invocation', () => {
     vi.mocked(execFile).mockImplementation(((_command: string, _args: string[], _options: object, callback: (error: Error) => void) => callback(new Error('Blender failed'))) as never);
     await expect(glbToUsdz(Buffer.from('glb'))).rejects.toBeInstanceOf(ConversionError);
     await expect(glbToUsdz(Buffer.from('glb'))).rejects.toMatchObject({ code: 'USDZ_CONVERSION' });
+  });
+});
+
+describe('OC-10a part 3a: a Blender run that failed for no fault of the file', () => {
+  const failWith = (error: object) =>
+    vi.mocked(execFile).mockImplementation(((command: string, args: string[], _options: object, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
+      if (command === 'docker' && args[0] === 'rm') { callback(null, '', ''); return; }
+      callback(Object.assign(new Error('Command failed: blender'), error), '', '');
+    }) as never);
+  const failure = async () => glbToUsdz(Buffer.from('glb')).then(() => { throw new Error('did not fail'); }, (error: unknown) => error as ConversionError);
+
+  it('keeps the code and message the pipeline rejects with, and marks the failure as plumbing', async () => {
+    failWith({ killed: true, signal: 'SIGTERM', code: null });
+    const timeout = await failure();
+    expect(timeout).toBeInstanceOf(ConversionError);
+    expect(timeout).toMatchObject({ code: 'USDZ_CONVERSION', userFacing: true, plumbing: 'TIMEOUT', message: 'GLB could not be converted to USDZ: Command failed: blender' });
+    failWith({ code: 'ENOENT' });
+    expect((await failure()).plumbing).toBe('SPAWN');
+    failWith({ code: 'ENOSPC' });
+    expect((await failure()).plumbing).toBe('IO');
+    failWith({ name: 'AbortError', code: 'ABORT_ERR' });
+    expect((await failure()).plumbing).toBe('ABORTED');
+  });
+
+  it('leaves a run that Blender itself ended with an error as the file\'s', async () => {
+    failWith({ code: 1, killed: false, signal: null });
+    const refused = await failure();
+    expect(refused).toMatchObject({ code: 'USDZ_CONVERSION' });
+    expect(refused.plumbing).toBeUndefined();
+    expect(plumbingFailure(new Error('Malformed GLB output'))).toBeUndefined();
+    expect(plumbingFailure(null)).toBeUndefined();
+    expect(plumbingFailure('text')).toBeUndefined();
   });
 });
 

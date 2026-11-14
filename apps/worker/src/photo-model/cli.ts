@@ -202,7 +202,7 @@ async function main(): Promise<unknown> {
     await mkdir(outDir, { recursive: true });
     await writeFile(join(outDir, 'scan-measure.json'), `${JSON.stringify(measure, null, 2)}\n`);
     await writeFile(join(outDir, 'scan-aligned.glb'), aligned);
-    return { command, outDir, alignment: measure.alignment, scanSize: measure.scanSize, footprint: measure.footprint, size: measure.size, feet: measure.feet.length, slices: measure.slices.map((slice) => slice.clusters.length) };
+    return { command, outDir, alignment: measure.alignment, scanSize: measure.scanSize, footprint: measure.footprint, size: measure.size, landmarksUsable: measure.landmarksUsable, landmarksBlockedBy: measure.landmarksBlockedBy, stray: measure.stray, feet: measure.feet.length, bases: measure.bases.length, slices: measure.slices.map((slice) => slice.clusters.length) };
   }
   throw new Error('Usage: photo-model prepare | build | score | render | looks | scan (see the header of cli.ts)');
 }

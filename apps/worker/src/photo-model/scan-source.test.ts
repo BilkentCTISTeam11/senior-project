@@ -38,21 +38,29 @@ describe('OC-10a part 3a: a scan read from the asset\'s raw file', () => {
     expect(seen.map((raw) => raw.toString())).toEqual(['usdz bytes']);
   });
 
-  it('goes on unmeasured when Blender is not there, and calls a file that does not convert unreadable', async () => {
+  it('goes on unmeasured only when Blender is switched off, and calls a file the converter refused unreadable', async () => {
     const failing = (error: Error) => converters({ USDZ: async () => { throw error; }, FBX: async () => { throw error; } });
     const off = await readScanSource(Buffer.from('x'), 'USDZ', failing(new ConversionError('USDZ uploads need the 3D converter', 'USDZ_SOURCE_UNAVAILABLE')));
     expect(off).toMatchObject({ ok: false, code: 'BLENDER_UNAVAILABLE' });
     expect(await readScanSource(Buffer.from('x'), 'FBX', failing(new ConversionError('no FBX here', 'FBX_UNAVAILABLE')))).toMatchObject({ ok: false, code: 'BLENDER_UNAVAILABLE' });
     expect(await readScanSource(Buffer.from('x'), 'USDZ', failing(new ConversionError('Blender is unavailable', 'BLENDER_UNAVAILABLE', false)))).toMatchObject({ ok: false, code: 'BLENDER_UNAVAILABLE' });
-    const down = Object.assign(new Error('runner socket closed'), { name: 'BlenderInfrastructureError' });
-    expect(await readScanSource(Buffer.from('x'), 'USDZ', failing(down))).toMatchObject({ ok: false, code: 'BLENDER_UNAVAILABLE' });
     const bad = await readScanSource(Buffer.from('x'), 'USDZ', failing(new ConversionError('USDZ could not be converted to GLB: no stage', 'USDZ_SOURCE_CONVERSION')));
     expect(bad).toMatchObject({ ok: false, code: 'SCAN_UNREADABLE', message: 'USDZ could not be converted to GLB: no stage' });
-    // An error that is neither the file's nor Blender's is ours and is thrown on.
-    await expect(readScanSource(Buffer.from('x'), 'USDZ', failing(new TypeError('a bug')))).rejects.toThrow('a bug');
     expect(scanFailureOf('text')).toBeNull();
     expect(scanFailureOf(new Error('plain'))).toBeNull();
     await expect(readScanSource(Buffer.from('x'), 'OBJ', NO_CONVERTERS)).rejects.toThrow('no converter');
+  });
+
+  it('throws what a second try may cure, so the job is tried again: a runner that is down, a timeout, a full disk, a bug', async () => {
+    const failing = (error: Error) => converters({ USDZ: async () => { throw error; } });
+    const down = Object.assign(new Error('runner socket closed'), { name: 'BlenderInfrastructureError' });
+    await expect(readScanSource(Buffer.from('x'), 'USDZ', failing(down))).rejects.toBe(down);
+    for (const plumbing of ['TIMEOUT', 'SPAWN', 'IO', 'ABORTED']) {
+      const error = Object.assign(new ConversionError('USDZ could not be converted to GLB: Command failed', 'USDZ_SOURCE_CONVERSION'), { plumbing });
+      expect(scanFailureOf(error)).toBeNull();
+      await expect(readScanSource(Buffer.from('x'), 'USDZ', failing(error))).rejects.toBe(error);
+    }
+    await expect(readScanSource(Buffer.from('x'), 'USDZ', failing(new TypeError('a bug')))).rejects.toThrow('a bug');
   });
 
   it('calls a GLB that does not parse, or holds no triangle, unreadable', async () => {

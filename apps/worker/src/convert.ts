@@ -26,6 +26,28 @@ export class ConversionError extends Error {
     super(message);
     this.name = 'ConversionError';
   }
+
+  /**
+   * Set when a Blender run failed for a reason that is not the file's: it ran out of time, could not be started, was
+   * stopped, or the disk failed. `code` and the message stay what they were, so `process-asset` and the screens are
+   * unchanged; the scan measurement (OC-10a part 3a) reads this to try again instead of calling the scan unreadable.
+   */
+  plumbing?: 'TIMEOUT' | 'SPAWN' | 'ABORTED' | 'IO';
+}
+
+/**
+ * Why a failed Blender run was not the file's fault, or undefined when it may have been (Blender ran and exited with
+ * an error, or wrote an output that does not pass). Read from what `execFile` and the file system put on the error.
+ */
+export function plumbingFailure(err: unknown): ConversionError['plumbing'] {
+  const e = err as { name?: unknown; code?: unknown; killed?: unknown; signal?: unknown } | null;
+  if (!e || typeof e !== 'object') return undefined;
+  if (e.name === 'AbortError' || e.code === 'ABORT_ERR') return 'ABORTED';
+  if (e.name === 'TimeoutError' || e.killed === true || (typeof e.signal === 'string' && e.signal !== '')) return 'TIMEOUT';
+  if (typeof e.code !== 'string') return undefined;
+  if (['ENOENT', 'EACCES', 'EPERM', 'EAGAIN', 'E2BIG', 'ENOEXEC'].includes(e.code)) return 'SPAWN';
+  if (['ENOSPC', 'EDQUOT', 'EIO', 'EMFILE', 'ENFILE', 'ENOMEM', 'EROFS', 'ETIMEDOUT'].includes(e.code)) return 'IO';
+  return undefined;
 }
 
 export async function objToGlb(obj: Buffer): Promise<Buffer> {
@@ -265,7 +287,10 @@ async function blenderConvert(input: Buffer, from: string, to: string, python: s
   } catch (err) {
     // A plumbing failure is not the file's fault: it must end FAILED and be retried, never REJECTED.
     if (err instanceof ConversionError || err instanceof BlenderInfrastructureError) throw err;
-    throw new ConversionError(`${from.toUpperCase()} could not be converted to ${to.toUpperCase()}: ${(err as Error).message.split('\n')[0]}`,code);
+    const failure = new ConversionError(`${from.toUpperCase()} could not be converted to ${to.toUpperCase()}: ${(err as Error).message.split('\n')[0]}`,code);
+    const plumbing = plumbingFailure(err);
+    if (plumbing) failure.plumbing = plumbing;
+    throw failure;
   }
 }
 
