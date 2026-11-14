@@ -1,5 +1,14 @@
 # Ceiling and raised-floor design types: candidate list (research, 2026-11-14)
 
+**Ownership (M9 architect review, 2026-11-14; to be re-checked with Katalog v2).** LV owns only shapes built from
+areas and the frame: C1 tray, C2 double tray, C3 cove (the riser setback; the LED strip is a Katalog product,
+stretchable products z8tj1hpgxy), C4 chamfer tray, C5 island/soffit, C8 cloud, C9 slot, C17 pelmet. CV2-23 owns GRID,
+SLAT, COFFERED, EXPOSED beams, DUCT and sloped systems (`ceilingSystem`, `ceilingMembers`): C6, C7, C10, C11, C16.
+C14 skylight is 8g (a real opening). Floors: F1 podium and F2 pit are LV-4 areas (the pit is a **ring** under M8-00
+item 6: the surround is raised, the elevation stays positive); F3 split level needs stairs (RoomPlan P3, out of LV
+scope); F4 is 8e (a finish zone with zero riser). Every number used as a preset default is an estimate (E) until the
+owner approves it; build order starts with the owner's own salon frame (C4, with his measured values), then C1, C5.
+
 Method: WebSearch standard mode, EN + TR, one pass per topic. Search snippets only; pages were NOT opened in full.
 Licence: all sources below are commercial/editorial pages with no stated open licence unless noted.
 "REF-ONLY" = reference only, do not copy text or images. Wikipedia text is CC BY-SA 4.0 (images vary; Commons per file).
