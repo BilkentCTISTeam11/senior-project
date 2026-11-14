@@ -22,6 +22,7 @@ import {
 } from './configPrimitives';
 import { CompositionSchema, MODULAR_LIMITS } from './modular';
 import { PARAM_MAX_M } from './paramSpec';
+import { DESIGN_ZONES_MAX, DESIGN_ZONE_ID, isKnownDesignKind } from './designZones';
 
 export * from './configPrimitives';
 export * from './modular';
@@ -927,6 +928,154 @@ export const KitchenRunSchema = z
   .strict();
 export type KitchenRun = z.infer<typeof KitchenRunSchema>;
 
+// ───────────────────────────── design layer (LV-8 ADR-1 stage 1b) ─────────────────────────────
+
+const zoneM = z.number().finite();
+const zoneId = z.string().regex(DESIGN_ZONE_ID);
+/** Display-only data every kind may carry (as LV-8a §7); never geometry. */
+const ZoneBase = {
+  id: zoneId,
+  name: z.string().max(40).optional(),
+  groupId: zoneId.optional(),
+};
+/** Metres along a wall from its start vertex (counter-clockwise polygon, `wallsOf`), `0 <= from < to`. */
+const zoneAlong = { from: zoneM.nonnegative(), to: zoneM.positive() };
+const alongOrdered = (zone: { from: number; to: number }, ctx: z.RefinementCtx): void => {
+  if (!(zone.from < zone.to)) ctx.addIssue({ code: 'custom', path: ['to'], message: 'DESIGN_ZONE_SPAN' });
+};
+
+/** 8f.2 (deferred in stage 1b: the schema carries it so the capability key exists; nothing merges or renders it yet). */
+export const DesignOpeningSchema = z
+  .object({
+    id: zoneId,
+    along: zoneM.nonnegative(),
+    width: zoneM.positive().max(5),
+    height: zoneM.positive().max(5),
+    sillHeight: zoneM.min(0).max(5),
+    productId: z.string().uuid().optional(),
+  })
+  .loose();
+export type DesignOpening = z.infer<typeof DesignOpeningSchema>;
+
+export const FloorZoneSchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('FLOOR_ZONE'),
+    preset: AreaPresetSchema.optional(),
+    /** 3-32 vertices, room frame. Winding and simplicity are validator checks (either winding is accepted, as for holes). */
+    polygon: z.array(Vec2Schema).min(3).max(32),
+    holes: z.array(z.array(Vec2Schema).min(3).max(32)).max(8).optional(),
+    finish: MaterialRefSchema.optional(),
+    /** Absolute metres above the base floor; absent = a finish only, no level change. */
+    elevation: zoneM.positive().max(0.6).optional(),
+  })
+  .loose();
+
+export const CeilingPresetSchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('CEILING_PRESET'),
+    preset: AreaPresetSchema,
+    areas: z.array(CeilingAreaSchema).min(1).max(64),
+    frame: CeilingFrameSchema.optional(),
+    finish: MaterialRefSchema.optional(),
+  })
+  .loose();
+
+export const WallZoneSchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('WALL_ZONE'),
+    wallId: z.string().regex(WALL_ID_PATTERN),
+    ...zoneAlong,
+    top: zoneM.positive().max(10).optional(),
+    finish: MaterialRefSchema.optional(),
+    protrusion: zoneM.min(0.01).max(0.3).optional(),
+    niche: zoneM.min(0.02).max(0.25).optional(),
+    opening: DesignOpeningSchema.optional(),
+  })
+  .loose()
+  .superRefine((zone, ctx) => {
+    alongOrdered(zone, ctx);
+    if (zone.protrusion !== undefined && zone.niche !== undefined)
+      ctx.addIssue({ code: 'custom', path: ['niche'], message: 'WALL_ZONE_PROTRUSION_AND_NICHE' });
+  });
+
+export const NewWallSchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('NEW_WALL'),
+    x: zoneM,
+    z: zoneM,
+    width: zoneM.positive(),
+    depth: zoneM.positive(),
+    rotationY: zoneM.default(0),
+    drop: zoneM.positive().optional(),
+    finish: MaterialRefSchema.optional(),
+    openings: z.array(DesignOpeningSchema).max(4).optional(),
+  })
+  .loose();
+
+export const JoinerySchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('JOINERY'),
+    wallId: z.string().regex(WALL_ID_PATTERN),
+    ...zoneAlong,
+    depth: zoneM.min(0.15).max(0.8),
+    /** Upper bound against `ceilingHeight` is a validator check (the schema does not know the room). */
+    height: zoneM.min(0.2).max(10),
+    baseY: zoneM.min(0).max(2.4),
+    /** An unknown type renders as a plain box, like skirting profiles. */
+    type: z.string().regex(/^[a-z0-9-]{1,24}$/),
+    finish: MaterialRefSchema.optional(),
+    /** Reserved for CV3/modular; ignored in 8f. */
+    productId: z.string().uuid().optional(),
+  })
+  .loose()
+  .superRefine(alongOrdered);
+
+export const CeilingOpeningSchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('CEILING_OPENING'),
+    x: zoneM,
+    z: zoneM,
+    width: zoneM.positive(),
+    depth: zoneM.positive(),
+    rotationY: zoneM.default(0),
+    productId: z.string().uuid().optional(),
+    wellDepth: zoneM.min(0).max(1),
+    splay: zoneM.min(0).optional(),
+    host: z.enum(['SLAB_CUT', 'ROOF']),
+  })
+  .loose();
+
+/**
+ * Known kinds are `.loose()`: a field a newer client adds to a known kind is kept verbatim and never makes the stored scene unparseable.
+ * A kind this build does not know (ADR §5.5): kept verbatim so a newer client's zone round-trips. A KNOWN kind with a
+ * malformed payload is rejected here, never accepted as unknown.
+ */
+export const UnknownDesignZoneSchema = z
+  .object({
+    // Any id: a newer client's id format must not make a stored scene unparseable (GET would 500).
+    id: z.string(),
+    kind: z.string().refine((kind) => !isKnownDesignKind(kind), { message: 'DESIGN_ZONE_KNOWN_KIND_MALFORMED' }),
+  })
+  .loose();
+
+export const DesignZoneSchema = z.union([
+  z.discriminatedUnion('kind', [FloorZoneSchema, CeilingPresetSchema, WallZoneSchema, NewWallSchema, JoinerySchema, CeilingOpeningSchema]),
+  UnknownDesignZoneSchema,
+]);
+export type DesignZone = z.infer<typeof DesignZoneSchema>;
+export type FloorZone = z.infer<typeof FloorZoneSchema>;
+export type CeilingPreset = z.infer<typeof CeilingPresetSchema>;
+export type WallZone = z.infer<typeof WallZoneSchema>;
+export type NewWall = z.infer<typeof NewWallSchema>;
+export type Joinery = z.infer<typeof JoinerySchema>;
+export type CeilingOpening = z.infer<typeof CeilingOpeningSchema>;
+
 export const SceneDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   roomId: z.string().min(1),
@@ -950,6 +1099,13 @@ export const SceneDocumentSchema = z.object({
   kitchenRuns: z.array(KitchenRunSchema).max(8).optional(),
   /** Optional (MOD-1a): placed modular groups; absent on every scene without one. */
   compositions: z.array(CompositionSchema).max(MODULAR_LIMITS.compositions).optional(),
+  /**
+   * LV-8 ADR-1 (capabilities `design-zones-v1` / `design-walls-v1` / `design-openings-v1`): what the owner chose to build or
+   * finish in THIS design (floor zones, wall zones, new walls, joinery, ceiling presets and openings). Absent = no layer.
+   * The room keeps the facts; `effectiveRoom` merges the layer in. Counts, the vertex total and the byte budget are
+   * `DESIGN_LIMITS` validator / API checks, not zod limits (a stored scene must keep parsing).
+   */
+  designZones: z.array(DesignZoneSchema).max(DESIGN_ZONES_MAX).optional(),
   lighting: z
     .object({
       preset: LightingPresetSchema.default('DAYLIGHT'),
@@ -1012,5 +1168,6 @@ export * from './retypeCapturedObject';
 
 export * from './home';
 export * from './capabilities';
+export * from './designZones';
 export * from './paramSpec';
 export * from './configTemplates';

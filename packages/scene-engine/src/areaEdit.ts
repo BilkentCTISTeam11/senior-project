@@ -113,7 +113,6 @@ export type DragResult = DragBase & { area: EditableArea };
 /** The area does not exist: nothing to show, the caller keeps the room. */
 export type DragMissing = DragBase & { ok: false; area: null };
 
-const isRect = (a: EditableArea) => !a.polygon && !a.split && !a.bandSplit;
 export function areaShape(area: EditableArea): AreaShape {
   if (area.split) return 'split';
   if (area.bandSplit) return 'band';

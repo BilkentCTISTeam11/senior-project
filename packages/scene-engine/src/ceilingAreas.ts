@@ -14,7 +14,7 @@ import {
   validatePolygon,
   wallsOf,
 } from './polygon';
-import { areaOutline, overlapsRaisedArea, polygonMatchesRegion, polygonMatchesRegionCm, raisedAreaCorners, validateAreaHoles } from './raisedAreas';
+import { areaOutline, overlapsRaisedArea, polygonMatchesRegionCm, raisedAreaCorners, validateAreaHoles } from './raisedAreas';
 import { regionArea, regionTriangles } from './areaRegion';
 import { ceilingAreaRegion, hasCeilingHoles, pointUnderCeilingArea, ringOverlapsRaised } from './ceilingRings';
 import { deriveBandRegion } from './bandSplit';

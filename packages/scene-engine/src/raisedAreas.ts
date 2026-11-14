@@ -557,10 +557,6 @@ function regionReachesInto(corners: readonly Vec2[], region: readonly Vec2[]): b
   );
 }
 
-function footprintStraddlesRegion(corners: readonly Vec2[], region: readonly Vec2[]): boolean {
-  return regionNotWhollyOn(corners, region) && regionReachesInto(corners, region);
-}
-
 /**
  * LV-8a: the region version for an area with holes. Same 2 mm rule as the polygon path: the footprint is not wholly on the
  * region (a corner more than 2 mm outside it, i.e. off the outline or inside a hole, or a region vertex more than 2 mm
@@ -600,10 +596,6 @@ function holesReachesInto(corners: readonly Vec2[], region: AreaRegion): boolean
     return s + Math.hypot(q[0] - p[0], q[1] - p[1]);
   }, 0);
   return overlap > tol * perimeter;
-}
-
-function footprintStraddlesRegionWithHoles(corners: readonly Vec2[], region: AreaRegion): boolean {
-  return holesNotWhollyOn(corners, region) && holesReachesInto(corners, region);
 }
 
 /**

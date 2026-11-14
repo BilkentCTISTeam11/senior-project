@@ -52,6 +52,7 @@ import {
   validateStructureOpenings,
   wallAttachmentOf,
   wallsOf,
+  frameShiftZoneKinds,
 } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { EntitlementsService } from '../entitlements/entitlements.service';
@@ -250,6 +251,7 @@ export class RoomsService {
     });
     if (!template)
       throw new NotFoundException({ code: 'TEMPLATE_UNKNOWN', message: 'Template not found.' });
+    // raw-room: a room template's facts, no design involved
     const doc = RoomDocumentSchema.parse(template.document);
     return this.create(
       userId,
@@ -374,6 +376,7 @@ export class RoomsService {
       if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
       return this.view(room, room._count.designs);
     }
+    // raw-room: the room PATCH edits the facts (room lists); a design's layer never changes them
     const current = RoomDocumentSchema.parse(existing.document);
     // Reversing a clockwise ring would move every wall-keyed record (and wall id) to another wall.
     if (dto.floorPolygon && signedArea(dto.floorPolygon.map(([x, z]) => [round(x), round(z)] as Vec2)) < 0
@@ -388,6 +391,9 @@ export class RoomsService {
     // before buildDocument applies that input's origin shift.
     const newMinX = Math.min(...polygon.map(([x]) => x));
     const newMinZ = Math.min(...polygon.map(([, z]) => z));
+    // LV-8 ADR-1 §6.1: a frame shift would leave the designs' floor/ceiling zones behind (their coordinates are in the room frame and
+    // `shiftDesignZones` is not wired yet), so it is refused while any design holds such a zone. Wall-keyed zones are safe.
+    if (dto.floorPolygon && (newMinX !== 0 || newMinZ !== 0)) await this.assertNoShiftingDesignZones(id);
     const shiftIntoNewFrame = <T extends ShiftableArea>(areas: T[]): T[] =>
       areas.map((area) => shiftArea(area, newMinX, newMinZ, false));
     const storedRaisedFrames = dto.floorPolygon
@@ -616,6 +622,7 @@ export class RoomsService {
       });
     const roomRow = await this.prisma.room.findFirst({ where: { id: design.roomId, userId, deletedAt: null } });
     if (!roomRow) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    // raw-room: opening ids and kinds are facts of the room; zone openings are not applied through this route
     const roomDoc = RoomDocumentSchema.parse(roomRow.document);
     const outer = roomDoc.openings.find((o) => o.id === dto.openingId);
     const inner = outer ? undefined : (roomDoc.structureOpenings ?? []).find((o) => o.id === dto.openingId);
@@ -758,6 +765,18 @@ export class RoomsService {
     });
   }
 
+  /** 409 `ROOM_HAS_DESIGN_ZONES` while a live design of the room holds a FLOOR_ZONE, CEILING_PRESET, NEW_WALL or CEILING_OPENING (WALL_ZONE, JOINERY and unknown kinds never block). */
+  private async assertNoShiftingDesignZones(roomId: string): Promise<void> {
+    const rows = await this.prisma.design.findMany({ where: { roomId, deletedAt: null }, select: { id: true, scene: true } });
+    const blocked = rows.filter((row) => frameShiftZoneKinds((row.scene as { designZones?: unknown } | null)?.designZones).length > 0);
+    if (blocked.length === 0) return;
+    throw new ConflictException({
+      code: 'ROOM_HAS_DESIGN_ZONES',
+      message: 'Designs of this room hold floor or ceiling zones; the room cannot be moved in its frame until they are removed.',
+      details: { designIds: blocked.slice(0, 20).map((row) => row.id) },
+    });
+  }
+
   /** 61-H: refuses a room-wall door/window that this edit puts above the ceiling (`openingsAboveCeiling`). */
   private assertOpeningsFit(current: RoomDocument, next: RoomDocument): void {
     const openings = openingsAboveCeiling(current, next);
@@ -825,6 +844,7 @@ export class RoomsService {
       include: ROOM_INCLUDE,
     });
     if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    // raw-room: room-editor route: lists are facts
     const current = RoomDocumentSchema.parse(existing.document);
     const object = current.capturedObjects.find((candidate) => candidate.id === objectId);
     if (!object)
@@ -842,6 +862,7 @@ export class RoomsService {
     }
     if (next === object) return this.view(existing, existing._count.designs);
     // Do not rebuild geometry: older rooms may fail today's geometry checks.
+    // raw-room: builds the facts document of a room
     const document = RoomDocumentSchema.parse({
       ...current,
       capturedObjects: current.capturedObjects.map((candidate) =>
@@ -883,8 +904,10 @@ export class RoomsService {
         include: ROOM_INCLUDE,
       });
       if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      // raw-room: mints wall ids on the facts
       const current = RoomDocumentSchema.parse(existing.document);
       if (current.walls) return this.view(existing, existing._count.designs);
+      // raw-room: mints wall ids on the facts
       const document = RoomDocumentSchema.parse({ ...current, walls: mintWallIds(current.floorPolygon.length) });
       const room = await this.prisma.$transaction(async (tx) => {
         const result = await tx.room.updateMany({
@@ -1037,6 +1060,7 @@ export class RoomsService {
     room: Room,
     openingIds: Map<string, string>,
   ): Promise<Room & { homeId: string }> {
+    // raw-room: copyDocument keeps the facts (wall ids included); the layer travels in the scene
     const document = RoomDocumentSchema.parse(room.document);
     const copy = await this.persistDocument(tx, userId, room.name, {
       ...document,
@@ -1240,6 +1264,7 @@ export class RoomsService {
     const structureOpenings = dropOrphanOpenings
       ? structureOpeningsInput.filter((o) => structureIds.has(o.structureId))
       : structureOpeningsInput;
+    // raw-room: validates a facts document
     const parsed = RoomDocumentSchema.safeParse({
       schemaVersion: SCHEMA_VERSION,
       source,
@@ -1396,6 +1421,7 @@ export class RoomsService {
     designCount: number,
     includeReport = false,
   ): RoomView {
+    // raw-room: the room view returns facts, never merged
     const document = this.withGeneratedUrls(RoomDocumentSchema.parse(room.document));
     const poly = document.floorPolygon;
     const area =

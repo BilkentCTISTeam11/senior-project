@@ -1,6 +1,7 @@
 import type { PlacedItem, RoomDocument, SceneDocument, Vec3 } from '@keyif/scene-schema';
 import {
   clampFootprintClear,
+  effectiveRoom,
   FLOOR_PLACEMENT,
   floorElevationAt,
   geometricSize,
@@ -22,11 +23,13 @@ export interface PlacementPose {
 
 /** Pure placement defaults shared by add and captured replacement; caller supplies identity. */
 export function buildPlacedItem(
-  room: RoomDocument,
+  roomFacts: RoomDocument,
   scene: SceneDocument,
   product: EditorProduct,
   pose?: PlacementPose,
 ): Omit<PlacedItem, 'id'> {
+  // LV-8 ADR-1 §3.4: placement reads the room as designed (designed rises are levels; the same object without a layer).
+  const room = effectiveRoom(roomFacts, scene);
   const size = geometricSize(product);
   const anchor = product.anchorType;
   const xs = room.floorPolygon.map(([x]) => x),

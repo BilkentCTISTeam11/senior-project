@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DESIGN_BODY_LIMIT, SceneDocumentSchema, emptyScene, type SceneDocument } from './index';
+import { DESIGN_BODY_LIMIT, DESIGN_LIMITS, SceneDocumentSchema, designZonesBytes, emptyScene, type SceneDocument } from './index';
 
 /**
  * CV3-01a Part F: the design save body must stay under 90 % of the design routes' JSON limit (`DESIGN_BODY_LIMIT`,
@@ -89,6 +89,25 @@ describe('CV3-01a design save payload', () => {
   // could not hold it; the design routes take DESIGN_BODY_LIMIT (orchestrator decision, spec rev 2.2 §8).
   it('stays under 90 % of the design body limit in the worst case', () => {
     expect(bodyOf(worstCase())).toBeLessThan(LIMIT);
+  });
+});
+
+describe('LV-8 ADR-1 design layer payload', () => {
+  it('the existing worst case plus a layer filled to its byte budget (full-precision floats) stays under the body limit', () => {
+    const zones: NonNullable<SceneDocument['designZones']> = [];
+    for (let i = 0; i < 40; i++) {
+      const zone = {
+        id: `floor-zone-${i}`, kind: 'FLOOR_ZONE' as const, finish: { key: 'floor/oak-light' }, elevation: 0.15,
+        polygon: Array.from({ length: 32 }, (_, k) => [float(k), float(i)] as [number, number]),
+      };
+      if (designZonesBytes([...zones, zone]) > DESIGN_LIMITS.bytes) break;
+      zones.push(zone);
+    }
+    expect(zones.length).toBeGreaterThan(10);
+    const bytes = bodyOf({ ...worstCase(), designZones: zones });
+    console.info(`worst case + layer: ${bytes} B (layer ${designZonesBytes(zones)} B), limit ${DESIGN_BODY_LIMIT}`);
+    expect(designZonesBytes(zones)).toBeLessThanOrEqual(DESIGN_LIMITS.bytes);
+    expect(bytes).toBeLessThan(DESIGN_BODY_LIMIT);
   });
 });
 

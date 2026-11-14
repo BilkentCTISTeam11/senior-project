@@ -10,7 +10,7 @@ import {
   type FloorPlacementInput,
 } from './floorPlacement';
 import { EDGE_TOL, floorElevationAt, footprintTouchesBothLevels, reachesInto, validateRaisedAreas } from './raisedAreas';
-import { MANY_CAPS, L_ROOM, RECT_5X4, rectArea, room as stepRoom } from './areaTestKit';
+import { MANY_CAPS, L_ROOM, rectArea } from './areaTestKit';
 import { wallProjection, SNAP_INSET } from './snap';
 import { structureCorners, isHangingWall } from './structures';
 

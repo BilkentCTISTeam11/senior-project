@@ -1,7 +1,7 @@
 /**
  * LV-8 ADR-1 stage 1a (capability `material-color-v1`): pure helpers of the free-colour `MaterialRef.colorHex`.
  */
-import type { ColorHex, SceneDocument } from '@keyif/scene-schema';
+import { designZoneFinish, type ColorHex, type SceneDocument } from '@keyif/scene-schema';
 
 /**
  * Normalises a user-typed colour to the schema's strict `#rrggbb` (lowercase). Accepts `#RGB`, `RGB`, `#RRGGBB`, `RRGGBB`,
@@ -16,7 +16,7 @@ export function normalizeColorHex(input: string): ColorHex | null {
   return `#${full}` as ColorHex;
 }
 
-type ColorScene = Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes'>;
+type ColorScene = Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes'> & Partial<Pick<SceneDocument, 'designZones'>>;
 
 /**
  * Every colour slot of a scene by key; only slots that hold a `colorHex` appear. Walls are keyed by `wallIndex` (scene walls carry
@@ -32,6 +32,8 @@ function colorSlots(scene: ColorScene): Map<string, string> {
   put('ceiling', scene.ceiling);
   for (const wall of scene.walls ?? []) put(`wall:${wall.wallIndex}`, wall.material);
   for (const finish of scene.structureFinishes ?? []) put(`structure:${finish.structureId}`, finish.material);
+  // LV-8 ADR-1 §4.3: every design zone's finish is a colour slot too (keyed by zone id).
+  for (const zone of scene.designZones ?? []) put(`zone:${zone.id}`, designZoneFinish(zone));
   return slots;
 }
 

@@ -16,6 +16,8 @@ import {
   baseboardGeometry,
   DEFAULT_BASEBOARD_THICKNESS,
   doorSwingPolygon,
+  designOf,
+  effectiveRoom,
   extrudeRoom,
   interiorWallAxis,
   interiorWallFaces,
@@ -60,6 +62,7 @@ import { type InspectShellTreatment, inspectShellTreatment, inspectSubject } fro
 import { CeilingKornis } from './CeilingKornis';
 import { WallRail } from './WallRail';
 import { CeilingHolePreview } from './CeilingHolePreview';
+import { DesignFloorZones } from './DesignFloorZones';
 import { ceilingColorOf, refColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
@@ -589,10 +592,16 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const openDoors = useEditorStore((s) => s.openDoors);
   const floorSurface = resolveSurface(scene.floor, products, 'FLOOR');
   const ceilingSurface = resolveSurface(surfaceRef(scene, 'CEILING'), products, 'CEILING');
-  const geometry = useMemo(() => extrudeRoom(room), [room]);
+  // LV-8 ADR-1 stage 1b: the shell is the room as designed (the same object when the scene has no layer, so nothing changes). Designed
+  // rises, ceiling presets and their levels come through the extrusion; the floor finishes of the layer are drawn by `DesignFloorZones`.
+  // Wall zones, new walls, joinery, ceiling openings and designed openings do not render yet (their capabilities are not declared).
+  const designZones = scene.designZones;
+  const shellRoom = useMemo(() => effectiveRoom(room, { designZones }), [room, designZones]);
+  const designFloorFinishes = designOf(shellRoom).floorFinishes;
+  const geometry = useMemo(() => extrudeRoom(shellRoom), [shellRoom]);
   // P3-6i: a stairwell cuts the floor (same object back without rings). The UNCUT `geometry.floor` stays the base of the
   // room's own ceiling and its shadow caster; the cut floor feeds the floor, its underside, the overlays and its caster.
-  const cut = useMemo(() => applyStairwellCut(geometry, room, stairView.floorRings), [geometry, room, stairView.floorRings]);
+  const cut = useMemo(() => applyStairwellCut(geometry, shellRoom, stairView.floorRings), [geometry, shellRoom, stairView.floorRings]);
   const floorGeo = useMemo(() => toGeometry(geometry.floor), [geometry]);
   const cutFloorGeo = useMemo(() => (cut === geometry ? floorGeo : toGeometry(cut.floor)), [cut, geometry, floorGeo]);
   const floorHoleSidesGeo = useMemo(() => (cut.floorHoleSides ? toGeometry(cut.floorHoleSides) : null), [cut]);
@@ -652,7 +661,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const holeSelectedId = useEditorStore((s) => s.selectedId);
   const holeFeed = selectCeilingHoles({
     scene,
-    room,
+    room: shellRoom,
     products,
     validation: holeValidation,
     dragging: holeDragging,
@@ -693,8 +702,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   }, [holeCount, ceilingRingCount]);
   // P3-6i: the lower room's ceiling under a stair. All or nothing (dropped area, frame, slope: inside the engine; recess holes: here).
   const ceilingCut = useMemo(
-    () => (holeCount > 0 ? null : cutCeilingForStairwell(room, stairView.ceilingRings)),
-    [room, stairView.ceilingRings, holeCount],
+    () => (holeCount > 0 ? null : cutCeilingForStairwell(shellRoom, stairView.ceilingRings)),
+    [shellRoom, stairView.ceilingRings, holeCount],
   );
   const ceilingCutGeos = useMemo(
     () =>
@@ -1317,6 +1326,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           <SurfaceTransitionOverlay geometry={geo} materialKey={scene.floor.key} />
         </group>
       ))}
+      {designFloorFinishes.length > 0 && <DesignFloorZones finishes={designFloorFinishes} />}
       {/* LV-8c (one merged mesh for all intervals): platform faces against the walls (where the risers above omit them), seen through a faded wall. They lie on
           the wall's inner face: polygon offset keeps the wall in front, no picking (would steal wall clicks), and no shadow
           caster (the wall faces already cast). */}

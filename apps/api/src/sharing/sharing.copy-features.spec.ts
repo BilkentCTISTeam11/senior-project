@@ -62,3 +62,25 @@ describe('copy refusal for free colours (LV-8 ADR-1)', () => {
     expect(await refusal(service(true, true, true, true).assertCopyFeatures(tx, coloured))).toBeNull();
   });
 });
+
+describe('copy refusal for the design layer (LV-8 ADR-1 stage 1b)', () => {
+  const flags = (on: Record<string, boolean>) =>
+    new SharingService({} as never, { get: (key: string) => on[key] ?? true } as never, {} as never, {} as never, {} as never, {} as never, {} as never) as unknown as { assertCopyFeatures(tx: Prisma.TransactionClient, scene: SceneDocument): Promise<void> };
+  const layered = (zones: unknown[]): SceneDocument => ({ ...emptyScene('room'), designZones: zones } as SceneDocument);
+  const floor = { id: 'f', kind: 'FLOOR_ZONE', polygon: [[0, 0], [1, 0], [1, 1], [0, 1]] };
+  const wall = { id: 'w', kind: 'WALL_ZONE', wallId: 'w0', from: 0, to: 1 };
+  const sky = { id: 's', kind: 'CEILING_OPENING', x: 1, z: 1, width: 1, depth: 1, wellDepth: 0.1, host: 'ROOF' };
+  it.each([
+    ['design-zones-v1', 'DESIGN_ZONES_ENABLED', floor],
+    ['design-walls-v1', 'DESIGN_WALLS_ENABLED', wall],
+    ['design-openings-v1', 'DESIGN_OPENINGS_ENABLED', sky],
+  ])('%s: flag off is 422 FEATURE_DISABLED; flag on, or a scene without the family, copies', async (key, flag, zone) => {
+    expect(await refusal(flags({ [flag]: false }).assertCopyFeatures(tx, layered([zone])))).toEqual([422, 'FEATURE_DISABLED', { feature: key }]);
+    expect(await refusal(flags({ [flag]: true }).assertCopyFeatures(tx, layered([zone])))).toBeNull();
+    expect(await refusal(flags({ [flag]: false }).assertCopyFeatures(tx, emptyScene('room')))).toBeNull();
+  });
+
+  it('an unknown future kind is never copied (design-zones-future)', async () => {
+    expect(await refusal(flags({}).assertCopyFeatures(tx, layered([floor, { id: 'x', kind: 'SPA_POOL' }])))).toEqual([422, 'FEATURE_DISABLED', { feature: 'design-zones-future' }]);
+  });
+});

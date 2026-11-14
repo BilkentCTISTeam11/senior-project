@@ -1,4 +1,4 @@
-import { type MaterialRef, type RoomDocument, type RoomStructure, type SceneDocument } from '@keyif/scene-schema';
+import { designZoneProductIds, type MaterialRef, type RoomDocument, type RoomStructure, type SceneDocument } from '@keyif/scene-schema';
 import { polygonArea, wallsOf } from './polygon';
 import { isHangingWall, structureFootprint } from './structures';
 
@@ -97,7 +97,10 @@ export function surfaceReferences(scene: SceneDocument, room?: RoomDocument): Su
   ];
 }
 export function surfaceProductIds(scene: SceneDocument): string[] {
-  return surfaceReferences(scene).flatMap((r) =>
+  const ids = surfaceReferences(scene).flatMap((r) =>
     r.material.productId ? [r.material.productId] : [],
   );
+  // LV-8 ADR-1 §4.4: a design zone's finish product is loaded (editor batch) and allow-listed (share view) like a base finish.
+  const zoneIds = designZoneProductIds(scene.designZones);
+  return zoneIds.length ? [...new Set([...ids, ...zoneIds])] : ids;
 }

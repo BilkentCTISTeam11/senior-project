@@ -160,9 +160,11 @@ describe('LV-8a step 4: shared and several linked objects', () => {
 });
 
 describe('LV-8a step 4: the plan draws rings', () => {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- jest.requireActual / lazy require after the module mocks
   const real = jest.requireActual('../rooms/FloorPlanCanvas') as typeof import('../rooms/FloorPlanCanvas');
   const subpaths = (d: string) => (d.match(/M/g) ?? []).length;
   it('raised and ceiling areas with holes are even-odd paths with two rings; areas without holes stay polygons', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.requireActual / lazy require after the module mocks
     const { roomDocument, rectangle } = require('../rooms/configurator');
     const document = roomDocument(rectangle(6, 7), 2.7, []);
     const screen = await render(<real.FloorPlanCanvas document={document} raisedAreas={raised as never} ceilingAreas={[ring, band] as never} />);
@@ -182,6 +184,7 @@ describe('LV-8a step 4: the plan draws rings', () => {
     expect(x > 1 && x < 3 && z > 1 && z < 3).toBe(false);
   });
   it('a 64-area plan renders every ceiling and raised area', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.requireActual / lazy require after the module mocks
     const { roomDocument, rectangle } = require('../rooms/configurator');
     const document = roomDocument(rectangle(20, 20), 2.7, []);
     const many = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => {

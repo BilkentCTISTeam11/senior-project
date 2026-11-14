@@ -18,6 +18,7 @@ export function toPublicDesign(design: Design, cost: CostSummary) {
 }
 
 export function toPublicRoom(room: Room) {
+  // raw-room: the public room is facts only, never merged (§6.2); the viewer merges the design layer client-side
   const doc = RoomDocumentSchema.parse(room.document);
   const area = polygonArea(doc.floorPolygon);
   return {

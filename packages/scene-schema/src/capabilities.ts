@@ -4,14 +4,16 @@
  * (absent = none); the API refuses a design write with 409 `SCENE_CAPABILITY_REQUIRED` when the stored or the
  * submitted scene needs a key the client did not declare. CV2-04 and CV2-10 add their keys here.
  */
+import { designZoneFamilies, designZoneFinish, hasUnknownDesignZone } from './designZones';
 import { isLegacyBaseboard, type SceneDocument } from './index';
 
 /** LV-8 ADR-1 §4.3: true when any material-like value of the scene carries a free `colorHex`. */
 export function sceneUsesColorHex(
-  scene: Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes'>>,
+  scene: Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes' | 'designZones'>>,
 ): boolean {
   const has = (value: { colorHex?: string } | undefined): boolean => value?.colorHex !== undefined;
   return (
+    (scene.designZones ?? []).some((zone) => has(designZoneFinish(zone))) ||
     has(scene.floor) ||
     has(scene.defaultWall) ||
     has(scene.ceiling) ||
@@ -20,11 +22,20 @@ export function sceneUsesColorHex(
   );
 }
 
-export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1'] as const;
+export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1'] as const;
 export type SceneCapability = (typeof SCENE_CAPABILITIES)[number];
 
+/**
+ * ADR §5.5: a layer entry of a kind this build does not know. Not a `SceneCapability` (no client can declare a future key):
+ * the API answers 409 `SCENE_CAPABILITY_REQUIRED {missing: ['design-zones-future']}` on save and check, the share copy is
+ * refused, and the web opens such a design read-only.
+ */
+export const DESIGN_ZONES_FUTURE = 'design-zones-future' as const;
+export const undeclarableSceneCapabilities = (scene: Partial<Pick<SceneDocument, 'designZones'>>): (typeof DESIGN_ZONES_FUTURE)[] =>
+  hasUnknownDesignZone(scene) ? [DESIGN_ZONES_FUTURE] : [];
+
 /** The server and web feature flags that gate new or changed scene content, one per feature (MOD-1a §2.3). */
-export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'MODULAR_ENABLED' | 'RECESS_ENABLED' | 'ITEM_PARAMS_ENABLED' | 'CURTAIN_LAYERS_ENABLED' | 'SKIRTING_ENABLED' | 'MATERIAL_COLOR_ENABLED';
+export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'MODULAR_ENABLED' | 'RECESS_ENABLED' | 'ITEM_PARAMS_ENABLED' | 'CURTAIN_LAYERS_ENABLED' | 'SKIRTING_ENABLED' | 'MATERIAL_COLOR_ENABLED' | 'DESIGN_ZONES_ENABLED' | 'DESIGN_WALLS_ENABLED' | 'DESIGN_OPENINGS_ENABLED';
 
 /** The flag each capability's content is gated by; every capability has one (a test asserts it). */
 export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFlagKey>> = {
@@ -37,6 +48,9 @@ export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFla
   'curtain-layers-v1': 'CURTAIN_LAYERS_ENABLED',
   'skirting-v1': 'SKIRTING_ENABLED',
   'material-color-v1': 'MATERIAL_COLOR_ENABLED',
+  'design-zones-v1': 'DESIGN_ZONES_ENABLED',
+  'design-walls-v1': 'DESIGN_WALLS_ENABLED',
+  'design-openings-v1': 'DESIGN_OPENINGS_ENABLED',
 };
 
 /** Request header carrying the client's comma-separated capability keys. */
@@ -56,10 +70,14 @@ export const SCENE_CAPABILITIES_HEADER = 'X-Scene-Capabilities';
  * (an older client strips them; a plain `{key, height, thickness}` baseboard needs nothing).
  * LV-8 ADR-1 stage 1a: `material-color-v1` when any material-like value carries `colorHex` (`sceneUsesColorHex`): floor,
  * defaultWall, walls, ceiling, structureFinishes. The baseboard colour is stage 1a.2 (after CV2-25 sign-off).
+ * LV-8 ADR-1 stage 1b: one key per content family of `designZones` (§5.1): `design-zones-v1` (FLOOR_ZONE, CEILING_PRESET),
+ * `design-walls-v1` (WALL_ZONE, NEW_WALL, JOINERY), `design-openings-v1` (CEILING_OPENING or a DesignOpening anywhere). A zone
+ * colour (`finish.colorHex`) also needs `material-color-v1`. A kind this build does not know cannot be a key: see
+ * `DESIGN_ZONES_FUTURE` (`hasUnknownDesignZone`).
  */
 export function requiredSceneCapabilities(
   scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> &
-    Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes'>>,
+    Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes' | 'designZones'>>,
   recessedCeilingItemIds: ReadonlySet<string> = new Set(),
 ): SceneCapability[] {
   const custom =
@@ -74,6 +92,7 @@ export function requiredSceneCapabilities(
   const curtainLayers = scene.curtainRails?.some((rail) => rail.layers !== undefined) ?? false;
   const skirting = !isLegacyBaseboard(scene.baseboard);
   const materialColor = sceneUsesColorHex(scene);
+  const layer = designZoneFamilies(scene);
   const worktop = custom && (scene.kitchenRuns?.some((run) => run.worktop !== undefined) ?? false);
   const needed = new Set<SceneCapability>([
     ...(custom ? (['custom-furniture-v1'] as const) : []),
@@ -85,6 +104,9 @@ export function requiredSceneCapabilities(
     ...(curtainLayers ? (['curtain-layers-v1'] as const) : []),
     ...(skirting ? (['skirting-v1'] as const) : []),
     ...(materialColor ? (['material-color-v1'] as const) : []),
+    ...(layer.zones ? (['design-zones-v1'] as const) : []),
+    ...(layer.walls ? (['design-walls-v1'] as const) : []),
+    ...(layer.openings ? (['design-openings-v1'] as const) : []),
   ]);
   return SCENE_CAPABILITIES.filter((key) => needed.has(key));
 }

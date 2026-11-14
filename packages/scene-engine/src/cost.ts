@@ -5,6 +5,7 @@
  */
 import { type ParamPriceUnit, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductRefs, roomOpenings } from './openingProducts';
+import { effectiveRoom } from './effectiveRoom';
 import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea } from './surfaces';
 import type { TemplateCatalog } from './templateCatalog';
 import type { ProductDims } from './validation';
@@ -138,7 +139,7 @@ export function openingLinePrice(
 export function summarizeCost(
   scene: SceneDocument,
   products: ReadonlyMap<string, PricedProduct>,
-  room?: RoomDocument,
+  roomInput?: RoomDocument,
   templates?: TemplateCatalog,
   dims?: ReadonlyMap<string, ProductDims>,
   /**
@@ -147,6 +148,9 @@ export function summarizeCost(
    */
   options: { runLines?: RunCostLine[] | false } = {},
 ): CostSummary {
+  // LV-8 ADR-1 §3.4: the surface areas are those of the room as designed (a new wall or lining takes floor and ceiling area). With no
+  // layer this is `roomInput` itself. Zone FINISH prices (§4.4) are not summed yet: a zone product renders but is not priced (follow-up).
+  const room = roomInput ? effectiveRoom(roomInput, scene) : roomInput;
   const lines: CostLine[] = [];
   const configuredLines: ConfiguredCostLine[] = [];
   const grouped = new Map<string, SurfaceCostLine>();

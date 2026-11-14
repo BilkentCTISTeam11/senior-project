@@ -9,6 +9,7 @@ import {
   toCaptureKey,
   type CapturedObject,
   type AnchorType,
+  type DesignZone,
   type PlacedItem,
   type RoomDocument,
   type SceneDocument,
@@ -52,6 +53,8 @@ import {
   type Footprint,
 } from './geometry';
 import { effectiveCapturedObjects } from './capturedEdits';
+import { designLayerIssues, type DesignIssueCode } from './designZones';
+import { designOf, effectiveRoom } from './effectiveRoom';
 import { capturedPairOverlaps } from './capturedPairs';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
@@ -233,6 +236,8 @@ export function productKind(dims: ProductDims, anchor: AnchorType = dims.anchorT
 export type Severity = 'BLOCK' | 'WARNING';
 
 export type IssueCode =
+  // LV-8 ADR-1 stage 1b: the design layer (`designLayerIssues`; WARNING when the stored layer already had it, BLOCK when new or changed).
+  | DesignIssueCode
   | 'ROOM_BOUNDARY'
   | 'VERTICAL_BOUNDARY'
   | 'STEP_STRADDLE'
@@ -434,12 +439,17 @@ export interface ValidationOptions {
    * Absent means no baseline, so it only warns.
    */
   previousOpeningProducts?: ReadonlyMap<string, string>;
+  /**
+   * LV-8 ADR-1: the stored scene's `designZones`, the baseline of the layer's issues: a zone identical to the stored one only warns
+   * (a room edit changed under it), a new or changed zone blocks. Absent = every zone counts as new.
+   */
+  previousDesignZones?: readonly DesignZone[];
 }
 
 const DEFAULTS: Required<
   Omit<
     ValidationOptions,
-    'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates' | 'runParts' | 'modular' | 'previousModular' | 'visibleProductIds' | 'previousItemParams' | 'previousOpeningProducts'
+    'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates' | 'runParts' | 'modular' | 'previousModular' | 'visibleProductIds' | 'previousItemParams' | 'previousOpeningProducts' | 'previousDesignZones'
   >
 > = {
   walkwayWidth: 0.6,
@@ -1018,11 +1028,14 @@ function geometryKey(issue: PlacementIssue, signatures: ReadonlyMap<string, stri
 }
 
 export function validateScene(
-  room: RoomDocument,
+  roomInput: RoomDocument,
   input: SceneDocument,
   products: ReadonlyMap<string, ProductDims>,
   options: ValidationOptions = {},
 ): ValidationResult {
+  // LV-8 ADR-1 §3.4: the first line, so server, web and AI cannot forget the layer. Idempotent (a room that is already effective for
+  // this scene is returned as it is), and the very same object, byte-identical outputs, when the scene has no layer.
+  const room = effectiveRoom(roomInput, input);
   const opt = { ...DEFAULTS, ...options };
   const templates = opt.templates ?? opt.previousCustomFurniture?.templates;
   const modular = opt.modular ?? opt.previousModular?.catalog;
@@ -1030,7 +1043,13 @@ export function validateScene(
   // 03d review m1/m4: the stored members' poses are the memory (face-swap vote, detached poses), as on the server.
   const { scene, layout } = deriveRuns(room, input, products, templates, input, opt.previousCustomFurniture?.runPoses);
   const polygon = ensureCounterClockwise(room.floorPolygon);
-  const issues: PlacementIssue[] = [];
+  const issues: PlacementIssue[] = designLayerIssues(input.designZones, designOf(room), opt.previousDesignZones).map((issue) => ({
+    code: issue.code,
+    severity: issue.severity,
+    itemIds: [],
+    message: issue.message,
+    details: { ...(issue.zoneIds.length ? { zoneId: issue.zoneIds.join(',') } : {}), ...issue.details },
+  }));
   const clearances: ItemClearance[] = [];
 
   const surfaceIndex = surfaceItemIndex(scene);

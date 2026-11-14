@@ -15,6 +15,7 @@ import {
 import {
   emptyScene,
   requiredSceneCapabilities,
+  undeclarableSceneCapabilities,
   RoomDocumentSchema,
   SCENE_CAPABILITIES,
   type SceneCapability,
@@ -54,6 +55,10 @@ import {
   itemParamsBaselineOf,
   changedRailLayers,
   changedMaterialColor,
+  changedDesignZoneFamilies,
+  designLayerIssues,
+  designOf,
+  effectiveRoom,
   changedSkirting,
   previousSurfaceBindingsOf,
   previousOpeningProductsOf,
@@ -144,6 +149,10 @@ export const SCENE_FEATURE_CHECKS = {
   'skirting-v1': 'assertSkirting',
   // LV-8 ADR-1: free colour (a new or changed `colorHex` needs the flag; removal-only edits never do).
   'material-color-v1': 'assertMaterialColor',
+  // LV-8 ADR-1 stage 1b: the design layer, one check per family (new or changed zones need the flag; removal-only edits never do).
+  'design-zones-v1': 'assertDesignZones',
+  'design-walls-v1': 'assertDesignWalls',
+  'design-openings-v1': 'assertDesignOpenings',
 } as const satisfies Record<SceneCapability, string>;
 
 export interface CatalogSnapshot {
@@ -225,7 +234,7 @@ export interface DesignModularCatalogue {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean };
+  features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean };
 }
 
 /**
@@ -274,6 +283,9 @@ export class DesignsService {
       curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
       skirting: this.config.get('SKIRTING_ENABLED'),
       materialColor: this.config.get('MATERIAL_COLOR_ENABLED'),
+      designZones: this.config.get('DESIGN_ZONES_ENABLED'),
+      designWalls: this.config.get('DESIGN_WALLS_ENABLED'),
+      designOpenings: this.config.get('DESIGN_OPENINGS_ENABLED'),
     };
   }
 
@@ -362,7 +374,9 @@ export class DesignsService {
     this.assertCompositions(storedScene, submitted, catalogue);
 
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
-    const roomDoc = RoomDocumentSchema.parse(room.document);
+    // LV-8 ADR-1 §3.4: everything below evaluates the design, so it reads the room as designed (the same object without a layer).
+    const roomDoc = effectiveRoom(RoomDocumentSchema.parse(room.document), submitted);
+    this.assertDesignLayer(storedScene, submitted, roomDoc);
     // CV3-03 §7: the server stores derived run poses (and the guests carried with them), never the client's cache.
     const scene = this.normalise(roomDoc, submitted, catalogue, storedScene);
     await this.assertProductRules(roomDoc, scene, storedScene);
@@ -397,7 +411,7 @@ export class DesignsService {
         // Merge with CV3: the scene is normalised again under the locked room (its run poses, CV3-03 §7) and validated
         // with the same options as `evaluate` (templates and the run geometry baseline under the locked room); that
         // scene is the one written, so no run pose of the older room is stored.
-        const lockedRoom = RoomDocumentSchema.parse(locked.document);
+        const lockedRoom = effectiveRoom(RoomDocumentSchema.parse(locked.document), submitted);
         toWrite = this.normalise(lockedRoom, submitted, catalogue, storedScene);
         const recheck = validateScene(lockedRoom, toWrite, dims, this.validationOptions(lockedRoom, storedScene, dims, catalogue.templates, {
           catalog: catalogue.modular,
@@ -556,7 +570,7 @@ export class DesignsService {
     // MOD-1a review: check never throws on composition BLOCKs; it returns them in the validation, so the configurator can
     // list every issue. Save refuses them (`assertCompositions`).
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
-    const roomDoc = RoomDocumentSchema.parse(room.document);
+    const roomDoc = effectiveRoom(RoomDocumentSchema.parse(room.document), parsed);
     // CV3-03 §7: the same normalisation (and its re-parse) as a save, so check answers what a save would store.
     const normalised = this.normalise(roomDoc, parsed, catalogue, stored);
     const { validation, cost } = await this.evaluate(design.roomId, normalised, stored, undefined, catalogue, roomDoc);
@@ -675,7 +689,7 @@ export class DesignsService {
     roomDocument: unknown,
     published: ReadonlySet<string>,
   ): Promise<{ scene: SceneDocument; cost: CostSummary }> {
-    const room = RoomDocumentSchema.parse(roomDocument);
+    const room = effectiveRoom(RoomDocumentSchema.parse(roomDocument), scene);
     const catalogue = await this.catalogFor(scene, undefined, { templates: true });
     let normalised = scene;
     if (scene.kitchenRuns?.length)
@@ -708,7 +722,13 @@ export class DesignsService {
    * stored or the submitted scene needs; otherwise it would drop fields it does not know. 409, nothing written.
    */
   private assertSceneCapabilities(stored: SceneDocument, scene: SceneDocument, declared: ReadonlySet<string>): void {
-    const required = new Set([...requiredSceneCapabilities(stored), ...requiredSceneCapabilities(scene)]);
+    // ADR §5.5: a layer entry of a kind this build does not know cannot be declared by any client: 409 `design-zones-future`.
+    const required = new Set<string>([
+      ...requiredSceneCapabilities(stored),
+      ...requiredSceneCapabilities(scene),
+      ...undeclarableSceneCapabilities(stored),
+      ...undeclarableSceneCapabilities(scene),
+    ]);
     const missing = [...required].filter((key) => !declared.has(key)).sort();
     if (missing.length)
       throw new ConflictException({
@@ -866,6 +886,54 @@ export class DesignsService {
         details: { feature: 'material-color-v1', flag: 'MATERIAL_COLOR_ENABLED' },
       });
     }
+  }
+
+  /**
+   * LV-8 ADR-1 §5.2 item 3: a new or changed zone of the family (`changedDesignZoneFamilies`: compared per zone id with the stored
+   * layer) needs its flag. Unchanged stored zones and every removal-only edit are always accepted, and so is a pure reorder (it can
+   * only repaint stored content), so a design with a stored layer stays editable and cleanable with the flag off.
+   */
+  private assertDesignFamily(stored: SceneDocument, scene: SceneDocument, family: 'zones' | 'walls' | 'openings'): void {
+    const spec = {
+      zones: { flag: 'DESIGN_ZONES_ENABLED', feature: 'design-zones-v1', message: 'Floor zones and ceiling presets are not available yet.' },
+      walls: { flag: 'DESIGN_WALLS_ENABLED', feature: 'design-walls-v1', message: 'Wall zones, new walls and joinery are not available yet.' },
+      openings: { flag: 'DESIGN_OPENINGS_ENABLED', feature: 'design-openings-v1', message: 'Ceiling openings and designed openings are not available yet.' },
+    } as const;
+    const { flag, feature, message } = spec[family];
+    if (this.config.get(flag)) return;
+    if (changedDesignZoneFamilies(stored, scene)[family])
+      throw new UnprocessableEntityException({ code: 'FEATURE_DISABLED', message, details: { feature, flag } });
+  }
+
+  private assertDesignZones(stored: SceneDocument, scene: SceneDocument): void {
+    this.assertDesignFamily(stored, scene, 'zones');
+  }
+
+  private assertDesignWalls(stored: SceneDocument, scene: SceneDocument): void {
+    this.assertDesignFamily(stored, scene, 'walls');
+  }
+
+  private assertDesignOpenings(stored: SceneDocument, scene: SceneDocument): void {
+    this.assertDesignFamily(stored, scene, 'openings');
+  }
+
+  /**
+   * LV-8 ADR-1 §2.1 / §3.2-§3.3: the layer's own refusals on a save, as 422 with the issue's code (`DESIGN_ZONES_OVER_CAP`,
+   * `DESIGN_VERTEX_LIMIT`, `DESIGN_ZONES_TOO_LARGE`, `DESIGN_ZONE_ID_DUPLICATE`, `DESIGN_ZONE_OVERLAPS_FACT` naming the scanned area,
+   * `DESIGN_ZONE_OUTSIDE_ROOM`, `DESIGN_ZONE_ORPHAN`, ..., and `DESIGN_CEILING_CONCEPT_CONFLICT` for any new or changed ceiling
+   * preset while Q4 is open). Only BLOCKs: a zone kept as stored (a later room edit broke it) only warns in the validation and
+   * never refuses a save. The same issues also reach the editor through `validateScene`.
+   */
+  private assertDesignLayer(stored: SceneDocument, scene: SceneDocument, designedRoom: RoomDocument): void {
+    if (!scene.designZones?.length) return;
+    const blocking = designLayerIssues(scene.designZones, designOf(effectiveRoom(designedRoom, scene)), stored.designZones).filter((i) => i.severity === 'BLOCK');
+    const first = blocking[0];
+    if (!first) return;
+    throw new UnprocessableEntityException({
+      code: first.code,
+      message: first.message,
+      details: { ...(first.zoneIds.length ? { zoneIds: first.zoneIds } : {}), ...first.details },
+    });
   }
 
   /**
@@ -1152,7 +1220,7 @@ export class DesignsService {
     catalogue?: SceneCatalogue,
     loadedRoom?: RoomDocument,
   ) {
-    const roomDoc = loadedRoom ?? RoomDocumentSchema.parse((await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).document);
+    const roomDoc = loadedRoom ?? effectiveRoom(RoomDocumentSchema.parse((await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).document), scene);
     const { dims, priced, templates, modular, visible } = catalogue ?? (await this.catalogFor(scene, productFilter, { templates: true, stored }));
     const baseline = customFurnitureBaselineOf(stored, templates);
     // CV3-04b review (security 2, n-7): the run parts once, from the derivation `validateScene` makes (same memory), for
@@ -1193,12 +1261,14 @@ export class DesignsService {
       previousOpeningProducts: previousOpeningProductsOf(stored),
       // CV3-03 §6.3: the stored scene's run geometry under the current room, so a room edit on unchanged run content
       // only warns (`runGeometryBaselineOf`).
-      previousCustomFurniture: { ...customFurnitureBaselineOf(stored, templates ?? null), geometry: runGeometryBaselineOf(roomDoc, stored, dims, templates) },
+      previousCustomFurniture: { ...customFurnitureBaselineOf(stored, templates ?? null), geometry: runGeometryBaselineOf(effectiveRoom(roomDoc, stored), stored, dims, templates) },
+      // LV-8 ADR-1: the stored layer is the baseline of the layer's issues (a zone kept as stored only warns).
+      ...(stored.designZones ? { previousDesignZones: stored.designZones } : {}),
       templates: templates ?? undefined,
       // MOD-1a §5: the modular catalogue is always passed (an empty one gives COMPOSITION_SYSTEM_UNKNOWN), and so are the
       // products the reader may see (the public-visibility set of this load).
       modular: modular.catalog,
-      previousModular: modularBaselineOf(stored, modular.catalog, { room: roomDoc, visibleProductIds: modular.visible }),
+      previousModular: modularBaselineOf(stored, modular.catalog, { room: effectiveRoom(roomDoc, stored), visibleProductIds: modular.visible }),
       visibleProductIds: modular.visible,
     };
   }
@@ -1206,6 +1276,7 @@ export class DesignsService {
   /** The room's document (AI-04 needs it next to the design). */
   async roomDocument(roomId: string): Promise<RoomDocument> {
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } });
+    // raw-room: the facts, for callers that pair them with a scene and pass both through effectiveRoom (AI-04 propose and review)
     return RoomDocumentSchema.parse(room.document);
   }
 

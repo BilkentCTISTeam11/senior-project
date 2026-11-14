@@ -3,7 +3,9 @@ import { toErrorText } from '../lib/errorText';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   requiredSceneCapabilities,
+  undeclarableSceneCapabilities,
   SCENE_CAPABILITIES_HEADER,
+  type DESIGN_ZONES_FUTURE,
   type ProductParamSpec,
   type RoomDocument,
   type SceneCapability,
@@ -126,7 +128,7 @@ export interface DesignWithEvaluation extends DesignView {
   validation: ValidationResult;
   cost: CostSummary;
   /** CV3-01a: the gated features this environment offers (read and save; absent from an older API). */
-  features?: { customFurniture: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean };
+  features?: { customFurniture: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean };
 }
 
 export interface RoomView {
@@ -263,12 +265,19 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * `variantId`, `matchFloor`, `wallOverrides` round-trip through the schema; the skirting UI is gated by `features.skirting`).
  * LV-8 ADR-1 1a: `material-color-v1` (`colorHex` round-trips through the schema and renders on floor, walls, ceiling and structures; the
  * colour field is gated by `features.materialColor`, so declaring it is safe with the flag off).
+ * LV-8 ADR-1 1b: `design-zones-v1` only (floor zones and ceiling presets round-trip untouched through the store and render read-only
+ * through `effectiveRoom`; there is no editor yet, so declaring it is safe with the flag off). `design-walls-v1` and
+ * `design-openings-v1` are NOT declared: a design that holds a wall zone, new wall, joinery, ceiling opening or designed opening opens
+ * read-only (banner) because this build neither renders nor edits them. A layer entry of an unknown kind opens read-only too.
  */
-export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1'];
+export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1'];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
-export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> & Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes'>>) =>
-  requiredSceneCapabilities(scene).filter((key) => !SUPPORTED_SCENE_CAPABILITIES.includes(key));
+export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> & Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes' | 'designZones'>>): (SceneCapability | typeof DESIGN_ZONES_FUTURE)[] => [
+  ...requiredSceneCapabilities(scene).filter((key) => !SUPPORTED_SCENE_CAPABILITIES.includes(key)),
+  // ADR §5.5: a layer entry of a kind this build does not know can never be declared, so such a design is always read-only here.
+  ...undeclarableSceneCapabilities(scene),
+];
 
 export function useSaveDesign(id: string | undefined) {
   const qc = useQueryClient();

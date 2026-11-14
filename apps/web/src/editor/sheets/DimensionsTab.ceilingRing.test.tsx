@@ -24,16 +24,12 @@ const doc = (raisedAreas: RaisedArea[] = [], ceilingAreas: CeilingArea[] = []): 
   designCount: 1, id: 'r1', name: 'Salon', source: 'CONFIGURATOR_RECT', area: 80, ceilingHeight: 2.7, updatedAt: '2026-11-14T00:00:00Z',
   document: { schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon, ceilingHeight: 2.7, openings: [], capturedObjects: [], raisedAreas, ceilingAreas },
 });
-const ring: RaisedArea = { id: 'ring', x: 1, z: 1, width: 3, depth: 2, elevation: 0.3, polygon: [[1, 1], [4, 1], [4, 3], [1, 3]], holes: [[[2, 1.5], [3, 1.5], [3, 2.5], [2, 2.5]]] };
-const grid = <T extends RaisedArea>(n: number, size: number, step: number, elevation: number): T[] =>
-  Array.from({ length: n }, (_, i) => ({ id: `a${i}`, x: (i % 10) * step, z: Math.floor(i / 10) * step, width: size, depth: size, elevation: elevation + (i % 2) * 0.05 }) as T);
 
 let root: Root;
 let container: HTMLDivElement;
 let qc: QueryClient;
 const flush = (ms = 10) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const q = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-const qa = (id: string) => [...container.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)];
 const click = (el: Element) => act(() => (el as HTMLElement).click());
 const setValue = (input: HTMLInputElement, value: string) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);

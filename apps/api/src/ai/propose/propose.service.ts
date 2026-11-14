@@ -1,4 +1,4 @@
-import { layoutUnreachableOpenings } from '@keyif/scene-engine';
+import { effectiveRoom, layoutUnreachableOpenings } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { EntitlementsService } from '../../entitlements/entitlements.service';
@@ -92,7 +92,8 @@ export class AiProposeService {
     }
     const stored = SceneDocumentSchema.parse(design.scene);
     const working = sent ?? stored;
-    const room = await this.designs.roomDocument(design.roomId);
+    // LV-8 ADR-1 §3.4: the AI works on the room as designed (the working scene's layer); `evaluate` below merges it too.
+    const room = effectiveRoom(await this.designs.roomDocument(design.roomId), working);
 
     await this.entitlements.assertUser(userId, 'ai.propose');
     await this.entitlements.assertUser(userId, 'design.place', working.items.length + 1);

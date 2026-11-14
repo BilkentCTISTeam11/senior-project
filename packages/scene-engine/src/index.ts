@@ -131,4 +131,6 @@ export * from './kitchenFromScan';
 export * from './cookies';
 export * from './wallFade';
 export * from './materialColor';
+export * from './designZones';
+export * from './effectiveRoom';
 export * from './paintMatch';

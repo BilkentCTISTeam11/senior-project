@@ -5,7 +5,7 @@ import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
-import { fixtureOn, sceneBackground } from '@keyif/scene-engine';
+import { effectiveRoom, fixtureOn, sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { groupMemberIds } from '../modularEditing';
 import { useVisibleIssueIds } from '../IssueNotices';
@@ -142,6 +142,9 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
     [room, structureDrafts],
   );
 
+  // LV-8 ADR-1 §3.4: the walker's eye height follows the designed floor levels (the same room object without a layer).
+  const designZones = scene?.designZones;
+  const walkRoom = useMemo(() => (room ? effectiveRoom(room, { designZones }) : room), [room, designZones]);
   const captured = useEditorStore(selectEffectiveCapturedObjects);
   // Task 59: a marker shows while its issue is fresh, the issues panel is open, or the item is hovered or selected.
   const { blocked, warned } = useVisibleIssueIds();
@@ -166,7 +169,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       <CaptureView />
       <Lights room={room} scene={scene} products={products} />
       {mode === 'WALKTHROUGH' ? (
-        <WalkthroughRig room={room} />
+        <WalkthroughRig room={walkRoom!} />
       ) : (
         <CameraRig room={room} mode={mode} />
       )}

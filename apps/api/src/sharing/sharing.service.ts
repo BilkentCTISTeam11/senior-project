@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import {
+  hasUnknownDesignZone,
   requiredSceneCapabilities,
   RoomDocumentSchema,
   SCENE_CAPABILITIES,
@@ -161,6 +162,9 @@ export class SharingService {
         curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
         skirting: this.config.get('SKIRTING_ENABLED'),
         materialColor: this.config.get('MATERIAL_COLOR_ENABLED'),
+        designZones: this.config.get('DESIGN_ZONES_ENABLED'),
+        designWalls: this.config.get('DESIGN_WALLS_ENABLED'),
+        designOpenings: this.config.get('DESIGN_OPENINGS_ENABLED'),
       },
     };
   }
@@ -249,12 +253,35 @@ export class SharingService {
         uses: async () => needs.has('material-color-v1'),
         message: 'This design uses free colours, which are not available yet.',
       },
+      // LV-8 ADR-1 stage 1b: the design layer, one entry per family (a copy carries `designZones` unchanged, wall ids included).
+      'design-zones-v1': {
+        flag: this.config.get('DESIGN_ZONES_ENABLED'),
+        uses: async () => needs.has('design-zones-v1'),
+        message: 'This design uses floor zones or ceiling presets, which are not available yet.',
+      },
+      'design-walls-v1': {
+        flag: this.config.get('DESIGN_WALLS_ENABLED'),
+        uses: async () => needs.has('design-walls-v1'),
+        message: 'This design uses wall zones, new walls or joinery, which are not available yet.',
+      },
+      'design-openings-v1': {
+        flag: this.config.get('DESIGN_OPENINGS_ENABLED'),
+        uses: async () => needs.has('design-openings-v1'),
+        message: 'This design uses ceiling openings or designed openings, which are not available yet.',
+      },
     };
     for (const feature of SCENE_CAPABILITIES) {
       const { flag, uses, message } = refusals[feature];
       if (!flag && (await uses()))
         throw new UnprocessableEntityException({ code: 'FEATURE_DISABLED', message, details: { feature } });
     }
+    // ADR §5.5: a layer entry of a kind this build does not know is not copied (it could not be shown or edited here).
+    if (hasUnknownDesignZone(scene))
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'This design uses features this version cannot copy yet.',
+        details: { feature: 'design-zones-future' },
+      });
   }
 
   async createInvite(userId: string, designId: string) {
@@ -359,6 +386,7 @@ export class SharingService {
       await this.assertCopyFeatures(tx, scene);
       await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
       await this.entitlements.assertUser(userId, 'design.create', undefined, tx);
+      // raw-room: a copy keeps the room's facts (`copyDocument`, wall ids included); the layer travels in the scene and is merged where the copy is read
       const document = RoomDocumentSchema.parse(invite.design.room.document);
       // CV2-16c2: the copied design's default spots are exempt under the same room-based cap as a save.
       await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, document), tx);

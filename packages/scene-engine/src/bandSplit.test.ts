@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type AreaBand, type Vec2 } from '@keyif/scene-schema';
 import { chordsCross, deriveBandRegion } from './bandSplit';
-import { deriveSplitRegion } from './ceilingSplit';
 import { polygonArea } from './polygon';
 import { L_ROOM, RECT_5X4, hLine, vLine } from './areaTestKit';
 
