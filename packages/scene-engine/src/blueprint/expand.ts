@@ -5,8 +5,16 @@
  * A front is one slab unless it has a frame or recesses: then it is cut into rectangles that share the slab's back and
  * differ in how far their face stands back and in material (a frame around a glass panel, a routed band, a grip).
  */
-import { BLUEPRINT_LIMITS, type Blueprint, type BlueprintFronts, type Mirror, type BlueprintRole } from './contracts';
-import type { Point3 } from './primitives';
+import {
+  BLUEPRINT_LIMITS,
+  type Blueprint,
+  type BlueprintFill,
+  type BlueprintFronts,
+  type BlueprintIssue,
+  type BlueprintRole,
+  type Mirror,
+} from './contracts';
+import { discSides, planeAxes, ringSegments, roundExtent, type PlaneFrame, type Point3 } from './primitives';
 
 export type Instance =
   | {
@@ -32,6 +40,36 @@ export type Instance =
       sides: number;
       section: 'round' | 'square';
       material: string;
+      /** A cord of a panel fill whose panel was moved or shrunk to fit the declared box. */
+      fitted?: boolean;
+    }
+  | {
+      kind: 'ring';
+      part: string;
+      role: BlueprintRole;
+      frame: PlaneFrame;
+      radius: number;
+      tube: number;
+      /** Radians from `frame.u` towards `frame.v`. */
+      start: number;
+      arc: number;
+      segments: number;
+      sides: number;
+      material: string;
+      /** Moved or shrunk to fit the declared box. */
+      fitted?: boolean;
+    }
+  | {
+      kind: 'disc';
+      part: string;
+      role: BlueprintRole;
+      frame: PlaneFrame;
+      radiusU: number;
+      radiusV: number;
+      thickness: number;
+      sides: number;
+      material: string;
+      fitted?: boolean;
     };
 
 /** Handle geometry in metres. */
@@ -331,9 +369,125 @@ function frontsInstances(fronts: BlueprintFronts): Instance[] {
   return [...out, ...handles];
 }
 
+/** Sides of a cord of a panel fill: thin, so six reads round. */
+export const CORD_SIDES = 6;
+
+const reflect = (p: Point3, sx: 1 | -1, sz: 1 | -1): Point3 => [p[0] * sx, p[1], p[2] * sz];
+const unitDot = (a: Point3, b: Point3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const normalOf = (frame: PlaneFrame): Point3 => [
+  frame.u[1] * frame.v[2] - frame.u[2] * frame.v[1],
+  frame.u[2] * frame.v[0] - frame.u[0] * frame.v[2],
+  frame.u[0] * frame.v[1] - frame.u[1] * frame.v[0],
+];
+/** Two round parts in one place, in one plane and of one size: one of them is the other's mirror image. */
+const sameRound = (a: PlaneFrame, b: PlaneFrame) => sameV3(a.centre, b.centre) && Math.abs(Math.abs(unitDot(normalOf(a), normalOf(b))) - 1) < 1e-6;
+
+/** A round part this little outside the box is moved in without a report. */
+const FIT_SLACK = 0.001;
+
+interface RoundCopy {
+  frame: PlaneFrame;
+  radiusU: number;
+  radiusV: number;
+  fitted: boolean;
+}
+
+/**
+ * Moves and, if it must, shrinks a round part so that it lies in `box`: its radii shrink (the tube, a cord and a slab's
+ * thickness keep their size), then its centre moves in. Null when even a point of it would not fit.
+ */
+function fitRound(
+  copy: RoundCopy,
+  start: number,
+  arc: number,
+  reach: { tube: number; halfThickness: number },
+  box: { min: Point3; max: Point3 } | undefined,
+): RoundCopy | null {
+  if (!box) return copy;
+  const extent = (c: RoundCopy) => roundExtent(c.frame, c.radiusU, c.radiusV, start, arc, reach);
+  const zero = roundExtent(copy.frame, 0, 0, start, arc, reach);
+  let scale = 1;
+  const first = extent(copy);
+  for (let i = 0; i < 3; i++) {
+    const extra = zero.max[i]! - zero.min[i]!;
+    const room = box.max[i]! - box.min[i]! - extra;
+    if (room < BLUEPRINT_LIMITS.minSize) return null;
+    const span = first.max[i]! - first.min[i]! - extra;
+    if (span > room) scale = Math.min(scale, room / span);
+  }
+  let next: RoundCopy = { ...copy, radiusU: copy.radiusU * scale, radiusV: copy.radiusV * scale, fitted: copy.fitted || scale < 1 - 1e-9 };
+  const fitted = extent(next);
+  const shift = [0, 1, 2].map((i) =>
+    fitted.min[i]! < box.min[i]! ? box.min[i]! - fitted.min[i]! : fitted.max[i]! > box.max[i]! ? box.max[i]! - fitted.max[i]! : 0,
+  );
+  if (shift.some((value) => Math.abs(value) > 1e-9)) {
+    const c = next.frame.centre;
+    // A direction written in whole numbers is not exactly the one meant: an overshoot under 1 mm is moved in silently.
+    const far = shift.some((value) => Math.abs(value) > FIT_SLACK);
+    next = { ...next, frame: { ...next.frame, centre: [c[0] + shift[0]!, c[1] + shift[1]!, c[2] + shift[2]!] }, fitted: next.fitted || far };
+  }
+  return next;
+}
+
+/** The cords of a fill in a plane: chords of the ellipse in one direction, or spokes from its centre. */
+function fillCords(frame: PlaneFrame, radiusU: number, radiusV: number, fill: BlueprintFill): [Point3, Point3][] {
+  const at = (x: number, y: number): Point3 => [0, 1, 2].map((i) => frame.centre[i]! + x * frame.u[i]! + y * frame.v[i]!) as unknown as Point3;
+  const out: [Point3, Point3][] = [];
+  const first = (fill.angle * Math.PI) / 180;
+  if (fill.kind === 'cords' && fill.pattern === 'radial') {
+    // The spokes meet at the hub, kept well inside the shape, and run out to the edge at equal angles.
+    const hy = -Math.max(-0.9 * radiusV, Math.min(0.9 * radiusV, fill.hub));
+    for (let k = 0; k < fill.count; k++) {
+      const phi = first + (2 * Math.PI * k) / fill.count;
+      const [dx, dy] = [Math.cos(phi), Math.sin(phi)];
+      // Where hub + t·d leaves the ellipse: the positive root of (t·dx/ru)² + ((hy + t·dy)/rv)² = 1.
+      const a = (dx / radiusU) ** 2 + (dy / radiusV) ** 2;
+      const b = (2 * hy * dy) / radiusV ** 2;
+      const c = (hy / radiusV) ** 2 - 1;
+      const t = (-b + Math.sqrt(Math.max(0, b * b - 4 * a * c))) / (2 * a);
+      out.push([at(0, hy), at(t * dx, hy + t * dy)]);
+    }
+    return out;
+  }
+  const families = fill.kind === 'woven' ? [first, first + Math.PI / 2] : [first];
+  for (const angle of families) {
+    const d = [Math.cos(angle), Math.sin(angle)] as const;
+    const w = [-Math.sin(angle), Math.cos(angle)] as const;
+    const half = Math.hypot(radiusU * w[0], radiusV * w[1]);
+    for (let k = 0; k < fill.count; k++) {
+      const s = -half + ((k + 0.5) * 2 * half) / fill.count;
+      // Where the line s·w + t·d crosses the ellipse (x/ru)² + (y/rv)² = 1.
+      const a = (d[0] / radiusU) ** 2 + (d[1] / radiusV) ** 2;
+      const b = 2 * s * ((w[0] * d[0]) / radiusU ** 2 + (w[1] * d[1]) / radiusV ** 2);
+      const c = (s * w[0] / radiusU) ** 2 + (s * w[1] / radiusV) ** 2 - 1;
+      const disc = b * b - 4 * a * c;
+      if (!(disc > 0)) continue;
+      const root = Math.sqrt(disc);
+      const [t0, t1] = [(-b - root) / (2 * a), (-b + root) / (2 * a)];
+      out.push([at(s * w[0] + t0 * d[0], s * w[1] + t0 * d[1]), at(s * w[0] + t1 * d[0], s * w[1] + t1 * d[1])]);
+    }
+  }
+  return out;
+}
+
+/** The arc of a ring in radians: from `arcStart` over the positive turn to `arcEnd`; an empty or reversed one is whole. */
+export function ringArc(arcStart: number, arcEnd: number): { start: number; arc: number } {
+  let sweep = arcEnd - arcStart;
+  if (!(sweep > 0)) sweep += 360;
+  return { start: (arcStart * Math.PI) / 180, arc: (Math.min(360, Math.max(0, sweep)) * Math.PI) / 180 };
+}
+
+export interface ExpandOptions {
+  /** When given, rings and panels are moved and shrunk into this box (they cannot be cut back like a box). */
+  box?: { min: Point3; max: Point3 };
+  /** Where a part that cannot be expanded at all is reported. */
+  report?: (issue: BlueprintIssue) => void;
+}
+
 /** Every primitive instance of a blueprint, before clamping and limits. */
-export function expandBlueprint(blueprint: Blueprint): Instance[] {
+export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {}): Instance[] {
   const out: Instance[] = [];
+  const report = options.report ?? (() => undefined);
   for (const box of blueprint.boxes) {
     // Corners may arrive in any order; a box is its extent.
     const lo: Point3 = [Math.min(box.min[0], box.max[0]), Math.min(box.min[1], box.max[1]), Math.min(box.min[2], box.max[2])];
@@ -386,5 +540,126 @@ export function expandBlueprint(blueprint: Blueprint): Instance[] {
     }
   }
   for (const fronts of blueprint.fronts) out.push(...frontsInstances(fronts));
+
+  // Rings: a frame per copy, mirrored and repeated as a whole, then fitted into the box.
+  const ringCopies = new Map<string, { copy: RoundCopy; ring: Blueprint['rings'][number] }[]>();
+  for (const ring of blueprint.rings ?? []) {
+    const axes = planeAxes(ring.normal);
+    const { start, arc } = ringArc(ring.arcStart, ring.arcEnd);
+    const tube = Math.min(ring.tube, ring.radius * 0.95);
+    const copies: { copy: RoundCopy; ring: typeof ring }[] = [];
+    ringCopies.set(ring.id, copies);
+    if (!axes) {
+      report({ code: 'PART_DROPPED', part: ring.id, detail: 'the ring has no direction (its normal is zero)' });
+      continue;
+    }
+    for (let i = 0; i < ring.repeat.count; i++) {
+      const centre = offset(ring.centre, ring.repeat.step, i);
+      for (const [sx, sz] of mirrorFactors(ring.mirror)) {
+        const frame: PlaneFrame = { centre: reflect(centre, sx, sz), u: reflect(axes.u, sx, sz), v: reflect(axes.v, sx, sz) };
+        // A whole ring on its own mirror plane is its own image; a part ring only when its ends map onto each other.
+        if (copies.some((other) => sameRound(other.copy.frame, frame) && (arc >= 2 * Math.PI - 1e-9 || sameArc(other.copy.frame, frame, ring.radius, start, arc)))) continue;
+        const fitted = fitRound({ frame, radiusU: ring.radius, radiusV: ring.radius, fitted: false }, start, arc, { tube, halfThickness: 0 }, options.box);
+        if (!fitted) {
+          report({ code: 'PART_DROPPED', part: ring.id, detail: 'the ring is too thick to fit the declared box' });
+          continue;
+        }
+        copies.push({ copy: fitted, ring });
+        const { segments, sides } = ringSegments(fitted.radiusU, tube, arc);
+        out.push({
+          kind: 'ring',
+          part: ring.id,
+          role: ring.role,
+          frame: fitted.frame,
+          radius: fitted.radiusU,
+          tube,
+          start,
+          arc,
+          segments,
+          sides,
+          material: ring.material,
+          ...(fitted.fitted ? { fitted: true } : {}),
+        });
+      }
+    }
+  }
+
+  for (const panel of blueprint.panels ?? []) {
+    const fill = panel.fill;
+    const reach = fill.kind === 'solid' ? { tube: 0, halfThickness: panel.thickness / 2 } : { tube: fill.cordRadius, halfThickness: 0 };
+    let copies: RoundCopy[] = [];
+    const inside = panel.ring === null ? undefined : ringCopies.get(panel.ring);
+    if (inside) {
+      // The area inside a ring, out to the centre line of its tube: cords end inside the tube, a slab's rim is hidden in it.
+      copies = inside.map(({ copy }) => ({ ...copy }));
+      if (copies.length === 0) {
+        report({ code: 'PART_DROPPED', part: panel.id, detail: `the ring "${panel.ring}" it fills was not built` });
+        continue;
+      }
+    } else {
+      if (panel.ring !== null) report({ code: 'PART_DROPPED', part: panel.id, detail: `there is no ring "${panel.ring}"; its own shape is used` });
+      const axes = planeAxes(panel.normal);
+      if (!axes || !(panel.radii[0] >= BLUEPRINT_LIMITS.minSize && panel.radii[1] >= BLUEPRINT_LIMITS.minSize)) {
+        report({ code: 'PART_DROPPED', part: panel.id, detail: 'the panel has no size or no direction' });
+        continue;
+      }
+      for (let i = 0; i < panel.repeat.count; i++) {
+        const centre = offset(panel.centre, panel.repeat.step, i);
+        for (const [sx, sz] of mirrorFactors(panel.mirror)) {
+          const frame: PlaneFrame = { centre: reflect(centre, sx, sz), u: reflect(axes.u, sx, sz), v: reflect(axes.v, sx, sz) };
+          if (copies.some((other) => sameRound(other.frame, frame))) continue;
+          const fitted = fitRound({ frame, radiusU: panel.radii[0], radiusV: panel.radii[1], fitted: false }, 0, 2 * Math.PI, reach, options.box);
+          if (!fitted) {
+            report({ code: 'PART_DROPPED', part: panel.id, detail: 'the panel is too thick to fit the declared box' });
+            continue;
+          }
+          copies.push(fitted);
+        }
+      }
+    }
+    for (const copy of copies) {
+      if (copy.radiusU < BLUEPRINT_LIMITS.minSize || copy.radiusV < BLUEPRINT_LIMITS.minSize) continue;
+      const mark = copy.fitted && !inside ? { fitted: true } : {};
+      if (fill.kind === 'solid') {
+        out.push({
+          kind: 'disc',
+          part: panel.id,
+          role: panel.role,
+          frame: copy.frame,
+          radiusU: copy.radiusU,
+          radiusV: copy.radiusV,
+          thickness: panel.thickness,
+          sides: discSides(copy.radiusU, copy.radiusV),
+          material: panel.material,
+          ...mark,
+        });
+        continue;
+      }
+      for (const [from, to] of fillCords(copy.frame, copy.radiusU, copy.radiusV, fill)) {
+        out.push({
+          kind: 'frustum',
+          part: panel.id,
+          role: panel.role,
+          from,
+          to,
+          radiusFrom: fill.cordRadius,
+          radiusTo: fill.cordRadius,
+          sides: CORD_SIDES,
+          section: 'round',
+          material: panel.material,
+          ...mark,
+        });
+      }
+    }
+  }
   return out;
+}
+
+/** Whether two copies of a part ring cover the same points: their ends and their middles coincide. */
+function sameArc(a: PlaneFrame, b: PlaneFrame, radius: number, start: number, arc: number): boolean {
+  const point = (f: PlaneFrame, angle: number): Point3 =>
+    [0, 1, 2].map((i) => f.centre[i]! + radius * (Math.cos(angle) * f.u[i]! + Math.sin(angle) * f.v[i]!)) as unknown as Point3;
+  const [a0, a1, am] = [point(a, start), point(a, start + arc), point(a, start + arc / 2)];
+  const [b0, b1, bm] = [point(b, start), point(b, start + arc), point(b, start + arc / 2)];
+  return sameV3(am, bm) && ((sameV3(a0, b0) && sameV3(a1, b1)) || (sameV3(a0, b1) && sameV3(a1, b0)));
 }

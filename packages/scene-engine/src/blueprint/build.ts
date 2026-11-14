@@ -9,6 +9,11 @@ import { expandBlueprint, type Instance } from './expand';
 import { MATERIAL_LOOKS } from './materials';
 import {
   boxTriangleCount,
+  discMesh,
+  discTriangleCount,
+  ringMesh,
+  ringTriangleCount,
+  roundExtent,
   frustumMesh,
   frustumTriangleCount,
   roundedBoxMesh,
@@ -53,6 +58,8 @@ const triangleCost = (instance: Instance): number => {
     const size: Point3 = [instance.max[0] - instance.min[0], instance.max[1] - instance.min[1], instance.max[2] - instance.min[2]];
     return boxTriangleCount(size, instance.bevel);
   }
+  if (instance.kind === 'ring') return ringTriangleCount(instance.segments, instance.sides, instance.arc);
+  if (instance.kind === 'disc') return discTriangleCount(instance.sides);
   return instance.section === 'square'
     ? squareBarTriangleCount(instance.radiusFrom, instance.radiusTo)
     : frustumTriangleCount(instance.radiusFrom, instance.radiusTo, instance.sides);
@@ -69,8 +76,41 @@ const sameInstance = (a: Instance, b: Instance): boolean => {
       (near(a.from, b.to, SAME) && near(a.to, b.from, SAME) && close(a.radiusFrom, b.radiusTo) && close(a.radiusTo, b.radiusFrom))
     );
   }
+  if (a.kind === 'ring' && b.kind === 'ring') {
+    return (
+      near(a.frame.centre, b.frame.centre, SAME) &&
+      Math.abs(a.radius - b.radius) < SAME &&
+      Math.abs(a.tube - b.tube) < SAME &&
+      Math.abs(Math.abs(dot(cross(a.frame.u, a.frame.v), cross(b.frame.u, b.frame.v))) - 1) < 1e-6 &&
+      Math.abs(a.arc - b.arc) < 1e-6 &&
+      (a.arc >= 2 * Math.PI - 1e-9 || near(arcPoint(a, 0), arcPoint(b, 0), SAME) || near(arcPoint(a, 0), arcPoint(b, 1), SAME))
+    );
+  }
+  if (a.kind === 'disc' && b.kind === 'disc') {
+    return (
+      near(a.frame.centre, b.frame.centre, SAME) &&
+      Math.abs(a.thickness - b.thickness) < SAME &&
+      Math.abs(Math.abs(dot(cross(a.frame.u, a.frame.v), cross(b.frame.u, b.frame.v))) - 1) < 1e-6 &&
+      Math.abs(a.radiusU - b.radiusU) < SAME &&
+      Math.abs(a.radiusV - b.radiusV) < SAME
+    );
+  }
   return false;
 };
+
+const dot = (a: Point3, b: Point3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: Point3, b: Point3): Point3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+/** A point of a ring's centre line: `t` 0 is the start of its arc, 1 its end. */
+const arcPoint = (ring: Extract<Instance, { kind: 'ring' }>, t: number): Point3 => {
+  const angle = ring.start + ring.arc * t;
+  const { centre: c, u, v } = ring.frame;
+  return [0, 1, 2].map((i) => c[i]! + ring.radius * (Math.cos(angle) * u[i]! + Math.sin(angle) * v[i]!)) as unknown as Point3;
+};
+/** The box a ring or a flat disc fills. */
+const roundBounds = (instance: Extract<Instance, { kind: 'ring' | 'disc' }>) =>
+  instance.kind === 'ring'
+    ? roundExtent(instance.frame, instance.radius, instance.radius, instance.start, instance.arc, { tube: instance.tube, halfThickness: 0 })
+    : roundExtent(instance.frame, instance.radiusU, instance.radiusV, 0, 2 * Math.PI, { tube: 0, halfThickness: instance.thickness / 2 });
 
 /** The face of `a` that lies in the same plane as the same-facing face of `b` and overlaps it, if any. */
 function coplanarFace(a: Extract<Instance, { kind: 'box' }>, b: Extract<Instance, { kind: 'box' }>): (typeof FACES)[number] | null {
@@ -99,7 +139,8 @@ export function buildBlueprint(blueprint: Blueprint, size: BlueprintSize): Bluep
     issues.push(issue);
   };
 
-  let instances = expandBlueprint(blueprint);
+  // Rings and panels cannot be cut back like a box: they are moved and shrunk into the box while they are expanded.
+  let instances = expandBlueprint(blueprint, { box: { min: low, max: high }, report: once });
   if (instances.length > BLUEPRINT_LIMITS.instances) {
     once({
       code: 'INSTANCE_LIMIT',
@@ -129,7 +170,12 @@ export function buildBlueprint(blueprint: Blueprint, size: BlueprintSize): Bluep
     };
     let next: Instance;
     let tooSmall: boolean;
-    if (instance.kind === 'box') {
+    if (instance.kind === 'ring' || instance.kind === 'disc') {
+      // Already fitted into the box by the expansion.
+      moved = instance.fitted === true;
+      tooSmall = false;
+      next = { ...instance, material };
+    } else if (instance.kind === 'box') {
       const min = fit(instance.min);
       const max = fit(instance.max);
       tooSmall = [0, 1, 2].some((i) => max[i]! - min[i]! < BLUEPRINT_LIMITS.minSize);
@@ -153,6 +199,7 @@ export function buildBlueprint(blueprint: Blueprint, size: BlueprintSize): Bluep
       tooSmall =
         Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) < BLUEPRINT_LIMITS.minSize ||
         Math.max(radiusFrom, radiusTo) < BLUEPRINT_LIMITS.minSize / 2;
+      if (instance.fitted === true) moved = true;
       next = { ...instance, material, from, to, radiusFrom, radiusTo };
     }
     if (tooSmall) {
@@ -170,12 +217,20 @@ export function buildBlueprint(blueprint: Blueprint, size: BlueprintSize): Bluep
     kept.push(next);
   }
 
-  // Triangle budget: bevels go first, then primitives from the end.
+  // Triangle budget: bevels go first and rings and discs are made coarser, then primitives go from the end.
   let budgeted = kept;
   const cost = (list: readonly Instance[]) => list.reduce((n, i) => n + triangleCost(i), 0);
   if (cost(budgeted) > BLUEPRINT_LIMITS.triangles) {
-    budgeted = budgeted.map((i) => (i.kind === 'box' ? { ...i, bevel: 0 } : i));
-    once({ code: 'TRIANGLE_BUDGET', detail: `over ${BLUEPRINT_LIMITS.triangles} triangles; bevels were removed` });
+    budgeted = budgeted.map((i) =>
+      i.kind === 'box'
+        ? { ...i, bevel: 0 }
+        : i.kind === 'ring'
+          ? { ...i, segments: Math.max(3, Math.ceil(i.segments / 2)), sides: 6 }
+          : i.kind === 'disc'
+            ? { ...i, sides: 16 }
+            : i,
+    );
+    once({ code: 'TRIANGLE_BUDGET', detail: `over ${BLUEPRINT_LIMITS.triangles} triangles; bevels were removed and round parts made coarser` });
     while (budgeted.length > 0 && cost(budgeted) > BLUEPRINT_LIMITS.triangles) budgeted = budgeted.slice(0, -1);
   }
 
@@ -225,6 +280,19 @@ export function buildBlueprint(blueprint: Blueprint, size: BlueprintSize): Bluep
     return [r[0]!, r[1]!, r[2]!];
   };
   for (const instance of budgeted) {
+    if (instance.kind === 'ring' || instance.kind === 'disc') {
+      if (instance.role !== 'handle') {
+        const extent = roundBounds(instance);
+        grow(extent.min);
+        grow(extent.max);
+      }
+      const mesh =
+        instance.kind === 'ring'
+          ? ringMesh(instance.frame, instance.radius, instance.tube, instance.start, instance.arc, instance.segments, instance.sides)
+          : discMesh(instance.frame, instance.radiusU, instance.radiusV, instance.thickness, instance.sides);
+      push(plain, instance.material, mesh);
+      continue;
+    }
     if (instance.kind === 'frustum') {
       if (instance.role !== 'handle') {
         grow(instance.from, discReach(instance.from, instance.to, instance.radiusFrom));

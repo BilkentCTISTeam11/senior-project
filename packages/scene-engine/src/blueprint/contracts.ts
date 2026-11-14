@@ -14,6 +14,12 @@ export const BLUEPRINT_LIMITS = {
   boxes: 120,
   cylinders: 60,
   fronts: 12,
+  /** Torus segments: hoops, rims, round frames. */
+  rings: 24,
+  /** Flat round or elliptic fills: a seat of cords, a cane panel, a round top or a mirror disc. */
+  panels: 16,
+  /** Cords of one family of a panel fill (a woven fill has two families). */
+  cords: 64,
   /** Columns or rows of one `fronts` grid. */
   gridLines: 12,
   cells: 64,
@@ -152,6 +158,81 @@ export const blueprintCylinderSchema = z
   .strict();
 export type BlueprintCylinder = z.infer<typeof blueprintCylinderSchema>;
 
+/**
+ * A ring is a tube bent round a circle: a hoop, a round frame, a rim. Its circle lies in the plane through `centre` that
+ * is square to `normal`. Angles of the arc are measured in that plane in degrees: 0 is the ring's right (+X) and 90
+ * its top, the point nearest the ceiling; a ring that lies flat (normal straight up or down) has 0 on the right and 90
+ * towards the back when it faces up. The default arc, 0 to 360, is the whole ring; a part ring ends in flat caps.
+ */
+export const blueprintRingSchema = z
+  .object({
+    id,
+    role: z.enum(BLUEPRINT_ROLES),
+    centre: vec3,
+    /** Any length but zero; it is normalised. */
+    normal: vec3,
+    /** Radius of the tube's centre line. */
+    radius: finite.positive().max(2),
+    /** Radius of the tube itself. */
+    tube: finite.positive().max(0.2),
+    arcStart: finite.min(-360).max(360).default(0),
+    arcEnd: finite.min(-360).max(720).default(360),
+    material: id,
+    mirror: z.enum(MIRRORS),
+    repeat: blueprintRepeatSchema,
+  })
+  .strict();
+export type BlueprintRing = z.infer<typeof blueprintRingSchema>;
+
+export const FILL_KINDS = ['solid', 'cords', 'woven'] as const;
+export const FILL_PATTERNS = ['parallel', 'radial'] as const;
+
+/**
+ * What fills a panel. `solid` is a flat slab of `thickness`; `cords` are thin round cords of `cordRadius` across the
+ * shape, `count` of them: `parallel` ones run in the direction `angle` (degrees in the panel's plane from its right
+ * towards its top), `radial` ones run from the centre (or from `hub` below it) out to the edge, the first at `angle`; `woven` is two families of
+ * `count` parallel cords crossing at right angles, the first at `angle`. Cords and woven fills can be seen through.
+ */
+export const blueprintFillSchema = z
+  .object({
+    kind: z.enum(FILL_KINDS),
+    pattern: z.enum(FILL_PATTERNS),
+    count: z.number().int().min(1).max(BLUEPRINT_LIMITS.cords),
+    cordRadius: finite.positive().max(0.02),
+    angle: finite.min(-360).max(360),
+    /**
+     * Radial cords only: how far below the centre the spokes meet, along the panel's top (negative is above). A string
+     * chair's fan meets low in the seat. It is kept inside the shape.
+     */
+    hub: finite.min(-2).max(2).default(0),
+  })
+  .strict();
+export type BlueprintFill = z.infer<typeof blueprintFillSchema>;
+
+/**
+ * A flat round or elliptic panel: a disc or an ellipse with half extents `radii` (along the panel's right, and along
+ * its top: the in-plane axes of a ring with the same normal), or, when `ring` names a ring, the area inside that ring
+ * out to the centre line of its tube; it then follows that ring's position, direction, size, mirror and repeat, and its
+ * own are not used.
+ */
+export const blueprintPanelSchema = z
+  .object({
+    id,
+    role: z.enum(BLUEPRINT_ROLES),
+    ring: id.nullable(),
+    centre: vec3,
+    normal: vec3,
+    radii: z.tuple([finite.min(0).max(2), finite.min(0).max(2)]),
+    /** Thickness of a solid fill. */
+    thickness: finite.positive().max(0.2),
+    fill: blueprintFillSchema,
+    material: id,
+    mirror: z.enum(MIRRORS),
+    repeat: blueprintRepeatSchema,
+  })
+  .strict();
+export type BlueprintPanel = z.infer<typeof blueprintPanelSchema>;
+
 export const FRONT_KINDS = ['door', 'drawer'] as const;
 export const CELL_KINDS = ['door', 'drawer', 'open'] as const;
 export const HANDLE_KINDS = ['none', 'bar', 'knob', 'edge'] as const;
@@ -237,6 +318,9 @@ export const blueprintSchema = z
     boxes: z.array(blueprintBoxSchema).max(BLUEPRINT_LIMITS.boxes),
     cylinders: z.array(blueprintCylinderSchema).max(BLUEPRINT_LIMITS.cylinders),
     fronts: z.array(blueprintFrontsSchema).max(BLUEPRINT_LIMITS.fronts),
+    // Added after the first blueprints were stored (OC-11): absent means none.
+    rings: z.array(blueprintRingSchema).max(BLUEPRINT_LIMITS.rings).default([]),
+    panels: z.array(blueprintPanelSchema).max(BLUEPRINT_LIMITS.panels).default([]),
     frontPhoto: blueprintFrontPhotoSchema.nullable(),
     uncertain: z.array(z.string().max(BLUEPRINT_LIMITS.text)).max(BLUEPRINT_LIMITS.uncertain),
   })

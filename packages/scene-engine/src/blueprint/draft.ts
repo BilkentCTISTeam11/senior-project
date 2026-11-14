@@ -13,6 +13,8 @@ import {
   BLUEPRINT_SCHEMA_VERSION,
   CELL_HANDLE_SIDES,
   CELL_KINDS,
+  FILL_KINDS,
+  FILL_PATTERNS,
   FRONT_KINDS,
   HANDLE_KINDS,
   HANDLE_SIDES,
@@ -59,6 +61,11 @@ const mirror = oneOf(
   'Twin copies across the centre planes of the box: x = a left/right twin, z = a front/back twin, xz = all four corners.',
 );
 const role = oneOf(BLUEPRINT_ROLES, 'What this part is on the product.');
+const facing = (description: string): Json =>
+  object(
+    { x: integer('Towards the right.'), y: integer('Upwards.'), z: integer('Towards the front.') },
+    `${description} Only the direction counts, not the length: {"x":0,"y":0,"z":1} faces the front (stands upright like a wall mirror), {"x":0,"y":1,"z":0} faces up (lies flat like a table top), {"x":0,"y":707,"z":707} faces up and to the front (tilted back 45 degrees, like the seat of a hoop chair).`,
+  );
 const material = string('The id of one entry of `materials`.');
 
 /** The JSON Schema of a blueprint draft. Every property is required; "no value" is null, 0, "none" or an empty array. */
@@ -172,6 +179,49 @@ export const BLUEPRINT_DRAFT_SCHEMA: Json = object({
       ),
     }),
     'Grids of doors and drawer fronts. Use one grid per group of fronts that share their rows.',
+  ),
+  rings: list(
+    object({
+      id: string('Short lowercase id.'),
+      role,
+      centre: point('The centre of the circle.'),
+      normal: facing('The direction the ring faces: square to the plane of the circle.'),
+      radius: integer('Radius of the circle through the middle of the tube, in mm: half the outer diameter minus the tube radius.'),
+      tube: integer('Radius of the tube or bar the ring is bent from, in mm.'),
+      arcStart: integer('Where the ring starts, in degrees round the circle: 0 is its right, 90 its top (for a ring lying flat, 90 is towards the back). 0 for a whole ring.'),
+      arcEnd: integer('Where it ends, in degrees, counting on from arcStart through 90: 360 for a whole ring, 180 for the upper half.'),
+      material,
+      mirror,
+      repeat,
+    }),
+    'Round parts bent from a tube or bar: the hoop of a hoop or papasan chair, the frame of a round mirror, the rim of a round table, a round foot ring. At most 24.',
+  ),
+  panels: list(
+    object({
+      id: string('Short lowercase id.'),
+      role,
+      ring: nullable(string('The id of a ring whose inside this panel fills; it then takes that ring\'s position, direction and size, and centre, normal, halfWidth and halfHeight are not used. Null for a panel of its own.')),
+      centre: point('The centre of the panel.'),
+      normal: facing('The direction the panel faces.'),
+      halfWidth: integer('Half the panel\'s width along its own right, in mm (the radius of a round panel).'),
+      halfHeight: integer('Half its extent along its own top, in mm (towards the back for a panel lying flat); equal to halfWidth for a round panel.'),
+      thickness: integer('Thickness of a solid panel in mm.'),
+      fill: object(
+        {
+          kind: oneOf(FILL_KINDS, 'solid: a flat slab (a round top, a mirror disc, a seat board). cords: separate cords or strings you can see through. woven: a see-through lattice of cords crossing at right angles (cane, rattan, a string mesh).'),
+          layout: oneOf(FILL_PATTERNS, 'For cords: parallel cords side by side, or radial cords from the centre out like the spokes of a wheel. Ignored by solid and woven.'),
+          count: integer('How many cords: across the panel for parallel, round it for radial, in each direction for woven. At most 64.'),
+          cordRadius: integer('Radius of one cord in mm, e.g. 2 for string, 4 for rattan.'),
+          angle: integer('Direction of the cords in degrees in the panel\'s plane: 0 runs along its right, 90 along its top. For radial, where the first spoke points.'),
+          hub: integer('For radial cords: how far below the centre the spokes meet, in mm along the panel\'s top direction; 0 at the centre. The fan of a string chair often meets low in the seat, under the cushion. 0 for other fills.'),
+        },
+        'What fills the panel.',
+      ),
+      material,
+      mirror,
+      repeat,
+    }),
+    'Flat round or oval panels: a seat or back of cords or weave, a cane panel, a round table top, a round mirror. At most 16.',
   ),
   frontPhoto: nullable(
     object(
@@ -391,6 +441,94 @@ export function blueprintFromDraft(draft: unknown, size: BlueprintSize): DraftRe
     };
   });
 
+  /** A direction of whole numbers; a zero one is replaced by straight up, with a note. */
+  const direction = (value: unknown, label: string): [number, number, number] => {
+    const d = isObject(value) ? value : {};
+    const out: [number, number, number] = [num(d.x), num(d.y), num(d.z)];
+    if (Math.hypot(...out) > 0) return out;
+    notes.push(`${label}: the normal is zero, it faces up`);
+    return [0, 1, 0];
+  };
+  const ringIds = new Set<string>();
+  const rings = cut(
+    arrayOf(draft.rings)
+      .filter(isObject)
+      .map((r, i) => {
+        const id = partId(r.id, `ring_${i}`);
+        const radius = metres(r.radius);
+        const tube = metres(r.tube);
+        if (!(radius >= BLUEPRINT_LIMITS.minSize) || !(tube >= BLUEPRINT_LIMITS.minSize / 2)) {
+          notes.push(`ring ${id}: a ring without radius or tube is left out`);
+          return null;
+        }
+        if (tube >= radius) notes.push(`ring ${id}: the tube is as thick as the ring is wide, it is made thinner`);
+        return {
+          id,
+          role: r.role,
+          centre: corner(r.centre, 'none', 'none'),
+          normal: direction(r.normal, `ring ${id}`),
+          radius: clamp(radius, BLUEPRINT_LIMITS.minSize, 2),
+          tube: clamp(Math.min(tube, radius * 0.95), BLUEPRINT_LIMITS.minSize / 2, 0.2),
+          arcStart: clamp(num(r.arcStart), -360, 360),
+          arcEnd: clamp(num(r.arcEnd, 360), -360, 720),
+          material: materialRef(r.material),
+          mirror: r.mirror,
+          repeat: repeatOf(r.repeat),
+        };
+      })
+      .filter((r) => r !== null),
+    BLUEPRINT_LIMITS.rings,
+    'rings',
+  );
+  for (const ring of rings) ringIds.add(ring.id);
+
+  const panels = cut(
+    arrayOf(draft.panels)
+      .filter(isObject)
+      .map((p, i) => {
+        const id = partId(p.id, `panel_${i}`);
+        const f = isObject(p.fill) ? p.fill : {};
+        const ring = p.ring === null || p.ring === undefined ? null : slug(p.ring, '');
+        const known = ring !== null && ringIds.has(ring);
+        if (ring !== null && !known) notes.push(`panel ${id}: there is no ring "${text(p.ring, 60)}", its own centre and size are used`);
+        const radii: [number, number] = [clamp(metres(p.halfWidth), 0, 2), clamp(metres(p.halfHeight), 0, 2)];
+        if (!known && !(radii[0] >= BLUEPRINT_LIMITS.minSize && radii[1] >= BLUEPRINT_LIMITS.minSize)) {
+          notes.push(`panel ${id}: a panel without size is left out`);
+          return null;
+        }
+        const kind = (FILL_KINDS as readonly unknown[]).includes(f.kind) ? f.kind : 'solid';
+        if (kind !== f.kind) notes.push(`panel ${id}: unknown fill "${text(f.kind, 20)}", it is solid`);
+        const count = Math.round(num(f.count, 1));
+        if (kind !== 'solid' && count > BLUEPRINT_LIMITS.cords) notes.push(`panel ${id}: ${count} cords, at most ${BLUEPRINT_LIMITS.cords} are used`);
+        const thickness = metres(p.thickness);
+        if (kind === 'solid' && !(thickness >= BLUEPRINT_LIMITS.minSize)) notes.push(`panel ${id}: a solid panel without thickness is made 10 mm thick`);
+        return {
+          id,
+          role: p.role,
+          ring: known ? ring : null,
+          centre: corner(p.centre, 'none', 'none'),
+          // A panel inside a ring takes the ring's direction: its own is not read, so a zero one is no mistake.
+          normal: known ? ([0, 1, 0] as [number, number, number]) : direction(p.normal, `panel ${id}`),
+          radii,
+          thickness: thickness >= BLUEPRINT_LIMITS.minSize ? clamp(thickness, BLUEPRINT_LIMITS.minSize, 0.2) : 0.01,
+          fill: {
+            kind,
+            pattern: (FILL_PATTERNS as readonly unknown[]).includes(f.layout) ? f.layout : 'parallel',
+            count: clamp(count, 1, BLUEPRINT_LIMITS.cords),
+            cordRadius: clamp(metres(f.cordRadius, 2), BLUEPRINT_LIMITS.minSize / 2, 0.02),
+            angle: clamp(num(f.angle), -360, 360),
+            hub: clamp(metres(f.hub), -2, 2),
+          },
+          material: materialRef(p.material),
+          mirror: p.mirror,
+          repeat: repeatOf(p.repeat),
+        };
+      })
+      .filter((p) => p !== null),
+    BLUEPRINT_LIMITS.panels,
+    'panels',
+  );
+
   let frontPhoto: { photo: number; corners: number[][] } | null = null;
   if (isObject(draft.frontPhoto)) {
     const fp = draft.frontPhoto;
@@ -411,6 +549,8 @@ export function blueprintFromDraft(draft: unknown, size: BlueprintSize): DraftRe
     boxes,
     cylinders,
     fronts,
+    rings,
+    panels,
     frontPhoto,
     uncertain: arrayOf(draft.uncertain)
       .map((item) => text(item, BLUEPRINT_LIMITS.text))

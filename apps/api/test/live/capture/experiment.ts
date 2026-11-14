@@ -46,7 +46,7 @@ export const textHash = (value: string): string => createHash('sha256').update(v
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 const arrayOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-const BLUEPRINT_LISTS = ['materials', 'boxes', 'cylinders', 'fronts'] as const;
+const BLUEPRINT_LISTS = ['materials', 'boxes', 'cylinders', 'fronts', 'rings', 'panels'] as const;
 
 /**
  * The draft that a builder's answer carries, or null when it carries none. A review carries it in `revised`; the
@@ -191,6 +191,30 @@ export const DRAFT_FIELD_LAYERS: Readonly<Record<string, DraftLayer>> = {
   'fronts[].cells[].kind': 'structure',
   'fronts[].cells[].material': 'materials',
   'fronts[].cells[].handleSide': 'detail',
+  // OC-11: where a ring or a panel is and how big is structure (a panel's thickness too); the tube and the fill are detail.
+  'rings[].id': 'structure',
+  'rings[].role': 'structure',
+  'rings[].centre': 'structure',
+  'rings[].normal': 'structure',
+  'rings[].radius': 'structure',
+  'rings[].arcStart': 'structure',
+  'rings[].arcEnd': 'structure',
+  'rings[].mirror': 'structure',
+  'rings[].repeat': 'structure',
+  'rings[].tube': 'detail',
+  'rings[].material': 'materials',
+  'panels[].id': 'structure',
+  'panels[].role': 'structure',
+  'panels[].ring': 'structure',
+  'panels[].centre': 'structure',
+  'panels[].normal': 'structure',
+  'panels[].halfWidth': 'structure',
+  'panels[].halfHeight': 'structure',
+  'panels[].mirror': 'structure',
+  'panels[].repeat': 'structure',
+  'panels[].thickness': 'structure',
+  'panels[].fill': 'detail',
+  'panels[].material': 'materials',
 };
 
 const covers = (entry: string, field: string) => field === entry || field.startsWith(`${entry}.`) || field.startsWith(`${entry}[]`);
