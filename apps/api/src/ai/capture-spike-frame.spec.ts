@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barsToCylinders, checkConnections, countProblems, DEFAULT_BEND, draftGeometry, fillet, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, rectangleCorners, replaceFrame, resolvePoint, ringGeomOf, ringPoint, scanLandmarks, statedCountsOf, type FrameBar, type Landmark, type RingGeom, type ScanMeasureJson } from '../../test/live/capture/frame';
+import { barsToCylinders, checkConnections, countProblems, DEFAULT_BEND, deviationFromLine, fitArmToLine, lineToSegment, draftGeometry, fillet, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, rectangleCorners, replaceFrame, resolvePoint, ringGeomOf, ringPoint, scanLandmarks, statedCountsOf, type FrameBar, type Landmark, type RingGeom, type ScanMeasureJson } from '../../test/live/capture/frame';
 import { FRAME_CHECK_SCHEMA, FRAME_SCHEMA, frameCheckTask, frameFixTask, frameTask, type ProductFacts } from '../../test/live/capture/prompts';
 
 /**
@@ -281,7 +281,7 @@ describe('OC-11 bars to cylinders', () => {
     expect(frameAnswerOf(null)).toBeNull();
     expect(frameAnswerOf({ topology: 'three legs' })).toBeNull();
     const answer = frameAnswerOf({ topology: 't', joints: [{ id: 'k', at: 'F1' }], bars: [{ id: 'b', from: 'F1', via: ['k', { at: 'F2', bend: 0 }, { at: 'F1', bend: 'wide' }, 7], to: 'F2', mirror: 'sideways', radius: '7', photos: [1, 'x'] }] })!;
-    expect(answer.bars[0]).toEqual({ id: 'b', from: 'F1', via: [{ at: 'k', bend: null }, { at: 'F2', bend: 0 }, { at: 'F1', bend: null }], to: 'F2', mirror: 'none', radius: null, equalLegs: false, photos: [1], why: '' });
+    expect(answer.bars[0]).toEqual({ id: 'b', from: 'F1', via: [{ at: 'k', bend: null }, { at: 'F2', bend: 0 }, { at: 'F1', bend: null }], to: 'F2', mirror: 'none', radius: null, equalLegs: false, straight: false, meets: null, photos: [1], why: '' });
     const svg = landmarkMapSvg({ box: BOX, hoop: ringGeomOf(hoopOf(DRAFT)!), landmarks, chains: [], bars: [{ id: 'b', mirror: 'x', radius: 7, points: [{ x: 695, y: 0, z: 679 }, { x: 410, y: 303, z: 627 }] }], title: 'a & b' });
     expect(svg.startsWith('<svg')).toBe(true);
     expect(svg).toContain('a &amp; b');
@@ -370,6 +370,68 @@ describe('OC-11 connection check', () => {
     const at = (dy: number) => checkConnections([{ id: 'u', mirror: 'none', radius: 7, points: [{ x: p.x, y: 0, z: p.z }, { x: p.x, y: p.y - dy, z: p.z }] }], { hoop, hub: null }, BOX).dangling.length;
     expect(at(24)).toBe(0);
     expect(at(55)).toBe(1);
+  });
+});
+
+describe('OC-11 straight legs and arms fitted to them', () => {
+  const hoop: RingGeom = { centre: { x: 410, y: 544, z: 340 }, u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 0.643, z: -0.766 }, radius: 395, radiusV: 375, tube: 15 };
+  const hubRight = { x: 445, y: 244, z: 293 };
+  const style = { material: 'frame', radius: 7 };
+  const marks: Landmark[] = [
+    { name: 'F1', x: 695, y: 0, z: 679, what: '' },
+    { name: 'L1.200', x: 639, y: 200, z: 549, what: '' },
+    { name: 'hubring@0', ...hubRight, what: '' },
+    { name: 'hoop@300', x: 608, y: 335, z: 589, what: '' },
+  ];
+
+  it('measures the gap between a line and a segment and how far a polyline strays from a line', () => {
+    const hit = lineToSegment({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: -10, y: 50, z: 5 }, { x: 10, y: 50, z: 5 });
+    expect(hit.gap).toBeCloseTo(5, 6);
+    expect(hit.along).toBeCloseTo(0.5, 6);
+    expect(lineToSegment({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: -10, y: 50, z: 0 }, { x: 10, y: 50, z: 0 }).gap).toBeCloseTo(0, 6);
+    expect(deviationFromLine([{ x: 0, y: 0, z: 0 }, { x: 0, y: 50, z: 0 }, { x: 0, y: 100, z: 0 }])).toBeCloseTo(0, 9);
+    expect(deviationFromLine([{ x: 0, y: 0, z: 0 }, { x: 8, y: 50, z: 0 }, { x: 0, y: 100, z: 0 }])).toBeCloseTo(8, 9);
+  });
+
+  it('slides the arm along the hoop until its rectangle\'s run crosses the straight leg\'s line', () => {
+    const dir = { x: (639 - 695) / 200, y: 1, z: (549 - 679) / 200 };
+    const f = fitArmToLine(hoop, hubRight, { hoopDeg: 300, drop: 60 }, { from: { x: 695, y: 0, z: 679 }, dir });
+    expect(f.gap).toBeLessThan(2);
+    expect(f.along).toBeGreaterThanOrEqual(0.2);
+    expect(f.along).toBeLessThanOrEqual(0.8);
+    // Equal, square end pieces.
+    const len = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    expect(len(f.a, f.b)).toBeCloseTo(len(hubRight, f.c), 6);
+  });
+
+  it('builds a straight leg with no kink, the arm adapted to it, and rails ending on the leg at their height', () => {
+    const bars: FrameBar[] = [
+      { id: 'front_leg', from: 'F1', via: [{ at: 'L1.200 + (-40, 0, 0)', bend: null }], to: 'side_arm.meet', mirror: 'x', radius: null, straight: true, photos: [], why: '' },
+      { id: 'side_arm', from: 'hoop@300', via: [{ at: 'hoop@300 + (0, -60, 0)', bend: 25 }, { at: 'hubring@0 + (0, -60, 0)', bend: 25 }], to: 'hubring@0', mirror: 'x', radius: null, equalLegs: true, meets: { from: 'F1', through: 'L1.200' }, photos: [], why: '' },
+      { id: 'front_rail', from: 'front_leg.y120.m', via: [], to: 'front_leg.y120', mirror: 'none', radius: null, photos: [], why: '' },
+    ];
+    const built = barsToCylinders({ joints: [], bars }, marks, BOX, { ...style, hoop });
+    expect(built.refused).toEqual([]);
+    expect(built.notes.some((n) => /straight, so its 1 bend/.test(n))).toBe(true);
+    expect(built.straightness).toEqual([{ bar: 'front_leg', deviation: 0 }]);
+    const fit = built.legs[0]!.fit!;
+    expect(fit.gap).toBeLessThan(2);
+    // The leg runs from F1 along the scan's direction: its end lies on the line F1 → L1.200.
+    const leg = (built.cylinders as { id: string; from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number } }[]).find((c) => c.id === 'front_leg')!;
+    const k = leg.to.y / 200;
+    expect(Math.abs(leg.to.x - (695 + k * (639 - 695)))).toBeLessThanOrEqual(2);
+    expect(Math.abs(leg.to.z - (679 + k * (549 - 679)))).toBeLessThanOrEqual(2);
+    const rail = (built.cylinders as { id: string; from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number } }[]).find((c) => c.id === 'front_rail')!;
+    expect(rail.to).toMatchObject({ y: 120, x: Math.round(695 + 0.6 * (639 - 695)), z: Math.round(679 + 0.6 * (549 - 679)) });
+    expect(rail.from.x).toBe(820 - rail.to.x);
+    const ends = checkConnections(built.polylines, { hoop, hub: { ...hoop, centre: { x: 410, y: 244, z: 293 }, radius: 35, radiusV: 35, tube: 4.5 } }, BOX);
+    expect(ends.dangling).toEqual([]);
+    // The owner's straight bars: met here; a kinked or missing one is a problem.
+    expect(countProblems(ends.hubBars, { straightBars: ['front_leg'] }, built.polylines)).toEqual([]);
+    expect(countProblems([], { straightBars: ['back_leg'] }, built.polylines)[0]).toMatch(/no bar back_leg/);
+    const kinked = barsToCylinders({ joints: [], bars: [{ ...bars[0]!, straight: false, to: 'hoop@300' }] }, marks, BOX, { ...style, hoop });
+    expect(countProblems([], { straightBars: ['front_leg'] }, kinked.polylines)[0]).toMatch(/front_leg is not straight/);
+    expect(statedCountsOf({ counts: { hubRingBars: 3, straightBars: ['front_leg', 7] } })).toEqual({ hubRingBars: 3, straightBars: ['front_leg'] });
   });
 });
 

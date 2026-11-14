@@ -293,6 +293,14 @@ export interface FrameBar {
   radius: number | null;
   /** A U bar (from, two bends, to) whose two end pieces are equal and square: the program makes it a true rectangle. */
   equalLegs?: boolean;
+  /** A straight bar: no bends; any via is dropped and the built bar is checked to be a line. */
+  straight?: boolean;
+  /**
+   * For an equalLegs U bar that starts on the hoop: a straight line (another bar's line, from a point through a point)
+   * its middle run must meet. The program slides the bar's hoop contact along the hoop and sets its drop so the run
+   * crosses that line, and names the crossing `<bar>.meet`.
+   */
+  meets?: { from: string; through: string } | null;
   photos: number[];
   why: string;
 }
@@ -317,6 +325,8 @@ export function frameAnswerOf(json: unknown): FrameAnswer | null {
       mirror: b.mirror === 'x' ? 'x' : 'none',
       radius: typeof b.radius === 'number' && Number.isFinite(b.radius) ? b.radius : null,
       equalLegs: b.equalLegs === true,
+      straight: b.straight === true,
+      meets: isObject(b.meets) && typeof b.meets.from === 'string' && typeof b.meets.through === 'string' ? { from: b.meets.from, through: b.meets.through } : null,
       photos: Array.isArray(b.photos) ? b.photos.filter((p): p is number => Number.isInteger(p)) : [],
       why: typeof b.why === 'string' ? b.why : '',
     })),
@@ -327,7 +337,19 @@ export function frameAnswerOf(json: unknown): FrameAnswer | null {
 export interface FramePolyline { id: string; mirror: 'none' | 'x'; radius: number; points: Mm3[] }
 
 /** The two end pieces of a bar built with equalLegs, mm, and the angle between its middle run and the line joining its ends. */
-export interface EqualLegs { bar: string; first: number; last: number; runAngle: number; squared: boolean }
+export interface EqualLegs {
+  bar: string;
+  first: number;
+  last: number;
+  runAngle: number;
+  squared: boolean;
+  /** With `meets`: the hoop angle and drop the program chose, the gap left between the run and the line (mm, 0 when they
+   * cross), and where along the run they meet (0 at the hoop end's bend, 1 at the hub end's). */
+  fit?: { hoopDeg: number; drop: number; gap: number; along: number } | null;
+}
+
+/** How far a bar that must be straight strays from the line between its ends, mm. */
+export interface Straightness { bar: string; deviation: number }
 
 /** `<bar>.seg<k>@<t>`: the point a fraction t (0..1) along the k-th straight piece of a bar (1 is from → first bend). */
 const SEGMENT_POINT = /^([A-Za-z][A-Za-z0-9_-]*)\.seg(\d+)@(\d*\.?\d+)$/;
@@ -356,6 +378,57 @@ export interface FrameBuild {
   refused: { id: string; why: string }[];
   /** The U bars built with equalLegs, measured as built. */
   legs: EqualLegs[];
+  /** Every bar marked straight, measured as built. */
+  straightness: Straightness[];
+}
+
+/** The closest points of the line p + s·d (s ≥ 0) and the segment a–b: the gap and where along the segment (0..1). */
+export function lineToSegment(p: Mm3, d: Mm3, a: Mm3, b: Mm3): { gap: number; along: number; onLine: Mm3; onSegment: Mm3 } {
+  const e = sub(b, a);
+  const r = sub(p, a);
+  const [aa, bb, cc, dd, ee] = [dot(d, d), dot(d, e), dot(e, e), dot(d, r), dot(e, r)];
+  const den = aa * cc - bb * bb;
+  // The closest pair of the two infinite lines, then clamped: t onto the segment, s to the line's start.
+  let t = Math.max(0, Math.min(1, den > 1e-9 ? (aa * ee - bb * dd) / den : 0));
+  const s = Math.max(0, dot(sub(add(a, scale3(e, t)), p), d) / (aa || 1));
+  const onLine = add(p, scale3(d, s));
+  // And t again for that s.
+  t = Math.max(0, Math.min(1, dot(sub(onLine, a), e) / (cc || 1)));
+  const onSegment = add(a, scale3(e, t));
+  return { gap: length(sub(onLine, onSegment)), along: t, onLine, onSegment };
+}
+
+/**
+ * The rectangle U bar from a point on the hoop to the hub's ring whose middle run crosses a given line: its hoop contact
+ * is slid along the hoop (within `spanDeg` of where it was written) and its drop chosen (20–200 mm, square to the line
+ * between its contacts and as near straight down as that allows), so that the run crosses the line about a third to two
+ * thirds along. Ties go to the contact and drop nearest to those written.
+ */
+export function fitArmToLine(hoop: RingGeom, hub: Mm3, wanted: { hoopDeg: number; drop: number }, line: { from: Mm3; dir: Mm3 }, spanDeg = 40): { a: Mm3; b: Mm3; c: Mm3; meet: Mm3; hoopDeg: number; drop: number; gap: number; along: number } {
+  const down: Mm3 = { x: 0, y: -1, z: 0 };
+  let best: { score: number; a: Mm3; b: Mm3; c: Mm3; meet: Mm3; hoopDeg: number; drop: number; gap: number; along: number } | null = null;
+  for (let deg = wanted.hoopDeg - spanDeg; deg <= wanted.hoopDeg + spanDeg; deg += 0.5) {
+    const a = geomPoint(hoop, deg);
+    const u = unit(sub(hub, a));
+    const w = unit(sub(down, scale3(u, dot(down, u))));
+    for (let drop = 20; drop <= 200; drop += 2) {
+      const [b, c] = [add(a, scale3(w, drop)), add(hub, scale3(w, drop))];
+      const hit = lineToSegment(line.from, line.dir, b, c);
+      const outside = hit.along < 0.2 ? 0.2 - hit.along : hit.along > 0.8 ? hit.along - 0.8 : 0;
+      const score = hit.gap + 200 * outside + 0.05 * Math.abs(drop - wanted.drop) + 0.2 * Math.abs(deg - wanted.hoopDeg);
+      if (!best || score < best.score) best = { score, a, b, c, meet: hit.onSegment, hoopDeg: deg, drop, gap: hit.gap, along: hit.along };
+    }
+  }
+  const { score: _score, ...rest } = best!;
+  return rest;
+}
+
+/** The largest distance of a polyline's points from the straight line through its two ends, mm. */
+export function deviationFromLine(points: readonly Mm3[]): number {
+  if (points.length < 3) return 0;
+  const [a, b] = [points[0]!, points[points.length - 1]!];
+  const d = unit(sub(b, a));
+  return Math.max(...points.map((p) => length(sub(sub(p, a), scale3(d, dot(sub(p, a), d))))));
 }
 
 const sub = (a: Mm3, b: Mm3): Mm3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
@@ -395,7 +468,7 @@ export function fillet(prev: Mm3, p: Mm3, next: Mm3, r: number): { t1: Mm3; t2: 
  * `<bar>_bend1`... A point within `snap` mm of the centre plane is put on it; a point outside the box is pulled in. A
  * piece that reaches the floor is a leg, any other a frame bar. A mirrored bar that lies on the centre plane is built once.
  */
-export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, landmarks: readonly Landmark[], box: BoxMm, options: { material: string; radius: number; snap?: number }): FrameBuild {
+export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, landmarks: readonly Landmark[], box: BoxMm, options: { material: string; radius: number; snap?: number; hoop?: RingGeom | null }): FrameBuild {
   const snap = options.snap ?? 15;
   const mid = box.width / 2;
   const notes: string[] = [];
@@ -431,7 +504,26 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, la
   const repeat = { count: 1, step: { x: 0, y: 0, z: 0 } };
   // The corners of every bar built so far, for points written as `<bar>.seg<k>@<t>` (a T-joint on that bar).
   const built = new Map<string, Mm3[]>();
+  // Points on built bars: `<bar>.meet` where a fitted U bar's run crosses its line.
+  const meets = new Map<string, Mm3>();
   const onBar = (name: string): Mm3 | undefined => {
+    // `<name>.m`: the mirror image of a point across the centre plane (for the other side of a mirrored bar).
+    if (name.endsWith('.m')) {
+      const base = table.get(name.slice(0, -2)) ?? onBar(name.slice(0, -2));
+      return base ? { ...base, x: box.width - base.x } : undefined;
+    }
+    if (meets.has(name)) return meets.get(name);
+    const level = /^([A-Za-z][A-Za-z0-9_-]*)\.y(\d+)$/.exec(name);
+    if (level) {
+      const corners = built.get(level[1]!);
+      const y = Number(level[2]);
+      if (!corners) return undefined;
+      for (let i = 0; i + 1 < corners.length; i++) {
+        const [a, b] = [corners[i]!, corners[i + 1]!];
+        if ((a.y - y) * (b.y - y) <= 0 && a.y !== b.y) return add(a, scale3(sub(b, a), (y - a.y) / (b.y - a.y)));
+      }
+      return undefined;
+    }
     const m = SEGMENT_POINT.exec(name);
     const corners = m ? built.get(m[1]!) : undefined;
     const k = m ? Number(m[2]) : 0;
@@ -439,10 +531,16 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, la
     const t = Math.max(0, Math.min(1, Number(m![3])));
     return add(corners[k - 1]!, scale3(sub(corners[k]!, corners[k - 1]!), t));
   };
+  /** The bar a point text names (`<bar>.seg..`, `<bar>.y..`, `<bar>.meet`, with or without `.m`), or null. */
+  const barOf = (text: string): string | null => {
+    const name = (POINT.exec(text) ?? [])[1] ?? '';
+    const head = name.split('.')[0]!;
+    return name.includes('.') && answer.bars.some((other) => other.id === head) ? head : null;
+  };
   const waitsFor = (bar: FrameBar): boolean =>
-    [bar.from, ...bar.via.map((v) => v.at), bar.to].some((text) => {
-      const m = SEGMENT_POINT.exec((POINT.exec(text) ?? [])[1] ?? '');
-      return m !== null && !built.has(m[1]!) && answer.bars.some((other) => other.id === m[1] && other !== bar);
+    [bar.from, ...bar.via.map((v) => v.at), bar.to, ...(bar.meets ? [bar.meets.from, bar.meets.through] : [])].some((text) => {
+      const other = barOf(text);
+      return other !== null && other !== bar.id && !built.has(other);
     });
   // Bars that end on another bar wait until it is built; a bar waiting on one that never comes is refused below.
   const order: FrameBar[] = [];
@@ -464,7 +562,8 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, la
       continue;
     }
     ids.add(bar.id);
-    const texts = [{ at: bar.from, bend: 0 }, ...bar.via, { at: bar.to, bend: 0 }];
+    if (bar.straight && bar.via.length > 0) notes.push(`bar ${bar.id}: straight, so its ${bar.via.length} bend(s) were dropped`);
+    const texts = [{ at: bar.from, bend: 0 }, ...(bar.straight ? [] : bar.via), { at: bar.to, bend: 0 }];
     const resolved = texts.map((v) => resolvePoint(v.at, table, onBar));
     const error = resolved.find((p): p is { error: string } => 'error' in p);
     if (error) {
@@ -473,15 +572,37 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, la
     }
     const all = (resolved as Mm3[]).map((p, i) => ({ p: settle(p, `bar ${bar.id} point ${i}`), bend: texts[i]!.bend }));
     if (bar.equalLegs) {
+      let fit: EqualLegs['fit'] = null;
+      if (all.length === 4 && bar.meets && options.hoop) {
+        const [from, through] = [resolvePoint(bar.meets.from, table, onBar), resolvePoint(bar.meets.through, table, onBar)];
+        if ('error' in from || 'error' in through) notes.push(`bar ${bar.id}: the line it meets does not resolve: left unfitted`);
+        else {
+          // Where it was written: the hoop angle nearest its start, and the length of its first piece.
+          let hoopDeg = 0;
+          let nearest = Infinity;
+          for (let deg = 0; deg < 360; deg += 0.5) {
+            const dist = length(sub(geomPoint(options.hoop, deg), all[0]!.p));
+            if (dist < nearest) [nearest, hoopDeg] = [dist, deg];
+          }
+          const drop = length(sub(all[1]!.p, all[0]!.p));
+          const f = fitArmToLine(options.hoop, all[3]!.p, { hoopDeg, drop }, { from, dir: unit(sub(through, from)) });
+          all[0] = { ...all[0]!, p: settle(f.a, `bar ${bar.id} hoop contact`) };
+          all[1] = { ...all[1]!, p: settle(f.b, `bar ${bar.id} first bend`) };
+          all[2] = { ...all[2]!, p: settle(f.c, `bar ${bar.id} second bend`) };
+          meets.set(`${bar.id}.meet`, tenthMm(f.meet));
+          fit = { hoopDeg: tenth(f.hoopDeg), drop: f.drop, gap: tenth(f.gap), along: Math.round(f.along * 100) / 100 };
+          if (f.gap > 2) notes.push(`bar ${bar.id}: its run cannot cross the line it meets: ${tenth(f.gap)} mm short at the best hoop contact`);
+        }
+      }
       if (all.length === 4) {
-        const square = rectangleCorners(all[0]!.p, all[1]!.p, all[2]!.p, all[3]!.p);
+        const square = fit ? { b: all[1]!.p, c: all[2]!.p } : rectangleCorners(all[0]!.p, all[1]!.p, all[2]!.p, all[3]!.p);
         all[1] = { ...all[1]!, p: settle(square.b, `bar ${bar.id} first bend`) };
         all[2] = { ...all[2]!, p: settle(square.c, `bar ${bar.id} second bend`) };
         const [first, last] = [length(sub(all[1]!.p, all[0]!.p)), length(sub(all[3]!.p, all[2]!.p))];
         const run = unit(sub(all[2]!.p, all[1]!.p));
         const ends = unit(sub(all[3]!.p, all[0]!.p));
         const runAngle = (Math.acos(Math.max(-1, Math.min(1, Math.abs(dot(run, ends))))) * 180) / Math.PI;
-        legs.push({ bar: bar.id, first: tenth(first), last: tenth(last), runAngle: tenth(runAngle), squared: true });
+        legs.push({ bar: bar.id, first: tenth(first), last: tenth(last), runAngle: tenth(runAngle), squared: true, fit });
       } else {
         notes.push(`bar ${bar.id}: equalLegs needs exactly two bends (from, two vias, to); it has ${all.length - 2}: left as written`);
         legs.push({ bar: bar.id, first: 0, last: 0, runAngle: 0, squared: false });
@@ -565,7 +686,8 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, la
     });
     rings.push(...bends);
   }
-  return { cylinders, rings, polylines, notes, refused, legs };
+  const straightness = polylines.filter((line) => answer.bars.find((b) => b.id === line.id)?.straight).map((line) => ({ bar: line.id, deviation: tenth(deviationFromLine(line.points)) }));
+  return { cylinders, rings, polylines, notes, refused, legs, straightness };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -749,19 +871,29 @@ export function landmarkMapSvg(input: { box: BoxMm; hoop: RingGeom | null; hub?:
 }
 
 /** Counts the owner states for the frame (from the feedback file's `counts`), checked against what was built. */
-export interface StatedCounts { hubRingBars?: number }
+export interface StatedCounts {
+  hubRingBars?: number;
+  /** Bars (by id) the owner says are straight: each must be built and stray from a line by at most 2 mm. */
+  straightBars?: string[];
+}
 
 /** Reads `counts` of a feedback file leniently: only whole, non-negative numbers are kept. */
 export function statedCountsOf(json: unknown): StatedCounts {
   const counts = isObject(json) && isObject(json.counts) ? json.counts : {};
   const whole = (value: unknown) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined);
   const hubRingBars = whole(counts.hubRingBars);
-  return hubRingBars === undefined ? {} : { hubRingBars };
+  const straightBars = Array.isArray(counts.straightBars) ? counts.straightBars.filter((id): id is string => typeof id === 'string' && id !== '') : [];
+  return { ...(hubRingBars === undefined ? {} : { hubRingBars }), ...(straightBars.length ? { straightBars } : {}) };
 }
 
 /** What differs from the owner's stated counts, one sentence each; empty when everything matches. */
-export function countProblems(hubBars: readonly string[], stated: StatedCounts): string[] {
+export function countProblems(hubBars: readonly string[], stated: StatedCounts, polylines: readonly FramePolyline[] = []): string[] {
   const out: string[] = [];
+  for (const id of stated.straightBars ?? []) {
+    const line = polylines.find((l) => l.id === id);
+    if (!line) out.push(`there is no bar ${id}; the owner says ${id} is one straight bar`);
+    else if (deviationFromLine(line.points) > 2) out.push(`${id} is not straight: it strays ${round(deviationFromLine(line.points))} mm from the line between its ends; the owner says it is one straight bar with no bend`);
+  }
   if (stated.hubRingBars !== undefined && hubBars.length !== stated.hubRingBars)
     out.push(`${hubBars.length} bars touch the hub's ring (${hubBars.join(', ') || 'none'}); the owner says exactly ${stated.hubRingBars} do`);
   return out;

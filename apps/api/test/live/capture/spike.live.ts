@@ -1076,10 +1076,10 @@ async function runFrame(session: Session, cell: SourceCell, model: SpikeModel): 
   };
   /** The bars as parts in the draft, and the program's own check that every end touches something. No build yet. */
   const assemble = (bars: FrameAnswer) => {
-    const built = barsToCylinders(bars, landmarks, box, { material: style.material!, radius: style.radius });
+    const built = barsToCylinders(bars, landmarks, box, { material: style.material!, radius: style.radius, hoop });
     const replaced = replaceFrame(sourceDraft, built.cylinders, built.rings);
     const connections = checkConnections(built.polylines, { hoop, hub: geometry.hub }, box);
-    const counts = countProblems(connections.hubBars, stated);
+    const counts = countProblems(connections.hubBars, stated, built.polylines);
     return { bars, built, replaced, connections, counts, ok: connections.dangling.length === 0 && counts.length === 0 };
   };
 
@@ -1106,7 +1106,7 @@ async function runFrame(session: Session, cell: SourceCell, model: SpikeModel): 
     const draftText = `${JSON.stringify(made.replaced.draft, null, 2)}\n`;
     const roundDir = join(out, `round-${round}`);
     mkdirSync(roundDir, { recursive: true });
-    writeJson(join(roundDir, 'frame-build.json'), { bars: made.bars, legs: made.built.legs, polylines: made.built.polylines, notes: made.built.notes, refused: made.built.refused, removed: made.replaced.removed, connections: made.connections, counts: made.counts, stated });
+    writeJson(join(roundDir, 'frame-build.json'), { bars: made.bars, legs: made.built.legs, straightness: made.built.straightness, polylines: made.built.polylines, notes: made.built.notes, refused: made.built.refused, removed: made.replaced.removed, connections: made.connections, counts: made.counts, stated });
     const build = made.built.cylinders.length > 0 ? await buildWithCloseups(session.signal, dir, draftText, roundDir, looks) : { ok: false, issues: [], validation: [] };
     rounds.push({
       round, built: build.ok === true, issues: codes(build.issues), validation: codes(build.validation), triangles: number(build.triangles) ?? 0,
