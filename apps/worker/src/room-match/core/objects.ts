@@ -167,27 +167,66 @@ export function kitchenCandidates(objects: readonly MatchObject[], gap = ADJACEN
 export const HOB_RADIUS_M = 1.5;
 export const HOB_GAP_Y = [0.5, 1.2] as const;
 export const AC_NEAR_M = 0.8;
-/** C4 L8 (`hoodNoCooktop`): a "hood" with no cooking appliance within this distance and a centre higher than `HOOD_HIGH_M` is the wall air conditioner. */
+/** C4 L8 (`hoodNoCooktop`) distance: one evidence term of R1, not the rule. */
 export const NO_COOKTOP_M = 1.2;
-export const HOOD_HIGH_M = 1.6;
 export const COOKING = ['appliances.hob', 'appliances.oven', 'appliances.range'] as const;
 
-export interface Conflict { rule: 'R1' | 'R2'; default: string; alternatives: string[]; members: string[] }
+export interface R1Evidence { term: string; value: number }
+export interface Conflict {
+  rule: 'R1' | 'R2';
+  /** R1: `decided` when the evidence clearly favours one side (`chosen`), else `question` (the user is asked, nothing is preselected). R2 is always a question with a default. */
+  decision: 'decided' | 'question';
+  chosen: string | null;
+  /** The preselected answer of a question: R2 only. R1 never has one ("never a silent default"). */
+  default: string | null;
+  alternatives: string[];
+  members: string[];
+  /** R1: the evidence terms and their sum (positive favours the air conditioner, negative the hood). */
+  evidence?: R1Evidence[];
+  score?: number;
+}
+
+/**
+ * R1 evidence weights and the margin (tuned in P1d, the calibration session): every term is positive when it favours "this box is the wall air
+ * conditioner" and negative when it favours a range hood; the box is decided only when the SUM is beyond the margin, else the user is asked.
+ * Not available in the room document, so not terms (yet): the detector's confidence for the box (needs the `detectionSummary` DTO of phase 3).
+ */
+export const R1_DECIDE_MARGIN = 3.0;
+export const R1_WEIGHTS = {
+  /** No cooking appliance within 1.2 m (C4 L8) / one within 1.2 m that is not under the box. */
+  noCooktop: 1.0,
+  /** Box centre above 2.1 m / below 1.9 m. */
+  heightHigh: 0.5,
+  /** The top of the box within 0.3 m of the ceiling. */
+  nearCeiling: 0.5,
+  /** Shallow (depth <= 0.3 m, a wall unit) / deep (>= 0.35 m, a canopy). */
+  depth: 0.5,
+  /** A separate air conditioner object within 0.8 m. */
+  acObject: 1.0,
+  /** Wall cabinets flanking the box on its wall: 0.5 for one, 1.5 for two or more (a hood sits between them). */
+  cabinetsOne: 0.5,
+  cabinetsFlanking: 1.5,
+  /** Photo: (best AC cosine - best hood cosine) / PHOTO_COS_SCALE, clamped to +-PHOTO_MAX. */
+  photoScale: 0.05,
+  photoMax: 1.5,
+} as const;
 
 /**
  * Vertical convention of the room document: `position.y` is the BOTTOM of the box (position is the box centre in x and z, `normalizeCapture`:
  * `y = centre.y - height / 2 - floorY`), so a box spans `y .. y + height`. Every vertical test below uses that.
  *
- * R1: a range hood needs a hob, oven or range within 1.5 m horizontally and 0.5 to 1.2 m below its bottom edge. Otherwise it is a "Hangisi?" card.
- * The default is the wall air conditioner when a separate AC object lies within 0.8 m, or (C4 L8, the salon 5 case: one object that IS the AC) when
- * no cooking appliance is within 1.2 m and the hood's centre is higher than 1.6 m; else "none".
+ * R1 (a range-hood box): a hob, oven or range within 1.5 m horizontally and 0.5 to 1.2 m below its bottom edge makes it a hood, no card. Otherwise
+ * the matcher weighs evidence (`R1_WEIGHTS`): cooktop distance, height and ceiling distance, depth, a separate AC object, wall cabinets beside it, and
+ * (PHOTO, when crops exist) how much the crop looks like air conditioners rather than hoods in the catalogue. Beyond `R1_DECIDE_MARGIN` it is decided;
+ * otherwise a "Hangisi?" question with NO preselected answer.
  * R2 (room-only part): a ceiling fan and a chandelier whose centres are within 0.4 m or whose footprints overlap by IoU >= 0.5 are one object read twice.
  */
-export function plausibilityRules(objects: readonly MatchObject[]): Conflict[] {
+export function plausibilityRules(objects: readonly MatchObject[], ctx: { ceilingHeight?: number; photoAcMinusHood?: ReadonlyMap<string, number> } = {}): Conflict[] {
   const out: Conflict[] = [];
   // `appliances.range` is a prefix of `appliances.range_hood`: match whole keys (or their children), never the hood itself.
   const cooking = objects.filter((o) => COOKING.some((p) => o.category === p || o.category.startsWith(`${p}.`)));
   const acs = objects.filter((o) => o.category.startsWith('climate.air_conditioner'));
+  const cabinets = objects.filter((o) => o.category.startsWith('kitchen.wall_cabinet') || o.category.startsWith('kitchen.tall_cabinet'));
   const horizontal = (a: MatchObject, b: MatchObject) => Math.hypot(a.x - b.x, a.z - b.z);
   for (const hood of objects.filter((o) => o.category.startsWith('appliances.range_hood'))) {
     const supported = cooking.some((c) => {
@@ -195,17 +234,43 @@ export function plausibilityRules(objects: readonly MatchObject[]): Conflict[] {
       return horizontal(c, hood) <= HOB_RADIUS_M && gap >= HOB_GAP_Y[0] && gap <= HOB_GAP_Y[1];
     });
     if (supported) continue;
+    const W = R1_WEIGHTS;
     const centreY = hood.y + hood.h / 2;
     const ac = acs.find((a) => Math.hypot(a.x - hood.x, a.y + a.h / 2 - centreY, a.z - hood.z) <= AC_NEAR_M);
-    const noCooktop = !cooking.some((c) => horizontal(c, hood) <= NO_COOKTOP_M);
-    const isAc = !!ac || (noCooktop && centreY > HOOD_HIGH_M);
-    out.push({ rule: 'R1', default: isAc ? 'climate.air_conditioner' : 'none', alternatives: ['appliances.range_hood', 'climate.air_conditioner', 'none'], members: [hood.id, ...(ac ? [ac.id] : [])] });
+    const evidence: R1Evidence[] = [];
+    const add = (term: string, value: number) => { if (value !== 0) evidence.push({ term, value }); };
+    add('cooktop', cooking.some((c) => horizontal(c, hood) <= NO_COOKTOP_M) ? -W.noCooktop : W.noCooktop);
+    add('height', centreY > 2.1 ? W.heightHigh : centreY <= 1.9 ? -W.heightHigh : 0);
+    if (ctx.ceilingHeight !== undefined && ctx.ceilingHeight - (hood.y + hood.h) <= 0.3) add('ceiling', W.nearCeiling);
+    add('depth', hood.d <= 0.3 ? W.depth : hood.d >= 0.35 ? -W.depth : 0);
+    if (ac) add('acObject', W.acObject);
+    // Wall cabinets beside the box, left and right along its wall (its width axis is (cos r, -sin r)), overlapping it vertically.
+    const t = [Math.cos(hood.rotationY), -Math.sin(hood.rotationY)] as const;
+    const sides = new Set<number>();
+    for (const c of cabinets) {
+      const dx = c.x - hood.x;
+      const dz = c.z - hood.z;
+      const along = dx * t[0] + dz * t[1];
+      const across = Math.abs(dx * -t[1] + dz * t[0]);
+      const edgeGap = Math.abs(along) - (hood.w + c.w) / 2;
+      if (across <= 0.5 && edgeGap <= 0.3 && c.y < hood.y + hood.h && c.y + c.h > hood.y) sides.add(Math.sign(along) || 1);
+    }
+    if (sides.size >= 2) add('cabinets', -W.cabinetsFlanking);
+    else if (sides.size === 1) add('cabinets', -W.cabinetsOne);
+    const photo = ctx.photoAcMinusHood?.get(hood.id);
+    if (photo !== undefined) add('photo', Math.max(-W.photoMax, Math.min(W.photoMax, photo / W.photoScale)));
+    const score = Math.round(evidence.reduce((s, e) => s + e.value, 0) * 1000) / 1000;
+    const decided = Math.abs(score) >= R1_DECIDE_MARGIN;
+    out.push({
+      rule: 'R1', decision: decided ? 'decided' : 'question', chosen: decided ? (score > 0 ? 'climate.air_conditioner' : 'appliances.range_hood') : null, default: null,
+      alternatives: ['appliances.range_hood', 'climate.air_conditioner', 'none'], members: [hood.id, ...(ac ? [ac.id] : [])], evidence, score,
+    });
   }
   const fans = objects.filter((o) => o.category.startsWith('climate.ceiling_fan'));
   for (const fan of fans) {
     for (const ch of objects.filter((o) => o.category.startsWith('lighting.chandelier'))) {
       if (Math.hypot(fan.x - ch.x, fan.z - ch.z) <= 0.4 || iou(fan, ch) >= 0.5) {
-        out.push({ rule: 'R2', default: 'lighting.chandelier', alternatives: ['lighting.chandelier', 'climate.ceiling_fan', 'none'], members: [ch.id, fan.id] });
+        out.push({ rule: 'R2', decision: 'question', chosen: null, default: 'lighting.chandelier', alternatives: ['lighting.chandelier', 'climate.ceiling_fan', 'none'], members: [ch.id, fan.id] });
       }
     }
   }

@@ -41,7 +41,8 @@ export interface ProposalEntry {
   basis: 'photo' | 'size';
   candidates: ProposalCandidate[];
   generic?: { templateId: string };
-  conflict?: { rule: 'R1' | 'R2'; default: string; alternatives: string[]; members: string[] };
+  /** R1 (hood or air conditioner) and R2 (chandelier or fan). `decision: 'decided'` (R1): the evidence clearly favoured `chosen`, no question is asked; `question`: the user chooses (`default` is null for R1: never a silent default). */
+  conflict?: { rule: 'R1' | 'R2'; decision: 'decided' | 'question'; chosen: string | null; default: string | null; alternatives: string[]; members: string[]; evidence?: { term: string; value: number }[]; score?: number };
   question?: { key: string; options: string[] };
   /** A curtain box merged into another box of the same window: it takes the leader's choice. */
   mergedInto?: string;
@@ -150,12 +151,17 @@ export function buildProposal(input: ProposalInput): MatchProposal {
       const conflict = conflictOf.get(id);
       if (conflict) {
         entry.conflict = conflict;
-        // R1: the hood itself is the doubtful object, and so is the fan of R2 (the default is the chandelier): both become a question.
-        const doubtful = conflict.rule === 'R1' ? id === conflict.members[0] : id === conflict.members[1];
+        if (conflict.rule === 'R1' && conflict.decision === 'decided' && id === conflict.members[0]) {
+          entry.reasonCode = conflict.chosen === 'climate.air_conditioner' ? 'R1_AC' : 'R1_HOOD';
+          entry.reasonTr = conflict.chosen === 'climate.air_conditioner' ? 'Ocak yok: kanıtlar klima diyor, klima olarak eşleştirildi' : 'Davlumbaz olarak eşleştirildi';
+        }
+        // R1 undecided: the hood-or-AC box is the doubtful one; R2: the fan (the default is the chandelier). Both become a question.
+        const doubtful = conflict.decision === 'question' && (conflict.rule === 'R1' ? id === conflict.members[0] : id === conflict.members[1]);
         if (doubtful && !kit) {
           entry.kind = 'question'; entry.tier = 'KEEP';
           entry.question = { key: 'which-one', options: conflict.alternatives };
-          entry.reasonCode = conflict.rule; entry.reasonTr = conflict.rule === 'R1' ? 'Hangisi? Ocak yok: davlumbaz mı klima mı?' : 'Hangisi? Avize ve tavan vantilatörü aynı yerde';
+          entry.reasonCode = conflict.rule;
+          entry.reasonTr = conflict.rule === 'R1' ? 'Hangisi? Kanıt yetersiz: davlumbaz mı klima mı?' : 'Hangisi? Avize ve tavan vantilatörü aynı yerde';
         }
       }
       entries.push(entry);

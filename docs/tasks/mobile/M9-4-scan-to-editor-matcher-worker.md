@@ -214,9 +214,15 @@ The table header is in English and is kept short. Abbreviations:
   - The RoomPlan category and attributes refine it: table shape, storage type, chair type.
   - A sink is decided by the kitchen section (class map step 0, `sink` row).
 - **L1b plausibility rules** (new; every rule only demotes to Q, it never deletes):
-  - **R1 hood.** `appliances.range_hood` needs a hob/stove/oven object within 1.5 m horizontally and above it (y gap 0.5-1.2 m).
-    Otherwise it becomes a "Hangisi? Davlumbaz / Klima / Hiçbiri" card, defaulting to the AC when an AC mark or shadow track lies within
-    0.8 m. Salon5 fact (a) is the regression fixture.
+  - **R1 hood (owner 2026-11-14: evidence, never a fixed default).** A hood box with a hob, oven or range within 1.5 m horizontally and 0.5-1.2 m
+    below it is a hood (no card). Otherwise the matcher sums named evidence terms (`R1_WEIGHTS` in `core/objects.ts`; positive favours the wall air
+    conditioner): cooktop within 1.2 m (C4 L8 is this one term, +1 when none), height of the box centre (+0.5 above 2.1 m, -0.5 up to 1.9 m), top within
+    0.3 m of the ceiling (+0.5), depth (+0.5 up to 0.3 m, -0.5 from 0.35 m), a separate AC object within 0.8 m (+1), wall cabinets flanking it (-0.5 one
+    side, -1.5 both), and, when crops exist, the PHOTO term `(best AC cosine - best hood cosine) / 0.05` clamped to +-1.5. Beyond `R1_DECIDE_MARGIN`
+    (3.0, tuned in P1d) the box is decided (an AC is matched as an air conditioner, a hood as a hood; the entry carries `conflict.decision 'decided'` and
+    the evidence); otherwise a `question` entry `which-one` (hood / AC / none) with `conflict.default` null: nothing is preselected. The detector's confidence
+    for the box is not in the room document (phase 3 `detectionSummary`), so it is not a term yet. Salon 5 regression: the hood box alone is a question
+    (score 2.5), never an automatic hood; with a separate AC beside it or a crop that looks like air conditioners it is decided as an AC.
   - **R2** C4 conflict groups (fan/chandelier, vacuum/plant) become "Hangisi?" cards, each with its default.
   - **R3** A curtain box over a door is dropped (`trial-scene.ts:376-420`).
   - **R4** A DETECTOR item fully inside a RoomPlan box is demoted (C4 A1c).
@@ -643,11 +649,10 @@ ML review, 2 BLOCK and 5 SHOULD; code review, 10 SHOULD; all applied unless list
 - **Vertical convention (ML BLOCK 2):** `position.y` of a captured object is the box BOTTOM (`normalizeCapture`). R1 and R4 used the centre. Fixed (gap = hood
   bottom minus hob top; R4 compares `y .. y + height`); boundary tests added. Also fixed on the way: the hood matched itself as a cooking appliance
   (`appliances.range` is a prefix of `appliances.range_hood`).
-- **R1 default (ML SHOULD 5):** a hood with no cooking appliance within 1.2 m whose centre is higher than 1.6 m defaults to the air conditioner even with no AC
-  object (C4 L8; the salon 5 case is one object); a separate AC within 0.8 m also makes it the default. 1.5 m stays the support radius of spec 3.5. **Decision
-  for the architect/owner if they want the AC default narrower.**
+- **R1 (ML SHOULD 5, owner answer 2026-11-14):** not a fixed default: evidence terms and a decision margin (see 3.5 R1); undecided means a question with no
+  preselected answer. Margin and weights are named constants for P1d.
 - **Q2a (ML SHOULD 4):** below the bar the product offered is the nearest in SIZE (not the best look) and only when its raw size score is at least
-  `APPROX_MIN_SIZE` 0.5; otherwise GENERIC or the box (no more "TV 1.6 m box, 0.9 m product" cards). Raw mode only; the golden reference mode is unchanged.
+  `APPROX_MIN_SIZE` 0.5 (a named constant, confirmed by the owner as the rule, its value tuned in P1d); otherwise GENERIC or the box (no more "TV 1.6 m box, 0.9 m product" cards). Raw mode only; the golden reference mode is unchanged.
 - **Thresholds (ML SHOULD 3):** the production configuration (raw size, SigLIP 2 only, no material) on the golden room gives 30 `benzer` against the
   reference's 38, 10 decision flips (pinned in `golden.test.ts`), and re-orders the top-1 of about 38 % of groups. 0.60 / 0.70 were calibrated for the
   reference: P1d must re-derive them for this configuration, and `T_auto` stays null until then. The spec sentence "material moves to appearance" is wrong

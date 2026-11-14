@@ -227,16 +227,33 @@ describe('plausibility rules (R1 to R4) and kitchen flags', () => {
   const oven = obj({ id: 'o', category: 'appliances.oven', x: -1.58, y: 0, z: 3.37, w: 0.6, h: 0.9, d: 0.6 });
   const ac = obj({ id: 'a', category: 'climate.air_conditioner', source: 'DETECTOR', x: 3.73, y: 2.19, z: 5.84, w: 0.9, h: 0.3, d: 0.2 });
 
-  it('R1: the salon 5 hood (one object, 6 m from the stove, 2.35 m up) defaults to the air conditioner, with or without a separate AC object', () => {
-    const alone = plausibilityRules([hood, stove, oven]);
-    expect(alone).toEqual([{ rule: 'R1', default: 'climate.air_conditioner', alternatives: ['appliances.range_hood', 'climate.air_conditioner', 'none'], members: ['h'] }]);
-    expect(plausibilityRules([hood, stove, oven, ac])).toEqual([
-      { rule: 'R1', default: 'climate.air_conditioner', alternatives: ['appliances.range_hood', 'climate.air_conditioner', 'none'], members: ['h', 'a'] },
-    ]);
+  const term = (c: { evidence?: { term: string; value: number }[] }, name: string) => c.evidence?.find((e) => e.term === name)?.value;
+
+  it('R1 is evidence-based: the salon 5 hood alone (6 m from the stove, 2.35 m up, shallow) is a question with NO preselected answer, never an automatic hood', () => {
+    const [c] = plausibilityRules([hood, stove, oven], { ceilingHeight: 2.7 });
+    expect(c).toMatchObject({ rule: 'R1', decision: 'question', chosen: null, default: null, members: ['h'] });
+    expect(c!.alternatives).toEqual(['appliances.range_hood', 'climate.air_conditioner', 'none']);
+    // cooktop +1, height +0.5, near the ceiling +0.5, shallow +0.5: favours the AC, but below the margin of 3
+    expect(c!.score).toBe(2.5);
+    expect([term(c!, 'cooktop'), term(c!, 'height'), term(c!, 'ceiling'), term(c!, 'depth')]).toEqual([1, 0.5, 0.5, 0.5]);
   });
 
-  it('R1: a low "hood" far from any hob has no AC default ("Hicbiri")', () => {
-    expect(plausibilityRules([{ ...hood, y: 1.0 }, stove])[0]).toMatchObject({ default: 'none' });
+  it('R1 decides "air conditioner" only when the evidence clearly favours it: a separate AC object beside it, or a crop that looks like air conditioners', () => {
+    expect(plausibilityRules([hood, stove, oven, ac], { ceilingHeight: 2.7 })[0]).toMatchObject({ decision: 'decided', chosen: 'climate.air_conditioner', members: ['h', 'a'], score: 3.5 });
+    const photo = (d: number) => plausibilityRules([hood, stove, oven], { ceilingHeight: 2.7, photoAcMinusHood: new Map([['h', d]]) })[0]!;
+    expect(photo(0.1)).toMatchObject({ decision: 'decided', chosen: 'climate.air_conditioner' }); // +1.5 (clamped): 4.0
+    expect(photo(0.02)).toMatchObject({ decision: 'question' }); // +0.4: 2.9, just under the margin
+    expect(photo(-0.1)).toMatchObject({ decision: 'question', score: 1 }); // the crop looks like a hood: the evidence pulls back
+  });
+
+  it('R1 decides "hood" when wall cabinets flank it, a cooktop is near (but the window fails) and it is low and deep', () => {
+    const cab = (id: string, x: number) => obj({ id, category: 'kitchen.wall_cabinet', x, y: 1.4, z: 0, w: 0.6, h: 0.7, d: 0.35 });
+    const lowHood = obj({ id: 'dh', category: 'appliances.range_hood', x: 0, y: 1.35, z: 0, w: 0.6, h: 0.5, d: 0.45 });
+    const hob = obj({ id: 'b', category: 'appliances.hob', x: 0, y: 0, z: 1.0, w: 0.6, h: 0.9, d: 0.6 }); // gap 0.45 m: just outside the 0.5 to 1.2 window
+    const [c] = plausibilityRules([lowHood, hob, cab('l', -0.6), cab('r', 0.6)]);
+    expect(c).toMatchObject({ rule: 'R1', decision: 'decided', chosen: 'appliances.range_hood', score: -3.5 });
+    expect(term(c!, 'cabinets')).toBe(-1.5);
+    expect(plausibilityRules([lowHood, hob, cab('l', -0.6)])[0]).toMatchObject({ decision: 'question' }); // one cabinet: -2.5, not enough
   });
 
   it('R1: the 0.5 to 1.2 m window is measured from the hob top to the hood bottom (bottoms, not centres)', () => {

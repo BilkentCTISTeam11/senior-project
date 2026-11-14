@@ -2,7 +2,7 @@ import { MATCHER_EMBEDDING, type RoomMatchErrorCode, type RoomMatchPass } from '
 import type { RoomDocument } from '@keyif/scene-schema';
 import type { CropReader } from './crop-reader.js';
 import type { CatalogueReader } from './catalogue.js';
-import { compatFor, curtainOverDoor, kitchenCandidates, nestedInRoomPlanBox, objectsFromRoom, plausibilityRules, type MatchObject } from './core/objects.js';
+import { compatFor, curtainOverDoor, kitchenCandidates, nestedInRoomPlanBox, objectsFromRoom, plausibilityRules, R1_DECIDE_MARGIN, R1_WEIGHTS, type MatchObject } from './core/objects.js';
 import { APPROX_MIN_SIZE, buildPlan, DEFAULT_THRESHOLD, SIZE_ONLY_EXTRA } from './core/plan.js';
 import { TAU } from './core/group.js';
 import { APP_RANGE, appearanceSims, AXIS_W, FIT_TOL, type Gallery, WEIGHTS_NO_PHOTO, WEIGHTS_PHOTO, type AppSims } from './core/score.js';
@@ -77,6 +77,8 @@ export const MATCH_PARAMS = {
   sizeOnlyExtra: SIZE_ONLY_EXTRA,
   tAuto: null,
   approximateMinSize: APPROX_MIN_SIZE,
+  r1DecideMargin: R1_DECIDE_MARGIN,
+  r1Weights: R1_WEIGHTS,
   groupTau: TAU,
   weightsPhoto: WEIGHTS_PHOTO,
   weightsNoPhoto: WEIGHTS_NO_PHOTO,
@@ -117,12 +119,13 @@ export const runMatch: RunMatch = async (input, ctx) => {
     demotedIds.add(o.id);
   }
   const planObjects = all.filter((o) => !demotedIds.has(o.id));
-  const conflicts = plausibilityRules(planObjects);
   const kitchen = kitchenCandidates(planObjects);
 
   const catalogue = await ctx.catalogue.load((childrenOf) => {
     const slugs = new Set<string>();
     for (const o of planObjects) if (o.replaceable) for (const s of Object.keys(compatFor(o.category, childrenOf))) slugs.add(s);
+    // R1 compares a hood box with air conditioners (photo evidence) and may re-class it: the AC slugs are needed whenever a hood is in the room.
+    if (planObjects.some((o) => o.category.startsWith('appliances.range_hood'))) for (const s of Object.keys(compatFor('climate.air_conditioner', childrenOf))) slugs.add(s);
     return slugs;
   });
 
@@ -154,6 +157,28 @@ export const runMatch: RunMatch = async (input, ctx) => {
       galleries.set(o.category, await ctx.catalogue.gallery(ids, MATCHER_EMBEDDING.model, MATCHER_EMBEDDING.revision));
     }
   }
+  // R1 photo evidence: how much a hood box's crops look like catalogue air conditioners rather than hoods (best catalogue photo of each kind).
+  const galleryOf = async (category: string) => {
+    let g = galleries.get(category);
+    if (!g) {
+      const slugs = new Set(Object.keys(compatFor(category, catalogue.childrenOf)));
+      g = await ctx.catalogue!.gallery(catalogue.products.filter((p) => slugs.has(p.slug)).map((p) => p.productId), MATCHER_EMBEDDING.model, MATCHER_EMBEDDING.revision);
+      galleries.set(category, g);
+    }
+    return g;
+  };
+  const photoAcMinusHood = new Map<string, number>();
+  for (const o of planObjects) {
+    const v = objVecs?.get(o.id);
+    if (!v || !o.category.startsWith('appliances.range_hood')) continue;
+    const best = (g: Gallery) => Math.max(-1, ...[...g.best(v).values()].map(([cos]) => cos));
+    const [acGal, hoodGal] = [await galleryOf('climate.air_conditioner'), await galleryOf(o.category)];
+    if (acGal.size && hoodGal.size) photoAcMinusHood.set(o.id, best(acGal) - best(hoodGal));
+  }
+  const conflicts = plausibilityRules(planObjects, { ceilingHeight: room.ceilingHeight, photoAcMinusHood });
+  // A hood box the evidence clearly says is the air conditioner is matched as one; one that stays undecided is asked about, with no preselected answer.
+  const reclass = new Set(conflicts.filter((c) => c.rule === 'R1' && c.decision === 'decided' && c.chosen === 'climate.air_conditioner').map((c) => c.members[0]!));
+  const matchObjects = planObjects.map((o) => (reclass.has(o.id) ? { ...o, category: 'climate.air_conditioner' } : o));
   const vecOf = (id: string) => objVecs?.get(id);
   const appearance = (memberIds: readonly string[], category: string): AppSims => {
     const gal = galleries.get(category);
@@ -161,18 +186,18 @@ export const runMatch: RunMatch = async (input, ctx) => {
     return appearanceSims({ siglip2: gal }, memberIds.flatMap((m) => (vecOf(m) ? [{ siglip2: vecOf(m)! }] : [])));
   };
 
-  const plan = await buildPlan(planObjects, {
+  const plan = await buildPlan(matchObjects, {
     products: catalogue.products, childrenOf: catalogue.childrenOf, productColours: catalogue.colours, objVecs, appearance,
     rankBy: MATCH_PARAMS.rankBy, top: limits.maxCandidates, yieldFn,
   });
 
   const captured = new Map(room.capturedObjects.map((c) => [c.id, c]));
   const proposal = buildProposal({
-    roomId: input.run.roomId, docHash: input.run.docHash, pass: input.run.pass, objects: planObjects, captured, plan, conflicts, kitchen, demoted, templates: catalogue.proxyTemplates,
+    roomId: input.run.roomId, docHash: input.run.docHash, pass: input.run.pass, objects: matchObjects, captured, plan, conflicts, kitchen, demoted, templates: catalogue.proxyTemplates,
   });
   const counts = proposalCounts(proposal, {
     objects: all.length, objectsCapped: capped, groups: plan.length, products: catalogue.products.length,
-    photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, demoted: demoted.length, productsWithColour: catalogue.colours.size,
+    photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, r1Decided: conflicts.filter((c) => c.rule === 'R1' && c.decision === 'decided').length, demoted: demoted.length, productsWithColour: catalogue.colours.size,
   });
   const result: MatchResult = {
     kind: 'proposal', proposal, counts, params: { ...MATCH_PARAMS, partialReasons }, catalogueVersion: catalogue.version, ...(partialReasons.length ? { partial: true } : {}),
