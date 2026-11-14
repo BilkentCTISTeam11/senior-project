@@ -127,6 +127,17 @@ describe('AccountDeletionService.request', () => {
     for (const c of ['message.updateMany', 'tenantAccessLog.updateMany', 'productQuestion.updateMany', 'inquiryThread.updateMany', 'designShare.deleteMany']) expect(h.calls).toContain(c);
   });
 
+  it('hard-deletes the buildings in the content step (before the anonymisation), not again once the step is marked done (P3-8a)', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness();
+    await h.service.request(USER, 'pw', NOW);
+    expect(h.calls).toContain('building.deleteMany');
+    expect(idx(h.calls, 'building.deleteMany')).toBeLessThan(idx(h.calls, 'user.update'));
+    const resumed = harness({ marks: { contentRemovedAt: NOW } });
+    await resumed.service.request(USER, 'pw', NOW);
+    expect(resumed.calls).not.toContain('building.deleteMany');
+  });
+
   it('asks the training-set hook for the person (account_deleted); a pending answer is a pending purge that keeps the marker open', async () => {
     verifyPassword.mockResolvedValue(true);
     const ok = harness();

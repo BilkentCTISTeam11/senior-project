@@ -58,6 +58,8 @@ model User {
   refreshTokens      RefreshToken[]
   rooms              Room[]
   homes              Home[]
+  /// P3-8a: the user's buildings (hard-deleted with the account's content, see AccountDeletionService).
+  buildings          Building[]
   roomObjectCrops    RoomObjectCrop[]
   designs            Design[]
   inquiries          InquiryThread[]
@@ -273,6 +275,8 @@ model PlanDefinition {
   currency        String       @default("TRY")
   listingQuota    Int?         @map("listing_quota") // vendor
   roomQuota       Int?         @map("room_quota") // end user
+  /// P3-8a: buildings an end user may create (0 = none; existing buildings stay editable after a downgrade).
+  buildingQuota   Int          @default(0) @map("building_quota")
   designQuota     Int?         @map("design_quota")
   placementQuota  Int?         @map("placement_quota")
   captureEnabled  Boolean      @default(false) @map("capture_enabled")
@@ -1711,6 +1715,8 @@ model Home {
   spaces      HomeSpace[]
   connections HomeConnection[]
   designs     Design[]
+  /// P3-8a: the building this home is a unit of (at most one).
+  buildingUnit BuildingUnit?
 
   @@index([userId])
   @@map("homes")
@@ -1731,9 +1737,130 @@ model HomeLevel {
 
   home   Home        @relation(fields: [homeId], references: [id], onDelete: Cascade)
   spaces HomeSpace[]
+  /// P3-8a: the mapping of this level to a building level (at most one).
+  unitLevel BuildingUnitLevel?
 
+  /// P3-8a: target of the composite foreign key of building_unit_levels (the unit level's home must be this level's home).
+  @@unique([id, homeId])
   @@index([homeId])
   @@map("home_levels")
+}
+
+// ───────────────────────────── Buildings (P3-8a) ─────────────────────────────
+// docs/tasks/mobile/P3-8a-building-model.md §4. Own tables: a home write never touches a building row and vice versa.
+// The migration adds by hand: CHECK building_units_placement_all_or_none (bx, bz, b_rotation_y all null or all set) and the
+// partial unique index building_units (building_id, unit_no) WHERE unit_no IS NOT NULL. Rollback: prisma/rollbacks/20261116120000_buildings.sql.
+
+enum BuildingKind {
+  RESIDENTIAL
+  COMMERCIAL
+  MIXED
+  OTHER
+}
+
+enum BuildingLevelKind {
+  BASEMENT
+  SEMI_BASEMENT
+  GROUND
+  NORMAL
+  MEZZANINE
+  ROOF_FLOOR
+  TERRACE
+  ATTIC
+}
+
+enum UnitKind {
+  FLAT
+  SHOP
+  OFFICE
+  STORAGE
+  PARKING
+  COMMON
+  TECHNICAL
+  OTHER
+}
+
+model Building {
+  id         String       @id @default(uuid(7))
+  userId     String       @map("user_id")
+  name       String
+  /// "A Blok"
+  blockName  String?      @map("block_name")
+  kind       BuildingKind @default(RESIDENTIAL)
+  /// Radians, counter-clockwise in plan view from the building frame's -z axis to north.
+  northAngle Float?       @map("north_angle")
+  createdAt  DateTime     @default(now()) @map("created_at")
+  updatedAt  DateTime     @updatedAt @map("updated_at")
+
+  user   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  levels BuildingLevel[]
+  units  BuildingUnit[]
+
+  @@index([userId])
+  @@map("buildings")
+}
+
+model BuildingLevel {
+  id         String            @id @default(uuid(7))
+  buildingId String            @map("building_id")
+  name       String
+  kind       BuildingLevelKind @default(NORMAL)
+  /// 0 = lowest; not unique in the database (a reorder rewrites the whole order in one transaction).
+  sortOrder  Int               @map("sort_order")
+  /// Finished floor in the building frame, metres, |e| <= 500.
+  elevation  Float
+
+  building   Building            @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  unitLevels BuildingUnitLevel[]
+
+  @@index([buildingId])
+  @@map("building_levels")
+}
+
+model BuildingUnit {
+  /// A home is in at most one building.
+  homeId        String       @id @map("home_id")
+  buildingId    String       @map("building_id")
+  kind          UnitKind     @default(FLAT)
+  /// Daire / kapı no, unique per building when set (partial unique index).
+  unitNo        String?      @map("unit_no")
+  /// Bağımsız bölüm no, optional.
+  bbNo          String?      @map("bb_no")
+  /// User-typed title-deed gross area, m², display only.
+  deedGrossArea Float?       @map("deed_gross_area")
+  /// Placement home frame -> building frame: all three set or all three null (CHECK).
+  bx            Float?
+  bz            Float?
+  bRotationY    Float?       @map("b_rotation_y")
+  /// Building elevation of home-frame y = 0.
+  by            Float        @default(0)
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  home     Home                @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  building Building            @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  levels   BuildingUnitLevel[]
+
+  @@index([buildingId])
+  @@map("building_units")
+}
+
+model BuildingUnitLevel {
+  homeLevelId     String @id @map("home_level_id")
+  homeId          String @map("home_id")
+  buildingLevelId String @map("building_level_id")
+
+  unit          BuildingUnit  @relation(fields: [homeId], references: [homeId], onDelete: Cascade)
+  /// Composite key: the home level must belong to the unit's home.
+  homeLevel     HomeLevel     @relation(fields: [homeLevelId, homeId], references: [id, homeId], onDelete: Cascade)
+  /// NoAction (checked at statement end) so a building's hard delete cascades in any order; a single level delete is a service rule.
+  buildingLevel BuildingLevel @relation(fields: [buildingLevelId], references: [id], onDelete: NoAction)
+
+  /// Redundant with the primary key; Prisma needs it to accept the one-to-one back-relation on the composite key.
+  @@unique([homeLevelId, homeId])
+  @@index([buildingLevelId])
+  @@index([homeId])
+  @@map("building_unit_levels")
 }
 
 enum SpaceKind {
