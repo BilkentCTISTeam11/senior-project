@@ -5,6 +5,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { claimRun, ensureRun, failRun, finishWithProposal, getRoom, getRun, listCrops, reopenRun, stuckRuns, supersedeOlder } from '../src/room-match/db.js';
 import { runMatch, type RunMatch } from '../src/room-match/engine.js';
+import { backfill, countPending, insertVector, pendingImages, SIGLIP2_BASE_MODEL } from '../src/room-match/vectors.js';
 import { processMatchJob } from '../src/room-match/run.js';
 import { sweepStuckRuns } from '../src/room-match/sweep.js';
 
@@ -121,5 +122,59 @@ describe('processMatchJob and the sweep against the real schema', () => {
     expect((await pool.query('SELECT status, error_code FROM room_match_runs WHERE id = $1', [exhausted.id])).rows[0]).toEqual({ status: 'FAILED', error_code: 'STUCK' });
     expect(await status(fresh.id)).toBe('QUEUED');
     expect(await reopenRun(pool, exhausted.id)).toBe(false); // FAILED stays failed
+  });
+});
+
+describe('catalogue vectors against the real schema', () => {
+  const productId = randomUUID();
+  const imageId = randomUUID();
+  const assetId = randomUUID();
+  const REV = 'abc1234';
+  const vec = (n: number) => Array.from({ length: 768 }, (_, i) => (i === n ? 1 : 0));
+  let haveCatalogue = false;
+
+  beforeAll(async () => {
+    // Borrow a vendor and a category from any existing product (the e2e database is seeded); everything created here is removed again.
+    const base = (await pool.query<{ vendor_id: string; category_id: string }>('SELECT vendor_id, category_id FROM products LIMIT 1')).rows[0];
+    if (!base) return;
+    haveCatalogue = true;
+    await pool.query(
+      `INSERT INTO products (id, vendor_id, category_id, name, slug, price, width, depth, height, status, updated_at)
+       VALUES ($1, $2, $3, 'db-check', $4, 1, 1, 1, 1, 'ACTIVE', now())`, [productId, base.vendor_id, base.category_id, `dbcheck-${productId}`]);
+    await pool.query(
+      `INSERT INTO assets_3d (id, product_id, tier, source_format, status, is_current, updated_at) VALUES ($1, $2, 'TIER1_TEAM', 'GLB', 'VALIDATED', true, now())`, [assetId, productId]);
+    await pool.query(`INSERT INTO product_images (id, product_id, object_key, url) VALUES ($1, $2, 'k', 'http://localhost:9000/e2e/dbcheck.png')`, [imageId, productId]);
+  });
+  afterAll(async () => {
+    await pool.query('DELETE FROM products WHERE id = $1', [productId]); // images, assets and vectors cascade
+  });
+
+  it('the pending query finds a validated product image once, the vector insert is idempotent per revision, and the 768-d cosine search works', async () => {
+    if (!haveCatalogue) return;
+    expect((await pendingImages(pool, SIGLIP2_BASE_MODEL, REV, 100)).map((r) => r.id)).toContain(imageId);
+    expect(await insertVector(pool, { imageId, model: SIGLIP2_BASE_MODEL, revision: REV, vec: vec(0), lab: [50, 10, -10] })).toBe(true);
+    expect(await insertVector(pool, { imageId, model: SIGLIP2_BASE_MODEL, revision: REV, vec: vec(1) })).toBe(false); // kept
+    expect((await pendingImages(pool, SIGLIP2_BASE_MODEL, REV, 100)).map((r) => r.id)).not.toContain(imageId);
+    expect((await pendingImages(pool, SIGLIP2_BASE_MODEL, 'def5678', 100)).map((r) => r.id)).toContain(imageId); // a new revision is new rows
+    expect((await countPending(pool, SIGLIP2_BASE_MODEL, REV)).total).toBeGreaterThanOrEqual(1);
+    const row = (await pool.query('SELECT lab, vec <=> $1::vector AS d FROM product_image_vectors WHERE image_id = $2', [`[${vec(0).join(',')}]`, imageId])).rows[0];
+    expect(row.lab).toEqual([50, 10, -10]);
+    expect(Number(row.d)).toBeCloseTo(0, 5);
+    // The partial HNSW index is usable by a query that repeats its predicate.
+    const nearest = await pool.query(`SELECT image_id FROM product_image_vectors WHERE model = 'siglip2-base' AND revision = $2 ORDER BY vec <=> $1::vector LIMIT 1`, [`[${vec(0).join(',')}]`, REV]);
+    expect(nearest.rows.map((r) => r.image_id)).toContain(imageId);
+    await expect(pool.query(`INSERT INTO product_image_vectors (image_id, model, revision, vec, lab) VALUES ($1, 'm', 'r', $2::vector, '{1,2}')`, [imageId, `[${vec(0).join(',')}]`])).rejects.toThrow(/lab_check/);
+    await expect(pool.query(`INSERT INTO product_image_vectors (image_id, model, revision, vec) VALUES ($1, 'm', 'r', '[1,2]')`, [imageId])).rejects.toThrow(/dimensions/);
+  });
+  it('backfill writes through the same SQL and a second run has nothing pending', async () => {
+    if (!haveCatalogue) return;
+    const embedder = { model: SIGLIP2_BASE_MODEL, revision: 'fed9876', embed: async () => Float32Array.from(vec(5)) };
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const first = await backfill(pool, embedder, { limit: 5000, assetPublicUrl: 'http://localhost:9000/e2e', fetchImage: async () => png });
+    expect(first.written).toBeGreaterThanOrEqual(1);
+    expect(first.failed).toBe(0);
+    expect((await pool.query('SELECT 1 FROM product_image_vectors WHERE image_id = $1 AND revision = $2', [imageId, 'fed9876'])).rowCount).toBe(1);
+    const again = await backfill(pool, embedder, { limit: 5000, assetPublicUrl: 'http://localhost:9000/e2e', fetchImage: async () => png });
+    expect(again.written).toBe(0);
   });
 });

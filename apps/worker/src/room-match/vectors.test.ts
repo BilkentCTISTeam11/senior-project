@@ -1,0 +1,100 @@
+import sharp from 'sharp';
+import { describe, expect, it, vi } from 'vitest';
+import type { MatchDb } from './db.js';
+import { backfill, dominantLab, EMBEDDERS, fetchPublicImage, IMAGE_MAX_BYTES, type ImageEmbedder, insertVector, isPublicAssetUrl, rgbToLab, SIGLIP2_BASE_MODEL, VECTOR_DIM } from './vectors.js';
+
+const vec = (n = VECTOR_DIM) => Array.from({ length: n }, (_, i) => i / n);
+const PUBLIC = 'https://assets.renoda.app/renoda-assets';
+
+describe('rgbToLab', () => {
+  it('matches the reference CIE Lab values (D65)', () => {
+    const near = (got: number[], want: number[]) => got.forEach((g, i) => expect(g).toBeCloseTo(want[i]!, 1));
+    near(rgbToLab(255, 255, 255), [100, 0, 0]);
+    near(rgbToLab(0, 0, 0), [0, 0, 0]);
+    near(rgbToLab(255, 0, 0), [53.24, 80.09, 67.2]);
+    near(rgbToLab(0, 128, 0), [46.23, -51.7, 49.9]);
+  });
+  it('dominantLab reads a flat image, and a transparent background counts as white', async () => {
+    const red = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#ff0000' } }).png().toBuffer();
+    const [L, a] = await dominantLab(red);
+    expect(L).toBeGreaterThan(40); expect(L).toBeLessThan(60); expect(a).toBeGreaterThan(60);
+    const clear = await sharp({ create: { width: 32, height: 32, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
+    expect((await dominantLab(clear))[0]).toBeGreaterThan(95);
+  });
+});
+
+describe('insertVector', () => {
+  const db = (rowCount = 1) => ({ query: vi.fn(async () => ({ rows: [], rowCount })) }) as unknown as MatchDb & { query: ReturnType<typeof vi.fn> };
+  it('writes a 768-d vector literal with parameterised SQL and keeps an existing row', async () => {
+    const d = db();
+    expect(await insertVector(d, { imageId: 'img', model: SIGLIP2_BASE_MODEL, revision: 'abc1234', vec: vec(), lab: [50, 1, 2] })).toBe(true);
+    const [sql, values] = d.query.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('ON CONFLICT (image_id, model, revision) DO NOTHING');
+    expect(sql).not.toContain('img');
+    expect(values.slice(0, 3)).toEqual(['img', 'siglip2-base', 'abc1234']);
+    expect(String(values[3])).toMatch(/^\[[0-9.,e-]+\]$/);
+    expect(String(values[3]).split(',')).toHaveLength(768);
+    expect(values[4]).toBe('{50,1,2}');
+    expect(await insertVector(db(0), { imageId: 'img', model: 'm', revision: 'r', vec: vec() })).toBe(false);
+  });
+  it('refuses a wrong length, a non-finite component and a malformed Lab before any query', async () => {
+    const d = db();
+    await expect(insertVector(d, { imageId: 'i', model: 'm', revision: 'r', vec: vec(512) })).rejects.toThrow(/768/);
+    await expect(insertVector(d, { imageId: 'i', model: 'm', revision: 'r', vec: [...vec(767), Number.NaN] })).rejects.toThrow(/finite/);
+    await expect(insertVector(d, { imageId: 'i', model: 'm', revision: 'r', vec: vec(), lab: [1, 2] })).rejects.toThrow(/Lab/i);
+    expect(d.query).not.toHaveBeenCalled();
+  });
+});
+
+describe('catalogue image fetch (same-origin only)', () => {
+  it('accepts only the origin of the public asset URL', () => {
+    expect(isPublicAssetUrl(`${PUBLIC}/p/1.jpg`, PUBLIC)).toBe(true);
+    for (const bad of ['https://evil.example/p/1.jpg', 'http://assets.renoda.app/p/1.jpg', 'https://assets.renoda.app.evil.example/p.jpg', 'https://user:pw@assets.renoda.app/p.jpg', 'file:///etc/passwd', 'not a url', 'ftp://assets.renoda.app/x']) {
+      expect(isPublicAssetUrl(bad, PUBLIC)).toBe(false);
+    }
+  });
+  const response = (body: Uint8Array, over: Record<string, unknown> = {}) => ({ ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength), ...over });
+  it('never follows redirects, checks status and size, and refuses another host without a request', async () => {
+    const ok = vi.fn(async () => response(new Uint8Array([1, 2, 3])));
+    expect([...(await fetchPublicImage(`${PUBLIC}/a.jpg`, PUBLIC, ok as never))]).toEqual([1, 2, 3]);
+    expect(ok.mock.calls[0]![1]).toMatchObject({ redirect: 'error' });
+    await expect(fetchPublicImage(`${PUBLIC}/a.jpg`, PUBLIC, (async () => response(new Uint8Array(1), { ok: false, status: 404 })) as never)).rejects.toThrow(/404/);
+    await expect(fetchPublicImage(`${PUBLIC}/a.jpg`, PUBLIC, (async () => response(new Uint8Array(1), { headers: { get: () => String(IMAGE_MAX_BYTES + 1) } })) as never)).rejects.toThrow(/too large/);
+    await expect(fetchPublicImage(`${PUBLIC}/a.jpg`, PUBLIC, (async () => response(new Uint8Array(IMAGE_MAX_BYTES + 1))) as never)).rejects.toThrow(/too large/);
+    const never = vi.fn();
+    await expect(fetchPublicImage('https://evil.example/a.jpg', PUBLIC, never as never)).rejects.toThrow(/origin/);
+    expect(never).not.toHaveBeenCalled();
+  });
+});
+
+describe('backfill', () => {
+  const embedder = (over: Partial<ImageEmbedder> = {}): ImageEmbedder => ({ model: SIGLIP2_BASE_MODEL, revision: 'abc1234', embed: async () => Float32Array.from(vec()), ...over });
+  const png = () => sharp({ create: { width: 8, height: 8, channels: 3, background: '#808080' } }).png().toBuffer();
+  const dbWith = (images: { id: string; url: string; product_id: string }[]) => {
+    const inserts: unknown[][] = [];
+    const db = { query: vi.fn(async (sql: string, values: unknown[] = []) => {
+      if (sql.includes('FROM product_images')) return { rows: images, rowCount: images.length };
+      inserts.push(values);
+      return { rows: [], rowCount: 1 };
+    }) } as unknown as MatchDb;
+    return { db, inserts };
+  };
+  it('embeds every pending image, counts failures without stopping, and writes the model and revision of the embedder', async () => {
+    const { db, inserts } = dbWith([{ id: 'a', url: `${PUBLIC}/a.jpg`, product_id: 'p' }, { id: 'b', url: `${PUBLIC}/b.jpg`, product_id: 'p' }, { id: 'c', url: `${PUBLIC}/c.jpg`, product_id: 'p' }]);
+    const bytes = await png();
+    const result = await backfill(db, embedder(), { limit: 10, assetPublicUrl: PUBLIC, fetchImage: async (url) => { if (url.endsWith('b.jpg')) throw new Error('404'); return bytes; } });
+    expect(result).toEqual({ written: 2, failed: 1, skipped: 0 });
+    expect(inserts.map((v) => v.slice(0, 3))).toEqual([['a', 'siglip2-base', 'abc1234'], ['c', 'siglip2-base', 'abc1234']]);
+  });
+  it('counts an embedder that throws as failed, and stops between images when aborted', async () => {
+    const { db } = dbWith([{ id: 'a', url: `${PUBLIC}/a.jpg`, product_id: 'p' }, { id: 'b', url: `${PUBLIC}/b.jpg`, product_id: 'p' }]);
+    const bytes = await png();
+    expect(await backfill(db, embedder({ embed: async () => { throw new Error('onnx'); } }), { limit: 2, assetPublicUrl: PUBLIC, fetchImage: async () => bytes })).toEqual({ written: 0, failed: 2, skipped: 0 });
+    const controller = new AbortController();
+    controller.abort();
+    expect(await backfill(db, embedder(), { limit: 2, assetPublicUrl: PUBLIC, fetchImage: async () => bytes, signal: controller.signal })).toEqual({ written: 0, failed: 0, skipped: 0 });
+  });
+  it('has no embedder registered in P1a (the runtime waits for the P0 go/no-go)', () => {
+    expect(Object.keys(EMBEDDERS)).toEqual([]);
+  });
+});
