@@ -6427,6 +6427,7 @@
           "button": "Taramadaki merdivene oturt",
           "applied": "Taramadan önerildi, kontrol edin",
           "none": "Taramadaki merdiven tanınmadı: {{reasons}}",
+          "treadEstimated": "Basamak derinliği ({{cm}} cm) tahmini: tarama basamakları ölçmedi, alan kısa olduğu için dik bir değer seçildi. Merdiveni ölçüp basamak derinliğini düzeltin.",
           "mismatch": "Tarama kutularının toplam yüksekliği kat yüksekliğinden {{cm}} cm farklı.",
           "reason": {
             "LOW_BOX_IGNORED": "çok alçak bir kutu yok sayıldı",
@@ -6448,6 +6449,7 @@
             "WINDERS_DROPPED": "dönel basamaklar sığmadı, düz sahanlık kullanıldı",
             "WIDTH_REDUCED": "genişlik {{cm}} cm'ye düşürüldü",
             "TREAD_REDUCED": "basamak derinliği kısaltıldı",
+            "TREAD_ESTIMATED": "basamak derinliği ölçülmedi, {{cm}} cm tahmin edildi",
             "LAYOUT_ADJUSTED": "dönel basamak sayısı veya kol bölünmesi sığması için kaydırıldı",
             "RISERS_ESTIMATED": "basamak sayısı kat yüksekliğinden tahmin edildi",
             "STEPS_DROPPED": "basamak tek tek ayarları korunamadı, düzgün basamaklara dönüldü",
