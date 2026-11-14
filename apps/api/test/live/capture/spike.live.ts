@@ -8,7 +8,7 @@ import { isSpikeModel, spikeCostMicroUsd, spikeWorstCaseMicroUsd, type SpikeMode
 import { jsonOf } from '../../../src/ai/ai-plain-json';
 import { armDraftOf, armOutcome, builderCallOf, builderInputsHash, draftDiff, experimentArms, experimentCellName, layerCell, layerCounts, medianDeltas, runSettingsMismatch, textHash, type ArmOutcome, type BuilderArm, type BuilderCall, type DraftLayer, type ExperimentArm } from './experiment';
 import sharp from 'sharp';
-import { barsToCylinders, checkConnections, draftGeometry, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, metalMaterials, replaceFrame, ringGeomOf, scanLandmarks, type EndCheck, type FrameAnswer, type FramePolyline, type Landmark, type ScanMeasureJson } from './frame';
+import { barsToCylinders, checkConnections, countProblems, draftGeometry, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, metalMaterials, replaceFrame, ringGeomOf, scanLandmarks, statedCountsOf, type EndCheck, type FrameAnswer, type FramePolyline, type Landmark, type ScanMeasureJson } from './frame';
 import { blueprintTask, detailTask, FRAME_CHECK_SCHEMA, FRAME_SCHEMA, frameCheckTask, frameFixTask, frameTask, LOOKS_EVIDENCE_NOTE, ownerFeedbackOf, ownerReviewTask, ownerReviseTask, type OwnerPoint, REFEREE_V2_SCHEMA, REFEREE_V2_VIEWS, refereeTask, refereeV2Of, refereeV2Task, repairTask, reviewOf, reviewTask, SCORE_SCHEMA, SYSTEM, type ProductFacts, type RefereeV2, type RefereeV2Score, type Review } from './prompts';
 import { closeupsOfLooks, hashInputs, inputsHash, looksOf, refereeCalls, rescoreCellName, RUN_ID, sceneEngineStale, scoreSpreads, sourceCells, spreadCell, type LookRef, type SourceCell, type Spread } from './rescore';
 import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './spend';
@@ -961,6 +961,8 @@ interface FrameResult {
   check: { verdict: string; photoBars: unknown; notes: string; corrected: FrameAnswer | null; correctionDangling: EndCheck[] } | null;
   /** The program's connection check of the bars that were built: every end and what it touches. */
   connections: { first: EndCheck[]; fixed: EndCheck[] | null };
+  /** The bars that touch the hub's ring (each side of a mirrored bar counted) against the owner's stated count. */
+  hubBars: { built: string[]; stated: number | null; problems: string[] };
   /** Where the model's hub is, and where the scan's back leg turns (its knee), mm. */
   hub: { model: { x: number; y: number; z: number } | null; scanKnee: { x: number; y: number; z: number } | null };
   removed: string[];
@@ -1061,6 +1063,7 @@ async function runFrame(session: Session, cell: SourceCell, model: SpikeModel): 
     return (p.role === 'leg' || p.role === 'frame') && metals.has(String(p.material));
   });
   const points = FEEDBACK_TEXT === null ? [] : ownerFeedbackOf(JSON.parse(FEEDBACK_TEXT));
+  const stated = FEEDBACK_TEXT === null ? {} : statedCountsOf(JSON.parse(FEEDBACK_TEXT));
   const prefix = photoBlocks(photos);
   const ask1 = async (round: number, role: string, path: string, evidence: Content, task: string, schema: Record<string, unknown>, draft: string): Promise<StoredOwnerAnswer> => {
     const inputs = hashInputs({ role, model, effort: EFFORT, maxTokens: FRAME_TOKENS, task, looks: looksText, draft, schema, system: textHash(SYSTEM) }, photos);
@@ -1076,7 +1079,8 @@ async function runFrame(session: Session, cell: SourceCell, model: SpikeModel): 
     const built = barsToCylinders(bars, landmarks, box, { material: style.material!, radius: style.radius });
     const replaced = replaceFrame(sourceDraft, built.cylinders, built.rings);
     const connections = checkConnections(built.polylines, { hoop, hub: geometry.hub }, box);
-    return { bars, built, replaced, connections };
+    const counts = countProblems(connections.hubBars, stated);
+    return { bars, built, replaced, connections, counts, ok: connections.dangling.length === 0 && counts.length === 0 };
   };
 
   // 3. The frame as bars between landmarks; sent back once when the program finds ends in the air.
@@ -1086,11 +1090,11 @@ async function runFrame(session: Session, cell: SourceCell, model: SpikeModel): 
   const answer = frameAnswerOf(asked.json);
   if (!answer) throw new Error('the frame answer has no bars');
   const firstTry = assemble(answer);
-  writeJson(join(out, 'round-0', 'connections-first.json'), firstTry.connections);
+  writeJson(join(out, 'round-0', 'connections-first.json'), { ...firstTry.connections, counts: firstTry.counts, stated });
   let current = firstTry;
   let fixCall: BuilderCall | null = null;
-  if (firstTry.connections.dangling.length > 0) {
-    const fixed = await ask1(0, 'frame-fix', join(out, 'round-0', 'fix.json'), sourceEvidence, frameFixTask(task, asked.json, firstTry.connections.dangling), FRAME_SCHEMA, sourceText);
+  if (!firstTry.ok) {
+    const fixed = await ask1(0, 'frame-fix', join(out, 'round-0', 'fix.json'), sourceEvidence, frameFixTask(task, asked.json, firstTry.connections.dangling, firstTry.counts), FRAME_SCHEMA, sourceText);
     fixCall = fixed.call;
     const fixedAnswer = frameAnswerOf(fixed.json);
     if (!fixedAnswer) throw new Error('the frame sent back for its loose ends came back with no bars');
@@ -1102,7 +1106,7 @@ async function runFrame(session: Session, cell: SourceCell, model: SpikeModel): 
     const draftText = `${JSON.stringify(made.replaced.draft, null, 2)}\n`;
     const roundDir = join(out, `round-${round}`);
     mkdirSync(roundDir, { recursive: true });
-    writeJson(join(roundDir, 'frame-build.json'), { bars: made.bars, polylines: made.built.polylines, notes: made.built.notes, refused: made.built.refused, removed: made.replaced.removed, connections: made.connections });
+    writeJson(join(roundDir, 'frame-build.json'), { bars: made.bars, polylines: made.built.polylines, notes: made.built.notes, refused: made.built.refused, removed: made.replaced.removed, connections: made.connections, counts: made.counts, stated });
     const build = made.built.cylinders.length > 0 ? await buildWithCloseups(session.signal, dir, draftText, roundDir, looks) : { ok: false, issues: [], validation: [] };
     rounds.push({
       round, built: build.ok === true, issues: codes(build.issues), validation: codes(build.validation), triangles: number(build.triangles) ?? 0,
@@ -1122,12 +1126,13 @@ async function runFrame(session: Session, cell: SourceCell, model: SpikeModel): 
     answer: current.bars,
     removed: current.replaced.removed,
     connections: { first: firstTry.connections.ends, fixed: current === firstTry ? null : current.connections.ends },
+    hubBars: { built: current.connections.hubBars, stated: stated.hubRingBars ?? null, problems: current.counts },
     hub: { model: hubAt, scanKnee: scanKnee ? { x: scanKnee.x, y: scanKnee.y, z: scanKnee.z } : null },
     rounds,
   });
   // A frame with an end in the air after it was sent back fails the run (the build is kept to look at).
-  if (current.connections.dangling.length > 0) {
-    const failed: FrameResult = { ...baseResult(), check: null, best: 0, calls: { frame: asked.call, fix: fixCall, check: null }, callCount: totalsNow().calls, costUsd: totalsNow().costUsd, seconds: totalsNow().seconds, failure: `ends in the air after one fix: ${current.connections.dangling.map((d) => `${d.bar}.${d.end} ${d.gap} mm from ${d.nearest}`).join('; ')}` };
+  if (!current.ok) {
+    const failed: FrameResult = { ...baseResult(), check: null, best: 0, calls: { frame: asked.call, fix: fixCall, check: null }, callCount: totalsNow().calls, costUsd: totalsNow().costUsd, seconds: totalsNow().seconds, failure: `after one fix: ${[...current.connections.dangling.map((d) => `${d.bar}.${d.end} ${d.problem ?? `${d.gap} mm from ${d.nearest}`}`), ...current.counts].join('; ')}` };
     writeJson(join(out, 'done.json'), failed);
     return failed;
   }
@@ -1145,7 +1150,7 @@ async function runFrame(session: Session, cell: SourceCell, model: SpikeModel): 
     if (corrected && corrected.bars.length > 0) {
       const second = assemble({ ...corrected, topology: current.bars.topology, uncertain: [] });
       correctionDangling = second.connections.dangling;
-      if (correctionDangling.length === 0 && (await buildRound(1, second)).ok) {
+      if (second.ok && (await buildRound(1, second)).ok) {
         await mapOf(second.built.polylines, 'The corrected bars (black) over the landmarks.', join(out, 'round-1', 'frame-map.png'));
         await frameEvidence(session.signal, dir, join(out, 'round-1'), looks, { ...firstMap, label: mapLabel });
         best = 1;
@@ -1415,6 +1420,7 @@ describe.skipIf(!ENABLED || STALE !== null || MODE !== 'frame')('OC-11 frame lay
           feet: result.scan.feet.length,
           bars: result.answer.bars.length,
           rounds: result.rounds.map((round) => `${round.round}:${round.built ? 'built' : 'not built'} ${round.cylinders} cyl ${round.bends} bends${round.refused.length ? ` ${round.refused.length} refused` : ''} ${round.dangling.length} loose`).join(' '),
+          hubBars: `${result.hubBars.built.length}${result.hubBars.stated === null ? '' : `/${result.hubBars.stated}`}`,
           fix: result.calls.fix ? 'yes' : 'no',
           check: result.check?.verdict ?? null,
           best: result.best,

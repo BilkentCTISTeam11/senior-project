@@ -479,6 +479,7 @@ const frameRules = (scan: FrameScanFacts) =>
     'The language:',
     `- Every point is ${POINT_TEXT} The program resolves it; you write no bare coordinates.`,
     '- A bar runs from "from" through the "via" bends to "to"; one bent bar is one entry with its bends in via. Bent steel is curved where it bends: each via gives the radius of its curve (null for the usual 40 mm, 0 only for a sharp welded corner).',
+    '- A bar may pass a hub ring point or a hoop point on its way (as a via): it touches the ring there without ending.',
     '- Every end of every bar touches what holds it: the floor, the hub, the hoop\'s tube or another bar. The program measures every end and sends back any end left in the air. A bar that ends on another bar ends at a joint both use (define it once in joints) or at a landmark the other bar passes through; a bar that holds the hoop ends on a hoop point (the centre line of its tube) or within the tube\'s radius of it; a bar that meets the hub ends on a hubring point (or within its tube\'s radius of one), each bar at its own side.',
     '- mirror "x" builds the bar and its twin on the other side of the centre plane x = W/2. A bar on the centre plane is not mirrored.',
     '- A piece that reaches the floor is a leg; the rest are rails and struts. Everything is the frame\'s black steel at its usual radius unless you give a radius.',
@@ -537,10 +538,11 @@ export interface DanglingEnd { bar: string; end: 'from' | 'to'; point: { x: numb
  * The frame sent back once because ends of its bars touch nothing. Same evidence as the frame task; the answer is the
  * whole frame again in the same object.
  */
-export const frameFixTask = (frame: string, answer: unknown, dangling: readonly DanglingEnd[]): string =>
+export const frameFixTask = (frame: string, answer: unknown, dangling: readonly DanglingEnd[], counts: readonly string[] = []): string =>
   [
     frame,
-    `Your frame was measured by the program and these ends of bars are not joined as they must be (the gap is between the surfaces, in mm; anything over 10 mm is in the air):\n${dangling.map((d) => `- ${d.bar}.${d.end} at (${d.point.x}, ${d.point.y}, ${d.point.z}): ${d.problem ?? `nearest ${d.nearest}, ${d.gap} mm away`}`).join('\n')}`,
+    ...(dangling.length ? [`Your frame was measured by the program and these ends of bars are not joined as they must be (the gap is between the surfaces, in mm; anything over 10 mm is in the air):\n${dangling.map((d) => `- ${d.bar}.${d.end} at (${d.point.x}, ${d.point.y}, ${d.point.z}): ${d.problem ?? `nearest ${d.nearest}, ${d.gap} mm away`}`).join('\n')}`] : []),
+    ...(counts.length ? [`The program counted what your frame joins and it differs from what the owner states:\n${counts.map((c) => `- ${c}`).join('\n')}`] : []),
     `Your frame:\n${JSON.stringify(answer)}`,
-    'Answer with the same JSON object, the whole frame again, with every end joined to what holds it. Change only what joins those ends unless the photos show something else is wrong too.',
+    'Answer with the same JSON object, the whole frame again, with every end joined to what holds it and the counts as the owner states them. Change only what that needs unless the photos show something else is wrong too.',
   ].join('\n\n');

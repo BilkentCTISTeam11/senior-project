@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barsToCylinders, checkConnections, DEFAULT_BEND, draftGeometry, fillet, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, replaceFrame, resolvePoint, ringGeomOf, ringPoint, scanLandmarks, type FrameBar, type Landmark, type RingGeom, type ScanMeasureJson } from '../../test/live/capture/frame';
+import { barsToCylinders, checkConnections, countProblems, DEFAULT_BEND, draftGeometry, fillet, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, replaceFrame, resolvePoint, ringGeomOf, ringPoint, scanLandmarks, statedCountsOf, type FrameBar, type Landmark, type RingGeom, type ScanMeasureJson } from '../../test/live/capture/frame';
 import { FRAME_CHECK_SCHEMA, FRAME_SCHEMA, frameCheckTask, frameFixTask, frameTask, type ProductFacts } from '../../test/live/capture/prompts';
 
 /**
@@ -289,6 +289,29 @@ describe('OC-11 connection check', () => {
     expect(why.has('leg_a.from')).toBe(false);
   });
 
+  it('counts the bars that touch the hub\'s ring, a bar passing it included, each side of a mirrored bar on its own', () => {
+    const { dangling, hubBars } = checkConnections(
+      [
+        // One back bar: from its foot past the back of the ring and on up to the hoop's top.
+        { id: 'back', mirror: 'none', radius: 7, points: [{ x: 410, y: 0, z: 96 }, ring(90), { x: 410, y: 774, z: 53 }] },
+        // A U-like arm on each side: hoop, down, level, to the ring's side.
+        { id: 'arm', mirror: 'x', radius: 7, points: [{ x: 68, y: 423, z: 484 }, { x: 68, y: 230, z: 484 }, { x: 68, y: 230, z: 293 }, ring(180)] },
+        // A front leg ending on the arm's level run (a T-joint), not on the ring.
+        { id: 'leg', mirror: 'x', radius: 7, points: [{ x: 125, y: 0, z: 679 }, { x: 68, y: 230, z: 420 }] },
+      ],
+      { hoop, hub },
+      BOX,
+    );
+    expect(dangling).toEqual([]);
+    expect(hubBars.sort()).toEqual(['arm', 'arm (mirror)', 'back']);
+    expect(countProblems(hubBars, { hubRingBars: 3 })).toEqual([]);
+    expect(countProblems([...hubBars, 'leg'], { hubRingBars: 3 })).toEqual(["4 bars touch the hub's ring (arm, arm (mirror), back, leg); the owner says exactly 3 do"]);
+    expect(countProblems(hubBars, {})).toEqual([]);
+    expect(statedCountsOf({ points: [], counts: { hubRingBars: 3 } })).toEqual({ hubRingBars: 3 });
+    expect(statedCountsOf({ counts: { hubRingBars: 2.5 } })).toEqual({});
+    expect(statedCountsOf(null)).toEqual({});
+  });
+
   it('finds an end in the air and measures the gap to the nearest thing', () => {
     const { dangling } = checkConnections([{ id: 'upright', mirror: 'x', radius: 7, points: [{ x: 600, y: 0, z: 600 }, { x: 600, y: 280, z: 560 }] }], { hoop, hub }, BOX);
     expect(dangling).toHaveLength(1);
@@ -320,6 +343,9 @@ describe('OC-11 frame prompts', () => {
     const fix = frameFixTask('TASK', { bars: [] }, [{ bar: 'front_leg', end: 'to', point: { x: 664, y: 319, z: 560 }, nearest: 'hoop', gap: 41 }]);
     expect(fix.startsWith('TASK')).toBe(true);
     expect(fix).toContain('- front_leg.to at (664, 319, 560): nearest hoop, 41 mm away');
+    const counted = frameFixTask('TASK', { bars: [] }, [], ['5 bars touch the hub\'s ring']);
+    expect(counted).toContain('differs from what the owner states:\n- 5 bars touch');
+    expect(counted).not.toContain('are not joined');
   });
 
   it('has schemas whose every object is closed and lists all its fields as required', () => {

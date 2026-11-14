@@ -523,7 +523,7 @@ const ringDistance = (p: Mm3, ring: RingGeom): number => {
  * included). A bar's end touches when the gap between their surfaces is at most `tolerance` mm. Mirrored bars are
  * symmetric, so the ends of the built side are checked against every bar, both sides.
  */
-export function checkConnections(polylines: readonly FramePolyline[], geometry: Pick<DraftGeometry, 'hoop' | 'hub'>, box: BoxMm, tolerance = 10): { ends: EndCheck[]; dangling: EndCheck[] } {
+export function checkConnections(polylines: readonly FramePolyline[], geometry: Pick<DraftGeometry, 'hoop' | 'hub'>, box: BoxMm, tolerance = 10): { ends: EndCheck[]; dangling: EndCheck[]; hubBars: string[] } {
   const mirrorOf = (p: Mm3): Mm3 => ({ ...p, x: box.width - p.x });
   const copies = polylines.flatMap((line) => [
     { id: line.id, label: `bar ${line.id}`, radius: line.radius, points: line.points },
@@ -558,7 +558,18 @@ export function checkConnections(polylines: readonly FramePolyline[], geometry: 
     const other = atHub.find((o) => o !== e && o.bar !== e.bar && length(sub(o.point, e.point)) < radius + polylines.find((l) => l.id === o.bar)!.radius + tolerance);
     if (other) e.problem = `it meets the end of ${other.bar} at the hub; each bar touches the hub's ring at its own side`;
   }
-  return { ends, dangling: ends.filter((e) => e.touches === null || e.problem !== null) };
+  // Which bars touch the hub's ring anywhere along them (an end on it, or a bar that passes it): each side of a mirrored
+  // bar counts as a bar of its own, as it is one in steel.
+  const hubBars: string[] = [];
+  if (geometry.hub) {
+    const ringPts = Array.from({ length: 73 }, (_, i) => geomPoint(geometry.hub!, i * 5));
+    for (const copy of copies) {
+      let d = Infinity;
+      for (const q of ringPts) for (let i = 0; i + 1 < copy.points.length; i++) d = Math.min(d, segmentDistance(q, copy.points[i]!, copy.points[i + 1]!));
+      if (d - geometry.hub.tube - copy.radius <= tolerance) hubBars.push(copy.label.replace(/^bar /, ''));
+    }
+  }
+  return { ends, dangling: ends.filter((e) => e.touches === null || e.problem !== null), hubBars };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -657,4 +668,23 @@ export function landmarkMapSvg(input: { box: BoxMm; hoop: RingGeom | null; hub?:
   });
   const height = cell + 30;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${cell * 3}" height="${height}"><rect width="100%" height="100%" fill="#fff"/>${parts.join('')}<text x="10" y="${cell + 22}" font-size="14" font-family="Helvetica, Arial" fill="#333">${escapeXml(input.title)}</text></svg>`;
+}
+
+/** Counts the owner states for the frame (from the feedback file's `counts`), checked against what was built. */
+export interface StatedCounts { hubRingBars?: number }
+
+/** Reads `counts` of a feedback file leniently: only whole, non-negative numbers are kept. */
+export function statedCountsOf(json: unknown): StatedCounts {
+  const counts = isObject(json) && isObject(json.counts) ? json.counts : {};
+  const whole = (value: unknown) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined);
+  const hubRingBars = whole(counts.hubRingBars);
+  return hubRingBars === undefined ? {} : { hubRingBars };
+}
+
+/** What differs from the owner's stated counts, one sentence each; empty when everything matches. */
+export function countProblems(hubBars: readonly string[], stated: StatedCounts): string[] {
+  const out: string[] = [];
+  if (stated.hubRingBars !== undefined && hubBars.length !== stated.hubRingBars)
+    out.push(`${hubBars.length} bars touch the hub's ring (${hubBars.join(', ') || 'none'}); the owner says exactly ${stated.hubRingBars} do`);
+  return out;
 }
