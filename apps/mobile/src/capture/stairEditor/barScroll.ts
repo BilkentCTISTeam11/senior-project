@@ -49,3 +49,15 @@ export function barScrollStep(
   if (state.anchor - y > BAR_SHOW_AFTER) return { anchor: y, shown: true };
   return state;
 }
+
+/**
+ * The natural height a collapsing row keeps. `onLayout` reports the row's content height; while the row is partly or fully
+ * collapsed (`progress` < 1) a layout pass that squeezes the content (a shrinking parent) must not become the new natural
+ * height, or the row comes back too short after a scroll down and back up. A taller reading (the content grew) is always taken.
+ */
+export function nextRowHeight(measured: number, laidOut: number, progress: number): number {
+  'worklet';
+  if (!(laidOut >= 0)) return measured;
+  if (measured < 0 || progress >= 1) return laidOut;
+  return laidOut > measured ? laidOut : measured;
+}

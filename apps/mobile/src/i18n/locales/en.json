@@ -763,6 +763,8 @@
     "designName": "Name the design",
     "view3d": "3D view",
     "dollhouseTitle": "3D view",
+    "open3d": "Show in 3D",
+    "no3d": "No placed, valid room for the 3D view yet.",
     "view3dFailed": "The 3D view could not be opened. Showing the plan.",
     "invalidRoom": "This room can't be opened",
     "area": "{{area}} m²",

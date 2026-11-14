@@ -760,6 +760,8 @@
     "designName": "Tasarımın adı",
     "view3d": "3B görünüm",
     "dollhouseTitle": "3B görünüm",
+    "open3d": "3B’de göster",
+    "no3d": "3B görünüm için yerleştirilmiş, geçerli oda yok.",
     "view3dFailed": "3B görünüm açılamadı. Plan gösteriliyor.",
     "invalidRoom": "Bu oda açılamıyor",
     "area": "{{area}} m²",

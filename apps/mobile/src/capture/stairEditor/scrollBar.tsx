@@ -5,7 +5,7 @@ import Animated, { type SharedValue, useAnimatedScrollHandler, useAnimatedStyle,
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../theme';
 import { AppBar } from '../../ui';
-import { BAR_SLIDE_MS, barScrollStep, barSettling } from './barScroll';
+import { BAR_SLIDE_MS, barScrollStep, barSettling, nextRowHeight } from './barScroll';
 import { dismissKeyboardOnPressIn } from './controls';
 
 /** The AppBar row is 56 pt (its `minHeight`); the safe-area inset above it stays, so content never slides under the status bar. */
@@ -68,7 +68,7 @@ export function HidingRow({ progress, testID, children }: { progress: SharedValu
   });
   const slideStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -(1 - progress.get()) * Math.max(measured.get(), 0) }] }));
   return <Animated.View testID={testID} style={[{ overflow: 'hidden', marginBottom: -HIDING_ROW_GAP }, rowStyle]}>
-    <Animated.View onLayout={(e) => measured.set(e.nativeEvent.layout.height)} style={[{ paddingBottom: HIDING_ROW_GAP }, slideStyle]}>{children}</Animated.View>
+    <Animated.View onLayout={(e) => measured.set(nextRowHeight(measured.get(), e.nativeEvent.layout.height, progress.get()))} style={[{ paddingBottom: HIDING_ROW_GAP, flexShrink: 0 }, slideStyle]}>{children}</Animated.View>
   </Animated.View>;
 }
 

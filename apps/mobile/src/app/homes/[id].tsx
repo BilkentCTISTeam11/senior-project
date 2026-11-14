@@ -89,6 +89,10 @@ export default function HomeScreen() {
     {header}
     <ScrollView testID="home-scroll" scrollEnabled={planScroll.scrollEnabled} contentContainerStyle={{ padding: spacing.gutter, gap: spacing[5], paddingBottom: spacing[12] }}>
       <Text style={{ color: colors.ink[500] }}>{t('homes.summary', { rooms: data.spaces.length, floors: data.levels.length })}</Text>
+      {/* The 3B opens as its own screen (the AppBar icon, or by itself for two placed rooms); this row says so, and says why when it cannot. */}
+      {hasDollhouseRooms(data)
+        ? <Button testID="home-open-3d" variant="secondary" onPress={() => router.push(`/homes/${data.id}/3d`)}>{t('homes.open3d')}</Button>
+        : <Text testID="home-no-3d" style={{ color: colors.ink[500] }}>{t('homes.no3d')}</Text>}
       <Card testID="home-plan-card">
         {placement.view
           // P3-3d: the layout mode draws the draft laid over the home; one stable component, so the camera survives the switch.
