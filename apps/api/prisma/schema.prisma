@@ -2493,10 +2493,12 @@ model ProductSlugRedirect {
   @@map("product_slug_redirects")
 }
 
-/// MOD-1b: the kind of a modular system. WARDROBE is reserved (refused by `modular_systems_kind_v1` in v1).
+/// MOD-1b: the kind of a modular system. WARDROBE is reserved (refused by `modular_systems_kind_v2`); MOD-9a: STORAGE is a
+/// shelf / bookcase series (category root `depolama`). Kept in the database order (ADD VALUE appends).
 enum ModularSystemKind {
   SOFA
   WARDROBE
+  STORAGE
 }
 
 /// MOD-1b: DRAFT -> ACTIVE, ACTIVE <-> HIDDEN only (`modular_systems_status_path`).
