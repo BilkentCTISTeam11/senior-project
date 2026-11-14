@@ -86,7 +86,7 @@ export function applyStairwellCut<G extends CuttableRoomGeometry>(
     return geometry;
   }
   if (!cut) return geometry;
-  const ok = [cut.floor, cut.floorBottom, cut.floorHoleSides, ...cut.raisedTops, ...cut.raisedRisers].every((m) => m.positions.every(finite));
+  const ok = [cut.floor, cut.floorBottom, cut.floorHoleSides, ...cut.raisedTops, ...cut.raisedRisers, ...(cut.raisedWallCaps ?? [])].every((m) => m.positions.every(finite));
   if (!ok) return geometry;
   return {
     ...geometry,

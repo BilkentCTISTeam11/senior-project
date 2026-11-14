@@ -9,3 +9,4 @@ Kept by the kot-plan window. Turkish steps, one line each; results go to the kot
 4. Yükseltilmiş zemin + merdiven boşluğu aynı duvardayken kapak boşlukta asılı kalmamalı.
 5. Platformlu duvarda zemin seviyesi kapı varsa: kapının alt kısmı platform kenarıyla dolu görünür (beklenen).
 6. Ev genel bakışı (dollhouse) 3B'sinde açıklık hâlâ olabilir (bilerek; o dosyalar başka dalda).
+7. Soluk duvardan bakınca platformun yan yüzü parke malzemesiyle görünür (duvar rengiyle değil): bunu beğenip beğenmediğini söyle.

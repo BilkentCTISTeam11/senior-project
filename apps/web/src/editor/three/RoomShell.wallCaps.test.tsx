@@ -128,6 +128,24 @@ describe('RoomShell wall caps (LV-8c)', () => {
     expect(raised[0]!.fake.visible).toBe(true);
   });
 
+  it('three raised cap intervals still mount a single merged cap mesh', () => {
+    frames.refs.length = 0;
+    frames.cursor = 0;
+    const multi: RoomDocument = {
+      ...room,
+      raisedAreas: [
+        { id: 'r1', x: 0, z: 0.2, width: 1, depth: 0.6, elevation: 0.2 },
+        { id: 'r2', x: 0, z: 1.2, width: 1, depth: 0.6, elevation: 0.2 },
+        { id: 'r3', x: 0, z: 2.2, width: 1, depth: 0.6, elevation: 0.2 },
+      ],
+    };
+    const root = RoomShell({ room: multi, scene }) as ReactElement;
+    const meshes = meshNamed(root, 'shell-raised-wall-cap');
+    expect(meshes).toHaveLength(1);
+    const geo = (meshes[0]!.props as { geometry: { index: { count: number } } }).geometry;
+    expect(geo.index.count).toBeGreaterThanOrEqual(3 * 6);
+  });
+
   it('a room with no area touching a wall mounts no cap', () => {
     frames.refs.length = 0;
     frames.cursor = 0;

@@ -36,6 +36,7 @@ import {
   barnRailBoxes,
   SLIDING_TRACK,
   applyStairwellCut,
+  mergeMeshData,
   cutCeilingForStairwell,
   EMPTY_ROOM_STAIR_VIEW,
   stairwellWarn,
@@ -607,9 +608,12 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const raisedTopGeos = useMemo(() => cut.raisedTops.map(toGeometry), [cut]);
   const raisedRiserGeos = useMemo(() => cut.raisedRisers.map(toGeometry), [cut]);
   // LV-8c: the closing faces against the walls; `cut` clips the platform caps where a stairwell opening reaches the wall.
-  const raisedWallCapGeos = useMemo(() => cut.raisedWallCaps.map(toGeometry), [cut]);
+  const raisedWallCapGeos = useMemo(
+    () => (cut.raisedWallCaps.length > 0 ? [toGeometry(mergeMeshData(cut.raisedWallCaps))] : []),
+    [cut],
+  );
   const droppedCeilingWallCapGeos = useMemo(
-    () => geometry.droppedCeilingWallCaps.map(toGeometry),
+    () => (geometry.droppedCeilingWallCaps.length > 0 ? [toGeometry(mergeMeshData(geometry.droppedCeilingWallCaps))] : []),
     [geometry],
   );
   const droppedCeilingTopGeos = useMemo(
@@ -1294,7 +1298,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           <SurfaceTransitionOverlay geometry={geo} materialKey={scene.floor.key} />
         </group>
       ))}
-      {/* LV-8c: platform faces against the walls (where the risers above omit them), seen through a faded wall. They lie on
+      {/* LV-8c (one merged mesh for all intervals): platform faces against the walls (where the risers above omit them), seen through a faded wall. They lie on
           the wall's inner face: polygon offset keeps the wall in front, no picking (would steal wall clicks), and no shadow
           caster (the wall faces already cast). */}
       {raisedWallCapGeos.map((geo, index) => (
