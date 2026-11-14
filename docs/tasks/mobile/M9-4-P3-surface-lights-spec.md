@@ -6,7 +6,7 @@ Scope: API (DTO, one column, decisions), worker (surface proposals), web (sheet 
 ## 0. Rules
 
 1. **The matcher never touches the room or a design.** It reads the summary and the room and proposes; the editor acts only on a user tap. Nothing here auto-applies (`T_auto` null; surface candidates are `approximate` by construction).
-2. **Surface guests are `MANUAL` placements** (they replace no scanned object, so `assertMatchBacking` does not apply): counted in the quota, PLACE events logged. Only light and object replacements are `MATCH` (P1c, unchanged).
+2. **Surface guests placed on the carrier of a run's `surface[]` entry are `MATCH`** under the earned/kept rule (owner decision 2026-11-15; `assertMatchBacking`, P1c section 12). The guest replaces no scanned object, so it is judged through its parent: a `MATCH` item, anchor SURFACE, with a `parentItemId` (and no replacement of its own). *Kept*: same id, product, anchor and `parentItemId` as stored and the parent still replaces the same captured object (stored and submitted `capturedEdits` links). *Earned*: ROOM_DETECTOR (reason `account`), the parent replaces a scanned object `carrierId` of this room (`not-a-scan-replacement`), and a `surface[]` entry of this room's READY/PARTIAL/SUPERSEDED runs has that `carrierId` and lists the product among its `candidates` (`product`). Guests count toward the 64 cap and take no plan quota or PLACE event. Placements without that backing (a product outside the entry, a host the user placed, the host pick without a carrier, a design at the cap) stay `MANUAL`: counted, PLACE events logged. "Tumunu geri al" never removes a surface guest. Light and object replacements are `MATCH` as before (P1c).
 3. **No invented catalogue field.** Lane items are ranked on width and depth only; section 6 lists the gaps.
 4. **Additive, version stays 1.** New top-level array `surface[]` (an older web ignores it; the parser drops a malformed item, never the proposal). Decision keys `s-<clusterId>` (38 chars, `[\w-]{1,64}`). Lights are computed in the web (section 5): no `lights[]`.
 5. **A detection never fails a scan.** A malformed, oversized or ungated summary is dropped and counted, never a 400.
@@ -74,6 +74,6 @@ Files in `apps/web/src/editor/match/`: `matchTypes.ts` (`MatchSurfaceItem`, defe
 
 ## 8. Owner decisions to confirm
 1. Stored lane data is carrier id + carrier-local offset (equivalent to a room-local position for linked items, none for others), not the room-local x/z of every item (Q3 a): less coverage, shift-proof.
-2. Surface guests are `MANUAL`, counted in the quota; quota-free guests need a new earned rule.
+2. Decided 2026-11-15: surface guests on the carrier of a run's `surface[]` entry are `MATCH` (earned/kept, quota-free, section 0 rule 2); every other guest is `MANUAL`, counted in the quota.
 3. Light rows are counts and taps; a spot grid (24 spots) needs spacing data from the catalogue and a better detector.
 4. ROOM_DETECTOR test accounts only until the M9-3 legal review; the column holds item sizes and carrier offsets (confirm with the consent text; DETECTOR withdrawal nulls it (the boxes stay as decided; L7 wording to confirm with the lawyer)).

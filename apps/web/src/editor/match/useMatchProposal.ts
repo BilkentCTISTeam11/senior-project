@@ -99,8 +99,9 @@ export async function runAutoApply(deps: MatchAutoDeps, applied: Set<string>): P
 export function carrierLookupFor(key: string): CarrierLookupResult {
   const ui = useMatchStore.getState();
   if (ui.disabled) return undefined;
-  const carrier = (ui.proposal?.surface ?? ui.lastSurface)?.find((item) => item.key === key)?.carrier;
-  if (carrier) return { carrierId: carrier.carrierId, carrierCategory: carrier.carrierCategory, local: carrier.local };
+  const found = (ui.proposal?.surface ?? ui.lastSurface)?.find((item) => item.key === key);
+  const carrier = found?.carrier;
+  if (carrier) return { carrierId: carrier.carrierId, carrierCategory: carrier.carrierCategory, local: carrier.local, candidateProductIds: found.candidates.map((c) => c.productId) };
   return !ui.proposal && !ui.gaveUp && (ui.status === 'QUEUED' || ui.status === 'RUNNING') ? 'pending' : undefined;
 }
 

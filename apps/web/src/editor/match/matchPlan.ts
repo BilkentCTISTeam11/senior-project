@@ -237,6 +237,9 @@ export function planMatchRevert(
   for (const id of only ?? matchedItemIds(scene)) {
     const item = scene.items.find((i) => i.id === id);
     if (!item || item.origin !== 'MATCH') continue;
+    // A surface guest (MATCH, owner decision 2026-11-15) replaces no scanned object: it comes from the user's own tap (a keyed chip, state accepted),
+    // so neither the bulk revert nor a row's "Kutuya dön" removes it.
+    if (!capturedOf.has(id) && item.anchor === 'SURFACE' && item.parentItemId !== undefined) { if (!only) keptAccepted++; continue; }
     // Products the user put on a matched item are never removed with it (neither by the bulk revert nor by a row's "Kutuya dön").
     if (guestsOf(scene, id).length > 0) { keptGuests++; continue; }
     if (!only) {

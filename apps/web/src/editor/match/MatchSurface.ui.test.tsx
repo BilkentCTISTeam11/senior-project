@@ -298,7 +298,7 @@ describe('M9-4 P3 hook lifecycle', () => {
     expect(getCarrierLookup()(surfaceId(1))).toBeUndefined();
     await act(async () => { root.render(<HookHost active />); });
     await flush();
-    expect(getCarrierLookup()(surfaceId(1))).toEqual({ carrierId: 'sofa-1', carrierCategory: 'sofa', local: [0.3, 0] });
+    expect(getCarrierLookup()(surfaceId(1))).toEqual({ carrierId: 'sofa-1', carrierCategory: 'sofa', local: [0.3, 0], candidateProductIds: ['c1'] });
     act(() => root.render(<HookHost active={false} />));
     expect(getCarrierLookup()(surfaceId(1))).toBeUndefined();
   });

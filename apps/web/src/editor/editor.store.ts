@@ -184,7 +184,7 @@ import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOve
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
 import { placeDecision } from './placementLimit';
 import { type PendingPlacement, type PendingPlaceResult, PENDING_KEY, keyPlaced, markKeyPlaced, newPendingId, pendingKeyId } from './pendingPlacements';
-import { getCarrierLookup, notifyKeyPlaced, planCarrierGuest, type CarrierRef } from './match/carrierPlacement';
+import { carrierGuestOrigin, getCarrierLookup, notifyKeyPlaced, planCarrierGuest, type CarrierRef } from './match/carrierPlacement';
 import { isHostItem, onTopSpot, showsGuestList, siblingDims } from './guests';
 import {
   changesRunContent,
@@ -3185,7 +3185,7 @@ function recordPlacedKey(designId: string | null, key: string): void {
 
 /**
  * The carrier path of `placePendingPlacement` (M9-1f B1): the guard set of the paths it bypasses (`addItem`, `pickSurface`), then the pure plan
- * (`planCarrierGuest`), then ONE commit (MANUAL origin). Undefined: not applicable here, the caller takes the host pick. A refusal is a
+ * (`planCarrierGuest`), then ONE commit (origin MATCH when `carrierGuestOrigin` says so, else MANUAL). Undefined: not applicable here, the caller takes the host pick. A refusal is a
  * chip note, shown once: a chip that was warned before (`warned`) returns undefined for a refused plan (no second note), so the host pick opens.
  */
 function placeOnCarrier(entry: PendingPlacement, product: EditorProduct, carrier: CarrierRef, warned: boolean): PendingPlaceResult | undefined {
@@ -3218,10 +3218,13 @@ function placeOnCarrier(entry: PendingPlacement, product: EditorProduct, carrier
   // An open host pick (or its tray link) is cancelled first: this placement replaces it.
   if (store.surfacePick || store.pendingPick) store.cancelSurfacePick();
   const before = useEditorStore.getState().scene;
-  useEditorStore.getState().commit((s) => ({ ...s, items: [...s.items, plan.guest] }));
+  // Owner decision 2026-11-15: a candidate of THIS surface entry on the MATCH host that replaced the carrier is a matcher placement (the server
+  // earns it from the run); anything else is the user's own (MANUAL, counted).
+  const guest: PlacedItem = { ...plan.guest, origin: carrierGuestOrigin(scene, carrier, product.id) };
+  useEditorStore.getState().commit((s) => ({ ...s, items: [...s.items, guest] }));
   // A refused commit keeps its own notice (a run lock) and the chip.
   if (useEditorStore.getState().scene === before) return { ok: false, reason: RUN_LOCKED };
-  useEditorStore.setState({ ...selectionPatch({ item: plan.guest.id }), placementNotice: null });
+  useEditorStore.setState({ ...selectionPatch({ item: guest.id }), placementNotice: null });
   finishPendingChip(entry.id);
   return { ok: true, state: 'placed' };
 }
@@ -3652,20 +3655,36 @@ const state: EditorState = {
     // unknown product is never placed from the tray, and a read-only design takes nothing.
     if (!room || !scene || readOnly || !product || product.bundleMembers?.length) return { ok: false, reason: 'missing' };
     if (product.available === false) return { ok: false, reason: 'editor.pending.unavailable' };
-    // The plan limit is not known yet: wait rather than place past a limit that may apply (like duplicate, a quiet refusal).
-    if (placementLimit === undefined) return { ok: false, reason: 'missing' };
-    const decision = placeDecision(product, countedPlacements(scene, room), placementLimit);
-    if (decision === 'no3d') return { ok: false, reason: 'editor.no3dModel' };
-    if (decision === 'quota') return { ok: false, reason: 'editor.placementLimit' };
-    // M9-1f B1: a keyed chip whose lane item rested on a scanned carrier goes onto that carrier's replacement (one commit, MANUAL origin).
+    // M9-1f B1: a keyed chip whose lane item rested on a scanned carrier goes onto that carrier's replacement (one commit). Owner decision
+    // 2026-11-15: when the guest is a candidate of that surface entry and its host is the MATCH item that replaced the carrier it is a MATCH placement,
+    // which uses no plan quota (the 64 cap and the no-3D rule still apply); every other placement is MANUAL and counted.
     // A chip without a usable carrier (no proposal, item or carrier, a product that is not a plain SURFACE guest) takes today's path below: the
-    // host pick. A chip that was warned before re-runs the plan (the replacement may exist now) and falls to the host pick without a second note.
+    // host pick (MANUAL). A chip that was warned before re-runs the plan (the replacement may exist now) and falls to the host pick without a second note.
     let carrierPending = false;
     const carrier = entry.key ? getCarrierLookup()(entry.key) : undefined;
+    const onCarrier = !!carrier && carrier !== 'pending' && product.anchorType === 'SURFACE' && !isRecessGuest(productDimsOf(product)) && !product.recessPlacementReason;
+    const matchGuest = onCarrier && carrierGuestOrigin(scene, carrier, product.id) === 'MATCH';
+    // The plan limit is not known yet: wait rather than place past a limit that may apply (like duplicate, a quiet refusal).
+    const refusal = (): PendingPlaceResult | undefined => {
+      if (placementLimit === undefined) return { ok: false, reason: 'missing' };
+      const decision = placeDecision(product, countedPlacements(scene, room), placementLimit);
+      return decision === 'no3d' ? { ok: false, reason: 'editor.no3dModel' } : decision === 'quota' ? { ok: false, reason: 'editor.placementLimit' } : undefined;
+    };
+    if (matchGuest) {
+      if (placeDecision(product, 0, null) === 'no3d') return { ok: false, reason: 'editor.no3dModel' };
+    } else {
+      const refused = refusal();
+      if (refused) return refused;
+    }
     if (carrier === 'pending') carrierPending = true;
-    else if (carrier && product.anchorType === 'SURFACE' && !isRecessGuest(productDimsOf(product)) && !product.recessPlacementReason) {
+    else if (onCarrier) {
       const outcome = placeOnCarrier(entry, product, carrier, carrierWarned.has(id));
       if (outcome) return outcome;
+      // The carrier path did not apply (no usable box data): the host pick below is a MANUAL placement, so the plan quota applies after all.
+      if (matchGuest) {
+        const refused = refusal();
+        if (refused) return refused;
+      }
     }
     const result = get().addItem(product);
     if (!result.ok) {

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { getQueueToken } from '@nestjs/bullmq';
 import { MATCHER_VERSION, ROOM_MATCH_QUEUE } from '@keyif/jobs';
 import { type Queue } from 'bullmq';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, registerVendor, unique, type TestApp } from './helpers/app';
 import { grantConsents } from './helpers/consents';
 
 vi.hoisted(() => {
@@ -207,5 +207,72 @@ describe('M9-4 P1c claim and review state, ROOM_MATCH_ENABLED=true', () => {
     const wrongScan = await put({ ...current, items: [item], capturedEdits: [{ capturedId: 'not-in-this-room', replacedByItemId: 'i1' }] }).expect(422);
     expect(code(wrongScan)).toBe('MATCH_ORIGIN_INVALID');
     expect(code(await put({ ...current, items: [item] }, '').expect(409))).toBe('SCENE_CAPABILITY_REQUIRED');
+  });
+
+  it('surface guests (owner 2026-11-15): a MATCH guest on a matched host is earned from the run\'s surface[]; a product outside the entry or a parent that replaces nothing is 422', async () => {
+    const stamp = unique('guest');
+    const s = await setup(t);
+    const vendorUser = await registerVendor(t, `Guest Vendor ${stamp}`);
+    const vendor = await t.prisma.vendorProfile.findFirstOrThrow({ where: { user: { email: vendorUser.email } } });
+    await t.prisma.vendorProfile.update({ where: { id: vendor.id }, data: { status: 'APPROVED' } });
+    const categories: string[] = [];
+    const products: string[] = [];
+    try {
+      const makeProduct = async (name: string, anchor: 'FLOOR' | 'SURFACE', size: [number, number, number], carries: boolean) => {
+        const category = await t.prisma.category.create({ data: { name: `${stamp}-${name}`, slug: `${stamp}-${name}`, depth: 0 } });
+        categories.push(category.id);
+        await t.prisma.categoryPlacementRule.create({ data: { categoryId: category.id, defaultAnchor: anchor, defaultFixture: 'NONE', allowedAnchors: [anchor], carriesItems: carries } });
+        const product = await t.prisma.product.create({
+          data: { vendorId: vendor.id, categoryId: category.id, name: `${stamp}-${name}`, slug: `${stamp}-${name}`, status: 'ACTIVE', price: 10, width: size[0], depth: size[1], height: size[2], anchorType: anchor },
+        });
+        products.push(product.id);
+        return product.id;
+      };
+      const table = await makeProduct('table', 'FLOOR', [1.2, 0.8, 0.7], true);
+      const cup = await makeProduct('cup', 'SURFACE', [0.1, 0.1, 0.1], false);
+      const other = await makeProduct('other', 'SURFACE', [0.1, 0.1, 0.1], false);
+      // The run names the table for the scanned object, and one surface[] entry resting on that object offers only the cup.
+      await t.prisma.roomMatchRun.update({
+        where: { id: s.run.id },
+        data: {
+          proposal: {
+            version: 1, roomId: s.roomId, docHash: s.run.docHash, pass: 'SIZE',
+            entries: [{ capturedId: s.objectId, groupId: 'g1', kind: 'replace', tier: 'CHOOSE', basis: 'size', candidates: [{ productId: table, score: 0.7, sizeDeltaCm: { w: 1, d: 1, h: 1 }, fits: true }], reasonCode: 'MATCH', reasonTr: 'x' }],
+            openings: [],
+            surface: [{ key: `s-${randomUUID()}`, itemId: randomUUID(), cls: 'decoration', captureKey: 'decoration', slug: null, carrierId: s.objectId, carrierCategory: 'table', local: [0, 0], sizeCm: [10, 10], candidates: [{ productId: cup, score: 0.7, sizeDeltaCm: { w: 0, d: 0 }, fits: true }], approximate: true, reasonCode: 'SIZE_ONLY' }],
+          },
+        },
+      });
+      const current = (await t.prisma.design.findUniqueOrThrow({ where: { id: s.design.id } })).scene as Record<string, unknown>;
+      const put = (scene: unknown, baseVersion: number) =>
+        t.http().put(`/api/v1/designs/${s.design.id}`).set(bearer(s.a.token)).set('x-scene-capabilities', 'match-origin-v1').send({ scene, baseVersion });
+      const host = { id: randomUUID(), productId: table, variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 2 }, rotationY: 0, anchor: 'FLOOR', origin: 'MATCH' };
+      const guest = (productId: string, origin = 'MATCH') => ({ id: randomUUID(), productId, variantId: null, assetVersion: 1, position: { x: 1, y: 0.7, z: 2 }, rotationY: 0, anchor: 'SURFACE', parentItemId: host.id, origin });
+      const edits = [{ capturedId: s.objectId, replacedByItemId: host.id }];
+      const scene = (items: unknown[], capturedEdits: unknown[] = edits) => ({ ...current, items, capturedEdits });
+      // A parent that replaces no scanned object: the MATCH guest is listed (the MANUAL parent is not).
+      const unlinked = guest(cup);
+      const noLink = await put(scene([{ ...host, origin: 'MANUAL' }, unlinked], []), s.design.version).expect(422);
+      expect(noLink.body).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'not-a-scan-replacement', itemIds: [unlinked.id] } });
+      // A product outside the entry's candidates is refused as `product` (the editor then demotes it to MANUAL).
+      const wrong = guest(other);
+      const wrongRes = await put(scene([host, wrong]), s.design.version).expect(422);
+      expect(wrongRes.body).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'product', itemIds: [wrong.id] } });
+      // The earned guest saves, keeps its origin and uses no plan quota slot.
+      const good = guest(cup);
+      const saved = await put(scene([host, good]), s.design.version).expect(200);
+      const stored = (await t.prisma.design.findUniqueOrThrow({ where: { id: s.design.id } })).scene as { items: { id: string; origin: string; parentItemId?: string }[] };
+      expect(stored.items.find((i) => i.id === good.id)).toMatchObject({ origin: 'MATCH', parentItemId: host.id });
+      // Kept: moving it again is free, even when the run is gone.
+      await t.prisma.roomMatchRun.deleteMany({ where: { roomId: s.roomId } });
+      const moved = { ...good, position: { x: 1.1, y: 0.7, z: 2 } };
+      await put(scene([host, moved]), (saved.body.version as number | undefined) ?? s.design.version + 1).expect(200);
+    } finally {
+      await t.prisma.design.deleteMany({ where: { id: s.design.id } }).catch(() => undefined);
+      await t.prisma.product.deleteMany({ where: { id: { in: products } } }).catch(() => undefined);
+      await t.prisma.categoryPlacementRule.deleteMany({ where: { categoryId: { in: categories } } }).catch(() => undefined);
+      await t.prisma.category.deleteMany({ where: { id: { in: categories } } }).catch(() => undefined);
+      await t.prisma.user.deleteMany({ where: { email: vendorUser.email } }).catch(() => undefined);
+    }
   });
 });

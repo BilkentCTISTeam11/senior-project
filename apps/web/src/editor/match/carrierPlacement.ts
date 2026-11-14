@@ -1,5 +1,5 @@
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
-import { capturedPermissions, itemDims, itemSurfaceSupport, placedItemRotationY, surfaceSpot, type ProductDims } from '@keyif/scene-engine';
+import { capturedPermissions, itemDims, itemSurfaceSupport, MATCH_PLACEMENT_CAP, placedItemRotationY, surfaceSpot, type ProductDims } from '@keyif/scene-engine';
 import type { EditorProduct } from '../editor.api';
 
 /**
@@ -14,6 +14,11 @@ export interface CarrierRef {
   carrierCategory: string;
   /** Metres: the item's offset from the carrier centre in the carrier's own frame (`lx = dx c - dz s, lz = dx s + dz c`, c/s of the carrier's `rotationY`). */
   local: readonly [number, number];
+  /**
+   * The product ids that entry of `surface[]` offered (its `candidates`). A guest placed on the carrier is a matcher placement (origin MATCH, owner
+   * decision 2026-11-15) only when its product is one of them; absent or empty: always MANUAL.
+   */
+  candidateProductIds?: readonly string[];
 }
 /** `pending`: a proposal is still being prepared (a tap then says so and falls back to the host pick); undefined: no proposal, item or carrier (today's host pick). */
 export type CarrierLookupResult = CarrierRef | 'pending' | undefined;
@@ -57,6 +62,17 @@ const MAX_RATIO = 2;
 export function carrierHostOf(scene: Pick<SceneDocument, 'items' | 'capturedEdits'>, carrierId: string): PlacedItem | undefined {
   const replacedBy = scene.capturedEdits?.find((edit) => edit.capturedId === carrierId)?.replacedByItemId;
   return replacedBy ? scene.items.find((item) => item.id === replacedBy) : undefined;
+}
+
+/**
+ * The origin of a guest placed on a carrier's replacement (owner decision 2026-11-15, the server's `assertMatchBacking`): MATCH only when the product
+ * is a candidate of THAT `surface[]` entry, the host is a MATCH item replacing the carrier (`carrierHostOf`) and the design is below the 64-item
+ * matcher cap; MANUAL otherwise (counted in the plan quota, as before). A host-pick placement (no carrier) never asks: it is MANUAL.
+ */
+export function carrierGuestOrigin(scene: Pick<SceneDocument, 'items' | 'capturedEdits'>, carrier: CarrierRef, productId: string): 'MATCH' | 'MANUAL' {
+  if (!carrier.candidateProductIds?.includes(productId)) return 'MANUAL';
+  if (carrierHostOf(scene, carrier.carrierId)?.origin !== 'MATCH') return 'MANUAL';
+  return scene.items.filter((item) => item.origin === 'MATCH').length >= MATCH_PLACEMENT_CAP ? 'MANUAL' : 'MATCH';
 }
 
 /**

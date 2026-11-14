@@ -464,6 +464,12 @@ describe('countedPlacements / defaultSpotCap (§2.5)', () => {
     const guest = { ...other('guest'), slot: { hostItemId: 'host', key: 'oven' } };
     expect(countedPlacements({ ...base, items: [...base.items, host, guest] } as SceneDocument, room)).toBe(1);
   });
+  it('M9-4 surface guests (owner 2026-11-15): a MATCH guest on a matcher host is free (no slot, run, composition or config); a MANUAL guest counts', () => {
+    const host = { ...other('host'), origin: 'MATCH' as const };
+    const guest = { ...other('cup', 'cup'), anchor: 'SURFACE' as const, parentItemId: 'host', origin: 'MATCH' as const };
+    expect(countedPlacements({ ...base, items: [...base.items, host, guest] } as SceneDocument, room)).toBe(0);
+    expect(countedPlacements({ ...base, items: [...base.items, host, { ...guest, origin: 'MANUAL' as const }] } as SceneDocument, room)).toBe(1);
+  });
   it('M9-4 P1c: a matcher ceiling item never takes a default spot\'s exemption slot', () => {
     const spots = base.items.filter((i) => base.lighting.defaultSpotIds?.includes(i.id));
     expect(spots.length).toBeGreaterThan(0);

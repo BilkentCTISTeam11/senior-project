@@ -273,6 +273,85 @@ describe('placePendingPlacement for a keyed chip (store)', () => {
     expect(state().past.length).toBe(before);
     expect(state().pendingPlacements).toHaveLength(1);
   });
+  describe('origin of the carrier guest (owner decision 2026-11-15)', () => {
+    const matching = (extra: Partial<CarrierRef> = {}) => lookupOf([0.3, 0.1], { candidateProductIds: ['lamp-p'], ...extra });
+    const guestOf = () => state().scene!.items.find((i) => i.productId === 'lamp-p')!;
+    // The placed key is remembered per design: a second scene in one test starts with a clean record.
+    const reload = (...args: Parameters<typeof load>) => { window.localStorage.clear(); resetPendingStorageForTests(); load(...args); };
+
+    it('a candidate of THAT surface entry on the MATCH host that replaced the carrier is MATCH; one undo step, chip gone, key recorded', () => {
+      load([hostOf('host-1', 'table-p', 3, 3)]);
+      setCarrierLookup(matching());
+      const before = state().past.length;
+      expect(state().placePendingPlacement(chip().id)).toEqual({ ok: true, state: 'placed' });
+      expect(guestOf()).toMatchObject({ anchor: 'SURFACE', parentItemId: 'host-1', origin: 'MATCH' });
+      expect(state().past.length).toBe(before + 1);
+      expect(keyPlaced('design-1', KEY)).toBe(true);
+    });
+    it('MANUAL (counted) otherwise: no candidate list, a product outside it, or a host that is the user\'s own placement', () => {
+      load([hostOf('host-1', 'table-p', 3, 3)]);
+      setCarrierLookup(lookupOf());
+      state().placePendingPlacement(chip().id);
+      expect(guestOf().origin).toBe('MANUAL');
+      reload([hostOf('host-1', 'table-p', 3, 3)]);
+      setCarrierLookup(matching({ candidateProductIds: ['cushion-p'] }));
+      state().placePendingPlacement(chip().id);
+      expect(guestOf().origin).toBe('MANUAL');
+      reload([hostOf('host-1', 'table-p', 3, 3, { origin: 'MANUAL' })]);
+      setCarrierLookup(matching());
+      state().placePendingPlacement(chip().id);
+      expect(guestOf().origin).toBe('MANUAL');
+    });
+    it('a host-pick placement (no carrier) stays MANUAL even for a candidate product', () => {
+      load([hostOf('host-1', 'table-p', 3, 3)]);
+      const entry = state().addPendingPlacements([{ productId: 'lamp-p', source: 'capture' }])[0]!;
+      setCarrierLookup(() => undefined);
+      expect(state().placePendingPlacement(entry.id)).toEqual({ ok: true, state: 'picking' });
+      expect(state().scene!.items.every((i) => i.origin === 'MATCH' || i.productId !== 'lamp-p')).toBe(true);
+    });
+    it('a MATCH guest needs no plan quota (limit 0 places it), a MANUAL one is refused with the quota', () => {
+      load([hostOf('host-1', 'table-p', 3, 3)]);
+      useEditorStore.setState({ placementLimit: 0 });
+      setCarrierLookup(lookupOf());
+      const manual = chip();
+      expect(state().placePendingPlacement(manual.id)).toEqual({ ok: false, reason: 'editor.placementLimit' });
+      setCarrierLookup(matching());
+      expect(state().placePendingPlacement(manual.id)).toEqual({ ok: true, state: 'placed' });
+      expect(guestOf().origin).toBe('MATCH');
+    });
+    it('a MATCH guest still obeys the no-3D rule, and waits for nothing while the plan limit is unknown', () => {
+      load([hostOf('host-1', 'table-p', 3, 3)]);
+      useEditorStore.setState({ placementLimit: undefined });
+      setCarrierLookup(matching());
+      const entry = chip();
+      expect(state().placePendingPlacement(entry.id)).toEqual({ ok: true, state: 'placed' });
+      const noModel = product({ ...lamp, id: 'lamp-p', asset: undefined });
+      reload([hostOf('host-1', 'table-p', 3, 3)], undefined, undefined, [table, noModel, cushion]);
+      setCarrierLookup(matching());
+      expect(state().placePendingPlacement(chip().id)).toEqual({ ok: false, reason: 'editor.no3dModel' });
+      expect(state().scene!.items).toHaveLength(1);
+    });
+    it('the 64-item matcher cap: at the cap the guest is MANUAL (and the quota applies); below it MATCH', () => {
+      const fillers = Array.from({ length: 62 }, (_, i) => hostOf(`m${i}`, 'floor-p', 1 + (i % 5) * 0.1, 1 + Math.floor(i / 5) * 0.1));
+      load([hostOf('host-1', 'table-p', 3, 3), ...fillers]);
+      setCarrierLookup(matching());
+      state().placePendingPlacement(chip().id);
+      expect(guestOf().origin).toBe('MATCH'); // host + 62 fillers = 63 matcher items: the guest is the 64th
+      reload([hostOf('host-1', 'table-p', 3, 3), ...fillers, hostOf('m62', 'floor-p', 2, 2)]);
+      useEditorStore.setState({ placementLimit: 0 });
+      setCarrierLookup(matching());
+      expect(state().placePendingPlacement(chip().id)).toEqual({ ok: false, reason: 'editor.placementLimit' });
+    });
+    it('a MATCH guest whose plan is refused: the note first, then the host pick, which is a MANUAL placement and meets the quota', () => {
+      load([hostOf('host-1', 'bare-p', 3, 3)]);
+      useEditorStore.setState({ placementLimit: 0 });
+      setCarrierLookup(matching());
+      const entry = chip();
+      expect(state().placePendingPlacement(entry.id)).toMatchObject({ ok: false, reason: 'editor.pending.carrierCannotCarry' });
+      expect(state().placePendingPlacement(entry.id)).toEqual({ ok: false, reason: 'editor.placementLimit' });
+      expect(state().scene!.items).toHaveLength(1);
+    });
+  });
   it('the plan limit still applies (quota) and a read-only design takes nothing', () => {
     load([hostOf('host-1', 'table-p', 3, 3)]);
     setCarrierLookup(lookupOf());

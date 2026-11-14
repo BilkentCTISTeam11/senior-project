@@ -160,7 +160,7 @@ describe('M9-4 P3 wiring of the tray to the proposal on show', () => {
 
   it('the lookup gives the carrier of a listed key, undefined for others, pending while a run is prepared, undefined when disabled or failed', () => {
     useMatchStore.setState({ proposal: proposalOf([], [], [surfaceItem(1, { carrier }), surfaceItem(2, { carrier: null })]) });
-    expect(carrierLookupFor(surfaceId(1))).toEqual({ carrierId: 'sofa-1', carrierCategory: 'sofa', local: [0.3, 0] });
+    expect(carrierLookupFor(surfaceId(1))).toEqual({ carrierId: 'sofa-1', carrierCategory: 'sofa', local: [0.3, 0], candidateProductIds: ['c1'] });
     expect(carrierLookupFor(surfaceId(2))).toBeUndefined();
     expect(carrierLookupFor(surfaceId(9))).toBeUndefined();
     useMatchStore.setState({ proposal: null, status: 'RUNNING' });
@@ -181,7 +181,7 @@ describe('M9-4 P3 wiring of the tray to the proposal on show', () => {
 
   it('while a new run is queued the last proposal\'s surface still gives the carrier of a key (unknown keys are pending)', () => {
     useMatchStore.setState({ proposal: null, status: 'QUEUED', lastSurface: proposalOf([], [], [surfaceItem(1, { carrier })]).surface });
-    expect(carrierLookupFor(surfaceId(1))).toEqual({ carrierId: 'sofa-1', carrierCategory: 'sofa', local: [0.3, 0] });
+    expect(carrierLookupFor(surfaceId(1))).toEqual({ carrierId: 'sofa-1', carrierCategory: 'sofa', local: [0.3, 0], candidateProductIds: ['c1'] });
     expect(carrierLookupFor(surfaceId(9))).toBe('pending');
     useMatchStore.setState({ status: 'READY', gaveUp: false });
     expect(carrierLookupFor(surfaceId(9))).toBeUndefined();
@@ -191,7 +191,7 @@ describe('M9-4 P3 wiring of the tray to the proposal on show', () => {
     ui().setSnapshot({ stale: false, status: 'READY', runId: 'r1', proposal: proposalOf([], [], [surfaceItem(1, { carrier })]), designs: {} });
     ui().setSnapshot({ stale: true, status: 'QUEUED', runId: 'r2', proposal: null, designs: {} });
     expect(ui().proposal).toBeNull();
-    expect(carrierLookupFor(surfaceId(1))).toEqual({ carrierId: 'sofa-1', carrierCategory: 'sofa', local: [0.3, 0] });
+    expect(carrierLookupFor(surfaceId(1))).toEqual({ carrierId: 'sofa-1', carrierCategory: 'sofa', local: [0.3, 0], candidateProductIds: ['c1'] });
   });
 
   it('a placed key posts "accepted" on the run shown, only for a key the proposal lists', async () => {

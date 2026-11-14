@@ -149,7 +149,7 @@ test('surface items: the rows show, one tap fills the tray, a chip places a cush
 
   await expectNoHorizontalOverflow(page); // rows after the add (state chips, status line)
   // Close the sheet with its real close button (focus returns to the page), then place the first chip: the cushion goes onto the sofa that replaced
-  // the scanned one (MANUAL, a SURFACE guest of that item).
+  // the scanned one (MATCH: the cushion is a candidate of that surface entry and the sofa is the MATCH item that replaced its carrier; a SURFACE guest of that item).
   await page.getByRole('dialog').getByRole('button', { name: 'Kapat' }).click();
   await expect(page.getByTestId('match-panel')).toHaveCount(0);
   const chip = page.getByTestId(`pending-place-${CUSHION_B}`).first();
@@ -157,7 +157,7 @@ test('surface items: the rows show, one tap fills the tray, a chip places a cush
   await chip.click();
   await expect.poll(() => inPage<number>(page, 'return store.getState().scene.items.length')).toBe(3);
   const guest = await inPage<{ productId: string; parentItemId: string; anchor: string; origin: string; position: { x: number; y: number; z: number } }>(page, 'return store.getState().scene.items.find((i) => i.parentItemId)');
-  expect(guest).toMatchObject({ productId: CUSHION_B, parentItemId: SOFA_ITEM, anchor: 'SURFACE', origin: 'MANUAL' });
+  expect(guest).toMatchObject({ productId: CUSHION_B, parentItemId: SOFA_ITEM, anchor: 'SURFACE', origin: 'MATCH' });
   // Resting on the seat plane of the sofa (half of 0.9 m), at the scanned offset 0.3 m from the sofa centre.
   expect(guest.position.y).toBeCloseTo(0.45, 1);
   expect(guest.position.x).toBeCloseTo(2.8, 1);

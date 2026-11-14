@@ -881,6 +881,11 @@ export class DesignsService {
    * - kept: the stored item is the same id, `MATCH`, same product and anchor, and it still replaces the SAME scanned object
    *   (`capturedEdits[].replacedByItemId`, compared with the stored edit); moving, rotating or deleting it is free and it survives a missing or
    *   superseded run;
+   * - a surface guest (owner decision 2026-11-15: `MATCH`, anchor SURFACE, with a `parentItemId`, and not itself the replacement of a scanned
+   *   object) has no replacement of its own and is judged through its parent, which must replace a scanned object (the carrier) of this room.
+   *   Kept: same id, `MATCH`, product, anchor and `parentItemId` as stored, and the parent still replaces the same carrier (stored and submitted
+   *   links compared). Earned: ROOM_DETECTOR, and a `surface[]` entry of this room's READY, PARTIAL or SUPERSEDED runs has that carrier and names
+   *   the product among its candidates (`product` otherwise). Guests count toward the cap;
    * - earned: an account with ROOM_DETECTOR, the item replaces a scanned object of THIS room that a READY, PARTIAL or SUPERSEDED matcher run of
    *   this room names in its proposal, and its product is one of that entry's candidates (an entry without candidates, such as a question or a
    *   box that stays, earns nothing: those picks are the user's own placements). Superseded runs count so undo/redo after a room edit works.
@@ -902,15 +907,25 @@ export class DesignsService {
     const replaces = linkOf(scene);
     const storedLinks = linkOf(stored);
     const before = new Map(stored.items.map((item) => [item.id, item]));
+    // A surface guest placed on a carrier's replacement (owner decision 2026-11-15); an item that itself replaces a scanned object is a replacement.
+    const isGuest = (item: SceneDocument['items'][number]) => item.anchor === 'SURFACE' && item.parentItemId !== undefined && !replaces.has(item.id);
+    // The id whose replacement link backs an item: its own, or its parent's (the carrier's replacement) for a guest.
+    const linkIdOf = (item: SceneDocument['items'][number]) => (isGuest(item) ? item.parentItemId! : item.id);
     const wasKept = (item: SceneDocument['items'][number]) => {
       const was = before.get(item.id);
-      return was?.origin === 'MATCH' && was.productId === item.productId && was.anchor === item.anchor && replaces.has(item.id) && storedLinks.get(item.id) === replaces.get(item.id);
+      if (was?.origin !== 'MATCH' || was.productId !== item.productId || was.anchor !== item.anchor) return false;
+      if (isGuest(item) && was.parentItemId !== item.parentItemId) return false;
+      const through = linkIdOf(item);
+      return replaces.has(through) && storedLinks.get(through) === replaces.get(through);
     };
     const inRoom = new Set(roomDoc.capturedObjects.map((o) => o.id));
     // Every failing item is collected first, so one refusal lists them all (the editor demotes them in one go and saves again once).
     const failing = new Map<string, 'not-a-scan-replacement' | 'account' | 'product'>();
     const fail = (item: SceneDocument['items'][number], reason: 'not-a-scan-replacement' | 'account' | 'product') => { if (!failing.has(item.id)) failing.set(item.id, reason); };
-    for (const item of matched) if (!replaces.has(item.id) || !inRoom.has(replaces.get(item.id)!)) fail(item, 'not-a-scan-replacement');
+    for (const item of matched) {
+      const captured = replaces.get(linkIdOf(item));
+      if (captured === undefined || !inRoom.has(captured)) fail(item, 'not-a-scan-replacement');
+    }
     const earning = matched.filter((item) => !failing.has(item.id) && !wasKept(item));
     if (earning.length > 0) {
       const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { features: true } });
@@ -925,21 +940,25 @@ export class DesignsService {
           take: 10,
         });
         const candidates = new Map<string, Set<string>>();
+        // Surface guests: the candidates of every `surface[]` entry that rested on a carrier, keyed by the carrier's captured id.
+        const guestCandidates = new Map<string, Set<string>>();
+        const collect = (into: Map<string, Set<string>>, id: unknown, list: unknown) => {
+          if (typeof id !== 'string') return;
+          const set = into.get(id) ?? new Set<string>();
+          for (const c of Array.isArray(list) ? (list as { productId?: unknown }[]) : []) if (typeof c?.productId === 'string') set.add(c.productId);
+          into.set(id, set);
+        };
         for (const run of runs) {
-          const entries = (run.proposal as { entries?: unknown } | null)?.entries;
-          if (!Array.isArray(entries)) continue;
-          for (const e of entries as { capturedId?: unknown; candidates?: { productId?: unknown }[] }[]) {
-            if (typeof e?.capturedId !== 'string') continue;
-            const into = candidates.get(e.capturedId) ?? new Set<string>();
-            for (const c of Array.isArray(e.candidates) ? e.candidates : []) if (typeof c?.productId === 'string') into.add(c.productId);
-            candidates.set(e.capturedId, into);
-          }
+          const proposal = run.proposal as { entries?: unknown; surface?: unknown } | null;
+          if (Array.isArray(proposal?.entries)) for (const e of proposal.entries as { capturedId?: unknown; candidates?: unknown }[]) collect(candidates, e?.capturedId, e?.candidates);
+          if (Array.isArray(proposal?.surface)) for (const e of proposal.surface as { carrierId?: unknown; candidates?: unknown }[]) collect(guestCandidates, e?.carrierId, e?.candidates);
         }
         // A merged curtain run is placed through its leader only (its other boxes are hidden), so a member scan earns nothing by itself. An entry
         // without candidates (KEEP, a question) earns nothing either: those picks are the user's own placements.
         for (const item of earning) {
-          const named = candidates.get(replaces.get(item.id)!);
-          if (!named) fail(item, 'not-a-scan-replacement');
+          const named = (isGuest(item) ? guestCandidates : candidates).get(replaces.get(linkIdOf(item))!);
+          // A guest's parent replaces a scanned object of this room (checked above): a carrier no `surface[]` entry names backs no product.
+          if (!named) fail(item, isGuest(item) ? 'product' : 'not-a-scan-replacement');
           else if (!named.has(item.productId)) fail(item, 'product');
         }
       }

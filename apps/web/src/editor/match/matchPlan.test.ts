@@ -182,6 +182,24 @@ describe('M9-4 P1c rows, freshness and revert', () => {
     expect(all.keptGuests).toBe(1);
     expect(planMatchRevert({ scene: s, proposal, decisions, remove: withoutItems }, ['i1']).removed).toEqual(['i1']);
   });
+
+  it('surface guests (MATCH, owner 2026-11-15) are never removed by "Tümünü geri al" nor by a row revert; their MATCH host stays while it carries them', () => {
+    const mk = (id: string, extra: Partial<PlacedItem> = {}): PlacedItem => ({ id, productId: 'p1', variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MATCH', ...extra });
+    const s = scene({
+      items: [mk('i1'), mk('i2'), mk('cup', { anchor: 'SURFACE', parentItemId: 'i2' }), mk('lamp', { anchor: 'SURFACE', parentItemId: 'i1' })],
+      // `lamp` replaces a scanned object itself (a replacement on a table), so it is no guest: the bulk revert removes it.
+      capturedEdits: [{ capturedId: 'a', replacedByItemId: 'i1' }, { capturedId: 'b', replacedByItemId: 'i2' }, { capturedId: 'c', replacedByItemId: 'lamp' }],
+    });
+    const all = planMatchRevert({ scene: s, proposal, decisions: undefined, remove: withoutItems });
+    // i1 carries the lamp and i2 carries the cup: both hosts stay; the lamp is a replacement of its own (removed), the cup is a guest (kept).
+    expect(all.removed).toEqual(['lamp']);
+    expect(all.keptGuests).toBe(2);
+    expect(all.keptAccepted).toBe(1);
+    // A row's "Kutuya dön" never names a guest; one that does is skipped, and its host that carries it is refused.
+    const row = planMatchRevert({ scene: s, proposal, decisions: undefined, remove: withoutItems }, ['i2', 'cup']);
+    expect(row.removed).toEqual([]);
+    expect(row.keptGuests).toBe(1);
+  });
 });
 
 describe('M9-4 P1c: an ordinary swap or a refusal makes a matcher item the user\'s own placement', () => {
@@ -198,5 +216,25 @@ describe('M9-4 P1c: an ordinary swap or a refusal makes a matcher item the user\
     // The ordinary replace (a product outside the matcher's candidates) is the user's own placement now.
     expect(useEditorStore.getState().replaceItem('b', product('p2')).ok).toBe(true);
     expect(useEditorStore.getState().scene!.items.find((i) => i.id === 'b')).toMatchObject({ productId: 'p2', origin: 'MANUAL' });
+  });
+
+  it('the 422 demotion is id-generic: a MATCH surface guest is demoted with the others, and an ordinary swap of a guest makes it MANUAL', async () => {
+    const { useEditorStore } = await import('../editor.store');
+    const mk = (id: string, extra: Partial<PlacedItem> = {}): PlacedItem => ({ id, productId: 'p1', variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MATCH', ...extra });
+    const surface = { anchorType: 'SURFACE' as const, allowedAnchors: ['SURFACE' as const, 'FLOOR' as const], width: 0.1, depth: 0.1, height: 0.1 };
+    const table = product('table', { carriesItems: true });
+    const cup = product('cup', surface);
+    const mug = product('mug', surface);
+    const guest = (id: string) => mk(id, { productId: 'cup', anchor: 'SURFACE', parentItemId: 'host', position: { x: id === 'g1' ? 0.9 : 1.1, y: 0.75, z: 1 } });
+    useEditorStore.getState().load({
+      designId: 'd', roomId: 'room', name: 't', version: 1, room: scanRoom([]),
+      scene: scene({ items: [mk('host', { productId: 'table' }), guest('g1'), guest('g2')], capturedEdits: [{ capturedId: 'a', replacedByItemId: 'host' }] }),
+      products: [table, cup, mug],
+    });
+    useEditorStore.getState().demoteMatchItems(['g1']);
+    expect(useEditorStore.getState().scene!.items.map((i) => [i.id, i.origin])).toEqual([['host', 'MATCH'], ['g1', 'MANUAL'], ['g2', 'MATCH']]);
+    expect(useEditorStore.getState().placementNotice).toBe('editor.match.demoted');
+    expect(useEditorStore.getState().replaceItem('g2', mug).ok).toBe(true);
+    expect(useEditorStore.getState().scene!.items.find((i) => i.id === 'g2')).toMatchObject({ productId: 'mug', origin: 'MANUAL' });
   });
 });
