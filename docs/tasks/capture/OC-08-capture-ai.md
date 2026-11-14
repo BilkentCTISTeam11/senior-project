@@ -312,3 +312,12 @@ daily bound; an answer shape the provider cannot express; the privacy statement 
 clients; the pre-check's interceptor, throttle and ratio rule; a vendor projection that would have leaked scores.
 All are taken into this revision. Its answers: polled claim; judge on what exists and measure 256 against 512 px in
 the instrument step, not by changing the pipeline.
+
+## Owner answers (2026-11-14)
+
+- **Band:** `CAPTURE_JUDGE_BAND_LIMITS` stays empty until about 50 real scans have been judged and compared with admin
+  decisions; until then vendors see advice only.
+- **Pre-check and a scan blocker (08c):** a warning that proposes the photo route; the scan button stays and asks for a
+  "scan anyway" confirm. It never disables scanning.
+- The shared code list stays in `@keyif/scene-schema`; leave-check answers (08d) are not stored beyond the ledger row.
+  (Orchestrator's choice, not asked: both are the simpler option and reversible.)

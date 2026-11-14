@@ -365,3 +365,16 @@ measured); video frames in the browser; a second model as checker; the OC-01c la
    the run. Does the `OBJECT_CAPTURE` text (still a draft) need a line for this before the lawyer sees it?
 7. **Without a scan, a thin frame is unmeasured.** Proposed: build it, flag it, and suggest a quick scan. Or require
    a scan for framed products?
+
+## Owner answers (2026-11-14)
+
+1. **Start:** a "build my model" button, pressed by the vendor once photos and size are in; no automatic start.
+2. **Caps:** 6 correction rounds and 6 USD per product; at the cap the vendor accepts what exists or asks the team. The
+   vendor's monthly capture ceiling is raised to fit this.
+3. **Admin sees a photo model** only after the vendor accepts a version.
+4. **Accepting with an open check failure** is allowed after the vendor confirms "the product is like this"; the flag
+   stays visible to the admin.
+5. **Thin frame without a scan:** build it, flag the frame as unmeasured, suggest a quick scan.
+6. **Consent text:** a line saying that written corrections are processed too is added to the draft `OBJECT_CAPTURE`
+   text (the owner approves the wording, the lawyer releases it; rule 13).
+7. Still open: the photo size kept for this route (1280 or 2048 px).
