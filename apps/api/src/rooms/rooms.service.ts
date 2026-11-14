@@ -266,7 +266,9 @@ export class RoomsService {
 
   async createCapture(userId: string, dto: CaptureRoomDto): Promise<RoomView> {
     await this.entitlements.assertUser(userId, 'capture');
-    const result = await this.prisma.$transaction(async (tx) => (await this.createCaptureInTx(tx, userId, dto)).room);
+    // M9-4 P3 (review S1): the account gate reads the users table through the pool, so it is decided before the interactive transaction opens.
+    const summaryGate = await this.decideSummaryGate(userId, dto);
+    const result = await this.prisma.$transaction(async (tx) => (await this.createCaptureInTx(tx, userId, dto, { summaryGate })).room);
     await this.enqueueCapture(result.id);
     await this.enqueueMatch(result.id, { photoFallback: true });
     return result;
@@ -276,13 +278,14 @@ export class RoomsService {
    * The capture write shared by `POST /rooms/capture` and `POST /homes/capture/rooms` (P3-2 §5.2 step 1, 5): consent
    * checks, then quota and geometry (`create`), then the consent row, all in the caller's transaction. The caller has
    * checked the capture entitlement and enqueues the capture check after commit. `withHome: false` leaves the space
-   * to the caller, which gets the origin shift of the re-anchored polygon to compensate its placement.
+   * to the caller, which gets the origin shift of the re-anchored polygon to compensate its placement. `summaryGate` is the caller's
+   * `decideSummaryGate` answer, taken before its transaction opened (never undecided for a body with a summary: that drops it).
    */
   async createCaptureInTx(
     tx: Prisma.TransactionClient,
     userId: string,
     dto: CaptureRoomDto,
-    options: { withHome?: boolean; intoLiveHome?: boolean } = {},
+    options: { withHome?: boolean; intoLiveHome?: boolean; summaryGate?: string | null } = {},
   ): Promise<{ room: RoomView; originShift: Vec2 }> {
     if (dto.consentVersion !== undefined && dto.consentVersion > CAPTURE_CONSENT_LATEST_VERSION) {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Unknown capture consent text version.' });
@@ -323,8 +326,18 @@ export class RoomsService {
       { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome, intoLiveHome: options.intoLiveHome, structureOpeningsInput: captured.structureOpenings });
     if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
     // M9-4 P3: the lane summary rides on the room row (never in `document`); best effort, it never fails the scan.
-    if (dto.detectionSummary !== undefined && dto.detectionSummary !== null) await this.storeDetectionSummary(tx, userId, dto, created.room);
+    if (dto.detectionSummary !== undefined && dto.detectionSummary !== null) await this.storeDetectionSummary(tx, userId, dto, created.room, options.summaryGate);
     return created;
+  }
+
+  /**
+   * M9-4 P3 (review S1): may this body's `detectionSummary` be stored? Decided BEFORE the capture transaction opens, because the account gate
+   * (`DetectorAccountGate.isFlagged`) reads through the pool and a second connection taken inside the transaction can starve it under load
+   * (the capture would then fail, which the contract forbids). `undefined`: no summary sent; `null`: allowed; else the short code the write counts.
+   */
+  async decideSummaryGate(userId: string, dto: CaptureRoomDto): Promise<string | null | undefined> {
+    if (dto.detectionSummary === undefined || dto.detectionSummary === null) return undefined;
+    return this.matcher ? this.matcher.summaryGate(userId) : 'no_matcher';
   }
 
   /**
@@ -333,15 +346,37 @@ export class RoomsService {
    * else, a malformed or oversized summary or a payload whose object count does not match, drops it and counts `detection_summary_dropped`; the
    * capture saves. Raw SQL on purpose: the Prisma update would bump `updated_at`, and the response (already built) carries the old value.
    */
-  private async storeDetectionSummary(tx: Prisma.TransactionClient, userId: string, dto: CaptureRoomDto, room: RoomView): Promise<void> {
+  private async storeDetectionSummary(tx: Prisma.TransactionClient, userId: string, dto: CaptureRoomDto, room: RoomView, gated: string | null | undefined): Promise<void> {
     const drop = (reason: string) => this.consentState.count('detection_summary_dropped', reason);
-    const gated = this.matcher ? await this.matcher.summaryGate(userId) : 'no_matcher';
+    if (gated === undefined) return drop('gate_undecided'); // a caller that skipped decideSummaryGate: fail closed
     if (gated) return drop(gated);
     if (room.source !== RoomSource.CAPTURE) return drop('not_capture');
     if (!(await this.consentState.isCurrent(userId, 'DETECTOR', tx))) return drop('no_consent');
+    // Review S1 / N9: the gates above were read before this transaction (or without a lock). Re-check inside it WITH a row lock, so that a ROOM_DETECTOR
+    // removal (the admin route holds `FOR UPDATE` on the users row until it has nulled the summaries) or a DETECTOR withdrawal (its transaction updates the
+    // active consent row and nulls the summaries) either commits before this read, and the summary is not written, or waits for this transaction, and
+    // its purge then runs after our write. `features` is a `"UserFeature"[]` column (the literal is coerced to the enum).
+    const flagged = await tx.$queryRaw<unknown[]>`SELECT 1 FROM users WHERE id = ${userId} AND 'ROOM_DETECTOR' = ANY(features) FOR SHARE`;
+    if (flagged.length === 0) return drop('not_flagged');
+    const consented = await tx.$queryRaw<unknown[]>`SELECT 1 FROM user_consents WHERE user_id = ${userId} AND type = 'DETECTOR' AND withdrawn_at IS NULL FOR SHARE`;
+    if (consented.length === 0) return drop('no_consent');
     const resolved = resolveDetectionSummary(dto.detectionSummary, room.document.capturedObjects, dto.capturedObjects.length);
     if ('reason' in resolved) return drop(resolved.reason);
-    await tx.$executeRaw`UPDATE rooms SET detection_summary = ${resolved.json}::jsonb WHERE id = ${room.id}`;
+    // Review S2: the summary is best effort, a failed write (a CHECK violation, a column missing in a deploy slip) must not fail the scan. A failed statement
+    // aborts a Postgres transaction and a JS try/catch cannot undo that, so the UPDATE runs inside a SAVEPOINT that is rolled back to on error. (Writing
+    // after the commit instead would reopen the S1 race: the flag or consent could change in between.) The error is not rethrown, so its DETAIL (it
+    // carries the row, i.e. the document and the summary) never reaches the 5xx logger.
+    await tx.$executeRaw`SAVEPOINT lane_summary_sp`;
+    try {
+      await tx.$executeRaw`UPDATE rooms SET detection_summary = ${resolved.json}::jsonb WHERE id = ${room.id}`;
+      await tx.$executeRaw`RELEASE SAVEPOINT lane_summary_sp`;
+    } catch {
+      await tx.$executeRaw`ROLLBACK TO SAVEPOINT lane_summary_sp`;
+      return drop('write_failed');
+    }
+    // Visible geometry regressions: items whose carrier failed the check (stored without it) and items dropped for a 0 mm size.
+    if (resolved.unlinked > 0) this.consentState.count('detection_summary_unlinked', 'carrier', resolved.unlinked);
+    if (resolved.droppedItems > 0) this.consentState.count('detection_summary_items_dropped', 'size', resolved.droppedItems);
   }
 
   async update(

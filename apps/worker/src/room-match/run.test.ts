@@ -3,7 +3,7 @@ import { RoomDocumentSchema } from '@keyif/scene-schema';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CropRow, RoomRow, RunRow } from './db.js';
 import type { MatchContext, MatchInput, MatchResult } from './engine.js';
-import { markExhausted, processMatchJob, PROPOSAL_MAX_BYTES } from './run.js';
+import { markExhausted, processMatchJob, PROPOSAL_MAX_BYTES, resetDetectionWarnings } from './run.js';
 
 // An in-memory run table and room store behind the same functions db.ts exports (their SQL is covered by test/room-match.db-check.ts).
 const store = vi.hoisted(() => ({
@@ -78,6 +78,7 @@ beforeEach(() => {
   store.runs.clear(); store.calls.length = 0; store.crops = []; store.ensured = 0; store.summary = null; store.summaryError = undefined; store.summaryReads = 0;
   store.room = { user_id: USER, source: 'CAPTURE', deleted_at: null, doc_hash: DOC, document } satisfies RoomRow;
   vi.clearAllMocks();
+  resetDetectionWarnings();
 });
 
 describe('processMatchJob status transitions (M9-4 §3.3)', () => {
@@ -268,7 +269,13 @@ describe('the detection summary read (M9-4 P3)', () => {
       store.runs.clear(); store.summaryError = Object.assign(new Error('permission denied'), { code });
       expect((await seen()).detection).toEqual({ kind: 'unreadable', code });
     }
-    expect(log.warn).toHaveBeenCalled();
+    expect(log.warn).toHaveBeenCalledTimes(3); // one per SQLSTATE
+    // S5: the same code again (every further job of the process) is not logged again
+    for (const code of ['42501', '42703', '42P01']) {
+      store.runs.clear(); store.summaryError = Object.assign(new Error('permission denied'), { code });
+      expect((await seen()).detection).toEqual({ kind: 'unreadable', code });
+    }
+    expect(log.warn).toHaveBeenCalledTimes(3);
   });
   it('any other database error is infrastructure: the job throws and retries, the run stays RUNNING', async () => {
     store.summaryError = Object.assign(new Error('connection terminated'), { code: '57P01' });

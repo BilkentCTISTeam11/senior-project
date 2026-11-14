@@ -2,6 +2,7 @@ import {
   DETECTION_SUMMARY_MAX_BYTES,
   DetectionSummaryInputSchema,
   DetectionSummarySchema,
+  LANE_CANDIDATE_CLASSES,
   LANE_CARRIER_CATEGORIES,
   type CapturedObject,
   type DetectionSummary,
@@ -15,13 +16,17 @@ import {
 
 /** A carrier-local offset may overhang the carrier's footprint by this much (an item resting on the edge of a box RoomPlan measured a bit small). */
 export const CARRIER_OVERHANG_M = 0.15;
+/** `Object.hasOwn` (review N1): `cls` is client text; an inherited name (`constructor`, `__proto__`) must never resolve in a lookup table. */
+const own = <T>(table: Readonly<Record<string, T>>, cls: string): T | undefined => (Object.hasOwn(table, cls) ? table[cls] : undefined);
 /** Sizes and offsets are stored in whole millimetres (shorter jsonb text, no float noise). */
 const mm = (n: number): number => Math.round(n * 1000) / 1000 + 0; // + 0: no negative zero
 /** The DB CHECK measures `octet_length(detection_summary::text)`: jsonb's text form adds a space after every `:` and `,`. Margin under the 16 384 limit. */
 const STORED_TEXT_MAX_BYTES = DETECTION_SUMMARY_MAX_BYTES - 384;
 
-export type SummaryDropReason = 'malformed' | 'index_mismatch' | 'too_large';
-export type ResolvedSummary = { summary: DetectionSummary; json: string; linked: number; unlinked: number } | { reason: SummaryDropReason };
+/** `no_items`: nothing the matcher can use is left after minimisation (no row of a candidate class holds an item). */
+export type SummaryDropReason = 'malformed' | 'index_mismatch' | 'too_large' | 'no_items';
+/** `unlinked`: items that named a carrier which failed a check; `droppedItems`: items whose size rounds to 0 mm (only that item goes, never the whole summary). */
+export type ResolvedSummary = { summary: DetectionSummary; json: string; linked: number; unlinked: number; droppedItems: number } | { reason: SummaryDropReason };
 
 type CarrierObject = Pick<CapturedObject, 'id' | 'visible' | 'rawCategory' | 'width' | 'depth'>;
 
@@ -34,6 +39,8 @@ export function resolveDetectionSummary(
   objects: readonly CarrierObject[],
   /** How many captured objects the payload carried (the carrier indexes refer to that list). */
   payloadLength: number,
+  /** The stored-text byte limit; a parameter so a test can reach the `too_large` guard (the real maximum is about 6 KB). */
+  maxStoredBytes: number = STORED_TEXT_MAX_BYTES,
 ): ResolvedSummary {
   const parsed = DetectionSummaryInputSchema.safeParse(input);
   if (!parsed.success) return { reason: 'malformed' };
@@ -41,12 +48,22 @@ export function resolveDetectionSummary(
   if (created.length !== payloadLength) return { reason: 'index_mismatch' };
   let linked = 0;
   let unlinked = 0;
-  const lane = parsed.data.lane.map((row) => ({
-    ...row,
-    items: row.items.map(({ carrierIndex, ...item }) => {
-      const base = { id: item.id, size: [mm(item.size[0]), mm(item.size[1])] as [number, number] };
+  let droppedItems = 0;
+  // Review S3 (minimisation): only the classes the matcher proposes for, only rows that hold items, and neither `count` nor `approx` (nothing reads them).
+  // Hob, trash can, box, security camera and smoke detector rows, and count-only rows, are not stored.
+  const lane = parsed.data.lane.filter((row) => LANE_CANDIDATE_CLASSES.includes(row.cls)).map((row) => ({
+    cls: row.cls,
+    key: row.key,
+    // An item whose size rounds to 0 mm cannot be stored (the stored form needs a positive size): it goes alone, the rest of the summary stays.
+    items: row.items.filter((item) => {
+      const keep = mm(item.size[0]) > 0 && mm(item.size[1]) > 0;
+      if (!keep) droppedItems++;
+      return keep;
+    }).map(({ carrierIndex, ...item }) => {
+      // Review N2: the item id becomes the editor's `s-<id>` key, which the web builds from lowercase ids.
+      const base = { id: item.id.toLowerCase(), size: [mm(item.size[0]), mm(item.size[1])] as [number, number] };
       const carrier = carrierIndex === undefined ? undefined : created[carrierIndex];
-      const kinds = LANE_CARRIER_CATEGORIES[row.cls];
+      const kinds = own(LANE_CARRIER_CATEGORIES, row.cls);
       const ok = carrier !== undefined && carrier.visible !== false && !!kinds && carrier.rawCategory !== undefined && kinds.includes(carrier.rawCategory)
         && (item.local === undefined || (Math.abs(item.local[0]) <= carrier.width / 2 + CARRIER_OVERHANG_M && Math.abs(item.local[1]) <= carrier.depth / 2 + CARRIER_OVERHANG_M));
       if (!ok) {
@@ -57,11 +74,12 @@ export function resolveDetectionSummary(
       linked++;
       return { ...base, carrierId: carrier.id, ...(item.local ? { local: [mm(item.local[0]), mm(item.local[1])] as [number, number] } : {}) };
     }),
-  }));
-  // Re-validated in its stored form: the rounding must not have produced a zero size, and the stored shape must stay within the byte limit.
+  })).filter((row) => row.items.length > 0);
+  if (lane.length === 0) return { reason: 'no_items' };
+  // Re-validated in its stored form (rounding cannot have produced a zero size any more); the stored shape must stay within the byte limit.
   const stored = DetectionSummarySchema.safeParse({ version: 1, lane });
   if (!stored.success) return { reason: 'malformed' };
   const json = JSON.stringify(stored.data);
-  if (jsonbTextBytes(json) > STORED_TEXT_MAX_BYTES) return { reason: 'too_large' };
-  return { summary: stored.data, json, linked, unlinked };
+  if (jsonbTextBytes(json) > maxStoredBytes) return { reason: 'too_large' };
+  return { summary: stored.data, json, linked, unlinked, droppedItems };
 }

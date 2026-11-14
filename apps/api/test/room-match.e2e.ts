@@ -218,7 +218,7 @@ describe('M9-4 matcher enqueue and read route, ROOM_MATCH_ENABLED=true', () => {
       const res = await t.http().post('/api/v1/rooms/capture').set(bearer(a.token)).send(withSummary(summary)).expect(201);
       const row = await stored(res.body.id);
       const carrierId = res.body.document.capturedObjects[0].id as string;
-      expect(row.s).toEqual({ version: 1, lane: [{ cls: 'cushion', key: 'textiles.cushion', count: 1, approx: false, items: [{ id: itemId, size: [0.4, 0.4], carrierId, local: [0.2, 0.1] }] }] });
+      expect(row.s).toEqual({ version: 1, lane: [{ cls: 'cushion', key: 'textiles.cushion', items: [{ id: itemId, size: [0.4, 0.4], carrierId, local: [0.2, 0.1] }] }] });
       expect(row.u.toISOString()).toBe(res.body.updatedAt);
       for (const path of [`/api/v1/rooms/${res.body.id}`, '/api/v1/rooms']) {
         const body = JSON.stringify((await t.http().get(path).set(bearer(a.token)).expect(200)).body);

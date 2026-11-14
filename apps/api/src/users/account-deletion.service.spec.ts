@@ -23,6 +23,7 @@ type Marks = Partial<Record<'sessionsRevokedAt' | 'dataPurgedAt' | 'contentRemov
 function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; purge?: 'done' | 'pending'; training?: 'done' | 'pending'; purgeThrowsFor?: string; due?: string[]; stale?: string[]; overdueDays?: number } = {}) {
   const calls: string[] = [];
   const roomUpdates: { data?: Record<string, unknown> }[] = [];
+  const raw: { sql: string; values: unknown[] }[] = [];
   const evidence: string[] = [];
   const marks = { sessionsRevokedAt: null, dataPurgedAt: null, contentRemovedAt: null, notifiedAt: null, anonymisedAt: null, ...over.marks };
   const user = { id: USER, role: over.role ?? 'END_USER', deletedAt: over.deletedAt ?? null, passwordHash: 'h', locale: 'tr', email: 'a@b.c', name: 'Ayşe' };
@@ -51,6 +52,7 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
   });
   const prisma: Record<string, unknown> = new Proxy({}, {
     get: (_t, name: string) => {
+      if (name === '$executeRaw') return async (strings: TemplateStringsArray, ...values: unknown[]) => { raw.push({ sql: strings.join('?'), values }); calls.push('$executeRaw'); return 1; };
       if (name === '$transaction') return async (arg: unknown) => (typeof arg === 'function' ? (arg as (tx: unknown) => unknown)(prisma) : Promise.all(arg as Promise<unknown>[]));
       return model(name);
     },
@@ -69,7 +71,7 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
   const training = { purge: vi.fn(async (_id: string, _reason: string) => over.training ?? 'done') };
   const config = { get: () => 'postgresql://u:p@localhost:5432/db?schema=public' };
   const service = new AccountDeletionService(prisma as never, config as never, crops as never, ev as never, reviews as never, mail as never, counter, training as never);
-  return { service, calls, roomUpdates, evidence, crops, reviews, mail, counter, training };
+  return { service, calls, roomUpdates, raw, evidence, crops, reviews, mail, counter, training };
 }
 const idx = (calls: string[], name: string) => calls.indexOf(name);
 
@@ -137,6 +139,20 @@ describe('AccountDeletionService.request', () => {
     expect(h.roomUpdates[0]!.data).toMatchObject({ deletedAt: NOW });
     expect(h.roomUpdates[0]!.data).toHaveProperty('detectionSummary');
     expect(String(h.roomUpdates[0]!.data!.detectionSummary)).toContain('DbNull');
+  });
+
+  it('the content step also strips the lane copies from the match proposals and the s- review answers, before the content mark (M9-4 P3 review S2)', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness();
+    await h.service.request(USER, 'pw', NOW);
+    expect(h.raw).toHaveLength(2);
+    expect(h.raw[0]!.sql).toContain("proposal = proposal - 'surface'");
+    expect(h.raw[0]!.sql).toContain('room_match_runs');
+    expect(h.raw[1]!.sql).toContain('room_match_design_state');
+    expect(h.raw[1]!.sql).toContain("NOT LIKE 's-%'");
+    expect(h.raw.map((r) => r.values)).toEqual([[USER], [USER]]);
+    expect(idx(h.calls, 'room.updateMany')).toBeLessThan(idx(h.calls, '$executeRaw'));
+    expect(idx(h.calls, '$executeRaw')).toBeLessThan(h.calls.lastIndexOf('accountDeletion.update'));
   });
 
   it('asks the training-set hook for the person (account_deleted); a pending answer is a pending purge that keeps the marker open', async () => {

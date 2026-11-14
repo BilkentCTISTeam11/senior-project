@@ -1,7 +1,7 @@
 import { DetectionSummarySchema, RoomDocumentSchema, type DetectionSummary } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { APPROX_MIN_SIZE } from './plan.js';
-import { candidateRows, laneSlugs, MAX_SURFACE_PROPOSALS, sizeCandidates, surfaceProposals } from './surface.js';
+import { BEDDING_LEAF_SLUGS, candidateRows, laneSlugs, MAX_SURFACE_PROPOSALS, sizeCandidates, surfaceProposals } from './surface.js';
 import type { Product } from './score.js';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -72,6 +72,21 @@ describe('laneSlugs', () => {
     expect(laneSlugs('appliances.small', noTree).slug).toBe('kucuk-ev-aleti');
     expect(laneSlugs('appliances.microwave', noTree).slug).toBe('mikrodalga');
   });
+  it('S3: the decoration slugs leave out the cushion, bedding and other lane subtrees; the other classes keep theirs', () => {
+    const tree = new Map([
+      ['dekorasyon', ['vazo-obje', 'kirlent', 'yastik', 'yorgan-nevresim', 'yatak-ortusu', 'battaniye', 'mikrodalga']],
+      ['kirlent', ['dekoratif-kirlent']], ['battaniye', ['pike']], ['vazo-obje', ['cam-vazo']],
+    ]);
+    expect(BEDDING_LEAF_SLUGS).toEqual(['kirlent', 'yastik', 'yorgan-nevresim', 'yatak-ortusu', 'battaniye']);
+    expect(laneSlugs('decor', tree).slugs).toEqual(new Set(['dekorasyon', 'vazo-obje', 'cam-vazo']));
+    expect(laneSlugs('textiles.cushion', tree).slugs).toEqual(new Set(['kirlent', 'dekoratif-kirlent'])); // its own subtree stays
+    expect(laneSlugs('appliances.microwave', tree).slugs).toEqual(new Set(['mikrodalga']));
+  });
+  it('a subtree that contains the class\'s own slug is never subtracted (a lane slug nested under another lane slug keeps itself)', () => {
+    const tree = new Map([['kucuk-ev-aleti', ['mikrodalga']]]);
+    expect(laneSlugs('appliances.microwave', tree).slugs).toEqual(new Set(['mikrodalga']));
+    expect(laneSlugs('appliances.small', tree).slugs).toEqual(new Set(['kucuk-ev-aleti'])); // the microwave subtree belongs to its own class
+  });
   it('a key with no slug has no slugs and no products', () => {
     expect(laneSlugs('no.such.key', noTree)).toEqual({ slug: null, slugs: new Set() });
   });
@@ -113,6 +128,17 @@ describe('surfaceProposals', () => {
     expect(r.items[0]!.candidates.map((c) => c.productId)).toEqual(['child', 'floor', 'ok']);
   });
 
+  it('S3: a cushion, a duvet and a blanket in the dekorasyon tree are never candidates of a decoration item (but a vase is)', () => {
+    const tree = new Map([['dekorasyon', ['vazo-obje', 'kirlent', 'yastik', 'yorgan-nevresim', 'yatak-ortusu', 'battaniye']]]);
+    const products = [
+      prod('vase', 'vazo-obje', 0.2, 0.3, 0.2), prod('deco', 'dekorasyon', 0.2, 0.2, 0.2), prod('cushion', 'kirlent', 0.2, 0.1, 0.2), prod('pillow', 'yastik', 0.2, 0.1, 0.2),
+      prod('duvet', 'yorgan-nevresim', 0.2, 0.1, 0.2), prod('bedspread', 'yatak-ortusu', 0.2, 0.1, 0.2), prod('blanket', 'battaniye', 0.2, 0.1, 0.2),
+    ];
+    const r = surfaceProposals(room(), summary([row('decoration', 'decor', [{ id: uuid(1), size: [0.2, 0.2] }]), cushionRow([{ id: uuid(2), size: [0.2, 0.2] }])]), products, tree);
+    expect(r.items[0]!.candidates.map((c) => c.productId)).toEqual(['deco', 'vase']);
+    expect(r.items[1]!.candidates.map((c) => c.productId)).toEqual(['cushion']); // the cushion class still gets its own leaf
+  });
+
   it('placeholder classes, the built-in hob and count-only rows produce no entry (items counted as skipped)', () => {
     const r = surfaceProposals(room(), summary([
       row('box', 'decor', [{ id: uuid(1), size: [0.3, 0.3] }]), row('trash_can', 'decor', [{ id: uuid(2), size: [0.3, 0.3] }, { id: uuid(3), size: [0.3, 0.3] }]),
@@ -151,17 +177,28 @@ describe('surfaceProposals', () => {
     expect(r.items[0]).not.toHaveProperty('local');
   });
 
-  it('caps at 30 entries and counts the rest; skips duplicate item ids and ids that would collide with an object id', () => {
+  it('caps at 30 entries and counts the rest (a hand-built summary: the schema itself allows at most 20 candidate-class items)', () => {
     expect(MAX_SURFACE_PROPOSALS).toBe(30);
+    const items = Array.from({ length: 34 }, (_, i) => ({ id: uuid(i + 1), size: [0.4, 0.4] as [number, number] }));
+    const oversize = { version: 1, lane: [{ cls: 'cushion', key: 'textiles.cushion', count: 34, approx: false, items }] } as unknown as DetectionSummary; // bypasses DetectionSummarySchema.parse
+    const r = surfaceProposals(room(), oversize, pool, noTree);
+    expect(r.items).toHaveLength(30);
+    expect(r.items[29]!.itemId).toBe(uuid(30));
+    expect(r.skipped).toBe(4);
+  });
+
+  it('keeps every item of the schema maximum (6 + 6 + 4 + 3 + 1 = 20)', () => {
     const many = summary([
       cushionRow(Array.from({ length: 6 }, (_, i) => ({ id: uuid(i + 1), size: [0.4, 0.4] }))), row('decoration', 'decor', Array.from({ length: 6 }, (_, i) => ({ id: uuid(i + 10), size: [0.2, 0.2] }))),
       row('table_lamp', 'lighting.table_lamp', Array.from({ length: 4 }, (_, i) => ({ id: uuid(i + 20), size: [0.2, 0.2] }))), row('small_appliance', 'appliances.small', Array.from({ length: 3 }, (_, i) => ({ id: uuid(i + 30), size: [0.2, 0.2] }))),
       row('microwave', 'appliances.microwave', [{ id: uuid(40), size: [0.4, 0.3] }]),
     ]);
-    const r = surfaceProposals(room(), many, pool, noTree);
-    expect(r.items).toHaveLength(20);
-    // duplicate id and a colliding object id
-    const dup = surfaceProposals(room([obj(`s-${uuid(2)}`, 'table')]), summary([cushionRow([{ id: uuid(1), size: [0.4, 0.4] }, { id: uuid(1), size: [0.4, 0.4] }, { id: uuid(2), size: [0.4, 0.4] }])]), pool, noTree);
+    expect(surfaceProposals(room(), many, pool, noTree).items).toHaveLength(20);
+  });
+
+  it('skips duplicate item ids (a stored summary from before the unique check) and ids that would collide with an object id', () => {
+    const stored = { version: 1, lane: [cushionRow([{ id: uuid(1), size: [0.4, 0.4] }, { id: uuid(1), size: [0.4, 0.4] }, { id: uuid(2), size: [0.4, 0.4] }])] } as unknown as DetectionSummary;
+    const dup = surfaceProposals(room([obj(`s-${uuid(2)}`, 'table')]), stored, pool, noTree);
     expect(dup.items.map((i) => i.itemId)).toEqual([uuid(1)]);
     expect(dup.skipped).toBe(2);
   });

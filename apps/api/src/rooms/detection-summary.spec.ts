@@ -54,9 +54,36 @@ describe('resolveDetectionSummary (M9-4 P3)', () => {
     expect(r).toMatchObject({ linked: 3, unlinked: 0 });
   });
 
-  it('a class without a carrier table never links (microwave on a bed, a trash can anywhere)', () => {
-    const r = resolveDetectionSummary(input([row('trash_can', 'decor', [item(1, { carrierIndex: 1 })]), row('microwave', 'appliances.microwave', [item(2, { carrierIndex: 0 })])]), objects, 3);
-    expect(r).toMatchObject({ linked: 0, unlinked: 2 });
+  it('a carrier a class does not allow never links (a microwave on a bed)', () => {
+    const r = resolveDetectionSummary(input([row('microwave', 'appliances.microwave', [item(2, { carrierIndex: 0 })])]), objects, 3);
+    expect(r).toMatchObject({ linked: 0, unlinked: 1 });
+  });
+
+  it('S3: only candidate-class rows with items are stored (no hob, trash can, box, camera, detector, no count-only row), and no count or approx', () => {
+    const r = resolveDetectionSummary(input([
+      row('cushion', 'textiles.cushion', [item(1)], 4), row('table_lamp', 'lighting.table_lamp', [], 2), row('hob', 'appliances.hob', [item(2)]), row('trash_can', 'decor', [item(3)]),
+      row('box', 'decor', [item(4)]), row('security_camera', 'electronics', [item(5)]), row('smoke_detector', 'electronics', [item(6)]), row('microwave', 'appliances.microwave', [item(7)]),
+    ]), objects, 3);
+    if ('reason' in r) throw new Error(r.reason);
+    expect(r.summary.lane).toEqual([
+      { cls: 'cushion', key: 'textiles.cushion', items: [{ id: uuid(1), size: [0.4, 0.4] }] },
+      { cls: 'microwave', key: 'appliances.microwave', items: [{ id: uuid(7), size: [0.4, 0.4] }] },
+    ]);
+    expect(r.json).not.toMatch(/count|approx|hob|trash|smoke|camera/);
+    // nothing usable left: dropped with its own reason, never stored as an empty summary
+    expect(resolveDetectionSummary(input([row('hob', 'appliances.hob', [item(1)]), row('cushion', 'textiles.cushion', [], 3)]), objects, 3)).toEqual({ reason: 'no_items' });
+    expect(resolveDetectionSummary(input([]), objects, 3)).toEqual({ reason: 'no_items' });
+  });
+
+  it('N2: item ids are stored in lowercase', () => {
+    const r = resolveDetectionSummary(input([row('cushion', 'textiles.cushion', [{ id: uuid(1).replace(/0/g, 'A'), size: [0.4, 0.4] }])]), objects, 3);
+    if ('reason' in r) throw new Error(r.reason);
+    expect(r.summary.lane[0]!.items[0]!.id).toBe(uuid(1).replace(/0/g, 'a'));
+    expect(r.json).not.toMatch(/[A-F]/);
+  });
+
+  it('N1: an inherited member name is not a lane class (malformed, never a lookup into Object.prototype)', () => {
+    for (const cls of ['constructor', '__proto__', 'toString']) expect(resolveDetectionSummary(input([row(cls, 'decor', [item(1)])]), objects, 3)).toEqual({ reason: 'malformed' });
   });
 
   it('rounds sizes and offsets to millimetres', () => {
@@ -94,14 +121,32 @@ describe('resolveDetectionSummary (M9-4 P3)', () => {
     expect(resolveDetectionSummary(input([row('cushion', 'textiles.cushion', [item(1, { carrierIndex: 0 })])]), objects.slice(0, 2), 3)).toEqual({ reason: 'index_mismatch' });
   });
 
-  it('a size that rounds to zero millimetres is refused, not stored', () => {
-    expect(resolveDetectionSummary(input([row('cushion', 'textiles.cushion', [item(1, { size: [0.0004, 0.4] })])]), objects, 3)).toEqual({ reason: 'malformed' });
+  it('a size that rounds to zero millimetres drops that item only, and counts it; the rest of the summary is stored', () => {
+    const r = resolveDetectionSummary(input([row('cushion', 'textiles.cushion', [item(1, { size: [0.0004, 0.4] }), item(2, { size: [0.4, 0.0004] }), item(3)], 3), row('table_lamp', 'lighting.table_lamp', [item(4)])]), objects, 3);
+    if ('reason' in r) throw new Error(r.reason);
+    expect(r.droppedItems).toBe(2);
+    expect(r.summary.lane[0]).toMatchObject({ items: [{ id: uuid(3) }] });
+    expect(r.summary.lane[1]!.items).toHaveLength(1);
+    expect(DetectionSummarySchema.safeParse(r.summary).success).toBe(true);
+    // all items of a row gone: the row goes too (S3); a summary left empty is dropped
+    const rest = resolveDetectionSummary(input([row('cushion', 'textiles.cushion', [item(1, { size: [0.0004, 0.4] })]), row('table_lamp', 'lighting.table_lamp', [item(2)])]), objects, 3);
+    if ('reason' in rest) throw new Error(rest.reason);
+    expect(rest.summary.lane.map((l) => l.cls)).toEqual(['table_lamp']);
+    expect(resolveDetectionSummary(input([row('cushion', 'textiles.cushion', [item(1, { size: [0.0004, 0.4] })])]), objects, 3)).toEqual({ reason: 'no_items' });
+    expect(resolveDetectionSummary(input([row('cushion', 'textiles.cushion', [item(1)])]), objects, 3)).toMatchObject({ droppedItems: 0 });
   });
 
-  it('a count-only row (no items) is kept as is', () => {
-    const r = resolveDetectionSummary(input([row('cushion', 'textiles.cushion', [], 12)]), objects, 3);
-    if ('reason' in r) throw new Error(r.reason);
-    expect(r.summary.lane[0]).toEqual({ cls: 'cushion', key: 'textiles.cushion', count: 12, approx: false, items: [] });
+  it('a repeated item id is malformed (the shared schema refuses it)', () => {
+    expect(resolveDetectionSummary(input([row('cushion', 'textiles.cushion', [item(1), item(1)])]), objects, 3)).toEqual({ reason: 'malformed' });
+  });
+
+  it('too_large: the stored text over the byte limit is dropped (the limit is a parameter here; the real maximum is about 6 KB)', () => {
+    const lane = input([row('cushion', 'textiles.cushion', [item(1, { carrierIndex: 0, local: [0.1, 0.1] })])]);
+    const fits = resolveDetectionSummary(lane, objects, 3);
+    if ('reason' in fits) throw new Error(fits.reason);
+    const size = jsonbTextBytes(fits.json);
+    expect(resolveDetectionSummary(lane, objects, 3, size)).toMatchObject({ linked: 1 });
+    expect(resolveDetectionSummary(lane, objects, 3, size - 1)).toEqual({ reason: 'too_large' });
   });
 
   it('measures the jsonb text form, which adds a space after every colon and comma', () => {

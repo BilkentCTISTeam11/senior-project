@@ -148,9 +148,17 @@ describe('surface decisions (M9-4 P3)', () => {
     expect([...decidableObjects(proposal).keys()].sort()).toEqual(['ac', 'hood', 'sofa']);
   });
 
-  it('an s- key (s- + 36 characters) fits the PATCH id pattern and the 256 cap leaves room for 64 objects, 64 openings and 30 items', () => {
+  it('an s- key (s- + 36 characters) fits the PATCH id pattern and the 256 cap merges 64 objects, 64 openings and 30 items (and refuses 257)', () => {
     expect(A).toMatch(/^[\w-]{1,64}$/);
     expect(A.length).toBe(38);
-    expect(64 + 64 + 30).toBeLessThanOrEqual(MAX_DECISION_ENTRIES);
+    // 64 objects + 64 openings + 30 surface items = 158 real keys merge; one more than the cap does not.
+    const key = (i: number, prefix: string) => `${prefix}${`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`}`;
+    const keys158 = [...Array.from({ length: 64 }, (_, i) => key(i, 'o')), ...Array.from({ length: 64 }, (_, i) => key(i + 100, 'p')), ...Array.from({ length: 30 }, (_, i) => key(i + 200, 's-'))];
+    expect(keys158).toHaveLength(158);
+    const patch = (ids: string[]) => ids.map((capturedId) => ({ capturedId, state: 'kept' as const }));
+    expect(mergeEntries({}, patch(keys158), 't')).not.toBeNull();
+    const over = Array.from({ length: MAX_DECISION_ENTRIES + 1 }, (_, i) => key(i, 's-'));
+    expect(mergeEntries({}, patch(over.slice(0, MAX_DECISION_ENTRIES)), 't')).not.toBeNull();
+    expect(mergeEntries({}, patch(over), 't')).toBeNull();
   });
 });

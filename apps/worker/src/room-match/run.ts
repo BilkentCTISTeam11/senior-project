@@ -132,6 +132,11 @@ export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promi
  * or column (the deploy-order slip) degrades to `unreadable` (the engine adds a `partialReasons` entry and the run ends PARTIAL, objects intact); any other
  * error is infrastructure: it throws and the job retries.
  */
+/** SQLSTATEs already warned about by this process: a missing grant repeats for every job, one line per code is enough (the start-up probe says it too). */
+const warnedDetectionCodes = new Set<string>();
+/** Test hook: forget what was warned. */
+export const resetDetectionWarnings = (): void => warnedDetectionCodes.clear();
+
 async function readDetection(db: MatchDb, roomId: string, log: Pick<Logger, 'warn'>): Promise<DetectionInput | undefined> {
   let raw: unknown;
   try {
@@ -139,7 +144,10 @@ async function readDetection(db: MatchDb, roomId: string, log: Pick<Logger, 'war
   } catch (e) {
     const code = (e as { code?: unknown } | null)?.code;
     if (code !== '42501' && code !== '42703' && code !== '42P01') throw e;
-    log.warn({ sqlState: code }, 'match run: the detection summary could not be read (matcher role grant missing?)');
+    if (!warnedDetectionCodes.has(String(code))) {
+      warnedDetectionCodes.add(String(code));
+      log.warn({ sqlState: code }, 'match run: the detection summary could not be read (matcher role grant missing?); every run ends PARTIAL until infra/matcher-db-role.sql is re-applied (logged once per process)');
+    }
     return { kind: 'unreadable', code: String(code) };
   }
   if (raw === null || raw === undefined) return undefined;

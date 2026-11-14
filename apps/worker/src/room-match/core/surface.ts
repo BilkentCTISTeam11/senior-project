@@ -1,4 +1,4 @@
-import { LANE_CANDIDATE_CLASSES, LANE_CARRIER_CATEGORIES, matchCategoryForCaptureKey, type DetectionSummary, type RoomDocument } from '@keyif/scene-schema';
+import { LANE_CANDIDATE_CLASSES, LANE_CARRIER_CATEGORIES, LANE_CLASS_KEYS, matchCategoryForCaptureKey, type DetectionSummary, type RoomDocument } from '@keyif/scene-schema';
 import { APPROX_MIN_SIZE } from './plan.js';
 import { axisErr, FIT_ABS, FIT_TOL, sizeScoreFromErr, type Product } from './score.js';
 
@@ -7,6 +7,12 @@ import { axisErr, FIT_ABS, FIT_TOL, sizeScoreFromErr, type Product } from './sco
  * and shelves (cushions, lamps, decoration, small appliances, microwaves). Pure: it reads the stored detection summary, the room document and the
  * catalogue pool and writes nothing. Lane items have a footprint (width, depth) and nothing else (no height, photo or colour), so candidates are
  * ranked on size alone and are `approximate` by construction: nothing here is ever applied automatically.
+ *
+ * Overlap with detector objects (review NIT 9, spec L3): a lane cluster never becomes a `capturedObjects` entry. The phone fuses and marks only
+ * wall, floor and ceiling anchored detections; SURFACE-first classes (lamps, cushions, decoration, small appliances) are logged and sent through
+ * this lane only (docs/tasks/mobile/M9-1f-surface-suggestions-b2.md section 1; `det:<clusterId>` is the id of a phone-only crop row, not an
+ * object). So a lane `table_lamp` item and a DETECTOR `lighting.table_lamp` object cannot describe one lamp through two paths, and the sheet shows
+ * one row per lamp. Should B2 ever promote a lane cluster to an object, this lane must skip that cluster.
  */
 export const MAX_SURFACE_PROPOSALS = 30;
 export const MAX_SURFACE_CANDIDATES = 3;
@@ -23,6 +29,7 @@ export interface SurfaceCandidate {
   approximate: true;
 }
 
+/** `NO_PRODUCT` covers both an empty pool and a pool with nothing within the size floor; the web text ("no product matches this size") says both. */
 export type SurfaceReasonCode = 'SIZE_ONLY' | 'NO_PRODUCT';
 
 export interface SurfaceProposal {
@@ -51,17 +58,43 @@ const r1 = (x: number) => Math.round(x * 10) / 10;
 const r4 = (x: number) => Math.round(x * 10_000) / 10_000;
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The slug and every descendant slug of a lane class (`childrenOf`: parent slug -> child slugs). Empty when the key has no slug. */
-export function laneSlugs(captureKey: string, childrenOf: ReadonlyMap<string, readonly string[]>): { slug: string | null; slugs: Set<string> } {
-  const slug = matchCategoryForCaptureKey(captureKey) ?? null;
-  const slugs = new Set<string>();
-  if (!slug) return { slug, slugs };
-  const queue = [slug];
+/**
+ * Bedding leaves under `dekorasyon` (cv2.2.2 tree, migration 20261110120100): a size-only score cannot tell a 20 x 20 cm decoration from a pillow or a
+ * blanket, so the decoration pool never contains them (cushions have their own lane class; the rest are dressed-bed guests, not table-top items).
+ */
+export const BEDDING_LEAF_SLUGS: readonly string[] = Object.freeze(['kirlent', 'yastik', 'yorgan-nevresim', 'yatak-ortusu', 'battaniye']);
+
+const subtreeOf = (root: string, childrenOf: ReadonlyMap<string, readonly string[]>): Set<string> => {
+  const out = new Set<string>();
+  const queue = [root];
   while (queue.length) {
     const s = queue.pop()!;
-    if (slugs.has(s)) continue;
-    slugs.add(s);
+    if (out.has(s)) continue;
+    out.add(s);
     for (const child of childrenOf.get(s) ?? []) queue.push(child);
+  }
+  return out;
+};
+
+/**
+ * The slug and every descendant slug of a lane class (`childrenOf`: parent slug -> child slugs). Empty when the key has no slug. The subtrees of the OTHER
+ * lane classes' slugs and of the bedding leaves are subtracted (`decor` sits above `kirlent` and the bedding leaves, so a decoration item would otherwise get
+ * cushions and duvets as candidates); a subtree that contains the class's own slug is never subtracted.
+ */
+export function laneSlugs(captureKey: string, childrenOf: ReadonlyMap<string, readonly string[]>): { slug: string | null; slugs: Set<string> } {
+  const slug = matchCategoryForCaptureKey(captureKey) ?? null;
+  if (!slug) return { slug, slugs: new Set() };
+  const slugs = subtreeOf(slug, childrenOf);
+  const others = new Set<string>(BEDDING_LEAF_SLUGS);
+  for (const key of Object.values(LANE_CLASS_KEYS)) {
+    const other = matchCategoryForCaptureKey(key);
+    if (other) others.add(other);
+  }
+  for (const other of others) {
+    if (other === slug) continue;
+    const excluded = subtreeOf(other, childrenOf);
+    if (excluded.has(slug)) continue;
+    for (const s of excluded) slugs.delete(s);
   }
   return { slug, slugs };
 }
@@ -126,7 +159,7 @@ export function surfaceProposals(
       }
       const candidates = sizeCandidates(item.size, lane.pool);
       const carrier = item.carrierId === undefined ? undefined : objects.get(item.carrierId);
-      const kinds = LANE_CARRIER_CATEGORIES[row.cls];
+      const kinds = Object.hasOwn(LANE_CARRIER_CATEGORIES, row.cls) ? LANE_CARRIER_CATEGORIES[row.cls] : undefined; // review N1: `cls` is stored client text
       // The carrier must still be a visible object of an allowed RoomPlan kind that was not retyped into a structure (`rawCategory`, not `category`).
       const linked = carrier !== undefined && carrier.visible && !!kinds && carrier.rawCategory !== undefined && kinds.includes(carrier.rawCategory) && !carrier.category.startsWith('structure.');
       items.push({
