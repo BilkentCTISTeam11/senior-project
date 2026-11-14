@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DESIGN_BODY_LIMIT, DESIGN_LIMITS, SceneDocumentSchema, designZonesBytes, emptyScene, type SceneDocument } from './index';
+import { DESIGN_BODY_LIMIT, DESIGN_LIMITS, SceneDocumentSchema, designZoneVertexTotal, designZonesBytes, emptyScene, type SceneDocument } from './index';
 
 /**
  * CV3-01a Part F: the design save body must stay under 90 % of the design routes' JSON limit (`DESIGN_BODY_LIMIT`,
@@ -108,6 +108,51 @@ describe('LV-8 ADR-1 design layer payload', () => {
     console.info(`worst case + layer: ${bytes} B (layer ${designZonesBytes(zones)} B), limit ${DESIGN_BODY_LIMIT}`);
     expect(designZonesBytes(zones)).toBeLessThanOrEqual(DESIGN_LIMITS.bytes);
     expect(bytes).toBeLessThan(DESIGN_BODY_LIMIT);
+  });
+});
+
+describe('LV-8e design layer payload: the combined worst case of the 160 container', () => {
+  // 64 floor zones and 32 ceiling zones of 8 vertices, 64 wall zones: what a full 8e/8f layer holds (spec §9.1). Measured at centimetre
+  // precision (what the 8b drag model stores) and at full float precision (what an unrounded client could send).
+  const layer = (coord: (n: number) => number): NonNullable<SceneDocument['designZones']> => {
+    const ring = (i: number) => Array.from({ length: 8 }, (_, k) => [coord(1 + (k % 4) + i), coord(2 + Math.floor(k / 4) + (i % 9))] as [number, number]);
+    return [
+      ...Array.from({ length: 64 }, (_, i) => ({ id: `floor-zone-${i}`, kind: 'FLOOR_ZONE' as const, polygon: ring(i), elevation: 0.15, finish: { key: 'floor/oak-light', productId: uuid(i), variantId: uuid(5_000 + i) } })),
+      ...Array.from({ length: 32 }, (_, i) => ({ id: `ceil-zone-${i}`, kind: 'CEILING_ZONE' as const, polygon: ring(i), finish: { key: 'ceiling/paint-white', colorHex: '#aabbcc' } })),
+      ...Array.from({ length: 64 }, (_, i) => ({ id: `wall-zone-${i}`, kind: 'WALL_ZONE' as const, wallId: `w${i % 8}`, from: coord(i % 5), to: coord(i % 5) + 1, top: 2.4, finish: { key: 'wall/paint-white', colorHex: '#aabbcc' } })),
+    ];
+  };
+  it('reports the layer bytes against the 30 kB budget (the vertex cap and the container hold; the BYTE budget is the binding limit)', () => {
+    const cm = layer((n) => Math.round(n * 100) / 100);
+    const full = layer(float);
+    const cmBytes = designZonesBytes(cm);
+    const fullBytes = designZonesBytes(full);
+    console.info(`8e combined worst case (${cm.length} zones, ${designZoneVertexTotal(cm)} vertices): ${cmBytes} B at 1 cm precision, ${fullBytes} B at full precision; budget ${DESIGN_LIMITS.bytes} B, body limit ${DESIGN_BODY_LIMIT}`);
+    expect(cm).toHaveLength(DESIGN_LIMITS.zones);
+    expect(designZoneVertexTotal(cm)).toBeLessThanOrEqual(DESIGN_LIMITS.vertices);
+    // Decision 2026-11-14: the server snaps every zone coordinate to 1 cm (`snapDesignZones`), so the 1 cm figure is the real worst case and the
+    // budget was raised from 30 kB to 34 kB (34,816 B): the combined case fits with headroom.
+    expect(DESIGN_LIMITS.bytes).toBe(34 * 1024);
+    expect(cmBytes).toBeLessThanOrEqual(DESIGN_LIMITS.bytes);
+    // The byte budget is what protects the body: unbudgeted, a full-precision layer on the existing worst case would overflow the design body
+    // limit (413), so the 30 kB budget must stay enforced (it is: `designLayerIssues` -> DESIGN_ZONES_TOO_LARGE) even if it is raised a little.
+    const unbudgeted = bodyOf({ ...worstCase(), designZones: full });
+    console.info(`8e combined worst case on the existing worst-case scene at full precision, UNBUDGETED: ${unbudgeted} B (body limit ${DESIGN_BODY_LIMIT})`);
+    expect(unbudgeted).toBeGreaterThan(DESIGN_BODY_LIMIT);
+    // At centimetre precision the combined layer still fits under the body limit (the existing worst case plus the combined 1 cm layer, measured in this test).
+    const withCm = bodyOf({ ...worstCase(), designZones: cm });
+    console.info(`8e worst-case scene + combined 1 cm layer: ${withCm} B (limit ${DESIGN_BODY_LIMIT})`);
+    expect(withCm).toBeLessThan(DESIGN_BODY_LIMIT);
+  });
+  it('a layer filled to the budget with ceiling zones (full precision) fits the body', () => {
+    const zones: NonNullable<SceneDocument['designZones']> = [];
+    for (let i = 0; i < 32; i++) {
+      const zone = { id: `ceil-zone-${i}`, kind: 'CEILING_ZONE' as const, finish: { key: 'ceiling/paint-white', colorHex: '#aabbcc' }, polygon: Array.from({ length: 32 }, (_, k) => [float(k), float(i)] as [number, number]) };
+      if (designZonesBytes([...zones, zone]) > DESIGN_LIMITS.bytes) break;
+      zones.push(zone);
+    }
+    expect(zones.length).toBeGreaterThan(5);
+    expect(bodyOf({ ...worstCase(), designZones: zones })).toBeLessThan(DESIGN_BODY_LIMIT);
   });
 });
 

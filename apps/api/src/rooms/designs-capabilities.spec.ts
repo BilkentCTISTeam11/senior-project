@@ -950,6 +950,8 @@ describe('design layer (LV-8 ADR-1 stage 1b: design-zones-v1 / design-walls-v1 /
   const square = (x: number, z: number, s: number) => [[x, z], [x + s, z], [x + s, z + s], [x, z + s]];
   const floorZone = (id: string, over: object = {}) => ({ id, kind: 'FLOOR_ZONE', polygon: square(1, 1, 1), finish: { key: 'floor/tile-grey' }, ...over });
   const wallZone = (id: string, over: object = {}) => ({ id, kind: 'WALL_ZONE', wallId: 'w0', from: 0, to: 1, finish: { key: 'wall/paint-white' }, ...over });
+  const ceilingZone = (id: string, over: object = {}) => ({ id, kind: 'CEILING_ZONE', polygon: square(1, 1, 1), finish: { key: 'ceiling/paint-white' }, ...over });
+  const PRODUCT = '00000000-0000-4000-8000-0000000000aa';
   const skylight = { id: 'sky', kind: 'CEILING_OPENING', x: 2, z: 2, width: 1, depth: 1, wellDepth: 0.2, host: 'ROOF' };
   const withZones = (zones: unknown[]): SceneDocument => ({ ...emptyScene('room'), designZones: zones } as SceneDocument);
   const plain = emptyScene('room');
@@ -957,6 +959,8 @@ describe('design layer (LV-8 ADR-1 stage 1b: design-zones-v1 / design-walls-v1 /
     promise.then(() => null, (e: { getResponse: () => { code: string; details?: unknown } }) => e.getResponse());
   const FAMILIES = [
     ['design-zones-v1', 'DESIGN_ZONES_ENABLED', withZones([floorZone('f')]), ZONES, 'designZones'],
+    // LV-8e A2: a ceiling zone is the same family.
+    ['design-zones-v1', 'DESIGN_ZONES_ENABLED', withZones([ceilingZone('c')]), ZONES, 'designZones'],
     ['design-walls-v1', 'DESIGN_WALLS_ENABLED', withZones([wallZone('w')]), WALLS, 'designWalls'],
     ['design-openings-v1', 'DESIGN_OPENINGS_ENABLED', withZones([skylight]), OPENINGS, 'designOpenings'],
   ] as const;
@@ -1018,6 +1022,17 @@ describe('design layer (LV-8 ADR-1 stage 1b: design-zones-v1 / design-walls-v1 /
     expect(await codeOf(save(setup(plain, { designZones: true, materialColor: true }).service, coloured, new Set([...ZONES, 'material-color-v1'])))).toBe('OK');
   });
 
+  it('LV-8e: the layer is snapped to 1 cm before the changed-zone comparison, so an unrounded stored zone is not "changed" (flag off) and the write is rounded', async () => {
+    const raw = withZones([floorZone('f', { polygon: [[1.004, 1.003], [2.001, 1], [2, 2.0049], [1, 2]] })]);
+    const rounded = withZones([floorZone('f', { polygon: square(1, 1, 1) })]);
+    expect(await codeOf(save(setup(raw).service, rounded, ZONES))).toBe('OK');
+    const { service, update } = setup(rounded);
+    expect(await codeOf(save(service, raw, ZONES))).toBe('OK');
+    expect((update.mock.calls[0]![0].data.scene as SceneDocument).designZones).toEqual(rounded.designZones);
+    // a real change is still refused
+    expect(await codeOf(save(setup(rounded).service, withZones([floorZone('f', { polygon: square(1, 1, 1.5) })]), ZONES))).toBe('422 FEATURE_DISABLED');
+  });
+
   describe('layer refusals on save (422 with the code); check reports them as validation issues', () => {
     const on = { designZones: true, designWalls: true } as const;
     const podiumRoom: RoomDocument = { ...room, raisedAreas: [{ id: 'podium', x: 0, z: 0, width: 1.5, depth: 1.5, elevation: 0.2 }] };
@@ -1027,6 +1042,10 @@ describe('design layer (LV-8 ADR-1 stage 1b: design-zones-v1 / design-walls-v1 /
       ['a duplicate id', [floorZone('d'), floorZone('d', { polygon: square(3, 1, 0.5) })], 'DESIGN_ZONE_ID_DUPLICATE', undefined],
       ['a wall zone on a removed wall', [wallZone('g', { wallId: 'gone' })], 'DESIGN_ZONE_ORPHAN', { wallId: 'gone' }],
       ['a new ceiling preset (Q4 open)', [{ id: 'cp', kind: 'CEILING_PRESET', preset: { kind: 'TRAY', params: {} }, areas: [{ id: 'a', x: 1, z: 1, width: 1, depth: 1, elevation: 0.1 }] }], 'DESIGN_CEILING_CONCEPT_CONFLICT', undefined],
+      ['a straddling floor zone names the podium (LV-8e A5)', [floorZone('s', { polygon: square(1, 1, 1) })], 'DESIGN_ZONE_SPANS_LEVELS', { areaId: 'podium' }],
+      ['overlapping ceiling zones (LV-8e A1; the later one is refused)', [ceilingZone('a'), ceilingZone('b', { polygon: square(1.5, 1, 1) })], 'DESIGN_ZONE_OVERLAPS_ZONE', { otherZoneId: 'a' }],
+      ['a ceiling zone outside the room', [ceilingZone('o', { polygon: square(4.5, 1, 1) })], 'DESIGN_ZONE_OUTSIDE_ROOM', undefined],
+      ['a wall zone product (not priced yet)', [wallZone('p', { finish: { key: 'wall/x', productId: PRODUCT } })], 'DESIGN_ZONE_PRODUCT_UNSUPPORTED', { kind: 'WALL_ZONE' }],
       ['over the per-kind cap', Array.from({ length: 65 }, (_, i) => floorZone(`f${i}`, { polygon: square(0.07 * i, 3, 0.05) })), 'DESIGN_ZONES_OVER_CAP', { list: 'floorZones', limit: 64 }],
     ];
     it.each(cases)('%s', async (_name, zones, code, extra) => {
@@ -1039,6 +1058,25 @@ describe('design layer (LV-8 ADR-1 stage 1b: design-zones-v1 / design-walls-v1 /
       const checked = await service.check('u', 'd', scene, ALL);
       expect(checked.validation.issues.map((i) => i.code)).toContain(code);
       expect(checked.validation.ok).toBe(false);
+    });
+
+    it('a floor or ceiling zone product is accepted by the layer (LV-8e) and has to pass the surface product rules like a base finish', async () => {
+      const scene = withZones([floorZone('p', { polygon: square(2.5, 1, 1), finish: { key: 'floor/x', productId: PRODUCT } }), ceilingZone('c', { finish: { key: 'ceiling/x', productId: PRODUCT } })]);
+      const { service, update, prisma } = setup(plain, { ...on, room: podiumRoom });
+      // no such product in the catalogue: the same SURFACE_PRODUCT_INVALID as a base finish, naming the zone
+      expect(await details(save(service, scene, ALL))).toMatchObject({ code: 'SURFACE_PRODUCT_INVALID', field: 'FLOOR', details: { zoneId: 'p' } });
+      expect(update).not.toHaveBeenCalled();
+      const row = (over: object) => ({ id: PRODUCT, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' }, kind: 'SURFACE', surface: { targets: ['FLOOR', 'CEILING'] }, ...over });
+      const rules = (rows: object[]) => {
+        (prisma.product.findMany as ReturnType<typeof vi.fn>).mockResolvedValueOnce(rows);
+        return service.assertProductRules(podiumRoom, scene, plain).then(() => 'OK', (e: { getResponse(): { code: string; field?: string } }) => `${e.getResponse().code} ${e.getResponse().field}`);
+      };
+      expect(await rules([row({})])).toBe('OK');
+      expect(await rules([row({ surface: { targets: ['FLOOR'] } })])).toBe('SURFACE_PRODUCT_INVALID CEILING');
+      expect(await rules([row({ status: 'DRAFT' })])).toBe('SURFACE_PRODUCT_INVALID FLOOR');
+      // an unchanged stored zone product is not re-checked (a delisted product still saves, it shows as unpriced)
+      (prisma.product.findMany as ReturnType<typeof vi.fn>).mockResolvedValueOnce([]);
+      await expect(service.assertProductRules(podiumRoom, scene, scene)).resolves.toBeUndefined();
     });
 
     it('a zone kept as stored only warns when a room edit broke it: the save still goes through', async () => {

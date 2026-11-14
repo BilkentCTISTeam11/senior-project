@@ -269,6 +269,11 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * through `effectiveRoom`; there is no editor yet, so declaring it is safe with the flag off). `design-walls-v1` and
  * `design-openings-v1` are NOT declared: a design that holds a wall zone, new wall, joinery, ceiling opening or designed opening opens
  * read-only (banner) because this build neither renders nor edits them. A layer entry of an unknown kind opens read-only too.
+ * LV-8e (8e-1, API/engine only): `CEILING_ZONE` joins the `design-zones-v1` family. DECLARATION TIMING (spec §6): this build still declares
+ * the key from stage 1b but does NOT render ceiling zones yet (8e web render lands with 8e-2/-3), so it would round-trip one it cannot show.
+ * That is safe ONLY while the API flag `DESIGN_ZONES_ENABLED` stays off (default); the flag must not be turned on in any environment
+ * before the web render of floor/ceiling zone finishes merges. No client flag is added: the declaration is unchanged and pinned by
+ * `EditorPage.capability.test.tsx`.
  */
 export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1'];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });

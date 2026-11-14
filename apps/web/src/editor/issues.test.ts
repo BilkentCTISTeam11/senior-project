@@ -110,6 +110,8 @@ const ISSUE_CODES = {
   DESIGN_ZONE_GEOMETRY: true, DESIGN_ZONE_OUTSIDE_ROOM: true, DESIGN_ZONE_OVERLAPS_FACT: true, DESIGN_ZONE_OVERLAPS_ZONE: true,
   DESIGN_ZONE_ORPHAN: true, DESIGN_FRAME_CONFLICT: true, WALL_ZONE_BLOCKS_OPENING: true, JOINERY_OVER_OPENING: true,
   DESIGN_CEILING_CONCEPT_CONFLICT: true, DESIGN_ZONE_PRODUCT_UNSUPPORTED: true,
+  // LV-8e (8e-1): level and plane rules of finish zones.
+  DESIGN_ZONE_SPANS_LEVELS: true, DESIGN_ZONE_SPANS_PLANES: true,
 } as const satisfies Record<IssueCode, true>;
 
 describe('issue texts (CV3-03c phone round 2)', () => {

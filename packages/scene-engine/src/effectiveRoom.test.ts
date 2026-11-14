@@ -27,7 +27,8 @@ const sceneOf = (designZones?: DesignZone[]): SceneDocument => ({ ...emptyScene(
 const zones = (list: unknown[]): DesignZone[] => SceneDocumentSchema.parse({ ...emptyScene('room-1'), designZones: list }).designZones as DesignZone[];
 
 const riseZone = { id: 'rise', kind: 'FLOOR_ZONE', polygon: sq(2.5, 0.8, 1.2), elevation: 0.15, finish: { key: 'floor/oak-light' } };
-const finishZone = { id: 'tile', kind: 'FLOOR_ZONE', polygon: sq(3, 1, 1), finish: { key: 'floor/tile-grey' } };
+// Lies wholly on the rise zone's footprint (x 2.5-3.7, z 0.8-2.0): LV-8e A5 refuses a finish zone that straddles a level edge (was sq(3, 1, 1)).
+const finishZone = { id: 'tile', kind: 'FLOOR_ZONE', polygon: sq(3, 1, 0.5), finish: { key: 'floor/tile-grey' } };
 
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -503,10 +504,13 @@ describe('review fixes (content idempotence, products, reorder, lifted finish)',
     }
   });
 
-  it('a zone finish product is DESIGN_ZONE_PRODUCT_UNSUPPORTED (BLOCK new, WARNING stored); keys and colours pass', () => {
-    const product = zones([{ ...finishZone, finish: { key: 'floor/tile-grey', productId: '22222222-2222-4222-8222-222222222222' } }]);
+  it('a floor or ceiling zone finish product is accepted (LV-8e); a wall zone product is still DESIGN_ZONE_PRODUCT_UNSUPPORTED (BLOCK new, WARNING stored); keys and colours pass', () => {
+    const UUID = '22222222-2222-4222-8222-222222222222';
+    const floorProduct = zones([{ ...finishZone, finish: { key: 'floor/tile-grey', productId: UUID } }]);
+    expect(designLayerIssues(floorProduct, designOf(effectiveRoom(baseRoom(), sceneOf(floorProduct))))).toEqual([]);
+    const product = zones([{ id: 'wz', kind: 'WALL_ZONE', wallId: 'w2', from: 0, to: 1, finish: { key: 'wall/paint-white', productId: UUID } }]);
     const eff = designOf(effectiveRoom(baseRoom(), sceneOf(product)));
-    expect(designLayerIssues(product, eff).map((i) => [i.code, i.severity])).toEqual([['DESIGN_ZONE_PRODUCT_UNSUPPORTED', 'BLOCK']]);
+    expect(designLayerIssues(product, eff).map((i) => [i.code, i.severity, i.details])).toEqual([['DESIGN_ZONE_PRODUCT_UNSUPPORTED', 'BLOCK', { kind: 'WALL_ZONE' }]]);
     expect(designLayerIssues(product, eff, product).map((i) => i.severity)).toEqual(['WARNING']);
     const colour = zones([{ ...finishZone, finish: { key: 'floor/tile-grey', colorHex: '#aabbcc' } }]);
     expect(designLayerIssues(colour, designOf(effectiveRoom(baseRoom(), sceneOf(colour))))).toEqual([]);

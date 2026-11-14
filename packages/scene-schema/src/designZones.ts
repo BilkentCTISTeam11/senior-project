@@ -5,7 +5,7 @@
 import type { SceneDocument } from './index';
 
 /** The kinds this build knows. Anything else parses as `UnknownDesignZone` and round-trips (ADR §5.5). */
-export const DESIGN_ZONE_KINDS = ['FLOOR_ZONE', 'CEILING_PRESET', 'WALL_ZONE', 'NEW_WALL', 'JOINERY', 'CEILING_OPENING'] as const;
+export const DESIGN_ZONE_KINDS = ['FLOOR_ZONE', 'CEILING_PRESET', 'CEILING_ZONE', 'WALL_ZONE', 'NEW_WALL', 'JOINERY', 'CEILING_OPENING'] as const;
 export type DesignZoneKind = (typeof DESIGN_ZONE_KINDS)[number];
 
 /** The container cap, also the only count the schema itself enforces (the others are validator / API checks, below). */
@@ -24,6 +24,8 @@ export const DESIGN_LIMITS = Object.freeze({
   zones: DESIGN_ZONES_MAX,
   floorZones: 64,
   ceilingPresets: 16,
+  /** LV-8e A2: finish-only ceiling zones (one ceiling plane each); counted in the vertex total and the 160 container cap. */
+  ceilingZones: 32,
   wallZones: 64,
   newWalls: 16,
   joinery: 32,
@@ -31,10 +33,12 @@ export const DESIGN_LIMITS = Object.freeze({
   /** Total vertices over every kind of one design (ADR §2.1). */
   vertices: 1300,
   /**
-   * The layer's JSON budget. The existing worst-case scene is ~152 kB of the 192 kB design body (payload.test.ts), so the layer may add at most 30 kB:
+   * The layer's JSON budget. The existing worst-case scene is ~152 kB of the 192 kB design body (payload.test.ts), so the layer may add at most 34 kB
+   * (raised from 30 kB in LV-8e after the combined worst case measured 31.3 kB at 1 cm precision; the server snaps every zone coordinate to 1 cm,
+   * `snapDesignZones`, so the 1 cm figure is the real worst case):
    * `DESIGN_ZONES_TOO_LARGE` (422) then fires before the body limit's 413.
    */
-  bytes: 30 * 1024,
+  bytes: 34 * 1024,
 });
 
 type Zones = NonNullable<SceneDocument['designZones']>;
@@ -50,7 +54,7 @@ export function isDesignZoneOfKind<K extends DesignZoneKind>(zone: Zone, kind: K
 
 /** Vertices one zone contributes to `DESIGN_LIMITS.vertices`. */
 export function designZoneVertexCount(zone: Zone): number {
-  if (isDesignZoneOfKind(zone, 'FLOOR_ZONE')) return zone.polygon.length + (zone.holes ?? []).reduce((n, h) => n + h.length, 0);
+  if (isDesignZoneOfKind(zone, 'FLOOR_ZONE') || isDesignZoneOfKind(zone, 'CEILING_ZONE')) return zone.polygon.length + (zone.holes ?? []).reduce((n, h) => n + h.length, 0);
   if (isDesignZoneOfKind(zone, 'CEILING_PRESET'))
     return zone.areas.reduce((n, a) => n + (a.polygon?.length ?? 4) + (a.holes ?? []).reduce((m, h) => m + h.length, 0), 0);
   if (isDesignZoneOfKind(zone, 'WALL_ZONE')) return 2;
@@ -72,11 +76,11 @@ export function hasUnknownDesignZone(scene: Partial<Pick<SceneDocument, 'designZ
   return (scene.designZones ?? []).some((z) => !isKnownDesignKind(z.kind));
 }
 
-/** The capability families a scene's layer needs (ADR §5.1). A `DesignOpening` anywhere needs `design-openings-v1`. */
+/** The capability families a scene's layer needs (ADR §5.1; `CEILING_ZONE` joins `design-zones-v1`, spec LV-8e §2.1). A `DesignOpening` anywhere needs `design-openings-v1`. */
 export function designZoneFamilies(scene: Partial<Pick<SceneDocument, 'designZones'>>): { zones: boolean; walls: boolean; openings: boolean } {
   const out = { zones: false, walls: false, openings: false };
   for (const zone of scene.designZones ?? []) {
-    if (isDesignZoneOfKind(zone, 'FLOOR_ZONE') || isDesignZoneOfKind(zone, 'CEILING_PRESET')) out.zones = true;
+    if (isDesignZoneOfKind(zone, 'FLOOR_ZONE') || isDesignZoneOfKind(zone, 'CEILING_PRESET') || isDesignZoneOfKind(zone, 'CEILING_ZONE')) out.zones = true;
     else if (isDesignZoneOfKind(zone, 'WALL_ZONE')) {
       out.walls = true;
       if (zone.opening) out.openings = true;

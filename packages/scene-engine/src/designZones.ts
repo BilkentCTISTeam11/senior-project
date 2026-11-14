@@ -27,12 +27,15 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { CEILING_MAX, RAISED_MAX, RAISED_MIN_AREA } from './areaLimits';
-import { cachedTriangles, normalizeHoleWinding, overlapPieces, regionTriangles } from './areaRegion';
+import { cachedTriangles, normalizeHoleWinding, overlapPieces, regionArea, regionTriangles } from './areaRegion';
+import { ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingAreaRegion } from './ceilingRings';
+import { roundPointInRoom } from './areaEdit';
 import { distanceToBoundary } from './geometry';
 import { HEADROOM_EPSILON, MIN_HEADROOM } from './headroom';
 import { ensureCounterClockwise, pointInPolygon, polygonArea, validatePolygon, wallsOf } from './polygon';
 import { areaOutline, raisedRegion } from './raisedAreas';
-import { structureCorners } from './structures';
+import { isHangingWall, structureCorners } from './structures';
 
 // ───────────────────────────── result types ─────────────────────────────
 
@@ -46,6 +49,8 @@ export type DesignIssueCode =
   | 'DESIGN_ZONE_OUTSIDE_ROOM'
   | 'DESIGN_ZONE_OVERLAPS_FACT'
   | 'DESIGN_ZONE_OVERLAPS_ZONE'
+  | 'DESIGN_ZONE_SPANS_LEVELS'
+  | 'DESIGN_ZONE_SPANS_PLANES'
   | 'DESIGN_ZONE_ORPHAN'
   | 'DESIGN_FRAME_CONFLICT'
   | 'WALL_ZONE_BLOCKS_OPENING'
@@ -67,6 +72,35 @@ export interface ResolvedFloorFinish {
   holes: Vec2[][];
   /** Absolute height of the zone's top above the base floor (0 = a finish only). */
   elevation: number;
+  finish: MaterialRef;
+  /**
+   * LV-8e A5: the level the finish lies on = the id of the raised area it lies wholly on (a scanned podium's id, or `dz:<zoneId>` of a
+   * designed rise, including the zone's own rise); null = the base floor. `elevation` is that level's height.
+   */
+  level: string | null;
+  /**
+   * LV-8e: exact net area in m2 (outline minus holes, minus the footprint of every structure that reaches the floor, minus the finish-only
+   * zones of `coveredBy`). 0 for nothing. This is what pricing and the paint suggestion use.
+   */
+  area: number;
+  /**
+   * LV-8e A5 layering exception: a designed rise's own finish applies only where no finish-only zone of the same level covers it. The ids of
+   * those zones (the rise's finish gives up their area); empty for every other finish.
+   */
+  coveredBy: readonly string[];
+}
+/** LV-8e A2: a finish-only ceiling zone, wholly in one ceiling plane. */
+export interface ResolvedCeilingZone {
+  zoneId: string;
+  /** Counter-clockwise outline and clockwise holes (normalised). */
+  polygon: Vec2[];
+  holes: Vec2[][];
+  /** `flat` or `area:<index in the effective room's ceilingAreas>` (the plane model of `recessCeiling.ts`). */
+  planeKey: string;
+  /** The plane's height above the floor (m). */
+  planeY: number;
+  /** Exact net area in m2: outline minus holes, minus every structure footprint (a hanging wall included). */
+  area: number;
   finish: MaterialRef;
 }
 export interface ResolvedCeilingFinish {
@@ -104,9 +138,11 @@ export interface ResolvedStructureFinish {
 
 /** What the layer contributes beyond the merged room lists; read through `designOf` only. */
 export interface ResolvedDesign {
-  /** Floor finishes in paint order (later paints over earlier). */
+  /** Floor finishes in zone order (zones of one level never overlap, A1; only a rise's own finish is covered by finish-only zones on it, A5). */
   floorFinishes: readonly ResolvedFloorFinish[];
   ceilingFinishes: readonly ResolvedCeilingFinish[];
+  /** LV-8e: the finish-only ceiling zones that applied, in array order (they never overlap, A1). */
+  ceilingZones: readonly ResolvedCeilingZone[];
   wallZones: readonly ResolvedWallZone[];
   joinery: readonly ResolvedJoinery[];
   /** Schema-level pass-through in stage 1b (8g feeds the hole feed later). */
@@ -120,6 +156,7 @@ export interface ResolvedDesign {
 export const EMPTY_DESIGN: ResolvedDesign = Object.freeze({
   floorFinishes: Object.freeze([]) as readonly ResolvedFloorFinish[],
   ceilingFinishes: Object.freeze([]) as readonly ResolvedCeilingFinish[],
+  ceilingZones: Object.freeze([]) as readonly ResolvedCeilingZone[],
   wallZones: Object.freeze([]) as readonly ResolvedWallZone[],
   joinery: Object.freeze([]) as readonly ResolvedJoinery[],
   ceilingOpenings: Object.freeze([]) as readonly CeilingOpening[],
@@ -179,6 +216,24 @@ const boxOf = (ring: readonly Vec2[]) => {
 
 const overlapArea = (a: readonly Vec2[][], b: readonly Vec2[][]): number => overlapPieces(a, b).reduce((sum, piece) => sum + polygonArea(piece), 0);
 
+type Box = ReturnType<typeof boxOf>;
+const boxesApart = (a: Box, b: Box): boolean => a.maxX <= b.minX || b.maxX <= a.minX || a.maxZ <= b.minZ || b.maxZ <= a.minZ;
+/** Exact overlap area of two triangulated regions (bounding boxes reject the far pairs first). */
+const overlapOf = (ta: readonly Vec2[][], ba: Box, tb: readonly Vec2[][], bb: Box): number => (boxesApart(ba, bb) ? 0 : overlapArea(ta, tb));
+
+/** Overlaps below this are slivers (the same 0.05 m2 as every other zone rule). */
+const OVERLAP_MIN = RAISED_MIN_AREA;
+/**
+ * How a candidate region (`tris`, area `size`) lies against a reference region: 'whole' (all of it, to within a sliver), 'none' (a sliver at
+ * most) or 'part'. A candidate smaller than a sliver itself counts as whole when most of it is covered.
+ */
+function liesOn(overlap: number, size: number): 'whole' | 'none' | 'part' {
+  const eps = Math.min(OVERLAP_MIN, size / 2);
+  if (size - overlap < eps) return 'whole';
+  if (overlap < eps) return 'none';
+  return 'part';
+}
+
 /** `groupId` is display-only and `GROUP_ID_PATTERN` allows 40 characters; a zone id may have 64. */
 const groupIdOf = (zoneId: string): string => zoneId.slice(0, 40);
 
@@ -205,6 +260,9 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
   const addedStructures: RoomStructure[] = [];
   let frame: CeilingFrame | undefined;
   const floorFinishes: ResolvedFloorFinish[] = [];
+  const floorCandidates: { zoneId: string; outline: Vec2[]; holes: Vec2[][]; finish: MaterialRef; rise: number | null }[] = [];
+  const ceilingCandidates: { zoneId: string; outline: Vec2[]; holes: Vec2[][]; finish: MaterialRef }[] = [];
+  const ceilingZones: ResolvedCeilingZone[] = [];
   const ceilingFinishes: ResolvedCeilingFinish[] = [];
   const wallZones: ResolvedWallZone[] = [];
   const joinery: ResolvedJoinery[] = [];
@@ -271,7 +329,23 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
         });
         raisedRegions.push({ id: zone.id, tris });
       }
-      if (zone.finish) floorFinishes.push({ zoneId: zone.id, polygon: outline, holes, elevation: zone.elevation ?? 0, finish: zone.finish });
+      // LV-8e: the level, overlap and area rules need every rise (and the merged room), so finishes are settled in a second pass below.
+      if (zone.finish) floorCandidates.push({ zoneId: zone.id, outline, holes, finish: zone.finish, rise: zone.elevation !== undefined ? zone.elevation : null });
+      continue;
+    }
+
+    if (isDesignZoneOfKind(zone, 'CEILING_ZONE')) {
+      const outline = ensureCounterClockwise(zone.polygon);
+      const holes = normalizeHoleWinding(zone.holes);
+      if (!validRing(outline) || holes.some((h) => !validRing(h) || h.some((p) => !pointInPolygon(p, outline)))) {
+        drop('DESIGN_ZONE_GEOMETRY', zone.id);
+        continue;
+      }
+      if (!ringInsideRoom(outline, polygon)) {
+        drop('DESIGN_ZONE_OUTSIDE_ROOM', zone.id);
+        continue;
+      }
+      ceilingCandidates.push({ zoneId: zone.id, outline, holes, finish: zone.finish });
       continue;
     }
 
@@ -418,15 +492,6 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
     // An unknown kind (ADR §5.5) is kept in storage and ignored here.
   }
 
-  // A finish-only zone lying on a designed rise from another zone is drawn at that rise's height.
-  const lifted = floorFinishes.map((f) => {
-    if (f.elevation !== 0) return f;
-    const [t] = regionTriangles({ outline: f.polygon, holes: f.holes });
-    if (!t) return f;
-    const p: Vec2 = [(t[0]![0] + t[1]![0] + t[2]![0]) / 3, (t[0]![1] + t[1]![1] + t[2]![1]) / 3];
-    const rise = addedRaised.find((a) => pointInPolygon(p, a.polygon!));
-    return rise ? { ...f, elevation: rise.elevation } : f;
-  });
   const merged: RoomDocument = {
     ...room,
     ...(addedRaised.length ? { raisedAreas: [...room.raisedAreas, ...addedRaised] } : {}),
@@ -434,7 +499,121 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
     ...(addedStructures.length ? { structures: [...(room.structures ?? []), ...addedStructures] } : {}),
     ...(frame ? { ceilingFrame: frame } : {}),
   };
-  return { room: merged, design: { floorFinishes: lifted, ceilingFinishes, wallZones, joinery, ceilingOpenings, structureFinishes, conflicts } };
+
+  // ───── LV-8e second pass: finish zones (A1 partition, A5 level, A2 plane, exact net areas) ─────
+  const structures = merged.structures ?? [];
+  const floorStructureShapes = structures.filter((st) => !isHangingWall(st)).map((st) => { const c = structureCorners(st); return { c, box: boxOf(c) }; });
+  const allStructureShapes = structures.map((st) => { const c = structureCorners(st); return { c, box: boxOf(c) }; });
+  /** Area of a region under the given structure footprints (the part `floorArea` / `ceilingArea` already left out of the base). */
+  const underStructures = (tris: readonly Vec2[][], box: Box, shapes: readonly { c: Vec2[]; box: Box }[]): number => {
+    let sum = 0;
+    for (const sh of shapes) sum += overlapOf(tris, box, [sh.c], sh.box);
+    return sum;
+  };
+
+  // Levels a finish may lie on: every raised area of the merged room (scanned podiums and the accepted designed rises).
+  const levels = merged.raisedAreas.map((a) => {
+    const tris = raisedRegions.find((r) => `${DESIGN_ID_PREFIX}${r.id}` === a.id)?.tris ?? cachedTriangles(a, () => raisedRegion(a));
+    return { id: a.id, elevation: a.elevation, tris, box: boxOf(areaOutline(a)) };
+  });
+  const accepted: { zoneId: string; level: string | null; tris: Vec2[][]; box: Box; net: number; rise: boolean }[] = [];
+  for (const cand of floorCandidates) {
+    const tris = cand.rise !== null ? (raisedRegions.find((r) => r.id === cand.zoneId)?.tris ?? regionTriangles(cand)) : regionTriangles(cand);
+    const box = boxOf(cand.outline);
+    const gross = regionArea(cand);
+    let level: string | null;
+    let elevation: number;
+    if (cand.rise !== null) {
+      level = `${DESIGN_ID_PREFIX}${cand.zoneId}`;
+      elevation = cand.rise;
+    } else {
+      // A5: a finish-only zone lies wholly on ONE level (a podium, a designed rise, or the base floor).
+      let part: (typeof levels)[number] | undefined;
+      let whole: (typeof levels)[number] | undefined;
+      for (const lv of levels) {
+        const fit = liesOn(overlapOf(tris, box, lv.tris, lv.box), gross);
+        if (fit === 'part') part ??= lv;
+        else if (fit === 'whole') whole ??= lv;
+      }
+      if (part) {
+        drop('DESIGN_ZONE_SPANS_LEVELS', cand.zoneId, { areaId: part.id });
+        continue;
+      }
+      level = whole?.id ?? null;
+      elevation = whole?.elevation ?? 0;
+      // A1: finish-only zones of one level never overlap; the earlier zone in array order wins (the layering exception below is for
+      // a rise's OWN finish, which finish-only zones may cover).
+      const clash = accepted.find((a) => !a.rise && a.level === level && overlapOf(tris, box, a.tris, a.box) >= OVERLAP_MIN);
+      if (clash) {
+        drop('DESIGN_ZONE_OVERLAPS_ZONE', cand.zoneId, { otherZoneId: clash.zoneId });
+        continue;
+      }
+    }
+    const net = Math.max(0, gross - underStructures(tris, box, floorStructureShapes));
+    accepted.push({ zoneId: cand.zoneId, level, tris, box, net, rise: cand.rise !== null });
+    floorFinishes.push({ zoneId: cand.zoneId, polygon: cand.outline, holes: cand.holes, elevation, finish: cand.finish, level, area: m(net), coveredBy: [] });
+  }
+  // A5 layering exception: a rise's own finish gives up the area of the finish-only zones lying on it.
+  const settled = floorFinishes.map((f, i) => {
+    const entry = accepted[i]!;
+    if (!entry.rise) return f;
+    const on = accepted.filter((a) => !a.rise && a.level === f.level);
+    if (!on.length) return f;
+    const covered = on.reduce((sum, a) => sum + a.net, 0);
+    return { ...f, area: m(Math.max(0, entry.net - covered)), coveredBy: on.map((a) => a.zoneId) };
+  });
+
+  // A2: ceiling zones, each wholly in ONE ceiling plane, never overlapping (the earlier wins).
+  const acceptedCeiling: { zoneId: string; tris: Vec2[][]; box: Box }[] = [];
+  const planes = [
+    ...merged.ceilingAreas.map((a, k) => ({ key: `area:${k}`, y: merged.ceilingHeight - a.elevation, sloped: a.transition !== undefined, tris: cachedTriangles(a, () => ceilingAreaRegion(a)), box: boxOf(areaOutline(a)) })),
+    ...(merged.ceilingFrame
+      ? (() => {
+          const open = ceilingFrameOpenPolygon(merged.floorPolygon, merged.ceilingFrame);
+          const band = { outline: ensureCounterClockwise(merged.floorPolygon), holes: open ? normalizeHoleWinding([open]) : [] };
+          return [{ key: 'frame', y: merged.ceilingHeight - merged.ceilingFrame.elevation, sloped: true, tris: regionTriangles(band), box: boxOf(band.outline) }];
+        })()
+      : []),
+  ];
+  for (const cand of ceilingCandidates) {
+    const tris = regionTriangles(cand);
+    const box = boxOf(cand.outline);
+    const gross = regionArea(cand);
+    // A ceiling area NESTED inside another one (or an area overlapping the frame band) is a second plane under the same zone: a zone that
+    // touches both is SPANS_PLANES (conservative, "split at the step"); only a zone wholly inside ONE plane's region, with no other plane
+    // reaching it by 0.05 m2, passes. (`touched` lists every plane region the zone reaches.)
+    const touched = planes.flatMap((pl) => {
+      const fit = liesOn(overlapOf(tris, box, pl.tris, pl.box), gross);
+      return fit === 'none' ? [] : [{ pl, fit }];
+    });
+    let planeKey = 'flat';
+    let planeY = merged.ceilingHeight;
+    if (touched.length) {
+      const only = touched.length === 1 && touched[0]!.fit === 'whole' ? touched[0]!.pl : undefined;
+      if (!only) {
+        drop('DESIGN_ZONE_SPANS_PLANES', cand.zoneId, { planes: ['flat', ...touched.map((t) => t.pl.key)].join(',') });
+        continue;
+      }
+      // The frame band is a sloped plane (spec §2.3): a finish-only zone on it is refused in 8e.
+      if (only.sloped) {
+        drop('DESIGN_ZONE_SPANS_PLANES', cand.zoneId, { reason: only.key === 'frame' ? 'FRAME_SLOPE' : 'SLOPE', plane: only.key });
+        continue;
+      }
+      planeKey = only.key;
+      planeY = only.y;
+    }
+    const clash = acceptedCeiling.find((a) => overlapOf(tris, box, a.tris, a.box) >= OVERLAP_MIN);
+    if (clash) {
+      drop('DESIGN_ZONE_OVERLAPS_ZONE', cand.zoneId, { otherZoneId: clash.zoneId });
+      continue;
+    }
+    acceptedCeiling.push({ zoneId: cand.zoneId, tris, box });
+    ceilingZones.push({ zoneId: cand.zoneId, polygon: cand.outline, holes: cand.holes, planeKey, planeY, area: m(Math.max(0, gross - underStructures(tris, box, allStructureShapes))), finish: cand.finish });
+  }
+  return {
+    room: merged,
+    design: { floorFinishes: settled, ceilingFinishes, ceilingZones, wallZones, joinery, ceilingOpenings, structureFinishes, conflicts },
+  };
 }
 
 // ───────────────────────────── issues ─────────────────────────────
@@ -456,13 +635,15 @@ const MESSAGES: Record<DesignIssueCode, string> = {
   DESIGN_ZONE_GEOMETRY: 'A design zone has an invalid shape.',
   DESIGN_ZONE_OUTSIDE_ROOM: 'A design zone lies outside the room.',
   DESIGN_ZONE_OVERLAPS_FACT: 'A design cannot change a scanned raised floor.',
-  DESIGN_ZONE_OVERLAPS_ZONE: 'Two designed raised floors overlap.',
+  DESIGN_ZONE_OVERLAPS_ZONE: 'Two design zones of one surface overlap.',
+  DESIGN_ZONE_SPANS_LEVELS: 'A floor zone must lie on one floor level; split it at the step.',
+  DESIGN_ZONE_SPANS_PLANES: 'A ceiling zone must lie in one ceiling plane; split it at the step.',
   DESIGN_ZONE_ORPHAN: 'A design zone belongs to a wall that no longer exists.',
   DESIGN_FRAME_CONFLICT: 'The room already has a ceiling frame; the design frame is ignored.',
   WALL_ZONE_BLOCKS_OPENING: 'A wall lining would cover a door or window.',
   JOINERY_OVER_OPENING: 'Built-in joinery would cover a door or window.',
   DESIGN_CEILING_CONCEPT_CONFLICT: 'Ceiling presets are not available yet.',
-  DESIGN_ZONE_PRODUCT_UNSUPPORTED: 'A design zone cannot use a catalogue product yet; choose a colour or a material.',
+  DESIGN_ZONE_PRODUCT_UNSUPPORTED: 'This kind of design zone cannot use a catalogue product yet; choose a colour or a material.',
 };
 
 /**
@@ -495,6 +676,7 @@ export function designLayerIssues(
   for (const [kind, key, cap] of [
     ['FLOOR_ZONE', 'floorZones', DESIGN_LIMITS.floorZones],
     ['CEILING_PRESET', 'ceilingPresets', DESIGN_LIMITS.ceilingPresets],
+    ['CEILING_ZONE', 'ceilingZones', DESIGN_LIMITS.ceilingZones],
     ['WALL_ZONE', 'wallZones', DESIGN_LIMITS.wallZones],
     ['NEW_WALL', 'newWalls', DESIGN_LIMITS.newWalls],
     ['JOINERY', 'joinery', DESIGN_LIMITS.joinery],
@@ -508,10 +690,12 @@ export function designLayerIssues(
     // A frame conflict, an over-cap drop or an orphan caused by a later room edit is stale when the zone itself is unchanged.
     push(conflict.code, previous === undefined || changed(conflict.zoneId) ? 'BLOCK' : 'WARNING', [conflict.zoneId], conflict.details);
   }
-  // Zone finish pricing comes with 8e: until then a zone finish may be a key or a free colour, never a product (it would render but never be priced).
+  // LV-8e: a floor or ceiling zone finish may be a catalogue product (priced through `surfaceReferences`). The kinds below are not priced yet
+  // (wall zones and new walls: 8f; joinery is never priced, owner answer 2; a ceiling preset is blocked by Q4 anyway), so a product on them
+  // would render but never be priced: refused with the kind in the details.
   for (const zone of zones)
-    if (designZoneFinish(zone)?.productId !== undefined)
-      push('DESIGN_ZONE_PRODUCT_UNSUPPORTED', previous === undefined || changed(zone.id) ? 'BLOCK' : 'WARNING', [zone.id]);
+    if (designZoneFinish(zone)?.productId !== undefined && !isDesignZoneOfKind(zone, 'FLOOR_ZONE') && !isDesignZoneOfKind(zone, 'CEILING_ZONE'))
+      push('DESIGN_ZONE_PRODUCT_UNSUPPORTED', previous === undefined || changed(zone.id) ? 'BLOCK' : 'WARNING', [zone.id], { kind: zone.kind });
   // Q4 (ceilingSystem plus a preset) is undecided, so a preset ships nowhere yet: any new or changed preset is a BLOCK.
   for (const zone of zones)
     if (isDesignZoneOfKind(zone, 'CEILING_PRESET'))
@@ -571,7 +755,7 @@ function shiftShape<T extends Shiftable>(area: T, dx: number, dz: number): T {
 }
 
 /**
- * ADR §6.1: the layer moved with a room frame shift of (dx, dz) (the room PATCH re-anchors the polygon's minimum corner). Floor zones,
+ * ADR §6.1: the layer moved with a room frame shift of (dx, dz) (the room PATCH re-anchors the polygon's minimum corner). Floor and ceiling zones,
  * ceiling-preset areas (and the preset anchors), new walls and ceiling openings are in the room frame and move; wall zones and joinery
  * hold a wall id plus metres along the wall and need no shift; an unknown kind is returned untouched. Pure; the same array when the
  * shift is zero.
@@ -584,7 +768,7 @@ export function shiftDesignZones(zones: readonly DesignZone[], dx: number, dz: n
   if (dx === 0 && dz === 0) return zones;
   const move = ([x, z]: Vec2): Vec2 => [x + dx, z + dz];
   return zones.map((zone): DesignZone => {
-    if (isDesignZoneOfKind(zone, 'FLOOR_ZONE'))
+    if (isDesignZoneOfKind(zone, 'FLOOR_ZONE') || isDesignZoneOfKind(zone, 'CEILING_ZONE'))
       return { ...zone, polygon: zone.polygon.map(move), ...(zone.holes ? { holes: zone.holes.map((h) => h.map(move)) } : {}) };
     if (isDesignZoneOfKind(zone, 'CEILING_PRESET')) {
       const anchor = zone.preset.params.anchor;
@@ -601,10 +785,50 @@ export function shiftDesignZones(zones: readonly DesignZone[], dx: number, dz: n
 }
 
 /** The kinds whose coordinates live in the room frame and therefore move with a frame shift (`shiftDesignZones`). */
-export const FRAME_SHIFT_KINDS: ReadonlySet<string> = new Set(['FLOOR_ZONE', 'CEILING_PRESET', 'NEW_WALL', 'CEILING_OPENING']);
+export const FRAME_SHIFT_KINDS: ReadonlySet<string> = new Set(['FLOOR_ZONE', 'CEILING_PRESET', 'CEILING_ZONE', 'NEW_WALL', 'CEILING_OPENING']);
 
 /** Kinds of the frame-shifting zones in a RAW stored `designZones` value (no parse: a room PATCH must not depend on the scene schema). */
 export function frameShiftZoneKinds(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((z) => (z && typeof z === 'object' && typeof (z as { kind?: unknown }).kind === 'string' && FRAME_SHIFT_KINDS.has((z as { kind: string }).kind) ? [(z as { kind: string }).kind] : []));
+}
+
+// ───────────────────────────── 1 cm snap (server write paths) ─────────────────────────────
+
+const cm2 = (v: number): number => (Math.round(v * 100) / 100 === 0 ? 0 : Math.round(v * 100) / 100);
+
+/**
+ * LV-8e byte-budget decision: every server write path (save, check, AI proposals, copy) snaps the layer's coordinates to 1 cm BEFORE
+ * `designLayerIssues` and before the stored-versus-incoming `changed(zone)` comparison (callers snap BOTH sides, so an unrounded stored
+ * zone is not "changed"). Polygon points of floor and ceiling zones use the 8b in-room rounding (`roundPointInRoom`: a point inside the room
+ * never rounds outside it); rectangle fields and wall spans round to 1 cm. Rotations, heights, depths of joinery and everything else are
+ * untouched. Returns the SAME array when nothing changes (so memoised `effectiveRoom` and byte-identical layer-free designs hold).
+ * A snap moves a coordinate by at most 5 mm (the in-room rule may use 1 mm), so a polygon area changes by less than perimeter x 5 mm: far
+ * under the 0.05 m2 slivers (`liesOn`, `OVERLAP_MIN`) for any zone under 10 m of perimeter.
+ *
+ * `shiftDesignZones` stays unrounded and is NOT wired (stage 2): its wiring must call this after the shift.
+ */
+export function snapDesignZones(zones: readonly DesignZone[] | undefined, floorPolygon: readonly Vec2[]): readonly DesignZone[] | undefined {
+  if (!zones?.length) return zones;
+  const ring = (r: readonly Vec2[]): Vec2[] => r.map((p) => roundPointInRoom(floorPolygon, p));
+  let changed = false;
+  const out = zones.map((zone): DesignZone => {
+    let next: DesignZone = zone;
+    if (isDesignZoneOfKind(zone, 'FLOOR_ZONE') || isDesignZoneOfKind(zone, 'CEILING_ZONE'))
+      next = { ...zone, polygon: ring(zone.polygon), ...(zone.holes ? { holes: zone.holes.map(ring) } : {}) };
+    else if (isDesignZoneOfKind(zone, 'WALL_ZONE') || isDesignZoneOfKind(zone, 'JOINERY'))
+      next = cm2(zone.from) >= cm2(zone.to) ? zone : { ...zone, from: cm2(zone.from), to: cm2(zone.to), ...(isDesignZoneOfKind(zone, 'WALL_ZONE') && zone.top !== undefined ? { top: cm2(zone.top) } : {}) };
+    else if (isDesignZoneOfKind(zone, 'NEW_WALL') || isDesignZoneOfKind(zone, 'CEILING_OPENING'))
+      next = { ...zone, x: cm2(zone.x), z: cm2(zone.z), width: cm2(zone.width), depth: cm2(zone.depth) };
+    if (JSON.stringify(next) === JSON.stringify(zone)) return zone;
+    changed = true;
+    return next;
+  });
+  return changed ? out : zones;
+}
+
+/** A scene with its layer snapped to 1 cm (the same object when nothing changes). */
+export function withSnappedLayer<S extends Pick<SceneDocument, 'designZones'>>(scene: S, floorPolygon: readonly Vec2[]): S {
+  const snapped = snapDesignZones(scene.designZones, floorPolygon);
+  return snapped === scene.designZones ? scene : { ...scene, designZones: snapped as DesignZone[] };
 }

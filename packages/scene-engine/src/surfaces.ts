@@ -1,4 +1,5 @@
 import { designZoneProductIds, type MaterialRef, type RoomDocument, type RoomStructure, type SceneDocument } from '@keyif/scene-schema';
+import { designOf, effectiveRoom, type DesignRoom } from './effectiveRoom';
 import { polygonArea, wallsOf } from './polygon';
 import { isHangingWall, structureFootprint } from './structures';
 
@@ -46,7 +47,22 @@ export interface SurfaceReference {
   wallIndex?: number;
   /** 51-B: set for a column or interior wall (target WALL), instead of `wallIndex`. */
   structureId?: string;
+  /** LV-8e: set for a design zone's finish (target FLOOR or CEILING); `area` is then its exact net area in m2 (the base reference has none). */
+  zoneId?: string;
+  area?: number;
   material: MaterialRef;
+}
+
+/**
+ * LV-8e §2.4 base reduction: the net area the design zones that carry a finish take out of the base finish of the floor and of the ceiling
+ * (priced or free colour; a rise without a finish keeps the base). Zero for a room without a layer or one that did not go through `effectiveRoom`.
+ */
+export function zoneCoverage(room: RoomDocument): { floor: number; ceiling: number } {
+  const design = designOf(room as DesignRoom);
+  return {
+    floor: design.floorFinishes.reduce((sum, f) => sum + f.area, 0),
+    ceiling: design.ceilingZones.reduce((sum, c) => sum + c.area, 0),
+  };
 }
 
 /**
@@ -72,6 +88,8 @@ export function structureArea(room: RoomDocument, structureId: string): number {
   return Math.max(0, 2 * (s.width * h - holes));
 }
 export function surfaceReferences(scene: SceneDocument, room?: RoomDocument): SurfaceReference[] {
+  // LV-8e: the zone finishes come from the layer resolved under the room (idempotent; the very room without a layer, so no zone refs then).
+  const design = room ? designOf(effectiveRoom(room, scene)) : undefined;
   return [
     { target: 'FLOOR', material: scene.floor },
     ...(scene.ceiling ? [{ target: 'CEILING' as const, material: scene.ceiling }] : []),
@@ -94,6 +112,9 @@ export function surfaceReferences(scene: SceneDocument, room?: RoomDocument): Su
     ...(scene.structureFinishes ?? [])
       .filter((f) => !room || (room.structures ?? []).some((s) => s.id === f.structureId))
       .map((f) => ({ target: 'WALL' as const, structureId: f.structureId, material: f.material })),
+    // LV-8e §2.4: floor and ceiling zone finishes (wall zones and new walls are not priced yet: `DESIGN_ZONE_PRODUCT_UNSUPPORTED`).
+    ...(design?.floorFinishes ?? []).map((f) => ({ target: 'FLOOR' as const, zoneId: f.zoneId, area: f.area, material: f.finish })),
+    ...(design?.ceilingZones ?? []).map((c) => ({ target: 'CEILING' as const, zoneId: c.zoneId, area: c.area, material: c.finish })),
   ];
 }
 export function surfaceProductIds(scene: SceneDocument): string[] {

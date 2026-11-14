@@ -8,7 +8,7 @@ import {
   type SceneDocument,
   SceneDocumentSchema,
 } from '@keyif/scene-schema';
-import { countedPlacements, filterSceneItems, surfaceProductIds } from '@keyif/scene-engine';
+import { countedPlacements, filterSceneItems, surfaceProductIds, withSnappedLayer } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { ProductsService } from '../catalog/products.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -257,7 +257,7 @@ export class SharingService {
       'design-zones-v1': {
         flag: this.config.get('DESIGN_ZONES_ENABLED'),
         uses: async () => needs.has('design-zones-v1'),
-        message: 'This design uses floor zones or ceiling presets, which are not available yet.',
+        message: 'This design uses floor zones, ceiling zones or ceiling presets, which are not available yet.',
       },
       'design-walls-v1': {
         flag: this.config.get('DESIGN_WALLS_ENABLED'),
@@ -382,7 +382,11 @@ export class SharingService {
       // unlike FOR UPDATE, does not conflict with the FOR KEY SHARE that a home or room insert of this user takes through
       // its foreign key (a concurrent home capture would otherwise deadlock, 40P01, against this claim).
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
-      const scene = SceneDocumentSchema.parse(invite.design.scene);
+      // LV-8e: a copy is a write path: the layer is snapped to 1 cm like a save.
+      const scene = withSnappedLayer(
+        SceneDocumentSchema.parse(invite.design.scene),
+        RoomDocumentSchema.parse(invite.design.room.document).floorPolygon, // raw-room: only the outline, for the 1 cm snap
+      );
       await this.assertCopyFeatures(tx, scene);
       await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
       await this.entitlements.assertUser(userId, 'design.create', undefined, tx);

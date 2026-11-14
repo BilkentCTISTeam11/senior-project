@@ -25,6 +25,7 @@ const sq = (x: number, z: number, s: number): [number, number][] => [[x, z], [x 
 
 const floor = { id: 'fz1', kind: 'FLOOR_ZONE', polygon: sq(0, 0, 1), finish: { key: 'floor/oak-light' }, elevation: 0.15 };
 const ceiling = { id: 'cp1', kind: 'CEILING_PRESET', preset: { kind: 'TRAY', params: { inset: 0.3 } }, areas: [{ id: 'a1', x: 0, z: 0, width: 1, depth: 1, elevation: 0.1 }] };
+const ceilingZone = { id: 'cz1', kind: 'CEILING_ZONE', polygon: sq(0, 0, 1), finish: { key: 'ceiling/paint-white', colorHex: '#aabbcc' } };
 const wallZone = { id: 'wz1', kind: 'WALL_ZONE', wallId: 'w1', from: 0, to: 2, finish: { key: 'wall/paint-white', colorHex: '#aabbcc' }, protrusion: 0.05 };
 const newWall = { id: 'nw1', kind: 'NEW_WALL', x: 1, z: 1, width: 2, depth: 0.1, finish: { key: 'wall/paint-white' } };
 const joinery = { id: 'j1', kind: 'JOINERY', wallId: 'w1', from: 0.2, to: 1.8, depth: 0.4, height: 0.5, baseY: 0, type: 'tv-unit' };
@@ -151,5 +152,33 @@ describe('LV-8 ADR-1 1b design layer schema', () => {
   it('lists the product ids a layer references for the share allow-list', () => {
     const zones = SceneDocumentSchema.parse(scene([{ ...floor, finish: { key: 'k', productId: UUID } }, wallZone])).designZones;
     expect(designZoneProductIds(zones)).toEqual([UUID]);
+  });
+});
+
+describe('LV-8e A2 CEILING_ZONE (finish-only ceiling zone)', () => {
+  it('parses and round-trips; the finish is required; polygon and hole bounds are the floor zone\'s', () => {
+    const once = SceneDocumentSchema.parse(scene([ceilingZone, { ...ceilingZone, id: 'cz2', holes: [sq(0.1, 0.1, 0.1)] }]));
+    expect(SceneDocumentSchema.parse(JSON.parse(JSON.stringify(once))).designZones).toEqual(once.designZones);
+    for (const bad of [
+      { ...ceilingZone, finish: undefined },
+      { ...ceilingZone, polygon: [[0, 0], [1, 1]] },
+      { ...ceilingZone, polygon: Array.from({ length: 33 }, (_, i) => [Math.cos(i), Math.sin(i)]) },
+      { ...ceilingZone, holes: Array.from({ length: 9 }, () => sq(0.1, 0.1, 0.1)) },
+      { ...ceilingZone, finish: { key: 'k', productId: UUID, colorHex: '#aabbcc' } },
+    ])
+      expect(parse([bad]).success).toBe(false);
+  });
+
+  it('is a known kind (never accepted as unknown) and joins design-zones-v1 (a colour also needs material-color-v1)', () => {
+    expect(hasUnknownDesignZone(SceneDocumentSchema.parse(scene([ceilingZone])))).toBe(false);
+    const parsed = SceneDocumentSchema.parse(scene([ceilingZone])) as SceneDocument;
+    expect(requiredSceneCapabilities(parsed)).toEqual(['material-color-v1', 'design-zones-v1']);
+    expect(requiredSceneCapabilities(SceneDocumentSchema.parse(scene([{ ...ceilingZone, finish: { key: 'c' } }])) as SceneDocument)).toEqual(['design-zones-v1']);
+  });
+
+  it('counts in the vertex total and its cap (32) is a limit table entry; its product id reaches the share allow-list', () => {
+    expect(DESIGN_LIMITS.ceilingZones).toBe(32);
+    expect(designZoneVertexTotal(SceneDocumentSchema.parse(scene([{ ...ceilingZone, holes: [sq(0.1, 0.1, 0.1)] }])).designZones)).toBe(8);
+    expect(designZoneProductIds(SceneDocumentSchema.parse(scene([{ ...ceilingZone, finish: { key: 'c', productId: UUID } }])).designZones)).toEqual([UUID]);
   });
 });

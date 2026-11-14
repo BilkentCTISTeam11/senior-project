@@ -9,7 +9,7 @@ const gate = (scenes: unknown[]) => {
   return service.assertNoShiftingDesignZones('room').then(() => 'OK', (e: { getStatus(): number; getResponse(): { code: string } }) => `${e.getStatus()} ${e.getResponse().code}`);
 };
 describe('ROOM_HAS_DESIGN_ZONES gate', () => {
-  it.each(['FLOOR_ZONE', 'CEILING_PRESET', 'NEW_WALL', 'CEILING_OPENING'])('%s blocks', async (kind) => {
+  it.each(['FLOOR_ZONE', 'CEILING_PRESET', 'CEILING_ZONE', 'NEW_WALL', 'CEILING_OPENING'])('%s blocks', async (kind) => {
     expect(await gate([{ designZones: [{ id: 'z', kind }] }])).toBe('409 ROOM_HAS_DESIGN_ZONES');
   });
   it('wall-keyed zones, unknown kinds, no layer and no designs never block', async () => {

@@ -59,6 +59,7 @@ import {
   designLayerIssues,
   designOf,
   effectiveRoom,
+  withSnappedLayer,
   changedSkirting,
   previousSurfaceBindingsOf,
   previousOpeningProductsOf,
@@ -355,13 +356,16 @@ export class DesignsService {
         details: parsed.error.issues.slice(0, 10),
       });
     }
-    const submitted = parsed.data;
+    // LV-8e: the layer is snapped to 1 cm before any rule and before the stored-vs-incoming comparison (both sides; `snapDesignZones`).
+    const roomRow = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
+    const snapPolygon = RoomDocumentSchema.parse(roomRow.document).floorPolygon; // raw-room: only the outline, for the 1 cm snap
+    const submitted = withSnappedLayer(parsed.data, snapPolygon);
     if (submitted.roomId !== design.roomId)
       throw new BadRequestException({
         code: 'SCENE_ROOM_MISMATCH',
         message: 'Scene belongs to a different room.',
       });
-    const storedScene = SceneDocumentSchema.parse(design.scene);
+    const storedScene = withSnappedLayer(SceneDocumentSchema.parse(design.scene), snapPolygon);
     this.assertSceneCapabilities(storedScene, submitted, capabilities);
     await this.assertFeatures(storedScene, submitted);
     this.assertItemCount(submitted);
@@ -373,7 +377,7 @@ export class DesignsService {
     this.assertConfiguredItems(storedScene, submitted, catalogue);
     this.assertCompositions(storedScene, submitted, catalogue);
 
-    const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
+    const room = roomRow;
     // LV-8 ADR-1 §3.4: everything below evaluates the design, so it reads the room as designed (the same object without a layer).
     const roomDoc = effectiveRoom(RoomDocumentSchema.parse(room.document), submitted);
     this.assertDesignLayer(storedScene, submitted, roomDoc);
@@ -469,10 +473,12 @@ export class DesignsService {
    * design whose product was later delisted still saves (it shows as unpriced instead).
    */
   async assertProductRules(roomDoc: RoomDocument, scene: SceneDocument, storedScene: SceneDocument): Promise<void> {
+    // LV-8e: zone refs come from `surfaceReferences`, i.e. only from zones that survive `effectiveRoom`. A new or changed zone that the
+    // layer drops is a BLOCK refused earlier by `assertDesignLayer` (and a stored one only warns), so no zone product skips these rules.
     const previous = surfaceReferences(storedScene, roomDoc);
     const refs = surfaceReferences(scene, roomDoc).filter((ref) => {
       const old = previous.find(
-        (r) => r.target === ref.target && r.wallIndex === ref.wallIndex && r.structureId === ref.structureId,
+        (r) => r.target === ref.target && r.wallIndex === ref.wallIndex && r.structureId === ref.structureId && r.zoneId === ref.zoneId,
       );
       return JSON.stringify(old?.material) !== JSON.stringify(ref.material);
     });
@@ -495,6 +501,8 @@ export class DesignsService {
         throw new UnprocessableEntityException({
           code: 'SURFACE_PRODUCT_INVALID',
           field: ref.target,
+          // LV-8e: a floor or ceiling zone finish product passes the same rules as the base finish (active, approved vendor, SURFACE, target).
+          ...(ref.zoneId !== undefined ? { details: { zoneId: ref.zoneId } } : {}),
           message: 'Choose an active surface product for this target.',
         });
     }
@@ -558,8 +566,10 @@ export class DesignsService {
         details: result.error.issues.slice(0, 10),
       });
     }
-    const parsed = result.data;
-    const stored = SceneDocumentSchema.parse(design.scene);
+    const roomRow = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
+    const snapPolygon = RoomDocumentSchema.parse(roomRow.document).floorPolygon; // raw-room: only the outline, for the 1 cm snap
+    const parsed = withSnappedLayer(result.data, snapPolygon);
+    const stored = withSnappedLayer(SceneDocumentSchema.parse(design.scene), snapPolygon);
     this.assertSceneCapabilities(stored, parsed, capabilities);
     await this.assertFeatures(stored, parsed);
     this.assertItemCount(parsed);
@@ -569,7 +579,7 @@ export class DesignsService {
     this.assertConfiguredItems(stored, parsed, catalogue);
     // MOD-1a review: check never throws on composition BLOCKs; it returns them in the validation, so the configurator can
     // list every issue. Save refuses them (`assertCompositions`).
-    const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
+    const room = roomRow;
     const roomDoc = effectiveRoom(RoomDocumentSchema.parse(room.document), parsed);
     // CV3-03 §7: the same normalisation (and its re-parse) as a save, so check answers what a save would store.
     const normalised = this.normalise(roomDoc, parsed, catalogue, stored);
@@ -895,7 +905,7 @@ export class DesignsService {
    */
   private assertDesignFamily(stored: SceneDocument, scene: SceneDocument, family: 'zones' | 'walls' | 'openings'): void {
     const spec = {
-      zones: { flag: 'DESIGN_ZONES_ENABLED', feature: 'design-zones-v1', message: 'Floor zones and ceiling presets are not available yet.' },
+      zones: { flag: 'DESIGN_ZONES_ENABLED', feature: 'design-zones-v1', message: 'Floor zones, ceiling zones and ceiling presets are not available yet.' },
       walls: { flag: 'DESIGN_WALLS_ENABLED', feature: 'design-walls-v1', message: 'Wall zones, new walls and joinery are not available yet.' },
       openings: { flag: 'DESIGN_OPENINGS_ENABLED', feature: 'design-openings-v1', message: 'Ceiling openings and designed openings are not available yet.' },
     } as const;

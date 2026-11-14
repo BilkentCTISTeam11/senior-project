@@ -179,6 +179,7 @@ ADR §6.1); stage 1b already refuses a room PATCH that shifts the frame while sh
 2. **8e-2 Web render, list, chooser, cost:** `DesignSurfaceZones` (textures, merging, ceiling), plan fills, zone list in Ölçüler > Zeminler / Tavan with the
    "Tasarım" badge (ADR §7), `DesignZoneSheet` with the finish chooser and suggestion card, cost lines. Edit by list only (no handles yet).
 3. **8e-3 Visual zone editing in the plan:** creation tools, handles via the adapter, labels, snap, undo, phone perf gate (iPhone 17 Pro, as 8b §3).
+   **Flag gate (review 2026-11-14):** the web must render and price ceiling zones (and floor zone finishes) before `DESIGN_ZONES_ENABLED` is ever enabled in any environment; `apps/api/src/config/design-flags-guard.spec.ts` fails if an env example enables a `DESIGN_*` flag.
 
 ## 3. LV-8f — wall zones, new walls, joinery
 

@@ -982,6 +982,20 @@ export const CeilingPresetSchema = z
   })
   .loose();
 
+/**
+ * LV-8e A2: a finish-only zone on the ceiling (one ceiling plane; the plane rule is a validator check, the schema does not know the room).
+ * The finish is required: a ceiling zone without one would be a no-op. Same polygon bounds as `FloorZoneSchema`.
+ */
+export const CeilingZoneSchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('CEILING_ZONE'),
+    polygon: z.array(Vec2Schema).min(3).max(32),
+    holes: z.array(z.array(Vec2Schema).min(3).max(32)).max(8).optional(),
+    finish: MaterialRefSchema,
+  })
+  .loose();
+
 export const WallZoneSchema = z
   .object({
     ...ZoneBase,
@@ -1065,12 +1079,13 @@ export const UnknownDesignZoneSchema = z
   .loose();
 
 export const DesignZoneSchema = z.union([
-  z.discriminatedUnion('kind', [FloorZoneSchema, CeilingPresetSchema, WallZoneSchema, NewWallSchema, JoinerySchema, CeilingOpeningSchema]),
+  z.discriminatedUnion('kind', [FloorZoneSchema, CeilingPresetSchema, CeilingZoneSchema, WallZoneSchema, NewWallSchema, JoinerySchema, CeilingOpeningSchema]),
   UnknownDesignZoneSchema,
 ]);
 export type DesignZone = z.infer<typeof DesignZoneSchema>;
 export type FloorZone = z.infer<typeof FloorZoneSchema>;
 export type CeilingPreset = z.infer<typeof CeilingPresetSchema>;
+export type CeilingZone = z.infer<typeof CeilingZoneSchema>;
 export type WallZone = z.infer<typeof WallZoneSchema>;
 export type NewWall = z.infer<typeof NewWallSchema>;
 export type Joinery = z.infer<typeof JoinerySchema>;
