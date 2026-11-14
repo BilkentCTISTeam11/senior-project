@@ -87,8 +87,8 @@ describe('CV2-24 4c drape and fold in the object record', () => {
   it.each([
     ['version 0', { version: 0 }],
     ['negative side', { side: -0.001 }],
-    ['side above 0.15', { side: 0.151 }],
-    ['foot above 0.15', { foot: 0.151 }],
+    ['side above 0.35', { side: 0.351 }],
+    ['foot above 0.35', { foot: 0.351 }],
     ['down 0', { down: 0 }],
     ['down above 0.6', { down: 0.61 }],
     ['ref below 0.5', { refW: 0.49 }],
@@ -101,7 +101,7 @@ describe('CV2-24 4c drape and fold in the object record', () => {
   });
 
   it('accepts the boundary values of the SQL CHECKs', () => {
-    expect(() => withDrape({ drape: { version: 32767, side: 0, foot: 0.15, down: 0.6, refW: 0.5, refL: 2.5 } })).not.toThrow();
+    expect(() => withDrape({ drape: { version: 32767, side: 0, foot: 0.35, down: 0.6, refW: 0.5, refL: 2.5 } })).not.toThrow();
   });
 
   it('keys the fold by its own sha and uploads it with the mobile derivative, contentType gltf', () => {

@@ -97,7 +97,7 @@ export const OBJECT_RECESS_RULES = Object.freeze({
 export const OBJECT_DRAPE_RULES = Object.freeze({
   /** The metadata version written to `assets_3d.drape_version` (smallint, >= 1). */
   versionMax: 32767,
-  sideFootMaxM: 0.15,
+  sideFootMaxM: 0.35,
   downMaxM: 0.6,
   refMinM: 0.5,
   refMaxM: 2.5,

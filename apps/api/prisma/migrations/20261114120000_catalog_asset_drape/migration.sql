@@ -19,12 +19,12 @@ ALTER TABLE assets_3d ADD COLUMN fold_file_size INTEGER;
 -- The six drape columns are all null or all non-null.
 ALTER TABLE assets_3d ADD CONSTRAINT assets_3d_drape_all_or_none_check
   CHECK (num_nonnulls(drape_version, drape_side, drape_foot, drape_down, drape_ref_w, drape_ref_l) IN (0, 6));
--- version >= 1, 0 <= side, foot <= 0.15, 0 < down <= 0.6, 0.5 <= ref <= 2.5, all finite.
+-- version >= 1, 0 <= side, foot <= 0.35, 0 < down <= 0.6, 0.5 <= ref <= 2.5, all finite.
 ALTER TABLE assets_3d ADD CONSTRAINT assets_3d_drape_range_check
   CHECK (drape_version IS NULL OR (
     drape_version >= 1
-    AND drape_side <> 'NaN'::float8 AND drape_side <> 'Infinity'::float8 AND drape_side <> '-Infinity'::float8 AND drape_side >= 0 AND drape_side <= 0.15
-    AND drape_foot <> 'NaN'::float8 AND drape_foot <> 'Infinity'::float8 AND drape_foot <> '-Infinity'::float8 AND drape_foot >= 0 AND drape_foot <= 0.15
+    AND drape_side <> 'NaN'::float8 AND drape_side <> 'Infinity'::float8 AND drape_side <> '-Infinity'::float8 AND drape_side >= 0 AND drape_side <= 0.35
+    AND drape_foot <> 'NaN'::float8 AND drape_foot <> 'Infinity'::float8 AND drape_foot <> '-Infinity'::float8 AND drape_foot >= 0 AND drape_foot <= 0.35
     AND drape_down <> 'NaN'::float8 AND drape_down <> 'Infinity'::float8 AND drape_down <> '-Infinity'::float8 AND drape_down > 0 AND drape_down <= 0.6
     AND drape_ref_w <> 'NaN'::float8 AND drape_ref_w <> 'Infinity'::float8 AND drape_ref_w <> '-Infinity'::float8 AND drape_ref_w >= 0.5 AND drape_ref_w <= 2.5
     AND drape_ref_l <> 'NaN'::float8 AND drape_ref_l <> 'Infinity'::float8 AND drape_ref_l <> '-Infinity'::float8 AND drape_ref_l >= 0.5 AND drape_ref_l <= 2.5));

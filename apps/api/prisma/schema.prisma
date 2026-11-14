@@ -1210,7 +1210,7 @@ model Asset3D {
   recessDepth      Float?            @map("recess_depth")
   /// CV2-09a1: authored flange shape; RECTANGLE or CIRCLE (CV2-04g, ceiling spots) is admitted (DB CHECK).
   recessShape      String?           @map("recess_shape")
-  /// CV2-24 4c: per-asset drape of a duvet or bedspread (importer-written; DB CHECKs: all six null or all non-null, 0<=side,foot<=0.15, 0<down<=0.6 and down<bounds_height, 0.5<=ref<=2.5, version>=1, all finite). Null = flat.
+  /// CV2-24 4c: per-asset drape of a duvet or bedspread (importer-written; DB CHECKs: all six null or all non-null, 0<=side,foot<=0.35, 0<down<=0.6 and down<bounds_height, 0.5<=ref<=2.5, version>=1, all finite). Null = flat.
   drapeVersion     Int?              @map("drape_version") @db.SmallInt
   drapeSide        Float?            @map("drape_side")
   drapeFoot        Float?            @map("drape_foot")

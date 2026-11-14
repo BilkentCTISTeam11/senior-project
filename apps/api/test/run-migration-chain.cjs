@@ -548,7 +548,7 @@ async function s3AssetDrape(client) {
   const set = (assignments) => `UPDATE assets_3d SET ${assignments} WHERE id = ${ID}`;
   await accepted('a flat asset has no drape columns', [RESET]);
   await accepted('drape at the lower bounds', [set(DRAPE({ drape_side: 0, drape_foot: 0, drape_down: 0.01, drape_ref_w: 0.5, drape_ref_l: 0.5 })), RESET]);
-  await accepted('drape at the upper bounds (down = 0.49 < bounds_height 0.5)', [set(DRAPE({ drape_side: 0.15, drape_foot: 0.15, drape_down: 0.49, drape_ref_w: 2.5, drape_ref_l: 2.5 })), RESET]);
+  await accepted('drape at the upper bounds (down = 0.49 < bounds_height 0.5)', [set(DRAPE({ drape_side: 0.35, drape_foot: 0.35, drape_down: 0.49, drape_ref_w: 2.5, drape_ref_l: 2.5 })), RESET]);
   await accepted('drape and fold together', [set(`${DRAPE()}, ${FOLD()}`), RESET]);
   await accepted('fold at the upper bounds', [set(`${DRAPE()}, ${FOLD({ fold_bounds_width: 2.5, fold_bounds_depth: 2.5, fold_bounds_height: 2.5 })}`), RESET]);
   await refused('partial drape set', [set('drape_version = 1, drape_side = 0.05')], 'assets_3d_drape_all_or_none_check');
@@ -556,8 +556,8 @@ async function s3AssetDrape(client) {
   await refused('drape without a version', [set(DRAPE({ drape_version: 'NULL' }))], 'assets_3d_drape_all_or_none_check');
   await refused('drape version 0', [set(DRAPE({ drape_version: 0 }))], 'assets_3d_drape_range_check');
   await refused('negative side', [set(DRAPE({ drape_side: -0.01 }))], 'assets_3d_drape_range_check');
-  await refused('side above 0.15', [set(DRAPE({ drape_side: 0.16 }))], 'assets_3d_drape_range_check');
-  await refused('foot above 0.15', [set(DRAPE({ drape_foot: 0.16 }))], 'assets_3d_drape_range_check');
+  await refused('side above 0.35', [set(DRAPE({ drape_side: 0.36 }))], 'assets_3d_drape_range_check');
+  await refused('foot above 0.35', [set(DRAPE({ drape_foot: 0.36 }))], 'assets_3d_drape_range_check');
   await refused('down = 0', [set(DRAPE({ drape_down: 0 }))], 'assets_3d_drape_range_check');
   await refused('down above 0.6', [set(`${DRAPE({ drape_down: 0.61 })}, bounds_height = 1`)], 'assets_3d_drape_range_check');
   await refused('ref width below 0.5', [set(DRAPE({ drape_ref_w: 0.49 }))], 'assets_3d_drape_range_check');
