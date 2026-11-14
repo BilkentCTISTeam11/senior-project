@@ -707,8 +707,8 @@ describe('MOD-1b modular systems', () => {
       expect((second.payload as { rules: unknown }).rules).toEqual({ maxModules: 6, openEnd: 'WARN' });
       // The sofa system is unchanged.
       await revise(sofa, null).expect(201);
-      // A revision for an unknown system is 404 before the payload is judged.
-      expect((await revise(randomUUID(), null, storagePayload()).expect(404)).body.code).toBe('NOT_FOUND');
+      // A revision for an unknown system is 404 before the payload is judged (an invalid payload proves the order).
+      expect((await revise(randomUUID(), null, { payloadVersion: 1, modules: [] } as never).expect(404)).body.code).toBe('NOT_FOUND');
     });
 
     it('publishes and reads back: validate lays out the L, the public read has kind STORAGE and the product dimensions; flag off 404', async () => {
