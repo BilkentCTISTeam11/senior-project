@@ -32,10 +32,13 @@ import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { BLUEPRINT_EXAMPLE_SIZE, type BlueprintSize } from '@keyif/scene-engine/blueprint';
 import { buildPhotoModelGlb, type PhotoModelBuildOptions, type PhotoModelDraftOutput } from './build.js';
+import { STORED_PHOTO_PIXELS } from './photos.js';
 import { runPhotoModelBuild } from './run-in-thread.js';
 import { RICH_DRAFT } from './sample.js';
 
-const OPTIONS: PhotoModelBuildOptions = { colour: 'sampled', frontPhoto: true, swatch: true };
+const BASE: PhotoModelBuildOptions = { colour: 'sampled', frontPhoto: true, swatch: true };
+/** The API's limits (2048 px photos, four held) unless the photos given are larger: then theirs, so that they can be measured at all. */
+const optionsFor = (largestPixels: number): PhotoModelBuildOptions => (largestPixels > STORED_PHOTO_PIXELS ? { ...BASE, maxPhotoPixels: largestPixels } : BASE);
 const MB = 1024 * 1024;
 const mb = (bytes: number) => Math.round((bytes / MB) * 10) / 10;
 
@@ -129,7 +132,7 @@ interface Run {
 
 const collect = () => (globalThis as { gc?: () => void }).gc?.();
 
-async function once(input: Sample, inline: boolean, heapMb: number | undefined): Promise<{ run: Run; output: PhotoModelDraftOutput }> {
+async function once(input: Sample, options: PhotoModelBuildOptions, inline: boolean, heapMb: number | undefined): Promise<{ run: Run; output: PhotoModelDraftOutput }> {
   collect();
   const rssBefore = process.memoryUsage.rss();
   let peak = rssBefore;
@@ -137,7 +140,7 @@ async function once(input: Sample, inline: boolean, heapMb: number | undefined):
   const cpu = process.cpuUsage();
   const started = performance.now();
   try {
-    const request = { draft: input.draft, size: input.size, photos: input.photos, options: OPTIONS };
+    const request = { draft: input.draft, size: input.size, photos: input.photos, options };
     const output = inline
       ? await buildPhotoModelGlb(request.draft, request.size, request.photos, request.options)
       : await runPhotoModelBuild(request, { timeoutMs: 120_000, ...(heapMb === undefined ? {} : { maxHeapMb: heapMb }) });
@@ -161,11 +164,13 @@ async function main(): Promise<unknown> {
   // libvips keeps recent operations and their pixels for the whole process (sharp's default: up to 50 MB).
   if (options.has('no-cache')) sharp.cache(false);
   const input = await sample(options);
-  const decodedMb = await Promise.all(input.photos.map(async (photo) => { const meta = await sharp(photo).metadata(); return (meta.width * meta.height * 3) / MB; }));
+  const pixels = await Promise.all(input.photos.map(async (photo) => { const meta = await sharp(photo).metadata(); return meta.width * meta.height; }));
+  const decodedMb = pixels.map((count) => (count * 3) / MB);
+  const buildOptions = optionsFor(Math.max(...pixels));
   const results: Run[] = [];
   let last: PhotoModelDraftOutput | null = null;
   for (let i = 0; i < runs; i++) {
-    const { run, output } = await once(input, inline, heapMb);
+    const { run, output } = await once(input, buildOptions, inline, heapMb);
     results.push(run);
     last = output;
     process.stderr.write(`run ${i + 1}: wall ${run.wallMs} ms, build ${run.buildMs} ms, cpu ${run.cpuMs} ms, rss before ${run.rssBeforeMb} MB${run.rssPeakMb === null ? '' : `, peak ${run.rssPeakMb} MB (+${mb((run.rssPeakMb - run.rssBeforeMb) * MB)} MB)`}\n`);
@@ -185,6 +190,7 @@ async function main(): Promise<unknown> {
       photoFileMb: mb(input.photos.reduce((sum, photo) => sum + photo.length, 0)),
       largestDecodedMb: Math.round(Math.max(...decodedMb) * 10) / 10,
       draft: options.get('draft') ?? 'built-in sample',
+      maxPhotoPixels: buildOptions.maxPhotoPixels ?? STORED_PHOTO_PIXELS,
       size: input.size,
     },
     build: { ok: report.ok, triangles: report.triangles, glbBytes: report.bytes, photosDecoded: report.photosDecoded, frontPhoto: report.frontPhoto, swatches: report.swatches.map((s) => s.outcome), notes: report.notes.length },

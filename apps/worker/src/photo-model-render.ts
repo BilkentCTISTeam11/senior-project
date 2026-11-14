@@ -13,7 +13,8 @@
  *    other four were added to it on both sides (`runner-link.ts` `RUNNER_OUTPUTS`, `blender-runner.py` `OUTPUTS`), so
  *    the runner image and the worker must be deployed together. No close-up: those are out of this slice.
  *  - PNG size: every output must be exactly 768 x 768 (`BLENDER_PNG_SIZES`); any other size fails the job.
- *  - PNG bytes: at most 1.5 MiB each (`RUNNER_PNG_BYTES`, both sides).
+ *  - PNG bytes: at most 1.5 MiB each (`RUNNER_PNG_BYTES`), on both sides and only in a job that asks for one of the
+ *    four views above; a 256 px job keeps its 1 MiB.
  *  - time: Blender is ended after `timeoutSeconds`. TO BE MEASURED on the server: six views of the owner's chair at
  *    768 px and 48 samples took 25 to 28 s on twelve Apple M4 Pro cores and 146 s when held to two threads, as the
  *    runner holds it (224 s of CPU either way); the runner's two cores are not faster. The old fixed 180 s would not
@@ -24,7 +25,7 @@ import { readFile } from 'node:fs/promises';
 import { VIEW_NAMES, type ViewName } from '@keyif/photo-model';
 import type { BlueprintSize } from '@keyif/scene-engine/blueprint';
 import { BlenderInfrastructureError } from './blender-runner/runner-link.js';
-import { blenderWorkspace, ConversionError, type BlenderJobLimits, type BlenderOutput } from './convert.js';
+import { blenderWorkspace, ConversionError, plumbingFailure, type BlenderJobLimits, type BlenderOutput } from './convert.js';
 
 export const PHOTO_MODEL_RENDER = {
   /** Side of each view in pixels (OC-10a D8). */
@@ -59,13 +60,22 @@ export async function renderPhotoModelViews(glb: Buffer, size: BlueprintSize, si
 }
 
 /**
- * The failure code a render job writes (OC-10a D1) for an error of `renderPhotoModelViews`: `BLENDER_UNAVAILABLE`
- * when there was no Blender to ask (off, no runner, a lost connection: the model is not at fault and the job may be
- * tried again), `RENDER_FAILED` for everything Blender itself said. An abort is neither: it is thrown on.
+ * The failure code a render job writes (OC-10a D1) for an error of `renderPhotoModelViews`. `signal` is the one the
+ * render was given.
+ *  - The job's own stop is not a failure of anything: when `signal` is aborted the error is thrown on, whatever it
+ *    is (an aborted signal throws its reason, which may be a `TimeoutError` or any error), and so is an `AbortError`.
+ *  - `BLENDER_UNAVAILABLE`: there was no Blender to ask, or it could not do the work for a reason that is not the
+ *    model's: off, no runner, a lost connection, a binary that cannot be started, the time limit, a full disk. The
+ *    job may be tried again. (A model so heavy that it always runs out of time ends as the run's `WORKER_TIMEOUT`
+ *    after its tries, not as a verdict on its first.)
+ *  - `RENDER_FAILED`: what Blender itself said of the model: a failed script, an output that is missing, too large,
+ *    not a PNG or not 768 x 768.
  */
-export function photoModelRenderFailure(error: unknown): 'BLENDER_UNAVAILABLE' | 'RENDER_FAILED' {
-  if (error instanceof Error && error.name === 'AbortError') throw error;
+export function photoModelRenderFailure(error: unknown, signal?: AbortSignal): 'BLENDER_UNAVAILABLE' | 'RENDER_FAILED' {
+  if (signal?.aborted) throw error;
+  const plumbing = error instanceof ConversionError && error.plumbing ? error.plumbing : plumbingFailure(error);
+  if (plumbing === 'ABORTED') throw error;
   if (error instanceof BlenderInfrastructureError) return 'BLENDER_UNAVAILABLE';
   if (error instanceof ConversionError && error.code === 'BLENDER_UNAVAILABLE') return 'BLENDER_UNAVAILABLE';
-  return 'RENDER_FAILED';
+  return plumbing ? 'BLENDER_UNAVAILABLE' : 'RENDER_FAILED';
 }

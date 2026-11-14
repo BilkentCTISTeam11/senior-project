@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { config } from './config.js';
-import { BlenderInfrastructureError, BlenderRunnerHost, RUNNER_LIMITS, RUNNER_OUTPUTS, runnerOutputCap } from './blender-runner/runner-link.js';
+import { BlenderInfrastructureError, BlenderRunnerHost, RUNNER_LIMITS, RUNNER_OUTPUTS, RUNNER_PREVIEW_PNG_BYTES, runnerOutputCap } from './blender-runner/runner-link.js';
 
 export { BlenderInfrastructureError };
 
@@ -223,7 +223,8 @@ async function runnerWorkspace(input: Buffer, from: string, python: string, outp
     script: Buffer.from(python, 'utf8'), data: input }, signal);
   // Blender's own verdict: plain errors, as execFile gives them in the other modes (blenderConvert wraps them).
   const stderr = run.stderrTail ? `\n${run.stderrTail}` : '';
-  if (run.timedOut) throw new Error(`Command failed: blender timed out after ${timeoutSeconds} s${stderr}`);
+  // `killed`, as execFile sets it on a run it ended at its time limit: `plumbingFailure` reads a timeout from it in every mode.
+  if (run.timedOut) throw Object.assign(new Error(`Command failed: blender timed out after ${timeoutSeconds} s${stderr}`), { killed: true });
   if (run.exitCode !== 0 || run.signal) throw new Error(`Command failed: blender exited with ${run.signal ?? `code ${run.exitCode}`}${stderr}`);
   for (const line of run.lines) if (line.startsWith('KEYIF_USDZ_SOURCE ')) console.info(line);
   const result: Partial<Record<BlenderOutput,Buffer>> = {};
@@ -271,7 +272,7 @@ export async function blenderWorkspace(input: Buffer, from: string, python: stri
       if (stats.reduce((sum,s) => sum + s.size,0) > RUNNER_LIMITS.totalOutputBytes) throw new Error('Blender outputs exceed total byte cap');
       for (let i=0;i<outputs.length;i++) {
         const name=outputs[i]!, st=stats[i]!;
-        if (!st.isFile() || st.isSymbolicLink() || st.size > runnerOutputCap(name)) throw new Error(`Invalid or oversized Blender output: ${name}`);
+        if (!st.isFile() || st.isSymbolicLink() || st.size > runnerOutputCap(name, outputs)) throw new Error(`Invalid or oversized Blender output: ${name}`);
       }
       const result: Partial<Record<BlenderOutput,Buffer>> = {};
       for (const name of outputs) {
@@ -289,8 +290,12 @@ export async function blenderWorkspace(input: Buffer, from: string, python: stri
   blenderTail = run;
   return run;
 }
-/** Throws unless `bytes` is what its name says. A PNG must be a square of exactly `pngSize` pixels (256 unless the job says 768). */
+/**
+ * Throws unless `bytes` is what its name says. A PNG must be a square of exactly `pngSize` pixels (256 unless the job
+ * says 768), and a 256 px PNG at most 1 MiB as it always was: only a 768 px job gets the larger cap.
+ */
 export function validateBlenderOutput(name: BlenderOutput, bytes: Buffer, pngSize: number = 256): void {
+  if (name.endsWith('.png') && pngSize === 256 && bytes.length > RUNNER_PREVIEW_PNG_BYTES) throw new Error(`Invalid or oversized Blender output: ${name}`);
   if (name.endsWith('.glb') && (bytes.length < 20 || bytes.toString('ascii',0,4) !== 'glTF' || bytes.readUInt32LE(4) !== 2 || bytes.readUInt32LE(8) !== bytes.length)) throw new Error('Malformed GLB output');
   if (name.endsWith('.usdz') && (bytes.length < 4 || bytes.readUInt32LE(0) !== 0x04034b50)) throw new Error('Malformed USDZ output');
   if (name.endsWith('.json')) JSON.parse(bytes.toString('utf8'));

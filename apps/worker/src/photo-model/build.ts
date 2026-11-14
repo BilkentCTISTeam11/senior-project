@@ -58,6 +58,13 @@ export interface PhotoModelOptions {
   render: { tmpRoot: string; sizePx: number; samples: number; signal?: AbortSignal; closeups?: readonly Closeup[] } | null;
 }
 
+/**
+ * The CLI's photos are what `prepare` wrote: up to 2576 px on the long side (`cli.ts` `--max-edge`), more than a
+ * stored photo's 2048, which is the package's default limit. A CLI on a developer's machine may also keep all twelve
+ * decoded at once; the API's build keeps the package's defaults.
+ */
+export const PREPARED_PHOTO_PIXELS = 2576 * 2576;
+
 export async function buildPhotoModel(
   draft: unknown,
   size: BlueprintSize,
@@ -65,7 +72,13 @@ export async function buildPhotoModel(
   options: PhotoModelOptions,
 ): Promise<PhotoModelOutput> {
   const started = Date.now();
-  const built = await buildPhotoModelGlb(draft, size, photos, { colour: options.colour, frontPhoto: options.frontPhoto, swatch: options.swatch });
+  const built = await buildPhotoModelGlb(draft, size, photos, {
+    colour: options.colour,
+    frontPhoto: options.frontPhoto,
+    swatch: options.swatch,
+    maxPhotoPixels: PREPARED_PHOTO_PIXELS,
+    maxHeldPixels: 12 * PREPARED_PHOTO_PIXELS,
+  });
   // The report as it has always been written to `build.json`, key for key.
   const report: PhotoModelBuild = {
     ok: false,

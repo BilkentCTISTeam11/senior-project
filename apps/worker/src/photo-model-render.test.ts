@@ -22,7 +22,7 @@ vi.mock('./config.js', () => ({ config: { BLENDER_MODE: 'runner', BLENDER_SOCKET
   WORKER_TMP_DIR: '/nonexistent-never-used', BLENDER_DOCKER_IMAGE: 'unused', ASSET_MAX_TRIANGLES: 50_000, ASSET_MAX_TEXTURE_PX: 2048 } }));
 import { VIEW_NAMES } from '@keyif/photo-model';
 import { BlenderInfrastructureError, BLENDER_PNG_SIZES, blenderWorkspace, ConversionError, startBlenderRunner, validateBlenderOutput } from './convert.js';
-import { assertRunnerJob, encodeFrame, FrameReader, RUNNER_LIMITS, RUNNER_OUTPUTS, RUNNER_PNG_BYTES, runnerOutputCap } from './blender-runner/runner-link.js';
+import { assertRunnerJob, encodeFrame, FrameReader, RUNNER_LIMITS, RUNNER_OUTPUTS, RUNNER_PNG_BYTES, RUNNER_PREVIEW_PNG_BYTES, RUNNER_VIEW_OUTPUTS, runnerOutputCap } from './blender-runner/runner-link.js';
 import { PHOTO_MODEL_RENDER, PHOTO_MODEL_RENDER_OUTPUTS, photoModelRenderFailure, renderPhotoModelViews } from './photo-model-render.js';
 
 interface Job { header: Record<string, unknown>; script: string; data: Buffer }
@@ -99,7 +99,7 @@ describe('the photo model\'s views through the runner', () => {
     expect(() => assertRunnerJob({ input: 'model.glb', outputs: PHOTO_MODEL_RENDER_OUTPUTS, args: ['views', '768', '48', '0.82', '0.7', '0.8'],
       timeoutSeconds: PHOTO_MODEL_RENDER.timeoutSeconds, threads: 2, script: Buffer.from('x'), data: glb })).not.toThrow();
     // Six views at their cap fit the runner's total with room to spare.
-    expect(runnerOutputCap('front_left.png')).toBe(RUNNER_PNG_BYTES);
+    for (const name of PHOTO_MODEL_RENDER_OUTPUTS) expect(runnerOutputCap(name, PHOTO_MODEL_RENDER_OUTPUTS)).toBe(RUNNER_PNG_BYTES);
     expect(6 * RUNNER_PNG_BYTES).toBeLessThan(RUNNER_LIMITS.totalOutputBytes);
     // A close-up is still not a name a job may ask for.
     expect(() => assertRunnerJob({ input: 'model.glb', outputs: ['closeup_0.png'], args: [], timeoutSeconds: 10, threads: 2, script: Buffer.from('x'), data: glb })).toThrow(/outputs/);
@@ -110,7 +110,6 @@ describe('the photo model\'s views through the runner', () => {
     ['a view that is not a PNG', () => views(VIEW_NAMES.map((_, i) => (i === 5 ? Buffer.alloc(64, 1) : png(768)))), /Malformed PNG output/],
     ['a view the runner refused (missing, a link, over its cap)', () => reply({ exitCode: 0, signal: null, timedOut: false, lines: [], stderrTail: '',
       outputs: PHOTO_MODEL_RENDER_OUTPUTS.map((name, i) => ({ name, size: i === 1 ? null : 64 })) }, VIEW_NAMES.slice(1).map(() => png(768))), /Invalid or oversized Blender output: front_left.png/],
-    ['the time limit', () => reply({ exitCode: null, signal: 'SIGKILL', timedOut: true, lines: [], stderrTail: '', outputs: [] }), /timed out after 480 s/],
     ['a failed script', () => reply({ exitCode: 1, signal: null, timedOut: false, lines: [], stderrTail: 'Traceback', outputs: [] }), /exited with code 1/],
   ];
   it.each(refused)('fails the render on %s, as RENDER_FAILED', async (_what, answer, message) => {
@@ -145,9 +144,55 @@ describe('the photo model\'s views through the runner', () => {
   it('names the failure codes of the render job', () => {
     expect(photoModelRenderFailure(new ConversionError('Blender is unavailable', 'BLENDER_UNAVAILABLE', false))).toBe('BLENDER_UNAVAILABLE');
     expect(photoModelRenderFailure(new ConversionError('other', 'USDZ_CONVERSION'))).toBe('RENDER_FAILED');
+    expect(photoModelRenderFailure(Object.assign(new ConversionError('other', 'USDZ_CONVERSION'), { plumbing: 'IO' as const }))).toBe('BLENDER_UNAVAILABLE');
     expect(photoModelRenderFailure(new Error('Malformed PNG output'))).toBe('RENDER_FAILED');
     const aborted = Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
     expect(() => photoModelRenderFailure(aborted)).toThrow(aborted);
+  });
+
+  it('throws the job\'s own stop on instead of recording it, whatever the signal\'s reason is', async () => {
+    // The reasons a signal really carries: a TimeoutError (AbortSignal.timeout), any error given to abort(), a DOMException.
+    const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    const reasons: unknown[] = [timeout, new Error('the worker is shutting down'), 'stop'];
+    for (const reason of reasons) {
+      // Stopped before its turn: convert.ts throws the reason itself.
+      const before = new AbortController();
+      before.abort(reason);
+      const early = await renderPhotoModelViews(glb, SIZE, before.signal).catch((e: unknown) => e);
+      expect(early).toBe(reason);
+      expect(() => photoModelRenderFailure(early, before.signal)).toThrow();
+      try { photoModelRenderFailure(early, before.signal); } catch (thrown) { expect(thrown).toBe(reason); }
+      // Stopped while Blender runs: the runner link throws an AbortError that carries the reason.
+      const during = new AbortController();
+      const pending = renderPhotoModelViews(glb, SIZE, during.signal);
+      await nextJob();
+      during.abort(reason);
+      const late = await pending.catch((e: unknown) => e);
+      expect(late).toMatchObject({ name: 'AbortError' });
+      expect(() => photoModelRenderFailure(late, during.signal)).toThrow('The operation was aborted');
+      if (!socket.destroyed) await new Promise(resolve => socket.once('close', resolve));
+      await connectRunner();
+    }
+    expect(jobs).toHaveLength(0);
+  });
+
+  it('does not blame the model for a time limit, a binary that cannot be started or a full disk', async () => {
+    // The runner ended Blender at the job's time limit.
+    const pending = renderPhotoModelViews(glb, SIZE);
+    await nextJob();
+    reply({ exitCode: null, signal: 'SIGKILL', timedOut: true, lines: [], stderrTail: '', outputs: [] });
+    const timedOut = await pending.catch((e: unknown) => e);
+    expect((timedOut as Error).message).toMatch(/timed out after 480 s/);
+    expect(photoModelRenderFailure(timedOut)).toBe('BLENDER_UNAVAILABLE');
+    // What execFile puts on its errors in docker and local mode: no binary, a run killed at its timeout, no space.
+    expect(photoModelRenderFailure(Object.assign(new Error('spawn blender ENOENT'), { code: 'ENOENT', syscall: 'spawn blender' }))).toBe('BLENDER_UNAVAILABLE');
+    expect(photoModelRenderFailure(Object.assign(new Error('spawn docker EACCES'), { code: 'EACCES' }))).toBe('BLENDER_UNAVAILABLE');
+    expect(photoModelRenderFailure(Object.assign(new Error('Command failed: blender'), { killed: true, signal: 'SIGTERM', code: null }))).toBe('BLENDER_UNAVAILABLE');
+    expect(photoModelRenderFailure(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }))).toBe('BLENDER_UNAVAILABLE');
+    // A timeout that is not the job's own stop (no signal given, or a signal that was not aborted) is still not the model's.
+    expect(photoModelRenderFailure(new DOMException('timeout', 'TimeoutError'), new AbortController().signal)).toBe('BLENDER_UNAVAILABLE');
+    // Blender's own exit with an error is the model's: a non-zero exit carries a number, not a signal.
+    expect(photoModelRenderFailure(Object.assign(new Error('Command failed: blender'), { code: 1, killed: false, signal: null }))).toBe('RENDER_FAILED');
   });
 
   it('refuses a size that is not a positive number before anything is sent', async () => {
@@ -157,7 +202,53 @@ describe('the photo model\'s views through the runner', () => {
   });
 });
 
+describe('the two sides of the closed lists agree', () => {
+  it('reads the runner\'s outputs and PNG caps from blender-runner.py and finds the worker\'s', async () => {
+    const python = await readFile(new URL('../../../infra/docker/blender-runner.py', import.meta.url), 'utf8');
+    const tuple = (name: string) => {
+      const found = new RegExp(`^${name} = \\(([^)]*)\\)`, 'm').exec(python);
+      expect(found, name).not.toBeNull();
+      return [...found![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1]!);
+    };
+    const product = (name: string) => {
+      const found = new RegExp(`^${name} = ([0-9]+(?: \\* [0-9]+)*)$`, 'm').exec(python);
+      expect(found, name).not.toBeNull();
+      return found![1]!.split(' * ').reduce((n, factor) => n * Number(factor), 1);
+    };
+    expect(tuple('OUTPUTS')).toEqual([...RUNNER_OUTPUTS]);
+    expect(tuple('VIEW_OUTPUTS')).toEqual([...RUNNER_VIEW_OUTPUTS]);
+    expect(product('PNG_CAP')).toBe(RUNNER_PNG_BYTES);
+    expect(product('PREVIEW_PNG_CAP')).toBe(RUNNER_PREVIEW_PNG_BYTES);
+    expect(tuple('INPUTS')).toEqual(['model.glb', 'model.fbx', 'model.usdz']);
+  });
+});
+
 describe('what a Blender job may choose (OC-10a part 3b)', () => {
+  it('keeps the 1 MiB cap for a 256 px PNG and gives 1.5 MiB only to a job that asks for a photo-model view', async () => {
+    const preview = ['front.png', 'back.png', 'left.png', 'right.png', 'top.png', 'bottom.png'];
+    for (const name of preview) expect(runnerOutputCap(name, preview)).toBe(1024 * 1024);
+    expect(runnerOutputCap('front.png')).toBe(1024 * 1024);
+    expect(runnerOutputCap('front.png', PHOTO_MODEL_RENDER_OUTPUTS)).toBe(1536 * 1024);
+    // The worker's own check: a 256 px PNG over 1 MiB is refused whatever let it through; a 768 px one is not.
+    expect(() => validateBlenderOutput('front.png', png(256, 1024 * 1024))).not.toThrow();
+    expect(() => validateBlenderOutput('front.png', png(256, 1024 * 1024 + 1))).toThrow(/Invalid or oversized Blender output: front.png/);
+    expect(() => validateBlenderOutput('front.png', png(768, 1024 * 1024 + 1), 768)).not.toThrow();
+    // Through the runner: a 256 px job whose runner says 1 MiB + 1 is refused at the header, before a byte is read.
+    const pending = blenderWorkspace(glb, 'glb', 'x', ['front.png', 'left.png']);
+    await nextJob();
+    reply({ exitCode: 0, signal: null, timedOut: false, lines: [], stderrTail: '', outputs: [{ name: 'front.png', size: 1024 * 1024 + 1 }, { name: 'left.png', size: 64 }] });
+    await expect(pending).rejects.toBeInstanceOf(BlenderInfrastructureError);
+    if (!socket.destroyed) await new Promise(resolve => socket.once('close', resolve));
+    await connectRunner();
+    // A view job's PNG between 1 and 1.5 MiB comes through.
+    const big = VIEW_NAMES.map((_, i) => png(768, i === 0 ? RUNNER_PNG_BYTES : 1024 * 1024 + 1));
+    const render = renderPhotoModelViews(glb, SIZE);
+    await nextJob();
+    views(big);
+    expect((await render).front.length).toBe(RUNNER_PNG_BYTES);
+  });
+
+
   it('keeps 256 px for every job that does not say otherwise', async () => {
     expect(() => validateBlenderOutput('front.png', png(256))).not.toThrow();
     expect(() => validateBlenderOutput('front.png', png(768))).toThrow(/Malformed PNG output/);

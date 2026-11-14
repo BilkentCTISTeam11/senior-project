@@ -182,9 +182,32 @@ class OutputReadTest(unittest.TestCase):
         self.assertEqual(len(c.lines), runner.MAX_LINES)
         self.assertTrue(all(len(line.encode('utf-8')) <= 3 * runner.LINE_CAP for line in c.lines))
 
+    def test_output_caps_by_job(self):
+        mib = 1024 * 1024
+        preview = ['front.png', 'back.png', 'left.png', 'right.png', 'top.png', 'bottom.png']
+        views = ['front.png', 'front_left.png', 'front_right.png', 'left.png', 'top_front.png', 'back_left.png']
+        # A 256 px job keeps the cap it always had, also for the two names it shares with the photo model.
+        for name in preview:
+            self.assertEqual(runner.output_cap(name, preview), mib, name)
+        self.assertEqual(runner.output_cap('front.png'), mib)
+        self.assertEqual(runner.output_cap('front.png', ['front.png', 'model.glb']), mib)
+        # A job that asks for one of the photo model's own views is a 768 px job: 1.5 MiB for each of its PNGs.
+        for name in views:
+            self.assertEqual(runner.output_cap(name, views), mib + mib // 2, name)
+        self.assertEqual(runner.PNG_CAP, mib + mib // 2)
+        self.assertEqual(runner.PREVIEW_PNG_CAP, mib)
+        self.assertTrue(set(runner.VIEW_OUTPUTS) <= set(runner.OUTPUTS))
+        self.assertEqual(runner.output_cap('analysis.json', views), 2 * mib)
+        self.assertEqual(runner.output_cap('model.glb', views), 60 * mib)
+
     def test_job_header_rules(self):
         good = {'input': 'model.glb', 'outputs': ['model.usdz'], 'args': [], 'timeoutSeconds': 180, 'threads': 2}
         runner.parse_job_header(json.dumps(good).encode())
+        # The photo model's six views (OC-10a part 3b) are a job the runner takes; a close-up is not.
+        views = ['front.png', 'front_left.png', 'front_right.png', 'left.png', 'top_front.png', 'back_left.png']
+        self.assertEqual(runner.parse_job_header(json.dumps(dict(good, outputs=views, timeoutSeconds=480)).encode())['outputs'], views)
+        with self.assertRaises(runner.ProtocolError):
+            runner.parse_job_header(json.dumps(dict(good, outputs=views + ['closeup_0.png'])).encode())
         for bad in bad_headers(good):
             with self.assertRaises(runner.ProtocolError, msg=repr(bad)[:200]):
                 runner.parse_job_header(bad if isinstance(bad, bytes) else json.dumps(bad).encode())
@@ -747,7 +770,7 @@ os.mkfifo(os.path.join(d, 'metrics.json'))
 os.mkdir(os.path.join(d, 'front.png'))
 open(os.path.join(d, 'shared'), 'wb').write(b'x')
 os.link(os.path.join(d, 'shared'), os.path.join(d, 'back.png'))
-open(os.path.join(d, 'left.png'), 'wb').write(b'x' * (1536 * 1024 + 1))
+open(os.path.join(d, 'left.png'), 'wb').write(b'x' * (1024 * 1024 + 1))
 '''
         names = ['model.glb', 'analysis.json', 'metrics.json', 'front.png', 'back.png', 'left.png', 'right.png']
         started = time.monotonic()
@@ -757,6 +780,38 @@ open(os.path.join(d, 'left.png'), 'wb').write(b'x' * (1536 * 1024 + 1))
         self.assertEqual(header['outputs'], [{'name': 'model.glb', 'size': 2}] +
                          [{'name': n, 'size': None} for n in names[1:]])
         self.assertEqual(payloads, {'model.glb': b'ok'})
+
+    def test_photo_model_views_up_to_their_cap(self):
+        conn = self.accept()
+        script = '''
+d = os.path.dirname(A[1])
+open(A[1], 'wb').write(b'a' * (1024 * 1024 + 4096))
+open(os.path.join(d, 'front_left.png'), 'wb').write(b'b' * (1536 * 1024))
+open(os.path.join(d, 'left.png'), 'wb').write(b'c' * (1536 * 1024 + 1))
+open(os.path.join(d, 'back_left.png'), 'wb').write(b'd' * 10)
+'''
+        names = ['front.png', 'front_left.png', 'left.png', 'back_left.png']
+        self.send_job(conn, script, outputs=names)
+        header, payloads = self.read_result(conn)
+        # Between 1 and 1.5 MiB is taken in a job that asks for a photo-model view; one byte over 1.5 MiB is not.
+        self.assertEqual(header['outputs'], [{'name': 'front.png', 'size': 1024 * 1024 + 4096}, {'name': 'front_left.png', 'size': 1536 * 1024},
+                                             {'name': 'left.png', 'size': None}, {'name': 'back_left.png', 'size': 10}])
+        self.assertEqual(sorted(payloads), ['back_left.png', 'front.png', 'front_left.png'])
+        self.assertEqual(len(payloads['front.png']), 1024 * 1024 + 4096)
+        self.assertEqual(self.work_entries(), [])
+
+    def test_preview_png_keeps_its_cap(self):
+        conn = self.accept()
+        script = '''
+d = os.path.dirname(A[1])
+open(A[1], 'wb').write(b'a' * (1024 * 1024 + 4096))
+open(os.path.join(d, 'left.png'), 'wb').write(b'c' * (1024 * 1024))
+'''
+        self.send_job(conn, script, outputs=['front.png', 'left.png'])
+        header, payloads = self.read_result(conn)
+        # The same file that a view job would take is refused in a 256 px job.
+        self.assertEqual(header['outputs'], [{'name': 'front.png', 'size': None}, {'name': 'left.png', 'size': 1024 * 1024}])
+        self.assertEqual(sorted(payloads), ['left.png'])
 
     def test_growing_output_from_a_detached_writer(self):
         conn = self.accept()

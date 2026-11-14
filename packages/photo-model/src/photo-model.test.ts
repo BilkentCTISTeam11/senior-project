@@ -6,7 +6,7 @@ import { buildPhotoModelGlb } from './build.js';
 import { ALL_ON, RICH_DRAFT, fronted, parseGlb, striped } from './fixtures.testutil.js';
 import { GLB_GENERATOR, blueprintGlb } from './glb.js';
 import { cropPhoto, composeLook, rendersSheet, LOOK_CELL_PX } from './looks.js';
-import { MAX_PHOTO_PIXELS, decodePhoto, photoDecoder } from './photos.js';
+import { HELD_PHOTO_PIXELS, STORED_PHOTO_PIXELS, decodePhoto, photoDecoder } from './photos.js';
 import { rectifyDecoded, rectifyQuad, sampleColour, sampleDecoded } from './rectify.js';
 import { swatchTile, swatchTileDecoded } from './swatch.js';
 import { VIEW_NAMES } from './views.js';
@@ -37,15 +37,77 @@ describe('photos: decoded once', () => {
     expect(await decodePhoto(grey)).toMatchObject({ width: 400, height: 300, channels: 3 });
     expect(await decodePhoto(withAlpha)).toMatchObject({ width: 400, height: 300, channels: 3 });
     expect(await decodePhoto(turned)).toMatchObject({ width: 300, height: 400, channels: 3 });
-    // A greyscale photo used to be read with three-channel offsets into one-channel data.
-    const sample = await sampleColour(grey, 0.5, 0.5);
-    expect(sample.hex.slice(1, 3)).toBe(sample.hex.slice(3, 5));
   });
 
-  it('refuses a photo with more pixels than a stored photo can have', async () => {
-    const side = Math.ceil(Math.sqrt(MAX_PHOTO_PIXELS)) + 8;
-    const huge = await sharp({ create: { width: side, height: side, channels: 3, background: '#808080' } }).png({ compressionLevel: 1 }).toBuffer();
-    await expect(decodePhoto(huge)).rejects.toThrow(/pixel limit/i);
+  it('reads a one-channel greyscale photo as what it shows', async () => {
+    // Left half 60, right half 200, stored with one channel.
+    const w = 120;
+    const h = 90;
+    const pixels = Buffer.alloc(w * h);
+    for (let i = 0; i < w * h; i++) pixels[i] = i % w < w / 2 ? 60 : 200;
+    const grey = await sharp(pixels, { raw: { width: w, height: h, channels: 1 } }).toColourspace('b-w').png().toBuffer();
+    expect((await sharp(grey).metadata()).channels).toBe(1);
+    expect(await decodePhoto(grey)).toMatchObject({ width: w, height: h, channels: 3 });
+    expect(await sampleColour(grey, 0.8, 0.8)).toEqual({ hex: '#c8c8c8', spread: 0 });
+    expect(await sampleColour(grey, 0.2, 0.8)).toEqual({ hex: '#3c3c3c', spread: 0 });
+    const straight = await rectifyQuad(grey, [[0.6, 0.6], [0.9, 0.6], [0.9, 0.9], [0.6, 0.9]], 16, 16);
+    const { data } = await sharp(straight!).raw().toBuffer({ resolveWithObject: true });
+    for (const at of [0, 8 * 16 * 3 + 24, 16 * 16 * 3 - 3]) expect(Math.abs(data[at]! - 200)).toBeLessThanOrEqual(3);
+  });
+
+  it('refuses a photo with more pixels than a stored photo has, unless the caller allows more', async () => {
+    const over = await sharp({ create: { width: 2048, height: 2049, channels: 3, background: '#808080' } }).png({ compressionLevel: 1 }).toBuffer();
+    const stored = await sharp({ create: { width: 2048, height: 2048, channels: 3, background: '#808080' } }).png({ compressionLevel: 1 }).toBuffer();
+    expect(STORED_PHOTO_PIXELS).toBe(2048 * 2048);
+    await expect(decodePhoto(over)).rejects.toThrow(/pixel limit/i);
+    expect(await decodePhoto(stored)).toMatchObject({ width: 2048, height: 2048 });
+    expect(await decodePhoto(over, { maxPixels: 2576 * 2576 })).toMatchObject({ width: 2048, height: 2049 });
+    await expect(decodePhoto(stored, { maxPixels: 1024 * 1024 })).rejects.toThrow(/pixel limit/i);
+    // The build takes the same limit as an option; by default it is the stored photo's.
+    const draft = { ...BLUEPRINT_EXAMPLE_DRAFT };
+    await expect(buildPhotoModelGlb(draft, SIZE, [over], { colour: 'sampled', frontPhoto: false, swatch: false })).rejects.toThrow(/pixel limit/i);
+    const allowed = await buildPhotoModelGlb(draft, SIZE, [over], { colour: 'sampled', frontPhoto: false, swatch: false, maxPhotoPixels: 2576 * 2576 });
+    expect(allowed.report).toMatchObject({ ok: true, photosDecoded: 1 });
+  });
+
+  it('keeps at most so many decoded pixels at one time, and decodes again past that', async () => {
+    // Three photos of 400 x 300 = 120 000 pixels each, every one read twice, the first reads before the second ones.
+    const photos = [await striped(), await striped(), await striped()];
+    const reads = [0, 1, 2, 0, 1, 2];
+    const roomy = photoDecoder(photos, reads);
+    for (const index of reads) await roomy.take(index);
+    expect(roomy.decodes).toBe(3);
+    expect(HELD_PHOTO_PIXELS).toBe(4 * 2048 * 2048);
+    // Room for two: the third is not kept, and is decoded again at its second read.
+    const tight = photoDecoder(photos, reads, { maxHeldPixels: 250_000 });
+    let most = 0;
+    for (const index of reads) {
+      expect(await tight.take(index)).toMatchObject({ width: 400, height: 300 });
+      most = Math.max(most, tight.heldPixels);
+    }
+    expect(tight.decodes).toBe(4);
+    expect(most).toBe(240_000);
+    expect(tight.heldPixels).toBe(0);
+    // No room at all: every read decodes, nothing is ever kept, and the build still comes out the same.
+    const none = photoDecoder(photos, reads, { maxHeldPixels: 0 });
+    for (const index of reads) await none.take(index);
+    expect([none.decodes, none.heldPixels]).toEqual([6, 0]);
+    const two = [await striped(), await fronted()];
+    const usual = await buildPhotoModelGlb(RICH_DRAFT, SIZE, two, ALL_ON);
+    const starved = await buildPhotoModelGlb(RICH_DRAFT, SIZE, two, { ...ALL_ON, maxHeldPixels: 0 });
+    expect(sha(starved.glb!)).toBe(sha(usual.glb!));
+    expect(starved.report.photosDecoded).toBeGreaterThan(usual.report.photosDecoded);
+  });
+
+  it('decodes a JPEG, a PNG or a WebP and nothing else', async () => {
+    const base = sharp(await striped());
+    for (const file of [await base.clone().jpeg().toBuffer(), await base.clone().png().toBuffer(), await base.clone().webp().toBuffer()]) {
+      expect(await decodePhoto(file)).toMatchObject({ width: 400, height: 300, channels: 3 });
+    }
+    await expect(decodePhoto(await base.clone().tiff().toBuffer())).rejects.toThrow(/JPEG, PNG or WebP.*tiff/);
+    await expect(decodePhoto(await base.clone().gif().toBuffer())).rejects.toThrow(/JPEG, PNG or WebP.*gif/);
+    await expect(decodePhoto(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>'))).rejects.toThrow(/JPEG, PNG or WebP.*svg/);
+    await expect(decodePhoto(Buffer.from('not an image'))).rejects.toThrow();
   });
 
   it('reads the same pixels from a decoded photo as from the file', async () => {
@@ -181,6 +243,44 @@ describe('blueprintGlb: the file written by hand', () => {
     // The tiled file lists its image's view first, so its geometry views are one further on; the bytes are compared.
     for (const vertex of [0, 1, 5]) expect(uv(tiled, vertex)).toEqual(uv(plain, vertex).map((value) => Math.fround(value / 0.5)));
     expect(tiled.json.images).toEqual([{ name: 'swatch-0', mimeType: 'image/jpeg', bufferView: 0 }]);
+  });
+});
+
+describe('blueprintGlb: input it will not write', () => {
+  const made = () => {
+    const { blueprint } = blueprintFromDraft(BLUEPRINT_EXAMPLE_DRAFT, SIZE);
+    return { blueprint: blueprint!, build: buildBlueprint(blueprint!, SIZE) };
+  };
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+
+  it('throws on no group, an empty group, a vertex that is not a number and an index beyond the vertices', () => {
+    const { blueprint, build } = made();
+    expect(() => blueprintGlb(blueprint, build)).not.toThrow();
+    expect(() => blueprintGlb(blueprint, { ...build, groups: [] })).toThrow(/at least one group/);
+    const first = build.groups[0]!;
+    const withMesh = (mesh: Partial<typeof first.mesh>) => ({ ...build, groups: [{ ...first, mesh: { ...first.mesh, ...mesh } }, ...build.groups.slice(1)] });
+    expect(() => blueprintGlb(blueprint, withMesh({ positions: new Float32Array(0), normals: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint32Array(0) }))).toThrow(/no whole triangles/);
+    expect(() => blueprintGlb(blueprint, withMesh({ indices: new Uint32Array(0) }))).toThrow(/no whole triangles/);
+    expect(() => blueprintGlb(blueprint, withMesh({ normals: first.mesh.normals.slice(3) }))).toThrow(/no whole triangles/);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      const positions = first.mesh.positions.slice();
+      positions[4] = bad;
+      expect(() => blueprintGlb(blueprint, withMesh({ positions }))).toThrow(/not a finite number/);
+      const uvs = first.mesh.uvs.slice();
+      uvs[1] = bad;
+      expect(() => blueprintGlb(blueprint, withMesh({ uvs }))).toThrow(/not a finite number/);
+    }
+    const indices = first.mesh.indices.slice();
+    indices[0] = first.mesh.positions.length / 3;
+    expect(() => blueprintGlb(blueprint, withMesh({ indices }))).toThrow(/index beyond/);
+  });
+
+  it('throws on a tile whose repeat is zero, negative or not a number', () => {
+    const { blueprint, build } = made();
+    for (const repeat of [0, -0.4, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => blueprintGlb(blueprint, build, { swatches: new Map([['body', { jpeg, repeat }]]) })).toThrow(/no usable repeat/);
+    }
+    expect(() => blueprintGlb(blueprint, build, { swatches: new Map([['body', { jpeg, repeat: 0.4 }]]) })).not.toThrow();
   });
 });
 

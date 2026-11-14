@@ -10,8 +10,10 @@
  *  - `timeoutMs`: the thread is terminated; the caller gets `PhotoModelBuildError` with code `TIMEOUT`.
  *  - `maxHeapMb`: V8's heap of the thread (`resourceLimits`). It does NOT cover pixel buffers: decoded photos and
  *    what libvips allocates live outside V8's heap. Those are bounded by the input instead: at most `MAX_PHOTOS`
- *    photos of at most `MAX_PHOTO_BYTES` each, each decoded once and at most `MAX_PHOTO_PIXELS` pixels
- *    (`photos.ts`). A hard ceiling for the whole of it can only be the container's.
+ *    photos of at most `MAX_PHOTO_BYTES` each; a photo of more than `STORED_PHOTO_PIXELS` pixels (2048 x 2048,
+ *    12.6 MB raw) is refused, and at most `HELD_PHOTO_PIXELS` decoded pixels (50 MB raw) are kept at one time
+ *    (`photos.ts`; both can be set in the build's options). A hard ceiling for the whole of it can only be the
+ *    container's.
  */
 import 'sharp';
 import { dirname, extname, join } from 'node:path';
@@ -37,9 +39,15 @@ export interface PhotoModelThreadLimits {
   entry?: string;
   /** Node options of the thread. Default: none, or the TypeScript loader when the entry is a `.ts` file (tests). */
   execArgv?: readonly string[];
+  /** Called once, when the thread has ended (with its exit code), before the build's promise settles. For logs and tests. */
+  onThreadExit?: (exitCode: number) => void;
 }
 
-export type PhotoModelBuildErrorCode = 'INPUT' | 'TIMEOUT' | 'MEMORY' | 'ABORTED' | 'FAILED';
+/**
+ * `INPUT`: the request itself is unusable (too many or too large photos, data that cannot be handed to a thread).
+ * `QUEUE_FULL`: a queue would not take another build. `FAILED` carries the build's own error.
+ */
+export type PhotoModelBuildErrorCode = 'INPUT' | 'QUEUE_FULL' | 'TIMEOUT' | 'MEMORY' | 'ABORTED' | 'FAILED';
 
 /** The build did not finish. `FAILED` carries the build's own error; a draft that cannot be built is not an error. */
 export class PhotoModelBuildError extends Error {
@@ -58,7 +66,8 @@ function defaultEntry(): string {
 
 /**
  * Runs one build in a thread of its own and returns what `buildPhotoModelGlb` returns. The thread gets copies of the
- * photos (the caller keeps its own); the GLB comes back without a copy.
+ * photos (the caller keeps its own); the GLB comes back without a copy. The promise settles only after the thread has
+ * ended, whatever the outcome: when it settles, the build's memory is gone and no timer is left.
  */
 export function runPhotoModelBuild(input: PhotoModelBuildInput, limits: PhotoModelThreadLimits = {}): Promise<PhotoModelDraftOutput> {
   const timeoutMs = limits.timeoutMs ?? 30_000;
@@ -71,17 +80,27 @@ export function runPhotoModelBuild(input: PhotoModelBuildInput, limits: PhotoMod
   const entry = limits.entry ?? defaultEntry();
   const execArgv = limits.execArgv ?? (entry.endsWith('.ts') ? ['--import', 'tsx'] : []);
   return new Promise<PhotoModelDraftOutput>((resolve, reject) => {
-    const worker = new Worker(entry, { execArgv: [...execArgv], resourceLimits: { maxOldGenerationSizeMb: maxHeapMb }, stdout: false, stderr: false });
+    let worker: Worker;
+    try {
+      worker = new Worker(entry, { execArgv: [...execArgv], resourceLimits: { maxOldGenerationSizeMb: maxHeapMb }, stdout: false, stderr: false });
+    } catch (error) {
+      // No thread was started (an option Node refuses): nothing to end, no timer set yet.
+      reject(new PhotoModelBuildError('FAILED', `The build thread could not be started: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
+      return;
+    }
     let settled = false;
     const finish = (error: PhotoModelBuildError | null, output?: PhotoModelDraftOutput) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       limits.signal?.removeEventListener('abort', onAbort);
-      // Ending the thread is what frees its memory; a thread that already exited is not harmed by it.
-      void worker.terminate();
-      if (error) reject(error);
-      else resolve(output!);
+      const settle = () => {
+        if (error) reject(error);
+        else resolve(output!);
+      };
+      // Ending the thread is what frees its memory; a thread that already exited is not harmed by it. The caller
+      // hears the outcome once the thread is gone (its 'exit' has been emitted by then).
+      worker.terminate().then(settle, settle);
     };
     const onAbort = () => finish(new PhotoModelBuildError('ABORTED', 'The build was aborted', { cause: limits.signal?.reason }));
     const timer = setTimeout(() => finish(new PhotoModelBuildError('TIMEOUT', `The build did not finish within ${timeoutMs} ms`)), timeoutMs);
@@ -93,27 +112,64 @@ export function runPhotoModelBuild(input: PhotoModelBuildInput, limits: PhotoMod
     worker.once('error', (error: Error & { code?: string }) => {
       finish(new PhotoModelBuildError(error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'MEMORY' : 'FAILED', error.message, { cause: error }));
     });
-    worker.once('exit', (code) => finish(new PhotoModelBuildError('FAILED', `The build thread ended without an answer (exit ${code})`)));
-    // Each photo is copied here and the copy is handed over (transferred), not cloned by `postMessage`: cloning a list
-    // of large buffers into a thread was measured to leave their memory behind after the thread ended (about the
-    // size of the photo files per build, without bound; Node 24 on macOS), handing them over does not.
-    const photos = input.photos.map((photo) => new Uint8Array(photo));
-    worker.postMessage({ ...input, photos } satisfies PhotoModelBuildInput, photos.map((photo) => photo.buffer));
+    worker.once('exit', (code) => {
+      limits.onThreadExit?.(code);
+      finish(new PhotoModelBuildError('FAILED', `The build thread ended without an answer (exit ${code})`));
+    });
+    try {
+      // Each photo is copied here and the copy is handed over (transferred), not cloned by `postMessage`: cloning a
+      // list of large buffers into a thread was measured to leave their memory behind after the thread ended (about
+      // the size of the photo files per build, without bound; Node 24 on macOS), handing them over does not.
+      const photos = input.photos.map((photo) => new Uint8Array(photo));
+      worker.postMessage({ ...input, photos } satisfies PhotoModelBuildInput, photos.map((photo) => photo.buffer));
+    } catch (error) {
+      // The request could not be handed over (a draft holding something that is not data): the thread is ended.
+      finish(new PhotoModelBuildError('INPUT', `The build's input could not be handed to its thread: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
+    }
   });
 }
 
 export interface PhotoModelBuildQueue {
-  /** Builds after every build asked for before it has ended: one build at a time. */
+  /**
+   * Builds after every build asked for before it has ended: one build at a time. Rejects at once with `QUEUE_FULL`
+   * when `maxWaiting` builds are already waiting. `timeoutMs` is the build's own time: the wait in the queue is not
+   * part of it, so a caller with a deadline of its own passes a `signal`: a build aborted while it waits is not
+   * started when its turn comes, and rejects then.
+   */
   build(input: PhotoModelBuildInput, signal?: AbortSignal): Promise<PhotoModelDraftOutput>;
+  /** Builds waiting for their turn (the one that is running is not counted). */
+  readonly waiting: number;
+}
+
+export interface PhotoModelQueueLimits extends Omit<PhotoModelThreadLimits, 'signal'> {
+  /** How many builds may wait behind the running one. Default 8: with a 30 s limit each, the last waits four minutes at most. */
+  maxWaiting?: number;
 }
 
 /** One build at a time, each in its own thread, all under the same limits. The queue is the object's, not the module's. */
-export function photoModelBuildQueue(limits: Omit<PhotoModelThreadLimits, 'signal'> = {}): PhotoModelBuildQueue {
+export function photoModelBuildQueue(limits: PhotoModelQueueLimits = {}): PhotoModelBuildQueue {
+  const { maxWaiting = 8, ...thread } = limits;
   let tail: Promise<unknown> = Promise.resolve();
+  let running = false;
+  let waiting = 0;
   return {
+    get waiting() {
+      return waiting;
+    },
     build(input, signal) {
-      const run = tail.then(() => runPhotoModelBuild(input, { ...limits, ...(signal ? { signal } : {}) }));
-      tail = run.catch(() => {});
+      const queued = running || waiting > 0;
+      if (queued && waiting >= maxWaiting) return Promise.reject(new PhotoModelBuildError('QUEUE_FULL', `${waiting} builds are already waiting; this one was not taken`));
+      if (queued) waiting += 1;
+      else running = true;
+      const run = tail.then(() => {
+        if (queued) waiting -= 1;
+        running = true;
+        return runPhotoModelBuild(input, { ...thread, ...(signal ? { signal } : {}) });
+      });
+      tail = run.then(
+        () => { running = waiting > 0; },
+        () => { running = waiting > 0; },
+      );
       return run;
     },
   };

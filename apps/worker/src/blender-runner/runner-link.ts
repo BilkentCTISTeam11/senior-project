@@ -39,12 +39,15 @@ export const RUNNER_INPUTS = ['model.glb', 'model.fbx', 'model.usdz'] as const;
  */
 export const RUNNER_OUTPUTS = ['model.glb', 'model.usdz', 'analysis.json', 'metrics.json', 'front.png', 'back.png', 'left.png', 'right.png', 'top.png', 'bottom.png',
   'front_left.png', 'front_right.png', 'top_front.png', 'back_left.png'] as const;
+/** The photo model's views that only a photo-model render asks for; a job that names one is a 768 px job. The same list as `VIEW_OUTPUTS` in blender-runner.py. */
+export const RUNNER_VIEW_OUTPUTS = ['front_left.png', 'front_right.png', 'top_front.png', 'back_left.png'] as const;
 /**
- * The cap of one PNG output, here and in blender-runner.py (`output_cap`). It was 1 MiB while every PNG was a
- * 256 px preview; a 768 px photo-model view of the owner's chair is 0.58 to 0.60 MB and a busier one is larger
- * (OC-10a D8 allows 1.5 MB). The size in pixels is checked per job by the worker (convert.ts), not here.
+ * The cap of one PNG of a job that asks for a photo-model view (`PNG_CAP` in blender-runner.py): a 768 px view of the
+ * owner's chair is 0.58 to 0.60 MB and a busier one is larger (OC-10a D8 allows 1.5 MB).
  */
 export const RUNNER_PNG_BYTES = 1536 * 1024;
+/** The cap of one PNG of every other job, as it always was (`PREVIEW_PNG_CAP` in blender-runner.py): those are 256 px previews. */
+export const RUNNER_PREVIEW_PNG_BYTES = 1024 * 1024;
 export const RUNNER_LIMITS = {
   maxArgs: 8,
   /** Linux refuses a longer single argument; the other modes have the same limit. */
@@ -67,9 +70,15 @@ export const RUNNER_LIMITS = {
   pendingConnections: 8,
 } as const;
 
-/** The same caps as the other modes apply to each output. */
-export function runnerOutputCap(name: string): number {
-  return name.endsWith('.json') ? 2 * 1024 * 1024 : name.endsWith('.png') ? RUNNER_PNG_BYTES : 60 * 1024 * 1024;
+/**
+ * The cap of one output, the same in every mode and in blender-runner.py (`output_cap`). `outputs` are all the
+ * outputs of the job: a PNG may be up to RUNNER_PNG_BYTES only in a job that asks for a photo-model view. The size in
+ * pixels is checked per job by the worker (convert.ts), not here.
+ */
+export function runnerOutputCap(name: string, outputs: readonly string[] = []): number {
+  if (name.endsWith('.json')) return 2 * 1024 * 1024;
+  if (!name.endsWith('.png')) return 60 * 1024 * 1024;
+  return outputs.some(o => (RUNNER_VIEW_OUTPUTS as readonly string[]).includes(o)) ? RUNNER_PNG_BYTES : RUNNER_PREVIEW_PNG_BYTES;
 }
 
 export interface RunnerJob {
@@ -206,7 +215,7 @@ export function parseResultHeader(payload: Buffer, requested: readonly string[])
   const typed = outputs.map((o: unknown, i) => {
     if (!isRecord(o) || !sameKeys(o, ['name', 'size']) || o.name !== requested[i]) throw bad('output name');
     const size = o.size;
-    if (size !== null && !(isInt(size) && size >= 0 && size <= runnerOutputCap(requested[i]!))) throw bad('output size');
+    if (size !== null && !(isInt(size) && size >= 0 && size <= runnerOutputCap(requested[i]!, requested))) throw bad('output size');
     total += size ?? 0;
     return { name: requested[i]!, size: size as number | null };
   });

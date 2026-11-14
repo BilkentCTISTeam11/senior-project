@@ -414,6 +414,27 @@ Stays spike-only: `spike.live.ts`, `rescore.ts`, the rest of `experiment.ts`, th
 `frameCheckTask`, `pricing.ts`, the file ledger, `prepare.ts`, the CLI's `score`. Stays in the worker:
 `scan-measure.ts`, `render.ts`, `render.py`.
 
+### Open points for part 3c (from part 3b and its review)
+
+- **One Blender at a time, and a render may hold it for 480 s.** Every Blender job of the worker waits in one line
+  (`convert.ts` `blenderTail`), so a photo-model render in front makes a scan upload's analysis, repair and previews
+  wait up to its whole time limit. A scan checkpoint's timeout is created before its job joins that line, so the wait
+  counts against it: behind a slow render a scan can time out without Blender ever having started on it. Not
+  redesigned in part 3b. Two options for 3c: (a) start a job's timeout when its turn comes, not when it joins the
+  line (the wait then has its own, longer bound); (b) give scan analysis priority over renders in the line (a render
+  that is already running still finishes first). They can be combined.
+- **The render deadline of D1 does not fit the time limit.** D1 gives a render job 6 minutes. The Blender limit of a
+  render is 480 s (`PHOTO_MODEL_RENDER.timeoutSeconds`: six views at 768 px and 48 samples took 146 s on two Apple
+  M4 Pro threads; the runner's two cores are not faster) and the runner link waits 120 s more before it gives up on
+  a runner that does not answer, so one try can take 10 minutes, plus its wait in the line above. Owner decision
+  (2026-11-15): 768 px, 48 samples and 480 s stay until the server is measured; D1's deadline is then set to 2 × the
+  measured time as D1 says, and must not be below the Blender limit plus the link's margin.
+- **Failure codes.** `photoModelRenderFailure(error, signal)` throws the job's own stop on (it is not recorded),
+  answers `BLENDER_UNAVAILABLE` for everything that is not the model's fault (Blender off, no runner, a lost
+  connection, a binary that cannot be started, the time limit, a full disk) and `RENDER_FAILED` for Blender's own
+  verdict. D1 pauses enrolment for 30 minutes on `BLENDER_UNAVAILABLE` of a render: 3c decides whether a time limit
+  should pause enrolment or only count as a try towards `WORKER_TIMEOUT`.
+
 ### Migrations (listed, not written)
 
 1. (2a) `capture_evidence`: `purpose` (default `SCAN_FRAMES`), `slots`; CHECK that `asset_id` is null only for

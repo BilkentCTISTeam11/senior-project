@@ -81,7 +81,7 @@ async function referenceGlb(blueprint: Blueprint, build: BlueprintBuild, texture
 
 const jpeg = (colour: string, size: number) => sharp({ create: { width: size, height: size, channels: 3, background: colour } }).jpeg().toBuffer();
 const repeat = { count: 1, step: { x: 0, y: 0, z: 0 } };
-/** The worked example with a front that takes the photo, a glass-free ring and two panels: many groups, two index widths' worth of shapes. */
+/** The worked example with a front that takes the photo, a ring, a panel of cords and a glass shelf: many groups and materials (the builder's indices are always 32-bit). */
 const DRAFT = {
   ...BLUEPRINT_EXAMPLE_DRAFT,
   materials: [...BLUEPRINT_EXAMPLE_DRAFT.materials, { id: 'rope', preset: 'fabric', color: '#8e8577', sample: null, swatch: null }, { id: 'pane', preset: 'glass_clear', color: '#dfe8ea', sample: null, swatch: null }],

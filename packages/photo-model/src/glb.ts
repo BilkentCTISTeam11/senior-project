@@ -50,8 +50,16 @@ interface MaterialDef {
 /**
  * Writes the GLB of `build`. Textures are optional: without any, the model is complete in plain colours. The model is
  * as the builder made it (the declared box's floor centre at the origin); normalising it is the render job's work.
+ *
+ * Throws instead of writing a file that is not valid glTF: no group, a group without vertices or indices, a
+ * position, normal or texture coordinate that is not a finite number, an index beyond its group's vertices, a tile
+ * whose repeat is not a positive finite number. The builder gives none of these; a caller's own input might.
  */
 export function blueprintGlb(blueprint: Blueprint, build: BlueprintBuild, textures: BlueprintTextures = {}, generator: string = GLB_GENERATOR): Buffer {
+  if (build.groups.length === 0) throw new Error('A GLB needs at least one group of triangles');
+  for (const [id, swatch] of textures.swatches ?? []) {
+    if (!(Number.isFinite(swatch.repeat) && swatch.repeat > 0)) throw new Error(`The tile of material "${id}" has no usable repeat (${swatch.repeat})`);
+  }
   const images: { name: string; bytes: Uint8Array }[] = [];
   if (textures.front) images.push({ name: 'front-photo', bytes: textures.front });
   const hasFront = textures.front !== undefined;
@@ -109,6 +117,8 @@ export function blueprintGlb(blueprint: Blueprint, build: BlueprintBuild, textur
     const { positions, normals } = group.mesh;
     const swatch = swatchOf(group);
     const count = positions.length / 3;
+    const whole = Number.isInteger(count) && normals.length === count * 3 && group.mesh.uvs.length === count * 2;
+    if (count === 0 || !whole || group.mesh.indices.length === 0 || group.mesh.indices.length % 3 !== 0) throw new Error(`The group of material "${group.material}" has no whole triangles to write`);
     // Mesh UVs are metres; a tile that repeats every `repeat` metres needs them in tiles (the division is rounded
     // to a float first, as a typed array would).
     const uvs = swatch ? group.mesh.uvs.map((value) => value / swatch.repeat) : group.mesh.uvs;
@@ -125,6 +135,13 @@ export function blueprintGlb(blueprint: Blueprint, build: BlueprintBuild, textur
       }
       data[i * VERTEX_FLOATS + 6] = uvs[i * 2]!;
       data[i * VERTEX_FLOATS + 7] = uvs[i * 2 + 1]!;
+    }
+    // One pass over what was just laid out: a NaN or an infinity anywhere makes the file invalid (and its bounds a lie).
+    for (let i = 0; i < data.length; i++) {
+      if (!Number.isFinite(data[i]!)) throw new Error(`The group of material "${group.material}" has a vertex that is not a finite number`);
+    }
+    for (const index of group.mesh.indices) {
+      if (index >= count) throw new Error(`The group of material "${group.material}" has an index beyond its vertices`);
     }
     const bufferView = bufferViews.length;
     attributeAccessors.push(accessors.length);
@@ -143,6 +160,7 @@ export function blueprintGlb(blueprint: Blueprint, build: BlueprintBuild, textur
     for (const { group } of groups) {
       const array = group.mesh.indices;
       indexAccessors.push(accessors.length);
+      // The builder gives 32-bit indices; a 16-bit list from another caller is written as what it is.
       accessors.push({ type: 'SCALAR', componentType: array instanceof Uint16Array ? 5123 : 5125, count: array.length, bufferView, byteOffset: offset - start });
       const padded = new Uint8Array(pad4(array.byteLength));
       padded.set(bytesOf(array));

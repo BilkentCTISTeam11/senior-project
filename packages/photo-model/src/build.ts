@@ -70,6 +70,10 @@ export interface PhotoModelBuildOptions {
   frontPhoto: boolean;
   /** Whether a material's swatch region is made into a tiling texture. */
   swatch: boolean;
+  /** A photo with more pixels is refused. Default `STORED_PHOTO_PIXELS` (2048 x 2048); the CLI passes more for its prepared photos. */
+  maxPhotoPixels?: number;
+  /** The decoded pixels kept at one time; past it a photo is decoded again at its next read. Default `HELD_PHOTO_PIXELS`. */
+  maxHeldPixels?: number;
 }
 
 /**
@@ -116,7 +120,10 @@ export async function buildPhotoModelGlb(
     if (material.swatch && options.swatch && !MATERIAL_LOOKS[material.preset].reflective) reads.push(material.swatch.photo);
   }
   if (blueprint.frontPhoto) reads.push(blueprint.frontPhoto.photo);
-  const decoder = photoDecoder(photos, reads);
+  const decoder = photoDecoder(photos, reads, {
+    ...(options.maxPhotoPixels === undefined ? {} : { maxPixels: options.maxPhotoPixels }),
+    ...(options.maxHeldPixels === undefined ? {} : { maxHeldPixels: options.maxHeldPixels }),
+  });
 
   for (const material of blueprint.materials) {
     const choice: ColourChoice = { material: material.id, stated: material.color, sampled: null, spread: null, used: 'stated' };
