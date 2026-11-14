@@ -971,8 +971,9 @@ def skirt_mesh(p, a, seed, sizes=None):
         m = SKIRT_NFLARE + SKIRT_NVERT
         cap_faces = []
         for j in range(m):
-            if j == m - 1:  # the hem diameter O_m - I_m passes through the fan centre: one pentagon, so no T-junction
-                cap_faces.append((cap[j], cap[j + 1], centre, cap[SKIRT_RING - 2 - j], cap[SKIRT_RING - 1 - j]))
+            if j == m - 1:  # the hem diameter O_m - I_m passes through the fan centre (no T-junction): three explicit triangles, so no n-gon split is left to Blender
+                o0, o1, i1, i0 = cap[j], cap[j + 1], cap[SKIRT_RING - 2 - j], cap[SKIRT_RING - 1 - j]
+                cap_faces += [(o0, o1, centre), (o0, centre, i1), (o0, i1, i0)]
             else:
                 cap_faces.append((cap[j], cap[j + 1], cap[SKIRT_RING - 2 - j], cap[SKIRT_RING - 1 - j]))
         chain = [cap[m]] + [cap[m + 1 + k] for k in range(SKIRT_NCAP)] + [cap[m + SKIRT_NCAP + 1]]
@@ -1352,8 +1353,9 @@ def fit_report(p, bed_params, assets=None):
     return rows
 
 
-def _host_row(bed_id, host):
-    return {"id": bed_id, "w": host["w"], "d": host["d"], "h": host["H"], "seat": host["seat"], "seatFraction": SEAT_FRACTION}
+def _host_row(bed_id, host, leaf):
+    """The host of a fixture row: bbox w / d, height H, the soft seat plane and the soft-host rule it carries for this row (guests = the row's leaf, fraction 0.45)."""
+    return {"id": bed_id, "w": host["w"], "d": host["d"], "h": host["H"], "seat": host["seat"], "seatFraction": SEAT_FRACTION, "softHostGuests": [leaf]}
 
 
 def fit_fixture(p, bed_params, drape=None, sizes=None):
@@ -1381,7 +1383,7 @@ def fit_fixture(p, bed_params, drape=None, sizes=None):
                         if (sw, sl) != (fp["support"]["w"], fp["support"]["l"]) or fz["drape"] != m["drape"] or fz["fold"] != m["fold"] or fz["ref"] != m["ref"]:
                             raise ContractError(f"{m['assetId']}: drape-v1.json disagrees with the generator's intent")
                 match = leaf in DRAPE_LEAVES
-                row = {"bed": bed_id, "host": _host_row(bed_id, host), "leaf": leaf, "colourway": cid, "mode": "match" if match else "fitDown",
+                row = {"bed": bed_id, "host": _host_row(bed_id, host, leaf), "leaf": leaf, "colourway": cid, "mode": "match" if match else "fitDown",
                        "members": [{k: v for k, v in m.items()} for m in fam]}
                 if match:
                     chosen = next(m for m in fam if m["member"] == str(round(mattress_w * 100)))
@@ -1426,7 +1428,7 @@ def explicit_size_fixture(p, bed_params, drape=None, sizes=None):
                 fz = drape["assets"][m["assetId"]]
                 if fz["drape"] != m["drape"]:
                     raise ContractError(f"{m['assetId']}: drape-v1.json disagrees with the generator")
-                rows.append({"bed": ba["assetId"], "host": _host_row(ba["assetId"], bed), "leaf": leaf, "member": m["member"], "realSize": fz["realSize"], "ref": m["ref"],
+                rows.append({"bed": ba["assetId"], "host": _host_row(ba["assetId"], bed, leaf), "leaf": leaf, "member": m["member"], "realSize": fz["realSize"], "ref": m["ref"],
                              "drape": m["drape"], "fold": m["fold"], "w": m["w"], "l": m["l"], "outerH": m["outerH"], "expectedState": bedding_state(bed, m)})
     return rows
 

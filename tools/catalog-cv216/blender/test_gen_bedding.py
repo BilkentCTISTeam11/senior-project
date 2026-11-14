@@ -501,6 +501,7 @@ class MeshTest(unittest.TestCase):
             self.assertEqual(len(areas), gen.mesh_triangles(skirt))
             self.assertTrue(all(ar > 1e-10 for ar, _ in areas), a["assetId"])
             self.assertEqual(skirt["meta"]["ring"], gen.SKIRT_RING)
+            self.assertTrue(all(len(f) in (3, 4) for f in skirt["faces"]), a["assetId"])  # no n-gon: the GLB triangulation cannot differ from the pure mesh
             facts = gen.mesh_facts(self.p, a, [cover, skirt])
             # no skirt vertex hangs at the head end beyond the side panels: every skirt vertex has z >= the support head edge
             self.assertGreaterEqual(min(v[2] for v in skirt["verts"]), facts["headEdgeZ"] - 1e-6)
@@ -939,8 +940,9 @@ class FitMatrixTest(unittest.TestCase):
         drape = json.loads(DRAPE.read_text("utf-8"))["assets"]
         for r in got:
             self.assertIsNotNone(r["expectedPick"])
-            self.assertEqual(set(r["host"]), {"id", "w", "d", "h", "seat", "seatFraction"})
+            self.assertEqual(set(r["host"]), {"id", "w", "d", "h", "seat", "seatFraction", "softHostGuests"})
             self.assertEqual(r["host"]["seatFraction"], 0.45)
+            self.assertEqual(r["host"]["softHostGuests"], [r["leaf"]])  # the soft-host rule of the row: the bedding leaf under test
             if r["mode"] == "fitDown":
                 self.assertEqual(r["expectedWhenCurrentIsSmallest"], r["members"][0]["member"])
                 self.assertIsNone(r["expectedState"])
@@ -968,6 +970,7 @@ class FitMatrixTest(unittest.TestCase):
         self.assertEqual(got, want)
         self.assertEqual(len(got), 48)
         self.assertEqual({(r["leaf"], r["member"]) for r in got}, {(lf, m) for lf in gen.DRAPE_LEAVES for m in WIDTHS})
+        self.assertTrue(all(r["host"]["softHostGuests"] == [r["leaf"]] and r["host"]["seatFraction"] == 0.45 for r in got))
         self.assertEqual({r["bed"] for r in got}, {f"yatak-baza-kapitone-gri-{s}" for s in ("90x190", "100x200", "140x190", "180x200")})
 
     def test_fixture_generation_refuses_a_drifted_drape_file(self):
