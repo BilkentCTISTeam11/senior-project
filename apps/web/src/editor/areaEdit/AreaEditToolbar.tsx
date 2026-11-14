@@ -20,13 +20,14 @@ const btn = 'min-h-11 min-w-11';
 
 /**
  * LV-8b §1: the plan editor's toolbar (an HTML overlay of `FloorPlanView`): Düzenle / Bitti, Yapış, Geri al / İleri al, Basamak
- * ekle, add / delete vertex, Orta açıklık ekle (raised only: ceiling holes are step 2), conversions, delete. Every button is
+ * ekle, add / delete vertex, Orta açıklık ekle (ceilings too since LV-8b step 2, when the API gate allows), conversions, delete. Every button is
  * at least 44 px; a refused action says why. It never subscribes to `drag`, so it does not re-render per pointer move.
  */
 export function AreaEditToolbar() {
   const { t } = useTranslation();
   const room = useAreaEdit((s) => s.draftRoom);
   const editing = useAreaEdit((s) => s.editing);
+  const ceilingHoles = useAreaEdit((s) => s.ceilingHoles);
   const selected = useAreaEdit((s) => s.selected);
   const vertex = useAreaEdit((s) => s.vertex);
   const snapOn = useAreaEdit((s) => s.snapOn);
@@ -96,7 +97,7 @@ export function AreaEditToolbar() {
                 </Button>
               </>
             )}
-            {area && selected?.kind === 'raised' && shape !== 'split' && shape !== 'band' && (
+            {area && (selected?.kind === 'raised' || (ceilingHoles && !(area as { transition?: unknown }).transition)) && shape !== 'split' && shape !== 'band' && (
               <Button type="button" size="sm" className={btn} variant="secondary" data-testid="area-edit-add-hole" onClick={() => addHoleCommand()}>
                 {t(`${P}.addHole`)}
               </Button>

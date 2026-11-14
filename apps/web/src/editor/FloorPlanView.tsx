@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import {
   areaOutline,
   ceilingAreaOutline,
+  ceilingAreaRegion,
+  hasCeilingHoles,
   ceilingFaces,
   ceilingFrameOpenPolygon,
   doorSwingPolygon,
@@ -24,7 +26,7 @@ import { useAreaHighlight } from './areaHighlight.store';
 import { useAreaEdit } from './areaEdit.store';
 import { AreaEditLayer } from './areaEdit/AreaEditLayer';
 import { AreaEditToolbar } from './areaEdit/AreaEditToolbar';
-import { labelPoint } from './polygonLabel';
+import { labelPoint, regionLabelPoint } from './polygonLabel';
 import { PlanHomeStairs } from './PlanHomeStairs';
 import { isSlidingDoor, resolveOpeningProduct } from './openings';
 import { slideStackArrow } from './slidingDoorUi';
@@ -95,6 +97,11 @@ export function FloorPlanView() {
     [room],
   );
   const holesById = useMemo(() => new Map((room?.raisedAreas ?? []).map((a) => [a.id, raisedHoles(a)] as const)), [room]);
+  // LV-8b: ring-shaped ceiling areas (holes); worked out once per room object. Rooms without ceiling holes build an empty map.
+  const ceilingRegions = useMemo(
+    () => new Map((room?.ceilingAreas ?? []).filter(hasCeilingHoles).map((a) => [a.id, ceilingAreaRegion(a)] as const)),
+    [room],
+  );
   if (!room || !scene) return null;
 
   const poly = room.floorPolygon;
@@ -206,10 +213,24 @@ export function FloorPlanView() {
         <PlanHomeStairs />
         {room.ceilingAreas.map((dropped) => {
           const outline = ceilingAreaOutline(dropped);
-          // A polygon's label sits at a point inside it, a rectangle's at its centre.
-          const [labelX, labelZ] = dropped.polygon ? labelPoint(outline) : [dropped.x + dropped.width / 2, dropped.z + dropped.depth / 2];
+          const region = ceilingRegions.get(dropped.id);
+          // A polygon's label sits at a point inside it, a rectangle's at its centre; a ring's never lands in a hole.
+          const [labelX, labelZ] = region ? regionLabelPoint(region) : dropped.polygon ? labelPoint(outline) : [dropped.x + dropped.width / 2, dropped.z + dropped.depth / 2];
           return (
           <g key={dropped.id} data-testid="ceiling-area-plan" data-highlighted={highlighted.includes(dropped.id) ? 'true' : undefined}>
+            {region ? (
+              // LV-8b: a ring is one path, filled even-odd so the holes stay open (as the raised rings).
+              <path
+                data-testid="ceiling-area-ring"
+                d={[region.outline, ...region.holes].map((r) => `M${r.map((p) => p.join(',')).join('L')}Z`).join(' ')}
+                fillRule="evenodd"
+                fill="#c9d8e8"
+                fillOpacity={0.7}
+                stroke="#3a5f86"
+                strokeWidth={highlighted.includes(dropped.id) ? 0.09 : 0.045}
+                strokeDasharray="0.15 0.1"
+              />
+            ) : (
             <polygon
               points={outline.map((p) => p.join(',')).join(' ')}
               fill="#c9d8e8"
@@ -218,6 +239,7 @@ export function FloorPlanView() {
               strokeWidth={highlighted.includes(dropped.id) ? 0.09 : 0.045}
               strokeDasharray="0.15 0.1"
             />
+            )}
             <text
               x={labelX}
               y={labelZ}

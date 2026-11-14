@@ -223,7 +223,11 @@ export const AreaRowView = memo(function AreaRowView({
         </>
       }
     >
-      {row.shape === 'stored' && <p className="text-xs text-ink-500" data-testid="area-row-scanned">{t(`${P}.scannedHint`)}</p>}
+      {row.shape === 'stored' && (row.base.holes?.length ?? 0) > 0 && !raised ? (
+        <p className="text-xs text-ink-500" data-testid="area-row-ring">{t(`${P}.ringHint`, { count: row.base.holes!.length })}</p>
+      ) : (
+        row.shape === 'stored' && <p className="text-xs text-ink-500" data-testid="area-row-scanned">{t(`${P}.scannedHint`)}</p>
+      )}
       {error === 'numbers' && <p role="alert" className="text-xs text-danger-600">{t(`${raised ? 'editor.raisedArea' : 'editor.ceilingArea'}.invalidNumbers`)}</p>}
       {doorsBelow > 0 && (
         <div className="space-y-2" data-testid="raised-doors-note">

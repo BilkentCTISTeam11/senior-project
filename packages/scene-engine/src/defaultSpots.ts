@@ -4,7 +4,7 @@
  */
 import { type FixtureLight, type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
 import { ceilingFrameOpenPolygon } from './ceilingAreas';
-import { areaOutline } from './raisedAreas';
+import { ceilingAreaRings } from './ceilingRings';
 import { minCeilingOverFootprint } from './ceilingSurface';
 import { footprintCorners } from './geometry';
 import {
@@ -183,7 +183,7 @@ function obstaclesOf(
   // A footprint may sit inside a dropped area, never across its edge.
   for (const area of room.ceilingAreas ?? []) {
     // LV-8a: the true outline (a split region, a band or a polygon), the rectangle corners otherwise.
-    ring(areaOutline(area), footprintRadius + ceilingEdge);
+    for (const edge of ceilingAreaRings(area)) ring(edge, footprintRadius + ceilingEdge); // LV-8b: and never across a ring's hole edge
   }
   if (room.ceilingFrame) {
     const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);

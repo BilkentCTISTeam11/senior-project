@@ -26,6 +26,7 @@ import {
   droppedCeilingWallCaps,
 } from './ceilingAreas';
 import { ceilingFaces, type CeilingFace } from './ceilingSurface';
+import { ceilingAreaRegion, hasCeilingHoles } from './ceilingRings';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, pointInPolygon, signedArea, wallsOf } from './polygon';
 import { raisedOutline, raisedHoles } from './raisedAreas';
@@ -832,9 +833,46 @@ export function extrudeRoom(
   });
   const faceMesh = (f: CeilingFace) =>
     f.kind === 'FLAT' ? planeMesh(f.outline, f.y[0]!, false) : polygonMesh(f.outline, f.y);
-  for (const f of lowered) if (f.source === 'AREA' && !f.wholeRoom) droppedCeilingTops.push(faceMesh(f));
+  // LV-8b step 2: a ring's faces are its region triangles (`ceilingRings.ts`); its soffit is ONE mesh built with earcut hole
+  // indices (like a platform ring), emitted at the ring's first face. Rooms without ceiling holes never enter this branch.
+  const ringAreas = new Map((room.ceilingAreas ?? []).filter(hasCeilingHoles).map((a) => [a.id, a] as const));
+  const ringDone = new Set<string>();
+  for (const f of lowered) {
+    if (f.source !== 'AREA' || f.wholeRoom) continue;
+    const ring = f.areaId === undefined ? undefined : ringAreas.get(f.areaId);
+    if (ring) {
+      if (!ringDone.has(ring.id)) {
+        ringDone.add(ring.id);
+        const region = ceilingAreaRegion(ring);
+        droppedCeilingTops.push(planeMeshWithHoles(region.outline, region.holes, h - ring.elevation, false));
+      }
+      continue;
+    }
+    droppedCeilingTops.push(faceMesh(f));
+  }
   for (const dropped of room.ceilingAreas ?? []) {
     for (const cap of droppedCeilingWallCaps(poly, dropped, h)) droppedCeilingWallCapMeshes.push(wallCapMesh(cap));
+    if (hasCeilingHoles(dropped)) {
+      // A ring is flat. Outer risers as for any dropped area; hole risers run from the soffit up to the surrounding ceiling with
+      // their normal INTO the hole (the clockwise hole ring keeps the area on the left, `riserMesh` faces right).
+      const droppedY = h - dropped.elevation;
+      const region = ceilingAreaRegion(dropped);
+      for (const edge of freeEdgeIntervals(poly, region.outline)) {
+        for (const interval of edge.free) {
+          droppedCeilingRisers.push(riserMesh(edge.start, edge.dir, interval.from, interval.to, h, droppedY));
+        }
+      }
+      for (const hole of region.holes) {
+        for (let i = 0; i < hole.length; i++) {
+          const start = hole[i]!;
+          const end = hole[(i + 1) % hole.length]!;
+          const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
+          if (length < 1e-9) continue;
+          droppedCeilingRisers.push(riserMesh(start, [(end[0] - start[0]) / length, (end[1] - start[1]) / length], 0, length, h, droppedY));
+        }
+      }
+      continue;
+    }
     const corners = ensureCounterClockwise(ceilingAreaOutline(dropped));
     const droppedY = h - dropped.elevation;
     // LV-5e: a valid CHAMFER replaces the vertical risers by inclined faces; an invalid one falls

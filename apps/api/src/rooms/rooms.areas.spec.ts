@@ -603,3 +603,137 @@ describe('LV-8a: display-only keys are not geometry', () => {
     expect(writtenData()).toMatchObject({ captureStatus: 'PENDING' });
   });
 });
+
+/**
+ * LV-8b step 2 (spec §5, §7): ceiling rings (a dropped area with `holes`) and the `shapes: 3` marker. Mocked Prisma, no database.
+ */
+describe('LV-8b: ceiling rings and the shapes: 3 marker', () => {
+  // A ring ceiling: outline 3 x 3 m at (3, 3), a 1 m hole at (4, 4), stored clockwise.
+  const CRING = { id: 'CR', x: 3, z: 3, width: 3, depth: 3, elevation: 0.3, polygon: square(3, 3, 3), holes: [square(4, 4, 1).reverse()] };
+  const holeSigned = (p: number[][]) => p.reduce((s, [x, z], i) => s + (p[(i + 1) % p.length]![0]! - x!) * (p[(i + 1) % p.length]![1]! + z!), 0);
+  const patch = (ceilingAreas: unknown[], shapes?: number) =>
+    service.update('owner', 'room', { ceilingAreas, ...(shapes === undefined ? {} : { shapes }), baseUpdatedAt: baseUpdatedAt() });
+
+  it('shapes: 3 stores a ceiling ring, holes normalised to clockwise whichever winding the client used (round-trip)', async () => {
+    await patch([{ ...CRING, holes: [square(4, 4, 1)] }], 3); // counter-clockwise input
+    const stored = byId(written().ceilingAreas, 'CR');
+    expect(stored.holes).toHaveLength(1);
+    expect(holeSigned(stored.holes[0])).toBeGreaterThan(0); // clockwise
+    expect(stored.polygon).toEqual(CRING.polygon);
+    // the stored ring comes back unchanged through a second marked PATCH
+    store({ ceilingAreas: [CRING] });
+    await patch([CRING], 3);
+    expect(byId(written().ceilingAreas, 'CR').holes).toEqual(stored.holes);
+  });
+
+  it('shapes: 3 shifts the holes with a non-zero origin (a PATCH with a translated floorPolygon and the areas in the new frame)', async () => {
+    const o = [10, 20];
+    const move = (poly: number[][]) => poly.map(([x, z]) => [x! + o[0]!, z! + o[1]!]);
+    await service.update('owner', 'room', {
+      floorPolygon: move(floor) as [number, number][],
+      ceilingAreas: [{ ...CRING, x: 3 + o[0]!, z: 3 + o[1]!, polygon: move(CRING.polygon), holes: CRING.holes.map(move) }],
+      shapes: 3,
+      baseUpdatedAt: baseUpdatedAt(),
+    });
+    const ring = byId(written().ceilingAreas, 'CR');
+    expect(ring).toMatchObject({ x: 3, z: 3 });
+    expect(Math.min(...ring.holes[0].map((p: number[]) => p[0]!))).toBe(4);
+    expect(Math.min(...ring.holes[0].map((p: number[]) => p[1]!))).toBe(4);
+    // only the floorPolygon translated: the stored ring keeps its holes
+    store({ ceilingAreas: [CRING] });
+    await service.update('owner', 'room', { floorPolygon: move(floor) as [number, number][] });
+    expect(byId(written().ceilingAreas, 'CR').holes).toHaveLength(1);
+  });
+
+  it('shapes: 2 (an 8a client) and no marker cannot create a ring: 400 CEILING_HOLES_UNSUPPORTED; shapes: 3 can', async () => {
+    for (const shapes of [2, undefined]) {
+      const refused = await rejection(patch([CRING], shapes));
+      expect(refused.status).toBe(400);
+      expect(refused.response.code).toBe('CEILING_AREA_INVALID');
+      expect(refused.response.details).toEqual([expect.objectContaining({ code: 'CEILING_HOLES_UNSUPPORTED', areaId: 'CR' })]);
+    }
+    await patch([CRING], 3);
+    expect(byId(written().ceilingAreas, 'CR').holes).toHaveLength(1);
+  });
+
+  describe('a stored ring and a client below shapes: 3', () => {
+    beforeEach(() => store({ ceilingAreas: [CRING] }));
+
+    it('shapes: 2, unchanged geometry sent without holes: the holes are restored by id', async () => {
+      await patch([{ id: 'CR', x: 3, z: 3, width: 3, depth: 3, elevation: 0.35, polygon: square(3, 3, 3) }], 2);
+      const ring = byId(written().ceilingAreas, 'CR');
+      expect(ring.elevation).toBe(0.35); // the payload's elevation wins
+      expect(ring.holes).toHaveLength(1);
+    });
+
+    it('shapes: 2, the ring re-sent as its bounding rectangle: polygon and holes are restored', async () => {
+      await patch([{ id: 'CR', x: 3, z: 3, width: 3, depth: 3, elevation: 0.3 }], 2);
+      expect(byId(written().ceilingAreas, 'CR')).toMatchObject({ polygon: square(3, 3, 3) });
+      expect(byId(written().ceilingAreas, 'CR').holes).toHaveLength(1);
+    });
+
+    it('shapes: 2, unchanged geometry sent WITH its holes (an 8a draft row): kept', async () => {
+      await patch([{ ...CRING, holes: [square(4, 4, 1)], elevation: 0.2 }], 2);
+      expect(byId(written().ceilingAreas, 'CR')).toMatchObject({ elevation: 0.2 });
+      expect(byId(written().ceilingAreas, 'CR').holes).toHaveLength(1);
+    });
+
+    it('shapes: 2, a changed outline drops the holes (a user edit); changed holes are refused', async () => {
+      const grown = { id: 'CR', x: 3, z: 3, width: 3.5, depth: 3, elevation: 0.3, polygon: [[3, 3], [6.5, 3], [6.5, 6], [3, 6]] };
+      await patch([grown], 2);
+      expect(byId(written().ceilingAreas, 'CR').holes).toBeUndefined();
+      const refused = await rejection(patch([{ ...CRING, holes: [square(4.2, 4.2, 1)] }], 2));
+      expect(refused.response.details).toEqual([expect.objectContaining({ code: 'CEILING_HOLES_UNSUPPORTED' })]);
+    });
+
+    it('unmarked: a rectangle-equal re-send restores the ring (old behaviour); a changed rectangle replaces it without holes', async () => {
+      await service.update('owner', 'room', { ceilingAreas: [{ id: 'CR', x: 3, z: 3, width: 3, depth: 3, elevation: 0.3 }] });
+      expect(byId(written().ceilingAreas, 'CR').holes).toHaveLength(1);
+      await service.update('owner', 'room', { ceilingAreas: [{ id: 'CR', x: 3, z: 3, width: 2, depth: 2, elevation: 0.3 }] });
+      expect(byId(written().ceilingAreas, 'CR').holes).toBeUndefined();
+    });
+
+    it('shapes: 3 may remove the ring or its holes (the payload is the list)', async () => {
+      await patch([{ id: 'CR', x: 3, z: 3, width: 3, depth: 3, elevation: 0.3, polygon: square(3, 3, 3) }], 3);
+      expect(byId(written().ceilingAreas, 'CR').holes).toBeUndefined();
+    });
+  });
+
+  it('a ring that breaks a hole rule is CEILING_HOLE_INVALID (a hole 1 cm from the outline), a ring with a split is CEILING_SHAPE_CONFLICT', async () => {
+    const outer = await rejection(patch([{ ...CRING, holes: [[[3.01, 4], [4, 4], [4, 5], [3.01, 5]]] }], 3));
+    expect(outer.response.details).toEqual([expect.objectContaining({ code: 'CEILING_HOLE_INVALID' })]);
+    const conflict = await rejection(patch([{ ...CRING, split: { a: [4.5, 3], b: [4.5, 6], side: 1 } }], 3));
+    expect(conflict.response.details).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'CEILING_SHAPE_CONFLICT' })]));
+  });
+
+  it('the vertex budget counts ceiling holes as sent, before any derive', async () => {
+    const circle = (n: number, i: number) => Array.from({ length: n }, (_, k) => [i + Math.cos(k), Math.sin(k)]);
+    const heavy = Array.from({ length: 64 }, (_, i) => ({ id: `p${i}`, x: 0, z: 0, width: 1, depth: 1, elevation: 0.1, polygon: circle(32, i), ...(i === 0 ? { holes: [circle(3, 0)] } : {}) }));
+    const refused = await rejection(patch(heavy, 3));
+    expect(refused.response.message).toMatch(/2051 corners in total; at most 2048/);
+  });
+
+  it('ceilingShapeChanged: a hole edit loads the designs (and re-queues a scanned room), a groupId edit does not', async () => {
+    store({ ceilingAreas: [CRING], source: 'CAPTURE' }, RoomSource.CAPTURE);
+    base.captureStatus = 'VALIDATED' as never;
+    await patch([{ ...CRING, groupId: 'cg' }], 3);
+    expect(tx.design.findMany).not.toHaveBeenCalled();
+    await patch([{ ...CRING, holes: [square(4, 4, 1.2).reverse()] }], 3);
+    expect(tx.design.findMany).toHaveBeenCalled();
+    expect(writtenData()).toMatchObject({ captureStatus: 'PENDING' });
+  });
+
+  it('malformed holes (1, [null], [[null]]) answer 400, never 500, marked and unmarked, on raised and ceiling lists', async () => {
+    store({ raisedAreas: [RING], ceilingAreas: [CRING] });
+    for (const holes of [[1], [null], [[null]]]) {
+      for (const shapes of [undefined, 2, 3]) {
+        const c = await rejection(patch([{ ...CRING, holes }], shapes));
+        expect(c.status).toBe(400);
+        const r = await rejection(
+          service.update('owner', 'room', { raisedAreas: [{ ...RING, holes }], ...(shapes === undefined ? {} : { shapes }), baseUpdatedAt: baseUpdatedAt() }),
+        );
+        expect(r.status).toBe(400);
+      }
+    }
+  });
+});

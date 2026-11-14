@@ -10,7 +10,8 @@
  * them. No new IssueCode: the BLOCKs are `ANCHOR_SURFACE` with the 09a2 `details.reason` vocabulary.
  */
 import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
-import { ceilingAreaOutline, ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingAreaRings, pointUnderCeilingArea } from './ceilingRings';
 import { ceilingFaces } from './ceilingSurface';
 import { effectiveLayers, railLayerStandoff, railMount } from './curtainRails';
 import { CEILING_EDGE_THICKNESS } from './extrude';
@@ -61,8 +62,8 @@ export interface CeilingRecessModel {
 
 /** The edges of an area's outline: its free outline or step region (LV-5c) when it has one, else its rectangle. */
 function areaEdges(area: CeilingRoom['ceilingAreas'][number]): Segment[] {
-  const c: readonly Vec2[] = ceilingAreaOutline(area);
-  return c.map((p, i) => [p, c[(i + 1) % c.length]!] as const);
+  // LV-8b: a ring's hole edges are plane boundaries too (a recess must keep its margin from them).
+  return ceilingAreaRings(area).flatMap((c) => c.map((p, i) => [p, c[(i + 1) % c.length]!] as const));
 }
 
 /**
@@ -75,9 +76,7 @@ function planeKeyAt(room: CeilingRoom, open: Vec2[] | null, x: number, z: number
   let best: { key: CeilingPlaneKey; y: number } | null = null;
   for (let k = 0; k < room.ceilingAreas.length; k++) {
     const area = room.ceilingAreas[k]!;
-    const under = area.polygon
-      ? pointInPolygon([x, z], area.polygon)
-      : x >= area.x && x <= area.x + area.width && z >= area.z && z <= area.z + area.depth;
+    const under = pointUnderCeilingArea(area, x, z);
     const y = room.ceilingHeight - area.elevation;
     if (under && (!best || y < best.y)) best = { key: `area:${k}`, y };
   }

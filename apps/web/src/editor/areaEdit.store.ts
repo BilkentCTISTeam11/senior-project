@@ -78,6 +78,8 @@ interface State {
   parsed: ParsedLists | null;
   /** "Düzenle" chip: handles and tap-to-select on the plan. On by default while the list is open. */
   editing: boolean;
+  /** LV-8b step 2: the API accepts ceiling rings (`ceilingHolesEnabled`), so "Orta açıklık ekle" is offered for ceiling areas. */
+  ceilingHoles: boolean;
   selected: Selection | null;
   vertex: { index: number; hole?: number } | null;
   snapOn: boolean;
@@ -105,6 +107,7 @@ interface Actions {
   reset: (draft: ListDraft) => void;
   publish: (room: PlanRoom | null, parsed: ParsedLists | null) => void;
   setEditing: (on: boolean) => void;
+  setCeilingHoles: (on: boolean) => void;
   select: (sel: Selection | null) => void;
   setVertex: (v: State['vertex']) => void;
   toggleSnap: () => void;
@@ -155,6 +158,7 @@ export const useAreaEdit = create<State & Actions>((set, get) => ({
   owner: null,
   ...BLANK,
   editing: true,
+  ceilingHoles: false,
   snapOn: readSnap(),
   gestureCounter: 0,
   install: (owner, draft) => set({ ...BLANK, owner, history: newEditHistory(draft), editing: true }),
@@ -174,6 +178,7 @@ export const useAreaEdit = create<State & Actions>((set, get) => ({
   publish: (draftRoom, parsed) => set({ draftRoom, parsed }),
   setEditing: (editing) => set({ editing, ...(editing ? {} : { selected: null, vertex: null, drag: null, gesture: null, addStep: null, pendingConvert: null }) }),
   select: (selected) => set({ selected, vertex: null, notice: null, pendingConvert: null, pendingAnnounce: null, announce: '' }),
+  setCeilingHoles: (ceilingHoles) => set({ ceilingHoles }),
   setVertex: (vertex) => set({ vertex }),
   toggleSnap: () =>
     set((s) => {

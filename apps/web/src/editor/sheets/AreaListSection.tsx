@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ceilingAreaOutline, ceilingFaces, minFaceHeightAt, openingsBelowRaisedFloor } from '@keyif/scene-engine';
+import { ceilingAreaOutline, ceilingAreaRegion, ceilingFaces, hasCeilingHoles, minFaceHeightAt, openingsBelowRaisedFloor } from '@keyif/scene-engine';
 import type { CeilingArea, RoomDocument, RoomOpening, Vec2 } from '@keyif/scene-schema';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
-import { labelPoint } from '../polygonLabel';
+import { labelPoint, regionLabelPoint } from '../polygonLabel';
 import { useAreaHighlight } from '../areaHighlight.store';
 import { useAreaEdit } from '../areaEdit.store';
 import { convertCommand } from '../areaEdit/areaEditActions';
@@ -117,7 +117,8 @@ export function AreaListSection({
     const faces = ceilingFaces({ floorPolygon, ceilingHeight, ceilingAreas: parsed.ceiling, ceilingFrame: parsed.frame ?? undefined });
     for (const a of parsed.ceiling) {
       if (a.transition) continue;
-      const [x, z] = labelPoint(ceilingAreaOutline(a));
+      // LV-8b: a ring's label point is never inside a hole (the ceiling there is the main one, not the ring's own).
+      const [x, z] = hasCeilingHoles(a) ? regionLabelPoint(ceilingAreaRegion(a)) : labelPoint(ceilingAreaOutline(a));
       const lowest = minFaceHeightAt(faces, x, z);
       if (lowest !== undefined && lowest < ceilingHeight - a.elevation - 1e-6) hidden.add(a.id);
     }

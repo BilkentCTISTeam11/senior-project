@@ -384,16 +384,18 @@ function validateOneRaised(
 }
 
 /** Holes: at most 8, 3-32 vertices, simple, edges >= 2 cm, >= 2 cm inside the outline, not touching each other. LV-8b: exported for the live checks of `areaEdit`. */
-export function validateAreaHoles(
+export function validateAreaHoles<C extends string = RaisedAreaIssueCode>(
   outline: readonly Vec2[],
   holes: readonly (readonly Vec2[])[],
-  push: (code: RaisedAreaIssueCode, message: string) => void,
+  push: (code: C, message: string) => void,
+  /** LV-8b: the code pushed for a failed rule; `RAISED_HOLE_INVALID` unless a ceiling area is checked. */
+  holeCode: C = 'RAISED_HOLE_INVALID' as C,
 ): boolean {
   const bad = (message: string) => {
-    push('RAISED_HOLE_INVALID', message);
+    push(holeCode, message);
     return false;
   };
-  if (holes.length > RAISED_HOLES_LIMIT) return bad(`A raised area can have at most ${RAISED_HOLES_LIMIT} holes.`);
+  if (holes.length > RAISED_HOLES_LIMIT) return bad(`A ${holeCode === 'RAISED_HOLE_INVALID' ? 'raised' : 'dropped ceiling'} area can have at most ${RAISED_HOLES_LIMIT} holes.`);
   for (const h of holes) {
     if (h.length < HOLE_MIN_VERTICES || h.length > HOLE_MAX_VERTICES) {
       return bad(`A hole needs ${HOLE_MIN_VERTICES} to ${HOLE_MAX_VERTICES} corners.`);
@@ -428,6 +430,9 @@ export function validateAreaHoles(
           hb.some((w, j) => segmentsIntersect(v, ha[(i + 1) % ha.length]!, w, hb[(j + 1) % hb.length]!)),
         );
       if (touch) return bad('Holes must not touch or overlap each other.');
+      // Clear of each other: at least 2 cm between two holes (a ring's bar must be a real bar).
+      const gap = Math.min(...ha.map((v) => distanceToBoundary(v, hb)), ...hb.map((w) => distanceToBoundary(w, ha)));
+      if (gap < MIN_EDGE - 1e-9) return bad('Holes must be at least 2 cm apart.');
     }
   }
   return true;

@@ -48,7 +48,12 @@ function looseEqual(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
+const isPair = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === 'number' && Number.isFinite(n));
+const isHoleList = (h: unknown) => Array.isArray(h) && h.every((ring) => Array.isArray(ring) && ring.every(isPair));
+
 const holesEqual = (a: unknown, b: unknown): boolean =>
+  // Malformed holes are "not equal" (the schema parse answers 400); normalising them would throw.
+  (a == null || isHoleList(a)) && (b == null || isHoleList(b)) &&
   looseEqual(
     Array.isArray(a) ? normalizeHoleWinding(a as Vec2[][]) : a,
     Array.isArray(b) ? normalizeHoleWinding(b as Vec2[][]) : b,
@@ -188,6 +193,62 @@ export function resolveAreaList(incoming: unknown, ctx: AreaListContext): unknow
   return items.map((item) => restoreKeys(item, ctx));
 }
 
+/** The `shapes` marker value that means "this client knows ceiling `holes`" (LV-8b §7). */
+export const CEILING_HOLES_SHAPES = 3;
+
+export interface CeilingHolesGuard {
+  /** The ceiling list to store: an unchanged ring restored by id, a ring whose outline changed stripped of its holes. */
+  list: unknown;
+  /** Set when a client below `shapes: 3` tried to create or change a ring: the id of the first such area. */
+  refusedAreaId?: string;
+}
+
+/**
+ * LV-8b §7: the ceiling `holes` rule for a client that does NOT send `shapes: 3` (an unmarked old client, or an 8a client with
+ * `shapes: 2`). Runs after `resolveAreaList`, on the resolved list, trying both frames of the stored areas.
+ *  - holes equal to the stored same-id holes (cm precision, either winding): an unchanged ring. Kept when the outline is unchanged,
+ *    dropped when the outline changed (a user edit: the ring is no longer valid for that client);
+ *  - no holes, same id, the stored area is a ring and the outline is unchanged (`polygon` equal at 1 cm, or the rectangle equals the
+ *    bounding rectangle): the holes (and the outline of a rectangle re-send) are restored from the stored area;
+ *  - any other holes (new or changed): refused (`refusedAreaId`), the client cannot make a ring.
+ * A client with `shapes >= 3` is never touched: the list is the full list and holes pass through.
+ */
+export function guardCeilingHoles(
+  list: unknown,
+  ctx: { shapes?: number; frames: readonly (readonly StoredArea[])[] },
+): CeilingHolesGuard {
+  if (!Array.isArray(list) || (ctx.shapes !== undefined && ctx.shapes >= CEILING_HOLES_SHAPES)) return { list };
+  let refusedAreaId: string | undefined;
+  const items = list.map((item: unknown) => {
+    if (!isObject(item)) return item;
+    const sameId = ctx.frames.flatMap((frame) => frame.filter((s) => s.id === item.id));
+    const sent = Array.isArray(item.holes) && item.holes.length > 0;
+    if (sent) {
+      const unchanged = sameId.find((s) => (s.holes?.length ?? 0) > 0 && holesEqual(item.holes, s.holes));
+      if (!unchanged) {
+        refusedAreaId ??= typeof item.id === 'string' ? item.id : '';
+        return item;
+      }
+      if (item.polygon === undefined || looseEqual(item.polygon, unchanged.polygon)) return item;
+      const { holes: _dropped, ...rest } = item; // the outline changed: a user edit drops the ring's holes
+      return rest;
+    }
+    const ring = sameId.find(
+      (s) => (s.holes?.length ?? 0) > 0 && (item.polygon !== undefined ? looseEqual(item.polygon, s.polygon) : item.split === undefined && rectNear(item, s)),
+    );
+    if (!ring) {
+      if (item.holes === undefined) return item;
+      const { holes: _empty, ...rest } = item; // `holes: []` is "none"
+      return rest;
+    }
+    const restored = { ...item, holes: ring.holes };
+    return item.polygon === undefined && ring.polygon !== undefined
+      ? { ...restored, polygon: ring.polygon, x: ring.x, z: ring.z, width: ring.width, depth: ring.depth }
+      : restored;
+  });
+  return { list: items, ...(refusedAreaId !== undefined ? { refusedAreaId } : {}) };
+}
+
 /** LV-4m-2: `split: null` on an incoming area means "plain rectangle": drops it and any `polygon`. Runs after `resolveAreaList`. */
 export function stripNullSplit(input: unknown): unknown {
   if (!Array.isArray(input)) return input;
@@ -234,7 +295,8 @@ export function areaCapIssue(kind: AreaKind, input: unknown): AreaCapIssue | nul
   for (const item of input as unknown[]) {
     if (!isObject(item)) continue;
     corners += Array.isArray(item.polygon) ? item.polygon.length : 4;
-    if (raised && Array.isArray(item.holes)) {
+    // LV-8b: a ceiling ring's holes count in the 2048 budget too (the engine recounts the stored shapes).
+    if (Array.isArray(item.holes)) {
       for (const hole of item.holes) corners += Array.isArray(hole) ? hole.length : 0;
     }
   }

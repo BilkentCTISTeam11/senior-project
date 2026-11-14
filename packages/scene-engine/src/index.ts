@@ -16,6 +16,7 @@ export * from './areaEditHistory';
 export * from './wallNames';
 export * from './ceilingAreaPairs';
 export * from './ceilingAreas';
+export * from './ceilingRings';
 export * from './ceilingSplit';
 export * from './structures';
 export * from './structureClamp';

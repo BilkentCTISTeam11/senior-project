@@ -14,7 +14,9 @@ import {
   validatePolygon,
   wallsOf,
 } from './polygon';
-import { areaOutline, overlapsRaisedArea, polygonMatchesRegion, polygonMatchesRegionCm, raisedAreaCorners } from './raisedAreas';
+import { areaOutline, overlapsRaisedArea, polygonMatchesRegion, polygonMatchesRegionCm, raisedAreaCorners, validateAreaHoles } from './raisedAreas';
+import { regionArea, regionTriangles } from './areaRegion';
+import { ceilingAreaRegion, hasCeilingHoles, pointUnderCeilingArea, ringOverlapsRaised } from './ceilingRings';
 import { deriveBandRegion } from './bandSplit';
 import { CEILING_MAX, CEILING_VERTEX_BUDGET, type AreaCaps } from './areaLimits';
 import { firstDuplicateId, validateAreaGroups } from './areaGroups';
@@ -41,6 +43,9 @@ export type CeilingAreaIssueCode =
   | 'CEILING_BAND_LINES_CROSS'
   | 'CEILING_OVERLAP_CROSSING'
   | 'CEILING_HOLES_UNSUPPORTED'
+  // LV-8b step 2
+  | 'CEILING_HOLE_INVALID'
+  | 'CEILING_SHAPE_CONFLICT'
   | 'AREA_GROUP_INVALID'
   | 'AREA_ID_DUPLICATE'
   | 'AREA_STEP_SHAPE';
@@ -492,6 +497,7 @@ const ceilingMemo = new WeakMap<
     frame: CeilingValidateRoom['ceilingFrame'];
     height: number;
     max: number;
+    allowHoles: boolean;
     issues: CeilingAreaIssue[];
   }
 >();
@@ -503,6 +509,7 @@ const ceilingMemo = new WeakMap<
  */
 export function validateCeilingAreas(room: CeilingValidateRoom, caps?: AreaCaps): CeilingAreaIssue[] {
   const max = caps?.ceilingMax ?? CEILING_MAX;
+  const allowHoles = caps?.allowCeilingHoles ?? max > 1;
   const memo = ceilingMemo.get(room);
   if (
     memo &&
@@ -511,11 +518,12 @@ export function validateCeilingAreas(room: CeilingValidateRoom, caps?: AreaCaps)
     memo.raised === room.raisedAreas &&
     memo.frame === room.ceilingFrame &&
     memo.height === room.ceilingHeight &&
-    memo.max === max
+    memo.max === max &&
+    memo.allowHoles === allowHoles
   ) {
     return [...memo.issues];
   }
-  const issues = computeCeilingIssues(room, max);
+  const issues = computeCeilingIssues(room, max, allowHoles);
   ceilingMemo.set(room, {
     floorPolygon: room.floorPolygon,
     areas: room.ceilingAreas,
@@ -523,12 +531,13 @@ export function validateCeilingAreas(room: CeilingValidateRoom, caps?: AreaCaps)
     frame: room.ceilingFrame,
     height: room.ceilingHeight,
     max,
+    allowHoles,
     issues,
   });
   return [...issues];
 }
 
-function computeCeilingIssues(room: CeilingValidateRoom, max: number): CeilingAreaIssue[] {
+function computeCeilingIssues(room: CeilingValidateRoom, max: number, allowHoles: boolean): CeilingAreaIssue[] {
   const issues: CeilingAreaIssue[] = [];
   if (room.ceilingAreas.length > max) {
     issues.push({
@@ -540,8 +549,11 @@ function computeCeilingIssues(room: CeilingValidateRoom, max: number): CeilingAr
     });
     return issues; // over the cap: no per-area or pair work
   }
-  // O(n) first: the corner total of every stored outline.
-  const corners = room.ceilingAreas.reduce((sum, a) => sum + (a.polygon?.length ?? 4), 0);
+  // O(n) first: the corner total of every stored outline and hole (LV-8b: a ring's holes count).
+  const corners = room.ceilingAreas.reduce(
+    (sum, a) => sum + (a.polygon?.length ?? 4) + (a.holes ?? []).reduce((t, h) => t + h.length, 0),
+    0,
+  );
   if (corners > CEILING_VERTEX_BUDGET) {
     issues.push({
       code: 'TOO_MANY_CEILING_AREAS',
@@ -610,12 +622,41 @@ function computeCeilingIssues(room: CeilingValidateRoom, max: number): CeilingAr
         });
       }
     }
-    if (area.holes && area.holes.length > 0) {
-      issues.push({
-        code: 'CEILING_HOLES_UNSUPPORTED',
-        message: 'A dropped ceiling area cannot have holes yet; use an overlapping border and panel instead.',
-        areaId: area.id,
-      });
+    if (hasCeilingHoles(area)) {
+      if (!allowHoles) {
+        issues.push({
+          code: 'CEILING_HOLES_UNSUPPORTED',
+          message: 'A dropped ceiling area cannot have holes yet; use an overlapping border and panel instead.',
+          areaId: area.id,
+        });
+      } else if (area.split || area.bandSplit || !area.polygon) {
+        // A ring is a free polygon (a rectangle ring is its corners as `polygon`) with holes; never a step zone.
+        issues.push({
+          code: 'CEILING_SHAPE_CONFLICT',
+          message: 'A dropped ceiling area is a rectangle, a split, a band or a polygon (with holes); it cannot be several.',
+          areaId: area.id,
+        });
+      } else if (area.transition) {
+        // A ring is flat: a slope along its outline and around the holes is not defined.
+        issues.push({
+          code: 'CEILING_TRANSITION_INVALID',
+          message: 'A dropped ceiling area with holes cannot have a sloped edge.',
+          areaId: area.id,
+        });
+      } else if (!issues.some((i) => i.areaId === area.id && i.code === 'CEILING_POLYGON_INVALID')) {
+        // Outline simple and inside the room are judged by the checks below; the holes need a valid outline to be judged against.
+        const holeIssue = (code: CeilingAreaIssueCode, message: string) => issues.push({ code, message, areaId: area.id });
+        const outer = ensureCounterClockwise(area.polygon);
+        if (validateAreaHoles(outer, area.holes!, holeIssue, 'CEILING_HOLE_INVALID')) {
+          const region = ceilingAreaRegion(area);
+          if (regionArea(region) < MIN_REGION_AREA) {
+            holeIssue('CEILING_HOLE_INVALID', 'The dropped ceiling area minus its holes must be at least 0.05 m².');
+          } else if (Math.abs(regionTriangles(region).reduce((sum, t) => sum + polygonArea(t), 0) - regionArea(region)) > 1e-6) {
+            // Self-check: the triangulation must cover exactly the region (else the ceiling would be drawn wrong).
+            holeIssue('CEILING_HOLE_INVALID', 'The ring cannot be drawn from these holes; adjust them.');
+          }
+        }
+      }
     }
     if (area.split && area.bandSplit) {
       issues.push({
@@ -676,7 +717,7 @@ function computeCeilingIssues(room: CeilingValidateRoom, max: number): CeilingAr
       ) {
         continue;
       }
-      if (!outlineOverlapsRectangle(outline, floor)) continue;
+      if (!(hasCeilingHoles(area) && area.polygon ? ringOverlapsRaised(area, floor) : outlineOverlapsRectangle(outline, floor))) continue;
       if (room.ceilingHeight - area.elevation - floor.elevation < MIN_HEADROOM - HEADROOM_EPSILON) {
         issues.push({
           code: 'CEILING_FLOOR_HEADROOM_CONFLICT',
@@ -768,11 +809,8 @@ export function ceilingElevationAt(
   }
   let result = room.ceilingHeight;
   for (const area of room.ceilingAreas) {
-    // With a polygon the outline alone decides; the rectangle is only its bounding box.
-    const under = area.polygon
-      ? pointInPolygon([x, z], area.polygon)
-      : x >= area.x && x <= area.x + area.width && z >= area.z && z <= area.z + area.depth;
-    if (under) result = Math.min(result, room.ceilingHeight - area.elevation);
+    // With a polygon the outline alone decides; the rectangle is only its bounding box. LV-8b: a ring excludes its holes.
+    if (pointUnderCeilingArea(area, x, z)) result = Math.min(result, room.ceilingHeight - area.elevation);
   }
   if (room.ceilingFrame) {
     const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);

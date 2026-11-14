@@ -143,6 +143,8 @@ export function addVertexCommand(): boolean {
 export function addHoleCommand(): boolean {
   const { draftRoom, selected } = store();
   if (!draftRoom || !selected) return false;
+  // LV-8b: ceiling rings only when the API gate is on (the toolbar hides the button; the command checks too).
+  if (selected.kind === 'ceiling' && !store().ceilingHoles) return false;
   return finishResult(vertexOps.addHole(draftRoom, selected.kind, selected.id), selected.kind, selected.id, null);
 }
 

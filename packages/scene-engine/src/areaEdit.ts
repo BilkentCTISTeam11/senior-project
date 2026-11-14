@@ -553,8 +553,8 @@ function analyse(room: EditRoom, kind: AreaEditKind, area: EditableArea, otherCh
     else if (polygonArea(outline) < RAISED_MIN_AREA) bad('The outline must enclose at least 0.05 m².');
     if (issues.length === 0 && !insideRoom(outline, floor)) push(code(kind, 'AREA_OUTSIDE'), 'The area must lie completely inside the room.');
     if (issues.length === 0 && (area.holes?.length ?? 0) > 0) {
-      if (kind === 'ceiling') push('CEILING_HOLES_UNSUPPORTED', 'A dropped ceiling area cannot have holes yet.');
-      else validateAreaHoles(outline, area.holes!, (c, m) => push(c, m));
+      // LV-8b step 2: ceiling rings follow the raised rules (the issue code differs).
+      validateAreaHoles(outline, area.holes!, push, code(kind, 'HOLE_INVALID'));
     }
     return { issues, preview };
   }
@@ -929,13 +929,13 @@ function labelPoint(region: AreaRegion): Vec2 {
 /**
  * "Orta açıklık ekle": a square hole of 30 % of the shorter bbox side, centred on the label point, on a rect (which becomes
  * `polygon` = its corners + `holes`, the rectangle fields staying the bounding box), a free polygon or a ring (<= 8 holes).
- * Raised areas only: ceiling holes are step 2 (`CEILING_HOLES_UNSUPPORTED`).
+ * LV-8b step 2: raised and ceiling areas (a ceiling ring is flat: an area with a `transition` is refused).
  */
 export function addHole(room: EditRoom, kind: AreaEditKind, areaId: string, context?: DragContext): DragResult | DragMissing {
   const ctx = context ?? createDragContext(room, kind, areaId);
   if (!ctx) return missing();
   const { area, shape } = ctx;
-  if (kind === 'ceiling') return refuse(ctx, 'CEILING_HOLES_UNSUPPORTED', 'A dropped ceiling area cannot have holes yet.');
+  if (kind === 'ceiling' && (area as { transition?: unknown }).transition) return refuse(ctx, 'CEILING_TRANSITION_INVALID', 'A dropped ceiling area with holes cannot have a sloped edge.');
   if (shape === 'split' || shape === 'band') return refuse(ctx, code(kind, 'SHAPE_CONFLICT'), 'A step zone cannot have holes.');
   if ((area.holes?.length ?? 0) >= RAISED_HOLES_LIMIT) return refuse(ctx, code(kind, 'HOLE_INVALID'), `At most ${RAISED_HOLES_LIMIT} holes.`);
   const outline = shape === 'rect' ? raisedAreaCorners(area) : ensureCounterClockwise(area.polygon!);

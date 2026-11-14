@@ -13,12 +13,14 @@ import {
   footprintCorners,
   footprintInsidePolygon,
   openingCollisionVolumes,
+  polygonsOverlapArea,
   type Footprint,
 } from './geometry';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
 import { HEADROOM_EPSILON, MIN_HEADROOM } from './headroom';
 import { overlapsRaisedArea } from './raisedAreas';
 import { ceilingAreaOutline, ceilingElevationAt } from './ceilingAreas';
+import { ceilingAreaRegion, hasCeilingHoles } from './ceilingRings';
 import { ceilingSurfaceFaces, clipFacesToFootprint, type CeilingMembersField } from './ceilingSurface';
 
 /** Facets used for a round column's outline (collision) and its drawn cylinder. */
@@ -311,7 +313,9 @@ export function structureWarnings(
         (area) =>
           !area.transition &&
           area.elevation >= s.drop! - 1e-9 &&
-          footprintInsidePolygon(corners, ceilingAreaOutline(area)),
+          footprintInsidePolygon(corners, ceilingAreaOutline(area)) &&
+          // LV-8b: a ring does not cover what lies over its holes.
+          !(hasCeilingHoles(area) && ceilingAreaRegion(area).holes.some((hole) => polygonsOverlapArea(corners, hole) > 1e-9)),
       ) || coveredBySamples(room, s, corners);
     if (covered)
       warnings.push({

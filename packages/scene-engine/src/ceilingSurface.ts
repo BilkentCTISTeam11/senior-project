@@ -6,6 +6,7 @@ import {
   chamferGeometry,
   fullSplitGeometry,
 } from './ceilingAreas';
+import { ceilingRingFaces, hasCeilingHoles } from './ceilingRings';
 import { triangulate } from './extrude';
 import { ensureCounterClockwise, pointInPolygon, polygonArea } from './polygon';
 import { clipConvex } from './structureOpenings';
@@ -171,6 +172,11 @@ function buildCeilingFaces(room: CeilingRoomLike): CeilingFace[] {
   for (const area of room.ceilingAreas ?? []) {
     const areaId = area.id;
     const droppedY = h - area.elevation;
+    // LV-8b step 2: a ring (holes) is flat; its faces are the region triangles (see `ceilingRings.ts`).
+    if (hasCeilingHoles(area)) {
+      faces.push(...ceilingRingFaces(area, droppedY));
+      continue;
+    }
     const chamfer =
       area.transition?.kind === 'CHAMFER' ? chamferGeometry(poly, area, area.transition.run) : null;
     if (chamfer?.ok) {

@@ -6,7 +6,8 @@ import {
   type RoomDocument,
   type Vec2,
 } from '@keyif/scene-schema';
-import { ceilingAreaOutline, ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingAreaRings } from './ceilingRings';
 import { ceilingSurfaceFaces, minCeilingOverFootprint, type CeilingMembersField } from './ceilingSurface';
 import { floorElevationAt } from './raisedAreas';
 import { offsetPolygon } from './offset';
@@ -155,7 +156,8 @@ function openingCeiling(
     start[1] + dir[1] * (offset + t),
   ];
   const a = point(0);
-  const polygons: Vec2[][] = room.ceilingAreas.map((area) => ceilingAreaOutline(area));
+  // LV-8b: a ring's hole edges are cuts as well (the ceiling height changes there).
+  const polygons: Vec2[][] = room.ceilingAreas.flatMap((area) => ceilingAreaRings(area));
   const open = room.ceilingFrame && ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);
   if (open) polygons.push(open);
   // LV-5e-m1b: with a transition, the flat remainder, slope and frame-ring boundaries are cuts too.

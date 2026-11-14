@@ -78,6 +78,7 @@ import {
 import {
   areaCapIssue,
   captureAreaIssue,
+  guardCeilingHoles,
   resolveAreaList,
   stripNullDisplay,
   stripNullSplit,
@@ -417,6 +418,19 @@ export class RoomsService {
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.ceilingAreas)
           : current.ceilingAreas;
+    // LV-8b §7: below `shapes: 3` a client can neither create nor change a ceiling ring; an unchanged one is restored by id.
+    const ceilingHolesGuard =
+      dto.ceilingAreas !== undefined
+        ? guardCeilingHoles(ceilingAreasInput, { shapes: dto.shapes, frames: storedCeilingFrames })
+        : { list: ceilingAreasInput };
+    if (ceilingHolesGuard.refusedAreaId !== undefined) {
+      const message = 'A client that does not send `shapes: 3` cannot create or change a ring-shaped ceiling area; update the editor.';
+      throw new BadRequestException({
+        code: 'CEILING_AREA_INVALID',
+        message,
+        details: [{ code: 'CEILING_HOLES_UNSUPPORTED', message, areaId: ceilingHolesGuard.refusedAreaId }],
+      });
+    }
     // No x/z of its own (it spans the whole room), so unlike raisedAreas/ceilingAreas it needs no
     // shift into a new polygon's frame when only the floor polygon changes.
     // LV-5e: a frame object sent without `transition` (old client) keeps the stored one.
@@ -454,7 +468,7 @@ export class RoomsService {
       // P3-2g-f §12 A2: object visibility rides on the same PATCH (one transaction, 409 guard, fingerprint, enqueue).
       withCapturedObjectVisibility(current.capturedObjects, dto.capturedObjectVisibility),
       raisedAreasInput,
-      ceilingAreasInput,
+      ceilingHolesGuard.list,
       ceilingFrameInput,
       structuresInput,
       dto.floorPolygon

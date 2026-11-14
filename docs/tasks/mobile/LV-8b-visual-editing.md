@@ -465,9 +465,16 @@ read of ring ceilings; mobile locale file path; `getCoalescedEvents` on iOS 16.
 - **No global undo shortcut.** `editorShortcuts` already binds Ctrl/Cmd+Z to the scene's undo; the plan editor uses the toolbar buttons (Geri al / İleri al) only, so one key never undoes two things.
 - **No dimming of the dragged zone** (§3); the preview outline is drawn over it. No `memo` extraction of the plan's per-area drawing: `FloorPlanView` does not re-render per pointer move at all.
 - **`?areaPerf=1`** works only in a dev build or with `VITE_AREA_PERF=1`; never in production builds.
-- **"Orta açıklık ekle" is raised-only** until step 2 (ceiling holes) lands.
+- **"Orta açıklık ekle"** is raised-only until step 2 lands; since step 2 it is offered for ceiling areas behind `ceilingHolesEnabled` (see §15).
 - **Overlapping handle discs** (< 44 px apart): the handle nearer the press wins; there is no "Yaklaş" hint and the zone stays draggable.
 - **Tap cycling:** a tap inside the selected zone also cycles to the next zone under the finger (smallest first); a lone zone stays selected. A press-drag-release on empty floor is not a tap.
 - **Keyboard nudge** follows §8: 1 cm, Alt 5 cm, Shift 10 cm; the first nudge rounds the handle to the cm lattice. The new handle name is announced in the live region.
 - A second finger never starts a drag; a missed mouse button-up, blur, pointercancel and lost capture cancel or finish the gesture. While a list row does not parse, the plan editor is frozen. Deleting a grouped zone deletes its group (as the list does), undoable.
 - Flag: `VITE_AREA_EDIT=1` (`areaEditEnabled`), default off.
+
+## 15. Step 2 as built (ceiling holes): amendments and rollout
+- **Faces:** a ring is emitted by `ceilingFaces` as its earcut region triangles (flat faces; one additive branch in `ceilingSurface.ts`, helpers in `ceilingRings.ts`); `extrudeRoom` draws ONE soffit mesh with hole indices, outer risers unchanged, one riser per hole edge facing into the hole.
+- **The hole's edge belongs to the ring** (`pointInRegion`): a wardrobe exactly the hole's size is lowered at its edge; one wholly inside the hole sees the main ceiling.
+- **Holes need a free polygon** (a rectangle ring is its corners as `polygon`); a ring cannot carry `split`, `bandSplit` or `transition` (`CEILING_SHAPE_CONFLICT`, `CEILING_TRANSITION_INVALID`). Holes must be 2 cm apart (raised and ceiling), net area >= 0.05 m2, and the triangulation must cover the region (self-check).
+- **Marker:** below `shapes: 3` the API restores an unchanged ring by id, drops the holes of a changed outline and refuses new or changed holes (400 `CEILING_HOLES_UNSUPPORTED`). The web sends `3` whenever the ring gate is on, the stored room holds a ring or the draft does.
+- **Gate / rollout:** the API sends NO `shapesSupported` yet. The web gate is `VITE_CEILING_HOLES=1` or an existing ring in the room. Rollout: (1) deploy API (ring rules), (2) regenerate api-client, (3) deploy web with `VITE_CEILING_HOLES=1`, (4) phone native review after. Not revertible once a room holds a ring; needs the owner's go.

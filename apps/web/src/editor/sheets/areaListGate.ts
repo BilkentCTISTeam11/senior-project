@@ -25,6 +25,24 @@ export function roomHoldsListData(room: AreaListRoom): boolean {
   );
 }
 
+/** True when a stored ceiling area is a ring (carries holes): only an API with the `shapes: 3` rules could have stored it. */
+export function roomHoldsCeilingRing(room: AreaListRoom): boolean {
+  return Boolean(room?.ceilingAreas.some((a) => (a.holes?.length ?? 0) > 0));
+}
+
+/**
+ * LV-8b step 2: "Orta açıklık ekle" for ceiling areas (ring-shaped ceiling areas) is offered only when the API is known to accept
+ * `shapes: 3`, so an 8b web never creates a ring against an API without the ring rules (`CEILING_HOLES_UNSUPPORTED`). The gate is any of:
+ *  - the build flag `VITE_CEILING_HOLES=1` (staging, manual tests, the release that ships with the API ring rules);
+ *  - a room response carrying `shapesSupported >= 3`;
+ *  - the room already holds a ceiling ring (an API that stored it accepts the marker).
+ * It needs the list mode (`areaListsEnabled`), which the caller combines.
+ */
+export function ceilingHolesEnabled(view: { shapesSupported?: number } | null | undefined, room: AreaListRoom, flag?: string): boolean {
+  const build = flag ?? (import.meta.env.VITE_CEILING_HOLES as string | undefined);
+  return build === '1' || (view?.shapesSupported ?? 0) >= 3 || roomHoldsCeilingRing(room);
+}
+
 export function areaListsEnabled(view: { shapesSupported?: number } | null | undefined, room: AreaListRoom, flag?: string): boolean {
   const build = flag ?? (import.meta.env.VITE_AREA_LISTS as string | undefined);
   return build === '1' || (view?.shapesSupported ?? 0) >= 2 || roomHoldsListData(room);

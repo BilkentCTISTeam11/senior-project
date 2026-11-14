@@ -8,7 +8,7 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
-import { areaOutline } from './raisedAreas';
+import { ceilingAreaRings } from './ceilingRings';
 import type { CeilingMembersField } from './ceilingSurface';
 import { WINDOW_SILL_INWARD_REACH } from './geometry';
 import { type WallSegment, wallsOf } from './polygon';
@@ -98,8 +98,9 @@ export function railLocalCeiling(
   const edges: [Vec2, Vec2][] = [];
   for (const area of room.ceilingAreas ?? []) {
     // LV-8a: the true outline (a split region, a band or a polygon), the rectangle corners otherwise.
-    const c: Vec2[] = areaOutline(area);
-    for (let i = 0; i < c.length; i++) edges.push([c[i]!, c[(i + 1) % c.length]!]);
+    // LV-8b: a ring's hole edges change the local ceiling where the rod crosses them, like the outline edges.
+    for (const c of ceilingAreaRings(area))
+      for (let i = 0; i < c.length; i++) edges.push([c[i]!, c[(i + 1) % c.length]!]);
   }
   const open = room.ceilingFrame ? ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame) : null;
   if (open) for (let i = 0; i < open.length; i++) edges.push([open[i]!, open[(i + 1) % open.length]!]);

@@ -89,7 +89,9 @@ const AREA_GROUP_ID_SCHEMA: SchemaObject = {
  * straight ceiling step (line a-b, `side` = sign of cross(b - a, p - a) of the lower region). The
  * server re-derives `polygon` and the bounding x/z/width/depth from `split` (LV-8a: and from `bandSplit`, the piece
  * between two step lines); client values are not trusted. A `polygon` without `split`/`bandSplit` is a free polygon,
- * kept as sent. `groupId` / `preset` are display-only. Ceiling `holes` are refused (CEILING_HOLES_UNSUPPORTED).
+ * kept as sent. `groupId` / `preset` are display-only. LV-8b: a `polygon` with `holes` (at most 8, 3-32 corners each, either winding, normalised to
+ * clockwise by the server) is a ring-shaped ceiling area; it needs `shapes` >= 3 (a client that does not send it cannot create or change
+ * one: 400 CEILING_HOLES_UNSUPPORTED) and cannot carry `split`, `bandSplit` or `transition`.
  */
 const CEILING_AREA_ITEM_SCHEMA: SchemaObject = {
   type: 'object',
@@ -112,6 +114,11 @@ const CEILING_AREA_ITEM_SCHEMA: SchemaObject = {
       nullable: true, // input only: `null` makes the area a plain rectangle (LV-4m-2); a stored free polygon, ring or band keeps its outline
     },
     bandSplit: AREA_BAND_SCHEMA,
+    holes: {
+      type: 'array',
+      maxItems: 8,
+      items: { type: 'array', minItems: 3, maxItems: 32, items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } },
+    },
     transition: CEILING_TRANSITION_SCHEMA,
     groupId: AREA_GROUP_ID_SCHEMA,
     preset: AREA_PRESET_SCHEMA,
@@ -299,7 +306,7 @@ class RoomBaseDto {
   raisedAreas?: unknown;
   @ApiPropertyOptional({
     description:
-      'At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops',
+      'At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` (a ring, `shapes` >= 3); elevation is how far it drops',
     type: 'array',
     items: CEILING_AREA_ITEM_SCHEMA,
   })
@@ -374,7 +381,8 @@ export class UpdateRoomDto {
     maximum: 9,
     description:
       'LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, ' +
-      '`groupId`, `preset` and `transition` and sends full lists. A marked list replaces the stored list as sent and needs ' +
+      '`groupId`, `preset` and `transition` and sends full lists; `3` additionally means it knows ceiling `holes` (a ring-shaped ceiling area): ' +
+      'with `2` or no marker a ceiling ring can be neither created nor changed (400 CEILING_HOLES_UNSUPPORTED), an unchanged one is restored by id and a one whose outline changed loses its holes. A marked list replaces the stored list as sent and needs ' +
       '`baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that ' +
       'stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. Never stored',
   })
@@ -567,7 +575,7 @@ export class CaptureRoomDto {
 
   @ApiPropertyOptional({
     description:
-      'At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops',
+      'At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` (a ring, `shapes` >= 3); elevation is how far it drops',
     type: 'array',
     items: CEILING_AREA_ITEM_SCHEMA,
   })

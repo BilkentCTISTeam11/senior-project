@@ -38,7 +38,7 @@ import { CeilingStepPicker, StepGoneAlert, type StepDraft } from './CeilingStepP
 import { CeilingTransitionSection } from './CeilingTransitionField';
 import { RaisedSideSection } from './RaisedSideSection';
 import { AreaListSection } from './AreaListSection';
-import { areaEditEnabled, areaListsEnabled } from './areaListGate';
+import { areaEditEnabled, areaListsEnabled, ceilingHolesEnabled, roomHoldsCeilingRing } from './areaListGate';
 import { useAreaEdit } from '../areaEdit.store';
 import { liftOpeningsForAreas, planRoomFrom } from '../areaEdit/areaEditDraft';
 import { useAreaListDraft, useDebounced } from './useAreaListDraft';
@@ -609,6 +609,11 @@ export function DimensionsTab() {
     useAreaEdit.getState().publish(planRoomFrom(room, listPolygon, planCeiling, parsedLists), parsedLists);
   }, [editMode, room, parsedLists, listPolygon, planCeiling]);
   useEffect(() => () => useAreaEdit.getState().publish(null, null), []);
+  // LV-8b step 2: "Orta açıklık ekle" on ceiling areas is offered only when the API accepts rings (gate `ceilingHolesEnabled`).
+  const ceilingHolesOn = ceilingHolesEnabled(roomQuery.data, room);
+  useEffect(() => {
+    if (editMode) useAreaEdit.getState().setCeilingHoles(ceilingHolesOn);
+  }, [editMode, ceilingHolesOn]);
   // A plan edit changes the draft like a row edit does: the server's answers about the old draft go away.
   useEffect(() => {
     if (!editMode) return;
@@ -790,7 +795,8 @@ export function DimensionsTab() {
           id: roomId,
           input: {
             baseUpdatedAt: marked ? listBase : qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
-            ...(marked ? { shapes: 2 } : {}),
+            // LV-8b §7: `3` ("knows ceiling holes") whenever the ring gate is on, the stored room holds a ring or the draft does (so removing an opening is never restored by id), else `2` as in 8a.
+            ...(marked ? { shapes: ceilingHolesOn || roomHoldsCeilingRing(room) || listed?.ceiling.some((a) => (a.holes?.length ?? 0) > 0) ? 3 : 2 } : {}),
             name: name !== null && name.trim() && name.trim() !== roomQuery.data?.name ? name.trim() : undefined,
             ceilingHeight: ceiling,
             floorPolygon,
