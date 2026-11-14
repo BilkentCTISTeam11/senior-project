@@ -1,6 +1,6 @@
 # P3-8a — Building model: buildings, building levels, homes as units (spec)
 
-Status: spec, rev 2.2, 2026-11-14 (rev 2.1 plus M9's independent review: quota formula, composite key, ETag, CSV wording). Part of [P3-8-00-buildings-plan.md](P3-8-00-buildings-plan.md). The owner took the
+Status: spec, rev 2.3, 2026-11-14 (second architect pass applied, §13) (rev 2.1 plus M9's independent review: quota formula, composite key, ETag, CSV wording). Part of [P3-8-00-buildings-plan.md](P3-8-00-buildings-plan.md). The owner took the
 recommendations of P3-8-00 §3 on 2026-11-14 (one owner, a building is one unit with at most 50 homes and none on the
 free plan, an optional north angle). Rev 1 was reviewed by a software architect ("rework": locks, mapping rule, delete,
 quota, footprint cost) and a building architect (unit identity, level kinds, mezzanines, unit schedule); rev 2 is the
@@ -135,9 +135,12 @@ partial unique index on `building_units (building_id, unit_no) WHERE unit_no IS 
 - **Mezzanine and double height**: a building level of kind MEZZANINE may overlap the storey of the level below; a unit
   whose spaces are taller than its storey marks the level above as void over its footprint (no overlap warning there).
 - **Deletion**: deleting a building is a **hard** delete that cascades to its units and mappings; the homes stay
-  untouched. A home that is soft-deleted (any of the three sites) is simply not read: building reads join live homes
-  (`home.deletedAt IS NULL`); its unit row stays until the next unit write removes it, and the view shows it as
-  "kaldırıldı". No hook in the three delete sites.
+  untouched. **Account deletion hard-deletes the user's buildings** (`account-deletion.service.ts` anonymises the user
+  and soft-deletes rooms but never deletes the user row, so the `User → Building` cascade would not fire; building
+  names, unit numbers and deed areas must not survive account deletion; an e2e test covers it). A home that is soft-deleted (any of the three sites) is simply not read: building reads join live homes
+  (`home.deletedAt IS NULL`); its unit row stays, shown as "kaldırıldı". No hook in the three delete sites. Every unit add, PATCH or DELETE on a building
+  first deletes the unit rows whose home is soft-deleted, so they neither count toward the 50-unit cap nor hold a
+  `unit_no`. Unit add takes the home `FOR SHARE` to check ownership and liveness; PATCH unit does not read the home.
 - **Copies**: nothing copies building data (design copies, future home copies).
 - **Limits**: 50 units per building, 40 building levels, unit numbers unique per building.
 - **Integrity**: a `BuildingUnitLevel`'s `homeId` must equal its home level's `homeId` (checked in the service on every
@@ -162,21 +165,39 @@ partial unique index on `building_units (building_id, unit_no) WHERE unit_no IS 
 | `DELETE /buildings/:id/units/:homeId` | remove the home from the building (the home stays) |
 
 **5.1 Footprints.** Per unit and building level: the outline of the unit's placed spaces on the home levels mapped to
-that building level, from a **floor-polygon-only** query (no openings, structures or objects). Separately scanned rooms
-leave 0.10–0.40 m gaps, so the outline is closed first: offset out by 0.25 m, union (`unionMulti`), offset back. Then
-simplified to 5 cm; when more than 64 vertices remain the tolerance doubles until it fits (the vertex cap wins). The
-server keeps a per-process in-memory cache (production runs one API container, `infra/docker-compose.prod.yml`; with
-more instances each keeps its own, which stays correct because the key carries the version) keyed by
-`(homeId, home.updatedAt, levelId)`; every room write bumps `home.updatedAt`
-through `lockRoomHome`, and the key is read **before** the geometry, so a stale entry is never served as fresh. The
-footprints are returned **in each unit's home frame** and the client applies the placement, so the cached geometry does
-not depend on `bx/bz/bRotationY/by` or on the level mapping; the `ETag` is the hash of the unit keys plus each unit's
-`BuildingUnit.updatedAt` and its mapping rows (placement and mapping are building writes that do not bump the home).
+that building level. Source: the `rooms.floor_polygon` column (written together with `document` by the room update;
+no detoasting of `document`), joined from `home_spaces` to live rooms (`deleted_at IS NULL`, `placed`), OUTDOOR spaces
+left out. Separately scanned rooms leave 0.10–0.40 m gaps, so the outline is closed first with `closeRings(mp, 0.25)`
+(`offsetRing.ts`: offset, union, offset back; when polygon-clipping fails on every grid it throws, so the same fallback
+as `levelOutline` in `homeShell.ts` applies: the grow-only outline) and simplified with `simplifyRing(ring, 0.05, 3)` (the
+default `minVertices` is 200; the cap loop passes 3): when more than 64 vertices remain the tolerance doubles until it
+fits, the vertex cap wins. **Cache** (per process; production runs one API container, `infra/docker-compose.prod.yml`;
+with more instances each keeps its own, which stays correct because the key carries the version): the closed outline is
+cached per `(homeId, home.updatedAt, homeLevelId)`; the endpoint reads the level mapping fresh and unions the cached
+outlines per building level. `lockRoomHome` bumps `home.updatedAt` for every floor-polygon change (room update l.451,
+remove l.872, origin shifts); the worker writes only `capture_status` and `capture_report`; **any new floor-polygon
+writer must call `lockRoomHome`** (a test asserts it for the existing writers). The `ETag` is the hash of, per unit: its
+`home.updatedAt`, `BuildingUnit.updatedAt` and the sorted mapping tuples (mapping rows have no `updatedAt`); every PATCH
+unit therefore also touches the unit row. Footprints are returned in each unit's home frame; the client applies the
+placement. `If-None-Match` answers 304.
 
 **5.2 Locks.** One global order: building row, then home rows in id order, then the user row. Building writes take
 `FOR NO KEY UPDATE` on the building and never lock homes, except unit add/remove, which reads the home `FOR SHARE` to
 check ownership and liveness. Home writes never lock buildings. A footprint read may be one write old; it is display
 only.
+
+**5.3 Shapes** (first slice):
+- `GET /buildings/:id` → `{ building, levels[{id,name,kind,sortOrder,elevation}], units[{homeId, name, kind, unitNo, bbNo,
+  deedGrossArea, placement: {bx,bz,bRotationY}|null, by, mappings[{homeLevelId, buildingLevelId}], removed}], schedule:
+  {rows[], totals} }`; the schedule is computed server-side from P3-8c's net area definition (never from room documents:
+  the API reads the polygons and structures it needs through slim queries) and the same rows feed the CSV.
+- `POST /buildings` `{ name, blockName?, kind, levels?: [{name, kind, elevation}] }`.
+- `PATCH /buildings/:id/units/:homeId` `{ baseUpdatedAt, kind?, unitNo?, bbNo?, deedGrossArea?, by?, placement?: {bx,bz,
+  bRotationY}|null, mappings?: [...] }`: `mappings` is replace-all, `placement` is the whole triple or `null`,
+  `baseUpdatedAt` is the unit's (409 on mismatch). A mapping insert that hits a foreign-key error (23503, a home level
+  removed concurrently) answers 409.
+- `PUT /buildings/:id/levels/order` `{ levelIds: [...] }`: a permutation of the building's levels (whole-order rewrite).
+- Level delete with mappings: 409 `{ code: 'LEVEL_HAS_UNITS', units: [{homeId, name}] }`.
 
 ## 6. Unit schedule
 
@@ -214,6 +235,9 @@ net alan", not a deed area).
   still over live rooms (a soft-deleted home's unit row stays, but its rooms are deleted, so it adds nothing). An e2e
   test covers a legacy home-less room, a home in a building, a home in two states (in and out of the building). Consequence the owner should see: a building of 50 homes ×
   30 rooms is one unit, up to 1 500 rooms; the cap of 50 homes per building and 30 rooms per home bound it.
+- With `buildingQuota` 0 (a downgrade) existing buildings stay readable and editable; `building.create` is blocked. The
+  SQL change is made once, at the single call site `countRoomUnits`, which also feeds the displayed `rooms.used`. The free
+  plan's default is `PLAN_FREE_USER_ROOMS = 3` (not 1).
 - Removing a home from a building, or deleting a building, makes its homes count again; when that goes over the plan,
   nothing is deleted, but creating new rooms or homes is blocked until under the limit (as a downgrade does today).
 
@@ -247,7 +271,22 @@ net alan", not a deed area).
 3. Phone building view and layout mode: after the web version is in use.
 4. Joining another user's building (owner option B): its own phase.
 
-## 12. Review record (rev 1 → rev 2.1)
+## 13. First slice (what is built first) and what is deferred
+
+Built first: the four tables and the migration; building, level and unit CRUD with the shapes of §5.3; the schedule JSON
+and CSV; the footprints endpoint with the cache and ETag; account-deletion cleanup; the quota change; a read-only web
+building view (levels as selectable slabs drawn in plan from the footprints, units labelled, a unit opens its home) and a
+plain unit form with placement as numeric x / z / rotation fields. Deferred: layout-mode dragging and snapping, the 3D
+extruded view and its 30 fps budget, mezzanine and clear-height warnings, the "3+1" summary, the UI of `bbNo` and deed
+fields (the API carries them), the phone.
+
+## 12. Review record (rev 1 → rev 2.3)
+
+Rev 2.3 (second architect pass): footprint cache per home level with a fresh mapping read and a version-complete ETag;
+source `rooms.floor_polygon`, `closeRings` with the grow-only fallback and `simplifyRing(…, 3)`; account deletion hard-
+deletes buildings; soft-deleted unit rows cleaned on every unit write; downgrade rule and the single quota call site;
+response and request shapes; a first slice.
+
 
 Rev 2.1 (orchestrator's check): `NoAction` instead of `Restrict` so a building delete cascades in any order; no unique
 `sortOrder` (whole-order rewrite); the home of a unit level must be the unit's home (composite key); the footprint cache
