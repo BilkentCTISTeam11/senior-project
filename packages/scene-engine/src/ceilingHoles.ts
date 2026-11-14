@@ -4,11 +4,10 @@
  * `ShapeUtils`/earcut) and no three import, so scene-engine stays renderer-free.
  */
 import type { RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
-import { ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingAreaOutline, ceilingFrameOpenPolygon } from './ceilingAreas';
 import { distancePointToSegment } from './geometry';
 import { itemDims } from './itemDims';
 import { ensureCounterClockwise, pointInPolygon, signedArea } from './polygon';
-import { raisedAreaCorners } from './raisedAreas';
 import { isCeilingRecessGuest } from './recessPlacement';
 import { ceilingRecessCutouts, ceilingRecessModelOf, type CeilingPlaneKey } from './recessCeiling';
 import type { ProductDims } from './validation';
@@ -170,7 +169,7 @@ export function ceilingHolePlanes(
     } else {
       const area = room.ceilingAreas[Number(planeKey.slice('area:'.length))];
       if (!area) continue;
-      plane = { outline: raisedAreaCorners(area) };
+      plane = { outline: ceilingAreaOutline(area) };
     }
     const polygons = ceilingHolePolygons(plane, circles, options.segments);
     if (polygons.holes.length || polygons.dropped.length)
