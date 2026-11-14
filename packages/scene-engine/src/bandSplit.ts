@@ -42,6 +42,11 @@ export type BandRegionResult =
       polygon: Vec2[];
       /** The room chords of `first` and of `second` (as `deriveSplitRegion` cuts them). */
       cuts: [[Vec2, Vec2], [Vec2, Vec2]];
+      /**
+       * LV-8b (additive): the EFFECTIVE chord ends of the two lines. `ends[0]` is `cuts[0]` (on the room); `ends[1]` is the chord
+       * of `second` through the first region (`deriveSplitRegion(r1.polygon, second).cut`), whose ends may lie on the first line.
+       */
+      ends: [[Vec2, Vec2], [Vec2, Vec2]];
     }
   | { ok: false; code: BandFailure; reason: string };
 
@@ -73,5 +78,5 @@ export function deriveBandRegion(floorPolygon: readonly Vec2[], band: AreaBand):
     const q = region.polygon[(i + 1) % n]!;
     if (Math.hypot(q[0] - p[0], q[1] - p[1]) < MIN_EDGE) return fail('BAND_INVALID', 'The step has an edge shorter than 2 cm.');
   }
-  return { ok: true, polygon: region.polygon, cuts: [r1.cut, r2.cut] };
+  return { ok: true, polygon: region.polygon, cuts: [r1.cut, r2.cut], ends: [r1.cut, region.cut] };
 }

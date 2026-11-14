@@ -50,3 +50,24 @@ export type { CeilingArea, RaisedArea };
 export const MANY_CAPS: AreaCaps = { raisedMax: 64, ceilingMax: 64, allowFreePolygons: true };
 /** `addStep` under the target caps. */
 export const addStepMany = (r: StepRoom, kind: StepKind, input: AddStepInput) => addStep(r, kind, input, undefined, MANY_CAPS);
+
+/**
+ * LV-8b: a wide rectangular room with `raised` raised rectangles and `ceiling` overlapping dropped-ceiling rectangles (the 32 + 64
+ * of the performance budget). Raised rectangles sit on a 2.4 m grid with gaps (no shared edges); ceiling rectangles overlap freely.
+ */
+export function areaPerfRoom(raised = 32, ceiling = 64): StepRoom {
+  const cols = 8;
+  const rows = Math.max(Math.ceil(raised / cols), Math.ceil(ceiling / 16));
+  const width = cols * 2.4 + 0.6;
+  const depth = rows * 2.4 + 0.6;
+  const floor: Vec2[] = [[0, 0], [width, 0], [width, depth], [0, depth]];
+  const raisedAreas: RaisedArea[] = [];
+  for (let i = 0; i < raised; i++) {
+    raisedAreas.push(rectArea(`r${i}`, 0.5 + (i % cols) * 2.4, 0.5 + Math.floor(i / cols) * 2.4, 1.5, 1.5, 0.1 + 0.02 * (i % 3)));
+  }
+  const ceilingAreas: CeilingArea[] = [];
+  for (let i = 0; i < ceiling; i++) {
+    ceilingAreas.push({ id: `c${i}`, x: 0.3 + (i % 16) * 1.2, z: 0.3 + Math.floor(i / 16) * 2.4, width: 1.5, depth: 1.2, elevation: 0.15 + 0.05 * (i % 2) });
+  }
+  return { floorPolygon: floor, ceilingHeight: 2.7, raisedAreas, ceilingAreas, ceilingFrame: undefined };
+}

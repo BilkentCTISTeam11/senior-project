@@ -372,7 +372,7 @@ function validateOneRaised(
   if (!footprintInsidePolygon(outline, room.floorPolygon)) {
     push('RAISED_AREA_OUTSIDE', 'The raised area must lie completely inside the room.');
   }
-  if (holes.length > 0 && !validateHoles(outline, holes, push)) return null;
+  if (holes.length > 0 && !validateAreaHoles(outline, holes, push)) return null;
   if (area.elevation < 0.02 || area.elevation > 1) {
     push('RAISED_ELEVATION_RANGE', 'Raised floor elevation must be between 0.02 m and 1.00 m.');
   }
@@ -383,8 +383,8 @@ function validateOneRaised(
   return { outline: ensureCounterClockwise(outline), holes: normalizeHoleWinding(holes) };
 }
 
-/** Holes: at most 8, 3-32 vertices, simple, edges >= 2 cm, >= 2 cm inside the outline, not touching each other. */
-function validateHoles(
+/** Holes: at most 8, 3-32 vertices, simple, edges >= 2 cm, >= 2 cm inside the outline, not touching each other. LV-8b: exported for the live checks of `areaEdit`. */
+export function validateAreaHoles(
   outline: readonly Vec2[],
   holes: readonly (readonly Vec2[])[],
   push: (code: RaisedAreaIssueCode, message: string) => void,
