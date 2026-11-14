@@ -1,3 +1,4 @@
+import * as shared from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { MAX_OPTIONAL_PARAMS, MAX_UNION_PARAMS, providerSchema } from '../ai/provider-schema';
 import { JUDGE_ADVICE_CODES, JUDGE_ADVICE_PARTS, JUDGE_FLAW_CODES, JUDGE_SEVERITIES, JUDGE_VIEWS } from './codes';
@@ -81,6 +82,22 @@ describe('OC-08 judge answer schema', () => {
     for (const list of [JUDGE_FLAW_CODES, JUDGE_ADVICE_CODES, JUDGE_ADVICE_PARTS, JUDGE_VIEWS, JUDGE_SEVERITIES]) expect(new Set<string>(list).size).toBe(list.length);
     // The size check is code's, not the model's.
     expect(JUDGE_ADVICE_CODES).not.toContain('CHECK_SIZE');
+  });
+
+  it('08b-2: the lists are the shared package\'s, and what code computes is in no enum of the model\'s answer', () => {
+    expect(JUDGE_FLAW_CODES).toBe(shared.CAPTURE_FLAW_CODES);
+    expect(JUDGE_ADVICE_CODES).toBe(shared.CAPTURE_JUDGE_ADVICE_CODES);
+    expect(JUDGE_ADVICE_PARTS).toBe(shared.CAPTURE_ADVICE_PARTS);
+    expect(JUDGE_VIEWS).toBe(shared.CAPTURE_REVIEW_VIEWS);
+    expect(JUDGE_SEVERITIES).toBe(shared.CAPTURE_FLAW_SEVERITIES);
+    // Every code the judge may store is one a client must translate; the client list has only the computed codes on top.
+    expect(shared.CAPTURE_ADVICE_CODES).toEqual([...JUDGE_ADVICE_CODES, ...shared.CAPTURE_COMPUTED_ADVICE_CODES]);
+    const enums = nodes(JUDGE_SCHEMA).flatMap((item) => (item.enum as unknown[] | undefined) ?? []);
+    for (const code of shared.CAPTURE_COMPUTED_ADVICE_CODES) expect(enums).not.toContain(code);
+    for (const band of shared.CAPTURE_REVIEW_BANDS) expect(enums).not.toContain(band);
+    // What the parser stores is what a client's reader keeps, entry for entry.
+    const stored = judgeAnswerOf(GOOD)!.advice;
+    expect(shared.captureAdviceListOf(JSON.parse(JSON.stringify(stored)))).toEqual(stored);
   });
 
   it('accepts what the parser stores from, and refuses an open or incomplete answer', () => {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { judgeBandLimitsOf, type JudgeBandLimits } from '../capture-ai/judge-band';
 import { type Env } from './env.schema';
 import { evidenceProbeUrlBases } from './evidence-storage';
 import { privateBucketCredentials, type PrivateS3Options } from './private-storage.config';
@@ -60,6 +61,12 @@ export class AppConfigService {
   /** OC-08 08b-1: whether the capture judge's runner may enrol and claim (`CAPTURE_JUDGE_ENABLED`, default false). */
   get captureJudgeEnabled(): boolean {
     return this.get('CAPTURE_JUDGE_ENABLED');
+  }
+
+  /** OC-08 08b-2: the limits of the vendor's three-step band (`CAPTURE_JUDGE_BAND_LIMITS`); null (the default) means no band. */
+  get captureJudgeBandLimits(): JudgeBandLimits | null {
+    const limits = judgeBandLimitsOf(this.get('CAPTURE_JUDGE_BAND_LIMITS'));
+    return limits === 'INVALID' ? null : limits;
   }
 
   /** AI-19 F: the dev/phone layout-capture directory (validated by `validateEnv`), or null when off. */

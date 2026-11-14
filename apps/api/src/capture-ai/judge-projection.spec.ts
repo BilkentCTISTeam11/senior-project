@@ -69,6 +69,42 @@ describe('vendor projection', () => {
   });
 });
 
+describe('08b-2: the vendor\'s three-step band', () => {
+  const LIMITS = { reshootBelow: 45, goodFrom: 70 };
+  it('is absent while no limits are set: the vendor sees the advice only', () => {
+    const review = vendorAiReview([row()], inReview);
+    expect(review).toEqual({ status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }, { code: 'RESHOOT_MORE_LIGHT', params: {} }] });
+    expect(vendorAiReview([row()], inReview, null)).toEqual(review);
+    expect(adminAiReview([row()], 'ON')?.result?.band).toBeNull();
+  });
+  it('with limits, DONE carries one of three steps and still no number', () => {
+    expect(vendorAiReview([row({ score: 34 })], inReview, LIMITS)).toMatchObject({ status: 'DONE', band: 'RESHOOT' });
+    expect(vendorAiReview([row({ score: 45 })], inReview, LIMITS)).toMatchObject({ band: 'NEEDS_WORK' });
+    expect(vendorAiReview([row({ score: 69 })], inReview, LIMITS)).toMatchObject({ band: 'NEEDS_WORK' });
+    expect(vendorAiReview([row({ score: 70 })], inReview, LIMITS)).toMatchObject({ band: 'GOOD' });
+    const review = vendorAiReview([row({ score: 34 })], inReview, LIMITS);
+    const json = JSON.stringify(review);
+    expect([...keys(JSON.parse(json))].sort()).toEqual(['advice', 'band', 'code', 'params', 'part', 'status']);
+    for (const secret of ['score', 'layout', 'detail', 'materials', 'flaws', 'HOLE', 'noteTr', 'Kişi', 'model', '34', '45', '70', 'reshootBelow', 'goodFrom']) expect(json).not.toContain(secret);
+  });
+  it('comes from the newest DONE row, and never appears beside PENDING, nothing or a decided asset', () => {
+    const older = row({ id: 'j0', score: 90, createdAt: at(0) });
+    expect(vendorAiReview([older, row({ id: 'j2', score: 20, createdAt: at(10) })], inReview, LIMITS)).toMatchObject({ band: 'RESHOOT' });
+    expect(vendorAiReview([older, row({ id: 'j3', status: 'PENDING', score: null, createdAt: at(11) })], inReview, LIMITS)).toEqual({ status: 'PENDING' });
+    expect(vendorAiReview([older], facts({ status: 'VALIDATED' }), LIMITS)).toBeNull();
+    expect(vendorAiReview([row({ status: 'FAILED', failureCode: 'AI_REFUSAL', score: null })], inReview, LIMITS)).toBeNull();
+  });
+  it('a DONE row without a score gets no band', () => {
+    const review = vendorAiReview([row({ score: null })], inReview, LIMITS);
+    expect(review).toMatchObject({ status: 'DONE' });
+    expect(review).not.toHaveProperty('band');
+  });
+  it('the admin sees which band the vendor is shown', () => {
+    expect(adminAiReview([row({ score: 34 })], 'ON', LIMITS)?.result).toMatchObject({ score: 34, band: 'RESHOOT' });
+    expect(adminAiReview([row({ score: 88 })], 'ON', LIMITS)?.result).toMatchObject({ band: 'GOOD' });
+  });
+});
+
 describe('admin projection', () => {
   it('the newest row\'s state with the newest DONE answer: scores, flaws, advice, note', () => {
     const review = adminAiReview([row({ id: 'j1' }), row({ id: 'j2', status: 'PENDING', trigger: 'ADMIN', score: null, attempts: 1, failureCode: 'AI_TIMEOUT', createdAt: at(10) })], 'ON');

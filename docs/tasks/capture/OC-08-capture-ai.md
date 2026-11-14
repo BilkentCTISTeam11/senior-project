@@ -156,6 +156,21 @@ list reads judgements in one query per page. `POST admin/assets/:id/judge` enrol
 costs endpoint gains the month's capture spend per feature, and the system status a count of rows pending for more
 than 10 minutes.
 
+**Built in 08b-2 (2026-11-14), API side:**
+
+- The lists are in `@keyif/scene-schema` (`captureAdvice.ts`), the one package the API, web and mobile already import:
+  flaw codes, the judge's advice codes, `CHECK_SIZE` as the one code only code may give, parts, views, severities and
+  the three bands. The API's `codes.ts` re-exports them; a test asserts the answer schema holds no computed code.
+- The same file gives the clients `captureAdviceText(entry, translate)` (unknown code or missing sentence: the entry is
+  left out), `captureAdviceListOf`, `captureReviewBandOf`, and `missingCaptureAdviceKeys(has)` for each client's locale
+  test. Keys: `captureAdvice.<CODE>`, `captureAdvice.part.<PART>`, `captureAdvice.band.<BAND>`. The translations and
+  the two locale tests are the clients' (OC-06c-4, OC-09).
+- The band: `CAPTURE_JUDGE_BAND_LIMITS=reshootBelow,goodFrom` (empty by default). While empty the vendor's `aiReview`
+  is `{ status, advice }` as before; once set, a `DONE` review also carries `band` (`RESHOOT`, `NEEDS_WORK`, `GOOD`),
+  and the admin's `result.band` shows what the vendor sees. A band decides nothing.
+- `CHECK_SIZE` is not added to a judgement: a scan in review has already passed the worker's scale check. It is
+  emitted by the pre-check's size comparison (08c).
+
 ### 2. Pre-check (inline, before the shoot)
 
 `POST vendor/products/:productId/capture-precheck`: multipart, 1 or 2 photos decoded by the evidence frame code

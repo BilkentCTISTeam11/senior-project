@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { isAiModelPriced } from '../ai/ai-pricing';
+import { JUDGE_BAND_LIMITS_FORMAT, judgeBandLimitsOf } from '../capture-ai/judge-band';
 import { evidenceStorageError } from './evidence-storage';
 import { layoutCaptureDirError } from './layout-capture-dir';
 import { privateStorageProblems } from './private-storage.config';
@@ -147,6 +148,12 @@ export const envSchema = z.object({
    * 0, nothing is enrolled or claimed and waiting judgements stay PENDING. Needs S3_REVIEW_BUCKET (no renders, no judgement).
    */
   CAPTURE_JUDGE_ENABLED: bool.default(false),
+  /**
+   * OC-08 08b-2 (owner decision 2): the limits of the three-step band a vendor sees beside the advice, as
+   * `reshootBelow,goodFrom` (e.g. `45,70`). Empty (the default): no band, the vendor sees the advice only; the owner sets it
+   * from the first real scans. It never shows the score and never decides anything. A malformed value refuses the start.
+   */
+  CAPTURE_JUDGE_BAND_LIMITS: z.string().optional().default('').refine((value) => judgeBandLimitsOf(value) !== 'INVALID', { message: JUDGE_BAND_LIMITS_FORMAT }),
   /** DEPRECATED (AI-12 F5): no longer read; the per-plan `aiDailyAttempts` column decides. Accepted so an old .env still boots. */
   AI_PROPOSAL_DAILY_ATTEMPTS: z.unknown().optional(),
   /** Distinct text-to-room drafts one user may start per UTC day, whether or not they produced a room (AI-05). */

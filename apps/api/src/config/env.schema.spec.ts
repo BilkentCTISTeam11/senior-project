@@ -84,3 +84,16 @@ describe('OC-04 capture settings', () => {
     expect(facade.ai).toEqual({ model: 'claude-haiku-5-5', key: '', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120, draftDailyLimit: 20 });
   });
 });
+
+describe('OC-08 08b-2 band limits', () => {
+  it('is empty by default (no band), and keeps a well-formed pair', () => {
+    expect(validateEnv(base).CAPTURE_JUDGE_BAND_LIMITS).toBe('');
+    expect(validateEnv({ ...base, CAPTURE_JUDGE_BAND_LIMITS: '' }).CAPTURE_JUDGE_BAND_LIMITS).toBe('');
+    expect(validateEnv({ ...base, CAPTURE_JUDGE_BAND_LIMITS: '45,70' }).CAPTURE_JUDGE_BAND_LIMITS).toBe('45,70');
+  });
+  it('refuses the start on a malformed value, naming the setting', () => {
+    for (const bad of ['70,45', '45', '45;70', '0,70', '45,101', 'low,high', '45,70,90']) {
+      expect(() => validateEnv({ ...base, CAPTURE_JUDGE_BAND_LIMITS: bad })).toThrow('CAPTURE_JUDGE_BAND_LIMITS');
+    }
+  });
+});

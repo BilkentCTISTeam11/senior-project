@@ -2,25 +2,28 @@ import {
   JUDGE_ADVICE_CODES, JUDGE_ADVICE_PARTS, JUDGE_FLAW_CODES, JUDGE_SEVERITIES, JUDGE_VIEWS,
   type JudgeAdviceCode, type JudgeAdvicePart, type JudgeFlawCode, type JudgeSeverity, type JudgeView,
 } from './codes';
+import type { CaptureReviewBand } from '@keyif/scene-schema';
+import { judgeBand, type JudgeBandLimits } from './judge-band';
 import type { JudgementRow } from './judge-store';
 import { JUDGE_VENDOR_BUDGET_CODE, type JudgeGate, type JudgeSkipReason } from './judge-rules';
 
 /**
  * OC-08 08b-1 exposure: the one mapper from judgement rows to what a response carries, with two projections.
  *
- * Vendor (owner decision 2: advice only, never a number): `aiReview` is null when no judgement is expected, `{ status:
- * 'PENDING' }` while one waits or is expected (so clients keep polling past ADMIN_REVIEW), and `{ status: 'DONE', advice }`
- * from the newest DONE row. Nothing once an admin decided the asset or its lineage. Every value is rebuilt from the code lists, so nothing else a row holds (a
+ * Vendor (owner decision 2: advice and a three-step band, never a number): `aiReview` is null when no judgement is expected,
+ * `{ status: 'PENDING' }` while one waits or is expected (so clients keep polling past ADMIN_REVIEW), and `{ status: 'DONE',
+ * advice }` from the newest DONE row, with `band` beside it only while the band's limits are set (08b-2, `judge-band.ts`). Nothing once an admin decided the asset or its lineage. Every value is rebuilt from the code lists, so nothing else a row holds (a
  * score, a flaw, the note, a skip or failure reason) can reach a vendor.
  *
  * Admin: the newest row's state (status, trigger, skip and failure reasons, attempts, "waiting: budget") and the newest DONE
- * row's answer (scores, flaws, advice, note, model).
+ * row's answer (scores, flaws, advice, note, model), with the band the vendor is shown for it (null while no limits are set).
  */
 
 export type JudgementAdvice = { code: JudgeAdviceCode; params: { part?: JudgeAdvicePart } };
 export type JudgementFlaw = { code: JudgeFlawCode; view: JudgeView; severity: JudgeSeverity };
 
-export type VendorAiReview = null | { status: 'PENDING' } | { status: 'DONE'; advice: JudgementAdvice[] };
+/** `band` is present only while the band's limits are set; it is one of three steps and never the score. */
+export type VendorAiReview = null | { status: 'PENDING' } | { status: 'DONE'; advice: JudgementAdvice[]; band?: CaptureReviewBand };
 
 const record = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -72,15 +75,18 @@ export const lineageDecided = (facts: Pick<VendorReviewFacts, 'status' | 'review
   facts.status === 'VALIDATED' || (facts.status === 'REJECTED' && facts.reviewedById !== null) || facts.childStatuses.includes('VALIDATED');
 
 /**
- * The vendor's `aiReview` of one asset, from that asset's rows (any order) and its lineage. Nothing once an admin decided the
+ * The vendor's `aiReview` of one asset, from that asset's rows (any order), its lineage and the band's limits. Nothing once an admin decided the
  * asset or its lineage, even while a PENDING row lingers; PENDING while a row waits, or while none exists yet but one is expected.
  */
-export function vendorAiReview(rows: readonly JudgementRow[], facts: VendorReviewFacts): VendorAiReview {
+export function vendorAiReview(rows: readonly JudgementRow[], facts: VendorReviewFacts, bandLimits: JudgeBandLimits | null = null): VendorAiReview {
   if (lineageDecided(facts)) return null;
   const sorted = newestFirst(rows);
   if (sorted.some((row) => row.status === 'PENDING')) return { status: 'PENDING' };
   const done = sorted.find((row) => row.status === 'DONE');
-  if (done) return { status: 'DONE', advice: adviceOf(done.advice) };
+  if (done) {
+    const band = judgeBand(done.score, bandLimits);
+    return { status: 'DONE', advice: adviceOf(done.advice), ...(band ? { band } : {}) };
+  }
   return sorted.length === 0 && facts.expected ? { status: 'PENDING' } : null;
 }
 
@@ -91,6 +97,8 @@ export interface AdminJudgementResult {
   layout: number | null;
   detail: number | null;
   materials: number | null;
+  /** What the vendor is shown for this score (08b-2); null while no band limits are set. */
+  band: CaptureReviewBand | null;
   flaws: JudgementFlaw[];
   advice: JudgementAdvice[];
   noteTr: string;
@@ -116,7 +124,7 @@ export interface AdminAiReview {
 }
 
 /** The admin's `aiReview` of one asset, from that asset's rows (any order), given the runner's gate. */
-export function adminAiReview(rows: readonly JudgementRow[], gate: JudgeGate): AdminAiReview | null {
+export function adminAiReview(rows: readonly JudgementRow[], gate: JudgeGate, bandLimits: JudgeBandLimits | null = null): AdminAiReview | null {
   const sorted = newestFirst(rows);
   const latest = sorted[0];
   if (!latest) return null;
@@ -137,6 +145,7 @@ export function adminAiReview(rows: readonly JudgementRow[], gate: JudgeGate): A
     finishedAt: latest.finishedAt?.toISOString() ?? null,
     result: done ? {
       judgementId: done.id, trigger: done.trigger, score: done.score, layout: done.layout, detail: done.detail, materials: done.materials,
+      band: judgeBand(done.score, bandLimits),
       flaws: flawsOf(done.flaws), advice: adviceOf(done.advice), noteTr: done.noteTr ?? '', model: done.model, promptVersion: done.promptVersion,
       finishedAt: done.finishedAt?.toISOString() ?? null,
     } : null,

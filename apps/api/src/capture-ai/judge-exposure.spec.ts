@@ -24,8 +24,8 @@ const ANSWER = {
   advice: [{ code: 'RESHOOT_SIDE_PASS' as const, params: { part: 'TOP' as const } }], noteTr: 'Arka açık.',
 };
 
-function service(store: FakeJudgeStore) {
-  const config = { captureJudgeEnabled: true, ai: { leaseTtlSeconds: 120 }, aiCapture: { monthlyBudgetMicroUsd: 1n, vendorMonthlyBudgetMicroUsd: 1n } };
+function service(store: FakeJudgeStore, captureJudgeBandLimits: { reshootBelow: number; goodFrom: number } | null = null) {
+  const config = { captureJudgeBandLimits, captureJudgeEnabled: true, ai: { leaseTtlSeconds: 120 }, aiCapture: { monthlyBudgetMicroUsd: 1n, vendorMonthlyBudgetMicroUsd: 1n } };
   return new CaptureJudgeService(store as never, { enabled: true, forAsset: vi.fn(async () => [evidenceSet()]) } as never,
     { reviewStorageConfigured: true } as never, config as never, { required: { OBJECT_CAPTURE: 1 } } as never, { record: vi.fn() } as never);
 }
@@ -40,14 +40,14 @@ async function storeWithDone(assetId: string) {
 const asset = (id: string, status: string) => ({ id, productId: 'p', status, repairSourceAssetId: null, repairMetadata: null });
 
 describe('vendor asset responses', () => {
-  function controller(store: FakeJudgeStore, assets: ReturnType<typeof asset>[]) {
+  function controller(store: FakeJudgeStore, assets: ReturnType<typeof asset>[], limits: { reshootBelow: number; goodFrom: number } | null = null) {
     const prisma = {
       product: { findFirst: vi.fn(async () => ({ id: 'p', kind: 'OBJECT' })) },
       asset3D: { findMany: vi.fn(async () => assets), findFirst: vi.fn(async ({ where }: { where: { id?: string } }) => (where.id ? assets.find((a) => a.id === where.id) : null)) },
     };
     const tenant = { assertOwned: vi.fn(async () => ({ id: 'p', kind: 'OBJECT' })) };
     return new VendorAssetsController(prisma as unknown as PrismaService, tenant as unknown as TenantService, {} as StorageService, { assetBudget: {} } as unknown as AppConfigService,
-      {} as Queue<AssetJob>, {} as AuditService, service(store));
+      {} as Queue<AssetJob>, {} as AuditService, service(store, limits));
   }
   const user = { id: 'u' } as AuthUser;
   const req = { method: 'GET', originalUrl: '/' } as Request;
@@ -65,6 +65,20 @@ describe('vendor asset responses', () => {
     expect((await vendor.one(VENDOR, 'p', 'a1', user, req)).aiReview).toEqual({ status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }] });
     const approved = controller(store, [asset('a1', 'VALIDATED')]);
     expect((await approved.one(VENDOR, 'p', 'a1', user, req)).aiReview).toBeNull();
+  });
+
+  it('08b-2: with band limits set, carry the band beside the advice and still no score, flaw, note or limit', async () => {
+    const store = await storeWithDone('a1');
+    const vendor = controller(store, [asset('a1', 'ADMIN_REVIEW'), asset('a3', 'ADMIN_REVIEW')], { reshootBelow: 45, goodFrom: 70 });
+    const list = await vendor.list(VENDOR, 'p', user, req);
+    expect(list.assets.map((a) => (a as { aiReview: unknown }).aiReview)).toEqual([
+      { status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }], band: 'RESHOOT' }, null,
+    ]);
+    const json = JSON.stringify(list);
+    for (const secret of ['score', 'HOLE', 'flaws', 'noteTr', 'Arka', 'skipReason', 'failureCode', 'claude-opus', '34', 'reshootBelow', 'goodFrom']) expect(json).not.toContain(secret);
+    expect((await vendor.one(VENDOR, 'p', 'a1', user, req)).aiReview).toMatchObject({ band: 'RESHOOT' });
+    // Approved: nothing, the band included.
+    expect((await controller(store, [asset('a1', 'VALIDATED')], { reshootBelow: 45, goodFrom: 70 }).one(VENDOR, 'p', 'a1', user, req)).aiReview).toBeNull();
   });
 
   it('read the judgements of the whole list in one query', async () => {
@@ -86,6 +100,15 @@ describe('admin asset responses', () => {
     const [first, second] = page.items as { aiReview: unknown }[];
     expect(first!.aiReview).toMatchObject({ status: 'DONE', result: { score: 34, flaws: [{ code: 'HOLE' }], noteTr: 'Arka açık.' } });
     expect(second!.aiReview).toBeNull();
+  });
+
+  it('08b-2: the admin sees the band the vendor is shown, null while no limits are set', async () => {
+    const store = await storeWithDone('a1');
+    const prisma = { asset3D: { findMany: vi.fn(async () => [asset('a1', 'ADMIN_REVIEW')]), count: vi.fn(async () => 1) } } as unknown as PrismaService;
+    const withLimits = new AdminAssetsController(prisma, {} as AuditService, {} as StorageService, undefined, service(store, { reshootBelow: 30, goodFrom: 70 }));
+    expect(((await withLimits.list({})).items as { aiReview: unknown }[])[0]!.aiReview).toMatchObject({ result: { score: 34, band: 'NEEDS_WORK' } });
+    const without = new AdminAssetsController(prisma, {} as AuditService, {} as StorageService, undefined, service(store));
+    expect(((await without.list({})).items as { aiReview: unknown }[])[0]!.aiReview).toMatchObject({ result: { score: 34, band: null } });
   });
 
   it('POST :id/judge enrols an ADMIN row through the service', async () => {

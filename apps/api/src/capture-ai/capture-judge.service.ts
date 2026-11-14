@@ -4,6 +4,7 @@ import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.ser
 import { AppConfigService } from '../config/app-config.service';
 import type { StorageService } from '../storage/storage.service';
 import { CONSENT_POLICY, type ConsentPolicy } from '../users/consent';
+import type { JudgeBandLimits } from './judge-band';
 import { adminAiReview, lineageDecided, vendorAiReview, type AdminAiReview, type VendorAiReview } from './judge-projection';
 import { JUDGE_PROMPT_VERSION } from './judge-prompt';
 import { judgeEvidence, judgeGate, judgeTarget, type JudgeGate } from './judge-rules';
@@ -44,6 +45,11 @@ export class CaptureJudgeService {
       reviewStorage: this.reviews.reviewStorageConfigured,
       evidenceStorage: this.evidence.enabled,
     });
+  }
+
+  /** 08b-2: the limits of the vendor's three-step band; null (the default) while the owner has not set them: no band is shown. */
+  get bandLimits(): JudgeBandLimits | null {
+    return this.config.captureJudgeBandLimits ?? null;
   }
 
   /** The OBJECT_CAPTURE version an evidence set needs to be judged: the consent policy's current `required` version. */
@@ -116,7 +122,8 @@ export class CaptureJudgeService {
   async adminReviews(assetIds: readonly string[]): Promise<Map<string, AdminAiReview | null>> {
     const rows = await this.store.forAssets(assetIds);
     const gate = this.gate();
-    return new Map(assetIds.map((id) => [id, adminAiReview(rows.get(id) ?? [], gate)]));
+    const limits = this.bandLimits;
+    return new Map(assetIds.map((id) => [id, adminAiReview(rows.get(id) ?? [], gate, limits)]));
   }
 
   /**
@@ -131,12 +138,13 @@ export class CaptureJudgeService {
     const rows = await this.store.forAssets(ids);
     const lineages = await this.store.vendorLineages(ids);
     const reviews = new Map<string, VendorAiReview>();
+    const limits = this.bandLimits;
     for (const asset of assets) {
       const own = rows.get(asset.id) ?? [];
       const lineage = lineages.get(asset.id) ?? { status: asset.status, reviewedById: null, childStatuses: [] };
       const facts = { ...lineage, expected: false };
       if (own.length === 0 && lineage.status === 'ADMIN_REVIEW' && !lineageDecided(lineage)) facts.expected = await this.expected(asset.id);
-      reviews.set(asset.id, vendorAiReview(own, facts));
+      reviews.set(asset.id, vendorAiReview(own, facts, limits));
     }
     return reviews;
   }
