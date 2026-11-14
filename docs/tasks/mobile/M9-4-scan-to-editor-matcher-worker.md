@@ -372,16 +372,19 @@ The proposal holds **no photo bytes and no world coordinates**, only ids, scores
 - **Licences.**
   - SigLIP 2 weights (Apache-2.0) and ONNX Runtime (MIT) go into `THIRD_PARTY_NOTICES`; so do the sidecar packages if the fallback
     is used.
-  - **Licence decision for the vector backfill (owner, 2026-11-14), per source.** Catalogue photos may be embedded for all four groups:
-    `abo` (CC-BY-4.0); our renders `renoda-fixture`, `renoda-blender`, `renoda-sam3d` (CC0); textures and paint `ambientcg`, `polyhaven`,
-    `renoda-paint`; and vendor uploads (a product with no `catalog_source_products` row, group key `vendor`). Implemented as an explicit allowlist in
-    code (`apps/worker/src/room-match/licence.ts`): a new or unknown source is NO; an imported image needs a listed licence (`CC-BY-4.0`, `CC0-1.0`,
-    `LicenseRef-Renoda`, read from `catalog_source_images.licence` {spdx | id} or `catalog_source_textures.licence_id`), a missing licence row is NO.
-    Each vector stores its source key (`product_image_vectors.source`, migration 20261114130000) next to model and revision, so a source's vectors
-    can be deleted by one statement if the decision changes, and the matcher reads only allowed sources, so narrowing the list also takes effect without
-    a delete. Imports of precomputed vectors take the source from the catalogue, never from the file. Texture and paint swatches belong to SURFACE products:
-    the backfill embeds OBJECT products only (the matcher ranks objects), so swatches never enter the object classes; they are allowed in the list for a
-    later surface matcher. The CC-BY-4.0 attribution duty stays with the catalogue's own credits for ABO; vectors are derived numbers and are not shown.
+  - **Licence decision for the vector backfill (owner, final 2026-11-14), per source.** Catalogue photos may be embedded for `abo` (CC-BY-4.0) and our
+    own renders `renoda-fixture`, `renoda-blender`, `renoda-sam3d` (CC0), and only when the image has its own provenance row
+    (`catalog_source_images`) whose licence id (`spdx`, else `id`) is `CC-BY-4.0` or `CC0-1.0`. **Excluded** until separately approved: texture and paint
+    swatch sources (`ambientcg`, `polyhaven`, `renoda-paint`) and vendor uploads (a product with no `catalog_source_products` row), for which a
+    vendor-terms rights clause must be approved first; any new or unknown source is NO. This supersedes an earlier same-day answer that had also allowed
+    swatches and vendor uploads. Implemented as an explicit allowlist in code (`apps/worker/src/room-match/licence.ts`); a missing licence row is NO.
+    Each vector stores its source key (`product_image_vectors.source`, migration 20261114130000) next to model and revision, so a source's vectors can be
+    deleted by one statement if the decision changes, and the matcher reads only allowed sources, so narrowing the list also takes effect without a delete.
+    Imports of precomputed vectors take the source from the catalogue, never from the file. Consequence for ranking: vendor products have no vectors, so
+    the matcher scores a product without a vector without appearance (category, colour, size) and holds it to the size-only threshold (0.70)
+    (`missingVector: 'size-only'`, `Candidate.scoredWithPhoto`), instead of the reference's "appearance 0", which would bury every vendor product behind
+    products that have vectors. The CC-BY-4.0 attribution duty stays with the catalogue's own credits for ABO; vectors are derived numbers and are not shown.
+
 ## 7. Phasing
 
 | Phase | Content | Size | Depends on |
@@ -592,7 +595,7 @@ embedding space is `MATCHER_EMBEDDING` in `@keyif/jobs` (model `siglip2-base`, r
 3. **Colour**: the object side is `colorHex` only (no masked-crop Lab: that used GEN crops, which P1a excluded for consent). The product side is the
    `lab` column of the catalogue vectors, now computed with the reference's method (`dominant-colour.ts`: border-ring background removal, then
    k-means, k = 3, deterministic seed; see 11.7: the P1a baseline took the backdrop colour). Golden colours were taken from the reference's own
-   features. The `lab` column and every vector wait for the licence answer of section 6, so until the backfill ran colour does not take part
+   features. The `lab` column and every vector exist only for the sources allowed in section 6, so until the backfill ran colour does not take part (and a vendor product never has one)
    (`counts.productsWithColour` says how many products had one).
 4. **Families** come from `product_family_members` (the reference derived shared-image families from a local file). Curtain inheritance uses them.
 5. **Catalogue filter** adds `taken_down_at IS NULL` and vendor `APPROVED` (the public listing rule); the reference's SQL had neither.
@@ -620,9 +623,9 @@ embedding space is `MATCHER_EMBEDDING` in `@keyif/jobs` (model `siglip2-base`, r
   (over it the run is PARTIAL). Peak RSS ~600 MB per P0.
 - **Cost of the dependency:** `onnxruntime-node` unpacks to ~300 MB (all platforms; the linux x64 and arm64 libraries are ~70 MB). Its install script
   only fetches optional CUDA libraries and is disabled in `pnpm-workspace.yaml` (`allowBuilds`).
-- **Vectors are not written anywhere yet.** The catalogue vector table is empty in dev; the backfill CLI now has `--embedder siglip2-onnx`. Until the
+- **Vectors are not written anywhere yet** (the licence decision is in section 6: abo and our renders only). The catalogue vector table is empty in dev; the backfill CLI now has `--embedder siglip2-onnx`. Until the
   vectors exist, a PHOTO run finds no gallery and, like the reference, scores with the no-photo weights (basis `photo` only when a gallery exists).
-  Writing vectors on live still waits for the licence answer of section 6.
+  The licence answer (section 6, final 2026-11-14) allows abo and our renders only; writing vectors on live still needs the owner's go for the live write.
 - **Reading crops:** at most 8 MATCH crops per object, objects not in the room never read, tight crop from `meta.boxInCrop`/`objectRectInCrop`, one
   vector per object = L2-normalised mean. A crop that fails is counted (PARTIAL); a run where no crop at all embeds throws (infrastructure, retried).
 

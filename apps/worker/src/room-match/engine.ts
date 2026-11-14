@@ -192,7 +192,7 @@ export const runMatch: RunMatch = async (input, ctx) => {
 
   const plan = await buildPlan(matchObjects, {
     products: catalogue.products, childrenOf: catalogue.childrenOf, productColours: catalogue.colours, objVecs, appearance,
-    rankBy: MATCH_PARAMS.rankBy, top: limits.maxCandidates, yieldFn,
+    rankBy: MATCH_PARAMS.rankBy, top: limits.maxCandidates, missingVector: 'size-only', yieldFn,
   });
 
   const captured = new Map(room.capturedObjects.map((c) => [c.id, c]));

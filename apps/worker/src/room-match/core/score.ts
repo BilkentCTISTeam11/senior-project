@@ -185,6 +185,8 @@ export interface Candidate {
   components: Components;
   /** The ranking score (by `rankBy`), rounded to 4 decimals like the reference. */
   score: number; scoreRaw: number; scoreScaled: number; scoreTinted: number;
+  /** False when appearance did not take part for this product (no vector, `missingVector: 'size-only'`). */
+  scoredWithPhoto: boolean;
   ev: SizeEval;
 }
 
@@ -197,6 +199,13 @@ export interface RankOptions {
   rankBy?: RankBy;
   /** 'score' (default): best score first. 'size': nearest size first (the owner's Q2a: below the bar the nearest-size product is offered). */
   sortBy?: 'score' | 'size';
+  /**
+   * A product with no catalogue vector while the group has photos. 'zero' (the reference): appearance scores 0, so it cannot win on look. 'size-only'
+   * (production): it is scored without appearance (category, colour, size) and flagged `scoredWithPhoto: false`, so that products whose photos the licence
+   * decision does not allow to be embedded (vendor uploads, swatch sources) are not buried behind products that have vectors; the caller holds such a
+   * candidate to the size-only threshold.
+   */
+  missingVector?: 'zero' | 'size-only';
   productColours: ReadonlyMap<string, Lab>;
   /**
    * Zero-shot material overlap of the group with a product, 0..1 (reference: SigLIP 2 text tower). Not provided in production (no text tower
@@ -212,7 +221,6 @@ export function rankGroup(ctx: GroupCtx, products: readonly Product[], opts: Ran
   const appSims = opts.appSims;
   // Photos but no catalogue gallery (no model has stored vectors): appearance cannot be scored, so the no-photo weights apply instead of a 0.
   const hasPhoto = ctx.hasMemberPhoto && Object.keys(appSims).length > 0;
-  const weights: Weights = hasPhoto ? WEIGHTS_PHOTO : WEIGHTS_NO_PHOTO;
   const excluded = { noCompat: 0, bounds: 0, badDims: 0 };
   const rows: Candidate[] = [];
   for (const p of products) {
@@ -221,10 +229,13 @@ export function rankGroup(ctx: GroupCtx, products: readonly Product[], opts: Ran
     if (!p.boundsOk) { excluded.bounds++; continue; }
     if (Math.min(...p.dims) <= 0) { excluded.badDims++; continue; }
     const ev = FLEX_WIDTH_CATEGORIES.has(ctx.category) ? widthEval(ctx.memberDims, p.dims) : sizeEval(ctx.memberDims, p.dims, !ctx.wallType);
+    const noVector = hasPhoto && opts.missingVector === 'size-only' && !Object.values(appSims).some((m) => m.has(p.productId));
+    const withPhoto = hasPhoto && !noVector;
+    const pw: Weights = withPhoto ? WEIGHTS_PHOTO : WEIGHTS_NO_PHOTO;
     const comp: Record<string, number | null> = { category: c, size: ev.scaledScore };
     const appCos: Record<string, number> = {};
     let thumb: string | null = null;
-    if (hasPhoto) {
+    if (withPhoto) {
       const mapped: number[] = [];
       for (const [model, sims] of Object.entries(appSims)) {
         const hit = sims.get(p.productId);
@@ -243,7 +254,7 @@ export function rankGroup(ctx: GroupCtx, products: readonly Product[], opts: Ran
       if (colourOverride !== undefined && vals.colour !== null && vals.colour !== undefined) vals.colour = colourOverride;
       let num = 0;
       let den = 0;
-      for (const [k, w] of Object.entries(weights) as Array<[string, number]>) {
+      for (const [k, w] of Object.entries(pw) as Array<[string, number]>) {
         const v = vals[k];
         if (v === null || v === undefined) continue;
         num += v * w;
@@ -264,7 +275,7 @@ export function rankGroup(ctx: GroupCtx, products: readonly Product[], opts: Ran
         sizeRaw: round(ev.rawScore, 4), sizeScaled: round(ev.scaledScore, 4), scale: round(ev.scale, 4), swapped: rankBy === 'raw' ? ev.swappedRaw : ev.swappedScaled,
         fitsRaw: ev.fitsRaw, fitsScaled: ev.fitsScaled, heightOff,
       },
-      score: rankBy === 'raw' ? scoreRaw : scoreScaled, scoreRaw, scoreScaled, scoreTinted: round(total(ev.scaledScore, 1), 4), ev,
+      score: rankBy === 'raw' ? scoreRaw : scoreScaled, scoreRaw, scoreScaled, scoreTinted: round(total(ev.scaledScore, 1), 4), scoredWithPhoto: withPhoto, ev,
     });
   }
   const errOf = (r: Candidate) => (rankBy === 'raw' ? r.ev.rawErr : r.ev.scaledErr);

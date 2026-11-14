@@ -1713,7 +1713,7 @@ model ProductImageVector {
   revision  String
   vec       Unsupported("vector(768)")
   lab       Float[]                      @db.Real
-  /// The catalogue source of the image (abo, renoda-*, ambientcg, polyhaven, or 'vendor'): the licence decision is per source, and a source's vectors
+  /// The catalogue source of the image (abo, renoda-fixture, renoda-blender, renoda-sam3d today): the licence decision is per source, and a source's vectors
   /// can be deleted by this key. 'unknown' (the default) is never read.
   source    String                       @default("unknown")
   createdAt DateTime                     @default(now()) @map("created_at")

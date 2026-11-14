@@ -71,7 +71,7 @@ export interface PendingImage { id: string; url: string; product_id: string; sou
 /**
  * Catalogue images that still need a vector for (model, revision): images of ACTIVE OBJECT products that have a current VALIDATED GLB (the products
  * the matcher can propose, spec 3.4) whose SOURCE and licence the owner allowed (`licence.ts`), oldest first. Each row carries its source key, which
- * is stored with the vector. Texture and paint swatches belong to SURFACE products: they are not object classes and are not embedded here.
+ * is stored with the vector. Swatch sources and vendor uploads are excluded (owner decision); swatches are SURFACE products, not object classes, anyway.
  */
 export async function pendingImages(db: MatchDb, model: string, revision: string, limit: number): Promise<PendingImage[]> {
   return (await db.query<PendingImage>(

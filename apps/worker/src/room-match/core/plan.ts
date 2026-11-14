@@ -58,6 +58,8 @@ export interface PlanDeps {
   tau?: number;
   rankBy?: RankBy;
   top?: number;
+  /** See `RankOptions.missingVector`. */
+  missingVector?: 'zero' | 'size-only';
   /** Replaces the curtain runs' dims (a golden replay has no wall geometry). */
   runDims?: (memberIds: readonly string[]) => readonly Dims[] | undefined;
   /** Yield to the event loop between groups (a CPU-bound pass must not hold the 120 s queue lock). */
@@ -124,11 +126,13 @@ export async function buildPlan(objs: readonly MatchObject[], deps: PlanDeps): P
       category: cat, memberDims: dims, compat, wallType: members[0]!.wallType, hasMemberPhoto: members.some((m) => hasPhotoOf(m.id)),
       colourLab: meanLab(labs),
     };
-    const rankOpts = { rankBy, top: deps.top, productColours: deps.productColours, material: deps.materialFor ? (pid: string) => deps.materialFor!(g.members, pid) : undefined };
+    const rankOpts = { rankBy, top: deps.top, missingVector: deps.missingVector, productColours: deps.productColours, material: deps.materialFor ? (pid: string) => deps.materialFor!(g.members, pid) : undefined };
     const appSims = deps.appearance?.(g.members, cat) ?? {};
     let { top, stats } = rankGroup(ctx, deps.products, { ...rankOpts, appSims });
     const hasPhoto = stats.weights === 'photo';
-    const thr = hasPhoto ? threshold : threshold + SIZE_ONLY_EXTRA;
+    // A candidate scored without appearance (no vector: not embeddable under the licence decision) must beat the size-only bar, like a group without photo.
+    const bestPhoto = top[0]?.scoredWithPhoto ?? hasPhoto;
+    const thr = hasPhoto && bestPhoto ? threshold : threshold + SIZE_ONLY_EXTRA;
     let best: Candidate | undefined = top[0];
     let inheritedFrom: string | null = null;
     if (flex.has(cat) && !hasPhoto && roomFlex.has(cat)) {

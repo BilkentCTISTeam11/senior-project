@@ -141,6 +141,21 @@ describe('score (B)', () => {
     expect(top[0]!.components.appearance).toBe(1);
   });
 
+  it('missingVector "size-only": a product without a vector is scored without appearance and flagged, instead of scoring 0 on look (the reference)', () => {
+    const gal = Gallery.fromRows([{ productId: 'p1', imageId: 'i1', sortOrder: 0, vec: unit(0, 1) }]); // p1 looks nothing like the object; p2 has no vector at all
+    const sims = appearanceSims({ siglip2: gal }, [{ siglip2: unit(1, 0) }]);
+    const two: Product[] = [products[0]!, { ...products[0]!, productId: 'p2' }];
+    const photoCtx = { ...ctx, hasMemberPhoto: true };
+    const zero = rankGroup(photoCtx, two, { productColours: new Map(), appSims: sims }).top;
+    expect(zero.map((c) => c.productId)).toEqual(['p1', 'p2']); // both score 0 on look: a tie, ordered by id
+    const sizeOnly = rankGroup(photoCtx, two, { productColours: new Map(), appSims: sims, missingVector: 'size-only' }).top;
+    const p2 = sizeOnly.find((c) => c.productId === 'p2')!;
+    expect(p2).toMatchObject({ scoredWithPhoto: false, score: 1 });
+    expect(p2.components.appearance).toBeNull();
+    expect(sizeOnly.find((c) => c.productId === 'p1')).toMatchObject({ scoredWithPhoto: true });
+    expect(sizeOnly[0]!.productId).toBe('p2');
+  });
+
   it('falls back to the no-photo weights when there is a photo but no catalogue gallery', () => {
     expect(rankGroup({ ...ctx, hasMemberPhoto: true }, products, { productColours: new Map(), appSims: {} }).stats.weights).toBe('no-photo');
   });

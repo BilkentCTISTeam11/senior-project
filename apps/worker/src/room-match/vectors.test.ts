@@ -55,7 +55,7 @@ describe('insertVector', () => {
     expect(String(values[3]).split(',')).toHaveLength(768);
     expect(values[4]).toBe('{50,1,2}');
     expect(values[5]).toBe('abo'); // the source key is stored with the vector, so one source can be deleted later
-    expect(await insertVector(db(0), { imageId: 'img', model: 'm', revision: 'r', source: 'vendor', vec: vec() })).toBe(false);
+    expect(await insertVector(db(0), { imageId: 'img', model: 'm', revision: 'r', source: 'renoda-blender', vec: vec() })).toBe(false);
   });
   it('refuses a source that is not in the licence allowlist before any query (unknown sources default to no)', async () => {
     const d = db();
@@ -64,9 +64,9 @@ describe('insertVector', () => {
   });
   it('refuses a wrong length, a non-finite component and a malformed Lab before any query', async () => {
     const d = db();
-    await expect(insertVector(d, { imageId: 'i', model: 'm', revision: 'r', source: 'vendor', vec: vec(512) })).rejects.toThrow(/768/);
-    await expect(insertVector(d, { imageId: 'i', model: 'm', revision: 'r', source: 'vendor', vec: [...vec(767), Number.NaN] })).rejects.toThrow(/finite/);
-    await expect(insertVector(d, { imageId: 'i', model: 'm', revision: 'r', source: 'vendor', vec: vec(), lab: [1, 2] })).rejects.toThrow(/Lab/i);
+    await expect(insertVector(d, { imageId: 'i', model: 'm', revision: 'r', source: 'renoda-blender', vec: vec(512) })).rejects.toThrow(/768/);
+    await expect(insertVector(d, { imageId: 'i', model: 'm', revision: 'r', source: 'renoda-blender', vec: [...vec(767), Number.NaN] })).rejects.toThrow(/finite/);
+    await expect(insertVector(d, { imageId: 'i', model: 'm', revision: 'r', source: 'renoda-blender', vec: vec(), lab: [1, 2] })).rejects.toThrow(/Lab/i);
     expect(d.query).not.toHaveBeenCalled();
   });
 });
@@ -105,15 +105,15 @@ describe('backfill', () => {
     return { db, inserts };
   };
   it('embeds every pending image, counts failures without stopping, and writes the model and revision of the embedder', async () => {
-    const { db, inserts } = dbWith([{ id: 'a', url: `${PUBLIC}/a.jpg`, product_id: 'p', source: 'vendor' }, { id: 'b', url: `${PUBLIC}/b.jpg`, product_id: 'p', source: 'vendor' }, { id: 'c', url: `${PUBLIC}/c.jpg`, product_id: 'p', source: 'vendor' }]);
+    const { db, inserts } = dbWith([{ id: 'a', url: `${PUBLIC}/a.jpg`, product_id: 'p', source: 'renoda-blender' }, { id: 'b', url: `${PUBLIC}/b.jpg`, product_id: 'p', source: 'renoda-blender' }, { id: 'c', url: `${PUBLIC}/c.jpg`, product_id: 'p', source: 'renoda-blender' }]);
     const bytes = await png();
     const result = await backfill(db, embedder(), { limit: 10, assetPublicUrl: PUBLIC, fetchImage: async (url) => { if (url.endsWith('b.jpg')) throw new Error('404'); return bytes; } });
     expect(result).toEqual({ written: 2, failed: 1, skipped: 0 });
     expect(inserts.map((v) => v.slice(0, 3))).toEqual([['a', 'siglip2-base', 'abc1234'], ['c', 'siglip2-base', 'abc1234']]);
-    expect(inserts.map((v) => v[5])).toEqual(['vendor', 'vendor']); // each vector is stored with its image's source key
+    expect(inserts.map((v) => v[5])).toEqual(['renoda-blender', 'renoda-blender']); // each vector is stored with its image's source key
   });
   it('counts an embedder that throws as failed, and stops between images when aborted', async () => {
-    const { db } = dbWith([{ id: 'a', url: `${PUBLIC}/a.jpg`, product_id: 'p', source: 'vendor' }, { id: 'b', url: `${PUBLIC}/b.jpg`, product_id: 'p', source: 'vendor' }]);
+    const { db } = dbWith([{ id: 'a', url: `${PUBLIC}/a.jpg`, product_id: 'p', source: 'renoda-blender' }, { id: 'b', url: `${PUBLIC}/b.jpg`, product_id: 'p', source: 'renoda-blender' }]);
     const bytes = await png();
     expect(await backfill(db, embedder({ embed: async () => { throw new Error('onnx'); } }), { limit: 2, assetPublicUrl: PUBLIC, fetchImage: async () => bytes })).toEqual({ written: 0, failed: 2, skipped: 0 });
     const controller = new AbortController();
@@ -132,20 +132,22 @@ describe('backfill', () => {
   });
 });
 
-describe('licence decision (owner 2026-11-14)', () => {
-  it('allows exactly the four groups and the three licences, and nothing else', () => {
-    expect([...EMBEDDING_SOURCES].sort()).toEqual(['abo', 'ambientcg', 'polyhaven', 'renoda-blender', 'renoda-fixture', 'renoda-paint', 'renoda-sam3d', 'vendor']);
-    expect([...EMBEDDING_LICENCES].sort()).toEqual(['CC-BY-4.0', 'CC0-1.0', 'LicenseRef-Renoda']);
-    expect(isEmbeddingSource('vendor')).toBe(true);
-    expect(isEmbeddingSource('fal-ai')).toBe(false);
+describe('licence decision (owner, final 2026-11-14)', () => {
+  it('allows exactly abo and our renders, with CC-BY-4.0 / CC0-1.0 provenance; swatch sources, vendor uploads and new sources are NO', () => {
+    expect([...EMBEDDING_SOURCES].sort()).toEqual(['abo', 'renoda-blender', 'renoda-fixture', 'renoda-sam3d']);
+    expect([...EMBEDDING_LICENCES].sort()).toEqual(['CC-BY-4.0', 'CC0-1.0']);
+    for (const no of ['ambientcg', 'polyhaven', 'renoda-paint', 'vendor', 'fal-ai', 'unknown']) expect(isEmbeddingSource(no), no).toBe(false);
   });
-  it('the backfill queries pass the allowlists as parameters, join the provenance tables and label every image with its source', async () => {
+  it('the backfill queries pass the allowlists as parameters, require a source row and the image\'s own licence row, and label every image with its source', async () => {
     const db = { query: vi.fn(async () => ({ rows: [{ id: 'i', url: 'u', product_id: 'p', source: 'abo' }], rowCount: 1 })) };
     expect(await pendingImages(db as never, 'siglip2-base', 'rev', 10)).toEqual([{ id: 'i', url: 'u', product_id: 'p', source: 'abo' }]);
     const [sql, values] = db.query.mock.calls[0] as unknown as [string, unknown[]];
     expect(sql).toContain('catalog_source_products csp');
-    expect(sql).toContain("COALESCE(csp.source, 'vendor') AS source");
-    expect(sql).toMatch(/csp\.product_id IS NULL OR \(csp\.source = ANY\(\$4::text\[\]\) AND COALESCE\(csi\.licence->>'spdx', csi\.licence->>'id', cst\.licence_id\) = ANY\(\$5::text\[\]\)\)/);
+    expect(sql).toContain('catalog_source_images csi');
+    expect(sql).not.toContain('catalog_source_textures'); // swatch licences do not count
+    expect(sql).toContain('csp.source AS source');
+    expect(sql).toMatch(/csp\.source = ANY\(\$4::text\[\]\) AND COALESCE\(csi\.licence->>'spdx', csi\.licence->>'id'\) = ANY\(\$5::text\[\]\)/);
+    expect(sql).not.toMatch(/csp\.product_id IS NULL/); // a product with no source row (a vendor upload) is not allowed
     expect(values.slice(3)).toEqual([EMBEDDING_SOURCES, EMBEDDING_LICENCES]);
   });
   it('an import is guarded by the catalogue, not by the file: a disallowed image has no source', async () => {

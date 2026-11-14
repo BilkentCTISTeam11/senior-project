@@ -7,7 +7,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { claimRun, ensureRun, failRun, finishWithProposal, getRoom, getRun, listCrops, reopenRun, stuckRuns, supersedeOlder } from '../src/room-match/db.js';
 import { runMatch, type RunMatch } from '../src/room-match/engine.js';
 import { makeCatalogueReader } from '../src/room-match/catalogue.js';
-import { EMBEDDING_LICENCES, EMBEDDING_SOURCES } from '../src/room-match/licence.js';
 import { backfill, countPending, embeddingSourceOfImage, insertVector, pendingImages, SIGLIP2_BASE_MODEL } from '../src/room-match/vectors.js';
 import { processMatchJob } from '../src/room-match/run.js';
 import { rerunAfterVersionBump, sweepStuckRuns } from '../src/room-match/sweep.js';
@@ -186,6 +185,30 @@ describe('catalogue vectors against the real schema', () => {
   const assetId = randomUUID();
   const REV = 'abc1234';
   const imageProduct = () => productId;
+  /**
+   * Provenance of the borrowed product's image, written with foreign keys off (a throw-away session: no batch or model rows are needed for the
+   * licence SQL, which only reads csp.source and csi.licence). `null` source = a vendor upload (no source product row).
+   */
+  async function provenance(source: string | null, licence: Record<string, string> | null): Promise<void> {
+    const c = await pool.connect();
+    try {
+      await c.query('SET session_replication_role = replica');
+      await c.query('DELETE FROM catalog_source_images WHERE product_image_id = $1', [imageId]);
+      await c.query('DELETE FROM catalog_source_products WHERE product_id = $1', [productId]);
+      if (source) {
+        await c.query(`INSERT INTO catalog_source_products (id, batch_id, source, product_key, product_id) VALUES ($1, $2, $3, $4, $5)`, [randomUUID(), randomUUID(), source, 'B07TESTKEY', productId]);
+      }
+      if (licence) {
+        await c.query(
+          `INSERT INTO catalog_source_images (id, source_model_id, sha256, role, product_image_id, licence, author, source_url, changes) VALUES ($1, $2, $3, 'front', $4, $5::jsonb, 'a', 'https://example.test/x', 'none')`,
+          [randomUUID(), randomUUID(), 'a'.repeat(64), imageId, JSON.stringify(licence)],
+        );
+      }
+    } finally {
+      await c.query('RESET session_replication_role');
+      c.release();
+    }
+  }
   const vec = (n: number) => Array.from({ length: 768 }, (_, i) => (i === n ? 1 : 0));
   let haveCatalogue = false;
 
@@ -200,16 +223,18 @@ describe('catalogue vectors against the real schema', () => {
     await pool.query(
       `INSERT INTO assets_3d (id, product_id, tier, source_format, status, is_current, updated_at) VALUES ($1, $2, 'TIER1_TEAM', 'GLB', 'VALIDATED', true, now())`, [assetId, productId]);
     await pool.query(`INSERT INTO product_images (id, product_id, object_key, url) VALUES ($1, $2, 'k', 'http://localhost:9000/e2e/dbcheck.png')`, [imageId, productId]);
+    await provenance('abo', { spdx: 'CC-BY-4.0' }); // an ABO image under CC-BY-4.0: the allowed case the tests below run on
   });
   afterAll(async () => {
+    await provenance(null, null); // the source rows reference the product (RESTRICT)
     await pool.query('DELETE FROM products WHERE id = $1', [productId]); // images, assets and vectors cascade
   });
 
   it('the pending query finds a validated product image once, the vector insert is idempotent per revision, and the 768-d cosine search works', async () => {
     expect(haveCatalogue, 'the e2e database needs a seeded product of an approved vendor').toBe(true);
     expect((await pendingImages(pool, SIGLIP2_BASE_MODEL, REV, 100)).map((r) => r.id)).toContain(imageId);
-    expect(await insertVector(pool, { imageId, model: SIGLIP2_BASE_MODEL, revision: REV, source: 'vendor', vec: vec(0), lab: [50, 10, -10] })).toBe(true);
-    expect(await insertVector(pool, { imageId, model: SIGLIP2_BASE_MODEL, revision: REV, source: 'vendor', vec: vec(1) })).toBe(false); // kept
+    expect(await insertVector(pool, { imageId, model: SIGLIP2_BASE_MODEL, revision: REV, source: 'abo', vec: vec(0), lab: [50, 10, -10] })).toBe(true);
+    expect(await insertVector(pool, { imageId, model: SIGLIP2_BASE_MODEL, revision: REV, source: 'abo', vec: vec(1) })).toBe(false); // kept
     expect((await pendingImages(pool, SIGLIP2_BASE_MODEL, REV, 100)).map((r) => r.id)).not.toContain(imageId);
     expect((await pendingImages(pool, SIGLIP2_BASE_MODEL, 'def5678', 100)).map((r) => r.id)).toContain(imageId); // a new revision is new rows
     expect((await countPending(pool, SIGLIP2_BASE_MODEL, REV)).total).toBeGreaterThanOrEqual(1);
@@ -222,28 +247,39 @@ describe('catalogue vectors against the real schema', () => {
     await expect(pool.query(`INSERT INTO product_image_vectors (image_id, model, revision, vec, lab) VALUES ($1, 'm', 'r', $2::vector, '{1,2}')`, [imageId, `[${vec(0).join(',')}]`])).rejects.toThrow(/lab_check/);
     await expect(pool.query(`INSERT INTO product_image_vectors (image_id, model, revision, vec) VALUES ($1, 'm', 'r', '[1,2]')`, [imageId])).rejects.toThrow(/dimensions/);
   });
-  it('the licence decision runs on the real schema: a vendor upload is allowed with source "vendor", an imported image follows its source and licence, and the matcher reads only allowed sources', async () => {
+  it('the licence decision runs on the real schema: abo and our renders under CC-BY-4.0 / CC0-1.0 only; vendor uploads, swatch sources, other licences and missing licence rows are NO; the matcher reads allowed sources only', async () => {
     expect(haveCatalogue).toBe(true);
-    expect(await embeddingSourceOfImage(pool, imageId)).toBe('vendor'); // the borrowed product has no catalog_source_products row
-    const pending = (await pendingImages(pool, SIGLIP2_BASE_MODEL, 'lic0001', 5000)).find((r) => r.id === imageId);
-    expect(pending?.source).toBe('vendor');
-    // Real imported images (whatever the database holds): the SQL decision equals the decision computed here from their own provenance rows.
-    const imported = (await pool.query<{ id: string; source: string; licence: string | null }>(
-      `SELECT pi.id, csp.source, COALESCE(csi.licence->>'spdx', csi.licence->>'id', cst.licence_id) AS licence
-       FROM product_images pi JOIN catalog_source_products csp ON csp.product_id = pi.product_id
-       LEFT JOIN catalog_source_images csi ON csi.product_image_id = pi.id LEFT JOIN catalog_source_textures cst ON cst.product_image_id = pi.id LIMIT 300`)).rows;
-    for (const r of imported) {
-      const want = EMBEDDING_SOURCES.includes(r.source) && r.licence !== null && EMBEDDING_LICENCES.includes(r.licence) ? r.source : null;
-      expect(await embeddingSourceOfImage(pool, r.id), `${r.source} ${r.licence}`).toBe(want);
+    const decision = () => embeddingSourceOfImage(pool, imageId);
+    expect(await decision()).toBe('abo'); // set up in beforeAll
+    expect((await pendingImages(pool, SIGLIP2_BASE_MODEL, 'lic0001', 5000)).find((r) => r.id === imageId)?.source).toBe('abo');
+    await provenance('renoda-blender', { id: 'CC0-1.0' }); // the licence key may be `id` as well as `spdx`
+    expect(await decision()).toBe('renoda-blender');
+    for (const [source, licence, why] of [
+      ['abo', { spdx: 'CC-BY-NC-4.0' }, 'a licence outside the list'],
+      ['abo', null, 'no licence row'],
+      ['ambientcg', { spdx: 'CC0-1.0' }, 'a swatch source'],
+      ['polyhaven', { spdx: 'CC0-1.0' }, 'a swatch source'],
+      ['renoda-paint', { spdx: 'LicenseRef-Renoda' }, 'paint'],
+      ['some-new-source', { spdx: 'CC0-1.0' }, 'an unknown source'],
+      [null, null, 'a vendor upload (no source product row)'],
+    ] as const) {
+      try {
+        await provenance(source, licence);
+      } catch {
+        continue; // a CHECK of the real schema refuses that source key shape: nothing to allow either
+      }
+      expect(await decision(), why).toBeNull();
+      expect((await pendingImages(pool, SIGLIP2_BASE_MODEL, 'lic0001', 5000)).some((r) => r.id === imageId), why).toBe(false);
     }
+    await provenance('abo', { spdx: 'CC-BY-4.0' });
     // A vector row of a source outside the allowlist exists but is never read by the matcher.
-    await pool.query(`INSERT INTO product_image_vectors (image_id, model, revision, source, vec, lab) VALUES ($1, $2, 'lic0002', 'some-new-source', $3::vector, '{1,2,3}')`, [imageId, SIGLIP2_BASE_MODEL, `[${vec(7).join(',')}]`]);
+    await pool.query(`INSERT INTO product_image_vectors (image_id, model, revision, source, vec, lab) VALUES ($1, $2, 'lic0002', 'ambientcg', $3::vector, '{1,2,3}')`, [imageId, SIGLIP2_BASE_MODEL, `[${vec(7).join(',')}]`]);
     const reader = makeCatalogueReader(pool, { model: SIGLIP2_BASE_MODEL, revision: 'lic0002' });
     expect((await reader.gallery([imageProduct()], SIGLIP2_BASE_MODEL, 'lic0002')).size).toBe(0);
-    await pool.query(`UPDATE product_image_vectors SET source = 'vendor' WHERE image_id = $1 AND revision = 'lic0002'`, [imageId]);
+    await pool.query(`UPDATE product_image_vectors SET source = 'abo' WHERE image_id = $1 AND revision = 'lic0002'`, [imageId]);
     expect((await reader.gallery([imageProduct()], SIGLIP2_BASE_MODEL, 'lic0002')).size).toBe(1);
     // Deleting one source's vectors is one statement.
-    expect((await pool.query(`DELETE FROM product_image_vectors WHERE source = 'vendor' AND revision = 'lic0002' AND image_id = $1`, [imageId])).rowCount).toBe(1);
+    expect((await pool.query(`DELETE FROM product_image_vectors WHERE source = 'abo' AND revision = 'lic0002' AND image_id = $1`, [imageId])).rowCount).toBe(1);
   });
   it('backfill writes through the same SQL and a second run has nothing pending', async () => {
     expect(haveCatalogue, 'the e2e database needs a seeded product of an approved vendor').toBe(true);
@@ -260,7 +296,7 @@ describe('catalogue vectors against the real schema', () => {
     expect(haveCatalogue, 'the e2e database needs a seeded product of an approved vendor').toBe(true);
     const REV2 = 'cat0001';
     await pool.query('UPDATE products SET width = 0.5, height = 0.9, depth = 0.5 WHERE id = $1', [productId]);
-    await insertVector(pool, { imageId, model: SIGLIP2_BASE_MODEL, revision: REV2, source: 'vendor', vec: vec(3), lab: [60, 5, -5] });
+    await insertVector(pool, { imageId, model: SIGLIP2_BASE_MODEL, revision: REV2, source: 'abo', vec: vec(3), lab: [60, 5, -5] });
     const slug = (await pool.query<{ slug: string }>('SELECT c.slug FROM categories c JOIN products p ON p.category_id = c.id WHERE p.id = $1', [productId])).rows[0]!.slug;
     const vendor = (await pool.query<{ status: string }>('SELECT vp.status::text FROM vendor_profiles vp JOIN products p ON p.vendor_id = vp.id WHERE p.id = $1', [productId])).rows[0]!;
     const reader = makeCatalogueReader(pool, { model: SIGLIP2_BASE_MODEL, revision: REV2 });
