@@ -56,7 +56,10 @@ COMMON = {"collider": "bed", "solidifyOffset": 1.0, "tentLoftM": 0.03, "tentShou
           "internalStiff": 15.0, "rollM": 0.02, "flatInsetM": 0.15, "exportTop": False, "tentShape": "line", "crownM": 0.0, "crownRampM": 0.35,
           "cornerThinInsetM": 0.02, "cornerThickFactor": 1.0, "rimBevelM": 0.0, "smoothLook": False, "reliefScale": 1.0, "cornerMap": False,
           "headOffsetM": 0.0, "plateauOverSideM": 0.12, "plateauOverFootM": 0.10, "plateauEdgeR": 0.04, "turnDownM": 0.0, "turnDownH": 0.03,
-          "fittedSheet": False, "sheetOffsetM": 0.004, "sheetThickM": 0.003, "rimRound": False}
+          "fittedSheet": False, "sheetOffsetM": 0.004, "sheetThickM": 0.003, "rimRound": False,
+          # rev 17 options (OFF by default; the owner accepted rev 16b on 2026-11-14 and stopped rev 17): uneven plateau foot corners, seeded
+          # softening (loft undulation, wavy outline, uneven sag, varying edge-roll thickness) and a folded turn-down band
+          "tentFootCornerR": None, "soften": False, "loftWaveM": 0.0, "edgeWaveM": 0.0, "sagM": 0.0, "foldBand": False, "foldRollM": 0.05}
 DEFAULTS = {
     # rev 16b duvet (owner's Kreativ screenshots): a thick puffy SLAB on the mattress top: simulated over a wide plateau 12 cm past the frame sides and 10 cm
     # past the foot, so the edge rolls over and droops only a few cm (no skirt); starts 0.55 m after the mattress head end (pillows lie on the fitted sheet),
@@ -278,6 +281,141 @@ def fitted_sheet(env, mattress_h, tune):
             ok = (nx * c[0] + ny * c[1] + nz * c[2]) * want > 0
         faces.append(fc if ok else tuple(reversed(fc)))
     return {"verts": verts, "uvs": [(v[0] / tune["tileM"], v[2] / tune["tileM"]) for v in verts], "faces": faces}
+
+
+def _waves(rnd, n, lam_lo, lam_hi):
+    return [(2 * math.pi / rnd.uniform(lam_lo, lam_hi), rnd.uniform(0, 2 * math.pi), rnd.uniform(0.5, 1.0)) for _ in range(n)]
+
+
+def _wsum(ws, t):
+    tot = sum(a for _, _, a in ws)
+    return sum(a * math.sin(k * t + ph) for k, ph, a in ws) / tot
+
+
+def soften(verts, sh, env, tune, seed):
+    """rev 17 (pure, seeded): make the settled slab read as a soft filled duvet. On the top: the crown plus a broad low-frequency loft undulation; on the
+    free edge (outside the plateau): a seeded in-plane waviness of the outline and an uneven sag along each long side / the foot. Displacements are
+    weighted by how far a point lies outside the plateau edge, so the top stays where the cloth rests."""
+    rnd = random.Random(seed * 7 + 3)
+    hw = env["w"] / 2.0
+    tp = tent_profile(env, tune)
+    px, pz = hw + tp["side"]["plateauOffset"], env["z1"] + tp["foot"]["plateauOffset"]
+    zs = env["z0"] + tune["headOffsetM"]
+    loft_w = _waves(rnd, 3, 0.6, 1.1)
+    loft_w2 = _waves(rnd, 3, 0.6, 1.1)
+    side_w = {sgn: _waves(rnd, 3, 0.35, 0.8) for sgn in (-1, 1)}
+    foot_w = _waves(rnd, 3, 0.35, 0.8)
+    sag_s = {sgn: _waves(rnd, 2, 0.9, 1.6) for sgn in (-1, 1)}
+    sag_f = _waves(rnd, 2, 0.8, 1.4)
+
+    def ramp(dist, r):
+        t = min(1.0, max(0.0, dist / r))
+        return 0.5 - 0.5 * math.cos(math.pi * t)
+
+    out = []
+    for v, (x, z) in zip(verts, sh["xz"]):
+        y = v[1]
+        vx, vz = v[0], v[2]
+        top = ramp(hw - 0.03 - abs(x), tune["crownRampM"]) * ramp(z - zs - 0.03, tune["crownRampM"]) * ramp(env["z1"] - 0.03 - z, tune["crownRampM"])
+        y += top * (tune["crownM"] + tune["loftWaveM"] * 0.5 * (_wsum(loft_w, x) + _wsum(loft_w2, z)))
+        ex, ez = max(0.0, abs(vx) - px), max(0.0, vz - pz)
+        wx, wz = min(1.0, ex / 0.08), min(1.0, ez / 0.08)
+        if wx > 0:
+            sg = 1 if vx > 0 else -1
+            vx += sg * tune["edgeWaveM"] * wx * _wsum(side_w[sg], z)
+            y -= tune["sagM"] * wx * (0.5 + 0.5 * _wsum(sag_s[sg], z))
+        if wz > 0:
+            vz += tune["edgeWaveM"] * wz * _wsum(foot_w, x)
+            y -= tune["sagM"] * wz * (0.5 + 0.5 * _wsum(sag_f, x))
+        out.append((vx, y, vz))
+    return out
+
+
+def thickness_weights(sh, env, tune, seed):
+    """rev 17: per-vertex weights of the solidify thickness group: 1 on the top, a seeded low-frequency 0.35..1 along the free edge (the edge roll varies in
+    thickness), 0 in the corner folds."""
+    rnd = random.Random(seed * 11 + 5)
+    hw = env["w"] / 2.0
+    tp = tent_profile(env, tune)
+    px, pz = hw + tp["side"]["plateauOffset"], env["z1"] + tp["foot"]["plateauOffset"]
+    ws = _waves(rnd, 3, 0.4, 0.9)
+    thin = set(sh.get("thin") or [])
+    out = []
+    for k, (x, z) in enumerate(sh["xz"]):
+        if k in thin:
+            out.append(0.0)
+            continue
+        e = max(abs(x) - px + 0.06, z - pz + 0.06, 0.0)
+        w = min(1.0, e / 0.08)
+        out.append(round(1.0 - w * (0.325 - 0.325 * _wsum(ws, x + z)), 4))
+    return out
+
+
+def fold_band(env, tune, pp_verts, seed):
+    """rev 17 TURN-DOWN as a soft folded double layer (pure): a closed band lying on the duvet's actual top surface (height looked up from the final mesh),
+    from the duvet head edge `turnDownM` (+- a seeded wavy free edge) towards the foot, as wide as the duvet including its rolled edge; a rounded fold roll
+    (`foldRollM` high) along the fold line, `turnDownH` single-layer thickness after it, tapering to a rounded lip at the free edge."""
+    rnd = random.Random(seed * 13 + 1)
+    hw = env["w"] / 2.0
+    tp = tent_profile(env, tune)
+    zs = env["z0"] + tune["headOffsetM"]
+    half = hw + tp["side"]["plateauOffset"] + 0.8 * tune["plateauEdgeR"]
+    cell = 0.03
+    bins = {}
+    for v in pp_verts:
+        key = (round(v[0] / cell), round(v[2] / cell))
+        if v[1] > bins.get(key, -9.0):
+            bins[key] = v[1]
+
+    def base(x, z):
+        ix, iz = round(x / cell), round(z / cell)
+        for r in range(0, 4):
+            vals = [bins[(ix + a, iz + b)] for a in range(-r, r + 1) for b in range(-r, r + 1) if (ix + a, iz + b) in bins]
+            if vals:
+                return max(vals)
+        return tune["tentLoftM"]
+
+    ws = _waves(rnd, 3, 0.25, 0.7)
+    nx = max(8, int(round(2 * half / 0.03)))
+    ns = 18
+    rf, tb = tune["foldRollM"], tune["turnDownH"]
+
+    def h(t, L):
+        s = t * L
+        roll = rf * max(0.0, math.cos(min(1.0, s / (2.5 * rf)) * 0.5 * math.pi))  # the fold roll, thickest at the fold line
+        lip = math.sqrt(min(1.0, (L - s) / 0.03)) if L > s else 0.0  # rounded free edge
+        front = math.sqrt(min(1.0, s / 0.015 + 0.05))  # rounded fold face
+        return max(tb * lip, roll) * front + 0.002
+
+    top, bot, uvs, verts = [], [], [], []
+    for i in range(nx + 1):
+        x = -half + 2 * half * i / nx
+        L = tune["turnDownM"] + 0.02 * _wsum(ws, x)
+        rowt, rowb = [], []
+        for j in range(ns + 1):
+            t = (j / ns) ** 1.4  # denser near the fold
+            z = zs + t * L
+            b = base(x, z)
+            rowt.append(len(verts))
+            verts.append((round(x, 7), round(b + h(t, L), 7), round(z, 7)))
+            uvs.append((x / tune["tileM"], (z - zs) / tune["tileM"]))
+            rowb.append(len(verts))
+            verts.append((round(x, 7), round(b + 0.001, 7), round(z, 7)))
+            uvs.append((x / tune["tileM"], (z - zs) / tune["tileM"]))
+        top.append(rowt)
+        bot.append(rowb)
+    faces = []
+    for i in range(nx):
+        for j in range(ns):
+            faces.append((top[i][j], top[i][j + 1], top[i + 1][j + 1], top[i + 1][j]))
+            faces.append((bot[i][j], bot[i + 1][j], bot[i + 1][j + 1], bot[i][j + 1]))
+    for i in range(nx):  # fold face (j = 0) and free edge (j = ns)
+        faces.append((top[i][0], top[i + 1][0], bot[i + 1][0], bot[i][0]))
+        faces.append((top[i][ns], bot[i][ns], bot[i + 1][ns], top[i + 1][ns]))
+    for j in range(ns):  # the two ends
+        faces.append((top[0][j], bot[0][j], bot[0][j + 1], top[0][j + 1]))
+        faces.append((top[nx][j], top[nx][j + 1], bot[nx][j + 1], bot[nx][j]))
+    return GB.orient({"verts": verts, "uvs": uvs, "faces": faces})
 
 
 def tent_sheet_size(env, tune):
@@ -624,15 +762,19 @@ def tent_collider(env, tune, mat):
     tp = tent_profile(env, tune)
     hw, za, zb, rc0 = env["w"] / 2.0, env["z0"] - 0.6, env["z1"], tune["tentCornerR"]
     seg = 10
-    centres = [(hw - rc0, zb - rc0, 0.0), (-(hw - rc0), zb - rc0, 0.5 * math.pi), (-(hw - rc0), za + rc0, math.pi), (hw - rc0, za + rc0, 1.5 * math.pi)]
+    # rev 17: the two FOOT corners of the plateau can be rounded more (and unevenly): the cloth corner then loses its support and folds DOWN instead of
+    # poking out as an ear
+    rr = tune["tentFootCornerR"][1] if tune["tentFootCornerR"] else rc0
+    rl = tune["tentFootCornerR"][0] if tune["tentFootCornerR"] else rc0
+    corners = [(hw - rr, zb - rr, 0.0, rr), (-(hw - rl), zb - rl, 0.5 * math.pi, rl), (-(hw - rc0), za + rc0, math.pi, rc0), (hw - rc0, za + rc0, 1.5 * math.pi, rc0)]
     bm = C.bmesh.new()
     rings = []
     for (yy, off_s, off_f) in tp["samples"]:
         ring = []
-        for cx, cz, a0 in centres:
+        for cx, cz, a0, rc in corners:
             # corner: elliptic arc with the side offset in x and the foot offset in z (the head end uses the side offset)
-            rz = rc0 + (off_f if cz > 0 else off_s)
-            rx = rc0 + off_s
+            rz = rc + (off_f if cz > 0 else off_s)
+            rx = rc + off_s
             for i in range(seg + 1):
                 a = a0 + 0.5 * math.pi * i / seg
                 ring.append(bm.verts.new(B(cx + rx * math.cos(a), tp["loft"] - yy, cz + rz * math.sin(a))))
@@ -826,7 +968,13 @@ def post_process(verts, sh, tune):
     ob = bpy.data.objects.new("pp", me)
     bpy.context.scene.collection.objects.link(ob)
     thin = sh.get("thin") or []
-    if thin and not (sh.get("nTop") and tune["exportTop"]):
+    if sh.get("thickW") and not (sh.get("nTop") and tune["exportTop"]):  # rev 17: seeded per-vertex thickness (varying edge roll)
+        vgt = ob.vertex_groups.new(name="thick")
+        for k, w in enumerate(sh["thickW"]):
+            if w > 0:
+                vgt.add([k], w, "REPLACE")
+        thin = [1]
+    elif thin and not (sh.get("nTop") and tune["exportTop"]):
         vgt = ob.vertex_groups.new(name="thick")
         ths = set(thin)
         vgt.add([k for k in range(len(base["verts"])) if k not in ths], 1.0, "REPLACE")
@@ -1073,13 +1221,18 @@ def run(args):
     for r in range(args.runs):
         t0 = time.time()
         verts, sh, stats = simulate(env, tune, wp, lp, seed)
+        sim_hash = vert_hash(verts)
+        if tune["soften"]:
+            verts = soften(verts, sh, env, tune, seed)
         facts = facts_of(verts, env, sh)
         sl = round(env["l"] + GB.FOOT_GAP, 6)
         hw0 = env["w"] / 2
         sh["flat"] = [k for k, (x, z) in enumerate(sh["xz"]) if abs(x) <= hw0 - tune["flatInsetM"] and z <= env["z1"] - tune["flatInsetM"]]
         z1c = env["z1"]
         sh["thin"] = [k for k, (x, z) in enumerate(sh["xz"]) if abs(x) > hw0 + tune["cornerThinInsetM"] and z > z1c + tune["cornerThinInsetM"]]
-        if tune["crownM"] > 0:  # rev 16: a gentle loft crown on the top (0 at the shoulder band, full crownM in the middle), smooth cosine ramps
+        if tune["soften"]:
+            sh["thickW"] = thickness_weights(sh, env, tune, seed)
+        if tune["crownM"] > 0 and not tune["soften"]:  # rev 16: a gentle loft crown on the top (0 at the shoulder band, full crownM in the middle), smooth cosine ramps
             def ramp(dist):
                 t = min(1.0, max(0.0, dist / tune["crownRampM"]))
                 return 0.5 - 0.5 * math.cos(math.pi * t)
@@ -1103,7 +1256,7 @@ def run(args):
             facts["tentProfile"] = {k: v for k, v in tent_profile(env, tune).items() if k != "samples"}
         parts_sim = [pp]
         if tune["turnDownM"] > 0:
-            parts_sim.append(turn_down_band(env, tune, pp["verts"], seed))
+            parts_sim.append(fold_band(env, tune, pp["verts"], seed) if tune["foldBand"] else turn_down_band(env, tune, pp["verts"], seed))
         sl_eff = round(sl - tune["headOffsetM"], 6)  # the duvet's support starts headOffset after the mattress head end (rev 16)
         allv = [v for m in parts_sim for v in m["verts"]]
         vn_all, info = normalise(allv, env, sl_eff)
@@ -1121,7 +1274,7 @@ def run(args):
         if os.environ.get("CLOTH_KEEP_GLB"):
             with open(os.path.join(args.out, f"run{r}.glb"), "wb") as fh:
                 fh.write(glb)
-        runs.append({"run": r, "simVertsSha256": vert_hash(verts), "postVertsSha256": vert_hash(vn), "glbSha256": C.sha256_bytes(glb),
+        runs.append({"run": r, "simVertsSha256": sim_hash, "postVertsSha256": vert_hash(vn), "glbSha256": C.sha256_bytes(glb),
                      "glbJsonSha256": C.sha256_bytes(json.dumps(gdoc, sort_keys=True).encode()), "glbBinSha256": C.sha256_bytes(gbin), "seconds": round(time.time() - t0, 1), **stats})
         result = {"verts": vn, "info": info, "facts": facts, "tris": tris, "glbBytes": len(glb), "gstats": gstats, "mesh": mesh_n, "tex_dir": tex_dir, "look": look,
                   "sheen": sheen, "mat": mat}
