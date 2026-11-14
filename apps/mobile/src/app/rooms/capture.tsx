@@ -18,6 +18,7 @@ import { colors, spacing } from '../../theme';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
 import { AppBar, Button, Card, Checkbox, Field, Screen, Spinner } from '../../ui';
 import { isHomeCaptureAvailable, newSessionId, startHomeCapture } from '../../capture/homeCapture';
+import { useHome } from '../../capture/homeCapture.api';
 import { scheduleHomeUpload, useHomeCaptureStore } from '../../capture/homeUploader';
 import { captureLinkMode, captureReturnTo } from '../../capture/captureLink';
 import { ErrorText } from '../../ui/ErrorText';
@@ -32,7 +33,7 @@ const tips = [
 ] as const;
 
 export default function Capture() {
-  const { place, mode, compose } = useLocalSearchParams<{ place?: string; mode?: string; compose?: string }>();
+  const { place, mode, compose, resumeHome } = useLocalSearchParams<{ place?: string; mode?: string; compose?: string; resumeHome?: string }>();
   const { t, i18n } = useTranslation();
   const status = useSession((s) => s.status);
   const me = useMe();
@@ -45,6 +46,10 @@ export default function Capture() {
   const [homeIntro, setHomeIntro] = useState(false);
   const [homeName, setHomeName] = useState('');
   const homeAvailable = isHomeCaptureAvailable();
+  // P3-5a: `resumeHome` (from the home screen's "Odaya devam / oda ekle") makes this session add rooms to that home.
+  const resumeId = typeof resumeHome === 'string' && resumeHome ? resumeHome : null;
+  const resumeData = useHome(resumeId);
+  const resumeReady = resumeId === null || !!resumeData.data;
   const homeIntroHeader = useRef<Text>(null);
   const homeStartButton = useRef<View>(null);
   const homeIntroSeen = useRef(false);
@@ -163,12 +168,12 @@ export default function Capture() {
       return;
     }
     setMessage(null);
-    setHomeName((name) => name || t('capture.home.defaultName'));
+    if (resumeId === null) setHomeName((name) => name || t('capture.home.defaultName'));
     setHomeIntro(true);
   }
   /** P3-2 §2.1: one RoomPlan session for the whole home; rooms upload while it runs, then the review opens. */
   async function captureHome() {
-    if (captureRunning.current || updateRequired || (!current && !accepted)) return;
+    if (captureRunning.current || updateRequired || (!current && !accepted) || !resumeReady) return;
     if (!me.data?.entitlements.captureEnabled) {
       router.push('/plans?reason=capture');
       return;
@@ -183,7 +188,9 @@ export default function Capture() {
     captureRunning.current = true;
     setBusy(true);
     try {
-      const name = homeName.trim().slice(0, 80) || t('capture.home.defaultName');
+      const name = resumeId !== null ? (resumeData.data?.name ?? t('capture.home.defaultName')).slice(0, 80) : homeName.trim().slice(0, 80) || t('capture.home.defaultName');
+      // The uploader posts every room of this session with this homeId (moved into its ledger by the first pass).
+      if (resumeId !== null) useHomeCaptureStore.setState((state) => ({ resume: { ...state.resume, [sessionId]: { homeId: resumeId } } }));
       const result = await startHomeCapture({ ownerKey, sessionId, homeName: name });
       if (useSession.getState().principal?.id !== ownerKey) return;
       void scheduleHomeUpload(ownerKey, result.sessionId);
@@ -283,27 +290,33 @@ export default function Capture() {
                 testID="capture-home-start"
                 variant={homeCue ? 'primary' : 'secondary'}
                 onLayout={consentPending ? undefined : () => scrollToHomeCue(homeStartButton.current)}
-                disabled={busy || updateRequired || (!current && !accepted)}
-                accessibilityHint={!current && !accepted ? t('capture.consentHint') : t('capture.home.startHint')}
+                disabled={busy || updateRequired || (!current && !accepted) || !resumeReady}
+                accessibilityHint={!current && !accepted ? t('capture.consentHint') : t(resumeId ? 'capture.home.resume.startHint' : 'capture.home.startHint')}
                 onPress={openHomeIntro}
               >
-                {t('capture.home.start')}
+                {t(resumeId ? 'capture.home.resume.start' : 'capture.home.start')}
               </Button>
             )}
             {homeAvailable && homeIntro && (
               <Card testID="capture-home-intro" style={{ gap: spacing[3] }}>
                 <Text ref={homeIntroHeader} accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: '600' }}>
-                  {t('capture.home.introTitle')}
+                  {t(resumeId ? 'capture.home.resume.introTitle' : 'capture.home.introTitle')}
                 </Text>
                 <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.home.intro')}</Text>
-                <Field
-                  testID="capture-home-name"
-                  label={t('capture.home.nameLabel')}
-                  value={homeName}
-                  maxLength={80}
-                  onChangeText={setHomeName}
-                  maxFontSizeMultiplier={MAX_FONT_SCALE}
-                />
+                {resumeId ? (
+                  <Text testID="capture-home-resume-note" maxFontSizeMultiplier={MAX_FONT_SCALE}>
+                    {t('capture.home.resume.intro', { name: resumeData.data?.name ?? '', count: resumeData.data?.spaces.length ?? 0 })}
+                  </Text>
+                ) : (
+                  <Field
+                    testID="capture-home-name"
+                    label={t('capture.home.nameLabel')}
+                    value={homeName}
+                    maxLength={80}
+                    onChangeText={setHomeName}
+                    maxFontSizeMultiplier={MAX_FONT_SCALE}
+                  />
+                )}
                 <Button
                   testID="capture-home-begin"
                   loading={busy}

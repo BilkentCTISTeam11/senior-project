@@ -7,7 +7,7 @@ import { RoomsService, type RoomView } from '../../rooms/rooms.service';
 import { connectionShapeError, HOME_LIMITS, openingIdsOf, orderStairSpaces } from '../homes.rules';
 import { HomesService, homeSpaceView, limit, LIVE_SPACE, roomGeometries, type HomeDetailView } from '../homes.service';
 import type { CaptureHomeRoomDto, CaptureLayoutDto } from './dto/home-capture.dto';
-import { capturePlacement, diffConnections, LEVEL_MATCH_TOLERANCE, matchLevel, rankByElevation, stairSeedUpdate, unorderedPair, type LevelLike } from './home-capture.rules';
+import { capturePlacement, connectionsInScope, diffConnections, LEVEL_MATCH_TOLERANCE, matchLevel, rankByElevation, stairSeedUpdate, unorderedPair, type LevelLike } from './home-capture.rules';
 
 type Tx = Prisma.TransactionClient;
 
@@ -236,10 +236,16 @@ export class HomeCaptureService {
         skipped.push({ kind: 'connection', ref: `connections[${d.index}]`, code: 'USER_EDITED' });
         return false;
       });
-      const existing = await tx.homeConnection.findMany({
-        where: { homeId, source: ConnectionSource.CAPTURE },
-        select: { id: true, kind: true, spaceAId: true, spaceBId: true, openingAId: true, openingBId: true },
-      });
+      // P3-5a G1: only CAPTURE links of spaces this body names are diffed, so a later session (which names its own rooms
+      // only) cannot delete the door links of an earlier one. A single session names all its rooms: unchanged for it.
+      const named = new Set(dto.spaces.map((s) => byKey.get(s.captureKey)!.id));
+      const existing = connectionsInScope(
+        await tx.homeConnection.findMany({
+          where: { homeId, source: ConnectionSource.CAPTURE },
+          select: { id: true, kind: true, spaceAId: true, spaceBId: true, openingAId: true, openingBId: true },
+        }),
+        named,
+      );
       const diff = diffConnections(existing, desired);
       if (diff.remove.length > 0) await tx.homeConnection.deleteMany({ where: { id: { in: diff.remove } } });
       if (diff.insert.length > 0) {

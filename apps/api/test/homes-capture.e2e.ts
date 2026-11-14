@@ -441,6 +441,28 @@ describe('homes capture', () => {
     expect(next.connections.map((x: { id: string }) => x.id)).toEqual([stairId]);
   });
 
+  it('P3-5a G1: a second session\'s layout names only its own rooms and leaves the first session\'s door links; each session keeps owning its own', async () => {
+    const u = await user();
+    const { homeId, ka, kb, oa, ob } = await twoRooms(u);
+    const first = (await layout(u, homeId, { levels: [{ elevation: 0, name: 'Zemin kat' }], spaces: [place(ka), place(kb, { x: 4 })], connections: [doorLink(oa, ob)] }).expect(200)).body;
+    expect(first.connections).toHaveLength(1);
+    const doorId = first.connections[0].id;
+    // Day two: a new session joins the live home (no room-quota unit) and lays out its own room only.
+    const k3 = randomUUID();
+    const c = await save(u, body({ captureKey: k3, homeId, name: 'Yatak odası', roomType: 'BEDROOM', placed: false }));
+    expect(c.homeId).toBe(homeId);
+    const second = (await layout(u, homeId, { levels: [], spaces: [{ captureKey: k3, placed: false }], connections: [] }).expect(200)).body;
+    expect(second.connections.map((x: { id: string }) => x.id)).toEqual([doorId]);
+    const placed = (await layout(u, homeId, { levels: [{ elevation: 0, name: 'Zemin kat' }], spaces: [place(k3, { x: 9, z: 0 })], connections: [] }).expect(200)).body;
+    expect(placed.connections.map((x: { id: string }) => x.id)).toEqual([doorId]);
+    expect(placed.spaces.find((s: { id: string }) => s.id === c.spaceId)).toMatchObject({ x: 9, placed: true });
+    expect(placed.spaces.find((s: { id: string }) => s.id === first.spaces[0].id)).toBeTruthy();
+    // The first session's own layout (its rooms named) still removes its own link when it no longer wants it.
+    const cleared = (await layout(u, homeId, { levels: [{ elevation: 0, name: 'Zemin kat' }], spaces: [place(ka), place(kb, { x: 4 })], connections: [] }).expect(200)).body;
+    expect(cleared.connections).toEqual([]);
+    expect(cleared.spaces).toHaveLength(3);
+  });
+
   it('P3-6 R5: a CAPTURE stair edited by PATCH becomes USER and survives the same layout again', async () => {
     const u = await user();
     const { homeId, ka, a } = await twoRooms(u);
@@ -649,8 +671,8 @@ describe('homes capture', () => {
     expect(res.connections.filter((x: { source: string }) => x.source === 'CAPTURE')).toEqual([
       expect.objectContaining({ kind: 'DOOR', spaceAId: b.spaceId, openingAId: ob.opening, spaceBId: c.spaceId, openingBId: oc2.opening }),
     ]);
-    // An empty connection list removes capture connections only.
-    const cleared = (await layout(u, homeId, { levels: [], spaces: [], connections: [] }).expect(200)).body;
+    // An empty connection list removes capture connections only (P3-5a G1: of the spaces the body names).
+    const cleared = (await layout(u, homeId, { levels: [], spaces: [ka, kb, kc].map((k) => ({ captureKey: k, placed: false })), connections: [] }).expect(200)).body;
     expect(cleared.connections).toEqual([userConn]);
   });
 

@@ -6,7 +6,9 @@ import { queryClient } from '../api/queryClient';
 import * as native from '../capture/homeCapture';
 import type { HomeCaptureLayoutFile, HomeCaptureRoomFile, HomeCaptureSessionEntry } from '../capture/homeCapture';
 import { fetchHome, postCaptureHomeRoom, putCaptureLayout } from '../capture/homeCapture.api';
+import { rotateY } from '@keyif/scene-schema';
 import {
+  buildLayoutBody,
   droppedItemsOf,
   roomTerminal,
   updateHomeLedger,
@@ -795,5 +797,70 @@ describe('P3-2g §6.4: interior walls refused by the API', () => {
       { type: 'DOOR', width: 0.9, reason: 'INTERIOR_WALL', hostIssue: 'JUNCTION' },
       { type: 'DOOR', width: 0.9, reason: 'INTERIOR_WALL' },
     ]);
+  });
+});
+
+describe('P3-5a: a session that adds rooms to an existing home', () => {
+  const start = () => useHomeCaptureStore.setState({ resume: { [SESSION]: { homeId: 'home-1' } } });
+
+  it('posts every room with the chosen homeId (no homeName), unplaced, and keeps the id in the ledger', async () => {
+    start();
+    seed([room(0), room(1)]);
+    jest.mocked(fetchHome).mockResolvedValue({ ...homeDetail(), levels: [{ id: 'level-0', name: 'Zemin kat', elevation: 0, sortOrder: 0 }, { id: 'level-1', name: '1. kat', elevation: 2.8, sortOrder: 1 }] } as never);
+    await scheduleHomeUpload(OWNER, SESSION);
+    const bodies = jest.mocked(postCaptureHomeRoom).mock.calls.map(([body]) => body);
+    expect(bodies).toHaveLength(2);
+    for (const body of bodies) {
+      expect(body).toMatchObject({ homeId: 'home-1', placed: false });
+      expect(body).not.toHaveProperty('homeName');
+      expect(body).not.toHaveProperty('x');
+    }
+    expect(ledger()).toMatchObject({ homeId: 'home-1', resume: { homeId: 'home-1', levels: [0, 2.8] }, rooms: { 0: { state: 'saved' }, 1: { state: 'saved' } } });
+  });
+
+  it('the layout names only this session’s rooms, unplaced and without connections', async () => {
+    start();
+    seed([room(0), room(1)]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    const body = jest.mocked(putCaptureLayout).mock.calls.at(-1)![1];
+    expect(body.spaces).toEqual([{ captureKey: KEYS[0], placed: false }, { captureKey: KEYS[1], placed: false }]);
+    expect(body.connections).toEqual([]);
+    expect(body.levels).toEqual([]);
+  });
+
+  it('a session without resume is unchanged: placed rooms, own frame', async () => {
+    seed([room(0)]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(jest.mocked(postCaptureHomeRoom).mock.calls[0]![0]).toMatchObject({ placed: true, homeName: 'Evim' });
+    expect(ledger()).not.toHaveProperty('resume');
+  });
+
+  it('a gone home is not replaced by a new one: the room fails with HOME_NOT_FOUND and nothing is created', async () => {
+    start();
+    seed([room(0)]);
+    jest.mocked(postCaptureHomeRoom).mockRejectedValue(new ApiError(404, 'HOME_NOT_FOUND', 'gone'));
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(jest.mocked(postCaptureHomeRoom)).toHaveBeenCalledTimes(1);
+    expect(ledger()).toMatchObject({ homeId: 'home-1', rooms: { 0: { state: 'failed', error: 'HOME_NOT_FOUND' } } });
+  });
+
+  it('buildLayoutBody composes the group (5b writes it): rotation, shift, level height, names from the home’s levels', () => {
+    const frame = { rotation: 0, minX: 0, minZ: 0, floorY: 0 };
+    const base: HomeCaptureLedger = {
+      version: 1, sessionId: SESSION, homeId: 'home-1', homeName: 'Evim', layout: { sentRevision: null, anchor: 0 },
+      rooms: { 0: { captureKey: KEYS[0], state: 'saved', roomId: 'room-1', spaceId: 'space-1', chip: 'living', frame } },
+    } as never;
+    const file = layout(1, [0]);
+    file.rooms[0]!.placement = { yaw: 0, x: 5, z: 0, floorY: 0 };
+    const plain = buildLayoutBody(base, file, homeDetail(['space-1']) as never);
+    expect(plain.spaces[0]).toMatchObject({ placed: true, x: 5, z: 0, levelElevation: 0 });
+    const group = { dx: 10, dz: 2, yaw: Math.PI / 2, dy: 2.8 };
+    const grouped = buildLayoutBody({ ...base, resume: { homeId: 'home-1', levels: [0], group } }, file, homeDetail(['space-1']) as never);
+    const [rx, rz] = rotateY([5, 0], group.yaw);
+    expect(grouped.spaces[0]).toMatchObject({ placed: true, levelElevation: 2.8, rotationY: group.yaw });
+    expect((grouped.spaces[0] as { x: number }).x).toBeCloseTo(rx + 10, 3);
+    expect((grouped.spaces[0] as { z: number }).z).toBeCloseTo(rz + 2, 3);
+    // The session's datum level is the home's first floor: named from the home's levels, not "Zemin kat".
+    expect(grouped.levels).toEqual([{ elevation: 2.8, name: i18n.t('capture.home.levels.above', { n: 1 }) }]);
   });
 });

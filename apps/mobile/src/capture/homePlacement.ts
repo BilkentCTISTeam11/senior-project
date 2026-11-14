@@ -104,6 +104,25 @@ export function layoutPlacement(layout: HomeCaptureLayoutFile | null, index: num
   return { placed: true, ...spacePlacement(frame, room.placement), ...heights, estimated: room.estimated };
 }
 
+/**
+ * P3-5 §3.2: the rigid transform of a resumed session's home frame into the existing home's frame: `home = rotateY(p, yaw) + (dx, dz)`
+ * on the plane, `dy` metres up. Not set by 5a (the block placement of 5b writes it); a resumed session without one is laid out unplaced.
+ */
+export interface ResumeGroup {
+  dx: number;
+  dz: number;
+  yaw: number;
+  dy: number;
+}
+
+/** Composes the group onto a placement made in the session's frame (before the origin-shift compensation, which is the server's). */
+export function applyResumeGroup(placement: HomeRoomPlacement, group: ResumeGroup): HomeRoomPlacement {
+  const levelElevation = round(placement.levelElevation + group.dy);
+  if (!placement.placed) return { placed: false, levelElevation };
+  const [x, z] = rotateY([placement.x, placement.z], group.yaw);
+  return { ...placement, levelElevation, x: round(x + group.dx), z: round(z + group.dz), rotationY: placement.rotationY + group.yaw };
+}
+
 const LEVEL_TOLERANCE = 0.5;
 /** Distinct level elevations (±0.5 m merges), ascending. */
 export function distinctElevations(elevations: readonly number[]): number[] {

@@ -1775,6 +1775,12 @@
   },
   "capture": {
     "home": {
+      "resume": {
+        "start": "Odaya devam / oda ekle",
+        "startHint": "Bu eve yeni odalar ekler; eski odalar değişmez.",
+        "introTitle": "Bu eve oda ekle",
+        "intro": "Bu eve ({{name}}, {{count}} oda) yeni odalar ekliyorsunuz. Yeni odalar eski odaların yanında yerleşmiş olarak başlamaz: tarama bitince onları planda elle yerleştirin (Yerleşimi düzenle) veya 'Kaymaları düzelt' ile hizalayın. Eski odalar ve kapı bağlantıları aynı kalır."
+      },
       "start": "Evi tara",
       "startHint": "Birden çok odayı ve katı tek taramada kaydeder.",
       "introTitle": "Evini oda oda tara",

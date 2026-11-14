@@ -79,7 +79,9 @@ beforeEach(async () => {
   useSession.setState({ status: 'authenticated', principal: { id: 'owner-1', email: 'o@test.local', role: 'END_USER' } });
   (useMe as jest.Mock).mockReturnValue(me());
   jest.mocked(homeCapture.isHomeCaptureAvailable).mockReturnValue(true);
-  useHomeCaptureStore.setState({ sessions: {}, consent: {} });
+  useHomeCaptureStore.setState({ sessions: {}, consent: {}, resume: {} });
+  jest.mocked(useLocalSearchParams).mockReturnValue({});
+  jest.mocked(useHome).mockReturnValue({ data: undefined } as never);
   announceSpy = jest.spyOn(announcer, 'announce').mockImplementation(() => () => {});
 });
 afterEach(() => announceSpy.mockRestore());
@@ -119,6 +121,28 @@ describe('capture.tsx entry (§2.1)', () => {
     expect(router.replace).toHaveBeenCalledWith(`/rooms/home-review?session=${SESSION}`);
     // Current consent: nothing new to send with the rooms.
     expect(useHomeCaptureStore.getState().consent).toEqual({});
+  });
+  it('P3-5a: with ?resumeHome the session adds rooms to that home, says the new rooms are placed by hand, and asks for no name', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ resumeHome: 'home-7' });
+    jest.mocked(useHome).mockReturnValue({ data: { id: 'home-7', name: 'Kadıköy evi', spaces: [{}, {}, {}] } } as never);
+    jest.mocked(homeCapture.startHomeCapture).mockResolvedValue({ sessionId: SESSION, rooms: 2, endReason: 'finished' });
+    const screen = await wrap(<Capture />);
+    expect(screen.getByTestId('capture-home-start')).toHaveTextContent(i18n.t('capture.home.resume.start'));
+    await fireEvent.press(screen.getByTestId('capture-home-start'));
+    expect(screen.queryByTestId('capture-home-name')).toBeNull();
+    expect(screen.getByTestId('capture-home-resume-note')).toHaveTextContent(i18n.t('capture.home.resume.intro', { name: 'Kadıköy evi', count: 3 }));
+    expect(screen.getByTestId('capture-home-resume-note')).toHaveTextContent(/elle yerleştirin/);
+    await act(async () => { await fireEvent.press(screen.getByTestId('capture-home-begin')); });
+    expect(homeCapture.startHomeCapture).toHaveBeenCalledWith({ ownerKey: 'owner-1', sessionId: SESSION, homeName: 'Kadıköy evi' });
+    // The uploader reads this when it builds the ledger and sends it as `homeId` with every room of the session.
+    expect(useHomeCaptureStore.getState().resume).toEqual({ [SESSION]: { homeId: 'home-7' } });
+    expect(router.replace).toHaveBeenCalledWith(`/rooms/home-review?session=${SESSION}`);
+  });
+  it('P3-5a: the resume entry waits for the home to load', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ resumeHome: 'home-7' });
+    const screen = await wrap(<Capture />);
+    expect(screen.getByTestId('capture-home-start').props.accessibilityState.disabled).toBe(true);
+    expect(useHomeCaptureStore.getState().resume).toEqual({});
   });
   it('records a consent ticked on this screen for the scan’s first room', async () => {
     (useMe as jest.Mock).mockReturnValue(me(true, []));

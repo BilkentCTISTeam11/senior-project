@@ -1778,6 +1778,12 @@
   },
   "capture": {
     "home": {
+      "resume": {
+        "start": "Continue / add rooms",
+        "startHint": "Adds new rooms to this home; the existing rooms stay as they are.",
+        "introTitle": "Add rooms to this home",
+        "intro": "You are adding rooms to {{name}} ({{count}} rooms). The new rooms do not start out placed next to the old ones: when the scan ends, place them by hand in the plan (Adjust placement) or align them with 'Fix the shifts'. The existing rooms and door links stay as they are."
+      },
       "start": "Scan a home",
       "startHint": "Saves several rooms and floors in one scan.",
       "introTitle": "Scan your home room by room",
