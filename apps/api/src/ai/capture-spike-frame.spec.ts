@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { barsToCylinders, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, landmarkMapSvg, replaceFrame, resolvePoint, ringPoint, scanLandmarks, type Landmark, type ScanMeasureJson } from '../../test/live/capture/frame';
-import { FRAME_CHECK_SCHEMA, FRAME_SCHEMA, frameCheckTask, frameTask, type ProductFacts } from '../../test/live/capture/prompts';
+import { barsToCylinders, checkConnections, DEFAULT_BEND, draftGeometry, fillet, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, replaceFrame, resolvePoint, ringGeomOf, ringPoint, scanLandmarks, type FrameBar, type Landmark, type RingGeom, type ScanMeasureJson } from '../../test/live/capture/frame';
+import { FRAME_CHECK_SCHEMA, FRAME_SCHEMA, frameCheckTask, frameFixTask, frameTask, type ProductFacts } from '../../test/live/capture/prompts';
 
 /**
  * OC-11: the frame layer of the capture spike's frame mode: landmarks, points written as a landmark plus an offset,
@@ -27,7 +27,13 @@ const DRAFT = {
     { id: 'hoop', role: 'frame', centre: { x: 410, y: 544, z: 340 }, normal: { x: 0, y: 766, z: 643 }, radius: 395, tube: 15, ellipse: 0.95, arcStart: 0, arcEnd: 360, material: 'rope', mirror: 'none', repeat },
     { id: 'cushion_rim', role: 'cushion', centre: { x: 410, y: 454, z: 447 }, normal: { x: 0, y: 766, z: 643 }, radius: 185, tube: 25, ellipse: 1, arcStart: 0, arcEnd: 360, material: 'rope', mirror: 'none', repeat },
   ],
-  panels: [{ id: 'seat_cords', role: 'panel', ring: 'hoop' }],
+  panels: [
+    {
+      id: 'seat_cords', role: 'panel', ring: 'hoop', centre: { x: 410, y: 544, z: 340 }, normal: { x: 0, y: 766, z: 643 }, halfWidth: 395, halfHeight: 375, thickness: 0,
+      fill: { kind: 'cords', layout: 'radial', count: 56, cordRadius: 3, angle: 0, hub: 157, sag: 260, hubRadius: 35, dome: 0, hubOpen: true },
+      restsOn: null, material: 'rope', mirror: 'none', repeat,
+    },
+  ],
   frontPhoto: null,
   uncertain: [],
 };
@@ -38,7 +44,7 @@ describe('OC-11 landmarks on the hoop', () => {
   it('takes the largest ring as the hoop and names its points as the engine draws the ring', () => {
     const hoop = hoopOf(DRAFT)!;
     expect(hoop.id).toBe('hoop');
-    const marks = new Map(hoopLandmarks(hoop).map((l) => [l.name, l]));
+    const marks = new Map(hoopLandmarks(ringGeomOf(hoop, 15)!).map((l) => [l.name, l]));
     // Tilted back: the top is high and at the back, the bottom low and at the front, left and right at the centre's height.
     expect(marks.get('hoop.back-top')).toMatchObject({ x: 410, y: 785, z: 53 });
     expect(marks.get('hoop.front-bottom')).toMatchObject({ x: 410, y: 303, z: 627 });
@@ -48,6 +54,27 @@ describe('OC-11 landmarks on the hoop', () => {
     // The oval's half extent along its top is radius × ellipse.
     const top = ringPoint(hoop, 90);
     expect(Math.hypot(top.y - 544, top.z - 340)).toBeCloseTo(395 * 0.95, 6);
+  });
+
+  it('finds the hoop and the hub where the engine builds them', () => {
+    const geometry = draftGeometry(DRAFT, BOX);
+    expect(geometry.notes).toEqual([]);
+    expect(geometry.hoop).toMatchObject({ radius: 395, tube: 15 });
+    expect(geometry.hoop!.radiusV).toBeCloseTo(375.25, 6);
+    // The cords meet 157 mm down the tilted plane from its centre and hang 260 mm below it: centre + hy·v − sag·n.
+    const hub = geometry.hub!;
+    expect(hub.radius).toBeCloseTo(35, 6);
+    expect(hub.centre.x).toBeCloseTo(410, 6);
+    expect(Math.round(hub.centre.y)).toBe(244);
+    expect(Math.round(hub.centre.z)).toBe(293);
+    const marks = new Map(hubLandmarks(hub).map((l) => [l.name, l]));
+    expect(marks.get('hub')).toMatchObject({ x: 410, y: 244, z: 293 });
+    expect(marks.get('hub')!.what).toMatch(/nothing ends here/);
+    expect(marks.get('hubring@0')).toMatchObject({ x: 445, y: 244, z: 293 });
+    expect(marks.get('hubring@180')).toMatchObject({ x: 375, y: 244, z: 293 });
+    expect(marks.get('hubring@270')!.y).toBeLessThan(244);
+    expect([...marks.keys()].filter((name) => name.startsWith('hubring@'))).toHaveLength(12);
+    expect(draftGeometry({ materials: [] }, BOX)).toMatchObject({ hoop: null, hub: null });
   });
 });
 
@@ -116,7 +143,7 @@ describe('OC-11 bars to cylinders', () => {
     const built = barsToCylinders(
       {
         joints: [{ id: 'knee', at: 'F2 + (0, 230, 130)' }],
-        bars: [{ id: 'back', from: 'F2', via: ['knee'], to: 'hoop.back-top - (0, 20, 30)', mirror: 'x', radius: null, photos: [2], why: '' }],
+        bars: [{ id: 'back', from: 'F2', via: [{ at: 'knee', bend: 0 }], to: 'hoop.back-top - (0, 20, 30)', mirror: 'x', radius: null, photos: [2], why: '' }],
       },
       landmarks,
       BOX,
@@ -128,6 +155,41 @@ describe('OC-11 bars to cylinders', () => {
     expect(built.cylinders[0]).toMatchObject({ role: 'leg', from: { x: 410, y: 0, z: 96 }, to: { x: 410, y: 230, z: 226 }, radiusFrom: 7, material: 'frame', mirror: 'none' });
     expect(built.cylinders[1]).toMatchObject({ role: 'frame', from: { x: 410, y: 230, z: 226 }, to: { x: 410, y: 765, z: 23 } });
     expect(built.notes.some((n) => /built once/.test(n))).toBe(true);
+    expect(built.rings).toEqual([]);
+  });
+
+  it('rounds a bend into a part ring of the bar\'s radius between two straight pieces that end where the curve begins', () => {
+    // An L in the side plane: 300 mm forward along the floor, then 300 mm up, bent round 50 mm.
+    const marks: Landmark[] = [{ name: 'A', x: 410, y: 100, z: 100, what: '' }];
+    const bar: FrameBar = { id: 'arm', from: 'A', via: [{ at: 'A + (0, 0, 300)', bend: 50 }], to: 'A + (0, 300, 300)', mirror: 'none', radius: null, photos: [], why: '' };
+    const built = barsToCylinders({ joints: [], bars: [bar] }, marks, BOX, style);
+    expect(built.cylinders.map((c) => [c.id, c.from, c.to])).toEqual([
+      ['arm_1', { x: 410, y: 100, z: 100 }, { x: 410, y: 100, z: 350 }],
+      ['arm_2', { x: 410, y: 150, z: 400 }, { x: 410, y: 400, z: 400 }],
+    ]);
+    expect(built.rings).toHaveLength(1);
+    const ring = built.rings[0] as { id: string; centre: unknown; radius: number; tube: number; arcStart: number; arcEnd: number; normal: { x: number; y: number; z: number }; material: string };
+    expect(ring).toMatchObject({ id: 'arm_bend1', centre: { x: 410, y: 150, z: 350 }, radius: 50, tube: 7, material: 'frame' });
+    expect(ring.arcEnd - ring.arcStart).toBeCloseTo(90, 1);
+    // The ring's arc starts and ends on the straight pieces' ends, as the engine draws it.
+    const geom = ringGeomOf({ id: 'r', centre: { x: 410, y: 150, z: 350 }, normal: ring.normal, radius: 50, ellipse: 1, material: 'frame' })!;
+    const ends = [ringPoint({ id: 'r', centre: { x: 410, y: 150, z: 350 }, normal: ring.normal, radius: 50, ellipse: 1, material: 'frame' }, ring.arcStart), ringPoint({ id: 'r', centre: { x: 410, y: 150, z: 350 }, normal: ring.normal, radius: 50, ellipse: 1, material: 'frame' }, ring.arcEnd)];
+    expect(geom.radius).toBe(50);
+    const near = (p: { x: number; y: number; z: number }, q: { x: number; y: number; z: number }) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 0.5;
+    expect(ends.some((e) => near(e, { x: 410, y: 100, z: 350 })) && ends.some((e) => near(e, { x: 410, y: 150, z: 400 }))).toBe(true);
+    // The polyline follows the curve: every sampled point of the bend is 50 mm from its centre.
+    const curve = built.polylines[0]!.points.slice(1, -1);
+    expect(curve.length).toBeGreaterThan(3);
+    for (const p of curve) expect(Math.hypot(p.y - 150, p.z - 350)).toBeCloseTo(50, 0);
+    // With no bend given the usual one is used; with 0 the corner stays sharp.
+    expect(barsToCylinders({ joints: [], bars: [{ ...bar, via: [{ at: 'A + (0, 0, 300)', bend: null }] }] }, marks, BOX, style).rings[0]).toMatchObject({ radius: DEFAULT_BEND });
+    expect(barsToCylinders({ joints: [], bars: [{ ...bar, via: [{ at: 'A + (0, 0, 300)', bend: 0 }] }] }, marks, BOX, style).rings).toEqual([]);
+  });
+
+  it('keeps a curve within its straight pieces and leaves a nearly straight corner alone', () => {
+    const f = fillet({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 40 }, { x: 0, y: 40, z: 40 }, 100)!;
+    expect(f.radius).toBeCloseTo(18, 6);
+    expect(fillet({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 100 }, { x: 0, y: 1, z: 200 }, 40)).toBeNull();
   });
 
   it('mirrors a side bar, takes its own radius, pulls points into the box and refuses what it cannot resolve', () => {
@@ -155,11 +217,12 @@ describe('OC-11 bars to cylinders', () => {
     const style2 = frameStyle(DRAFT);
     expect(style2).toEqual({ material: 'frame', radius: 7 });
     const cylinder = { id: 'new_leg', role: 'leg', from: { x: 410, y: 0, z: 96 }, to: { x: 410, y: 230, z: 226 } };
-    const { draft, removed } = replaceFrame(DRAFT, [cylinder]);
-    expect(removed.sort()).toEqual(['back_leg', 'foot_plate', 'side_rail']);
+    const bend = { id: 'old_bend', role: 'frame', material: 'frame' };
+    const { draft, removed } = replaceFrame({ ...DRAFT, rings: [...DRAFT.rings, bend] }, [cylinder], [{ id: 'new_bend', role: 'frame', material: 'frame' }]);
+    expect(removed.sort()).toEqual(['back_leg', 'foot_plate', 'old_bend', 'side_rail']);
     expect((draft.cylinders as { id: string }[]).map((c) => c.id)).toEqual(['rope_post', 'new_leg']);
     expect(draft.boxes).toEqual([]);
-    expect(draft.rings).toEqual(DRAFT.rings);
+    expect(draft.rings).toEqual([...DRAFT.rings, { id: 'new_bend', role: 'frame', material: 'frame' }]);
     expect(draft.panels).toEqual(DRAFT.panels);
     expect(draft.materials).toEqual(DRAFT.materials);
     // The source draft itself is not changed.
@@ -169,12 +232,73 @@ describe('OC-11 bars to cylinders', () => {
   it('reads an answer leniently and draws a map with the bars', () => {
     expect(frameAnswerOf(null)).toBeNull();
     expect(frameAnswerOf({ topology: 'three legs' })).toBeNull();
-    const answer = frameAnswerOf({ topology: 't', joints: [{ id: 'k', at: 'F1' }], bars: [{ id: 'b', from: 'F1', to: 'F2', mirror: 'sideways', radius: '7', photos: [1, 'x'] }] })!;
-    expect(answer.bars[0]).toEqual({ id: 'b', from: 'F1', via: [], to: 'F2', mirror: 'none', radius: null, photos: [1], why: '' });
-    const svg = landmarkMapSvg({ box: BOX, hoop: hoopOf(DRAFT), landmarks, chains: [], bars: [{ id: 'b', mirror: 'x', points: [{ x: 695, y: 0, z: 679 }, { x: 410, y: 303, z: 627 }] }], title: 'a & b' });
+    const answer = frameAnswerOf({ topology: 't', joints: [{ id: 'k', at: 'F1' }], bars: [{ id: 'b', from: 'F1', via: ['k', { at: 'F2', bend: 0 }, { at: 'F1', bend: 'wide' }, 7], to: 'F2', mirror: 'sideways', radius: '7', photos: [1, 'x'] }] })!;
+    expect(answer.bars[0]).toEqual({ id: 'b', from: 'F1', via: [{ at: 'k', bend: null }, { at: 'F2', bend: 0 }, { at: 'F1', bend: null }], to: 'F2', mirror: 'none', radius: null, photos: [1], why: '' });
+    const svg = landmarkMapSvg({ box: BOX, hoop: ringGeomOf(hoopOf(DRAFT)!), landmarks, chains: [], bars: [{ id: 'b', mirror: 'x', radius: 7, points: [{ x: 695, y: 0, z: 679 }, { x: 410, y: 303, z: 627 }] }], title: 'a & b' });
     expect(svg.startsWith('<svg')).toBe(true);
     expect(svg).toContain('a &amp; b');
     expect(svg.match(/stroke="#111"/g)).toHaveLength(6);
+  });
+});
+
+describe('OC-11 connection check', () => {
+  const hoop: RingGeom = { centre: { x: 410, y: 544, z: 340 }, u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 0.643, z: -0.766 }, radius: 395, radiusV: 375, tube: 15 };
+  const hub: RingGeom = { centre: { x: 410, y: 244, z: 293 }, u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 0.643, z: -0.766 }, radius: 35, radiusV: 35, tube: 4.5 };
+  const front = { x: 410, y: 302, z: 627 };
+
+  // Points on the hub's ring centre line: its back (top) and its left side.
+  const ring = (deg: number) => ({ x: 410 + 35 * Math.cos((deg * Math.PI) / 180), y: 244 + 35 * 0.643 * Math.sin((deg * Math.PI) / 180), z: 293 - 35 * 0.766 * Math.sin((deg * Math.PI) / 180) });
+
+  it('passes ends on the floor, on the hub\'s ring, on the hoop\'s tube and on another bar (its mirror twin too)', () => {
+    const { ends, dangling } = checkConnections(
+      [
+        { id: 'back_leg', mirror: 'none', radius: 7, points: [{ x: 410, y: 0, z: 96 }, ring(90)] },
+        { id: 'front_leg', mirror: 'x', radius: 7, points: [{ x: 125, y: 0, z: 679 }, ring(225)] },
+        { id: 'post', mirror: 'none', radius: 7, points: [{ x: 410, y: 150, z: 627 }, { x: front.x, y: front.y - 20, z: front.z }] },
+        { id: 'stub', mirror: 'none', radius: 7, points: [{ x: 410, y: 100, z: 160 }, { x: 410, y: 160, z: 627 }] },
+        { id: 'arm', mirror: 'x', radius: 7, points: [{ x: 68, y: 423, z: 484 }, ring(180)] },
+      ],
+      { hoop, hub },
+      BOX,
+    );
+    expect(dangling).toEqual([]);
+    const touch = (bar: string, end: 'from' | 'to') => ends.find((e) => e.bar === bar && e.end === end)!.touches;
+    expect(touch('back_leg', 'from')).toBe('floor');
+    expect(touch('back_leg', 'to')).toBe('hub ring');
+    expect(touch('front_leg', 'to')).toBe('hub ring');
+    expect(touch('arm', 'to')).toBe('hub ring');
+    expect(touch('arm', 'from')).toBe('hoop');
+    expect(touch('post', 'to')).toBe('hoop');
+    expect(touch('post', 'from')).toBe('bar stub');
+  });
+
+  it('fails an end in the hub\'s open centre and two bars that meet each other at the hub', () => {
+    const { dangling } = checkConnections(
+      [
+        { id: 'leg_a', mirror: 'none', radius: 7, points: [{ x: 410, y: 0, z: 96 }, { x: 410, y: 244, z: 293 }] },
+        { id: 'leg_b', mirror: 'none', radius: 7, points: [{ x: 600, y: 0, z: 679 }, ring(0)] },
+        { id: 'arm_b', mirror: 'none', radius: 7, points: [{ x: 752, y: 423, z: 484 }, ring(5)] },
+      ],
+      { hoop, hub },
+      BOX,
+    );
+    const why = new Map(dangling.map((d) => [`${d.bar}.${d.end}`, d.problem ?? `${d.nearest} ${d.gap}`]));
+    expect(why.get('leg_a.to')).toMatch(/open centre of the hub/);
+    expect(why.get('leg_b.to')).toMatch(/meets the end of arm_b/);
+    expect(why.get('arm_b.to')).toMatch(/meets the end of leg_b/);
+    expect(why.has('leg_a.from')).toBe(false);
+  });
+
+  it('finds an end in the air and measures the gap to the nearest thing', () => {
+    const { dangling } = checkConnections([{ id: 'upright', mirror: 'x', radius: 7, points: [{ x: 600, y: 0, z: 600 }, { x: 600, y: 280, z: 560 }] }], { hoop, hub }, BOX);
+    expect(dangling).toHaveLength(1);
+    expect(dangling[0]).toMatchObject({ bar: 'upright', end: 'to', touches: null, nearest: 'hoop' });
+    expect(dangling[0]!.gap).toBeGreaterThan(10);
+    // 2 mm short of the tube is within the tolerance; 30 mm short is not.
+    const p = ringPoint({ id: 'h', centre: hoop.centre, normal: { x: 0, y: 766, z: 643 }, radius: 395, ellipse: 375 / 395, material: '' }, 300);
+    const at = (dy: number) => checkConnections([{ id: 'u', mirror: 'none', radius: 7, points: [{ x: p.x, y: 0, z: p.z }, { x: p.x, y: p.y - dy, z: p.z }] }], { hoop, hub: null }, BOX).dangling.length;
+    expect(at(24)).toBe(0);
+    expect(at(55)).toBe(1);
   });
 });
 
@@ -190,6 +314,12 @@ describe('OC-11 frame prompts', () => {
     expect(task).toContain('cannot see a rail that runs level');
     expect(task).toContain('the scan and the photos decide');
     expect(frameCheckTask(chair, 9, marks, scan, { bars: [] })).toContain('only the frame');
+    const owner = [{ tr: 'Üç ayak da göbeğe bağlanıyor', en: 'All three legs join the hub' }];
+    expect(frameTask(chair, 9, marks, scan, [], owner)).toContain('1. Üç ayak da göbeğe bağlanıyor\n   (English: All three legs join the hub)');
+    expect(frameTask(chair, 9, marks, scan, [])).not.toContain('The owner looked');
+    const fix = frameFixTask('TASK', { bars: [] }, [{ bar: 'front_leg', end: 'to', point: { x: 664, y: 319, z: 560 }, nearest: 'hoop', gap: 41 }]);
+    expect(fix.startsWith('TASK')).toBe(true);
+    expect(fix).toContain('- front_leg.to at (664, 319, 560): nearest hoop, 41 mm away');
   });
 
   it('has schemas whose every object is closed and lists all its fields as required', () => {

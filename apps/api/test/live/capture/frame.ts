@@ -7,7 +7,7 @@
  *
  * Pure: no files, no network. The spike's frame mode (`spike.live.ts`) feeds it and builds what it returns.
  */
-import { planeAxes } from '@keyif/scene-engine/blueprint';
+import { blueprintFromDraft, expandBlueprint, planeAxes, type Point3 } from '@keyif/scene-engine/blueprint';
 
 type Json = Record<string, unknown>;
 export interface Mm3 { x: number; y: number; z: number }
@@ -60,8 +60,85 @@ export function ringPoint(ring: DraftRing, deg: number): Mm3 {
   };
 }
 
+/**
+ * A ring as it is built: its centre, its in-plane axes (u its right, v its top, as the engine draws it), its radii and
+ * its tube, all in the draft's millimetres.
+ */
+export interface RingGeom { centre: Mm3; u: Mm3; v: Mm3; radius: number; radiusV: number; tube: number }
+
+const toMm3 = (p: readonly number[]): Mm3 => ({ x: p[0]!, y: p[1]!, z: p[2]! });
+
+/** A draft's ring as the engine would place it before fitting it into the box. Null for a ring with no direction. */
+export function ringGeomOf(ring: DraftRing, tube = 0): RingGeom | null {
+  const axes = planeAxes([ring.normal.x, ring.normal.y, ring.normal.z]);
+  if (!axes) return null;
+  return { centre: { ...ring.centre }, u: toMm3(axes.u), v: toMm3(axes.v), radius: ring.radius, radiusV: ring.radius * ring.ellipse, tube };
+}
+
+/** The point of a built ring's centre line at `deg` (0 along u, 90 along v). */
+export function geomPoint(ring: RingGeom, deg: number): Mm3 {
+  const a = (deg * Math.PI) / 180;
+  const [cu, sv] = [ring.radius * Math.cos(a), ring.radiusV * Math.sin(a)];
+  return { x: ring.centre.x + cu * ring.u.x + sv * ring.v.x, y: ring.centre.y + cu * ring.u.y + sv * ring.v.y, z: ring.centre.z + cu * ring.u.z + sv * ring.v.z };
+}
+
+export interface DraftGeometry {
+  /** The hoop as built (fitted into the box), or null. */
+  hoop: RingGeom | null;
+  /** The round hub at the bottom of a radial bowl of cords, as built, or null when the draft has none. */
+  hub: RingGeom | null;
+  notes: string[];
+}
+
+/**
+ * Where the draft's hoop and hub really are once the engine has expanded it into the box: the hoop is the largest ring,
+ * the hub the ring a radial cords panel hangs at the bottom of its cone. In the draft's millimetres.
+ */
+export function draftGeometry(draft: unknown, box: BoxMm): DraftGeometry {
+  const notes: string[] = [];
+  const size = { width: box.width / 1000, depth: box.depth / 1000, height: box.height / 1000 };
+  const { blueprint, notes: draftNotes } = blueprintFromDraft(draft, size);
+  if (!blueprint) return { hoop: null, hub: null, notes: ['the draft does not convert to a blueprint', ...draftNotes] };
+  const low: Point3 = [-size.width / 2, 0, -size.depth / 2];
+  const high: Point3 = [size.width / 2, size.height, size.depth / 2];
+  const instances = expandBlueprint(blueprint, { box: { min: low, max: high } });
+  const mm = (p: readonly number[]): Mm3 => ({ x: p[0]! * 1000 + box.width / 2, y: p[1]! * 1000, z: p[2]! * 1000 + box.depth / 2 });
+  const geom = (ring: Extract<(typeof instances)[number], { kind: 'ring' }>): RingGeom => ({
+    centre: mm(ring.frame.centre),
+    u: toMm3(ring.frame.u),
+    v: toMm3(ring.frame.v),
+    radius: ring.radius * 1000,
+    radiusV: (ring.radiusV ?? ring.radius) * 1000,
+    tube: ring.tube * 1000,
+  });
+  const rings = instances.filter((i): i is Extract<(typeof instances)[number], { kind: 'ring' }> => i.kind === 'ring');
+  const hoopId = hoopOf(draft)?.id;
+  const hoopRing = rings.find((r) => r.part === hoopId);
+  const radialPanels = new Set(blueprint.panels.filter((panel) => panel.fill.kind === 'cords' && panel.fill.pattern === 'radial').map((panel) => panel.id));
+  const hubRing = rings.find((r) => radialPanels.has(r.part));
+  if (!hoopRing) notes.push('no hoop was built');
+  if (!hubRing) notes.push('no hub was built (no radial cords with a hub radius)');
+  return { hoop: hoopRing ? geom(hoopRing) : null, hub: hubRing ? geom(hubRing) : null, notes };
+}
+
+/**
+ * Named points of the hub: the centre of its open hole (where no bar ends) and the centre line of its ring every `step`
+ * degrees (hubring@0 its right, @90 its back/top in the tilted plane of the bowl, @180 its left, @270 its front/bottom).
+ * Bars that hold the hub end on its ring, each at its own side.
+ */
+export function hubLandmarks(hub: RingGeom, step = 30): Landmark[] {
+  const side: Record<number, string> = { 0: 'right', 90: 'back (its top in the tilted plane of the bowl)', 180: 'left', 270: 'front (its bottom in the tilted plane of the bowl)' };
+  const out: Landmark[] = [
+    { name: 'hub', what: `the centre of the round hub at the bottom of the bowl where all the cords meet: an open hole, nothing ends here (its ring has radius ${round(hub.radius)} mm, tube ${round(hub.tube)} mm)`, ...roundMm(hub.centre) },
+  ];
+  for (let deg = 0; deg < 360; deg += step) {
+    out.push({ name: `hubring@${deg}`, what: `the hub's ring at ${deg}°${side[deg] ? `, its ${side[deg]}` : ''}, on the centre line of its tube`, ...roundMm(geomPoint(hub, deg)) });
+  }
+  return out;
+}
+
 /** Named points on the hoop's centre line: its four main points and every `step` degrees between them. */
-export function hoopLandmarks(ring: DraftRing, step = 30): Landmark[] {
+export function hoopLandmarks(ring: RingGeom, step = 30): Landmark[] {
   const named: Record<number, [string, string]> = {
     0: ['hoop.right', 'the hoop at its right side (largest x), 0°'],
     90: ['hoop.back-top', 'the top of the hoop, at the back, 90°'],
@@ -70,9 +147,9 @@ export function hoopLandmarks(ring: DraftRing, step = 30): Landmark[] {
   };
   const out: Landmark[] = [];
   for (let deg = 0; deg < 360; deg += step) {
-    const p = ringPoint(ring, deg);
+    const p = geomPoint(ring, deg);
     const [name, what] = named[deg] ?? [`hoop@${deg}`, `the hoop at ${deg}° (0 right, 90 top at the back, 180 left, 270 bottom at the front)`];
-    out.push({ name, what: `${what}, on the centre line of its tube`, x: round(p.x), y: round(p.y), z: round(p.z) });
+    out.push({ name, what: `${what}, on the centre line of its tube (tube radius ${round(ring.tube)} mm)`, x: round(p.x), y: round(p.y), z: round(p.z) });
   }
   out.push({ name: 'hoop.centre', what: 'the centre of the hoop\'s circle (in the air, inside the bowl)', ...roundMm(ring.centre) });
   return out;
@@ -205,7 +282,11 @@ export function resolvePoint(text: string, table: ReadonlyMap<string, Mm3>): Mm3
 
 export const FRAME_MIRRORS = ['none', 'x'] as const;
 export interface FrameJoint { id: string; at: string }
-export interface FrameBar { id: string; from: string; via: string[]; to: string; mirror: (typeof FRAME_MIRRORS)[number]; radius: number | null; photos: number[]; why: string }
+/** A bend of a bar: where, and the radius of its curve in mm (null: the usual `DEFAULT_BEND`; 0: a sharp, welded corner). */
+export interface FrameVia { at: string; bend: number | null }
+export interface FrameBar { id: string; from: string; via: FrameVia[]; to: string; mirror: (typeof FRAME_MIRRORS)[number]; radius: number | null; photos: number[]; why: string }
+/** The radius of a bent steel bar's curve when the answer gives none, mm. */
+export const DEFAULT_BEND = 40;
 export interface FrameAnswer { topology: string; joints: FrameJoint[]; bars: FrameBar[]; uncertain: string[] }
 
 /** Reads an answer leniently; null when it has no list of bars. */
@@ -218,7 +299,9 @@ export function frameAnswerOf(json: unknown): FrameAnswer | null {
     bars: json.bars.filter(isObject).map((b) => ({
       id: String(b.id ?? ''),
       from: String(b.from ?? ''),
-      via: strings(b.via),
+      via: (Array.isArray(b.via) ? b.via : []).flatMap((v): FrameVia[] =>
+        typeof v === 'string' ? [{ at: v, bend: null }] : isObject(v) && typeof v.at === 'string' ? [{ at: v.at, bend: typeof v.bend === 'number' && Number.isFinite(v.bend) ? v.bend : null }] : [],
+      ),
       to: String(b.to ?? ''),
       mirror: b.mirror === 'x' ? 'x' : 'none',
       radius: typeof b.radius === 'number' && Number.isFinite(b.radius) ? b.radius : null,
@@ -229,21 +312,56 @@ export function frameAnswerOf(json: unknown): FrameAnswer | null {
   };
 }
 
+export interface FramePolyline { id: string; mirror: 'none' | 'x'; radius: number; points: Mm3[] }
+
 export interface FrameBuild {
-  /** The cylinders, in the draft's form (whole mm, from the left face, the floor and the back face). */
+  /** The straight pieces, in the draft's form (mm from the left face, the floor and the back face). */
   cylinders: Json[];
-  /** Every point of every bar as resolved, for the report and the map. */
-  polylines: { id: string; mirror: 'none' | 'x'; points: Mm3[] }[];
+  /** The rounded bends: part rings of the bar's own radius, in the draft's form. */
+  rings: Json[];
+  /** Every bar as built, its bends sampled along their curves, for the connection check and the map. */
+  polylines: FramePolyline[];
   notes: string[];
   /** Bars that could not be built, with why. */
   refused: { id: string; why: string }[];
 }
 
+const sub = (a: Mm3, b: Mm3): Mm3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+const add = (a: Mm3, b: Mm3): Mm3 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
+const scale3 = (a: Mm3, k: number): Mm3 => ({ x: a.x * k, y: a.y * k, z: a.z * k });
+const dot = (a: Mm3, b: Mm3) => a.x * b.x + a.y * b.y + a.z * b.z;
+const cross = (a: Mm3, b: Mm3): Mm3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+const length = (a: Mm3) => Math.hypot(a.x, a.y, a.z);
+const unit = (a: Mm3): Mm3 => scale3(a, 1 / (length(a) || 1));
+const tenth = (value: number) => Math.round(value * 10) / 10;
+const tenthMm = (p: Mm3): Mm3 => ({ x: tenth(p.x), y: tenth(p.y), z: tenth(p.z) });
+
 /**
- * Bars → cylinders. Joints are resolved in order (each may use the landmarks and the joints before it); each bar is the
- * polyline from, via..., to, one cylinder per straight piece (ids `<bar>` for one piece, `<bar>_1`, `<bar>_2`... for
- * more). A point within `snap` mm of the centre plane is put on it; a point outside the box is pulled in. A piece that
- * reaches the floor is a leg, any other a frame bar. A mirrored bar that lies on the centre plane is built once.
+ * The fillet of a corner: the bar comes in along `d1` to the corner `p` and leaves along `d2`; the curve of radius `r`
+ * touches both lines `t` mm from the corner. Null when the corner is nearly straight or the radius is 0 (sharp).
+ */
+export function fillet(prev: Mm3, p: Mm3, next: Mm3, r: number): { t1: Mm3; t2: Mm3; centre: Mm3; radius: number; turn: number } | null {
+  if (!(r > 0)) return null;
+  const [in1, out2] = [sub(p, prev), sub(next, p)];
+  const [d1, d2] = [unit(in1), unit(out2)];
+  const turn = Math.acos(Math.max(-1, Math.min(1, dot(d1, d2))));
+  if (turn < (2 * Math.PI) / 180) return null;
+  let t = r * Math.tan(turn / 2);
+  // A curve never takes more than 45 % of either straight piece next to it, so two curves never overlap.
+  const room = 0.45 * Math.min(length(in1), length(out2));
+  if (t > room) t = room;
+  const radius = t / Math.tan(turn / 2);
+  const bisector = unit(sub(d2, d1));
+  return { t1: sub(p, scale3(d1, t)), t2: add(p, scale3(d2, t)), centre: add(p, scale3(bisector, radius / Math.cos(turn / 2))), radius, turn };
+}
+
+/**
+ * Bars → straight cylinders and rounded bends. Joints are resolved in order (each may use the landmarks and the joints
+ * before it); each bar is the polyline from, via..., to. At every via point the bar bends round a curve of the via's
+ * radius (`DEFAULT_BEND` when it gives none, a sharp corner for 0), built as a part ring of the bar's radius between
+ * two straight pieces that end where the curve begins. Ids: `<bar>` for a single piece, else `<bar>_1`, `<bar>_2`... and
+ * `<bar>_bend1`... A point within `snap` mm of the centre plane is put on it; a point outside the box is pulled in. A
+ * piece that reaches the floor is a leg, any other a frame bar. A mirrored bar that lies on the centre plane is built once.
  */
 export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, landmarks: readonly Landmark[], box: BoxMm, options: { material: string; radius: number; snap?: number }): FrameBuild {
   const snap = options.snap ?? 15;
@@ -274,37 +392,88 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, la
     else table.set(joint.id, settle(p, `joint ${joint.id}`));
   }
   const cylinders: Json[] = [];
-  const polylines: FrameBuild['polylines'] = [];
+  const rings: Json[] = [];
+  const polylines: FramePolyline[] = [];
   const ids = new Set<string>();
+  const repeat = { count: 1, step: { x: 0, y: 0, z: 0 } };
   for (const bar of answer.bars) {
     if (!bar.id || ids.has(bar.id)) {
       refused.push({ id: bar.id, why: bar.id ? 'two bars share this id' : 'a bar needs an id' });
       continue;
     }
     ids.add(bar.id);
-    const resolved = [bar.from, ...bar.via, bar.to].map((text) => resolvePoint(text, table));
+    const texts = [{ at: bar.from, bend: 0 }, ...bar.via, { at: bar.to, bend: 0 }];
+    const resolved = texts.map((v) => resolvePoint(v.at, table));
     const error = resolved.find((p): p is { error: string } => 'error' in p);
     if (error) {
       refused.push({ id: bar.id, why: error.error });
       continue;
     }
-    const points = (resolved as Mm3[]).map((p, i) => settle(p, `bar ${bar.id} point ${i}`));
-    const distinct = points.filter((p, i) => i === 0 || Math.hypot(p.x - points[i - 1]!.x, p.y - points[i - 1]!.y, p.z - points[i - 1]!.z) >= 1);
-    if (distinct.length < 2) {
+    const all = (resolved as Mm3[]).map((p, i) => ({ p: settle(p, `bar ${bar.id} point ${i}`), bend: texts[i]!.bend }));
+    const corners = all.filter((c, i) => i === 0 || length(sub(c.p, all[i - 1]!.p)) >= 1);
+    if (corners.length < 2) {
       refused.push({ id: bar.id, why: 'its ends are the same point' });
       continue;
     }
     let mirror = bar.mirror;
-    if (mirror === 'x' && distinct.every((p) => p.x === mid)) {
+    if (mirror === 'x' && corners.every((c) => c.p.x === mid)) {
       notes.push(`bar ${bar.id}: mirrored, but it lies on the centre plane: built once`);
       mirror = 'none';
     }
     const radius = Math.max(3, Math.min(20, round(bar.radius ?? options.radius)));
-    polylines.push({ id: bar.id, mirror, points: distinct });
-    for (let i = 0; i + 1 < distinct.length; i++) {
-      const [from, to] = [distinct[i]!, distinct[i + 1]!];
+    // Straight pieces run from `cursor` to the next corner, or to where the next corner's curve begins.
+    const pieces: [Mm3, Mm3][] = [];
+    const sampled: Mm3[] = [corners[0]!.p];
+    const bends: Json[] = [];
+    let cursor = corners[0]!.p;
+    for (let i = 1; i + 1 < corners.length; i++) {
+      const wanted = corners[i]!.bend ?? DEFAULT_BEND;
+      if (wanted > 0 && wanted < 2 * radius) notes.push(`bar ${bar.id} bend ${i}: a curve of ${wanted} mm is too tight for a bar of ${radius} mm: sharp`);
+      const curve = wanted >= 2 * radius ? fillet(corners[i - 1]!.p, corners[i]!.p, corners[i + 1]!.p, wanted) : null;
+      if (!curve || curve.radius < 2 * radius) {
+        pieces.push([cursor, corners[i]!.p]);
+        sampled.push(corners[i]!.p);
+        cursor = corners[i]!.p;
+        continue;
+      }
+      if (curve.radius < wanted - 0.5) notes.push(`bar ${bar.id} bend ${i}: curve ${wanted} mm made ${round(curve.radius)} mm to fit its straight pieces`);
+      const [a, b] = [sub(curve.t1, curve.centre), sub(curve.t2, curve.centre)];
+      const n = unit(cross(a, b));
+      const normal = { x: Math.round(n.x * 1000), y: Math.round(n.y * 1000), z: Math.round(n.z * 1000) };
+      const axes = planeAxes([normal.x, normal.y, normal.z])!;
+      const [u, v] = [toMm3(axes.u), toMm3(axes.v)];
+      const angle = (w: Mm3) => (Math.atan2(dot(w, v), dot(w, u)) * 180) / Math.PI;
+      const start = angle(a);
+      const sweep = (((angle(b) - start) % 360) + 360) % 360;
+      bends.push({
+        id: `${bar.id}_bend${bends.length + 1}`,
+        role: 'frame',
+        centre: tenthMm(curve.centre),
+        normal,
+        radius: tenth(curve.radius),
+        tube: radius,
+        ellipse: 1,
+        arcStart: tenth(start),
+        arcEnd: tenth(start + sweep),
+        material: options.material,
+        mirror,
+        repeat,
+      });
+      pieces.push([cursor, tenthMm(curve.t1)]);
+      const steps = Math.max(2, Math.ceil(sweep / 15));
+      for (let k = 0; k <= steps; k++) {
+        const phi = ((start + (sweep * k) / steps) * Math.PI) / 180;
+        sampled.push(add(curve.centre, add(scale3(u, curve.radius * Math.cos(phi)), scale3(v, curve.radius * Math.sin(phi)))));
+      }
+      cursor = tenthMm(curve.t2);
+    }
+    pieces.push([cursor, corners[corners.length - 1]!.p]);
+    sampled.push(corners[corners.length - 1]!.p);
+    const pairs = pieces.filter(([from, to]) => length(sub(to, from)) >= 0.5);
+    polylines.push({ id: bar.id, mirror, radius, points: sampled });
+    pairs.forEach(([from, to], i) => {
       cylinders.push({
-        id: distinct.length === 2 ? bar.id : `${bar.id}_${i + 1}`,
+        id: pairs.length === 1 ? bar.id : `${bar.id}_${i + 1}`,
         role: Math.min(from.y, to.y) <= 20 ? 'leg' : 'frame',
         section: 'round',
         from,
@@ -313,11 +482,83 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, la
         radiusTo: radius,
         material: options.material,
         mirror,
-        repeat: { count: 1, step: { x: 0, y: 0, z: 0 } },
+        repeat,
+      });
+    });
+    rings.push(...bends);
+  }
+  return { cylinders, rings, polylines, notes, refused };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The connection check (plan rule 19: checked in code, not by the model that wrote the bars)
+
+export interface EndCheck {
+  bar: string;
+  end: 'from' | 'to';
+  point: Mm3;
+  /** What the end touches (floor, hub, hoop, bar <id>), or null when it touches nothing within the tolerance. */
+  touches: string | null;
+  /** The nearest thing and the gap to it, mm (surface to surface; 0 when they overlap). */
+  nearest: string;
+  gap: number;
+  /** Why an end that touches something is still wrong: it ends in the hub's open centre, or meets another bar there. */
+  problem: string | null;
+}
+
+const segmentDistance = (p: Mm3, a: Mm3, b: Mm3): number => {
+  const ab = sub(b, a);
+  const k = Math.max(0, Math.min(1, dot(sub(p, a), ab) / (dot(ab, ab) || 1)));
+  return length(sub(p, add(a, scale3(ab, k))));
+};
+const ringDistance = (p: Mm3, ring: RingGeom): number => {
+  let best = Infinity;
+  const pts = Array.from({ length: 721 }, (_, i) => geomPoint(ring, i / 2));
+  for (let i = 0; i + 1 < pts.length; i++) best = Math.min(best, segmentDistance(p, pts[i]!, pts[i + 1]!));
+  return best;
+};
+
+/**
+ * Every end of every bar must touch what holds it: the floor, the hub, the hoop's tube or another bar (its mirror twin
+ * included). A bar's end touches when the gap between their surfaces is at most `tolerance` mm. Mirrored bars are
+ * symmetric, so the ends of the built side are checked against every bar, both sides.
+ */
+export function checkConnections(polylines: readonly FramePolyline[], geometry: Pick<DraftGeometry, 'hoop' | 'hub'>, box: BoxMm, tolerance = 10): { ends: EndCheck[]; dangling: EndCheck[] } {
+  const mirrorOf = (p: Mm3): Mm3 => ({ ...p, x: box.width - p.x });
+  const copies = polylines.flatMap((line) => [
+    { id: line.id, label: `bar ${line.id}`, radius: line.radius, points: line.points },
+    ...(line.mirror === 'x' ? [{ id: line.id, label: `bar ${line.id} (mirror)`, radius: line.radius, points: line.points.map(mirrorOf) }] : []),
+  ]);
+  const ends: EndCheck[] = [];
+  for (const line of polylines) {
+    for (const end of ['from', 'to'] as const) {
+      const point = end === 'from' ? line.points[0]! : line.points[line.points.length - 1]!;
+      const gaps: { what: string; gap: number }[] = [{ what: 'floor', gap: Math.max(0, point.y - line.radius) }];
+      if (geometry.hub) gaps.push({ what: 'hub ring', gap: Math.max(0, ringDistance(point, geometry.hub) - geometry.hub.tube - line.radius) });
+      if (geometry.hoop) gaps.push({ what: 'hoop', gap: Math.max(0, ringDistance(point, geometry.hoop) - geometry.hoop.tube - line.radius) });
+      for (const other of copies) {
+        if (other.label === `bar ${line.id}`) continue;
+        let d = Infinity;
+        for (let i = 0; i + 1 < other.points.length; i++) d = Math.min(d, segmentDistance(point, other.points[i]!, other.points[i + 1]!));
+        gaps.push({ what: other.label, gap: Math.max(0, d - line.radius - other.radius) });
+      }
+      const nearest = gaps.reduce((best, g) => (g.gap < best.gap ? g : best));
+      // An end inside the hub's hole, nearer its centre than its ring, is not on the ring whatever else it touches.
+      const inHole = geometry.hub !== null && geometry.hub !== undefined && length(sub(point, geometry.hub.centre)) < geometry.hub.radius - geometry.hub.tube - line.radius;
+      ends.push({
+        bar: line.id, end, point: roundMm(point), touches: nearest.gap <= tolerance ? nearest.what : null, nearest: nearest.what, gap: round(nearest.gap),
+        problem: inHole ? 'it ends in the open centre of the hub; it must end on the hub\'s ring' : null,
       });
     }
   }
-  return { cylinders, polylines, notes, refused };
+  // Bars that hold the hub touch its ring each at its own side, not each other.
+  const atHub = ends.filter((e) => geometry.hub && e.touches !== null && e.problem === null && ringDistance(e.point, geometry.hub) - geometry.hub.tube <= tolerance + 20);
+  for (const e of atHub) {
+    const radius = polylines.find((l) => l.id === e.bar)!.radius;
+    const other = atHub.find((o) => o !== e && o.bar !== e.bar && length(sub(o.point, e.point)) < radius + polylines.find((l) => l.id === o.bar)!.radius + tolerance);
+    if (other) e.problem = `it meets the end of ${other.bar} at the hub; each bar touches the hub's ring at its own side`;
+  }
+  return { ends, dangling: ends.filter((e) => e.touches === null || e.problem !== null) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -347,10 +588,10 @@ export function frameStyle(draft: unknown): { material: string | null; radius: n
 }
 
 /**
- * The draft with its frame replaced: every box and cylinder of the frame (see `isFramePart`) is removed and `cylinders`
- * are added. Rings, panels, fronts, materials and every other part stay as they are.
+ * The draft with its frame replaced: every box, cylinder and ring of the frame (see `isFramePart`: a rope hoop is not)
+ * is removed and `cylinders` and `rings` (the bends) are added. Panels, fronts, materials and every other part stay.
  */
-export function replaceFrame(draft: unknown, cylinders: readonly Json[]): { draft: Json; removed: string[] } {
+export function replaceFrame(draft: unknown, cylinders: readonly Json[], rings: readonly Json[] = []): { draft: Json; removed: string[] } {
   if (!isObject(draft)) throw new Error('the draft is not an object');
   const metals = metalMaterials(draft);
   const removed: string[] = [];
@@ -360,7 +601,7 @@ export function replaceFrame(draft: unknown, cylinders: readonly Json[]): { draf
       removed.push(String((part as Json).id));
       return false;
     }) as Json[];
-  return { draft: { ...draft, boxes: keep(draft.boxes), cylinders: [...keep(draft.cylinders), ...cylinders] }, removed };
+  return { draft: { ...draft, boxes: keep(draft.boxes), cylinders: [...keep(draft.cylinders), ...cylinders], rings: [...keep(draft.rings), ...rings] }, removed };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -374,7 +615,7 @@ const escapeXml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&
  * The hoop is drawn grey, the scan's legs blue, its feet red, the bars (when given) black, and every point that
  * has a short name is labelled. SVG text, for sharp to rasterise.
  */
-export function landmarkMapSvg(input: { box: BoxMm; hoop: DraftRing | null; landmarks: readonly Landmark[]; chains: readonly Chain[]; bars?: FrameBuild['polylines']; title: string }, cell = 560): string {
+export function landmarkMapSvg(input: { box: BoxMm; hoop: RingGeom | null; hub?: RingGeom | null; landmarks: readonly Landmark[]; chains: readonly Chain[]; bars?: FrameBuild['polylines']; title: string }, cell = 560): string {
   const { box } = input;
   const pad = 40;
   const span = Math.max(box.width, box.depth, box.height);
@@ -385,7 +626,8 @@ export function landmarkMapSvg(input: { box: BoxMm; hoop: DraftRing | null; land
     { name: 'from behind (left face on the right)', px: (p) => [pad + (box.width - p.x) * scale, cell - pad - p.y * scale] },
     { name: 'from above (front at the bottom)', px: (p) => [pad + p.x * scale, pad + p.z * scale] },
   ];
-  const hoop = input.hoop ? Array.from({ length: 73 }, (_, i) => ringPoint(input.hoop!, i * 5)) : [];
+  const hoop = input.hoop ? Array.from({ length: 73 }, (_, i) => geomPoint(input.hoop!, i * 5)) : [];
+  const hub = input.hub ? Array.from({ length: 37 }, (_, i) => geomPoint(input.hub!, i * 10)) : [];
   const mirrorOf = (p: Mm3): Mm3 => ({ ...p, x: box.width - p.x });
   const parts: string[] = [];
   views.forEach((view, v) => {
@@ -396,6 +638,7 @@ export function landmarkMapSvg(input: { box: BoxMm; hoop: DraftRing | null; land
     parts.push(`<text x="${ox + 10}" y="22" font-size="15" font-family="Helvetica, Arial" fill="#333">${escapeXml(view.name)}</text>`);
     parts.push(line([{ x: 0, y: 0, z: 0 }, { x: box.width, y: 0, z: 0 }, { x: box.width, y: 0, z: box.depth }, { x: 0, y: 0, z: box.depth }, { x: 0, y: 0, z: 0 }].map((p) => p), '#ddd', 1));
     if (hoop.length) parts.push(line(hoop, '#999', 3));
+    if (hub.length) parts.push(line(hub, '#b8860b', 3));
     for (const chain of input.chains) if (chain.points.length > 1) parts.push(line(chain.points, '#2a6fdb', 2));
     for (const bar of input.bars ?? []) {
       parts.push(line(bar.points, '#111', 4));
@@ -405,9 +648,10 @@ export function landmarkMapSvg(input: { box: BoxMm; hoop: DraftRing | null; land
       const [x, y] = view.px(mark);
       const foot = /^F\d+$/.test(mark.name);
       const hoopMark = mark.name.startsWith('hoop');
-      // Chain points other than every second level stay unlabelled: the drawing would be unreadable.
-      const label = foot || hoopMark || /\.(40|120|200|280|360|440)$/.test(mark.name);
-      parts.push(`<circle cx="${(x + ox).toFixed(1)}" cy="${y.toFixed(1)}" r="${foot ? 6 : 3.5}" fill="${foot ? '#d22' : hoopMark ? '#777' : '#2a6fdb'}"/>`);
+      const hubMark = mark.name === 'hub' || mark.name.startsWith('hubring@');
+      // Chain points other than every second level, and most of the hub's ring, stay unlabelled: the drawing would be unreadable.
+      const label = foot || hoopMark || /^hubring@(0|180)$/.test(mark.name) || /\.(40|120|200|280|360|440)$/.test(mark.name);
+      parts.push(`<circle cx="${(x + ox).toFixed(1)}" cy="${y.toFixed(1)}" r="${foot ? 6 : hubMark ? 2.5 : 3.5}" fill="${foot ? '#d22' : hoopMark ? '#777' : hubMark ? '#b8860b' : '#2a6fdb'}"/>`);
       if (label) parts.push(`<text x="${(x + ox + 6).toFixed(1)}" y="${(y - 5).toFixed(1)}" font-size="11" font-family="Helvetica, Arial" fill="#222">${escapeXml(mark.name)}</text>`);
     }
   });
