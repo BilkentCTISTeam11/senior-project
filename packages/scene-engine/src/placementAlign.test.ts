@@ -10,6 +10,7 @@ import {
 } from './placementAlign';
 import { PLACEMENT_DOOR_MATCH, placementDoorSegments } from './placementSnap';
 import { sharedWalls } from './sharedWalls';
+import { perfBudget } from './testing/perfBudget';
 
 const deg = (d: number) => (d * Math.PI) / 180;
 const rect = (w: number, d: number): Vec2[] => [[0, 0], [w, 0], [w, d], [0, d]];
@@ -395,7 +396,7 @@ describe('proposeAlignment: pairs and rules', () => {
     expect(r.moves.length).toBeGreaterThan(20);
     expect(r.after.crossings).toBe(0);
     expect(r.after.flagged).toBe(0);
-    expect(ms).toBeLessThan(1500); // measured 8 to 27 ms on a loaded laptop; the spec asks for 150 ms on a desktop, so only a loose bound here
+    expect(ms).toBeLessThan(perfBudget(1500)); // measured 8 to 27 ms on a loaded laptop; the spec asks for 150 ms on a desktop, so only a loose bound here
     expect(r.residual).toEqual([]);
   });
 });
@@ -415,7 +416,7 @@ describe('proposeAlignment: cost', () => {
     const r = proposeAlignment(input, {}, { pinned });
     const ms = performance.now() - t0;
     // Spec: under 300 ms on this machine (measured 20 to 40 ms); a generous ceiling here.
-    expect(ms).toBeLessThan(600);
+    expect(ms).toBeLessThan(perfBudget(600));
     expect(r.moves.length).toBe(spaces.length - pinned.length);
     expect(r.fixedSpaceIds).toEqual([...pinned].sort());
     // What stays are the pinned rooms' own pairs (both ends fixed); every free room is in the band.
@@ -436,7 +437,7 @@ describe('proposeAlignment: cost', () => {
     const r = proposeAlignment(input);
     const ms = performance.now() - t0;
     // Spec: under 600 ms on this machine (measured 150 to 220 ms); a generous ceiling here.
-    expect(ms).toBeLessThan(1500);
+    expect(ms).toBeLessThan(perfBudget(1500));
     expect(r.moves.length).toBe(199);
     expect(r.fixedSpaceIds).toEqual(['b000']);
     expect(r.residual).toEqual([]);
@@ -449,7 +450,7 @@ describe('proposeAlignment: cost', () => {
     const t0 = performance.now();
     const r = proposeAlignment(input, {}, { pinned });
     const ms = performance.now() - t0;
-    expect(ms).toBeLessThan(3000); // measured 300 to 400 ms: the work budget of a component, not the number of conflicts, bounds it
+    expect(ms).toBeLessThan(perfBudget(3000)); // measured 300 to 400 ms: the work budget of a component, not the number of conflicts, bounds it
     expect(r.residual.length).toBeGreaterThan(0);
     for (const x of r.residual) expect(['BOTH_FIXED', 'UNSOLVABLE', 'LIMIT', 'NESTED']).toContain(x.reason);
   });

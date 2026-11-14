@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from './testing/perfBudget';
 import { spaceToHome, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
 import type { MeshData } from './extrude';
 import { homeDollhouseRooms, type DollhouseInput, type DollhouseSpace } from './homeDollhouse';
@@ -432,7 +433,7 @@ describe('budget', () => {
     expect(bakedTriangles).toBeLessThan(15000);
     expect(shell.levels.some((l) => l.approximate)).toBe(false);
     expect(shell.levels.reduce((s, l) => s + l.windows.indices.length, 0)).toBeGreaterThan(0);
-    expect(ms).toBeLessThan(500);
+    expect(ms).toBeLessThan(perfBudget(500));
     for (const [name, m] of shellMeshes(shell)) checkMesh(m, name);
     for (const l of baked) { checkMesh(l.walls, 'walls'); checkMesh(l.slabs, 'slabs'); }
     // Report the figures for the run log.
@@ -474,7 +475,7 @@ describe('many short edges (round rooms)', () => {
     const t0 = performance.now();
     const shell = homeShellMeshes(input);
     const ms = performance.now() - t0;
-    expect(ms).toBeLessThan(3000);
+    expect(ms).toBeLessThan(perfBudget(3000));
     expect(shell.levels).toHaveLength(2);
     expect(shell.ground).not.toBeNull();
     expect(Number.isFinite(shell.triangles)).toBe(true);
@@ -497,7 +498,7 @@ describe('many short edges (round rooms)', () => {
     const input = home([space('big', { room: { floorPolygon: circle(6, 400) } })], 1);
     const t0 = performance.now();
     const shell = homeShellMeshes(input);
-    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(performance.now() - t0).toBeLessThan(perfBudget(3000));
     expect(upFacingArea(shell.ground!)).toBeGreaterThan(Math.PI * 9 * 9 * 0.95);
     expect(shell.levels[0]!.approximate).toBe(false);
   });
