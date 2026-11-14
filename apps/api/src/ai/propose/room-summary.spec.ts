@@ -2,6 +2,7 @@ import { footprintInsidePolygon, pointInPolygon } from '@keyif/scene-engine';
 import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { roomSummary, serverZones, ZONE_KEEP_SHARE } from './room-summary';
+import { perfBudget } from '../../testing/perfBudget';
 
 const room = (floorPolygon: Vec2[]): RoomDocument => ({ floorPolygon, ceilingHeight: 2.7, openings: [] } as unknown as RoomDocument);
 /** The owner's phone-test room (AI-14): 9.73 x 5.70 m with the entrance recess in the north-west. */
@@ -49,7 +50,7 @@ describe('AI-14 F9a serverZones', () => {
     serverZones(circle); // warm-up
     const t = performance.now();
     const zones = serverZones(circle);
-    expect(performance.now() - t).toBeLessThan(100);
+    expect(performance.now() - t).toBeLessThan(perfBudget(100));
     expect(zones.length).toBeGreaterThan(0);
     for (const z of zones) expect(footprintInsidePolygon(z.polygon, circle.floorPolygon)).toBe(true);
   });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from './testing/perfBudget';
 import {
   KitchenRunSchema,
   parseRoomDocument,
@@ -429,7 +430,7 @@ describe('defaultSpotLayout (CV2-16c2 §2.1)', () => {
       defaultSpotLayout(room);
       return performance.now() - start;
     }).sort((a, b) => a - b);
-    expect(times[2]!).toBeLessThan(50);
+    expect(times[2]!).toBeLessThan(perfBudget(50));
   });
 });
 
@@ -606,7 +607,7 @@ describe('the room-based cap bounds every layout (property, review 2026-11-03)',
     const start = performance.now();
     const layout = defaultSpotLayout(room);
     const cap = defaultSpotCap(room);
-    expect(performance.now() - start).toBeLessThan(50);
+    expect(performance.now() - start).toBeLessThan(perfBudget(50));
     expect(layout.points.length).toBeLessThanOrEqual(cap);
   });
 });
