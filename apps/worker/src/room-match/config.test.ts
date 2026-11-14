@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { FORBIDDEN_MATCHER_ENV, loadMatcherConfig, matcherEnvProblems } from './config.js';
+
+const base = { DATABASE_URL: 'postgresql://matcher@db/keyif' };
+const s3 = { S3_ENDPOINT: 'https://r2.example', S3_PRIVATE_BUCKET: 'renoda-private', S3_MATCHER_ACCESS_KEY_ID: 'id', S3_MATCHER_SECRET_ACCESS_KEY: 'secret' };
+
+describe('matcher environment (M9-4 §3.1)', () => {
+  it('is off by default and needs only the database', () => {
+    const config = loadMatcherConfig(base);
+    expect(config).toMatchObject({ ROOM_MATCH_ENABLED: false, REDIS_URL: 'redis://localhost:6379' });
+    expect(config.S3_PRIVATE_BUCKET).toBeUndefined();
+    expect(loadMatcherConfig({ ...base, ROOM_MATCH_ENABLED: 'true' }).ROOM_MATCH_ENABLED).toBe(true);
+  });
+  it('treats blank bucket settings as unset (compose passes empty strings)', () => {
+    expect(loadMatcherConfig({ ...base, S3_PRIVATE_BUCKET: ' ', S3_MATCHER_ACCESS_KEY_ID: '', S3_ENDPOINT: '' }).S3_PRIVATE_BUCKET).toBeUndefined();
+  });
+  it('accepts the three bucket settings together and refuses a partial set', () => {
+    expect(loadMatcherConfig({ ...base, ...s3 }).S3_MATCHER_ACCESS_KEY_ID).toBe('id');
+    expect(() => loadMatcherConfig({ ...base, S3_PRIVATE_BUCKET: 'b' })).toThrow(/together or not at all/);
+    expect(() => loadMatcherConfig({ ...base, ...s3, S3_MATCHER_SECRET_ACCESS_KEY: '' })).toThrow(/together or not at all/);
+    expect(() => loadMatcherConfig({ ...base, ...s3, S3_ENDPOINT: '' })).toThrow(/S3_ENDPOINT/);
+  });
+  it('refuses to start with a secret that belongs to another service, naming the variable and never its value', () => {
+    for (const name of FORBIDDEN_MATCHER_ENV) {
+      const problems = matcherEnvProblems({ ...base, [name]: 'super-secret-value' });
+      expect(problems).toEqual([`${name} must not be set in the matcher environment`]);
+      expect(() => loadMatcherConfig({ ...base, [name]: 'super-secret-value' })).toThrow(name);
+      try { loadMatcherConfig({ ...base, [name]: 'super-secret-value' }); } catch (e) { expect(String(e)).not.toContain('super-secret-value'); }
+    }
+  });
+  it('lists the API private key, the asset write key and the fal and JWT secrets as forbidden', () => {
+    for (const name of ['S3_PRIVATE_SECRET_ACCESS_KEY', 'S3_SECRET_ACCESS_KEY', 'FAL_KEY', 'JWT_ACCESS_SECRET']) expect(FORBIDDEN_MATCHER_ENV).toContain(name);
+  });
+  it('requires a database URL', () => {
+    expect(() => loadMatcherConfig({})).toThrow(/DATABASE_URL/);
+  });
+});

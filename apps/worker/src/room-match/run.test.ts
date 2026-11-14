@@ -1,0 +1,215 @@
+import { MATCHER_VERSION, roomMatchCropSetHash, type RoomMatchJob, type RoomMatchStatus } from '@keyif/jobs';
+import { RoomDocumentSchema } from '@keyif/scene-schema';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CropRow, RoomRow, RunRow } from './db.js';
+import type { MatchContext, MatchInput, MatchResult } from './engine.js';
+import { markExhausted, processMatchJob, PROPOSAL_MAX_BYTES } from './run.js';
+
+// An in-memory run table and room store behind the same functions db.ts exports (their SQL is covered by test/room-match.db-check.ts).
+const store = vi.hoisted(() => ({
+  runs: new Map<string, Record<string, unknown>>(),
+  room: undefined as Record<string, unknown> | undefined,
+  crops: [] as Record<string, unknown>[],
+  calls: [] as string[],
+  ensured: 0,
+}));
+vi.mock('./db.js', () => ({
+  getRun: async (_db: unknown, id: string) => store.runs.get(id),
+  getRoom: async () => store.room,
+  listCrops: async () => store.crops,
+  ensureRun: async (_db: unknown, key: Record<string, string>) => {
+    store.ensured++;
+    const found = [...store.runs.values()].find((r) => r.room_id === key.roomId && r.pass === key.pass && r.doc_hash === key.docHash && r.crop_hash === key.cropHash && r.matcher_version === key.version);
+    if (found) return found;
+    const row = { id: key.id, room_id: key.roomId, user_id: key.userId, pass: key.pass, status: 'QUEUED', doc_hash: key.docHash, crop_hash: key.cropHash, matcher_version: key.version, attempts: 0, created_at: new Date(1) };
+    store.runs.set(key.id as string, row);
+    return row;
+  },
+  claimRun: async (_db: unknown, id: string) => {
+    const r = store.runs.get(id);
+    if (!r || (r.status !== 'QUEUED' && r.status !== 'RUNNING')) return false;
+    r.status = 'RUNNING'; store.calls.push('claim'); return true;
+  },
+  finishWithProposal: async (_db: unknown, id: string, done: { status: string; proposal: unknown; counts: unknown }) => {
+    const r = store.runs.get(id);
+    if (!r || r.status !== 'RUNNING') return false;
+    Object.assign(r, { status: done.status, proposal: done.proposal, counts: done.counts, error_code: null }); return true;
+  },
+  failRun: async (_db: unknown, id: string, code: string) => {
+    const r = store.runs.get(id);
+    if (!r || (r.status !== 'QUEUED' && r.status !== 'RUNNING')) return false;
+    Object.assign(r, { status: 'FAILED', error_code: code }); return true;
+  },
+  supersedeRun: async (_db: unknown, id: string) => {
+    const r = store.runs.get(id);
+    if (r && (r.status === 'QUEUED' || r.status === 'RUNNING')) r.status = 'SUPERSEDED';
+  },
+  supersedeOlder: async (_db: unknown, roomId: string, id: string) => {
+    const n = store.runs.get(id)!;
+    for (const o of store.runs.values()) if (o.room_id === roomId && o.id !== id && (o.status === 'READY' || o.status === 'PARTIAL') && (o.created_at as Date) < (n.created_at as Date)) o.status = 'SUPERSEDED';
+    return 0;
+  },
+}));
+
+const USER = 'user-1';
+const ROOM = 'room-1';
+const DOC = 'a'.repeat(32);
+const document = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [4, 0], [4, 4], [0, 4]], ceilingHeight: 2.6 });
+const crop = (n: number): CropRow & Record<string, unknown> => ({ object_ref: 'o', kind: 'MATCH', index: n, storage_key: `u/${USER}/rooms/${ROOM}/crops/o/${n}.jpg`, sha256: `${n}`.repeat(64), bytes: 1, width: 1, height: 1, azimuth_bin: 0, meta: null });
+const cropHash = (rows: CropRow[]) => roomMatchCropSetHash(rows.map((c) => ({ storageKey: c.storage_key, sha256: c.sha256 })));
+
+const run = (over: Partial<RunRow> & Record<string, unknown> = {}): RunRow & Record<string, unknown> => ({
+  id: 'run-1', room_id: ROOM, user_id: USER, pass: 'SIZE', status: 'QUEUED' as RoomMatchStatus, doc_hash: DOC, crop_hash: 'none', matcher_version: MATCHER_VERSION, attempts: 0, created_at: new Date(10), ...over,
+});
+const put = (r: Record<string, unknown>) => { store.runs.set(r.id as string, r); return r; };
+const job = (over: Partial<RoomMatchJob> = {}): RoomMatchJob => ({ type: 'match-room', roomId: ROOM, pass: 'SIZE', runId: 'run-1', ...over });
+const ok: MatchResult = { kind: 'proposal', proposal: { version: 1, entries: [] }, counts: { objects: 0 }, params: { t: 0.6 } };
+const log = { info: vi.fn(), warn: vi.fn() };
+const ctx: MatchContext = { crops: undefined };
+const go = (j: RoomMatchJob, runMatch: (i: MatchInput) => Promise<MatchResult>) => processMatchJob(j, { db: {} as never, runMatch: runMatch as never, ctx, log });
+const status = (id = 'run-1') => store.runs.get(id)?.status;
+
+beforeEach(() => {
+  store.runs.clear(); store.calls.length = 0; store.crops = []; store.ensured = 0;
+  store.room = { user_id: USER, source: 'CAPTURE', deleted_at: null, doc_hash: DOC, document } satisfies RoomRow;
+  vi.clearAllMocks();
+});
+
+describe('processMatchJob status transitions (M9-4 §3.3)', () => {
+  it('QUEUED -> RUNNING -> READY with the proposal, counts and no error code', async () => {
+    put(run());
+    const seen: unknown[] = [];
+    expect(await go(job(), async (input) => { seen.push(status()); expect(input.room.floorPolygon).toHaveLength(4); expect(input.crops).toEqual([]); return ok; })).toBe('READY');
+    expect(seen).toEqual(['RUNNING']);
+    expect(store.runs.get('run-1')).toMatchObject({ status: 'READY', proposal: ok.kind === 'proposal' ? ok.proposal : null, error_code: null });
+  });
+  it('a partial result ends PARTIAL', async () => {
+    put(run());
+    expect(await go(job(), async () => ({ ...ok, partial: true } as MatchResult))).toBe('PARTIAL');
+    expect(status()).toBe('PARTIAL');
+  });
+  it('the P1a stub outcome NOT_IMPLEMENTED ends FAILED with that code and returns normally (no retry)', async () => {
+    put(run());
+    expect(await go(job(), async () => ({ kind: 'failed', errorCode: 'NOT_IMPLEMENTED' }))).toBe('FAILED');
+    expect(store.runs.get('run-1')).toMatchObject({ status: 'FAILED', error_code: 'NOT_IMPLEMENTED' });
+  });
+  it('an engine that throws leaves the run RUNNING for the retry; a retry may claim a RUNNING run', async () => {
+    put(run());
+    await expect(go(job(), async () => { throw new Error('db down'); })).rejects.toThrow('db down');
+    expect(status()).toBe('RUNNING');
+    expect(await go(job(), async () => ok)).toBe('READY');
+  });
+  it('final runs are never touched again: READY, PARTIAL, FAILED and SUPERSEDED are skipped without calling the engine', async () => {
+    for (const s of ['READY', 'PARTIAL', 'FAILED', 'SUPERSEDED'] as const) {
+      put(run({ status: s }));
+      const engine = vi.fn(async () => ok);
+      expect(await go(job(), engine)).toBe('SKIPPED');
+      expect(engine).not.toHaveBeenCalled();
+      expect(status()).toBe(s);
+    }
+  });
+  it('a job for an unknown run, another room, another pass or another matcher version does nothing or supersedes', async () => {
+    const engine = vi.fn(async () => ok);
+    expect(await go(job({ runId: 'nope' }), engine)).toBe('SKIPPED');
+    put(run());
+    expect(await go(job({ roomId: 'other' }), engine)).toBe('SKIPPED');
+    expect(await go(job({ pass: 'PHOTO' }), engine)).toBe('SKIPPED');
+    store.runs.set('run-2', run({ id: 'run-2', matcher_version: 'old.0' }));
+    expect(await go(job({ runId: 'run-2' }), engine)).toBe('SUPERSEDED');
+    expect(status('run-2')).toBe('SUPERSEDED');
+    expect(engine).not.toHaveBeenCalled();
+  });
+  it('a room that changed under the run supersedes it (document hash), without calling the engine', async () => {
+    put(run());
+    store.room = { ...store.room!, doc_hash: 'b'.repeat(32) };
+    const engine = vi.fn(async () => ok);
+    expect(await go(job(), engine)).toBe('SUPERSEDED');
+    expect(status()).toBe('SUPERSEDED');
+    expect(engine).not.toHaveBeenCalled();
+  });
+  it('a deleted room, a non-capture room or another owner ends FAILED / ROOM_GONE', async () => {
+    for (const room of [{ deleted_at: new Date() }, { source: 'CONFIGURATOR_RECT' }, { user_id: 'someone-else' }]) {
+      store.runs.clear(); put(run());
+      store.room = { user_id: USER, source: 'CAPTURE', deleted_at: null, doc_hash: DOC, document, ...room };
+      expect(await go(job(), async () => ok)).toBe('FAILED');
+      expect(store.runs.get('run-1')).toMatchObject({ status: 'FAILED', error_code: 'ROOM_GONE' });
+    }
+    store.runs.clear(); put(run()); store.room = undefined;
+    expect(await go(job(), async () => ok)).toBe('FAILED');
+  });
+  it('an invalid stored document ends FAILED / INVALID_INPUT', async () => {
+    put(run());
+    store.room = { ...store.room!, document: { schemaVersion: 1 } };
+    expect(await go(job(), async () => ok)).toBe('FAILED');
+    expect(store.runs.get('run-1')).toMatchObject({ error_code: 'INVALID_INPUT' });
+  });
+  it('a proposal over 256 KB ends FAILED / PROPOSAL_TOO_LARGE instead of violating the CHECK', async () => {
+    put(run());
+    expect(await go(job(), async () => ({ ...ok, proposal: { blob: 'x'.repeat(PROPOSAL_MAX_BYTES) } } as MatchResult))).toBe('FAILED');
+    expect(store.runs.get('run-1')).toMatchObject({ status: 'FAILED', error_code: 'PROPOSAL_TOO_LARGE' });
+  });
+  it('a run superseded while the engine works drops its result', async () => {
+    put(run());
+    expect(await go(job(), async () => { store.runs.get('run-1')!.status = 'SUPERSEDED'; return ok; })).toBe('DROPPED');
+    expect(status()).toBe('SUPERSEDED');
+  });
+  it('a newer READY run supersedes the older READY/PARTIAL runs of the room, never a newer one', async () => {
+    put(run({ id: 'old', status: 'READY', created_at: new Date(1) }));
+    put(run({ id: 'newer', status: 'READY', created_at: new Date(99) }));
+    put(run());
+    await go(job(), async () => ok);
+    expect(status('old')).toBe('SUPERSEDED');
+    expect(status('newer')).toBe('READY');
+    expect(status()).toBe('READY');
+  });
+});
+
+describe('PHOTO pass and the delayed fallback', () => {
+  it('hands the crop metadata to the engine and checks the crop set hash', async () => {
+    store.crops = [crop(0), crop(1)];
+    put(run({ pass: 'PHOTO', crop_hash: cropHash(store.crops as unknown as CropRow[]) }));
+    let seen = 0;
+    expect(await go(job({ pass: 'PHOTO' }), async (i) => { seen = i.crops.length; return ok; })).toBe('READY');
+    expect(seen).toBe(2);
+  });
+  it('a crop set that changed (a crop added or replaced) supersedes the run', async () => {
+    put(run({ pass: 'PHOTO', crop_hash: cropHash([crop(0)]) }));
+    store.crops = [crop(0), crop(1)];
+    expect(await go(job({ pass: 'PHOTO' }), async () => ok)).toBe('SUPERSEDED');
+  });
+  it('the fallback (no runId) opens the run for the current document and crops once, and is a no-op when that run is already READY', async () => {
+    store.crops = [crop(0)];
+    const fallback = job({ pass: 'PHOTO', runId: undefined });
+    expect(await go(fallback, async () => ok)).toBe('READY');
+    expect(store.runs.size).toBe(1);
+    expect([...store.runs.values()][0]).toMatchObject({ pass: 'PHOTO', doc_hash: DOC, crop_hash: cropHash(store.crops as unknown as CropRow[]) });
+    const engine = vi.fn(async () => ok);
+    expect(await go(fallback, engine)).toBe('SKIPPED');
+    expect(store.runs.size).toBe(1);
+    expect(engine).not.toHaveBeenCalled();
+  });
+  it('the fallback does nothing without crops, for a deleted room or for a non-capture room', async () => {
+    const engine = vi.fn(async () => ok);
+    expect(await go(job({ pass: 'PHOTO', runId: undefined }), engine)).toBe('SKIPPED');
+    store.crops = [crop(0)];
+    store.room = { ...store.room!, deleted_at: new Date() };
+    expect(await go(job({ pass: 'PHOTO', runId: undefined }), engine)).toBe('SKIPPED');
+    expect(store.runs.size).toBe(0);
+    expect(engine).not.toHaveBeenCalled();
+  });
+});
+
+describe('retry policy', () => {
+  const failed = (attemptsMade: number, attempts = 3, runId: string | undefined = 'run-1') => ({ data: job({ runId }), attemptsMade, opts: { attempts } });
+  it('marks the run FAILED / RETRIES_EXHAUSTED only after the last attempt', async () => {
+    put(run({ status: 'RUNNING' }));
+    expect(await markExhausted({} as never, failed(1))).toBe(false);
+    expect(await markExhausted({} as never, failed(2))).toBe(false);
+    expect(status()).toBe('RUNNING');
+    expect(await markExhausted({} as never, failed(3))).toBe(true);
+    expect(store.runs.get('run-1')).toMatchObject({ status: 'FAILED', error_code: 'RETRIES_EXHAUSTED' });
+  });
+  it('a fallback job (no run id) has no run to mark', async () => {
+    expect(await markExhausted({} as never, failed(3, 3, undefined))).toBe(false);
+  });
+});

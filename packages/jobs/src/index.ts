@@ -169,6 +169,8 @@ export const ROOM_MATCH_ERROR_CODES = {
   RETRIES_EXHAUSTED: 'RETRIES_EXHAUSTED',
   /** The run saw no progress for ROOM_MATCH_STUCK_AFTER_MS more than three times. */
   STUCK: 'STUCK',
+  /** The proposal would exceed the 256 KB cap of the run record. */
+  PROPOSAL_TOO_LARGE: 'PROPOSAL_TOO_LARGE',
 } as const;
 export type RoomMatchErrorCode = typeof ROOM_MATCH_ERROR_CODES[keyof typeof ROOM_MATCH_ERROR_CODES];
 

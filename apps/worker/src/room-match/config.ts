@@ -1,0 +1,71 @@
+import { z } from 'zod';
+
+/**
+ * The matcher's own settings (M9-4 §3.1). It must NOT import `../config.ts`: that file demands the asset bucket's write key, which the
+ * matcher never gets. Everything here is read from the environment the `matcher` compose service passes (infra/.env.matcher), and
+ * `matcherEnvProblems` refuses to start when a secret that belongs to another service is present.
+ */
+const bool = z
+  .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
+  .transform((v) => v === true || v === 'true' || v === '1');
+const optional = z
+  .string()
+  .optional()
+  .transform((v) => v?.trim() || undefined);
+
+export const matcherEnvSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  LOG_LEVEL: z.string().default('info'),
+  /** Off by default: the process then idles and consumes nothing. */
+  ROOM_MATCH_ENABLED: bool.default(false),
+  /** The matcher's own database role (infra/matcher-db-role.sql): SELECT on rooms, crops and catalogue, INSERT/UPDATE on room_match_runs. */
+  DATABASE_URL: z.string().min(1),
+  REDIS_URL: z.string().default('redis://localhost:6379'),
+  /** Private bucket (the crops) and the matcher's own Object-Read-only token. All three together or none (P1b reads crops with them). */
+  S3_ENDPOINT: optional.pipe(z.string().url().optional()),
+  S3_REGION: z.string().default('auto'),
+  S3_FORCE_PATH_STYLE: bool.default(true),
+  S3_PRIVATE_BUCKET: optional,
+  S3_MATCHER_ACCESS_KEY_ID: optional,
+  S3_MATCHER_SECRET_ACCESS_KEY: optional,
+  /** Public catalogue images (the vector backfill CLI fetches from this origin only). */
+  ASSET_PUBLIC_URL: optional.pipe(z.string().url().optional()),
+});
+export type MatcherConfig = z.infer<typeof matcherEnvSchema>;
+
+/** Secrets of other services. The matcher has none of them by design: finding one means the wrong env file was loaded. */
+export const FORBIDDEN_MATCHER_ENV = [
+  'JWT_ACCESS_SECRET',
+  'JWT_REFRESH_SECRET',
+  'CONSENT_EVIDENCE_HMAC_KEY',
+  'S3_ACCESS_KEY_ID',
+  'S3_SECRET_ACCESS_KEY',
+  'S3_PRIVATE_ACCESS_KEY_ID',
+  'S3_PRIVATE_SECRET_ACCESS_KEY',
+  'S3_EVIDENCE_ACCESS_KEY_ID',
+  'S3_EVIDENCE_SECRET_ACCESS_KEY',
+  'FAL_KEY',
+  'FAL_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'RESEND_API_KEY',
+  'BLENDER_RUNNER_TOKEN',
+] as const;
+
+/** Names (never values) of the problems that stop the matcher from starting. */
+export function matcherEnvProblems(env: NodeJS.ProcessEnv): string[] {
+  const problems = FORBIDDEN_MATCHER_ENV.filter((name) => (env[name] ?? '').trim() !== '').map((name) => `${name} must not be set in the matcher environment`);
+  const s3 = [env.S3_PRIVATE_BUCKET, env.S3_MATCHER_ACCESS_KEY_ID, env.S3_MATCHER_SECRET_ACCESS_KEY].map((v) => (v ?? '').trim() !== '');
+  if (s3.some(Boolean) && !s3.every(Boolean)) {
+    problems.push('S3_PRIVATE_BUCKET, S3_MATCHER_ACCESS_KEY_ID and S3_MATCHER_SECRET_ACCESS_KEY must be set together or not at all');
+  }
+  if (s3.every(Boolean) && !(env.S3_ENDPOINT ?? '').trim()) problems.push('S3_ENDPOINT is required with the private bucket settings');
+  return problems;
+}
+
+export function loadMatcherConfig(env: NodeJS.ProcessEnv): MatcherConfig {
+  const problems = matcherEnvProblems(env);
+  const parsed = matcherEnvSchema.safeParse(env);
+  if (!parsed.success) problems.push(...parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`));
+  if (problems.length) throw new Error(`Invalid matcher environment:\n${problems.map((p) => `  ${p}`).join('\n')}`);
+  return (parsed as { data: MatcherConfig }).data;
+}

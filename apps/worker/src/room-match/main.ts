@@ -1,0 +1,84 @@
+import { MATCHER_VERSION, ROOM_MATCH_QUEUE, ROOM_MATCH_SWEEP_MS, type RoomMatchJob } from '@keyif/jobs';
+import { Queue, Worker } from 'bullmq';
+import { Redis } from 'ioredis';
+import pg from 'pg';
+import pino from 'pino';
+import { withTimeout } from '../timeout.js';
+import { loadMatcherConfig } from './config.js';
+import { createCropReader } from './crop-reader.js';
+import { runMatch } from './engine.js';
+import { markExhausted, processMatchJob } from './run.js';
+import { sweepStuckRuns } from './sweep.js';
+
+/**
+ * The `matcher` process (M9-4 §3.1): the `room-match` queue consumer, concurrency 1, in its own container with its own database role, its own
+ * read-only bucket key and none of the other services' secrets. It imports nothing of the asset worker (no `../config`, `../db`,
+ * `../storage`: eslint enforces it). ROOM_MATCH_ENABLED off (the default): it idles and touches neither Redis nor the database.
+ */
+const config = loadMatcherConfig(process.env);
+const log = pino({
+  level: config.LOG_LEVEL,
+  transport: config.NODE_ENV === 'production' ? undefined : { target: 'pino-pretty', options: { singleLine: true, colorize: true } },
+});
+
+if (!config.ROOM_MATCH_ENABLED) {
+  log.info('ROOM_MATCH_ENABLED is off: the matcher idles and consumes nothing');
+  const idle = setInterval(() => undefined, 3_600_000);
+  const stop = () => { clearInterval(idle); process.exit(0); };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+} else {
+  const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 3 });
+  const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
+  const queue = new Queue<RoomMatchJob>(ROOM_MATCH_QUEUE, { connection });
+  const crops = createCropReader(config);
+  if (!crops) log.warn('no private bucket settings: PHOTO passes run without crop bytes');
+
+  const worker = new Worker<RoomMatchJob>(
+    ROOM_MATCH_QUEUE,
+    (job) => processMatchJob(job.data, { db: pool, runMatch, ctx: { crops }, log }),
+    // A long CPU-bound pass must yield to the event loop (P1b), or the 2 min lock expires and BullMQ runs the job again.
+    { connection, concurrency: 1, lockDuration: 120_000 },
+  );
+  worker.on('ready', () => log.info({ queue: ROOM_MATCH_QUEUE, version: MATCHER_VERSION, crops: !!crops }, 'matcher ready'));
+  worker.on('error', () => log.error('matcher queue connection failure'));
+  worker.on('completed', (job, outcome) => log.info({ jobId: job.id, outcome }, 'match job done'));
+  worker.on('failed', (job, err) => {
+    // Never the error text: it may carry a connection string or a path. The run keeps a code only.
+    log.error({ jobId: job?.id, attemptsMade: job?.attemptsMade, err: err.name }, 'match job failed');
+    if (job) void markExhausted(pool, job).catch(() => log.error('could not mark the exhausted run FAILED; the sweep will retry it'));
+  });
+
+  let sweeping: Promise<unknown> | undefined;
+  let shuttingDown = false;
+  const sweep = () => {
+    if (shuttingDown || sweeping) return;
+    const pending = sweepStuckRuns(pool, queue)
+      .then((n) => { if (n) log.info({ requeued: n }, 'stuck match runs queued again'); })
+      .catch(() => log.error('match sweep failed; will retry next interval'))
+      .finally(() => { sweeping = undefined; });
+    sweeping = pending;
+  };
+  const sweepTimer = setInterval(sweep, ROOM_MATCH_SWEEP_MS);
+  sweepTimer.unref();
+  sweep();
+
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    clearInterval(sweepTimer);
+    log.info({ signal }, 'matcher shutting down');
+    const deadline = setTimeout(() => { connection.disconnect(); process.exit(0); }, 5_000);
+    try {
+      await withTimeout(worker.close(), 3_000).catch(() => log.error('matcher close timed out; disconnecting'));
+      await withTimeout(queue.close(), 1_000).catch(() => undefined);
+      connection.disconnect();
+      await withTimeout(pool.end(), 500).catch(() => undefined);
+    } finally {
+      clearTimeout(deadline);
+      process.exit(0);
+    }
+  };
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+}

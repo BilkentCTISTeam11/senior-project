@@ -1,0 +1,129 @@
+import {
+  MATCHER_VERSION,
+  ROOM_MATCH_ERROR_CODES,
+  roomMatchCropSetHash,
+  ROOM_MATCH_NO_CROPS,
+  type RoomMatchJob,
+  type RoomMatchPass,
+} from '@keyif/jobs';
+import { RoomDocumentSchema } from '@keyif/scene-schema';
+import { randomUUID } from 'node:crypto';
+import type { Logger } from 'pino';
+import { claimRun, ensureRun, failRun, finishWithProposal, getRoom, getRun, listCrops, supersedeOlder, supersedeRun, type MatchDb, type RunRow } from './db.js';
+import { MATCH_LIMITS, type MatchContext, type RunMatch } from './engine.js';
+
+/** The run record holds at most this many bytes of proposal (CHECK in migration 20261114120000, spec §3.3). */
+export const PROPOSAL_MAX_BYTES = 262_144;
+
+export type JobOutcome =
+  /** The run ended READY or PARTIAL. */
+  | 'READY' | 'PARTIAL'
+  /** Ended FAILED with a code (deterministic: not retried). */
+  | 'FAILED'
+  /** Nothing to do: unknown run, or it is already final (READY, PARTIAL, FAILED, SUPERSEDED): a duplicate or late job. */
+  | 'SKIPPED'
+  /** The room moved on (another document or crop set): this run is SUPERSEDED. */
+  | 'SUPERSEDED'
+  /** The run was superseded while the engine worked: its result was dropped. */
+  | 'DROPPED';
+
+export interface MatchDeps {
+  db: MatchDb;
+  runMatch: RunMatch;
+  ctx: MatchContext;
+  log: Pick<Logger, 'info' | 'warn'>;
+  version?: string;
+}
+
+/**
+ * One job of the `room-match` queue (M9-4 §3.2, §3.3). Status: QUEUED -> RUNNING -> READY | PARTIAL | FAILED, or SUPERSEDED when the room's
+ * document or crop set changed under it. Returning means the job is done (no retry): deterministic failures end the run FAILED with a code.
+ * Throwing means infrastructure trouble (database, bucket): BullMQ retries it (3 attempts, backoff) and `markExhausted` ends the run.
+ * The job id and payload are never trusted for identity: the run row and the room are re-read, and a hash mismatch supersedes the run.
+ */
+export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promise<JobOutcome> {
+  const { db, log } = deps;
+  const version = deps.version ?? MATCHER_VERSION;
+
+  const run = job.runId ? await getRun(db, job.runId) : await openRunForCurrentRoom(db, job, version);
+  if (!run || run.room_id !== job.roomId || run.pass !== job.pass) return 'SKIPPED';
+  if (run.status !== 'QUEUED' && run.status !== 'RUNNING') return 'SKIPPED';
+  if (run.matcher_version !== version) {
+    // Written by another matcher version (a rolling deploy): the new version has its own run for this room.
+    await supersedeRun(db, run.id);
+    return 'SUPERSEDED';
+  }
+  if (!(await claimRun(db, run.id))) return 'SKIPPED';
+
+  const room = await getRoom(db, run.room_id);
+  if (!room || room.deleted_at || room.source !== 'CAPTURE' || room.user_id !== run.user_id) {
+    await failRun(db, run.id, ROOM_MATCH_ERROR_CODES.ROOM_GONE);
+    return 'FAILED';
+  }
+  const crops = run.pass === 'PHOTO' ? await listCrops(db, run.room_id) : [];
+  if (room.doc_hash !== run.doc_hash || cropHashOf(run.pass, crops) !== run.crop_hash) {
+    await supersedeRun(db, run.id);
+    log.info({ runId: run.id, pass: run.pass }, 'match run superseded: the room changed');
+    return 'SUPERSEDED';
+  }
+  const parsed = RoomDocumentSchema.safeParse(room.document);
+  if (!parsed.success) {
+    await failRun(db, run.id, ROOM_MATCH_ERROR_CODES.INVALID_INPUT);
+    return 'FAILED';
+  }
+
+  const result = await deps.runMatch(
+    {
+      run: { id: run.id, roomId: run.room_id, userId: run.user_id, pass: run.pass, docHash: run.doc_hash, cropHash: run.crop_hash, matcherVersion: run.matcher_version },
+      room: parsed.data,
+      crops,
+      limits: MATCH_LIMITS,
+    },
+    deps.ctx,
+  );
+
+  if (result.kind === 'failed') {
+    await failRun(db, run.id, result.errorCode);
+    log.info({ runId: run.id, pass: run.pass, errorCode: result.errorCode }, 'match run failed');
+    return 'FAILED';
+  }
+  if (Buffer.byteLength(JSON.stringify(result.proposal ?? null)) > PROPOSAL_MAX_BYTES) {
+    await failRun(db, run.id, ROOM_MATCH_ERROR_CODES.PROPOSAL_TOO_LARGE);
+    return 'FAILED';
+  }
+  const status = result.partial ? 'PARTIAL' : 'READY';
+  const written = await finishWithProposal(db, run.id, {
+    status,
+    proposal: result.proposal,
+    counts: result.counts,
+    params: result.params,
+    catalogueVersion: result.catalogueVersion ?? null,
+  });
+  if (!written) return 'DROPPED';
+  await supersedeOlder(db, run.room_id, run.id);
+  log.info({ runId: run.id, pass: run.pass, status, counts: result.counts }, 'match run finished');
+  return status;
+}
+
+const cropHashOf = (pass: RoomMatchPass, crops: { storage_key: string; sha256: string }[]): string =>
+  pass === 'SIZE' || crops.length === 0
+    ? ROOM_MATCH_NO_CROPS
+    : roomMatchCropSetHash(crops.map((c) => ({ storageKey: c.storage_key, sha256: c.sha256 })));
+
+/** The delayed PHOTO fallback has no run row: open the one for the room's current document and crops (idempotent). */
+async function openRunForCurrentRoom(db: MatchDb, job: RoomMatchJob, version: string): Promise<RunRow | undefined> {
+  const room = await getRoom(db, job.roomId);
+  if (!room || room.deleted_at || room.source !== 'CAPTURE' || !room.user_id) return undefined;
+  const crops = job.pass === 'PHOTO' ? await listCrops(db, job.roomId) : [];
+  // A PHOTO pass without crops has nothing to look at (the SIZE run covers the room).
+  if (job.pass === 'PHOTO' && crops.length === 0) return undefined;
+  return ensureRun(db, {
+    id: randomUUID(), roomId: job.roomId, userId: room.user_id, pass: job.pass, docHash: room.doc_hash, cropHash: cropHashOf(job.pass, crops), version,
+  });
+}
+
+/** After BullMQ's last attempt: the run ends FAILED / RETRIES_EXHAUSTED (a code, never the error text). */
+export async function markExhausted(db: MatchDb, job: { data: RoomMatchJob; attemptsMade: number; opts: { attempts?: number } }): Promise<boolean> {
+  if (job.attemptsMade < (job.opts.attempts ?? 1) || !job.data.runId) return false;
+  return failRun(db, job.data.runId, ROOM_MATCH_ERROR_CODES.RETRIES_EXHAUSTED);
+}
