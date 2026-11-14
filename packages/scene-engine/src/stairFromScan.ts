@@ -254,13 +254,24 @@ function distToBoundary(p: Vec2, polygon: readonly Vec2[]): number {
   return best;
 }
 
-/** True when the box's footprint bounds match the raised area's rectangle within `STAIR_SCAN_RAISED_MATCH` on every edge. */
+/** True when the box's footprint bounds match the raised area's rectangle (and, for a polygon area, its outline) within `STAIR_SCAN_RAISED_MATCH` on every edge. */
 function matchesRaisedArea(o: StairScanObject, areas: readonly StairScanArea[]): boolean {
   const ring = boxRing(o);
   const x0 = Math.min(...ring.map((q) => q[0])), x1 = Math.max(...ring.map((q) => q[0]));
   const z0 = Math.min(...ring.map((q) => q[1])), z1 = Math.max(...ring.map((q) => q[1]));
   const t = STAIR_SCAN_RAISED_MATCH + 1e-9;
-  if (areas.some((a) => Math.abs(a.x - x0) <= t && Math.abs(a.z - z0) <= t && Math.abs(a.x + a.width - x1) <= t && Math.abs(a.z + a.depth - z1) <= t)) return true;
+  const boxArea = o.width * o.depth;
+  // A polygon raised area (LV-4m, with its split) matches by bounds only when the box also lies mostly inside the real outline;
+  // a rectangular area keeps the plain bounds match.
+  const insideOutline = (a: StairScanArea): boolean => {
+    if (!a.polygon || !a.split) return true;
+    try {
+      return boxArea > 1e-9 && polygonIntersectionArea(ring, raisedOutline(a)) / boxArea >= STAIR_SCAN_RAISED_INSIDE - 1e-9;
+    } catch {
+      return false;
+    }
+  };
+  if (areas.some((a) => Math.abs(a.x - x0) <= t && Math.abs(a.z - z0) <= t && Math.abs(a.x + a.width - x1) <= t && Math.abs(a.z + a.depth - z1) <= t && insideOutline(a))) return true;
   // LV-4m: a split raised side is a polygon; the box is a platform when most of it lies inside the outline at about that height.
   const area = o.width * o.depth;
   return areas.some((a) => {

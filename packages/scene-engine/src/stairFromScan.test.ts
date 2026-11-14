@@ -18,6 +18,7 @@ import {
   stairScanNotes,
   STAIR_SCAN_MAX_OBJECTS,
   stairFromScanObjects,
+  type StairScanArea,
   stairSuggestionForSpace,
   type StairScanObject,
 } from './stairFromScan';
@@ -188,6 +189,19 @@ describe('stairFromScanObjects: which boxes count', () => {
     // A box mostly beyond the step line (outside the polygon, under 70 % inside) is not ignored.
     const beside = stairFromScanObjects({ objects: [...lBoxes, box(0.9, 1.8, 0.9, 1.4, 0, 1.1)], hallPolygon: hall, rise: 2.8, raisedAreas: [area] });
     expect(codes(beside)).not.toContain('RAISED_AREA_BOX_IGNORED');
+  });
+
+  it('a box that fills the bounding rectangle of an L-shaped raised polygon is not a platform; one inside the L is; a rectangle is unchanged', () => {
+    const L: Vec2[] = [[0, 0], [1.6, 0], [1.6, 0.8], [0.7, 0.8], [0.7, 2.2], [0, 2.2]];
+    const area = { x: 0, z: 0, width: 1.6, depth: 2.2, elevation: 0.9, polygon: L, split: { a: [1.6, 0], b: [0.7, 2.2], side: -1 } };
+    const run = (b: StairScanObject, a: object) => stairFromScanObjects({ objects: [...lBoxes, b], hallPolygon: hall, rise: 2.8, raisedAreas: [a as StairScanArea] });
+    // Fills the bounding rectangle but only 64 % lies in the L: kept.
+    expect(codes(run(box(1.6, 2.2, 0.9, 0.8, 0, 1.1), area))).not.toContain('RAISED_AREA_BOX_IGNORED');
+    // Fills the leg of the L: dropped.
+    expect(codes(run(box(0.7, 2.2, 0.9, 0.35, 0, 1.1), area))).toContain('RAISED_AREA_BOX_IGNORED');
+    // Same bounds on a rectangular area: dropped as before.
+    const rectArea = { x: 0, z: 0, width: 1.6, depth: 2.2 };
+    expect(codes(run(box(1.6, 2.2, 0.9, 0.8, 0, 1.1), rectArea))).toContain('RAISED_AREA_BOX_IGNORED');
   });
 
   it('near-duplicate boxes (80 % overlap in plan and in height) are one flight; a winder turn that merely overlaps its flights stays three', async () => {
