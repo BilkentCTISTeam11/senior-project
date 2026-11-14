@@ -24,6 +24,15 @@ enum RoomScanStripDetectorTests {
     // A missing file is not an error; an invalid id is ignored.
     try RoomScanStore.stripScanDetector(in: folder, id: "\(now)-0198F1A2-3B4C-7D5E-8F60-123456789ABD", now: now)
     try RoomScanStore.stripScanDetector(in: folder, id: "../evil", now: now)
+    // A corrupt file or a non-object root is removed (unusable, may hold anything).
+    let corrupt = folder.appendingPathComponent("\(now + 1)-0198F1A2-3B4C-7D5E-8F60-123456789ABE.json")
+    try Data("{not json".utf8).write(to: corrupt)
+    try RoomScanStore.stripScanDetector(in: folder, id: "\(now + 1)-0198F1A2-3B4C-7D5E-8F60-123456789ABE", now: now)
+    precondition(!FileManager.default.fileExists(atPath: corrupt.path))
+    let array = folder.appendingPathComponent("\(now + 2)-0198F1A2-3B4C-7D5E-8F60-123456789ABF.json")
+    try Data("[1,2]".utf8).write(to: array)
+    try RoomScanStore.stripScanDetector(in: folder, id: "\(now + 2)-0198F1A2-3B4C-7D5E-8F60-123456789ABF", now: now)
+    precondition(!FileManager.default.fileExists(atPath: array.path))
     print("strip detector host test OK")
   }
 }

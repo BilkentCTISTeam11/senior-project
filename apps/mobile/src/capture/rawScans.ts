@@ -77,14 +77,20 @@ export async function deleteRoomScans(ownerKey: string, beforeEpochMs?: number):
   }
 }
 
-/** The scan carries detector data (the `detector` block with camera poses, or the surface-lane rows). Unreadable counts as yes. */
+/**
+ * The scan carries detector data (the `detector` block with camera poses, or the surface-lane rows). A body that cannot be parsed
+ * counts as yes (unusable, and it may hold anything); a read that fails (locked device, transient error) throws, so the caller retries
+ * instead of deleting a scan that may hold no detector data.
+ */
 async function carriesDetectorData(ownerKey: string, id: string): Promise<boolean> {
+  const response = await fetch(await roomScanFileURL(ownerKey, id));
+  let json: unknown;
   try {
-    const json: unknown = await (await fetch(await roomScanFileURL(ownerKey, id))).json();
-    return typeof json !== 'object' || json === null || 'detector' in json || 'surfaceSuggestions' in json;
+    json = await response.json();
   } catch {
     return true;
   }
+  return typeof json !== 'object' || json === null || 'detector' in json || 'surfaceSuggestions' in json;
 }
 /**
  * M9-3c: removes what the on-device detector contributed (the detector block with camera poses and the surface-lane rows) from the
@@ -95,18 +101,23 @@ async function carriesDetectorData(ownerKey: string, id: string): Promise<boolea
 export async function stripRoomScansDetector(ownerKey: string, beforeEpochMs: number): Promise<void> {
   const module = native();
   const failures: unknown[] = [];
+  const deleted = new Set<string>();
   try {
     for (const entry of await listRoomScans(ownerKey)) {
       if (!(Number(entry.id.split('-')[0]) < beforeEpochMs)) continue;
       try {
         if (module?.stripRoomScanDetector) await module.stripRoomScanDetector(ownerKey, entry.id);
-        else if (await carriesDetectorData(ownerKey, entry.id)) await module?.deleteRoomScan?.(ownerKey, entry.id);
+        else if (await carriesDetectorData(ownerKey, entry.id)) {
+          await module?.deleteRoomScan?.(ownerKey, entry.id);
+          deleted.add(entry.id);
+        }
       } catch (error) {
         failures.push(error);
       }
     }
   } finally {
-    await afterDelete(ownerKey, () => false);
+    // Like `deleteRoomScan`: a pending review that points at a deleted scan forgets it.
+    await afterDelete(ownerKey, (id) => deleted.has(id));
   }
   if (failures.length) throw failures[0];
 }

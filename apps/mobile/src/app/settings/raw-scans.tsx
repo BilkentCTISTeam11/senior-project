@@ -31,7 +31,8 @@ function Library({ ownerKey }: { ownerKey: string | undefined }) {
   const purgeSettled = usePurgeWithdrawnRoomScans(me.data?.consents);
   // M9-3c: nothing is listed or shared before the detector data of a withdrawn consent is stripped.
   const detectorSettled = useDetectorSweepSettled(me.data);
-  const enabled = !!ownerKey && !me.isPending && purgeSettled && detectorSettled;
+  // An unreachable `/me` (offline) must not lock the person out of listing and deleting their scans.
+  const enabled = !!ownerKey && !me.isPending && purgeSettled && (me.isError || detectorSettled);
   const query = useQuery({
     queryKey: ['rawScans', ownerKey],
     queryFn: () => (ownerKey ? listRoomScans(ownerKey) : Promise.resolve([])),

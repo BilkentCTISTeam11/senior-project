@@ -36,8 +36,7 @@ is invented.** Branch `feature/m9-5-consent` (cut from `origin/main` 534f7591). 
 - **Native crop recording is not switchable from JS.** `RoomCaptureHost` always builds a `RoomCropRecorder` when the detector runs;
   the only option is `surfaceCrops` (lane thumbnails). MATCH/GEN JPEGs are written to the owner sidecar whenever the detector is on.
   Phone-side mitigation is in §4.5; a native `crops:false` option needs a rebuild and is an owner item.
-- **No native call strips only the detector block** of a raw scan. `deleteRoomScans(owner, before)` and `purgeHomeCaptures` remove whole
-  files. `deleteObjectCrops(owner)` removes the whole owner sidecar, which also holds the surface-lane thumbnails (same folder).
+- **No native call strips only the detector block of a raw scan today.** `deleteRoomScans(owner, before)` and `purgeHomeCaptures` remove whole files; rev 3 adds a native `stripRoomScanDetector` (§4.6). `deleteObjectCrops(owner)` removes the whole owner sidecar, which also holds the surface-lane thumbnails (same folder).
 - i18n: `i18next`, `tr.json`/`en.json` with a **key-parity test** (`i18n.test.ts`). Root `RootLayout` is the `QueryClientProvider`.
 - Baseline before changes: `tsc` clean; Jest 159/160 suites, 2958 tests passed, 1 failed in the full run
   (`homeStairs.test.tsx` "caps the list at 40 rows", a timeout; passes 38/38 when run alone, so flaky under load).
@@ -155,11 +154,11 @@ the encoder queues; timers `unref`ed), and the root sweep component repeats it o
   `completeFileProtection`), so the strip is a **new additive native function `stripRoomScanDetector`** (`RoomScanStore.swift`, modelled
   on `stripRoomScanColors`, host-tested with `swiftc`: `modules/capabilities/tests/RoomScanStripDetectorTests.swift`; **not built or
   run on a device**). JS feature-detects it. **A build without it (every build until the next rebuild) falls back to deleting only the
-  scans that carry detector data** (read through `fetch(file://)`; unreadable counts as carrying it); scans without detector data stay.
+  scans that carry detector data** (read through `fetch(file://)`, unverified on a device: a failed read rejects and the sweep retries; an unparseable body counts as carrying it); scans without detector data stay. The native strip removes a corrupt or non-object file instead of leaving it; the DEBUG-only `probe` block is left.
 - **Pending home scans are not touched** (the home capture has no detector yet; 3h adds its purge). Capture summaries are not touched.
 - The server cascade is mirrored by the cache mark and the refetch.
 - **The raw-scans screen waits for the sweep:** `useDetectorSweepSettled(me)` runs `sweepDetectorData` and reports true once it settled
-  (a failed attempt settles too, like the CAPTURE purge); the list and the share action are enabled only then.
+  (a failed attempt settles too, like the CAPTURE purge; an unreachable `/me` does not block the screen); the list and the share action are enabled only then.
 - **Sweep** `sweepDetectorData` runs from a null component `DetectorConsentSweep` in `RootLayout` (customers, authenticated; it uses
   `useMe`, so `/me` is fetched on every foreground: accepted). Model and crops follow the current state, once per owner and state; it
   also acts for a person who withdrew and then lost the flag. **Raw scans:** for the latest DETECTOR `withdrawnAt` newer than a

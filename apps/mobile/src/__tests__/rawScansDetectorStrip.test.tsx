@@ -3,6 +3,7 @@ import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
+import { useCaptureStore } from '../capture/store';
 import { stripRoomScansDetector } from '../capture/rawScans';
 import { useDetectorSweepSettled } from '../capture/detectorConsentPurge';
 
@@ -22,6 +23,7 @@ let native: Record<string, jest.Mock>;
 beforeEach(() => {
   jest.clearAllMocks();
   jest.replaceProperty(Platform, 'OS', 'ios');
+  useSession.setState({ status: 'authenticated', principal: { id: 'owner', role: 'END_USER', email: 'o@test.local' } });
   native = {
     listRoomScans: jest.fn(async () => [OLD_A, OLD_B, NEW_C].map(entry)),
     roomScanFileURL: jest.fn(async (_o: string, id: string) => `file:///scans/${id}.json`),
@@ -47,11 +49,27 @@ describe('stripRoomScansDetector', () => {
     await stripRoomScansDetector('owner', cutoff);
     expect(native.deleteRoomScan!.mock.calls.map((c) => c[1])).toEqual([OLD_A]); // OLD_B has none, NEW_C is after the cutoff
   });
-  it('without the native strip, an unreadable scan is deleted (fail closed)', async () => {
+  it('without the native strip, an unparseable scan is deleted (unusable, may hold anything)', async () => {
     delete native.stripRoomScanDetector;
-    delete bodies[OLD_B];
+    bodies[OLD_B] = undefined;
+    (globalThis.fetch as jest.Mock).mockImplementation(async (url: string) => {
+      const id = /\/([^/]+)\.json$/.exec(url)![1]!;
+      return { json: async () => { if (id === OLD_B) throw new SyntaxError('bad json'); return bodies[id]; } };
+    });
     await stripRoomScansDetector('owner', cutoff);
     expect(native.deleteRoomScan!.mock.calls.map((c) => c[1])).toEqual([OLD_A, OLD_B]);
+  });
+  it('without the native strip, a failed read (locked device) deletes nothing and rejects so the sweep retries', async () => {
+    delete native.stripRoomScanDetector;
+    (globalThis.fetch as jest.Mock).mockRejectedValue(new TypeError('Network request failed'));
+    await expect(stripRoomScansDetector('owner', cutoff)).rejects.toThrow('Network request failed');
+    expect(native.deleteRoomScan).not.toHaveBeenCalled();
+  });
+  it('a deleted scan that a pending review points at is forgotten, like deleteRoomScan', async () => {
+    delete native.stripRoomScanDetector;
+    useCaptureStore.setState({ rawScanId: OLD_A });
+    await stripRoomScansDetector('owner', cutoff);
+    expect(useCaptureStore.getState().rawScanId).toBeNull();
   });
   it('keeps going after a failure, then rejects so the caller retries', async () => {
     native.stripRoomScanDetector!.mockRejectedValueOnce(new Error('disk'));

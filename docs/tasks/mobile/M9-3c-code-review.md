@@ -24,3 +24,14 @@ accept SHOULD 1-3 and tighten the two weak tests before the device test.
 | 13 | NIT: `cropsFlagged` unused | Removed with its test. |
 | 14 | NIT: `focusOnMount` stays true | Reset when no card is left. |
 | 15 | T5's "bir dahaki açışında" literally false (purge immediate, whole scans) | Kept as owner item 4 (text is the lawyer's). |
+
+## Delta review of dd0d6041 (owner decisions 2026-11-14), sonnet
+Swift (`stripScanDetector`) sound and host-tested (mirror of `stripScanColors`, only `detector` and `surfaceSuggestions` removed, no rewrite
+without detector data); the main strip path correct. Findings and disposition:
+1. SHOULD offline `/me` kept the raw-scans screen on a spinner: fixed (`me.isError` counts as settled) + test.
+2. SHOULD the fallback delete did not forget a pending review's raw scan id: fixed (deleted ids passed to `afterDelete`) + test.
+3. SHOULD fallback deleted an unreadable scan: fixed (a failed read rejects and the sweep retries; only an unparseable body or detector data deletes) + tests.
+4. SHOULD native strip threw forever on a corrupt/non-object file: fixed (the unusable file is removed; host test cases added).
+5. SHOULD no screen test for the wait: added in `rawScans.test.tsx` (waits for the strip, strips instead of deleting; offline case).
+6. NIT cosmetic list blink on a `/me` refetch: accepted. 7. NIT `probe` block left: comment added. 8. NIT spec line 39: updated.
+`fetch(file://)` in React Native iOS is reasonable but unverified on a device (add to the device runbook).

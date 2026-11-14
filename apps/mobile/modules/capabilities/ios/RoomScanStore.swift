@@ -174,13 +174,18 @@ enum RoomScanStore {
   static func withoutDetector(_ json: [String: Any]) -> [String: Any] {
     json.filter { !detectorKeys.contains($0.key) }
   }
-  /// Rewrites the file only when it carries detector data. Returns whether it did.
+  /// Rewrites the file only when it carries detector data. Returns whether it changed the file. A file that is not a JSON object (corrupt,
+  /// unusable by the app, and it may still hold detector data) is removed instead. The DEBUG-only `probe` block is deliberately left.
   @discardableResult
   static func stripDetectorFile(_ url: URL) throws -> Bool {
-    guard let json = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any] else { throw RoomScanStoreError.notFound }
+    let data = try Data(contentsOf: url)
+    guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+      guard (try? FileManager.default.removeItem(at: url)) != nil else { throw RoomScanStoreError.notFound }
+      return true
+    }
     guard json.keys.contains(where: { detectorKeys.contains($0) }) else { return false }
-    let data = try JSONSerialization.data(withJSONObject: withoutDetector(json), options: [.sortedKeys])
-    try data.write(to: url, options: [.atomic, .completeFileProtection])
+    let stripped = try JSONSerialization.data(withJSONObject: withoutDetector(json), options: [.sortedKeys])
+    try stripped.write(to: url, options: [.atomic, .completeFileProtection])
     return true
   }
   /// Filesystem helper accepts an explicit protected owner folder, also used by isolated host tests.
