@@ -22,7 +22,7 @@ function fake(stuck: StuckRun[], opts: { reopened?: boolean } = {}) {
 }
 const queue = (existing?: { state: string }) => {
   const job = existing && { getState: vi.fn(async () => existing.state), retry: vi.fn(async () => undefined), remove: vi.fn(async () => undefined) };
-  return { job, q: { getJob: vi.fn(async () => job), add: vi.fn(async () => ({})), getWaitingCount: vi.fn(async () => 0) } };
+  return { job, q: { getJob: vi.fn(async () => job), add: vi.fn(async () => ({})), getJobCounts: vi.fn(async () => ({ wait: 0, prioritized: 0 })) } };
 };
 
 describe('sweepStuckRuns (M9-4 §3.2)', () => {
@@ -90,7 +90,10 @@ describe('rerunAfterVersionBump (M9-4 P1b)', () => {
   it('queues nothing while a backlog waits (back-pressure) and never more than once per tick', async () => {
     const db = { query: vi.fn(async () => ({ rows: [], rowCount: 0 })) };
     const q = queue().q;
-    q.getWaitingCount.mockResolvedValue(RERUN_MAX_WAITING + 1);
+    q.getJobCounts.mockResolvedValue({ wait: RERUN_MAX_WAITING + 1, prioritized: 0 });
+    expect(await rerunAfterVersionBump(db, q as never)).toBe(0);
+    // the re-runs themselves are prioritized jobs: a backlog of them counts too
+    q.getJobCounts.mockResolvedValue({ wait: 0, prioritized: RERUN_MAX_WAITING + 1 });
     expect(await rerunAfterVersionBump(db, q as never)).toBe(0);
     expect(db.query).not.toHaveBeenCalled();
   });

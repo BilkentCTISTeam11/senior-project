@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import { CropRefusedError, type CropReader } from './crop-reader.js';
 import type { CropRow } from './db.js';
+import { createHash } from 'node:crypto';
 import { withTimeout } from '../timeout.js';
 import { ImageDecodeError, type ImageEmbedder } from './vectors.js';
 
@@ -90,6 +91,8 @@ export async function objectVectors(
       try {
         const signal = opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(stepMs)]) : AbortSignal.timeout(stepMs);
         const bytes = await withTimeout(opts.reader.read(row.storage_key, opts.scope, signal), stepMs);
+        // The reference rejects a crop whose bytes differ from the row's sha256 (a swapped or corrupted object): that crop is refused, not read.
+        if (createHash('sha256').update(bytes).digest('hex') !== row.sha256) throw new CropRefusedError('crop bytes differ from their sha256');
         const tight = await tightCrop(bytes, row.meta);
         const vec = l2normalise(await withTimeout(opts.embedder.embed(tight), stepMs));
         if (!vec.every(Number.isFinite)) throw new ImageDecodeError('non-finite embedding');

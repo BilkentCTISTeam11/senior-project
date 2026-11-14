@@ -671,4 +671,7 @@ ML review, 2 BLOCK and 5 SHOULD; code review, 10 SHOULD; all applied unless list
   rooms keep their size-only or PARTIAL proposals. (b) The re-run cannot see a revoked ROOM_DETECTOR (P1a item 5). (c) The wall-clock photo budget makes a
   PARTIAL cut host-dependent (objects are now embedded largest first, so the cut drops the smallest). (d) `RoomPlan attributes refine the category` (spec
   L1) is not implemented; crops are the first 8 by index. (e) The prod host's CPU and latency are unmeasured.
+- **Found after the reviews (advisor):** BullMQ keeps jobs that carry a priority in the `prioritized` set, outside `wait`, so a back-pressure gate on
+  `getWaitingCount()` never sees its own (prioritized) re-runs: the gate counts `wait` plus `prioritized` (checked against the real Redis in the db-check). A crop
+  whose bytes differ from its row's sha256 is refused (as in the reference), not embedded.
 

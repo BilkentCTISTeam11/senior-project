@@ -1,5 +1,6 @@
 import { MATCHER_EMBEDDING } from '@keyif/jobs';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
+import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import type { CatalogueData, CatalogueReader } from './catalogue.js';
@@ -9,6 +10,7 @@ import type { CropRow } from './db.js';
 import type { MatchProposal } from './proposal.js';
 import type { ImageEmbedder } from './vectors.js';
 
+const CROP_BYTES = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#808080' } }).jpeg().toBuffer();
 const noYield = async () => undefined;
 const obj = (id: string, category: string, w: number, h: number, d: number, extra: Record<string, unknown> = {}) => ({
   id, category, width: w, height: h, depth: d, position: { x: 1, y: h / 2, z: 1 }, rotationY: 0, visible: true, userCorrected: false, source: 'ROOMPLAN', ...extra,
@@ -142,8 +144,8 @@ describe('matcher engine (P1b)', () => {
   });
 
   describe('PHOTO', () => {
-    const crop = (ref: string, index: number): CropRow => ({ object_ref: ref, kind: 'MATCH', index, storage_key: `u/22222222-2222-4222-8222-222222222222/rooms/11111111-1111-4111-8111-111111111111/crops/33333333-3333-4333-8333-333333333333/${index}.jpg`, sha256: 'x', bytes: 1, width: 64, height: 64, azimuth_bin: index, meta: { boxInCrop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } } });
-    const reader = async () => sharp({ create: { width: 64, height: 64, channels: 3, background: '#808080' } }).jpeg().toBuffer();
+    const crop = (ref: string, index: number): CropRow => ({ object_ref: ref, kind: 'MATCH', index, storage_key: `u/22222222-2222-4222-8222-222222222222/rooms/11111111-1111-4111-8111-111111111111/crops/33333333-3333-4333-8333-333333333333/${index}.jpg`, sha256: createHash('sha256').update(CROP_BYTES).digest('hex'), bytes: 1, width: 64, height: 64, azimuth_bin: index, meta: { boxInCrop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } } });
+    const reader = async () => CROP_BYTES;
     /** Deterministic test embedder: a fixed unit vector (the real one is the ONNX SigLIP 2). */
     const embedder = (vec: number[], over: Partial<ImageEmbedder> = {}): ImageEmbedder => ({ ...MATCHER_EMBEDDING, embed: async () => Float32Array.from(vec), ...over });
     const pad = (a: number, b: number) => [a, b, ...new Array<number>(766).fill(0)];

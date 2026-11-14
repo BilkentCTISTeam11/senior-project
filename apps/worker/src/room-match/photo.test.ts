@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import { CropRefusedError } from './crop-reader.js';
@@ -6,7 +7,10 @@ import { boxOfMeta, l2normalise, objectVectors, tightCrop } from './photo.js';
 import { ImageDecodeError, type ImageEmbedder } from './vectors.js';
 
 const jpeg = (w: number, h: number) => sharp({ create: { width: w, height: h, channels: 3, background: '#808080' } }).jpeg().toBuffer();
-const row = (ref: string, index: number, meta: unknown = null): CropRow => ({ object_ref: ref, kind: 'MATCH', index, storage_key: `k/${ref}/${index}`, sha256: 'x', bytes: 1, width: 64, height: 64, azimuth_bin: 0, meta });
+const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+/** The crop every test below serves: the row's sha256 must match the bytes (the reference rejects a crop whose bytes differ). */
+const CROP = await jpeg(64, 64);
+const row = (ref: string, index: number, meta: unknown = null): CropRow => ({ object_ref: ref, kind: 'MATCH', index, storage_key: `k/${ref}/${index}`, sha256: sha(CROP), bytes: 1, width: 64, height: 64, azimuth_bin: 0, meta });
 const scope = { userId: 'u', roomId: 'r' };
 const emb = (embed: ImageEmbedder['embed']): ImageEmbedder => ({ model: 'siglip2-base', revision: 'r', embed });
 const vec = (...xs: number[]) => Float32Array.from(xs);
@@ -48,7 +52,7 @@ describe('objectVectors', () => {
     objectVectors(crops, ids, { reader: { read: reader }, embedder, scope, maxCropsPerObject: 8, yieldFn: async () => undefined, ...extra } as never);
 
   it('averages an object\'s crop vectors into one unit vector, in the order given, and ignores objects that are not asked for', async () => {
-    const img = await jpeg(64, 64);
+    const img = CROP;
     const calls: string[] = [];
     const res = await run([row('a', 0), row('a', 1), row('b', 0), row('ghost', 0)], ['b', 'a'], async (k) => { calls.push(k); return img; }, emb(async () => vec(1, 0)));
     expect(calls).toEqual(['k/b/0', 'k/a/0', 'k/a/1']); // b first (as ordered), the ghost never read
@@ -57,7 +61,7 @@ describe('objectVectors', () => {
   });
 
   it('stops at the budget and says so, keeping what it has', async () => {
-    const img = await jpeg(64, 64);
+    const img = CROP;
     let t = 0;
     const res = await run([row('a', 0), row('b', 0), row('c', 0)], ['a', 'b', 'c'], async () => img, emb(async () => vec(1, 0)), { budgetMs: 10, now: () => (t += 6) });
     expect(res.stats.budgetHit).toBe(true);
@@ -66,7 +70,7 @@ describe('objectVectors', () => {
   });
 
   it('counts decode and refusal failures as that crop\'s own problem, never as infrastructure', async () => {
-    const img = await jpeg(64, 64);
+    const img = CROP;
     let n = 0;
     const box = { boxInCrop: [0, 0, 1, 1] };
     const res = await run([row('a', 0, box), row('a', 1, box), row('a', 2, box)], ['a'], async () => { if (n++ === 0) throw new CropRefusedError('key'); return n === 2 ? Buffer.from('not an image') : img; }, emb(async () => vec(1, 0)));
@@ -75,8 +79,15 @@ describe('objectVectors', () => {
     expect(allBad.vecs.size).toBe(0); // no throw: the run is PARTIAL with the SIZE result
   });
 
+  it('refuses a crop whose bytes do not match the row\'s sha256 (swapped or corrupted object) without embedding it', async () => {
+    const embed = vi.fn(async () => vec(1, 0));
+    const res = await run([row('a', 0)], ['a'], async () => await jpeg(32, 32), emb(embed));
+    expect(embed).not.toHaveBeenCalled();
+    expect(res.stats).toMatchObject({ cropsEmbedded: 0, cropsFailed: 1, infraFailures: 0 });
+  });
+
   it('throws only when every crop failed for infrastructure reasons', async () => {
-    const img = await jpeg(64, 64);
+    const img = CROP;
     await expect(run([row('a', 0)], ['a'], async () => { throw new Error('socket hang up'); }, emb(async () => vec(1, 0)))).rejects.toThrow();
     await expect(run([row('a', 0)], ['a'], async () => img, emb(async () => { throw new Error('ort session'); }))).rejects.toThrow();
     // a refusal next to a transport failure is not "all infrastructure": the run is PARTIAL with the SIZE result, not a retry
@@ -85,7 +96,7 @@ describe('objectVectors', () => {
   });
 
   it('ends a hung read or embedding by its own timeout instead of holding the job', async () => {
-    const img = await jpeg(64, 64);
+    const img = CROP;
     const hang = () => new Promise<Buffer>(() => undefined);
     const res = run([row('a', 0)], ['a'], hang, emb(async () => vec(1, 0)), { stepTimeoutMs: 20 });
     await expect(res).rejects.toThrow(); // the only crop failed for infrastructure reasons
@@ -94,7 +105,7 @@ describe('objectVectors', () => {
   });
 
   it('rejects a non-finite embedding as a failed crop and stops when the job is aborted', async () => {
-    const img = await jpeg(64, 64);
+    const img = CROP;
     const res = await run([row('a', 0), row('a', 1)], ['a'], async () => img, emb((() => { let n = 0; return async () => (n++ === 0 ? vec(NaN, 1) : vec(1, 0)); })()));
     expect(res.stats).toMatchObject({ cropsEmbedded: 1, cropsFailed: 1 });
     const ac = new AbortController();

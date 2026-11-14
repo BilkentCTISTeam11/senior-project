@@ -13,7 +13,7 @@ import { openRunForCurrentRoom } from './run.js';
 /** A run is opened again this many times before it ends FAILED / STUCK. */
 export const SWEEP_MAX_REOPENS = 3;
 
-type SweepQueue = Pick<Queue<RoomMatchJob>, 'add' | 'getJob' | 'getWaitingCount'>;
+type SweepQueue = Pick<Queue<RoomMatchJob>, 'add' | 'getJob' | 'getJobCounts'>;
 
 /**
  * Re-queues runs stuck QUEUED or RUNNING for more than ROOM_MATCH_STUCK_AFTER_MS (§3.2): a job lost with Redis, a crashed matcher, a producer
@@ -67,7 +67,9 @@ export const RERUN_MAX_WAITING = 5;
 export async function rerunAfterVersionBump(db: MatchDb, queue: SweepQueue, opts: { version?: string; limit?: number } = {}): Promise<number> {
   const version = opts.version ?? MATCHER_VERSION;
   // Back-pressure: a re-run is background work behind a single-concurrency consumer. While a backlog waits, queue nothing more.
-  if ((await queue.getWaitingCount()) > RERUN_MAX_WAITING) return 0;
+  // BullMQ keeps jobs that carry a priority in their own `prioritized` set, outside `wait`: count both, or the re-runs (all prioritized) never see their own backlog.
+  const counts = await queue.getJobCounts('wait', 'prioritized');
+  if ((counts.wait ?? 0) + (counts.prioritized ?? 0) > RERUN_MAX_WAITING) return 0;
   const pairs = await roomsNeedingRerun(db, version, opts.limit ?? RERUN_PER_TICK);
   let queued = 0;
   for (const pair of pairs) {

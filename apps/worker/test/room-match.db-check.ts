@@ -1,6 +1,7 @@
 import { MATCHER_VERSION, roomMatchJobId } from '@keyif/jobs';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
 import { randomUUID } from 'node:crypto';
+import { Queue } from 'bullmq';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { claimRun, ensureRun, failRun, finishWithProposal, getRoom, getRun, listCrops, reopenRun, stuckRuns, supersedeOlder } from '../src/room-match/db.js';
@@ -128,6 +129,21 @@ describe('processMatchJob and the sweep against the real schema', () => {
   });
 });
 
+describe('BullMQ counts against the real Redis (the re-run back-pressure gate)', () => {
+  it('a job added with a priority is counted under `prioritized`, not `wait`, and a job without one is in `wait`', async () => {
+    const q = new Queue(`room-match-dbcheck-${randomUUID()}`, { connection: { url: process.env.REDIS_URL } as never });
+    try {
+      await q.add('x', {}, { priority: 10 });
+      await q.add('y', {});
+      expect(await q.getJobCounts('wait', 'prioritized')).toEqual({ wait: 1, prioritized: 1 });
+      expect(await q.getWaitingCount()).toBe(1); // the count a gate on getWaitingCount alone would see: it misses the prioritized re-run
+    } finally {
+      await q.obliterate({ force: true }).catch(() => undefined);
+      await q.close();
+    }
+  });
+});
+
 describe('the re-run after a matcher version bump against the real schema', () => {
   const old = (roomId: string, pass: string, over: Record<string, string> = {}) => pool.query(
     `INSERT INTO room_match_runs (id, room_id, user_id, pass, doc_hash, crop_hash, matcher_version) VALUES ($1, $2, $3, $4, $5, $6, 'old.0')`,
@@ -142,7 +158,7 @@ describe('the re-run after a matcher version bump against the real schema', () =
     await old(deleted, 'SIZE');
     await old(photoNoCrops, 'PHOTO', { cropHash: 'c'.repeat(32) });
     await pool.query('UPDATE rooms SET deleted_at = now() WHERE id = $1', [deleted]);
-    const queue = { getJob: vi.fn(async () => undefined), add: vi.fn(async () => ({})), getWaitingCount: vi.fn(async () => 0) };
+    const queue = { getJob: vi.fn(async () => undefined), add: vi.fn(async () => ({})), getJobCounts: vi.fn(async () => ({ wait: 0, prioritized: 0 })) };
     const before = queue.add.mock.calls.length;
     await rerunAfterVersionBump(pool, queue as never, { limit: 500 });
     const mine = queue.add.mock.calls.filter(([, data]) => [live, deleted, photoNoCrops, stranger].includes((data as { roomId: string }).roomId));
@@ -155,7 +171,7 @@ describe('the re-run after a matcher version bump against the real schema', () =
     for (const other of [deleted, photoNoCrops, stranger]) {
       expect((await pool.query('SELECT 1 FROM room_match_runs WHERE room_id = $1 AND matcher_version = $2', [other, MATCHER_VERSION])).rowCount).toBe(0);
     }
-    const again = { getJob: vi.fn(async () => undefined), add: vi.fn(async () => ({})), getWaitingCount: vi.fn(async () => 0) };
+    const again = { getJob: vi.fn(async () => undefined), add: vi.fn(async () => ({})), getJobCounts: vi.fn(async () => ({ wait: 0, prioritized: 0 })) };
     await rerunAfterVersionBump(pool, again as never, { limit: 500 });
     expect(again.add.mock.calls.filter(([, data]) => (data as { roomId: string }).roomId === live)).toHaveLength(0); // the pair now has a current run
   });
