@@ -1223,7 +1223,7 @@ model Asset3D {
   foldBoundsWidth  Float?            @map("fold_bounds_width")
   foldBoundsDepth  Float?            @map("fold_bounds_depth")
   foldBoundsHeight Float?            @map("fold_bounds_height")
-  foldTriangleCount Int?             @map("fold_triangle_count")
+  foldTriangleCount Int?            @map("fold_triangle_count")
   foldFileSize     Int?              @map("fold_file_size")
   /// AI-08: immutable source identity for one automatic repair attempt.
   repairSourceAssetId String? @map("repair_source_asset_id")

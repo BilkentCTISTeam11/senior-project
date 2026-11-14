@@ -1,6 +1,7 @@
 -- CV2-24 step 4c: per-asset drape metadata and the folded model of duvets and bedspreads (spec CV2-24 §5a.1, architect review F5/F6).
 -- Additive: nullable columns on assets_3d, no backfill, no rewrite, no new table or enum. Written only by the catalogue importer.
 -- Every double precision range check also rejects NaN and +/-Infinity explicitly (as 20261027190000_catalog_recess_metadata).
+SET LOCAL lock_timeout = '5s';
 ALTER TABLE assets_3d ADD COLUMN drape_version SMALLINT;
 ALTER TABLE assets_3d ADD COLUMN drape_side DOUBLE PRECISION;
 ALTER TABLE assets_3d ADD COLUMN drape_foot DOUBLE PRECISION;

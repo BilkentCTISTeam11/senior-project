@@ -1427,6 +1427,8 @@ describe('CV2-24 4c drape and fold in the live mirror', () => {
       },
     } as unknown as pg.Client;
     await verifyApplied(client, { products: [], assetBase: 'http://localhost:9999' } as unknown as MirrorPlan);
-    expect(written.find((t) => t.includes('foreign') || t.includes('a.fold_glb_url'))).toContain('a.fold_mobile_glb_url');
+    const foreign = written.find((t) => t.includes('a.fold_glb_url'));
+    expect(foreign).toContain('a.fold_glb_url NOT LIKE');
+    expect(foreign).toContain('a.fold_mobile_glb_url NOT LIKE');
   });
 });

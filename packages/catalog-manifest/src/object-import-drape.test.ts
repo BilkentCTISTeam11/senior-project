@@ -61,6 +61,10 @@ describe('CV2-24 4c drape and fold in the object record', () => {
       expect(Object.keys(r)).not.toContain('drape');
       expect(Object.keys(r)).not.toContain('fold');
     }
+    // Pins of the plain synthetic records (computed without drape/fold keys): a change to the plain record shape moves them.
+    expect(objectRecordSha256(plain[1]!)).toBe('b2c5d5e5d23079160d7a8c2d54999eec14f471caea7c7f3b6d5de0270e73f6b6');
+    expect(objectRecordSha256(plain[7]!)).toBe('fb457180ef183d2fce338947d0393fa64b07fad8136aed46f7f0fac282e5bcd7');
+    expect(objectUploadPlanSha256({ records: plain })).toBe('6c045e0245977837d3d69707da511a00fb8bfd5326b5b0cc008b2b44bc9abbb4');
     expect(objectUploadPlan({ records: plain })).toHaveLength(plain.length * 4);
     expect(objectVerifyReport(syntheticLoadedObjectSet().set, 'x')).not.toHaveProperty('drapeRules');
     expect(objectVerifyReport(syntheticRecLoadedSet().set, 'x')).not.toHaveProperty('drapeRules');

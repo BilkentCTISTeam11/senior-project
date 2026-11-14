@@ -518,7 +518,7 @@ async function s3(name) {
     count += await s3CurtainSpecs(client, refused, accepted);
     count += await s3ConfigTemplates(client, refused, accepted);
     count += await s3ModularSystems(client, refused, accepted);
-    count += await s3AssetDrape(client, refused, accepted);
+    count += await s3AssetDrape(client);
   } finally { await client.end(); }
   record('S3 row-level contract', 'ok', `${count} cases`);
 }
@@ -528,9 +528,12 @@ async function s3(name) {
  * partial fold set, a fold without drape, NaN/Infinity, version 0, out-of-range numbers and `down >= bounds_height` are refused. Every accepted
  * case resets the row inside its own transaction, so the cases do not depend on each other.
  */
-async function s3AssetDrape(client, refused, accepted) {
+async function s3AssetDrape(client) {
   const has = (await client.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'assets_3d' AND column_name = 'drape_version'")).rowCount;
-  if (!has) return 0;
+  if (!has) throw new Error('s3AssetDrape: assets_3d.drape_version is missing after the head migration');
+  let cases = 0;
+  const refused = async (...args) => { await expectRefused(client, ...args); cases++; };
+  const accepted = async (...args) => { await expectAccepted(client, ...args); cases++; };
   const ID = "'chain-drape'";
   await client.query(`INSERT INTO assets_3d (id, product_id, tier, source_format, bounds_height, updated_at) VALUES (${ID}, 'chain-obj', 'TIER1_TEAM', 'GLB', 0.5, now())`);
   const DRAPE = (over = {}) => {
@@ -576,7 +579,7 @@ async function s3AssetDrape(client, refused, accepted) {
   await refused('fold triangle count 0', [set(`${DRAPE()}, ${FOLD({ fold_triangle_count: 0 })}`)], 'assets_3d_fold_range_check');
   await refused('fold file size 0', [set(`${DRAPE()}, ${FOLD({ fold_file_size: 0 })}`)], 'assets_3d_fold_range_check');
   await accepted('cleanup drape asset', [`DELETE FROM assets_3d WHERE id = ${ID}`]);
-  return 0;
+  return cases;
 }
 
 /**

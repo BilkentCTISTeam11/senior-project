@@ -78,7 +78,10 @@ export async function updateAsset(assetId: string, u: AssetUpdate): Promise<void
 
 /** The promotion would replace a drape asset (CV2-24 4c) with one that has no drape metadata. */
 export class AssetDrapeMetadataError extends Error {
-  constructor() { super('Promotion refused: the product carries drape metadata that the new version lacks'); }
+  constructor() {
+    super('Promotion refused: the product carries drape metadata that the new version lacks');
+    this.name = 'AssetDrapeMetadataError';
+  }
 }
 
 /** Makes this asset the product's current one (FR-AST-07: older versions stay for existing designs). */
