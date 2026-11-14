@@ -98,13 +98,15 @@ MAX_FOLD_TRIANGLES = 6000
 DRAPE_MAX_TRIANGLES = 20000
 FOLD_LAYERS = 8
 # table of 4.2a.3 (pinned): top thickness, reach (side = foot), skirt panel thickness
-SLAB_PINS = {"duvet": {"heightM": 0.055, "reachM": 0.055, "panelM": 0.03, "dropM": 0.30, "edgeAllowanceM": 0.04, "foldLayerM": 0.03},
-             "bedspread": {"heightM": 0.010, "reachM": 0.035, "panelM": 0.012, "dropM": 0.38, "edgeAllowanceM": 0.02, "foldLayerM": 0.008}}
+SLAB_PINS = {"duvet": {"heightM": 0.055, "reachM": 0.075, "panelM": 0.02, "dropM": 0.30, "edgeAllowanceM": 0.04, "foldLayerM": 0.03},
+             "bedspread": {"heightM": 0.010, "reachM": 0.055, "panelM": 0.012, "dropM": 0.38, "edgeAllowanceM": 0.02, "foldLayerM": 0.008}}
 # profile sampling of the skirt sweep: flare rows, vertical rows, hem cap points
 THROW_LAYERS = {"buyuk": (3, 0.02), "kucuk": (4, 0.02)}
-SKIRT_NFLARE, SKIRT_NVERT, SKIRT_NCAP = 4, 2, 5
-SKIRT_RING = (SKIRT_NFLARE + 1 + SKIRT_NVERT) * 2 + SKIRT_NCAP  # 19 vertices per ring (outer, cap, inner)
-SKIRT_HEM_INDEX = SKIRT_NFLARE + SKIRT_NVERT + (SKIRT_NCAP + 1) // 2  # ring index of the lowest hem vertex (cap theta = 90 deg)
+# skirt profile sampling (rev 13, belly and return): SHOULDER rows from the rim to the belly peak, RETURN rows from the belly back to the hem, CAP points of the half circle
+SKIRT_NSHOULDER, SKIRT_NRETURN, SKIRT_NCAP = 6, 4, 5
+SKIRT_OUTER = SKIRT_NSHOULDER + 1 + SKIRT_NRETURN  # 11 outer-face points (and 11 inner-face points)
+SKIRT_RING = 2 * SKIRT_OUTER + SKIRT_NCAP  # 27 vertices per ring (outer, cap, inner)
+SKIRT_HEM_INDEX = SKIRT_OUTER + (SKIRT_NCAP - 1) // 2  # ring index of the lowest hem vertex (cap theta = 90 deg)
 
 
 class ParamsError(ValueError):
@@ -215,8 +217,8 @@ def _validate_params(p):
     _keys(p["drape"], ["sizesFile", "drapeFile", "version"], "drape")
     _bare_json(p["drape"]["sizesFile"], "drape.sizesFile")
     _bare_json(p["drape"]["drapeFile"], "drape.drapeFile")
-    if p["drape"]["version"] != 2:  # version 2 = the uniform model drop (rev 12); version 1 (Ds / Df derived from the real size) was never frozen
-        raise ParamsError("drape.version must be 2")
+    if p["drape"]["version"] != 3:  # version 3 = reach 0.075 / 0.055 and the belly-and-return skirt (rev 13); 1 (derived Ds / Df) and 2 (uniform drop) were never frozen
+        raise ParamsError("drape.version must be 3")
     # widths: the six mattress widths of the B1 beds
     if not isinstance(p["widths"], list) or len(p["widths"]) != 6:
         raise ParamsError("widths: six mattress widths expected")
@@ -273,7 +275,7 @@ def _validate_params(p):
         shape = lv.get("shape") if isinstance(lv, dict) else None
         if shape not in SHAPES or SHAPES.index(shape) != LEAVES.index(leaf):
             raise ParamsError(f"leaves.{leaf}.shape must be {SHAPES[LEAVES.index(leaf)]}")
-        slab = ["heightM", "reachM", "panelM", "dropM", "flareM", "edgeRadiusM", "stepM", "pathStepM", "cornerSegments", "rippleM", "skirtRippleM", "patterns", "fold"]
+        slab = ["heightM", "reachM", "panelM", "dropM", "bellyFrac", "returnM", "lobeM", "lobeWaveM", "cornerGatherM", "edgeRadiusM", "stepM", "pathStepM", "cornerSegments", "rippleM", "skirtRippleM", "patterns", "fold"]
         extra = {"duvet": slab, "bedspread": slab, "pillow": ["widthM", "depthM", "heightM", "gapM", "exponents", "pinch", "seam", "dimple", "rings", "around"], "throw": []}[shape]
         _keys(lv, common + extra, f"leaves.{leaf}")
         _str(lv["titleTr"], f"leaves.{leaf}.titleTr")
@@ -298,7 +300,11 @@ def _validate_params(p):
             for k in ("heightM", "reachM", "panelM", "dropM"):  # the table of 4.2a.3 is pinned
                 if lv[k] != pins[k]:
                     raise ParamsError(f"leaves.{leaf}.{k} is pinned at {pins[k]} (spec 4.2a.3)")
-            _num(lv["flareM"], f"leaves.{leaf}.flareM", 0.05, 0.12)
+            _num(lv["bellyFrac"], f"leaves.{leaf}.bellyFrac", 0.3, 0.6)  # belly peak at this fraction of the drop
+            _num(lv["returnM"], f"leaves.{leaf}.returnM", 0.0, 0.03)  # how far the hem swings back from the belly (the air gap)
+            _num(lv["lobeM"], f"leaves.{leaf}.lobeM", 0.0, 0.03)  # one-sided inward fold lobes below the belly
+            _num(lv["lobeWaveM"], f"leaves.{leaf}.lobeWaveM", 0.1, 0.5)
+            _num(lv["cornerGatherM"], f"leaves.{leaf}.cornerGatherM", 0.0, 0.03)  # one-sided inward gather of the two foot corners
             _num(lv["edgeRadiusM"], f"leaves.{leaf}.edgeRadiusM", 0.005, 0.05)
             _num(lv["stepM"], f"leaves.{leaf}.stepM", 0.02, 0.06)
             _num(lv["pathStepM"], f"leaves.{leaf}.pathStepM", 0.02, 0.06)
@@ -752,10 +758,10 @@ def skirt_counts(p, a, sizes=None):
 
 
 def skirt_triangles(p, a, sizes=None):
-    """Triangles of the skirt sweep: 18 quads per path step, one triangle instead of two on the apex rows of the two corners, plus two 18-triangle end caps."""
+    """Triangles of the skirt sweep: 18 quads per path step, one triangle instead of two on the apex rows of the two corners, plus two end caps (2 x (SKIRT_OUTER - 1) + 6 triangles each)."""
     lv, _, _ = asset_view(p, a)
     n = skirt_counts(p, a, sizes)[2]
-    return 2 * (SKIRT_RING - 1) * (n - 1) - 2 * 2 * lv["cornerSegments"] + 2 * 18
+    return 2 * (SKIRT_RING - 1) * (n - 1) - 2 * 2 * lv["cornerSegments"] + 2 * (2 * (SKIRT_OUTER - 1) + 6)
 
 
 def slab_triangles(spec):
@@ -848,20 +854,29 @@ def cover_mesh(p, a, seed, sizes=None):
     return translated(slab_mesh(cover_spec(p, a, sizes), seed), 0.0, d["drape"]["down"], -d["drape"]["foot"] / 2.0)
 
 
-def skirt_profile(drop, reach, panel, flare):
-    """One skirt cross-section for a hem `drop` below the rest plane: [(n, h)] outer face (flare then vertical, 7 points), the rounded hem cap (5 points) and
-    the inner face back up (7 points); n = distance outward from the support outline, h = distance below the rest plane. The panel is a knife edge at the rim
-    (inner = outer there) and `panel` thick from the end of the flare down; the cap is a half circle of radius panel / 2 whose lowest point is at h = drop."""
+def skirt_profile(drop, lv, reach):
+    """One skirt cross-section for a hem `drop` below the rest plane (rev 13: shoulder, belly, return): [(n, h, w_lobe, w_corner)] outer face (a rounded shoulder from the
+    rim to the belly peak `reach` at h = bellyFrac x drop, then a return of `returnM` toward the hem, 11 points), the rounded hem cap (5 points) and the inner face back up
+    (11 points); n = distance outward from the support outline, h = distance below the rest plane. All curves are smoothsteps (vertical tangent at the rim, horizontal at the
+    belly and at the hem), so the surface has no crease. The panel is a knife edge at the rim and `panelM` thick from the belly down (inner = outer - panel x smoothstep^2, so inner
+    >= 0.6 outer); the cap is a half circle of radius panel / 2 whose lowest point is at h = drop. The weights tell how much a one-sided inward displacement applies:
+    w_lobe is 0 down to the belly (so the outer bbox is exactly support + reach) and ramps to 1 at the hem, w_corner ramps 0 -> 1 from the rim to the belly."""
+    panel, ret = lv["panelM"], lv["returnM"]
     rh = panel / 2.0
     hc = drop - rh
-    lf = min(flare, hc - 0.02)
-    hs = [lf * j / SKIRT_NFLARE for j in range(SKIRT_NFLARE + 1)] + [lf + (hc - lf) * i / SKIRT_NVERT for i in range(1, SKIRT_NVERT + 1)]
-    sm = [smooth01(h / lf) for h in hs]
-    pts = [(reach * sm[j], hs[j]) for j in range(len(hs))]
+    hb = lv["bellyFrac"] * drop
+    hs = [hb * j / SKIRT_NSHOULDER for j in range(SKIRT_NSHOULDER + 1)] + [hb + (hc - hb) * i / SKIRT_NRETURN for i in range(1, SKIRT_NRETURN + 1)]
+    sm = [smooth01(h / hb) for h in hs]  # 0 at the rim, 1 from the belly down
+    ret_k = [smooth01((h - hb) / (hc - hb)) for h in hs]
+    outer = [reach * sm[j] - ret * ret_k[j] for j in range(len(hs))]
+    inner = [outer[j] - panel * sm[j] ** 2 for j in range(len(hs))]
+    w_lobe = ret_k
+    w_corner = sm
+    pts = [(outer[j], hs[j], w_lobe[j], w_corner[j]) for j in range(len(hs))]
     for k in range(1, SKIRT_NCAP + 1):
         th = math.pi * k / (SKIRT_NCAP + 1)
-        pts.append(((reach - rh) + rh * math.cos(th), hc + rh * math.sin(th)))
-    pts += [((reach - panel) * sm[j], hs[j]) for j in range(len(hs) - 1, -1, -1)]
+        pts.append(((outer[-1] - rh) + rh * math.cos(th), hc + rh * math.sin(th), 1.0, 1.0))
+    pts += [(inner[j], hs[j], w_lobe[j], w_corner[j]) for j in range(len(hs) - 1, -1, -1)]
     return pts
 
 
@@ -909,14 +924,14 @@ def skirt_mesh(p, a, seed, sizes=None):
     lv, look, _ = asset_view(p, a)
     d = drape_numbers(p, a, sizes)
     dr = d["drape"]
-    down, reach, panel, flare = dr["down"], dr["side"], lv["panelM"], lv["flareM"]
+    down, reach, panel = dr["down"], dr["side"], lv["panelM"]
     hw, sl = d["support"]["w"] / 2.0, d["support"]["l"]
     zc = -dr["foot"] / 2.0
     zh, zf = zc - sl / 2.0, zc + sl / 2.0
     tile = look["tileM"]
     mseg = lv["cornerSegments"]
     ns, nf, n_total = skirt_counts(p, a, sizes)
-    n_ref = reach - panel / 2.0
+    n_ref = 0.55 * reach  # UV corner radius: n / n_ref stays in [0.5, 2] for every row below the first shoulder rows
     path = skirt_path(hw, zh, zf, lv["pathStepM"], mseg, n_ref, ns, nf)
     assert len(path) == n_total
     # UNIFORM hem (rev 12, owner feedback on the prototype): the same drop `down` all around, sides AND foot, so the hem is level. The seeded ripple (params
@@ -930,6 +945,16 @@ def skirt_mesh(p, a, seed, sizes=None):
         s["pure"] = s["kind"] if s["kind"] in ("side", "foot") else "blend"
     cmin = min(rip)
     hem_y = [min(down, max(0.0, r - cmin)) for r in rip]
+    # rev 13 P2: low-frequency fold lobes along the path (seeded, one-sided INWARD, only below the belly, so the outer bbox stays support + reach and the hem stays level:
+    # the displacement is horizontal only) and a gathered foot corner (one-sided inward, a rounder plan outline with two soft pleats). Both only move the skirt
+    # TOWARD the mattress by at most lobeM + cornerGatherM, which the params keep inside the clearance slack of the B1 frames (tested: never closer than the rev 12 skirt).
+    rnd2 = random.Random(seed * 104729 + 7)
+    wave = lv["lobeWaveM"]
+    harm = [(rnd2.uniform(1.0 / (1.3 * wave), 1.0 / (0.75 * wave)), rnd2.uniform(0.0, 2 * math.pi), rnd2.uniform(0.6, 1.0)) for _ in range(3)]
+    rawl = [sum(am * math.sin(2 * math.pi * f * s["s"] + ph) for f, ph, am in harm) for s in path]
+    llo, lhi = min(rawl), max(rawl)
+    lobe = [lv["lobeM"] * (r - llo) / (lhi - llo) for r in rawl]
+    gather = [lv["cornerGatherM"] * (0.45 * math.sin(math.pi * s["t"]) ** 2 + 0.55 * math.sin(2 * math.pi * s["t"]) ** 2) if s["kind"] == "corner" else 0.0 for s in path]
     verts, uvs, faces = [], [], []
 
     def add(pos, uv):
@@ -939,13 +964,14 @@ def skirt_mesh(p, a, seed, sizes=None):
 
     rings, apex = [], {}
     for i, s in enumerate(path):
-        prof = skirt_profile(down - hem_y[i], reach, panel, flare)
+        base_prof = skirt_profile(down - hem_y[i], lv, reach)
         ca, sa = math.cos(s["alpha"]), math.sin(s["alpha"])
         ls, acc = [], 0.0
-        for k, (n, h) in enumerate(prof):
+        for k, (n, h, _, _) in enumerate(base_prof):  # the UV v is the unrolled length of the undisplaced profile
             if k:
-                acc += math.hypot(n - prof[k - 1][0], h - prof[k - 1][1])
+                acc += math.hypot(n - base_prof[k - 1][0], h - base_prof[k - 1][1])
             ls.append(acc)
+        prof = [(n - lobe[i] * wl - gather[i] * wc, h) for n, h, wl, wc in base_prof]
         ring = []
         for k, (n, h) in enumerate(prof):
             pos = (s["p"][0] + n * ca, down - h, s["p"][1] + n * sa)
@@ -966,10 +992,9 @@ def skirt_mesh(p, a, seed, sizes=None):
         s, prof = path[i], rings[i]["prof"]
         ca, sa = math.cos(s["alpha"]), math.sin(s["alpha"])
         cap = [add((s["p"][0] + n * ca, down - h, s["p"][1] + n * sa), ((s["p"][0] + n * ca) / tile, (down - h) / tile)) for n, h in prof]
-        rh = panel / 2.0
-        n_c, h_c = reach - rh, prof[SKIRT_NFLARE + SKIRT_NVERT][1]
+        m = SKIRT_OUTER - 1
+        n_c, h_c = (prof[m][0] + prof[SKIRT_RING - 1 - m][0]) / 2.0, prof[m][1]  # the fan centre: the middle of the hem diameter O_m - I_m (displaced)
         centre = add((s["p"][0] + n_c * ca, down - h_c, s["p"][1] + n_c * sa), ((s["p"][0] + n_c * ca) / tile, (down - h_c) / tile))
-        m = SKIRT_NFLARE + SKIRT_NVERT
         cap_faces = []
         for j in range(m):
             if j == m - 1:  # the hem diameter O_m - I_m passes through the fan centre (no T-junction): three explicit triangles, so no n-gon split is left to Blender
@@ -1695,7 +1720,28 @@ def render_scene_objects(parts, mat_name, look, tex_dir, sheen, smooth_angle, ma
     return objs
 
 
-def render_on_bed(p, asset, bed_params, parts, fp, look, tex_dir, sheen, smooth_angle, mat, seed, samples, path, low=False, override=None):
+CORNER_VIEW = False  # --corner-view: also render `corner.webp` (a close view of the foot corner, low bed) for draping members; not part of the frozen outputs
+
+
+def render_room_corner(params, d, seed, samples, path):
+    """gen_bed.render_room's room rig with a camera at the foot corner (right side), close and low, to judge the gathered corner and the air gap."""
+    plaster = C.plaster_mat()
+    D = d["D"]
+    yw = D / 2 + 0.05
+    C.box("floor", (0, 0, -0.05), (6.5, 6.5, 0.1), C.parquet_mat(), 0, product=False)
+    C.box("wall_back", (0, yw, 1.35), (6.5, 0.1, 2.7), plaster, 0, product=False)
+    C.box("wall_left", (-2.7, 0, 1.35), (0.1, 6.5, 2.7), plaster, 0, product=False)
+    C.world((0.60, 0.74, 1.0), 0.9)
+    C.add_sun("sun", (0.8, -0.35, -0.55), 10.0, 3.0)
+    C.add_area("fill", (1.8, -D / 2 - 2.0, 2.3), (0, 0, 0.6), 3.0, 120, (1.0, 0.95, 0.9))
+    C.add_area("fill2", (-1.6, -D / 2 - 1.4, 2.4), (0, 0, 0.7), 3.0, 70, (1.0, 0.97, 0.93))
+    C.camera((1.75, -D / 2 - 1.15, 0.62), (0.55, -D / 2 + 0.25, 0.25), 38)
+    C.setup_render(params["render"], seed, samples, exposure=0.7)
+    C.render_to(path)
+    C.clear_non_products()
+
+
+def render_on_bed(p, asset, bed_params, parts, fp, look, tex_dir, sheen, smooth_angle, mat, seed, samples, path, low=False, override=None, corner=False):
     bpy = _bpy()
     objs = render_scene_objects(parts, p["leaves"][asset["leaf"]]["material"], look, tex_dir, sheen, smooth_angle, mat)
     bed_asset, d = bed_for(p, asset, bed_params, low, override)
@@ -1708,7 +1754,7 @@ def render_on_bed(p, asset, bed_params, parts, fp, look, tex_dir, sheen, smooth_
     x, y, z = spot_offset(bed_box(bed_params, bed_asset["style"], bed_asset["size"]), asset_view(p, asset)[0]["shape"], fp)
     for ob in objs:
         ob.location = B(x, y, z)
-    G.render_room(bed_params, d, seed, samples, path)
+    (render_room_corner if corner else G.render_room)(bed_params, d, seed, samples, path)
     clear_products()
     return {"style": bed_asset["style"], "colour": bed_asset["colour"], "size": bed_asset["size"], "topY": d["topY"]}
 
@@ -1784,6 +1830,9 @@ def generate_asset(inputs, bed_params, bed_raw, asset, directory, image_digest, 
             render_facts["roomLow"] = render_on_bed(p, asset, bed_params, parts, fp, look, tex_dir, sheen, smooth_angle, mat, seed, s_n, os.path.join(directory, "room-low.webp"), True)
             render_facts["fold"] = render_fold_on_low_host(p, asset, bed_params, fold_parts_list, fp, look, tex_dir, sheen, mat, seed, s_n, os.path.join(directory, "fold.webp"))
             outputs_names += ["room-low.webp", "fold.webp"]
+            if CORNER_VIEW:
+                render_on_bed(p, asset, bed_params, parts, fp, look, tex_dir, sheen, smooth_angle, mat, seed, s_n, os.path.join(directory, "corner.webp"), True, None, True)
+                outputs_names.append("corner.webp")
     if os.path.isdir(tex_dir):
         for f in os.listdir(tex_dir):
             os.remove(os.path.join(tex_dir, f))
@@ -1890,6 +1939,7 @@ def parse_args(argv):
     parser.add_argument("--only", help="comma separated assetIds")
     parser.add_argument("--samples", type=int)
     parser.add_argument("--no-render", action="store_true")
+    parser.add_argument("--corner-view", action="store_true", help="also render corner.webp (foot corner, low bed) for draping members (a look-development view)")
     parser.add_argument("--room-bed", metavar="STYLE/COLOUR", help="room.webp bed style / colour (default: params bed), e.g. dosemeli-cerceve/adacayi for the lowest B1 bed")
     parser.add_argument("--allow-other-blender", action="store_true", help="local dry run on another Blender (receipt says so, `freeze` refuses it)")
     return parser.parse_args(argv)
@@ -1935,6 +1985,8 @@ def main(argv):
     if not args.out:
         print("--out is required", file=sys.stderr)
         return 2
+    global CORNER_VIEW
+    CORNER_VIEW = args.corner_view
     only = set(args.only.split(",")) if args.only else None
     room_bed = tuple(args.room_bed.split("/", 1)) if args.room_bed else None
     generate(args.params, args.out, args.image_digest, args.allow_other_blender, only, args.samples, not args.no_render, room_bed)

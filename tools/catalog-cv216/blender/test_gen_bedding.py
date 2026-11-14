@@ -47,10 +47,12 @@ WIDTHS = ["90", "100", "120", "140", "160", "180"]
 REAL_DUVET_CM = {"90": (155, 215), "100": (160, 220), "120": (180, 220), "140": (195, 215), "160": (200, 220), "180": (220, 240)}
 REAL_SPREAD_CM = {"90": (150, 200), "100": (160, 240), "120": (180, 240), "140": (200, 230), "160": (200, 240), "180": (220, 240)}
 # member: (implied real Ds, implied real Df - informational, MODEL down, outer w, outer l, outer h) - rev 12: the model drop is uniform per leaf (duvet 0.30, bedspread 0.38)
-DUVET_TABLE = {"90": (0.285, 0.210, 0.30, 1.035, 1.963, 0.355), "100": (0.260, 0.160, 0.30, 1.135, 2.063, 0.355), "120": (0.260, 0.160, 0.30, 1.335, 2.063, 0.355),
-               "140": (0.235, 0.210, 0.30, 1.535, 1.963, 0.355), "160": (0.160, 0.160, 0.30, 1.735, 2.063, 0.355), "180": (0.160, 0.360, 0.30, 1.935, 2.063, 0.355)}
-SPREAD_TABLE = {"90": (0.280, 0.080, 0.38, 0.995, 1.943, 0.390), "100": (0.280, 0.380, 0.38, 1.095, 2.043, 0.390), "120": (0.280, 0.380, 0.38, 1.295, 2.043, 0.390),
-                "140": (0.280, 0.380, 0.38, 1.495, 1.943, 0.390), "160": (0.180, 0.380, 0.38, 1.695, 2.043, 0.390), "180": (0.180, 0.380, 0.38, 1.895, 2.043, 0.390)}
+DUVET_TABLE = {"90": (0.285, 0.210, 0.30, 1.075, 1.983, 0.355), "100": (0.260, 0.160, 0.30, 1.175, 2.083, 0.355), "120": (0.260, 0.160, 0.30, 1.375, 2.083, 0.355),
+               "140": (0.235, 0.210, 0.30, 1.575, 1.983, 0.355), "160": (0.160, 0.160, 0.30, 1.775, 2.083, 0.355), "180": (0.160, 0.360, 0.30, 1.975, 2.083, 0.355)}
+SPREAD_TABLE = {"90": (0.280, 0.080, 0.38, 1.035, 1.963, 0.390), "100": (0.280, 0.380, 0.38, 1.135, 2.063, 0.390), "120": (0.280, 0.380, 0.38, 1.335, 2.063, 0.390),
+                "140": (0.280, 0.380, 0.38, 1.535, 1.963, 0.390), "160": (0.180, 0.380, 0.38, 1.735, 2.063, 0.390), "180": (0.180, 0.380, 0.38, 1.935, 2.063, 0.390)}
+# rev 13: reach 0.075 (duvet) / 0.055 (bedspread): outer w = Wm + 0.025 + 2 reach, outer l = Lm + 0.008 + reach. Rev 12 minimum skirt-to-frame clearances (the new skirt may only be further):
+REV12_CLEARANCE = {"yorgan-nevresim": 0.0175, "yatak-ortusu": 0.0155}  # minus 0.005 on dosemeli-cerceve
 # member: (hem y on the lowest B1 bed 0.48, on the highest 0.52)
 DUVET_HEMS = {m: (0.18, 0.22) for m in ("90", "100", "120", "140", "160", "180")}
 SPREAD_HEMS = {m: (0.10, 0.14) for m in ("90", "100", "120", "140", "160", "180")}
@@ -263,7 +265,10 @@ class ParamsTest(unittest.TestCase):
         bad(lambda p: p["widths"][0].update(bedSize="91x190"))
         bad(lambda p: p["colourways"]["cizgili-lacivert-beyaz"].pop("color2"))
         bad(lambda p: p["looks"]["ranforce"].update(kind="glass"))
-        bad(lambda p: p["drape"].update(version=1))
+        bad(lambda p: p["drape"].update(version=2))
+        bad(lambda p: p["leaves"]["yorgan-nevresim"].update(bellyFrac=0.8))
+        bad(lambda p: p["leaves"]["yatak-ortusu"].update(returnM=0.1))
+        bad(lambda p: p["leaves"]["yorgan-nevresim"].pop("lobeM"))
         bad(lambda p: p["leaves"]["yorgan-nevresim"].update(dropM=0.25))
         bad(lambda p: p["leaves"]["yatak-ortusu"].update(dropM=0.45))
         bad(lambda p: p["drape"].update(sizesFile="../bedding-sizes-v1.json"))
@@ -316,7 +321,7 @@ class SizesTest(unittest.TestCase):
                 self.assertAlmostEqual(d["outer"]["l"], l, places=6, msg=a["assetId"])
                 self.assertAlmostEqual(d["outer"]["h"], h, places=6, msg=a["assetId"])
                 self.assertEqual(d["drape"]["side"], d["drape"]["foot"])
-                self.assertEqual(d["drape"]["side"], 0.055 if leaf == "yorgan-nevresim" else 0.035)
+                self.assertEqual(d["drape"]["side"], 0.075 if leaf == "yorgan-nevresim" else 0.055)
 
     def test_the_twelve_fold_cells_are_the_spec_literal(self):
         for leaf, table in (("yorgan-nevresim", DUVET_FOLD), ("yatak-ortusu", SPREAD_FOLD)):
@@ -360,13 +365,13 @@ class SizesTest(unittest.TestCase):
 
     def test_drape_file_is_generated_from_the_table_and_does_not_drift(self):
         drape = json.loads(DRAPE.read_text("utf-8"))
-        self.assertEqual(drape["version"], 2)
+        self.assertEqual(drape["version"], 3)
         self.assertEqual(drape["dropModel"], "uniform")
         self.assertEqual(len(drape["assets"]), 72)
         gen.check_drape_file(self.p, drape)
         self.assertEqual(DRAPE.read_bytes(), gen.drape_file_bytes(self.p))  # byte for byte what --write-drape writes
         e = drape["assets"]["yatak-ortusu-pike-beyaz-160"]
-        self.assertEqual(e, {"ref": {"w": 1.6, "l": 2.0}, "realSize": {"w": 2.0, "l": 2.4}, "drape": {"side": 0.035, "foot": 0.035, "down": 0.38},
+        self.assertEqual(e, {"ref": {"w": 1.6, "l": 2.0}, "realSize": {"w": 2.0, "l": 2.4}, "drape": {"side": 0.055, "foot": 0.055, "down": 0.38},
                              "fold": {"w": 1.0, "l": 0.6, "h": 0.064}})
 
         def drifted(mutate, sizes=None):
@@ -375,7 +380,7 @@ class SizesTest(unittest.TestCase):
             with self.assertRaises(gen.ContractError):
                 gen.check_drape_file(self.p, d, sizes)
 
-        drifted(lambda d: d.update(version=3))
+        drifted(lambda d: d.update(version=4))
         drifted(lambda d: d["assets"]["yorgan-nevresim-ranforce-gri-160"]["drape"].update(down=0.17))
         drifted(lambda d: d["assets"]["yorgan-nevresim-ranforce-gri-160"]["fold"].update(h=0.25))
         drifted(lambda d: d["assets"].pop("yatak-ortusu-pike-beyaz-90"))
@@ -546,9 +551,9 @@ class MeshTest(unittest.TestCase):
         parts = gen.mesh_parts(self.p, a, gen.C.seed_of(a["assetId"]))
         lo, hi = gen.mesh_bounds(parts)
         facts = gen.mesh_facts(self.p, a, parts)
-        self.assertAlmostEqual(hi[2], facts["footEdgeZ"] + 0.035, delta=0.001)  # foot reach == foot
-        self.assertAlmostEqual(hi[2] - lo[2], 1.943, delta=0.001)
-        self.assertAlmostEqual(hi[0], d["support"]["w"] / 2 + 0.035, delta=0.001)
+        self.assertAlmostEqual(hi[2], facts["footEdgeZ"] + 0.055, delta=0.001)  # foot reach == foot (rev 13: 0.055)
+        self.assertAlmostEqual(hi[2] - lo[2], 1.963, delta=0.001)
+        self.assertAlmostEqual(hi[0], d["support"]["w"] / 2 + 0.055, delta=0.001)
         gen.check_facts(self.p, a, facts)
 
     def test_skirt_is_closed_has_no_zero_area_triangle_and_no_head_skirt(self):
@@ -567,6 +572,52 @@ class MeshTest(unittest.TestCase):
             self.assertGreaterEqual(min(v[2] for v in skirt["verts"]), facts["headEdgeZ"] - 1e-6)
             # nothing of the skirt reaches above the rest plane
             self.assertLessEqual(max(v[1] for v in skirt["verts"]), facts["restPlaneY"] + 1e-6)
+
+    def test_belly_and_return_profile_leaves_an_air_gap(self):
+        # rev 13 P1: the outer face reaches `reach` exactly at the belly (bellyFrac x drop), the hem swings back by returnM, the panel stays a skin of panelM below the belly
+        for a, reach in ((asset(self.p, "yorgan-nevresim-ranforce-gri-160"), 0.075), (asset(self.p, "yatak-ortusu-pike-beyaz-160"), 0.055)):
+            lv = self.p["leaves"][a["leaf"]]
+            drop = gen.drape_numbers(self.p, a)["drape"]["down"]
+            prof = gen.skirt_profile(drop, lv, reach)
+            self.assertEqual(len(prof), gen.SKIRT_RING)
+            outer = prof[: gen.SKIRT_OUTER]
+            inner = prof[gen.SKIRT_RING - gen.SKIRT_OUTER :][::-1]
+            self.assertAlmostEqual(max(n for n, *_ in outer), reach, places=9)  # the belly peak is the reach
+            belly = outer[gen.SKIRT_NSHOULDER]
+            self.assertAlmostEqual(belly[1], lv["bellyFrac"] * drop, places=9)
+            self.assertAlmostEqual(belly[0], reach, places=9)
+            self.assertAlmostEqual(outer[-1][0], reach - lv["returnM"], places=9)  # the hem returns
+            self.assertAlmostEqual(inner[-1][0], reach - lv["returnM"] - lv["panelM"], places=9)
+            self.assertEqual(outer[0][:2], (0.0, 0.0))  # knife edge on the rim
+            self.assertEqual(inner[0][:2], (0.0, 0.0))
+            hs = [h for _, h, *_ in outer]
+            self.assertEqual(hs, sorted(hs))
+            for (no, _, *_), (ni, _, *_) in zip(outer, inner):
+                self.assertGreaterEqual(ni, 0.0)
+                self.assertLessEqual(ni, no + 1e-12)
+            # the gap: at the belly the skirt stands off the mattress side (support outline - 0.0125) by inner n + 0.0125 >= 6.7 cm (duvet) / 5.4 cm (bedspread); rev 12 had 3.75 / 3.55
+            self.assertGreaterEqual(inner[gen.SKIRT_NSHOULDER][0] + 0.0125, 0.0675 - 1e-9 if reach == 0.075 else 0.054 - 1e-9)
+
+    def test_lobes_and_corner_gather_only_move_the_skirt_inward_and_keep_the_hem_level(self):
+        for aid in ("yorgan-nevresim-ranforce-gri-160", "yatak-ortusu-pike-beyaz-90"):
+            a = asset(self.p, aid)
+            plain = copy.deepcopy(self.p)
+            plain["leaves"][a["leaf"]].update(lobeM=0.0, cornerGatherM=0.0)
+            s1 = gen.skirt_mesh(self.p, a, 5)
+            s0 = gen.skirt_mesh(plain, a, 5)
+            self.assertEqual(len(s1["verts"]), len(s0["verts"]))
+            lv = self.p["leaves"][a["leaf"]]
+            moved = 0
+            for v1, v0 in zip(s1["verts"], s0["verts"]):
+                self.assertEqual(v1[1], v0[1])  # horizontal displacement only: y (so the level hem) is untouched
+                d = ((v1[0] - v0[0]) ** 2 + (v1[2] - v0[2]) ** 2) ** 0.5
+                self.assertLessEqual(d, lv["lobeM"] + lv["cornerGatherM"] + 1e-6)
+                moved += d > 1e-4
+            self.assertGreater(moved, 100)
+            self.assertEqual(gen.mesh_bounds([s1])[1][0], gen.mesh_bounds([s0])[1][0])  # the bbox (belly) is unchanged: lobes start below the belly
+            self.assertEqual(gen.mesh_bounds([s1])[1][2], gen.mesh_bounds([s0])[1][2])
+            self.assertEqual(min(v[1] for v in s1["verts"]), 0.0)
+            self.assertEqual({round(y, 6) for _, y in s1["meta"]["hem"]}, {0.0})
 
     def test_skirt_uv_continuity_by_unrolled_path_length(self):
         for a in drape_assets(self.p):
@@ -766,10 +817,11 @@ class ClearanceTest(unittest.TestCase):
                     floor[(leaf, ba["style"])] = min(floor.get((leaf, ba["style"]), 9.0), c)
                 checked += 1
         self.assertEqual(checked, 96)
-        # the architect's margins (review rev 10 section 2): duvet 17.5 / 12.5 mm, bedspread 15.5 / 10.5 mm (dosemeli-cerceve has the wider sideT 0.025)
+        # rev 13: the belly-and-return skirt may only get FURTHER from the frame than the rev 12 skirt (17.5 / 15.5 mm, 5 mm less on dosemeli-cerceve)
         for (leaf, style), c in floor.items():
-            want = {"yorgan-nevresim": 0.0175, "yatak-ortusu": 0.0155}[leaf] - (0.005 if style == "dosemeli-cerceve" else 0.0)
-            self.assertAlmostEqual(c, want, delta=0.0005, msg=(leaf, style))
+            old = REV12_CLEARANCE[leaf] - (0.005 if style == "dosemeli-cerceve" else 0.0)
+            self.assertGreaterEqual(c, old - 1e-9, (leaf, style, c))
+            self.assertLess(c, 0.05, (leaf, style))  # a sanity ceiling: the number is a distance, not "no frame found"
 
     def test_bedspread_keeps_five_mm_even_at_the_validated_worst_side_thickness(self):
         b = copy.deepcopy(self.b)
@@ -777,7 +829,7 @@ class ClearanceTest(unittest.TestCase):
         a = asset(self.p, "yatak-ortusu-pike-beyaz-160")
         c = gen.skirt_clearance(self.p, a, b, "dosemeli-cerceve", "160x200", 5)
         self.assertGreaterEqual(c, 0.005)
-        self.assertAlmostEqual(c, 0.0055, delta=0.0005)  # 0.5 mm of margin over the 5 mm assertion
+        self.assertGreaterEqual(c, 0.0055 - 1e-9)  # rev 12 had 0.5 mm of margin over the 5 mm assertion; the belly skirt is further away
 
     def test_the_clearance_test_catches_a_skirt_that_is_too_close(self):
         b = copy.deepcopy(self.b)
@@ -793,7 +845,7 @@ class ClearanceTest(unittest.TestCase):
             facts = gen.mesh_facts(self.p, a, [gen.cover_mesh(self.p, a, 5), skirt])
             foot = [v for v in skirt["verts"] if v[2] > facts["footEdgeZ"] + 1e-6 and abs(v[0]) < 0.4 and v[1] < facts["restPlaneY"] - 0.14]
             inner = min(v[2] for v in foot) - facts["footEdgeZ"]
-            self.assertAlmostEqual(inner, want, delta=0.002, msg=leaf)
+            self.assertGreaterEqual(inner, want - 1e-6, leaf)  # rev 12: exactly 0.025 / 0.023; the belly skirt is further
 
     def test_frame_boxes_cover_every_style_and_exclude_the_head_end(self):
         for style in self.b["styles"]:

@@ -31,7 +31,7 @@
   "drape": {
     "sizesFile": "bedding-sizes-v1.json",
     "drapeFile": "drape-v1.json",
-    "version": 2
+    "version": 3
   },
   "widths": [
     {
@@ -365,10 +365,14 @@
         "180"
       ],
       "heightM": 0.055,
-      "reachM": 0.055,
-      "panelM": 0.03,
+      "reachM": 0.075,
+      "panelM": 0.02,
       "dropM": 0.3,
-      "flareM": 0.08,
+      "bellyFrac": 0.45,
+      "returnM": 0.015,
+      "lobeM": 0.009,
+      "lobeWaveM": 0.28,
+      "cornerGatherM": 0.006,
       "edgeRadiusM": 0.03,
       "stepM": 0.035,
       "pathStepM": 0.035,
@@ -416,10 +420,14 @@
         "180"
       ],
       "heightM": 0.01,
-      "reachM": 0.035,
+      "reachM": 0.055,
       "panelM": 0.012,
       "dropM": 0.38,
-      "flareM": 0.08,
+      "bellyFrac": 0.45,
+      "returnM": 0.012,
+      "lobeM": 0.005,
+      "lobeWaveM": 0.18,
+      "cornerGatherM": 0.003,
       "edgeRadiusM": 0.012,
       "stepM": 0.035,
       "pathStepM": 0.035,
