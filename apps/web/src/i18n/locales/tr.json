@@ -1516,7 +1516,7 @@
       "ASSET_NOT_FAILED": "Bu iş artık hatalı değil.",
       "ASSET_NOT_RETRYABLE": "Bu işin kaynak dosyası yok; yeni yükleme gerekiyor.",
       "MODULAR_SLUG_TAKEN": "Bu URL anahtarı başka bir sistemde kullanılıyor.",
-      "MODULAR_CATEGORY_INVALID": "Kategori, Modüler kanepe veya onun alt kategorisi olmalı.",
+      "MODULAR_CATEGORY_INVALID": "Kategori, seçilen türün kökü (kanepe için Modüler kanepe, raf sistemi için Depolama) veya onun alt kategorisi olmalı.",
       "MODULAR_VENDOR_INVALID": "Bu vendor bulunamadı.",
       "MODULAR_STATUS_INVALID": "Sistem bu duruma geçemez. Nedenler aşağıda.",
       "MODULAR_PAYLOAD_INVALID": "Revizyon geçerli değil. Nedenler aşağıda.",

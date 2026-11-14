@@ -1517,7 +1517,7 @@
       "ASSET_NOT_FAILED": "This job is no longer failed.",
       "ASSET_NOT_RETRYABLE": "The source file of this job is gone; a new upload is needed.",
       "MODULAR_SLUG_TAKEN": "This URL key is used by another system.",
-      "MODULAR_CATEGORY_INVALID": "The category must be Modular sofas or one of its subcategories.",
+      "MODULAR_CATEGORY_INVALID": "The category must be the root of the chosen kind (Modular sofas for a sofa, Storage for a shelf system) or one of its subcategories.",
       "MODULAR_VENDOR_INVALID": "This vendor was not found.",
       "MODULAR_STATUS_INVALID": "The system cannot take this status. Reasons below.",
       "MODULAR_PAYLOAD_INVALID": "The revision is not valid. Reasons below.",
