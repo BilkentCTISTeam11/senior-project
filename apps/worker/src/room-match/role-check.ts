@@ -16,3 +16,19 @@ export async function databaseRoleProblem(db: MatchDb): Promise<string | undefin
   if (r.users || r.designs) return 'the database role can read users or designs (use the matcher role of infra/matcher-db-role.sql)';
   return undefined;
 }
+
+/**
+ * M9-4 P2: true when the role can read the door/window spec table the opening proposals need (`infra/matcher-db-role.sql`, deploy step before the
+ * worker that reads it). A missing grant is not fatal: the run goes PARTIAL without openings. Logged at start so the operator sees it.
+ */
+export async function openingSpecGrantMissing(db: MatchDb): Promise<boolean> {
+  try {
+    const { rows } = await db.query<{ ok: boolean }>(
+      `SELECT bool_and(has_column_privilege(current_user, 'product_opening_specs', c, 'SELECT')) AS ok
+       FROM unnest(ARRAY['product_id','opening_type','operation','clear_width','clear_height','sill_height','stack_hint','slide_mode']) AS c`,
+    );
+    return rows[0]?.ok !== true;
+  } catch {
+    return true;
+  }
+}

@@ -141,6 +141,24 @@ describe('M9-4 P1c claim and review state, ROOM_MATCH_ENABLED=true', () => {
     expect(read.body.designs[s.design.id].entries[s.objectId].state).toBe('swapped');
   });
 
+  it('P2 openings: the GET returns the proposal\'s openings[]; an opening is decided by its o- key (candidate-only swap, kept, reverted), with no answers and no unknown keys', async () => {
+    const s = await setup(t);
+    const proposal = { ...(s.run.proposal as Record<string, unknown>), openings: [{ key: 'o-door-1', openingId: 'door-1', type: 'DOOR', kind: 'DOOR', widthCm: 90, heightCm: 210, sillCm: 0, candidates: [{ productId: 'door-prod', fit: 'EXACT', dWidthCm: 0, dHeightCm: 0, operation: 'SINGLE_LEAF', edits: [] }], reasonCode: 'EXACT_PRODUCT', reasonTr: 'x' }] };
+    await t.prisma.roomMatchRun.update({ where: { id: s.run.id }, data: { proposal } });
+    const read = await t.http().get(`/api/v1/rooms/${s.roomId}/match`).set(bearer(s.a.token)).expect(200);
+    expect(read.body.run.proposal.openings[0]).toMatchObject({ key: 'o-door-1', candidates: [{ productId: 'door-prod' }] });
+    const send = (entries: unknown[]) => decide(t, s.a.token, s.roomId, { designId: s.design.id, runId: s.run.id, entries });
+    const swapped = await send([{ capturedId: 'o-door-1', state: 'swapped', productId: 'door-prod' }]).expect(200);
+    expect(swapped.body.entries['o-door-1']).toMatchObject({ state: 'swapped', productId: 'door-prod' });
+    await send([{ capturedId: 'o-door-1', state: 'kept' }]).expect(200);
+    await send([{ capturedId: 'o-door-1', state: 'reverted' }]).expect(200);
+    expect(code(await send([{ capturedId: 'o-door-1', state: 'swapped', productId: s.objectId }]).expect(400))).toBe('DECISION_INVALID');
+    expect(code(await send([{ capturedId: 'o-door-1', state: 'answered', answer: 'frosted' }]).expect(400))).toBe('DECISION_INVALID');
+    expect(code(await send([{ capturedId: 'o-ghost', state: 'kept' }]).expect(400))).toBe('DECISION_INVALID');
+    const after = await t.http().get(`/api/v1/rooms/${s.roomId}/match`).set(bearer(s.a.token)).expect(200);
+    expect(after.body.designs[s.design.id].entries['o-door-1'].state).toBe('reverted');
+  });
+
   it('a deleted design\'s state is not returned and cascades away with the design row', async () => {
     const s = await setup(t);
     await decide(t, s.a.token, s.roomId, { designId: s.design.id, runId: s.run.id, entries: [{ capturedId: s.objectId, state: 'kept' }] }).expect(200);

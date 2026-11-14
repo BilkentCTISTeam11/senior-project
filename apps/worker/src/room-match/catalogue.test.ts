@@ -45,4 +45,23 @@ describe('catalogue reader', () => {
     expect(db.query.mock.calls.some(([sql]) => String(sql).includes('FROM products p'))).toBe(false);
     expect((await reader.gallery([], 'm', 'r')).size).toBe(0);
   });
+  it('opening products: kapi and pencere with their children, joined to the 1:1 spec, mapped to the engine spec; a bad type or size is dropped', async () => {
+    const rows: Record<string, unknown[]> = {
+      'FROM categories child': [{ parent: 'kapi', child: 'ic-kapi' }, { parent: 'koltuk', child: 'berjer' }],
+      'FROM products p': [
+        { id: 'd1', width: 0.9, height: 2.1, opening_type: 'DOOR', operation: 'SLIDING', clear_width: 0.8, clear_height: 2, sill_height: null, stack_hint: 'RIGHT', slide_mode: 'SURFACE' },
+        { id: 'w1', width: 1.2, height: 1.2, opening_type: 'WINDOW', operation: 'FIXED', clear_width: null, clear_height: null, sill_height: 0.9, stack_hint: 'UP', slide_mode: 'odd' },
+        { id: 'x', width: 0, height: 1, opening_type: 'DOOR', operation: 'SINGLE_LEAF', clear_width: null, clear_height: null, sill_height: null, stack_hint: null, slide_mode: null },
+      ],
+    };
+    const db = { query: vi.fn(async (sql: string) => ({ rows: Object.entries(rows).find(([k]) => sql.includes(k))?.[1] ?? [], rowCount: 0 })) };
+    const products = await makeCatalogueReader(db as never, { model: 'm', revision: 'r' }).openingProducts!();
+    expect(products).toEqual([
+      { productId: 'd1', width: 0.9, height: 2.1, spec: { openingType: 'DOOR', operation: 'SLIDING', clearWidth: 0.8, clearHeight: 2, sillHeight: null, stackHint: 'RIGHT', slideMode: 'SURFACE' } },
+      { productId: 'w1', width: 1.2, height: 1.2, spec: { openingType: 'WINDOW', operation: 'FIXED', clearWidth: null, clearHeight: null, sillHeight: 0.9, stackHint: null, slideMode: null } },
+    ]);
+    const call = db.query.mock.calls.find(([sql]) => String(sql).includes('product_opening_specs'))!;
+    expect(call[1]).toEqual([['kapi', 'pencere', 'ic-kapi']]);
+    expect(String(call[0])).toMatch(/vp\.status = 'APPROVED'/);
+  });
 });

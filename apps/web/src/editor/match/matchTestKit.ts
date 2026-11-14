@@ -1,6 +1,6 @@
 import { emptyScene, rectangularRoomPolygon, type CapturedObject, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import type { EditorProduct } from '../editor.api';
-import type { MatchEntry, MatchProposal } from './matchTypes';
+import type { MatchEntry, MatchOpening, MatchProposal } from './matchTypes';
 
 /** Fixtures of the M9-4 P1c tests: a 6 x 4 m scanned room, catalogue products and proposal entries. */
 export const obj = (id: string, category: string, x: number, z: number, extra: Partial<CapturedObject> = {}): CapturedObject => ({
@@ -27,6 +27,12 @@ export const entry = (capturedId: string, patch: Partial<MatchEntry> = {}): Matc
   question: null, mergedInto: null, place: null, reasonCode: 'MATCH', reasonTr: 'Fotoğraf yok: sadece ölçü ve renk', ...patch,
 });
 
-export const proposalOf = (entries: MatchEntry[]): MatchProposal => ({ version: 1, roomId: 'room', docHash: 'h', pass: 'SIZE', entries });
+export const proposalOf = (entries: MatchEntry[], openings: MatchOpening[] = []): MatchProposal => ({ version: 1, roomId: 'room', docHash: 'h', pass: 'SIZE', entries, openings });
 
 export const scene = (patch: Partial<SceneDocument> = {}): SceneDocument => ({ ...emptyScene('room'), ...patch });
+
+/** A door or window of the proposal's `openings[]` (P2). */
+export const opening = (openingId: string, patch: Partial<MatchOpening> = {}): MatchOpening => ({
+  key: `o-${openingId}`, openingId, type: 'DOOR', kind: 'DOOR', widthCm: 90, heightCm: 210, sillCm: 0, finish: null, candidates: [],
+  reasonCode: 'NO_PRODUCT', reasonTr: 'Katalogda bu ölçüye uyan ürün yok: tarama ölçüsüyle çiziliyor', ...patch,
+});

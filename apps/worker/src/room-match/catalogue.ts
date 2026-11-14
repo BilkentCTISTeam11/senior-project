@@ -2,6 +2,7 @@ import type { ProxyTemplate } from '@keyif/scene-engine';
 import type { AnchorType } from '@keyif/scene-schema';
 import type { MatchDb } from './db.js';
 import type { Lab } from './core/colour.js';
+import type { OpeningProduct } from './core/openings.js';
 import { Gallery, type Product } from './core/score.js';
 import { EMBEDDING_SOURCES } from './licence.js';
 
@@ -24,6 +25,11 @@ export interface CatalogueData {
 
 export interface CatalogueReader {
   load(slugsOf: (childrenOf: ReadonlyMap<string, readonly string[]>) => ReadonlySet<string>): Promise<CatalogueData>;
+  /**
+   * M9-4 P2: the live door and window products with their opening spec (`kapi`, `pencere` and children). Optional so a reader without it (a test
+   * fake) simply has none; the engine calls it only for a room that has a door or window.
+   */
+  openingProducts?(): Promise<OpeningProduct[]>;
   /** Photo vectors of the given products for one (model, revision): the gallery of a group. */
   gallery(productIds: readonly string[], model: string, revision: string): Promise<Gallery>;
 }
@@ -48,6 +54,27 @@ const PRODUCT_SQL = `
   WHERE p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL AND p.kind = 'OBJECT' AND p.is_bundle = false
     AND c.slug = ANY($1::text[])
   ORDER BY p.id, a.version DESC, fm.family_id`; // a product in several families: the first by id, like the reference
+
+/** Door and window products: as PRODUCT_SQL plus the 1:1 opening spec (`product_opening_specs`, columns granted by name). */
+const OPENING_PRODUCT_SQL = `
+  SELECT DISTINCT ON (p.id) p.id, p.width, p.height, s.opening_type::text AS opening_type, s.operation::text AS operation,
+         s.clear_width, s.clear_height, s.sill_height, s.stack_hint, s.slide_mode::text AS slide_mode
+  FROM products p
+  JOIN categories c ON c.id = p.category_id
+  JOIN vendor_profiles vp ON vp.id = p.vendor_id AND vp.status = 'APPROVED'
+  JOIN assets_3d a ON a.product_id = p.id AND a.is_current AND a.status = 'VALIDATED'
+  JOIN product_opening_specs s ON s.product_id = p.id
+  WHERE p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL AND p.kind = 'OBJECT' AND p.is_bundle = false
+    AND c.slug = ANY($1::text[])
+  ORDER BY p.id, a.version DESC`;
+
+/** The catalogue roots of door and window products; their child categories are included. */
+export const OPENING_ROOT_SLUGS = ['kapi', 'pencere'] as const;
+
+interface OpeningProductRow {
+  id: string; width: number; height: number; opening_type: string; operation: string;
+  clear_width: number | null; clear_height: number | null; sill_height: number | null; stack_hint: string | null; slide_mode: string | null;
+}
 
 const COLOUR_SQL = `
   SELECT DISTINCT ON (pi.product_id) pi.product_id, v.lab
@@ -109,6 +136,28 @@ export function makeCatalogueReader(db: MatchDb, embedding: { model: string; rev
         })),
         version: `${newest}.${products.length}.${vectors.rows[0]?.n ?? '0'}`,
       };
+    },
+
+    async openingProducts() {
+      const tree = await db.query<{ parent: string; child: string }>(CATEGORY_SQL);
+      // The roots and every descendant (the editor's picker lists a root with all its leaves).
+      const slugs = new Set<string>(OPENING_ROOT_SLUGS);
+      for (let grew = true; grew;) {
+        grew = false;
+        for (const r of tree.rows) if (slugs.has(r.parent) && !slugs.has(r.child)) { slugs.add(r.child); grew = true; }
+      }
+      const rows = (await db.query<OpeningProductRow>(OPENING_PRODUCT_SQL, [[...slugs]])).rows;
+      return rows
+        .filter((r) => (r.opening_type === 'DOOR' || r.opening_type === 'WINDOW') && Number(r.width) > 0 && Number(r.height) > 0)
+        .map((r): OpeningProduct => ({
+          productId: r.id, width: Number(r.width), height: Number(r.height),
+          spec: {
+            openingType: r.opening_type as 'DOOR' | 'WINDOW', operation: r.operation as OpeningProduct['spec']['operation'],
+            clearWidth: r.clear_width, clearHeight: r.clear_height, sillHeight: r.sill_height,
+            stackHint: r.stack_hint === 'LEFT' || r.stack_hint === 'RIGHT' ? r.stack_hint : null,
+            slideMode: r.slide_mode === 'SURFACE' || r.slide_mode === 'POCKET' || r.slide_mode === 'IN_FRAME' ? r.slide_mode : null,
+          },
+        }));
     },
 
     async gallery(productIds, model, revision) {

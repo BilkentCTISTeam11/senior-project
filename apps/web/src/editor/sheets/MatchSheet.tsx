@@ -1,20 +1,22 @@
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { api } from '../../api/client';
 import { cn } from '../../lib/cn';
+import type { RoomView } from '../../rooms/rooms.api';
 import { capturedLabel } from '../capturedEdits';
 import { useEditorStore } from '../editor.store';
 import { acceptRows, answerQuestion, boxBack, ensureCandidateProducts, keepBox, placeAll, placeRow, previewRevertAll, reopenCatalogue, reopenQuestion, revertAll, showRow, type RowNotes } from '../match/matchActions';
 import { useMatchStore } from '../match/match.store';
 import { buildRows, openRows, type MatchRow } from '../match/matchPlan';
+import { applyOpeningStyles, ensureOpeningProducts } from '../match/openingActions';
+import { bulkStyleRows, buildOpeningRows, openOpeningRows } from '../match/openingRows';
+import { useApplyOpeningProduct } from '../useOpeningsPersist';
+import { MatchOpeningRow } from './MatchOpeningRow';
+import { DANGER, FOCUS_HEADING, PRIMARY, SECONDARY } from './matchSheetStyles';
 import { Sheet } from './Sheet';
 
 export const MATCH_PANEL_ID = 'match-panel';
-
-const BTN = 'min-h-11 rounded-lg px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:cursor-not-allowed disabled:opacity-50';
-const PRIMARY = `${BTN} bg-emerald-600 text-white hover:bg-emerald-700`;
-const SECONDARY = `${BTN} border border-ink-200 bg-white text-ink-950 hover:bg-ink-100`;
-const DANGER = `${BTN} bg-danger-600 text-white hover:opacity-90`;
-const FOCUS_HEADING = 'outline-none focus-visible:ring-2 focus-visible:ring-emerald-500';
 
 /** The scanned box as a footprint rectangle (no photo in P1c): scaled into a 56 px square. */
 function Silhouette({ w, d }: { w: number; d: number }) {
@@ -55,12 +57,25 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
   const revertButton = useRef<HTMLButtonElement>(null);
 
   const rows = useMemo(() => (proposal && room && scene ? buildRows(proposal, room, scene, design) : []), [proposal, room, scene, design]);
+  // P2: doors and windows (their own section below the object rows).
+  const applyProduct = useApplyOpeningProduct();
+  const [openingNotes, setOpeningNotes] = useState<Record<string, string>>({});
+  const pickBusy = useMatchStore((s) => s.pickBusy);
+  const roomId = useEditorStore((s) => s.roomId);
+  // Read from the cache only (as the opening sheet does): the room's other designs follow a resize too.
+  const roomQuery = useQuery({ queryKey: ['room', roomId], queryFn: () => api<RoomView>(`/rooms/${roomId}`), enabled: false });
+  const otherDesigns = Math.max(0, (roomQuery.data?.designCount ?? 1) - 1);
+  const openingRows = useMemo(
+    () => (proposal && room && scene ? buildOpeningRows(proposal.openings, room, scene, products, design) : []),
+    [proposal, room, scene, products, design],
+  );
   const retryProducts = () => {
     setProductsFailed(false);
-    void ensureCandidateProducts(rows).catch(() => setProductsFailed(true));
+    void Promise.all([ensureCandidateProducts(rows), ensureOpeningProducts(openingRows)]).catch(() => setProductsFailed(true));
   };
   useEffect(() => {
     if (rows.length > 0) void ensureCandidateProducts(rows).catch(() => setProductsFailed(true));
+    if (openingRows.length > 0) void ensureOpeningProducts(openingRows).catch(() => setProductsFailed(true));
     // Candidate products are fetched once per proposal, not per scene change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [proposal]);
@@ -87,6 +102,8 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
   const unreviewed = rows.filter((r) => r.state === 'placed');
   const removable = previewRevertAll();
   const readOnly = stale;
+  const openingOpen = openOpeningRows(openingRows).length;
+  const bulkStyles = scene ? bulkStyleRows(openingRows, scene) : [];
 
   /** Notes of a finished action replace the old ones of the rows it touched (a success clears a stale "Yerleştirilemedi"). */
   const merge = (n: RowNotes, touched: readonly MatchRow[]) =>
@@ -105,6 +122,11 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
     const members = row.entries.filter((e) => !e.mergedInto).length;
     return members > 1 ? t('editor.match.group', { name, count: members }) : name;
   };
+  /** A pick finished: say so in the live status; a pick that changed the room starts a new run, so the rows go away: focus the status, not the vanished row. */
+  const donePick = (roomEdited: boolean) => {
+    setSummary(t(roomEdited ? 'editor.match.openings.pickedRecalc' : 'editor.match.openings.picked'));
+    if (roomEdited) requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="match-live"]')?.focus());
+  };
   const doPlaceAll = () => {
     const before = useEditorStore.getState().scene?.items.length ?? 0;
     const n = placeAll(choices);
@@ -119,12 +141,12 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
       <div data-testid="match-panel" className="flex flex-col gap-3">
         {notice === 'saveFailed' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-ink-950">{t('editor.match.saveFailed')}</p>}
         {stale && <p className="rounded-lg bg-ink-100 p-3 text-sm text-ink-700">{t('editor.match.stale')}</p>}
-        {rows.length === 0 ? (
+        {rows.length === 0 && openingRows.length === 0 ? (
           <p className="text-sm text-ink-700">{status === 'QUEUED' || status === 'RUNNING' ? t('editor.match.running') : t('editor.match.empty')}</p>
         ) : (
           <>
-            <div role="status" data-testid="match-live">
-              <p data-testid="match-summary" className="text-sm text-ink-700">{t('editor.match.summary', { placed, open: choices.length, questions })}</p>
+            <div role="status" data-testid="match-live" tabIndex={-1} className="outline-none">
+              {rows.length > 0 && <p data-testid="match-summary" className="text-sm text-ink-700">{t('editor.match.summary', { placed, open: choices.length, questions })}</p>}
               {summary && <p data-testid="match-result" className="text-sm font-semibold text-ink-950">{summary}</p>}
             </div>
             {productsFailed && (
@@ -133,11 +155,11 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
                 <button type="button" className={SECONDARY} onClick={retryProducts}>{t('editor.match.retry')}</button>
               </p>
             )}
-            <div className="flex flex-wrap gap-2">
+            {rows.length > 0 && <div className="flex flex-wrap gap-2">
               <button type="button" data-testid="match-place-all" className={PRIMARY} disabled={readOnly || choices.length === 0} onClick={doPlaceAll}>{t('editor.match.placeAll')}</button>
               <button type="button" data-testid="match-accept-all" className={SECONDARY} disabled={readOnly || unreviewed.length === 0} onClick={() => { acceptRows(unreviewed); setSummary(''); }}>{t('editor.match.acceptAll')}</button>
               <button ref={revertButton} type="button" data-testid="match-revert-all" className={SECONDARY} disabled={readOnly || removable.removed.length === 0} title={removable.removed.length === 0 ? t('editor.match.revertNone') : undefined} onClick={() => setConfirming(true)}>{t('editor.match.revertAll')}</button>
-            </div>
+            </div>}
             {confirming && (
               <div
                 role="alertdialog"
@@ -158,11 +180,29 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
                 </div>
               </div>
             )}
-            <ul className="flex flex-col gap-3" aria-label={t('editor.match.itemList')}>
-              {rows.map((row) => (
-                <MatchRowView key={row.key} row={row} label={label(row)} note={notes[row.key]} readOnly={readOnly} onNotes={(n) => merge(n, [row])} />
-              ))}
-            </ul>
+            {rows.length > 0 && (
+              <ul className="flex flex-col gap-3" aria-label={t('editor.match.itemList')}>
+                {rows.map((row) => (
+                  <MatchRowView key={row.key} row={row} label={label(row)} note={notes[row.key]} readOnly={readOnly} onNotes={(n) => merge(n, [row])} />
+                ))}
+              </ul>
+            )}
+            {openingRows.length > 0 && (
+              <section aria-labelledby="match-openings-h" data-testid="match-openings" className="flex flex-col gap-3">
+                <h2 id="match-openings-h" className="text-sm font-semibold text-ink-950">{t('editor.match.openings.heading')}</h2>
+                <p data-testid="match-openings-summary" className="text-sm text-ink-700">{t('editor.match.openings.summary', { count: openingOpen })}</p>
+                <div>
+                  <button type="button" data-testid="match-openings-apply-all" className={SECONDARY} disabled={readOnly || pickBusy || bulkStyles.length === 0} onClick={() => { const n = applyOpeningStyles(openingRows); setSummary(t('editor.match.openings.appliedCount', { count: n })); }}>
+                    {t('editor.match.openings.applyAll')}
+                  </button>
+                </div>
+                <ul className="flex flex-col gap-3" aria-label={t('editor.match.openings.list')}>
+                  {openingRows.map((row) => (
+                    <MatchOpeningRow key={row.key} row={row} readOnly={readOnly} note={openingNotes[row.key]} onNote={(n) => setOpeningNotes((prev) => { const next = { ...prev }; if (n) next[row.key] = n; else delete next[row.key]; return next; })} apply={applyProduct} otherDesigns={otherDesigns} onPicked={donePick} />
+                  ))}
+                </ul>
+              </section>
+            )}
             {status === 'PARTIAL' && <p className="text-xs text-ink-700">{t('editor.match.partial')}</p>}
           </>
         )}

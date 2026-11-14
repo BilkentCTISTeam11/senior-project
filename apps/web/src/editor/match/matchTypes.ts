@@ -44,12 +44,41 @@ export interface MatchEntry {
   reasonTr: string;
 }
 
+/** M9-4 P2: the proposal for one door or window of the room (additive `openings[]` of proposal v1). */
+export type OpeningStyleSuggestion = 'SINGLE' | 'DOUBLE' | 'GLAZED';
+/** What picking the product changes on the room's opening; empty = nothing. */
+export type OpeningRoomEdit = 'SIZE' | 'SILL' | 'OFFSET' | 'SWING';
+export interface MatchOpeningCandidate {
+  productId: string;
+  fit: 'EXACT' | 'FIT';
+  dWidthCm: number;
+  dHeightCm: number;
+  operation: string;
+  edits: OpeningRoomEdit[];
+}
+export interface MatchOpening {
+  /** The decision id: `o-` + the opening id. */
+  key: string;
+  openingId: string;
+  type: 'DOOR' | 'WINDOW';
+  kind: string;
+  widthCm: number;
+  heightCm: number;
+  sillCm: number;
+  finish: { style: OpeningStyleSuggestion; reasonCode: string; reasonTr: string } | null;
+  candidates: MatchOpeningCandidate[];
+  reasonCode: string;
+  reasonTr: string;
+}
+
 export interface MatchProposal {
   version: 1;
   roomId: string;
   docHash: string;
   pass: 'SIZE' | 'PHOTO';
   entries: MatchEntry[];
+  /** Doors and windows (P2); empty for a proposal of an older matcher. */
+  openings: MatchOpening[];
 }
 
 export interface MatchDecisionEntry {
@@ -162,6 +191,28 @@ function parseEntry(v: unknown): MatchEntry | null {
   };
 }
 
+const STYLES: readonly string[] = ['SINGLE', 'DOUBLE', 'GLAZED'];
+const EDITS: readonly string[] = ['SIZE', 'SILL', 'OFFSET', 'SWING'];
+
+function parseOpening(v: unknown): MatchOpening | null {
+  if (!isRecord(v) || !str(v.key, 64) || !str(v.openingId, 64) || (v.type !== 'DOOR' && v.type !== 'WINDOW')) return null;
+  if (!num(v.widthCm) || !num(v.heightCm) || !num(v.sillCm) || !Array.isArray(v.candidates) || v.candidates.length > 3) return null;
+  const candidates: MatchOpeningCandidate[] = [];
+  for (const c of v.candidates) {
+    if (!isRecord(c) || !str(c.productId, 64) || (c.fit !== 'EXACT' && c.fit !== 'FIT') || !num(c.dWidthCm) || !num(c.dHeightCm) || !Array.isArray(c.edits) || c.edits.length > 4 || !c.edits.every((e) => EDITS.includes(e as string))) return null;
+    candidates.push({ productId: c.productId, fit: c.fit, dWidthCm: c.dWidthCm, dHeightCm: c.dHeightCm, operation: typeof c.operation === 'string' ? c.operation.slice(0, 32) : '', edits: c.edits as OpeningRoomEdit[] });
+  }
+  let finish: MatchOpening['finish'] = null;
+  if (v.finish != null) {
+    if (!isRecord(v.finish) || !STYLES.includes(v.finish.style as string)) return null;
+    finish = { style: v.finish.style as OpeningStyleSuggestion, reasonCode: typeof v.finish.reasonCode === 'string' ? v.finish.reasonCode : '', reasonTr: typeof v.finish.reasonTr === 'string' ? v.finish.reasonTr.slice(0, 200) : '' };
+  }
+  return {
+    key: v.key, openingId: v.openingId, type: v.type, kind: typeof v.kind === 'string' ? v.kind : '', widthCm: v.widthCm, heightCm: v.heightCm, sillCm: v.sillCm,
+    finish, candidates, reasonCode: typeof v.reasonCode === 'string' ? v.reasonCode : '', reasonTr: typeof v.reasonTr === 'string' ? v.reasonTr.slice(0, 200) : '',
+  };
+}
+
 /** The proposal of a run, or null when it is absent, another version, or malformed. */
 export function parseProposal(raw: unknown): MatchProposal | null {
   if (!isRecord(raw) || raw.version !== 1 || !str(raw.roomId, 64) || !str(raw.docHash, 64) || !Array.isArray(raw.entries) || raw.entries.length > 512) return null;
@@ -171,7 +222,9 @@ export function parseProposal(raw: unknown): MatchProposal | null {
     if (!parsed) return null;
     entries.push(parsed);
   }
-  return { version: 1, roomId: raw.roomId, docHash: raw.docHash, pass: raw.pass === 'PHOTO' ? 'PHOTO' : 'SIZE', entries };
+  // P2: a malformed opening is dropped on its own (never the whole proposal: the object rows stay usable).
+  const openings = (Array.isArray(raw.openings) ? raw.openings.slice(0, 64) : []).flatMap((o) => { const parsed = parseOpening(o); return parsed ? [parsed] : []; });
+  return { version: 1, roomId: raw.roomId, docHash: raw.docHash, pass: raw.pass === 'PHOTO' ? 'PHOTO' : 'SIZE', entries, openings };
 }
 
 /** The merged decisions of the API (2.4); anything malformed is dropped (an empty map is always safe). */

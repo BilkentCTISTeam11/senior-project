@@ -2,6 +2,7 @@ import { MATCHER_EMBEDDING, type RoomMatchErrorCode, type RoomMatchPass } from '
 import type { RoomDocument } from '@keyif/scene-schema';
 import type { CropReader } from './crop-reader.js';
 import type { CatalogueReader } from './catalogue.js';
+import { openingProposals, OPENINGS_PROPOSAL_MAX_BYTES, type OpeningProduct } from './core/openings.js';
 import { compatFor, curtainOverDoor, kitchenCandidates, nestedInRoomPlanBox, objectsFromRoom, plausibilityRules, R1_DECIDE_MARGIN, R1_WEIGHTS, type MatchObject } from './core/objects.js';
 import { APPROX_MIN_SIZE, buildPlan, DEFAULT_THRESHOLD, SIZE_ONLY_EXTRA } from './core/plan.js';
 import { TAU } from './core/group.js';
@@ -199,7 +200,30 @@ export const runMatch: RunMatch = async (input, ctx) => {
   const proposal = buildProposal({
     roomId: input.run.roomId, docHash: input.run.docHash, pass: input.run.pass, objects: matchObjects, captured, plan, conflicts, kitchen, demoted, templates: catalogue.proxyTemplates,
   });
+  // P2: doors and windows (finish suggestion, products within 5 cm, glass question). The room is only read.
+  let openingStats = { openings: 0, openingsWithCandidates: 0, openingsFinish: 0, openingsSkipped: 0 };
+  if (room.openings.some((o) => o.type === 'DOOR' || o.type === 'WINDOW')) {
+    // A failed read (the role lacks the grant, a deploy order slip) costs the door/window proposals only: the objects stay and the run is PARTIAL.
+    let products: OpeningProduct[] | undefined = [];
+    try {
+      if (ctx.catalogue.openingProducts) products = await ctx.catalogue.openingProducts();
+    } catch (e) {
+      // Only a missing privilege, table or column degrades (the deploy-order slip); a dropped connection or a timeout is infrastructure: the job retries.
+      const sqlState = (e as { code?: unknown } | null)?.code;
+      if (sqlState !== '42501' && sqlState !== '42P01' && sqlState !== '42703') throw e;
+      products = undefined;
+      partialReasons.push(`door and window products could not be read (${sqlState})`);
+    }
+    if (products) {
+      const { items, skipped } = openingProposals(room, products, new Set(room.capturedObjects.map((c) => c.id)));
+      // The run fails when the proposal is over the size limit: the openings give way before the objects do.
+      if (items.length > 0 && Buffer.byteLength(JSON.stringify({ ...proposal, openings: items })) <= OPENINGS_PROPOSAL_MAX_BYTES) proposal.openings = items;
+      else if (items.length > 0) partialReasons.push('door and window proposals dropped: proposal too large');
+      openingStats = { openings: items.length, openingsWithCandidates: items.filter((i) => i.candidates.length > 0).length, openingsFinish: items.filter((i) => i.finish).length, openingsSkipped: skipped };
+    }
+  }
   const counts = proposalCounts(proposal, {
+    ...openingStats,
     objects: all.length, objectsCapped: capped, groups: plan.length, products: catalogue.products.length,
     photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, r1Decided: conflicts.filter((c) => c.rule === 'R1' && c.decision === 'decided').length, demoted: demoted.length, productsWithColour: catalogue.colours.size,
   });

@@ -277,7 +277,8 @@ export function EditorPage() {
     roomId: room.data?.id,
     designId,
     editable,
-    hasScan: (room.data?.document.capturedObjects.length ?? 0) > 0,
+    // P2: a scan with doors or windows but no detected objects still has an opening proposal.
+    hasScan: (room.data?.document.capturedObjects.length ?? 0) > 0 || (room.data?.document.source === 'CAPTURE' && (room.data.document.openings ?? []).some((o) => o.type === 'DOOR' || o.type === 'WINDOW')),
     save: async () => (await runSave(false, true)).message,
   });
 

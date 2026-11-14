@@ -64,7 +64,7 @@ export interface PatchEntry {
 
 interface Decidable { answers: Set<string>; candidates: Set<string> }
 
-/** The objects a proposal can be decided about: each question's accepted answers and each entry's candidate products. */
+/** The objects (and, from P2, the doors and windows) a proposal can be decided about: each question's accepted answers and each entry's candidate products. */
 export function decidableObjects(proposal: unknown): Map<string, Decidable> {
   const out = new Map<string, Decidable>();
   const entries = isRecord(proposal) && Array.isArray(proposal.entries) ? proposal.entries : [];
@@ -75,6 +75,16 @@ export function decidableObjects(proposal: unknown): Map<string, Decidable> {
     const candidates = new Set<string>(Array.isArray(e.candidates) ? e.candidates.flatMap((c) => (isRecord(c) && typeof c.productId === 'string' ? [c.productId] : [])) : []);
     if (isRecord(e.conflict)) for (const m of strings(e.conflict.members)) if (!out.has(m)) out.set(m, { answers: new Set(), candidates: new Set() });
     out.set(e.capturedId, { answers, candidates });
+  }
+  // M9-4 P2: the proposal's doors and windows are decided by their `key` (`o-<openingId>`): candidate products (an opening has no question until the glass type has a home).
+  // A key that collides with an object id never overrides the object (the matcher skips such openings; this keeps a stored proposal safe too).
+  const openings = isRecord(proposal) && Array.isArray(proposal.openings) ? proposal.openings : [];
+  for (const o of openings) {
+    if (!isRecord(o) || typeof o.key !== 'string' || out.has(o.key)) continue;
+    out.set(o.key, {
+      answers: new Set(),
+      candidates: new Set(Array.isArray(o.candidates) ? o.candidates.flatMap((c) => (isRecord(c) && typeof c.productId === 'string' ? [c.productId] : [])) : []),
+    });
   }
   return out;
 }

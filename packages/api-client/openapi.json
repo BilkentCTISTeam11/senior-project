@@ -7867,7 +7867,7 @@
             "type": "string"
           },
           "capturedId": {
-            "description": "A captured object of the room, named in the run's proposal.",
+            "description": "A captured object of the room, or (P2) a door or window by its proposal key `o-<openingId>`, named in the run's proposal.",
             "type": "string"
           },
           "productId": {

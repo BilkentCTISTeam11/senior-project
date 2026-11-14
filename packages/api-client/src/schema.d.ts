@@ -7329,7 +7329,7 @@ export interface components {
         MatchDecisionEntryDto: {
             /** @description Only with `answered`: one of the proposal entry's question options. */
             answer?: string;
-            /** @description A captured object of the room, named in the run's proposal. */
+            /** @description A captured object of the room, or (P2) a door or window by its proposal key `o-<openingId>`, named in the run's proposal. */
             capturedId: string;
             /** @description Only with `swapped`. */
             productId?: string;

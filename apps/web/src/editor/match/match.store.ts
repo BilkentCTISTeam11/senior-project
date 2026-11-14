@@ -32,28 +32,40 @@ export interface MatchUiState {
   setNotice: (notice: MatchUiState['notice']) => void;
   dismissBanner: () => void;
   setGaveUp: (gaveUp: boolean) => void;
+  /** A pick of a door or window is running (one at a time; every opening action is disabled meanwhile). */
+  pickBusy: boolean;
+  setPickBusy: (busy: boolean) => void;
   /** Records review decisions: local state at once, the PATCH after 400 ms (batched, one quiet retry). */
-  decide: (entries: DecisionPatch[]) => void;
+  decide: (entries: DecisionPatch[], runId?: string | null) => void;
 }
 
-const empty = { disabled: false, status: 'NONE' as const, runId: null, stale: false, proposal: null, design: undefined, auto: null, notice: null, bannerDismissed: false, gaveUp: false };
-let queue: DecisionPatch[] = [];
+const empty = { pickBusy: false, disabled: false, status: 'NONE' as const, runId: null, stale: false, proposal: null, design: undefined, auto: null, notice: null, bannerDismissed: false, gaveUp: false };
+/** A decision remembers the run the sheet showed when it was made: a pick that changes the room starts a new run before the batch is sent. */
+type Queued = DecisionPatch & { runId: string | null };
+let queue: Queued[] = [];
 /** The batch being sent: it stays part of the local state until the PATCH resolves (a snapshot in that window must not flicker it back). */
-let inflight: DecisionPatch[] = [];
+let inflight: Queued[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 async function flush(retry = true): Promise<void> {
-  const { roomId, designId, runId } = useMatchStore.getState();
+  const { roomId, designId, runId: currentRun } = useMatchStore.getState();
   const entries = queue;
   queue = [];
   timer = null;
-  if (!roomId || !designId || !runId || entries.length === 0) return;
+  if (!roomId || !designId || entries.length === 0) return;
   try {
-    // Last write per object wins inside one batch.
+    // Last write per object wins inside one batch; each batch goes to the run its decisions were made on.
     const byId = new Map(entries.map((e) => [e.capturedId, e]));
     const all = [...byId.values()];
     inflight = all;
-    for (let i = 0; i < all.length; i += 64) await patchMatchDecisions(roomId, { designId, runId, entries: all.slice(i, i + 64) });
+    const byRun = new Map<string, DecisionPatch[]>();
+    for (const { runId, ...patch } of all) {
+      const target = runId ?? currentRun;
+      if (target) byRun.set(target, [...(byRun.get(target) ?? []), patch]);
+    }
+    for (const [runId, patches] of byRun) {
+      for (let i = 0; i < patches.length; i += 64) await patchMatchDecisions(roomId, { designId, runId, entries: patches.slice(i, i + 64) });
+    }
     inflight = [];
   } catch (error) {
     inflight = [];
@@ -93,7 +105,8 @@ export const useMatchStore = create<MatchUiState>((set, get) => ({
   setNotice: (notice) => set({ notice }),
   dismissBanner: () => set({ bannerDismissed: true }),
   setGaveUp: (gaveUp) => set({ gaveUp }),
-  decide: (entries) => {
+  setPickBusy: (pickBusy) => set({ pickBusy }),
+  decide: (entries, forRun) => {
     if (entries.length === 0) return;
     const at = new Date().toISOString();
     set((prev) => ({
@@ -105,7 +118,8 @@ export const useMatchStore = create<MatchUiState>((set, get) => ({
         },
       },
     }));
-    queue.push(...entries);
+    const runId = forRun ?? get().runId;
+    queue.push(...entries.map((e) => ({ ...e, runId })));
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => void flush(), 400);
   },

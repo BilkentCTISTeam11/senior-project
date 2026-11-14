@@ -244,3 +244,67 @@ describe('matcher engine (P1b)', () => {
     });
   });
 });
+
+describe('matcher engine: openings (P2)', () => {
+  const withOpenings = (capturedObjects: unknown[], openings: unknown[]) =>
+    RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [6, 0], [6, 5], [0, 5]], ceilingHeight: 2.6, capturedObjects, openings });
+  const door = { id: 'd1', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1, swing: 'INWARD_LEFT' };
+  const window = { id: 'w1', wallIndex: 1, type: 'WINDOW', width: 1.0, height: 1.2, sillHeight: 0.9, offset: 1 };
+  const openingProducts = async () => [{ productId: 'door-90', width: 0.9, height: 2.1, spec: { openingType: 'DOOR' as const, operation: 'SINGLE_LEAF' as const } }];
+
+  it('adds an additive openings[] to the proposal (finish, fitting product, glass question) and counts; the entries are unchanged', async () => {
+    const base = catalogue([prod('p-chair', 'sandalye', 0.5, 0.9, 0.5)]);
+    const cat = Object.assign(base, { openingProducts });
+    const res = await runMatch(inputOf(withOpenings([obj('c1', 'seating.chair', 0.5, 0.9, 0.5)], [door, window])), { crops: undefined, catalogue: cat, yieldFn: noYield });
+    const p = proposalOf(res);
+    expect(p.entries).toHaveLength(1);
+    expect(p.openings?.map((o) => o.key)).toEqual(['o-d1', 'o-w1']);
+    expect(p.openings![0]!.candidates[0]).toMatchObject({ productId: 'door-90', fit: 'EXACT', edits: [] });
+    expect(p.openings![1]).toMatchObject({ candidates: [], finish: { style: 'SINGLE' } });
+    expect(res.kind === 'proposal' && res.counts).toMatchObject({ openings: 2, openingsWithCandidates: 1, openingsFinish: 1, openingsSkipped: 0 });
+    expect(Buffer.byteLength(JSON.stringify(res))).toBeLessThan(262_144);
+  });
+
+  it('a failed opening-products read (no grant) keeps the objects, drops the openings and ends PARTIAL with the reason', async () => {
+    const cat = Object.assign(catalogue([prod('p-chair', 'sandalye', 0.5, 0.9, 0.5)]), { openingProducts: async () => { throw Object.assign(new Error('permission denied for table product_opening_specs'), { code: '42501' }); } });
+    const res = await runMatch(inputOf(withOpenings([obj('c1', 'seating.chair', 0.5, 0.9, 0.5)], [door])), { crops: undefined, catalogue: cat, yieldFn: noYield });
+    expect(res).toMatchObject({ kind: 'proposal', partial: true, params: { partialReasons: ['door and window products could not be read (42501)'] }, counts: { openings: 0 } });
+    const p = proposalOf(res);
+    expect(p.entries).toHaveLength(1);
+    expect('openings' in p).toBe(false);
+  });
+
+  it('a read that fails for another reason (a dropped connection, a timeout) is infrastructure: the run throws and the job retries', async () => {
+    const cat = Object.assign(catalogue([]), { openingProducts: async () => { throw Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }); } });
+    await expect(runMatch(inputOf(withOpenings([], [door])), { crops: undefined, catalogue: cat, yieldFn: noYield })).rejects.toThrow('statement timeout');
+  });
+
+  it('the worst case (64 scanned objects and 64 openings with 3 products each) stays under the run limit; if it ever would not, the openings give way, not the objects', async () => {
+    const doors = Array.from({ length: 64 }, (_, i) => ({ ...door, id: `0198a000-0000-7000-8000-${String(i).padStart(12, '0')}`, offset: 0.1 + (i % 2) * 2 }));
+    const objects = Array.from({ length: 64 }, (_, i) => obj(`0198a000-0000-7000-9000-${String(i).padStart(12, '0')}`, 'seating.chair', 0.5, 0.9, 0.5));
+    const products = Array.from({ length: 3 }, (_, i) => ({ productId: `0198a000-0000-7000-a000-00000000000${i}`, width: 0.9 + i * 0.01, height: 2.1, spec: { openingType: 'DOOR' as const, operation: 'SINGLE_LEAF' as const } }));
+    const cat = Object.assign(catalogue([prod('p-chair', 'sandalye', 0.5, 0.9, 0.5)]), { openingProducts: async () => products });
+    const res = await runMatch(inputOf(withOpenings(objects, doors)), { crops: undefined, catalogue: cat, yieldFn: noYield });
+    const p = proposalOf(res);
+    expect(p.entries).toHaveLength(64);
+    expect(Buffer.byteLength(JSON.stringify(p))).toBeLessThan(235_000);
+    expect(p.openings?.length ?? 0).toBeGreaterThan(0);
+  });
+
+  it('a room with only windows and no scanned objects still gets its openings', async () => {
+    const res = await runMatch(inputOf(withOpenings([], [window])), { crops: undefined, catalogue: Object.assign(catalogue([]), { openingProducts }), yieldFn: noYield });
+    const p = proposalOf(res);
+    expect(p.entries).toEqual([]);
+    expect(p.openings?.map((o) => o.key)).toEqual(['o-w1']);
+  });
+
+  it('a room without doors or windows has no openings key and never asks the catalogue for opening products; a reader without the method has none', async () => {
+    let asked = 0;
+    const cat = Object.assign(catalogue([]), { openingProducts: async () => { asked++; return []; } });
+    const plain = proposalOf(await runMatch(inputOf(withOpenings([], [])), { crops: undefined, catalogue: cat, yieldFn: noYield }));
+    expect('openings' in plain).toBe(false);
+    expect(asked).toBe(0);
+    const noMethod = proposalOf(await runMatch(inputOf(withOpenings([], [door])), { crops: undefined, catalogue: catalogue([]), yieldFn: noYield }));
+    expect(noMethod.openings?.[0]).toMatchObject({ candidates: [], reasonCode: 'NO_PRODUCT' });
+  });
+});

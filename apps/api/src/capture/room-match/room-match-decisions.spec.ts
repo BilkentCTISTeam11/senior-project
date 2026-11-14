@@ -63,3 +63,45 @@ describe('room-match design state (M9-4 P1c)', () => {
     expect(Buffer.byteLength(JSON.stringify(entries).replace(/":/g, '": ').replace(/,"/g, ', "'))).toBeLessThan(65536);
   });
 });
+
+describe('opening decisions (M9-4 P2)', () => {
+  const withOpenings = {
+    ...proposal,
+    openings: [
+      { key: 'o-d1', openingId: 'd1', candidates: [{ productId: 'door-1' }, { productId: 'door-2' }] },
+      { key: 'o-w1', openingId: 'w1', candidates: [] },
+      { key: 'sofa', openingId: 'x', candidates: [{ productId: 'evil' }] },
+      { openingId: 'no-key' },
+      'junk',
+    ],
+  };
+
+  it('a door or window is decidable by its key, with its own candidates and answers; a colliding key never overrides an object', () => {
+    const d = decidableObjects(withOpenings);
+    expect([...d.keys()].sort()).toEqual(['ac', 'hood', 'o-d1', 'o-w1', 'sofa']);
+    expect([...d.get('o-d1')!.candidates]).toEqual(['door-1', 'door-2']);
+    expect(d.get('o-d1')!.answers.size).toBe(0);
+    expect([...d.get('sofa')!.candidates]).toEqual(['p1', 'p_2']);
+  });
+
+  it('accepts accepted/kept/reverted and a candidate swap; refuses a product that is not that opening\'s candidate, an unknown key and any answer', () => {
+    expect(patchProblem(withOpenings, [
+      { capturedId: 'o-d1', state: 'accepted' },
+      { capturedId: 'o-w1', state: 'kept' },
+      { capturedId: 'o-d1', state: 'swapped', productId: 'door-2' },
+      { capturedId: 'o-w1', state: 'reverted' },
+    ])).toBeNull();
+    expect(patchProblem(withOpenings, [{ capturedId: 'o-d1', state: 'swapped', productId: 'p1' }])).toMatch(/not a candidate/);
+    expect(patchProblem(withOpenings, [{ capturedId: 'o-w1', state: 'swapped', productId: 'door-1' }])).toMatch(/not a candidate/);
+    expect(patchProblem(withOpenings, [{ capturedId: 'o-zzz', state: 'kept' }])).toMatch(/not in the proposal/);
+    expect(patchProblem(withOpenings, [{ capturedId: 'o-d1', state: 'answered', answer: 'frosted' }])).toMatch(/not an option/);
+    expect(patchProblem(proposal, [{ capturedId: 'o-d1', state: 'kept' }])).toMatch(/not in the proposal/);
+  });
+
+  it('object and opening keys together stay under the per-design cap', () => {
+    const keys = [...Array.from({ length: 64 }, (_, i) => `o${i}`), ...Array.from({ length: 64 }, (_, i) => `o-op${i}`)];
+    const merged = mergeEntries({}, keys.map((k) => ({ capturedId: k, state: 'kept' as const })), 't');
+    expect(Object.keys(merged!)).toHaveLength(128);
+    expect(128).toBeLessThan(MAX_DECISION_ENTRIES);
+  });
+});
