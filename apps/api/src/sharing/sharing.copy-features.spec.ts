@@ -9,10 +9,10 @@ const item: PlacedItem = {
   anchor: 'FLOOR', origin: 'MANUAL',
 };
 const scene = (extra: Partial<PlacedItem>): SceneDocument => ({ ...emptyScene('room'), items: [{ ...item, ...extra }] });
-const service = (itemParams: boolean, curtainLayers = true, skirting = true) =>
+const service = (itemParams: boolean, curtainLayers = true, skirting = true, materialColor = true) =>
   new SharingService(
     {} as never,
-    { get: (key: string) => (key === 'ITEM_PARAMS_ENABLED' ? itemParams : key === 'CURTAIN_LAYERS_ENABLED' ? curtainLayers : key === 'SKIRTING_ENABLED' ? skirting : true) } as never,
+    { get: (key: string) => (key === 'ITEM_PARAMS_ENABLED' ? itemParams : key === 'CURTAIN_LAYERS_ENABLED' ? curtainLayers : key === 'SKIRTING_ENABLED' ? skirting : key === 'MATERIAL_COLOR_ENABLED' ? materialColor : true) } as never,
     {} as never, {} as never, {} as never, {} as never, {} as never,
   ) as unknown as { assertCopyFeatures(tx: Prisma.TransactionClient, scene: SceneDocument): Promise<void> };
 const tx = { productConfigTemplate: { count: async () => 0 } } as unknown as Prisma.TransactionClient;
@@ -51,5 +51,14 @@ describe('copy refusal for skirting presets (CV2-25a1)', () => {
       expect(await refusal(service(true, true, false).assertCopyFeatures(tx, board(extra)))).toEqual([422, 'FEATURE_DISABLED', { feature: 'skirting-v1' }]);
     expect(await refusal(service(true, true, false).assertCopyFeatures(tx, board({})))).toBeNull();
     expect(await refusal(service(true, true, true).assertCopyFeatures(tx, board({ profile: 'chamfered' })))).toBeNull();
+  });
+});
+
+describe('copy refusal for free colours (LV-8 ADR-1)', () => {
+  const coloured: SceneDocument = { ...emptyScene('room'), floor: { key: 'floor/oak-light', colorHex: '#aa0000' } };
+  it('flag off: a colour is 422 FEATURE_DISABLED material-color-v1; a plain scene copies; flag on copies', async () => {
+    expect(await refusal(service(true, true, true, false).assertCopyFeatures(tx, coloured))).toEqual([422, 'FEATURE_DISABLED', { feature: 'material-color-v1' }]);
+    expect(await refusal(service(true, true, true, false).assertCopyFeatures(tx, emptyScene('room')))).toBeNull();
+    expect(await refusal(service(true, true, true, true).assertCopyFeatures(tx, coloured))).toBeNull();
   });
 });

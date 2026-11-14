@@ -160,6 +160,7 @@ export class SharingService {
         itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
         curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
         skirting: this.config.get('SKIRTING_ENABLED'),
+        materialColor: this.config.get('MATERIAL_COLOR_ENABLED'),
       },
     };
   }
@@ -241,6 +242,12 @@ export class SharingService {
         flag: this.config.get('SKIRTING_ENABLED'),
         uses: async () => needs.has('skirting-v1'),
         message: 'This design uses skirting presets, which are not available yet.',
+      },
+      // LV-8 ADR-1: free colours (`colorHex` on a floor, wall, ceiling, structure finish or baseboard).
+      'material-color-v1': {
+        flag: this.config.get('MATERIAL_COLOR_ENABLED'),
+        uses: async () => needs.has('material-color-v1'),
+        message: 'This design uses free colours, which are not available yet.',
       },
     };
     for (const feature of SCENE_CAPABILITIES) {

@@ -36,7 +36,7 @@ export const nearStored = (a: unknown, b: number) =>
   nearMm(a, b) || (typeof a === 'number' && Math.abs(a - Math.round(b * 100) / 100) <= 1e-6);
 
 /** Deep equality at centimetre precision (numbers by `nearStored`, `null` equals `undefined`), for outlines, holes and lines. */
-function looseEqual(a: unknown, b: unknown): boolean {
+export function looseEqual(a: unknown, b: unknown): boolean {
   if (a === null || a === undefined) return b === null || b === undefined;
   if (typeof a === 'number') return typeof b === 'number' && (nearStored(a, b) || nearStored(b, a));
   if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((v, i) => looseEqual(v, b[i]));
@@ -323,7 +323,10 @@ export function areaCapIssue(kind: AreaKind, input: unknown): AreaCapIssue | nul
 export const CAPTURE_AREA_MAX = 1;
 
 /** Why a capture payload's area lists are refused (named `CAPTURE_AREAS_UNSUPPORTED`), or null. No holes, no preset, no group. */
-export function captureAreaIssue(raised: unknown, ceiling: unknown): string | null {
+export function captureAreaIssue(raised: unknown, ceiling: unknown, frame?: unknown): string | null {
+  // LV-3s §5: a frame is the ceiling concept of a capture; it does not come with a ceiling area.
+  if (frame !== undefined && frame !== null && Array.isArray(ceiling) && ceiling.length > 0)
+    return 'A capture carries either a ceiling frame or a ceiling area, not both.';
   for (const [name, list] of [['raisedAreas', raised], ['ceilingAreas', ceiling]] as const) {
     if (!Array.isArray(list)) continue;
     if (list.length > CAPTURE_AREA_MAX) return `A capture carries at most ${CAPTURE_AREA_MAX} area in ${name}.`;
@@ -333,4 +336,88 @@ export function captureAreaIssue(raised: unknown, ceiling: unknown): string | nu
     }
   }
   return null;
+}
+
+// ───────────────────────── LV-3s: provenance (`origin`) ─────────────────────────
+
+/** LV-3s §4.0: a client never sets `origin` on the create and PATCH routes. Applied to every incoming area before the schema parse. */
+export function stripAreaOrigin(input: unknown): unknown {
+  if (!Array.isArray(input)) return input;
+  return input.map((item: unknown) => {
+    if (!isObject(item) || !('origin' in item)) return item;
+    const { origin: _origin, ...rest } = item;
+    return rest;
+  });
+}
+
+/** The same strip for the ceiling frame (one object, `null` or absent). */
+export function stripFrameOrigin(input: unknown): unknown {
+  if (!isObject(input) || !('origin' in input)) return input;
+  const { origin: _origin, ...rest } = input;
+  return rest;
+}
+
+const hasDerivedShape = (a: Record<string, unknown>) => isObject(a.split) || isObject(a.bandSplit);
+
+/**
+ * LV-3s §4.4: the geometry of two areas, each value rounded to the centimetre. Compared: x, z, width, depth, elevation, split,
+ * bandSplit, a free polygon's vertices, holes (winding normalised), transition kind and run. A polygon or rectangle the server
+ * derives from a split or band line is not compared (the lines are). `split: null` counts as no split.
+ */
+export function sameAreaGeometry(incoming: Record<string, unknown>, stored: Record<string, unknown>): boolean {
+  const derived = hasDerivedShape(incoming) || hasDerivedShape(stored);
+  // Malformed holes are a change (the schema parse answers 400); normalising them would throw.
+  const wellFormed = (a: Record<string, unknown>) => a.holes === undefined || a.holes === null || isHoleList(a.holes);
+  if (!wellFormed(incoming) || !wellFormed(stored)) return false;
+  const holesOf = (a: Record<string, unknown>) => (Array.isArray(a.holes) && a.holes.length > 0 ? normalizeHoleWinding(a.holes as Vec2[][]) : undefined);
+  const transitionOf = (a: Record<string, unknown>) => (isObject(a.transition) ? a.transition : undefined);
+  if (!looseEqual(incoming.elevation, stored.elevation)) return false;
+  if (!looseEqual(incoming.split, stored.split) || !looseEqual(incoming.bandSplit, stored.bandSplit)) return false;
+  if (!looseEqual(transitionOf(incoming), transitionOf(stored))) return false;
+  if (!looseEqual(holesOf(incoming), holesOf(stored))) return false;
+  if (derived) return true;
+  return (
+    looseEqual(incoming.x, stored.x) && looseEqual(incoming.z, stored.z) && looseEqual(incoming.width, stored.width) &&
+    looseEqual(incoming.depth, stored.depth) && looseEqual(incoming.polygon, stored.polygon)
+  );
+}
+
+/** LV-3s §4.4: the frame's geometry (`width`, `elevation`, `transition`) at centimetre precision. */
+export function sameFrameGeometry(incoming: Record<string, unknown>, stored: Record<string, unknown>): boolean {
+  const transitionOf = (a: Record<string, unknown>) => (isObject(a.transition) ? a.transition : undefined);
+  return looseEqual(incoming.width, stored.width) && looseEqual(incoming.elevation, stored.elevation) &&
+    looseEqual(transitionOf(incoming), transitionOf(stored));
+}
+
+type Origin = { source: 'SCAN' | 'USER' } & Record<string, unknown>;
+const turned = (origin: Origin, unchanged: boolean): Origin => (unchanged ? origin : { ...origin, source: 'USER' });
+
+/**
+ * LV-3s §4.3, for the list a PATCH is about to store (after the stale-client guards, so a restored `split` is not a change): the
+ * stored same-id area's `origin` is kept; `source` becomes USER when the geometry differs from the stored area in ANY of `frames`
+ * (as stored, or shifted into a new polygon's frame: a moved origin is not an edit). A new id gets no `origin`. Incoming `origin`
+ * values were stripped before the guards; this sets the key from the stored area only.
+ */
+export function keepAreaOrigin(list: unknown, ctx: { stored: readonly StoredArea[]; frames: readonly (readonly StoredArea[])[] }): unknown {
+  if (!Array.isArray(list)) return list;
+  const originOf = (s: StoredArea): Origin | undefined => (s as { origin?: Origin }).origin;
+  return list.map((item: unknown) => {
+    if (!isObject(item)) return item;
+    const { origin: _client, ...rest } = item;
+    const stored = ctx.stored.find((s) => s.id === item.id);
+    const origin = stored ? originOf(stored) : undefined;
+    if (!stored || !origin) return rest;
+    const unchanged = ctx.frames.some((frame) =>
+      frame.some((s) => s.id === item.id && sameAreaGeometry(rest, s as unknown as Record<string, unknown>)),
+    );
+    return { ...rest, origin: turned(origin, unchanged) };
+  });
+}
+
+/** LV-3s §4.3 for the ceiling frame (no id: compared with the stored frame). `incoming` is the frame after `keepStoredFrameTransition`. */
+export function keepFrameOrigin(incoming: unknown, stored: { origin?: Origin } | undefined): unknown {
+  if (!isObject(incoming)) return incoming;
+  const { origin: _client, ...rest } = incoming;
+  if (!stored?.origin) return rest;
+  return { ...rest, origin: turned(stored.origin, sameFrameGeometry(rest, stored as unknown as Record<string, unknown>)) };
 }

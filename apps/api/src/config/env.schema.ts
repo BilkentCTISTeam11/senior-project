@@ -66,6 +66,13 @@ export const envSchema = z.object({
    * SCENE_CAPABILITY_REQUIRED on a design that holds such content, whatever the flag.
    */
   SKIRTING_ENABLED: bool.default(false),
+  /**
+   * LV-8 ADR-1 free colour (`material-color-v1`): while false, a new or changed `colorHex` on a floor, wall, ceiling,
+   * structure finish or baseboard is refused (422 FEATURE_DISABLED); unchanged stored colours stay saveable and removal-only
+   * edits are always allowed. A client that did not declare `material-color-v1` is refused 409 SCENE_CAPABILITY_REQUIRED on a
+   * design that holds a colour, whatever the flag.
+   */
+  MATERIAL_COLOR_ENABLED: bool.default(false),
 
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),

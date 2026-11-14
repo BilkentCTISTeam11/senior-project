@@ -114,6 +114,8 @@ export class DesignFeaturesResponse {
   curtainLayers!: boolean;
   @ApiProperty({ description: 'CV2-25 skirting presets are enabled in this environment (SKIRTING_ENABLED).' })
   skirting!: boolean;
+  @ApiProperty({ description: 'LV-8 free colours (material-color-v1) are enabled in this environment (MATERIAL_COLOR_ENABLED).' })
+  materialColor!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {

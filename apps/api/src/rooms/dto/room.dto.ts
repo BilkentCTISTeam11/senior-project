@@ -85,6 +85,21 @@ const AREA_GROUP_ID_SCHEMA: SchemaObject = {
 };
 
 /**
+ * LV-3s: where an area or the ceiling frame came from. Accepted only on the capture routes (`source` SCAN, or USER after the person
+ * corrected the reading); a create or update request's value is dropped by the server. Descriptive, never a permission.
+ */
+const AREA_ORIGIN_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['source'],
+  properties: {
+    source: { type: 'string', enum: ['SCAN', 'USER'] },
+    confidence: { type: 'string', enum: ['HIGH', 'MEDIUM', 'LOW'] },
+    scanElevation: { type: 'number', minimum: -5, maximum: 5, description: 'What the scan measured, metres' },
+    analysis: { type: 'string', pattern: '^[a-z0-9-]{1,24}$', description: 'Extractor family and revision, e.g. lv2-1' },
+  },
+};
+
+/**
  * LV-5c: one dropped-ceiling area. `polygon` is the true outline (room coordinates, CCW) and `split` a
  * straight ceiling step (line a-b, `side` = sign of cross(b - a, p - a) of the lower region). The
  * server re-derives `polygon` and the bounding x/z/width/depth from `split` (LV-8a: and from `bandSplit`, the piece
@@ -122,6 +137,7 @@ const CEILING_AREA_ITEM_SCHEMA: SchemaObject = {
     transition: CEILING_TRANSITION_SCHEMA,
     groupId: AREA_GROUP_ID_SCHEMA,
     preset: AREA_PRESET_SCHEMA,
+    origin: AREA_ORIGIN_SCHEMA,
   },
 };
 
@@ -153,6 +169,7 @@ const RAISED_AREA_ITEM_SCHEMA: SchemaObject = {
     },
     groupId: AREA_GROUP_ID_SCHEMA,
     preset: AREA_PRESET_SCHEMA,
+    origin: AREA_ORIGIN_SCHEMA,
   },
 };
 
@@ -581,6 +598,19 @@ export class CaptureRoomDto {
   })
   @Allow()
   ceilingAreas?: unknown;
+  @ApiPropertyOptional({
+    description: 'LV-3s: the whole-room tray-ceiling border of a capture (validated with the dropped-ceiling areas); `origin` is accepted here only',
+    type: 'object',
+    required: ['width', 'elevation'],
+    properties: {
+      width: { type: 'number' },
+      elevation: { type: 'number' },
+      transition: CEILING_TRANSITION_SCHEMA as never,
+      origin: AREA_ORIGIN_SCHEMA as never,
+    },
+  })
+  @Allow()
+  ceilingFrame?: unknown;
   @ApiPropertyOptional({
     description:
       'Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres',

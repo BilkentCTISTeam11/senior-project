@@ -85,6 +85,16 @@ export function rowFromArea(kind: AreaKind, area: AnyArea): AreaRow {
   return row;
 }
 
+/**
+ * LV-3s §6: the quiet provenance line of a row. Only for a depth extractor (`analysis` starts with "lv"): an M8-11 area comes from
+ * a RoomPlan box and must not read as measured. `cm` is what the scan measured (`scanElevation`), `edited` after a person changed it.
+ */
+export function scanNote(area: AnyArea): { edited: boolean; cm: number } | null {
+  const origin = area.origin;
+  if (!origin || !origin.analysis?.startsWith('lv') || origin.scanElevation === undefined) return null;
+  return { edited: origin.source === 'USER', cm: Math.round(origin.scanElevation * 100) };
+}
+
 export const frameRowFromFrame = (frame: CeilingFrame): FrameRow => ({
   width: cmText(frame.width),
   elevation: cmText(frame.elevation),

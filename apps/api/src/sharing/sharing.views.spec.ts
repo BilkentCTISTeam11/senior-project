@@ -131,4 +131,21 @@ describe('sharing view allowlists', () => {
     // The stored document is not mutated.
     expect((room.document as { raisedAreas: { groupId?: string }[] }).raisedAreas[0]!.groupId).toBe('g1');
   });
+  it('LV-3s: a share view omits `origin` from areas and the ceiling frame', () => {
+    const origin = { source: 'SCAN', scanElevation: 0.3, analysis: 'lv2-1' };
+    const room = {
+      id: 'room', name: 'Room', ceilingHeight: 3,
+      document: RoomDocumentSchema.parse({
+        schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [4, 0], [4, 4], [0, 4]], ceilingHeight: 3,
+        raisedAreas: [{ id: 'r', x: 1, z: 1, width: 1, depth: 1, elevation: 0.3, origin }],
+        ceilingAreas: [{ id: 'c', x: 2, z: 2, width: 1, depth: 1, elevation: 0.1, origin }],
+        ceilingFrame: { width: 0.3, elevation: 0.1, origin },
+      }),
+    } as unknown as Room;
+    const shared = toPublicRoom(room).document;
+    expect(shared.raisedAreas[0]).not.toHaveProperty('origin');
+    expect(shared.ceilingAreas[0]).not.toHaveProperty('origin');
+    expect(shared.ceilingFrame).toEqual({ width: 0.3, elevation: 0.1 });
+    expect((room.document as { ceilingFrame: { origin?: unknown } }).ceilingFrame.origin).toEqual(origin);
+  });
 });

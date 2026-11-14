@@ -220,6 +220,20 @@ export const AreaPresetSchema = z.object({
 export type AreaPreset = z.infer<typeof AreaPresetSchema>;
 
 /**
+ * LV-3s: where an area or a frame came from. Descriptive, server-owned after capture: the server strips a client value on
+ * create and PATCH, keeps it by id, and turns `source` to USER when a person changes the geometry. `scanElevation` is what
+ * the scan measured (m) and never changes; `analysis` names the extractor family and revision ("lv2-1", "m8-11").
+ * Absent means drawn by hand, or older than this field.
+ */
+export const AreaOriginSchema = z.object({
+  source: z.enum(['SCAN', 'USER']),
+  confidence: z.enum(['HIGH', 'MEDIUM', 'LOW']).optional(),
+  scanElevation: z.number().finite().min(-5).max(5).optional(),
+  analysis: z.string().regex(/^[a-z0-9-]{1,24}$/).optional(),
+});
+export type AreaOrigin = z.infer<typeof AreaOriginSchema>;
+
+/**
  * Shared base of a raised-floor / dropped-ceiling area. x/z/width/depth are the minimum corner and
  * size of the (bounding) rectangle in room coordinates. When `polygon` is set it is the true
  * outline (room coordinates, CCW, simple), and the rectangle fields are its bounding rectangle.
@@ -240,6 +254,7 @@ const AreaBaseSchema = z.object({
   holes: z.array(z.array(Vec2Schema)).optional(),
   groupId: z.string().optional(),
   preset: AreaPresetSchema.optional(),
+  origin: AreaOriginSchema.optional(),
 });
 
 /**
@@ -306,6 +321,7 @@ export const CeilingFrameSchema = z.object({
   width: z.number().finite().positive(),
   elevation: z.number().finite().positive(),
   transition: CeilingTransitionSchema.optional(),
+  origin: AreaOriginSchema.optional(),
 });
 export type CeilingFrame = z.infer<typeof CeilingFrameSchema>;
 
@@ -554,12 +570,22 @@ export const PlacedItemSchema = z.object({
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
-export const MaterialRefSchema = z.object({
-  productId: z.string().uuid().optional(),
-  variantId: z.string().uuid().optional(),
-  /** Key into the platform material library (e.g. "floor/oak-light"). */
-  key: z.string().min(1),
-});
+export const MaterialRefSchema = z
+  .object({
+    productId: z.string().uuid().optional(),
+    variantId: z.string().uuid().optional(),
+    /** Key into the platform material library (e.g. "floor/oak-light"). Stays the fallback an older client reads next to `colorHex`. */
+    key: z.string().min(1),
+    /**
+     * LV-8 ADR-1 §4 (capability `material-color-v1`): a free sRGB colour instead of a catalogue product. Exclusive with
+     * `productId`/`variantId`; never priced. Strict `#rrggbb` lowercase: clients normalise (`normalizeColorHex`) before save.
+     */
+    colorHex: ColorHexSchema.optional(),
+  })
+  .superRefine((material, ctx) => {
+    if (material.colorHex !== undefined && (material.productId !== undefined || material.variantId !== undefined))
+      ctx.addIssue({ code: 'custom', path: ['colorHex'], message: 'MATERIAL_COLOR_WITH_PRODUCT' });
+  });
 export type MaterialRef = z.infer<typeof MaterialRefSchema>;
 
 export const WallFinishSchema = z.object({

@@ -98,6 +98,7 @@ export function EditorPage() {
           customFurnitureEnabled: design.data!.features?.customFurniture ?? false,
           curtainLayersEnabled: design.data!.features?.curtainLayers ?? false,
           skirtingEnabled: design.data!.features?.skirting ?? false,
+          materialColorEnabled: design.data!.features?.materialColor ?? false,
           modularCatalog: modular?.catalog ?? null,
           ...(modular ? { modularVisibleProductIds: modular.visibleProductIds } : {}),
           modularEnabled: design.data!.features?.modular ?? false,

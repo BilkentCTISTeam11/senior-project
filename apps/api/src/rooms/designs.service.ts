@@ -53,6 +53,7 @@ import {
   previousAnchorsOf,
   itemParamsBaselineOf,
   changedRailLayers,
+  changedMaterialColor,
   changedSkirting,
   previousSurfaceBindingsOf,
   previousOpeningProductsOf,
@@ -141,6 +142,8 @@ export const SCENE_FEATURE_CHECKS = {
   'curtain-layers-v1': 'assertCurtainLayers',
   // CV2-25a1: skirting presets (new or changed skirting-v1 baseboard content needs the flag; removal-only edits never do).
   'skirting-v1': 'assertSkirting',
+  // LV-8 ADR-1: free colour (a new or changed `colorHex` needs the flag; removal-only edits never do).
+  'material-color-v1': 'assertMaterialColor',
 } as const satisfies Record<SceneCapability, string>;
 
 export interface CatalogSnapshot {
@@ -222,7 +225,7 @@ export interface DesignModularCatalogue {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean };
+  features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean };
 }
 
 /**
@@ -270,6 +273,7 @@ export class DesignsService {
       itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
       curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
       skirting: this.config.get('SKIRTING_ENABLED'),
+      materialColor: this.config.get('MATERIAL_COLOR_ENABLED'),
     };
   }
 
@@ -844,6 +848,22 @@ export class DesignsService {
         code: 'FEATURE_DISABLED',
         message: 'Skirting presets are not available yet.',
         details: { feature: 'skirting-v1', flag: 'SKIRTING_ENABLED' },
+      });
+    }
+  }
+
+  /**
+   * LV-8 ADR-1: a new or changed `colorHex` (floor, walls, ceiling, structure finishes, baseboard and its overrides; compared with
+   * the stored scene, `changedMaterialColor`) needs `MATERIAL_COLOR_ENABLED`. Unchanged stored colours and every removal-only edit
+   * are always accepted, so a design with a stored colour stays editable and cleanable with the flag off.
+   */
+  private assertMaterialColor(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('MATERIAL_COLOR_ENABLED')) return;
+    if (changedMaterialColor(stored, scene)) {
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Free colours are not available yet.',
+        details: { feature: 'material-color-v1', flag: 'MATERIAL_COLOR_ENABLED' },
       });
     }
   }

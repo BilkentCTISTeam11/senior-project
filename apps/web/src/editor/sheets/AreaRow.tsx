@@ -14,7 +14,7 @@ import {
   TRANSITION_CODE,
 } from './ceilingTransitionDraft';
 import { convertOps, type ConvertOp } from '../areaEdit/areaEditDraft';
-import { uid, type AreaKind, type AreaRow as Row, type GroupItem, type RowError } from './areaListDraft';
+import { scanNote, uid, type AreaKind, type AreaRow as Row, type GroupItem, type RowError } from './areaListDraft';
 
 const P = 'editor.areaList';
 const RECT_KEYS = ['x', 'z', 'width', 'depth'] as const;
@@ -189,6 +189,7 @@ export const AreaRowView = memo(function AreaRowView({
   ]
     .filter(Boolean)
     .join(' · ');
+  const provenance = scanNote(row.base);
   const setElevation = (text: string) => onChange(row.key, { elevation: text, ...(row.step ? { step: { ...row.step, elevation: text } } : {}) }, `${row.key}:elevation`);
   const mode = row.shape === 'split' ? 'step' : 'area';
   const drop = Number(row.elevation) > 0 ? Number(row.elevation) / 100 : null;
@@ -227,6 +228,11 @@ export const AreaRowView = memo(function AreaRowView({
         <p className="text-xs text-ink-500" data-testid="area-row-ring">{t(`${P}.ringHint`, { count: row.base.holes!.length })}</p>
       ) : (
         row.shape === 'stored' && <p className="text-xs text-ink-500" data-testid="area-row-scanned">{t(`${P}.scannedHint`)}</p>
+      )}
+      {provenance && (
+        <p className="text-xs text-ink-500" data-testid="area-row-origin">
+          {t(provenance.edited ? `${P}.originEdited` : `${P}.originScanned`, { cm: provenance.cm })}
+        </p>
       )}
       {error === 'numbers' && <p role="alert" className="text-xs text-danger-600">{t(`${raised ? 'editor.raisedArea' : 'editor.ceilingArea'}.invalidNumbers`)}</p>}
       {doorsBelow > 0 && (

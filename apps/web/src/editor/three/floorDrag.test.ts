@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Ray, Vector3 } from 'three';
-import { floorElevationAt, type RoomDocument } from '@keyif/scene-engine';
+import { floorElevationAt } from '@keyif/scene-engine';
+import { type RoomDocument } from '@keyif/scene-schema';
 import { floorDragHit, type FloorGrab } from './floorDrag';
 
 const rayTo = (from: [number, number, number], to: [number, number, number]) =>

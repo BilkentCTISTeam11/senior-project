@@ -6,11 +6,25 @@
  */
 import { isLegacyBaseboard, type SceneDocument } from './index';
 
-export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1'] as const;
+/** LV-8 ADR-1 §4.3: true when any material-like value of the scene carries a free `colorHex`. */
+export function sceneUsesColorHex(
+  scene: Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes'>>,
+): boolean {
+  const has = (value: { colorHex?: string } | undefined): boolean => value?.colorHex !== undefined;
+  return (
+    has(scene.floor) ||
+    has(scene.defaultWall) ||
+    has(scene.ceiling) ||
+    (scene.walls ?? []).some((wall) => has(wall.material)) ||
+    (scene.structureFinishes ?? []).some((finish) => has(finish.material))
+  );
+}
+
+export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1'] as const;
 export type SceneCapability = (typeof SCENE_CAPABILITIES)[number];
 
 /** The server and web feature flags that gate new or changed scene content, one per feature (MOD-1a §2.3). */
-export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'MODULAR_ENABLED' | 'RECESS_ENABLED' | 'ITEM_PARAMS_ENABLED' | 'CURTAIN_LAYERS_ENABLED' | 'SKIRTING_ENABLED';
+export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'MODULAR_ENABLED' | 'RECESS_ENABLED' | 'ITEM_PARAMS_ENABLED' | 'CURTAIN_LAYERS_ENABLED' | 'SKIRTING_ENABLED' | 'MATERIAL_COLOR_ENABLED';
 
 /** The flag each capability's content is gated by; every capability has one (a test asserts it). */
 export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFlagKey>> = {
@@ -22,6 +36,7 @@ export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFla
   'item-host-v1': 'ITEM_PARAMS_ENABLED',
   'curtain-layers-v1': 'CURTAIN_LAYERS_ENABLED',
   'skirting-v1': 'SKIRTING_ENABLED',
+  'material-color-v1': 'MATERIAL_COLOR_ENABLED',
 };
 
 /** Request header carrying the client's comma-separated capability keys. */
@@ -39,9 +54,12 @@ export const SCENE_CAPABILITIES_HEADER = 'X-Scene-Capabilities';
  * CV2-21: `curtain-layers-v1` when a curtain rail has `layers` (an older client would strip the key on save).
  * CV2-25a1: `skirting-v1` when the baseboard has any of `profile`, `productId`, `variantId`, `matchFloor`, `wallOverrides`
  * (an older client strips them; a plain `{key, height, thickness}` baseboard needs nothing).
+ * LV-8 ADR-1 stage 1a: `material-color-v1` when any material-like value carries `colorHex` (`sceneUsesColorHex`): floor,
+ * defaultWall, walls, ceiling, structureFinishes. The baseboard colour is stage 1a.2 (after CV2-25 sign-off).
  */
 export function requiredSceneCapabilities(
-  scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'>,
+  scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> &
+    Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes'>>,
   recessedCeilingItemIds: ReadonlySet<string> = new Set(),
 ): SceneCapability[] {
   const custom =
@@ -55,6 +73,7 @@ export function requiredSceneCapabilities(
   const host = scene.items.some((item) => item.host !== undefined);
   const curtainLayers = scene.curtainRails?.some((rail) => rail.layers !== undefined) ?? false;
   const skirting = !isLegacyBaseboard(scene.baseboard);
+  const materialColor = sceneUsesColorHex(scene);
   const worktop = custom && (scene.kitchenRuns?.some((run) => run.worktop !== undefined) ?? false);
   const needed = new Set<SceneCapability>([
     ...(custom ? (['custom-furniture-v1'] as const) : []),
@@ -65,6 +84,7 @@ export function requiredSceneCapabilities(
     ...(host ? (['item-host-v1'] as const) : []),
     ...(curtainLayers ? (['curtain-layers-v1'] as const) : []),
     ...(skirting ? (['skirting-v1'] as const) : []),
+    ...(materialColor ? (['material-color-v1'] as const) : []),
   ]);
   return SCENE_CAPABILITIES.filter((key) => needed.has(key));
 }
