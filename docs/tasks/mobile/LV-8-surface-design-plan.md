@@ -49,20 +49,27 @@ start now (it is a rendering bug); 8h needs only the existing raised areas plus 
   proposed 64 per surface.
 - Scan work (LV-1 scans, LV-2, LV-3) is unchanged and independent; the owner postponed the scans while testing.
 
-## 4. Decisions needed from the owner
+## 4. Owner decisions (2026-11-14, answered in the owner's windows; relayed by M9 and confirmed in this window)
 
-1. **Order.** Proposed: 8c (open faces bug) now, then 8a, 8b, 8h, then 8d/8e/8f/8g. Or does he want the visual tool
-   (8b) before the list editors?
-2. **Diagonal step (point 2):** is the problem that he does not see which wall the line starts from, or that one tap
-   felt like enough? Proposed: two ends dragged on the plan with live cm labels from the two nearest walls, and the
-   lower side shown shaded.
-3. **Finishes (6):** zones carry a colour/material from the existing finish products (Katalog v2), or free colours
-   too? Custom walls = what exactly (a wall piece with its own colour, a different thickness, an opening)?
-4. **Ceilings "found online" (4):** collect his reference photos/links so the preset list (8d) is built from real
-   examples, not guessed. Which three first?
-5. **Skylight (3):** decorative glass panel in the ceiling, or a real opening with an outside view and daylight?
-6. **Edge as wall (8):** the step-up when pushed: automatic climb, or only allowed when the item's footprint fits
-   fully on the upper level?
+1. **Order:** 8c → 8a → 8b → 8h, then 8d / 8e / 8f / 8g.
+2. **Diagonal step:** both problems (which wall it is measured from, and the steps were not clear). A room can hold
+   **several** steps, diagonal or not, and he must be able to add as many as he wants: no "two steps" or "one
+   diagonal" restriction. Direction accepted: drag the two ends, live cm labels from the nearest walls, lower side
+   shaded.
+3. **Zone finishes:** Katalog finish products **and** free colours.
+4. **"Özel duvar"** means all of: own colour/finish, own thickness (protrusion), opening / niche, adding a new wall
+   that is not in the scan, and a wall section for **custom joinery** (TV unit, wardrobe, shelves: a built-in design
+   zone on a wall).
+5. **Skylight:** a **real opening** (daylight in, sky visible), selectable from the catalogue like windows.
+6. **Raised edge:** products magnet to it; they step up only when the footprint fits fully on the upper level.
+7. **Ceiling examples:** this window researches licence-clean interior-architect ceiling designs (tray with ledge and
+   spots, coffered, cove, beams, sloped to the corners then a ledge, …) and prepares an example list for his
+   approval; no paid endpoints.
+
+Consequences for the parts: 8b/8a must treat steps as an unbounded list (no mode with a fixed number of lines); 8f
+grows a **wall zone** concept (finish, protrusion, opening, new wall, joinery zone) that Katalog v2 and the editor
+owner must see before 8f is specced; 8g is a catalogue-driven ceiling opening, so it depends on how windows are
+products today.
 
 ## 5. Cost and ownership
 
