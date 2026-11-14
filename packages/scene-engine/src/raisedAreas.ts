@@ -200,7 +200,7 @@ interface RaisedMemo {
 const validateMemo = new WeakMap<object, RaisedMemo>();
 
 /**
- * Validates the raised areas of a room. `caps.raisedMax` defaults to the SHIPPED `RAISED_MAX` (1); tests inject 32.
+ * Validates the raised areas of a room. `caps.raisedMax` defaults to `RAISED_MAX` (32 since the API step); tests may inject other caps.
  * Result memoised per room object (references of floor polygon, areas and height, and the cap); a copy is returned.
  * A room with 0 or 1 plain area runs today's per-area checks and no pair loop.
  */

@@ -208,8 +208,8 @@ const regionOf = (a: AnyArea): AreaRegion => raisedRegion(a as RaisedArea);
  *  - `bandSplit` host: two bands; the id stays with the piece keeping the host's level;
  *  - rectangle, free polygon, ring, ceiling area with a transition, grouped area: `AREA_STEP_SHAPE`;
  *  - a piece whose level is 0 gets no area; a level below 0, or between 0 and 2 cm, or above 1 m is `*_ELEVATION_RANGE`.
- * `caps` default to the SHIPPED caps (1/1): a result with more areas than the cap is refused `TOO_MANY_*`; callers and tests
- * that need N areas pass the target caps. The result is validated; the first issue naming a touched area refuses the step (e.g. `RAISED_AREAS_OVERLAP`).
+ * `caps` default to the caps of `areaLimits` (`RAISED_MAX` 32 / `CEILING_MAX` 64 since the API step): a result with more areas
+ * than the cap is refused `TOO_MANY_*`; callers and tests that need other numbers pass `caps`. The result is validated; the first issue naming a touched area refuses the step (e.g. `RAISED_AREAS_OVERLAP`).
  */
 export function addStep(
   room: StepRoom,

@@ -29,6 +29,8 @@ export interface RoomView {
   designCount: number;
   /** CV2-16d0b: PATCH only; the designs of this room the edit rewrote (rails and curtains followed a moved window). */
   designVersions?: { id: string; version: number }[];
+  /** LV-8a: the API's list-marker capability (>= 2 means `shapes` is accepted). The API does not send it yet; see `areaListGate`. */
+  shapesSupported?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -185,6 +187,8 @@ export const useUpdateRoom = () =>
       id: string;
       input: {
         baseUpdatedAt?: string;
+        /** LV-8a stale-client marker (typed locally until the api-client is regenerated): the lists are the full lists. */
+        shapes?: number;
         name?: string;
         ceilingHeight?: number;
         floorPolygon?: Vec2[];
