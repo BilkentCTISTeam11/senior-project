@@ -77,9 +77,6 @@ AreaOriginSchema = z.object({
 
 - `CaptureRoomDto` and the home-capture room DTO gain `ceilingFrame` (`@Allow() unknown`, validated with
   `CeilingFrameSchema` and `validateCeilingAreas` in the service, passed to `create` where `undefined` goes today).
-- A capture may therefore create a ceiling frame: derived room geometry the person confirmed, the same consent basis as the
-  areas. The frame counts as the ceiling concept of a capture: a frame together with a ceiling area is refused
-  (`CAPTURE_AREAS_UNSUPPORTED`, "either a ceiling frame or a ceiling area").
 - The mobile payload adds keys **only when non-empty** (`origin` inside an area that is sent, `ceilingFrame` when
   LV-5a has a confirmed frame). Until LV-3 and LV-5a land the payload is byte-identical to today's, and
   `captureFlow.test.tsx` proves it.
