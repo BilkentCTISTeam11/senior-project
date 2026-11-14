@@ -505,6 +505,25 @@ def sizes_of(p, sizes=None):
     return _cached_sizes(path, os.path.getmtime(path))
 
 
+DROP_MIN = 0.05
+DROP_MAX = 0.40
+DUVET_DROP_MAX = 0.30
+# the ONE named exception to the owner's 0.30 duvet maximum (spec 0a D1, 4.2a.3): the 220x240 King duvet on the 180 bed, Df = 0.36 (owner question open)
+DROP_ALLOWANCE = {("yorgan-nevresim", "180"): 0.36}
+
+
+def check_drop_envelope(leaf, member, ds, df):
+    """Spec envelope: 0.05 <= Ds, Df and down <= 0.40; a duvet's drops stay <= 0.30 except the named allowance. Raises SizesError, so a hostile table can
+    never reach `--write-drape` or a generation."""
+    cap = DROP_MAX if leaf == "yatak-ortusu" else DUVET_DROP_MAX
+    cap = max(cap, DROP_ALLOWANCE.get((leaf, member), 0.0)) if (leaf, member) in DROP_ALLOWANCE else cap
+    for name, v in (("Ds", ds), ("Df", df), ("down", max(ds, df))):
+        if not (DROP_MIN - 1e-9 <= v <= cap + 1e-9):
+            raise SizesError(f"{leaf} {member}: {name} {v} outside the drop envelope [{DROP_MIN}, {cap}]")
+    if (leaf, member) in DROP_ALLOWANCE and abs(max(ds, df) - DROP_ALLOWANCE[(leaf, member)]) > 1e-9:
+        raise SizesError(f"{leaf} {member}: the named allowance is exactly {DROP_ALLOWANCE[(leaf, member)]}, got {max(ds, df)}")
+
+
 def drape_numbers(p, a, sizes=None):
     """Spec 4.2a.3, per duvet / bedspread asset: real size Wp x Lp, reference mattress Wm x Lm, Ds, Df, down, support, outer, fold. Pure and deterministic;
     every number is rounded to 1 micron so the JSON files and the meshes agree exactly."""
@@ -517,6 +536,7 @@ def drape_numbers(p, a, sizes=None):
     ds = round((wp - wd["w"]) / 2.0 - c, 6)
     df = round((lp - wd["l"]) - c, 6)
     down = max(ds, df)
+    check_drop_envelope(a["leaf"], a["member"], ds, df)
     side = foot = lv["reachM"]
     sw, sl = round(wd["w"] + 2 * SUPPORT_OVERHANG, 6), round(wd["l"] + FOOT_GAP, 6)
     layers = lv["fold"]["layers"]
@@ -1251,11 +1271,14 @@ def bed_box(bed_params, style, size):
 
 
 def synthetic_hosts():
-    """Four low-seat hosts (spec 4.2a.5): w 1.64 x d 2.068 and w 0.94 x d 1.968, each at seat 0.414 and 0.279 (the 0.9 x H low-model rule with H 0.46 / 0.31)."""
+    """Four low-seat hosts (spec 4.2a.5): w 1.64 x d 2.068 and w 0.94 x d 1.968, each at seat 0.414 and 0.279 (the 0.9 x H low-model rule with H 0.46 / 0.31), and one
+    depth-edge host (w 1.64 x d 1.978, seat 0.414) for the one-sided length rule."""
     out = []
     for w, d, mw in ((1.64, 2.068, 1.6), (0.94, 1.968, 0.9)):
         for h in (0.46, 0.31):
             out.append({"id": f"synthetic-w{round(w * 100)}-seat{round(0.9 * h * 1000)}", "w": w, "d": d, "H": h, "seat": round(0.9 * h, 6), "mattressW": mw})
+    # a depth-edge host: the 200-long members (support l 2.008) overhang the foot by 0.03 here (in (0.02, 0.04]): the one-sided length rule refuses to drape them
+    out.append({"id": "synthetic-w164-d1978-seat414", "w": 1.64, "d": 1.978, "H": 0.46, "seat": 0.414, "mattressW": 1.6})
     return out
 
 
@@ -1280,15 +1303,18 @@ def support_dims(m):
 
 
 def member_fits(member, host, overhang=FIT_OVERHANG):
-    """The surfaceSupport footprint rule on BOTH host axes (support dims for a draping member): the member may overhang `overhang` per side. Rounded to a
-    micron so the exact tie of a 200-long member on a 190 bed (2.008 vs 1.968 + 0.04) counts as fitting; 66-D parity must round the same way."""
+    """The surfaceSupport footprint rule (support dims for a draping member), rounded to a micron (66-D parity must round the same way). WIDTH: the member is
+    centred, so it may overhang `overhang` per side (2 x overhang in total). LENGTH: a foot-flush guest (draping duvet / bedspread, spot z = D/2 - guest.d/2 + foot) has
+    its head edge inside the host, so only the foot end can overhang, ONE-sided: support l <= host.d + overhang. Pillows and throws (flat, also foot-flush or head-aligned)
+    use the same one-sided length rule; their lengths are far below the depths, so no row depends on it."""
     sw, sl = support_dims(member)
-    return round(sw - host["w"] - 2 * overhang, 6) <= 0 and round(sl - host["d"] - 2 * overhang, 6) <= 0
+    return round(sw - host["w"] - 2 * overhang, 6) <= 0 and round(sl - host["d"] - overhang, 6) <= 0
 
 
 def fold_fits(member, host, overhang=FIT_OVERHANG):
+    """The folded footprint at the foot-zone spot (z = D/2 - fold.l/2, foot-flush): width two-sided, length one-sided like `member_fits`."""
     f = member["fold"]
-    return round(f["w"] - host["w"] - 2 * overhang, 6) <= 0 and round(f["l"] - host["d"] - 2 * overhang, 6) <= 0
+    return round(f["w"] - host["w"] - 2 * overhang, 6) <= 0 and round(f["l"] - host["d"] - overhang, 6) <= 0
 
 
 def bedding_state(host, member):
@@ -1354,8 +1380,11 @@ def fit_report(p, bed_params, assets=None):
 
 
 def _host_row(bed_id, host, leaf):
-    """The host of a fixture row: bbox w / d, height H, the soft seat plane and the soft-host rule it carries for this row (guests = the row's leaf, fraction 0.45)."""
-    return {"id": bed_id, "w": host["w"], "d": host["d"], "h": host["H"], "seat": host["seat"], "seatFraction": SEAT_FRACTION, "softHostGuests": [leaf]}
+    """The host of a fixture row: bbox w / d, height H, the soft seat plane and the soft-host rule it carries for this row (guests = the row's leaf, fraction 0.45).
+    `seat` is AUTHORITATIVE for the expectations. `seatSource` says how it was derived: 'fraction' (seat = 0.45 x h, hosts with h >= 0.6, the B1 beds) or
+    'low-model' (h < 0.6: the soft-host low-model rule, seat = 0.9 x h, NOT seatFraction; `seatFraction` is then informational only)."""
+    return {"id": bed_id, "w": host["w"], "d": host["d"], "h": host["H"], "seat": host["seat"], "seatFraction": SEAT_FRACTION, "seatSource": "low-model" if host["H"] < 0.6 else "fraction",
+            "softHostGuests": [leaf]}
 
 
 def fit_fixture(p, bed_params, drape=None, sizes=None):
@@ -1396,6 +1425,20 @@ def fit_fixture(p, bed_params, drape=None, sizes=None):
                     row.update({"current": fam[-1]["member"], "expectedPick": pick["member"] if pick else None, "expectedState": None,
                                 "expectedWhenCurrentIsSmallest": small["member"] if small else None})
                 rows.append(row)
+    # non-matching `current` rows (the shopper's member is not the one built for the host): the 'chosen member shown folded' and 'largest folded footprint that fits'
+    # branches of pick_match. A draped-eligible member always wins over the chosen one.
+    syn = {h["id"]: h for h in synthetic_hosts()}
+    for hid, leaf, cur in (("synthetic-w164-seat279", "yatak-ortusu", "90"), ("synthetic-w164-seat279", "yorgan-nevresim", "90"),
+                           ("synthetic-w94-seat279", "yatak-ortusu", "180"), ("synthetic-w94-seat279", "yorgan-nevresim", "180")):
+        h = syn[hid]
+        host = {"w": h["w"], "d": h["d"], "H": h["H"], "seat": h["seat"]}
+        cid = p["leaves"][leaf]["colourways"][0]
+        fam = family_members(p, p["assets"], leaf, cid, sizes)
+        chosen = next(m for m in fam if m["member"] == cur)
+        pick, state = pick_match(fam, host, chosen)
+        branch = "draped-wins" if state == "draped" else ("chosen-folded" if pick is chosen else "largest-folded")
+        rows.append({"bed": hid, "host": _host_row(hid, host, leaf), "leaf": leaf, "colourway": cid, "mode": "match", "members": [dict(m) for m in fam], "current": cur,
+                     "expectedPick": pick["member"] if pick else None, "expectedState": state, "expectedWhenCurrentIsSmallest": None, "branch": branch})
     return rows
 
 
