@@ -248,6 +248,8 @@ height, base height (0-2.40); the sheet says "Fiyatlandırılmaz, yalnızca tasa
 - Byte budget: a realistic full layer (product-priced wall zones, UUID wall ids) is 42.5 KB against the 34 KB budget; unchanged, RoomPlan to decide (section 9.1).
 - `VITE_DECLARE_DESIGN_WALLS=1` (dev/e2e only, default off) adds `design-walls-v1` to the web's declared capabilities; no env example file exists for web flags, this line is the flag documentation.
 
+- **Gate before the flag (8f-2/3 review, 2026-11-15):** the AI layout and M9 auto-apply call sites do NOT pass `obstacles` to `resolveFloorPlacement` yet (only the editor store and `buildPlacedItem` do). They must pass `designOf(room).obstacles` and the item's real height BEFORE `DESIGN_WALLS_ENABLED` is turned on in any environment; until then it stays off (rollback = flag off, or `VITE_DECLARE_DESIGN_WALLS=0`). Otherwise an AI/auto-placed item can land inside a box and the save is then refused (`JOINERY_ITEM_OVERLAP`).
+
 ### 3.5 Niche depth decision (A6)
 The scan carries no wall thickness; the shell draws a 10 cm body (`WALL_THICKNESS`). `nicheMax(room, wallIndex) = body - 0.02` (0.08 m; the back wall stays 2 cm). Validator `WALL_ZONE_NICHE_TOO_DEEP` (BLOCK new/changed; a **stored** niche deeper than the cap WARNs and renders clamped). The schema
 upper bound 0.25 stays a parse bound so stored data never fails to parse. Real thickness (LV-8k) changes only `nicheMax` (open question 2).

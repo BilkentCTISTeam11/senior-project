@@ -11,7 +11,7 @@ import {
   type StructureOpening,
   type Vec2,
 } from '@keyif/scene-schema';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import { meQueryKey } from '../auth/auth.api';
 
 export interface RoomView {
@@ -233,3 +233,16 @@ export const useDuplicateDesign = () =>
   useDesignMutation((id: string) =>
     api<DesignView>(`/designs/${id}/duplicate`, { method: 'POST', body: {} }),
   );
+
+/**
+ * LV-8f: gives a room saved before wall ids its ids (idempotent, geometry unchanged). A lost race answers 409 ROOM_CHANGED: the room is then
+ * re-read, which already carries the ids the winner minted.
+ */
+export async function ensureRoomWallIds(id: string): Promise<RoomView> {
+  try {
+    return await api<RoomView>(`/rooms/${id}/wall-ids`, { method: 'POST', body: {} });
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'ROOM_CHANGED') return api<RoomView>(`/rooms/${id}`);
+    throw e;
+  }
+}

@@ -4937,9 +4937,100 @@
           "LINE": "Çizgi bölgeyi ikiye bölmüyor; iki ucu bölgenin içinden geçmeli.",
           "LINE_CROSSES_HOLE": "Çizgi bölgedeki açıklıktan geçiyor.",
           "PIECE_TOO_SMALL": "Bir parça 0,05 m²'den küçük kalırdı."
-        }
+        },
+        "shape": "Bu ölçüler kaydedilemez (sınırların dışında).",
+        "liningRange": "Kalınlık {{min}} ile {{max}} cm arasında olmalı.",
+        "nicheRange": "Niş derinliği {{min}} ile {{max}} cm arasında olmalı.",
+        "wallTooShort": "Duvar en az 10 cm olmalı.",
+        "thicknessRange": "Kalınlık {{min}} ile {{max}} cm arasında olmalı.",
+        "depthRange": "Derinlik {{min}} ile {{max}} cm arasında olmalı.",
+        "baseRange": "Zeminden yükseklik {{min}} ile {{max}} cm arasında olmalı.",
+        "heightRange": "Yükseklik {{min}} ile {{max}} cm arasında olmalı."
       },
-      "ceilingOpening": "Bu tavan bölgesinin kenarını bir açıklık (gömme spot / merdiven boşluğu) kesiyor; 3B'de çizilmiyor. Bölgeyi açıklığı kesmeyecek şekilde değiştirin."
+      "ceilingOpening": "Bu tavan bölgesinin kenarını bir açıklık (gömme spot / merdiven boşluğu) kesiyor; 3B'de çizilmiyor. Bölgeyi açıklığı kesmeyecek şekilde değiştirin.",
+      "wall": {
+        "title": "Duvar",
+        "enter": "Duvarı bölgele",
+        "pick": "Duvar seç",
+        "n": "Duvar {{n}}",
+        "ids": "Duvarlar numaralanıyor",
+        "idsText": "Bu odanın duvarları numaralanıyor; bitince duvar bölgeleri eklenebilir.",
+        "strip": "Duvar şeridi",
+        "all": "Tüm duvar",
+        "ceilingToFloor": "Tavandan zemine",
+        "added": "Eklendi",
+        "moved": "Güncellendi",
+        "empty": "Bu duvarda henüz panel yok. “Panel çiz” ile şeritte çizin.",
+        "items": "Bu duvardaki öğeler",
+        "details": "Seçili öğe",
+        "kind": {
+          "zone": "Panel",
+          "joinery": "Dolap / ünite",
+          "newWall": "Yeni duvar"
+        },
+        "tool": {
+          "panel": "Panel çiz"
+        },
+        "hint": {
+          "select": "Düzenlemek için şeritte bir panele dokunun; kenarlarından sürükleyin.",
+          "panel": "Şeritte sürükleyerek bir panel çizin.",
+          "joinery": "Şeritte dolabın genişliğini sürükleyerek çizin.",
+          "newWall": "Planda duvarın başlangıç noktasına dokunun.",
+          "newWallSecond": "Bitiş noktasına dokunun."
+        },
+        "label": {
+          "along": "Duvar {{n}} başından {{from}}–{{to}} cm",
+          "up": "Yerden {{from}}–{{to}} cm"
+        },
+        "handle": {
+          "from": "Sol kenar",
+          "to": "Sağ kenar",
+          "top": "Üst kenar",
+          "bottom": "Alt kenar",
+          "body": "Panel {{name}}"
+        },
+        "field": {
+          "from": "Başlangıç (cm)",
+          "to": "Bitiş (cm)",
+          "bottom": "Alt (cm)",
+          "top": "Üst (cm)"
+        },
+        "lining": "Kalınlaştır",
+        "liningEffect": "Oda {{cm}} cm daralır",
+        "liningNone": "Yok",
+        "niche": "Niş",
+        "nicheEffect": "Niş duvar içine açılır",
+        "nicheCap": "En fazla {{cm}} cm (duvar gövdesi {{body}} cm, arkada 2 cm kalır)",
+        "depth": "{{cm}} cm",
+        "planWall": "{{n}}. duvarı seç",
+        "idsFailed": "Duvarlara kimlik atanamadı; odayı Boyutlar'dan kaydedip yeniden deneyin."
+      },
+      "newWall": {
+        "add": "Yeni duvar",
+        "list": "Yeni duvarlar",
+        "item": "Yeni duvar {{n}}",
+        "thickness": "Kalınlık (cm)",
+        "hanging": "Asılı",
+        "drop": "Tavandan sarkma (cm)",
+        "finish": "Kaplama (iki yüz)",
+        "none": "Planda “Yeni duvar” ile iki noktaya dokunarak ekleyin."
+      },
+      "joinery": {
+        "add": "Dolap / ünite",
+        "type": {
+          "tv-unit": "TV ünitesi",
+          "wardrobe": "Gardırop",
+          "shelving": "Raf",
+          "bench": "Bank",
+          "custom": "Özel"
+        },
+        "preset": "Tür",
+        "unpriced": "Fiyatlandırılmaz, yalnızca tasarım kutusu",
+        "depth": "Derinlik (cm)",
+        "height": "Yükseklik (cm)",
+        "base": "Zeminden yükseklik (cm)",
+        "finish": "Renk"
+      }
     },
     "areaEdit": {
       "edit": "Düzenle",
@@ -5038,6 +5129,9 @@
       "nameWindowN": "Pencere duvarı (Duvar {{n}})",
       "namePassageN": "Geçit duvarı (Duvar {{n}})",
       "nameNumbered": "{{n}}. duvar"
+    },
+    "placement": {
+      "blockedJoinery": "Bu eşya yerleştirilen dolap / üniteye giriyor; yerinde kaldı."
     }
   },
   "messages": {

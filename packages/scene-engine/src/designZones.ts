@@ -32,7 +32,7 @@ import { ceilingFrameOpenPolygon } from './ceilingAreas';
 import { ceilingAreaRegion } from './ceilingRings';
 import { roundPointInRoom } from './areaEdit';
 import { convexPolygonsOverlap, distanceToBoundary, polygonsOverlapArea } from './geometry';
-import { WALL_THICKNESS } from './extrude';
+import { WALL_THICKNESS, type WallNiche } from './extrude';
 import { HEADROOM_EPSILON, MIN_HEADROOM } from './headroom';
 import { ensureCounterClockwise, pointInPolygon, polygonArea, validatePolygon, wallsOf } from './polygon';
 import { areaOutline, floorElevationAt, raisedRegion } from './raisedAreas';
@@ -1042,4 +1042,14 @@ export function snapDesignZones(
 export function withSnappedLayer<S extends Pick<SceneDocument, 'designZones'>>(scene: S, floorPolygon: readonly Vec2[], wallIds?: readonly { id: string }[]): S {
   const snapped = snapDesignZones(scene.designZones, floorPolygon, wallIds);
   return snapped === scene.designZones ? scene : { ...scene, designZones: snapped as DesignZone[] };
+}
+
+/**
+ * LV-8f-2: the blind niches of a resolved design as `extrudeRoom` input (`ExtrudeOptions.niches`): one rectangle in the wall frame per niche
+ * zone, at the depth the shell draws (`nicheDepth`, already capped by `nicheMax`). Empty without niches (the legacy extrusion).
+ */
+export function designWallNiches(design: ResolvedDesign): WallNiche[] {
+  return design.wallZones
+    .filter((z) => z.nicheDepth !== undefined)
+    .map((z) => ({ zoneId: z.zoneId, wallIndex: z.wallIndex, u0: z.from, u1: z.to, y0: z.bottom ?? 0, y1: z.top, depth: z.nicheDepth! }));
 }

@@ -17,6 +17,7 @@ import {
   DEFAULT_BASEBOARD_THICKNESS,
   doorSwingPolygon,
   designOf,
+  designWallNiches,
   effectiveRoom,
   extrudeRoom,
   interiorWallAxis,
@@ -64,6 +65,7 @@ import { WallRail } from './WallRail';
 import { CeilingHolePreview } from './CeilingHolePreview';
 import { DesignFloorZones } from './DesignFloorZones';
 import { DesignCeilingZones } from './DesignCeilingZones';
+import { DesignWallZones } from './DesignWallZones';
 import { ceilingColorOf, refColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
@@ -114,7 +116,7 @@ function SurfaceMaterial({
    * LV-8c: a surface lying exactly on a wall's inner face (the wall caps of a platform or a dropped ceiling): pushed back in
    * depth so the opaque wall always wins where both are drawn, instead of z-fighting with it.
    */
-  polygonOffset?: boolean;
+  polygonOffset?: boolean | number;
   materialRef?: (material: Material | null) => void;
   highlighted?: boolean;
 }) {
@@ -135,7 +137,7 @@ function SurfaceMaterial({
         emissiveIntensity={highlighted ? 0.3 : 0}
         transparent={transparent || wall || fading || opacity < 1}
         {...(doubleSided ? { side: DoubleSide } : {})}
-        {...(polygonOffset ? { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } : {})}
+        {...(polygonOffset ? { polygonOffset: true, polygonOffsetFactor: typeof polygonOffset === 'number' ? polygonOffset : 1, polygonOffsetUnits: typeof polygonOffset === 'number' ? polygonOffset : 1 } : {})}
         opacity={opacity}
         depthWrite={opacity >= 1 && !fading}
         userData={wall ? { base: opacity } : undefined}
@@ -160,7 +162,7 @@ function SurfaceMaterial({
       emissiveIntensity={highlighted ? 0.3 : 0}
       transparent={transparent || wall || fading || opacity < 1}
       {...(doubleSided ? { side: DoubleSide } : {})}
-      {...(polygonOffset ? { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } : {})}
+      {...(polygonOffset ? { polygonOffset: true, polygonOffsetFactor: typeof polygonOffset === 'number' ? polygonOffset : 1, polygonOffsetUnits: typeof polygonOffset === 'number' ? polygonOffset : 1 } : {})}
       opacity={opacity}
       depthWrite={opacity >= 1 && !fading}
       userData={wall ? { base: opacity } : undefined}
@@ -595,13 +597,19 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const ceilingSurface = resolveSurface(surfaceRef(scene, 'CEILING'), products, 'CEILING');
   // LV-8 ADR-1 stage 1b: the shell is the room as designed (the same object when the scene has no layer, so nothing changes). Designed
   // rises, ceiling presets and their levels come through the extrusion; the floor finishes of the layer are drawn by `DesignFloorZones`.
-  // Wall zones, new walls, joinery, ceiling openings and designed openings do not render yet (their capabilities are not declared).
+  // Ceiling openings and designed (wall) openings do not render yet (their capabilities are not declared); wall zones, new walls and joinery do (LV-8f).
   const designZones = scene.designZones;
   const shellRoom = useMemo(() => effectiveRoom(room, { designZones }), [room, designZones]);
   const designFloorFinishes = designOf(shellRoom).floorFinishes;
   // LV-8e-3: finish-only ceiling zones (priced and rendered before `DESIGN_ZONES_ENABLED` can be on anywhere).
   const designCeilingZones = designOf(shellRoom).ceilingZones;
-  const geometry = useMemo(() => extrudeRoom(shellRoom), [shellRoom]);
+  // LV-8f-2/3: wall zones (finish overlays, linings, niches), new walls' finishes and joinery boxes. Always drawn for a stored layer (a build that
+  // declares `design-walls-v1` must show every kind it round-trips); the edit flag only gates the editor. A room without them: the same extrusion.
+  const shellDesign = designOf(shellRoom);
+  const wallNiches = useMemo(() => designWallNiches(shellDesign), [shellDesign]);
+  const designStructureFinishes = useMemo(() => new Map(shellDesign.structureFinishes.map((f) => [f.structureId, f.material] as const)), [shellDesign]);
+  const hasWallDesign = shellDesign.wallZones.length > 0 || shellDesign.joinery.length > 0;
+  const geometry = useMemo(() => extrudeRoom(shellRoom, undefined, wallNiches.length > 0 ? { niches: wallNiches } : undefined), [shellRoom, wallNiches]);
   // P3-6i: a stairwell cuts the floor (same object back without rings). The UNCUT `geometry.floor` stays the base of the
   // room's own ceiling and its shadow caster; the cut floor feeds the floor, its underside, the overlays and its caster.
   const cut = useMemo(() => applyStairwellCut(geometry, shellRoom, stairView.floorRings), [geometry, shellRoom, stairView.floorRings]);
@@ -779,9 +787,12 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         startCap: toGeometry(w.startCap),
         endCap: toGeometry(w.endCap),
         reveals: toGeometry(w.reveals),
+        nicheBacks: (w.nicheBacks ?? []).map((b) => ({ zoneId: b.zoneId, geo: toGeometry(b.mesh) })),
       })),
     [geometry],
   );
+  // LV-8f: the niche backs are built in the memo above; released when it rebuilds or the shell goes.
+  useEffect(() => () => wallGeos.forEach((w) => w.nicheBacks.forEach((b) => b.geo.dispose())), [wallGeos]);
   const cornerGeos = useMemo(
     () =>
       geometry.corners.map((c) => ({
@@ -1544,7 +1555,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           )}
         </group>
       ))}
-      {wallGeos.map(({ index, inner, outer, cap, startCap, endCap, reveals }) => {
+      {wallGeos.map(({ index, inner, outer, cap, startCap, endCap, reveals, nicheBacks }) => {
         const ref = surfaceRef(scene, 'WALL', index);
         const wallSurface = resolveSurface(ref, products, 'WALL');
         const key = wallKeyOf(index);
@@ -1625,6 +1636,18 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                 />
               </mesh>
             ))}
+            {/* LV-8f-2/3: wall zones, linings, niches and joinery of this wall, inside its fade group (they fade with it). */}
+            {hasWallDesign && wall && (
+              <DesignWallZones
+                design={shellDesign}
+                wallIndex={index}
+                wall={wall}
+                room={shellRoom}
+                bodyColor={bodyColor}
+                nicheBacks={nicheBacks}
+                material={(f) => <SurfaceMaterial product={resolveSurface(f, products, 'WALL').product} variantId={f.variantId} materialKey={f.key} colorHex={f.colorHex} wall polygonOffset={-2} />}
+              />
+            )}
             {floorBandGeos
               .filter((c) => c.wallIndex === index)
               .map((c) => (
@@ -1744,7 +1767,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       */}
       {structureGeos.map(({ id, sides, top }) => {
         // 51-B: its own paint or surface product, else the room's default wall material.
-        const ref = structureSurfaceRef(scene, id);
+        const ref = designStructureFinishes.get(id) ?? structureSurfaceRef(scene, id);
         const surface = resolveSurface(ref, products, 'WALL');
         const topColor =
           surface.product?.surface?.priceUnit === 'LITRE' && surface.product.surface.paintHex

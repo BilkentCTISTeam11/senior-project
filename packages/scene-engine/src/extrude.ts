@@ -81,6 +81,11 @@ export interface WallMesh extends MeshData {
    * face to the outer one) — empty when the wall has no openings.
    */
   reveals: MeshData;
+  /**
+   * LV-8f-2: the back of each blind niche (`ExtrudeOptions.niches`) on this wall, at the niche's depth, facing into the room. Separate so the
+   * caller can paint it in the niche's own finish. Absent when the wall has no niche (the legacy output is unchanged).
+   */
+  nicheBacks?: readonly { zoneId: string; mesh: MeshData }[];
 }
 
 /** One wall's own piece of the roof slab (task 44) — see `RoomGeometry.roofBands`. */
@@ -433,9 +438,26 @@ export interface WallSkip {
   y1: number;
 }
 
+/** LV-8f-2: a blind recess in a wall's inner face, in the wall frame (u along from the start vertex, y height above the floor). */
+export interface WallNiche {
+  zoneId: string;
+  wallIndex: number;
+  u0: number;
+  u1: number;
+  y0: number;
+  y1: number;
+  /** Metres into the wall body (the design layer caps it, `nicheMax`). */
+  depth: number;
+}
+
 export interface ExtrudeOptions {
   /** Off (absent or empty): the legacy geometry, byte for byte. */
   skipWallIntervals?: readonly WallSkip[];
+  /**
+   * LV-8f-2: blind niches (the design layer's `WALL_ZONE.niche`). Each one leaves a hole in the inner face, adds four reveal faces of its depth to
+   * `reveals` and a back face to `nicheBacks`; the outer face and the wall's body are untouched. Absent or empty: the legacy geometry, byte for byte.
+   */
+  niches?: readonly WallNiche[];
 }
 
 /**
@@ -558,6 +580,24 @@ export function extrudeRoom(
     // E22g: only when two apertures share part of the wall's length (stacked or overlapping) is the 2-D cell grid needed; every other
     // wall (all of the room editor's) keeps the sequential path below, so its geometry is unchanged.
     const stacked = holes.some((a, i) => holes.some((b, j) => j > i && Math.min(a.u1, b.u1) - Math.max(a.u0, b.u0) > 1e-6));
+    /** The wall's face as a grid of the rectangles that are free of `blocked` (they may overlap each other). */
+    const freeGrid = (blocked: readonly { u0: number; u1: number; y0: number; y1: number }[], quad: (u0: number, u1: number, y0: number, y1: number) => MeshData): MeshData => {
+      const cuts = [...new Set([0, w.length, ...blocked.flatMap((b) => [b.u0, b.u1])])].sort((a, b) => a - b);
+      const grid: MeshData[] = [];
+      for (let i = 0; i + 1 < cuts.length; i++) {
+        const ua = cuts[i]!, ub = cuts[i + 1]!;
+        if (ub - ua < 1e-6) continue;
+        const mid = (ua + ub) / 2;
+        const spans = blocked.filter((b) => b.u0 <= mid && mid <= b.u1).sort((a, b) => a.y0 - b.y0);
+        let from = 0;
+        for (const b of spans) {
+          if (b.y0 > from + 1e-6) grid.push(quad(ua, ub, from, b.y0));
+          from = Math.max(from, b.y1);
+        }
+        if (from < h - 1e-6) grid.push(quad(ua, ub, from, h));
+      }
+      return grid.length ? mergeMeshData(grid) : EMPTY_MESH;
+    };
     let inner: MeshData;
     let outer: MeshData;
     if (!stacked) {
@@ -636,7 +676,7 @@ export function extrudeRoom(
       inner = innerParts.length ? mergeMeshData(innerParts) : EMPTY_MESH;
       outer = outerParts.length ? mergeMeshData(outerParts) : EMPTY_MESH;
     }
-    const reveals = revealParts.length ? mergeMeshData(revealParts) : EMPTY_MESH;
+    let reveals = revealParts.length ? mergeMeshData(revealParts) : EMPTY_MESH;
     let cap: MeshData = {
       positions: new Float32Array([sx, h, sz, ex, h, ez, oex, h, oez, osx, h, osz]),
       normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
@@ -646,28 +686,38 @@ export function extrudeRoom(
     if (skips.length > 0) {
       // The outer face is rebuilt as a grid of free rectangles: the openings' holes and the body's rectangles are blocked, whatever
       // they overlap (a door inside a replaced interval is the normal case, which the opening loop above does not allow).
-      /** The wall's face as a grid of the rectangles that are free of `blocked` (they may overlap each other). */
-      const freeGrid = (blocked: readonly { u0: number; u1: number; y0: number; y1: number }[], quad: (u0: number, u1: number, y0: number, y1: number) => MeshData): MeshData => {
-        const cuts = [...new Set([0, w.length, ...blocked.flatMap((b) => [b.u0, b.u1])])].sort((a, b) => a - b);
-        const grid: MeshData[] = [];
-        for (let i = 0; i + 1 < cuts.length; i++) {
-          const ua = cuts[i]!, ub = cuts[i + 1]!;
-          if (ub - ua < 1e-6) continue;
-          const mid = (ua + ub) / 2;
-          const spans = blocked.filter((b) => b.u0 <= mid && mid <= b.u1).sort((a, b) => a.y0 - b.y0);
-          let from = 0;
-          for (const b of spans) {
-            if (b.y0 > from + 1e-6) grid.push(quad(ua, ub, from, b.y0));
-            from = Math.max(from, b.y1);
-          }
-          if (from < h - 1e-6) grid.push(quad(ua, ub, from, h));
-        }
-        return grid.length ? mergeMeshData(grid) : EMPTY_MESH;
-      };
       outer = freeGrid([...skips, ...holes], outerQuad);
       // The inner face stays under the body, with the same grid logic: unioned openings (a body's, the hall's inferred one) may overlap
       // the room's own, which the sequential loop above does not allow.
       if (holes.length > 0) inner = freeGrid(holes, innerQuad);
+    }
+    // LV-8f-2: blind niches. The inner face gets a hole per niche (the same free-rectangle grid as the stacked openings), the four sides of the
+    // recess go into `reveals` (the wall's own colour) and the back face is returned apart (`nicheBacks`) so it can take the niche's finish.
+    // No niche on this wall: nothing below runs and the output is the legacy one.
+    const nicheBacks: { zoneId: string; mesh: MeshData }[] = [];
+    const wallNiches = (options.niches ?? [])
+      .filter((k) => k.wallIndex === w.index)
+      .map((k) => ({ ...k, u0: Math.max(0, k.u0), u1: Math.min(w.length, k.u1), y0: Math.max(0, k.y0), y1: Math.min(h, k.y1), depth: Math.max(0, Math.min(k.depth, wallThickness)) }))
+      .filter((k) => k.u1 - k.u0 > 1e-6 && k.y1 - k.y0 > 1e-6 && k.depth > 1e-6);
+    if (wallNiches.length > 0) {
+      inner = freeGrid([...holes, ...wallNiches], innerQuad);
+      const nicheParts: MeshData[] = reveals === EMPTY_MESH ? [] : [reveals];
+      for (const n of wallNiches) {
+        const pDeep = (u: number, y: number): V3 => {
+          const p = pIn(u, y);
+          return [p[0] - nx * n.depth, y, p[2] - nz * n.depth];
+        };
+        const side = (u: number, normal: V3): MeshData =>
+          facingQuad([pIn(u, n.y0), pDeep(u, n.y0), pDeep(u, n.y1), pIn(u, n.y1)], normal, [[0, n.y0], [n.depth, n.y0], [n.depth, n.y1], [0, n.y1]]);
+        const level = (y: number, normal: V3): MeshData =>
+          facingQuad([pIn(n.u0, y), pIn(n.u1, y), pDeep(n.u1, y), pDeep(n.u0, y)], normal, [[n.u0, 0], [n.u1, 0], [n.u1, n.depth], [n.u0, n.depth]]);
+        nicheParts.push(side(n.u0, [dir[0], 0, dir[1]]), side(n.u1, [-dir[0], 0, -dir[1]]), level(n.y0, [0, 1, 0]), level(n.y1, [0, -1, 0]));
+        nicheBacks.push({
+          zoneId: n.zoneId,
+          mesh: facingQuad([pDeep(n.u0, n.y0), pDeep(n.u1, n.y0), pDeep(n.u1, n.y1), pDeep(n.u0, n.y1)], inwardNormal, [[n.u0, n.y0], [n.u1, n.y0], [n.u1, n.y1], [n.u0, n.y1]]),
+        });
+      }
+      reveals = mergeMeshData(nicheParts);
     }
     {
       // A replaced interval reaching the top removes the wall cap; in the stacked path (E22g) so does an aperture that reaches it.
@@ -708,6 +758,7 @@ export function extrudeRoom(
       startCap,
       endCap,
       reveals,
+      ...(nicheBacks.length ? { nicheBacks } : {}),
     };
   });
   // Task 44: the roof over each wall body. With the corner pieces it is the slab's rim over the wall

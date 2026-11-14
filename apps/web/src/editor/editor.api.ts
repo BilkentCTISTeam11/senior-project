@@ -266,9 +266,8 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * LV-8 ADR-1 1a: `material-color-v1` (`colorHex` round-trips through the schema and renders on floor, walls, ceiling and structures; the
  * colour field is gated by `features.materialColor`, so declaring it is safe with the flag off).
  * LV-8 ADR-1 1b: `design-zones-v1` only (floor zones and ceiling presets round-trip untouched through the store and render read-only
- * through `effectiveRoom`; there is no editor yet, so declaring it is safe with the flag off). `design-walls-v1` (only the dev override
- * `VITE_DECLARE_DESIGN_WALLS=1`, see `declaredSceneCapabilities`) and
- * `design-openings-v1` are NOT declared: a design that holds a wall zone, new wall, joinery, ceiling opening or designed opening opens
+ * through `effectiveRoom`; there is no editor yet, so declaring it is safe with the flag off). `design-walls-v1` is declared since LV-8f-3 (see
+ * `declaredSceneCapabilities`); `design-openings-v1` is NOT declared: a design that holds a wall zone, new wall, joinery, ceiling opening or designed opening opens
  * read-only (banner) because this build neither renders nor edits them. A layer entry of an unknown kind opens read-only too.
  * LV-8e (8e-1, API/engine only): `CEILING_ZONE` joins the `design-zones-v1` family. DECLARATION TIMING (spec §6): this build still declares
  * the key from stage 1b but does NOT render ceiling zones yet (8e web render lands with 8e-2/-3), so it would round-trip one it cannot show.
@@ -277,16 +276,18 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * `EditorPage.capability.test.tsx`.
  */
 /**
- * LV-8f (spec §6): `design-walls-v1` is declared ONLY by the dev/e2e override `VITE_DECLARE_DESIGN_WALLS=1` (default off) until 8f-3 merges: a build
- * that declares the key must render every kind the family holds (wall finish, lining, niche, new wall, joinery), else it would round-trip content
- * it hides. The production declaration is a one-line change to the base list when 8f-3 ships. Pure so the default list stays pinned by a test.
+ * LV-8f-3 (spec §6): `design-walls-v1` is declared by default now: this build renders every kind the family holds (wall finish zones, linings, niches,
+ * new walls, joinery boxes; `DesignWallZones` and the extrusion's niches) whatever the edit flag, so it round-trips nothing it hides. This is safe
+ * while the API flag `DESIGN_WALLS_ENABLED` stays off (every env example says false, pinned by `design-flags-guard.spec.ts`): no design holds a
+ * wall-family kind before the owner turns it on. `VITE_DECLARE_DESIGN_WALLS` is the override: `0` withdraws the declaration (rollback without a
+ * revert), `1` or unset declares it. `design-wall-openings-v1` and `design-openings-v1` stay undeclared. Pure so both lists stay pinned by a test.
  */
 export const declaredSceneCapabilities = (declareDesignWalls: boolean): readonly SceneCapability[] => [
   'custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1',
   ...(declareDesignWalls ? (['design-walls-v1'] as const) : []),
 ];
 export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = declaredSceneCapabilities(
-  (import.meta.env.VITE_DECLARE_DESIGN_WALLS as string | undefined) === '1',
+  (import.meta.env.VITE_DECLARE_DESIGN_WALLS as string | undefined) !== '0',
 );
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */

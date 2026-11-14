@@ -13,7 +13,7 @@
  * switches over it; the adapter instead presents the zones of one surface as the existing `'raised'` / `'ceiling'` areas of a scratch
  * room, so `applyDrag`, the snap index and `handlesOf` are reused unchanged and the layer rules are the only validation.
  */
-import type { CeilingArea, CeilingZone, DesignZone, FloorZone, PlacedItem, RaisedArea, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
+import type { CeilingArea, CeilingZone, DesignZone, FloorZone, PlacedItem, RaisedArea, RoomDocument, SceneDocument, Vec2, WallZone } from '@keyif/scene-schema';
 import { isDesignZoneOfKind } from '@keyif/scene-schema';
 import { RAISED_MIN_AREA } from './areaLimits';
 import { addHole, applyDrag, deleteAreaVertex, handlesOf, insertVertexAtMidpoint, type DragOptions, type EditableArea, type EditRoom, type Handle, type HandleSpec } from './areaEdit';
@@ -46,7 +46,8 @@ export const zoneTarget = (zone: EditableZone): 'FLOOR' | 'CEILING' => (zone.kin
  */
 export function zoneNetArea(room: DesignRoom, zoneId: string): number | undefined {
   const design = designOf(room);
-  return design.floorFinishes.find((f) => f.zoneId === zoneId)?.area ?? design.ceilingZones.find((c) => c.zoneId === zoneId)?.area;
+  // LV-8f: a wall zone's net area is its rectangle less the scanned openings (what pricing uses).
+  return design.floorFinishes.find((f) => f.zoneId === zoneId)?.area ?? design.ceilingZones.find((c) => c.zoneId === zoneId)?.area ?? design.wallZones.find((w) => w.zoneId === zoneId)?.area;
 }
 
 // ───────────────────────────── paint suggestion ─────────────────────────────
@@ -68,14 +69,14 @@ export interface ZonePaintSuggestion {
  */
 export function zonePaintSuggestion(
   room: DesignRoom,
-  zone: EditableZone,
+  zone: EditableZone | WallZone,
   catalog: readonly PaintCandidate[],
   products?: ReadonlyMap<string, PricedProduct>,
 ): ZonePaintSuggestion | null {
   const colorHex = zone.finish?.colorHex;
   const area = zoneNetArea(room, zone.id);
   if (colorHex === undefined || area === undefined) return null;
-  const suggestion = nearestPaintProduct(colorHex as Parameters<typeof nearestPaintProduct>[0], zoneTarget(zone), catalog);
+  const suggestion = nearestPaintProduct(colorHex as Parameters<typeof nearestPaintProduct>[0], zone.kind === 'WALL_ZONE' ? 'WALL' : zoneTarget(zone), catalog);
   if (!suggestion) return null;
   const product = products?.get(suggestion.productId);
   if (!product?.surface) return { suggestion, area };

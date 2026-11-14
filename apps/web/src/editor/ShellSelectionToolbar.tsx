@@ -26,6 +26,9 @@ import { effectiveStackSide, faceAction, faceButtonPressed, flipSideForFace, sli
 import { focusEditorMenu } from './capturedAccessibility';
 import { designZonesEditEnabled } from './designZones/designZonesGate';
 import { ZonesToolbarButton } from './designZones/ZonesToolbarButton';
+import { DESIGN_ID_PREFIX } from '@keyif/scene-schema';
+import { designWallsEditEnabled } from './designWalls/designWallsGate';
+import { WallZonesToolbarButton } from './designWalls/WallZonesToolbarButton';
 
 /**
  * Task 58-C (S10): the floating toolbar of a selected door/window, wall, floor, ceiling (addendum D) or structure.
@@ -94,7 +97,12 @@ export function ShellSelectionActions({ selection }: { selection: ShellSelection
           {designZonesEditEnabled() && <ZonesToolbarButton surface="CEILING" />}
         </>
       )}
-      {selection.kind === 'structure' && (
+      {selection.kind === 'structure' && selection.id.startsWith(DESIGN_ID_PREFIX) && (
+        // LV-8f: a structure the design layer made (a full-height lining, a new wall) is not in `room.structures` or `scene.structureFinishes`: the
+        // material and settings sheets would edit nothing. It opens the wall panel instead (only where that editor exists).
+        designWallsEditEnabled() && <WallZonesToolbarButton structureId={selection.id} />
+      )}
+      {selection.kind === 'structure' && !selection.id.startsWith(DESIGN_ID_PREFIX) && (
         <>
           <ToolbarButton label={t('editor.shell.material')} onClick={() => openSheet('wall', { target: selection })}>
             <Paintbrush className="size-4" aria-hidden />
@@ -127,6 +135,7 @@ function WallActions({ index }: { index: number }) {
       >
         <Paintbrush className="size-4" aria-hidden />
       </ToolbarButton>
+      {designWallsEditEnabled() && <WallZonesToolbarButton wallIndex={index} />}
       <ToolbarButton label={t('editor.shell.addDoor')} onClick={() => add('DOOR')}>
         <WithPlus>
           <DoorClosed className="size-4" aria-hidden />

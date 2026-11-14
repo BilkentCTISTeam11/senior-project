@@ -1,7 +1,7 @@
 import { useQueries } from '@tanstack/react-query';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type ColorHex, type MaterialRef } from '@keyif/scene-schema';
+import { type ColorHex, type MaterialRef, type WallZone } from '@keyif/scene-schema';
 import { nearestPaintProduct, normalizeColorHex, zonePaintSuggestion, type DesignRoom, type EditableZone, type PaintCandidate, type PricedProduct } from '@keyif/scene-engine';
 import { useInfiniteProducts } from '../../catalog/catalog.api';
 import { fetchProductsBatch, type EditorProduct } from '../editor.api';
@@ -40,7 +40,7 @@ export function candidatesOf(products: readonly EditorProduct[]): PaintCandidate
  */
 export interface ZoneSuggestContext {
   room: DesignRoom;
-  zone: EditableZone;
+  zone: EditableZone | WallZone;
 }
 
 /**
@@ -54,11 +54,14 @@ export function FreeColorField({
   current,
   onPick,
   zoneSuggest,
+  noSuggest = false,
 }: {
   target: SurfaceTarget;
   current: MaterialRef;
   onPick: (material: MaterialRef) => void;
   zoneSuggest?: ZoneSuggestContext;
+  /** LV-8f: joinery is never priced, so it gets no paint suggestion either. */
+  noSuggest?: boolean;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -126,7 +129,7 @@ export function FreeColorField({
           <p data-testid="free-color-unpriced" className="mt-2 text-xs text-ink-600">
             {t('editor.surfaceProducts.freeColor.unpriced')}
           </p>
-          <PaintSuggestion target={target} current={current} colorHex={current.colorHex as ColorHex} onPick={onPick} {...(zoneSuggest ? { zoneSuggest } : {})} />
+          {!noSuggest && <PaintSuggestion target={target} current={current} colorHex={current.colorHex as ColorHex} onPick={onPick} {...(zoneSuggest ? { zoneSuggest } : {})} />}
         </>
       )}
     </section>
@@ -183,7 +186,7 @@ function PaintSuggestion({
   const estimate = zoneSuggest
     ? zonePaintSuggestion(
         zoneSuggest.room,
-        { ...zoneSuggest.zone, finish: { ...current, colorHex } } as EditableZone,
+        { ...zoneSuggest.zone, finish: { ...current, colorHex } } as EditableZone | WallZone,
         candidates,
         new Map<string, PricedProduct>([[product.id, { productId: product.id, name: product.name, price: product.price, currency: product.currency, vendor: product.vendor, variants: product.variants.map((v) => ({ id: v.id, name: v.name, priceDelta: v.priceDelta })), ...(pricedEditorSurface(product) ? { surface: pricedEditorSurface(product)! } : {}) }]]),
       )

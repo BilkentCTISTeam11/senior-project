@@ -4944,9 +4944,100 @@
           "LINE": "The line does not split the zone in two; both ends must pass through it.",
           "LINE_CROSSES_HOLE": "The line crosses a hole of the zone.",
           "PIECE_TOO_SMALL": "A piece would be under 0.05 m²."
-        }
+        },
+        "shape": "These sizes cannot be saved (out of bounds).",
+        "liningRange": "The thickness must be between {{min}} and {{max}} cm.",
+        "nicheRange": "The niche depth must be between {{min}} and {{max}} cm.",
+        "wallTooShort": "A wall must be at least 10 cm long.",
+        "thicknessRange": "The thickness must be between {{min}} and {{max}} cm.",
+        "depthRange": "The depth must be between {{min}} and {{max}} cm.",
+        "baseRange": "The height above the floor must be between {{min}} and {{max}} cm.",
+        "heightRange": "The height must be between {{min}} and {{max}} cm."
       },
-      "ceilingOpening": "An opening of this ceiling (recessed spot / stairwell) crosses the zone's edge, so it is not drawn in 3D. Change the zone so it does not cross the opening."
+      "ceilingOpening": "An opening of this ceiling (recessed spot / stairwell) crosses the zone's edge, so it is not drawn in 3D. Change the zone so it does not cross the opening.",
+      "wall": {
+        "title": "Wall",
+        "enter": "Zone this wall",
+        "pick": "Pick a wall",
+        "n": "Wall {{n}}",
+        "ids": "Numbering walls",
+        "idsText": "This room's walls are being numbered; wall zones can be added when that is done.",
+        "strip": "Wall strip",
+        "all": "Whole wall",
+        "ceilingToFloor": "Ceiling to floor",
+        "added": "Added",
+        "moved": "Updated",
+        "empty": "No panel on this wall yet. Use “Draw panel” and draw in the strip.",
+        "items": "Items on this wall",
+        "details": "Selected item",
+        "kind": {
+          "zone": "Panel",
+          "joinery": "Cabinet / unit",
+          "newWall": "New wall"
+        },
+        "tool": {
+          "panel": "Draw panel"
+        },
+        "hint": {
+          "select": "Tap a panel in the strip to edit it; drag its sides.",
+          "panel": "Drag in the strip to draw a panel.",
+          "joinery": "Drag the width of the unit in the strip.",
+          "newWall": "In the plan, tap the start point of the wall.",
+          "newWallSecond": "Tap the end point."
+        },
+        "label": {
+          "along": "Wall {{n}}: {{from}}–{{to}} cm from its start",
+          "up": "{{from}}–{{to}} cm above the floor"
+        },
+        "handle": {
+          "from": "Left edge",
+          "to": "Right edge",
+          "top": "Top edge",
+          "bottom": "Bottom edge",
+          "body": "Panel {{name}}"
+        },
+        "field": {
+          "from": "From (cm)",
+          "to": "To (cm)",
+          "bottom": "Bottom (cm)",
+          "top": "Top (cm)"
+        },
+        "lining": "Thicken",
+        "liningEffect": "The room gets {{cm}} cm narrower",
+        "liningNone": "None",
+        "niche": "Niche",
+        "nicheEffect": "The niche opens into the wall",
+        "nicheCap": "At most {{cm}} cm (wall body {{body}} cm, 2 cm stays at the back)",
+        "depth": "{{cm}} cm",
+        "planWall": "Select wall {{n}}",
+        "idsFailed": "Wall ids could not be assigned; save the room from Dimensions and try again."
+      },
+      "newWall": {
+        "add": "New wall",
+        "list": "New walls",
+        "item": "New wall {{n}}",
+        "thickness": "Thickness (cm)",
+        "hanging": "Hanging",
+        "drop": "Drop from ceiling (cm)",
+        "finish": "Finish (both faces)",
+        "none": "Add one in the plan with “New wall”: tap two points."
+      },
+      "joinery": {
+        "add": "Cabinet / unit",
+        "type": {
+          "tv-unit": "TV unit",
+          "wardrobe": "Wardrobe",
+          "shelving": "Shelving",
+          "bench": "Bench",
+          "custom": "Custom"
+        },
+        "preset": "Type",
+        "unpriced": "Not priced, a design box only",
+        "depth": "Depth (cm)",
+        "height": "Height (cm)",
+        "base": "Height above the floor (cm)",
+        "finish": "Colour"
+      }
     },
     "areaEdit": {
       "edit": "Edit",
@@ -5045,6 +5136,9 @@
       "nameWindowN": "window wall (Wall {{n}})",
       "namePassageN": "passage wall (Wall {{n}})",
       "nameNumbered": "wall {{n}}"
+    },
+    "placement": {
+      "blockedJoinery": "This item would go into built-in joinery; it stayed where it was."
     }
   },
   "messages": {

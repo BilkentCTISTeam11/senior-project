@@ -60,6 +60,7 @@ import {
   geometricSize,
   isHeightAdjustable,
   levelOfFootprint,
+  designOf,
   resolveFloorPlacement,
   type FloorPlacement,
   nearestMountWall,
@@ -178,6 +179,7 @@ import {
 } from '@keyif/scene-engine';
 import { type AiMergeContext, type AiProposal, type AiSelection } from './ai/ai.types';
 import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposal';
+import { joineryPlacementInput } from './designWalls/placementObstacles';
 import { buildPlacedItem } from './buildPlacedItem';
 import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
@@ -419,6 +421,8 @@ export interface EditorState {
   materialColorEnabled: boolean;
   /** LV-8e-3 `features.designZones` (DESIGN_ZONES_ENABLED): the zone editor ("Bölgeler") shows only while it is on (and `VITE_DESIGN_ZONES_EDIT`); stored zones always render. */
   designZonesEnabled: boolean;
+  /** LV-8f-2 `features.designWalls` (DESIGN_WALLS_ENABLED): the wall editor ("Duvar") shows only while it is on (and `VITE_DESIGN_WALLS_EDIT`); stored wall zones always render. */
+  designWallsEnabled: boolean;
   /**
    * MOD-3b §3.1: the design-scoped modular catalogue (null = not loaded: the groups are then read-only), the product ids the
    * reader may see (what a save validates against) and the baseline of the loaded or last saved scene. `validateEditorScene`
@@ -610,6 +614,8 @@ export interface EditorState {
     materialColorEnabled?: boolean;
     /** LV-8e-3: `features.designZones`. */
     designZonesEnabled?: boolean;
+    /** LV-8f-2: `features.designWalls`. */
+    designWallsEnabled?: boolean;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
     modularVisibleProductIds?: ReadonlySet<string>;
@@ -1644,7 +1650,7 @@ function staysOnLegacyOverlap(
 
 /** LV-8h §10: what a drag move did at a raised edge. `edge` is the engine's area-ring edge (`areaId`, `ring`, `index`). */
 export interface PlacementHint {
-  kind: 'magnet' | 'stepped' | 'blocked';
+  kind: 'magnet' | 'stepped' | 'blocked' | 'joinery';
   edge?: NonNullable<FloorPlacement['edge']>;
   /** Bumped on every new hint so a repeat restarts a flash. */
   seq: number;
@@ -1665,7 +1671,10 @@ export function placementHintOf(placement: FloorPlacement | undefined, seq: numb
         ? 'stepped'
         : placement.reason === 'BLOCKED_STRADDLE'
           ? 'blocked'
-          : null;
+          : // LV-8f: the position ran into a design joinery box or partial lining (the item stayed where it was).
+            placement.reason === 'BLOCKED_JOINERY'
+            ? 'joinery'
+            : null;
   return kind ? { kind, ...(placement.edge ? { edge: placement.edge } : {}), seq: seq + 1 } : null;
 }
 
@@ -1731,7 +1740,9 @@ function settleOnFloor(
   }
   // Never let a floor item leave the room or rest inside a column or interior wall.
   const clamped = clampClearOfStructures(room, obstacles, { cx: x, cz: z, width: size.width, depth: size.depth, rotationY }, from);
-  if (!raised || item.anchor !== 'FLOOR') return { x: clamped.cx, y: floorElevationAt(room, clamped.cx, clamped.cz), z: clamped.cz };
+  // LV-8f: a room with design joinery runs the placement rules too (a box blocks a floor item), raised or not.
+  const joinery = joineryPlacementInput(room, size.height);
+  if ((!raised && !joinery.obstacles) || item.anchor !== 'FLOOR') return { x: clamped.cx, y: floorElevationAt(room, clamped.cx, clamped.cz), z: clamped.cz };
   // LV-8h §4 step 4: the level rule goes last, because it is the only one that can refuse. `previous` is the level the item
   // stands on now (the drag's level without any extra state), `from` its position before this move.
   const placement = resolveFloorPlacement({
@@ -1747,8 +1758,34 @@ function settleOnFloor(
       : {}),
     attract: snap && !out?.levelOnly,
     ...(productKind(productDimsOf(product), item.anchor) === 'rug' ? { ignoreStructures: true } : {}),
+    ...joinery,
   });
   if (out) out.placement = placement;
+  // LV-8f: a move INTO a design joinery box (or partial lining) holds the item where it was (the box blocks it, like a column does); an item with
+  // no previous position (a new one) keeps the asked-for position and the validator marks it (JOINERY_ITEM_OVERLAP).
+  // A fast drag can jump over a box between two pointer events: the segment from -> target is swept in <= 10 cm steps (at most 60), so a box is never
+  // tunnelled through. Only with joinery and a previous position; rugs ignore obstacles as above.
+  const tunnelled = (): boolean => {
+    if (!from || !joinery.obstacles || placement.reason === 'BLOCKED_JOINERY') return false;
+    const dx = clamped.cx - from.x;
+    const dz = clamped.cz - from.z;
+    const steps = Math.min(60, Math.ceil(Math.hypot(dx, dz) / 0.1));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const probe = resolveFloorPlacement({
+        room,
+        footprint: { cx: from.x + dx * t, cz: from.z + dz * t, width: size.width, depth: size.depth, rotationY },
+        ...(productKind(productDimsOf(product), item.anchor) === 'rug' ? { ignoreStructures: true } : {}),
+        ...joinery,
+      });
+      if (probe.reason === 'BLOCKED_JOINERY') return true;
+    }
+    return false;
+  };
+  if (from && (placement.reason === 'BLOCKED_JOINERY' || tunnelled())) {
+    if (out && placement.reason !== 'BLOCKED_JOINERY') out.placement = { ...placement, reason: 'BLOCKED_JOINERY' };
+    return { x: from.x, y: floorElevationAt(room, from.x, from.z), z: from.z };
+  }
   // BLOCKED_*: the position stays the step-3 one (the result returns it unchanged) and only the held level's y is used.
   return { x: placement.position[0], y: placement.y, z: placement.position[1] };
 }
@@ -3226,7 +3263,8 @@ export function computeReplacement(
   // LV-8h step 3 (row 5): a FLOOR replacement stands on the level its NEW footprint fits (the old pose's level is the hold level
   // of a straddler); the automatic slide is the small one (`MAGNET_RANGE`), no attraction. A flat room: `floorElevationAt` as before.
   const floorY = (): number => {
-    if (item.anchor !== 'FLOOR' || !room.raisedAreas?.length) return floorElevationAt(room, x, z);
+    const joinery = joineryPlacementInput(room, size.height);
+    if (item.anchor !== 'FLOOR' || (!room.raisedAreas?.length && !joinery.obstacles)) return floorElevationAt(room, x, z);
     const footprint = { cx: x, cz: z, width: size.width, depth: size.depth, rotationY: placedItemRotationY(item, room.floorPolygon) };
     const placement = resolveFloorPlacement({
       room,
@@ -3234,6 +3272,7 @@ export function computeReplacement(
       previous: { levelId: levelOfFootprint(room, { ...footprint, cx: item.position.x, cz: item.position.z }).levelId },
       slideBudget: FLOOR_PLACEMENT.MAGNET_RANGE,
       ...(productKind(productDimsOf(product), item.anchor) === 'rug' ? { ignoreStructures: true } : {}),
+      ...joinery,
     });
     [x, z] = placement.position;
     return placement.y;
@@ -3760,6 +3799,7 @@ const state: EditorState = {
   skirtingEnabled: false,
   materialColorEnabled: false,
   designZonesEnabled: false,
+  designWallsEnabled: false,
   layerTarget: null,
   modularCatalog: null,
   modularVisibleProductIds: undefined,
@@ -3908,6 +3948,7 @@ const state: EditorState = {
     skirtingEnabled = false,
     materialColorEnabled = false,
     designZonesEnabled = false,
+    designWallsEnabled = false,
     modularCatalog = null,
     modularVisibleProductIds,
     modularEnabled = false,
@@ -3945,6 +3986,7 @@ const state: EditorState = {
       skirtingEnabled,
       materialColorEnabled,
       designZonesEnabled,
+      designWallsEnabled,
       modularCatalog,
       modularVisibleProductIds,
       modularBaseline,
@@ -4705,7 +4747,7 @@ const state: EditorState = {
                 ),
               )
             : maxY
-          : anchor === 'FLOOR' && room.raisedAreas?.length
+          : anchor === 'FLOOR' && (room.raisedAreas?.length || designOf(room).obstacles.length > 0)
             ? // LV-8h step 3 (row 6): a new FLOOR item stands on the level it fits and may slide the small automatic distance
               // to do so (attracted to a riser within the magnet range). A flat room: `floorElevationAt` as before.
               (() => {
@@ -4715,6 +4757,7 @@ const state: EditorState = {
                   attract: true,
                   slideBudget: FLOOR_PLACEMENT.MAGNET_RANGE,
                   ...(productKind(productDimsOf(product), anchor) === 'rug' ? { ignoreStructures: true } : {}),
+                  ...joineryPlacementInput(room, size.height),
                 });
                 [cx, cz] = placed.position;
                 return placed.y;
@@ -5257,7 +5300,10 @@ const state: EditorState = {
     // LV-8h §10: the hint of this drag move (only while dragging; a flat room never produces one).
     if (get().dragging) {
       const hint = placementHintOf(floorOut.placement, get().placementHint?.seq ?? 0);
-      if (hint || get().placementHint) set({ placementHint: hint });
+      // LV-8f: a held move into joinery repeats on every pointer move: set the hint only when it STARTS (or ends), so the store and its readers
+      // are not written per move.
+      const held = hint?.kind === 'joinery' && get().placementHint?.kind === 'joinery';
+      if (!held && (hint || get().placementHint)) set({ placementHint: hint });
     }
   },
   setItemAnchor: (itemId, anchor) => {
