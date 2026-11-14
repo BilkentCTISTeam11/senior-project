@@ -1526,7 +1526,17 @@
       "MODULAR_REVISION_CONFLICT": "A newer revision was saved meanwhile. Load the latest and try again.",
       "MODULAR_SYSTEM_VERSION_CONFLICT": "The system changed elsewhere. The page reloaded; your pending changes were kept, try again.",
       "MODULAR_MAPPING_INVALID": "Some mappings are not valid. Check the marked cells.",
-      "MODULAR_MAPPING_CONFLICT": "Another mapping change touched the same products. Try again."
+      "MODULAR_MAPPING_CONFLICT": "Another mapping change touched the same products. Try again.",
+      "CALIBRATION_DISABLED": "This page is off.",
+      "TASK_STALE": "The room or its photos changed; reload the tasks.",
+      "LABEL_INVALID": "That product is not a candidate of this object.",
+      "NOTHING_TO_PROPOSE": "No family has enough confirmed labels yet.",
+      "MIXED_SCORING": "The labels were scored with more than one embedding model; no proposal can be made.",
+      "CONFIG_STALE": "The labels changed after the proposal; create a new one.",
+      "CONFIG_NOT_PROPOSED": "This table is no longer proposed.",
+      "VERSION_MISMATCH": "The matcher version moved on; labels of this version cannot be approved.",
+      "CONFIG_CONFLICT": "Another action happened at the same time; reload.",
+      "EXPORT_TOO_LARGE": "Too many rows; export one matcher version."
     },
     "categories": {
       "title": "Categories & Taxonomy",
@@ -2715,6 +2725,188 @@
         "title": "Unsaved mapping changes",
         "body": "{{count}} pending change(s) will be lost.",
         "confirm": "Leave page"
+      }
+    },
+    "matchCal": {
+      "title": "Match calibration",
+      "subtitle": "Label the matcher's suggestions for scanned objects and derive thresholds from the labels. Owner only.",
+      "disabled": {
+        "title": "This page is off",
+        "hint": "The calibration flag or an allowlist is not set, or this account is not the owner's."
+      },
+      "tabs": {
+        "label": "Label",
+        "thresholds": "Thresholds",
+        "tuning": "Tuning (read-only)",
+        "aria": "Calibration sections"
+      },
+      "export": {
+        "csv": "Download CSV",
+        "json": "Download JSON",
+        "failed": "Export failed"
+      },
+      "filter": {
+        "state": "State",
+        "basis": "Basis",
+        "family": "Family",
+        "allFamilies": "All families",
+        "open": "Open",
+        "done": "Labelled",
+        "skipped": "Skipped",
+        "all": "All",
+        "photo": "With photo (counts)",
+        "size": "Size only (does not count)"
+      },
+      "progress": {
+        "text": "{{labelled}} / {{total}} objects labelled",
+        "skipped": "{{count}} skipped",
+        "aria": "Labelling progress",
+        "families": "Samples per family (at least {{min}})"
+      },
+      "task": {
+        "heading": "{{room}} · {{category}}",
+        "group": "× {{count}} identical objects",
+        "box": "Box: {{size}}",
+        "noCrop": "No photo",
+        "cropAlt": "Photo of the scanned object",
+        "cropLoading": "Loading photo…",
+        "cropFailed": "The photo could not be loaded",
+        "cropNext": "Next photo",
+        "cropIndex": "Photo {{n}} / {{count}}",
+        "approximate": "Approximate",
+        "matchOnly": "Suggestion only (never AUTO)",
+        "sizeBasis": "Size only",
+        "candidate": "Candidate {{n}}",
+        "candidateAria": "Candidate {{n}}: {{name}}, score {{score}}",
+        "unnamed": "(unnamed product)",
+        "score": "Score {{score}}",
+        "delta": "Size difference {{delta}}",
+        "mayNotFit": "May not fit",
+        "review": "In the design: {{state}}",
+        "position": "Object {{n}} / {{count}}"
+      },
+      "reviewState": {
+        "accepted": "accepted",
+        "swapped": "another product chosen",
+        "kept": "box kept",
+        "answered": "question answered",
+        "reverted": "reverted"
+      },
+      "labels": {
+        "SAME": "Same",
+        "SIMILAR": "Similar",
+        "DIFFERENT": "Different",
+        "SKIP": "Skip",
+        "undo": "Undo",
+        "current": "Label: {{label}}"
+      },
+      "keys": {
+        "title": "Shortcuts",
+        "toggle": "Shortcuts",
+        "items": "1 2 3 candidate · A same · B similar · F different · S skip (whole object) · Z undo · J K next / previous object · ? this list"
+      },
+      "saved": "Label saved",
+      "saveFailed": "Could not save, try again.",
+      "stale": "The room or its photos changed; reload the tasks.",
+      "reload": "Reload tasks",
+      "empty": {
+        "title": "Nothing to label",
+        "hint": "There is no photo-based proposal: the catalogue vectors must be built and the matcher version raised first. Size-only tasks do not count toward a threshold; the Basis filter shows them.",
+        "pageDone": "This page is done. Fetch new tasks."
+      },
+      "thresholds": {
+        "title": "T_auto per family",
+        "intro": "Rule: among labelled objects scoring T or more, precision at least 90 % with at least {{min}} samples. A family that fails the leave-one-out check gets no threshold.",
+        "insufficient": "Insufficient samples: there are no photo-based labels.",
+        "version": "Matcher version: {{version}}",
+        "cols": {
+          "family": "Family",
+          "n": "Samples",
+          "same": "Same",
+          "similar": "Similar",
+          "different": "Different",
+          "skipped": "Skip",
+          "t": "T_auto",
+          "precision": "Precision",
+          "sameOnly": "Same only",
+          "coverage": "Coverage",
+          "cp": "Lower bound (CP 95 %)",
+          "loo": "Leave-one-out",
+          "status": "Status"
+        },
+        "status": {
+          "ok": "OK",
+          "insufficient": "Insufficient",
+          "no-threshold": "No threshold",
+          "unstable": "Unstable",
+          "unconfirmed": "Unconfirmed"
+        },
+        "overall": "Overall: {{auto}} of {{n}} objects above their threshold, precision {{precision}}",
+        "excluded": "Not counted: size-basis {{size}}, approximate {{approx}}, suggestion-only {{matchOnly}}, not fitting or without appearance {{notFits}}, candidates 2-3 {{lower}}",
+        "mixed": "The labels were scored with more than one embedding model ({{embedders}}): no proposal can be made.",
+        "propose": "Create proposal",
+        "proposing": "Creating…",
+        "nothing": "No family has enough confirmed labels yet.",
+        "proposed": {
+          "title": "Proposed table (not in effect)",
+          "hint": "Approval records it; the matcher does not read it yet, so no suggestion changes.",
+          "approve": "Approve",
+          "reject": "Reject"
+        },
+        "approved": {
+          "title": "Approved table",
+          "hint": "Approved: {{date}}. The matcher does not read it yet; no suggestion changes with this table.",
+          "none": "No approved table yet."
+        },
+        "confirm": {
+          "title": "Approve this table?",
+          "description": "With 5-9 samples every one must be right; a customer-facing threshold needs about 29 in a row.",
+          "row": "{{family}}: samples {{n}}, lower bound {{cp}}, T {{t}}, precision {{precision}}, coverage {{coverage}}",
+          "note": "This approval records the table; the matcher does not read it yet, so no suggestion changes.",
+          "confirm": "Approve"
+        },
+        "history": "History",
+        "statusNames": {
+          "PROPOSED": "Proposed",
+          "APPROVED": "Approved",
+          "SUPERSEDED": "Superseded",
+          "REJECTED": "Rejected"
+        },
+        "familyTable": "Derivation per family"
+      },
+      "tuning": {
+        "title": "Tuning statistics (read-only)",
+        "intro": "Nothing here changes a constant. Changing one is a code change plus a MATCHER_VERSION bump.",
+        "r1": "R1 hood / air-conditioner margin",
+        "r1Info": "Answered questions: {{answered}}, decided without a card: {{decided}}. Current margin {{margin}}.",
+        "margin": "Margin",
+        "decided": "Would decide",
+        "correct": "Right",
+        "wrong": "Wrong",
+        "asked": "Still asked",
+        "term": "Evidence term",
+        "hood": "Hood (n · mean)",
+        "ac": "Air conditioner (n · mean)",
+        "approx": "Size score of approximate candidates",
+        "approxBand": "Size score",
+        "approxN": "Candidates",
+        "approxPositive": "Same/similar",
+        "approxDifferent": "Different",
+        "ranking": "Ranking",
+        "rankFamily": "Family",
+        "objects": "Objects",
+        "top1": "First candidate right",
+        "best3": "One of three right",
+        "firstRank": "Rank of the first right one",
+        "bands": "Score band of the first candidate",
+        "basis": "Basis",
+        "band": "Score",
+        "precision": "Precision",
+        "biasTitle": "Reading these numbers",
+        "bias1": "Below the threshold the first candidate is the nearest in size, not the best looking: the 0.50-0.60 band does not measure T_choose.",
+        "bias2": "Approximate candidates are already limited to a size score of at least 0.5: the 0.30-0.50 band is always empty; the view can only argue for raising the floor.",
+        "bias3": "R1 has ground truth only for questions that stayed under the current margin (3.0).",
+        "none": "No data"
       }
     }
   },

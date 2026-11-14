@@ -1525,7 +1525,17 @@
       "MODULAR_REVISION_CONFLICT": "Bu arada yeni bir revizyon kaydedildi. Güncel revizyonu yükleyip tekrar dene.",
       "MODULAR_SYSTEM_VERSION_CONFLICT": "Sistem başka yerde değişti. Sayfa yenilendi; bekleyen değişiklikler korundu, tekrar dene.",
       "MODULAR_MAPPING_INVALID": "Bazı eşlemeler geçerli değil. İşaretli hücrelere bak.",
-      "MODULAR_MAPPING_CONFLICT": "Başka bir eşleme değişikliği aynı ürünlere dokundu. Tekrar dene."
+      "MODULAR_MAPPING_CONFLICT": "Başka bir eşleme değişikliği aynı ürünlere dokundu. Tekrar dene.",
+      "CALIBRATION_DISABLED": "Bu sayfa kapalı.",
+      "TASK_STALE": "Oda ya da fotoğrafları değişti; görevleri yeniden yükle.",
+      "LABEL_INVALID": "Bu ürün bu nesnenin adayı değil.",
+      "NOTHING_TO_PROPOSE": "Henüz hiçbir aile yeterli doğrulanmış etikete sahip değil.",
+      "MIXED_SCORING": "Etiketler birden fazla gömme modeliyle puanlanmış; öneri oluşturulamaz.",
+      "CONFIG_STALE": "Etiketler öneriden sonra değişti; yeniden öneri oluştur.",
+      "CONFIG_NOT_PROPOSED": "Bu tablo artık önerilmiş durumda değil.",
+      "VERSION_MISMATCH": "Matcher sürümü değişti; bu sürümün etiketleri onaylanamaz.",
+      "CONFIG_CONFLICT": "Aynı anda başka bir işlem yapıldı; sayfayı yenile.",
+      "EXPORT_TOO_LARGE": "Çok fazla satır; tek bir matcher sürümünü dışa aktar."
     },
     "categories": {
       "title": "Kategoriler & Taksonomi",
@@ -2714,6 +2724,188 @@
         "title": "Kaydedilmemiş eşleme değişikliği var",
         "body": "{{count}} bekleyen değişiklik kaybolacak.",
         "confirm": "Sayfadan çık"
+      }
+    },
+    "matchCal": {
+      "title": "Eşleştirme kalibrasyonu",
+      "subtitle": "Taranan eşyalar için matcher önerilerini etiketle; eşikleri etiketlerden türet. Yalnızca sahibe açık.",
+      "disabled": {
+        "title": "Bu sayfa kapalı",
+        "hint": "Kalibrasyon bayrağı ya da izin listeleri ayarlı değil, ya da bu hesap sahip hesabı değil."
+      },
+      "tabs": {
+        "label": "Etiketle",
+        "thresholds": "Eşikler",
+        "tuning": "Ayar (salt okunur)",
+        "aria": "Kalibrasyon bölümleri"
+      },
+      "export": {
+        "csv": "CSV indir",
+        "json": "JSON indir",
+        "failed": "Dışa aktarma başarısız"
+      },
+      "filter": {
+        "state": "Durum",
+        "basis": "Dayanak",
+        "family": "Aile",
+        "allFamilies": "Tüm aileler",
+        "open": "Açık",
+        "done": "Etiketlenmiş",
+        "skipped": "Atlanmış",
+        "all": "Hepsi",
+        "photo": "Fotoğraflı (sayılır)",
+        "size": "Yalnız ölçü (sayılmaz)"
+      },
+      "progress": {
+        "text": "{{labelled}} / {{total}} nesne etiketlendi",
+        "skipped": "{{count}} atlandı",
+        "aria": "Etiketleme ilerlemesi",
+        "families": "Aile başına örnek (en az {{min}})"
+      },
+      "task": {
+        "heading": "{{room}} · {{category}}",
+        "group": "× {{count}} aynı nesne",
+        "box": "Kutu: {{size}}",
+        "noCrop": "Fotoğraf yok",
+        "cropAlt": "Taranan eşyanın fotoğrafı",
+        "cropLoading": "Fotoğraf yükleniyor…",
+        "cropFailed": "Fotoğraf yüklenemedi",
+        "cropNext": "Sonraki fotoğraf",
+        "cropIndex": "Fotoğraf {{n}} / {{count}}",
+        "approximate": "Yaklaşık",
+        "matchOnly": "Yalnız öneri (AUTO olmaz)",
+        "sizeBasis": "Yalnız ölçü",
+        "candidate": "{{n}}. aday",
+        "candidateAria": "{{n}}. aday: {{name}}, skor {{score}}",
+        "unnamed": "(adsız ürün)",
+        "score": "Skor {{score}}",
+        "delta": "Ölçü farkı {{delta}}",
+        "mayNotFit": "Sığmayabilir",
+        "review": "Tasarımda: {{state}}",
+        "position": "Nesne {{n}} / {{count}}"
+      },
+      "reviewState": {
+        "accepted": "onaylandı",
+        "swapped": "başka ürün seçildi",
+        "kept": "kutu kaldı",
+        "answered": "soru yanıtlandı",
+        "reverted": "geri alındı"
+      },
+      "labels": {
+        "SAME": "Aynı",
+        "SIMILAR": "Benzer",
+        "DIFFERENT": "Farklı",
+        "SKIP": "Atla",
+        "undo": "Geri al",
+        "current": "Etiket: {{label}}"
+      },
+      "keys": {
+        "title": "Kısayollar",
+        "toggle": "Kısayollar",
+        "items": "1 2 3 aday · A aynı · B benzer · F farklı · S atla (tüm nesne) · Z geri al · J K sonraki / önceki nesne · ? bu liste"
+      },
+      "saved": "Etiket kaydedildi",
+      "saveFailed": "Kaydedilemedi, tekrar dene.",
+      "stale": "Oda ya da fotoğrafları değişti; görevleri yeniden yükle.",
+      "reload": "Görevleri yenile",
+      "empty": {
+        "title": "Etiketlenecek görev yok",
+        "hint": "Fotoğraf tabanlı öneri yok: önce katalog vektörleri üretilmeli ve matcher sürümü yükseltilmeli. Ölçü tabanlı görevler eşiğe sayılmaz; Dayanak filtresinden görebilirsin.",
+        "pageDone": "Bu sayfa bitti. Yeni görevleri getir."
+      },
+      "thresholds": {
+        "title": "Aile başına T_auto",
+        "intro": "Kural: puanı T ve üstü olan etiketli nesnelerde doğruluk en az %90 ve en az {{min}} örnek. Bırak-bir-dışarıda kontrolü geçmeyen aile eşik almaz.",
+        "insufficient": "Yetersiz örnek: fotoğraf tabanlı etiket yok.",
+        "version": "Matcher sürümü: {{version}}",
+        "cols": {
+          "family": "Aile",
+          "n": "Örnek",
+          "same": "Aynı",
+          "similar": "Benzer",
+          "different": "Farklı",
+          "skipped": "Atla",
+          "t": "T_auto",
+          "precision": "Doğruluk",
+          "sameOnly": "Yalnız aynı",
+          "coverage": "Kapsama",
+          "cp": "Alt sınır (CP %95)",
+          "loo": "Bırak-bir-dışarıda",
+          "status": "Durum"
+        },
+        "status": {
+          "ok": "Uygun",
+          "insufficient": "Yetersiz örnek",
+          "no-threshold": "Eşik yok",
+          "unstable": "Kararsız",
+          "unconfirmed": "Doğrulanamadı"
+        },
+        "overall": "Toplam: {{auto}} / {{n}} nesne eşiğin üstünde, doğruluk {{precision}}",
+        "excluded": "Sayılmayanlar: ölçü tabanlı {{size}}, yaklaşık {{approx}}, yalnız öneri {{matchOnly}}, sığmayan ya da görünümsüz {{notFits}}, 2.-3. aday {{lower}}",
+        "mixed": "Etiketler birden fazla gömme modeliyle puanlanmış ({{embedders}}): öneri oluşturulamaz.",
+        "propose": "Öneri oluştur",
+        "proposing": "Oluşturuluyor…",
+        "nothing": "Henüz hiçbir aile yeterli doğrulanmış etikete sahip değil.",
+        "proposed": {
+          "title": "Önerilen tablo (henüz geçerli değil)",
+          "hint": "Onay bir kayıt tutar; matcher bu ayarı henüz okumuyor, hiçbir öneri değişmez.",
+          "approve": "Onayla",
+          "reject": "Reddet"
+        },
+        "approved": {
+          "title": "Onaylanan tablo",
+          "hint": "Onaylandı: {{date}}. Matcher bu ayarı henüz okumuyor; hiçbir öneri bu tabloyla değişmez.",
+          "none": "Henüz onaylanmış tablo yok."
+        },
+        "confirm": {
+          "title": "Bu tablo onaylansın mı?",
+          "description": "5-9 örnekte hepsi doğru olmalı; müşteri eşiği için yaklaşık 29 ardışık doğru gerekir.",
+          "row": "{{family}}: örnek {{n}}, alt sınır {{cp}}, T {{t}}, doğruluk {{precision}}, kapsama {{coverage}}",
+          "note": "Bu onay kaydı tutar; matcher bu ayarı henüz okumuyor, hiçbir öneri değişmez.",
+          "confirm": "Onayla"
+        },
+        "history": "Geçmiş",
+        "statusNames": {
+          "PROPOSED": "Önerildi",
+          "APPROVED": "Onaylandı",
+          "SUPERSEDED": "Değiştirildi",
+          "REJECTED": "Reddedildi"
+        },
+        "familyTable": "Aile başına türetme"
+      },
+      "tuning": {
+        "title": "Ayar istatistikleri (salt okunur)",
+        "intro": "Hiçbir sabit buradan değişmez. Bir sabiti değiştirmek kod değişikliği ve MATCHER_VERSION yükseltmesidir.",
+        "r1": "R1 davlumbaz / klima marjı",
+        "r1Info": "Yanıtlanan soru: {{answered}}, kartsız karar: {{decided}}. Şimdiki marj {{margin}}.",
+        "margin": "Marj",
+        "decided": "Karar verilirdi",
+        "correct": "Doğru",
+        "wrong": "Yanlış",
+        "asked": "Yine sorulur",
+        "term": "Kanıt terimi",
+        "hood": "Davlumbaz (n · ort.)",
+        "ac": "Klima (n · ort.)",
+        "approx": "Yaklaşık adayın ölçü puanı",
+        "approxBand": "Ölçü puanı",
+        "approxN": "Aday",
+        "approxPositive": "Aynı/benzer",
+        "approxDifferent": "Farklı",
+        "ranking": "Sıralama",
+        "rankFamily": "Aile",
+        "objects": "Nesne",
+        "top1": "1. aday doğru",
+        "best3": "3 adaydan biri doğru",
+        "firstRank": "İlk doğrunun sırası",
+        "bands": "İlk adayın puan bandı",
+        "basis": "Dayanak",
+        "band": "Puan",
+        "precision": "Doğruluk",
+        "biasTitle": "Bu sayıları okurken",
+        "bias1": "Eşik altında ilk aday en iyi görünen değil, boyutça en yakın üründür: 0,50-0,60 bandı T_choose'u ölçmez.",
+        "bias2": "Yaklaşık adaylar zaten ölçü puanı en az 0,5 olanlarla sınırlı: 0,30-0,50 bandı hep boştur; görünüm yalnız tabanı yükseltmeyi tartışabilir.",
+        "bias3": "R1'in gerçek cevabı yalnız şimdiki marjın (3,0) altında kalan sorular için vardır.",
+        "none": "Veri yok"
       }
     }
   },
