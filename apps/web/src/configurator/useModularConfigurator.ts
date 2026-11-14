@@ -74,6 +74,8 @@ export interface ConfiguratorState {
 export interface ConfiguratorInit {
   /** A product id (`?from=`) that picks the first preset. */
   from?: string | null;
+  /** MOD-8: a finish key (`?finish=`, a series card's colour) for the whole first draft; `draft` and `from` win over it. */
+  finish?: string | null;
   /** A restored draft (`?compose=`); wins over `from`. */
   draft?: CompositionDraft;
   notice?: ConfiguratorNotice | null;
@@ -83,7 +85,7 @@ export type ConfiguratorStore = StoreApi<ConfiguratorState>;
 
 /** A configurator's local store. The caller guarantees a draft can be built (`initialDraft` is not null) when `init.draft` is absent. */
 export function createModularConfiguratorStore(data: ConfiguratorData, init: ConfiguratorInit = {}, ids = counterIds()): ConfiguratorStore {
-  const first = init.draft ?? initialDraft(data, ids, init.from);
+  const first = init.draft ?? initialDraft(data, ids, init.from, init.finish);
   if (!first) throw new Error('no preset builds');
   return createStore<ConfiguratorState>((set, get) => {
     /** One undoable edit. */
