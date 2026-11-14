@@ -1,4 +1,5 @@
 import { getLegalDocument } from '@keyif/legal';
+import { DEFAULT_CONSENT_POLICY } from '../../src/users/consent';
 import { bearer, type TestApp } from './app';
 
 export type DetectorConsent = 'DETECTOR' | 'OBJECT_PHOTOS' | 'OBJECT_PHOTOS_GEN' | 'TRAINING';
@@ -21,8 +22,11 @@ export async function grantConsents(t: TestApp, token: string, types: DetectorCo
 export const OBJECT_CAPTURE_GRANT = '/api/v1/vendor/consents/object-capture/grant';
 export const OBJECT_CAPTURE_WITHDRAW = '/api/v1/vendor/consents/object-capture/withdraw';
 
+/** The OBJECT_CAPTURE text a client shows and grants: the policy's latest (version 2 since OC-10a part 2c). */
+export const OBJECT_CAPTURE_LATEST = DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE;
+
 /** OC-08 part 4: the grant body for the shipped (draft) OBJECT_CAPTURE text, as the phone sends it. */
-export function objectCaptureBody(version = 1, locale: 'tr' | 'en' = 'tr') {
+export function objectCaptureBody(version = OBJECT_CAPTURE_LATEST, locale: 'tr' | 'en' = 'tr') {
   const doc = getLegalDocument('OBJECT_CAPTURE', version, locale);
   if (!doc) throw new Error(`no OBJECT_CAPTURE v${version} ${locale} text in packages/legal`);
   return { textVersion: version, textSha256: doc.sha256, locale, client: 'mobile' as const };

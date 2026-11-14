@@ -1,11 +1,16 @@
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { DecodeMutex, DecoderBusyError, EVIDENCE_MAX_EDGE, EVIDENCE_PIXEL_LIMIT, FrameRejectedError, isJpeg, processFrame, PRODUCT_PHOTO_MAX_EDGE } from './evidence-frames';
+import {
+  DecodeMutex, DecoderBusyError, EVIDENCE_MAX_EDGE, EVIDENCE_PIXEL_LIMIT, FrameRejectedError, isJpeg, processFrame, PRODUCT_PHOTO_MAX_BYTES, PRODUCT_PHOTO_MAX_EDGE,
+  PRODUCT_PHOTO_QUALITY_LADDER,
+} from './evidence-frames';
+import { frameHttpError } from './frame-errors';
 
 /** Counts pixel decodes (`toBuffer`) of every sharp instance, so a test can prove a refusal happened before any decode. */
 const decodes = vi.hoisted(() => ({ count: 0 }));
@@ -91,12 +96,35 @@ describe('OC-05 frame processing (real sharp)', () => {
     const input = await solid(4000, 3000).jpeg().toBuffer();
     const scan = await processFrame(input);
     expect([scan.width, scan.height]).toEqual([1280, 960]);
-    const photo = await processFrame(input, undefined, PRODUCT_PHOTO_MAX_EDGE);
+    const photo = await processFrame(input, undefined, { maxEdge: PRODUCT_PHOTO_MAX_EDGE });
     expect([photo.width, photo.height]).toEqual([2048, 1536]);
     expect(await sharp(photo.data).metadata()).toMatchObject({ format: 'jpeg', isProgressive: false });
     // A photo smaller than the edge is not enlarged.
-    const small = await processFrame(await solid(1600, 900).jpeg().toBuffer(), undefined, PRODUCT_PHOTO_MAX_EDGE);
+    const small = await processFrame(await solid(1600, 900).jpeg().toBuffer(), undefined, { maxEdge: PRODUCT_PHOTO_MAX_EDGE });
     expect([small.width, small.height]).toEqual([1600, 900]);
+  });
+
+  it('OC-10a: a stored photo over the byte cap is encoded again at lower qualities until it fits; one that fits keeps the q85 bytes; one that never fits is refused', async () => {
+    expect(PRODUCT_PHOTO_MAX_BYTES).toBe(2 * 1024 * 1024);
+    expect([...PRODUCT_PHOTO_QUALITY_LADDER]).toEqual([75, 65, 55, 45]);
+    // Noise does not compress: 900 × 700 of it is far larger at q85 than a real photo of that size.
+    const noise = await sharp(randomBytes(900 * 700 * 3), { raw: { width: 900, height: 700, channels: 3 } }).jpeg({ quality: 95 }).toBuffer();
+    const plain = await processFrame(noise);
+    const sameWithRoom = await processFrame(noise, undefined, { maxBytes: plain.bytes });
+    expect(sameWithRoom.sha256).toBe(plain.sha256);
+
+    const capped = await processFrame(noise, undefined, { maxBytes: Math.floor(plain.bytes * 0.85) });
+    expect(capped.bytes).toBeLessThanOrEqual(Math.floor(plain.bytes * 0.85));
+    expect(capped.bytes).toBe(capped.data.length);
+    expect([capped.width, capped.height]).toEqual([plain.width, plain.height]);
+    expect(await sharp(capped.data).metadata()).toMatchObject({ format: 'jpeg', width: 900, height: 700, isProgressive: false });
+    expect(capped.sha256).not.toBe(plain.sha256);
+    // The highest quality of the ladder that fits is the one kept: a looser cap gives a larger file.
+    const tighter = await processFrame(noise, undefined, { maxBytes: Math.floor(plain.bytes * 0.6) });
+    expect(tighter.bytes).toBeLessThan(capped.bytes);
+
+    await expect(processFrame(noise, undefined, { maxBytes: 2000 })).rejects.toMatchObject({ rejection: { code: 'IMAGE_INVALID', reason: 'TOO_LARGE' } });
+    expect(frameHttpError(await processFrame(noise, undefined, { maxBytes: 2000 }).catch((error: unknown) => error), 4)).toMatchObject({ status: 400, response: { code: 'IMAGE_INVALID', details: { frame: 4, reason: 'TOO_LARGE' } } });
   });
 
   it('keeps a small baseline JPEG at its size', async () => {

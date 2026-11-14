@@ -19,7 +19,7 @@ import { LIVE_EVIDENCE } from './evidence-sql';
 type Ev = {
   id: string; vendor_id: string | null; product_id: string | null; asset_id: string | null; uploaded_by_id: string | null;
   frame_count: number; frames: unknown[]; consent_version: number; created_at: number; expires_at: number;
-  purge_lease_until: number | null; purged_at: number | null;
+  purge_lease_until: number | null; purged_at: number | null; purpose?: string;
 };
 type Product = { id: string; kind: string; vendor_id: string; deleted_at: Date | null; name: string };
 type Asset = { id: string; product_id: string; status: string; tier: string; repair_source_asset_id: string | null };
@@ -73,7 +73,11 @@ function fakeDb() {
       return [{ expires_at: new Date(row.expires_at), live: row.expires_at > clock }];
     }
     if (sql.startsWith('SELECT id FROM assets_3d WHERE repair_source_asset_id')) return assets.filter(a => a.repair_source_asset_id === v[0] && a.status === 'VALIDATED');
-    if (sql.includes('AS live')) return [{ live: evidence.filter(e => e.product_id === v[0] && e.purged_at === null && e.expires_at > clock).length }];
+    if (sql.includes('AS live')) {
+      // OC-10a: the 20-set limit is the scan sets' own.
+      expect(sql).toContain("AND purpose = 'SCAN_FRAMES'");
+      return [{ live: evidence.filter(e => e.product_id === v[0] && (e.purpose ?? 'SCAN_FRAMES') === 'SCAN_FRAMES' && e.purged_at === null && e.expires_at > clock).length }];
+    }
     if (sql.startsWith('INSERT INTO capture_evidence')) {
       events.push('db:insert');
       const [id, vendor_id, product_id, asset_id, uploaded_by_id, frame_count, consent_version] = v as [string, string, string, string, string, number, number];
@@ -296,7 +300,7 @@ describe('OC-08 part 4 upload: the consent is required, read and never written',
     const f = setup();
     f.db.setConsents(rows);
     const error = await rejection(f.upload({ frames: [Buffer.from('not a jpeg')] }));
-    expect(error).toMatchObject({ status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_REQUIRED', details: { requiredVersion: 1, latestVersion: 1 } } });
+    expect(error).toMatchObject({ status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_REQUIRED', details: { requiredVersion: DEFAULT_CONSENT_POLICY.required.OBJECT_CAPTURE, latestVersion: DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE } } });
     expect(f.db.prisma.$transaction).not.toHaveBeenCalled();
     expect(f.db.evidence).toEqual([]);
     expect(f.storage.putEvidence).not.toHaveBeenCalled();
@@ -307,10 +311,28 @@ describe('OC-08 part 4 upload: the consent is required, read and never written',
   it('400 OBJECT_CAPTURE_CONSENT_OUTDATED when the only active row is below the required version', async () => {
     const policy: ConsentPolicy = { required: { ...DEFAULT_CONSENT_POLICY.required, OBJECT_CAPTURE: 2 }, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 2 } };
     const f = setup({ policy });
+    f.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 1, withdrawnAt: null }]);
     expect(await rejection(f.upload())).toMatchObject({ status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', details: { requiredVersion: 2, latestVersion: 2 } } });
     f.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: null, withdrawnAt: null }]);
     expect(await rejection(f.upload())).toMatchObject({ status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_OUTDATED' } });
     expect(f.db.evidence).toEqual([]);
+    noConsentWritten(f);
+  });
+
+  it('OC-10a part 2c: under the shipped policy (required 1, latest 2) a person who holds only version 1 still uploads scan frames, and the set records 1', async () => {
+    expect(DEFAULT_CONSENT_POLICY).toMatchObject({ required: { OBJECT_CAPTURE: 1 }, latest: { OBJECT_CAPTURE: 2 } });
+    const f = setup();
+    f.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 1, withdrawnAt: null }]);
+    await expect(f.upload()).resolves.toMatchObject({ frames: 2 });
+    expect(f.db.evidence[0]!.consent_version).toBe(1);
+    await expect(f.service.assertObjectCaptureConsent('user-a')).resolves.toBe(1);
+    // The same grant is OUTDATED for product photos only, and the answer names the version to grant.
+    expect(await rejection(f.service.assertObjectCaptureConsent('user-a', 'PRODUCT_PHOTOS')))
+      .toMatchObject({ status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', details: { requiredVersion: 2, latestVersion: 2 } } });
+    // A new grant (version 2) satisfies both purposes.
+    f.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 2, withdrawnAt: null }]);
+    await expect(f.service.assertObjectCaptureConsent('user-a', 'SCAN_FRAMES')).resolves.toBe(2);
+    await expect(f.service.assertObjectCaptureConsent('user-a', 'PRODUCT_PHOTOS')).resolves.toBe(2);
     noConsentWritten(f);
   });
 
@@ -429,6 +451,16 @@ describe('OC-05 upload: the asset re-check under the locks', () => {
     expect(f.db.evidence).toHaveLength(EVIDENCE_PRODUCT_LIMIT);
     // A replacement of an existing asset's set still goes through: the earlier set expires first.
     await expect(f.upload({ assetId: f.db.evidence[0]!.asset_id!, frames: [jpeg] })).resolves.toMatchObject({ frames: 1 });
+  });
+
+  it('OC-10a: the product\'s photo set does not count towards the scan sets\' limit', async () => {
+    const f = setup();
+    // A live PRODUCT_PHOTOS set of the product, as the photo-set route stores it (no asset).
+    f.db.evidence.push({ id: randomUUID(), vendor_id: 'vendor-a', product_id: f.product.id, asset_id: null, uploaded_by_id: 'user-a', frame_count: 3, frames: [{}, {}, {}], consent_version: 2,
+      created_at: Date.parse('2026-11-13T10:00:00Z'), expires_at: Date.parse('2026-12-13T10:00:00Z'), purge_lease_until: null, purged_at: null, purpose: 'PRODUCT_PHOTOS' });
+    for (let i = 0; i < EVIDENCE_PRODUCT_LIMIT; i++) await f.upload({ assetId: f.db.asset(f.product.id).id, frames: [jpeg] });
+    expect(f.db.evidence).toHaveLength(EVIDENCE_PRODUCT_LIMIT + 1);
+    expect((await rejection(f.upload({ assetId: f.db.asset(f.product.id).id, frames: [jpeg] }))).response.code).toBe('EVIDENCE_LIMIT');
   });
 });
 

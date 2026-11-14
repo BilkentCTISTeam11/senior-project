@@ -39,9 +39,15 @@ describe('consent policy (M9-3b)', () => {
     }
   });
 
-  it('OC-08 part 4: OBJECT_CAPTURE is v1 required and latest, outside the detector types (no customer route, prerequisite or cascade)', () => {
+  it('OC-08 part 4, OC-10a part 2c: OBJECT_CAPTURE needs v1 (scan frames) and grants v2, outside the detector types (no customer route, prerequisite or cascade)', () => {
+    // `required` stays 1: a person who granted version 1 keeps uploading scan frames. `latest` 2: every new grant covers product photos too.
     expect(DEFAULT_CONSENT_POLICY.required.OBJECT_CAPTURE).toBe(1);
-    expect(DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE).toBe(1);
+    expect(DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE).toBe(2);
+    expect(DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE).toBeGreaterThanOrEqual(OBJECT_CAPTURE_PURPOSE_VERSION.PRODUCT_PHOTOS);
+    // A version-1 row counts for scan frames, not for product photos; a version-2 row counts for both.
+    expect(isConsentRowCurrent('OBJECT_CAPTURE', row(1), objectCaptureRequiredVersion(DEFAULT_CONSENT_POLICY, 'SCAN_FRAMES'))).toBe(true);
+    expect(isConsentRowCurrent('OBJECT_CAPTURE', row(1), objectCaptureRequiredVersion(DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS'))).toBe(false);
+    for (const purpose of ['SCAN_FRAMES', 'PRODUCT_PHOTOS'] as const) expect(isConsentRowCurrent('OBJECT_CAPTURE', row(2), objectCaptureRequiredVersion(DEFAULT_CONSENT_POLICY, purpose))).toBe(true);
     expect(isDetectorConsentType('OBJECT_CAPTURE')).toBe(false);
     expect(Object.keys(CONSENT_PREREQUISITE)).not.toContain('OBJECT_CAPTURE');
     expect(Object.keys(CONSENT_CASCADE)).not.toContain('OBJECT_CAPTURE');
@@ -69,19 +75,23 @@ describe('consent policy (M9-3b)', () => {
     expect(objectCaptureRequiredVersion(raised, 'PRODUCT_PHOTOS')).toBe(3);
   });
 
-  it('OC-10a: no OBJECT_CAPTURE version 2 is shipped, so product photos are released nowhere; scan frames stay as they were', () => {
-    for (const locale of ['tr', 'en']) expect(legalConsentTexts.sha256('OBJECT_CAPTURE', 2, locale)).toBeUndefined();
+  it('OC-10a: with the shipped policy and texts (version 2 a draft) product photos are open in development and not released in production', () => {
     expect(isObjectCapturePurposeReleased(legalConsentTexts, DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', true)).toBe(false);
-    expect(isObjectCapturePurposeReleased(legalConsentTexts, DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', false)).toBe(false);
+    expect(isObjectCapturePurposeReleased(legalConsentTexts, DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', false)).toBe(true);
     // Version 1 is a draft: grantable in development, not in production (unchanged by this part).
-    expect(isObjectCapturePurposeReleased(legalConsentTexts, DEFAULT_CONSENT_POLICY, 'SCAN_FRAMES', false)).toBe(true);
-    expect(isObjectCapturePurposeReleased(legalConsentTexts, DEFAULT_CONSENT_POLICY, 'SCAN_FRAMES', true)).toBe(false);
+    const latest1 = { ...DEFAULT_CONSENT_POLICY, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 1 } };
+    expect(isObjectCapturePurposeReleased(legalConsentTexts, latest1, 'SCAN_FRAMES', false)).toBe(true);
+    expect(isObjectCapturePurposeReleased(legalConsentTexts, latest1, 'SCAN_FRAMES', true)).toBe(false);
   });
 
-  it('OC-10a: a version 2 that is a draft opens development only; released in one locale it opens production', () => {
+  it('OC-10a: a version 2 that is a draft opens development only; released in one locale it opens production; never before the policy\'s latest reaches 2', () => {
     const texts = (approved: (locale: string) => boolean): ConsentTexts => ({ sha256: (_type, version) => (version <= 2 ? 'a'.repeat(64) : undefined), approved: (_type, _version, locale) => approved(locale) });
-    expect(isObjectCapturePurposeReleased(texts(() => false), DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', true)).toBe(false);
-    expect(isObjectCapturePurposeReleased(texts(() => false), DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', false)).toBe(true);
-    expect(isObjectCapturePurposeReleased(texts((locale) => locale === 'tr'), DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', true)).toBe(true);
+    const latest = (version: number) => ({ ...DEFAULT_CONSENT_POLICY, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: version } });
+    expect(isObjectCapturePurposeReleased(texts(() => false), latest(2), 'PRODUCT_PHOTOS', true)).toBe(false);
+    expect(isObjectCapturePurposeReleased(texts(() => false), latest(2), 'PRODUCT_PHOTOS', false)).toBe(true);
+    expect(isObjectCapturePurposeReleased(texts((locale) => locale === 'tr'), latest(2), 'PRODUCT_PHOTOS', true)).toBe(true);
+    // A grant is only ever made at `latest`: with latest 1 nobody can hold version 2 through the consent route, released or not.
+    for (const production of [true, false]) expect(isObjectCapturePurposeReleased(texts(() => true), latest(1), 'PRODUCT_PHOTOS', production)).toBe(false);
+    expect(isObjectCapturePurposeReleased(texts(() => true), latest(1), 'SCAN_FRAMES', true)).toBe(true);
   });
 });

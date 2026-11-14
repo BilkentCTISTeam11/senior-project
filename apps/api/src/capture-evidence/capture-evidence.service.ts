@@ -20,7 +20,7 @@ import { LIVE_EVIDENCE } from './evidence-sql';
 import { type ProcessedFrame, processFrame } from './evidence-frames';
 import { frameHttpError } from './frame-errors';
 
-/** Unexpired sets one product may hold at once. */
+/** Unexpired scan-frame sets one product may hold at once. OC-10a: the product's photo set (PRODUCT_PHOTOS) is not one of them. */
 export const EVIDENCE_PRODUCT_LIMIT = 20;
 /** Statuses of a root scan that may still receive evidence (not VALIDATED: an approved model needs none). */
 export const EVIDENCE_ASSET_STATUSES = ['PENDING', 'CONVERTING', 'VALIDATING', 'ADMIN_REVIEW', 'REJECTED', 'FAILED'] as const;
@@ -203,7 +203,7 @@ export class CaptureEvidenceService {
       WHERE asset_id = ${eligible.id} AND purged_at IS NULL AND expires_at > now()`;
     const [counted] = await tx.$queryRaw<{ live: number }[]>`
       SELECT count(*)::int AS live FROM capture_evidence
-      WHERE product_id = ${input.productId} AND purged_at IS NULL AND expires_at > now()`;
+      WHERE product_id = ${input.productId} AND purpose = 'SCAN_FRAMES' AND purged_at IS NULL AND expires_at > now()`;
     if ((counted?.live ?? 0) >= EVIDENCE_PRODUCT_LIMIT) {
       throw new ConflictException({ code: 'EVIDENCE_LIMIT', message: `A product keeps at most ${EVIDENCE_PRODUCT_LIMIT} photo sets at a time.`, details: { limit: EVIDENCE_PRODUCT_LIMIT } });
     }

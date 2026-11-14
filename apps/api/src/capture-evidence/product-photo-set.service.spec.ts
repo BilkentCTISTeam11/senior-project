@@ -5,7 +5,8 @@ import type { AuditService } from '../audit/audit.service';
 import type { AppConfigService } from '../config/app-config.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { EvidenceStorage } from '../storage/evidence-storage.service';
-import { type ConsentTexts, DEFAULT_CONSENT_POLICY, legalConsentTexts } from '../users/consent';
+import { ConflictException } from '@nestjs/common';
+import { type ConsentPolicy, type ConsentTexts, DEFAULT_CONSENT_POLICY, legalConsentTexts } from '../users/consent';
 import { CaptureEvidenceService } from './capture-evidence.service';
 import { startsWithFrames } from './evidence-purpose';
 import { LIVE_EVIDENCE } from './evidence-sql';
@@ -54,29 +55,42 @@ function fakeDb() {
     if (sql.includes('FROM vendor_profiles v')) { const vendor = vendors.get(v[1] as string); return vendor ? [{ status: vendor.status, member: vendor.members.includes(v[0] as string) }] : []; }
     if (sql.startsWith('SELECT e.id, e.uploaded_by_id')) {
       expect(sql).toContain("e.purpose = 'PRODUCT_PHOTOS'");
+      expect(sql).toContain('AND e.expires_at > clock_timestamp()');
       expect(v[1]).toBe(LIVE_EVIDENCE);
       if (sql.endsWith('LIMIT 1 ?') && (v[2] as { strings?: string[] }).strings?.join('').includes('FOR UPDATE')) events.push('lock:set');
       return evidence.filter(e => e.product_id === v[0] && e.purpose === 'PRODUCT_PHOTOS' && live(e)).sort((a, b) => b.created_at - a.created_at).slice(0, 1)
         .map(e => ({ ...structuredClone(e), created_at: new Date(e.created_at), expires_at: new Date(e.expires_at), leased: e.purge_lease_until !== null && e.purge_lease_until > clock }));
     }
-    if (sql.startsWith('SELECT id FROM capture_evidence WHERE product_id = ?')) {
+    if (sql.startsWith('SELECT id, jsonb_array_length(frames) = frame_count AS complete FROM capture_evidence WHERE product_id = ?')) {
+      expect(sql).toContain('expires_at > clock_timestamp()');
       return evidence.filter(e => e.product_id === v[0] && e.purpose === 'PRODUCT_PHOTOS' && e.purged_at === null && e.expires_at > clock
-        && (complete(e) || (e.purge_lease_until !== null && e.purge_lease_until > clock))).map(e => ({ id: e.id }));
+        && (complete(e) || (e.purge_lease_until !== null && e.purge_lease_until > clock))).sort((x, y) => y.created_at - x.created_at).map(e => ({ id: e.id, complete: complete(e) }));
+    }
+    if (sql.startsWith('SELECT id FROM capture_evidence WHERE id = ? AND purged_at IS NULL AND expires_at > clock_timestamp() FOR UPDATE')) {
+      events.push('lock:new');
+      return evidence.filter(e => e.id === v[0] && e.purged_at === null && e.expires_at > clock).map(e => ({ id: e.id }));
+    }
+    if (sql.startsWith('SELECT e.id FROM capture_evidence e LEFT JOIN products p')) {
+      expect(v[2]).toBe(LIVE_EVIDENCE);
+      expect(sql).toContain('FOR UPDATE OF e');
+      return evidence.filter(e => e.product_id === v[0] && e.purpose === 'PRODUCT_PHOTOS' && e.id !== v[1] && live(e)).map(e => ({ id: e.id }));
+    }
+    if (sql.startsWith("UPDATE capture_evidence SET frames = ?::jsonb, purge_lease_until = NULL, expires_at = created_at + interval '30 days' WHERE id = ?")) {
+      events.push('db:complete');
+      const row = evidence.find(e => e.id === v[1] && e.purged_at === null); if (!row) return [];
+      row.frames = JSON.parse(v[0] as string) as Ev['frames']; row.purge_lease_until = null; row.expires_at = row.created_at + 30 * DAY;
+      constraints();
+      return [{ id: row.id }];
     }
     if (sql.startsWith('INSERT INTO capture_evidence')) {
       expect(sql).toContain(`NULL, ?, 'PRODUCT_PHOTOS'::"CaptureEvidencePurpose"`);
+      expect(sql).toContain("+ interval '30 days' - interval '1 millisecond'");
       events.push('db:insert');
       const [id, vendor_id, product_id, uploaded_by_id, frame_count, slots, consent_version] = v as [string, string, string, string, number, string, number];
       evidence.push({ id, vendor_id, product_id, asset_id: null, uploaded_by_id, purpose: 'PRODUCT_PHOTOS', frame_count, frames: [], slots: JSON.parse(slots) as string[], consent_version,
-        created_at: clock, expires_at: clock + 30 * DAY, purge_lease_until: clock + 600_000, purged_at: null });
+        created_at: clock, expires_at: clock + 30 * DAY - 1, purge_lease_until: clock + 600_000, purged_at: null });
       constraints();
       return [{ id }];
-    }
-    if (sql.startsWith('UPDATE capture_evidence SET frames = ?::jsonb, purge_lease_until = NULL')) {
-      events.push('db:fill');
-      const row = evidence.find(e => e.id === v[1] && e.purged_at === null); if (!row) return [];
-      row.frames = JSON.parse(v[0] as string) as Ev['frames']; row.purge_lease_until = null;
-      return [{ live: row.expires_at > clock }];
     }
     if (sql.startsWith('UPDATE capture_evidence SET frames = frames || ?::jsonb, slots = slots || ?::jsonb')) {
       events.push('db:append');
@@ -91,14 +105,20 @@ function fakeDb() {
   async function executeRaw(strings: TemplateStringsArray, ...v: unknown[]): Promise<number> {
     const sql = sqlOf(strings);
     if (sql.startsWith('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))')) { events.push('lock:consent'); return 1; }
-    if (sql.includes("LEAST(expires_at - interval '1 millisecond', now()) WHERE product_id = ?")) {
-      events.push('db:expire-earlier');
-      const rows = evidence.filter(e => e.product_id === v[0] && e.purpose === 'PRODUCT_PHOTOS' && e.purged_at === null && fullTerm(e));
+    if (sql.startsWith('UPDATE capture_evidence SET expires_at = LEAST(expires_at, now()) WHERE product_id = ?') && sql.endsWith('AND jsonb_array_length(frames) <> frame_count')) {
+      events.push('db:end-unfinished');
+      const rows = evidence.filter(e => e.product_id === v[0] && e.purpose === 'PRODUCT_PHOTOS' && e.purged_at === null && e.expires_at > clock && !complete(e));
+      rows.forEach(e => { e.expires_at = Math.min(e.expires_at, clock); }); return rows.length;
+    }
+    if (sql.includes("LEAST(expires_at - interval '1 millisecond', now()) WHERE product_id = ? AND purpose = 'PRODUCT_PHOTOS' AND id <> ?")) {
+      events.push('db:end-others');
+      const rows = evidence.filter(e => e.product_id === v[0] && e.purpose === 'PRODUCT_PHOTOS' && e.id !== v[1] && e.purged_at === null && (e.expires_at > clock || fullTerm(e)));
       rows.forEach(e => { e.expires_at = Math.min(e.expires_at - 1, clock); }); return rows.length;
     }
     if (sql.includes("SET purge_lease_until = now() + interval '600 seconds' WHERE id = ?")) { events.push('db:lease'); evidence.find(e => e.id === v[0])!.purge_lease_until = clock + 600_000; return 1; }
-    if (sql.includes("LEAST(expires_at - interval '1 millisecond', now()), purge_lease_until = NULL WHERE id = ?")) {
-      events.push('db:expire-failed'); const row = evidence.find(e => e.id === v[0])!; row.expires_at = Math.min(row.expires_at - 1, clock); row.purge_lease_until = null; return 1;
+    if (sql.includes('LEAST(expires_at, now()), purge_lease_until = NULL WHERE id = ? AND jsonb_array_length(frames) <> frame_count')) {
+      events.push('db:expire-failed'); const row = evidence.find(e => e.id === v[0] && !complete(e)); if (!row) return 0;
+      row.expires_at = Math.min(row.expires_at, clock); row.purge_lease_until = null; return 1;
     }
     if (sql.includes('SET purge_lease_until = NULL WHERE id = ? AND frame_count = ?')) {
       events.push('db:release'); const row = evidence.find(e => e.id === v[0] && e.frame_count === v[1]); if (row) row.purge_lease_until = null; return row ? 1 : 0;
@@ -121,7 +141,7 @@ function fakeDb() {
     }),
   };
   return {
-    prisma, products, vendors, events,
+    prisma, products, vendors, events, constraints,
     get evidence() { return evidence; },
     setConsents(rows: ConsentRow[]) { consents = rows; },
     advance(ms: number) { clock += ms; },
@@ -130,6 +150,8 @@ function fakeDb() {
 }
 
 /** Texts as they will be once part 2c has written version 2: it exists; `released` says whether the lawyer has released it. */
+/** The policy once part 2c has raised `latest` to 2 (a grant is only ever made at `latest`). */
+const POLICY_V2: ConsentPolicy = { ...DEFAULT_CONSENT_POLICY, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 2 } };
 const textsWithV2 = (released: boolean): ConsentTexts => ({ sha256: (_type, version) => (version <= 2 ? 'a'.repeat(64) : undefined), approved: (_type, version) => version < 2 || released });
 
 let photos: Buffer[];
@@ -140,7 +162,7 @@ beforeAll(async () => {
     sharp({ create: { width, height, channels: 3, background: { r: 40 * index + 20, g: 90, b: 200 - 30 * index } } }).jpeg().toBuffer()));
 });
 
-function setup(options: { enabled?: boolean; production?: boolean; texts?: ConsentTexts; storage?: boolean; runs?: PhotoSetRunSeam } = {}) {
+function setup(options: { enabled?: boolean; production?: boolean; texts?: ConsentTexts; policy?: ConsentPolicy; storage?: boolean; runs?: Partial<PhotoSetRunSeam> } = {}) {
   const db = fakeDb();
   const objects = new Map<string, Buffer>();
   const failPut = { at: -1 };
@@ -150,8 +172,8 @@ function setup(options: { enabled?: boolean; production?: boolean; texts?: Conse
   };
   const evidence = new CaptureEvidenceService(db.prisma as unknown as PrismaService, storage as unknown as EvidenceStorage, {} as AuditService, DEFAULT_CONSENT_POLICY);
   const config = { photoModel: { enabled: options.enabled ?? true }, isProduction: options.production ?? false } as unknown as AppConfigService;
-  const service = new ProductPhotoSetService(db.prisma as unknown as PrismaService, storage as unknown as EvidenceStorage, evidence, config, DEFAULT_CONSENT_POLICY,
-    options.texts ?? textsWithV2(true), options.runs ?? NO_PHOTO_SET_RUNS);
+  const service = new ProductPhotoSetService(db.prisma as unknown as PrismaService, storage as unknown as EvidenceStorage, evidence, config, options.policy ?? POLICY_V2,
+    options.texts ?? textsWithV2(true), { ...NO_PHOTO_SET_RUNS, ...options.runs });
   const base = { vendorId: 'vendor-a', productId: db.products[0]!.id, userId: 'user-a' };
   const create = (over: Partial<Parameters<ProductPhotoSetService['create']>[0]> = {}) =>
     service.create({ ...base, photos: photos.slice(0, 3), slots: 'FRONT,DIAGONAL_LEFT,SIDE', replace: false, ...over });
@@ -169,7 +191,7 @@ describe('OC-10a product photo set: create', () => {
   it('stores a set without an asset, one slot per photo, under the uploader\'s version-2 consent, photos kept at 2048 px', async () => {
     const f = setup();
     const view = await f.create();
-    expect(f.db.events).toEqual(['precheck:product', 'lock:product', 'lock:consent', 'db:expire-earlier', 'db:insert', 'db:fill']);
+    expect(f.db.events).toEqual(['precheck:product', 'lock:product', 'lock:consent', 'db:end-unfinished', 'db:insert', 'lock:product', 'lock:consent', 'lock:new', 'db:end-others', 'db:complete']);
     const row = f.db.evidence[0]!;
     expect(row).toMatchObject({ purpose: 'PRODUCT_PHOTOS', asset_id: null, uploaded_by_id: 'user-a', frame_count: 3, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], consent_version: 2, purge_lease_until: null });
     expect(row.expires_at - row.created_at).toBe(30 * DAY);
@@ -179,7 +201,7 @@ describe('OC-10a product photo set: create', () => {
     const stored = await sharp(f.objects.get(`${row.id}/0`)!).metadata();
     expect(stored).toMatchObject({ format: 'jpeg', width: 2048, isProgressive: false });
     expect(view).toEqual({
-      id: row.id, createdAt: new Date(row.created_at).toISOString(), expiresAt: new Date(row.expires_at).toISOString(), maxPhotos: 12, missing: [],
+      id: row.id, createdAt: new Date(row.created_at).toISOString(), expiresAt: new Date(row.expires_at).toISOString(), maxPhotos: 12, missing: [], frontIndex: 0,
       photos: [{ index: 0, slot: 'FRONT', width: 2048, height: 1365 }, { index: 1, slot: 'DIAGONAL_LEFT', width: 1182, height: 2048 }, { index: 2, slot: 'SIDE', width: 800, height: 600 }],
     });
     // Nothing a client could address a photo with.
@@ -236,32 +258,116 @@ describe('OC-10a product photo set: create', () => {
     expect(f.db.evidence).toEqual([]);
   });
 
-  it('a product that has a set answers 409 PHOTO_SET_EXISTS; replace=true asks the run seam, expires the old set and stores the new one', async () => {
+  it('a product that has a set answers 409 PHOTO_SET_EXISTS; replace=true asks the seam first, and ends the old set only after the new photos are stored', async () => {
     const order: string[] = [];
-    const runs: PhotoSetRunSeam = { beforeReplace: vi.fn(async (_tx, set) => { order.push(`seam:${set.evidenceId}`); }), beforeAppend: vi.fn(async () => undefined) };
+    const runs = {
+      mayReplace: vi.fn(async (_tx: unknown, set: { evidenceId: string }) => { order.push(`may:${set.evidenceId}`); }),
+      beforeReplace: vi.fn(async (_tx: unknown, set: { evidenceId: string }) => {
+        // Review M1: when the run is cancelled, every photo of the new set is in storage and the old set is still live.
+        order.push(`cancel:${set.evidenceId}:${f.storage.putEvidence.mock.calls.length}:${(await f.service.view(f.base.productId))!.id}`);
+      }),
+    };
     const f = setup({ runs });
     const first = await f.create();
     expect(await rejection(f.create({ photos: photos.slice(3, 6) }))).toMatchObject({ status: 409, response: { code: 'PHOTO_SET_EXISTS' } });
-    expect(runs.beforeReplace).not.toHaveBeenCalled();
+    expect(runs.mayReplace).not.toHaveBeenCalled();
     expect(f.db.evidence).toHaveLength(1);
 
     f.db.advance(1000);
+    f.db.events.length = 0;
     const second = await f.create({ photos: photos.slice(3, 6), replace: true });
-    expect(order).toEqual([`seam:${first.id}`]);
-    expect(runs.beforeReplace).toHaveBeenCalledWith(expect.anything(), { productId: f.base.productId, evidenceId: first.id });
+    expect(order).toEqual([`may:${first.id}`, `cancel:${first.id}:6:${first.id}`]);
+    expect(runs.beforeReplace).toHaveBeenCalledWith(expect.anything(), { productId: f.base.productId, evidenceId: first.id, replacedById: second.id });
+    expect(f.db.events).toEqual(['precheck:product', 'lock:product', 'lock:consent', 'db:end-unfinished', 'db:insert', 'lock:product', 'lock:consent', 'lock:new', 'db:end-others', 'db:complete']);
     const [old, fresh] = f.db.evidence;
     expect(old!.expires_at).toBeLessThan(old!.created_at + 30 * DAY);
-    expect(fresh!.id).toBe(second.id);
+    expect(fresh).toMatchObject({ id: second.id, expires_at: fresh!.created_at + 30 * DAY });
     expect((await f.service.view(f.base.productId))!.id).toBe(second.id);
   });
 
-  it('a seam that refuses the replacement leaves the old set as it was', async () => {
-    const runs: PhotoSetRunSeam = { beforeReplace: async () => { throw new Error('run under review'); }, beforeAppend: async () => undefined };
+  it('review M1: a storage failure during a replacement leaves the old set live and readable, its run untouched, and only the new row expired', async () => {
+    const runs = { mayReplace: vi.fn(async () => undefined), beforeReplace: vi.fn(async () => undefined) };
     const f = setup({ runs });
     const first = await f.create();
-    await expect(f.create({ photos: photos.slice(3, 6), replace: true })).rejects.toThrow('run under review');
-    expect(f.db.evidence).toHaveLength(1);
+    const before = structuredClone(f.db.evidence[0]!);
+    const objects = [0, 1, 2].map(n => f.objects.get(`${first.id}/${n}`));
+    f.db.advance(1000);
+    f.failPut.at = 2;
+    expect(await rejection(f.create({ photos: photos.slice(3, 6), replace: true }))).toMatchObject({ status: 503, response: { code: 'EVIDENCE_STORAGE_UNAVAILABLE' } });
+    expect(runs.mayReplace).toHaveBeenCalledTimes(1);
+    expect(runs.beforeReplace).not.toHaveBeenCalled();
+    // The old set: the same row, live, listed, its frames and objects as they were.
+    expect(f.db.evidence[0]).toEqual(before);
     expect((await f.service.view(f.base.productId))!.id).toBe(first.id);
+    expect((await f.service.liveSetOfProduct(f.base.productId))!.frameShas).toEqual(before.frames.map(frame => frame.sha256));
+    expect([0, 1, 2].map(n => f.objects.get(`${first.id}/${n}`))).toEqual(objects);
+    // The new row: never complete, expired at once, out of the unique index from its first moment.
+    const failed = f.db.evidence[1]!;
+    expect(failed.frames).toEqual([]);
+    expect(failed.expires_at).toBeLessThanOrEqual(failed.created_at);
+    expect(f.db.events.at(-1)).toBe('db:expire-failed');
+    f.db.constraints();
+    // And the replacement can be repeated.
+    f.failPut.at = -1;
+    const second = await f.create({ photos: photos.slice(3, 6), replace: true });
+    expect((await f.service.view(f.base.productId))!.id).toBe(second.id);
+    expect(runs.beforeReplace).toHaveBeenCalledTimes(1);
+  });
+
+  it('a seam that refuses: asked first (mayReplace) nothing is stored; at the end (beforeReplace) the new photos are dropped; the old set stays both times', async () => {
+    const refusal = () => new ConflictException({ code: 'PHOTO_MODEL_UNDER_REVIEW', message: 'x' });
+    const early = setup({ runs: { mayReplace: async () => { throw refusal(); } } });
+    const kept = await early.create();
+    expect(await rejection(early.create({ photos: photos.slice(3, 6), replace: true }))).toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_UNDER_REVIEW' } });
+    expect(early.db.evidence).toHaveLength(1);
+    expect(early.storage.putEvidence).toHaveBeenCalledTimes(3);
+
+    const late = setup({ runs: { beforeReplace: async () => { throw refusal(); } } });
+    const first = await late.create();
+    expect(await rejection(late.create({ photos: photos.slice(3, 6), replace: true }))).toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_UNDER_REVIEW' } });
+    expect((await late.service.view(late.base.productId))!.id).toBe(first.id);
+    expect(late.db.evidence[1]).toMatchObject({ frames: [] });
+    expect(late.db.evidence[1]!.expires_at).toBeLessThanOrEqual(late.db.evidence[1]!.created_at);
+    expect((await early.service.view(early.base.productId))!.id).toBe(kept.id);
+  });
+
+  it('a new set that ended while its photos were written (withdrawn, consent withdrawn) answers 409 EVIDENCE_EXPIRED and does not end the old set', async () => {
+    const f = setup();
+    const first = await f.create();
+    f.db.advance(1000);
+    f.storage.putEvidence.mockImplementationOnce(async () => { f.db.expire(f.db.evidence[1]!.id); });
+    expect(await rejection(f.create({ photos: photos.slice(3, 6), replace: true }))).toMatchObject({ status: 409, response: { code: 'EVIDENCE_EXPIRED' } });
+    expect((await f.service.view(f.base.productId))!.id).toBe(first.id);
+  });
+
+  it('the locked re-check: a product that left the vendor, or was deleted, between the unlocked check and the product lock is 404 and nothing is stored', async () => {
+    for (const change of [(p: { vendor_id: string; deleted_at: Date | null }) => { p.vendor_id = 'vendor-x'; }, (p: { vendor_id: string; deleted_at: Date | null }) => { p.deleted_at = new Date(); }]) {
+      const f = setup();
+      const original = f.db.prisma.$transaction.getMockImplementation()!;
+      f.db.prisma.$transaction.mockImplementationOnce(async (fn) => { change(f.db.products[0]!); return original(fn); });
+      expect(await rejection(f.create())).toMatchObject({ status: 404, response: { code: 'NOT_FOUND' } });
+      // The unlocked check passed (it ran before the change); the refusal came from inside the transaction, after the lock.
+      expect(f.db.events).toEqual(['precheck:product', 'lock:product']);
+      expect(f.db.evidence).toEqual([]);
+      expect(f.storage.putEvidence).not.toHaveBeenCalled();
+    }
+    // The same for an append.
+    const f = setup();
+    await f.create();
+    const original = f.db.prisma.$transaction.getMockImplementation()!;
+    f.db.prisma.$transaction.mockImplementationOnce(async (fn) => { f.db.products[0]!.vendor_id = 'vendor-x'; return original(fn); });
+    expect(await rejection(f.append())).toMatchObject({ status: 404 });
+    expect(f.db.evidence[0]!.frame_count).toBe(3);
+  });
+
+  it('the front photo is the first FRONT by number, whatever follows; repeats of a slot are allowed', async () => {
+    const f = setup();
+    const view = await f.create({ photos: photos.slice(0, 5), slots: 'BACK,FRONT,DIAGONAL_LEFT,SIDE,FRONT' });
+    expect(view.frontIndex).toBe(1);
+    expect((await f.append({ photos: [photos[5]!], slots: 'FRONT' })).frontIndex).toBe(1);
+    expect((await f.service.liveSetOfProduct(f.base.productId))!.frontIndex).toBe(1);
+    f.db.evidence[0]!.slots = ['BACK', 'TOP', 'DIAGONAL_LEFT', 'SIDE', 'CLOSEUP', 'CLOSEUP'];
+    expect((await f.service.view(f.base.productId))!.frontIndex).toBeNull();
   });
 
   it('a set whose 30 days lapsed but which is not purged yet does not block a new one (it leaves the unique index)', async () => {
@@ -310,7 +416,7 @@ describe('OC-10a product photo set: append (review M7)', () => {
 
     f.db.advance(5 * DAY);
     const view = await f.append({ photos: [photos[3]!, photos[4]!], slots: 'CLOSEUP,BACK' });
-    expect(f.db.events).toEqual(['precheck:product', 'lock:product', 'lock:consent', 'lock:set', 'db:lease', 'db:append']);
+    expect(f.db.events).toEqual(['precheck:product', 'lock:product', 'lock:consent', 'lock:set', 'db:lease', 'lock:product', 'db:append']);
     const row = f.db.evidence[0]!;
     expect(row.frame_count).toBe(5);
     expect(row.frames.slice(0, 3)).toEqual(before.frames);
@@ -327,15 +433,47 @@ describe('OC-10a product photo set: append (review M7)', () => {
     expect(startsWithFrames(current, [...builtFrom].reverse())).toBe(false);
   });
 
-  it('asks the run seam inside the transaction, before the lease and before any object is written; a refusal writes nothing', async () => {
-    const runs: PhotoSetRunSeam = { beforeReplace: async () => undefined, beforeAppend: vi.fn(async () => { throw new Error('run is working'); }) };
+  it('the seam is asked before any object is written (a refusal writes nothing) and enrols the round only with the frames, in one transaction', async () => {
+    const refusing = setup({ runs: { mayAppend: vi.fn(async () => { throw new ConflictException({ code: 'PHOTO_MODEL_BUSY', message: 'x' }); }), onAppended: vi.fn(async () => undefined) } });
+    await refusing.create();
+    const before = structuredClone(refusing.db.evidence[0]!);
+    expect(await rejection(refusing.append())).toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_BUSY' } });
+    expect(refusing.db.evidence[0]).toEqual(before);
+    expect(refusing.storage.putEvidence).toHaveBeenCalledTimes(3);
+
+    const seen: string[] = [];
+    const runs = {
+      mayAppend: vi.fn(async () => { seen.push(`may:${f.storage.putEvidence.mock.calls.length}`); }),
+      onAppended: vi.fn(async () => { seen.push(`enrol:${f.storage.putEvidence.mock.calls.length}:${f.db.evidence[0]!.frame_count}`); }),
+    };
     const f = setup({ runs });
     const set = await f.create();
+    await f.append({ photos: [photos[3]!, photos[4]!], slots: 'CLOSEUP,BACK' });
+    // Asked with 3 objects written (the set's own); enrolled with all 5 written and the frames already in the row.
+    expect(seen).toEqual(['may:3', 'enrol:5:5']);
+    expect(runs.mayAppend).toHaveBeenCalledWith(expect.anything(), { productId: f.base.productId, evidenceId: set.id, frameCount: 3, added: 2 });
+    expect(runs.onAppended).toHaveBeenCalledWith(expect.anything(), { productId: f.base.productId, evidenceId: set.id, frameCount: 5, added: 2 });
+  });
+
+  it('a storage failure never costs a round: nothing is enrolled; an enrolment that fails takes the frames back with it', async () => {
+    const runs = { onAppended: vi.fn(async () => undefined) };
+    const f = setup({ runs });
+    await f.create();
     const before = structuredClone(f.db.evidence[0]!);
-    await expect(f.append()).rejects.toThrow('run is working');
-    expect(runs.beforeAppend).toHaveBeenCalledWith(expect.anything(), { productId: f.base.productId, evidenceId: set.id, frameCount: 3, added: 1 });
+    f.failPut.at = 3;
+    expect(await rejection(f.append())).toMatchObject({ status: 503 });
+    expect(runs.onAppended).not.toHaveBeenCalled();
     expect(f.db.evidence[0]).toEqual(before);
-    expect(f.storage.putEvidence).toHaveBeenCalledTimes(3);
+
+    f.failPut.at = -1;
+    runs.onAppended.mockRejectedValueOnce(new ConflictException({ code: 'PHOTO_MODEL_ROUNDS_USED', message: 'x' }));
+    expect(await rejection(f.append())).toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_ROUNDS_USED' } });
+    expect(f.db.evidence[0]).toEqual(before);
+    expect(f.db.events.at(-1)).toBe('db:release');
+    // A set that ended while the photos were written enrols nothing either.
+    f.storage.putEvidence.mockImplementationOnce(async () => { f.db.expire(f.db.evidence[0]!.id); });
+    expect(await rejection(f.append())).toMatchObject({ status: 409, response: { code: 'EVIDENCE_EXPIRED' } });
+    expect(runs.onAppended).toHaveBeenCalledTimes(1);
   });
 
   it('404 without a live set; 403 for another member of the vendor; 409 when it would pass 12, while another append writes, and for a photo already in the set', async () => {
@@ -410,15 +548,22 @@ describe('OC-10a product photo set: the two locks (spec D3, D11)', () => {
     expect(f.db.prisma.userConsent.findMany).not.toHaveBeenCalled();
   });
 
-  it('the shipped texts have no OBJECT_CAPTURE version 2: uploads are refused in production and outside it, even for a person whose row says 2', async () => {
+  it('with what is shipped (policy and texts of packages/legal) uploads are refused in production, even for a person whose row says 2', async () => {
+    const f = setup({ texts: legalConsentTexts, policy: DEFAULT_CONSENT_POLICY, production: true });
+    expect(await rejection(f.create())).toMatchObject({ status: 503, response: { code: 'PHOTO_MODEL_CONSENT_TEXT_UNRELEASED' } });
+    expect(await rejection(f.append())).toMatchObject({ status: 503, response: { code: 'PHOTO_MODEL_CONSENT_TEXT_UNRELEASED' } });
+    expect(f.db.prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(f.storage.putEvidence).not.toHaveBeenCalled();
+    // Reading stays possible: there is nothing to read.
+    await expect(f.service.view(f.base.productId)).resolves.toBeNull();
+  });
+
+  it('a released version 2 text is not enough while the policy\'s latest version is still 1 (nobody can have granted it through the route)', async () => {
+    const latest1: ConsentPolicy = { ...DEFAULT_CONSENT_POLICY, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 1 } };
     for (const production of [true, false]) {
-      const f = setup({ texts: legalConsentTexts, production });
+      const f = setup({ texts: textsWithV2(true), policy: latest1, production });
       expect(await rejection(f.create())).toMatchObject({ status: 503, response: { code: 'PHOTO_MODEL_CONSENT_TEXT_UNRELEASED' } });
-      expect(await rejection(f.append())).toMatchObject({ status: 503, response: { code: 'PHOTO_MODEL_CONSENT_TEXT_UNRELEASED' } });
       expect(f.db.prisma.$queryRaw).not.toHaveBeenCalled();
-      expect(f.storage.putEvidence).not.toHaveBeenCalled();
-      // Reading stays possible: there is nothing to read.
-      await expect(f.service.view(f.base.productId)).resolves.toBeNull();
     }
   });
 

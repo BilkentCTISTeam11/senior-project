@@ -27,7 +27,7 @@ describe('OC-10a photo-set routes', () => {
   let app: INestApplication;
   const productId = randomUUID();
   const photo = Buffer.alloc(1024, 1);
-  const state = { enabled: true, production: false, v2: 'released' as 'none' | 'draft' | 'released', storage: true, kind: 'OBJECT' as string, owner: 'v' };
+  const state = { enabled: true, production: false, v2: 'released' as 'none' | 'draft' | 'released', storage: true, kind: 'OBJECT' as string, owner: 'v', deleted: false };
   const queryRaw = vi.fn(async () => { throw new Error('the database was read'); });
   const findConsents = vi.fn(async () => { throw new Error('consents were read'); });
   const assertOwned = vi.fn(async (row: { vendorId: string } | null, vendorId: string) => { if (!row || row.vendorId !== vendorId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' }); return row; });
@@ -38,12 +38,13 @@ describe('OC-10a photo-set routes', () => {
       controllers: [VendorProductPhotoSetController],
       providers: [
         ProductPhotoSetService,
-        { provide: PrismaService, useValue: { $queryRaw: queryRaw, userConsent: { findMany: findConsents }, product: { findFirst: async () => ({ id: productId, vendorId: state.owner, kind: state.kind, deletedAt: null }) } } },
+        { provide: PrismaService, useValue: { $queryRaw: queryRaw, userConsent: { findMany: findConsents }, product: { findFirst: async (q: { where: { deletedAt: null } }) => { expect(q.where.deletedAt).toBeNull(); return state.deleted ? null : { id: productId, vendorId: state.owner, kind: state.kind, deletedAt: null }; } } } },
         { provide: TenantService, useValue: { assertOwned } },
         { provide: EvidenceStorage, useValue: { get enabled() { return state.storage; } } },
         { provide: CaptureEvidenceService, useValue: { get enabled() { return state.storage; }, assertObjectCaptureConsent: vi.fn() } },
         { provide: AppConfigService, useValue: { get photoModel() { return { enabled: state.enabled }; }, get isProduction() { return state.production; } } },
-        { provide: CONSENT_POLICY, useValue: DEFAULT_CONSENT_POLICY },
+        // `none`: the shipped policy. Otherwise as after part 2c: the latest OBJECT_CAPTURE text is version 2.
+        { provide: CONSENT_POLICY, useValue: { required: DEFAULT_CONSENT_POLICY.required, get latest() { return state.v2 === 'none' ? DEFAULT_CONSENT_POLICY.latest : { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 2 }; } } },
         {
           provide: CONSENT_TEXTS,
           useValue: {
@@ -63,7 +64,7 @@ describe('OC-10a photo-set routes', () => {
     await app.init();
   });
   afterAll(async () => { await app.close(); });
-  beforeEach(() => { vi.restoreAllMocks(); queryRaw.mockClear(); findConsents.mockClear(); assertOwned.mockClear(); Object.assign(state, { enabled: true, production: false, v2: 'released', storage: true, kind: 'OBJECT', owner: 'v' }); });
+  beforeEach(() => { vi.restoreAllMocks(); queryRaw.mockClear(); findConsents.mockClear(); assertOwned.mockClear(); Object.assign(state, { enabled: true, production: false, v2: 'released', storage: true, kind: 'OBJECT', owner: 'v', deleted: false }); });
 
   const base = `/vendor/products/${productId}/photo-set`;
   const post = (path: string, photos: number, fields: Record<string, string> = { slots: 'FRONT,DIAGONAL_LEFT,SIDE' }) => {
@@ -136,7 +137,7 @@ describe('OC-10a photo-set routes', () => {
   });
 
   it('passes photos, the slots field and replace to the service; 13 photos, a 3 MB photo, a file in another field and an unknown field never reach it', async () => {
-    const view = { id: randomUUID(), createdAt: 'x', expiresAt: 'y', photos: [], missing: [], maxPhotos: 12 };
+    const view = { id: randomUUID(), createdAt: 'x', expiresAt: 'y', photos: [], frontIndex: null, missing: [], maxPhotos: 12 };
     const create = vi.spyOn(sets, 'create').mockResolvedValue(view);
     const append = vi.spyOn(sets, 'append').mockResolvedValue(view);
     expect((await post(base, 12, { slots: 'FRONT', replace: 'true' }).expect(201)).body).toEqual(view);
@@ -171,8 +172,18 @@ describe('OC-10a photo-set routes', () => {
     expect(assertOwned).toHaveBeenCalledTimes(3);
     Object.assign(state, { owner: 'v', kind: 'SURFACE' });
     expect((await post(base, 3).expect(400)).body.code).toBe('SURFACE_SPEC_INVALID');
+    // Neither OBJECT nor SURFACE (a kind added later): 404, as the evidence upload answers.
+    state.kind = 'SERVICE';
+    for (const res of [await post(base, 3), await post(`${base}/photos`, 1, { slots: 'CLOSEUP' }), await request(app.getHttpServer()).get(base)]) {
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe('NOT_FOUND');
+    }
+    // A deleted product is not found by the lookup (deletedAt: null) and is 404 as well.
+    Object.assign(state, { kind: 'OBJECT', deleted: true });
+    for (const res of [await post(base, 3), await post(`${base}/photos`, 1, { slots: 'CLOSEUP' }), await request(app.getHttpServer()).get(base)]) expect(res.status).toBe(404);
     expect(create).not.toHaveBeenCalled();
     expect(view).not.toHaveBeenCalled();
+    expect(queryRaw).not.toHaveBeenCalled();
   });
 
   it('GET returns { photoSet } (null when the product has none)', async () => {

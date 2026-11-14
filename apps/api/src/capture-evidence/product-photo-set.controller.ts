@@ -62,6 +62,8 @@ export class PhotoSetResponse implements PhotoSetView {
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time', description: 'When the photos are deleted at the latest; adding photos does not move it' }) expiresAt!: string;
   @ApiProperty({ type: [PhotoSetPhotoResponse] }) photos!: PhotoSetView['photos'];
+  @ApiProperty({ type: 'integer', nullable: true, description: 'The number of the front photo: the first photo whose view is FRONT. It does not change when photos are added' })
+  frontIndex!: number | null;
   @ApiProperty({
     type: 'array', items: { type: 'array', items: { type: 'string', enum: [...CAPTURE_PHOTO_SLOTS] } },
     description: 'The required views no photo of the set shows; each inner list is satisfied by any one of its slots. Empty for a complete set.',
@@ -146,9 +148,9 @@ export class VendorProductPhotoSetController {
   })
   @ApiOperation({
     summary:
-      `Create the product's photo set from ${PHOTO_SET_MIN_PHOTOS}–${PHOTO_SET_MAX_PHOTOS} photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; kept at 2048 px on the long side), ` +
+      `Create the product's photo set from ${PHOTO_SET_MIN_PHOTOS}–${PHOTO_SET_MAX_PHOTOS} photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; kept at 2048 px on the long side and at most 2 MB), ` +
       'each with its view; a front, a diagonal and a side view are required. Needs the caller\'s OBJECT_CAPTURE consent of text version 2 or later. ' +
-      `${ERRORS}; 400 PHOTO_SLOTS_MISSING; 409 PHOTO_SET_EXISTS (send replace=true to replace it)`,
+      `${ERRORS}; 400 PHOTO_SLOTS_MISSING; 409 PHOTO_SET_EXISTS (send replace=true to replace it; the present set stays until the new one is stored)`,
   })
   @ApiCreatedResponse({ type: PhotoSetResponse })
   async create(

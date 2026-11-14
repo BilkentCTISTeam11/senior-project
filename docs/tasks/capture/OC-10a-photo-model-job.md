@@ -178,7 +178,8 @@ payload carries ids only; the worker reads keys and sizes from the row.
   images and the photo set are still uploaded separately: a known departure from rule 15 until OC-08c feeds this.
 - Expiry stays 30 days from the first upload (database CHECK); appending does not extend it.
 - Web uploads are re-encoded in the browser to baseline JPEG under 2 MB at the stored edge (the decoder takes nothing
-  else). Stored edge: open question 1; 1280 until answered.
+  else). Stored edge: 2048 px on the long side (owner's answer to open question 1), at most 2 MB stored per photo (a
+  larger result is encoded again at lower quality). Scan frames stay at 1280 px.
 - `ProductImage` (public listing images) is never read by this route.
 
 ### D3. Consent (B2)
@@ -192,6 +193,12 @@ payload carries ids only; the worker reads keys and sizes from the row.
 - **Dark in production** until the lawyer releases v2 (rule 13): a draft text is not grantable there, so no product
   photo set, no run. Development and the owner's own data are not affected. The switch (D10) is a second lock, not a
   substitute.
+- **Order of release (part 2c; found in the review of part 2a).** `ConsentsService.grant` accepts only the policy's
+  latest text and, in production, only a released one. Raising `latest.OBJECT_CAPTURE` to 2 while version 2 is a draft
+  therefore stops **every** new `OBJECT_CAPTURE` grant in production, scan frames included, until version 2 is
+  released (version 1 can no longer be granted, version 2 not yet). Existing grants keep working. Either raise
+  `latest` in the same deploy as the lawyer's release, or accept that gap knowingly. The photo-set routes need both:
+  `latest` at 2 or above and the text grantable (`isObjectCapturePurposeReleased`).
 - Withdrawal expires the user's sets as today, and cancels the runs that use them (D8 purges their files).
 - Readers: a product photo is served only to users of the vendor that owns the product (proxied, D8). An admin sees a
   run's renders, flags and texts, not its photos, in this slice.
@@ -385,9 +392,9 @@ cache, so part 4's cost is the cost to quote, not the spike's.
 | 0 | Measurement from the spike ledger | **done** (above) |
 | 1a | Plain moves: `frame.ts` and its spec → `apps/api/src/photo-model/`; prompts; `draftDiff`; token estimate. Spike imports from there; no behaviour change | **can start now** |
 | 1b | Package `packages/photo-model` (build without render and validation, own small GLB writer, rectify, swatch, sheet, composing); the worker keeps a wrapper with today's `buildPhotoModel` signature; `worker_threads` runner in the API; time and memory measured | **can start now**, after 1a |
-| 2a | Evidence purpose and slots, due/live SQL, approval rule, per-purpose consent version, create and append endpoints, the OC-05 database checks extended | **can start now** (edge 1280 until question 1) |
+| 2a | Evidence purpose and slots, due/live SQL, approval rule, per-purpose consent version, create and append endpoints, the OC-05 database checks extended | **built** (766b7ad0 and its review fixes; edge 2048) |
 | 2b | The four tables and their stores (D6, D7, D10) | needs this revision approved |
-| 2c | Consent text v2, `tr` and `en`, as a draft | needs the owner's wording (question 6) |
+| 2c | Consent text v2, `tr` and `en`, as a draft; raising `latest.OBJECT_CAPTURE` (see D3, "Order of release") | needs the owner's wording (question 6) |
 | 3a | Worker: a scan measured from the asset's raw file; yaw-free size; slices from the draft; symmetry threshold from the owner's scans | **can start now** |
 | 3b | Worker: `render.py` through the production Blender path (new output names, PNG size per job, time limit); measured on the server | **can start now**; the server run needs the owner's SSH pane |
 | 3c | The two jobs writing rows: write-once guard, failure codes, deadline and re-enqueue in the runner's store | needs 2b, 3a, 3b |
@@ -455,7 +462,8 @@ OC-01c layer merge; a check for the detail layer; auto-publish; mail or push.
 
 1. **Photo size kept for this route.** (a) 1280 px, as scans: smallest files, a 3 mm line stays under 2 px in a crop.
    (b) 1600 px: fits 2 MB at good quality, 1.25× sharper crops. (c) 2048 px: sharpest marks and swatches, needs
-   moderate JPEG quality to stay under 2 MB and about 9 MB of memory per decode. A stored set cannot be enlarged later.
+   moderate JPEG quality to stay under 2 MB and about 30 MB of memory per decode (measured in the review of part 2a;
+   the first estimate here was 9 MB). A stored set cannot be enlarged later.
 2. **The vendor's monthly ceiling, and the share for builds.** (a) 15 USD per vendor: two products at their cap.
    (b) 20 USD: three at the cap, about ten typical (proposed). (c) 30 USD. With 200 USD a month in total and 160 for
    builds, that is roughly 80 typical products or 26 at their cap, across all vendors.

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { EvidenceStorage } from '../src/storage/evidence-storage.service';
 import { ConsentEvidenceService } from '../src/users/consent-evidence.service';
 import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendor, unique, type TestApp } from './helpers/app';
-import { grantObjectCapture, OBJECT_CAPTURE_GRANT, OBJECT_CAPTURE_WITHDRAW, objectCaptureBody } from './helpers/consents';
+import { grantObjectCapture, OBJECT_CAPTURE_GRANT, OBJECT_CAPTURE_LATEST as OC, OBJECT_CAPTURE_WITHDRAW, objectCaptureBody } from './helpers/consents';
 
 vi.hoisted(() => {
   // OC-08 part 4 adds uploads to this file; the upload's 10-a-minute throttle is not what it tests (CI runs with this off too).
@@ -111,7 +111,7 @@ describe('OC-05 capture evidence upload', () => {
   it('GET /users/me names the accepted OBJECT_CAPTURE versions beside the existing requirements', async () => {
     const me = await t.http().get('/api/v1/users/me').set(bearer(a)).expect(200);
     // Outside production the draft text is grantable (as for every consent text); the stand-in storage is on.
-    expect(me.body.objectCaptureConsent).toEqual({ required: 1, latest: 1, enabled: true, grantable: true });
+    expect(me.body.objectCaptureConsent).toEqual({ required: 1, latest: OC, enabled: true, grantable: true });
     // `consentRequirements` is the other consents' map (CAPTURE and, since M9-3b, the four detector types): OC-05 adds nothing to it.
     expect(Object.keys(me.body.consentRequirements)).toContain('CAPTURE');
     expect(Object.keys(me.body.consentRequirements)).not.toContain('OBJECT_CAPTURE');
@@ -153,8 +153,8 @@ describe('OC-05 capture evidence upload', () => {
     expect(Object.keys(res.body).sort()).toEqual(['expiresAt', 'frames', 'id']);
     expect(res.body.frames).toBe(2);
     // OC-08 part 4: the set records the grant's version, and the upload wrote no consent row (still the one grant).
-    expect((await t.prisma.captureEvidence.findUniqueOrThrow({ where: { id: res.body.id } })).consentVersion).toBe(1);
-    expect((await consentRows(a)).map(r => [r.textVersion, r.withdrawnAt])).toEqual([[1, null]]);
+    expect((await t.prisma.captureEvidence.findUniqueOrThrow({ where: { id: res.body.id } })).consentVersion).toBe(OC);
+    expect((await consentRows(a)).map(r => [r.textVersion, r.withdrawnAt])).toEqual([[OC, null]]);
     expect(JSON.stringify(res.body)).not.toMatch(/evidence\/|https?:\/\//);
     await t.http().delete(`/api/v1/vendor/capture-evidence/${res.body.id}`).set(bearer(b)).expect(404);
     await t.http().delete(`/api/v1/vendor/capture-evidence/${res.body.id}`).set(bearer(a)).expect(204);
@@ -170,7 +170,7 @@ describe('OC-05 capture evidence upload', () => {
       expect(await t.prisma.captureEvidence.count({ where: { productId: productA } })).toBe(before);
       // OC-08 part 4 / OC-06 06e: /users/me says so, and the client hides the consent step.
       const me = await t.http().get('/api/v1/users/me').set(bearer(a)).expect(200);
-      expect(me.body.objectCaptureConsent).toEqual({ required: 1, latest: 1, enabled: false, grantable: true });
+      expect(me.body.objectCaptureConsent).toEqual({ required: 1, latest: OC, enabled: false, grantable: true });
     } finally {
       store.enabled = true;
     }
@@ -185,23 +185,25 @@ describe('OC-05 capture evidence upload', () => {
   // ───────────────────────────── OC-08 part 4: the OBJECT_CAPTURE consent routes ─────────────────────────────
 
   it('grant: approved vendor, the shipped text; a repeat is 200 created:false; one row with the text hash, one grant evidence row', async () => {
-    const doc = getLegalDocument('OBJECT_CAPTURE', 1, 'tr')!;
+    const doc = getLegalDocument('OBJECT_CAPTURE', OC, 'tr')!;
     const again = await t.http().post(OBJECT_CAPTURE_GRANT).set(bearer(a)).send(objectCaptureBody()).expect(200);
-    expect(again.body).toMatchObject({ type: 'OBJECT_CAPTURE', textVersion: 1, created: false });
+    expect(again.body).toMatchObject({ type: 'OBJECT_CAPTURE', textVersion: OC, created: false });
     const rows = await consentRows(a);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ textVersion: 1, textSha256: doc.sha256, locale: 'tr', client: 'mobile', withdrawnAt: null });
+    expect(rows[0]).toMatchObject({ textVersion: OC, textSha256: doc.sha256, locale: 'tr', client: 'mobile', withdrawnAt: null });
     const hash = t.app.get(ConsentEvidenceService).userHash(await userIdOf(a));
     const events = await t.prisma.consentEvidence.findMany({ where: { userHash: hash, type: 'OBJECT_CAPTURE' } });
-    expect(events.map(e => [e.event, e.version, e.textSha256, e.locale])).toEqual([['grant', 1, doc.sha256, 'tr']]);
+    expect(events.map(e => [e.event, e.version, e.textSha256, e.locale])).toEqual([['grant', OC, doc.sha256, 'tr']]);
   });
 
   it('grant: a wrong hash, the other locale\'s hash or a version without a text is 400 VALIDATION_FAILED; nothing written', async () => {
     const wrong = await t.http().post(OBJECT_CAPTURE_GRANT).set(bearer(c)).send({ ...objectCaptureBody(), textSha256: 'f'.repeat(64) }).expect(400);
     expect(wrong.body.code).toBe('VALIDATION_FAILED');
-    const crossed = await t.http().post(OBJECT_CAPTURE_GRANT).set(bearer(c)).send({ ...objectCaptureBody(1, 'tr'), textSha256: objectCaptureBody(1, 'en').textSha256 }).expect(400);
+    const crossed = await t.http().post(OBJECT_CAPTURE_GRANT).set(bearer(c)).send({ ...objectCaptureBody(OC, 'tr'), textSha256: objectCaptureBody(OC, 'en').textSha256 }).expect(400);
     expect(crossed.body.code).toBe('VALIDATION_FAILED');
-    expect((await t.http().post(OBJECT_CAPTURE_GRANT).set(bearer(c)).send({ ...objectCaptureBody(), textVersion: 2 }).expect(400)).body.code).toBe('VALIDATION_FAILED');
+    expect((await t.http().post(OBJECT_CAPTURE_GRANT).set(bearer(c)).send({ ...objectCaptureBody(), textVersion: OC + 1 }).expect(400)).body.code).toBe('VALIDATION_FAILED');
+    // OC-10a part 2c: the text before the latest is no longer granted (its own hash, so the refusal is about the version).
+    expect((await t.http().post(OBJECT_CAPTURE_GRANT).set(bearer(c)).send(objectCaptureBody(OC - 1)).expect(400)).body.code).toBe('CONSENT_OUTDATED');
     expect(await consentRows(c)).toEqual([]);
   });
 
@@ -237,9 +239,9 @@ describe('OC-05 capture evidence upload', () => {
 
   it('withdraw: works for a suspended vendor, expires only that user\'s live sets, is repeatable; uploads then need a new grant', async () => {
     // C grants the English text (its own hash), then uploads.
-    const granted = await t.http().post(OBJECT_CAPTURE_GRANT).set(bearer(c)).send(objectCaptureBody(1, 'en')).expect(200);
-    expect(granted.body).toMatchObject({ type: 'OBJECT_CAPTURE', textVersion: 1, created: true });
-    expect((await consentRows(c)).map(r => [r.locale, r.textSha256])).toEqual([['en', getLegalDocument('OBJECT_CAPTURE', 1, 'en')!.sha256]]);
+    const granted = await t.http().post(OBJECT_CAPTURE_GRANT).set(bearer(c)).send(objectCaptureBody(OC, 'en')).expect(200);
+    expect(granted.body).toMatchObject({ type: 'OBJECT_CAPTURE', textVersion: OC, created: true });
+    expect((await consentRows(c)).map(r => [r.locale, r.textSha256])).toEqual([['en', getLegalDocument('OBJECT_CAPTURE', OC, 'en')!.sha256]]);
     await post(c, productC, 2, r => r, assetC).expect(201);
     await post(b, productB, 1, r => r, assetB).expect(201);
     const cUser = await userIdOf(c);

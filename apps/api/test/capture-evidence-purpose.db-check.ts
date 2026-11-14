@@ -8,8 +8,6 @@
  *   CAPTURE_EVIDENCE_DB_CHECK_DATABASE=oc10a_tmp_xxxx DATABASE_URL=postgresql://…@localhost:5432/oc10a_tmp_xxxx \
  *     pnpm --filter @keyif/api test:capture-evidence-db:reviewed
  * It creates its own users, plan, vendor and products and deletes them afterwards.
- *
- * WRITTEN, NOT YET RUN (2026-11-14): part 2a was built without a database. The first run is part of its review.
  */
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
@@ -27,7 +25,7 @@ import type { AppConfigService } from '../src/config/app-config.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import type { EvidenceStorage } from '../src/storage/evidence-storage.service';
 import type { StorageService } from '../src/storage/storage.service';
-import { type ConsentTexts, DEFAULT_CONSENT_POLICY } from '../src/users/consent';
+import { type ConsentPolicy, type ConsentTexts, DEFAULT_CONSENT_POLICY } from '../src/users/consent';
 
 const SHARED = ['keyif', 'keyif_mobile', 'keyif_mobile_e2e', 'keyif_editor', 'keyif_catalog', 'keyif_catalog_e2e', 'postgres'];
 const run = randomUUID().slice(0, 8);
@@ -44,17 +42,18 @@ const ids = { user: randomUUID(), scanner: randomUUID(), admin: randomUUID(), pl
 let categoryId: string;
 let photos: Buffer[];
 
-const bucket = { objects: new Map<string, Buffer>(), deleted: [] as string[] };
+const bucket = { objects: new Map<string, Buffer>(), deleted: [] as string[], failPutAt: -1 };
 const storage = {
   enabled: true,
   configured: true,
   whenReady: async () => true,
   recheck: async () => true,
-  putEvidence: async (id: string, frame: number, body: Buffer) => { bucket.objects.set(`${id}/${frame}`, body); },
+  putEvidence: async (id: string, frame: number, body: Buffer) => { if (frame === bucket.failPutAt) throw new Error('put refused'); bucket.objects.set(`${id}/${frame}`, body); },
   getEvidence: async (id: string, frame: number) => { const data = bucket.objects.get(`${id}/${frame}`); if (!data) throw new Error('missing'); return data; },
   deleteEvidence: async (id: string, frame: number) => { bucket.deleted.push(`${id}/${frame}`); bucket.objects.delete(`${id}/${frame}`); },
 } as unknown as EvidenceStorage;
-/** As it will be once part 2c has written version 2 and it is released. */
+/** As it will be once part 2c has written version 2, the policy's latest version is 2 and the text is released. */
+const policy: ConsentPolicy = { ...DEFAULT_CONSENT_POLICY, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 2 } };
 const texts: ConsentTexts = { sha256: (_type, version) => (version <= 2 ? 'a'.repeat(64) : undefined), approved: () => true };
 
 async function product(): Promise<string> {
@@ -109,9 +108,9 @@ beforeAll(async () => {
   const config = { get: () => url.href, isProduction: true, isTest: true, photoModel: { enabled: true } } as unknown as AppConfigService;
   for (let i = 0; i < 3; i++) { const p = new PrismaService(config); await p.$connect(); pools.push(p); }
   evidence = new CaptureEvidenceService(pools[0]!, storage, new AuditService(pools[0]!), DEFAULT_CONSENT_POLICY);
-  sets = new ProductPhotoSetService(pools[0]!, storage, evidence, config, DEFAULT_CONSENT_POLICY, texts, NO_PHOTO_SET_RUNS);
+  sets = new ProductPhotoSetService(pools[0]!, storage, evidence, config, policy, texts, NO_PHOTO_SET_RUNS);
   const otherEvidence = new CaptureEvidenceService(pools[1]!, storage, new AuditService(pools[1]!), DEFAULT_CONSENT_POLICY);
-  otherSets = new ProductPhotoSetService(pools[1]!, storage, otherEvidence, config, DEFAULT_CONSENT_POLICY, texts, NO_PHOTO_SET_RUNS);
+  otherSets = new ProductPhotoSetService(pools[1]!, storage, otherEvidence, config, policy, texts, NO_PHOTO_SET_RUNS);
   sweep = new CaptureEvidenceSweep(pools[0]!, storage, config);
   approvals = new AdminAssetsController(pools[2]!, new AuditService(pools[2]!), { presignReviewGet: async () => 'unused' } as unknown as StorageService,
     new CaptureEvidenceService(pools[2]!, storage, new AuditService(pools[2]!), DEFAULT_CONSENT_POLICY));
@@ -143,7 +142,7 @@ describe('OC-10a evidence purpose against PostgreSQL', () => {
     const r = await row(set.id);
     expect(r).toMatchObject({ purpose: 'PRODUCT_PHOTOS', asset_id: null, frame_count: 3, slots: ['FRONT', 'DIAGONAL_RIGHT', 'SIDE'], consent_version: 2, purge_lease_until: null, expired: false, full_term: true });
     expect(r.frames.map((frame: { width: number }) => frame.width)).toEqual([2048, 2048, 2048]);
-    expect((await sets.view(p))!.id).toBe(set.id);
+    expect(await sets.view(p)).toMatchObject({ id: set.id, frontIndex: 0, missing: [] });
     expect(await evidence.readFrames(set.id)).toHaveLength(3);
     // Not claimed, not purged, objects still there, over two sweeps.
     expect((await sweep.claim()).map(c => c.id)).not.toContain(set.id);
@@ -217,6 +216,63 @@ describe('OC-10a evidence purpose against PostgreSQL', () => {
     expect(await row(second.id)).toMatchObject({ expired: false, full_term: true });
     expect((await sets.view(p))!.id).toBe(second.id);
     expect((await observer.query(`SELECT count(*)::int AS n FROM capture_evidence WHERE product_id = $1 AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()`, [p])).rows[0].n).toBe(1);
+  });
+
+  it('review M1: a replacement whose photos cannot be stored leaves the old set live and readable; only the new row ends, and it never held the index', async () => {
+    const p = await product();
+    const first = await create(sets, p);
+    bucket.failPutAt = 2;
+    try {
+      await expect(create(sets, p, { from: 3, replace: true })).rejects.toMatchObject({ status: 503, response: { code: 'EVIDENCE_STORAGE_UNAVAILABLE' } });
+    } finally {
+      bucket.failPutAt = -1;
+    }
+    expect(await row(first.id)).toMatchObject({ expired: false, full_term: true, frame_count: 3 });
+    expect((await sets.view(p))!.id).toBe(first.id);
+    expect(await evidence.readFrames(first.id)).toHaveLength(3);
+    const failed = (await observer.query(`SELECT id, expires_at <= now() AS expired, expires_at = created_at + interval '30 days' AS full_term, frames, purge_lease_until
+      FROM capture_evidence WHERE product_id = $1 AND id <> $2`, [p, first.id])).rows;
+    expect(failed).toEqual([expect.objectContaining({ expired: true, full_term: false, frames: [], purge_lease_until: null })]);
+    // The sweep takes the failed row and what it had written, not the old set.
+    await sweep.runOnce();
+    expect((await row(failed[0].id)).purged_at).not.toBeNull();
+    expect((await row(first.id)).purged_at).toBeNull();
+    // Repeated with storage back, the replacement goes through and the old set ends with it.
+    const second = await create(sets, p, { from: 3, replace: true });
+    expect(await row(first.id)).toMatchObject({ expired: true, full_term: false });
+    expect(await row(second.id)).toMatchObject({ expired: false, full_term: true });
+    expect((await sets.view(p))!.id).toBe(second.id);
+  });
+
+  it('a new set is short of its full term while its photos are written, so it never collides with the present set in the unique index', async () => {
+    const p = await product();
+    const first = await create(sets, p);
+    let pending: { expired: boolean; full_term: boolean; short: boolean } | undefined;
+    const put = (storage as unknown as { putEvidence: (id: string, frame: number, body: Buffer) => Promise<void> }).putEvidence;
+    (storage as unknown as { putEvidence: typeof put }).putEvidence = async (id, frame, body) => {
+      if (frame === 0 && id !== first.id) {
+        pending = (await observer.query(`SELECT expires_at <= now() AS expired, expires_at = created_at + interval '30 days' AS full_term,
+          expires_at = created_at + interval '30 days' - interval '1 millisecond' AS short FROM capture_evidence WHERE id = $1`, [id])).rows[0];
+        // The old set is still the live one at this moment.
+        expect((await otherSets.view(p))!.id).toBe(first.id);
+      }
+      return put(id, frame, body);
+    };
+    try {
+      await create(sets, p, { from: 3, replace: true });
+    } finally {
+      (storage as unknown as { putEvidence: typeof put }).putEvidence = put;
+    }
+    expect(pending).toEqual({ expired: false, full_term: false, short: true });
+  });
+
+  it('OC-10a: the scan sets\' limit of 20 does not count the product\'s photo set', async () => {
+    const p = await product();
+    await create(sets, p);
+    for (let i = 0; i < 20; i++) await evidence.upload({ vendorId: ids.vendor, productId: p, assetId: await scan(p), userId: ids.scanner, frames: [photos[0]!] });
+    await expect(evidence.upload({ vendorId: ids.vendor, productId: p, assetId: await scan(p), userId: ids.scanner, frames: [photos[0]!] }))
+      .rejects.toMatchObject({ status: 409, response: { code: 'EVIDENCE_LIMIT' } });
+    expect(await sets.view(p)).not.toBeNull();
   });
 
   it('a set whose 30 days lapsed and which is not purged yet does not block the next create', async () => {

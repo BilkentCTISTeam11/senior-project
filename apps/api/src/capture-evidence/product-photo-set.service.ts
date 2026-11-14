@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Inject,
   Injectable,
   Logger,
@@ -17,8 +18,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EVIDENCE_MAX_FRAMES, EvidenceStorage } from '../storage/evidence-storage.service';
 import { CONSENT_POLICY, CONSENT_TEXTS, consentLockKey, type ConsentPolicy, type ConsentTexts, isObjectCapturePurposeReleased } from '../users/consent';
 import { CaptureEvidenceService, EVIDENCE_UNAVAILABLE, type FrameRecord } from './capture-evidence.service';
-import { type ProcessedFrame, processFrame, PRODUCT_PHOTO_MAX_EDGE } from './evidence-frames';
-import { parsePhotoSlots, storedPhotoSlots } from './evidence-purpose';
+import { type ProcessedFrame, processFrame, PRODUCT_PHOTO_MAX_BYTES, PRODUCT_PHOTO_MAX_EDGE } from './evidence-frames';
+import { frontPhotoIndex, parsePhotoSlots, storedPhotoSlots } from './evidence-purpose';
 import { LIVE_EVIDENCE } from './evidence-sql';
 import { frameHttpError } from './frame-errors';
 import { PHOTO_SET_RUN_SEAM, type PhotoSetRunSeam } from './photo-set-run.seam';
@@ -48,6 +49,11 @@ export interface PhotoSetView {
   createdAt: string;
   expiresAt: string;
   photos: PhotoSetPhoto[];
+  /**
+   * The number of the set's front photo: the first photo whose slot is FRONT (`frontPhotoIndex`). A set may hold several
+   * photos of one view; this is the one a build takes as "the front photo", and it does not change when photos are added.
+   */
+  frontIndex: number | null;
   /** The required views no photo of the set shows; each inner list is satisfied by any one of its slots. */
   missing: CapturePhotoSlot[][];
   maxPhotos: number;
@@ -61,6 +67,8 @@ export interface ProductPhotoSet {
   frameCount: number;
   frames: FrameRecord[];
   slots: (CapturePhotoSlot | null)[];
+  /** The front photo's number: the first FRONT by number (`frontPhotoIndex`); repeats of a slot are allowed, the choice is fixed. */
+  frontIndex: number | null;
   /** sha256 of every frame, in order: what a version records as "built from" (`startsWithFrames`). */
   frameShas: string[];
   createdAt: Date;
@@ -89,7 +97,8 @@ const expired = () => new ConflictException({ code: 'EVIDENCE_EXPIRED', message:
  *
  * One live set per product. It only grows: `append` writes behind the last frame, so a photo keeps its number for the set's
  * life, and `frames[n].sha256` is the record a build is checked against. Replacing it is a new set and has to be asked for
- * (`replace`); what that means for a run is the seam's (`PhotoSetRunSeam`).
+ * (`replace`); the old set ends, and its run is cancelled, only in the transaction that completes the new one, so a storage
+ * failure leaves the product with the set it had. What a run has to say is the seam's (`PhotoSetRunSeam`).
  *
  * Consent (review B2): the caller's own OBJECT_CAPTURE grant of at least version 2. Until that text can be granted in this
  * environment (it does not exist yet; in production it must also be released) every write answers 503 and nothing is stored.
@@ -128,24 +137,33 @@ export class ProductPhotoSetService {
     return set ? toView(set) : null;
   }
 
-  /** For a build (part 7): the product's live set with its frame hashes, or null. Not gated by the switch: the runner has its own gate. */
+  /**
+   * For a build (part 7): the product's live set with its frame hashes, or null. Not gated by the switch: the runner has its own
+   * gate. Expiry is also read against `clock_timestamp()`: `now()` is the transaction's start, and under `lock` this statement
+   * may have waited for a transaction that ended the set after that.
+   */
   liveSetOfProduct(productId: string, db: Pick<Prisma.TransactionClient, '$queryRaw'> = this.prisma, lock = false): Promise<ProductPhotoSet | null> {
     return db.$queryRaw<SetRow[]>`
       SELECT e.id, e.uploaded_by_id, e.frame_count, e.frames, e.slots, e.consent_version, e.created_at, e.expires_at,
-             (e.purge_lease_until IS NOT NULL AND e.purge_lease_until > now()) AS leased
+             (e.purge_lease_until IS NOT NULL AND e.purge_lease_until > clock_timestamp()) AS leased
       FROM capture_evidence e LEFT JOIN products p ON p.id = e.product_id
-      WHERE e.product_id = ${productId} AND e.purpose = 'PRODUCT_PHOTOS' AND ${LIVE_EVIDENCE}
+      WHERE e.product_id = ${productId} AND e.purpose = 'PRODUCT_PHOTOS' AND ${LIVE_EVIDENCE} AND e.expires_at > clock_timestamp()
       ORDER BY e.created_at DESC, e.id LIMIT 1 ${lock ? Prisma.sql`FOR UPDATE OF e` : Prisma.empty}`.then(([row]) => (row ? toSet(row) : null));
   }
 
   /**
-   * Creates the product's set from 3 to 12 photos, each with a slot, the required views all present. Order of writes as the
-   * evidence upload's, so that no object exists without a row: every photo is processed first; one transaction (product lock,
-   * consent lock) writes the row with its slots, no frames and a write lease; then the objects; then `frames` and the lease
-   * released. A failure after the row expires it and the sweep removes what was written.
+   * Creates the product's set from 3 to 12 photos, each with a slot, the required views all present. Order of writes, so that
+   * no object exists without a row and a product never loses the set it has to a failed upload (review M1):
+   *  0. every photo is processed;
+   *  1. one transaction (product lock, consent lock) checks, asks the seam whether the present set may be replaced, ends
+   *     uploads of this product that never finished, and writes the new row: slots, no frames, a write lease, and an expiry one
+   *     millisecond short of its full term, which keeps it out of the unique index while the present set is still there;
+   *  2. the objects;
+   *  3. one transaction (product lock, consent lock) tells the seam (part 7 cancels the run), ends the present set, and gives
+   *     the new one its frames and its full term.
+   * A failure in 2 or 3 expires only the new row (the sweep removes what was written); the present set and its run stay.
    *
-   * A product that already has a set answers 409 PHOTO_SET_EXISTS unless `replace` is set: then the seam is asked first
-   * (part 7 cancels the run) and the earlier set expires in the same transaction.
+   * A product that already has a set answers 409 PHOTO_SET_EXISTS unless `replace` is set.
    */
   async create(input: PhotoSetRequest & { replace: boolean }): Promise<PhotoSetView> {
     this.assertAvailable('write');
@@ -157,28 +175,23 @@ export class ProductPhotoSetService {
     if (!this.storage.enabled) throw unavailable();
     // Cheap checks before any decode; the locked re-check below stays authoritative.
     await this.preCheck(input);
-    if (!input.replace && (await this.currentSetId(this.prisma, input.productId))) throw exists();
+    if (!input.replace && (await this.currentSets(this.prisma, input.productId)).length > 0) throw exists();
 
     const processed = await this.process(input.photos, []);
     const row = await this.prisma.$transaction((tx) => this.insertUnderLocks(tx, input, slots));
 
-    const started = Date.now();
-    let stored: { live: boolean } | undefined;
     try {
+      const started = Date.now();
       for (const [frame, data] of processed.entries()) {
         if (Date.now() - started > WRITE_BUDGET_MS) throw new Error('photo set write budget exceeded');
         await this.storage.putEvidence(row.id, frame, data.data);
       }
-      [stored] = await this.prisma.$queryRaw<{ live: boolean }[]>`
-        UPDATE capture_evidence SET frames = ${JSON.stringify(processed.map(toRecord))}::jsonb, purge_lease_until = NULL
-        WHERE id = ${row.id} AND purged_at IS NULL
-        RETURNING expires_at > now() AS live`;
-      if (!stored) throw new Error('photo set row vanished');
-    } catch {
+      await this.prisma.$transaction((tx) => this.completeUnderLocks(tx, input, row.id, processed));
+    } catch (error) {
       await this.expireAfterFailedWrite(row.id);
-      throw unavailable();
+      // A refusal (the new set ended meanwhile, the seam said no) is the answer; anything else is storage or the database.
+      throw error instanceof HttpException ? error : unavailable();
     }
-    if (!stored.live) throw expired();
     return this.committed(input.productId, row.id);
   }
 
@@ -187,11 +200,12 @@ export class ProductPhotoSetService {
    * Only the person who created the set may add to it: the set expires with that person's consent, and a photo of someone else
    * inside it would not follow its own uploader's withdrawal.
    *
-   * Order of writes: process; one transaction (product lock, consent lock, the set's row) checks and takes the write lease, so
-   * that two appends never write the same numbers and the sweep cannot purge the set under the objects; the objects, at the
-   * numbers behind `frame_count` (no reader looks there yet); then one statement adds frames, slots and the count together and
-   * releases the lease. A failure in between releases the lease and leaves the set exactly as it was; the stray objects are
-   * overwritten by the next append or deleted with the set (the sweep deletes all twelve keys).
+   * Order of writes: process; one transaction (product lock, consent lock, the set's row) checks, asks the seam whether the run
+   * takes photos now, and takes the write lease, so that two appends never write the same numbers and the sweep cannot purge
+   * the set under the objects; the objects, at the numbers behind `frame_count` (no reader looks there yet); then one
+   * transaction (product lock) adds frames, slots and the count in one statement, releases the lease, and lets the seam enrol
+   * the round. A failure before that statement commits releases the lease and leaves the set, and the run, exactly as they
+   * were; the stray objects are overwritten by the next append or deleted with the set (the sweep deletes all twelve keys).
    */
   async append(input: PhotoSetRequest): Promise<PhotoSetView> {
     this.assertAvailable('write');
@@ -204,25 +218,19 @@ export class ProductPhotoSetService {
     const processed = await this.process(input.photos, before.frameShas);
     const set = await this.prisma.$transaction((tx) => this.leaseUnderLocks(tx, input, processed));
 
-    let stored: { live: boolean } | undefined;
+    let live: boolean;
     try {
       const started = Date.now();
       for (const [offset, data] of processed.entries()) {
         if (Date.now() - started > WRITE_BUDGET_MS) throw new Error('photo set write budget exceeded');
         await this.storage.putEvidence(set.id, set.frameCount + offset, data.data);
       }
-      [stored] = await this.prisma.$queryRaw<{ live: boolean }[]>`
-        UPDATE capture_evidence
-        SET frames = frames || ${JSON.stringify(processed.map(toRecord))}::jsonb, slots = slots || ${JSON.stringify(slots)}::jsonb,
-            frame_count = frame_count + ${processed.length}, purge_lease_until = NULL
-        WHERE id = ${set.id} AND purged_at IS NULL AND frame_count = ${set.frameCount} AND jsonb_array_length(frames) = ${set.frameCount}
-        RETURNING expires_at > now() AS live`;
-      if (!stored) throw new Error('photo set row changed');
-    } catch {
+      live = await this.prisma.$transaction((tx) => this.appendUnderLock(tx, input.productId, set, processed, slots));
+    } catch (error) {
       await this.releaseAfterFailedAppend(set.id, set.frameCount);
-      throw unavailable();
+      throw error instanceof HttpException ? error : unavailable();
     }
-    if (!stored.live) throw expired();
+    if (!live) throw expired();
     return this.committed(input.productId, set.id);
   }
 
@@ -239,7 +247,7 @@ export class ProductPhotoSetService {
   }
 
   /**
-   * Every photo through `processFrame` at 2048 px, one at a time. A photo whose stored bytes equal an earlier one of the request
+   * Every photo through `processFrame` at 2048 px and at most 2 MB stored, one at a time. A photo whose stored bytes equal an earlier one of the request
    * or one already in the set is refused (409 PHOTO_DUPLICATE): a repeated request must not add the same photos twice.
    */
   private async process(photos: Buffer[], known: readonly string[]): Promise<ProcessedFrame[]> {
@@ -248,7 +256,7 @@ export class ProductPhotoSetService {
     for (const [index, photo] of photos.entries()) {
       let frame: ProcessedFrame;
       try {
-        frame = await processFrame(photo, undefined, PRODUCT_PHOTO_MAX_EDGE);
+        frame = await processFrame(photo, undefined, { maxEdge: PRODUCT_PHOTO_MAX_EDGE, maxBytes: PRODUCT_PHOTO_MAX_BYTES });
       } catch (error) {
         throw frameHttpError(error, index);
       }
@@ -290,42 +298,74 @@ export class ProductPhotoSetService {
   }
 
   /**
-   * The set a create would replace: unexpired and either complete or still being written. An upload that died (incomplete, its
-   * lease lapsed) is not a set; the create expires it without asking.
+   * What stands in the way of a create: the product's unexpired sets that are complete (the live set; at most one) or still
+   * being written (another create in flight). An upload that died (incomplete, its lease lapsed) is not one; the create ends
+   * it without asking. `clock_timestamp()`: see `liveSetOfProduct`.
    */
-  private async currentSetId(db: Pick<Prisma.TransactionClient, '$queryRaw'>, productId: string, lock = false): Promise<string | null> {
-    const [row] = await db.$queryRaw<{ id: string }[]>`
-      SELECT id FROM capture_evidence
-      WHERE product_id = ${productId} AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()
-        AND (jsonb_array_length(frames) = frame_count OR purge_lease_until > now())
-      ORDER BY created_at DESC, id LIMIT 1 ${lock ? Prisma.sql`FOR UPDATE` : Prisma.empty}`;
-    return row?.id ?? null;
+  private currentSets(db: Pick<Prisma.TransactionClient, '$queryRaw'>, productId: string, lock = false): Promise<{ id: string; complete: boolean }[]> {
+    return db.$queryRaw<{ id: string; complete: boolean }[]>`
+      SELECT id, jsonb_array_length(frames) = frame_count AS complete FROM capture_evidence
+      WHERE product_id = ${productId} AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > clock_timestamp()
+        AND (jsonb_array_length(frames) = frame_count OR purge_lease_until > clock_timestamp())
+      ORDER BY created_at DESC, id ${lock ? Prisma.sql`FOR UPDATE` : Prisma.empty}`;
   }
 
+  /** Step 1 of `create`. Nothing here ends the present set. */
   private async insertUnderLocks(tx: Prisma.TransactionClient, input: PhotoSetRequest & { replace: boolean }, slots: CapturePhotoSlot[]): Promise<{ id: string }> {
     const consentVersion = await this.lockAndCheck(tx, input);
-    const current = await this.currentSetId(tx, input.productId, true);
-    if (current) {
-      if (!input.replace) throw exists();
-      // SEAM (part 7): the run that uses the set is cancelled here, or refuses the replacement.
-      await this.runs.beforeReplace(tx, { productId: input.productId, evidenceId: current });
-    }
-    // One live set per product: every earlier one goes, below its full term (the unique index covers sets at full term, so
-    // this also moves one whose 30 days lapsed but which the sweep has not purged yet).
+    const current = await this.currentSets(tx, input.productId, true);
+    if (current.length > 0 && !input.replace) throw exists();
+    // SEAM (part 7): may the set a run uses be replaced now? Asked before any photo is stored; the run is cancelled in step 3.
+    for (const set of current.filter((row) => row.complete)) await this.runs.mayReplace(tx, { productId: input.productId, evidenceId: set.id });
+    // Uploads that never finished (dead, or another create in flight, which then answers 409 EVIDENCE_EXPIRED) end here.
     await tx.$executeRaw`
-      UPDATE capture_evidence SET expires_at = LEAST(expires_at - interval '1 millisecond', now())
-      WHERE product_id = ${input.productId} AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL
-        AND expires_at = created_at + interval '30 days'`;
+      UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
+      WHERE product_id = ${input.productId} AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()
+        AND jsonb_array_length(frames) <> frame_count`;
     const id = randomUUID();
-    // createdAt from the database clock, to the millisecond the column keeps, and expiresAt exactly 30 days after it.
+    // createdAt from the database clock, to the millisecond the column keeps. expiresAt one millisecond short of the 30 days:
+    // the unique index covers sets at full term, and the present set keeps that place until step 3 raises this one to it.
     const [row] = await tx.$queryRaw<{ id: string }[]>`
       INSERT INTO capture_evidence (id, vendor_id, product_id, asset_id, uploaded_by_id, purpose, frame_count, frames, slots, consent_version, created_at, expires_at, purge_lease_until)
       VALUES (${id}, ${input.vendorId}, ${input.productId}, NULL, ${input.userId}, 'PRODUCT_PHOTOS'::"CaptureEvidencePurpose", ${slots.length}, '[]'::jsonb, ${JSON.stringify(slots)}::jsonb, ${consentVersion},
-              date_trunc('milliseconds', LOCALTIMESTAMP), date_trunc('milliseconds', LOCALTIMESTAMP) + interval '30 days', now() + interval '600 seconds')
+              date_trunc('milliseconds', LOCALTIMESTAMP), date_trunc('milliseconds', LOCALTIMESTAMP) + interval '30 days' - interval '1 millisecond', now() + interval '600 seconds')
       RETURNING id`;
     return { id: row!.id };
   }
 
+  /**
+   * Step 3 of `create`, after the objects are written: under the product lock and the uploader's consent lock (taken before
+   * the first capture_evidence statement, as everywhere), the new row must still be unexpired (a withdrawal, a withdrawn
+   * consent or a later create ends it: 409 EVIDENCE_EXPIRED); then the seam, the end of every other set of the product, and
+   * the new set's frames and full term, together or not at all.
+   */
+  private async completeUnderLocks(tx: Prisma.TransactionClient, input: PhotoSetRequest, id: string, processed: ProcessedFrame[]): Promise<void> {
+    if (!(await lockObjectProduct(tx, input.productId))) throw expired();
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${consentLockKey(input.userId)}, 0))`;
+    const [mine] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM capture_evidence WHERE id = ${id} AND purged_at IS NULL AND expires_at > clock_timestamp() FOR UPDATE`;
+    if (!mine) throw expired();
+    const replaced = await tx.$queryRaw<{ id: string }[]>`
+      SELECT e.id FROM capture_evidence e LEFT JOIN products p ON p.id = e.product_id
+      WHERE e.product_id = ${input.productId} AND e.purpose = 'PRODUCT_PHOTOS' AND e.id <> ${id} AND ${LIVE_EVIDENCE} AND e.expires_at > clock_timestamp()
+      ORDER BY e.created_at, e.id FOR UPDATE OF e`;
+    // SEAM (part 7): the run that uses the set is cancelled here, in the transaction that ends the set; a 409 keeps both.
+    for (const set of replaced) await this.runs.beforeReplace(tx, { productId: input.productId, evidenceId: set.id, replacedById: id });
+    // One live set per product: every other one goes, below its full term (also one whose 30 days lapsed but which the sweep
+    // has not purged yet: it still holds the unique index's place).
+    await tx.$executeRaw`
+      UPDATE capture_evidence SET expires_at = LEAST(expires_at - interval '1 millisecond', now())
+      WHERE product_id = ${input.productId} AND purpose = 'PRODUCT_PHOTOS' AND id <> ${id} AND purged_at IS NULL
+        AND (expires_at > now() OR expires_at = created_at + interval '30 days')`;
+    const stored = await tx.$queryRaw<{ id: string }[]>`
+      UPDATE capture_evidence
+      SET frames = ${JSON.stringify(processed.map(toRecord))}::jsonb, purge_lease_until = NULL, expires_at = created_at + interval '30 days'
+      WHERE id = ${id} AND purged_at IS NULL
+      RETURNING id`;
+    if (stored.length === 0) throw expired();
+  }
+
+  /** The first transaction of `append`. */
   private async leaseUnderLocks(tx: Prisma.TransactionClient, input: PhotoSetRequest, processed: ProcessedFrame[]): Promise<ProductPhotoSet> {
     await this.lockAndCheck(tx, input);
     const set = await this.liveSetOfProduct(input.productId, tx, true);
@@ -333,10 +373,29 @@ export class ProductPhotoSetService {
     const known = new Set(set.frameShas);
     const repeated = processed.findIndex((frame) => known.has(frame.sha256));
     if (repeated >= 0) throw new ConflictException({ code: 'PHOTO_DUPLICATE', message: 'This photo is already in the set.', details: { frame: repeated } });
-    // SEAM (part 9): the run refuses while it works or at its caps, and enrols the PHOTOS_ADDED round.
-    await this.runs.beforeAppend(tx, { productId: input.productId, evidenceId: set.id, frameCount: set.frameCount, added: processed.length });
+    // SEAM (part 9): the run refuses while it works or at its caps. Nothing is enrolled yet.
+    await this.runs.mayAppend(tx, { productId: input.productId, evidenceId: set.id, frameCount: set.frameCount, added: processed.length });
     await tx.$executeRaw`UPDATE capture_evidence SET purge_lease_until = now() + interval '600 seconds' WHERE id = ${set.id}`;
     return set;
+  }
+
+  /**
+   * The last transaction of `append`, under the product lock: the frames, slots and count in one statement, and — only when
+   * that made them part of a live set — the seam's enrolment of the round, together or not at all. False: the set ended while
+   * the photos were written (they were added to a set the sweep takes; no round).
+   */
+  private async appendUnderLock(tx: Prisma.TransactionClient, productId: string, set: ProductPhotoSet, processed: ProcessedFrame[], slots: CapturePhotoSlot[]): Promise<boolean> {
+    if (!(await lockObjectProduct(tx, productId))) throw expired();
+    const [stored] = await tx.$queryRaw<{ live: boolean }[]>`
+      UPDATE capture_evidence
+      SET frames = frames || ${JSON.stringify(processed.map(toRecord))}::jsonb, slots = slots || ${JSON.stringify(slots)}::jsonb,
+          frame_count = frame_count + ${processed.length}, purge_lease_until = NULL
+      WHERE id = ${set.id} AND purged_at IS NULL AND frame_count = ${set.frameCount} AND jsonb_array_length(frames) = ${set.frameCount}
+      RETURNING expires_at > clock_timestamp() AS live`;
+    if (!stored) throw new Error('photo set row changed');
+    // SEAM (part 9): the PHOTOS_ADDED round, in the transaction that added the photos.
+    if (stored.live) await this.runs.onAppended(tx, { productId, evidenceId: set.id, frameCount: set.frameCount + processed.length, added: processed.length });
+    return stored.live;
   }
 
   /** The set as stored after a write. Gone (withdrawn, replaced or approved in that instant): the photos are not kept. */
@@ -350,7 +409,7 @@ export class ProductPhotoSetService {
   private async expireAfterFailedWrite(id: string): Promise<void> {
     try {
       await this.prisma.$executeRaw`
-        UPDATE capture_evidence SET expires_at = LEAST(expires_at - interval '1 millisecond', now()), purge_lease_until = NULL WHERE id = ${id}`;
+        UPDATE capture_evidence SET expires_at = LEAST(expires_at, now()), purge_lease_until = NULL WHERE id = ${id} AND jsonb_array_length(frames) <> frame_count`;
     } catch {
       this.log.error('Product photo set: a failed upload could not be expired; the sweep takes it when its write lease lapses.');
     }
@@ -397,13 +456,15 @@ const toRecord = ({ width, height, bytes, sha256 }: ProcessedFrame): FrameRecord
 
 function toSet(row: SetRow): ProductPhotoSet {
   const frames = (Array.isArray(row.frames) ? (row.frames as FrameRecord[]) : []).map(({ width, height, bytes, sha256 }) => ({ width, height, bytes, sha256 }));
+  const slots = storedPhotoSlots(row.slots, frames.length);
   return {
     id: row.id,
     uploadedById: row.uploaded_by_id,
     consentVersion: row.consent_version,
     frameCount: row.frame_count,
     frames,
-    slots: storedPhotoSlots(row.slots, frames.length),
+    slots,
+    frontIndex: frontPhotoIndex(slots),
     frameShas: frames.map((frame) => frame.sha256),
     createdAt: row.created_at,
     expiresAt: row.expires_at,
@@ -417,6 +478,7 @@ function toView(set: ProductPhotoSet): PhotoSetView {
     createdAt: set.createdAt.toISOString(),
     expiresAt: set.expiresAt.toISOString(),
     photos: set.frames.map((frame, index) => ({ index, slot: set.slots[index] ?? null, width: frame.width, height: frame.height })),
+    frontIndex: set.frontIndex,
     missing: missingPhotoSlots(set.slots),
     maxPhotos: PHOTO_SET_MAX_PHOTOS,
   };

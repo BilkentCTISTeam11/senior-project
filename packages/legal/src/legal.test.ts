@@ -77,11 +77,12 @@ describe('legal documents', () => {
   });
 
   it('holds the OC-08 OBJECT_CAPTURE text in tr and en: drafts without an effective date, with the provider placeholder open', () => {
-    for (const locale of ['tr', 'en'] as const) {
-      const entry = LEGAL_INDEX.find((e) => e.type === 'OBJECT_CAPTURE' && e.version === 1 && e.locale === locale);
+    // Version 2 (OC-10a part 2c) adds the product photos a model is built from; version 1 covers scan photos only.
+    for (const [locale, version] of (['tr', 'en'] as const).flatMap((l) => [[l, 1], [l, 2]] as const)) {
+      const entry = LEGAL_INDEX.find((e) => e.type === 'OBJECT_CAPTURE' && e.version === version && e.locale === locale);
       expect(entry, locale).toMatchObject({ draft: true, effectiveAt: null });
-      expect(getCurrentLegalDocument('OBJECT_CAPTURE', locale)?.version, locale).toBe(1);
-      const doc = getLegalDocument('OBJECT_CAPTURE', 1, locale);
+      expect(getCurrentLegalDocument('OBJECT_CAPTURE', locale)?.version, locale).toBe(2);
+      const doc = getLegalDocument('OBJECT_CAPTURE', version, locale);
       expect(doc?.markdown.startsWith('# '), locale).toBe(true);
       expect(sha(doc?.markdown ?? ''), locale).toBe(entry?.sha256);
       // The provider's own retention is not stated until the owner and the lawyer fill it in from its terms.
@@ -90,7 +91,13 @@ describe('legal documents', () => {
       expect(doc?.markdown, locale).toContain('30');
       expect(doc?.markdown, locale).not.toContain('\u2014'); // no em dash
     }
-    expect(listLegalVersions('OBJECT_CAPTURE', 'tr').map((e) => e.version)).toEqual([1]);
+    expect(listLegalVersions('OBJECT_CAPTURE', 'tr').map((e) => e.version).sort()).toEqual([1, 2]);
+    // Version 2 says what version 1 does not: models built from product photos, and pieces of photos in a published model.
+    for (const locale of ['tr', 'en'] as const) {
+      const v2 = getLegalDocument('OBJECT_CAPTURE', 2, locale)?.markdown ?? '';
+      expect(v2.match(/^- TODO\(owner, lawyer\): /gm), locale).toHaveLength(2);
+      expect(getLegalDocument('OBJECT_CAPTURE', 1, locale)?.markdown, locale).not.toBe(v2);
+    }
   });
 
   // A placeholder left for the owner or the lawyer must never reach a released text: flipping `draft` alone is not enough.

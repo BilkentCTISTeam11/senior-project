@@ -14,7 +14,8 @@ export function frameHttpError(error: unknown, index: number): unknown {
       message: code === 'IMAGE_FORMAT'
         ? 'Photos must be JPEG (convert HEIC to JPEG on the phone).'
         : reason === 'PROGRESSIVE' ? 'Photos must be baseline (not progressive) JPEG.'
-          : reason === 'PIXEL_LIMIT' ? 'A photo has too many pixels; downscale it on the phone.' : 'A photo could not be read.',
+          : reason === 'PIXEL_LIMIT' ? 'A photo has too many pixels; downscale it on the phone.'
+            : reason === 'TOO_LARGE' ? 'A photo is too detailed to keep at its size; send it smaller.' : 'A photo could not be read.',
       details: { frame: index, reason },
     });
   }
