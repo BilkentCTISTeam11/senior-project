@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { mod, row, validDraft } from './modular.fixtures';
+import { mod, row, storageDraft, validDraft } from './modular.fixtures';
 import {
   type ChangeSet,
   type MappingChange,
+  addModule,
+  defaultProfileFor,
+  emptyDraft,
+  moduleTypesFor,
   buildMappingPut,
   cmToM,
   draftReasons,
@@ -214,5 +218,44 @@ describe('create form slug', () => {
     expect(slugValid(slugify('Bagley'))).toBe(true);
     expect(slugValid('revisions')).toBe(false);
     expect(slugValid('a')).toBe(false);
+  });
+});
+
+describe('MOD-9c: kinds', () => {
+  it('lists only the kind\'s module types (sofa = the MOD-2 list), keeping a stored outside type visible', () => {
+    expect(moduleTypesFor('SOFA')).toEqual(MODULE_TYPES);
+    expect(moduleTypesFor('STORAGE')).toEqual(['UNIT', 'CORNER_UNIT']);
+    expect(moduleTypesFor('STORAGE', 'ARMLESS')).toEqual(['UNIT', 'CORNER_UNIT', 'ARMLESS']);
+    expect(moduleTypesFor('STORAGE', 'UNIT')).toEqual(['UNIT', 'CORNER_UNIT']);
+  });
+
+  it('a new module row is an armless seat in a sofa system and a storage unit in a storage system', () => {
+    expect(addModule(emptyDraft()).modules[0]!.connectors.map((c) => c.profile)).toEqual(['seat', 'seat']);
+    expect(addModule(emptyDraft(), 'SOFA').modules[0]!.moduleType).toBe('ARMLESS');
+    const unit = addModule(emptyDraft(), 'STORAGE').modules[0]!;
+    expect(unit.moduleType).toBe('UNIT');
+    expect(unit.connectors.map((c) => c.profile)).toEqual(['storage', 'storage']);
+  });
+
+  it('the connector profile falls back to the type\'s default, never a forced seat', () => {
+    expect(defaultProfileFor('UNIT')).toBe('storage');
+    expect(defaultProfileFor('CORNER_UNIT')).toBe('storage');
+    expect(defaultProfileFor('ARMLESS')).toBe('seat');
+    // A storage module without connectors (hand-edited JSON) gets storage connectors back, not seat ones.
+    const bare = { ...mod('u', 'UNIT', 0.4, 0.29), connectors: [] };
+    expect(profileOf(bare)).toBe('storage');
+    expect(reshapeModule(bare, { footprint: { w: 0.5, d: 0.29 } }).connectors.map((c) => c.profile)).toEqual(['storage', 'storage']);
+    expect(reshapeModule(bare, { moduleType: 'CORNER_UNIT' }).connectors.map((c) => c.profile)).toEqual(['storage', 'storage']);
+    // Sofa behaviour unchanged: an ottoman turned back into a seat gets seat connectors; an existing profile is kept.
+    expect(reshapeModule(reshapeModule(mod('b', 'ARMLESS', 0.7, 1), { moduleType: 'OTTOMAN' }), { moduleType: 'ARMLESS' }).connectors.map((c) => c.profile)).toEqual(['seat', 'seat']);
+    const low = reshapeModule(mod('b', 'ARMLESS', 0.7, 1), { profile: 'low' });
+    expect(reshapeModule(low, { footprint: { w: 0.8, d: 1 } }).connectors.map((c) => c.profile)).toEqual(['low', 'low']);
+  });
+
+  it('client validation checks the kind\'s types like the server', () => {
+    expect(draftReasons(storageDraft(), 'STORAGE')).toEqual([]);
+    expect(draftReasons(validDraft(), 'SOFA')).toEqual([]);
+    expect(draftReasons(validDraft(), 'STORAGE').some((r) => r.startsWith('type-kind:'))).toBe(true);
+    expect(draftReasons(storageDraft(), 'SOFA').some((r) => r.startsWith('type-kind:'))).toBe(true);
   });
 });
