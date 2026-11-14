@@ -1,6 +1,7 @@
 # CV2-24 — Bedding as separate guest products on beds (66-B soft-host rules, 66-C assets and sets)
 
-Status: SPEC rev 9 (2026-11-14). Rev 7 replaced the orientation tolerances with the depth contract shared with 66-D (§4). Rev 8 makes the bed depth minimum explicit and records the 66-D size-choice and bed-replace behaviours (§5).
+Status: SPEC rev 10 (2026-11-14). Rev 7 replaced the orientation tolerances with the depth contract shared with 66-D (§4). Rev 8 makes the bed depth minimum explicit and records the 66-D size-choice and bed-replace behaviours (§5).
+- **Rev 10 (2026-11-14): the architect review of rev 9 (`CV2-24-architect-review-rev9.md`, verdict REVISE, findings F1-F12) is applied, and the owner's answers are built in.** Duvets and bedspreads are **sellable products in real standard Turkish retail sizes** (§4.2a.2), the drape is **derived from the real size against the reference bed** (§4.2a.3), a duvet or bedspread that would touch the floor on a low host is **shown folded** (§4.2a.6), the drape is **per-asset metadata** with one additive migration (§5a.1), and the engine uses an explicit `supportFootprintOf` (§5a.3). §4.2a and §5a-§5c of rev 9 are replaced; the rev 9 text of §4.2 markers points to them.
 - **Rev 9 (owner decision 2026-11-14, after the B2 prototype renders): duvets and bedspreads DRAPE over the bed sides and foot, and throws are visibly folded.**
   The tucked model of rev 8 is superseded. The new geometry is §4.2a, the engine and editor rule is §5a, the agreements the editor window must give are §5b, the risks are §5c, and the step split is in §7. Text of rev 8 that rev 9 replaces carries a "Superseded in rev 9" marker; everything else stands.
 - Rev 4 applies the 14 changes the architect required on rev 2.
@@ -43,12 +44,13 @@ Split of the work:
 | Architect 1 | The soft-host v2 migration **fails closed** (`RAISE EXCEPTION`) when a guest leaf is missing. CV2-22 rev 3 §4.5 states the same | §3.2 |
 | Architect 6 | **No throw in a set that contains a duvet.** Every set's default arrangement is pairwise disjoint (fit-tested) | §4.4 |
 | Architect 9 | Width auto-pick, layering and category spots are owned by **66-D** in the editor window. **B2 goes ACTIVE only after 66-D is live** | §5, §8 |
-| D1 (rev 9) | **Duvet and bedspread drape** over both sides and the foot (not the head). Duvet drop 0.30 m, bedspread drop 0.42 m, measured down from the seat plane; neither touches the floor on any B1 bed (§4.2a.2, table 4.2a-3) | §4.2a |
-| D2 (rev 9) | **Duvet top cover runs from just below the pillow zone to the foot, per mattress length**: 1.32 m on 190 beds, 1.42 m on 200 beds (`L - 0.58`). Bedspread top stays 1.90 m | §4.2a.3 |
-| D3 (rev 9) | **Engine rule: a declared drape allowance.** A per-category table `{side, foot, down}` in scene-engine. The engine treats the guest's *support footprint* (bbox minus the drape) as its footprint, and rests it `down` below the seat plane. The origin rule `bottom-centre` and every importer gate stay unchanged. **No migration** in v1 | §5a |
-| D4 (rev 9) | **The size pick still picks by mattress width.** It compares the support footprint, which is the old rev 8 width; the fit matrix gets a v2 | §4.2a.8, §5a.6 |
-| D5 (rev 9) | The drape is **ignored** against its own host, the walls, the neighbours and sibling guests. It is **counted** only vertically (floor and ceiling) | §5a.4 |
-| D6 (rev 9) | **Throws are folded stacks** (3 layers big, 4 layers small) with the same footprint as before; they rest on top of the duvet and never drape | §4.2a.7 |
+| D1 (rev 9, refined in rev 10) | **Duvet and bedspread drape** over both sides and the foot (not the head). The owner accepted the drops 0.30 m and 0.42 m on 2026-11-14; rev 10 derives the drop per real size, all below those values (§4.2a.3) | §4.2a |
+| D2 (rev 10) | **Real retail sizes.** One distinct standard Turkish size per B1 bed: duvet 155×215, 160×220, 180×220, 195×215, 200×220, 220×240; bedspread 150×200, 160×240, 180×240, 200×230, 200×240, 220×240. The product size is real; the 3D drape is derived from it against the **reference mattress**; the top cover spans the mattress, head end to foot (`Lm + 0.008`), pillows lie on it | §4.2a.2, §4.2a.3 |
+| D3 (rev 10) | **Sizes stay separate products in a SIZE family** (a `ProductVariant` has no model or dimensions). Listing size = the outer bbox; the real size is in the name, label and description | §4.2a.4 |
+| D4 (rev 9) | **The size pick still picks by the reference mattress width**, comparing the support footprint (W + 0.025); fit matrix v2 | §4.2a.5, §5a.7 |
+| D5 (rev 10) | **Folded state** instead of refusing on a low host: a second GLB per duvet or bedspread, stored on the same `Asset3D` row, selected by an optional per-item `fold` flag; automatic at placement, user toggle. A refusal remains only when even the folded model does not fit (`fold-fit`) | §4.2a.6, §5a.5 |
+| D6 (rev 9) | **Throws are folded stacks** (3 layers large, 4 layers small), same footprint as before; they rest on top and never drape. No throw in a set (Q5 kept) | §4.2a.7 |
+| D7 (rev 10) | **Engine rule:** per-asset drape metadata (additive migration `20261114120000_catalog_asset_drape`), `supportFootprintOf` (`footprintOf` unchanged), rest plane equals seat plane, the drape ignored against host, walls, openings, structures, neighbours and siblings and counted vertically, rotation locked to the host, layer-aware reload. Clipping accepted for v1 with no warning (owner) | §5a |
 
 ## 1. Verified facts (origin/main c4bd444f; file:line)
 
@@ -240,7 +242,7 @@ Split of the work:
   - pillow head edge at `bbox.zmin + BED_HEAD_ZONE_OFFSET`, with `BED_HEAD_ZONE_OFFSET` = 0.10. The constant is exported once from scene-engine next to the
     bedding layer table (66-D spec §5 item 11), and cited here. The spots apply on every soft host whose guest list includes the bedding category,
     `cocuk-karyolasi` included;
-  - duvet and bedspread foot edge at `bbox.zmax`. *Rev 9: this is the foot edge of the **top cover** (the support footprint, §4.2a). The skirt hangs beyond it, and the rest plane is `down` below the product's y, see §5a;*
+  - duvet and bedspread foot edge at `bbox.zmax`. *Rev 9/10: this is the foot edge of the **top cover** (the support footprint, §4.2a). The skirt hangs beyond it, and the rest plane is `down` below the product's y, see §5a. The head edge is at the mattress head end `z0`; **pillows lie on the cover** (layer lift), so the duvet no longer stops below the pillow zone;*
   - B1 beds guarantee it (§4.1): footboard `bbox.zmax − z1 ≤ 0.01`, and headboard depth `hb = z0 − bbox.zmin` in [0.04, 0.08]. So the pillow head edge lies
     2-6 cm inside the mattress head end;
   - sets (§4.3) and 66-D's "Üstüne ekle" use the same rule, so both land identically.
@@ -269,7 +271,7 @@ Split of the work:
   - **mattress W ≤ bed bbox width ≤ mattress W + 0.06** (headboard included), so 66-D's pick by host width selects the matching member (§4.2);
   - mattress centred in X (|x0 + x1| ≤ 0.005);
   - **depth contract** (§4): footboard `bbox.zmax − z1 ≤ 0.01`; headboard depth `hb = z0 − bbox.zmin` in [0.04, 0.08], with the headboard at −Z;
-  - **bbox depth ≥ mattress L + 0.04** (≥ 1.94 for 190 beds, ≥ 2.04 for 200 beds), so the pillow–duvet gap = depth − (0.10 + 0.50 + 1.32) = **depth − 1.92 ≥ 0.02**. *Superseded in rev 9 for the duvet length: the gap is `depth − 0.60 − Lt` with `Lt = L − 0.58` (§4.2a.3), which is `(depth − L) − 0.02 ≥ 0.02` for every mattress length;*
+  - **bbox depth ≥ mattress L + 0.04** (≥ 1.94 for 190 beds, ≥ 2.04 for 200 beds), so the pillow–duvet gap = depth − (0.10 + 0.50 + 1.32) = **depth − 1.92 ≥ 0.02**. *Superseded in rev 9 and 10: the duvet cover now runs from `z0` to `zmax` (§4.2a.3) and the pillows lie on it, so there is no pillow–duvet gap; the depth minimum still guarantees the pillow zone and the foot geometry;*
   - **GLB bbox = the asserted dims within 1 mm.** The receipt's outer {w, h, d} is measured from the exported GLB (`glb_stats`) and must match the generator's
     intended dims, because 66-D reads `geometricSize` from the asset bounds.
 - **Budgets.** ≤ 25 000 triangles; base colour 2048, ORM and normal 1024; file ≤ 6 MB.
@@ -282,24 +284,24 @@ Split of the work:
   - Top layer: a puffed quilted slab, 4-6 cm thick, **inset to ≤ mattress W**.
   - Edge: a rolled edge that goes down and under, with seeded ripples.
   - Nothing below the rest plane (min y = 0). *Superseded in rev 9: the skirt hangs `down` below the rest plane; min y = 0 is now the hem (§4.2a).*
-  - *Superseded in rev 9 (§4.2a.3: 1.32 m on 190 beds, 1.42 m on 200 beds).* **Cover length is fixed at 1.32 m for every member** (pinned in params, asserted per receipt within 1.30-1.35). This leaves room for the pillow zone at the
+  - *Superseded in rev 9 and 10 (§4.2a.3: the cover is `Lm + 0.008`, 1.908 m on 190 beds, 2.008 m on 200 beds).* **Cover length is fixed at 1.32 m for every member** (pinned in params, asserted per receipt within 1.30-1.35). This leaves room for the pillow zone at the
     head. On a 190 bed: pillow head edge 2-6 cm inside the mattress (`bbox.zmin + 0.10`, hb 4-8 cm), 0.50 pillows, then the duvet (foot edge at `bbox.zmax`, ≤ 1 cm past z1). The gap between them is `depth − 1.92`: ≥ 2 cm, because bbox depth ≥ L + 0.04 (§4.1). On a 200 bed it is 10 cm more.
 - **Bedspread** (`yatak-ortusu`).
   - Thickness ≤ 1.2 cm, a full cover of the top with a rolled edge.
-  - **Length fixed at 1.90 m for every member** (foot-aligned). *Rev 9: this is the length of the top cover; the skirt adds the foot drop (§4.2a).*
+  - **Length fixed at 1.90 m for every member** (foot-aligned). *Rev 10: the top cover is `Lm + 0.008` (§4.2a.3); the skirt adds the foot drop.*
   - On a 200 bed, 10 cm at the headboard stays bare under the pillows.
 - **Pillow** (`yastik`).
   - A squashed superellipsoid with corner pinch and a seam.
   - It lies flat: **0.70 across (X), 0.50 along (Z)**, 12-14 cm high.
 - **Throw** (`battaniye`): a folded slab with soft fold edges, in two members (below). *Superseded in rev 9: a folded stack of layers (§4.2a.7).*
-- **Footprint assertions** (receipt and `recordCheck`). *Superseded in rev 9 for the duvet and bedspread by §4.2a.9: the outer width is no longer in [W + 0.02, W + 0.03]; that interval now describes the support footprint, and the GLB bbox equals support + drape:*
+- **Footprint assertions** (receipt and `recordCheck`). *Superseded in rev 9 for the duvet and bedspread by §4.2a.8: the outer width is no longer in [W + 0.02, W + 0.03]; that interval now describes the support footprint, and the GLB bbox equals support + drape:*
   - **duvet and bedspread outer width: W + 0.02 ≤ outer ≤ W + 0.03**, where W is the nominal mattress width (a 1.0-1.5 cm rolled edge a side);
   - length ≤ the pinned length + 0.015;
   - min y = 0 within 1 mm;
   - **GLB bbox = the asserted footprint within 1 mm** (width, length, height measured from the exported GLB). 66-D's pick uses `EditorProduct`s fetched by
     member id, with `geometricSize` taken from the asset bounds, so the GLB bounds must be the receipt footprints.
   - The bed bbox is between W and W + 0.06, and the 2 cm overhang applies a side. So the matching member always fits, and the next-wider member never does:
-    W + 0.10 + 0.02 > W + 0.06 + 0.04. *Rev 9: the same inequality holds on the support footprint with a larger margin (§4.2a.8: W + 0.125 > W + 0.10).*
+    W + 0.10 + 0.02 > W + 0.06 + 0.04. *Rev 9/10: the same inequality holds on the support footprint with a larger margin (§4.2a.5: W + 0.125 > W + 0.10).*
   - **Pure pick test** (catalog-manifest, from the frozen receipts): run `pickFittingMember` (or its shared pure reference) over every B1 bed × every B2
     duvet/bedspread family and expect exactly the member of the bed's mattress width.
     - Each fit is checked on **both host axes**, with the `surfaceSupport` footprint rule (width and depth, after placement at the category spot).
@@ -309,12 +311,12 @@ Split of the work:
 
 | Leaf | Looks × colours | SIZE family members | Count |
 |---|---|---|---|
-| `yorgan-nevresim` (one product = duvet + cover) | ranforce düz: beyaz, gri, bej, toz pembe; pamuk saten: ekru, antrasit; çizgili: lacivert-beyaz; keten-look: haki | one per mattress width **90, 100, 120, 140, 160, 180** (cover 1.32 m on 190 beds, 1.42 m on 200 beds since rev 9; default 160) | 8 × 6 = **48** |
-| `yatak-ortusu` (pike / kapitone) | waffle pike: beyaz, ekru; kapitone: gri, mavi | one per mattress width **90, 100, 120, 140, 160, 180** (length 1.90; default 160) | 4 × 6 = **24** |
+| `yorgan-nevresim` (one product = duvet + cover) | ranforce düz: beyaz, gri, bej, toz pembe; pamuk saten: ekru, antrasit; çizgili: lacivert-beyaz; keten-look: haki | one per mattress width **90, 100, 120, 140, 160, 180** (real size 155×215, 160×220, 180×220, 195×215, 200×220, 220×240 since rev 10; default 160) | 8 × 6 = **48** |
+| `yatak-ortusu` (pike / kapitone) | waffle pike: beyaz, ekru; kapitone: gri, mavi | one per mattress width **90, 100, 120, 140, 160, 180** (real size 150×200, 160×240, 180×240, 200×230, 200×240, 220×240 since rev 10; default 160) | 4 × 6 = **24** |
 | `yastik` | the same 8 colourways | **1 adet** 0.70 × 0.50 (beds 90-120); **2'li** 1.42 × 0.50 (two pillows with a 2 cm gap, beds ≥ 140: 1.42 ≤ 1.40 + 0.04) | 8 × 2 = **16** |
 | `battaniye` | örgü (knit): krem, gri, hardal; peluş: antrasit; müslin: bej | **katlı büyük** (130 × 170 folded in three: ~1.30 × 0.57 × 0.04, bed foot and sofa seat); **katlı küçük** (quarter-folded: ~0.65 × 0.45 × 0.05, koltuk and berjer seats) | 5 × 2 = **10** |
 
-*Rev 9: the throw heights in this row become 0.06 (large) and 0.08 (small), footprints unchanged (§4.2a.7).*
+*Rev 9/10: the throw heights in this row become 0.06 (large) and 0.08 (small), footprints unchanged (§4.2a.7). Rev 10: every duvet and bedspread also ships a folded model (§4.2a.6); the product count stays 98, the GLB count is 98 + 72.*
 
 Total **98 bedding products**. Every leaf has ≥ 2 families at the first ACTIVE wave (gate): 8, 4, 8 and 5.
 
@@ -326,7 +328,7 @@ Total **98 bedding products**. Every leaf has ≥ 2 families at the first ACTIVE
 **Materials and budgets**
 - Opaque fabric with `KHR_materials_sheen`, baked base colour + ORM + normal, tileable numpy synthesis.
 - No material name hits `isGlassName`, and there are **0 glass primitives**.
-- Triangles: pillow ≤ 4 000, duvet and bedspread ≤ 15 000, throw ≤ 6 000. *Rev 9: duvet and bedspread ≤ 20 000 (§4.2a.2).*
+- Triangles: pillow ≤ 4 000, duvet and bedspread ≤ 15 000, throw ≤ 6 000. *Rev 9/10: duvet and bedspread ≤ 20 000, folded models ≤ 6 000 (§4.2a.8).*
 - Base colour 1024 (duvet 2048), ORM and normal 1024, file ≤ 4 MB.
 
 **Code isolation**
@@ -336,11 +338,11 @@ Total **98 bedding products**. Every leaf has ≥ 2 families at the first ACTIVE
   script and params shas.
 
 #### B2 implementation notes (step 4, `gen_bedding.py`, `params-24b2.json`)
-> **Rev 9:** these notes describe the committed tucked generator (commits 2940667b and 0c8c8155). The *Footprints*, *Pick reference*, *Room render bed* and *66-D parity* notes are superseded where §4.2a changes them (footprints, lengths, throw heights, fit matrix v2). Everything else (asset ids, sales names, receipt keys, materials, importer keys, textures, script sha) stays.
+> **Rev 9/10:** these notes describe the committed tucked generator (commits 2940667b and 0c8c8155). The *Footprints*, *Pick reference*, *Room render bed* and *66-D parity* notes are superseded where §4.2a changes them (footprints, lengths, throw heights, fit matrix v2). Everything else (asset ids, sales names, receipt keys, materials, importer keys, textures, script sha) stays.
 Decisions the spec left open:
 - **Mattress pad.** Not generated: the §4.2 table lists four leaves only (98 products).
 - **Asset ids.** `yorgan-nevresim-<look>-<colour>-<width>` (width 90…180), `yatak-ortusu-<look>-<colour>-<width>`, `yastik-<look>-<colour>-<1adet|2li>`, `battaniye-<look>-<colour>-<buyuk|kucuk>`. Colourways: ranforce beyaz/gri/bej/toz-pembe, saten ekru/antrasit, cizgili lacivert-beyaz, keten haki (shared by duvet and pillow); pike beyaz/ekru, kapitone gri/mavi; orgu krem/gri/hardal, pelus antrasit, muslin bej.
-- **Sales names** (receipt `titleTr`): 90 Tek kişilik, 100 Tek kişilik geniş, 120 1,5 kişilik, 140 and 160 Çift kişilik, 180 Çift kişilik geniş; the width × length of the bed in brackets makes every title unique.
+- **Sales names** (receipt `titleTr`): 90 Tek kişilik, 100 Tek kişilik geniş, 120 1,5 kişilik, 140 and 160 Çift kişilik, 180 Çift kişilik geniş; the width × length of the bed in brackets makes every title unique. *Rev 10: the real retail size and the sales classes of §4.2a.2 replace these names (180 becomes King (battal)); the asset id keeps the reference mattress width.*
 - **Footprints.** Rolled edge 1.25 cm a side, so outer width = W + 0.025 for duvet and bedspread; the length is exactly the pinned 1.32 / 1.90 (no length overhang). The height-field peak is normalised to the params height, so the GLB height equals the asserted one: duvet 5.5 cm, bedspread 1.0 cm, pillow 13 cm, throws 4 / 5 cm. Pillow extents are normalised to exactly 0.70 × 0.50; the 2'li pair is two seeded meshes in one primitive, 1.42 wide.
 - **Receipt nominal data.** Duvet / bedspread `nominalMattress {w, l}`; pillow `nominalMattress.w` = the narrowest bed the member is for (1 adet 0.90, 2'li 1.40); throws `nominalSeat.w` = the footprint width (1.30 / 0.65).
 - **Pick reference.** `pick_member`: the widest member whose width and length both fit the host bbox plus 2 cm a side (surfaceSupport footprint rule). Pillows and throws use `fit_down` (§5 R1: keep the chosen member when it fits, else the largest fitting smaller one, never upsize): the big member (2'li, large throw) fits beds ≥ 140 only. Both are local pure references (66-D's `pickFittingMember` is not on main yet); the catalog-manifest pick test on the frozen receipts (step 5) must run the real one.
@@ -352,108 +354,131 @@ Decisions the spec left open:
 - **Importer keys.** B1 beds and the B2 bedspread both start with `yatak-` (`yatak-ortusu-*`); the ids are disjoint (tested) but the importer must key on the receipt `leaf` / `style`, never on the id prefix.
 - **Textures.** Texture noise is seeded per leaf + colourway (all widths of a colourway share one texture); geometry stays seeded per asset.
 
-### 4.2a Draping bedding (rev 9, owner decision 2026-11-14)
-**Decision.** After the B2 prototype renders the owner decided: duvets and bedspreads **drape over the bed sides** like real bedding instead of lying as a flat slab inside the mattress footprint. The duvet **covers most of the bed**, not only the foot-side 1.32 m. Throws look **folded**, not like a flat mat. Pillows stay as they are. This section replaces the tucked geometry of §4.2 for the duvet, the bedspread and the throw. The engine and editor side is §5a.
+### 4.2a Draping bedding on real retail sizes (rev 10; owner decisions 2026-11-14)
+**Decisions.** After the B2 prototype renders the owner decided: duvets and bedspreads **drape over the bed sides and foot** like real bedding; throws look **folded**; pillows stay. On 2026-11-14 the owner then answered the rev 9 questions:
+1. The drops are accepted as proposed (rev 9: duvet 0.30 m, bedspread 0.42 m). **Rev 10 refines this**: because of answer 2, the drop is no longer a constant. It is derived per product from its real size (§4.2a.3). The result stays inside the accepted envelope: duvet 0.16-0.36 m, bedspread 0.28-0.38 m, all below 0.42 m.
+2. Duvets are sellable, so **their size follows the sellable size variants**. The catalogue is redesigned around real standard Turkish retail sizes, and the 3D drape is **derived from the product's real size against the bed it lies on**, not the product size from the bed (`L − 0.58`, `W + 0.025`) as in rev 9.
+3. On low beds, where the drop would touch the floor, the duvet and bedspread are **shown folded** (at the foot of the bed) instead of being refused (§4.2a.6).
+4. The skirt clipping into walls and nightstands is accepted for v1, with no warning.
+
+This section replaces §4.2a of rev 9 and the tucked geometry of §4.2. The engine and editor side is §5a.
 
 **4.2a.1 Terms and frame**
-- **Top cover**: the quilted slab lying on the mattress. **Rest plane**: the underside of the top cover. **Support footprint**: the outline of the top cover at the rest plane. The engine treats it as the product's footprint (§5a.3).
-- **Skirt**: the part of the product below the rest plane, hanging on the two sides and the foot. There is **no skirt at the head end**: the head edge keeps the rolled, tucked edge of rev 8 and stays at or above the rest plane.
-- **Drape** `{side, foot, down}`: how far the outer face of the skirt reaches beyond the support footprint on each side (`side`) and at the foot (`foot`), and how far the hem hangs below the rest plane (`down`).
-- **Axes and origin do not change** (§4): X = bed width, +Z = the foot, Y up, origin bottom-centre of the **outer bbox** (min y = 0 is now the hem). The rest plane is the plane y = `down` of the GLB. The engine rests the product `down` below the seat plane, so the rest plane lands on the seat plane (§5a.2). The `OriginRule` enum (`bottom-centre`, `back-centre`, `back-bottom`), the roles rows, the gate and the worker normaliser stay untouched.
-- Bbox relations, per product: outer w = support w + 2 × `side`; outer l = support l + `foot`; outer h = top thickness + `down`. The bbox is centred in x and z (the existing check), so the support footprint is centred in x and shifted `−foot/2` along z from the origin.
+- **Top cover**: the quilted slab lying on the mattress. **Rest plane**: the underside of the top cover. **Support footprint**: the outline of the top cover at the rest plane (what the engine uses as the guest's footprint for support, §5a.3).
+- **Skirt**: the part below the rest plane, hanging on the two sides and the foot. **No skirt at the head**: the head edge ends at the mattress head end `z0` (under the pillows) with the rev 8 rolled, tucked edge.
+- **Real size** `Wp × Lp` (metres): the retail size of the product (below). **Reference mattress** `Wm × Lm`: the mattress the 3D model is built for (one of the six B1 sizes). The pick (§4.2a.5) chooses the product whose reference mattress is the bed's.
+- **Drape** `{side, foot, down}` (all ≥ 0): `side` and `foot` are how far the outer face of the skirt reaches beyond the support footprint on each side and at the foot (the frame clearance, a constant per leaf); `down` is how far the longest hem hangs below the rest plane.
+- **Axes and origin do not change** (§4): X width, +Z foot, Y up, origin bottom-centre of the **outer bbox** (min y = 0 is the lowest hem). The rest plane is the plane y = `down` of the GLB. The engine rests the product `down` below the seat plane (§5a.2), so the rest plane lands on the seat plane. The `OriginRule` enum, the roles rows and the gate stay untouched.
+- **Outer bbox**: outer w = support w + 2 × `side`; outer l = support l + `foot`; outer h = top thickness + `down`. The support footprint is centred in x and shifted `−foot/2` along z from the origin.
 
-**4.2a.2 Drape numbers** (params block `drape`, per leaf, pinned; the same numbers as the engine table, §5a.1)
+**4.2a.2 Real retail sizes (research and assumptions)**
 
-| Leaf | Top thickness | `side` | `foot` | `down` | Skirt panel thickness | Edge radius | Ripple (skirt) |
-|---|---|---|---|---|---|---|---|
-| `yorgan-nevresim` | 0.055 | 0.055 | 0.055 | **0.30** | 0.03 | 0.03 | 0.012 |
-| `yatak-ortusu` | 0.010 | 0.035 | 0.035 | **0.42** | 0.012 | 0.012 | 0.006 |
+Sources (checked 2026-11-14; web search of Turkish retail pages, no private data sent):
+- Koçtaş product pages: single cotton duvets 155×215, double 195×215 and 185×220 ([koctas.com.tr](https://www.koctas.com.tr/formeya-tek-kisilik-lux-pudra-welsoft-yorgan-cift-tarafli-155x215/p/5000044509)); IKEA Türkiye: duvet covers single 150×200 and 180×230, standard double 200×220 ([ikea.com.tr](https://www.ikea.com.tr/urun-katalogu/yatak-odalari/yatak-tekstili/nevresim-takimlari.aspx)).
+- Akakçe and store texts: single duvet 150×200 or 160×220, 180×220, battal (king) 220×240 or 215×235 ([akakce.com](https://www.akakce.com/yorgan.html)); a buying guide says the duvet should be 20-30 cm longer than the bed.
+- Bedspread (pike, yatak örtüsü): single 150×200, 160×240, 180×250; double 200×230, 200×240, 220×240 ([akakce.com](https://www.akakce.com/yatak-ortusu.html), [koctas.com.tr](https://www.koctas.com.tr/formeya-renkli-gofret-desen-cift-kisilik-pike-yatak-ortusu-otel-pike-200x230-cm/p/5002530041)).
+- **Assumptions.** Retail sizes vary by brand (several sources are AI summaries and inconsistent). The product sizes below are the standard sizes seen in at least one source, **one distinct size per B1 bed**, picked so every drop is between 5 and 40 cm. The only size not seen verbatim is the 120 bedspread, 180×240 (sources show 180×250, which would hang 48 cm at the foot). Names use the common Turkish classes. The owner or the vendor confirms the list before the freeze.
 
-- **Why these reaches.**
-  - A B1 frame stands at `hx = W/2 + sideT` (`sideT` 0.02 for three styles, 0.025 for `dosemeli-cerceve`; the B1 validation allows up to 0.03). The divan base fills `x ≤ hx` from y 0.07 up to the mattress bottom; the wood and metal rails and legs also stay inside `hx`; the foot face is at `bbox.zmax`.
-  - The skirt's **inner face is therefore ≥ W/2 + 0.035** on the sides (duvet: `W/2 + 0.0125 + 0.055 − 0.03` = W/2 + 0.0375; bedspread: `W/2 + 0.0125 + 0.035 − 0.012` = W/2 + 0.0355) and ≥ `zmax + 0.02` at the foot. It never intersects a B1 frame.
-  - Between the rolled edge (W/2 + 0.0125) and the inner face the cloth flares out by 0.025 over the **first 0.08 m below the edge**; below that the panel is vertical. This reads as a soft belly, not a step, and the flare is finished above the highest frame part (the metal foot posts stand to 0.1 m above the mattress bottom, which is 0.135 m below the mattress top).
-- **Skirt shape.** A profile sweep along the support outline on the two sides and the foot: top surface → rolled edge (`edgeRadius`) → flare → vertical panel → rounded hem. The two foot corners are rounded (radius 0.06 at the rest plane) with a double fold. The panel has seeded vertical ripples (amplitude `Ripple`, pitch about 0.10 m). The hem line rises by a seeded 0-0.015 m but one point of it stays at y = 0, so the bbox min y = 0 is the hem. The mesh stays closed and watertight (the existing `is_watertight` test).
-- **UV continuity.** The skirt continues the top cover's planar UV by unrolled path length from the rolled edge (no top-down projection on vertical faces, which would stretch the texture). Test: the 3D-area to UV-area ratio of ≥ 99 % of the skirt triangles stays within 2× of the top cover's median.
-- **Budgets.** Duvet and bedspread ≤ **20 000** triangles (was 15 000; the skirt adds a perimeter sweep), base colour 2048 (duvet) / 1024, ORM and normal 1024, file ≤ 4 MB. Pillow ≤ 4 000 and throw ≤ 6 000 are unchanged. Mobile (25 000) and primary (50 000) budgets are unaffected.
-
-**4.2a.3 Top cover lengths (duvet covers most of the bed)**
-- Duvet top length `Lt = L − 0.58`, per mattress length class: **1.32 m** on the 190 beds (widths 90 and 140) and **1.42 m** on the 200 beds (widths 100, 120, 160, 180). Asserted per member `|Lt − (L − 0.58)| ≤ 0.005`.
-- Derivation: the B1 contract gives bbox depth `D ≥ L + 0.04` (§4.1) and the pillow zone ends at `bbox.zmin + 0.10 + 0.50`. The cover's foot edge is at `bbox.zmax` (§4), so its head edge is at `zmin + D − Lt ≥ zmin + 0.62`: **a gap of at least 2 cm to the pillows on every B1 bed** (4.8 cm with the B1 params: `D − L = 0.068`). With the pillows, the cover reaches from the pillow zone to the foot, and the skirt hangs over the sides and the foot.
-- Rev 8 used a fixed 1.32 m on every member. It is unchanged on the 190 beds and 10 cm longer on the 200 beds. Within a colourway the members now have two length classes; the width still identifies the member (§4.2a.8).
-- **Bedspread top length** stays **1.90 m** for every member (foot-aligned; on a 200 bed 10 cm at the headboard stays bare under the pillows, unchanged).
-- Pillow–duvet disjointness (Architect 6) and the set offsets (§4.3) keep holding because the gap is `(D − L) − 0.02 ≥ 0.02`.
-
-**4.2a.4 Resulting bbox and heights**
-
-Table 4.2a-3, per member (metres). Support = the top cover at the rest plane; outer = the GLB bbox the receipt must match within 1 mm.
-
-| Member (bed) | Duvet support w × l | Duvet outer w × l × h | Bedspread support w × l | Bedspread outer w × l × h |
+| Reference bed (mattress) | Duvet set, real size | Sales name | Bedspread, real size | Sales name |
 |---|---|---|---|---|
-| 90 (90×190) | 0.925 × 1.32 | 1.035 × 1.375 × 0.355 | 0.925 × 1.90 | 0.995 × 1.935 × 0.430 |
-| 100 (100×200) | 1.025 × 1.42 | 1.135 × 1.475 × 0.355 | 1.025 × 1.90 | 1.095 × 1.935 × 0.430 |
-| 120 (120×200) | 1.225 × 1.42 | 1.335 × 1.475 × 0.355 | 1.225 × 1.90 | 1.295 × 1.935 × 0.430 |
-| 140 (140×190) | 1.425 × 1.32 | 1.535 × 1.375 × 0.355 | 1.425 × 1.90 | 1.495 × 1.935 × 0.430 |
-| 160 (160×200) | 1.625 × 1.42 | 1.735 × 1.475 × 0.355 | 1.625 × 1.90 | 1.695 × 1.935 × 0.430 |
-| 180 (180×200) | 1.825 × 1.42 | 1.935 × 1.475 × 0.355 | 1.825 × 1.90 | 1.895 × 1.935 × 0.430 |
+| 90×190 | 155×215 | Tek kişilik | 150×200 | Tek kişilik |
+| 100×200 | 160×220 | Tek kişilik geniş | 160×240 | Tek kişilik geniş |
+| 120×200 | 180×220 | 1,5 kişilik | 180×240 | 1,5 kişilik |
+| 140×190 | 195×215 | Çift kişilik | 200×230 | Çift kişilik |
+| 160×200 | 200×220 | Çift kişilik | 200×240 | Çift kişilik |
+| 180×200 | 220×240 | King (battal) | 220×240 | King (battal) |
 
-Support w = W + 0.025 (rolled edge 1.25 cm a side, as in rev 8). Outer height = top thickness + `down` (duvet 0.055 + 0.30, bedspread 0.010 + 0.42).
+- A duvet set means duvet and cover as one product (as in §4.2). The size is the cover/duvet size listed by shops; the 155×215 and 195×215 entries are duvet sizes, the others cover sizes. This is an assumption.
+- Member naming (§4.2): `Ranforce Nevresim + Yorgan, Gri, Çift kişilik 200×220 (160×200 yatak için)`. The family label is `200 × 220 cm`, unique inside its colourway family (§4.2a.4).
 
-Table 4.2a-4, where the hem ends on each B1 style (the product's y = seat plane − `down`; seat plane = B1 mattress top):
+**4.2a.3 Drape derived from the real size**
+- Per member, from the real size and the reference mattress:
+  - side drop `Ds = (Wp − Wm)/2 − c`;
+  - foot drop `Df = (Lp − Lm) − c`;
+  - `down = max(Ds, Df)`.
+  - `c` is the cloth used by the rolled edge and the thickness: **0.04 duvet, 0.02 bedspread** (assumption, checked in the prototype).
+- The skirt hangs `Ds` on the sides and `Df` at the foot. The longer one reaches the bbox bottom (y = 0); the shorter one ends higher by the difference. The cloth reaches (`side`, `foot`) stay the frame-clearance constants of the leaf:
 
-| B1 style | Mattress top | H = top / 0.45 | Duvet hem above floor | Bedspread hem above floor | Seat-range minimum 0.05 × H | Bedspread margin to it |
+| Leaf | Top thickness | `side` = `foot` reach | Skirt panel thickness | Edge radius | `c` | Ripple |
 |---|---|---|---|---|---|---|
-| `baza-kapitone` | 0.52 | 1.156 | 0.22 | 0.10 | 0.058 | 0.042 |
-| `ahsap-karyola` | 0.50 | 1.111 | 0.20 | 0.08 | 0.056 | 0.024 |
-| `metal-karyola` | 0.49 | 1.089 | 0.19 | 0.07 | 0.054 | 0.016 |
-| `dosemeli-cerceve` (lowest) | 0.48 | 1.067 | **0.18** | **0.06** | 0.053 | 0.007 |
+| duvet | 0.055 | 0.055 | 0.03 | 0.03 | 0.04 | 0.012 |
+| bedspread | 0.010 | 0.035 | 0.012 | 0.012 | 0.02 | 0.006 |
 
-- **Neither product touches the floor on any B1 bed.** The lowest bed gives a duvet hem 18 cm and a bedspread hem 6 cm above the floor; the highest gives 22 and 10 cm. The bedspread is "to about 5-10 cm above the floor".
-- The bedspread margin to the engine's seat range is only 7 mm on the lowest bed (and the range would fail a 1.0 m ABO bed outright). That is why §5a.3 tests the **rest plane** (y + `down`) against the seat range and not the product's y.
-- The limit on `down` is the vertical admission of §5a.5 (`seat − down ≥ 0.02`): on the lowest B1 bed (seat 0.48) the largest admissible `down` is **0.46 m**. The seat range does not limit it, because §5a.3 tests the rest plane.
+- **Why those reaches** (unchanged from rev 9): a B1 frame stands at `hx = W/2 + sideT` (`sideT` 0.02, 0.025 for `dosemeli-cerceve`, validated up to 0.03); the divan base fills `x ≤ hx` from y 0.07 up to the mattress bottom. The skirt's inner face is ≥ W/2 + 0.035 on the sides (duvet 0.0375, bedspread 0.0355) and ≥ `zmax + 0.02` at the foot, and the cloth flares out over the first 0.08 m below the rolled edge (finished above the metal foot posts). It never intersects a B1 frame.
+- **Top cover length (changed from rev 9).** The top cover runs from the mattress head end `z0` to the foot: **support l = Lm + 0.008** (1.908 on the 190 beds, 2.008 on the 200 beds; 0.008 is the B1 `footGapM`, so the foot edge is at `bbox.zmax`). Duvet and bedspread are alike. The head edge is at `z0` (±5 mm), under the pillows.
+  - **Pillows now lie on the cover**, like on the bedspread already (§5 layering): a pillow over a duvet rests at the seat plane plus 5.5 cm (66-D layer lift), over a bedspread plus 1 cm. This replaces the rev 9 rule that the duvet stops 2 cm below the pillow zone, and the "pillow–duvet gap" of §4.1 no longer applies.
+  - Top width is unchanged: **support w = Wm + 0.025** (rolled edge 1.25 cm a side).
+- Numbers per member (computed from the rules above; the receipt records them; metres):
 
-**4.2a.5 Frame clearance (pure test, all 48 B1 beds)**
-- Build each bed's frame boxes from `gen_bed.derive` (divan base `x ≤ hx`, `y` 0.07..bottom; wood rails and legs; metal rails and posts; foot face `z ≤ zmax`).
-- Place each member of the bed's width at its spot (§5a.6) and assert that no skirt vertex lies inside a frame box, with ≥ 5 mm clearance. The metal foot posts are part of the check. The head end (headboard, head posts) is outside it, because there is no skirt at the head.
+| Ref. bed | Duvet `Ds` / `Df` / `down` | Duvet outer w × l × h | Duvet hem on the lowest / highest B1 bed | Bedspread `Ds` / `Df` / `down` | Bedspread outer w × l × h | Bedspread hem on the lowest / highest B1 bed |
+|---|---|---|---|---|---|---|
+| 90 | 0.285 / 0.210 / 0.285 | 1.035 × 1.963 × 0.340 | 0.195 / 0.235 | 0.280 / 0.080 / 0.280 | 0.995 × 1.943 × 0.290 | 0.200 / 0.240 |
+| 100 | 0.260 / 0.160 / 0.260 | 1.135 × 2.063 × 0.315 | 0.220 / 0.260 | 0.280 / 0.380 / 0.380 | 1.095 × 2.043 × 0.390 | 0.100 / 0.140 |
+| 120 | 0.260 / 0.160 / 0.260 | 1.335 × 2.063 × 0.315 | 0.220 / 0.260 | 0.280 / 0.380 / 0.380 | 1.295 × 2.043 × 0.390 | 0.100 / 0.140 |
+| 140 | 0.235 / 0.210 / 0.235 | 1.535 × 1.963 × 0.290 | 0.245 / 0.285 | 0.280 / 0.380 / 0.380 | 1.495 × 1.943 × 0.390 | 0.100 / 0.140 |
+| 160 | 0.160 / 0.160 / 0.160 | 1.735 × 2.063 × 0.215 | 0.320 / 0.360 | 0.180 / 0.380 / 0.380 | 1.695 × 2.043 × 0.390 | 0.100 / 0.140 |
+| 180 | 0.160 / 0.360 / 0.360 | 1.935 × 2.063 × 0.415 | 0.120 / 0.160 | 0.180 / 0.380 / 0.380 | 1.895 × 2.043 × 0.390 | 0.100 / 0.140 |
 
-**4.2a.6 Pillow** is unchanged (0.70 × 0.50 × 12-14 cm, 2'li 1.42 wide, §4.2).
+  (Lowest B1 mattress top 0.48 `dosemeli-cerceve`, highest 0.52 `baza-kapitone`; hem = top − `down`; outer l = support l + reach, outer h = thickness + `down`.)
+- **No B1 bed touches the floor with any draped member**: the lowest hem is 0.10 m (bedspreads) and 0.12 m (duvet 180). The largest `down` is 0.38 m, so the vertical admission (seat − `down` ≥ 0.02) never fails on B1 and the limit for any member is 0.46 m on the lowest bed.
+- The owner-accepted drops (0.30, 0.42) are upper envelopes: no real size here exceeds 0.38.
 
-**4.2a.7 Throw (`battaniye`): folded stacks, never draped**
-- **Footprint, height and pick.** Footprints, `nominalSeat` and the fit-down pick are **unchanged** (large 1.30 × 0.57, small 0.65 × 0.45). Height rises: large **0.06** (3 layers × 2 cm), small **0.08** (4 layers × 2 cm).
-- **Fold look.**
-  - Layers are visible: each upper layer is inset by 8 mm on the open long side, so the open edge shows `layers − 1` ledges. The folded long side is one rounded roll (radius 1 cm) that joins the layers.
-  - The short ends are open and show the layer edges. The small throw is quarter-folded, so it has fold lines on both axes.
-  - The top layer carries a seeded ripple ≤ 3 mm. Textures and looks are as in rev 8.
-- **It stays on top.** It has no skirt (`side = foot = down = 0`), min y = 0, and rests on the seat plane or on the duvet below it (66-D layer lift = the duvet's thickness above the seat plane, §5a.7). It is placed at the foot zone as before.
-- **Receipt.** `folds {layers, layerT, stagger}`. Tests: height = layers × layerT within 1 mm; the mesh has `layers − 1` ledges on the open long side; footprint unchanged within 1 mm; triangles ≤ 6 000.
+**4.2a.4 Catalogue model: sizes are separate products in a family (decision)**
+- **What the catalogue supports today** (checked in `schema.prisma` and `productDims.ts`): a `ProductVariant` carries only `name`, `type` (colour or texture), `value`, a price delta and stock. It has no model and no dimensions ("dimensions fixed per product; variants share them"). A `ProductFamily` holds products as `ProductFamilyMember`s with a label unique in the family and an axis (`SIZE`, `COLOUR_SIZE`, …); each member is a full product with its own dims, price, stock and `Asset3D`. The 66-D pick works on family members.
+- **Decision: keep the current model.** Each real size is its own product (its own GLB, bounds, price and stock) in a `SIZE` family per leaf × look × colourway, exactly as rev 8; the family label is the real size (`155 × 215 cm`). Product variants cannot carry a different model or size, so sizes cannot be variants. The six bedspread and six duvet products per colourway stay; the product count is unchanged (98, plus the folded models, §4.2a.6).
+- **Listing size** (`Product.width/depth/height`) = the **outer bbox** of the model (e.g. 1.735 × 2.063 × 0.215 for the 200×220 duvet), as for every product. Reasons: the A20 scale check compares the listing with the model bounds within 35 % (`admin-assets.controller.ts` `SCALE_TOLERANCE`), and the engine reads bounds. The **real retail size** is in the product name, the family label and the description ("Ürün ölçüsü: 200 × 220 cm"), so the shopper sees the real size.
+- **Receipt keys** added: `realSize {w, l}`, `refMattress {w, l}`, `drape {side, foot, down}`, `support {w, l}`, `restPlaneY`, `fold` (§4.2a.6).
 
-**4.2a.8 Pick contract (decision D4)**
-- The pick compares the **support footprint** (§5a.6). For the duvet and bedspread that is W + 0.025, the rev 8 width, so **the member of the mattress width is still the only fit**. The fit matrix expected picks do not change.
-- Inequalities with real margin (B1 hosts: `sideT` 0.02-0.03 gives bbox width `host.w` in [W + 0.04, W + 0.06]; `host.d ≥ L + 0.04`):
-  - the matching member fits: support w = W + 0.025 ≤ `host.w` + 0.04, with ≥ 0.055 margin;
-  - the next-wider member never fits: its support w ≥ W + 0.125 > `host.w` + 0.04 (≤ W + 0.10), by ≥ 0.025;
-  - depth: support l (≤ 1.90) ≤ `host.d` + 0.04 (≥ L + 0.08 ≥ 1.98);
-  - vertical admission (§5a.5): seat − `down` ≥ 0.02. Every B1 bed passes (smallest hem 0.06).
-- The outer bbox (Table 4.2a-3) is **not** used by the pick. The guest may exceed the host's bbox by more than 2 cm a side; the declared drape allows that (§5a.4).
-- **Fit matrix v2** (`fit-matrix-24b2.json`, regenerated by the generator's `fit_fixture`; the Python reference stays the parity source for 66-D's `pickFittingMember`):
-  - each member keeps `w`, `l` = the **GLB bounds** (the outer bbox, what `geometricSize` gives the engine) and adds `supportW`, `supportL`, `outerH` and `drape {side, foot, down}`; each host carries `seat` (the seat-plane height) and its `softHostGuests` (the leaf) with seat fraction 0.45;
-  - **How the TS parity test builds its inputs:** each member as `{productId, width: w, depth: l, height: outerH, categorySlug: leaf}` (the engine derives the support footprint itself with `drapeOf`, so the test must not pre-subtract it, or the drape is subtracted twice), each host as a soft host that lists the leaf (without the list `softSeatFraction` is null and the synthetic low hosts would admit the duvet);
-  - rows: 48 beds × 25 families = 1 200 (as before) **plus two synthetic low-seat hosts** (`w` 1.64, `d` 2.068, H 0.444 and 0.333, seat 0.40 and 0.30 via the 0.9 × H low-model rule) × 25 families = 50, so **1 250 rows**;
-  - expectations on the synthetic hosts: duvet fits at seat 0.40 (hem 0.10) and is refused at seat 0.30 (hem 0.00 < 0.02); the bedspread is refused at both (0.42 > 0.38); pillows and throws are unaffected;
-  - the 66-D parity run (1 250 / 1 250) is redone once `drape.ts` exists (§5b item 8).
+**4.2a.5 Pick (still picks the right size for a bed)**
+- The pick compares the **support footprint** (§5a.7). Support w = Wm + 0.025 for every member, so **the member whose reference mattress is the host's mattress width is the only fit**: it is the widest member with support w ≤ `host.w` + 0.04.
+- Inequalities (B1 hosts: `sideT` 0.02-0.03 gives `host.w` in [W + 0.04, W + 0.06], `host.d ≥ L + 0.04`):
+  - the matching member fits, with ≥ 0.055 margin; the next-wider member never fits (support w ≥ W + 0.125 > `host.w` + 0.04, by ≥ 0.025);
+  - depth: support l (≤ 2.008) ≤ `host.d` + 0.04 (≥ L + 0.08 ≥ 1.98), so the member of the same bed fits on both axes (the 90 and 140 beds: 1.908 ≤ 2.008).
+- Draped admission (§5a.5): seat − `down` ≥ 0.02; otherwise the product is shown **folded** (§4.2a.6). A refusal remains only when the folded model does not fit either.
+- Real sizes are not matched to a mattress size: the pick matches the **reference mattress** recorded in the receipt, never the retail label. A shopper may buy any size; the editor shows the member built for the bed it lies on.
+- **Fit matrix v2** (`fit-matrix-24b2.json`, regenerated; the Python reference stays the parity source for 66-D's `pickFittingMember`):
+  - each member keeps `w`, `l` = the **GLB bounds** (outer bbox) and adds `outerH`, `drape {side, foot, down}`, `fold {w, l, h}`, `ref {w, l}`; each host carries `seat` and `softHostGuests` (the leaf) with fraction 0.45;
+  - **the fixture is not circular**: the Python side derives `supportW = w − 2·side` and `supportL = l − foot` from the frozen `drape-v1.json` (§4.2a.8), asserted equal to the generator's intent, and the TS parity test builds each member as `{productId, width: w, depth: l, height: outerH, categorySlug: leaf, drape}` with the drape taken from the same JSON and derives support itself with `supportDimsOf`, so the drape is never subtracted twice;
+  - rows: 48 beds × 25 families = 1 200, plus **four synthetic low-seat hosts** (w 1.64 × d 2.068 and w 0.94 × d 1.968, each at seat 0.40 and 0.27, the 0.9 × H low-model rule with H 0.444 and 0.30) × 25 families = 100 rows, so **1 300 rows**;
+  - expectations on the synthetic hosts (hem = seat − `down`, admitted when ≥ 0.02): at seat 0.40 every draped member is admitted (the largest `down`, 0.38, leaves exactly 0.02); at seat 0.27 the 160 duvet stays draped (hem 0.11), the 160 bedspread, the 90 duvet and the 90 bedspread are **folded**; pillows and throws are unaffected; a host too small for the folded footprint (a unit test, not the fixture) refuses;
+  - the 66-D parity run is redone once the engine step exists (§5b item 8).
 
-**4.2a.9 Receipt and `recordCheck` for the duvet and bedspread** (replaces the §4.2 footprint assertions for them)
-- The receipt records `drape {side, foot, down}`, `support {w, l}`, `restPlaneY` and the outer `{w, l, h}` measured from the exported GLB.
-- Assertions, per product:
-  - outer w = support w + 2 × `side`, outer l = support l + `foot`, outer h = top thickness + `down`, each within 1 mm of the generator's intent and of the GLB bbox;
-  - **support w in [W + 0.02, W + 0.03]** (the old outer-width interval, now the support footprint's);
-  - support l: duvet `L − 0.58` ± 5 mm, bedspread 1.90 ± 5 mm;
-  - min y = 0 within 1 mm (the hem), bbox centred in x and z (|lo + hi| ≤ 0.002);
-  - **rest plane**: the vertices of the top cover's underside lie at y = `down` ± 1 mm; the head-edge vertices are ≥ `down` − 1 mm;
-  - thickness: duvet top 4-6 cm, bedspread top ≤ 1.2 cm;
-  - the frame clearance of §4.2a.5;
-  - 0 glass primitives, the budgets above.
-- **Drift tripwire.** The drape table lives once in `packages/scene-engine/src/drape.ts` (§5a.1) and is mirrored byte-for-byte as `tools/catalog-cv216/blender/drape-table-v1.json`. A pytest asserts `params-24b2.json` `drape` equals the JSON file; a vitest asserts `DRAPE_BY_CATEGORY` equals it. A change to a number then fails both sides until both change.
+**4.2a.6 Folded state (owner answer 3)**
+- **Recommendation: a separate folded GLB per product, generated alongside the draped one, stored beside it on the same `Asset3D` row; the editor selects it with an optional per-item `fold` flag.** The low-bed case sets it **automatically** at placement; the user may switch to folded on any bed (a toggle in the guest sheet, a cheap addition because the flag and the model exist).
+- **Why not an editor-only state:** the folded look is a different mesh, so a model is needed anyway. **Why not a separate "folded" product:** it would be a second sellable product with its own price, SKU and stock for the same goods, it would show in the family chips and the cart, and the engine could not know its twin without a link column. **Why not a second glTF scene inside one GLB:** the worker, the bounds measurement and the mobile derivative assume one scene. The cost of the recommendation is additive columns (§5a.1) and one importer/worker addition (a second GLB through the same derivative path); the fallback if the owner prefers zero schema is the twin-product model, with its listed downsides.
+- **Folded geometry (derived from the real size).** The cloth folded in half across and in four along its length, lying across the foot zone: footprint **`Wp/2 × Lp/4`**, height **8 layers**: duvet 8 × 0.03 = **0.24 m** (a compressed fold), bedspread 8 × 0.008 = **0.064 m**.
+
+| Ref. bed | Duvet folded w × l × h | Bedspread folded w × l × h |
+|---|---|---|
+| 90 | 0.775 × 0.5375 × 0.24 | 0.75 × 0.50 × 0.064 |
+| 100 | 0.80 × 0.55 × 0.24 | 0.80 × 0.60 × 0.064 |
+| 120 | 0.90 × 0.55 × 0.24 | 0.90 × 0.60 × 0.064 |
+| 140 | 0.975 × 0.5375 × 0.24 | 1.00 × 0.575 × 0.064 |
+| 160 | 1.00 × 0.55 × 0.24 | 1.00 × 0.60 × 0.064 |
+| 180 | 1.10 × 0.60 × 0.24 | 1.10 × 0.60 × 0.064 |
+
+  Visible fold layers (staggered edges, one rounded fold side, ripple ≤ 3 mm), no skirt, min y = 0, origin bottom-centre, triangles ≤ 6 000, same material and textures as the draped model. The folded footprint fits every host that takes the draped member (width ≤ `Wm` and depth ≤ 0.60).
+- **Placement.** Folded state is a layer-0 guest (like the draped one) at the **foot zone**: support foot edge at `bbox.zmax`, centred across, seat plane. A throw (layer 1) lying on it is lifted by its height; pillows are not near it.
+- **Automatic rule (§5a.5).** At placement, pick and replace: draped if `seat − down ≥ 0.02`; otherwise folded if the folded footprint fits the host; otherwise refused with the `editor.bedding.tooLow` notice. Validation accepts `fold = true` on any host that takes the folded footprint, and blocks `fold = false` when the draped member does not fit vertically.
+- Receipt keys: `fold {glb, w, l, h, layers, layerT, sha256}`; the importer measures both GLBs and runs the same budgets on the folded one.
+
+**4.2a.7 Throw (`battaniye`): folded stacks, never draped** (unchanged from rev 9)
+- Footprint, `nominalSeat` and the fit-down pick are **unchanged** (large 1.30 × 0.57, small 0.65 × 0.45). Height rises: large **0.06** (3 layers × 2 cm), small **0.08** (4 layers × 2 cm).
+- Visible layers: each upper layer inset by 8 mm on the open long side, so the open edge shows `layers − 1` ledges; the folded long side is one rounded roll (radius 1 cm); short ends open; the small throw is quarter-folded; top ripple ≤ 3 mm.
+- It has no skirt, min y = 0, rests on the seat plane or on the duvet below (66-D layer lift = the duvet's thickness, §5a.8), and sits at the foot zone as before. Receipt `folds {layers, layerT, stagger}`; tests: height = layers × layerT within 1 mm, `layers − 1` ledges, footprint unchanged, ≤ 6 000 triangles.
+- **Pillow** unchanged (0.70 × 0.50 × 12-14 cm, 2'li 1.42 wide).
+
+**4.2a.8 Receipt, `recordCheck`, frozen drape file**
+- The receipt of every duvet and bedspread records `realSize`, `refMattress`, `drape`, `support`, `restPlaneY`, the outer `{w, l, h}` measured from the exported GLB, and the `fold` block above.
+- Assertions per product:
+  - `Ds`, `Df`, `down` equal the formulas of §4.2a.3 within 2 mm; outer w = support w + 2 × `side`, outer l = support l + `foot`, outer h = thickness + `down`, each within 1 mm of the intent and of the GLB bbox;
+  - support w in [Wm + 0.02, Wm + 0.03] and support l = Lm + 0.008 ± 5 mm; the head edge at `z0` ± 5 mm (support foot edge at `bbox.zmax`);
+  - min y = 0 within 1 mm; bbox centred in x and z (|lo + hi| ≤ 0.002); the top cover's underside at y = `down` ± 1 mm; the side hem at y = `down − Ds` and the foot hem at `down − Df` (± 5 mm, plus ripple);
+  - the all-48-beds frame clearance: no skirt vertex inside a B1 frame box, ≥ 5 mm clearance (metal foot posts included, head end excluded);
+  - UV continuity on the skirt (3D-to-UV area ratio within 2× of the top cover's median for ≥ 99 % of triangles);
+  - folded model: footprint = `Wp/2 × Lp/4` and height = 8 layers within 1 mm, ≤ 6 000 triangles, min y 0;
+  - 0 glass primitives; draped duvet and bedspread ≤ 20 000 triangles, base colour 2048 (duvet) / 1024, ORM and normal 1024, file ≤ 4 MB (folded ≤ 2 MB).
+- **`drape-v1.json`** (frozen, generated by the generator from `bedding-sizes-v1.json`, which holds the table of §4.2a.2): per asset id `{ref, realSize, drape {side, foot, down}, fold {w, l, h}}`, with a `version`. The generator, the importer (which writes the Asset3D columns), the fit-matrix fixture and the engine tests all read this one file. A change to a number needs a new version, an importer re-run and a scene note (§5c risk 11), because stored y values encode `down`.
 
 ### 4.3 Wave B3 — dressed SETS (bundles; registry kind `bundle`)
 **Members.** Each set holds the bed, the duvet of the same width, and pillows (2'li for widths ≥ 140, otherwise 1 adet). **No throw**, because the throw would
@@ -473,14 +498,14 @@ overlap the foot-aligned duvet (decision Architect 6).
 - the offsets, derived from the bed receipt's **bbox** by the depth contract (§4), so a set lands exactly where "Üstüne ekle" puts the same members. Bed
   member at 0, 0, 0; `offsetX` 0; `offsetY` 0, since SURFACE members get y from `supportGuest`; z in bed-local bbox coordinates:
   - pillows `offsetZ = bbox.zmin + 0.10 + 0.25` (`BED_HEAD_ZONE_OFFSET` + half the pillow depth);
-  - duvet `offsetZ = bbox.zmax − 0.66` (foot edge at `bbox.zmax`, half of the 1.32 cover). **Superseded in rev 9:** the guest origin is the centre of the outer bbox and the **support** foot edge is at `bbox.zmax` (§5a.6), so `offsetZ = bbox.zmax − Lt/2 + foot/2` with `foot` 0.055: **zmax − 0.6825** for the 200 beds (sets 1, 2, 3, 5: `Lt` 1.42) and **zmax − 0.6325** for the 190 beds (sets 4 and 6: `Lt` 1.32). `offsetY` stays 0: the y comes from `supportGuest`, which now sinks by `down` (§5a.2);
+  - duvet `offsetZ = bbox.zmax − 0.66` (foot edge at `bbox.zmax`, half of the 1.32 cover). **Superseded in rev 9 and 10:** the guest origin is the centre of the outer bbox and the **support** foot edge is at `bbox.zmax` (§5a.7), so `offsetZ = bbox.zmax − Lt/2 + foot/2` with `Lt = Lm + 0.008` and `foot` 0.055: **zmax − 0.9765** for the 200 beds (sets 1, 2, 3, 5) and **zmax − 0.9265** for the 190 beds (sets 4 and 6). `offsetY` stays 0: the y comes from `supportGuest`, which sinks by `down` (§5a.2). **Pillows now lie on the duvet:** after `addBundle` places the members, the store calls `reseatSurfaceGuests` for the bed (§5b item 5), so the pillows rest at `seat + 0.055`;
   - `rotationDelta` 0.
 
 **Tests**
 - A web unit test runs `addBundle` with these offsets on all six sets in a test room. It asserts all members are placed, every SURFACE member binds to the bed,
   and there is **no `ITEM_OVERLAP` `surface-guests`** issue.
-- A pure fit test (the bed × family disjointness test) asserts that the depth-contract spots are pairwise disjoint and fit on both axes. It covers the six sets **and** every B1 bed × every duvet/bedspread and pillow family (the "Üstüne ekle" spots).
-- **`addBundle` is untouched by 66-D**: no pick and no layering. The set offsets alone must keep the members fitting and disjoint, which is why the bed and
+- A pure fit test (the bed × family test) asserts that the depth-contract spots are pairwise disjoint **except the pillow-over-duvet pair, which is exempt by the layer rule (rev 10)**, and fit on both axes. It covers the six sets **and** every B1 bed × every duvet/bedspread and pillow family (the "Üstüne ekle" spots).
+- **`addBundle` is untouched by 66-D**: no pick; layering only through the `reseatSurfaceGuests` call after it (rev 10). The set offsets alone must keep the members fitting and disjoint, which is why the bed and
   bedding widths in each set match and both tests above are required.
 
 **Bundle step in the delta**
@@ -517,7 +542,7 @@ defaults sha unchanged).
      - depth contract: `bbox.zmax − z1 ≤ 0.01`, `z0 − bbox.zmin` in [0.04, 0.08], headboard at −Z;
      - bbox depth ≥ mattress L + 0.04 (pillow–duvet gap = depth − 1.92 ≥ 0.02);
    - bedding:
-     - duvet and bedspread outer width in [W + 0.02, W + 0.03]; the pinned cover length (1.32) or bedspread length (1.90). **Superseded in rev 9** by the assertions of §4.2a.9: the interval and the lengths apply to the support footprint (duvet `L − 0.58`), and the outer bbox equals support + drape;
+     - duvet and bedspread outer width in [W + 0.02, W + 0.03]; the pinned cover length (1.32) or bedspread length (1.90). **Superseded in rev 9 and 10** by the assertions of §4.2a.8: the interval applies to the support footprint (length `Lm + 0.008`), and the outer bbox equals support + drape; the folded GLB is measured with the same budgets;
    - beds and bedding: GLB bbox = receipt outer dims within 1 mm;
      - min y = 0;
    - all records: triangles and file size within budget.
@@ -540,7 +565,7 @@ defaults sha unchanged).
   - **v1 limit, stated in the release note:** bedding on a dressed ABO bed clips into the baked bedding.
 - **Renders.** Per asset: `studio.webp` and `room.webp`; bedding is shown on its matching B1 bed. Per wave: a contact sheet.
 - **B2 fit matrix** (outside the sha gate, with per-asset wall time recorded):
-  - every duvet and bedspread member on its own width and on the next-wider width (the pick boundary). *Rev 9: the fit matrix v2 of §4.2a.8, plus the frame clearance of all 48 beds (§4.2a.5); the renders show the skirt on the lowest bed `dosemeli-cerceve` and the highest `baza-kapitone`;*
+  - every duvet and bedspread member on its own width and on the next-wider width (the pick boundary). *Rev 10: the fit matrix v2 of §4.2a.5 (1 300 rows), plus the frame clearance of all 48 beds (§4.2a.8); the renders show the skirt on the lowest bed `dosemeli-cerceve` and the highest `baza-kapitone`, and the folded model on a low host;*
   - one ABO tall bed and one ABO low bed at their 0.45 / 0.9 plane;
   - the large throw on an ABO `kanepe`;
   - the small throw on an ABO `koltuk` and an ABO `berjer`;
@@ -570,9 +595,9 @@ Release dependencies:
   - No fitting member: refused with a notice.
   - **66-D behaviours:** an explicit size choice within the same family is kept, not re-matched. When a bed is replaced and a guest's family is not cached, 66-D falls back to the rigid carry, so a narrower bed then refuses that guest.
   - Replace checks `hostAcceptsGuest`.
-- **Bundles:** `addBundle` is untouched (no pick, no layering). Sets rely on disjoint frozen offsets (§4.3). *Rev 9: `addBundle`'s own code stays untouched, but its y comes from `supportGuestDetailed`, which gains the drape sink (§5a.2); the six sets are tested again (§5a.9 test 11).*
+- **Bundles:** `addBundle` is untouched (no pick, no layering). Sets rely on disjoint frozen offsets (§4.3). *Rev 10: `addBundle`'s own code stays untouched, but its y comes from `supportGuestDetailed`, which gains the drape sink (§5a.2), and the store re-seats the layers after it; the six sets are tested again (§5a.10 test 13).*
 - **Hosts:** bedding is accepted only through a host's soft-host list. A `carriesItems` host such as a desk refuses a duvet.
-- **Category spots** (orientation contract, §4): duvet and bedspread foot-aligned, pillow in the head zone, throw at the foot. *Rev 9: foot-aligned means the support footprint's foot edge at `bbox.zmax`; the drape rule, its call sites and its tests are §5a.*
+- **Category spots** (orientation contract, §4): duvet and bedspread foot-aligned, pillow in the head zone, throw at the foot. *Rev 9/10: foot-aligned means the support footprint's foot edge at `bbox.zmax`; a folded duvet or bedspread sits at the foot zone; the drape rule, its call sites and its tests are §5a.*
 - **Layering:** an `ITEM_OVERLAP` `surface-guests` exemption between bedding layers (bedspread/duvet 0, throw 1, pillow 2). A pillow on a full-cover bedspread
   rests at `seat + bedspread thickness` (≤ 1.2 cm), which stays in the seat range. No nesting.
   - The exemption lives in the **shared validation** (`packages/scene-engine`), so the server picks it up with the editor change.
@@ -587,100 +612,117 @@ Release dependencies:
   - The audit (§4.5) lists the affected ABO beds; a heightMap seat or a per-product seat/mattress override is a follow-up.
 - **Public cards:** the soft-host fields are editor-batch only (`placement.ts:33-41`). The "Üzerindekiler" suggestions use the editor batch or a server-side filter.
 
-### 5a Drape rule in the engine and the editor (rev 9, decision D3)
-**The rule in one sentence.** A bedding guest that declares a drape may exceed its host's top footprint **downward and outward only by its declared drape**. The engine treats the guest's **support footprint** (bbox minus the drape) as its footprint everywhere, and rests the guest `down` below the seat plane. The drape itself is never counted against the host, the walls, the neighbours or sibling guests.
+### 5a Drape and fold rule in the engine and the editor (rev 10; architect review of rev 9 applied)
+**The rule.** A bedding guest of layer 0 (duvet, bedspread) that carries a **per-asset drape** may exceed its host's top footprint **downward and outward only by its declared drape**. The engine uses the guest's **support footprint** (bbox minus the drape) for support, boundary and guest overlap, rests the guest `down` below the seat plane, and requires the rest plane to **equal** the seat plane. When the draped model would reach the floor, the guest is shown **folded** (a second model, §4.2a.6); it is refused only when even the folded model does not fit. The drape is never counted against the host, the walls, the openings, the structures, the neighbours or sibling guests, and it is counted vertically.
 
-Code references are file:line on `origin/main` (534f7591) unless marked **66-D** (branch `feature/editor-bedding-fit`, 2dafc26e, not on main).
+Code references are file:line on `origin/main` as read by the architect (534f7591) unless marked **66-D** (branch `feature/editor-bedding-fit`, 2dafc26e, not on main). Main also holds the soft-host v2 migration `20261112120000` since step 2.
 
-**5a.1 Where the drape is declared (D3). No migration.**
-- A new pure module `packages/scene-engine/src/drape.ts`, exported from the package index:
-  - `DRAPE_BY_CATEGORY`: `yorgan-nevresim` → `{side 0.055, foot 0.055, down 0.30}`, `yatak-ortusu` → `{side 0.035, foot 0.035, down 0.42}` (§4.2a.2). All other categories, throws and pillows included, have no entry.
-  - `drapeOf(dims)`: the entry of `dims.categorySlug`, **only if the model really has the drop**: `dims.height ≥ down + 0.005`, `dims.depth ≥ foot + 0.5` and `dims.width ≥ 2 × side + 0.5`. Otherwise `null`. A flat or tucked product in the same category (a vendor model, the rev 8 prototype) therefore behaves exactly as today.
-  - `supportDimsOf(dims)`: `{width: width − 2 × side, depth: depth − foot, cz: −foot / 2}` in the guest-local frame (+Z = the foot). Without a drape: the dims and `cz` 0.
-  - `drapeDownOf(dims)`: `down`, or 0.
-- **Why a category table.** The duvet and the bedspread are separate leaves, so the leaf identifies the drape. This adds no field to `ProductDims`, `productDimsOf` (`productDims.ts:73`), the API, the DTOs or Prisma.
-- **Alternative kept for later (not v1): per-asset metadata.** Needed only when vendors upload their own bedding with other drops. It would be additive nullable columns on `Asset3D` (`drape_side`, `drape_foot`, `drape_down`, a DB CHECK `0 ≤ x ≤ 0.6`) with a DTO and an importer write, like `recessDepth` (`schema.prisma:1209`). `productDimsOf` would then fill `dims.drape` and `drapeOf` would prefer it. **No engine call site changes then.** That would be a migration; v1 needs none.
-- Importer and generator: the receipt and `recordCheck` assert that the GLB's drape equals the table (§4.2a.9); the drift tripwire keeps the two copies equal.
+**5a.1 Where the drape is declared: per-asset metadata, one additive migration (F5 option b)**
+- **Why not a category table any more.** In rev 9 the drop was a constant per leaf. In rev 10 each real size has its own `down`, so the value belongs to the asset. The metadata also makes the drape explicit, which removes the `drapeOf` heuristic the architect found too loose, and it is the only safe way to let vendors sell their own bedding later (a vendor model has no metadata, so it never drapes).
+- **Migration** `20261114120000_catalog_asset_drape` (name chosen at merge time so it sorts after every migration on main; the newest on main is `20261113120000_capture_evidence`). It is **additive: nullable columns on `assets_3d`, no backfill, no rewrite**:
+  - `drape_version` smallint, `drape_side`, `drape_foot`, `drape_down`, `drape_ref_w`, `drape_ref_l` (double precision);
+  - `fold_glb_url`, `fold_mobile_glb_url` (text), `fold_bounds_width`, `fold_bounds_depth`, `fold_bounds_height` (double precision), `fold_triangle_count`, `fold_file_size` (integer).
+  - CHECKs: the five drape columns are all null or all non-null; `0 ≤ side, foot ≤ 0.15`, `0 < down ≤ 0.6`, `0.5 ≤ ref ≤ 2.5`; the `fold_*` columns are all null or all non-null and need the drape columns non-null.
+  - Inverse: `DROP COLUMN`s, safe only while no stored scene holds `fold` (§5c risk 11). It ships with R-CV224's release or as its own release; both need the owner's go. Nothing else in the schema changes (no new table, no enum).
+- **Who writes it.** Only the catalogue importer (path B, `object` kind, §4.4) writes these columns from the frozen receipts and `drape-v1.json`. There is **no vendor or admin PATCH field in v1**, unlike `recessDepth` (`recess-metadata.dto.ts`). The importer also uploads the folded GLB through the normal R2 plan, derives its mobile variant (`derive-mobile.ts`) and measures its bounds.
+- **Plumbing** (read side, all additive): the asset selects in `designs.service.ts:993` (`currentValidatedAsset`) and `products.service.ts` (:327, :382, :613), the editor product DTO (`product.response.ts:162`) and `productDimsOf` (`productDims.ts:73`). `ProductDims` gains `drape?: {version, side, foot, down, refW, refL}` and `fold?: {width, depth, height}`.
+- **`productDimsOf` sets them only from the strict-current VALIDATED asset** (as `resolvedRecessDepth`/`currentValidatedAsset` do), only when the product's category is `yorgan-nevresim` or `yatak-ortusu` and the asset bounds are present, and only if the numbers are consistent (`2 × side < width`, `foot < depth`, `down < height`). Otherwise there is no drape and the product behaves as a flat one. Server and web read the same source, so `drapeOf` cannot disagree; a parity test checks web and server `drapeOf` and `supportDimsOf` for every B2 product (F5).
+- **`drapeOf(guestDims, hostDims)`** (new pure module `packages/scene-engine/src/drape.ts`) returns `dims.drape` only when the **host's category is `yatak` or `cocuk-karyolasi`** (F9). An admin who adds a drape leaf to a sofa's soft-host list gets no drape there.
+- **Listing size** is the outer bbox of the model (§4.2a.4). When a model is missing, `geometricSize` falls back to the listing size, but then no drape metadata is read (it needs the validated asset), so the fallback cannot produce a drape on listing dims.
+- **Scene schema**: an optional `fold: z.boolean().optional()` on `PlacedItemSchema` (`scene-schema/src/index.ts:496-527`, next to the optional `params`). Absent means draped. `z.object` strips unknown keys, so a server without this change drops `fold` when it re-saves a scene (§5c risk 11).
 
-**5a.2 Base height.** `surfaceGuestBase(topY, depth = 0)` (`surfacePlacement.ts:11`) is generalised by `surfaceGuestBaseOf(topY, guestDims)` = `topY − (recess depth for a recess guest, else drapeDownOf(guestDims))`. Recess and drape are mutually exclusive (a bedding guest is never a recess guest). Every place that sets a guest's y from `topY` uses it:
-- `surfacePlacement.ts:95` (`surfaceSpot`);
-- `layout/candidates.ts:461` (the AI layout solver sets `y = support.topY` directly; it must also subtract `down`);
-- `ceilingCheck.ts:64`;
-- web `editor.store.ts:2607` (`supportGuestDetailed`, which `addBundle` and every guest path use) and `:3528` (drag preview); `guests.ts:151`;
-- **66-D**: `bedding.ts:67` (`beddingSpot`), `beddingLayers.ts:30` and `:61` (`layeredBase` seat), and through them `beddingFit.ts:126`, `editor.store.ts:2294` and `:3161`, `guests.ts:157`; `candidates.ts:439`.
-- The origin rule is unchanged (bottom-centre): the model's min y is the hem, the engine places that hem at `seat − down`, so the rest plane (y = `down` in the GLB) lands on the seat plane.
+**5a.2 Base height: rename so that every call site must adapt (F8).**
+- `surfaceGuestBase(topY, depth = 0)` (`surfacePlacement.ts:11`) is **removed** for guests. Its recess use becomes `recessGuestBase(topY, depth)`. Every guest site calls the new `guestBaseY(topY, guestDims, item)` = `topY − down` for a draped guest, `topY` otherwise. Any call site that is not adapted, including the 66-D branch at merge, **fails to compile**.
+- Call sites: `surfacePlacement.ts:95` (`surfaceSpot`), `layout/candidates.ts:461` (it sets `y = support.topY` directly), `ceilingCheck.ts:64` (see 5a.4), `guests.ts:151`, `editor.store.ts:2607` (`supportGuestDetailed`, also used by `addBundle`) and `:3528`; **66-D**: `bedding.ts:67`, `beddingLayers.ts:30` and `:61`, and through them `beddingFit.ts:126`, `editor.store.ts:2294` and `:3161`, `guests.ts:157`, `candidates.ts:439`.
+- The origin rule is unchanged (bottom-centre): the model's min y is the lowest hem, the engine places it at `seat − down`, so the rest plane (y = `down` in the GLB) lands on the seat plane.
 
-**5a.3 Support footprint and validation.**
-- `footprintOf(item, dims, polygon)` (`validation.ts:455`) returns the **support footprint** for a drape guest: width and depth from `supportDimsOf`, centre shifted by `cz` along the guest's local +Z, rotated by the item's rotation (`dx = cz·sin θ`, `dz = cz·cos θ`, the convention of `footprintCorners`). It is the same single function that validation (`placedEntryOf`, `validation.ts:914`), `itemSurfaceSupport` (`surfacePlacement.ts:15`), `clampSurfaceGuest` and 66-D's `beddingLayerItemOf` already call, so they all see the top cover without further changes. A new `outerFootprintOf` returns the full bbox for the renderer, the 2D plan, the selection box and snapping.
-- **Seat range** (`validation.ts:1172-1186`): the stored y is compared as the **rest plane** `y + down` against the seat range and against `support.topY`. Testing the stored y directly would leave the lowest B1 bed 7 mm above the 5 % lower bound and fail any host whose bound is above `seat − down` (for example a 1.0 m ABO bed with seat 0.45 and the bedspread: y = 0.03 < 0.05, although the bedspread fits).
-- `clampSurfaceGuest` (`surfacePlacement.ts:115-146`) clamps with the off-centre support rectangle (today it assumes a centred one). A test proves the clamped rectangle stays within host + 2 cm on both axes.
+**5a.3 Footprints: `footprintOf` stays; an explicit `supportFootprintOf` is added (F4).**
+- `footprintOf` (`validation.ts:455`) is **unchanged**: the bbox at the item position, `cx/cz` = the position. This keeps the invariant that two existing sites rely on (`clampSurfaceGuest` `surfacePlacement.ts:127` and `layout/scoring.ts:225` override the centre).
+- New `supportFootprintOf(item, dims, polygon)`: for a SURFACE item with a drape, support width and depth from `supportDimsOf` (`width − 2·side`, `depth − foot`) and the centre shifted `−foot/2` along the item's +Z (`dx = cz·sin θ`, `dz = cz·cos θ`, the `footprintCorners` convention). In every other case it equals `footprintOf` (a non-drape product, a folded guest, a non-SURFACE item).
+- The **seven choke points that switch** to it: `placedEntryOf` for SURFACE entries (`validation.ts:914`; feeds `ROOM_BOUNDARY` :663, `OPENING_FRAME_COLLISION` :823-826, `STRUCTURE_COLLISION` :844, the surface-guests overlap :1257 and the clearance :1377), the guest argument of `itemSurfaceSupport` (`surfacePlacement.ts:25,31`), `clampSurfaceGuest` (:127, which clamps the support centre and converts back with `+foot/2` along +Z), `onTopSpot` in `guests.ts` (:125 the occupied list **and** the probe at :142-148, which the rev 9 list missed), **66-D** `beddingLayerItemOf` (`bedding.ts:160`), `beddingOnTopSpot` (`beddingFit.ts:119,121`) and `fitsHost` (through `supportDimsOf`).
+- **`outerFootprintOf` is dropped.** The 2D plan (`FloorPlanView.tsx:398-405`), the 3D outline (`PlacedItemMesh.tsx:247`), `MeasurementOverlay.tsx:192`, `lowestCeilingOverItem.ts:28` and `ceilingFit.ts:45`/`verticalFit` already read the outer bbox from `dims`, which is correct (ceiling fit needs the outer height). The 2D plan therefore draws the **outer** bbox, the skirt included; the rev 9 statement that it draws the support footprint was wrong.
 
-**5a.4 How collisions and clearance treat the drape**
+**5a.4 Seat-plane equality (F1) and reload (F2)**
+- A helper `restPlaneY(item, dims)` = `item.position.y + down` (0 for a folded or non-drape guest), used by the editor and the server alike.
+- **Validation** (`validation.ts:1172-1186`): for a layer-0 bedding guest (duvet, bedspread; draped or folded) the rest plane must equal the seat plane: `|restPlaneY − support.topY| ≤ SURFACE_BASE_TOLERANCE`, otherwise `base-height` BLOCK. A duvet saved at `y = seat` (floating `down` above the bed) is therefore a BLOCK on every B1 bed, which the wide seat range alone did not catch. The wide range `[0.05H, 0.95H]` stays only as the `sameBinding` fallback at :1182-1183, a WARNING, so a fraction edit never makes a saved design unsavable (task 63). The rest plane is used in **both** places that read y on the soft path. Pillows and throws (layers > 0) keep the range check.
+- **`resupportGuests`** (`ceilingCheck.ts:41-71`) is made layer-aware and moved into the engine as `reseatSurfaceGuests` (the algorithm of 66-D `reseatBeddingLayers`, `beddingLayers.ts:72`): lowest layer first, **layer 0 included** (so a bed replaced by one with another seat height re-sinks the duvet), each guest at `guestBaseY` and each upper layer at `beddingLayerY` over the lower ones it overlaps, fold-aware. It runs on every editor load (66-D `editor.store.ts:1193`), on `relevelForRoom` (`ceilingCheck.ts:101`) and in the server's `adaptForLoad`, so the server models the same load. Without it every reload would push the duvet back to `seat` and a pillow into it.
+
+**5a.5 Rotation, state, vertical admission and reasons (F3, F7, owner answer 3)**
+- **Rotation (F3).** A layer-0 bedding guest with a drape or a fold must share its host's rotation: `|wrap(guest.rotationY − hostRotation)| ≤ 1°`. Otherwise `ANCHOR_SURFACE` BLOCK, reason `drape-rotation`, or a WARNING when `sameBinding` and the product is unchanged. The editor snaps or disables rotation for these guests, and the AI solver skips the `+π/2` probe (`layout/candidates.ts:450`) for them. Tests: guests rotated 90° and 180° are refused; a pillow or throw is unaffected. The 180° limit of rev 9 §5b item 7 is gone.
+- **State resolution** `beddingStateOf(host, member)` (pure, used by the pick, the spot, `supportGuestDetailed` and `reseatSurfaceGuests`): `'draped'` when the draped member fits (`seat − down ≥ host bottom + 0.02`, `DRAPE_FLOOR_CLEARANCE`); else `'folded'` when the folded footprint fits the host (the same overhang rule on both axes, at the foot-zone spot); else `null`. The user may force `'folded'` (the `fold` flag).
+- **No plain refusal for a low host.** The internal reason `drape-floor` only selects the fold fallback and never reaches the user. The user-visible reason is **`fold-fit`** (even the folded model does not fit), in the `SurfaceSupport` reason union (`surfaceSupport.ts:13`) and the soft-seat path only: it is returned by `softSeatSupport` (`softHost.ts:57-67`) **only when the guest has a drape** (gate: `drapeOf !== null`, so the engine change is a no-op for every other guest at runtime; at type level the union also widens `RecessSupportFailure`, `recessPlacement.ts:88`, and the `recessNotices.ts` `Record<string, string>` falls through to `null` unless mapped). A defensive BLOCK `drape-host` if a drape guest ever reaches the `carriesItems` path.
+- **Notices (en and tr).** The drag preview builds `'editor.surface.' + result.reason` (`editor.store.ts:3529`), so add `editor.surface.drape-rotation`, `editor.surface.fold-fit`, besides `editor.bedding.tooLow` (no fitting member, tr "Bu yatağa uygun boyut yok"), `editor.bedding.folded` (info toast when the state was set automatically, tr "Yorgan yatak alçak olduğu için katlı gösterildi") and `editor.bedding.foldToggle` (the guest-sheet toggle, tr "Katlı göster").
+
+**5a.6 How collisions and clearance treat the drape (owner answer 4: clipping accepted, no warning)**
 
 | Against | Treatment | Why |
 |---|---|---|
-| Its own host (`surfaceSupport` overhang ≤ 0.02 a side, `surfaceSupport.ts:4,126-133`) | **Ignored**: the check runs on the support footprint | the skirt hangs outside by design |
-| Room boundary (`ROOM_BOUNDARY`, `validation.ts:663`) and clearance to walls (`validation.ts:1377`) | **Ignored**: they use the support footprint | a bed flush to a wall must stay valid; a BLOCK would make the design unsaveable |
-| Neighbours, walkway, nightstands | **Ignored**: floor pairs, the walkway and the neighbour list are FLOOR-only already (`validation.ts:1289`, `:1378-1398`); a guest never enters them | cloth presses against furniture |
-| Sibling guests (`surface-guests` overlap, `validation.ts:1257`) | support footprints; the 66-D layer exemption stays as it is | pillow and throw lie on top of the cover |
-| Floor and ceiling (`VERTICAL_BOUNDARY`) | **Counted**: y is the hem, height the full bbox | a skirt below the floor is a real error |
-| The host bed's own bbox | unchanged: the bed keeps its bbox for clearance; bedding never enlarges it | the guest is not a floor item |
+| Its own host (`surfaceSupport` overhang ≤ 0.02, `surfaceSupport.ts:4,126-133`) | **Ignored**: the check runs on the support footprint | the skirt hangs outside by design |
+| Room boundary (`ROOM_BOUNDARY`, `validation.ts:663`) and clearance to walls (:1377) | **Ignored** (support footprint) | a bed flush to a wall must stay saveable |
+| **`OPENING_FRAME_COLLISION`** (`validation.ts:820-826`) | **Support footprint** from the hem y to the top: the skirt may clip an opening frame like a wall | a BLOCK would make a bed beside a window frame unsaveable |
+| **`STRUCTURE_COLLISION`** (`validation.ts:839-852`) | **Support footprint**: the skirt may clip a column or beam | same |
+| Neighbours, walkway, nightstands | **Ignored**: floor pairs, the walkway and the neighbour list are FLOOR-only (`validation.ts:1289`, `:1378-1398`) | cloth presses against furniture |
+| Sibling guests (surface-guests overlap, :1257) | support footprints; the 66-D layer exemption stays | pillows and throws lie on the cover |
+| Floor and ceiling (`VERTICAL_BOUNDARY`) | **Counted**: y is the lowest hem, height the full bbox | a skirt below the floor is a real error |
+| The host bed's own bbox | unchanged; bedding never enlarges it | the guest is not a floor item |
 
-- **Visual limit (documented, not fixed):** against a wall or a nightstand the skirt (1.5 to 5 cm) visually clips into the neighbour. The 2D plan draws the support footprint unless the editor window chooses `outerFootprintOf`.
+The skirt (1.5-5.5 cm outside the bed bbox, plus the support footprint's rolled edge) visually clips into walls, frames, columns and nightstands. This is the documented v1 limit (§5c).
 
-**5a.5 Vertical admission.** A member fits only if `seat − down ≥ host bottom + 0.02` (`DRAPE_FLOOR_CLEARANCE`). `softSeatSupport` (`softHost.ts:57-67`) and `itemSurfaceSupport` return `{supported: false, reason: 'drape-floor'}` otherwise (a new member of the reason union at `surfaceSupport.ts:13`), and validation blocks it with the same reason string. B1 beds always pass (hem ≥ 0.06). The ABO soft-host seat planes run about 0.27 to 0.585 m, so the 0.42 m bedspread is refused on every host with a seat below 0.44 m, and the 0.30 m duvet below 0.32 m; those hosts get the "no fitting member" notice (new key `editor.bedding.tooLow`, Turkish text from the editor window).
+**5a.7 Pick and spots (66-D `bedding.ts`)**
+- `beddingSpotLocal` (**66-D** `bedding.ts:36-45`): draped duvet and bedspread `z = host.depth/2 − guest.depth/2 + foot` (the support foot edge at the host bbox `zmax`); folded `z = host.depth/2 − fold.depth/2`; pillow and throw unchanged. With `beddingStateOf` it returns the spot of the state in use.
+- `fitsHost` (:74-83): the guest footprint is `supportDimsOf(member)` centred at `spot.z + cz`, plus the state resolution; `pickFittingMember` (:93-116) keeps its algorithm; area and the width tie-break use the support dims. **It still picks by the reference mattress width** (§4.2a.5).
+- `beddingSpot` (:52-68): y = `guestBaseY` (§5a.2).
 
-**5a.6 Pick and spots (66-D `bedding.ts`).**
-- `beddingSpotLocal` (**66-D** `bedding.ts:36-45`): duvet and bedspread `z = host.depth/2 − guest.depth/2 + foot`, so the **support** foot edge sits at the host bbox `zmax` (the depth contract of §4 is kept). Pillow and throw: unchanged (`foot` = 0).
-- `fitsHost` (**66-D** `bedding.ts:74-83`): the guest footprint is `supportDimsOf(member)` centred at `spot.x`, `spot.z + cz`, plus the vertical admission of §5a.5. `pickFittingMember` (`:93-116`) keeps its algorithm; `area(m)` and the width tie-break use the support dims. **It still picks by mattress width**: the support width is the rev 8 width (§4.2a.8).
-- `beddingSpot` (**66-D** `:52-68`): y = `surfaceGuestBaseOf` (§5a.2).
+**5a.8 Layer lift (66-D) and pillows on the duvet.** `beddingLayerY` (**66-D** `bedding.ts:137-152`) keeps its arithmetic. `beddingLayerItemOf` (:155-161) passes `y: item.position.y + down` and `height: dims.height − down` so `y + height` is the seat plane plus the cover's thickness also in the `y ?? seatY` branch; when the sibling's y is known `y + outer h` is already correct, so this matters only for the branch without y (F10, do not fix twice). A pillow on a **draped duvet now rests at seat + 0.055** (the cover reaches the mattress head end), on a bedspread at seat + 0.010; a folded duvet is at the foot and lifts only a throw. The pillow–duvet overlap is exempt by the 66-D layer rule (`beddingLayersDiffer`).
 
-**5a.7 Layer lift (66-D).** `beddingLayerY` (**66-D** `bedding.ts:137-152`) keeps its arithmetic. `beddingLayerItemOf` (`:155-161`) passes `y: item.position.y + down` and `height: dims.height − down`, so `y + height` is the seat plane plus the cover's thickness whether or not the sibling's y is known (`y ?? seatY`). A pillow on a duvet rests at the seat plane plus 5.5 cm, inside the seat range; a throw likewise.
+**5a.9 Server and deployment.** The server validates with the same engine through `catalogFor` → `productDimsOf`. The migration, the new asset columns in the selects and the engine change deploy **together** (web, API, worker/importer). An API without the engine change would block a draped duvet with `footprint`.
 
-**5a.8 Server and deployment.** The server validates with the same scene-engine through `catalogFor` → `productDimsOf`. No API, DTO or Prisma change. The web editor and the API must deploy the engine change **together** (one release of the shared package): an API without it would block a draped duvet with `footprint`.
-
-**5a.9 Acceptance tests (engine and editor)**
-1. `drape.test.ts`: `drapeOf` returns the table entry for a model with the drop and `null` for a flat model, a pillow, a throw and any other category; the table equals `drape-table-v1.json`.
-2. `supportDimsOf` and `footprintOf`: the support footprint is offset `−foot/2` along the guest's +Z at rotations 0, 90, 180 and 270 degrees; a non-drape product's footprint is byte-identical to today.
-3. Base height: a duvet on a B1 bed is placed at `seat − 0.30` and a bedspread at `seat − 0.42`; a recess guest is unchanged.
-4. Validation on all 48 B1 beds × every duvet and bedspread member of the matching width: no `ANCHOR_SURFACE`, `ROOM_BOUNDARY` or `VERTICAL_BOUNDARY`; the same guest saved at `y = seat` is a `base-height` BLOCK; the lowest bed's bedspread (y = 0.06) is accepted.
-5. Walls: a bed flush against a wall with the skirt crossing the wall line validates; a support footprint outside the polygon is still a `ROOM_BOUNDARY` BLOCK.
-6. Vertical admission: the duvet fits a host with seat 0.40 and is refused with `drape-floor` at 0.30; the bedspread is refused at 0.40 (the synthetic hosts of the fit matrix v2).
-7. `pickFittingMember` parity with the generator's `fit_fixture` fixture: **1 250 / 1 250** rows (§4.2a.8), including `expectedWhenCurrentIsSmallest`.
-8. `beddingSpotLocal`: the support foot edge is at the host `zmax` for every duvet and bedspread member on its bed, at four host rotations; the pillow spot is unchanged.
-9. Layers: a pillow over a duvet rests at `seat + 0.055`, with the duvet's y known and unknown; the stack pillow over throw over duvet still stacks.
-10. `clampSurfaceGuest` with the off-centre rectangle stays within host + 2 cm on both axes.
-11. Web store: `addBundle` of the six sets (§4.3) places every member, binds every SURFACE member to the bed and raises no `ITEM_OVERLAP` `surface-guests`; `supportGuestDetailed`, drag preview and replace give the same y.
-12. Server parity (`designs-bedding.spec.ts` style): a design holding a draped duvet and bedspread validates the same on the server.
-13. Existing 66-D, soft-host and recess tests stay green and unchanged (the drape is a no-op without a drape model).
+**5a.10 Acceptance tests (engine and editor)**
+1. `drape.test.ts`: `drapeOf` returns the metadata only for a validated asset in a drape leaf on a `yatak` or `cocuk-karyolasi` host; `null` for a flat model, a vendor model, a throw, a pillow, a sofa host; inconsistent metadata is ignored.
+2. `footprintOf` is byte-identical for every product; `supportFootprintOf` equals `footprintOf` for every non-drape, folded and non-SURFACE item, and is offset `−foot/2` along +Z at 0, 90, 180 and 270 degrees for a drape guest.
+3. Base height: a draped duvet is placed at `seat − down` (the member's own `down`), a folded one at `seat`; recess unchanged; no `surfaceGuestBase` export remains.
+4. Validation on all 48 B1 beds × the member of the matching width: no `ANCHOR_SURFACE`, `ROOM_BOUNDARY`, `OPENING_FRAME_COLLISION`, `STRUCTURE_COLLISION` or `VERTICAL_BOUNDARY`; **the same guest saved at `y = seat` is a `base-height` BLOCK on every bed** (F1); at `y = seat − down` it is accepted; the sameBinding fallback is a WARNING.
+5. Walls, frames, columns: a bed flush to a wall, a window frame or a column with the skirt crossing it validates; a support footprint outside the polygon is still a BLOCK.
+6. State: on seat 0.40 every draped member is admitted; on seat 0.27 the 160 duvet is draped, the 160 bedspread and the 90 members are folded; a host too small for the folded footprint refuses with `fold-fit`; the forced `fold` flag is accepted and a draped guest that does not fit vertically is a BLOCK.
+7. `pickFittingMember` parity with the fixture of §4.2a.5: **1 300 / 1 300** rows, the TS side built from outer dims plus the frozen `drape-v1.json`.
+8. `beddingSpotLocal`: the support foot edge is at the host `zmax` for every member on its bed at four host rotations; folded spot at the foot; pillow unchanged.
+9. Layers: a pillow over a draped duvet rests at `seat + 0.055` with the duvet's y known and unknown; the stack pillow over throw over duvet still stacks.
+10. **Save and reload (F2):** save, reload and `relevelForRoom` leave the duvet at `seat − down`, a pillow over it at `seat + 0.055`, a throw over it at `seat + 0.055`, and a pillow over the throw over the duvet at `seat + 0.055 + throw height`; replacing the bed by one with another seat height re-sinks the duvet; the server's `adaptForLoad` gives the same result.
+11. **Rotation (F3):** drape and folded guests rotated 90° and 180° are `drape-rotation` BLOCKs (a WARNING when saved before and unchanged); a pillow and a throw are unaffected; the AI solver proposes no `+π/2` drape guest.
+12. `clampSurfaceGuest` with the off-centre rectangle stays within host + 2 cm on both axes and round-trips the position.
+13. Web store: `addBundle` of the six sets (§4.3) places every member, binds every SURFACE member to the bed and raises no `ITEM_OVERLAP` `surface-guests` (pillow over duvet is exempt by layer); `supportGuestDetailed`, drag preview and replace give the same y and state.
+14. Server parity (`designs-bedding.spec.ts` style): a design with a draped duvet, a bedspread and a folded duvet validates the same on the server; web and server `drapeOf`/`supportDimsOf` agree for every B2 product.
+15. A scene with `fold` parsed by the schema keeps it; the migration's CHECKs are exercised on a scratch DB (all-or-none, ranges, fold needs drape); existing 66-D, soft-host and recess tests stay green and unchanged.
 
 ### 5b What the editor window (66-D owner) must agree to
-1. **Scope and order.** The drape core (`drape.ts`, `footprintOf`, `surfaceGuestBaseOf`, the seat-range change, the `drape-floor` reason, the generator drift test) is a small, separate PR on `main` that is a no-op without a drape model. 66-D then adapts `bedding.ts` and its store paths (§5a.6, §5a.7) in its own PR. The editor window decides who writes the core; this spec only fixes the rule.
-2. **`footprintOf` meaning.** For a drape guest it returns the support footprint, not the bbox. The editor window audits every use of `footprintOf` and of `dims.width / depth` for a guest (2D plan, selection box, drag handles, snapping, hit tests) and moves the drawing ones to `outerFootprintOf`.
-3. **Every `surfaceGuestBase(topY)` site** of §5a.2 switches to `surfaceGuestBaseOf`, including the AI layout solver's `y = support.topY` and `addBundle` (which relies on `supportGuestDetailed`).
-4. **A new refusal.** The reason `drape-floor` and a notice (`editor.bedding.tooLow`, en and tr) in every path that already shows `editor.bedding.noSize`. The new member of the `SurfaceSupport` reason union (`surfaceSupport.ts:13`) also widens `RecessSupportFailure` (`recessPlacement.ts:88`) and any exhaustive mapping over reasons (the recess notice keys), so the drape core is a no-op at runtime but not at type level; the editor window either updates those mappings or scopes the reason to the soft-seat path. When a bed replacement makes a kept guest's drape not fit, the guest is refused or removed with the notice, as for a width mismatch.
-5. **The pick** adds the vertical admission to `fitsHost`, keeps picking by width, and keeps the algorithm, the modes and the tie-breaks.
-6. **66-D spec section 5** gets a rev 3: spot formula, `fitsHost`, layer item, the new refusal and the tests of §5a.9.
-7. **Documented limits:** the skirt clips into a wall or a nightstand; a duvet rotated 180 degrees hangs its foot drop over the headboard (the drape rotates with the guest, the footprint stays consistent); the 2D plan shows the support footprint; `cocuk-karyolasi` rail beds and ABO beds clip the skirt (§5 v1 limits); lower hosts refuse the bedspread.
-8. **The parity run** of `pickFittingMember` against the fixture (1 250 rows) is run by the editor window once `drape.ts` exists, and a vitest loads the fixture.
-9. **Frozen numbers.** The drape table v1 (§4.2a.2) is frozen on both sides; changing a number needs both PRs (the drift tripwire).
-10. **One release.** The web editor and the API deploy the engine change together. **B2 goes ACTIVE only after 66-D and the drape core are live** (§8).
+1. **Order (F8, owner Q7).** The engine step 4e lands **inside the 66-D PR or after 66-D merges**, never in parallel on main: both edit `validation.ts` around 1132-1183, `softHost.ts` and the `surfacePlacement.ts` imports, and B2 ACTIVE needs both. The compile-time rename (§5a.2) forces adaptation. The editor window owns the rebase.
+2. `footprintOf` is unchanged; the seven choke points of §5a.3 switch to `supportFootprintOf`. The editor window audits any other use of a guest's footprint; the drawing paths already use the outer bbox.
+3. Every `surfaceGuestBase` site switches to `guestBaseY` (the compiler enforces it), including the AI solver's `y = support.topY` and `addBundle` (through `supportGuestDetailed`).
+4. **State, reasons and UI:** `beddingStateOf`, the per-item `fold` flag and its toggle in the guest sheet, the reasons `drape-rotation`, `fold-fit` and `drape-host`, and the en/tr keys of §5a.5 in every path that shows `editor.bedding.noSize`. When a bed replacement makes the draped member not fit, the guest is shown folded automatically and refused only when the folded model does not fit.
+5. **Reload (F2):** `reseatSurfaceGuests` replaces `resupportGuests` and `reseatBeddingLayers` (the algorithm moves into scene-engine); the editor load, `relevelForRoom` and the server's `adaptForLoad` call it; the reload test of §5a.10 is part of 66-D's e2e.
+6. **Rotation (F3):** snap or disable rotation for drape and folded guests; the AI solver skips the `+π/2` probe.
+7. **The pick** adds the state resolution to `fitsHost`, keeps picking by the reference mattress width and keeps the modes and tie-breaks.
+8. **Schema and data:** the optional `fold` on `PlacedItemSchema`, the migration of §5a.1, the new asset columns in the selects and the editor product DTO. The parity run of `pickFittingMember` against the 1 300-row fixture is run by the editor window once the engine step exists, and a vitest loads the fixture and `drape-v1.json`.
+9. **66-D spec section 5** gets a rev 3 for all of the above.
+10. **Documented limits:** the skirt clips into walls, window frames, columns and nightstands (accepted, no warning); the 2D plan shows the outer bbox; `cocuk-karyolasi` rail beds and ABO beds clip; an ABO bed with another mattress size gets a drape that was built for the reference mattress.
+11. **One release and the rollback order (F8).** Web, API and the importer deploy the engine, the columns and the metadata together. **B2 goes ACTIVE only after 66-D and the engine step are live.** To roll back: first re-HIDE the B2 duvets and bedspreads, then roll back the engine; never deploy an engine without `drape.ts` while B2 is ACTIVE (every saved draped duvet would become a `footprint` BLOCK and re-support would float it).
 
 ### 5c Risks
 | # | Risk | Mitigation |
 |---|---|---|
-| 1 | A product in a drape leaf that is not a drape model (vendor upload, rev 8 prototype) | `drapeOf` guard on the model's real height and size; per-asset metadata is the follow-up if vendors ship bedding |
-| 2 | The engine table and the generator numbers drift | one JSON mirror, a pytest and a vitest, plus the receipt assertions |
-| 3 | Skirt clips into walls and nightstands | documented v1 limit (§5a.4); a later `DRAPE_AGAINST_WALL` warning is possible |
-| 4 | Bedspread refused on low hosts (ABO platform beds, seat < 0.44 m) | notice `editor.bedding.tooLow`; owner may ask for a shorter ABO-only variant later |
-| 5 | The 7 mm seat-range margin of the lowest B1 bed | the engine tests the rest plane, not y; test 4 of §5a.9 |
-| 6 | `footprintOf` meaning change breaks a caller that wants the bbox | the audit in §5b item 2; the new `outerFootprintOf`; no-op for non-drape products |
-| 7 | AI layout solver sets y from `topY` directly | `candidates.ts:461` is in the change list; test 3 covers it |
-| 8 | Skirt mesh grows triangles and file size | budget 20 000 triangles and 4 MB asserted per asset; mobile budget unaffected |
-| 9 | Skirt intersects a B1 frame or post | the all-48-beds frame clearance test (§4.2a.5); flare finished within 0.08 m |
-| 10 | Texture stretch on vertical faces | UV continuity test (§4.2a.2) |
-| 11 | Rev 8 text and fixtures stale | markers in the text; fit matrix v2; the B2 receipts are regenerated, the rev 8 prototypes are discarded |
-| 12 | Drape assets imported before the engine is live | they stay HIDDEN; ACTIVE is gated on 66-D and the drape core (§8) |
+| 1 | A vendor or other model in a drape leaf sinks or drapes wrongly | the drape is per-asset metadata written only by the importer; no metadata means flat; `drapeOf` also needs the host category |
+| 2 | The metadata, the receipts and the generator numbers drift | one frozen `drape-v1.json` with a version, read by generator, importer, fixture and engine tests; receipt assertions |
+| 3 | Skirt clips into walls, frames, columns, nightstands | accepted for v1 by the owner; no warning; a later `DRAPE_AGAINST_WALL` warning is possible |
+| 4 | Real sizes are assumptions (the 120 bedspread 180×240, the edge allowance `c`) | listed in §4.2a.2 for the owner and vendor to confirm before the freeze; the formulas are generator parameters |
+| 5 | A bedspread or duvet cannot be shown on a very low host | shown folded; refused only when the folded model does not fit (`fold-fit`) |
+| 6 | Floating duvet from a missed code path | the seat-plane equality (F1), the compile-time rename (F8), tests 3 and 4 |
+| 7 | Reload undoes the sink or the layer lift | `reseatSurfaceGuests` (F2) and the reload test |
+| 8 | Skirt mesh and second GLB grow the import | budgets per asset (20 000 and 6 000 triangles, 4 and 2 MB); the folded GLB is simple; the count of GLBs is 72 draped + 72 folded |
+| 9 | Skirt intersects a B1 frame or post; texture stretch | all-48-beds frame test and the UV continuity test |
+| 10 | The listing size shows the outer bbox, not the retail size | the retail size is in the name, family label and description |
+| 11 | A scene with `fold`, or a changed drape number, meets an older server or a new version | `z.object` strips `fold` on an old server (the guest then reads as draped); a `down` change is a new `drape-v1` version, a re-run and a scene note, because stored y values encode `down` and `base-height` would BLOCK or WARN |
+| 12 | Drape assets imported before the engine is live | they stay HIDDEN; ACTIVE is gated on 66-D and the engine step (§8) |
+| 13 | A per-item `fold` flag needs a scene-schema change | it is optional and additive; the cheaper fallback (a twin product, §4.2a.6) costs a second product per size and is not recommended |
 
 ## 6. Pricing
 The owner sets the exact prices before the freeze, in `seed-import-defaults-beds-b1.json` and `seed-import-defaults-bedding-b2.json`. Proposed bands (TRY,
@@ -712,25 +754,31 @@ Within a family, the price rises with width.
 | 1 | Bed audit (read-only) → `bed-audit-cv224.json` + doc | S | every live/seed bed classified; owner sees the not-a-bed list |
 | 2 | **66-B = soft-host v2 only**: frozen file, `genCategorySoftHostV2.ts`, migration `20261112120000`, `softHostRulesMerged()`, tests (§3.2), CV2-22 leaf cross-check, R-CV224 script (§3.3) | M | v1 byte-identical; CI chain S1-S6 green with CV2-22 M2/M3 before it; fail-closed preflight tested; admin edit kept; second deploy no-op; scene-engine tests (§3.2) |
 | 3 | B1 `gen_bed.py` + params + pytest + prototype → owner look | M | determinism, bounds, seat error ≤ 1 cm, W ≤ bbox ≤ W + 0.06, budgets; owner OK |
-| 4a | B2 `gen_bedding.py` tucked generator + params + pytest + fit matrix (commits 2940667b, 0c8c8155) | M | **done; geometry superseded by 4b in rev 9.** Pillow, material, receipt and importer-key parts stay |
-| 4b | **B2-drape generator** (rev 9): skirt sweep for the duvet and bedspread, top lengths `L − 0.58` / 1.90, folded throws, `drape` params block, `drape-table-v1.json`, receipt keys, tests, **fit matrix v2 (1 250 rows)**, prototype (one duvet on `baza-kapitone` and on `dosemeli-cerceve`, one bedspread, both throws, one pillow) → owner look | M | §4.2a.2-9: outer = support + drape within 1 mm, rest plane, min y 0, frame clearance on all 48 beds, UV continuity, budgets 20 000 / 6 000, drift tripwire (pytest side), pick test on the support footprint, `gen_textile.py`/`gen_common.py` unchanged; owner OK |
-| 4e | **Drape core** (engine and editor, §5a, §5b; editor window): `drape.ts`, `footprintOf`, `surfaceGuestBaseOf` and its call sites, seat-range rest plane, `drape-floor`, drift test (vitest side), tests 1-6, 10, 12, 13 of §5a.9 | M | a no-op without a drape model; every test of §5a.9 that does not need 66-D green; the 1 250-row parity run after 4b |
-| 4f | **66-D adaptation** (editor window): `beddingSpotLocal`, `fitsHost`, `beddingLayerItemOf`, `beddingSpot`, notices, tests 7-9 and 11 of §5a.9 | S | on 66-D's branch or after its merge; 66-D spec rev 3 |
-| 5 | Path B `object` kind b1/b2 (§4.4 items 1-8) on top of CV2-22 W0a overlays | M | catalog-manifest/worker tests; scratch-DB plan/apply/rollback; g1a/g1b/g2a/g3a byte-identical |
-| 6 | Server double run + Mac freeze + pins (B1, then B2) | S | 0 sha differences; `verify --freeze` admissible, 0 blockers |
-| 7 | B3 `bundle` kind, `bundle-sets-cv224-b3.json`, bundle step, `addBundle` + disjointness tests | S | §4.3 tests; invariants refuse; price = live sum; rollback order enforced |
-| 8 | Live (owner go each): R-CV224 after W0b; B1; B2 (ACTIVE after 66-D); B3 | — | canaries ACTIVE after glance; leaves visible at ≥ 2 cards |
-
+| 4a | B2 `gen_bedding.py` tucked generator + params + pytest + fit matrix (commits 2940667b, 0c8c8155) | M | **done; geometry superseded by 4b.** Pillow, material, receipt and importer-key parts stay |
+| 4b | **B2 generator for real sizes, drape and folded models** (rev 10), see "Generator changes" below | L | §4.2a.3-8: formulas, outer = support + drape within 1 mm, rest plane, hems, frame clearance on 48 beds, UV continuity, budgets, folded models, `bedding-sizes-v1.json` and `drape-v1.json`, **fit matrix v2 (1 300 rows)**, prototype (the 160 and 90 duvet on `baza-kapitone` and `dosemeli-cerceve`, a bedspread, both folded states, both throws, one pillow) → owner look; `gen_textile.py`/`gen_common.py` unchanged |
+| 4c | **Migration and importer side** (rev 10): `20261114120000_catalog_asset_drape`, the asset selects and DTO, the importer writing the drape and fold columns and uploading the folded GLB (path B `object` kind, step 5 extended) | M | scratch-DB migration with CHECK tests; importer plan/apply/rollback incl. the folded GLB and its mobile derivative; g1a/g1b/g2a/g3a byte-identical |
+| 4e | **Engine step** (§5a, §5b; editor window): `drape.ts`, `supportFootprintOf`, `guestBaseY` and the compile-time rename, rest-plane equality, `beddingStateOf`, `reseatSurfaceGuests`, rotation rule, reasons and en/tr keys, the optional `fold` on the scene schema, tests 1-6, 10-12, 14, 15 of §5a.10 | L | **lands inside the 66-D PR or after 66-D merges** (§5b item 1); a no-op for products without drape metadata; the 1 300-row parity after 4b |
+| 4f | **66-D adaptation** (editor window): `beddingSpotLocal`, `fitsHost`, `beddingLayerItemOf`, `beddingSpot`, guest-sheet fold toggle, `addBundle` re-seat, tests 7-9 and 13 of §5a.10 | S | with or after 4e; 66-D spec rev 3 |
 **Order**
-- 0 → (1 ∥ 3) → 4b. *Rev 9: 4b and 4e run in parallel; 4f follows 4e and the 66-D merge.*
+- 0 → (1 ∥ 3) → 4b. *Rev 10: 4b and 4c can run in parallel with the 66-D work; 4e goes inside or after the 66-D PR; 4f follows 4e.*
 - 2 starts after CV2-22 W0a merges and merges after W0b is live. Its branch stacks on the W0b branch: without M2 the fail-closed preflight (missing guest leaf) stops CI chain S1.
 - 5 starts after CV2-22 W0a.
-- 6 follows 4b and 5; 7 follows 6; 8 comes last. *Rev 9: step 4 now means 4b, and the B2 live step needs 4e and 4f as well (§8).*
+- 6 follows 4b and 5; 7 follows 6; 8 comes last. *Rev 10: step 4 now means 4b + 4c, and the B2 live step needs 4e and 4f as well (§8).*
 
-**Which of 4b and 4e can ship first (rev 9)**
-- **4e (engine) first is always safe.** Without a drape model `drapeOf` is `null`, so every guest, the committed tucked prototypes included, behaves byte-identically; the soft-host, recess and 66-D tests stay green. It can merge and deploy at any time and it unblocks 66-D.
-- **4b (generator) first is safe only while the assets stay unreleased.** On an engine without 4e a drape model is wrong twice: its bbox exceeds the host by more than 2 cm a side (`footprint` refusal) and, if placed, it floats `down` above the bed. Frozen receipts and the HIDDEN import are harmless; **ACTIVE must wait for 4e + 4f.** The generator tests are pure (no engine) and never break the engine's CI.
-- **The only coupling is data**: the drape table (JSON mirror with a pytest and a vitest tripwire) and the fit matrix fixture. Neither step can merge a change that silently breaks the other, but a table change needs both.
+**Which of 4b/4c and 4e can ship first (rev 10)**
+- **Engine (4e) first is safe at runtime**: without drape metadata `drapeOf` is `null`, so every guest, the committed tucked prototypes included, behaves as today; the soft-host, recess and 66-D tests stay green. It is not a no-op at type level (the removed `surfaceGuestBase`, the widened reason union), which is why it lands inside or after the 66-D PR and not in parallel on main (architect F8).
+- **Assets (4b, 4c) first is safe only while they stay HIDDEN.** On an engine without 4e a drape model is wrong twice: its bbox exceeds the host by more than 2 cm a side (`footprint` refusal) and, if placed, it floats `down` above the bed. Frozen receipts, the migration and a HIDDEN import are harmless; **ACTIVE must wait for 4e + 4f.** The migration is additive, so it may ship before the engine.
+- **Coupling is data only**: `drape-v1.json` (read by generator, importer, fixture and engine tests) and the fit-matrix fixture. A change to a number needs a new version of the file.
+
+**Generator changes for step 4b (real sizes and folded models)**
+1. `bedding-sizes-v1.json` (new, frozen): the real-size table of §4.2a.2 (per leaf and reference mattress: `Wp`, `Lp`, sales name, the edge allowance `c`), replacing the pinned `lengthM` and `overhangM` of `params-24b2.json`.
+2. `gen_bedding.py`: `footprint()` computes support, drape and outer bbox from the table and the B1 bed (`Ds`, `Df`, `down`); the duvet and bedspread mesh gets the skirt profile sweep (top cover from `z0` to `zmax`, rolled edge, flare over 0.08 m, vertical panel, rounded hem, rounded foot corners, seeded ripple, hem at `down − Ds` / `down − Df`), UV continuity by unrolled path length, ≤ 20 000 triangles.
+3. A second mesh per duvet and bedspread, the **folded model** (`Wp/2 × Lp/4`, 8 layers, staggered edges), written as `<assetId>.fold.glb` beside the draped GLB with its own bounds and triangle count, same materials; ≤ 6 000 triangles.
+4. The throw becomes a folded stack (§4.2a.7); the pillow is unchanged.
+5. Receipt: `realSize`, `refMattress`, `drape`, `support`, `restPlaneY`, `fold {glb, w, l, h, layers, layerT, sha256}`, and `drape-v1.json` generated from the table.
+6. `fit_fixture` v2 (1 300 rows) derived from `drape-v1.json`, with `member_fits` on the support footprint plus the fold fallback; the pure frame-clearance, rest-plane, hem, UV and fold tests in `test_gen_bedding.py`; the drift pytest.
+7. The room and studio renders show the skirt on the lowest and the highest B1 bed, and the folded model on a synthetic low host.
+8. The existing B2 prototype outputs and the 1 200-row fixture are discarded.
 
 **Reviewers**
 - architect: steps 2 and 5;
@@ -744,7 +792,7 @@ Within a family, the price rises with width.
 | CV2-22 W0a (generator, `category-roles-cv222.json`, `canonical-leaves-cv222.json`) merged | steps 2 and 5 |
 | CV2-22 W0b (M2 `20261110120100`, M3 `20261110120200`) live | R-CV224 deploy; B2 import |
 | 66-D (`pickFittingMember`, hooks, category spots, soft-host-only hosts, layering exemption in shared validation) merged to main and deployed (web + API) | B2 ACTIVE |
-| **Rev 9:** the drape core 4e and the 66-D adaptation 4f (§5a, §5b) merged to main and deployed together (web + API) | B2 ACTIVE (duvet and bedspread) |
+| **Rev 10:** the migration 4c and the engine step 4e plus the 66-D adaptation 4f (§5a, §5b) merged to main and deployed together (web, API, importer) | B2 ACTIVE (duvet and bedspread) |
 | 66-A ("Üzerindekiler", replace host check) | user flow; not a gate for import |
 
 ## 9. M9 / detector, and out of scope
@@ -756,7 +804,7 @@ Within a family, the price rises with width.
   - bedding is never auto-placed from a scan.
 
 **Out of scope**
-- ~~Overhanging drape (round 2)~~: **in v1 since rev 9** (§4.2a, §5a). Still out of scope: cloth simulation, any drape on sofas (throws never drape), per-asset drape metadata (the follow-up of §5a.1), a wall-contact warning for the skirt.
+- ~~Overhanging drape (round 2)~~: **in v1 since rev 9** (§4.2a, §5a). Still out of scope: cloth simulation, any drape on sofas (throws never drape), a vendor or admin API for the drape metadata, a wall-contact warning for the skirt (owner: clipping accepted), several retail sizes per reference bed.
 - Stretch (`ITEM_PARAMS`).
 - Crib, bunk-bed and 70×140 kids' bedding.
 - Sheets as products; duvet inserts without a cover.
@@ -765,15 +813,13 @@ Within a family, the price rises with width.
 - Changing dressed ABO beds.
 
 ## 10. Owner questions
-The 2026-11-10 answers are in §0a. The exact prices come later (Q5). **Open after rev 9** (each has a default that this spec already uses):
-1. **Drops.** Duvet 0.30 m, bedspread 0.42 m (hem 6-10 cm above the floor on the B1 beds, 18-22 cm for the duvet). OK, or different? No B1 bed admits a drop above 0.46 m (seat 0.48 minus the 2 cm floor clearance, §4.2a.4); a longer drop would need a different clearance rule.
-2. **Duvet length.** 1.32 m on the 190 beds and 1.42 m on the 200 beds (`L − 0.58`), instead of one fixed 1.32 m. OK?
-3. **Low hosts.** On a host whose seat is below 0.44 m (some ABO platform beds) the bedspread is refused with a notice. Accept, or ask for a shorter variant later?
-4. **Walls and nightstands.** The skirt is ignored by the collision rules and clips visually into a wall or nightstand (1.5-5 cm). Accept for v1, or add a warning?
-5. **Sets.** Keep "no throw in a set" (Architect 6) now that a folded throw lies on the duvet by the layer rule?
-6. **Storage.** The drape numbers live in a scene-engine table (no migration). Choose the per-asset metadata (a migration, like `recessDepth`) only if vendors will upload their own bedding.
-7. **Order with the editor window.** Does the drape core 4e land on main before 66-D merges, or inside the 66-D PR? (§5b item 1)
-8. **Listing size.** `Product.width/depth/height` of a draped duvet: the outer bbox (customer card shows 1.735 × 1.475 × 0.355 m for the 160) or the support size (1.625 × 1.42)? This spec does not decide it: the engine reads the GLB bounds, so only the card text is affected. Default: the outer bbox, as every other product.
+The 2026-11-10 answers are in §0a. The 2026-11-14 answers (drops accepted; sizes follow the sellable variants; fold instead of refusing; clipping accepted) are built into rev 10. The exact prices come later (Q5). **Open after rev 10** (each has a default that this spec already uses):
+1. **Real sizes (§4.2a.2).** Confirm the six duvet and six bedspread sizes and the edge allowance `c` (0.04 / 0.02). The 120 bedspread, 180×240, is the one size not seen in a source (sources show 180×250). The duvet sizes mix yorgan sizes (155×215, 195×215) and cover sizes (the others).
+2. **Folded model storage (§4.2a.6).** The recommendation (a second GLB on the same `Asset3D` row plus an optional per-item `fold` flag) costs additive columns, a scene-schema field and an importer/worker addition. The alternative, a twin product per size, needs no schema change but doubles the products and the SKUs. Which one?
+3. **Migration timing (§5a.1).** `20261114120000_catalog_asset_drape` is additive. Ship it with R-CV224's release or as its own release? (Owner go.)
+4. **Duvet on the pillows.** The duvet cover now runs from the mattress head end to the foot and the pillows lie on it (like a bedspread), replacing the rev 9 rule that it stops below the pillow zone. OK?
+5. **Order with the editor window (F8).** Recommended: the engine step 4e lands inside the 66-D PR or after it merges. Confirm with the editor window.
+6. **Defaults kept unless you object:** no throw in a set (Q5); listing size = the outer bbox of the model, real size in the name (§4.2a.4); the drape metadata is importer-only in v1.
 
 ## 11. Optional review items adopted
 - Frozen bed audit.
@@ -808,3 +854,4 @@ The 2026-11-10 answers are in §0a. The exact prices come later (Q5). **Open aft
 | 66-D (rev 7) | Shared depth contract (`BED_HEAD_ZONE_OFFSET` 0.10, foot edge at `bbox.zmax`, B1 footboard ≤ 0.01, hb 0.04-0.08); bbox-based set offsets; bed × family disjointness test; thick-board limit; `cocuk-karyolasi` gets category spots (66-D §5 item 11); stale §12 labels fixed | §4, §4.1, §4.2, §4.3, §4.4.4, §5 |
 | 66-D (rev 8) | B1 bbox depth ≥ mattress L + 0.04 (receipt + recordCheck), pillow–duvet gap = depth − 1.92 ≥ 0.02; 66-D keeps an explicit size choice, and an uncached family uses the rigid carry on bed replace | §4.1, §4.2, §4.4.4, §5 |
 | Owner (rev 9, 2026-11-14) | After the B2 prototype renders: duvet and bedspread drape over the sides and foot (duvet 0.30 m, bedspread 0.42 m), duvet covers most of the bed (`L − 0.58`), throws are folded stacks. Engine: declared drape allowance in a scene-engine category table, support footprint as the guest footprint, sink by `down`, drape ignored against host, walls, neighbours and siblings, counted vertically; pick still by width on support dims; no migration; fit matrix v2 (1 250 rows); supersedes Q4 and the tucked text; step split 4b / 4e / 4f. **Pending review:** architect (engine rule, §5a) and web/editor (§5b agreements) | §0a, §4.2a, §4.3, §4.4.4, §4.5, §5, §5a, §5b, §5c, §7, §8, §9, §10 |
+| Architect (rev 9 review, F1-F12) and owner (2026-11-14), **rev 10** | **F1** rest plane equals the seat plane (`restPlaneY`), the wide range only as the sameBinding WARNING (§5a.4); **F2** `reseatSurfaceGuests` replaces `resupportGuests`, layer-aware, with the save/reload test (§5a.4, test 10); **F3** drape guests share the host rotation, `drape-rotation`, the AI skips +π/2 (§5a.5, test 11); **F4** `footprintOf` unchanged, explicit `supportFootprintOf` at seven choke points, `outerFootprintOf` dropped, the 2D-plan claim corrected (§5a.3); **F5** per-asset metadata, additive migration, `productDimsOf` from the strict-current asset, web/server parity test (§5a.1); **F6** `OPENING_FRAME_COLLISION` and `STRUCTURE_COLLISION` rows (§5a.6); **F7** the gated `fold-fit` reason on the soft-seat path, en/tr keys, `drape-host` (§5a.5); **F8** compile-time rename of `surfaceGuestBase`, 4e inside or after 66-D, rollback order (§5a.2, §5b); **F9** host category check (§5a.1); **F10** layer-lift note (§5a.8); **F11** versioned `drape-v1.json`, scene note (§4.2a.8, §5c); **F12** non-circular fixture (§4.2a.5). Owner: drops accepted, real retail sizes with the drape derived from the size (§4.2a.2-4), folded state on low hosts (§4.2a.6), clipping accepted, Q5 and Q8 defaults. Supersedes §4.2a and §5a-§5c of rev 9; step split 4b / 4c / 4e / 4f. **Pending review:** architect on §5a (rev 10) and web/editor on §5b | §0a, §4, §4.2a, §4.3, §4.4.4, §4.5, §5, §5a, §5b, §5c, §7, §8, §9, §10 |
