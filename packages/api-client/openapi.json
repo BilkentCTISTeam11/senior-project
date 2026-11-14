@@ -9784,6 +9784,38 @@
         ],
         "type": "object"
       },
+      "ProductCardModularResponse": {
+        "properties": {
+          "name": {
+            "description": "The system single name, shown as is in both locales.",
+            "type": "string"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductModularSeriesResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only on `GET /products` with `collapseSeries=true` while modular systems are enabled; null on every other card."
+          },
+          "slug": {
+            "type": "string"
+          },
+          "systemId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "systemId",
+          "slug",
+          "name",
+          "series"
+        ],
+        "type": "object"
+      },
       "ProductCardResponse": {
         "properties": {
           "acceptsRecessed": {
@@ -9859,7 +9891,7 @@
           "modular": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ProductModularResponse"
+                "$ref": "#/components/schemas/ProductCardModularResponse"
               },
               {
                 "type": "null"
@@ -10722,6 +10754,67 @@
           "systemId",
           "slug",
           "name"
+        ],
+        "type": "object"
+      },
+      "ProductModularSeriesFinishResponse": {
+        "properties": {
+          "colourHex": {
+            "description": "Lowercase #rrggbb, or null for a finish without a colour.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "labelEn": {
+            "type": "string"
+          },
+          "labelTr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "labelTr",
+          "labelEn",
+          "colourHex"
+        ],
+        "type": "object"
+      },
+      "ProductModularSeriesResponse": {
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "finishCount": {
+            "description": "All finishes that build at least one preset (for \"+N\").",
+            "type": "number"
+          },
+          "finishes": {
+            "description": "Finishes that build at least one preset, in revision order, at most 6.",
+            "items": {
+              "$ref": "#/components/schemas/ProductModularSeriesFinishResponse"
+            },
+            "type": "array"
+          },
+          "moduleCount": {
+            "description": "Module keys of the current revision with at least one visible mapped product.",
+            "type": "number"
+          },
+          "priceMin": {
+            "description": "Lowest price of the visible mapped products that match the list filters (a module price, not a sofa price).",
+            "type": "number"
+          }
+        },
+        "required": [
+          "moduleCount",
+          "finishes",
+          "finishCount",
+          "priceMin",
+          "currency"
         ],
         "type": "object"
       },
@@ -17394,6 +17487,14 @@
       "patch": {
         "operationId": "AdminPlacementController_updateType_v1",
         "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "in": "path",
             "name": "code",
@@ -24335,6 +24436,16 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/AnchorType"
+            }
+          },
+          {
+            "description": "MOD-8: also collapse the modules of one ACTIVE modular system to one card (with `modular.series`). Ignored while modular systems are disabled.",
+            "in": "query",
+            "name": "collapseSeries",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
             }
           },
           {

@@ -7880,6 +7880,14 @@ export interface components {
             /** @description This card product first, then sort order, at most 6. */
             swatches: components["schemas"]["FamilySwatchResponse"][];
         };
+        ProductCardModularResponse: {
+            /** @description The system single name, shown as is in both locales. */
+            name: string;
+            /** @description Set only on `GET /products` with `collapseSeries=true` while modular systems are enabled; null on every other card. */
+            series: components["schemas"]["ProductModularSeriesResponse"] | null;
+            slug: string;
+            systemId: string;
+        };
         ProductCardResponse: {
             acceptsRecessed: boolean;
             allowedAnchors: components["schemas"]["AnchorType"][];
@@ -7900,7 +7908,7 @@ export interface components {
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
             /** @description ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off. */
-            modular: components["schemas"]["ProductModularResponse"] | null;
+            modular: components["schemas"]["ProductCardModularResponse"] | null;
             mountable: boolean;
             name: string;
             price: number;
@@ -8080,6 +8088,24 @@ export interface components {
             name: string;
             slug: string;
             systemId: string;
+        };
+        ProductModularSeriesFinishResponse: {
+            /** @description Lowercase #rrggbb, or null for a finish without a colour. */
+            colourHex: string | null;
+            key: string;
+            labelEn: string;
+            labelTr: string;
+        };
+        ProductModularSeriesResponse: {
+            currency: string;
+            /** @description All finishes that build at least one preset (for "+N"). */
+            finishCount: number;
+            /** @description Finishes that build at least one preset, in revision order, at most 6. */
+            finishes: components["schemas"]["ProductModularSeriesFinishResponse"][];
+            /** @description Module keys of the current revision with at least one visible mapped product. */
+            moduleCount: number;
+            /** @description Lowest price of the visible mapped products that match the list filters (a module price, not a sofa price). */
+            priceMin: number;
         };
         ProductPageResponse: {
             facets: components["schemas"]["ProductFacetsResponse"];
@@ -10859,6 +10885,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                kind: string;
                 code: string;
             };
             cookie?: never;
@@ -15027,6 +15054,8 @@ export interface operations {
                 mountable?: boolean;
                 /** @description Products whose effective anchors (category rule + own anchor) include this one */
                 allowsAnchor?: components["schemas"]["AnchorType"];
+                /** @description MOD-8: also collapse the modules of one ACTIVE modular system to one card (with `modular.series`). Ignored while modular systems are disabled. */
+                collapseSeries?: boolean;
                 sort?: "relevance" | "price_asc" | "price_desc" | "newest";
                 page?: number;
                 pageSize?: number;
