@@ -278,24 +278,3 @@ Store tests (`editor.store.test.ts`): drag across an edge in 1 cm moves -> one u
    newly reject placements in rooms without raised areas.
 4. Owners to ask before the switch: editor store and `buildPlacedItem.ts` (editor owner), `layout/candidates.ts` and
    `runs/layout.ts` (the AI window), `compositions.ts` (the modular window). RoomPlan and M9 are consumers, not owners.
-
-## 17. Step 3 as implemented (2026-11-14) and what stays open
-
-Switched: `settleOnFloor` (row 1; moves keep `previous`/`from` = the item's committed pose, no `dragLevel` state; duplicates are a
-level-only call, budget 0, because `from` would give an infinite slide toward the original), replace (5), `addItem` (6),
-`addBundle` (7), `buildPlacedItem` (9), `layout/candidates.ts` (13, budget 0, one memoised index per room revision; a flat room
-returns before any footprint or index is built). A room without raised areas takes the old code path at every switched site.
-`placementHint` is store state only (cleared on release, cancel, drag start, load and the configurator open).
-
-Decisions that refine the text above:
-- (a) A captured/replaced scanned object (`buildPlacedItem`) that fits no level keeps the centre rule (`floorElevationAt`); the
-  validator reports STEP_STRADDLE. The "lowest straddled level" rule applies only to new items (rows 6, 7) and to drag holds. This
-  replaces any BLOCKED_STRADDLE wording for `buildPlacedItem`.
-- (b) Row 7: a blocked bundle member gets the lowest level's y on add, while the centre-rule relevel writers (not switched, §16.2)
-  lift it on the next relevel; red (STEP_STRADDLE) either way. `relevelDiffs(room, items, dims)` reports such items; no UI yet.
-- (c) NIT: the snap's opening-height test uses the level of the PRE-snap footprint (only with raised areas), not the final level;
-  the snap moves at most 12 cm, so the two differ only for an item snapped across a riser. Documented, not implemented.
-
-Still open for the owners: `runs/layout.ts` (keeps the centre rule, §6), `compositions.ts` 1084/1437/1452 and `clampComposition`
-`parts` (row 14), the composition-member drag in `editor.store.ts` (~1678, row 2), the `placementHint` render (edge line, flash, red
-outline, strings), and a relevel-diff note in the UI.

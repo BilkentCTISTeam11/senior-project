@@ -38,9 +38,9 @@ Emit explicit **wall-side cap** faces in **separate arrays**; never change what 
 2. **Dropped ceiling areas.** For each wall-covered edge, into `droppedCeilingWallCaps`:
    - vertical step: a rectangle from the main ceiling height `h` down to the dropped height;
    - CHAMFER: `chamferGeometry` rejects any edge partly on a wall, so each edge is wholly covered or wholly free. For a
-     covered edge the cap is the polygon outline[i]@h, outline[i+1]@h, flat[i+1]@droppedY, flat[i]@droppedY plus the
-     triangles at the slanted band ends, where flat[i] sits on the wall line only when its neighbour is also a wall
-     edge (where the neighbour is a free edge, flat is the inset corner);
+     covered edge the cap is the single planar trapezoid outline[i]@h, outline[i+1]@h, flat[i+1]@droppedY,
+     flat[i]@droppedY: `flat[i]` and `flat[i+1]` both lie on the wall edge's own line (its inward offset is 0), so
+     the band-end triangles are already inside it;
    - FULL split ends at a wall: the trapezoid/triangle between the wall line, `h` and the plane's wall-side edge.
 3. **Ceiling frame: no cap.** The frame already has a full-perimeter lip riser from `h` to the frame height, 2 cm
    inside the wall (`extrude.ts` ~837-845), and the slope ring starts at the frame height at the wall
@@ -79,7 +79,7 @@ Emit explicit **wall-side cap** faces in **separate arrays**; never change what 
 
 ## 5. Tests
 
-- **Engine unit**: raised area against one wall, two walls (corner), on a shared edge with another area; a CHAMFER
+- **Engine unit**: raised area against one wall, two walls (corner) (the shared-edge case belongs to LV-4); a CHAMFER
   against a wall; a FULL split ending on two walls; a ceiling frame; each asserts the cap exists, lies on the wall
   line within 1 mm, spans the right heights, faces into the room, and covers exactly the intervals the riser omits
   (property: risers ∪ caps = full outline length, tolerance about 1e-5 because intervals under 1 µm are dropped).
@@ -94,6 +94,12 @@ Emit explicit **wall-side cap** faces in **separate arrays**; never change what 
 ## 6. Out of scope
 
 New zone kinds, multi-area editors (8a), the dollhouse rewrite, wall transparency behaviour itself.
+
+## 6b. Follow-ups from the M9 architect review (2026-11-14)
+
+Finite guard for `raisedWallCaps` in `applyStairwellCut`; one merged cap mesh per visibility group instead of one
+per interval (needed at 32 + 64 areas on a phone); the platform side reads as floor material through a faded wall
+(retest line); the dollhouse follow-up is RoomPlan's (tracked in their branch for the e31 rewrite).
 
 ## 7. Review record (rev 1 → rev 2, software architect)
 
