@@ -1,305 +1,313 @@
-# OC-09 — Review UI: the AI note for admins, advice for vendors
+# OC-09 — Review UI: the AI note for admins, advice and repair images for vendors
 
-Status: spec rev 1 (2026-11-14), not yet reviewed by an architect. Nothing built. Depends on OC-08 (08b-1, 08b-2 and
-08c are built in the API), OC-07 (repair renders) and OC-05 (evidence). Web only (`apps/web`); the API additions it
-needs are listed as their own parts; the same locale task for the phone is named for OC-06 (`apps/mobile` is another
-agent's). Shares three components with OC-10a parts 11 to 13 (see "Shared with OC-10a").
+Status: spec rev 2 (2026-11-14), after the architect review of rev 1 (`OC-09-review-rev1.md`, "approve with
+changes"; what it changed is in "Review outcome") and the owner's answers of the same day (at the end). Nothing of
+OC-09 is built; part 0 (the admin viewer's link) is being fixed by a web agent now. Depends on OC-08 (08b-1, 08b-2,
+08c built in the API), OC-07 (repair renders) and OC-05 (evidence). Web (`apps/web`), one shared-package part, and
+API parts listed on their own; the phone's tasks are named for OC-06 (`apps/mobile` is another agent's). Shares
+three components with OC-10a parts 11 to 13.
 
 ## Goal
 
-Plan item OC-09 (`OC-00-plan.md` §10): "Admin and vendor review UI (score, note, before/after)". The API already
-judges scans, stores pre-checks and makes repair renders; no screen shows any of it.
+Plan item OC-09 (`OC-00-plan.md` §10): "Admin and vendor review UI (score, note, before/after)". The API judges
+scans, stores pre-checks and makes repair renders; no screen shows any of it.
 
 1. **Admin detail:** the AI note of a scan (score, band, flaws, note, model and prompt version, when judged,
-   failures), the repair's before and after renders, the evidence frames that are still live, the product's pre-check
+   failures), the repair's before and after renders, the shoot photos that are still live, the product's pre-check
    history, and a sentence on the page that the AI note decides nothing. Approve and reject stay as they are.
-2. **Vendor:** advice sentences in the vendor's language, the band only when the server sends one, the stored
-   pre-check with its route proposal, and the "scan anyway" confirm. Nothing else.
-3. **Locale:** `tr` and `en` for every key of the shared list, with a test that calls `missingCaptureAdviceKeys`.
+2. **Vendor:** advice sentences in the vendor's language, the band only when the server sends one, the repair's
+   before and after (owner answer 3), and the stored pre-check with its route proposal. Never a score, flaw, note,
+   limit or model.
+3. **Locale:** one `tr` and one `en` text per key of the shared list, kept once for both clients, with the test that
+   calls `missingCaptureAdviceKeys`.
 4. Empty, pending, failed and switched-off states for all of the above.
 5. Accessibility and a phone-width layout: vendor pages (and the admin panel) also run in the app's webview.
 
 ## Rules carried in (`OC-00-plan.md` §2)
 
 - **Decision 5:** every model goes to an admin with an AI score, a short note and before/after images.
-- **Rule 11:** an AI judgement never rejects or decides. The page must not let it look as if it did (see D1).
+- **Rule 11:** an AI judgement never rejects or decides.
 - **Rule 12:** vendors see advice and a three-step band, never the score, flaws, note, limits or model.
-- **Rule 19:** no invented detail; a failed check never ships silently. Here: a failed or skipped judgement, a missing
-  render and an expired evidence set are each said on the admin page; an unknown code is left out, never replaced by
-  another sentence.
-- **Rule 21:** the referee's score does not rank or gate versions. Here: no sorting, filtering or colouring by score,
-  and no score at all on photo-model versions.
-- **Owner answers (OC-08, 2026-11-14):** the band's limits stay empty until about 50 scans are compared, so vendors
-  see advice only for now; a scan blocker is a warning with a "scan anyway" confirm and never disables scanning.
+- **Rule 19:** a failed check never ships silently: a failed or skipped judgement, a missing render and an expired
+  photo set are each said on the admin page; an unknown code is left out, never replaced by another sentence.
+- **Rule 21:** the referee's score does not rank or gate versions: no sorting, filtering or colouring by score; the
+  detail's version list never carries a judgement; photo-model versions have no score.
+- **Owner answers (OC-08, 2026-11-14):** the band's limits stay empty until about 50 scans are compared; a scan
+  blocker is a warning with a "scan anyway" confirm and never disables scanning.
 
-## What the code gives us today (verified 2026-11-14, lines as of `766b7ad0`)
+## What the code gives us today (verified 2026-11-14; lines re-checked at `bc84cea6`)
 
 API, routes that exist:
 
-- `GET admin/assets` (`admin-assets.controller.ts:93-127`) and `GET admin/assets/:id` (`:206-248`) carry `aiReview`
-  (the admin projection, one query per page, `:122`, `:243`) and `repairReview`. `POST admin/assets/:id/judge`
-  (`:129-134`) enrols an `ADMIN` row; its errors (`capture-judge.service.ts:91-119`): 503 `CAPTURE_JUDGE_OFF`
-  (`details.gate`), 409 `JUDGE_NOT_ELIGIBLE` (`details.reason`: `LINEAGE_PROCESSING`, a skip reason or
-  `EVIDENCE_GONE`), 409 `JUDGEMENT_PENDING`, 429 `JUDGE_LIMIT`. Approve (`:136`) and reject (`:250`) read no judgement.
-- Admin `aiReview` (`judge-projection.ts:121-136`): the newest row's `status` (`PENDING`, `DONE`, `SKIPPED`,
-  `FAILED`), `trigger`, `skipReason` (`ASSET_DECIDED`, `NOT_REVIEWABLE`, `EVIDENCE_GONE`, `SUPERSEDED`,
-  `judge-rules.ts:107`), `failureCode`, `attempts`, `waiting` (`BUDGET`, `OFF` or null), `nextAttemptAt`,
-  `requestedAt`, `finishedAt`, and `result`: the newest `DONE` row (`:104-119`) with `score`, `layout`, `detail`,
-  `materials`, `band` (what the vendor sees now, or null), `flaws` (`{ code, view, severity }`), `advice`, `noteTr`,
-  `model`, `promptVersion`, `finishedAt`. `result` may be older than the newest row. **It is null when the asset has
-  no row** (`:141`): the response does not say why (judge off, no evidence, no renders, not a scan).
-- Vendor `aiReview` on `GET vendor/products/:productId/assets` and `…/:assetId`
-  (`vendor-assets.controller.ts:131-144`, `:223-241`): null, `{ status: 'PENDING' }`, or
-  `{ status: 'DONE', advice, band? }` (`judge-projection.ts:27`, `:82-93`); null once an admin decided the lineage.
-  The same responses carry `repairedAssetId`, `repairedAssetStatus` and `repairReview`.
-- `repairReview` (`vendor-assets.controller.ts:49-73`), for admins and the owning vendor: `sourceAssetId`, `state`,
-  five analysis fields, and `previews.before` / `previews.after`: six entries each
-  (`{ view, width, height, contentType, url }`), the URL presigned for **300 s** (`:62`). Views are `front`, `back`,
-  `left`, `right`, `top`, `bottom` at **256 px** (`review-keys.ts:7-11`; the worker's manifest schema fixes 256,
-  `apps/worker/src/repair/contracts.ts:31`; OC-08's "512 px in production" is not built). A phase without a valid
-  manifest or without the review bucket is simply absent.
-- `StorageService.getReviewObject` (`storage.service.ts:198`) is the judge's in-process read and is "never sent to a
-  client"; clients get review renders only through `presignReviewGet` (`:182`).
-- Pre-check: `POST vendor/products/:productId/capture-precheck` (`capture-precheck.controller.ts:100`) and `GET` on
-  the same path (`:151`, the newest stored answer, no model call, no consent check, works while the switch is off).
-  Vendor JSON (`precheck-rules.ts:137-158`): `id`, `createdAt`, `source`, `route`, `scanWarning`, `blockers`, `size`
-  (`OK`, `MISMATCH`, `UNKNOWN`), `advice` (`{ code, params: {} }`), `photos.slots`, `photos.missingFromThese`. The
-  POST needs the caller's current `OBJECT_CAPTURE` consent and baseline JPEGs of at most 2 MB; while off it answers
-  503 `CAPTURE_PRECHECK_UNAVAILABLE` before the body is read (`:69-78`).
-- Shared list `packages/scene-schema/src/captureAdvice.ts`: 15 advice codes (`:68-76`), 7 parts (`:80`), 3 bands
-  (`:95`), 3 routes (`:101`), 5 scan blockers (`:117`), 6 photo slots (`:124`); `captureAdviceKeys()` (`:160`, 39
-  keys under `captureAdvice.`), `missingCaptureAdviceKeys(has)` (`:172`), `captureAdviceListOf` (`:196`),
-  `captureRouteOf`, `captureScanBlockersOf`, `capturePhotoSlotsOf` (`:217-221`), `captureReviewBandOf` (`:224`),
-  `captureAdviceText(value, translate, exists?)` (`:242`: unknown code or missing sentence gives null; a part is added
-  in brackets). Flaw codes (`:13-26`), views and severities are there too; their texts are "an admin's, under OC-09's
-  own keys" (`:157`).
+- `GET admin/assets` (`apps/api/src/admin/admin-assets.controller.ts:93-127`) and `GET admin/assets/:id`
+  (`:206-248`) carry `aiReview` and `repairReview`. The detail drops `glbUrl` and returns `previewUrl`, signed anew on
+  every call (`:237-246`). `POST admin/assets/:id/judge` (`:129-134`); its errors
+  (`capture-ai/capture-judge.service.ts:91-119`): 503 `CAPTURE_JUDGE_OFF`, 409 `JUDGE_NOT_ELIGIBLE`
+  (`details.reason`), 409 `JUDGEMENT_PENDING`, 429 `JUDGE_LIMIT`. Approve (`:136`) and reject (`:250`) read no
+  judgement.
+- Admin `aiReview` (`capture-ai/judge-projection.ts:121-136`): the newest row's `status` (`PENDING`, `DONE`,
+  `SKIPPED`, `FAILED`), `trigger`, `skipReason`, `failureCode`, `attempts`, `waiting` (`BUDGET`, `OFF`, null),
+  `nextAttemptAt`, `requestedAt`, `finishedAt`, and `result` (`:104-119`): the newest `DONE` row with `score`,
+  `layout`, `detail`, `materials` (each may be null), `band`, `flaws`, `advice`, `noteTr`, `model`, `promptVersion`,
+  `finishedAt`. **Null when the asset has no row** (`:138-141`), with no "one is expected": a root that waits up to
+  20 minutes for its repair child has no row and will get one.
+- Vendor `aiReview` on the vendor asset routes (`assets/vendor-assets.controller.ts:131-144`, `:223-241`): null,
+  `{ status: 'PENDING' }`, or `{ status: 'DONE', advice, band? }` (`judge-projection.ts:27`, `:82-93`). `PENDING` is
+  sent while any row waits, which can last until the next UTC month. An advice entry's part may be absent (`:41`).
+- `repairReview` (`vendor-assets.controller.ts:49-73`), **for admins and for the owning vendor**: `previews.before` /
+  `previews.after`, six entries each (`{ view, width, height, contentType, url }`), every URL signed anew for 300 s
+  on each response (`:59-63`). Views `front`, `back`, `left`, `right`, `top`, `bottom` at 256 px
+  (`apps/api/src/storage/review-keys.ts:7-11`; `apps/worker/src/repair/contracts.ts:31`). A phase without a valid
+  manifest or without the review bucket is absent. The views follow the file's axes: on a repaired child "front" can
+  show the back panel, and before and after can be turned against each other (`OC-08-results.md`,
+  `OC-07-scan-repair-v2.md` "Previews"); the stored yaw (`contracts.ts:47`, `:70`) is not exposed.
+- Pre-check: `POST` and `GET vendor/products/:productId/capture-precheck`
+  (`capture-ai/capture-precheck.controller.ts:100`, `:151-160`; the GET has no gate and no consent check). Vendor JSON
+  (`capture-ai/precheck-rules.ts:137-158`): `route`, `scanWarning`, `blockers`, `size`, `advice`, `photos`.
+  **Nothing produces a stored pre-check today:** the switch is off, `apps/mobile/src` never calls the route, and the
+  web has no upload for it.
+- Shared list `packages/scene-schema/src/captureAdvice.ts`: 15 + 7 + 3 + 3 + 5 + 6 = 39 keys
+  (`captureAdviceKeys`, `:160`), `missingCaptureAdviceKeys` (`:172`), the `…Of` parsers (`:187-226`),
+  `captureAdviceText` (`:242`), which drops an entry whose sentence is missing and appends a part as
+  "`sentence (part)`". Only advice sentences get that protection: band, route, blocker, slot and part labels have key
+  builders only.
 
 API, routes that do **not** exist:
 
-- **Evidence frames for an admin.** `forAsset` (`capture-evidence.service.ts:294`) and `readFrames` (`:305`) are
-  in-process only; the service "never" hands out "a link or image bytes" (`:68`); `expireByAdmin` (`:265`) has no
-  caller. OC-05 §6 left "links or a proxy" to this spec. The consent text names "authorised people of the Renoda team
-  who review the models" among those who see the photos (`packages/legal/documents/object_capture/en/v1.md`).
-- **Pre-check history.** `CapturePrecheckStore` has `insert` and `latest` only (`precheck-store.ts:54`); no admin
-  route reads `capture_prechecks`.
-- **Why an asset has no judgement** (above), and **which render shows the product's real front**: the views follow
-  the file's axes, so on a repaired child "front" can show the back panel (`OC-08-results.md`); a child's before is
-  rendered from the scan as it arrived and its after from the aligned model, so the two differ by the turn
-  (`OC-07-scan-repair-v2.md`, "Previews"). The yaw is in the stored analysis and metrics (`contracts.ts:47`, `:70`);
-  `repairReviewMetadata` does not expose it.
+- **Shoot photos for an admin.** `forAsset` and `readFrames` are in-process (`capture-evidence.service.ts:294`,
+  `:305-317`; `readFrames` reads the whole set); the class says it never hands out "a link or image bytes" (`:68`);
+  the evidence storage client has no presign. OC-05 left "links or a proxy" to this spec
+  (`OC-05-capture-evidence.md:144-145`). The consent text names "authorised people of the Renoda team who review the
+  models" (`packages/legal/documents/object_capture/en/v1.md:12`).
+- **Pre-check history** (`precheck-store.ts:54` has `latest` only) and **which render is the real front**.
+
+Admin roles (`apps/api/src/admin/admin-access.ts:14-40`): the `catalog` area admits `SUPER_ADMIN`, `MODERATOR`,
+`VENDOR_OPS` and `ANALYST`; `ANALYST` is read-only (any non-safe method is refused). Those who may approve or reject
+a model are therefore `SUPER_ADMIN`, `MODERATOR` and `VENDOR_OPS`.
 
 Web:
 
-- **No screen reads `aiReview`, `repairReview` or a pre-check**; no `captureAdvice` key exists in either locale.
-- Admin detail `pages/admin/AdminModelDetailPage.tsx`: a two-column grid (viewer; report and recess card, `:66-72`),
-  then `DecisionBar` (`:183-239`): a note field, Approve (one click, bound to `updatedAt`), Reject through
-  `DecisionModal`. Types in `admin/products.api.ts`: `AssetRow` (`:76`), `AssetDetail` (`:87`), `useAssetDetail`
-  (`:187`, no polling), `useAssetDecision` (`:228`). The list `AdminModelsPage.tsx` `ReviewQueue` has no AI column.
-- **Found, not run:** the detail route removes `glbUrl` and returns `previewUrl` (`admin-assets.controller.ts:241-245`),
-  the page's viewer reads `a.glbUrl` (`AdminModelDetailPage.tsx:88`) and nothing in `apps/web/src` reads
-  `previewUrl`. If that is what happens at run time the admin sees "no model" for every version. Part 0 checks it.
-- Vendor model page `pages/vendor/VendorModelPage.tsx` ("3D model lifecycle"): five steps (`lifecycleOf`, `:35`),
-  preview, validation rows, the `Lock` box (`:421`), history. Inside the app it shows "Scan with phone", which posts
-  `{ type: 'scan', productId }` to the host (`:165-170`, `embed/protocol.ts:97`). `VendorAsset`
-  (`vendor/products.api.ts:188`) has no `aiReview`; `useVendorAssets` polls every 2.5 s only while a version is
-  `PENDING`, `CONVERTING` or `VALIDATING` (`:15`, `:337-345`), so it stops before a judgement arrives.
-- The vendor product page links to the model page (`VendorProductEditPage.tsx:1366`); `Vendor3dSupportPage.tsx` is the
-  form that asks the team for a model.
-- i18n: `i18n/index.ts` (i18next, `tr` and `en` from `i18n/locales/*.json`, fallback `tr`). Parity is tested per area,
-  not globally: `i18n/familyLocales.test.ts` is the pattern (same keys, no empty text, same placeholders).
-  `test-i18n.ts` gives component tests a real instance.
-- Dialogs: `admin/components/ConfirmModal.tsx` and `DecisionModal.tsx` read the admin read-only context; there is no
-  dialog under `components/ui` for vendor pages.
-- Phone: the app shows `/vendor/*` pages in `VendorPanelWebView` (`apps/mobile/src/panel/VendorPanelRoute.tsx:20-30`),
-  which adds its own native "3D tara" button in the app bar on product pages and handles the page's `scan` message
-  (`openProductScan`, `:12-14`). The native status screen does not read `aiReview` yet (OC-06c-4 is not built).
+- No screen reads `aiReview`, `repairReview` or a pre-check; no `captureAdvice` key exists in either locale.
+- The client sends a bearer token from the auth store; the cookie is only for refresh (`api/client.ts:1-5`,
+  `:99-105`), and `api()` parses every body as JSON (`:119-120`). So an `<img>` cannot load an API path, anywhere.
+  There is no content security policy (`infra/Caddyfile:25-29`), so presigned images are not blocked today.
+- Admin detail `pages/admin/AdminModelDetailPage.tsx`: viewer, report, recess card, `DecisionBar` (`:183-239`).
+  `useAssetDetail` (`admin/products.api.ts:187`) does not poll. **The viewer reads `a.glbUrl`, which the route has
+  not sent since `15111cec`: every version shows "no model"** (review, part 0; being fixed, with a holder that keeps
+  the first link per `asset.id + updatedAt`).
+- Vendor model page `pages/vendor/VendorModelPage.tsx`: `assets.isError` replaces the whole page (`:135`); "Scan with
+  phone" inside the app posts `{ type: 'scan', productId }` (`:165-170`); the button is `size="sm"`, 36 px
+  (`components/ui/Button.tsx:23`). `useVendorAssets` polls every 2.5 s only while a version is processing
+  (`vendor/products.api.ts:15`, `:337-345`); queries retry once (`main.tsx:14`).
+- i18n: `i18n/index.ts` (fallback `tr`, no missing-key handler, so a missing key prints the key);
+  `test-i18n.ts` falls back to `en`. Parity is tested per area (`i18n/familyLocales.test.ts`). Playwright specs exist
+  in `apps/web/e2e`. No dialog under `components/ui`.
+- Phone: both scan entries (the page's `scan` message and the app bar's own "3D tara") end in `openProductScan`
+  (`apps/mobile/src/panel/VendorPanelRoute.tsx:12-14`, `:20-30`), which opens `/vendor-scan`
+  (`src/app/vendor-scan/index.tsx` → `objectCapture/ScanScreen.tsx`). Mobile's i18n is the same shape
+  (`src/i18n/index.ts`). Both clients consume `@keyif/scene-schema` from its `dist` (tsup, one entry).
 
 ## Design
 
 ### D1. The AI note decides nothing, and the page says so
 
-- The AI card on the admin detail opens with one sentence, always visible, not a tooltip:
-  `admin.models.ai.disclaimer` (tr: "Bu not yapay zekânın görüşüdür; hiçbir şeye karar vermez. Onay ve ret sizin
-  kararınızdır." / en: "This note is the AI's opinion and decides nothing. Approving or rejecting is your decision.").
-  The decision bar's buttons point to it with `aria-describedby`.
-- `DecisionBar` is not changed: same buttons, same order, same enabled state in every AI state (pending, failed, low
-  score). Nothing from a judgement is copied into the reject reason or the note field. No "approve" shortcut is added
-  inside the AI card (decision 5's one-click approval is the existing Approve button).
-- The score is a plain number: no red or green, no threshold, no sorting or filtering by it (there are no limits to
-  colour by while `CAPTURE_JUDGE_BAND_LIMITS` is empty, and one call can be 7 points off its median). The card says
-  so in a second line: `admin.models.ai.scoreHint`.
-- A photo model (`TIER3_PHOTO_MODEL`, OC-10a part 10) never shows a score (rule 21); see "Shared with OC-10a".
+- The AI card opens with one always-visible sentence, `admin.models.ai.disclaimer` (tr: "Bu not yapay zekânın
+  görüşüdür; hiçbir şeye karar vermez. Onay ve ret sizin kararınızdır." / en: "This note is the AI's opinion and
+  decides nothing. Approving or rejecting is your decision."). The decision buttons point to it with
+  `aria-describedby`.
+- `DecisionBar` is not changed: same buttons, order and enabled state in every AI state. Nothing from a judgement is
+  copied into the reject reason or the note field. No approve shortcut inside the AI card.
+- **The score (owner answer 1)** is a plain number with the three part scores and the line
+  `admin.models.ai.scoreHint` ("One judgement can be several points off"), on the detail and as a number in the list.
+  No colour, no threshold, no sorting, no filtering, on either. A test renders the decision controls at score 5, 95
+  and without a judgement and asserts identical DOM and enabled state.
+- The `versions` list on the detail never shows a judgement (the route does not send one per version; the page must
+  not add it).
 
 ### D2. Admin detail: the AI card
 
-A new `AdminCard` "AI note" in the right column above the report. It renders from `aiReview` alone:
+A card in its own file (`pages/admin/model/AiNoteCard.tsx`), mounted with one line in the right column.
 
 | `aiReview` | Shown |
 | --- | --- |
-| field absent (older API) or `null` | "No AI note for this version." With part A1: the reason (judge off, not a scan, no photos kept, no renders, still processing, already decided) |
-| `PENDING`, `waiting: null` | "Being judged" with `requestedAt`; `role="status"`; the page polls (below) |
-| `PENDING`, `waiting: 'BUDGET'` | "Waiting: budget", with `nextAttemptAt` when set. No polling |
-| `PENDING`, `waiting: 'OFF'` | "Waiting: the AI judge is switched off or not set up." No polling |
+| absent or `null` | "No AI note yet." With A1: "one is expected" or the reason there will be none |
+| `PENDING`, `waiting: null` | "Being judged" with `requestedAt`; `role="status"` |
+| `PENDING`, `waiting: 'BUDGET'` | "Waiting: budget", with `nextAttemptAt` when set |
+| `PENDING`, `waiting: 'OFF'` | "Waiting: the AI judge is switched off or not set up." |
 | `DONE` | the result block |
-| `SKIPPED` | "Not judged: <reason>" from `admin.models.ai.skip.<skipReason>` |
-| `FAILED` | "The judgement failed" with `failureCode` as written (monospace) and `attempts`; the re-judge button |
-| any state with `result` older than the newest row | the result block under a line "From <result.finishedAt>; a newer judgement is waiting / failed / was skipped" |
+| `DONE` with `score: null` | the result block with "No score" in place of the number; flaws, advice and note as sent |
+| `SKIPPED` | "Not judged: <reason>" (`admin.models.ai.skip.<skipReason>`) |
+| `FAILED` | "The judgement failed", `failureCode` as written, `attempts` |
+| a `result` older than the newest row | the result block under "From <date>; a newer judgement is waiting / failed / was skipped" |
 
-Result block: score with the three part scores (layout, detail, materials) as "72 / 100"; the band as "Vendor sees:
-<band>" or "Vendor sees: advice only" when `band` is null; flaws as a list (`admin.models.ai.flaw.<CODE>`, severity
-word, view name; choosing a flaw selects that view in D3's viewer); the advice as the vendor reads it (the shared
-advice list, D5); `noteTr` as plain text in an element with `lang="tr"` (never as HTML or Markdown; it is model
-output); a footer line with `model`, `promptVersion`, `trigger` and `finishedAt`.
+Result block: the score and part scores as "72 / 100"; "Vendor sees (from this score): <band>" or "Vendor sees:
+advice only"; flaws (`admin.models.ai.flaw.<CODE>`, severity, the view's label; choosing one selects that view in
+the viewer); the advice as the vendor reads it; `noteTr` as plain text with `lang="tr"`; a footer with `model`,
+`promptVersion`, `trigger`, `finishedAt`. An unknown flaw is left out; an unknown skip reason or failure code is
+printed as its code (admins only).
 
-- A flaw, skip reason or view the build does not know is left out (flaws) or printed as its code (skip reason,
-  failure code): an admin may see raw codes, a vendor never does.
-- **Re-judge** button inside `AdminWrite`: `POST admin/assets/:id/judge`, then the detail is refetched. Its errors map
-  to four sentences (`CAPTURE_JUDGE_OFF`, `JUDGE_NOT_ELIGIBLE` with the reason code, `JUDGEMENT_PENDING`,
-  `JUDGE_LIMIT`); anything else is the page's generic error. Hidden unless the asset is in `ADMIN_REVIEW`.
-- **Polling:** `useAssetDetail` refetches every 5 s only while `aiReview.status === 'PENDING'` and `waiting === null`,
-  for at most 5 minutes after the page opened or the button was pressed; then a "Refresh" link.
-- **List:** `ReviewQueue` gets one column "AI": the score, or a short state word (waiting, failed, none). No sort.
+- **W5a ships without polling:** a "Refresh" link refetches the detail.
+- **Re-judge and polling (W5b)** come after the link holder exists (below): the button (inside `AdminWrite`, only in
+  `ADMIN_REVIEW`) posts and refetches; four error sentences; the detail refetches every 5 s while `PENDING` with
+  `waiting: null`, for at most 5 minutes after the press or the page opening.
+- **List (W5c):** one column "AI": the score as a number, or a state word (being judged, waiting, failed, none). No
+  sort control, no filter, no colour.
 
-### D3. Before and after
+### D3. Signed links are held by identity
 
-One viewer component (shared, see below) under the two-column grid, full width:
+Every response signs new links (`previewUrl`, twelve render links). A refetch must not reload a model or an image.
 
-- Input: one or two panes, each a label and up to six `{ view, url }`. For a repair child: "Before repair" and "After
-  repair" from `repairReview.previews`. For a root with only a before manifest: one pane, "Renders of the scan". No
-  manifest: a line "No renders for this version" with the cause when known (no review storage, rejected by
-  validation), never an empty box.
-- Six view buttons (a radio group); both panes show the same view. Side by side from 640 px, stacked below. No
-  drag-to-compare slider: before and after are rendered in different frames (the turn), so a slider would suggest a
-  pixel alignment that is not there, and it has no keyboard equivalent worth building.
-- A caption under the viewer until part A4 exists: "Views follow the file's axes. On a repaired model 'front' can show
-  the back, and before and after can be turned against each other." With A4 the buttons carry the real names.
-- The presigned links live 300 s. The detail query is refetched when an image fails to load and when the tab becomes
-  visible again after more than 4 minutes; a second failure shows "The render could not be loaded" with a retry.
-- Images are 256 px and are shown at their size up to 2×, never stretched to the column.
-- The vendor does **not** get this viewer (goal 2: "nothing else"), although the vendor routes already return
-  `repairReview`. Open question 3.
+- Part 0 builds the holder for `previewUrl`: the first link per `asset.id + updatedAt` is kept. `ReviewImage` uses
+  **that holder**, not a second mechanism, keyed by `asset.id + updatedAt + phase + view`: it keeps its first link and
+  takes the newest one only after a load error or when its own 300 s have passed. No refetch is triggered by one
+  image's error; the image takes the link the next response brings, and after a second failure shows "The image
+  could not be loaded" with a retry that refetches.
+- Test: two responses with different links for the same asset cause no second load of the model or of any image.
+- This is a precondition of W5b (admin polling) and of the vendor viewer, whose list already polls.
 
-### D4. Evidence frames and pre-check history (admin; both need an API part)
+### D4. Before and after (admin and vendor)
 
-- **Evidence (needs A2).** A card "Photos from the shoot": for each live set of the lineage's root, its date, expiry
-  date, frame count and a thumbnail strip; a click opens the frame at full size (at most 1280 px) in the same dialog
-  pattern as the confirm. A set whose consent version is below the one the judge requires is marked "not sent to the
-  AI". No live set: "No photos are kept for this scan (not consented, withdrawn, expired or deleted after approval)."
-  Evidence storage off: "Photo storage is switched off." The bytes come through the API (A2), fetched with the
-  session's credentials into a blob URL that is revoked on unmount; no link to storage ever reaches the page. Frames
-  can show people and rooms: no download button, `private, no-store`, and the alt text never describes content
-  ("Photo 3 of 9 from the shoot").
-- **Pre-check history (needs A3).** A table of the product's last 20 pre-checks, newest first: when, source (photos
-  or first scan frames), the model's route, the proposal after the blocker rule, blockers, conditions, the photo
-  slots, the size verdict against the size declared now with the stored ratio, complexity, reflective, prompt version
-  and model. Empty: "No pre-check was run for this product." An admin may see the ratio and the model name; rule 12
-  binds only the vendor's view.
-- Without A2 or A3 the matching card is not rendered at all. The web part must not fake either from other data.
+`BeforeAfterViewer` in `components/capture/`, used on both pages (owner answer 3).
 
-### D5. Vendor: advice, band, pre-check
+- Input: one or two panes, each a label and up to six `{ view, source }`. A repair child: "Before repair" and "After
+  repair" from `repairReview.previews`. Six view buttons (a radio group); both panes show the same view. Side by side
+  from 640 px, stacked below. No drag-to-compare slider (before and after are rendered in different frames).
+- **All of its texts are neutral:** `captureReview.view.<view>`, `captureReview.pane.before|after|renders`,
+  `captureReview.axesNote`, `captureReview.loadFailed`. Nothing in `components/capture/` reads `admin.*`.
+- Caption until A4: "Views follow the file's axes. On a repaired model 'front' can show the back, and before and after
+  can be turned against each other."
+- Images are 256 px, shown at their size up to 2×.
+- **Admin:** full width under the grid. A root with only a before manifest: one pane, "Renders of the scan". No
+  manifest: "No renders for this version" (never an empty box).
+- **Vendor:** a section under the preview for the selected version, **only when it has both phases** (a repaired
+  version); otherwise nothing is drawn and nothing is said. The vendor sees the images and the caption, no flaw
+  marks, no analysis numbers. (Whether a vendor also sees the single-pane renders of an unrepaired scan: open
+  question 3.)
 
-All on the existing model page; no new route.
+### D5. Shoot photos and pre-check history (admin; both need an API part)
 
-**Advice card** (right column, under the `Lock` box, for the selected version):
+**Shoot photos (owner answer 2; A2, W7).**
+
+- The card is **closed by default** and shows metadata only: per live set its date, expiry date, frame count, whether
+  the AI may use it (consent version), and whether this admin has opened it.
+- "Show photos" is `POST admin/assets/:id/evidence/:evidenceId/view`. It writes the audit row `evidence.view` (actor,
+  set, asset, product) the first time this admin opens this set and returns the frame list; later presses write
+  nothing. Being a non-safe method, it is refused for read-only roles by the existing guard.
+- A frame is `GET admin/assets/:id/evidence/:evidenceId/frames/:index`. It applies the same role rule explicitly
+  (roles in `READ_ONLY_ROLES` are refused although it is a GET) and answers 403 `EVIDENCE_VIEW_REQUIRED` unless this
+  admin's `evidence.view` row for the set exists. So the photos are visible only to `SUPER_ADMIN`, `MODERATOR` and
+  `VENDOR_OPS`, the roles that may decide on a model, and never without the audit row. A read-only admin sees the
+  metadata and "Your role cannot view shoot photos".
+- There is no smaller rendition: a "thumbnail" is the stored frame (at most 1280 px) drawn small. Frames load only
+  after "Show photos", four at a time. A click opens one at full size in a native `<dialog>` (`showModal()` gives the
+  focus trap and Escape).
+- Bytes come through the API into blob URLs (`ReviewImage` with `{ apiPath }` and a small `apiBlob()` helper beside
+  `api()`). They are revoked and the card cleared on unmount, **on a successful approve or reject** (approval expires
+  the set in its transaction), and whenever a refetch no longer lists the set. A 404 on any frame switches the whole
+  card to "No photos are kept for this scan".
+- No download button; alt texts never describe content ("Photo 3 of 9 from the shoot").
+- No live set: "No photos are kept for this scan (not consented, withdrawn, expired or deleted after approval)."
+  Storage off: "Photo storage is switched off."
+
+**Pre-check history (A3, W8).** The product's last 20 pre-checks, newest first: when, source, the model's route, the
+proposal after the blocker rule, blockers, conditions, photo slots, the size verdict against the size declared now
+with the stored ratio, complexity, reflective, prompt version, model. Stacked rows below 640 px. Empty: "No
+pre-check was run for this product."
+
+Without A2 or A3 the matching card is not rendered.
+
+### D6. Vendor: advice, band, pre-check
+
+**Advice card** (`pages/vendor/model/AiAdviceCard.tsx`, one-line mount under the `Lock` box):
 
 | Vendor `aiReview` | Shown |
 | --- | --- |
-| absent or `null` | nothing: no card, no heading (the judge is off, nothing is expected, or an admin has decided) |
-| `PENDING` | "Tips for this scan are being prepared." (`role="status"`) |
-| `DONE`, at least one sentence | the band chip if a band was sent, the sentences as a list, and "These are tips. Our team reviews your model and decides." |
-| `DONE`, no sentence (none sent, or none this build knows) | the band chip if sent, and "No tips for this scan." |
+| absent or `null` | nothing |
+| `PENDING`, within the bound | "Tips for this scan are being prepared." (`role="status"`) |
+| `PENDING`, after the bound | "Tips are not ready yet; they appear here when they are." No reason is given |
+| `DONE`, at least one sentence | the band chip if sent, the sentences, and "These are tips. Our team reviews your model and decides." |
+| `DONE`, no sentence | the band chip if sent, and "No tips for this scan." |
 
-- Sentences come only from `captureAdviceText(entry, t, i18n.exists)`. Nothing is read from the response except
-  `status`, `advice` and `band`, each through the shared parsers; the component's props type has no other field, and
-  a test feeds it a response with a score, flaws and a note and asserts none of them is in the DOM.
-- The band chip appears only when `captureReviewBandOf(aiReview.band)` is not null. It is text with an icon; colour is
-  an addition. It never appears in the history list and nothing is sorted by it.
-- `useVendorAssets` also polls (every 10 s, for at most 10 minutes after the page opened) while any version's
-  `aiReview.status` is `PENDING`. After that the "being prepared" line stays and the page says nothing more; a
-  judgement that waits for budget can take hours and the vendor is not told why.
-- `USE_PHOTO_ROUTE` is a sentence only. When OC-10a part 11 exists, the advice list's optional `action` slot turns it
-  into the link to the photo route; OC-09 passes none.
+- The props type holds only `status`, `advice`, `band`, each read through the shared parsers. Leak test: a response
+  with `score`, `flaws`, `noteTr`, `model`, `promptVersion` renders none of them.
+- **Polling:** while any version's review is `PENDING` and that version's `createdAt` is less than 30 minutes ago
+  (20 minutes of waiting for a repair child, plus the call): every 10 s for the first two minutes on the page, then
+  every 30 s. The bound is the version's age, not how long the page has been open. The default single retry stays.
+- **Error state:** the page-replacing error becomes `isError && !data`; a failed background refetch leaves the page
+  as it was.
+- `USE_PHOTO_ROUTE` is a sentence only (its wording: open question 1); OC-10a part 11 may pass the advice list an
+  `action` for it.
 
-**Pre-check card** (above the lifecycle steps, for OBJECT products):
+**Pre-check card (W4), read-only.** `GET …/capture-precheck` once; null or a failed request: no card, no error. It
+shows the route sentence, the blocker sentences in a warning box when `scanWarning`, the advice sentences, "Not in
+the checked photos:" with slot labels when `missingFromThese` is not empty, and the date. It has no button and no
+dialog. It is built only when something produces a stored pre-check (OC-06f on the phone, or the first flow that
+calls the POST); until then it would show nothing with real data.
 
-- Reads `GET …/capture-precheck` once. `precheck: null`: no card. A failed request: no card and no error (a pre-check
-  never blocks anything).
-- Shows, in this order: the route sentence (`captureAdvice.route.<ROUTE>`); when `scanWarning`, a warning box with
-  the blocker sentences (`captureAdvice.blocker.<B>`); the advice sentences (`CHECK_SIZE` and `PHOTO_NOT_FRONTAL`
-  arrive as advice, so `size` itself is not printed); when `missingFromThese` is not empty, "Not in the checked
-  photos:" with the slot labels, the slots of one group joined by "or"; and "Checked on <date>". Unknown routes,
-  blockers and slots are left out by the shared parsers; if the route itself is unknown the card is not shown.
-- **Scan anyway.** While the stored pre-check has `scanWarning: true`, pressing "Scan with phone" (it exists only
-  inside the app) opens a confirm: title "A scan is unlikely to work for this product", the blocker sentences, and
-  two buttons: "Scan anyway" (posts the `scan` message as today) and "Cancel". The scan button is never disabled or
-  hidden because of a pre-check; without a stored pre-check, or when it could not be read, it behaves as today. Which
-  alternative the dialog offers before the photo route exists is open question 5.
-- The app's own "3D tara" button in the native app bar does not pass through the page and so shows no confirm. That
-  is the phone's task (M1 below), not something the page can do.
-- Running a new pre-check from the browser (the POST) is **not** in the first parts: it needs the consent step on the
-  web (none exists) and a JPEG re-encode in the browser, both of which OC-10a part 11 builds for the photo set. It is
-  part W9, after those. Until then a stored pre-check comes from the phone (OC-06f) or from the photo-set flow.
+**"Scan anyway" is asked once, in the app (review B2).** The page keeps posting `scan` exactly as today; the web has
+no confirm and no `ConfirmDialog`. The confirm lives at the start of `/vendor-scan`, where the page's message and
+the app bar's "3D tara" meet (task M1b below). It offers "Scan anyway" and "Cancel" only (owner answer 5). The scan
+button on the page is never disabled or hidden because of a pre-check.
 
-### D6. States, in one place
+Running a pre-check from the browser is not part of OC-09 (owner answer 5).
 
-| Situation | Admin | Vendor |
-| --- | --- | --- |
-| judge off (`CAPTURE_JUDGE_ENABLED=false`, no budget, no review bucket) | "No AI note" (with A1: why); a waiting row says "switched off or not set up" | no card |
-| judge on, nothing judged yet | "Being judged", polling | "Tips are being prepared" |
-| judged | result block | advice, band if sent |
-| failed, skipped | code and reason, re-judge | no card once the API sends null; "being prepared" while it still sends `PENDING` |
-| waiting for budget | "Waiting: budget" and the next attempt | "being prepared", no reason |
-| no renders | "No renders for this version" | — |
-| evidence gone | "No photos are kept" | — |
-| pre-check off | history shows what was stored | stored card if any; W9's button answers "The check is not available now" |
-| band limits empty | "Vendor sees: advice only" | no chip |
-| asset approved or rejected by an admin | last result stays visible, marked with its date | no card (the API sends null) |
+### D7. A missing text never prints a key
 
-### D7. Accessibility and phone width
+One web helper, `captureText(key)`: the text when `i18n.exists(key)` and it is not blank, else null. The band chip,
+route sentence, blocker sentences, slot labels and part labels go through it; a null drops that element (for the
+route: the whole card). Advice sentences go through `captureAdviceText` with `i18n.exists`. The test builds its own
+i18n instance (fallback `tr`, as production) that lacks one key of each kind and asserts that no text containing
+`captureAdvice.` or `captureReview.` reaches the DOM.
 
-- Targets: WCAG 2.2 AA. Every interactive target is at least 44 × 44 px on vendor pages; no state is told by colour
-  alone (band, severity and warnings have text and an icon); contrast is taken from the existing tokens.
-- Layout holds from 320 px without horizontal scrolling: cards are one column below 1024 px (as the page is today),
-  the viewer stacks below 640 px, the admin history table becomes stacked rows below 640 px, the frame strip scrolls
-  inside its own box with visible focus.
-- Semantics: advice is a `<ul>`; pending lines are `role="status"`; the scan warning is `role="alert"` only when it
-  appears after a user action, otherwise a labelled region; view buttons are a radio group with arrow keys; every
-  render has an alt text built from pane and view ("After repair, left view").
-- The confirm is a real dialog: `role="dialog"`, `aria-modal`, labelled by its title, focus moves to "Cancel" on open,
-  is trapped, returns to the scan button on close, Escape closes. It is a new `components/ui/ConfirmDialog.tsx`
-  (the admin modals depend on the admin context); the admin modals are not touched.
-- `noteTr` carries `lang="tr"`; dates use the page's locale; `prefers-reduced-motion` is respected (no animation is
-  added).
-- The webview shows the same pages: nothing here uses hover-only affordances, file downloads or new windows.
+### D8. The 39 texts live once, in `@keyif/scene-schema`
 
-### D8. Locale
+- `packages/scene-schema/src/captureAdviceTexts.tr.json` and `.en.json`, in the nested shape the keys imply
+  (`{ "RESHOOT_MORE_LIGHT": "…", "part": { "HANDLE": "…" }, "band": {…}, "route": {…}, "blocker": {…}, "slot": {…} }`),
+  exported from the index as `CAPTURE_ADVICE_TEXTS = { tr, en }`. The owner approves one file.
+- **Why there and not a new package:** the code list, the key builders and the test helper are already in this
+  package and all three apps depend on it. tsup inlines an imported JSON into `dist/index.js` and `index.cjs`
+  (`resolveJsonModule` is on in `tsconfig.base.json`), so **Vite and Metro need nothing**: both resolve the package
+  to its `dist` as today, and no `exports` subpath is added (Metro's handling of subpaths was not checked). The API
+  carries about 4 kB of text it does not read. A new package would need five `package.json` edits, a build-order
+  entry and the same tsup setup for no gain. Rejected alternative: a table in this document with a cross-client test.
+- **Each client merges at init:** `resources.tr.translation.captureAdvice = CAPTURE_ADVICE_TEXTS.tr` (and `en`), in
+  `apps/web/src/i18n/index.ts`, `apps/web/src/test-i18n.ts` and `apps/mobile/src/i18n/index.ts`. The clients' own
+  JSON files hold no `captureAdvice` key.
+- **Tests.** In the package (`captureAdvice.test.ts`): for both files `missingCaptureAdviceKeys` is `[]`, no key
+  outside `captureAdviceKeys()` exists, the two files have the same keys, and no value is blank or holds `{{`, a
+  digit, "puan", "score" or a model name. In each client: one test that its real i18n instance has no missing key
+  (`missingCaptureAdviceKeys((key) => i18n.exists(key))`) in `tr` and `en`, and that its local locale files have no
+  `captureAdvice` entry.
+- **The part is shown as a label, not after the full stop.** The package gains
+  `captureAdviceParts(value, translate, exists?) → { sentence, part | null } | null` (additive;
+  `captureAdviceText` stays). The web list renders the part as a small label after the sentence ("Bölüm: kulp").
+- **Release gate:** the step that turns `CAPTURE_JUDGE_ENABLED` or `CAPTURE_PRECHECK_ENABLED` on for vendors gets a
+  checklist line in `docs/ops`: "the owner has read `captureAdviceTexts.tr.json` at this commit".
 
-Vendor-facing keys are exactly `captureAdviceKeys()`, top-level namespace `captureAdvice` in
-`apps/web/src/i18n/locales/tr.json` and `en.json`. Proposed texts (the owner approves the Turkish; open question 4):
+Texts (owner answer 4: short, direct, polite plural). Sentences for codes that may come without a part no longer
+point at one, and no sentence quotes a label of the app:
 
 | Key | tr | en |
 | --- | --- | --- |
 | `RESHOOT_MORE_LIGHT` | Ürünü daha aydınlık bir ortamda yeniden çekin. | Shoot the product again with more light. |
-| `RESHOOT_SOFTER_LIGHT` | Sert ışık parlama ve gölge bırakmış; daha yumuşak, yayılmış ışıkta yeniden çekin. | Hard light left glare and shadows; shoot again in softer, diffuse light. |
-| `RESHOOT_SIDE_PASS` | Bir yüz eksik kalmış; ürünün o tarafından da geçerek yeniden çekin. | One side is missing; shoot again and pass along that side too. |
+| `RESHOOT_SOFTER_LIGHT` | Sert ışık parlama ve gölge bırakmış; daha yumuşak ışıkta yeniden çekin. | Hard light left glare and shadows; shoot again in softer light. |
+| `RESHOOT_SIDE_PASS` | Eksik kalan yüzü de görecek şekilde yeniden çekin. | Shoot again so that the missing side is seen too. |
 | `RESHOOT_SLOWER` | Görüntü bulanık; telefonu daha yavaş hareket ettirerek yeniden çekin. | The images are blurred; shoot again moving the phone more slowly. |
 | `RESHOOT_CLEAR_SURROUNDINGS` | Zemin, duvar veya yandaki eşyalar modele karışmış; ürünün çevresini boşaltıp yeniden çekin. | The floor, the wall or nearby items got into the model; clear the space around the product and shoot again. |
 | `REMOVE_ITEMS_ON_PRODUCT` | Ürünün üstündeki eşyaları kaldırın. | Remove the items on the product. |
-| `ADD_CLOSEUP` | Bu bölümün yakın çekim fotoğrafını ekleyin. | Add a close-up photo of this part. |
-| `USE_PHOTO_ROUTE` | Bu ürün için telefonla tarama yerine fotoğraftan model yolunu kullanın. | For this product, build the model from photos instead of scanning with the phone. |
+| `ADD_CLOSEUP` | Yakın çekim fotoğraf ekleyin. | Add a close-up photo. |
+| `USE_PHOTO_ROUTE` | (open question 1) | (open question 1) |
 | `MORE_LIGHT` | Ortam karanlık; ışığı artırın. | The room is dark; add light. |
 | `LEFT_SIDE_DARK` | Ürünün sol tarafı karanlık; o tarafı aydınlatın. | The left side of the product is dark; light that side. |
 | `RIGHT_SIDE_DARK` | Ürünün sağ tarafı karanlık; o tarafı aydınlatın. | The right side of the product is dark; light that side. |
-| `AGAINST_WALL_USE_FIXED_MODE` | Ürün duvara dayalı; taramada "sabit ürün" modunu seçin. | The product stands against a wall; choose the "fixed product" mode when scanning. |
+| `AGAINST_WALL_USE_FIXED_MODE` | Ürün duvara dayalı; taramaya başlarken bunu belirtin. | The product stands against a wall; say so when you start the scan. |
 | `CLEAR_SURROUNDINGS` | Ürünün çevresini boşaltın. | Clear the space around the product. |
 | `CHECK_SIZE` | Girdiğiniz ölçüler fotoğraftaki oranlara uymuyor; genişlik, derinlik ve yüksekliği kontrol edin. | The size you entered does not match the proportions in the photo; check the width, depth and height. |
-| `PHOTO_NOT_FRONTAL` | İlk fotoğraf ürünün ön yüzünü tam karşıdan göstermiyor; ölçü karşılaştırılamadı. Ön yüzü tam karşıdan çekin. | The first photo is not a straight view of the front, so the size could not be compared. Shoot the front straight on. |
+| `PHOTO_NOT_FRONTAL` | İlk fotoğraf ön yüzü tam karşıdan göstermiyor; ölçü karşılaştırılamadı. Ön yüzü tam karşıdan çekin. | The first photo is not a straight view of the front, so the size could not be compared. Shoot the front straight on. |
 | `part.HANDLE` … `part.FRONT` | kulp, ayak, kenar, yüzey, arka, üst, ön | handle, leg, edge, surface, back, top, front |
-| `band.RESHOOT` | Yeniden çekim önerilir | Re-shoot recommended |
-| `band.NEEDS_WORK` | Geliştirilebilir | Needs work |
-| `band.GOOD` | İyi | Good |
+| `band.RESHOOT`, `NEEDS_WORK`, `GOOD` | Yeniden çekim önerilir; Geliştirilebilir; İyi | Re-shoot recommended; Needs work; Good |
 | `route.SCAN` | Bu ürün telefonla taranabilir. | This product can be scanned with the phone. |
-| `route.PHOTO` | Bu ürün için fotoğraftan model önerilir. | For this product a model from photos is recommended. |
+| `route.PHOTO` | (open question 1) | (open question 1) |
 | `route.EITHER` | Bu ürün telefonla taranabilir veya fotoğraftan modellenebilir. | This product can be scanned with the phone or modelled from photos. |
 | `blocker.THIN_PARTS` | İnce parçalar (çubuk, tel, ince ayak) taramada kaybolur. | Thin parts (rods, wire, slim legs) are lost in a scan. |
 | `blocker.SEE_THROUGH` | Arkası görünen örgü veya delikli yüzeyler taranamaz. | See-through weave or perforated surfaces cannot be scanned. |
@@ -308,140 +316,210 @@ Vendor-facing keys are exactly `captureAdviceKeys()`, top-level namespace `captu
 | `blocker.HIGH_GLOSS` | Çok parlak (lake) yüzeyler taramayı bozar. | High-gloss (lacquer) surfaces break a scan. |
 | `slot.FRONT` … `slot.CLOSEUP` | Ön, Sol çapraz, Sağ çapraz, Yan, Arka, Yakın çekim | Front, Left diagonal, Right diagonal, Side, Back, Close-up |
 
-- No sentence holds a number, a placeholder, the words "puan" / "score", a model name or a limit.
-- The card's own texts (heading, pending, empty, the "tips, our team decides" line, the confirm) are under
-  `vendorModel.ai.*` and `vendorModel.precheck.*`.
-- Admin-only texts are under `admin.models.ai.*`: the disclaimer and hint, states, `flaw.<CODE>` for the 12 flaw
-  codes, `severity.minor|major`, `view.<view>` for the six views, `skip.<reason>` for the four skip reasons,
-  `waiting.BUDGET|OFF`, the four re-judge errors, the evidence and pre-check card texts. They must never be reused on
-  a vendor page; a test greps the vendor components for `admin.models.ai`.
-- **The phone (M1, OC-06c-4 and 06f, not this spec's code):** the same 39 keys in
-  `apps/mobile/src/i18n/locales/tr.json` and `en.json`, with the same test through `missingCaptureAdviceKeys`. The
-  table above is the source for both clients so that a vendor reads one wording.
+Other namespaces, in the web's own locale files: `captureReview.*` (neutral: viewer views, panes, caption, load
+failure), `vendorModel.ai.*` and `vendorModel.precheck.*` (the vendor cards), `admin.models.ai.*` (admin only: the
+disclaimer and hint, states, 12 flaws, 2 severities, 4 skip reasons, waiting, re-judge errors, the photo and
+pre-check cards). A test greps `pages/vendor`, `vendor/` and `components/capture/` for `admin.` keys and finds none.
+
+### D9. States, in one place
+
+| Situation | Admin | Vendor |
+| --- | --- | --- |
+| judge off | "No AI note yet" (A1: why); a waiting row says "switched off or not set up" | no advice card |
+| expected, no row yet | "No AI note yet" (A1: "one is expected") | "Tips are being prepared" |
+| judged | result block | advice, band if sent |
+| failed, skipped | code and reason, re-judge (W5b) | no card once the API sends null |
+| waiting long (budget) | "Waiting: budget", next attempt | "being prepared", then "not ready yet", no reason |
+| no renders / one phase only | "No renders" / one pane | no viewer |
+| photos gone | "No photos are kept" | — |
+| read-only admin | metadata, "Your role cannot view shoot photos"; no re-judge | — |
+| pre-check never run | "No pre-check was run" | no card |
+| band limits empty | "Vendor sees: advice only" | no chip |
+| decided by an admin | last result with its date; photo card cleared | no advice card; the viewer stays while the route sends previews |
+
+### D10. Accessibility and phone width
+
+- **New controls** on vendor pages are at least 44 px high. That is this spec's own target (WCAG 2.2 AA asks 24 px in
+  2.5.8); existing 36 px buttons are not changed here. No state is told by colour alone.
+- **One width is claimed and tested: 360 px**, no horizontal overflow.
+- Advice is a `<ul>`; pending lines are `role="status"`; the view buttons are a radio group with arrow keys; every
+  render has an alt text from pane and view; `noteTr` carries `lang="tr"`; no animation is added.
+- Automated: keyboard and focus tests per component (viewer radio group, the photo `<dialog>`), and one Playwright
+  spec at 360 × 640 with mocked routes over the vendor model page and the admin detail, asserting no horizontal
+  overflow and the reading order of the new cards. An axe check needs a new dev dependency (open question 2).
+- A screen-reader pass in the app's webview stays manual (part 10).
 
 ## Shared with OC-10a (parts 11 to 13)
 
-OC-09 builds three components in `apps/web/src/components/capture/` and OC-10a uses them; neither item waits for the
-other, and whichever lands first creates the folder.
+Components in `apps/web/src/components/capture/`; whichever item lands first creates the folder.
 
-| Component | Props (all data `unknown`, parsed inside) | OC-09 uses it for | OC-10a uses it for |
+| Component | Props (data `unknown`, parsed inside) | OC-09 | OC-10a |
 | --- | --- | --- | --- |
-| `CaptureAdviceList` | `advice`, optional `action(code)` slot, optional `emptyText` | the vendor advice card, the pre-check card, the admin's "advice as the vendor reads it" | part 11: what the photo set lacks and close-up requests that arrive as advice codes; part 12: advice beside a version |
-| `CaptureBandChip` | `band` | the vendor card, "Vendor sees" on the admin card | parts 12 and 13: the band a version's checks give (D5 of OC-10a: the same three values, derived from checks, not from a score) |
-| `BeforeAfterViewer` | `panes: { label, images: { view, source }[] }[]`, `selectedView`, `onSelectView`, optional `overlay(pane, view)` | before and after repair | part 12: photo beside render with the marking layer passed as `overlay` (the marking itself is OC-10a's); part 13: old version beside new |
+| `CaptureAdviceList` | `advice`, optional `action(code)`, optional `emptyText` | vendor advice card, pre-check card, the admin's "as the vendor reads it" | part 11: missing views and close-up requests that arrive as advice codes; part 12: advice beside a version |
+| `CaptureBandChip` | `band` | vendor card; the admin line names the source ("from this score") | parts 12, 13: the band its checks give; its admin line says "from the checks" |
+| `BeforeAfterViewer`, `ReviewImage` | `panes`, `selectedView`, `onSelectView`, optional `overlay(pane, view)`; `source: { url } \| { apiPath }` | repair before/after on both pages; shoot photos through `{ apiPath }` | part 12: photo beside render, marking passed as `overlay`; part 13: old beside new; its proxied vendor images through `{ apiPath }` |
 
-- `source` is `{ url }` (presigned, scan repair) or `{ apiPath }` (bytes through the API with credentials, as
-  OC-10a D8 requires for vendor reads and A2 for evidence). One small `ReviewImage` handles both, with the alt text,
-  the expiry retry and the load-failure state.
-- Slot labels (`captureAdvice.slot.*`) are in the locale from part W1 on, so part 11 adds no key for them.
-- Not shared: OC-10a's check flags and questions have their own code list and texts (OC-10a D5, D7), and its compare
-  view, marking, history and accept are its own. OC-09 adds no screen for photo-model runs.
-- The admin detail of a photo model (OC-10a part 10) is the same page. OC-09 lays the page out as sections (viewer,
-  AI card, review images, evidence, pre-check history, decision), so part 10 adds its run section and passes its
-  version renders to the same viewer. For that tier the AI card shows "Photo models get no AI note" until OC-10a's
-  open question 3 is answered; OC-09 does not touch the tier unions (OC-10a part 10 owns them).
+- `{ url }` ships with W6; `{ apiPath }` and `apiBlob()` ship with W7 (their first consumer). If OC-10a part 12 needs
+  them first, it builds them to this description.
+- A2's response helper for private image bytes (`Content-Length`, `Cache-Control: private, no-store`,
+  `Cross-Origin-Resource-Policy: same-origin`, no `ETag`) lives in `apps/api/src/common/` and is the one OC-10a D8's
+  vendor proxy uses.
+- Slot labels are in the shared texts from S1 on.
+- Not shared: OC-10a's check flags, questions, marking, history and accept.
+- **Page collisions:** OC-10a part 10 edits `AdminModelDetailPage.tsx` and both tier unions; part 11 edits the vendor
+  model page. Every OC-09 card is its own file with a one-line mount, and **W5a lands before part 10**. The AI
+  card's sentence for `TIER3_PHOTO_MODEL` belongs to part 10 (the tier does not exist before it); until then the
+  card renders from `aiReview` alone, which is null for that tier.
+
+## Tasks for the phone (OC-06's agent; nothing here is built by OC-09)
+
+- **M1a. Texts.** After S1: merge `CAPTURE_ADVICE_TEXTS` in `apps/mobile/src/i18n/index.ts`; a test in
+  `apps/mobile/src/__tests__/` that `missingCaptureAdviceKeys((key) => i18n.exists(key))` is `[]` in `tr` and `en`
+  and that `src/i18n/locales/*.json` hold no `captureAdvice` key.
+- **M1b. The one "scan anyway" confirm.** In `apps/mobile/src/objectCapture/ScanScreen.tsx` (`ScanFlow`), at the two
+  places a product becomes the scan's product (the `productId` parameter, `:322-331`, and a pick from the list,
+  `:336`), before the consent step and the tips: read `GET /vendor/products/:productId/capture-precheck` (a new
+  `objectCapture/precheck.api.ts`, 2 s timeout). When `precheck.scanWarning === true`, show a step with the title
+  `objectCapture.scanWarning.title` ("Bu ürün için tarama büyük olasılıkla işe yaramaz"), the sentences of
+  `captureScanBlockersOf(precheck.blockers)` from the shared texts, and two buttons: `scanAnyway` ("Yine de tara")
+  continues as today, `cancel` ("Vazgeç") goes back. Null, an error, a timeout or an unknown shape: continue without
+  asking. Both entries (`openProductScan` from the page's `scan` message and from the app bar,
+  `panel/VendorPanelRoute.tsx:12-30`) and the vendor overview's entry pass through it. The `scan` message and both
+  protocol copies stay as they are. Tests beside `__tests__/objectCaptureScreens.test.tsx`: warning shown, "Yine de
+  tara" reaches the tips, "Vazgeç" leaves, a failed GET does not block.
+- **M1c. Advice on the status screen** (OC-06c-4), with `captureAdviceParts`.
 
 ## Parts
 
-Each is a day or less. "Now" means the API it reads exists in `766b7ad0`. API parts wait until the agents now working
-in `apps/api` have landed; none of them is needed for W1 to W6.
+Each is a day or less. Order: 0, S1, then W2 / W5a / W6 in parallel; W5a before OC-10a part 10.
 
 | # | Part | Start |
 | --- | --- | --- |
-| 0 | Check the admin viewer against the detail route (`glbUrl` / `previewUrl`, see "Found, not run"); fix on the side that is wrong, with a test of the page against the route's real shape | **now** |
-| W1 | `captureAdvice.*` in `tr` and `en` (table above) and `i18n/captureAdviceLocales.test.ts` | **now**; the Turkish needs the owner's reading before release |
-| W2 | `components/capture/`: `CaptureAdviceList`, `CaptureBandChip`, their tests; `components/ui/ConfirmDialog` | **now**, after W1 |
-| W3 | Vendor advice card: `VendorAsset.aiReview`, the card and its four states, polling | **now**, after W2 |
-| W4 | Vendor pre-check card (GET) and the "scan anyway" confirm | **now**, after W2 |
-| W5 | Admin AI card: types, state table, result block, re-judge, polling, the disclaimer, the list column, `admin.models.ai.*` keys with their coverage test | **now** |
-| W6 | `BeforeAfterViewer` and `ReviewImage`; the admin before/after section with the axes caption | **now** |
-| A1 | API: `aiReviewInfo` on `GET admin/assets/:id`: the judge's gate and, when there is no row, why (`NOT_A_SCAN`, `NO_EVIDENCE`, `NO_RENDERS`, `PROCESSING`, `DECIDED`, or `EXPECTED`), from the rules the enrolment already uses. Then the card's "why" lines | after the API agents land |
-| A2 | API: `GET admin/assets/:id/evidence` (live sets of the root: id, dates, consent version, whether the judge may use it, per-frame width, height, bytes) and `GET admin/assets/:id/evidence/:evidenceId/frames/:index` (JPEG bytes, sha checked, live checked before and after the read as `readFrames` does, `Cache-Control: private, no-store`, catalog area, throttled; audit per open question 2). OpenAPI regenerated | after the API agents land (they are in `capture-evidence`) |
-| W7 | Admin evidence card on A2 | needs A2, W6 |
-| A3 | API: `GET admin/products/:productId/capture-prechecks?limit=20` with an admin projection of the stored rows (D4) and `CapturePrecheckStore.list` | after the API agents land |
-| W8 | Admin pre-check history card on A3 | needs A3 |
-| A4 | API and worker: say which render shows the product's front and how far before is turned against after (from the stored yaw), as `repairReview.frame`; then real view names in the viewer. Needs a look by whoever owns OC-07: this spec has not derived the mapping | needs an OC-07 owner's answer |
-| A5 | API: `available` beside `precheck` in the pre-check GET (the gate), so W9's button can be hidden instead of failing | with W9 |
-| W9 | Vendor: run a pre-check from the browser (two photos, re-encode, consent step, the error sentences) | needs OC-10a part 11's re-encode and a web consent step, and A5 |
-| M1 | Phone (OC-06, another agent): the 39 keys and the parity test in `apps/mobile`; advice on the status screen (06c-4); a confirm on the native "3D tara" button when the stored pre-check has `scanWarning` | theirs; W1's table is the input |
-| 10 | Manual pass at 360 × 640 in the app's webview and with a screen reader on the three new vendor surfaces and the admin page; findings fixed | needs W3 to W6 and a running dev stack (the owner's go) |
+| 0 | Admin viewer reads `previewUrl`; the link holder per `asset.id + updatedAt`; a test with the route's real field names; `ProductDetail.model` type | **in progress** (web agent) |
+| S1 | `@keyif/scene-schema`: the two JSON files, `CAPTURE_ADVICE_TEXTS`, `captureAdviceParts`, the package tests; web merges at init with its instance test | **can start now** (draft texts; `USE_PHOTO_ROUTE` and `route.PHOTO` need question 1 before release) |
+| W5a | Admin AI card in its own file: types, the state table, result block, disclaimer, "Refresh", `admin.models.ai.*` keys and their coverage test, the identical-controls test. No polling, no re-judge, no list column | **can start now**; must land before OC-10a part 10 |
+| W2 | `components/capture/`: `CaptureAdviceList`, `CaptureBandChip`, `captureText` helper, their tests with the missing-key instance | needs S1 |
+| W6 | `BeforeAfterViewer` and `ReviewImage` (`{ url }` only) on part 0's holder; `captureReview.*` keys; the admin before/after section | needs part 0 |
+| W3 | Vendor advice card in its own file: `VendorAsset.aiReview`, five states, polling by version age with back-off, `isError && !data` | needs W2 |
+| W6v | Vendor before/after section (both phases only), the no-reload test under the vendor list's polling, the `admin.`-key grep test | needs W6 |
+| W5c | Admin list column: score as a number or a state word; test that no sort or filter control exists | needs W5a |
+| W5b | Re-judge button with its four errors; polling of the detail | needs W5a, part 0's holder, W6 (so no image reloads) |
+| A1 | API: `aiReviewInfo` on `GET admin/assets/:id`: `EXPECTED` (the vendor's `expected` rule), or why none (`OFF`, `NOT_A_SCAN`, `NO_EVIDENCE`, `NO_RENDERS`, `PROCESSING`, `DECIDED`); then the card's lines | **can start now** (`capture-ai` and the admin controller are clean) |
+| A2 | API: a new `admin-asset-evidence.controller.ts` (metadata GET, the audited `view` POST, the frame GET with the role and audit rule, throttle 60 a minute per user), one service method that reads a single frame with the live check before and after, the shared private-image response helper; the class comment and OC-05's "no image bytes in any response" test amended in the same change; OpenAPI regenerated | **can start now**; touches `capture-evidence` in one method only (OC-10a parts 7 and 10 will also edit that folder) |
+| W7 | Admin photo card: closed by default, "Show photos", `{ apiPath }` and `apiBlob()`, the `<dialog>`, clearing on decision, refetch and 404 | needs A2, W6 |
+| A3 | API: `GET admin/products/:productId/capture-prechecks?limit=20`, admin projection, `CapturePrecheckStore.list` | **can start now** |
+| W8 | Admin pre-check history card | needs A3 |
+| E1 | Playwright spec at 360 × 640 with mocked routes (vendor model page, admin detail): no horizontal overflow, order of the new cards | needs W3, W5a, W6v |
+| W4 | Vendor pre-check card, read-only | needs a producer of stored pre-checks (OC-06f, or the first flow that calls the POST) |
+| A4 | API and worker: which render is the product's front and the turn between before and after, as `repairReview.frame`; real view names | needs an answer from whoever owns OC-07 (the mapping is not derived here) |
+| M1a–c | The phone's three tasks above | OC-06's agent; M1a needs S1; M1b can start now |
+| 10 | Manual screen-reader pass in the app's webview; findings fixed | needs W3, W6v, W7 and a running stack (the owner's go) |
 
-No migration. No new setting. No model call is added by any part.
+No migration, no new setting, no model call. A2 adds one audit action (`evidence.view`).
 
 ## Tests
 
-- **Locale (W1):** for `tr` and `en`, `missingCaptureAdviceKeys((key) => non-blank string at key)` is `[]`; both
-  locales have the same keys under `captureAdvice`; no value holds `{{`, a digit, "puan" or "score". A second test
-  walks `CAPTURE_FLAW_CODES`, the views, severities and the four skip reasons against `admin.models.ai.*`.
-- **Advice list (W2):** known codes give their sentences in order; a part is added in brackets; an unknown code, an
-  entry without a code and a non-array give nothing; with a locale that lacks one key the entry is left out and no
-  key text, "failed validation" or fallback sentence appears.
-- **Band chip:** renders for the three values, nothing for null, absent, a number or an unknown string.
-- **Vendor advice card (W3):** the four states; a response carrying `score`, `flaws`, `noteTr`, `model`,
-  `promptVersion` renders none of them (the leak test); polling is on only while a version is in progress or its
-  review is `PENDING`, and stops after the bound.
-- **Pre-check card (W4):** null gives no card; a failed GET gives no card and no alert; `scanWarning` shows blockers
-  and makes the scan button open the dialog; "Scan anyway" posts exactly today's message; "Cancel" posts nothing;
-  with no pre-check the button posts at once (today's `VendorModelPage.scan.test.tsx` cases stay green); the button
-  is never disabled; dialog focus and Escape.
-- **Admin card (W5):** every row of D2's table from a fixture; an older `result` under a newer failed row is marked;
-  the four re-judge errors; the approve and reject controls are identical (same DOM, same enabled state) with and
-  without a judgement, with a score of 5 and of 95; nothing in the reject modal is prefilled.
-- **Viewer (W6):** one pane and two panes; arrow keys move the view; alt texts; an image error refetches once and
-  then shows the failure; no pane without images is drawn.
-- **API parts:** A2: a frame of an expired, withdrawn or other product's set is 404; a non-admin is 403; the response
-  is `no-store`; no key or bucket name is in any body. A3: rows of another product never appear. A1: each reason
-  from a fixture lineage. Vendor routes are unchanged by all three (the existing projection tests stay).
-- Not automated: the phone-width and screen-reader pass (part 10).
+- **Texts (S1):** as in D8, in the package and once per client.
+- **Advice list, band chip, `captureText` (W2):** known codes in order; the part as a label; unknown codes, entries
+  without a code and non-arrays give nothing; with an instance that lacks one advice sentence, one band, one route,
+  one blocker, one slot and one part, nothing containing a key is rendered.
+- **Vendor advice card (W3):** the five states; the leak test; polling on only while a review is `PENDING` and the
+  version is younger than 30 minutes, 10 s then 30 s; a failed background refetch keeps the page.
+- **Admin card (W5a):** every row of D2's table, including `score: null` and an older result under a newer failed
+  row; the decision controls identical at score 5, 95 and with no judgement; nothing prefilled in the reject modal.
+  **W5c:** the column shows a number or a word; no sortable header, no filter, no colour class derived from the
+  score. **W5b:** the four errors; polling stops at the bound.
+- **Viewer and links (W6, W6v):** one and two panes; arrow keys; alt texts; two responses with different links cause
+  no second image load; an error takes the next link once, then shows the failure; on the vendor page no viewer for
+  one phase; no `admin.` key under `pages/vendor`, `vendor/`, `components/capture/`.
+- **A2:** a read-only role is refused on the POST and on the frame GET; a frame without this admin's view row is 403;
+  the audit row is written once per admin and set; a frame of an expired, withdrawn or other asset's set is 404; the
+  response is `no-store` with no key or bucket name; the vendor routes are unchanged. **W7:** nothing loads before
+  "Show photos"; blobs are revoked on decision, on a refetch without the set and on a 404.
+- **A1, A3:** each reason from a fixture lineage; rows of another product never appear.
+- **E1:** as described. Not automated: part 10.
 
 ## Out of scope
 
-- The judge, the pre-check and their prompts (OC-08); the leave check (08d); any change to what the API sends a vendor.
-- Auto-approval, auto-rejection, sorting or filtering the review queue by score, mail or push about advice.
-- The photo-model compare view, marking, questions, history and accept (OC-10a parts 11 to 13) and the judge choosing
-  between a scan and a photo model (OC-11).
-- The native screens (OC-06): status screen advice, the pre-check screen, the app bar's scan button.
-- Rendering review views at 512 px (OC-08 results; the worker and `REVIEW_RENDER_SIZE` are still 256).
-- The four worker rejection codes without a translation (OC-08 "What the code gives us"): they are `assetIssues.*`,
-  not advice.
-- An admin action to delete a scan's photos (`expireByAdmin` exists without a route).
+- The judge, the pre-check and their prompts; the leave check; any change to what the API sends a vendor.
+- Auto-approval, auto-rejection, sorting or filtering the queue by score, mail or push about advice.
+- A web confirm for "scan anyway", a `ConfirmDialog`, and running a pre-check from the browser (rev 1's W9 and A5).
+- OC-10a's compare view, marking, questions, history and accept; OC-11.
+- The native screens (the tasks M1a to M1c are OC-06's).
+- Review renders at 512 px; the four worker rejection codes without a translation; an admin action to delete a
+  scan's photos.
+
+## Follow-up finding outside OC-09
+
+The vendor asset routes spread the whole `Asset3D` row into the response
+(`apps/api/src/assets/vendor-assets.controller.ts:135-139` for the list, `:237-240` for one version; also the upload,
+parametric and make-current answers at `:193`, `:220`, `:266`), so `rawObjectKey` and `glbObjectKey` reach the
+vendor, while the admin detail removes them (`admin-assets.controller.ts:241`). It is the vendor's own data and
+already shipped; it should get its own small change (an explicit projection) and is not touched here.
 
 ## Not verified
 
-- Nothing was run: no dev server, database or browser. All facts above are from reading the code at `766b7ad0` plus
-  the uncommitted work of other agents in `apps/api/src/capture-evidence`, which may still change line numbers there.
-- The `glbUrl` / `previewUrl` mismatch (part 0) is read from both files, not seen in a browser.
-- How the embedded panel authenticates image requests. The web client uses cookies (`api/client.ts`,
-  `credentials: 'include'`); whether a plain `<img>` to an API path works inside the app's webview was not tried,
-  which is why `ReviewImage` fetches through the client.
-- Whether the presigned review links load inside the webview (another origin) and under the page's content security
-  policy.
-- The mapping from the stored yaw to "which view is the front" (A4), and whether every repair child stores a yaw.
-- The exact label of the fixed-product mode in the app, which `AGAINST_WALL_USE_FIXED_MODE` quotes.
-- Real judgements: only the four synthetic cases of `OC-08-results.md` exist, so the result block's lengths (note up
-  to 400 characters, flaw counts) are from the schema, not from data.
-- Contrast of the existing colour tokens against AA; the 44 px target on the existing page's buttons (some are 36 px).
+- Nothing was run: no dev server, database or browser.
+- The name and exact interface of part 0's link holder (it is being written); D3 describes what `ReviewImage` needs
+  from it.
+- That tsup inlines the two JSON files in both output formats with this repo's config (it is esbuild's default; the
+  build was not run), and how Metro treats `exports` subpaths (avoided for that reason).
+- That a presigned GET passes the bucket's CORS rule in production, and that presigned images load inside the app's
+  webview.
+- Whether the audit table can answer "has this admin a view row for this set" cheaply for twelve frame requests; A2
+  may answer it from the POST's result held in a short-lived server cache if not.
+- The mapping from the stored yaw to the real front (A4), and whether every repair child stores a yaw.
+- Real judgements: only the four synthetic cases of `OC-08-results.md` exist.
+- Contrast of the existing colour tokens.
+
+## Review outcome (rev 1 → rev 2)
+
+Every finding was checked against the cited code at `bc84cea6` before it was taken.
+
+| Finding | Outcome |
+| --- | --- |
+| Part 0 | confirmed; fixed on the web side by another agent; this spec depends on its holder |
+| B1 signed links swapped by polling | accepted → D3; W5a ships without polling, W5b and W6v wait for the holder |
+| B2 confirm split between page and app | accepted → one confirm in the app (M1b), the page unchanged, `ConfirmDialog` dropped, W4 read-only behind a producer |
+| M1 neutral labels | accepted, and mandatory since the vendor now gets the viewer → `captureReview.*`, the wider grep test |
+| M2 missing keys print the key | accepted → D7 |
+| M3 one source for the texts | accepted → D8, in `@keyif/scene-schema` |
+| M4 endless "being prepared" | accepted → second line after the bound; the bound is the version's age. One change: 30 minutes, not 10, because a root legitimately waits 20 minutes for its child before it is judged |
+| M5 "no AI note" while one is expected | accepted → "No AI note yet", A1 can start now, `score: null` has a state |
+| M6 state words only in the list | **rejected by the owner's decision** (answer 1: the number in the list too, knowing it is advisory). Kept as mitigation: no sorting, no filtering, no colour, the fixed "decides nothing" sentence, the identical-controls test, and a test that the list has no sort or filter control. Rev 1's option (c) (sort by score) is removed |
+| M7 roles and audit for shoot photos | accepted in full → D5. One addition: the frame GET also requires the admin's own view row, so the audit cannot be skipped by calling the GET directly |
+| M8 frames outlive the set | accepted → D5 |
+| M9 untested accessibility claims | accepted → D10, part E1. The 44 px figure stays as this spec's own target for new controls, stated as such |
+| M10 part sizes | accepted → W5a, W5b, W5c; W6 with `{ url }` only; `{ apiPath }` with W7 |
+| Minor 1 bearer token | accepted; the fact is corrected (an `<img>` to the API cannot work) |
+| Minor 2 no content security policy | accepted; removed from "Not verified" |
+| Minor 3, 4, 5 A2's shape | accepted → part A2, D5 |
+| Minor 6 error state and back-off | accepted → D6 |
+| Minor 7 follow-up if "admins only" | no longer applies: the owner chose that vendors see both |
+| Minor 8 sentences naming the photo route | accepted → open question 1 |
+| Minor 9 sentences and the part | accepted: the two sentences no longer point at a part, the part is a label (`captureAdviceParts`), and no sentence quotes an app label |
+| Minor 10 release gate | accepted → D8 |
+| Minor 11 photo-model tier sentence | accepted → moved to OC-10a part 10; the versions-list rule is in D1 |
+| Minor 12 one chip, two sources | accepted → the admin line names the source |
+| Minor 13 page collisions | accepted → own files, one-line mounts, W5a first |
+| Minor 14 native `<dialog>` | accepted for the photo view (the only dialog left) |
+| Minor 15 citations | accepted; folders added |
+| Minor 16 object keys on vendor routes | outside OC-09 → "Follow-up finding" |
 
 ## Open questions for the owner
 
-1. **How the admin sees the score.** (a) The number with its three part scores, plain, with the line that one call
-   can be several points off; in the list as a number, no sorting (proposed). (b) Words only on the list ("judged",
-   "waiting"), the number on the detail alone. (c) As (a) plus sorting the queue by score, lowest first.
-2. **Shoot photos on the admin page.** (a) Shown as thumbnails through the API, and each admin's first look at a set
-   is written to the audit log (proposed). (b) Shown, without an audit line. (c) Not shown in this item: the admin
-   judges from the renders and the AI note only.
-3. **Does the vendor see the repair's before and after?** The vendor routes already send them. (a) No, admins only
-   (proposed: this spec's "nothing else"). (b) The after images only, so the vendor sees what will be published.
-   (c) Both, as the admin sees them.
-4. **Tone of the Turkish sentences.** (a) Direct and short, as in the table ("…yeniden çekin.") (proposed).
-   (b) Softer, as a suggestion ("…yeniden çekmenizi öneririz."). (c) Direct for pre-check sentences, softer for a
-   judgement's advice.
-5. **What "scan anyway" offers beside it until the photo route exists.** (a) Only "Scan anyway" and "Cancel", with the
-   sentence that photos are the better way for this product (proposed). (b) A second button to the 3D support form
-   (ask the team for a model). (c) Hide the pre-check card and the confirm until OC-10a part 11 ships.
-6. **Running a pre-check in the browser.** (a) Not in OC-09: the page shows the stored result; a new check comes from
-   the phone or with OC-10a's photo upload (proposed, part W9 stays last). (b) Build it now with its own consent step
-   on the web, about two more days. (c) Never on the web; the phone only.
+1. **What `USE_PHOTO_ROUTE` and `route.PHOTO` say while the photo route is open only for your own store.**
+   (a) A sentence that names no route in the app: "Bu ürün telefonla taramaya uygun değil; fotoğraflarıyla model
+   için ekibimize başvurun." / "This product does not suit a phone scan; ask our team for a model from its photos."
+   (the 3D support form exists) (proposed). (b) Name the route now: "Bu ürün için fotoğraftan model önerilir.", and
+   accept that most vendors cannot use it yet. (c) Hide both for vendors who do not have the route: needs a flag
+   from the API and a day more.
+2. **An automated accessibility check.** (a) None beyond the keyboard tests and the 360 px Playwright spec, plus the
+   manual pass (proposed). (b) Add `@axe-core/playwright` as a dev dependency and run it in that spec. (c) Decide
+   after the manual pass shows what was missed.
+3. **A scan that needed no repair.** Your answer covers a repair's before and after. For an unrepaired scan the admin
+   sees one pane, "Renders of the scan". (a) The vendor sees nothing there: the 3D preview already shows the model
+   (proposed). (b) The vendor sees that one pane too.
 
 ## Owner answers (2026-11-14)
 
@@ -453,3 +531,10 @@ No migration. No new setting. No model call is added by any part.
 4. **Tone of the Turkish advice:** short and direct, polite plural ("…yeniden çekin.").
 5. Not asked, orchestrator's choice (the simpler, reversible option): "scan anyway" offers only "Scan anyway" and
    "Cancel" until the photo route exists; running a pre-check from the browser is not part of OC-09.
+
+## Orchestrator's choices on the rev 2 questions (2026-11-15; reversible, the owner reads the Turkish texts before release)
+
+1. `USE_PHOTO_ROUTE` / `route.PHOTO`: a sentence that names no route in the app and points to the team (option a),
+   until the photo route opens beyond the owner's store.
+2. No automated accessibility dependency; keyboard tests, the 360 px Playwright spec and the manual pass (option a).
+3. A scan that needed no repair: the vendor sees no extra pane (option a).
