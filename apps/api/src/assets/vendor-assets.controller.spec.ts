@@ -107,6 +107,31 @@ describe('OC-07 v2 repair metadata', () => {
   });
 });
 
+describe('CV2-24 4c drape products take no vendor version', () => {
+  it.each(['upload', 'parametric'] as const)('%s is refused with 409 before any storage, quota or queue effect', async operation => {
+    const product = { id: 'p', kind: 'OBJECT', vendorId: 'v', name: 'Product', width: 1, depth: 1, height: 1, anchorType: 'FLOOR' };
+    const prisma = {
+      product: { findFirst: vi.fn(async () => product) },
+      productImage: { findFirst: vi.fn(async () => null) },
+      asset3D: { count: vi.fn(async () => 1) },
+      $transaction: vi.fn(),
+    };
+    const storage = { newKey: vi.fn(() => 'raw'), put: vi.fn(async () => 'url') };
+    const queue = { add: vi.fn() };
+    const tenant = { assertOwned: vi.fn(async () => product) };
+    const controller = new VendorAssetsController(prisma as unknown as PrismaService, tenant as unknown as TenantService, storage as unknown as StorageService, {} as AppConfigService, queue as never, {} as never);
+    const user = { id: 'u' } as AuthUser;
+    const req = { method: 'POST', originalUrl: '/', res: { status: vi.fn() } } as unknown as Request;
+    const call = operation === 'upload'
+      ? controller.upload('v', 'p', { buffer: Buffer.from('glTF'), originalname: 'model.glb', size: 4 } as Express.Multer.File, user, req)
+      : controller.parametric('v', 'p', { usePhoto: false }, user, req);
+    await expect(call).rejects.toMatchObject({ status: 409, response: { code: 'ASSET_DRAPE_METADATA' } });
+    expect(storage.put).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+});
+
 describe('AI-08 transactional version allocation', () => {
   it.each(['upload', 'parametric'] as const)('%s locks the product before reading max and inserting', async operation => {
     const calls: string[] = [];
@@ -119,6 +144,7 @@ describe('AI-08 transactional version allocation', () => {
     const prisma = {
       product: { findFirst: vi.fn(async () => product) },
       productImage: { findFirst: vi.fn(async () => null) },
+      asset3D: { count: vi.fn(async () => 0) }, // CV2-24 4c: assertNotDrapeProduct
       $transaction: vi.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx)),
     };
     const storage = { newKey: vi.fn(() => 'raw'), put: vi.fn(async () => 'url') };

@@ -245,6 +245,8 @@ export async function cavityFacts(buffer: Buffer): Promise<ObjectCavityFacts | n
 export interface ObjectBytes {
   primary: Buffer;
   mobile: Buffer;
+  /** CV2-24 4c: the folded pair of a drape record. */
+  fold?: { primary: Buffer; mobile: Buffer };
   images: Buffer[];
 }
 /** Everything `verify` measures for one record, offline (the mobile is re-derived from the primary and compared by sha). */
@@ -261,6 +263,15 @@ export async function measureObject(
     primaryGlow: await glowFacts(bytes.primary),
     mobileGlow: await glowFacts(bytes.mobile),
     cavity: await cavityFacts(bytes.primary),
+    ...(bytes.fold
+      ? {
+          fold: {
+            primary: await inspectModelBuffer(bytes.fold.primary, 'fold-primary.glb', options),
+            mobile: await inspectModelBuffer(bytes.fold.mobile, 'fold-mobile.glb', options),
+            rederivedMobileSha256: sha256(await build(bytes.fold.primary, MOBILE_DERIVATION_BUDGET)),
+          },
+        }
+      : {}),
     images: await Promise.all(
       bytes.images.map(async (image, i) => {
         const facts = await inspectImageBuffer(image, `image-${i}.webp`, 'studio_render');
@@ -294,6 +305,14 @@ export async function verifyObjectRecord(
     {
       primary: await read(ids.primaryKey, record.primary),
       mobile: await read(ids.mobileKey, record.mobile),
+      ...(record.fold
+        ? {
+            fold: {
+              primary: await read(ids.foldPrimaryKey!, record.fold.primary),
+              mobile: await read(ids.foldMobileKey!, record.fold.mobile),
+            },
+          }
+        : {}),
       images: await Promise.all(record.images.map((i, k) => read(ids.imageKeys[k]!, i))),
     },
     build,
@@ -995,7 +1014,12 @@ export async function applyObject(
     await preflightObjects(
       work.flatMap((r) => {
         const ids = objectIds(records.get(r.productKey)!);
-        return [ids.primaryKey, ids.mobileKey, ...ids.imageKeys].map((k) => objects.get(k)!);
+        return [
+          ids.primaryKey,
+          ids.mobileKey,
+          ...(ids.foldPrimaryKey ? [ids.foldPrimaryKey, ids.foldMobileKey!] : []),
+          ...ids.imageKeys,
+        ].map((k) => objects.get(k)!);
       }),
       input.target.publicUrl,
       input.verifyPublicObject,
@@ -1149,7 +1173,7 @@ export const objectModelLicence = (record: ObjectRecord) => ({
   },
 });
 
-async function insertObjectRecord(
+export async function insertObjectRecord(
   client: pg.Client,
   c: {
     record: ObjectRecord;
@@ -1212,8 +1236,26 @@ async function insertObjectRecord(
       is_current: true,
       updated_at: SQL_NOW,
       ...(r.recess ? { recess_depth: r.recess.depth, recess_shape: r.recess.shape } : {}),
+      // CV2-24 4c: a draped record writes all thirteen drape/fold columns (fold null without a fold), through its own contract.
+      ...(r.drape
+        ? {
+            drape_version: r.drape.version,
+            drape_side: r.drape.side,
+            drape_foot: r.drape.foot,
+            drape_down: r.drape.down,
+            drape_ref_w: r.drape.refW,
+            drape_ref_l: r.drape.refL,
+            fold_glb_url: r.fold ? c.url(ids.foldPrimaryKey!) : null,
+            fold_mobile_glb_url: r.fold ? c.url(ids.foldMobileKey!) : null,
+            fold_bounds_width: r.fold ? r.fold.primary.bounds.max[0] - r.fold.primary.bounds.min[0] : null,
+            fold_bounds_depth: r.fold ? r.fold.primary.bounds.max[2] - r.fold.primary.bounds.min[2] : null,
+            fold_bounds_height: r.fold ? r.fold.primary.bounds.max[1] - r.fold.primary.bounds.min[1] : null,
+            fold_triangle_count: r.fold ? r.fold.primary.triangles : null,
+            fold_file_size: r.fold ? r.fold.primary.bytes : null,
+          }
+        : {}),
     },
-    r.recess ? 'assets_3d:object-recess' : undefined,
+    r.recess ? 'assets_3d:object-recess' : r.drape ? 'assets_3d:object-drape' : undefined,
   );
   await insert(
     client,
@@ -1262,6 +1304,16 @@ async function insertObjectRecord(
       measuredBounds: bounds,
       receiptSha256: r.generator.receiptSha256,
       mobile: { sha256: r.mobile.sha256, bytes: r.mobile.bytes, derivation: 'worker' },
+      // CV2-24 4c: the folded model and the drape numbers of a duvet or bedspread (absent otherwise, so other derivations are unchanged).
+      ...(r.fold
+        ? {
+            fold: {
+              primary: { sha256: r.fold.primary.sha256, bytes: r.fold.primary.bytes },
+              mobile: { sha256: r.fold.mobile.sha256, bytes: r.fold.mobile.bytes, derivation: 'worker' },
+            },
+          }
+        : {}),
+      ...(r.drape ? { drape: r.drape } : {}),
     }),
   });
   for (const [i, image] of r.images.entries()) {
@@ -1321,6 +1373,47 @@ export const OBJECT_MODEL_REQUIRED = [
 ] as const;
 
 /**
+ * CV2-24 4c (report): the drape and fold columns of the current asset row against the record. A record without `drape` must have all thirteen
+ * columns null (`drape_unexpected`); a draped one must carry its numbers (`drape_columns`) and its folded URLs, whose public URL ends with the
+ * record's fold keys, and the folded bounds/triangles/size of the measured fold (`fold_columns`). Pure; `columns` = `to_jsonb` of the row's columns.
+ */
+export function objectDrapeColumnProblems(
+  record: Pick<ObjectRecord, 'drape' | 'fold'>,
+  ids: { foldPrimaryKey?: string; foldMobileKey?: string },
+  columns: Record<string, unknown> | null | undefined,
+): string[] {
+  const c = columns ?? {};
+  const near = (a: unknown, b: number) => typeof a === 'number' && Math.abs(a - b) <= 1e-9;
+  if (!record.drape) return Object.values(c).some((v) => v != null) ? ['drape_unexpected'] : [];
+  const problems: string[] = [];
+  const d = record.drape;
+  if (
+    c.drape_version !== d.version ||
+    !near(c.drape_side, d.side) ||
+    !near(c.drape_foot, d.foot) ||
+    !near(c.drape_down, d.down) ||
+    !near(c.drape_ref_w, d.refW) ||
+    !near(c.drape_ref_l, d.refL)
+  )
+    problems.push('drape_columns');
+  const f = record.fold;
+  const endsWith = (url: unknown, key: string | undefined) => typeof url === 'string' && !!key && url.endsWith(`/${key}`);
+  const boundSide = (i: number) => (f ? f.primary.bounds.max[i]! - f.primary.bounds.min[i]! : Number.NaN);
+  const foldOk = f
+    ? endsWith(c.fold_glb_url, ids.foldPrimaryKey) &&
+      endsWith(c.fold_mobile_glb_url, ids.foldMobileKey) &&
+      near(c.fold_bounds_width, boundSide(0)) &&
+      near(c.fold_bounds_height, boundSide(1)) &&
+      near(c.fold_bounds_depth, boundSide(2)) &&
+      c.fold_triangle_count === f.primary.triangles &&
+      c.fold_file_size === f.primary.bytes
+    : ['fold_glb_url', 'fold_mobile_glb_url', 'fold_bounds_width', 'fold_bounds_depth', 'fold_bounds_height', 'fold_triangle_count', 'fold_file_size'].every(
+        (k) => c[k] == null,
+      );
+  if (!foldOk) problems.push('fold_columns');
+  return problems;
+}
+/**
  * `report --kind object`: the plan against the target (every record should be NOOP), the rows of every bound record (product OBJECT, one
  * current asset with both URLs, two images, the source product with its `record_sha256`, one model row with every required column, two source
  * image rows) and every object HEAD-checked in the store (length, sha256 metadata, content type).
@@ -1341,6 +1434,7 @@ export async function reportObject(
       await client.query(
         `SELECT p.kind,p.status,p.anchor_type,p.fixture_type,
            (SELECT count(*) FROM assets_3d a WHERE a.product_id=p.id AND a.id=$2 AND a.is_current AND a.glb_url IS NOT NULL AND a.mobile_glb_url IS NOT NULL)::int AS assets,
+           (SELECT to_jsonb(d) FROM (SELECT a.drape_version,a.drape_side,a.drape_foot,a.drape_down,a.drape_ref_w,a.drape_ref_l,a.fold_glb_url,a.fold_mobile_glb_url,a.fold_bounds_width,a.fold_bounds_depth,a.fold_bounds_height,a.fold_triangle_count,a.fold_file_size FROM assets_3d a WHERE a.id=$2) d) AS drape_columns,
            (SELECT count(*) FROM product_images i WHERE i.product_id=p.id)::int AS images,
            (SELECT sp.record_sha256 FROM catalog_source_products sp WHERE sp.product_id=p.id AND sp.product_key=$3) AS record_sha256,
            (SELECT count(*) FROM catalog_source_models m WHERE m.product_id=p.id AND m.id=$4)::int AS models,
@@ -1361,6 +1455,7 @@ export async function reportObject(
     )
       p('product');
     if (row.assets !== 1) p('asset');
+    for (const problem of objectDrapeColumnProblems(record, ids, row.drape_columns)) p(problem);
     if (row.images !== 2) p('images');
     if (row.models !== 1) p('model');
     if (row.source_images !== 2) p('source_images');

@@ -8,7 +8,7 @@ vi.mock('pg', () => ({ default: { Pool: class {
   query = query;
   connect = connect;
 } } }));
-import { assertObjectAssetTarget, AssetTargetError, promoteAsset, updateAsset } from './db.js';
+import { assertObjectAssetTarget, AssetDrapeMetadataError, AssetTargetError, promoteAsset, updateAsset } from './db.js';
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -77,6 +77,23 @@ describe('transactional promotion', () => {
     );
     expect(clientQuery).toHaveBeenLastCalledWith('COMMIT');
     expect(release).toHaveBeenCalledOnce();
+  });
+
+  it.each([[true], [false]])('CV2-24 4c: a promotion that would replace drape metadata with none (lost=%s)', async (lost) => {
+    clientQuery.mockImplementation(async (sql: string) => {
+      if (sql.startsWith('SELECT kind')) return { rows: [{ kind: 'OBJECT' }] };
+      if (sql.includes('SELECT a.product_id')) return { rows: [{ product_id: 'product', kind: 'OBJECT' }] };
+      if (sql.includes('drape_version IS NOT NULL')) return { rows: [{ lost }] };
+      return { rows: [], rowCount: 1 };
+    });
+    if (lost) {
+      await expect(promoteAsset('asset', 'product')).rejects.toBeInstanceOf(AssetDrapeMetadataError);
+      expect(clientQuery.mock.calls.some(([sql]) => String(sql).startsWith('UPDATE'))).toBe(false);
+      expect(clientQuery).toHaveBeenLastCalledWith('ROLLBACK');
+    } else {
+      await expect(promoteAsset('asset', 'product')).resolves.toBeUndefined();
+      expect(clientQuery).toHaveBeenLastCalledWith('COMMIT');
+    }
   });
 
   it('rolls back instead of committing when the constrained target update affects zero rows', async () => {

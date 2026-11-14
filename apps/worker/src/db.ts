@@ -76,6 +76,11 @@ export async function updateAsset(assetId: string, u: AssetUpdate): Promise<void
   await pool.query(`UPDATE assets_3d SET ${sets.join(', ')} WHERE id = $1`, values);
 }
 
+/** The promotion would replace a drape asset (CV2-24 4c) with one that has no drape metadata. */
+export class AssetDrapeMetadataError extends Error {
+  constructor() { super('Promotion refused: the product carries drape metadata that the new version lacks'); }
+}
+
 /** Makes this asset the product's current one (FR-AST-07: older versions stay for existing designs). */
 export async function promoteAsset(assetId: string, productId: string): Promise<void> {
   const client = await pool.connect();
@@ -91,6 +96,12 @@ export async function promoteAsset(assetId: string, productId: string): Promise<
       JOIN products p ON p.id = a.product_id WHERE a.id = $1 FOR UPDATE OF a
     `, [assetId]);
     requireObjectTarget(target.rows[0], productId);
+    // CV2-24 4c: the drape columns describe one mesh and are never carried over; a version without them must not replace a drape asset.
+    const drape = await client.query<{ lost: boolean }>(`
+      SELECT EXISTS (SELECT 1 FROM assets_3d WHERE product_id = $1 AND is_current AND id <> $2 AND drape_version IS NOT NULL)
+         AND NOT EXISTS (SELECT 1 FROM assets_3d WHERE id = $2 AND drape_version IS NOT NULL) AS lost
+    `, [productId, assetId]);
+    if (drape.rows[0]?.lost) throw new AssetDrapeMetadataError();
     await client.query('UPDATE assets_3d SET is_current = false WHERE product_id = $1 AND id <> $2', [productId, assetId]);
     const promoted = await client.query(
       'UPDATE assets_3d SET is_current = true WHERE id = $1 AND product_id = $2', [assetId, productId],

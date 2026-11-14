@@ -8,6 +8,7 @@ import {
   type RecessRuleInput,
 } from '@keyif/scene-engine';
 import { Prisma } from '../generated/prisma/client';
+import { drapeFieldsOf, type AssetDrapeColumns } from './drape';
 
 /**
  * CV2-09a1 — the one place the API turns a category rule and a product's asset rows into the recess
@@ -45,7 +46,7 @@ export function assembleRecess<A extends RecessAssetRow>(input: {
 
 /** Response shape of `currentValidatedAsset` (editor batch and detail): geometry plus raw recess fields. */
 export function currentValidatedAssetOf(
-  asset: (RecessAssetRow & {
+  asset: (RecessAssetRow & AssetDrapeColumns & {
     tier: string;
     glbUrl: string | null;
     mobileGlbUrl: string | null;
@@ -68,6 +69,7 @@ export function currentValidatedAssetOf(
         boundsHeight: asset.boundsHeight,
         recessDepth: asset.recessDepth ?? null,
         recessShape: asset.recessShape ?? null,
+        ...drapeFieldsOf(asset),
       }
     : null;
 }

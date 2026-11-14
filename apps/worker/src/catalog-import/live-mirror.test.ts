@@ -1348,3 +1348,85 @@ describe('M9-1b door and window products (product_opening_specs)', () => {
     );
   });
 });
+
+describe('CV2-24 4c drape and fold in the live mirror', () => {
+  const asset = (n: number, extra: Record<string, unknown>) => {
+    const base = objectDetail(n).asset as Record<string, unknown>;
+    return objectDetail(n, { asset: { ...base, ...extra } });
+  };
+  const DRAPE = { version: 1, side: 0.055, foot: 0.055, down: 0.26, refW: 1, refL: 2 };
+  const fold = (n: number) => ({
+    glbUrl: `${ORIGIN}/catalog/objects/x/${n}.fold.glb`,
+    mobileGlbUrl: `${ORIGIN}/catalog/objects/x/${n}.fold.mobile.glb`,
+    boundsWidth: 1.1,
+    boundsDepth: 0.6,
+    boundsHeight: 0.2,
+    triangleCount: 3000,
+    fileSize: 4321,
+  });
+  const planOf = async (name: string, ...details: ReturnType<typeof objectDetail>[]) => {
+    writeSnapshot(
+      join(dir, name),
+      details.map((d) => line(d, { models: [modelCredit(2)], textures: [] })),
+    );
+    return buildPlan(await readSnapshot(join(dir, name)), {
+      database: 'keyif_m9_catalog',
+      assetBase: 'http://localhost:9999',
+    });
+  };
+
+  it('mirrors the drape columns and the folded model, rewriting both fold urls to the asset base', async () => {
+    const p = await planOf('drape-ok', asset(31, { drape: DRAPE, fold: fold(31) }));
+    expect(p.errors).toEqual([]);
+    const row = p.products.find((x) => x.slug === 'sofa-31')!.asset!;
+    expect(row).toMatchObject({
+      drape_version: 1,
+      drape_side: 0.055,
+      drape_foot: 0.055,
+      drape_down: 0.26,
+      drape_ref_w: 1,
+      drape_ref_l: 2,
+      fold_glb_url: 'http://localhost:9999/catalog/objects/x/31.fold.glb',
+      fold_mobile_glb_url: 'http://localhost:9999/catalog/objects/x/31.fold.mobile.glb',
+      fold_bounds_width: 1.1,
+      fold_bounds_depth: 0.6,
+      fold_bounds_height: 0.2,
+      fold_triangle_count: 3000,
+      fold_file_size: 4321,
+    });
+  });
+  it('an old snapshot without the fields still parses, and every column plans as null', async () => {
+    const p = await planOf('drape-none', objectDetail(32));
+    expect(p.errors).toEqual([]);
+    const row = p.products.find((x) => x.slug === 'sofa-32')!.asset!;
+    for (const k of ['drape_version', 'drape_side', 'drape_foot', 'drape_down', 'drape_ref_w', 'drape_ref_l', 'fold_glb_url', 'fold_mobile_glb_url', 'fold_bounds_width', 'fold_bounds_depth', 'fold_bounds_height', 'fold_triangle_count', 'fold_file_size'])
+      expect(row[k], k).toBeNull();
+  });
+  it('a drape without a fold keeps the fold columns null; a fold without a drape is refused', async () => {
+    const p = await planOf('drape-only', asset(33, { drape: DRAPE, fold: null }));
+    const row = p.products.find((x) => x.slug === 'sofa-33')!.asset!;
+    expect(row.drape_down).toBe(0.26);
+    expect(row.fold_glb_url).toBeNull();
+    writeSnapshot(join(dir, 'fold-only'), [line(asset(34, { fold: fold(34) }), { models: [modelCredit(2)], textures: [] })]);
+    await expect(readSnapshot(join(dir, 'fold-only'))).rejects.toThrow(/^snapshot_invalid:detail:1/);
+  });
+  it('refuses a fold url on a foreign host like every other asset url', async () => {
+    const p = await planOf('drape-foreign', asset(35, { drape: DRAPE, fold: { ...fold(35), glbUrl: 'https://evil.test/x.glb' } }));
+    expect(p.errors.length).toBeGreaterThan(0);
+  });
+  it('lists the drape and fold columns in the asset descriptor and the foreign host check', async () => {
+    const names = SPECS.assets_3d.cols.map((c) => c.name);
+    for (const k of ['drape_version', 'drape_side', 'drape_foot', 'drape_down', 'drape_ref_w', 'drape_ref_l', 'fold_glb_url', 'fold_mobile_glb_url', 'fold_bounds_width', 'fold_bounds_depth', 'fold_bounds_height', 'fold_triangle_count', 'fold_file_size'])
+      expect(names, k).toContain(k);
+    expect(SPECS.assets_3d.cols.find((c) => c.name === 'drape_version')!.cast).toBe('int2');
+    const written: string[] = [];
+    const client = {
+      query: async (text: string) => {
+        written.push(text);
+        return { rows: [{ n: 0 }] };
+      },
+    } as unknown as pg.Client;
+    await verifyApplied(client, { products: [], assetBase: 'http://localhost:9999' } as unknown as MirrorPlan);
+    expect(written.find((t) => t.includes('foreign') || t.includes('a.fold_glb_url'))).toContain('a.fold_mobile_glb_url');
+  });
+});

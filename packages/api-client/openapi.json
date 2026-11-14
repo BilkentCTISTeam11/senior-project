@@ -354,6 +354,77 @@
         },
         "type": "object"
       },
+      "AssetDrapeResponse": {
+        "properties": {
+          "down": {
+            "description": "Metres the longest hem hangs below the rest plane; the engine rests the model this far below the seat plane.",
+            "type": "number"
+          },
+          "foot": {
+            "description": "Metres the skirt reaches beyond the support footprint at the foot.",
+            "type": "number"
+          },
+          "refL": {
+            "description": "Reference mattress length (m) the model is built for.",
+            "type": "number"
+          },
+          "refW": {
+            "description": "Reference mattress width (m) the model is built for.",
+            "type": "number"
+          },
+          "side": {
+            "description": "Metres the skirt reaches beyond the support footprint on each side.",
+            "type": "number"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "side",
+          "foot",
+          "down",
+          "refW",
+          "refL"
+        ],
+        "type": "object"
+      },
+      "AssetFoldResponse": {
+        "properties": {
+          "boundsDepth": {
+            "type": "number"
+          },
+          "boundsHeight": {
+            "type": "number"
+          },
+          "boundsWidth": {
+            "type": "number"
+          },
+          "fileSize": {
+            "type": "number"
+          },
+          "glbUrl": {
+            "type": "string"
+          },
+          "mobileGlbUrl": {
+            "type": "string"
+          },
+          "triangleCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "glbUrl",
+          "mobileGlbUrl",
+          "boundsWidth",
+          "boundsDepth",
+          "boundsHeight",
+          "triangleCount",
+          "fileSize"
+        ],
+        "type": "object"
+      },
       "AssetRecessDto": {
         "properties": {
           "expectedUpdatedAt": {
@@ -491,6 +562,28 @@
               "number",
               "null"
             ]
+          },
+          "drape": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetDrapeResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-24: per-asset drape of a duvet or bedspread (null or absent = flat)."
+          },
+          "fold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetFoldResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-24: the folded model of a draped duvet or bedspread (null or absent = none)."
           },
           "glbUrl": {
             "type": [
@@ -10087,6 +10180,28 @@
               "number",
               "null"
             ]
+          },
+          "drape": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetDrapeResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-24: per-asset drape of a duvet or bedspread (null or absent = flat)."
+          },
+          "fold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetFoldResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-24: the folded model of a draped duvet or bedspread (null or absent = none)."
           },
           "glbUrl": {
             "type": [

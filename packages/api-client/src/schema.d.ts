@@ -5219,6 +5219,28 @@ export interface components {
             /** @description Optional note shown to the vendor. */
             note?: string;
         };
+        AssetDrapeResponse: {
+            /** @description Metres the longest hem hangs below the rest plane; the engine rests the model this far below the seat plane. */
+            down: number;
+            /** @description Metres the skirt reaches beyond the support footprint at the foot. */
+            foot: number;
+            /** @description Reference mattress length (m) the model is built for. */
+            refL: number;
+            /** @description Reference mattress width (m) the model is built for. */
+            refW: number;
+            /** @description Metres the skirt reaches beyond the support footprint on each side. */
+            side: number;
+            version: number;
+        };
+        AssetFoldResponse: {
+            boundsDepth: number;
+            boundsHeight: number;
+            boundsWidth: number;
+            fileSize: number;
+            glbUrl: string;
+            mobileGlbUrl: string;
+            triangleCount: number;
+        };
         AssetRecessDto: {
             /** @description updatedAt of the version as loaded; a stale value is refused with 409. */
             expectedUpdatedAt: string;
@@ -5251,6 +5273,10 @@ export interface components {
             boundsDepth: number | null;
             boundsHeight: number | null;
             boundsWidth: number | null;
+            /** @description CV2-24: per-asset drape of a duvet or bedspread (null or absent = flat). */
+            drape?: components["schemas"]["AssetDrapeResponse"] | null;
+            /** @description CV2-24: the folded model of a draped duvet or bedspread (null or absent = none). */
+            fold?: components["schemas"]["AssetFoldResponse"] | null;
             glbUrl: string | null;
             heightMap: Record<string, never> | null;
             id: string;
@@ -7948,6 +7974,10 @@ export interface components {
             boundsDepth: number | null;
             boundsHeight: number | null;
             boundsWidth: number | null;
+            /** @description CV2-24: per-asset drape of a duvet or bedspread (null or absent = flat). */
+            drape?: components["schemas"]["AssetDrapeResponse"] | null;
+            /** @description CV2-24: the folded model of a draped duvet or bedspread (null or absent = none). */
+            fold?: components["schemas"]["AssetFoldResponse"] | null;
             glbUrl: string | null;
             heightMap: Record<string, never> | null;
             id: string;
