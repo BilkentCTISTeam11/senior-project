@@ -132,7 +132,7 @@ export default function Capture() {
   function requestStart() {
     if (captureRunning.current || updateRequired || (!current && !accepted)) return;
     const resuming = !!useCaptureStore.getState().input;
-    if (!resuming && me.data?.entitlements.captureEnabled && detectorReadiness().state !== 'off' && consentCurrent(me.data, 'DETECTOR')) {
+    if (!resuming && me.data?.entitlements.captureEnabled && detectorReadiness().state !== 'off' && consentCurrent(me.data, 'OBJECT_PHOTOS')) {
       setNotice(true);
       return;
     }

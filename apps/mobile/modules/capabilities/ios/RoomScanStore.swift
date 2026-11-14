@@ -168,6 +168,40 @@ enum RoomScanStore {
     try stripScanColors(in: ownerDirectory(ownerKey), id: id)
   }
 
+  /// M9-3c: what the on-device detector contributed to a raw scan: the `detector` block (votes, camera poses) and the surface lane rows.
+  /// Withdrawing the detector consent removes exactly these; the room geometry, the marks and the boxes already in the scan stay.
+  static let detectorKeys: Set<String> = ["detector", "surfaceSuggestions"]
+  static func withoutDetector(_ json: [String: Any]) -> [String: Any] {
+    json.filter { !detectorKeys.contains($0.key) }
+  }
+  /// Rewrites the file only when it carries detector data. Returns whether it did.
+  @discardableResult
+  static func stripDetectorFile(_ url: URL) throws -> Bool {
+    guard let json = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any] else { throw RoomScanStoreError.notFound }
+    guard json.keys.contains(where: { detectorKeys.contains($0) }) else { return false }
+    let data = try JSONSerialization.data(withJSONObject: withoutDetector(json), options: [.sortedKeys])
+    try data.write(to: url, options: [.atomic, .completeFileProtection])
+    return true
+  }
+  /// Filesystem helper accepts an explicit protected owner folder, also used by isolated host tests.
+  static func stripScanDetector(in folder: URL, id: String, now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) throws {
+    guard let name = parseName(id + ".json"), !isExpired(name.epochMillis, now: now) else { return }
+    let url = folder.appendingPathComponent(id + ".json")
+    guard isCapturePathContained(url, in: folder) else { throw RoomScanStoreError.notFound }
+    do { try stripDetectorFile(url) }
+    catch {
+      let failure = error as NSError
+      if failure.domain == NSCocoaErrorDomain && failure.code == CocoaError.fileReadNoSuchFile.rawValue { return }
+      throw error
+    }
+  }
+  static func stripRoomScanDetector(_ ownerKey: String, id: String) throws {
+    lock.lock(); defer { lock.unlock() }
+    try validateOwner(ownerKey)
+    pruneLocked()
+    try stripScanDetector(in: ownerDirectory(ownerKey), id: id)
+  }
+
   private static func files(in folder: URL) -> [URL]? {
     guard let urls = try? FileManager.default.contentsOfDirectory(at: folder,
       includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey], options: .skipsHiddenFiles) else { return nil }

@@ -1,6 +1,6 @@
 # M9-3c: phone consent screens for the detector (single room)
 
-Status: spec rev 2 (2026-11-14; architect review applied, see `M9-3c-architect-review.md`). Parent: `M9-3-detector-consent-and-release.md` (§3.3, §4, §5.2, §9 step 3c, §13 task 6) and its
+Status: spec rev 3 (2026-11-14; architect review applied, see `M9-3c-architect-review.md`; rev 3 applies the owner decisions of the same day: detector only with OBJECT_PHOTOS, strip-only withdrawal of raw scans, raw-scans screen waits for the sweep, local test API enforced). Parent: `M9-3-detector-consent-and-release.md` (§3.3, §4, §5.2, §9 step 3c, §13 task 6) and its
 Turkish drafts `M9-3-consent-texts-tr.md`. Owner decisions in force (2026-11-14): weights come by runtime download after
 consent; detector boxes stay after a DETECTOR withdrawal (lawyer L7 pending); **TRAINING (3t) is not built now**; no Release,
 no TestFlight, no store change. **All legal wording is a lawyer draft: it is used verbatim, `[...]` placeholders stay, nothing
@@ -106,7 +106,7 @@ is invented.** Branch `feature/m9-5-consent` (cut from `origin/main` 534f7591). 
   Not granted: subtitle "verilmedi", meta **İzin ver** when the prerequisite is current (opens the same card in a modal), disabled
   otherwise. A row whose version is behind `required` shows "güncelleme gerekli" and no grant action.
 - **Withdraw.** Tapping (any active row, also an outdated one) opens a confirm modal with the **T5 text of that type** (verbatim) and **Geri çek** (danger) / **Vazgeç**.
-  Confirm -> local purge (§4.6 table) -> `POST .../:type/withdraw` -> invalidate `['me']` -> a result card: `done` -> "İznin geri
+  Confirm -> cache mark -> `POST .../:type/withdraw` -> invalidate `['me']` -> phone purge (§4.6 table) -> a result card: `done` -> "İznin geri
   çekildi. Silme işlemi başlatıldı; Renoda'daki dosyaların silindi."; `pending` -> "İznin geri çekildi. Bazı dosyalar şu an
   silinemedi; kısa süre içinde yeniden denenecek." (T5, verbatim, live region + `announce`). API failure -> the existing
   `toast`/error, modal stays for retry. The detector boxes already saved in rooms stay (Q4) and T5 says so.
@@ -122,40 +122,50 @@ is invented.** Branch `feature/m9-5-consent` (cut from `origin/main` 534f7591). 
 on the server removes a cached model. `DetectorMe` gains `consents`/`consentRequirements`. Existing `detectorModel.test.ts` fixtures get
 consents; the gate is not weakened for them.
 
-### 4.3 Scan start (`capture/capture.ts`). Non-dev: `detector` goes to native only when readiness is on **and** DETECTOR is current in the
-`['me']` cache read at call time (readiness is process memory and can be stale `ready`). `surfaceCrops` only with OBJECT_PHOTOS current
-(unchanged semantics). The `__DEV__` detector switch cannot bypass the consent for a flagged account (an unflagged developer account has no
-consent flow and keeps the switch); tests cover `__DEV__` true and false. T4 uses the same `consentCurrent` + readiness decision.
+### 4.3 Scan start (`capture/capture.ts`). **Owner decision 2026-11-14:** the detector is handed to native **only when DETECTOR and
+OBJECT_PHOTOS are both current** (`consentCurrent(me, 'OBJECT_PHOTOS')`, the whole chain), because native records crops whenever the
+detector runs. A detector-only consent therefore means no detector run (the model is still downloaded after DETECTOR; the next card,
+T3, follows at once). The `['me']` cache is read at call time (readiness is process memory and can be a stale `ready`). `surfaceCrops`
+follows the detector run. The `__DEV__` detector switch cannot bypass the consent for a flagged account (an unflagged developer account
+keeps it). T4 uses the same decision. **Follow-up:** a native `crops:false` option (and no GEN views without OBJECT_PHOTOS_GEN) will
+separate detection from photos; then the rule can relax to DETECTOR alone. Tests: `detectorModel.test.ts` (both `__DEV__` values,
+detector-only, withdrawn, outdated), `detectorReleaseLoad.test.ts`.
 
 ### 4.4 Crops and GEN upload (`objectCropUpload.ts`). `cropsFlagged` additionally requires OBJECT_PHOTOS current for the MATCH pass; the
 GEN pass requires OBJECT_PHOTOS_GEN current (else `gen.skipped`/no views). Nothing is uploaded without the consent, whatever the manifest holds.
 
-### 4.5 Phone-side crops without OBJECT_PHOTOS. Because native always records crops (MATCH and GEN views, whenever the detector runs), JS
-removes them: `purgeCropsWithoutConsent()` calls `deleteObjectCrops(owner)` when the account is flagged and OBJECT_PHOTOS is not current.
-`startCapture` schedules it when a scan settles, **success or failure** (so also after a normaliser failure), at 5 / 20 / 60 s
-(the sidecar commits behind the encoder queues, so never at 0 s; timers are `unref`ed); the root sweep component repeats it on every foreground. It never runs
-while a scan runs (`isScanRunning`, `detectorState.ts`). Residual, stated plainly: for seconds to a minute after a scan, **DETECTOR-only
-users have crop JPEGs on the phone, so T2's "Saklanmaz" and the absent photo line of T4 are not literally true until native gains a
-`crops:false` option** (owner item 3). Users with OBJECT_PHOTOS but without OBJECT_PHOTOS_GEN keep native-written GEN views for up to
-14 days (never uploaded: `genAllowed`).
+### 4.5 Phone-side crops without OBJECT_PHOTOS. With 4.3 the detector does not run without OBJECT_PHOTOS, so native writes no crops for such
+a scan; `purgeCropsWithoutConsent()` (`deleteObjectCrops(owner)` for a flagged account without a current OBJECT_PHOTOS) stays as a
+backstop: `startCapture` schedules it when a scan settles (success or failure) at 5 / 20 / 60 s (never 0 s: the sidecar commits behind
+the encoder queues; timers `unref`ed), and the root sweep component repeats it on every foreground. It never runs while a scan runs
+(`isScanRunning`). Residual: users with OBJECT_PHOTOS but without OBJECT_PHOTOS_GEN keep native-written GEN views for up to 14 days
+(never uploaded: `genAllowed`); the native follow-up above closes it.
 
 ### 4.6 Withdrawal effects and the client sweep (spec §4 table, phone column)
 
-| Withdrawn | Local purge (in-app, before the API call) | Same purge by sweep when `/me` shows it |
+| Withdrawn | Phone purge (after the API answer) | Same by sweep when `/me` shows it |
 |---|---|---|
 | OBJECT_PHOTOS_GEN | none locally (GEN views sit in the OBJECT_PHOTOS sidecar; no per-kind delete). Uploads stop through the cache mark | none |
 | OBJECT_PHOTOS | `deleteObjectCrops(owner)` (MATCH, GEN, lane thumbnails; M9-1f B2) | yes (no current OBJECT_PHOTOS) |
-| DETECTOR | the above + `clearDetectorModel()` + `deleteRoomScans(owner, now)` | model and crops: no current DETECTOR; scans: each withdrawal once |
+| DETECTOR | the above + `clearDetectorModel()` + **detector data stripped from the raw scans** | model and crops: no current DETECTOR; scans: each withdrawal once |
 
-- **Pending home scans are not touched** (the home capture has no detector yet; 3h adds its purge).
-- The server cascade is mirrored by the cache mark and the refetch. **Detector blocks cannot be stripped alone, so every raw scan of the
-  owner is deleted** (over-deletion vs T5's "tarama dosyalarındaki tanıma bilgileri"; owner item 4).
+- **Raw scans are not deleted** (owner decision 2026-11-14). `stripRoomScansDetector(owner, before)` (`capture/rawScans.ts`) removes only the
+  `detector` block (votes, camera poses) and the `surfaceSuggestions` lane rows of every scan made before the cutoff; the room geometry,
+  marks and the boxes already in the scan stay (Q4). JS has no file-write capability (no `expo-file-system`; the files are
+  `completeFileProtection`), so the strip is a **new additive native function `stripRoomScanDetector`** (`RoomScanStore.swift`, modelled
+  on `stripRoomScanColors`, host-tested with `swiftc`: `modules/capabilities/tests/RoomScanStripDetectorTests.swift`; **not built or
+  run on a device**). JS feature-detects it. **A build without it (every build until the next rebuild) falls back to deleting only the
+  scans that carry detector data** (read through `fetch(file://)`; unreadable counts as carrying it); scans without detector data stay.
+- **Pending home scans are not touched** (the home capture has no detector yet; 3h adds its purge). Capture summaries are not touched.
+- The server cascade is mirrored by the cache mark and the refetch.
+- **The raw-scans screen waits for the sweep:** `useDetectorSweepSettled(me)` runs `sweepDetectorData` and reports true once it settled
+  (a failed attempt settles too, like the CAPTURE purge); the list and the share action are enabled only then.
 - **Sweep** `sweepDetectorData` runs from a null component `DetectorConsentSweep` in `RootLayout` (customers, authenticated; it uses
-  `useMe`, so `/me` is fetched on every foreground: accepted). Model and crops follow the current state, once per owner and state.
-  It also acts for a person who withdrew and then lost the flag. **Raw scans:** for the latest DETECTOR `withdrawnAt` newer than a **persisted per-owner marker** (AsyncStorage), whatever the
-  current state (a re-grant elsewhere must not skip a purge T5 promised); cutoff = `withdrawnAt` + 5 min (server vs phone clock),
-  **capped at a later re-grant's `grantedAt`** so scans made under the new consent survive. The marker is written only after every
-  job succeeded. Never deletes scans for a person who never withdrew (old test scans stay). Skipped while a scan runs.
+  `useMe`, so `/me` is fetched on every foreground: accepted). Model and crops follow the current state, once per owner and state; it
+  also acts for a person who withdrew and then lost the flag. **Raw scans:** for the latest DETECTOR `withdrawnAt` newer than a
+  **persisted per-owner marker** (AsyncStorage), whatever the current state; cutoff = `withdrawnAt` + 5 min (server vs phone clock),
+  **capped at a later re-grant's `grantedAt`**. The marker is written only after every job succeeded. Never touches scans of a person who
+  never withdrew. Skipped while a scan runs or a withdrawal is in flight.
 
 ## 5. Accessibility (WCAG 2.2 AA, VoiceOver)
 Every control >= 44 pt; headings `accessibilityRole="header"`; the legal text is one `Text` per paragraph/bullet, `accessibilityLanguage="tr"`
@@ -186,19 +196,23 @@ TRAINING card/row/T8 (3t, after the lawyer); home capture and the `__DEV__` gate
 English legal texts and `en` package entries; native Swift changes (`crops:false`, detector-block strip); Release/TestFlight/deploy (3e);
 changing the web or API; turning `DETECTOR_CONSENT_ENFORCED` on anywhere.
 
-## 8. Owner items (to report)
-1. English consent texts need the lawyer plus `en` package entries; until then English UI shows the Turkish text (T4/T5 strings too).
-2. **Production state.** `DETECTOR_CONSENT_ENFORCED` unset means enforced when `NODE_ENV=production` and `infra/.env.production.example`
-   sets it true: on renoda.app the model endpoint already answers 403 to testers, while every grant is refused (texts are drafts,
-   `CONSENT_TEXT_NOT_APPROVED`). The detector cannot work on renoda.app until the lawyer approves, with or without 3c. 3c can be tested
-   end to end only against a non-production API, where the server gates only log and the client gates are the protection. **Question:
-   should the test API run with `DETECTOR_CONSENT_ENFORCED=true` during the device test?** (config, not code).
-3. **Native `crops:false` option** (and no GEN views without OBJECT_PHOTOS_GEN): today native writes crops whenever the detector runs and
-   JS deletes them afterwards (§4.5). Choice until the rebuild: (a) accept the JS clean-up for test accounts, (b) pass the detector to
-   native only when OBJECT_PHOTOS is also current.
-4. DETECTOR withdrawal deletes whole raw scans (no native strip). Options: confirm; (b) a JS-only selective delete (read the scan JSON
-   via `roomScanFileURL`, delete only scans with a detector block with `deleteRoomScan`); (c) a native strip function. Also not built:
-   the raw-scans screen waiting for the sweep before it lists or shares (the root sweep runs at launch, before navigation).
-5. Existing `ROOM_DETECTOR` testers lose the detector until they grant T2 (client gate now). Not built: native `ensureDetectorModel`
-   behaviour when `clearDetectorModel` runs mid-download is unverified without a rebuild (residual: weights could land until the next sync).
-6. CI's package build already covers `@keyif/legal`; EAS/Metro builds must build it too (`apps/mobile` now depends on it).
+## 8. Owner decisions applied and open items
+**Decided 2026-11-14 (applied above):** (1) the local test API runs enforced, (2) the detector runs only with OBJECT_PHOTOS too, (3) the
+withdrawal strips detector data from raw scans instead of deleting them, and the raw-scans screen waits for the sweep.
+
+1. **Runbook: local test API.** Set `DETECTOR_CONSENT_ENFORCED=true` in the test API's `apps/api/.env` (`.env.example` ships `false`;
+   `apps/api/test/m9-e2e.env` already has `true`; unset means enforced only in production). **Grants of draft texts work there:**
+   `consents.service.ts` refuses a draft (`CONSENT_TEXT_NOT_APPROVED`) only when `config.isProduction`, so a non-production API accepts
+   the draft texts and the device test can grant. On renoda.app (production, `infra/.env.production.example:61` sets true) every grant is
+   refused and the model endpoint answers 403: the detector cannot work there until the lawyer approves, with or without 3c. Enforce
+   only after the build with these screens is on the testers' phones.
+2. **Lawyer list.** T5 (DETECTOR) says the detector data in the scan files and the model are deleted "uygulamayı bu telefonda bir dahaki
+   açışında"; the phone purge is now immediate (after the API answer) and a withdrawal made elsewhere is applied at the next launch or
+   foreground. Also: English consent texts and `en` package entries; the privacy link on the T3/T3b cards (the drafts have it only in
+   T2/T8); `@keyif/legal` bundles the TRAINING and PRIVACY drafts (inert).
+3. **Native follow-ups (need a rebuild):** `crops:false` and no GEN views without OBJECT_PHOTOS_GEN (then the 4.3 rule can relax);
+   the new `stripRoomScanDetector` takes effect only in the next build (until then the fallback deletes only scans with detector data).
+4. Existing `ROOM_DETECTOR` testers get no detector until they grant T2 and T3 (client gate). Unverified without a rebuild: whether native
+   `ensureDetectorModel` stops when `clearDetectorModel` runs mid-download (residual: weights could land until the next sync).
+5. CI's package build already covers `@keyif/legal`; EAS/Metro builds must build it too (`apps/mobile` now depends on it).
+6. Device-only checks: VoiceOver focus and announcement order; the native scan presents cleanly 400 ms after the T4 sheet closes.

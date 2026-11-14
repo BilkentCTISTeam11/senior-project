@@ -25,6 +25,8 @@ interface RawScansModule {
   roomScanFileURL?: (ownerKey: string, id: string) => Promise<string>;
   deleteRoomScan?: (ownerKey: string, id: string) => Promise<void>;
   deleteRoomScans?: (ownerKey: string, beforeEpochMs: number | null) => Promise<void>;
+  /** M9-3c: removes only the detector block and surface-lane rows of one scan (needs a build that has it). */
+  stripRoomScanDetector?: (ownerKey: string, id: string) => Promise<void>;
 }
 function native() {
   return Platform.OS === 'ios'
@@ -73,6 +75,40 @@ export async function deleteRoomScans(ownerKey: string, beforeEpochMs?: number):
       );
     }
   }
+}
+
+/** The scan carries detector data (the `detector` block with camera poses, or the surface-lane rows). Unreadable counts as yes. */
+async function carriesDetectorData(ownerKey: string, id: string): Promise<boolean> {
+  try {
+    const json: unknown = await (await fetch(await roomScanFileURL(ownerKey, id))).json();
+    return typeof json !== 'object' || json === null || 'detector' in json || 'surfaceSuggestions' in json;
+  } catch {
+    return true;
+  }
+}
+/**
+ * M9-3c: removes what the on-device detector contributed (the detector block with camera poses and the surface-lane rows) from the
+ * owner's raw scans made before `beforeEpochMs`; the room scan, its geometry, marks and boxes stay (Q4). A build with the native
+ * `stripRoomScanDetector` strips the file. A build without it (JS cannot write the protected file) deletes only the scans that carry
+ * detector data, and keeps the others. Rejects when any scan could not be handled (callers retry). Scan ids start with their epoch ms.
+ */
+export async function stripRoomScansDetector(ownerKey: string, beforeEpochMs: number): Promise<void> {
+  const module = native();
+  const failures: unknown[] = [];
+  try {
+    for (const entry of await listRoomScans(ownerKey)) {
+      if (!(Number(entry.id.split('-')[0]) < beforeEpochMs)) continue;
+      try {
+        if (module?.stripRoomScanDetector) await module.stripRoomScanDetector(ownerKey, entry.id);
+        else if (await carriesDetectorData(ownerKey, entry.id)) await module?.deleteRoomScan?.(ownerKey, entry.id);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+  } finally {
+    await afterDelete(ownerKey, () => false);
+  }
+  if (failures.length) throw failures[0];
 }
 
 // A Settings remount is still the same login session. Logout/account switches reset this

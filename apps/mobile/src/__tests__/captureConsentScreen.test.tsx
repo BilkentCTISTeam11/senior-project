@@ -103,16 +103,15 @@ it('granting calls the API, the model sync follows the refreshed /me, and the ne
 
 describe('T4 scan notice', () => {
   const ready = () => setDetectorReadiness({ state: 'ready', version: 'm42' });
-  it('is shown before a detector scan; Anladım starts it; the photo line only with OBJECT_PHOTOS', async () => {
+  it('is shown before a detector scan; Anladım starts it', async () => {
     ready();
-    (useMe as jest.Mock).mockReturnValue(me([row('DETECTOR')]));
+    (useMe as jest.Mock).mockReturnValue(me([row('DETECTOR'), row('OBJECT_PHOTOS')]));
     const screen = await renderScreen();
     await fireEvent.press(screen.getByTestId('capture-start'));
     expect(screen.getByTestId('scan-notice')).toBeTruthy();
     const notice = within(screen.getByTestId('scan-notice'));
     expect(notice.getByText('Taramadan önce')).toBeTruthy();
-    expect(notice.getByText('Eşya tanıma açık.')).toBeTruthy();
-    expect(notice.queryByText(/fotoğrafları çekilecek/)).toBeNull();
+    expect(notice.getByText('Eşya tanıma açık. Eşyaların küçük fotoğrafları çekilecek.')).toBeTruthy();
     expect(startCapture).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('scan-notice-continue'));
     // Deferred past the sheet's fade-out (a native view controller cannot be presented under a dismissing Modal).
@@ -126,9 +125,17 @@ describe('T4 scan notice', () => {
     await fireEvent.press(screen.getByTestId('capture-start'));
     expect(screen.getByText('Eşya tanıma açık. Eşyaların küçük fotoğrafları çekilecek.')).toBeTruthy();
   });
-  it('Vazgeç closes it without scanning', async () => {
+  it('detector-only consent: no detector run, so no notice, and the scan still starts', async () => {
     ready();
     (useMe as jest.Mock).mockReturnValue(me([row('DETECTOR')]));
+    const screen = await renderScreen();
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    expect(screen.queryByTestId('scan-notice')).toBeNull();
+    expect(startCapture).toHaveBeenCalled();
+  });
+  it('Vazgeç closes it without scanning', async () => {
+    ready();
+    (useMe as jest.Mock).mockReturnValue(me([row('DETECTOR'), row('OBJECT_PHOTOS')]));
     const screen = await renderScreen();
     await fireEvent.press(screen.getByTestId('capture-start'));
     await fireEvent.press(screen.getByTestId('scan-notice-cancel'));
@@ -143,7 +150,7 @@ describe('T4 scan notice', () => {
     expect(startCapture).toHaveBeenCalled();
     jest.clearAllMocks();
     setDetectorReadiness({ state: 'off' });
-    (useMe as jest.Mock).mockReturnValue(me([row('DETECTOR')]));
+    (useMe as jest.Mock).mockReturnValue(me([row('DETECTOR'), row('OBJECT_PHOTOS')]));
     const again = await renderScreen();
     await fireEvent.press(again.getAllByTestId('capture-start').at(-1)!);
     expect(startCapture).toHaveBeenCalled();

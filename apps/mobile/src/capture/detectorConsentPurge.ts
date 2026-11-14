@@ -1,11 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useState } from 'react';
 import type { Me } from '@keyif/api-client';
 import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import { consentCurrent, detectorAccountFlagged, sweepMarkerKey, type ConsentMe, type DetectorConsentType } from './detectorConsent';
 import { clearDetectorModel, isScanRunning, isWithdrawalInFlight } from './detectorState';
 import { deleteObjectCrops } from './objectCrops';
-import { deleteRoomScans } from './rawScans';
+import { stripRoomScansDetector } from './rawScans';
 
 /**
  * M9-3c: what the phone removes when a detector consent is withdrawn or missing (spec M9-3 §4, phone column). Everything here is
@@ -19,14 +20,14 @@ const allDone = (results: PromiseSettledResult<unknown>[]) => results.every((res
 /**
  * In-app withdrawal, before the API call (the CAPTURE pattern). OBJECT_PHOTOS_GEN removes nothing here: its views sit in the
  * OBJECT_PHOTOS sidecar and the phone has no per-kind delete (the upload stops through the `/me` cache, see `markWithdrawnInCache`).
- * OBJECT_PHOTOS removes the crop folders (MATCH, GEN and surface-lane thumbnails share the sidecar). DETECTOR adds the model and the
- * raw scans: no native call strips only the detector block, so they go whole.
+ * OBJECT_PHOTOS removes the crop folders (MATCH, GEN and surface-lane thumbnails share the sidecar). DETECTOR adds the model and strips the detector
+ * data from the raw scans (the room scans stay).
  */
 export async function purgeLocalForWithdrawal(ownerKey: string, type: DetectorConsentType): Promise<boolean> {
   if (type === 'OBJECT_PHOTOS_GEN') return true;
   const before = Date.now();
   const jobs: Promise<unknown>[] = [deleteObjectCrops(ownerKey)];
-  if (type === 'DETECTOR') jobs.push(clearDetectorModel(), deleteRoomScans(ownerKey, before));
+  if (type === 'DETECTOR') jobs.push(clearDetectorModel(), stripRoomScansDetector(ownerKey, before));
   return allDone(await Promise.allSettled(jobs));
 }
 
@@ -71,7 +72,7 @@ useSession.subscribe((state, previous) => {
 /**
  * The same removals, driven by `/me` (a withdrawal made on another phone or the web, or a failed local purge): at every signed-in
  * launch and `/me` change. No current DETECTOR clears the model; no current OBJECT_PHOTOS clears the crop folders. Each DETECTOR
- * withdrawal also removes the raw scans made before it, exactly once per owner and withdrawal (a persisted marker), whatever the
+ * withdrawal also strips the detector data from the raw scans made before it, exactly once per owner and withdrawal (a persisted marker), whatever the
  * current state is (the person may have granted again on another device first). Never for a person who has not withdrawn: old test
  * scans stay. Skipped while a scan runs.
  */
@@ -94,7 +95,7 @@ export async function sweepDetectorData(me: Me | undefined, ownerKey: string): P
   const jobs: Promise<unknown>[] = [];
   if (!detectorOk) jobs.push(clearDetectorModel());
   if (!photosOk) jobs.push(deleteObjectCrops(ownerKey));
-  if (scansDue) jobs.push(deleteRoomScans(ownerKey, withdrawalCutoff(me, withdrawnAt)));
+  if (scansDue) jobs.push(stripRoomScansDetector(ownerKey, withdrawalCutoff(me, withdrawnAt)));
   const results = await Promise.allSettled(jobs);
   if (useSession.getState().principal?.id !== ownerKey) return;
   // A failed job is retried at the next `/me` change or launch.
@@ -102,4 +103,20 @@ export async function sweepDetectorData(me: Me | undefined, ownerKey: string): P
     swept.set(ownerKey, key);
     if (scansDue) await AsyncStorage.setItem(markerKey(ownerKey), String(withdrawnAt)).catch(() => {});
   }
+}
+
+/**
+ * For screens that list or share raw scans: runs the sweep and reports true once it has settled for this `/me` (a failed attempt settles
+ * too, like the CAPTURE purge, and is retried by the next sweep), so nothing is listed or shared before the detector data is stripped.
+ */
+export function useDetectorSweepSettled(me: Me | undefined): boolean {
+  const ownerKey = useSession((state) => state.principal?.id);
+  const [settledFor, setSettledFor] = useState<Me | null>(null);
+  useEffect(() => {
+    if (!me || !ownerKey) return;
+    let live = true;
+    void sweepDetectorData(me, ownerKey).catch(() => {}).then(() => { if (live) setSettledFor(me); });
+    return () => { live = false; };
+  }, [me, ownerKey]);
+  return !!me && settledFor === me;
 }
