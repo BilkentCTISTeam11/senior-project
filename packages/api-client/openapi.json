@@ -1457,6 +1457,210 @@
         ],
         "type": "object"
       },
+      "CapturePrecheckAdvice": {
+        "properties": {
+          "code": {
+            "enum": [
+              "RESHOOT_MORE_LIGHT",
+              "RESHOOT_SOFTER_LIGHT",
+              "RESHOOT_SIDE_PASS",
+              "RESHOOT_SLOWER",
+              "RESHOOT_CLEAR_SURROUNDINGS",
+              "REMOVE_ITEMS_ON_PRODUCT",
+              "ADD_CLOSEUP",
+              "USE_PHOTO_ROUTE",
+              "MORE_LIGHT",
+              "LEFT_SIDE_DARK",
+              "RIGHT_SIDE_DARK",
+              "AGAINST_WALL_USE_FIXED_MODE",
+              "CLEAR_SURROUNDINGS",
+              "CHECK_SIZE",
+              "PHOTO_NOT_FRONTAL"
+            ],
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": false,
+            "description": "Always empty for a pre-check",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code",
+          "params"
+        ],
+        "type": "object"
+      },
+      "CapturePrecheckLatestResponse": {
+        "properties": {
+          "precheck": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturePrecheckResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest pre-check of the product, or null"
+          }
+        },
+        "required": [
+          "precheck"
+        ],
+        "type": "object"
+      },
+      "CapturePrecheckPhotos": {
+        "properties": {
+          "missing": {
+            "description": "The photo route's required views not covered yet; each inner list is satisfied by any one of its slots",
+            "items": {
+              "items": {
+                "enum": [
+                  "FRONT",
+                  "DIAGONAL_LEFT",
+                  "DIAGONAL_RIGHT",
+                  "SIDE",
+                  "BACK",
+                  "CLOSEUP"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "slots": {
+            "description": "One entry per photo sent, in order: the view it shows, or null",
+            "items": {
+              "enum": [
+                "FRONT",
+                "DIAGONAL_LEFT",
+                "DIAGONAL_RIGHT",
+                "SIDE",
+                "BACK",
+                "CLOSEUP",
+                null
+              ],
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "slots",
+          "missing"
+        ],
+        "type": "object"
+      },
+      "CapturePrecheckResponse": {
+        "properties": {
+          "advice": {
+            "items": {
+              "$ref": "#/components/schemas/CapturePrecheckAdvice"
+            },
+            "type": "array"
+          },
+          "blockers": {
+            "items": {
+              "enum": [
+                "THIN_PARTS",
+                "SEE_THROUGH",
+                "MIRROR",
+                "CHROME",
+                "HIGH_GLOSS"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "complexity": {
+            "enum": [
+              "SIMPLE",
+              "MEDIUM",
+              "COMPLEX",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Null when the answer could not be stored",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photos": {
+            "$ref": "#/components/schemas/CapturePrecheckPhotos"
+          },
+          "reflective": {
+            "enum": [
+              "NONE",
+              "PARTS",
+              "MAIN_SURFACE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route": {
+            "description": "The proposed route. A proposal: nothing is locked by it.",
+            "enum": [
+              "SCAN",
+              "PHOTO",
+              "EITHER"
+            ],
+            "type": "string"
+          },
+          "scanWarning": {
+            "description": "A scan of this product is expected to fail: warn, propose photos, and keep \"scan anyway\" behind a confirm. The API never refuses a scan because of it.",
+            "type": "boolean"
+          },
+          "size": {
+            "description": "The declared size against the first photo, compared at this read",
+            "enum": [
+              "OK",
+              "MISMATCH",
+              "UNKNOWN"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "PHOTOS",
+              "SCAN_FRAMES"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "source",
+          "route",
+          "scanWarning",
+          "blockers",
+          "complexity",
+          "reflective",
+          "size",
+          "advice",
+          "photos"
+        ],
+        "type": "object"
+      },
       "CaptureReportResponse": {
         "properties": {
           "checkedAt": {
@@ -28194,6 +28398,108 @@
           }
         ],
         "summary": "Keep 1–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels) beside a scan. Needs the caller's current OBJECT_CAPTURE consent (POST vendor/consents/object-capture/grant); the set records its version. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, EVIDENCE_ASSET_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 EVIDENCE_ASSET_APPROVED, EVIDENCE_LIMIT (20 sets per product); 503 EVIDENCE_STORAGE_UNAVAILABLE",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/capture-precheck": {
+      "get": {
+        "operationId": "VendorCapturePrecheckController_latest_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapturePrecheckLatestResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The newest pre-check of the product, with the size compared against the size declared now; null when there is none. Calls no model.",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorCapturePrecheckController_check_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "photos": {
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "maxItems": 2,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "source": {
+                    "default": "PHOTOS",
+                    "enum": [
+                      "PHOTOS",
+                      "SCAN_FRAMES"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "photos"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapturePrecheckResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Check 1–2 photos of a product (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; the first one a straight view of the front) before or at the start of a shoot: the proposed route, why a scan cannot work, whether the declared size fits, what to prepare, which photo views are missing. The photos are not kept. Needs the caller's current OBJECT_CAPTURE consent. It never blocks a shoot: on any error show \"the check is not available now\". 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 429 CAPTURE_PRECHECK_DAILY_LIMIT (30 a day per store), AI_BUSY, AI_RATE_LIMITED; 502 AI_OUTPUT_FAILED; 503 CAPTURE_PRECHECK_UNAVAILABLE, AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, EVIDENCE_BUSY; 504 AI_TIMEOUT",
         "tags": [
           "vendor"
         ]

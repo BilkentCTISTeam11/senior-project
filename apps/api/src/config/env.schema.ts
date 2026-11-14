@@ -149,6 +149,11 @@ export const envSchema = z.object({
    */
   CAPTURE_JUDGE_ENABLED: bool.default(false),
   /**
+   * OC-08c: the pre-check (`POST vendor/products/:productId/capture-precheck`). While false (the default), or while either
+   * capture ceiling is 0, the route answers 503 before reading its body and nothing is sent to the provider.
+   */
+  CAPTURE_PRECHECK_ENABLED: bool.default(false),
+  /**
    * OC-08 08b-2 (owner decision 2): the limits of the three-step band a vendor sees beside the advice, as
    * `reshootBelow,goodFrom` (e.g. `45,70`). Empty (the default): no band, the vendor sees the advice only; the owner sets it
    * from the first real scans. It never shows the score and never decides anything. A malformed value refuses the start.

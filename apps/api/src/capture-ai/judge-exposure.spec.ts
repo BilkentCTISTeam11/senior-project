@@ -57,12 +57,14 @@ describe('vendor asset responses', () => {
     await store.enrol({ assetId: 'a2', rootAssetId: 'a2', evidenceId: 'e', trigger: 'AUTO', promptVersion: 'judge-v1', vendorId: VENDOR, productId: 'p' });
     const vendor = controller(store, [asset('a1', 'ADMIN_REVIEW'), asset('a2', 'ADMIN_REVIEW'), asset('a3', 'ADMIN_REVIEW')]);
     const list = await vendor.list(VENDOR, 'p', user, req);
-    expect(list.assets.map((a) => (a as { aiReview: unknown }).aiReview)).toEqual([
+    expect(list.assets.map((a) => (a as { aiReview: unknown }).aiReview)).toStrictEqual([
       { status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }] }, { status: 'PENDING' }, null,
     ]);
+    // No band while no limits are set: not even an undefined one.
+    expect(list.assets[0]!.aiReview).not.toHaveProperty('band');
     const json = JSON.stringify(list);
     for (const secret of ['score', 'HOLE', 'flaws', 'noteTr', 'Arka', 'skipReason', 'failureCode', 'claude-opus']) expect(json).not.toContain(secret);
-    expect((await vendor.one(VENDOR, 'p', 'a1', user, req)).aiReview).toEqual({ status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }] });
+    expect((await vendor.one(VENDOR, 'p', 'a1', user, req)).aiReview).toStrictEqual({ status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }] });
     const approved = controller(store, [asset('a1', 'VALIDATED')]);
     expect((await approved.one(VENDOR, 'p', 'a1', user, req)).aiReview).toBeNull();
   });
@@ -71,7 +73,7 @@ describe('vendor asset responses', () => {
     const store = await storeWithDone('a1');
     const vendor = controller(store, [asset('a1', 'ADMIN_REVIEW'), asset('a3', 'ADMIN_REVIEW')], { reshootBelow: 45, goodFrom: 70 });
     const list = await vendor.list(VENDOR, 'p', user, req);
-    expect(list.assets.map((a) => (a as { aiReview: unknown }).aiReview)).toEqual([
+    expect(list.assets.map((a) => (a as { aiReview: unknown }).aiReview)).toStrictEqual([
       { status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }], band: 'RESHOOT' }, null,
     ]);
     const json = JSON.stringify(list);
@@ -102,13 +104,25 @@ describe('admin asset responses', () => {
     expect(second!.aiReview).toBeNull();
   });
 
-  it('08b-2: the admin sees the band the vendor is shown, null while no limits are set', async () => {
+  it('08b-2: the admin sees the band the vendor is shown: null without limits, under a newer PENDING row, and once approved', async () => {
+    const LIMITS = { reshootBelow: 30, goodFrom: 70 };
+    const bandOf = async (store: FakeJudgeStore, status: string, limits: typeof LIMITS | null) => {
+      const prisma = { asset3D: { findMany: vi.fn(async () => [asset('a1', status)]), count: vi.fn(async () => 1) } } as unknown as PrismaService;
+      const page = await new AdminAssetsController(prisma, {} as AuditService, {} as StorageService, undefined, service(store, limits)).list({});
+      return (page.items as { aiReview: { result: { score: number; band: string | null } } }[])[0]!.aiReview.result;
+    };
+    const lineage = (status: string) => ({ ...rootLineage(), asset: { ...rootLineage().asset, id: 'a1', status } });
     const store = await storeWithDone('a1');
-    const prisma = { asset3D: { findMany: vi.fn(async () => [asset('a1', 'ADMIN_REVIEW')]), count: vi.fn(async () => 1) } } as unknown as PrismaService;
-    const withLimits = new AdminAssetsController(prisma, {} as AuditService, {} as StorageService, undefined, service(store, { reshootBelow: 30, goodFrom: 70 }));
-    expect(((await withLimits.list({})).items as { aiReview: unknown }[])[0]!.aiReview).toMatchObject({ result: { score: 34, band: 'NEEDS_WORK' } });
-    const without = new AdminAssetsController(prisma, {} as AuditService, {} as StorageService, undefined, service(store));
-    expect(((await without.list({})).items as { aiReview: unknown }[])[0]!.aiReview).toMatchObject({ result: { score: 34, band: null } });
+    store.lineages.set('a1', lineage('ADMIN_REVIEW'));
+    expect(await bandOf(store, 'ADMIN_REVIEW', LIMITS)).toMatchObject({ score: 34, band: 'NEEDS_WORK' });
+    expect(await bandOf(store, 'ADMIN_REVIEW', null)).toMatchObject({ score: 34, band: null });
+    // Approved: the vendor sees nothing, so the admin is told no band.
+    store.lineages.set('a1', lineage('VALIDATED'));
+    expect(await bandOf(store, 'VALIDATED', LIMITS)).toMatchObject({ score: 34, band: null });
+    // A re-judge waits above the older answer: the vendor sees PENDING.
+    store.lineages.set('a1', lineage('ADMIN_REVIEW'));
+    await store.enrol({ assetId: 'a1', rootAssetId: 'a1', evidenceId: 'e', trigger: 'ADMIN', promptVersion: 'judge-v1', vendorId: VENDOR, productId: 'p' });
+    expect(await bandOf(store, 'ADMIN_REVIEW', LIMITS)).toMatchObject({ score: 34, band: null });
   });
 
   it('POST :id/judge enrols an ADMIN row through the service', async () => {

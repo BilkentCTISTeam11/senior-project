@@ -97,3 +97,11 @@ describe('OC-08 08b-2 band limits', () => {
     }
   });
 });
+
+describe('OC-08c pre-check switch', () => {
+  it('is off by default and reads the usual booleans', () => {
+    expect(validateEnv(base).CAPTURE_PRECHECK_ENABLED).toBe(false);
+    expect(validateEnv({ ...base, CAPTURE_PRECHECK_ENABLED: 'true' }).CAPTURE_PRECHECK_ENABLED).toBe(true);
+    expect(validateEnv({ ...base, CAPTURE_PRECHECK_ENABLED: 'false' }).CAPTURE_PRECHECK_ENABLED).toBe(false);
+  });
+});

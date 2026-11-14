@@ -90,8 +90,8 @@ describe('OC-08 judge answer schema', () => {
     expect(JUDGE_ADVICE_PARTS).toBe(shared.CAPTURE_ADVICE_PARTS);
     expect(JUDGE_VIEWS).toBe(shared.CAPTURE_REVIEW_VIEWS);
     expect(JUDGE_SEVERITIES).toBe(shared.CAPTURE_FLAW_SEVERITIES);
-    // Every code the judge may store is one a client must translate; the client list has only the computed codes on top.
-    expect(shared.CAPTURE_ADVICE_CODES).toEqual([...JUDGE_ADVICE_CODES, ...shared.CAPTURE_COMPUTED_ADVICE_CODES]);
+    // Every code the judge may store is one a client must translate.
+    for (const code of JUDGE_ADVICE_CODES) expect(shared.CAPTURE_ADVICE_CODES).toContain(code);
     const enums = nodes(JUDGE_SCHEMA).flatMap((item) => (item.enum as unknown[] | undefined) ?? []);
     for (const code of shared.CAPTURE_COMPUTED_ADVICE_CODES) expect(enums).not.toContain(code);
     for (const band of shared.CAPTURE_REVIEW_BANDS) expect(enums).not.toContain(band);

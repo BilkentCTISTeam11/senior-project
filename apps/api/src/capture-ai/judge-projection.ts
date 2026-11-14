@@ -16,7 +16,8 @@ import { JUDGE_VENDOR_BUDGET_CODE, type JudgeGate, type JudgeSkipReason } from '
  * score, a flaw, the note, a skip or failure reason) can reach a vendor.
  *
  * Admin: the newest row's state (status, trigger, skip and failure reasons, attempts, "waiting: budget") and the newest DONE
- * row's answer (scores, flaws, advice, note, model), with the band the vendor is shown for it (null while no limits are set).
+ * row's answer (scores, flaws, advice, note, model), with the band the vendor is shown now (`vendorBandOf`: null while no
+ * limits are set, and whenever the vendor's own `aiReview` carries none: a newer row waits, or an admin decided the lineage).
  */
 
 export type JudgementAdvice = { code: JudgeAdviceCode; params: { part?: JudgeAdvicePart } };
@@ -90,6 +91,16 @@ export function vendorAiReview(rows: readonly JudgementRow[], facts: VendorRevie
   return sorted.length === 0 && facts.expected ? { status: 'PENDING' } : null;
 }
 
+/**
+ * The band the vendor's `aiReview` carries right now, or null when it carries none: no limits set, a newer row PENDING, no
+ * DONE row, a DONE row without a score, or the asset or its lineage decided by an admin. It is the vendor projection itself, so
+ * the admin can never be told a band the vendor does not see.
+ */
+export function vendorBandOf(rows: readonly JudgementRow[], facts: Pick<VendorReviewFacts, 'status' | 'reviewedById' | 'childStatuses'>, bandLimits: JudgeBandLimits | null): CaptureReviewBand | null {
+  const review = vendorAiReview(rows, { ...facts, expected: false }, bandLimits);
+  return review?.status === 'DONE' ? review.band ?? null : null;
+}
+
 export interface AdminJudgementResult {
   judgementId: string;
   trigger: 'AUTO' | 'ADMIN';
@@ -97,7 +108,7 @@ export interface AdminJudgementResult {
   layout: number | null;
   detail: number | null;
   materials: number | null;
-  /** What the vendor is shown for this score (08b-2); null while no band limits are set. */
+  /** The band the vendor is shown now (08b-2, `vendorBandOf`); null whenever the vendor's `aiReview` carries none. */
   band: CaptureReviewBand | null;
   flaws: JudgementFlaw[];
   advice: JudgementAdvice[];
@@ -123,8 +134,8 @@ export interface AdminAiReview {
   result: AdminJudgementResult | null;
 }
 
-/** The admin's `aiReview` of one asset, from that asset's rows (any order), given the runner's gate. */
-export function adminAiReview(rows: readonly JudgementRow[], gate: JudgeGate, bandLimits: JudgeBandLimits | null = null): AdminAiReview | null {
+/** The admin's `aiReview` of one asset, from that asset's rows (any order), given the runner's gate and the band the vendor sees now. */
+export function adminAiReview(rows: readonly JudgementRow[], gate: JudgeGate, vendorBand: CaptureReviewBand | null = null): AdminAiReview | null {
   const sorted = newestFirst(rows);
   const latest = sorted[0];
   if (!latest) return null;
@@ -145,7 +156,7 @@ export function adminAiReview(rows: readonly JudgementRow[], gate: JudgeGate, ba
     finishedAt: latest.finishedAt?.toISOString() ?? null,
     result: done ? {
       judgementId: done.id, trigger: done.trigger, score: done.score, layout: done.layout, detail: done.detail, materials: done.materials,
-      band: judgeBand(done.score, bandLimits),
+      band: vendorBand,
       flaws: flawsOf(done.flaws), advice: adviceOf(done.advice), noteTr: done.noteTr ?? '', model: done.model, promptVersion: done.promptVersion,
       finishedAt: done.finishedAt?.toISOString() ?? null,
     } : null,

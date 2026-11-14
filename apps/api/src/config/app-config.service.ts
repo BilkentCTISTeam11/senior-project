@@ -63,6 +63,11 @@ export class AppConfigService {
     return this.get('CAPTURE_JUDGE_ENABLED');
   }
 
+  /** OC-08c: whether the pre-check route may call the model (`CAPTURE_PRECHECK_ENABLED`, default false). */
+  get capturePrecheckEnabled(): boolean {
+    return this.get('CAPTURE_PRECHECK_ENABLED');
+  }
+
   /** OC-08 08b-2: the limits of the vendor's three-step band (`CAPTURE_JUDGE_BAND_LIMITS`); null (the default) means no band. */
   get captureJudgeBandLimits(): JudgeBandLimits | null {
     const limits = judgeBandLimitsOf(this.get('CAPTURE_JUDGE_BAND_LIMITS'));

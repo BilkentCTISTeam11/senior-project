@@ -135,6 +135,9 @@ a migration that dropped or renamed something needs a database restore (section 
    an approved `OBJECT_CAPTURE` text. `c logs api` shows why it is idle; the admin status page shows rows waiting longer
    than 10 minutes. Migration `20261114120000_capture_judgements` (one table) ships with it; its rollback is in
    `apps/api/prisma/rollbacks/`.
+   `CAPTURE_PRECHECK_ENABLED` stays `false` until the owner switches it (OC-08c). It needs both capture budgets above 0
+   and an approved `OBJECT_CAPTURE` text; it stores no photo. Migration `20261114180000_capture_prechecks` (one table)
+   ships with it; its rollback is in `apps/api/prisma/rollbacks/`.
 5. Rollback: the previous tag brings back `BLENDER_MODE: 'off'` and removes the `blender` service
    (`up --remove-orphans`).
 

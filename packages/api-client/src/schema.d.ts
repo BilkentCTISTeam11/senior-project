@@ -4781,6 +4781,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/products/{productId}/capture-precheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The newest pre-check of the product, with the size compared against the size declared now; null when there is none. Calls no model. */
+        get: operations["VendorCapturePrecheckController_latest_v1"];
+        put?: never;
+        /** Check 1–2 photos of a product (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; the first one a straight view of the front) before or at the start of a shoot: the proposed route, why a scan cannot work, whether the declared size fits, what to prepare, which photo views are missing. The photos are not kept. Needs the caller's current OBJECT_CAPTURE consent. It never blocks a shoot: on any error show "the check is not available now". 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 429 CAPTURE_PRECHECK_DAILY_LIMIT (30 a day per store), AI_BUSY, AI_RATE_LIMITED; 502 AI_OUTPUT_FAILED; 503 CAPTURE_PRECHECK_UNAVAILABLE, AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, EVIDENCE_BUSY; 504 AI_TIMEOUT */
+        post: operations["VendorCapturePrecheckController_check_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/profile": {
         parameters: {
             query?: never;
@@ -5575,6 +5593,52 @@ export interface components {
             x: number;
             y: number;
             z: number;
+        };
+        CapturePrecheckAdvice: {
+            /** @enum {string} */
+            code: "RESHOOT_MORE_LIGHT" | "RESHOOT_SOFTER_LIGHT" | "RESHOOT_SIDE_PASS" | "RESHOOT_SLOWER" | "RESHOOT_CLEAR_SURROUNDINGS" | "REMOVE_ITEMS_ON_PRODUCT" | "ADD_CLOSEUP" | "USE_PHOTO_ROUTE" | "MORE_LIGHT" | "LEFT_SIDE_DARK" | "RIGHT_SIDE_DARK" | "AGAINST_WALL_USE_FIXED_MODE" | "CLEAR_SURROUNDINGS" | "CHECK_SIZE" | "PHOTO_NOT_FRONTAL";
+            /** @description Always empty for a pre-check */
+            params: Record<string, never>;
+        };
+        CapturePrecheckLatestResponse: {
+            /** @description The newest pre-check of the product, or null */
+            precheck: components["schemas"]["CapturePrecheckResponse"] | null;
+        };
+        CapturePrecheckPhotos: {
+            /** @description The photo route's required views not covered yet; each inner list is satisfied by any one of its slots */
+            missing: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP")[][];
+            /** @description One entry per photo sent, in order: the view it shows, or null */
+            slots: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP" | null)[];
+        };
+        CapturePrecheckResponse: {
+            advice: components["schemas"]["CapturePrecheckAdvice"][];
+            blockers: ("THIN_PARTS" | "SEE_THROUGH" | "MIRROR" | "CHROME" | "HIGH_GLOSS")[];
+            /** @enum {string|null} */
+            complexity: "SIMPLE" | "MEDIUM" | "COMPLEX" | null;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: uuid
+             * @description Null when the answer could not be stored
+             */
+            id: string | null;
+            photos: components["schemas"]["CapturePrecheckPhotos"];
+            /** @enum {string|null} */
+            reflective: "NONE" | "PARTS" | "MAIN_SURFACE" | null;
+            /**
+             * @description The proposed route. A proposal: nothing is locked by it.
+             * @enum {string}
+             */
+            route: "SCAN" | "PHOTO" | "EITHER";
+            /** @description A scan of this product is expected to fail: warn, propose photos, and keep "scan anyway" behind a confirm. The API never refuses a scan because of it. */
+            scanWarning: boolean;
+            /**
+             * @description The declared size against the first photo, compared at this read
+             * @enum {string}
+             */
+            size: "OK" | "MISMATCH" | "UNKNOWN";
+            /** @enum {string} */
+            source: "PHOTOS" | "SCAN_FRAMES";
         };
         CaptureReportResponse: {
             /** Format: date-time */
@@ -17491,6 +17555,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EvidenceUploadResponse"];
+                };
+            };
+        };
+    };
+    VendorCapturePrecheckController_latest_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapturePrecheckLatestResponse"];
+                };
+            };
+        };
+    };
+    VendorCapturePrecheckController_check_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    photos: string[];
+                    /**
+                     * @default PHOTOS
+                     * @enum {string}
+                     */
+                    source?: "PHOTOS" | "SCAN_FRAMES";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapturePrecheckResponse"];
                 };
             };
         };

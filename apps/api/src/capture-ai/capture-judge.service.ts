@@ -5,7 +5,7 @@ import { AppConfigService } from '../config/app-config.service';
 import type { StorageService } from '../storage/storage.service';
 import { CONSENT_POLICY, type ConsentPolicy } from '../users/consent';
 import type { JudgeBandLimits } from './judge-band';
-import { adminAiReview, lineageDecided, vendorAiReview, type AdminAiReview, type VendorAiReview } from './judge-projection';
+import { adminAiReview, lineageDecided, vendorAiReview, vendorBandOf, type AdminAiReview, type VendorAiReview } from './judge-projection';
 import { JUDGE_PROMPT_VERSION } from './judge-prompt';
 import { judgeEvidence, judgeGate, judgeTarget, type JudgeGate } from './judge-rules';
 import { CaptureJudgeStore, type CandidateCursor } from './judge-store';
@@ -122,8 +122,14 @@ export class CaptureJudgeService {
   async adminReviews(assetIds: readonly string[]): Promise<Map<string, AdminAiReview | null>> {
     const rows = await this.store.forAssets(assetIds);
     const gate = this.gate();
+    // 08b-2: the band the vendor sees now. Only while limits are set does it cost the page's one lineage query.
     const limits = this.bandLimits;
-    return new Map(assetIds.map((id) => [id, adminAiReview(rows.get(id) ?? [], gate, limits)]));
+    const lineages = limits ? await this.store.vendorLineages(assetIds) : null;
+    return new Map(assetIds.map((id) => {
+      const own = rows.get(id) ?? [];
+      const lineage = lineages?.get(id);
+      return [id, adminAiReview(own, gate, limits && lineage ? vendorBandOf(own, lineage, limits) : null)];
+    }));
   }
 
   /**

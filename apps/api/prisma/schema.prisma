@@ -77,6 +77,8 @@ model User {
   captureEvidence CaptureEvidence[]
   /// OC-08: capture judgements this admin asked for.
   captureJudgementsRequested CaptureJudgement[]
+  /// OC-08c: capture pre-checks this user asked for.
+  capturePrechecks CapturePrecheck[]
 
   @@map("users")
 }
@@ -901,6 +903,8 @@ model Product {
   modularMappings      ModularSystemProduct[]
   /// OC-05: capture evidence sets kept beside this product's scans.
   captureEvidence      CaptureEvidence[]
+  /// OC-08c: the pre-checks of this product (route proposal before a shoot).
+  capturePrechecks     CapturePrecheck[]
 
   @@index([vendorId, status])
   @@index([vendorId, sku])
@@ -1357,6 +1361,47 @@ model CaptureJudgement {
   @@index([evidenceId])
   @@index([createdAt])
   @@map("capture_judgements")
+}
+
+/// OC-08c: one answered pre-check of a product (`capture-precheck`, before or at the start of a shoot): what the model read
+/// from one or two photos. The photos are not kept. The route proposal, the size verdict and the advice a vendor sees are
+/// derived from this row when it is read, so a corrected size or a changed rule never leaves a stale answer. Codes are text
+/// (the lists live in @keyif/scene-schema, `captureAdvice.ts`); a reader drops what it does not know. No personal data.
+model CapturePrecheck {
+  id            String   @id @default(uuid(7))
+  productId     String   @map("product_id")
+  /// The vendor billed for the call (the product's vendor at the time).
+  vendorId      String   @map("vendor_id")
+  requestedById String?  @map("requested_by_id")
+  /// PHOTOS (before a shoot) or SCAN_FRAMES (the first frames of a scan that has started).
+  source        String
+  /// The model's own route: SCAN, PHOTO or EITHER. The proposal shown is derived (a scan blocker makes it PHOTO).
+  route         String
+  complexity    String?
+  reflective    String?
+  /// `["THIN_PARTS", ...]`: why a scan cannot work (OC-00 rule 17).
+  blockers      Json
+  /// Whether the first photo is a straight view of the front; null when the answer had no usable value.
+  frontal       Boolean?
+  /// Width over height of the front face as read from the first photo; null when not frontal or not readable.
+  frontRatio    Float?   @map("front_ratio")
+  /// `["MORE_LIGHT", ...]`: the conditions the model saw (CAPTURE_PRECHECK_CONDITION_CODES).
+  conditions    Json
+  /// One entry per photo sent, in order: its photo slot (OC-10a) or null.
+  photoSlots    Json     @map("photo_slots")
+  promptVersion String   @map("prompt_version")
+  model         String
+  /// The ai_calls row of the call; not a foreign key (the ledger is append-only and stands alone).
+  aiCallId      String   @map("ai_call_id")
+  /// `precheck-<uuid>`, the ledger's operation id of the call.
+  operationId   String   @map("operation_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  requestedBy User?   @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+
+  @@index([productId, createdAt])
+  @@map("capture_prechecks")
 }
 
 enum ReviewStatus {

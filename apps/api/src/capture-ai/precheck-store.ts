@@ -1,0 +1,54 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import type { StoredPrecheck } from './precheck-answer';
+import type { PrecheckSource } from './precheck-prompt';
+import type { PrecheckRow } from './precheck-rules';
+
+export interface PrecheckInsert {
+  productId: string;
+  vendorId: string;
+  requestedById: string;
+  source: PrecheckSource;
+  answer: StoredPrecheck;
+  promptVersion: string;
+  model: string;
+  aiCallId: string;
+  operationId: string;
+}
+
+const COLUMNS = {
+  id: true, source: true, route: true, complexity: true, reflective: true, blockers: true, frontal: true, frontRatio: true, conditions: true, photoSlots: true,
+  createdAt: true,
+} as const;
+
+/** OC-08c: the database side of the pre-check: the day's count from the ledger, the insert, the latest row of a product. */
+@Injectable()
+export class CapturePrecheckStore {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * One vendor's `capture-precheck` ledger rows since `since` (the start of the UTC day): every call that reached the
+   * provider or was booked at its worst case, answered or not. The in-memory throttle forgets on deploy; the ledger does not.
+   */
+  callsSince(vendorId: string, since: Date): Promise<number> {
+    return this.prisma.aiCall.count({ where: { vendorId, feature: 'capture-precheck', createdAt: { gte: since } } });
+  }
+
+  insert(input: PrecheckInsert): Promise<PrecheckRow> {
+    const { answer } = input;
+    return this.prisma.capturePrecheck.create({
+      data: {
+        productId: input.productId, vendorId: input.vendorId, requestedById: input.requestedById, source: input.source,
+        route: answer.route, complexity: answer.complexity, reflective: answer.reflective, blockers: answer.blockers, frontal: answer.frontal,
+        frontRatio: answer.frontRatio, conditions: answer.conditions, photoSlots: answer.photoSlots,
+        promptVersion: input.promptVersion, model: input.model, aiCallId: input.aiCallId, operationId: input.operationId,
+      },
+      select: COLUMNS,
+    });
+  }
+
+  /** The newest pre-check of a product, or null. */
+  latest(productId: string): Promise<PrecheckRow | null> {
+    return this.prisma.capturePrecheck.findFirst({ where: { productId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: COLUMNS });
+  }
+}

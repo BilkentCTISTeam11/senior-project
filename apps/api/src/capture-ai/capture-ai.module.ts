@@ -5,15 +5,25 @@ import { ConsentPolicyModule } from '../users/consent-policy.module';
 import { CaptureJudgeRunner } from './capture-judge.runner';
 import { CaptureJudgeService, JUDGE_REVIEW_READER } from './capture-judge.service';
 import { CaptureJudgeStore } from './judge-store';
+import { CapturePrecheckGateInterceptor, VendorCapturePrecheckController } from './capture-precheck.controller';
+import { CapturePrecheckService, PRECHECK_SLEEP } from './capture-precheck.service';
+import { CapturePrecheckStore } from './precheck-store';
 
 /**
  * OC-08 08b-1: the capture judge in the API. The runner (a timer, off under NODE_ENV=test) and the service (enrolment and the
  * two projections, used by the admin and vendor asset controllers). `CaptureEvidenceService` comes from its global module,
- * `StorageService` from the global storage module, the consent policy from its leaf module.
+ * `StorageService` from the global storage module, the consent policy from its leaf module. OC-08c adds the pre-check: a
+ * vendor route, its service and its store.
  */
 @Module({
   imports: [AiModule, ConsentPolicyModule],
+  controllers: [VendorCapturePrecheckController],
   providers: [
+    // OC-08c: the pre-check (one inline call per request; no timer).
+    CapturePrecheckStore,
+    CapturePrecheckService,
+    CapturePrecheckGateInterceptor,
+    { provide: PRECHECK_SLEEP, useValue: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)) },
     CaptureJudgeStore,
     CaptureJudgeService,
     CaptureJudgeRunner,

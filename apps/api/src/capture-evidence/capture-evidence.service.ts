@@ -16,7 +16,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EVIDENCE_MAX_FRAMES, EvidenceStorage } from '../storage/evidence-storage.service';
 import { CONSENT_POLICY, consentLockKey, type ConsentPolicy, isConsentRowCurrent } from '../users/consent';
 import { LIVE_EVIDENCE } from './evidence-sql';
-import { DecoderBusyError, FrameRejectedError, type ProcessedFrame, processFrame } from './evidence-frames';
+import { type ProcessedFrame, processFrame } from './evidence-frames';
+import { frameHttpError } from './frame-errors';
 
 /** Unexpired sets one product may hold at once. */
 export const EVIDENCE_PRODUCT_LIMIT = 20;
@@ -84,6 +85,14 @@ export class CaptureEvidenceService {
    * OC-08 part 4: the uploader's current OBJECT_CAPTURE consent, granted on `vendor/consents/object-capture` (the upload never
    * writes one). Always enforced. Returns the version the set records: the newest active row's.
    */
+  /**
+   * OC-08c: the same check for a route that sends photos to the model without keeping them (the pre-check). Throws 400
+   * OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED exactly as the upload does; returns the granted version.
+   */
+  assertObjectCaptureConsent(userId: string): Promise<number> {
+    return this.consentVersionOf(this.prisma, userId);
+  }
+
   private async consentVersionOf(db: Pick<Prisma.TransactionClient, 'userConsent'>, userId: string): Promise<number> {
     const required = this.policy.required.OBJECT_CAPTURE;
     const details = { requiredVersion: required, latestVersion: this.policy.latest.OBJECT_CAPTURE };
@@ -122,19 +131,7 @@ export class CaptureEvidenceService {
       try {
         processed.push(await processFrame(frame));
       } catch (error) {
-        if (error instanceof FrameRejectedError) {
-          const { code, reason } = error.rejection;
-          throw new BadRequestException({
-            code,
-            message: code === 'IMAGE_FORMAT'
-              ? 'Photos must be JPEG (convert HEIC to JPEG on the phone).'
-              : reason === 'PROGRESSIVE' ? 'Photos must be baseline (not progressive) JPEG.'
-                : reason === 'PIXEL_LIMIT' ? 'A photo has too many pixels; downscale it on the phone.' : 'A photo could not be read.',
-            details: { frame: index, reason },
-          });
-        }
-        if (error instanceof DecoderBusyError) throw new ServiceUnavailableException({ code: 'EVIDENCE_BUSY', message: 'Too many photos are being processed right now; try again in a moment.' });
-        throw error;
+        throw frameHttpError(error, index);
       }
     }
 

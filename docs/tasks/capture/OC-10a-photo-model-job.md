@@ -510,3 +510,15 @@ Every finding was checked against the cited code before it was taken.
 | Minor 8 readers | accepted → D3 |
 | Minor 9 rule 15, G1 | accepted: stated departure; `PHOTO_MODEL_CATEGORIES`; question 4 |
 | Minor 10, 11 | accepted → D1, D10 |
+
+## Owner answers, second round (2026-11-14)
+
+- **First opening (G1):** the button opens for the owner's own vendor only, every category; widened after 8–10 hard
+  products are measured.
+- **Photo size kept:** 2048 px.
+- **Vendor monthly ceiling:** 20 USD.
+- **Consent:** one text, version 2 of `OBJECT_CAPTURE`, covering photos without a scan, building from them, photo
+  pieces in the published model and written corrections. Draft by us, wording approved by the owner, released by the
+  lawyer; the route stays dark in production until then.
+- Still open: an AI note for the admin on a photo model; whether a size mismatch holds a run; the lifetime of the
+  product cap.

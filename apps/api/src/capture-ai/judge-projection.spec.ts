@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adminAiReview, adviceOf, flawsOf, vendorAiReview, type VendorReviewFacts } from './judge-projection';
+import { adminAiReview, adviceOf, flawsOf, vendorAiReview, vendorBandOf, type VendorReviewFacts } from './judge-projection';
 import type { JudgementRow } from './judge-store';
 
 /** OC-08 08b-1: the one mapper and its two projections. */
@@ -31,13 +31,13 @@ describe('vendor projection', () => {
     expect(vendorAiReview([row({ status: 'FAILED', failureCode: 'AI_REFUSAL', score: null })], inReview)).toBeNull();
   });
   it('is PENDING as soon as one is expected, even when an older one is done', () => {
-    expect(vendorAiReview([row({ status: 'PENDING', score: null, createdAt: at(5) }), row()], inReview)).toEqual({ status: 'PENDING' });
+    expect(vendorAiReview([row({ status: 'PENDING', score: null, createdAt: at(5) }), row()], inReview)).toStrictEqual({ status: 'PENDING' });
   });
   it('from the newest DONE row: status and advice codes with their params, and nothing else', () => {
     const older = row({ id: 'j0', advice: [{ code: 'USE_PHOTO_ROUTE', params: {} }], createdAt: at(0) });
     const newer = row({ id: 'j2', createdAt: at(10) });
     const review = vendorAiReview([older, newer], inReview);
-    expect(review).toEqual({ status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }, { code: 'RESHOOT_MORE_LIGHT', params: {} }] });
+    expect(review).toStrictEqual({ status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }, { code: 'RESHOOT_MORE_LIGHT', params: {} }] });
     const json = JSON.stringify(review);
     expect([...keys(JSON.parse(json))].sort()).toEqual(['advice', 'code', 'params', 'part', 'status']);
     for (const secret of ['score', 'layout', 'detail', 'materials', 'flaws', 'HOLE', 'noteTr', 'Kişi', 'skipReason', 'failureCode', 'model', 'leak', '34']) {
@@ -50,7 +50,7 @@ describe('vendor projection', () => {
     expect(json).not.toMatch(/AI_PROVIDER_AUTH|EVIDENCE_GONE|failure|skip/);
   });
   it('m11: PENDING when no row exists yet but a judgement is expected; not when rows exist and none waits', () => {
-    expect(vendorAiReview([], facts({ expected: true }))).toEqual({ status: 'PENDING' });
+    expect(vendorAiReview([], facts({ expected: true }))).toStrictEqual({ status: 'PENDING' });
     expect(vendorAiReview([row({ status: 'FAILED', failureCode: 'AI_REFUSAL', score: null })], facts({ expected: true }))).toBeNull();
     expect(vendorAiReview([row()], facts({ expected: true }))).toMatchObject({ status: 'DONE' });
   });
@@ -60,7 +60,7 @@ describe('vendor projection', () => {
     expect(vendorAiReview([pending, row()], facts({ childStatuses: ['VALIDATED'] }))).toBeNull();
     expect(vendorAiReview([], facts({ childStatuses: ['VALIDATED'], expected: true }))).toBeNull();
     // A worker rejection is not an admin decision; a child that failed decides nothing.
-    expect(vendorAiReview([pending], facts({ status: 'REJECTED' }))).toEqual({ status: 'PENDING' });
+    expect(vendorAiReview([pending], facts({ status: 'REJECTED' }))).toStrictEqual({ status: 'PENDING' });
     expect(vendorAiReview([row()], facts({ childStatuses: ['FAILED', 'REJECTED'] }))).toMatchObject({ status: 'DONE' });
   });
   it('is nothing once the asset is approved', () => {
@@ -72,9 +72,13 @@ describe('vendor projection', () => {
 describe('08b-2: the vendor\'s three-step band', () => {
   const LIMITS = { reshootBelow: 45, goodFrom: 70 };
   it('is absent while no limits are set: the vendor sees the advice only', () => {
-    const review = vendorAiReview([row()], inReview);
-    expect(review).toEqual({ status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }, { code: 'RESHOOT_MORE_LIGHT', params: {} }] });
-    expect(vendorAiReview([row()], inReview, null)).toEqual(review);
+    const advice = [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }, { code: 'RESHOOT_MORE_LIGHT', params: {} }];
+    for (const review of [vendorAiReview([row()], inReview), vendorAiReview([row()], inReview, null)]) {
+      // Strict: a `band: undefined` would pass toEqual.
+      expect(review).toStrictEqual({ status: 'DONE', advice });
+      expect(review).not.toHaveProperty('band');
+    }
+    expect(vendorBandOf([row()], inReview, null)).toBeNull();
     expect(adminAiReview([row()], 'ON')?.result?.band).toBeNull();
   });
   it('with limits, DONE carries one of three steps and still no number', () => {
@@ -90,7 +94,7 @@ describe('08b-2: the vendor\'s three-step band', () => {
   it('comes from the newest DONE row, and never appears beside PENDING, nothing or a decided asset', () => {
     const older = row({ id: 'j0', score: 90, createdAt: at(0) });
     expect(vendorAiReview([older, row({ id: 'j2', score: 20, createdAt: at(10) })], inReview, LIMITS)).toMatchObject({ band: 'RESHOOT' });
-    expect(vendorAiReview([older, row({ id: 'j3', status: 'PENDING', score: null, createdAt: at(11) })], inReview, LIMITS)).toEqual({ status: 'PENDING' });
+    expect(vendorAiReview([older, row({ id: 'j3', status: 'PENDING', score: null, createdAt: at(11) })], inReview, LIMITS)).toStrictEqual({ status: 'PENDING' });
     expect(vendorAiReview([older], facts({ status: 'VALIDATED' }), LIMITS)).toBeNull();
     expect(vendorAiReview([row({ status: 'FAILED', failureCode: 'AI_REFUSAL', score: null })], inReview, LIMITS)).toBeNull();
   });
@@ -99,9 +103,27 @@ describe('08b-2: the vendor\'s three-step band', () => {
     expect(review).toMatchObject({ status: 'DONE' });
     expect(review).not.toHaveProperty('band');
   });
-  it('the admin sees which band the vendor is shown', () => {
-    expect(adminAiReview([row({ score: 34 })], 'ON', LIMITS)?.result).toMatchObject({ score: 34, band: 'RESHOOT' });
-    expect(adminAiReview([row({ score: 88 })], 'ON', LIMITS)?.result).toMatchObject({ band: 'GOOD' });
+  it('the admin sees the band the vendor is shown', () => {
+    const band = vendorBandOf([row({ score: 34 })], inReview, LIMITS);
+    expect(band).toBe('RESHOOT');
+    expect(adminAiReview([row({ score: 34 })], 'ON', band)?.result).toMatchObject({ score: 34, band: 'RESHOOT' });
+    expect(vendorBandOf([row({ score: 88 })], inReview, LIMITS)).toBe('GOOD');
+  });
+  it('and none where the vendor sees none: a newer row waits, or an admin decided the lineage', () => {
+    const done = row({ id: 'j1', score: 34 });
+    const pending = row({ id: 'j2', status: 'PENDING', trigger: 'ADMIN', score: null, createdAt: at(10) });
+    // An older DONE under a newer PENDING: the vendor sees PENDING, so the admin's result has a score and no band.
+    expect(vendorAiReview([done, pending], inReview, LIMITS)).toStrictEqual({ status: 'PENDING' });
+    expect(vendorBandOf([done, pending], inReview, LIMITS)).toBeNull();
+    expect(adminAiReview([done, pending], 'ON', vendorBandOf([done, pending], inReview, LIMITS))?.result).toMatchObject({ judgementId: 'j1', score: 34, band: null });
+    // Approved, rejected by an admin, or decided through an approved repair child: the vendor sees nothing.
+    for (const decided of [facts({ status: 'VALIDATED' }), facts({ status: 'REJECTED', reviewedById: 'admin-1' }), facts({ childStatuses: ['VALIDATED'] })]) {
+      expect(vendorAiReview([done], decided, LIMITS)).toBeNull();
+      expect(vendorBandOf([done], decided, LIMITS)).toBeNull();
+    }
+    // No DONE row, or one without a score.
+    expect(vendorBandOf([], inReview, LIMITS)).toBeNull();
+    expect(vendorBandOf([row({ score: null })], inReview, LIMITS)).toBeNull();
   });
 });
 

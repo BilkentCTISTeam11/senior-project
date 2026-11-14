@@ -3,7 +3,9 @@ import {
   type CallHandler,
   type ExecutionContext,
   Injectable,
+  mixin,
   type NestInterceptor,
+  type Type,
   PayloadTooLargeException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -26,21 +28,31 @@ export const EVIDENCE_MULTIPART_LIMITS = {
   headerPairs: 64,
 } as const;
 
-const frames = multer({ storage: multer.memoryStorage(), limits: EVIDENCE_MULTIPART_LIMITS }).array('frames', EVIDENCE_MAX_FRAMES);
+/** What one multipart route of photos accepts. */
+export interface FramesUploadOptions {
+  /** The form field the photos come in. */
+  field: string;
+  /** At most this many photos. */
+  maxFiles: number;
+  /** Answer 503 before reading the body while evidence storage is off (the evidence upload; not the pre-check, which stores nothing). */
+  requireEvidenceStorage: boolean;
+}
+
+const EVIDENCE_UPLOAD: FramesUploadOptions = { field: 'frames', maxFiles: EVIDENCE_MAX_FRAMES, requireEvidenceStorage: true };
 
 /**
  * Multer error → response, with the statuses of Nest's own `FilesInterceptor` (413 for a file over its size, 400 otherwise)
- * but stable codes instead of multer's English text: 413 PAYLOAD_TOO_LARGE, 400 FRAMES_COUNT (13+ frames or another file
+ * but stable codes instead of multer's English text: 413 PAYLOAD_TOO_LARGE, 400 FRAMES_COUNT (too many photos or another file
  * field), 400 MULTIPART_LIMIT (too many parts or fields, an oversized field), 400 MULTIPART_INVALID (a malformed body).
  */
-export function evidenceMulterError(error: unknown): Error {
+export function evidenceMulterError(error: unknown, options: Pick<FramesUploadOptions, 'field' | 'maxFiles'> = EVIDENCE_UPLOAD): Error {
   const code = (error as { code?: string } | null)?.code;
   switch (code) {
     case 'LIMIT_FILE_SIZE':
       return new PayloadTooLargeException({ code: 'PAYLOAD_TOO_LARGE', message: `Each photo must be at most ${EVIDENCE_MAX_FRAME_BYTES / 1024 / 1024} MB.` });
     case 'LIMIT_FILE_COUNT':
     case 'LIMIT_UNEXPECTED_FILE':
-      return new BadRequestException({ code: 'FRAMES_COUNT', message: `Attach 1–${EVIDENCE_MAX_FRAMES} photos in the "frames" field.` });
+      return new BadRequestException({ code: 'FRAMES_COUNT', message: `Attach 1–${options.maxFiles} photos in the "${options.field}" field.` });
     case 'LIMIT_PART_COUNT':
     case 'LIMIT_FIELD_COUNT':
     case 'LIMIT_FIELD_KEY':
@@ -53,21 +65,31 @@ export function evidenceMulterError(error: unknown): Error {
 }
 
 /**
- * Parses `frames` (memory storage, bounded) into `req.files`, mapping limit errors as above. While evidence writes are off it
- * answers 503 before reading the body at all.
+ * OC-08 part 2: the interceptor as a small factory. It parses the photos of `options.field` (memory storage, bounded: each at
+ * most 2 MB, at most `maxFiles`, the same few small fields) into `req.files`, mapping limit errors as above. With
+ * `requireEvidenceStorage` it answers 503 before reading the body at all while evidence writes are off.
  */
-@Injectable()
-export class EvidenceFramesInterceptor implements NestInterceptor {
-  constructor(private readonly evidence: CaptureEvidenceService) {}
+export function framesInterceptor(options: FramesUploadOptions): Type<NestInterceptor> {
+  const limits = { ...EVIDENCE_MULTIPART_LIMITS, files: options.maxFiles, parts: options.maxFiles + EVIDENCE_MULTIPART_LIMITS.fields };
+  const parse = multer({ storage: multer.memoryStorage(), limits }).array(options.field, options.maxFiles);
 
-  async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
-    if (!this.evidence.enabled) throw new ServiceUnavailableException(EVIDENCE_UNAVAILABLE);
-    const http = context.switchToHttp();
-    const req = http.getRequest<Request>();
-    const res = http.getResponse<Response>();
-    await new Promise<void>((resolve, reject) => {
-      frames(req, res, (error: unknown) => (error ? reject(evidenceMulterError(error)) : resolve()));
-    });
-    return next.handle();
+  @Injectable()
+  class FramesInterceptor implements NestInterceptor {
+    constructor(readonly evidence: CaptureEvidenceService) {}
+
+    async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
+      if (options.requireEvidenceStorage && !this.evidence.enabled) throw new ServiceUnavailableException(EVIDENCE_UNAVAILABLE);
+      const http = context.switchToHttp();
+      const req = http.getRequest<Request>();
+      const res = http.getResponse<Response>();
+      await new Promise<void>((resolve, reject) => {
+        parse(req, res, (error: unknown) => (error ? reject(evidenceMulterError(error, options)) : resolve()));
+      });
+      return next.handle();
+    }
   }
+  return mixin(FramesInterceptor);
 }
+
+/** The evidence upload's: up to 12 photos in `frames`, refused with 503 while evidence storage is off. */
+export const EvidenceFramesInterceptor = framesInterceptor(EVIDENCE_UPLOAD);
