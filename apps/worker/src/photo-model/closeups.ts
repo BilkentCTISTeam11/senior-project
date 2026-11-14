@@ -1,7 +1,7 @@
 /**
- * OC-01c step A: close-up renders. A close-up is a rectangle on the front of the product, given in the draft's own
- * coordinates (millimetres: x from the left face of the declared box, y above the floor), rendered orthographically
- * from straight in front. This file holds the pure parts: reading the list and turning a rectangle into a camera.
+ * OC-01c step A: close-up renders. A close-up is a rectangle on the front, the left side or the back of the product,
+ * given in the draft's own millimetres (see `CLOSEUP_VIEWS`), rendered orthographically from straight in front of
+ * that side. This file holds the pure parts: reading the list and turning a rectangle into a camera.
  *
  * Where a blueprint coordinate lies in the render scene:
  *  - `blueprintFromDraft` and `buildBlueprint` put the floor centre of the DECLARED box at the origin, in metres:
@@ -15,7 +15,7 @@
 import { z } from 'zod';
 import type { BlueprintSize } from '@keyif/scene-engine/blueprint';
 
-export const MAX_CLOSEUPS = 6;
+export const MAX_CLOSEUPS = 8;
 /** Pixels on the long side of a close-up. */
 export const CLOSEUP_PX = 640;
 /** Added on every side, as a share of the rectangle's own extent in that direction. */
@@ -31,8 +31,16 @@ export const MIN_SHORT_PX = 160;
 const FACE_SLACK_MM = 0.5;
 
 const span = z.object({ min: z.number(), max: z.number() }).strict();
-/** A rectangle on one view of the model. Only the front can be asked for in this step. */
-export const regionSchema = z.object({ view: z.literal('front'), x: span, y: span }).strict();
+/**
+ * The side a close-up looks at, always straight on and level. `y` is millimetres above the floor in every view; `x` is
+ * millimetres along the view's own left-to-right: from the box's left face for `front`, from its back face for `left`
+ * (seen from the left, the front is on the right) and from its right face for `back` (seen from behind, the right face
+ * is on the left).
+ */
+export const CLOSEUP_VIEWS = ['front', 'left', 'back'] as const;
+export type CloseupView = (typeof CLOSEUP_VIEWS)[number];
+/** A rectangle on one view of the model. */
+export const regionSchema = z.object({ view: z.enum(CLOSEUP_VIEWS), x: span, y: span }).strict();
 export type Region = z.infer<typeof regionSchema>;
 
 export const ID_PATTERN = /^[a-z0-9_-]{1,24}$/;
@@ -43,7 +51,7 @@ const problems = (error: z.ZodError) => error.issues.map((issue) => `${issue.pat
 
 /** Why a region cannot be rendered on a product of `size`, or null when it can. */
 export function regionProblem(region: Region, size: BlueprintSize): string | null {
-  const limits = { x: size.width * 1000, y: size.height * 1000 } as const;
+  const limits = { x: (region.view === 'left' ? size.depth : size.width) * 1000, y: size.height * 1000 } as const;
   for (const axis of ['x', 'y'] as const) {
     const { min, max } = region[axis];
     if (!Number.isFinite(min) || !Number.isFinite(max)) return `${axis} is not a number`;
@@ -92,7 +100,11 @@ export function normaliseShift(bounds: { min: readonly number[]; max: readonly n
 }
 
 export interface CloseupFrame {
-  /** Where the camera looks, in the render scene (the normalised model): metres to the viewer's right and above the floor. */
+  view: CloseupView;
+  /**
+   * Where the camera looks, in the render scene (the normalised model), in metres: along the scene's X axis (front and
+   * back) or Y axis (left), and above the floor.
+   */
   centre: [number, number];
   /** Metres that the longer side of the image covers (Blender's `ortho_scale`). */
   orthoScale: number;
@@ -120,8 +132,13 @@ export function closeupFrame(region: Region, size: BlueprintSize, shift: Shift =
   // The long side is exact. The short side is a whole number of pixels, so what it shows follows from that number.
   const shownWide = (long * widthPx) / Math.max(widthPx, heightPx);
   const shownHigh = (long * heightPx) / Math.max(widthPx, heightPx);
+  // glTF (X, Y, Z) is Blender (X, -Z, Y). Seen from the left the camera's right is Blender -Y (the front); seen from
+  // behind it is Blender -X (the left face).
+  const across =
+    region.view === 'left' ? -(midX / 1000 - size.depth / 2 - shift[2]) : region.view === 'back' ? size.width / 2 - midX / 1000 - shift[0] : midX / 1000 - size.width / 2 - shift[0];
   return {
-    centre: [midX / 1000 - size.width / 2 - shift[0], midY / 1000 - shift[1]],
+    view: region.view,
+    centre: [across, midY / 1000 - shift[1]],
     orthoScale: long / 1000,
     widthPx,
     heightPx,
@@ -135,6 +152,11 @@ export function closeupPixel(frame: CloseupFrame, xMm: number, yMm: number): [nu
   return [((xMm - x.min) / (x.max - x.min)) * frame.widthPx, ((y.max - yMm) / (y.max - y.min)) * frame.heightPx];
 }
 
-/** The frames as `render.py` reads them: `x,y,scale,width,height` per close-up, separated by `;`. Numbers only. */
+/**
+ * The frames as `render.py` reads them: `x,y,scale,width,height` per close-up, then `,left` or `,back` for a close-up
+ * that is not of the front, separated by `;`.
+ */
 export const closeupArgument = (frames: readonly CloseupFrame[]): string =>
-  frames.map((frame) => [frame.centre[0].toFixed(6), frame.centre[1].toFixed(6), frame.orthoScale.toFixed(6), frame.widthPx, frame.heightPx].join(',')).join(';');
+  frames
+    .map((frame) => [frame.centre[0].toFixed(6), frame.centre[1].toFixed(6), frame.orthoScale.toFixed(6), frame.widthPx, frame.heightPx, ...(frame.view === 'front' ? [] : [frame.view])].join(','))
+    .join(';');

@@ -13,9 +13,9 @@
  * A product directory holds `spec.json`, `photos/` and optionally `video.*` and `looks.json`. The last line on stdout
  * is one JSON object; everything else goes to stderr.
  *
- * `--closeups` names a JSON list of at most six rectangles on the front of the model, in the draft's millimetres:
- * `[{ "id": "band", "view": "front", "x": { "min": 0, "max": 344 }, "y": { "min": 780, "max": 1000 } }]`. Each is
- * rendered from straight in front to `closeup-<id>.png` (see `closeups.ts`). `build` knows how far normalising moved
+ * `--closeups` names a JSON list of at most eight rectangles on the front, the left side or the back of the model, in
+ * the draft's millimetres: `[{ "id": "band", "view": "front", "x": { "min": 0, "max": 344 }, "y": { "min": 780, "max": 1000 } }]`.
+ * Each is rendered from straight in front of its side to `closeup-<id>.png` (see `closeups.ts` for what x means per view). `build` knows how far normalising moved
  * the model and aims the cameras accordingly. `render` is given a finished file and cannot know: it takes the
  * declared box as centred on the model and standing on the floor, unless `--build-report` names the `build.json` that
  * was written with that model, whose bounds say how far it was moved.

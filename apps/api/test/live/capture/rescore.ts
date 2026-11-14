@@ -38,10 +38,15 @@ export const scoreSpreads = (answers: readonly (RefereeV2 | null)[]): Record<Ref
 /** A spread as one table cell: `82 (78-85)`, or `82` when every call agreed. */
 export const spreadCell = (s: Spread): string | null => (s.median === null ? null : s.min === s.max ? String(s.median) : `${s.median} (${s.min}-${s.max})`);
 
+/** The sides a look's close-up can be of (the worker's `CLOSEUP_VIEWS`), and how many looks a product may have. */
+export const LOOK_VIEWS = ['front', 'left', 'back'] as const;
+export type LookView = (typeof LOOK_VIEWS)[number];
+export const MAX_LOOKS = 8;
+
 export interface LookRef {
   id: string;
   what: string;
-  region: { view: 'front'; x: { min: number; max: number }; y: { min: number; max: number } };
+  region: { view: LookView; x: { min: number; max: number }; y: { min: number; max: number } };
 }
 
 const isSpan = (value: unknown): value is { min: number; max: number } =>
@@ -53,7 +58,7 @@ const isSpan = (value: unknown): value is { min: number; max: number } =>
  * what would make a wrong label or a wrong file name here.
  */
 export function looksOf(json: unknown): LookRef[] {
-  if (!Array.isArray(json) || json.length === 0 || json.length > 6) throw new Error('looks.json must be a list of 1 to 6 looks');
+  if (!Array.isArray(json) || json.length === 0 || json.length > MAX_LOOKS) throw new Error(`looks.json must be a list of 1 to ${MAX_LOOKS} looks`);
   const seen = new Set<string>();
   return json.map((item: unknown, index) => {
     const look = (typeof item === 'object' && item !== null ? item : {}) as { id?: unknown; what?: unknown; region?: { view?: unknown; x?: unknown; y?: unknown } };
@@ -61,8 +66,9 @@ export function looksOf(json: unknown): LookRef[] {
     seen.add(look.id);
     if (typeof look.what !== 'string' || look.what.trim() === '' || look.what.length > 160) throw new Error(`looks.json: look "${look.id}" needs a short text in "what"`);
     const region = look.region;
-    if (!region || region.view !== 'front' || !isSpan(region.x) || !isSpan(region.y)) throw new Error(`looks.json: look "${look.id}" needs a front region with x and y ranges`);
-    return { id: look.id, what: look.what.trim(), region: { view: 'front', x: { min: region.x.min, max: region.x.max }, y: { min: region.y.min, max: region.y.max } } };
+    const view = LOOK_VIEWS.find((side) => side === region?.view);
+    if (!region || !view || !isSpan(region.x) || !isSpan(region.y)) throw new Error(`looks.json: look "${look.id}" needs a front, left or back region with x and y ranges`);
+    return { id: look.id, what: look.what.trim(), region: { view, x: { min: region.x.min, max: region.x.max }, y: { min: region.y.min, max: region.y.max } } };
   });
 }
 

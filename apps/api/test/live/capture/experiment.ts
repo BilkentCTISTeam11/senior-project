@@ -215,6 +215,8 @@ export const DRAFT_FIELD_LAYERS: Readonly<Record<string, DraftLayer>> = {
   'panels[].repeat': 'structure',
   'panels[].thickness': 'structure',
   'panels[].fill': 'detail',
+  // Which panel a cushion rests on decides where it is: structure, as its centre is.
+  'panels[].restsOn': 'structure',
   'panels[].material': 'materials',
 };
 

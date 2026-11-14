@@ -223,6 +223,12 @@ export const blueprintFillSchema = z
      */
     hubRadius: finite.min(0).max(0.2).default(0),
     /**
+     * Radial cords with a hub only: the hub is an open ring the spokes end on, with nothing inside it, so the floor shows
+     * through its centre (as the knot of a string chair seen from above). Absent or false keeps the closed hub: a ring
+     * round a thin disc.
+     */
+    hubOpen: z.boolean().optional(),
+    /**
      * Solid fills only: how far each face of the slab bulges out at its centre, beyond the flat slab (a lens: 0 at the rim,
      * `dome` at the centre on both faces), for a plump cushion. 0 is a flat slab.
      */
@@ -248,6 +254,12 @@ export const blueprintPanelSchema = z
     /** Thickness of a solid fill. */
     thickness: finite.positive().max(0.2),
     fill: blueprintFillSchema,
+    /**
+     * A solid panel only: the id of a panel of cords whose bowl it lies on. The program moves it (and the ring it fills,
+     * if any) along that panel's normal until its lowest surface rests on the cords as they hang, touching but never
+     * cutting into one. Its place in the plane and its direction stay as given. Absent or null: it stays where it is.
+     */
+    restsOn: id.nullable().optional(),
     material: id,
     mirror: z.enum(MIRRORS),
     repeat: blueprintRepeatSchema,

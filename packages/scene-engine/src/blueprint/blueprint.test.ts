@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MeshData } from '../extrude';
 import { buildBlueprint } from './build';
-import { BLUEPRINT_LIMITS, blueprintSchema, type Blueprint } from './contracts';
+import { BLUEPRINT_LIMITS, blueprintSchema, type Blueprint, type BlueprintIssue } from './contracts';
 import { BLUEPRINT_DRAFT_SCHEMA, blueprintFromDraft } from './draft';
 import { BLUEPRINT_EXAMPLE_DRAFT, BLUEPRINT_EXAMPLE_SIZE as SIZE } from './example';
 import { CORD_SIDES, FRAME_RECESS, HANDLE, HUB_TUBE, autoHandleSide, expandBlueprint, frontPieces, frontsGridLines, ringArc, type Instance } from './expand';
@@ -1512,6 +1512,127 @@ describe('OC-11 rings and panels', () => {
     for (const group of built.groups) expectOutward(group.mesh);
   });
 
+  it('builds an open hub as the ring alone when hubOpen is set, and the closed hub as before when it is not', () => {
+    const fill = { kind: 'cords' as const, pattern: 'radial' as const, count: 12, cordRadius: 0.003, angle: 90, hub: 0.05, sag: 0.25, hubRadius: 0.04, dome: 0 };
+    const box = { min: [-0.4, 0, -0.4] as const, max: [0.4, 1, 0.4] as const };
+    const seat = (extra: Partial<typeof fill> & { hubOpen?: boolean }) => blueprint({ ...bare, panels: [panel('seat', { centre: [0, 0.5, 0], radii: [0.3, 0.25], material: 'body', fill: { ...fill, ...extra } })] });
+    const closed = expandBlueprint(seat({}), { box });
+    const open = expandBlueprint(seat({ hubOpen: true }), { box });
+    // Without the option, or with it false, the hub is a ring round a disc, exactly as before.
+    expect(expandBlueprint(seat({ hubOpen: false }), { box })).toEqual(closed);
+    expect(closed.filter((i) => i.kind === 'disc')).toHaveLength(1);
+    // Open: the same ring and the same cords, and nothing inside the ring.
+    expect(open.filter((i) => i.kind === 'disc')).toEqual([]);
+    expect(open).toEqual(closed.filter((i) => i.kind !== 'disc'));
+    // A stored blueprint without the field reads and builds as before.
+    const stored = JSON.parse(JSON.stringify(seat({}))) as Blueprint;
+    expect(blueprintSchema.parse(stored).panels[0]!.fill).not.toHaveProperty('hubOpen');
+  });
+
+  describe('a solid panel that rests on a panel of cords', () => {
+    const SEAT_SIZE = { width: 0.82, depth: 0.7, height: 0.8 };
+    const seatBox = { min: [-0.41, 0, -0.35] as const, max: [0.41, 0.8, 0.35] as const };
+    const tilt: [number, number, number] = [0, 0.857, 0.515];
+    const spokes = { kind: 'cords' as const, pattern: 'radial' as const, count: 48, cordRadius: 0.004, angle: 90, hub: 0.06, sag: 0.22, hubRadius: 0.035, dome: 0, hubOpen: true };
+    const cushionFill = { kind: 'solid' as const, pattern: 'parallel' as const, count: 1, cordRadius: 0.002, angle: 0, hub: 0, sag: 0, hubRadius: 0, dome: 0.025 };
+    /** A tilted hoop of cords and a round cushion (a short ring and a domed panel in it) placed `lift` above the hoop's plane. */
+    const chair = (lift: number, restsOn: string | null | undefined, cushionRadius = 0.185) => {
+      const centre: [number, number, number] = [0, 0.45, 0];
+      const at: [number, number, number] = [0, 0.45 + lift * tilt[1], lift * tilt[2]];
+      return blueprint({
+        ...bare,
+        rings: [ring('hoop', { centre, normal: tilt, radius: 0.33, tube: 0.015 }), ring('rim', { centre: at, normal: tilt, radius: cushionRadius, tube: 0.025 })],
+        panels: [
+          panel('cushion', { ring: 'rim', thickness: 0.05, fill: cushionFill, ...(restsOn === undefined ? {} : { restsOn }) }),
+          panel('seat', { ring: 'hoop', fill: spokes }),
+        ],
+      });
+    };
+    const discOf = (instances: Instance[]) => instances.find((i): i is Extract<Instance, { kind: 'disc' }> => i.kind === 'disc' && i.part === 'cushion')!;
+    const rimOf = (instances: Instance[]) => instances.find((i): i is Extract<Instance, { kind: 'ring' }> => i.kind === 'ring' && i.part === 'rim')!;
+    /** The smallest clearance between the cushion's lower face (and its rim's tube) and the cords' surfaces under it. */
+    const clearance = (instances: Instance[]) => {
+      const disc = discOf(instances);
+      const { u, v } = disc.frame;
+      const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      const rel = (p: readonly number[]) => [0, 1, 2].map((i) => p[i]! - disc.frame.centre[i]!);
+      const dot = (a: number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+      let least = Infinity;
+      for (const cord of cords(instances, 'seat')) {
+        for (let k = 0; k <= 10; k++) {
+          const p = [0, 1, 2].map((i) => cord.from[i]! + (k / 10) * (cord.to[i]! - cord.from[i]!));
+          const r = rel(p);
+          const [x, y, h] = [dot(r, disc.frame.u), dot(r, disc.frame.v), dot(r, n)];
+          const rho2 = (x / disc.radiusU) ** 2 + (y / disc.radiusV) ** 2;
+          if (rho2 <= 1) least = Math.min(least, -disc.thickness / 2 - (disc.dome ?? 0) * (1 - rho2) - (h + cord.radiusFrom));
+          // Under the rim's tube, which reaches its tube radius round the rim line.
+          const ringRim = rimOf(instances);
+          const off = Math.hypot(Math.sqrt(rho2) * disc.radiusU - disc.radiusU, h);
+          if (Math.abs(Math.sqrt(rho2) - 1) * disc.radiusU < ringRim.tube) least = Math.min(least, off - ringRim.tube - cord.radiusFrom);
+        }
+      }
+      return least;
+    };
+
+    it('moves a cushion that cuts into the bowl, and one that floats above it, until it lies on the cords', () => {
+      for (const lift of [-0.12, 0, 0.08]) {
+        const issues: BlueprintIssue[] = [];
+        const made = expandBlueprint(chair(lift, 'seat'), { box: seatBox, report: (issue) => issues.push(issue) });
+        expect(issues).toEqual([]);
+        // It touches the cords: no cord cuts into it, and it is a few millimetres from one at most. Measured straight
+        // along the normal, the top of a sloping cord stands a little more than its radius above its axis.
+        const gap = clearance(made);
+        expect(gap).toBeGreaterThanOrEqual(-1e-6);
+        expect(gap).toBeLessThan(0.005);
+        // The ring of its rounded edge moves with it.
+        expect(rimOf(made).frame.centre).toEqual(discOf(made).frame.centre);
+      }
+      // Where it is given makes no difference: it rests at one place along the normal.
+      const a = discOf(expandBlueprint(chair(-0.12, 'seat'), { box: seatBox })).frame.centre;
+      const b = discOf(expandBlueprint(chair(0.08, 'seat'), { box: seatBox })).frame.centre;
+      for (let i = 0; i < 3; i++) expect(a[i]).toBeCloseTo(b[i]!, 6);
+      // Its place across the seat and its direction stay: it moved only along the normal.
+      const given = chair(0.08, 'seat').rings[1]!.centre;
+      const moved = [0, 1, 2].map((i) => b[i]! - given[i]!);
+      const along = Math.hypot(...moved);
+      const unit = Math.hypot(...tilt);
+      for (let i = 0; i < 3; i++) expect(Math.abs(moved[i]!)).toBeCloseTo((along * Math.abs(tilt[i]!)) / unit, 6);
+    });
+
+    it('rests on the panel whatever their order, and leaves a cushion without restsOn exactly where it was', () => {
+      const made = chair(-0.12, 'seat');
+      const swapped = { ...made, panels: [made.panels[1]!, made.panels[0]!] };
+      expect(discOf(expandBlueprint(swapped, { box: seatBox })).frame.centre).toEqual(discOf(expandBlueprint(made, { box: seatBox })).frame.centre);
+      // Without the option, or with it null, nothing moves: older drafts build as they did.
+      const plain = expandBlueprint(chair(-0.12, undefined), { box: seatBox });
+      expect(expandBlueprint(chair(-0.12, null), { box: seatBox })).toEqual(plain);
+      expect(discOf(plain).frame.centre).toEqual(rimOf(plain).frame.centre);
+      expect(clearance(plain)).toBeLessThan(0);
+    });
+
+    it('reports PART_CLAMPED when the cushion reaches past the rim, or would leave the box, or names no cords panel', () => {
+      const wide: BlueprintIssue[] = [];
+      expandBlueprint(chair(0, 'seat', 0.34), { box: seatBox, report: (issue) => wide.push(issue) });
+      expect(wide).toContainEqual(expect.objectContaining({ code: 'PART_CLAMPED', part: 'cushion' }));
+      const tight: BlueprintIssue[] = [];
+      // A cushion 200 mm thick with a 100 mm dome would stand above a box only 700 mm high once it rests in the bowl.
+      const tall = chair(-0.12, 'seat');
+      tall.rings[1] = { ...tall.rings[1]!, tube: 0.1 };
+      tall.panels[0] = { ...tall.panels[0]!, thickness: 0.2, fill: { ...cushionFill, dome: 0.1 } };
+      const low = { min: [-0.41, 0, -0.35] as const, max: [0.41, 0.7, 0.35] as const };
+      const stays = expandBlueprint(tall, { box: low, report: (issue) => tight.push(issue) });
+      expect(tight).toContainEqual(expect.objectContaining({ code: 'PART_CLAMPED', part: 'cushion' }));
+      expect(discOf(stays).frame.centre).toEqual(rimOf(stays).frame.centre);
+      const none: BlueprintIssue[] = [];
+      expandBlueprint(chair(0, 'nothing'), { box: seatBox, report: (issue) => none.push(issue) });
+      expect(none).toContainEqual(expect.objectContaining({ code: 'PART_CLAMPED', part: 'cushion' }));
+      // The build is fine with it and stays in the box.
+      const built = buildBlueprint(chair(-0.12, 'seat'), SEAT_SIZE);
+      insideBox(built.bounds, SEAT_SIZE);
+      expect(built.issues.filter((i) => i.part === 'cushion')).toEqual([]);
+    });
+  });
+
   it('domes a solid panel into a closed lens that bulges dome beyond the slab at its centre, and fits it in the box', () => {
     const frame = frameOf([0, 0.4, 0], [0, 1, 0]);
     const flat = discMesh(frame, 0.2, 0.2, 0.06, 48);
@@ -1576,5 +1697,34 @@ describe('OC-11 rings and panels', () => {
     const parsed = blueprintSchema.parse(stored);
     expect(parsed.panels[0]!.fill).toMatchObject({ hubRadius: 0, dome: 0 });
     expect(buildBlueprint(parsed, SIZE)).toEqual(buildBlueprint(old.blueprint!, SIZE));
+  });
+
+  it('reads hubOpen and restsOn from a draft, only where they apply, and leaves them out when absent', () => {
+    const base = structuredClone(BLUEPRINT_EXAMPLE_DRAFT);
+    const panelSchema = (BLUEPRINT_DRAFT_SCHEMA.properties as Record<string, { items: { required: string[]; properties: { fill: { required: string[] } } } }>).panels!.items;
+    expect(panelSchema.required).toContain('restsOn');
+    expect(panelSchema.properties.fill.required).toContain('hubOpen');
+    const spokes = { kind: 'cords', layout: 'radial', count: 48, cordRadius: 3, angle: 90, hub: 60, sag: 220, hubRadius: 35, dome: 0, hubOpen: true };
+    const cushion = { kind: 'solid', layout: 'parallel', count: 1, cordRadius: 0, angle: 0, hub: 0, sag: 0, hubRadius: 0, dome: 25, hubOpen: true };
+    const read = (restsOn: unknown, over: Record<string, unknown> = {}) =>
+      blueprintFromDraft({ ...base, rings: [ringDraft()], panels: [panelDraft({ id: 'Seat Cords', fill: spokes }), panelDraft({ id: 'cushion', ring: null, centre: { x: 750, y: 300, z: 300 }, normal: { x: 0, y: 1, z: 0 }, halfWidth: 200, halfHeight: 200, thickness: 50, fill: cushion, restsOn, ...over })] }, SIZE);
+    const made = read('Seat Cords');
+    expect(made.notes).toEqual([]);
+    expect(made.blueprint!.panels[0]!.fill).toMatchObject({ hubOpen: true });
+    // A solid fill has no hub to open.
+    expect(made.blueprint!.panels[1]!.fill).not.toHaveProperty('hubOpen');
+    expect(made.blueprint!.panels[1]!.restsOn).toBe('seat_cords');
+    // Null, an unknown panel, a panel resting on itself and a cords panel that rests are left out, with a note for the wrong ones.
+    expect(read(null).blueprint!.panels[1]).not.toHaveProperty('restsOn');
+    const unknown = read('sofa');
+    expect(unknown.blueprint!.panels[1]).not.toHaveProperty('restsOn');
+    expect(unknown.notes).toEqual([expect.stringContaining('restsOn')]);
+    expect(read('cushion').blueprint!.panels[1]).not.toHaveProperty('restsOn');
+    const cords = blueprintFromDraft({ ...base, rings: [ringDraft()], panels: [panelDraft({ fill: spokes, restsOn: 'weave' })] }, SIZE);
+    expect(cords.blueprint!.panels[0]).not.toHaveProperty('restsOn');
+    // A draft written before them has neither.
+    const old = blueprintFromDraft({ ...base, rings: [ringDraft()], panels: [panelDraft()] }, SIZE);
+    expect(old.blueprint!.panels[0]).not.toHaveProperty('restsOn');
+    expect(old.blueprint!.panels[0]!.fill).not.toHaveProperty('hubOpen');
   });
 });

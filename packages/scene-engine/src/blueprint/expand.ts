@@ -575,6 +575,99 @@ function fillCords(frame: PlaneFrame, radiusU: number, radiusV: number, fill: Bl
   return out;
 }
 
+/** The bowl a panel of cords hangs in, as it was built: what a panel that rests on it needs to know. */
+interface Bowl {
+  frame: PlaneFrame;
+  radiusU: number;
+  radiusV: number;
+  /** The sag the cords were built with (after fitting into the box). */
+  sag: number;
+  cordRadius: number;
+  /** Radial cords: where they meet and the round hub they end on (radius 0 for none). Null for a parallel or woven bowl. */
+  hub: { hy: number; radius: number; tube: number } | null;
+}
+
+/** A gap left between a resting panel and the cords under it, so the two never share a surface. */
+const REST_GAP = 0.0005;
+
+/**
+ * How deep the cords of `bowl` hang (a share of its sag) under the point (x, y) of its plane, how thick what is there
+ * is (a cord or the hub's ring), and whether the point lies outside the rim. Radial spokes run straight from the hub
+ * (1) to the rim (0); parallel and woven cords hang in the paraboloid 1 − (x/ru)² − (y/rv)².
+ */
+function bowlDepth(bowl: Bowl, x: number, y: number): { depth: number; reach: number; outside: boolean } {
+  const { radiusU: ru, radiusV: rv } = bowl;
+  const outside = (x / ru) ** 2 + (y / rv) ** 2 > 1 + 1e-9;
+  // A sloping cord reaches further up than its radius: 1/cos of its slope, the slope being sag times the depth's gradient.
+  const tilted = (gradient: number) => bowl.cordRadius * Math.hypot(1, bowl.sag * gradient);
+  if (!bowl.hub) {
+    const depth = 1 - (x / ru) ** 2 - (y / rv) ** 2;
+    return depth > 0 ? { depth, reach: tilted(Math.hypot((2 * x) / ru ** 2, (2 * y) / rv ** 2)), outside } : { depth: 0, reach: bowl.cordRadius, outside };
+  }
+  const { hy, radius: hub, tube } = bowl.hub;
+  const [dx, dy] = [x, y - hy];
+  const s = Math.hypot(dx, dy);
+  // On or near the hub its ring is what lies under the point.
+  const nearHub = hub > 0 && s <= hub + tube;
+  if (s <= hub || s < 1e-12) return { depth: 1, reach: nearHub ? tube : bowl.cordRadius, outside };
+  const [ux, uy] = [dx / s, dy / s];
+  // Where the spoke through this point meets the rim, as in `fillCords`.
+  const a = (ux / ru) ** 2 + (uy / rv) ** 2;
+  const b = (2 * hy * uy) / rv ** 2;
+  const c = (hy / rv) ** 2 - 1;
+  const t = (-b + Math.sqrt(Math.max(0, b * b - 4 * a * c))) / (2 * a);
+  const run = Math.max(1e-9, t - hub);
+  const depth = Math.max(0, Math.min(1, 1 - (s - hub) / run));
+  return { depth, reach: Math.max(nearHub ? tube : 0, depth > 0 ? tilted(1 / run) : bowl.cordRadius), outside };
+}
+
+/** Points of a domed disc (both faces, the rim included) and, when it fills a ring, of that ring's tube, each with how far it reaches round itself. */
+function restingPoints(frame: PlaneFrame, radiusU: number, radiusV: number, halfThickness: number, dome: number, tube: number): { point: Point3; reach: number }[] {
+  const m = normalOf(frame);
+  const at = (x: number, y: number, h: number): Point3 => [0, 1, 2].map((i) => frame.centre[i]! + x * frame.u[i]! + y * frame.v[i]! + h * m[i]!) as unknown as Point3;
+  const out: { point: Point3; reach: number }[] = [];
+  const ANGLES = 48;
+  const ROWS = 8;
+  for (let k = 0; k < ANGLES; k++) {
+    const phi = (2 * Math.PI * k) / ANGLES;
+    const [c, s] = [Math.cos(phi), Math.sin(phi)];
+    for (let r = 0; r <= ROWS; r++) {
+      const rho = r / ROWS;
+      const h = halfThickness + dome * (1 - rho * rho);
+      for (const face of [1, -1]) out.push({ point: at(rho * radiusU * c, rho * radiusV * s, face * h), reach: 0 });
+    }
+    // The tube round the rim: points round its section, in the plane of the rim's outward direction and the normal.
+    if (tube > 0) {
+      const [ex, ey] = [radiusV * c, radiusU * s];
+      const length = Math.hypot(ex, ey) || 1;
+      for (let j = 0; j < 16; j++) {
+        const psi = (2 * Math.PI * j) / 16;
+        const out_ = tube * Math.cos(psi);
+        out.push({ point: at(radiusU * c + (out_ * ex) / length, radiusV * s + (out_ * ey) / length, tube * Math.sin(psi)), reach: 0 });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * How far a part made of `points` must move along `bowl`'s normal to rest on its cords: every point stays at least its
+ * own reach, the reach of what is under it and a small gap above them. Negative moves it down onto them.
+ */
+function restOffset(bowl: Bowl, points: { point: Point3; reach: number }[]): { offset: number; pastRim: boolean } {
+  const n = normalOf(bowl.frame);
+  let offset = -Infinity;
+  let pastRim = false;
+  for (const { point, reach } of points) {
+    const rel = [0, 1, 2].map((i) => point[i]! - bowl.frame.centre[i]!);
+    const [x, y, h] = [unitDot(rel as unknown as Point3, bowl.frame.u), unitDot(rel as unknown as Point3, bowl.frame.v), unitDot(rel as unknown as Point3, n)];
+    const under = bowlDepth(bowl, x, y);
+    if (under.outside) pastRim = true;
+    offset = Math.max(offset, -under.depth * bowl.sag + under.reach + reach + REST_GAP - h);
+  }
+  return { offset, pastRim };
+}
+
 /** The arc of a ring in radians: from `arcStart` over the positive turn to `arcEnd`; an empty or reversed one is whole. */
 export function ringArc(arcStart: number, arcEnd: number): { start: number; arc: number } {
   let sweep = arcEnd - arcStart;
@@ -692,7 +785,11 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
     }
   }
 
-  for (const panel of blueprint.panels ?? []) {
+  // Bowls of cords panels by id, for the panels that rest on them; those are expanded last, whatever their order.
+  const bowls = new Map<string, Bowl[]>();
+  const allPanels = blueprint.panels ?? [];
+  const rests = (panel: (typeof allPanels)[number]) => panel.fill.kind === 'solid' && typeof panel.restsOn === 'string';
+  for (const panel of [...allPanels.filter((p) => !rests(p)), ...allPanels.filter(rests)]) {
     const fill = panel.fill;
     const dome = fill.kind === 'solid' ? Math.max(0, fill.dome ?? 0) : 0;
     // A round hub's ring is a little thicker than a cord: the panel is fitted with room for it.
@@ -729,6 +826,39 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
         }
       }
     }
+    /**
+     * Moves a copy of a solid panel (and the copy of the ring it fills) along the normal of the bowl it rests on, the
+     * nearest copy of that panel's bowl, until its lowest surface lies on the cords. When that would leave the box it
+     * stays as given; either way a footprint past the bowl's rim, or a move that cannot be made, is reported.
+     */
+    const restOnBowl = (copy: RoundCopy, domed: number): void => {
+      const under = bowls.get(panel.restsOn!) ?? [];
+      if (under.length === 0) {
+        report({ code: 'PART_CLAMPED', part: panel.id, detail: `it rests on "${panel.restsOn}", which is no panel of cords that was built: it stays where it was given` });
+        return;
+      }
+      const distance = (b: Bowl) => Math.hypot(...[0, 1, 2].map((i) => b.frame.centre[i]! - copy.frame.centre[i]!));
+      const bowl = under.reduce((best, b) => (distance(b) < distance(best) ? b : best));
+      const rings = inside ? out.filter((i): i is Extract<Instance, { kind: 'ring' }> => i.kind === 'ring' && i.part === panel.ring && sameV3(i.frame.centre, copy.frame.centre)) : [];
+      const tube = rings.reduce((most, ring) => Math.max(most, ring.tube), 0);
+      const { offset, pastRim } = restOffset(bowl, restingPoints(copy.frame, copy.radiusU, copy.radiusV, panel.thickness / 2, domed, tube));
+      const n = normalOf(bowl.frame);
+      const centre = [0, 1, 2].map((i) => copy.frame.centre[i]! + offset * n[i]!) as unknown as Point3;
+      const moved: PlaneFrame = { ...copy.frame, centre };
+      if (options.box) {
+        const reach = { tube: 0, halfThickness: panel.thickness / 2 + domed };
+        const extents = [roundExtent(moved, copy.radiusU, copy.radiusV, 0, 2 * Math.PI, reach), ...rings.map((ring) => roundExtent({ ...ring.frame, centre }, ring.radius, ring.radiusV ?? ring.radius, ring.start, ring.arc, { tube: ring.tube, halfThickness: 0 }))];
+        const box = options.box;
+        const leaves = extents.some((e) => [0, 1, 2].some((i) => e.min[i]! < box.min[i]! - FIT_SLACK || e.max[i]! > box.max[i]! + FIT_SLACK));
+        if (leaves) {
+          report({ code: 'PART_CLAMPED', part: panel.id, detail: `resting on "${panel.restsOn}" it would leave the declared box: it stays where it was given` });
+          return;
+        }
+      }
+      if (pastRim) report({ code: 'PART_CLAMPED', part: panel.id, detail: `it reaches past the rim of "${panel.restsOn}": it rests on the cords at the rim` });
+      copy.frame = moved;
+      for (const ring of rings) ring.frame = { ...ring.frame, centre };
+    };
     for (const copy of copies) {
       if (copy.radiusU < BLUEPRINT_LIMITS.minSize || copy.radiusV < BLUEPRINT_LIMITS.minSize) continue;
       let mark = copy.fitted && !inside ? { fitted: true } : {};
@@ -736,6 +866,7 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
         // A panel inside a ring sits where the ring was fitted; a dome that would bulge out of the box is made lower.
         const domed = inside ? fitDome(copy, panel.thickness, dome, options.box) : dome;
         if (domed < dome - 1e-6) mark = { fitted: true };
+        if (typeof panel.restsOn === 'string') restOnBowl(copy, domed);
         out.push({
           kind: 'disc',
           part: panel.id,
@@ -764,6 +895,15 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
           : [];
       const hung = hangCords(copy.frame, fillCords(copy.frame, copy.radiusU, copy.radiusV, fill), fill, options.box, probes);
       if (hung.fitted) mark = { fitted: true };
+      const bowl: Bowl = {
+        frame: copy.frame,
+        radiusU: copy.radiusU,
+        radiusV: copy.radiusV,
+        sag: hung.sag,
+        cordRadius: fill.cordRadius,
+        hub: fill.kind === 'cords' && fill.pattern === 'radial' ? { hy: hub.hy, radius: hub.radius, tube: hub.radius > 0 ? hubTube : 0 } : null,
+      };
+      bowls.set(panel.id, [...(bowls.get(panel.id) ?? []), bowl]);
       if (hub.radius > 0) {
         // A closed ring the spokes end on, round a thin disc, in the plane of the panel at the bottom of the cone.
         const n = normalOf(copy.frame);
@@ -771,7 +911,9 @@ export function expandBlueprint(blueprint: Blueprint, options: ExpandOptions = {
         const frame: PlaneFrame = { centre: [0, 1, 2].map((i) => flat[i]! - hung.sag * n[i]!) as unknown as Point3, u: copy.frame.u, v: copy.frame.v };
         const { segments, sides } = ringSegments(hub.radius, hubTube, 2 * Math.PI);
         out.push({ kind: 'ring', part: panel.id, role: panel.role, frame, radius: hub.radius, tube: hubTube, start: 0, arc: 2 * Math.PI, segments, sides, material: panel.material, ...mark });
-        out.push({ kind: 'disc', part: panel.id, role: panel.role, frame, radiusU: hub.radius, radiusV: hub.radius, thickness: 2 * fill.cordRadius, sides: discSides(hub.radius, hub.radius), material: panel.material, ...mark });
+        // An open hub is the ring alone: the centre stays open and the floor shows through it.
+        if (fill.hubOpen !== true)
+          out.push({ kind: 'disc', part: panel.id, role: panel.role, frame, radiusU: hub.radius, radiusV: hub.radius, thickness: 2 * fill.cordRadius, sides: discSides(hub.radius, hub.radius), material: panel.material, ...mark });
       }
       for (const [from, to] of hung.segments) {
         out.push({

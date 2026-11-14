@@ -218,9 +218,11 @@ export const BLUEPRINT_DRAFT_SCHEMA: Json = object({
           sag: integer('For cords and woven: how deep the cords hang below the panel\'s plane at its centre, in mm, measured against the direction the panel faces. Radial cords then form a cone down to the hub, parallel and woven cords a bowl. 0 for cords drawn tight and flat; a string chair whose seat is a deep bowl (a V from the side) sags 200-300. 0 for solid.'),
           hubRadius: integer('For radial cords: the radius in mm of a small round hub where the spokes meet, as at the bottom of a string chair\'s bowl; the spokes then end on its rim and the hub is built in the cords\' material. 0 when the spokes meet in a point, and for other fills.'),
           dome: integer('For solid: how far each face of the slab bulges out at its centre, in mm, for a plump round cushion (0 at its rim); 0 for a flat slab, and for cords and woven.'),
+          hubOpen: boolean('For radial cords with a hub: true when the hub is an open ring with nothing inside it, so you can see through its centre (as the small hub at the bottom of a string chair\'s bowl seen from above); false for a closed hub, a ring round a thin disc. false for other fills.'),
         },
         'What fills the panel.',
       ),
+      restsOn: nullable(string('For a solid panel that lies on a panel of cords (a cushion in the bowl of a string chair): the id of that cords panel. The program then moves this panel, and the ring it fills, along the cords panel\'s normal until its lowest surface rests on the cords as they hang, so you need not work out its height; its place across the seat and its direction stay as you give them. Null otherwise.')),
       material,
       mirror,
       repeat,
@@ -526,7 +528,11 @@ export function blueprintFromDraft(draft: unknown, size: BlueprintSize): DraftRe
             sag: kind === 'solid' ? 0 : clamp(metres(f.sag), 0, 1),
             hubRadius: kind === 'cords' && f.layout === 'radial' ? clamp(metres(f.hubRadius), 0, 0.2) : 0,
             dome: kind === 'solid' ? clamp(metres(f.dome), 0, 0.2) : 0,
+            // Only an open hub is written: a blueprint without one builds exactly as before the option existed.
+            ...(kind === 'cords' && f.layout === 'radial' && f.hubOpen === true ? { hubOpen: true } : {}),
           },
+          // Checked against the other panels' ids below, once they are all read.
+          ...(typeof p.restsOn === 'string' && p.restsOn.trim() !== '' ? { restsOn: slug(p.restsOn, '') } : {}),
           material: materialRef(p.material),
           mirror: p.mirror,
           repeat: repeatOf(p.repeat),
@@ -536,6 +542,15 @@ export function blueprintFromDraft(draft: unknown, size: BlueprintSize): DraftRe
     BLUEPRINT_LIMITS.panels,
     'panels',
   );
+  // A panel rests only on another panel of cords that is there, and only a solid one rests: otherwise it stays as given.
+  for (const panel of panels) {
+    if (!('restsOn' in panel)) continue;
+    const target = panels.find((other) => other.id === panel.restsOn && other !== panel);
+    if (panel.fill.kind !== 'solid' || !target || target.fill.kind === 'solid') {
+      notes.push(`panel ${panel.id}: restsOn "${panel.restsOn}" is not another panel of cords under a solid panel, it stays where it is given`);
+      delete (panel as { restsOn?: string }).restsOn;
+    }
+  }
 
   let frontPhoto: { photo: number; corners: number[][] } | null = null;
   if (isObject(draft.frontPhoto)) {

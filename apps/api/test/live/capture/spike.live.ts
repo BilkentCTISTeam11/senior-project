@@ -7,8 +7,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { isSpikeModel, spikeCostMicroUsd, spikeWorstCaseMicroUsd, type SpikeModel } from './pricing';
 import { jsonOf } from '../../../src/ai/ai-plain-json';
 import { armDraftOf, armOutcome, builderCallOf, builderInputsHash, draftDiff, experimentArms, experimentCellName, layerCell, layerCounts, medianDeltas, runSettingsMismatch, textHash, type ArmOutcome, type BuilderArm, type BuilderCall, type DraftLayer, type ExperimentArm } from './experiment';
-import { blueprintTask, detailTask, LOOKS_EVIDENCE_NOTE, REFEREE_V2_SCHEMA, REFEREE_V2_VIEWS, refereeTask, refereeV2Of, refereeV2Task, repairTask, reviewOf, reviewTask, SCORE_SCHEMA, SYSTEM, type ProductFacts, type RefereeV2, type RefereeV2Score, type Review } from './prompts';
-import { closeupsOfLooks, inputsHash, looksOf, refereeCalls, rescoreCellName, RUN_ID, sceneEngineStale, scoreSpreads, sourceCells, spreadCell, type LookRef, type SourceCell, type Spread } from './rescore';
+import { blueprintTask, detailTask, LOOKS_EVIDENCE_NOTE, ownerFeedbackOf, ownerReviewTask, ownerReviseTask, type OwnerPoint, REFEREE_V2_SCHEMA, REFEREE_V2_VIEWS, refereeTask, refereeV2Of, refereeV2Task, repairTask, reviewOf, reviewTask, SCORE_SCHEMA, SYSTEM, type ProductFacts, type RefereeV2, type RefereeV2Score, type Review } from './prompts';
+import { closeupsOfLooks, hashInputs, inputsHash, looksOf, refereeCalls, rescoreCellName, RUN_ID, sceneEngineStale, scoreSpreads, sourceCells, spreadCell, type LookRef, type SourceCell, type Spread } from './rescore';
 import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './spend';
 
 /**
@@ -63,6 +63,16 @@ import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, led
  * skipped. An experiment run needs a CAPTURE_SPIKE_RUN of its own, and it is continued only with the settings in its
  * `run.json` (sources, cheap model, effort, referee, referee calls, the system prompt).
  *
+ * Revise mode (the owner's feedback): with CAPTURE_SPIKE_REVISE=<run> and CAPTURE_SPIKE_FEEDBACK_FILE=<path> none of the
+ * above runs. Every cell of that run (narrowed as in the rescore mode) has the draft of its best round built again with
+ * today's builder and its looks composed, into `<run>/<product>/<model>/source/`. Then one call of the cell's model gets
+ * the photos, the looks, the sheet of renders, that draft and the owner's numbered corrections (the feedback file:
+ * `{"points": [{"tr": ..., "en": ...}]}`), and answers with the frame bar by bar, the heights it reads and the corrected
+ * draft (`round-0/answer.json`, built into `round-0/`). One review by the same model with the same kind of evidence of
+ * that build follows (`round-0/review.json`); when it revises, its draft is built into `round-1/` and the cell stops.
+ * `done.json` names the last built round as `best`, so a rescore run can score it. Answers are stored with a hash of
+ * what they were made from; a revise run is continued only with its source, feedback, effort and system prompt.
+ *
  * Before anything is paid for, in every mode: the scene engine's build must not be older than its blueprint
  * sources (`pnpm --filter @keyif/scene-engine build`), because the worker and the prompt read the built code.
  */
@@ -93,8 +103,22 @@ const SURFACE = ['--swatch', SURFACE_SETTING, '--front-photo', SURFACE_SETTING];
 const RESCORE = list(env.CAPTURE_SPIKE_RESCORE);
 /** The earlier runs whose first answers the experiment starts from; empty in the other modes. */
 const EXPERIMENT = list(env.CAPTURE_SPIKE_EXPERIMENT);
+/** The earlier run whose best drafts the owner's feedback revises, and the feedback file; null in the other modes. */
+const REVISE = env.CAPTURE_SPIKE_REVISE?.trim() || null;
+const FEEDBACK_FILE = env.CAPTURE_SPIKE_FEEDBACK_FILE?.trim() || null;
 /** A run has one mode. Asking for two is refused before anything else runs. */
-const MODE = RESCORE.length > 0 && EXPERIMENT.length > 0 ? 'conflict' : EXPERIMENT.length > 0 ? 'experiment' : RESCORE.length > 0 ? 'rescore' : 'build';
+const MODE =
+  [RESCORE.length > 0, EXPERIMENT.length > 0, REVISE !== null].filter(Boolean).length > 1
+    ? 'conflict'
+    : REVISE !== null
+      ? 'revise'
+      : EXPERIMENT.length > 0
+        ? 'experiment'
+        : RESCORE.length > 0
+          ? 'rescore'
+          : 'build';
+/** The text of the feedback file, read once; null when there is none (the revise suite then says so). */
+const FEEDBACK_TEXT = MODE === 'revise' && FEEDBACK_FILE && existsSync(FEEDBACK_FILE) ? readFileSync(FEEDBACK_FILE, 'utf8') : null;
 /** The experiment's fourth arm: a cheaper model's own first blueprint. Null: the arm is left out. */
 const CHEAP_MODEL = env.CAPTURE_SPIKE_EXPERIMENT_CHEAP_MODEL?.trim() || null;
 const REFEREE_CALLS = refereeCalls(env.CAPTURE_SPIKE_REFEREE_CALLS);
@@ -105,6 +129,8 @@ const CELL_MS = 40 * 60_000;
 const BUILD_TOKENS = 24_000;
 /** A step after the first answer: a review or a detail step of the experiment (OC-01c, "Cost and time"). */
 const STEP_TOKENS = 12_000;
+/** The review after the owner's revision: a review and a complete blueprint, with room for thinking at high effort. */
+const REVIEW_TOKENS = 32_000;
 const SCORE_TOKENS = 6_000;
 /** A review at or above this needs no further round. */
 const GOOD_ENOUGH = 90;
@@ -347,7 +373,9 @@ const runSettings = (): Record<string, unknown> =>
     ? { sources: EXPERIMENT, cheapModel: CHEAP_MODEL, effort: EFFORT, referee: REFEREE, refereeEffort: REFEREE_EFFORT, refereeCalls: REFEREE_CALLS, prompts: textHash(SYSTEM) }
     : MODE === 'rescore'
       ? { sources: RESCORE, referee: REFEREE, refereeEffort: REFEREE_EFFORT }
-      : {};
+      : MODE === 'revise'
+        ? { source: REVISE, feedback: textHash(FEEDBACK_TEXT ?? ''), effort: EFFORT, prompts: textHash(SYSTEM) }
+        : {};
 
 /**
  * A run has one mode and one surface setting. A resumed cell is built again but keeps its stored reviews and scores,
@@ -365,7 +393,7 @@ function claimRun(): void {
       throw new Error(`run ${RUN} is a ${String(mode)} run and this is a ${MODE} run: give a new CAPTURE_SPIKE_RUN`);
     if (stored.surface !== SURFACE_SETTING)
       throw new Error(`run ${RUN} was made with CAPTURE_SPIKE_SURFACE=${String(stored.surface)}: continue it with that setting, or give a new CAPTURE_SPIKE_RUN`);
-    const mismatch = MODE === 'experiment' ? runSettingsMismatch(stored, runSettings()) : null;
+    const mismatch = MODE === 'experiment' || MODE === 'revise' ? runSettingsMismatch(stored, runSettings()) : null;
     if (mismatch) throw new Error(`run ${RUN} ${mismatch}: continue it with its own settings, or give a new CAPTURE_SPIKE_RUN`);
     return;
   }
@@ -779,6 +807,112 @@ async function runExperiment(session: Session, cell: SourceCell, model: SpikeMod
   return result;
 }
 
+interface StoredOwnerAnswer { inputs: string; json: unknown; call: BuilderCall }
+
+interface ReviseRound { round: number; built: boolean; issues: string[]; validation: string[]; triangles: number; notes: unknown }
+
+interface ReviseResult {
+  run: string;
+  sourceRun: string;
+  sourceRound: number;
+  product: string;
+  model: string;
+  effort: string;
+  feedback: OwnerPoint[];
+  /** What the revision said of the frame, bar by bar, and the heights it read; null when its answer had none. */
+  frame: unknown;
+  heights: unknown;
+  rounds: ReviseRound[];
+  /** The last round that was built: the model this revision ends with. */
+  best: number;
+  review: { score: number; verdict: string; issues: Review['issues']; noteTr: string } | null;
+  calls: { revise: BuilderCall | null; review: BuilderCall | null };
+  callCount: number;
+  costUsd: number;
+  seconds: number;
+  failure?: string;
+}
+
+/** The draft an answer of the owner's revision or of its review carries in `revised`, or null. */
+const revisedDraftOf = (json: unknown): Record<string, unknown> | null => armDraftOf('review', json);
+
+/**
+ * The owner's revision of one stored cell: its best draft built again with today's looks, one builder call with the
+ * owner's corrections, the build of its draft, one review of that build by the same model and, when the review
+ * revises, the build of that draft. Every paid answer is stored as it arrives, with a hash of what it was made from.
+ */
+async function runRevise(session: Session, cell: SourceCell, model: SpikeModel, points: readonly OwnerPoint[]): Promise<ReviseResult> {
+  const { dir, facts, photos } = loadProduct(cell.product);
+  const { looksText, looks } = productLooks(dir, cell.product);
+  const source = join(SPIKE, cell.sourceRun, cell.product, cell.model);
+  const sourceRound = number((readJson(join(source, 'done.json')) as { best?: unknown }).best);
+  const draftPath = sourceRound === null ? null : join(source, `round-${sourceRound}`, 'draft.json');
+  if (sourceRound === null || !draftPath || !existsSync(draftPath)) throw new Error(`${cell.sourceRun}/${cell.product}/${cell.model} has no draft of a best round to revise`);
+  const sourceText = readFileSync(draftPath, 'utf8');
+  const out = join(RUN_DIR, cell.product, model);
+
+  // 1. The current model with today's builder, its looks and its sheet of renders: what the owner looked at.
+  const sourceBuild = await buildWithCloseups(session.signal, dir, sourceText, join(out, 'source'), looks);
+  if (sourceBuild.ok !== true) throw new Error(`the stored draft does not build today: ${JSON.stringify(sourceBuild.notes ?? sourceBuild.issues ?? null).slice(0, 300)}`);
+  const sourceEvidence = await lookEvidence(session.signal, dir, join(out, 'source'), looks);
+  const prefix = photoBlocks(photos);
+
+  /** One stored builder answer: asked once, read back on a resumed run, refused when its inputs changed. */
+  const answer = async (round: number, role: string, path: string, evidence: Content, task: string, draft: string, maxTokens: number): Promise<StoredOwnerAnswer> => {
+    const inputs = hashInputs({ role, model, effort: EFFORT, maxTokens, task, looks: looksText, draft, surface: SURFACE_SETTING, system: textHash(SYSTEM) }, photos);
+    const stored = await remembered<StoredOwnerAnswer>(path, async () => {
+      const asked = await ask(session, role, round, model, [...prefix, ...evidence, text(`${LOOKS_EVIDENCE_NOTE}\n\n${task}`)], null, maxTokens, EFFORT);
+      return { inputs, json: asked.json, call: builderCallOf(asked.entry) };
+    });
+    if (stored.inputs !== inputs) throw new Error(`${path} was made from other inputs (the looks, the draft, the feedback, the photos, the task, the model or the effort changed since): give a new CAPTURE_SPIKE_RUN`);
+    return stored;
+  };
+  const rounds: ReviseRound[] = [];
+  const buildRound = async (round: number, draft: Record<string, unknown>): Promise<{ text: string; build: Record<string, unknown> }> => {
+    const draftText = `${JSON.stringify(draft, null, 2)}\n`;
+    const build = await buildWithCloseups(session.signal, dir, draftText, join(out, `round-${round}`), looks);
+    rounds.push({ round, built: build.ok === true, issues: codes(build.issues), validation: codes(build.validation), triangles: number(build.triangles) ?? 0, notes: build.notes ?? null });
+    return { text: draftText, build };
+  };
+
+  // 2. The revision with the owner's corrections, and its build.
+  mkdirSync(join(out, 'round-0'), { recursive: true });
+  const sourceDraft: unknown = JSON.parse(sourceText);
+  const revised = await answer(0, 'owner-revise', join(out, 'round-0', 'answer.json'), sourceEvidence, ownerReviseTask(facts, photos.length, sourceDraft, reportOf(sourceBuild), points), sourceText, BUILD_TOKENS);
+  const firstDraft = revisedDraftOf(revised.json);
+  if (!firstDraft) throw new Error('the revision carried no draft in revised');
+  const first = await buildRound(0, firstDraft);
+  if (first.build.ok !== true) throw new Error(`the revised draft does not build: ${JSON.stringify(first.build.notes ?? first.build.issues ?? null).slice(0, 300)}`);
+  const firstEvidence = await lookEvidence(session.signal, dir, join(out, 'round-0'), looks);
+
+  // 3. One review of that build with the same kind of evidence; a revision is built and the cell stops.
+  const reviewed = await answer(0, 'owner-review', join(out, 'round-0', 'review.json'), firstEvidence, ownerReviewTask(facts, photos.length, firstDraft, reportOf(first.build), points), first.text, REVIEW_TOKENS);
+  const review = reviewOf(reviewed.json);
+  let best = 0;
+  const secondDraft = review?.verdict === 'revise' ? revisedDraftOf(reviewed.json) : null;
+  if (secondDraft) {
+    mkdirSync(join(out, 'round-1'), { recursive: true });
+    const second = await buildRound(1, secondDraft);
+    if (second.build.ok === true) {
+      await lookEvidence(session.signal, dir, join(out, 'round-1'), looks);
+      best = 1;
+    }
+  }
+
+  const answerJson = (revised.json ?? {}) as { frame?: unknown; heights?: unknown };
+  const totals = cellTotals(readLedger(LEDGER), RUN, cell.product, session.cell);
+  const result: ReviseResult = {
+    run: RUN, sourceRun: cell.sourceRun, sourceRound, product: cell.product, model, effort: EFFORT, feedback: [...points],
+    frame: answerJson.frame ?? null, heights: answerJson.heights ?? null,
+    rounds, best,
+    review: review ? { score: review.score, verdict: review.verdict, issues: review.issues, noteTr: review.noteTr } : null,
+    calls: { revise: revised.call, review: reviewed.call },
+    callCount: totals.calls, costUsd: totals.costUsd, seconds: totals.seconds,
+  };
+  writeJson(join(out, 'done.json'), result);
+  return result;
+}
+
 const open = (product: string, cell: string): { session: Session; stop: () => void } => {
   const ai = liveAi();
   const controller = new AbortController();
@@ -953,8 +1087,51 @@ describe.skipIf(!ENABLED || STALE !== null || MODE !== 'rescore')('OC-01c rescor
 
 describe.skipIf(!ENABLED || MODE !== 'conflict')('OC-01 spike mode', () => {
   it('is given one mode', () => {
-    throw new Error('CAPTURE_SPIKE_RESCORE and CAPTURE_SPIKE_EXPERIMENT are both set: a run has one mode');
+    throw new Error('more than one of CAPTURE_SPIKE_RESCORE, CAPTURE_SPIKE_EXPERIMENT and CAPTURE_SPIKE_REVISE is set: a run has one mode');
   });
+});
+
+const reviseCells = ENABLED && MODE === 'revise' && REVISE && existsSync(SPIKE) ? sourceCells(SPIKE, [REVISE], products, env.CAPTURE_SPIKE_MODELS ? MODELS : null) : [];
+
+describe.skipIf(!ENABLED || STALE !== null || MODE !== 'revise')('OC-01 revision after the owner\'s feedback', () => {
+  it('keeps its data outside the repository, names a run that exists, reads the feedback and has a price for every model', () => {
+    expect(ROOT === REPO || ROOT.startsWith(REPO + sep), `CAPTURE_SPIKE_DIR must not be inside the repository (${REPO})`).toBe(false);
+    expect(RUN_ID.test(REVISE ?? '') && existsSync(join(SPIKE, REVISE ?? '', 'run.json')), `CAPTURE_SPIKE_REVISE names ${REVISE}, which is not a run under ${SPIKE}`).toBe(true);
+    expect(REVISE, 'a revise run needs a CAPTURE_SPIKE_RUN of its own, not that of the run it revises').not.toBe(RUN);
+    expect(FEEDBACK_TEXT, `CAPTURE_SPIKE_FEEDBACK_FILE must name a readable file (${FEEDBACK_FILE})`).not.toBeNull();
+    expect(ownerFeedbackOf(JSON.parse(FEEDBACK_TEXT ?? 'null')).length).toBeGreaterThan(0);
+    expect(reviseCells.length, `no cell with a done.json in ${REVISE} for the chosen products and models`).toBeGreaterThan(0);
+    for (const cell of reviseCells) expect(isSpikeModel(cell.model), `no price for ${cell.model}`).toBe(true);
+  });
+
+  for (const cell of reviseCells) {
+    it(`${cell.sourceRun} › ${cell.product} × ${cell.model}`, async () => {
+      if (!isSpikeModel(cell.model)) throw new Error(`no price for ${cell.model}`);
+      if (cell.sourceRun === RUN) throw new Error('a revise run needs a CAPTURE_SPIKE_RUN of its own');
+      const points = ownerFeedbackOf(JSON.parse(FEEDBACK_TEXT ?? 'null'));
+      if (existsSync(join(RUN_DIR, cell.product, cell.model, 'done.json'))) return;
+      claimRun();
+      const { session, stop } = open(cell.product, `revise/${cell.sourceRun}/${cell.model}`);
+      try {
+        const result = await runRevise(session, cell, cell.model, points);
+        printTable(`OC-01 revise ${RUN}`, [{
+          source: `${result.sourceRun} r${result.sourceRound}`,
+          product: result.product,
+          model: result.model.replace('claude-', ''),
+          rounds: result.rounds.map((round) => `${round.round}:${round.built ? 'built' : 'not built'}${round.issues.length ? ` ${round.issues.join('+')}` : ''}`).join(' '),
+          best: result.best,
+          review: result.review ? `${result.review.score} ${result.review.verdict}` : null,
+          calls: result.callCount,
+          usd: result.costUsd.toFixed(3),
+          sec: result.seconds,
+        }]);
+        expect(result.rounds[0]?.built, 'the revised draft was built').toBe(true);
+      } finally {
+        stop();
+      }
+      printTable('OC-01 spend', [{ ledgerUsd: (ledgerMicroUsd(readLedger(LEDGER)) / 1e6).toFixed(3), capUsd: (CAP_MICRO_USD / 1e6).toFixed(2), thisRunLimitUsd: liveMaxUsd().toFixed(2) }]);
+    }, CELL_MS);
+  }
 });
 
 const experimentCells = ENABLED && MODE === 'experiment' && existsSync(SPIKE) ? sourceCells(SPIKE, EXPERIMENT, products, env.CAPTURE_SPIKE_MODELS ? MODELS : null) : [];

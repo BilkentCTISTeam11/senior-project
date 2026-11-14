@@ -27,8 +27,8 @@ The photos may come from a store under spotlights, a room display or a workshop.
   - recesses: what is routed or sunk into the fronts: a groove or a band that runs across a door, a recessed grip, a sunk panel. Give each as the rectangle it covers, in the same millimetres as the fronts, and how deep it is sunk below the surface it is cut into. One rectangle may run across several fronts of the entry; it is cut into each front it covers, not into the gaps.
   - handle: the kind that is on the product (a round bar on posts, a knob, or "edge", the slim flat profile on the opening edge of a door), its real length, and for doors the height of its centre above the floor. Doors that open by a recessed grip have handle kind "none" and the grip as a recess. When doors of one row differ (plain outer doors, framed glass doors between them), write them as separate fronts entries: the program leaves no gap between two entries, so leave the gap yourself between their x ranges, and give the handle side of each door there, because "auto" pairs doors up only inside one entry.
 - rings: round parts bent from a tube or bar: the hoop of a hoop, string or papasan chair, the frame of a round mirror, the rim of a round table, a foot ring. Give the centre of the circle, the direction the ring faces (normal: {"x":0,"y":0,"z":1} stands upright facing the front, {"x":0,"y":1,"z":0} lies flat, {"x":0,"y":829,"z":559} faces up and forward like the tilted seat-and-back hoop of a string chair), the radius of the circle through the middle of the tube and the tube's own radius, so radius plus tube is half the outer diameter. An oval ring gives ellipse, its half extent along its top divided by radius (0.8 for a hoop a fifth shallower than it is wide); 1 for a round ring. arcStart and arcEnd make a part ring in degrees, 0 on the ring's right and 90 at its top: 0 and 180 is the upper half, as on a curved backrest; 0 and 360 is a whole ring.
-- panels: flat round or oval panels. Name a ring in ring to fill the inside of that ring (the panel then takes the ring's place, direction and size); otherwise give a centre, a normal and halfWidth and halfHeight. The fill says what it is made of: "solid" for a slab of the given thickness (a round top, a mirror disc, a seat board); "cords" for strings you can see through, "parallel" side by side or "radial" from the centre out like spokes, with hub moving the point where they meet down into the seat, as the fan of a string chair meets under its cushion, and hubRadius, when the photos show the spokes ending on a small round hub or knot rather than meeting in a point, the radius of that hub (the program builds it in the cords' material, as a closed ring round a thin disc, at the bottom of the cone); "woven" for a see-through lattice of cords crossing at right angles (cane, rattan, a string mesh). count is how many cords (in each direction for woven), cordRadius their radius. sag is how deep the cords hang below the panel's plane at its centre, in mm against the direction the panel faces: radial cords then run down to a hub that deep (a cone) and parallel or woven cords hang in a bowl. Cords strung tight are 0; a hoop chair whose seat dips into a deep bowl, a V from the side, sags 200 to 300, and its cushion then sits low in that bowl, not on the hoop's plane. Use cords or woven whenever you can see through the seat or back in the photos; never a solid panel or a box there.
-- A round cushion is a short ring and a solid panel inside it: the ring's tube radius is half the cushion's thickness at its edge and radius plus tube is the cushion's radius, and the panel names that ring and is as thick as that edge. This gives the soft rounded edge; a cylinder would give a hard-edged disc. A plump cushion that is thicker in the middle than at its edge gets dome on the panel's fill: how far each face bulges out at the centre, so the cushion is its edge thickness plus twice the dome thick in the middle.
+- panels: flat round or oval panels. Name a ring in ring to fill the inside of that ring (the panel then takes the ring's place, direction and size); otherwise give a centre, a normal and halfWidth and halfHeight. The fill says what it is made of: "solid" for a slab of the given thickness (a round top, a mirror disc, a seat board); "cords" for strings you can see through, "parallel" side by side or "radial" from the centre out like spokes, with hub moving the point where they meet down into the seat, as the fan of a string chair meets under its cushion, and hubRadius, when the photos show the spokes ending on a small round hub or knot rather than meeting in a point, the radius of that hub (the program builds it in the cords' material at the bottom of the cone: a closed ring round a thin disc, or with hubOpen the ring alone, open in its centre, when the photos show the floor through the hub); "woven" for a see-through lattice of cords crossing at right angles (cane, rattan, a string mesh). count is how many cords (in each direction for woven), cordRadius their radius. sag is how deep the cords hang below the panel's plane at its centre, in mm against the direction the panel faces: radial cords then run down to a hub that deep (a cone) and parallel or woven cords hang in a bowl. Cords strung tight are 0; a hoop chair whose seat dips into a deep bowl, a V from the side, sags 200 to 300, and its cushion then sits low in that bowl, not on the hoop's plane. Use cords or woven whenever you can see through the seat or back in the photos; never a solid panel or a box there.
+- A round cushion is a short ring and a solid panel inside it: the ring's tube radius is half the cushion's thickness at its edge and radius plus tube is the cushion's radius, and the panel names that ring and is as thick as that edge. This gives the soft rounded edge; a cylinder would give a hard-edged disc. A plump cushion that is thicker in the middle than at its edge gets dome on the panel's fill: how far each face bulges out at the centre, so the cushion is its edge thickness plus twice the dome thick in the middle. A cushion that lies on a seat of cords names that panel in restsOn: the program then lowers or raises it, with its ring, along the seat's normal until it rests on the cords as they hang, so give its place across the seat and its direction and leave its height to the program.
 - A base of bars and legs follows the photos, not a standard layout: which bars cross between which legs and at what height (a cross rail low near the floor is not one just under the seat), how far each foot splays out forwards, backwards and sideways from where its leg meets the seat or the frame, and where and how the frame meets the hoop or seat (a bar bent up behind it, a bracket under it). Look at every photo that shows the base before you place a bar.
 - mirror: write one leg and mirror it "xz" instead of writing four; write one arm and mirror it "x". A mirrored part must not also be written out by hand.
 - repeat: slats, shelves, rungs.
@@ -209,7 +209,7 @@ export const refereeV2Task = (product: ProductFacts): string =>
     `Product: ${product.name} (${product.category}).\n${box(product)}`,
     [
       'What you were given after the photos, in this order:',
-      '- One image per look. A look is one part of the product seen from near. The left half of the image is cut from one of the photos; the right half is the model\'s render of the same part, drawn from straight in front without perspective. The line before each image names the look and says what it shows. The two halves were framed by hand and the photo may be taken at an angle, so a part can sit a little differently in them: compare what is there, its kind and its size, not where it sits in the frame.',
+      '- One image per look. A look is one part of the product seen from near. The left half of the image is cut from one of the photos; the right half is the model\'s render of the same part, drawn straight on without perspective: from the front, unless the line before the image says it is seen from the left side or from behind. The line before each image names the look and says what it shows. The two halves were framed by hand and the photo may be taken at an angle, so a part can sit a little differently in them: compare what is there, its kind and its size, not where it sits in the frame.',
       `- One sheet of six overall renders of the model in a grey studio, three by two. Top row: ${REFEREE_V2_VIEWS.slice(0, 3).join(', ')}. Bottom row: ${REFEREE_V2_VIEWS.slice(3).join(', ')}.`,
     ].join('\n'),
     'What does not count, for any score: the studio lighting and backdrop of the renders, and what a mirror or glass reflects, in a photo or in a render. A close-up render has no perspective, so a mirror, glass or a glossy surface shows one flat tone in it: judge whether a surface is a mirror, glass or gloss, and its tint, from the overall renders. Everything else the system prompt lists as not counting against the model still does not count.',
@@ -286,7 +286,7 @@ export function refereeV2Of(json: unknown): RefereeV2 | null {
  * looks and one sheet of renders instead of the six separate renders the system prompt describes.
  */
 export const LOOKS_EVIDENCE_NOTE = [
-  'After the photos you were given, instead of six separate renders, one image per look, a part of the product seen from near: the left half is a close-up cut from one of the photos and the right half is the current model\'s render of the same part, drawn from straight in front without perspective, so compare what is there, its kind and its size, not where it sits in the frame or what a mirror or a gloss shows.',
+  'After the photos you were given, instead of six separate renders, one image per look, a part of the product seen from near: the left half is a close-up cut from one of the photos and the right half is the current model\'s render of the same part, drawn straight on without perspective (from the front, unless the look\'s line says it is seen from the left side or from behind), so compare what is there, its kind and its size, not where it sits in the frame or what a mirror or a gloss shows.',
   `After the looks comes one sheet of the six overall renders of the current model, three by two: top row ${REFEREE_V2_VIEWS.slice(0, 3).join(', ')}; bottom row ${REFEREE_V2_VIEWS.slice(3).join(', ')}.`,
 ].join(' ');
 
@@ -319,9 +319,66 @@ export const detailTask = (product: ProductFacts, draft: unknown, build: unknown
       '- of a ring: tube; of a panel: fill;',
       '- you may add or remove small parts with role "handle" (boxes or cylinders), for a handle that the handle setting of the fronts cannot make.',
       'What you add or change refers to a material that is already in the materials list.',
-      'Everything else is copied exactly as given, value for value: summary, shapeClass, the materials list, frontPhoto and uncertain; of every box and cylinder its id, role, position (min, max, from, to), material, mirror, repeat and photo; of every fronts entry its id, x, y, zFront, thickness, columns, rows, gap, kind, material and photo, and the column, row, kind and material of its cells; of every ring its id, role, centre, normal, radius, ellipse, arcStart, arcEnd, material, mirror and repeat; of every panel its id, role, ring, centre, normal, halfWidth, halfHeight, thickness, material, mirror and repeat. If you see something wrong outside the detail, leave it: it is not part of this step.',
+      'Everything else is copied exactly as given, value for value: summary, shapeClass, the materials list, frontPhoto and uncertain; of every box and cylinder its id, role, position (min, max, from, to), material, mirror, repeat and photo; of every fronts entry its id, x, y, zFront, thickness, columns, rows, gap, kind, material and photo, and the column, row, kind and material of its cells; of every ring its id, role, centre, normal, radius, ellipse, arcStart, arcEnd, material, mirror and repeat; of every panel its id, role, ring, centre, normal, halfWidth, halfHeight, thickness, restsOn, material, mirror and repeat. If you see something wrong outside the detail, leave it: it is not part of this step.',
     ].join('\n'),
     `The blueprint the model was built from:\n${JSON.stringify(draft)}`,
     `What the program reported while building it (parts it cut back, dropped or found doubtful, and how much of the box the model fills):\n${JSON.stringify(build)}`,
     'Answer with the blueprint object: the blueprint above with your detail changes, complete, and nothing else.',
+  ].join('\n\n');
+
+/** One numbered correction of the owner's: as the owner gave it (Turkish) and one English line. */
+export interface OwnerPoint {
+  tr: string;
+  en: string;
+}
+
+/** Reads a feedback file: `{ "points": [{ "tr": string, "en": string }, ...] }` with 1 to 12 points. Throws otherwise. */
+export function ownerFeedbackOf(json: unknown): OwnerPoint[] {
+  const points = typeof json === 'object' && json !== null ? (json as { points?: unknown }).points : undefined;
+  if (!Array.isArray(points) || points.length === 0 || points.length > 12) throw new Error('the feedback file must be {"points": [{"tr": ..., "en": ...}]} with 1 to 12 points');
+  return points.map((point: unknown, i) => {
+    const p = (typeof point === 'object' && point !== null ? point : {}) as { tr?: unknown; en?: unknown };
+    if (typeof p.tr !== 'string' || !p.tr.trim() || typeof p.en !== 'string' || !p.en.trim()) throw new Error(`feedback point ${i + 1} needs a Turkish "tr" and an English "en"`);
+    return { tr: p.tr.trim(), en: p.en.trim() };
+  });
+}
+
+/** The owner's points as a numbered list, each in Turkish as given with its English line under it. */
+export const ownerPointsText = (points: readonly OwnerPoint[]): string => points.map((p, i) => `${i + 1}. ${p.tr}\n   (English: ${p.en})`).join('\n');
+
+/** The owner numbers the photos from 1, as their files are named; the request numbers them from 0. */
+const photoNumbering = (count: number): string =>
+  `Photo numbers: the owner counts the photos from 1, as their files are named; above they are numbered from 0. The owner's photo n is Photo n−1 above (${Array.from({ length: count }, (_, i) => `owner ${i + 1} = Photo ${i}`).join(', ')}).`;
+
+/**
+ * The owner's revision: one builder call that gets the photos, the composed looks of the current model and its sheet
+ * of renders (after LOOKS_EVIDENCE_NOTE), then this task. It answers with the frame described bar by bar, the heights
+ * read from the side photo, and the complete corrected blueprint in `revised`.
+ */
+export const ownerReviseTask = (product: ProductFacts, photoCount: number, draft: unknown, build: unknown, points: readonly OwnerPoint[]): string =>
+  [
+    'Task: revise the model after its owner\'s feedback. The owner compared the current model (the looks and the sheet above) with the real product and wrote the numbered corrections below. This is not a review: answer with the object described at the end.',
+    facts(product),
+    photoNumbering(photoCount),
+    `The owner's corrections, in Turkish as given, each with an English line:\n${ownerPointsText(points)}`,
+    [
+      'What to do:',
+      '- Keep what the owner says is good exactly as it is, value for value. Fix each numbered point, and change nothing the owner did not ask about unless fixing a point needs it.',
+      '- A cushion that lies on the seat\'s cords: give it restsOn, the id of the panel of cords it lies on. The program then moves it, with the ring of its rounded edge, along that panel\'s normal until it rests on the cords as they hang, never cutting into them. Keep its size and give its place across the seat as the photos show it; its height is the program\'s.',
+      '- A hub the photos show open in its centre (you see the floor through it from above): set hubOpen to true on the cords panel; the hub is then a ring alone.',
+      '- The frame: follow its path in the photos bar by bar; do not use a standard layout. Before you write any coordinate, describe it in "frame": one entry per straight bar (a mirrored pair is one entry), naming where it starts and where it ends by what it meets there (the floor at the back, the hoop\'s rim at its top, the bowl\'s bottom, another bar\'s end or middle), with both end points in mm, and the photos (numbered as above) where you see it. A bent bar is two or more straight bars that share the bend point. Then write the cylinders from that list, one per bar, their ends exactly where the list says, so bars that meet share a point.',
+      '- Heights: before placing the hoop and the cords, read from the side photos and the side look how high above the floor the bottom of the bowl (the hub), the front of the hoop\'s rim and the top of the hoop at the back are, in mm of the measured height, and write them in "heights" with the photo you read them from. Then place the hoop and choose the sag so that the model has those heights.',
+      '- Colours: read a colour from an evenly lit area of the surface, neither a highlight nor a shadow.',
+    ].join('\n'),
+    `The blueprint the current model was built from:\n${JSON.stringify(draft)}`,
+    `What the program reported while building it:\n${JSON.stringify(build)}`,
+    'Answer with one JSON object and nothing else: {"frame": [{"bar": string, "from": string, "to": string, "photos": [integer]}], "heights": {"hubMm": integer, "frontRimMm": integer, "backTopMm": integer, "readFrom": string}, "revised": the complete corrected blueprint}.',
+  ].join('\n\n');
+
+/** The review that follows the owner's revision: today's review with a revision, told what the owner asked for. */
+export const ownerReviewTask = (product: ProductFacts, photoCount: number, draft: unknown, build: unknown, points: readonly OwnerPoint[]): string =>
+  [
+    reviewTask(product, draft, build, true),
+    photoNumbering(photoCount),
+    `This model was revised after the owner's corrections below. Check each one against the photos and the looks, and keep what the owner said is good. Keep restsOn and hubOpen where they are set. Give a revision only for what is still wrong.\n${ownerPointsText(points)}`,
   ].join('\n\n');

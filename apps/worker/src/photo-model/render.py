@@ -2,7 +2,7 @@
 
 Arguments after `--`: work dir, mode (views | masks), size in px, samples, declared width, depth, height in metres,
 then for masks a comma-separated list of yaw angles in degrees, and for views optionally a list of close-ups:
-`x,y,scale,width,height` each, separated by `;` (see `closeups.ts`, which works them out).
+`x,y,scale,width,height[,left|back]` each, separated by `;` (see `closeups.ts`, which works them out).
 
 glTF (x, y, z) is Blender (x, -z, y): the product's front (+Z in glTF) faces Blender -Y. The six views and the masks
 frame a box of the declared size whose floor centre is the origin, so a built model and a reference model are framed
@@ -25,8 +25,12 @@ yaws = [float(value) for value in argv[7].split(',')] if mode == 'masks' and len
 closeups = []
 if mode == 'views' and len(argv) > 7 and argv[7]:
     for entry in argv[7].split(';'):
-        x, y, scale, wide, high = entry.split(',')
-        closeups.append((float(x), float(y), float(scale), int(wide), int(high)))
+        fields = entry.split(',')
+        x, y, scale, wide, high = fields[:5]
+        view = fields[5] if len(fields) > 5 else 'front'
+        if view not in ('front', 'left', 'back'):
+            raise SystemExit('unknown close-up view')
+        closeups.append((float(x), float(y), float(scale), int(wide), int(high), view))
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=os.path.join(work, 'model.glb'))
@@ -210,7 +214,7 @@ if mode == 'views':
         render(name, camera(name, azimuth, elevation))
     # Close-ups last, in the same studio and light: an orthographic camera straight in front of its rectangle.
     # `ortho_scale` spans the longer side of the image (sensor fit is automatic).
-    for index, (x, y, scale, wide, high) in enumerate(closeups):
+    for index, (x, y, scale, wide, high, view) in enumerate(closeups):
         name = 'closeup_%d' % index
         data = bpy.data.cameras.new(name)
         data.type = 'ORTHO'
@@ -219,8 +223,15 @@ if mode == 'views':
         data.clip_end = max(100, ORTHO_DISTANCE * 4)
         cam = bpy.data.objects.new(name, data)
         scene.collection.objects.link(cam)
-        cam.location = Vector((x, -ORTHO_DISTANCE, y))
-        cam.rotation_euler = Vector((0, 1, 0)).to_track_quat('-Z', 'Y').to_euler()
+        # In front the camera stands at -Y looking +Y; on the left at -X looking +X; behind at +Y looking -Y. `x` is
+        # along the scene's X axis for the front and the back, along its Y axis for the left.
+        if view == 'left':
+            cam.location, looking = Vector((-ORTHO_DISTANCE, x, y)), Vector((1, 0, 0))
+        elif view == 'back':
+            cam.location, looking = Vector((x, ORTHO_DISTANCE, y)), Vector((0, -1, 0))
+        else:
+            cam.location, looking = Vector((x, -ORTHO_DISTANCE, y)), Vector((0, 1, 0))
+        cam.rotation_euler = looking.to_track_quat('-Z', 'Y').to_euler()
         scene.render.resolution_x, scene.render.resolution_y = wide, high
         render(name, cam)
 else:

@@ -1,6 +1,6 @@
 /**
- * OC-01c step A: the fixed looks of a product. `<productDir>/looks.json` names at most six parts worth a closer look:
- * where each is in one prepared photo and which rectangle of the model's front it corresponds to. They are written by
+ * OC-01c step A: the fixed looks of a product. `<productDir>/looks.json` names at most eight parts worth a closer look:
+ * where each is in one prepared photo and which rectangle of the model's front, left side or back it corresponds to. They are written by
  * a person and stored beside the product, so whoever builds the model does not choose the referee's evidence.
  *
  * `composeLooks` makes, per look, one image with the photo crop on the left and the model's close-up render of the
@@ -45,7 +45,7 @@ const lookSchema = z
   .strict();
 export type Look = z.infer<typeof lookSchema>;
 
-/** Reads `looks.json`. Throws with the reason when it is not a list of at most six usable looks. */
+/** Reads `looks.json`. Throws with the reason when it is not a list of at most eight usable looks. */
 export function parseLooks(json: unknown, size: BlueprintSize, photoCount: number): Look[] {
   const parsed = z.array(lookSchema).max(MAX_CLOSEUPS).safeParse(json);
   if (!parsed.success) throw new Error(`Invalid looks: ${parsed.error.issues.map((issue) => `${issue.path.join('.') || 'file'}: ${issue.message}`).join('; ')}`);

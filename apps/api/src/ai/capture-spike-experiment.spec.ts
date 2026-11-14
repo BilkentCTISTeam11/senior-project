@@ -20,7 +20,7 @@ import {
   textHash,
   type DraftDifference,
 } from '../../test/live/capture/experiment';
-import { blueprintTask, detailTask, LOOKS_EVIDENCE_NOTE, REFEREE_V2_VIEWS, reviewTask, type ProductFacts } from '../../test/live/capture/prompts';
+import { blueprintTask, detailTask, LOOKS_EVIDENCE_NOTE, ownerFeedbackOf, ownerReviewTask, ownerReviseTask, REFEREE_V2_VIEWS, reviewTask, type ProductFacts } from '../../test/live/capture/prompts';
 import { inputsHash, hashInputs, sourceCells, spread } from '../../test/live/capture/rescore';
 import type { LedgerEntry } from '../../test/live/capture/spend';
 
@@ -386,5 +386,32 @@ describe('OC-01c the tasks of the experiment', () => {
       }
     }
     expect(allowed).toContain('small parts with role "handle"');
+  });
+});
+
+describe('OC-01 revision after the owner\'s feedback', () => {
+  const facts = { name: 'Chair', category: 'sandalye', width: 0.82, depth: 0.7, height: 0.8 };
+  const points = [
+    { tr: 'Minder iplerin içine girmiş.', en: 'The cushion went into the cords.' },
+    { tr: 'İp güzel, kalsın.', en: 'The rope looks good: keep it.' },
+  ];
+
+  it('reads the feedback file and refuses one without both languages', () => {
+    expect(ownerFeedbackOf({ points })).toEqual(points);
+    expect(() => ownerFeedbackOf({ points: [] })).toThrow(/1 to 12 points/);
+    expect(() => ownerFeedbackOf({ points: [{ tr: 'x' }] })).toThrow(/point 1/);
+    expect(() => ownerFeedbackOf(null)).toThrow(/feedback file/);
+  });
+
+  it('numbers the points, maps the owner\'s photo numbers and asks for the frame, the heights, restsOn and hubOpen', () => {
+    const task = ownerReviseTask(facts, 9, { panels: [] }, { issues: [] }, points);
+    expect(task).toContain('1. Minder iplerin içine girmiş.\n   (English: The cushion went into the cords.)');
+    expect(task).toContain('2. İp güzel, kalsın.');
+    expect(task).toContain('owner 3 = Photo 2');
+    expect(task).toContain('owner 9 = Photo 8');
+    for (const word of ['restsOn', 'hubOpen', '"frame"', '"heights"', '"revised"', 'bar by bar']) expect(task).toContain(word);
+    const review = ownerReviewTask(facts, 9, { panels: [] }, { issues: [] }, points);
+    expect(review).toContain('Give the corrected blueprint in revised unless your verdict is accept.');
+    expect(review).toContain('2. İp güzel, kalsın.');
   });
 });
