@@ -73,7 +73,7 @@ import {
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
-import { type Design, InteractionType, type Prisma, UserFeature } from '../generated/prisma/client';
+import { type Design, InteractionType, Prisma, UserFeature } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ModularCatalogProvider } from './modular-catalog.provider';
 import { PUBLIC_MAPPING_SELECT, publicMappingOf } from '../modular-systems/modular-systems.service';
@@ -875,23 +875,39 @@ export class DesignsService {
   }
 
   /**
-   * M9-4 P1c (owner decision 2026-11-14: matcher placements do not use the plan quota, so the origin must be earned): an item whose origin
-   * BECOMES `MATCH` needs (1) an account with ROOM_DETECTOR, (2) to be the replacement (`capturedEdits[].replacedByItemId`) of a scanned
-   * object that a READY/PARTIAL matcher run of THIS room names in its proposal (the entry or a merged curtain member), and the design may hold
-   * at most `MATCH_PLACEMENT_CAP` such items. A manual placement therefore cannot be relabelled `MATCH` to dodge the quota. Stored MATCH items
-   * stay saveable. 422 `MATCH_ORIGIN_INVALID {reason}`.
+   * M9-4 P1c (owner decision 2026-11-14: matcher placements do not use the plan quota, so the origin must be earned and stays earned). Every item
+   * with origin `MATCH` in the submitted scene must be either KEPT or EARNED, and the design holds at most `MATCH_PLACEMENT_CAP` of them:
+   * - kept: the stored item is the same id, `MATCH`, same product and anchor, and it still replaces a scanned object of this room
+   *   (`capturedEdits[].replacedByItemId`); moving, rotating or deleting it is free, and it survives a later run, a superseded run or none;
+   * - earned: an account with ROOM_DETECTOR, the item replaces a scanned object of THIS room that a READY, PARTIAL or SUPERSEDED matcher
+   *   run of this room names in its proposal (the entry or a merged curtain member). Superseded runs count so that undo/redo after a room edit works.
+   * A detached item, a swapped product, a manual placement relabelled `MATCH` all fall to "earned" and fail it without the link.
+   * 422 `MATCH_ORIGIN_INVALID {reason: cap | account | not-a-scan-replacement}`.
    */
   private async assertMatchBacking(userId: string, roomId: string, stored: SceneDocument, scene: SceneDocument): Promise<void> {
     const refuse = (reason: 'cap' | 'account' | 'not-a-scan-replacement') =>
       new UnprocessableEntityException({ code: 'MATCH_ORIGIN_INVALID', message: 'Items placed from a scan match must replace a scanned object of this room.', details: { reason } });
-    if (scene.items.filter((item) => item.origin === 'MATCH').length > MATCH_PLACEMENT_CAP) throw refuse('cap');
+    const matched = scene.items.filter((item) => item.origin === 'MATCH');
+    if (matched.length > MATCH_PLACEMENT_CAP) throw refuse('cap');
+    if (matched.length === 0) return;
+    const replaces = new Map((scene.capturedEdits ?? []).flatMap((edit) => (edit.replacedByItemId ? [[edit.replacedByItemId, edit.capturedId] as const] : [])));
     const before = new Map(stored.items.map((item) => [item.id, item]));
-    const becoming = scene.items.filter((item) => item.origin === 'MATCH' && before.get(item.id)?.origin !== 'MATCH');
-    if (becoming.length === 0) return;
+    const wasKept = (item: SceneDocument['items'][number]) => {
+      const was = before.get(item.id);
+      return was?.origin === 'MATCH' && was.productId === item.productId && was.anchor === item.anchor && replaces.has(item.id);
+    };
+    const earning = matched.filter((item) => !wasKept(item));
+    if (earning.length === 0 && matched.every((item) => replaces.has(item.id))) {
+      // Kept items still need their scan to exist in this room (a retype cannot remove it, but a stale edit could point nowhere).
+      return this.assertScansInRoom(roomId, matched.map((item) => replaces.get(item.id)!), refuse('not-a-scan-replacement'));
+    }
+    // In-memory refusal first: an item without a scan link is never backed, whatever the database says.
+    if (matched.some((item) => !replaces.has(item.id))) throw refuse('not-a-scan-replacement');
+    if (earning.length === 0) return;
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { features: true } });
     if (!user?.features.includes(UserFeature.ROOM_DETECTOR)) throw refuse('account');
     const runs = await this.prisma.roomMatchRun.findMany({
-      where: { roomId, userId, status: { in: ['READY', 'PARTIAL'] } },
+      where: { roomId, userId, status: { in: ['READY', 'PARTIAL', 'SUPERSEDED'] }, proposal: { not: Prisma.DbNull } },
       select: { proposal: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 5,
@@ -905,14 +921,15 @@ export class DesignsService {
         if (Array.isArray(e?.place?.members)) for (const m of e.place.members) if (typeof m === 'string') named.add(m);
       }
     }
-    const replaces = new Map((scene.capturedEdits ?? []).flatMap((edit) => (edit.replacedByItemId ? [[edit.replacedByItemId, edit.capturedId] as const] : [])));
+    for (const item of earning) if (!named.has(replaces.get(item.id)!)) throw refuse('not-a-scan-replacement');
+    await this.assertScansInRoom(roomId, matched.map((item) => replaces.get(item.id)!), refuse('not-a-scan-replacement'));
+  }
+
+  private async assertScansInRoom(roomId: string, capturedIds: readonly string[], error: Error): Promise<void> {
     const room = await this.prisma.room.findUnique({ where: { id: roomId }, select: { document: true } });
     const objects = (room?.document as { capturedObjects?: { id?: unknown }[] } | null)?.capturedObjects;
     const inRoom = new Set(Array.isArray(objects) ? objects.flatMap((o) => (typeof o.id === 'string' ? [o.id] : [])) : []);
-    for (const item of becoming) {
-      const captured = replaces.get(item.id);
-      if (!captured || !named.has(captured) || !inRoom.has(captured)) throw refuse('not-a-scan-replacement');
-    }
+    if (!capturedIds.every((id) => inRoom.has(id))) throw error;
   }
 
   /**

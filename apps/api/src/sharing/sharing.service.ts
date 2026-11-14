@@ -354,7 +354,10 @@ export class SharingService {
       // unlike FOR UPDATE, does not conflict with the FOR KEY SHARE that a home or room insert of this user takes through
       // its foreign key (a concurrent home capture would otherwise deadlock, 40P01, against this claim).
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
-      const scene = SceneDocumentSchema.parse(invite.design.scene);
+      // M9-4 P1c: a copy owes nothing to the original account's matcher runs: its matcher items become ordinary placements (and count toward the
+      // recipient's plan quota like any other).
+      const parsed = SceneDocumentSchema.parse(invite.design.scene);
+      const scene = { ...parsed, items: parsed.items.map((item) => (item.origin === 'MATCH' ? { ...item, origin: 'MANUAL' as const } : item)) };
       await this.assertCopyFeatures(tx, scene);
       await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
       await this.entitlements.assertUser(userId, 'design.create', undefined, tx);

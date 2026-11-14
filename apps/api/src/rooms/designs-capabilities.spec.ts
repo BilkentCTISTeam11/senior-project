@@ -82,7 +82,7 @@ const lineOptions = { frontFinish: [{ id: 'oak', labelTr: 'Meşe', labelEn: 'Oak
 const setup = (
   stored: SceneDocument,
   flags: {
-    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; match?: boolean; noDetector?: boolean; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
+    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; match?: boolean; noDetector?: boolean; runNames?: string[]; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
     currentRev?: number; productStatus?: string;
   } = {},
 ) => {
@@ -119,7 +119,7 @@ const setup = (
     },
     // M9-4 P1c: the matcher-origin backing (account feature, a READY run of this room that names the scanned objects).
     user: { findUnique: vi.fn(async () => ({ features: flags.noDetector ? [] : ['ROOM_DETECTOR'] })) },
-    roomMatchRun: { findMany: vi.fn(async () => [{ proposal: { entries: [{ capturedId: 'scan1' }, { capturedId: 'x', place: { members: ['scan2'] } }] } }]) },
+    roomMatchRun: { findMany: vi.fn(async (_args?: unknown) => [{ proposal: { entries: flags.runNames ? flags.runNames.map((capturedId) => ({ capturedId })) : [{ capturedId: 'scan1' }, { capturedId: 'x', place: { members: ['scan2'] } }] } }]) },
     vendorProfile: { findMany: vi.fn(async () => []) },
     product: {
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => [{
@@ -932,6 +932,25 @@ describe('scan-to-editor matcher origin (M9-4 P1c)', () => {
     expect(await details(save(setup(many, { match: true }).service, many, KEY))).toMatchObject({ details: { reason: 'cap' } });
     // check() judges the same way.
     expect(await codeOf(setup(plain, { match: true }).service.check('u', 'd', matched({ id: 'n' }, null), KEY))).toBe('422 MATCH_ORIGIN_INVALID');
+  });
+
+  it('a stored matcher item is KEPT while it still replaces its scan (moves, rotations and a missing run or account are fine); detaching or swapping it falls back to earning', async () => {
+    const moved = matched({ position: { x: 2, y: 0, z: 3 }, rotationY: 1 });
+    expect(await codeOf(save(setup(matched(), { match: true, noDetector: true }).service, moved, KEY))).toBe('OK');
+    // The relabel attack: drop the capturedEdit link, the item stays MATCH and would stay quota-free.
+    const detached = { ...matched(), capturedEdits: [] } as SceneDocument;
+    expect(await details(save(setup(matched(), { match: true }).service, detached, KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement' } });
+    // A product swap is earned again: fine for a scan a run names, refused for an account without ROOM_DETECTOR.
+    expect(await codeOf(save(setup(matched(), { match: true }).service, matched({ productId: 'oven' }), KEY))).toBe('OK');
+    expect(await details(save(setup(matched(), { match: true, noDetector: true }).service, matched({ productId: 'oven' }), KEY))).toMatchObject({ details: { reason: 'account' } });
+  });
+
+  it('a run that names a scan the room does not have, or no run naming it, backs nothing; superseded runs do count (undo after a room edit)', async () => {
+    expect(await details(save(setup(plain, { match: true, runNames: ['scanX'] }).service, matched({ id: 'n' }, 'scanX'), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement' } });
+    const { service, prisma } = setup(plain, { match: true });
+    await save(service, matched({ id: 'n' }), KEY);
+    const where = (prisma.roomMatchRun.findMany.mock.calls[0]![0] as { where: { status: { in: string[] } } }).where;
+    expect(where.status.in).toEqual(['READY', 'PARTIAL', 'SUPERSEDED']);
   });
 
   it('matcher items do not use the plan quota; a manual one does', async () => {

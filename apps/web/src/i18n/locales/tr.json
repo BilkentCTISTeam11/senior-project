@@ -87,6 +87,7 @@
     "TEMPLATE_UNKNOWN": "Oda şablonu bulunamadı.",
     "PLACEMENT_BLOCKED": "Bazı ürünler duvara, kapıya veya başka bir ürüne çakışıyor.",
     "VERSION_CONFLICT": "Tasarım başka bir yerde değiştirildi. Sayfayı yenile.",
+    "MATCH_ORIGIN_INVALID": "Taramadan yerleştirilen eşyalar yalnızca bu odadaki taranmış nesnelerin yerini alabilir. Eşyayı elle yerleştirilmiş olarak ekleyin.",
     "SCENE_CAPABILITY_REQUIRED": "Uygulama güncellendi, sayfayı yenileyin.",
     "PAYLOAD_TOO_LARGE": "Tasarım kaydedilemeyecek kadar büyük. Birkaç ürünü kaldırıp tekrar kaydet.",
     "SCENE_ITEM_LIMIT": "Bu tasarımda en fazla 400 ürün olabilir.",

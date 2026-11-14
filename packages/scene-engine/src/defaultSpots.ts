@@ -566,7 +566,13 @@ export function countedPlacements(
   room: Pick<RoomDocument, 'floorPolygon'> | null | undefined,
 ): number {
   const exempt = exemptDefaultSpotIds(scene, room);
-  return placementCount({ ...scene, items: scene.items.filter((item) => !exempt.has(item.id) && item.origin !== 'MATCH') });
+  const counted = scene.items.filter((item) => !exempt.has(item.id));
+  // The count is judged on the whole scene (slots and compositions need every item); then the plain matcher items, which `placementCount`
+  // counted one each, are taken off. A MATCH item that is a kitchen module, a slotted guest or a group member keeps its normal accounting.
+  const matchFree = counted.filter(
+    (item) => item.origin === 'MATCH' && item.slot === undefined && item.runId === undefined && item.compositionId === undefined && item.config === undefined,
+  ).length;
+  return placementCount({ ...scene, items: counted }) - matchFree;
 }
 
 /** A product's lumen for the estimate: the default spot's own, else the internal per-type table, else the fallback. */

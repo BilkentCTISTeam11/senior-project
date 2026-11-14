@@ -77,6 +77,8 @@ describe('M9-4 P1c planMatchApply', () => {
     expect(AUTO_APPLY_TIERS).toEqual(['AUTO']);
     expect(autoPicks(proposalOf(group))).toEqual([]);
     expect(autoPicks(proposalOf([entry('c1', { tier: 'AUTO' })]))).toHaveLength(1);
+    // Owner 2026-11-14: "Yaklaşık" never auto-applies, whatever its tier.
+    expect(autoPicks(proposalOf([entry('c1', { tier: 'AUTO', approximate: true })]))).toEqual([]);
   });
 
   it('skips instead of aborting: a refused pick keeps its box and the others are placed', () => {

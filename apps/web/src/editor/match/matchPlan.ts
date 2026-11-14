@@ -185,7 +185,7 @@ export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick
 
 /** The automatic path: the top candidate of every entry whose tier is in `tiers` (today none). */
 export function autoPicks(proposal: MatchProposal, tiers: readonly MatchTier[] = AUTO_APPLY_TIERS): MatchPick[] {
-  return proposal.entries.flatMap((entry) => (entry.kind === 'replace' && tiers.includes(entry.tier) && entry.candidates[0] ? [{ entry, productId: entry.candidates[0].productId }] : []));
+  return proposal.entries.flatMap((entry) => (entry.kind === 'replace' && !entry.approximate && tiers.includes(entry.tier) && entry.candidates[0] ? [{ entry, productId: entry.candidates[0].productId }] : []));
 }
 
 /**

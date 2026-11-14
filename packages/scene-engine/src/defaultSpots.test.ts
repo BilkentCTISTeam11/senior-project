@@ -459,6 +459,10 @@ describe('countedPlacements / defaultSpotCap (§2.5)', () => {
     const scene = { ...base, items: [...base.items, { ...other('a'), origin: 'MATCH' as const }, { ...other('b'), origin: 'MATCH' as const }, other('c')] } as SceneDocument;
     expect(countedPlacements(scene, room)).toBe(1);
     expect(MATCH_PLACEMENT_CAP).toBe(64);
+    // A matcher item that hosts a slotted guest keeps the normal accounting for the guest (the count is judged on the whole scene).
+    const host = { ...other('host'), origin: 'MATCH' as const };
+    const guest = { ...other('guest'), slot: { hostItemId: 'host', key: 'oven' } };
+    expect(countedPlacements({ ...base, items: [...base.items, host, guest] } as SceneDocument, room)).toBe(1);
   });
   it('the cap is a closed form of the floor area: clamp(⌈A⌉ + 4, 1, 36), 0 for a degenerate floor', () => {
     expect(defaultSpotCap(room)).toBe(24);
