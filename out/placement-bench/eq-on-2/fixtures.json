@@ -1,0 +1,2923 @@
+{
+  "catalogue": {
+    "mercan-ikili-kanepe": {
+      "source": "seed/catalog.json#products/0",
+      "category": "kanepe",
+      "name": "[REDACTED_TEXT]",
+      "price": 58900,
+      "width": 1.68,
+      "depth": 0.88,
+      "height": 0.84,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE"
+    },
+    "ada-uc-kisilik-kanepe": {
+      "source": "seed/catalog.json#products/1",
+      "category": "kanepe",
+      "name": "[REDACTED_TEXT]",
+      "price": 74900,
+      "width": 2.18,
+      "depth": 0.94,
+      "height": 0.82,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE"
+    },
+    "peri-keten-berjer": {
+      "source": "seed/catalog.json#products/3",
+      "category": "berjer",
+      "name": "[REDACTED_TEXT]",
+      "price": 28400,
+      "width": 0.74,
+      "depth": 0.78,
+      "height": 0.86,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE"
+    },
+    "yalin-cift-kisilik-yatak": {
+      "source": "seed/catalog.json#products/4",
+      "category": "yatak",
+      "name": "[REDACTED_TEXT]",
+      "price": 63500,
+      "width": 1.72,
+      "depth": 2.14,
+      "height": 1.05,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE"
+    },
+    "ceviz-cekmeceli-komodin": {
+      "source": "seed/catalog.json#products/5",
+      "category": "komodin",
+      "name": "[REDACTED_TEXT]",
+      "price": 14900,
+      "width": 0.48,
+      "depth": 0.4,
+      "height": 0.55,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE"
+    },
+    "arca-dort-kapili-gardirop": {
+      "source": "seed/catalog.json#products/6",
+      "category": "gardirop",
+      "name": "[REDACTED_TEXT]",
+      "price": 89900,
+      "width": 2.2,
+      "depth": 0.62,
+      "height": 2.18,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE"
+    },
+    "liman-alti-kisilik-yemek-masasi": {
+      "source": "seed/catalog.json#products/7",
+      "category": "yemek-masasi",
+      "name": "[REDACTED_TEXT]",
+      "price": 47900,
+      "width": 1.8,
+      "depth": 0.9,
+      "height": 0.76,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE"
+    },
+    "doruk-dosemeli-sandalye": {
+      "source": "seed/catalog.json#products/8",
+      "category": "sandalye",
+      "name": "[REDACTED_TEXT]",
+      "price": 11900,
+      "width": 0.48,
+      "depth": 0.53,
+      "height": 0.84,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE"
+    },
+    "yuvarlak-mese-sehpa": {
+      "source": "seed/catalog.json#products/9",
+      "category": "sehpa",
+      "name": "[REDACTED_TEXT]",
+      "price": 17500,
+      "width": 0.88,
+      "depth": 0.88,
+      "height": 0.42,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE"
+    },
+    "rota-acik-kitaplik": {
+      "source": "seed/catalog.json#products/10",
+      "category": "kitaplik",
+      "name": "[REDACTED_TEXT]",
+      "price": 26900,
+      "width": 0.92,
+      "depth": 0.32,
+      "height": 1.85,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE"
+    },
+    "keten-dokulu-salon-halisi": {
+      "source": "seed/catalog.json#products/11",
+      "category": "hali",
+      "name": "[REDACTED_TEXT]",
+      "price": 21400,
+      "width": 2,
+      "depth": 3,
+      "height": 0.015,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE"
+    },
+    "cam-ustlu-orta-sehpa": {
+      "source": "seed/catalog.json#products/19",
+      "category": "sehpa",
+      "name": "[REDACTED_TEXT]",
+      "price": 23200,
+      "width": 1.1,
+      "depth": 0.62,
+      "height": 0.4,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE"
+    },
+    "yel-kavisli-lambader": {
+      "source": "seed/catalog.json#products/23",
+      "category": "lambader",
+      "name": "[REDACTED_TEXT]",
+      "price": 24500,
+      "width": 0.52,
+      "depth": 0.52,
+      "height": 1.72,
+      "anchor": "FLOOR",
+      "fixtureType": "FLOOR_LAMP"
+    },
+    "golden-tv": {
+      "source": "packages/scene-engine/src/layout/__fixtures__/ai-rearrange-living.json",
+      "category": "televizyon",
+      "name": "[REDACTED_TEXT]",
+      "price": 10000,
+      "priceSynthetic": true,
+      "width": 0.906,
+      "depth": 0.298,
+      "height": 0.554,
+      "anchor": "SURFACE",
+      "allowed": [
+        "SURFACE",
+        "FLOOR"
+      ],
+      "carriesItems": false,
+      "fixtureType": "NONE"
+    },
+    "golden-coffee": {
+      "source": "packages/scene-engine/src/layout/__fixtures__/ai-rearrange-living.json",
+      "category": "sehpa",
+      "name": "[REDACTED_TEXT]",
+      "price": 10000,
+      "priceSynthetic": true,
+      "width": 1.016,
+      "depth": 0.483,
+      "height": 0.457,
+      "anchor": "FLOOR",
+      "allowed": [
+        "FLOOR"
+      ],
+      "carriesItems": false,
+      "fixtureType": "NONE"
+    },
+    "golden-loveseat": {
+      "source": "packages/scene-engine/src/layout/__fixtures__/ai-rearrange-living.json",
+      "category": "kanepe",
+      "name": "[REDACTED_TEXT]",
+      "price": 10000,
+      "priceSynthetic": true,
+      "width": 1.838,
+      "depth": 0.95,
+      "height": 0.963,
+      "anchor": "FLOOR",
+      "allowed": [
+        "FLOOR"
+      ],
+      "carriesItems": false,
+      "fixtureType": "NONE"
+    },
+    "golden-wing": {
+      "source": "packages/scene-engine/src/layout/__fixtures__/ai-rearrange-living.json",
+      "category": "berjer",
+      "name": "[REDACTED_TEXT]",
+      "price": 10000,
+      "priceSynthetic": true,
+      "width": 0.861,
+      "depth": 0.984,
+      "height": 1.064,
+      "anchor": "FLOOR",
+      "allowed": [
+        "FLOOR"
+      ],
+      "carriesItems": false,
+      "fixtureType": "NONE"
+    },
+    "golden-sofa": {
+      "source": "packages/scene-engine/src/layout/__fixtures__/ai-rearrange-living.json",
+      "category": "kanepe",
+      "name": "[REDACTED_TEXT]",
+      "price": 10000,
+      "priceSynthetic": true,
+      "width": 1.987,
+      "depth": 0.956,
+      "height": 0.847,
+      "anchor": "FLOOR",
+      "allowed": [
+        "FLOOR"
+      ],
+      "carriesItems": false,
+      "fixtureType": "NONE"
+    },
+    "golden-tvstand": {
+      "source": "packages/scene-engine/src/layout/__fixtures__/ai-rearrange-living.json",
+      "category": "tv-unitesi",
+      "name": "[REDACTED_TEXT]",
+      "price": 10000,
+      "priceSynthetic": true,
+      "width": 1.4,
+      "depth": 0.42,
+      "height": 0.31,
+      "anchor": "FLOOR",
+      "allowed": [
+        "FLOOR"
+      ],
+      "carriesItems": true,
+      "fixtureType": "NONE"
+    },
+    "golden-rug": {
+      "source": "packages/scene-engine/src/layout/__fixtures__/ai-rearrange-living.json",
+      "category": "hali",
+      "name": "[REDACTED_TEXT]",
+      "price": 10000,
+      "priceSynthetic": true,
+      "width": 2.444,
+      "depth": 1.531,
+      "height": 0.023,
+      "anchor": "FLOOR",
+      "allowed": [
+        "FLOOR"
+      ],
+      "carriesItems": false,
+      "fixtureType": "NONE"
+    }
+  },
+  "scenes": [
+    {
+      "id": "a-owner",
+      "flow": "A",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            4.8,
+            0
+          ],
+          [
+            4.8,
+            5.6
+          ],
+          [
+            0,
+            5.6
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "fd869372-f2d1-4408-9b97-388b27721ca0",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.95,
+            "height": 2.1,
+            "sillHeight": 0,
+            "offset": 0.3,
+            "swing": "INWARD_RIGHT"
+          },
+          {
+            "id": "a4e8d389-5b35-415e-ad40-7820ae1adcce",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 2,
+            "height": 1.3,
+            "sillHeight": 0.9,
+            "offset": 1.7,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "loveseat",
+          "productKey": "golden-loveseat",
+          "position": {
+            "x": 0.476,
+            "y": 0,
+            "z": 2.8
+          },
+          "rotationY": 1.5707963267948966
+        },
+        {
+          "id": "coffee",
+          "productKey": "golden-coffee",
+          "position": {
+            "x": 1.642,
+            "y": 0,
+            "z": 2.8
+          },
+          "rotationY": -1.5707963267948966
+        },
+        {
+          "id": "wing",
+          "productKey": "golden-wing",
+          "position": {
+            "x": 3.45,
+            "y": 0,
+            "z": 2.8
+          },
+          "rotationY": -1.5707963267948966
+        },
+        {
+          "id": "tvstand",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 2.4,
+            "y": 0,
+            "z": 0.21
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "tv",
+          "productKey": "golden-tv",
+          "position": {
+            "x": 2.4,
+            "y": 0.31,
+            "z": 0.21
+          },
+          "rotationY": 0,
+          "parentItemId": "tvstand"
+        },
+        {
+          "id": "sofa",
+          "productKey": "golden-sofa",
+          "position": {
+            "x": 2.375,
+            "y": 0,
+            "z": 1.625
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "rug",
+          "productKey": "golden-rug",
+          "position": {
+            "x": 2.375,
+            "y": 0,
+            "z": 1.625
+          },
+          "rotationY": 3.141592653589793
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": {
+        "source": "docs/tasks/ai/AI-27-review/golden.svg",
+        "poses": {
+          "sofa": [
+            0.478,
+            2.8,
+            1.5707963267948966
+          ],
+          "wing": [
+            4.308,
+            2.8,
+            -1.5707963267948966
+          ],
+          "loveseat": [
+            2.4,
+            5.125,
+            3.141592653589793
+          ],
+          "coffee": [
+            2.4,
+            2.8,
+            1.5707963267948966
+          ],
+          "rug": [
+            2.4,
+            2.8,
+            0
+          ],
+          "tvstand": [
+            2.4,
+            0.21,
+            0
+          ],
+          "tv": [
+            2.4,
+            0.21,
+            0
+          ]
+        }
+      },
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "a-narrow",
+      "flow": "A",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            2.8,
+            0
+          ],
+          [
+            2.8,
+            6
+          ],
+          [
+            0,
+            6
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 2.3,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "mercan-ikili-kanepe",
+          "position": {
+            "x": 1.4,
+            "y": 0,
+            "z": 5.54
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "item-2",
+          "productKey": "peri-keten-berjer",
+          "position": {
+            "x": 0.42,
+            "y": 0,
+            "z": 3
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "cam-ustlu-orta-sehpa",
+          "position": {
+            "x": 1.4,
+            "y": 0,
+            "z": 3
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-4",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 2.07,
+            "y": 0,
+            "z": 0.24
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "a-wide",
+      "flow": "A",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            6.8,
+            0
+          ],
+          [
+            6.8,
+            6
+          ],
+          [
+            0,
+            6
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 2.3,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "ada-uc-kisilik-kanepe",
+          "position": {
+            "x": 3.4,
+            "y": 0,
+            "z": 5.510000000000001
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "item-2",
+          "productKey": "ada-uc-kisilik-kanepe",
+          "position": {
+            "x": 0.5,
+            "y": 0,
+            "z": 3.1
+          },
+          "rotationY": 1.5707963267948966
+        },
+        {
+          "id": "item-3",
+          "productKey": "peri-keten-berjer",
+          "position": {
+            "x": 5.2,
+            "y": 0,
+            "z": 3
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-4",
+          "productKey": "cam-ustlu-orta-sehpa",
+          "position": {
+            "x": 3.4,
+            "y": 0,
+            "z": 3
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-5",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 3.4,
+            "y": 0,
+            "z": 0.24
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-6",
+          "productKey": "keten-dokulu-salon-halisi",
+          "position": {
+            "x": 3.4,
+            "y": 0,
+            "z": 3
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "a-bedroom",
+      "flow": "A",
+      "roomType": "BEDROOM",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            4.2,
+            0
+          ],
+          [
+            4.2,
+            4.8
+          ],
+          [
+            0,
+            4.8
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 1.7,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "yalin-cift-kisilik-yatak",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 3.7099999999999995
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "item-2",
+          "productKey": "ceviz-cekmeceli-komodin",
+          "position": {
+            "x": 0.97,
+            "y": 0,
+            "z": 4.58
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "item-3",
+          "productKey": "ceviz-cekmeceli-komodin",
+          "position": {
+            "x": 3.2300000000000004,
+            "y": 0,
+            "z": 4.58
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "item-4",
+          "productKey": "arca-dort-kapili-gardirop",
+          "position": {
+            "x": 0.33999999999999997,
+            "y": 0,
+            "z": 2.3
+          },
+          "rotationY": 1.5707963267948966
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "a-small-bedroom",
+      "flow": "A",
+      "roomType": "BEDROOM",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            2.9,
+            0
+          ],
+          [
+            2.9,
+            3.8
+          ],
+          [
+            0,
+            3.8
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 1.2,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "yalin-cift-kisilik-yatak",
+          "position": {
+            "x": 1.37,
+            "y": 0,
+            "z": 2.7099999999999995
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "item-2",
+          "productKey": "ceviz-cekmeceli-komodin",
+          "position": {
+            "x": 0.25,
+            "y": 0,
+            "z": 3.5799999999999996
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "item-3",
+          "productKey": "ceviz-cekmeceli-komodin",
+          "position": {
+            "x": 2.5,
+            "y": 0,
+            "z": 3.5799999999999996
+          },
+          "rotationY": 3.141592653589793
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "a-dining-office",
+      "flow": "A",
+      "roomType": "OFFICE",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            6,
+            0
+          ],
+          [
+            6,
+            5
+          ],
+          [
+            0,
+            5
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 1.8,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "liman-alti-kisilik-yemek-masasi",
+          "position": {
+            "x": 3,
+            "y": 0,
+            "z": 2.6
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-2",
+          "productKey": "doruk-dosemeli-sandalye",
+          "position": {
+            "x": 2.5,
+            "y": 0,
+            "z": 1.835
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "doruk-dosemeli-sandalye",
+          "position": {
+            "x": 3.5,
+            "y": 0,
+            "z": 1.835
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-4",
+          "productKey": "doruk-dosemeli-sandalye",
+          "position": {
+            "x": 2.5,
+            "y": 0,
+            "z": 3.365
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "item-5",
+          "productKey": "doruk-dosemeli-sandalye",
+          "position": {
+            "x": 3.5,
+            "y": 0,
+            "z": 3.365
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "item-6",
+          "productKey": "rota-acik-kitaplik",
+          "position": {
+            "x": 0.25,
+            "y": 0,
+            "z": 3.8
+          },
+          "rotationY": 1.5707963267948966
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "a-partly-furnished",
+      "flow": "A",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            5.5,
+            0
+          ],
+          [
+            5.5,
+            5.2
+          ],
+          [
+            0,
+            5.2
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 1.9000000000000001,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "ada-uc-kisilik-kanepe",
+          "position": {
+            "x": 2.75,
+            "y": 0,
+            "z": 4.710000000000001
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "item-2",
+          "productKey": "peri-keten-berjer",
+          "position": {
+            "x": 0.55,
+            "y": 0,
+            "z": 2.6
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "cam-ustlu-orta-sehpa",
+          "position": {
+            "x": 2.75,
+            "y": 0,
+            "z": 2.6
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-4",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 2.75,
+            "y": 0,
+            "z": 0.24
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-5",
+          "productKey": "yel-kavisli-lambader",
+          "position": {
+            "x": 5,
+            "y": 0,
+            "z": 4.7
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "a-irregular",
+      "flow": "A",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            6,
+            0
+          ],
+          [
+            6,
+            3
+          ],
+          [
+            4,
+            3
+          ],
+          [
+            4,
+            5.8
+          ],
+          [
+            0,
+            5.8
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 4,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 1,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "ada-uc-kisilik-kanepe",
+          "position": {
+            "x": 2.2,
+            "y": 0,
+            "z": 4.5
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "item-2",
+          "productKey": "peri-keten-berjer",
+          "position": {
+            "x": 0.55,
+            "y": 0,
+            "z": 2.9
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "cam-ustlu-orta-sehpa",
+          "position": {
+            "x": 2.2,
+            "y": 0,
+            "z": 2.9
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-4",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 3,
+            "y": 0,
+            "z": 0.24
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-5",
+          "productKey": "keten-dokulu-salon-halisi",
+          "position": {
+            "x": 2.2,
+            "y": 0,
+            "z": 3.6
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "a-balcony",
+      "flow": "A",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            4.8,
+            0
+          ],
+          [
+            4.8,
+            5.6
+          ],
+          [
+            0,
+            5.6
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 2.0999999999999996,
+            "swing": "NONE"
+          },
+          {
+            "id": "balcony",
+            "wallIndex": 2,
+            "type": "DOOR",
+            "width": 1.2,
+            "height": 2.1,
+            "sillHeight": 0,
+            "offset": 0.3,
+            "swing": "OUTWARD_LEFT"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "ada-uc-kisilik-kanepe",
+          "position": {
+            "x": 0.5,
+            "y": 0,
+            "z": 3.4
+          },
+          "rotationY": 1.5707963267948966
+        },
+        {
+          "id": "item-2",
+          "productKey": "peri-keten-berjer",
+          "position": {
+            "x": 2.5,
+            "y": 0,
+            "z": 4.3
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "item-3",
+          "productKey": "cam-ustlu-orta-sehpa",
+          "position": {
+            "x": 2.4,
+            "y": 0,
+            "z": 2.8
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-4",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 2.4,
+            "y": 0,
+            "z": 0.24
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-5",
+          "productKey": "keten-dokulu-salon-halisi",
+          "position": {
+            "x": 2.4,
+            "y": 0,
+            "z": 2.8
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [
+        "balcony"
+      ],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "a-inward-door",
+      "flow": "A",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            4.2,
+            0
+          ],
+          [
+            4.2,
+            4.5
+          ],
+          [
+            0,
+            4.5
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 1.55,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "ada-uc-kisilik-kanepe",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 4.010000000000001
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "item-2",
+          "productKey": "cam-ustlu-orta-sehpa",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 2.25
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 0.24
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "a-outward-door",
+      "flow": "A",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            4.2,
+            0
+          ],
+          [
+            4.2,
+            4.5
+          ],
+          [
+            0,
+            4.5
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "OUTWARD_RIGHT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 1.55,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "ada-uc-kisilik-kanepe",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 4.010000000000001
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "item-2",
+          "productKey": "cam-ustlu-orta-sehpa",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 2.25
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 0.24
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "a-cannot-fit",
+      "flow": "A",
+      "roomType": "BEDROOM",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            1.5,
+            0
+          ],
+          [
+            1.5,
+            2
+          ],
+          [
+            0,
+            2
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "yalin-cift-kisilik-yatak",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-2",
+          "productKey": "yel-kavisli-lambader",
+          "position": {
+            "x": 0.75,
+            "y": 0,
+            "z": 1.5
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": true
+    },
+    {
+      "id": "b-owner",
+      "flow": "B",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            4.8,
+            0
+          ],
+          [
+            4.8,
+            5.6
+          ],
+          [
+            0,
+            5.6
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "fd869372-f2d1-4408-9b97-388b27721ca0",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.95,
+            "height": 2.1,
+            "sillHeight": 0,
+            "offset": 0.3,
+            "swing": "INWARD_RIGHT"
+          },
+          {
+            "id": "a4e8d389-5b35-415e-ad40-7820ae1adcce",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 2,
+            "height": 1.3,
+            "sillHeight": 0.9,
+            "offset": 1.7,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "loveseat",
+          "productKey": "golden-loveseat",
+          "position": {
+            "x": 0.476,
+            "y": 0,
+            "z": 2.8
+          },
+          "rotationY": 1.5707963267948966
+        },
+        {
+          "id": "coffee",
+          "productKey": "golden-coffee",
+          "position": {
+            "x": 1.642,
+            "y": 0,
+            "z": 2.8
+          },
+          "rotationY": -1.5707963267948966
+        },
+        {
+          "id": "wing",
+          "productKey": "golden-wing",
+          "position": {
+            "x": 3.45,
+            "y": 0,
+            "z": 2.8
+          },
+          "rotationY": -1.5707963267948966
+        },
+        {
+          "id": "tvstand",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 2.4,
+            "y": 0,
+            "z": 0.21
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "tv",
+          "productKey": "golden-tv",
+          "position": {
+            "x": 2.4,
+            "y": 0.31,
+            "z": 0.21
+          },
+          "rotationY": 0,
+          "parentItemId": "tvstand"
+        },
+        {
+          "id": "sofa",
+          "productKey": "golden-loveseat",
+          "position": {
+            "x": 2.375,
+            "y": 0,
+            "z": 1.625
+          },
+          "rotationY": 3.141592653589793
+        },
+        {
+          "id": "rug",
+          "productKey": "golden-rug",
+          "position": {
+            "x": 2.375,
+            "y": 0,
+            "z": 1.625
+          },
+          "rotationY": 3.141592653589793
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": {
+        "source": "docs/tasks/ai/AI-27-review/golden.svg",
+        "poses": {
+          "sofa": [
+            0.478,
+            2.8,
+            1.5707963267948966
+          ],
+          "wing": [
+            4.308,
+            2.8,
+            -1.5707963267948966
+          ],
+          "loveseat": [
+            2.4,
+            5.125,
+            3.141592653589793
+          ],
+          "coffee": [
+            2.4,
+            2.8,
+            1.5707963267948966
+          ],
+          "rug": [
+            2.4,
+            2.8,
+            0
+          ],
+          "tvstand": [
+            2.4,
+            0.21,
+            0
+          ],
+          "tv": [
+            2.4,
+            0.21,
+            0
+          ]
+        }
+      },
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "b-narrow",
+      "flow": "B",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            2.8,
+            0
+          ],
+          [
+            2.8,
+            6
+          ],
+          [
+            0,
+            6
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 2.3,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "mercan-ikili-kanepe",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-2",
+          "productKey": "peri-keten-berjer",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "cam-ustlu-orta-sehpa",
+          "position": {
+            "x": 3.2,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-4",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 2.1
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "b-wide",
+      "flow": "B",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            6.8,
+            0
+          ],
+          [
+            6.8,
+            6
+          ],
+          [
+            0,
+            6
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 2.3,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "ada-uc-kisilik-kanepe",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-2",
+          "productKey": "ada-uc-kisilik-kanepe",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "peri-keten-berjer",
+          "position": {
+            "x": 3.2,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-4",
+          "productKey": "cam-ustlu-orta-sehpa",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 2.1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-5",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 2.1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-6",
+          "productKey": "keten-dokulu-salon-halisi",
+          "position": {
+            "x": 3.2,
+            "y": 0,
+            "z": 2.1
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "b-bedroom",
+      "flow": "B",
+      "roomType": "BEDROOM",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            4.2,
+            0
+          ],
+          [
+            4.2,
+            4.8
+          ],
+          [
+            0,
+            4.8
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 1.7,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "yalin-cift-kisilik-yatak",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-2",
+          "productKey": "ceviz-cekmeceli-komodin",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "ceviz-cekmeceli-komodin",
+          "position": {
+            "x": 3.2,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-4",
+          "productKey": "arca-dort-kapili-gardirop",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 2.1
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "b-small-bedroom",
+      "flow": "B",
+      "roomType": "BEDROOM",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            2.9,
+            0
+          ],
+          [
+            2.9,
+            3.8
+          ],
+          [
+            0,
+            3.8
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 1.2,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "yalin-cift-kisilik-yatak",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-2",
+          "productKey": "ceviz-cekmeceli-komodin",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "ceviz-cekmeceli-komodin",
+          "position": {
+            "x": 3.2,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "b-dining-office",
+      "flow": "B",
+      "roomType": "OFFICE",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            6,
+            0
+          ],
+          [
+            6,
+            5
+          ],
+          [
+            0,
+            5
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 1.8,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "liman-alti-kisilik-yemek-masasi",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-2",
+          "productKey": "doruk-dosemeli-sandalye",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "doruk-dosemeli-sandalye",
+          "position": {
+            "x": 3.2,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-4",
+          "productKey": "doruk-dosemeli-sandalye",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 2.1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-5",
+          "productKey": "doruk-dosemeli-sandalye",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 2.1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-6",
+          "productKey": "rota-acik-kitaplik",
+          "position": {
+            "x": 3.2,
+            "y": 0,
+            "z": 2.1
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "b-partly-furnished",
+      "flow": "B",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            5.5,
+            0
+          ],
+          [
+            5.5,
+            5.2
+          ],
+          [
+            0,
+            5.2
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 1.9000000000000001,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "ada-uc-kisilik-kanepe",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-2",
+          "productKey": "peri-keten-berjer",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "cam-ustlu-orta-sehpa",
+          "position": {
+            "x": 3.2,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-4",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 2.1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-5",
+          "productKey": "yel-kavisli-lambader",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 2.1
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [
+        {
+          "id": "fixed-bookcase",
+          "productKey": "rota-acik-kitaplik",
+          "position": {
+            "x": 4.9,
+            "y": 0,
+            "z": 4.9
+          },
+          "rotationY": 3.141592653589793
+        }
+      ],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "b-irregular",
+      "flow": "B",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            6,
+            0
+          ],
+          [
+            6,
+            3
+          ],
+          [
+            4,
+            3
+          ],
+          [
+            4,
+            5.8
+          ],
+          [
+            0,
+            5.8
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 4,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 1,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "ada-uc-kisilik-kanepe",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-2",
+          "productKey": "peri-keten-berjer",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "cam-ustlu-orta-sehpa",
+          "position": {
+            "x": 3.2,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-4",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 2.1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-5",
+          "productKey": "keten-dokulu-salon-halisi",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 2.1
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "b-balcony",
+      "flow": "B",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            4.8,
+            0
+          ],
+          [
+            4.8,
+            5.6
+          ],
+          [
+            0,
+            5.6
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 2.0999999999999996,
+            "swing": "NONE"
+          },
+          {
+            "id": "balcony",
+            "wallIndex": 2,
+            "type": "DOOR",
+            "width": 1.2,
+            "height": 2.1,
+            "sillHeight": 0,
+            "offset": 0.3,
+            "swing": "OUTWARD_LEFT"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "ada-uc-kisilik-kanepe",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-2",
+          "productKey": "peri-keten-berjer",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "cam-ustlu-orta-sehpa",
+          "position": {
+            "x": 3.2,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-4",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 2.1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-5",
+          "productKey": "keten-dokulu-salon-halisi",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 2.1
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [
+        "balcony"
+      ],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "b-inward-door",
+      "flow": "B",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            4.2,
+            0
+          ],
+          [
+            4.2,
+            4.5
+          ],
+          [
+            0,
+            4.5
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 1.55,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "ada-uc-kisilik-kanepe",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-2",
+          "productKey": "cam-ustlu-orta-sehpa",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 3.2,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [
+        "golden-tvstand"
+      ],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "b-outward-door",
+      "flow": "B",
+      "roomType": "LIVING",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            4.2,
+            0
+          ],
+          [
+            4.2,
+            4.5
+          ],
+          [
+            0,
+            4.5
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "OUTWARD_RIGHT"
+          },
+          {
+            "id": "window",
+            "wallIndex": 1,
+            "type": "WINDOW",
+            "width": 1.4,
+            "height": 1.2,
+            "sillHeight": 0.9,
+            "offset": 1.55,
+            "swing": "NONE"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "ada-uc-kisilik-kanepe",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-2",
+          "productKey": "cam-ustlu-orta-sehpa",
+          "position": {
+            "x": 2.1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-3",
+          "productKey": "golden-tvstand",
+          "position": {
+            "x": 3.2,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": false
+    },
+    {
+      "id": "b-cannot-fit",
+      "flow": "B",
+      "roomType": "BEDROOM",
+      "room": {
+        "schemaVersion": 1,
+        "source": "TEMPLATE",
+        "originClass": "C",
+        "floorPolygon": [
+          [
+            0,
+            0
+          ],
+          [
+            1.5,
+            0
+          ],
+          [
+            1.5,
+            2
+          ],
+          [
+            0,
+            2
+          ]
+        ],
+        "ceilingHeight": 2.7,
+        "openings": [
+          {
+            "id": "entry",
+            "wallIndex": 0,
+            "type": "DOOR",
+            "width": 0.8,
+            "height": 2.05,
+            "sillHeight": 0,
+            "offset": 0.2,
+            "swing": "INWARD_LEFT"
+          }
+        ],
+        "capturedObjects": [],
+        "raisedAreas": [],
+        "ceilingAreas": []
+      },
+      "items": [
+        {
+          "id": "item-1",
+          "productKey": "yalin-cift-kisilik-yatak",
+          "position": {
+            "x": 1,
+            "y": 0,
+            "z": 1
+          },
+          "rotationY": 0
+        },
+        {
+          "id": "item-2",
+          "productKey": "yel-kavisli-lambader",
+          "position": {
+            "x": 0.75,
+            "y": 0,
+            "z": 1.5
+          },
+          "rotationY": 0
+        }
+      ],
+      "fixed": [],
+      "pins": [],
+      "balconyOpeningIds": [],
+      "expectedReference": null,
+      "script": "plausible-v1",
+      "expectedFailure": true
+    }
+  ]
+}

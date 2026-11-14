@@ -1,0 +1,6490 @@
+{
+ "scenes": 12,
+ "changedByFlag": [
+  "a-unseen-lshape",
+  "a-unseen-long-narrow",
+  "a-unseen-two-doors-square",
+  "a-unseen-bedroom-side-door",
+  "a-unseen-open-plan-dining",
+  "a-unseen-trapezoid",
+  "b-unseen-lshape",
+  "b-unseen-long-narrow",
+  "b-unseen-two-doors-square",
+  "b-unseen-bedroom-side-door",
+  "b-unseen-open-plan-dining",
+  "b-unseen-trapezoid"
+ ],
+ "off": {
+  "deterministic": true,
+  "rows": [
+   {
+    "id": "a-unseen-lshape",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 0.75,
+    "walkwayM": 0.6,
+    "cohesion": 0.6,
+    "coffeeGapsM": [
+     0.2,
+     0.45,
+     0.45
+    ],
+    "coffeeOk": false,
+    "focalSeatOk": false,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [
+     "sofa:NO_FIT",
+     "rug:DEPENDENCY_UNPLACED"
+    ],
+    "lostInputItems": [],
+    "movedOverHalfMetre": 6,
+    "seating": null,
+    "elapsedMs": 643
+   },
+   {
+    "id": "a-unseen-long-narrow",
+    "completed": false,
+    "failure": "BASELINE_BLOCKED",
+    "mandatoryPass": false,
+    "mandatoryFailed": [
+     "proposalProduced",
+     "openingAccess"
+    ],
+    "placedRatio": 0,
+    "walkwayM": 0,
+    "cohesion": 0.333,
+    "coffeeGapsM": [
+     0.55,
+     0.6
+    ],
+    "coffeeOk": false,
+    "focalSeatOk": false,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [
+     "sofa:BASELINE_BLOCKED",
+     "berjer:BASELINE_BLOCKED",
+     "coffee:BASELINE_BLOCKED",
+     "tvstand:BASELINE_BLOCKED",
+     "tv:BASELINE_BLOCKED",
+     "shelf:BASELINE_BLOCKED"
+    ],
+    "lostInputItems": [],
+    "movedOverHalfMetre": 0,
+    "seating": null,
+    "elapsedMs": 37
+   },
+   {
+    "id": "a-unseen-two-doors-square",
+    "completed": false,
+    "failure": "BASELINE_BLOCKED",
+    "mandatoryPass": false,
+    "mandatoryFailed": [
+     "proposalProduced",
+     "openingAccess"
+    ],
+    "placedRatio": 0,
+    "walkwayM": 0,
+    "cohesion": 0.6,
+    "coffeeGapsM": [
+     0.38,
+     0.46,
+     1.51
+    ],
+    "coffeeOk": false,
+    "focalSeatOk": false,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [
+     "loveseat:BASELINE_BLOCKED",
+     "wing-1:BASELINE_BLOCKED",
+     "wing-2:BASELINE_BLOCKED",
+     "coffee:BASELINE_BLOCKED",
+     "tvstand:BASELINE_BLOCKED",
+     "tv:BASELINE_BLOCKED",
+     "rug:BASELINE_BLOCKED"
+    ],
+    "lostInputItems": [],
+    "movedOverHalfMetre": 0,
+    "seating": null,
+    "elapsedMs": 35
+   },
+   {
+    "id": "a-unseen-bedroom-side-door",
+    "completed": false,
+    "failure": "BASELINE_BLOCKED",
+    "mandatoryPass": false,
+    "mandatoryFailed": [
+     "proposalProduced",
+     "openingAccess"
+    ],
+    "placedRatio": 0,
+    "walkwayM": 0,
+    "cohesion": 0,
+    "coffeeGapsM": [],
+    "coffeeOk": true,
+    "focalSeatOk": true,
+    "nightstandOk": false,
+    "useZoneIntrusions": 4,
+    "unplaced": [
+     "bed:BASELINE_BLOCKED",
+     "night-1:BASELINE_BLOCKED",
+     "night-2:BASELINE_BLOCKED",
+     "wardrobe:BASELINE_BLOCKED",
+     "berjer:BASELINE_BLOCKED",
+     "lamp:BASELINE_BLOCKED"
+    ],
+    "lostInputItems": [],
+    "movedOverHalfMetre": 0,
+    "seating": null,
+    "elapsedMs": 38
+   },
+   {
+    "id": "a-unseen-open-plan-dining",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.6,
+    "cohesion": 0.875,
+    "coffeeGapsM": [
+     0.3,
+     0.34
+    ],
+    "coffeeOk": false,
+    "focalSeatOk": true,
+    "nightstandOk": true,
+    "useZoneIntrusions": 1,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": 14,
+    "seating": null,
+    "elapsedMs": 389
+   },
+   {
+    "id": "a-unseen-trapezoid",
+    "completed": false,
+    "failure": "BASELINE_BLOCKED",
+    "mandatoryPass": false,
+    "mandatoryFailed": [
+     "proposalProduced",
+     "openingAccess"
+    ],
+    "placedRatio": 0,
+    "walkwayM": 0,
+    "cohesion": 0.333,
+    "coffeeGapsM": [
+     0.22,
+     1.94
+    ],
+    "coffeeOk": false,
+    "focalSeatOk": false,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [
+     "sofa:BASELINE_BLOCKED",
+     "berjer:BASELINE_BLOCKED",
+     "coffee:BASELINE_BLOCKED",
+     "tvstand:BASELINE_BLOCKED",
+     "tv:BASELINE_BLOCKED",
+     "lamp:BASELINE_BLOCKED"
+    ],
+    "lostInputItems": [],
+    "movedOverHalfMetre": 0,
+    "seating": null,
+    "elapsedMs": 39
+   },
+   {
+    "id": "b-unseen-lshape",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.6,
+    "cohesion": 0.6,
+    "coffeeGapsM": [
+     0.45,
+     0.47,
+     1.52
+    ],
+    "coffeeOk": false,
+    "focalSeatOk": false,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": null,
+    "seating": null,
+    "elapsedMs": 284
+   },
+   {
+    "id": "b-unseen-long-narrow",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.8,
+    "cohesion": 1,
+    "coffeeGapsM": [
+     0.45,
+     0.44
+    ],
+    "coffeeOk": true,
+    "focalSeatOk": true,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": null,
+    "seating": null,
+    "elapsedMs": 140
+   },
+   {
+    "id": "b-unseen-two-doors-square",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.8,
+    "cohesion": 0.6,
+    "coffeeGapsM": [
+     0.18,
+     0.45,
+     1.56
+    ],
+    "coffeeOk": false,
+    "focalSeatOk": true,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": null,
+    "seating": null,
+    "elapsedMs": 150
+   },
+   {
+    "id": "b-unseen-bedroom-side-door",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.7,
+    "cohesion": 1,
+    "coffeeGapsM": [],
+    "coffeeOk": true,
+    "focalSeatOk": true,
+    "nightstandOk": true,
+    "useZoneIntrusions": 2,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": null,
+    "seating": null,
+    "elapsedMs": 94
+   },
+   {
+    "id": "b-unseen-open-plan-dining",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.8,
+    "cohesion": 0.875,
+    "coffeeGapsM": [
+     0.02,
+     0.45
+    ],
+    "coffeeOk": false,
+    "focalSeatOk": true,
+    "nightstandOk": true,
+    "useZoneIntrusions": 1,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": null,
+    "seating": null,
+    "elapsedMs": 165
+   },
+   {
+    "id": "b-unseen-trapezoid",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.9,
+    "cohesion": 1,
+    "coffeeGapsM": [
+     0.45,
+     0.45
+    ],
+    "coffeeOk": true,
+    "focalSeatOk": true,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": null,
+    "seating": null,
+    "elapsedMs": 59
+   }
+  ]
+ },
+ "on": {
+  "deterministic": true,
+  "rows": [
+   {
+    "id": "a-unseen-lshape",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.8,
+    "cohesion": 0.75,
+    "coffeeGapsM": [
+     0.74,
+     0.35,
+     1.2
+    ],
+    "coffeeOk": false,
+    "focalSeatOk": true,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": 6,
+    "seating": {
+     "flag": true,
+     "requested": "auto",
+     "intent": "tv",
+     "outcome": "COMMITTED",
+     "reasons": [],
+     "tvWallKept": true,
+     "committedIds": [
+      "berjer-1",
+      "berjer-2",
+      "coffee",
+      "rug",
+      "sofa",
+      "tv",
+      "tvstand"
+     ],
+     "proposals": 208,
+     "rejected": {
+      "outsideRoom": 1356,
+      "rugOversizeOrOnSeat": 896,
+      "seatTooCloseToTable": 1632,
+      "outsideOrBlocked": 144,
+      "walkway": 16,
+      "validateScene": 20
+     },
+     "candidates": [
+      {
+       "rank": 1,
+       "archetype": "U-open",
+       "wallIndex": 2,
+       "score": 18.32,
+       "walkwayWidthM": 0.8,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.118,
+        "tvAngle": 2.378,
+        "facing": 0.8,
+        "deadFloor": 0.28,
+        "centring": 0,
+        "tvGap": 1.8,
+        "coffee": 2.44,
+        "axis": 2.75,
+        "rug": 0.7,
+        "rugRule": 0,
+        "balance": 0,
+        "placement": 0,
+        "focalWall": 1.5,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 0.3,
+        "windowBlock": 3.754,
+        "path": 1
+       },
+       "metrics": {
+        "tvDistanceM": 2.165,
+        "tvAngleDeg": 13.654,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.82,
+        "groupDiameterM": 3.68,
+        "groupWidthM": 4.54,
+        "freeWidthM": 6.6,
+        "unusedWidthM": 2.06,
+        "freeDepthM": 2.95,
+        "unusedDepthM": 0.09,
+        "airFrontM": 0.2,
+        "airBehindM": 0.09,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 1.2,
+        "seatBackGapMinM": 0.08
+       }
+      },
+      {
+       "rank": 2,
+       "archetype": "U-open",
+       "wallIndex": 2,
+       "score": 18.32,
+       "walkwayWidthM": 0.8,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.118,
+        "tvAngle": 2.378,
+        "facing": 0.8,
+        "deadFloor": 0.28,
+        "centring": 0,
+        "tvGap": 1.8,
+        "coffee": 2.44,
+        "axis": 2.75,
+        "rug": 0.7,
+        "rugRule": 0,
+        "balance": 0,
+        "placement": 0,
+        "focalWall": 1.5,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 0.3,
+        "windowBlock": 3.754,
+        "path": 1
+       },
+       "metrics": {
+        "tvDistanceM": 2.165,
+        "tvAngleDeg": 13.654,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.82,
+        "groupDiameterM": 3.68,
+        "groupWidthM": 4.54,
+        "freeWidthM": 6.6,
+        "unusedWidthM": 2.06,
+        "freeDepthM": 2.95,
+        "unusedDepthM": 0.09,
+        "airFrontM": 0.2,
+        "airBehindM": 0.09,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 1.2,
+        "seatBackGapMinM": 0.08
+       }
+      },
+      {
+       "rank": 3,
+       "archetype": "U-open",
+       "wallIndex": 2,
+       "score": 18.32,
+       "walkwayWidthM": 0.8,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.118,
+        "tvAngle": 2.378,
+        "facing": 0.8,
+        "deadFloor": 0.28,
+        "centring": 0,
+        "tvGap": 1.8,
+        "coffee": 2.44,
+        "axis": 2.75,
+        "rug": 0.7,
+        "rugRule": 0,
+        "balance": 0,
+        "placement": 0,
+        "focalWall": 1.5,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 0.3,
+        "windowBlock": 3.754,
+        "path": 1
+       },
+       "metrics": {
+        "tvDistanceM": 2.165,
+        "tvAngleDeg": 13.654,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.82,
+        "groupDiameterM": 3.68,
+        "groupWidthM": 4.54,
+        "freeWidthM": 6.6,
+        "unusedWidthM": 2.06,
+        "freeDepthM": 2.95,
+        "unusedDepthM": 0.09,
+        "airFrontM": 0.2,
+        "airBehindM": 0.09,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 1.2,
+        "seatBackGapMinM": 0.08
+       }
+      },
+      {
+       "rank": 4,
+       "archetype": "U-open",
+       "wallIndex": 2,
+       "score": 18.32,
+       "walkwayWidthM": 0.8,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.118,
+        "tvAngle": 2.378,
+        "facing": 0.8,
+        "deadFloor": 0.28,
+        "centring": 0,
+        "tvGap": 1.8,
+        "coffee": 2.44,
+        "axis": 2.75,
+        "rug": 0.7,
+        "rugRule": 0,
+        "balance": 0,
+        "placement": 0,
+        "focalWall": 1.5,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 0.3,
+        "windowBlock": 3.754,
+        "path": 1
+       },
+       "metrics": {
+        "tvDistanceM": 2.165,
+        "tvAngleDeg": 13.654,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.82,
+        "groupDiameterM": 3.68,
+        "groupWidthM": 4.54,
+        "freeWidthM": 6.6,
+        "unusedWidthM": 2.06,
+        "freeDepthM": 2.95,
+        "unusedDepthM": 0.09,
+        "airFrontM": 0.2,
+        "airBehindM": 0.09,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 1.2,
+        "seatBackGapMinM": 0.08
+       }
+      },
+      {
+       "rank": 5,
+       "archetype": "U-open",
+       "wallIndex": 2,
+       "score": 21.327,
+       "walkwayWidthM": 0.6,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.557,
+        "tvAngle": 0.71,
+        "facing": 2.4,
+        "deadFloor": 0.2,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 2.6,
+        "axis": 2.75,
+        "rug": 0.7,
+        "rugRule": 0,
+        "balance": 2.656,
+        "placement": 0,
+        "focalWall": 1.5,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 3.754,
+        "path": 3
+       },
+       "metrics": {
+        "tvDistanceM": 2.47,
+        "tvAngleDeg": 20.995,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.98,
+        "groupDiameterM": 3.84,
+        "groupWidthM": 4.7,
+        "freeWidthM": 6.6,
+        "unusedWidthM": 1.9,
+        "freeDepthM": 2.95,
+        "unusedDepthM": 0.34,
+        "airFrontM": -0.05,
+        "airBehindM": 0.34,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 1.2,
+        "seatBackGapMinM": 0.08
+       }
+      }
+     ],
+     "gate": {
+      "good": false,
+      "label": "[REDACTED_TEXT]",
+      "evaluations": [],
+      "margin": 5,
+      "bestScore": 18.32
+     },
+     "committedRank": 1,
+     "attempts": [
+      {
+       "rank": 1
+      }
+     ],
+     "accents": {
+      "lamps": [
+       {
+        "itemId": "lamp",
+        "choice": "CORNER",
+        "moved": true,
+        "margin": 0.5,
+        "input": {
+         "x": 0.5,
+         "z": 0.5,
+         "admissible": true,
+         "cost": {
+          "total": 1.381,
+          "terms": {
+           "corner": 0,
+           "seatDist": 1.381,
+           "tvUnit": 0
+          },
+          "wallGaps": [
+           0.24,
+           0.24
+          ],
+          "seatDistM": 2.881
+         }
+        },
+        "proposed": {
+         "x": 2.8,
+         "z": 2.7,
+         "admissible": true,
+         "cost": {
+          "total": 3.556,
+          "terms": {
+           "corner": 3.556,
+           "seatDist": 0,
+           "tvUnit": 0
+          },
+          "wallGaps": [
+           0.556,
+           0.556
+          ],
+          "seatDistM": 0.41
+         }
+        },
+        "chosen": {
+         "x": 6.31,
+         "z": 5.11,
+         "admissible": true,
+         "cost": {
+          "total": 0,
+          "terms": {
+           "corner": 0,
+           "seatDist": 0,
+           "tvUnit": 0
+          },
+          "wallGaps": [
+           0.03,
+           0.03
+          ],
+          "seatDistM": 0.02
+         }
+        },
+        "nearestCornerM": 0.41
+       }
+      ],
+      "spots": {
+       "restored": [],
+       "kept": []
+      }
+     }
+    },
+    "elapsedMs": 779
+   },
+   {
+    "id": "a-unseen-long-narrow",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.7,
+    "cohesion": 0.5,
+    "coffeeGapsM": [
+     0.7,
+     0.35
+    ],
+    "coffeeOk": false,
+    "focalSeatOk": false,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": 6,
+    "seating": {
+     "flag": true,
+     "requested": "auto",
+     "intent": "tv",
+     "outcome": "COMMITTED",
+     "reasons": [],
+     "tvWallKept": true,
+     "committedIds": [
+      "berjer",
+      "coffee",
+      "sofa",
+      "tv",
+      "tvstand"
+     ],
+     "proposals": 2027,
+     "rejected": {
+      "outsideRoom": 1893,
+      "seatTooCloseToTable": 1625,
+      "noSeatFacesTv": 1145,
+      "outsideOrBlocked": 76,
+      "walkway": 74
+     },
+     "candidates": [
+      {
+       "rank": 1,
+       "archetype": "facing",
+       "wallIndex": 1,
+       "score": 9.761,
+       "walkwayWidthM": 0.7,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.803,
+        "tvAngle": 2.129,
+        "facing": 0,
+        "deadFloor": 1.045,
+        "centring": 0.104,
+        "tvGap": 0,
+        "coffee": 0.5,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 1.08,
+        "placement": 2,
+        "focalWall": 0,
+        "formation": 0.1,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 2
+       },
+       "metrics": {
+        "tvDistanceM": 1.546,
+        "tvAngleDeg": 28.301,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.15,
+        "groupDiameterM": 2.98,
+        "groupWidthM": 3.81,
+        "freeWidthM": 7.4,
+        "unusedWidthM": 3.59,
+        "freeDepthM": 2.45,
+        "unusedDepthM": 0.7,
+        "airFrontM": 0.07,
+        "airBehindM": 0.7,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.7,
+        "seatBackGapMinM": 1.57
+       }
+      },
+      {
+       "rank": 2,
+       "archetype": "facing",
+       "wallIndex": 1,
+       "score": 9.761,
+       "walkwayWidthM": 0.7,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.803,
+        "tvAngle": 2.129,
+        "facing": 0,
+        "deadFloor": 1.045,
+        "centring": 0.104,
+        "tvGap": 0,
+        "coffee": 0.5,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 1.08,
+        "placement": 2,
+        "focalWall": 0,
+        "formation": 0.1,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 2
+       },
+       "metrics": {
+        "tvDistanceM": 1.546,
+        "tvAngleDeg": 28.301,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.15,
+        "groupDiameterM": 2.98,
+        "groupWidthM": 3.81,
+        "freeWidthM": 7.4,
+        "unusedWidthM": 3.59,
+        "freeDepthM": 2.45,
+        "unusedDepthM": 0.7,
+        "airFrontM": 0.07,
+        "airBehindM": 0.7,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.7,
+        "seatBackGapMinM": 1.57
+       }
+      },
+      {
+       "rank": 3,
+       "archetype": "facing",
+       "wallIndex": 1,
+       "score": 9.837,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 1.249,
+        "tvAngle": 1.223,
+        "facing": 0,
+        "deadFloor": 1.045,
+        "centring": 0.504,
+        "tvGap": 2.136,
+        "coffee": 0.5,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 1.08,
+        "placement": 2,
+        "focalWall": 0,
+        "formation": 0.1,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 1.414,
+        "tvAngleDeg": 21.332,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.15,
+        "groupDiameterM": 2.98,
+        "groupWidthM": 3.81,
+        "freeWidthM": 7.4,
+        "unusedWidthM": 3.59,
+        "freeDepthM": 2.45,
+        "unusedDepthM": 0.95,
+        "airFrontM": -0.18,
+        "airBehindM": 0.95,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.7,
+        "seatBackGapMinM": 0.54
+       }
+      },
+      {
+       "rank": 4,
+       "archetype": "L",
+       "wallIndex": 1,
+       "score": 10.209,
+       "walkwayWidthM": 0.6,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.803,
+        "tvAngle": 0.665,
+        "facing": 0,
+        "deadFloor": 1.61,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0.5,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 1.63,
+        "placement": 1.5,
+        "focalWall": 0,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 3
+       },
+       "metrics": {
+        "tvDistanceM": 1.546,
+        "tvAngleDeg": 28.301,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.99,
+        "groupWidthM": 2.68,
+        "freeWidthM": 7.4,
+        "unusedWidthM": 4.72,
+        "freeDepthM": 2.45,
+        "unusedDepthM": 0.1,
+        "airFrontM": 0.07,
+        "airBehindM": 0.1,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.7,
+        "seatBackGapMinM": 0.1
+       }
+      },
+      {
+       "rank": 5,
+       "archetype": "L",
+       "wallIndex": 1,
+       "score": 10.209,
+       "walkwayWidthM": 0.6,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.803,
+        "tvAngle": 0.665,
+        "facing": 0,
+        "deadFloor": 1.61,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0.5,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 1.63,
+        "placement": 1.5,
+        "focalWall": 0,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 3
+       },
+       "metrics": {
+        "tvDistanceM": 1.546,
+        "tvAngleDeg": 28.301,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.99,
+        "groupWidthM": 2.68,
+        "freeWidthM": 7.4,
+        "unusedWidthM": 4.72,
+        "freeDepthM": 2.45,
+        "unusedDepthM": 0.1,
+        "airFrontM": 0.07,
+        "airBehindM": 0.1,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.7,
+        "seatBackGapMinM": 0.1
+       }
+      }
+     ],
+     "gate": {
+      "good": false,
+      "label": "[REDACTED_TEXT]",
+      "evaluations": [],
+      "margin": 5,
+      "bestScore": 9.761
+     },
+     "committedRank": 1,
+     "attempts": [
+      {
+       "rank": 1
+      }
+     ]
+    },
+    "elapsedMs": 334
+   },
+   {
+    "id": "a-unseen-two-doors-square",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.6,
+    "cohesion": 0.5,
+    "coffeeGapsM": [
+     0.83,
+     0.35,
+     0.7
+    ],
+    "coffeeOk": false,
+    "focalSeatOk": true,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": 7,
+    "seating": {
+     "flag": true,
+     "requested": "auto",
+     "intent": "tv",
+     "outcome": "COMMITTED",
+     "reasons": [],
+     "tvWallKept": true,
+     "committedIds": [
+      "coffee",
+      "loveseat",
+      "rug",
+      "tv",
+      "tvstand",
+      "wing-1",
+      "wing-2"
+     ],
+     "proposals": 2526,
+     "rejected": {
+      "outsideRoom": 13114,
+      "rugOversizeOrOnSeat": 2114,
+      "seatTooCloseToTable": 9654,
+      "outsideOrBlocked": 26,
+      "walkway": 177,
+      "validateScene": 12
+     },
+     "candidates": [
+      {
+       "rank": 1,
+       "archetype": "U-open",
+       "wallIndex": 0,
+       "score": 10.961,
+       "walkwayWidthM": 0.6,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.168,
+        "tvAngle": 1.032,
+        "facing": 0.177,
+        "deadFloor": 0,
+        "centring": 0.089,
+        "tvGap": 0.507,
+        "coffee": 1.321,
+        "axis": 0,
+        "rug": 0.7,
+        "rugRule": 0,
+        "balance": 0.518,
+        "placement": 0,
+        "focalWall": 0.8,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 1.5,
+        "windowBlock": 0.648,
+        "path": 3
+       },
+       "metrics": {
+        "tvDistanceM": 1.966,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.011,
+        "groupDiameterM": 2.979,
+        "groupWidthM": 3.946,
+        "freeWidthM": 4.2,
+        "unusedWidthM": 0.255,
+        "freeDepthM": 3.75,
+        "unusedDepthM": 0.8,
+        "airFrontM": 0.189,
+        "airBehindM": 0.8,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.828,
+        "seatBackGapMinM": 0.08
+       }
+      },
+      {
+       "rank": 2,
+       "archetype": "U-open",
+       "wallIndex": 0,
+       "score": 10.961,
+       "walkwayWidthM": 0.6,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.168,
+        "tvAngle": 1.032,
+        "facing": 0.177,
+        "deadFloor": 0,
+        "centring": 0.089,
+        "tvGap": 0.507,
+        "coffee": 1.321,
+        "axis": 0,
+        "rug": 0.7,
+        "rugRule": 0,
+        "balance": 0.518,
+        "placement": 0,
+        "focalWall": 0.8,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 1.5,
+        "windowBlock": 0.648,
+        "path": 3
+       },
+       "metrics": {
+        "tvDistanceM": 1.966,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.011,
+        "groupDiameterM": 2.979,
+        "groupWidthM": 3.946,
+        "freeWidthM": 4.2,
+        "unusedWidthM": 0.255,
+        "freeDepthM": 3.75,
+        "unusedDepthM": 0.8,
+        "airFrontM": 0.189,
+        "airBehindM": 0.8,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.828,
+        "seatBackGapMinM": 0.08
+       }
+      },
+      {
+       "rank": 3,
+       "archetype": "U-open",
+       "wallIndex": 0,
+       "score": 15.648,
+       "walkwayWidthM": 0.6,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.053,
+        "tvAngle": 1.792,
+        "facing": 0.068,
+        "deadFloor": 0,
+        "centring": 0.048,
+        "tvGap": 1.965,
+        "coffee": 1,
+        "axis": 2.75,
+        "rug": 1.4,
+        "rugRule": 0,
+        "balance": 0.123,
+        "placement": 0,
+        "focalWall": 0.8,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 1.5,
+        "windowBlock": 0.648,
+        "path": 3
+       },
+       "metrics": {
+        "tvDistanceM": 2.12,
+        "tvAngleDeg": 13.367,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.066,
+        "groupDiameterM": 3.033,
+        "groupWidthM": 4,
+        "freeWidthM": 4.2,
+        "unusedWidthM": 0.2,
+        "freeDepthM": 3.75,
+        "unusedDepthM": 0.733,
+        "airFrontM": 0.172,
+        "airBehindM": 0.733,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.7,
+        "seatBackGapMinM": 0.042
+       }
+      },
+      {
+       "rank": 4,
+       "archetype": "U-open",
+       "wallIndex": 0,
+       "score": 15.648,
+       "walkwayWidthM": 0.6,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.053,
+        "tvAngle": 1.792,
+        "facing": 0.068,
+        "deadFloor": 0,
+        "centring": 0.048,
+        "tvGap": 1.965,
+        "coffee": 1,
+        "axis": 2.75,
+        "rug": 1.4,
+        "rugRule": 0,
+        "balance": 0.123,
+        "placement": 0,
+        "focalWall": 0.8,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 1.5,
+        "windowBlock": 0.648,
+        "path": 3
+       },
+       "metrics": {
+        "tvDistanceM": 2.12,
+        "tvAngleDeg": 13.367,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.066,
+        "groupDiameterM": 3.033,
+        "groupWidthM": 4,
+        "freeWidthM": 4.2,
+        "unusedWidthM": 0.2,
+        "freeDepthM": 3.75,
+        "unusedDepthM": 0.733,
+        "airFrontM": 0.172,
+        "airBehindM": 0.733,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.7,
+        "seatBackGapMinM": 0.042
+       }
+      }
+     ],
+     "gate": {
+      "good": false,
+      "label": "[REDACTED_TEXT]",
+      "evaluations": [],
+      "margin": 5,
+      "bestScore": 10.961
+     },
+     "committedRank": 1,
+     "attempts": [
+      {
+       "rank": 1
+      }
+     ]
+    },
+    "elapsedMs": 546
+   },
+   {
+    "id": "a-unseen-bedroom-side-door",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.9,
+    "cohesion": 0.333,
+    "coffeeGapsM": [],
+    "coffeeOk": true,
+    "focalSeatOk": true,
+    "nightstandOk": false,
+    "useZoneIntrusions": 5,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": 5,
+    "seating": {
+     "flag": true,
+     "requested": "auto",
+     "intent": "conversation",
+     "outcome": "COMMITTED",
+     "reasons": [],
+     "tvWallKept": true,
+     "committedIds": [
+      "berjer"
+     ],
+     "proposals": 608,
+     "rejected": {
+      "outsideRoom": 412,
+      "outsideOrBlocked": 69
+     },
+     "candidates": [
+      {
+       "rank": 1,
+       "archetype": "single",
+       "wallIndex": 0,
+       "score": 0.58,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.58,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.05,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.4,
+        "groupDiameterM": 0,
+        "groupWidthM": 0.74,
+        "freeWidthM": 3.4,
+        "unusedWidthM": 2.66,
+        "freeDepthM": 4.6,
+        "unusedDepthM": 1.77,
+        "airFrontM": 2.05,
+        "airBehindM": 1.77,
+        "seatBackGapMinM": 1.77
+       }
+      },
+      {
+       "rank": 2,
+       "archetype": "single",
+       "wallIndex": 0,
+       "score": 0.58,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.58,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.8,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.4,
+        "groupDiameterM": 0,
+        "groupWidthM": 0.74,
+        "freeWidthM": 3.4,
+        "unusedWidthM": 2.66,
+        "freeDepthM": 4.6,
+        "unusedDepthM": 1.02,
+        "airFrontM": 2.8,
+        "airBehindM": 1.02,
+        "seatBackGapMinM": 1.02
+       }
+      },
+      {
+       "rank": 3,
+       "archetype": "single",
+       "wallIndex": 2,
+       "score": 0.58,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.58,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.05,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.4,
+        "groupDiameterM": 0,
+        "groupWidthM": 0.74,
+        "freeWidthM": 3.4,
+        "unusedWidthM": 2.66,
+        "freeDepthM": 4.6,
+        "unusedDepthM": 1.77,
+        "airFrontM": 2.05,
+        "airBehindM": 1.77,
+        "seatBackGapMinM": 1.77
+       }
+      },
+      {
+       "rank": 4,
+       "archetype": "single",
+       "wallIndex": 2,
+       "score": 0.58,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.58,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.8,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.4,
+        "groupDiameterM": 0,
+        "groupWidthM": 0.74,
+        "freeWidthM": 3.4,
+        "unusedWidthM": 2.66,
+        "freeDepthM": 4.6,
+        "unusedDepthM": 1.02,
+        "airFrontM": 2.8,
+        "airBehindM": 1.02,
+        "seatBackGapMinM": 1.02
+       }
+      },
+      {
+       "rank": 5,
+       "archetype": "single",
+       "wallIndex": 0,
+       "score": 0.76,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.18,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.58,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 3.45,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.4,
+        "groupDiameterM": 0,
+        "groupWidthM": 0.74,
+        "freeWidthM": 3.4,
+        "unusedWidthM": 2.66,
+        "freeDepthM": 4.6,
+        "unusedDepthM": 0.37,
+        "airFrontM": 3.45,
+        "airBehindM": 0.37,
+        "seatBackGapMinM": 0.37
+       }
+      }
+     ],
+     "gate": {
+      "good": false,
+      "label": "[REDACTED_TEXT]",
+      "evaluations": [
+       {
+        "label": "[REDACTED_TEXT]",
+        "valid": false,
+        "score": 18.253,
+        "diff": 17.673,
+        "costs": {
+         "tvDistance": 0.656,
+         "tvAngle": 0,
+         "facing": 2.5,
+         "deadFloor": 0.58,
+         "centring": 0,
+         "tvGap": 0,
+         "coffee": 0,
+         "axis": 0,
+         "rug": 0,
+         "rugRule": 0,
+         "balance": 2,
+         "placement": 0,
+         "focalWall": 0,
+         "formation": 0.1,
+         "doorBack": 0,
+         "window": 0.3,
+         "windowBlock": 3.118,
+         "path": 9
+        }
+       }
+      ],
+      "margin": 5,
+      "bestScore": 0.58
+     },
+     "committedRank": 1,
+     "attempts": [
+      {
+       "rank": 1
+      }
+     ],
+     "accents": {
+      "lamps": [
+       {
+        "itemId": "lamp",
+        "choice": "CORNER",
+        "moved": true,
+        "margin": 0.5,
+        "input": {
+         "x": 0.4,
+         "z": 2.4,
+         "admissible": false,
+         "reason": "ITEM_OVERLAP",
+         "cost": {
+          "total": 1.5,
+          "terms": {
+           "corner": 1.5,
+           "seatDist": 0,
+           "tvUnit": 0
+          },
+          "wallGaps": [
+           0.14,
+           1.94
+          ],
+          "seatDistM": 0.67
+         }
+        },
+        "proposed": {
+         "x": 2.375,
+         "z": 1.875,
+         "admissible": true,
+         "cost": {
+          "total": 3.765,
+          "terms": {
+           "corner": 3.765,
+           "seatDist": 0,
+           "tvUnit": 0
+          },
+          "wallGaps": [
+           0.765,
+           1.615
+          ],
+          "seatDistM": 0.045
+         }
+        },
+        "chosen": {
+         "x": 3.11,
+         "z": 4.31,
+         "admissible": true,
+         "cost": {
+          "total": 0,
+          "terms": {
+           "corner": 0,
+           "seatDist": 0,
+           "tvUnit": 0
+          },
+          "wallGaps": [
+           0.03,
+           0.03
+          ],
+          "seatDistM": 1.448
+         }
+        },
+        "nearestCornerM": 0.41
+       }
+      ],
+      "spots": {
+       "restored": [],
+       "kept": []
+      }
+     }
+    },
+    "elapsedMs": 159
+   },
+   {
+    "id": "a-unseen-open-plan-dining",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.8,
+    "cohesion": 0.875,
+    "coffeeGapsM": [
+     0.02,
+     0.45
+    ],
+    "coffeeOk": false,
+    "focalSeatOk": true,
+    "nightstandOk": true,
+    "useZoneIntrusions": 1,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": 14,
+    "seating": {
+     "flag": true,
+     "requested": "auto",
+     "intent": "tv",
+     "outcome": "FALLBACK",
+     "reasons": [
+      "MIXED_GROUPS"
+     ],
+     "fallbackReason": "MIXED_GROUPS"
+    },
+    "elapsedMs": 179
+   },
+   {
+    "id": "a-unseen-trapezoid",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.9,
+    "cohesion": 1,
+    "coffeeGapsM": [
+     0.35,
+     0.35
+    ],
+    "coffeeOk": true,
+    "focalSeatOk": true,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": 4,
+    "seating": {
+     "flag": true,
+     "requested": "auto",
+     "intent": "tv",
+     "outcome": "COMMITTED",
+     "reasons": [],
+     "tvWallKept": true,
+     "committedIds": [
+      "berjer",
+      "coffee",
+      "sofa",
+      "tv",
+      "tvstand"
+     ],
+     "proposals": 8152,
+     "rejected": {
+      "outsideRoom": 4572,
+      "seatTooCloseToTable": 2340,
+      "noSeatFacesTv": 4334,
+      "outsideOrBlocked": 198
+     },
+     "candidates": [
+      {
+       "rank": 1,
+       "archetype": "L",
+       "wallIndex": 0,
+       "score": 1.102,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.004,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.811,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0.288,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.08,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.704,
+        "groupWidthM": 2.41,
+        "freeWidthM": 5.531,
+        "unusedWidthM": 3.121,
+        "freeDepthM": 4.11,
+        "unusedDepthM": 1.15,
+        "airFrontM": 0.85,
+        "airBehindM": 1.15,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.35,
+        "seatBackGapMinM": 0.83
+       }
+      },
+      {
+       "rank": 2,
+       "archetype": "L",
+       "wallIndex": 0,
+       "score": 1.102,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.004,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.811,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0.288,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.08,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.704,
+        "groupWidthM": 2.41,
+        "freeWidthM": 5.531,
+        "unusedWidthM": 3.121,
+        "freeDepthM": 4.11,
+        "unusedDepthM": 1.15,
+        "airFrontM": 0.85,
+        "airBehindM": 1.15,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.35,
+        "seatBackGapMinM": 0.83
+       }
+      },
+      {
+       "rank": 3,
+       "archetype": "L",
+       "wallIndex": 0,
+       "score": 1.102,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.004,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.811,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0.288,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.08,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.704,
+        "groupWidthM": 2.41,
+        "freeWidthM": 5.531,
+        "unusedWidthM": 3.121,
+        "freeDepthM": 4.11,
+        "unusedDepthM": 1.15,
+        "airFrontM": 0.85,
+        "airBehindM": 1.15,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.35,
+        "seatBackGapMinM": 1.15
+       }
+      },
+      {
+       "rank": 4,
+       "archetype": "L",
+       "wallIndex": 0,
+       "score": 1.102,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.004,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.811,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0.288,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.08,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.704,
+        "groupWidthM": 2.41,
+        "freeWidthM": 5.531,
+        "unusedWidthM": 3.121,
+        "freeDepthM": 4.11,
+        "unusedDepthM": 1.15,
+        "airFrontM": 0.85,
+        "airBehindM": 1.15,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.35,
+        "seatBackGapMinM": 1.15
+       }
+      },
+      {
+       "rank": 5,
+       "archetype": "L",
+       "wallIndex": 0,
+       "score": 1.102,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.004,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.811,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0.288,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.08,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.704,
+        "groupWidthM": 2.41,
+        "freeWidthM": 5.531,
+        "unusedWidthM": 3.121,
+        "freeDepthM": 4.194,
+        "unusedDepthM": 1.234,
+        "airFrontM": 0.85,
+        "airBehindM": 1.234,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.35,
+        "seatBackGapMinM": 1.234
+       }
+      }
+     ],
+     "gate": {
+      "good": false,
+      "label": "[REDACTED_TEXT]",
+      "evaluations": [],
+      "margin": 5,
+      "bestScore": 1.102
+     },
+     "committedRank": 1,
+     "attempts": [
+      {
+       "rank": 1
+      }
+     ],
+     "accents": {
+      "lamps": [
+       {
+        "itemId": "lamp",
+        "choice": "CORNER",
+        "moved": true,
+        "margin": 0.5,
+        "input": {
+         "x": 0.5,
+         "z": 2,
+         "admissible": true,
+         "cost": {
+          "total": 1.5,
+          "terms": {
+           "corner": 1.5,
+           "seatDist": 0,
+           "tvUnit": 0
+          },
+          "wallGaps": [
+           0.24,
+           1.74
+          ],
+          "seatDistM": 0.07
+         }
+        },
+        "proposed": {
+         "x": 3.625,
+         "z": 2.375,
+         "admissible": true,
+         "cost": {
+          "total": 4,
+          "terms": {
+           "corner": 4,
+           "seatDist": 0,
+           "tvUnit": 0
+          },
+          "wallGaps": [
+           1.688,
+           1.768
+          ],
+          "seatDistM": 0.125
+         }
+        },
+        "chosen": {
+         "x": 0.29,
+         "z": 0.29,
+         "admissible": true,
+         "cost": {
+          "total": 0,
+          "terms": {
+           "corner": 0,
+           "seatDist": 0,
+           "tvUnit": 0
+          },
+          "wallGaps": [
+           0.03,
+           0.03
+          ],
+          "seatDistM": 0.866
+         }
+        },
+        "nearestCornerM": 0.41
+       }
+      ],
+      "spots": {
+       "restored": [],
+       "kept": []
+      }
+     }
+    },
+    "elapsedMs": 231
+   },
+   {
+    "id": "b-unseen-lshape",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.9,
+    "cohesion": 1,
+    "coffeeGapsM": [
+     1.2,
+     0.35,
+     0.35
+    ],
+    "coffeeOk": false,
+    "focalSeatOk": true,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": null,
+    "seating": {
+     "flag": true,
+     "requested": "auto",
+     "intent": "tv",
+     "outcome": "COMMITTED",
+     "reasons": [],
+     "tvWallKept": true,
+     "committedIds": [
+      "ai-bunseenlsh-s1",
+      "ai-bunseenlsh-s2-1",
+      "ai-bunseenlsh-s2-2",
+      "ai-bunseenlsh-s3",
+      "ai-bunseenlsh-s4",
+      "ai-bunseenlsh-s5",
+      "ai-bunseenlsh-s6"
+     ],
+     "proposals": 23360,
+     "rejected": {
+      "outsideRoom": 32424,
+      "rugOversizeOrOnSeat": 44736,
+      "seatTooCloseToTable": 23200,
+      "outsideOrBlocked": 924,
+      "walkway": 24
+     },
+     "candidates": [
+      {
+       "rank": 1,
+       "archetype": "U-open",
+       "wallIndex": 5,
+       "score": 13.544,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 1.848,
+        "tvAngle": 1.567,
+        "facing": 1.04,
+        "deadFloor": 0.3,
+        "centring": 1.392,
+        "tvGap": 1.684,
+        "coffee": 2.65,
+        "axis": 0,
+        "rug": 0.7,
+        "rugRule": 0,
+        "balance": 0.745,
+        "placement": 0,
+        "focalWall": 0.8,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0.317,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.93,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 1.58,
+        "groupDiameterM": 2.44,
+        "groupWidthM": 3.3,
+        "freeWidthM": 5.4,
+        "unusedWidthM": 2.1,
+        "freeDepthM": 6.15,
+        "unusedDepthM": 2.44,
+        "airFrontM": 0.2,
+        "airBehindM": 2.44,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 1.2,
+        "seatBackGapMinM": 0.97
+       }
+      },
+      {
+       "rank": 2,
+       "archetype": "U-open",
+       "wallIndex": 5,
+       "score": 13.544,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 1.848,
+        "tvAngle": 1.567,
+        "facing": 1.04,
+        "deadFloor": 0.3,
+        "centring": 1.392,
+        "tvGap": 1.684,
+        "coffee": 2.65,
+        "axis": 0,
+        "rug": 0.7,
+        "rugRule": 0,
+        "balance": 0.745,
+        "placement": 0,
+        "focalWall": 0.8,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0.317,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.93,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 1.58,
+        "groupDiameterM": 2.44,
+        "groupWidthM": 3.3,
+        "freeWidthM": 5.4,
+        "unusedWidthM": 2.1,
+        "freeDepthM": 6.15,
+        "unusedDepthM": 2.44,
+        "airFrontM": 0.2,
+        "airBehindM": 2.44,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 1.2,
+        "seatBackGapMinM": 0.97
+       }
+      },
+      {
+       "rank": 3,
+       "archetype": "U-open",
+       "wallIndex": 5,
+       "score": 13.544,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 1.848,
+        "tvAngle": 1.567,
+        "facing": 1.04,
+        "deadFloor": 0.3,
+        "centring": 1.392,
+        "tvGap": 1.684,
+        "coffee": 2.65,
+        "axis": 0,
+        "rug": 0.7,
+        "rugRule": 0,
+        "balance": 0.745,
+        "placement": 0,
+        "focalWall": 0.8,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0.317,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.93,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 1.58,
+        "groupDiameterM": 2.44,
+        "groupWidthM": 3.3,
+        "freeWidthM": 5.4,
+        "unusedWidthM": 2.1,
+        "freeDepthM": 6.15,
+        "unusedDepthM": 2.44,
+        "airFrontM": 0.2,
+        "airBehindM": 2.44,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 1.2,
+        "seatBackGapMinM": 0.97
+       }
+      },
+      {
+       "rank": 4,
+       "archetype": "U-open",
+       "wallIndex": 5,
+       "score": 13.544,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 1.848,
+        "tvAngle": 1.567,
+        "facing": 1.04,
+        "deadFloor": 0.3,
+        "centring": 1.392,
+        "tvGap": 1.684,
+        "coffee": 2.65,
+        "axis": 0,
+        "rug": 0.7,
+        "rugRule": 0,
+        "balance": 0.745,
+        "placement": 0,
+        "focalWall": 0.8,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0.317,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.93,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 1.58,
+        "groupDiameterM": 2.44,
+        "groupWidthM": 3.3,
+        "freeWidthM": 5.4,
+        "unusedWidthM": 2.1,
+        "freeDepthM": 6.15,
+        "unusedDepthM": 2.44,
+        "airFrontM": 0.2,
+        "airBehindM": 2.44,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 1.2,
+        "seatBackGapMinM": 0.97
+       }
+      },
+      {
+       "rank": 5,
+       "archetype": "U-open",
+       "wallIndex": 5,
+       "score": 13.997,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 1.848,
+        "tvAngle": 0.822,
+        "facing": 0,
+        "deadFloor": 0,
+        "centring": 1.392,
+        "tvGap": 0,
+        "coffee": 5.3,
+        "axis": 0,
+        "rug": 1.4,
+        "rugRule": 0,
+        "balance": 1.618,
+        "placement": 0,
+        "focalWall": 0.8,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0.317,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.93,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.43,
+        "groupDiameterM": 3.29,
+        "groupWidthM": 4.15,
+        "freeWidthM": 5.4,
+        "unusedWidthM": 1.25,
+        "freeDepthM": 6.15,
+        "unusedDepthM": 2.44,
+        "airFrontM": 0.2,
+        "airBehindM": 2.44,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 1.2,
+        "seatBackGapMinM": 0.12
+       }
+      }
+     ],
+     "gate": {
+      "good": false,
+      "label": "[REDACTED_TEXT]",
+      "evaluations": [],
+      "margin": 5,
+      "bestScore": 13.544
+     },
+     "committedRank": 1,
+     "attempts": [
+      {
+       "rank": 1
+      }
+     ],
+     "accents": {
+      "lamps": [
+       {
+        "itemId": "ai-bunseenlsh-s7",
+        "choice": "CORNER",
+        "moved": false,
+        "margin": 0.5,
+        "proposed": {
+         "x": 2.625,
+         "z": 2.625,
+         "admissible": true,
+         "cost": {
+          "total": 3.631,
+          "terms": {
+           "corner": 3.631,
+           "seatDist": 0,
+           "tvUnit": 0
+          },
+          "wallGaps": [
+           0.631,
+           0.631
+          ],
+          "seatDistM": 0.455
+         }
+        },
+        "chosen": {
+         "x": 0.29,
+         "z": 0.29,
+         "admissible": true,
+         "cost": {
+          "total": 0,
+          "terms": {
+           "corner": 0,
+           "seatDist": 0,
+           "tvUnit": 0
+          },
+          "wallGaps": [
+           0.03,
+           0.03
+          ],
+          "seatDistM": 0.432
+         }
+        },
+        "nearestCornerM": 0.41
+       }
+      ],
+      "spots": {
+       "restored": [],
+       "kept": []
+      }
+     }
+    },
+    "elapsedMs": 661
+   },
+   {
+    "id": "b-unseen-long-narrow",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.7,
+    "cohesion": 0.5,
+    "coffeeGapsM": [
+     0.7,
+     0.35
+    ],
+    "coffeeOk": false,
+    "focalSeatOk": false,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": null,
+    "seating": {
+     "flag": true,
+     "requested": "auto",
+     "intent": "tv",
+     "outcome": "COMMITTED",
+     "reasons": [],
+     "tvWallKept": true,
+     "committedIds": [
+      "ai-bunseenlon-s1",
+      "ai-bunseenlon-s2",
+      "ai-bunseenlon-s3",
+      "ai-bunseenlon-s4",
+      "ai-bunseenlon-s5"
+     ],
+     "proposals": 5144,
+     "rejected": {
+      "outsideRoom": 16556,
+      "seatTooCloseToTable": 7156,
+      "noSeatFacesTv": 1936,
+      "outsideOrBlocked": 30,
+      "walkway": 46
+     },
+     "candidates": [
+      {
+       "rank": 1,
+       "archetype": "facing",
+       "wallIndex": 1,
+       "score": 9.761,
+       "walkwayWidthM": 0.7,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.803,
+        "tvAngle": 2.129,
+        "facing": 0,
+        "deadFloor": 1.045,
+        "centring": 0.104,
+        "tvGap": 0,
+        "coffee": 0.5,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 1.08,
+        "placement": 2,
+        "focalWall": 0,
+        "formation": 0.1,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 2
+       },
+       "metrics": {
+        "tvDistanceM": 1.546,
+        "tvAngleDeg": 28.301,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.15,
+        "groupDiameterM": 2.98,
+        "groupWidthM": 3.81,
+        "freeWidthM": 7.4,
+        "unusedWidthM": 3.59,
+        "freeDepthM": 2.45,
+        "unusedDepthM": 0.7,
+        "airFrontM": 0.07,
+        "airBehindM": 0.7,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.7,
+        "seatBackGapMinM": 1.57
+       }
+      },
+      {
+       "rank": 2,
+       "archetype": "facing",
+       "wallIndex": 1,
+       "score": 9.761,
+       "walkwayWidthM": 0.7,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.803,
+        "tvAngle": 2.129,
+        "facing": 0,
+        "deadFloor": 1.045,
+        "centring": 0.104,
+        "tvGap": 0,
+        "coffee": 0.5,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 1.08,
+        "placement": 2,
+        "focalWall": 0,
+        "formation": 0.1,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 2
+       },
+       "metrics": {
+        "tvDistanceM": 1.546,
+        "tvAngleDeg": 28.301,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.15,
+        "groupDiameterM": 2.98,
+        "groupWidthM": 3.81,
+        "freeWidthM": 7.4,
+        "unusedWidthM": 3.59,
+        "freeDepthM": 2.45,
+        "unusedDepthM": 0.7,
+        "airFrontM": 0.07,
+        "airBehindM": 0.7,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.7,
+        "seatBackGapMinM": 1.57
+       }
+      },
+      {
+       "rank": 3,
+       "archetype": "facing",
+       "wallIndex": 3,
+       "score": 9.761,
+       "walkwayWidthM": 0.7,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.803,
+        "tvAngle": 2.129,
+        "facing": 0,
+        "deadFloor": 1.045,
+        "centring": 0.104,
+        "tvGap": 0,
+        "coffee": 0.5,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 1.08,
+        "placement": 2,
+        "focalWall": 0,
+        "formation": 0.1,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 2
+       },
+       "metrics": {
+        "tvDistanceM": 1.546,
+        "tvAngleDeg": 28.301,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.15,
+        "groupDiameterM": 2.98,
+        "groupWidthM": 3.81,
+        "freeWidthM": 7.4,
+        "unusedWidthM": 3.59,
+        "freeDepthM": 2.45,
+        "unusedDepthM": 0.7,
+        "airFrontM": 0.07,
+        "airBehindM": 0.7,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.7,
+        "seatBackGapMinM": 1.57
+       }
+      },
+      {
+       "rank": 4,
+       "archetype": "facing",
+       "wallIndex": 3,
+       "score": 9.761,
+       "walkwayWidthM": 0.7,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.803,
+        "tvAngle": 2.129,
+        "facing": 0,
+        "deadFloor": 1.045,
+        "centring": 0.104,
+        "tvGap": 0,
+        "coffee": 0.5,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 1.08,
+        "placement": 2,
+        "focalWall": 0,
+        "formation": 0.1,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 2
+       },
+       "metrics": {
+        "tvDistanceM": 1.546,
+        "tvAngleDeg": 28.301,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.15,
+        "groupDiameterM": 2.98,
+        "groupWidthM": 3.81,
+        "freeWidthM": 7.4,
+        "unusedWidthM": 3.59,
+        "freeDepthM": 2.45,
+        "unusedDepthM": 0.7,
+        "airFrontM": 0.07,
+        "airBehindM": 0.7,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.7,
+        "seatBackGapMinM": 1.57
+       }
+      },
+      {
+       "rank": 5,
+       "archetype": "L",
+       "wallIndex": 1,
+       "score": 10.209,
+       "walkwayWidthM": 0.6,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.803,
+        "tvAngle": 0.665,
+        "facing": 0,
+        "deadFloor": 1.61,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0.5,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 1.63,
+        "placement": 1.5,
+        "focalWall": 0,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 3
+       },
+       "metrics": {
+        "tvDistanceM": 1.546,
+        "tvAngleDeg": 28.301,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.99,
+        "groupWidthM": 2.68,
+        "freeWidthM": 7.4,
+        "unusedWidthM": 4.72,
+        "freeDepthM": 2.45,
+        "unusedDepthM": 0.1,
+        "airFrontM": 0.07,
+        "airBehindM": 0.1,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.7,
+        "seatBackGapMinM": 0.1
+       }
+      }
+     ],
+     "gate": {
+      "good": false,
+      "label": "[REDACTED_TEXT]",
+      "evaluations": [
+       {
+        "label": "[REDACTED_TEXT]",
+        "valid": true,
+        "score": 13.778,
+        "diff": 4.017,
+        "costs": {
+         "tvDistance": 0.139,
+         "tvAngle": 0.4,
+         "facing": 1.189,
+         "deadFloor": 0,
+         "centring": 0,
+         "tvGap": 2.97,
+         "coffee": 0,
+         "axis": 1,
+         "rug": 0,
+         "rugRule": 0,
+         "balance": 0.652,
+         "placement": 1.5,
+         "focalWall": 1.5,
+         "formation": 0,
+         "doorBack": 0,
+         "window": 0.3,
+         "windowBlock": 3.128,
+         "path": 1
+        }
+       }
+      ],
+      "margin": 5,
+      "bestScore": 9.761
+     },
+     "committedRank": 1,
+     "attempts": [
+      {
+       "rank": 1
+      }
+     ]
+    },
+    "elapsedMs": 427
+   },
+   {
+    "id": "b-unseen-two-doors-square",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.6,
+    "cohesion": 0.5,
+    "coffeeGapsM": [
+     0.35,
+     0.7,
+     0.83
+    ],
+    "coffeeOk": false,
+    "focalSeatOk": true,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": null,
+    "seating": {
+     "flag": true,
+     "requested": "auto",
+     "intent": "tv",
+     "outcome": "COMMITTED",
+     "reasons": [],
+     "tvWallKept": true,
+     "committedIds": [
+      "ai-bunseentwo-s1",
+      "ai-bunseentwo-s2-1",
+      "ai-bunseentwo-s2-2",
+      "ai-bunseentwo-s3",
+      "ai-bunseentwo-s4",
+      "ai-bunseentwo-s5",
+      "ai-bunseentwo-s6"
+     ],
+     "proposals": 5920,
+     "rejected": {
+      "outsideRoom": 39328,
+      "rugOversizeOrOnSeat": 5360,
+      "seatTooCloseToTable": 28760,
+      "walkway": 190
+     },
+     "candidates": [
+      {
+       "rank": 1,
+       "archetype": "U-open",
+       "wallIndex": 0,
+       "score": 10.961,
+       "walkwayWidthM": 0.6,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.168,
+        "tvAngle": 1.032,
+        "facing": 0.177,
+        "deadFloor": 0,
+        "centring": 0.089,
+        "tvGap": 0.507,
+        "coffee": 1.321,
+        "axis": 0,
+        "rug": 0.7,
+        "rugRule": 0,
+        "balance": 0.518,
+        "placement": 0,
+        "focalWall": 0.8,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 1.5,
+        "windowBlock": 0.648,
+        "path": 3
+       },
+       "metrics": {
+        "tvDistanceM": 1.966,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.011,
+        "groupDiameterM": 2.979,
+        "groupWidthM": 3.946,
+        "freeWidthM": 4.2,
+        "unusedWidthM": 0.255,
+        "freeDepthM": 3.75,
+        "unusedDepthM": 0.8,
+        "airFrontM": 0.189,
+        "airBehindM": 0.8,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.828,
+        "seatBackGapMinM": 0.08
+       }
+      },
+      {
+       "rank": 2,
+       "archetype": "U-open",
+       "wallIndex": 0,
+       "score": 10.961,
+       "walkwayWidthM": 0.6,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.168,
+        "tvAngle": 1.032,
+        "facing": 0.177,
+        "deadFloor": 0,
+        "centring": 0.089,
+        "tvGap": 0.507,
+        "coffee": 1.321,
+        "axis": 0,
+        "rug": 0.7,
+        "rugRule": 0,
+        "balance": 0.518,
+        "placement": 0,
+        "focalWall": 0.8,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 1.5,
+        "windowBlock": 0.648,
+        "path": 3
+       },
+       "metrics": {
+        "tvDistanceM": 1.966,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.011,
+        "groupDiameterM": 2.979,
+        "groupWidthM": 3.946,
+        "freeWidthM": 4.2,
+        "unusedWidthM": 0.255,
+        "freeDepthM": 3.75,
+        "unusedDepthM": 0.8,
+        "airFrontM": 0.189,
+        "airBehindM": 0.8,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.828,
+        "seatBackGapMinM": 0.08
+       }
+      },
+      {
+       "rank": 3,
+       "archetype": "U-open",
+       "wallIndex": 1,
+       "score": 14.209,
+       "walkwayWidthM": 0.6,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.168,
+        "tvAngle": 1.032,
+        "facing": 0.177,
+        "deadFloor": 0,
+        "centring": 0.089,
+        "tvGap": 0.507,
+        "coffee": 1.321,
+        "axis": 0,
+        "rug": 0.7,
+        "rugRule": 0,
+        "balance": 0.518,
+        "placement": 0,
+        "focalWall": 0.8,
+        "formation": 0.5,
+        "doorBack": 0,
+        "window": 1.5,
+        "windowBlock": 3.896,
+        "path": 3
+       },
+       "metrics": {
+        "tvDistanceM": 1.966,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "facingSeatsM": 2.011,
+        "groupDiameterM": 2.979,
+        "groupWidthM": 3.946,
+        "freeWidthM": 4.2,
+        "unusedWidthM": 0.255,
+        "freeDepthM": 3.75,
+        "unusedDepthM": 0.8,
+        "airFrontM": 0.189,
+        "airBehindM": 0.8,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.828,
+        "seatBackGapMinM": 0.08
+       }
+      }
+     ],
+     "gate": {
+      "good": false,
+      "label": "[REDACTED_TEXT]",
+      "evaluations": [],
+      "margin": 5,
+      "bestScore": 10.961
+     },
+     "committedRank": 1,
+     "attempts": [
+      {
+       "rank": 1
+      }
+     ]
+    },
+    "elapsedMs": 792
+   },
+   {
+    "id": "b-unseen-bedroom-side-door",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.9,
+    "cohesion": 0.333,
+    "coffeeGapsM": [],
+    "coffeeOk": true,
+    "focalSeatOk": true,
+    "nightstandOk": false,
+    "useZoneIntrusions": 5,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": null,
+    "seating": {
+     "flag": true,
+     "requested": "auto",
+     "intent": "conversation",
+     "outcome": "COMMITTED",
+     "reasons": [],
+     "tvWallKept": true,
+     "committedIds": [
+      "ai-bunseenbed-s4"
+     ],
+     "proposals": 608,
+     "rejected": {
+      "outsideRoom": 412,
+      "outsideOrBlocked": 69
+     },
+     "candidates": [
+      {
+       "rank": 1,
+       "archetype": "single",
+       "wallIndex": 0,
+       "score": 0.58,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.58,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.05,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.4,
+        "groupDiameterM": 0,
+        "groupWidthM": 0.74,
+        "freeWidthM": 3.4,
+        "unusedWidthM": 2.66,
+        "freeDepthM": 4.6,
+        "unusedDepthM": 1.77,
+        "airFrontM": 2.05,
+        "airBehindM": 1.77,
+        "seatBackGapMinM": 1.77
+       }
+      },
+      {
+       "rank": 2,
+       "archetype": "single",
+       "wallIndex": 0,
+       "score": 0.58,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.58,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.8,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.4,
+        "groupDiameterM": 0,
+        "groupWidthM": 0.74,
+        "freeWidthM": 3.4,
+        "unusedWidthM": 2.66,
+        "freeDepthM": 4.6,
+        "unusedDepthM": 1.02,
+        "airFrontM": 2.8,
+        "airBehindM": 1.02,
+        "seatBackGapMinM": 1.02
+       }
+      },
+      {
+       "rank": 3,
+       "archetype": "single",
+       "wallIndex": 2,
+       "score": 0.58,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.58,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.05,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.4,
+        "groupDiameterM": 0,
+        "groupWidthM": 0.74,
+        "freeWidthM": 3.4,
+        "unusedWidthM": 2.66,
+        "freeDepthM": 4.6,
+        "unusedDepthM": 1.77,
+        "airFrontM": 2.05,
+        "airBehindM": 1.77,
+        "seatBackGapMinM": 1.77
+       }
+      },
+      {
+       "rank": 4,
+       "archetype": "single",
+       "wallIndex": 2,
+       "score": 0.58,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.58,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.8,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.4,
+        "groupDiameterM": 0,
+        "groupWidthM": 0.74,
+        "freeWidthM": 3.4,
+        "unusedWidthM": 2.66,
+        "freeDepthM": 4.6,
+        "unusedDepthM": 1.02,
+        "airFrontM": 2.8,
+        "airBehindM": 1.02,
+        "seatBackGapMinM": 1.02
+       }
+      },
+      {
+       "rank": 5,
+       "archetype": "single",
+       "wallIndex": 0,
+       "score": 0.76,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.18,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.58,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 3.45,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.4,
+        "groupDiameterM": 0,
+        "groupWidthM": 0.74,
+        "freeWidthM": 3.4,
+        "unusedWidthM": 2.66,
+        "freeDepthM": 4.6,
+        "unusedDepthM": 0.37,
+        "airFrontM": 3.45,
+        "airBehindM": 0.37,
+        "seatBackGapMinM": 0.37
+       }
+      }
+     ],
+     "gate": {
+      "good": false,
+      "label": "[REDACTED_TEXT]",
+      "evaluations": [
+       {
+        "label": "[REDACTED_TEXT]",
+        "valid": true,
+        "score": 8.298,
+        "diff": 7.718,
+        "costs": {
+         "tvDistance": 0.138,
+         "tvAngle": 0,
+         "facing": 2.5,
+         "deadFloor": 0.56,
+         "centring": 0,
+         "tvGap": 0,
+         "coffee": 0,
+         "axis": 0,
+         "rug": 0,
+         "rugRule": 0,
+         "balance": 0,
+         "placement": 0,
+         "focalWall": 0,
+         "formation": 0.1,
+         "doorBack": 0,
+         "window": 3,
+         "windowBlock": 0,
+         "path": 2
+        }
+       }
+      ],
+      "margin": 5,
+      "bestScore": 0.58
+     },
+     "committedRank": 1,
+     "attempts": [
+      {
+       "rank": 1
+      }
+     ],
+     "accents": {
+      "lamps": [
+       {
+        "itemId": "ai-bunseenbed-s5",
+        "choice": "CORNER",
+        "moved": false,
+        "margin": 0.5,
+        "proposed": {
+         "x": 2.375,
+         "z": 1.875,
+         "admissible": true,
+         "cost": {
+          "total": 3.765,
+          "terms": {
+           "corner": 3.765,
+           "seatDist": 0,
+           "tvUnit": 0
+          },
+          "wallGaps": [
+           0.765,
+           1.615
+          ],
+          "seatDistM": 0.045
+         }
+        },
+        "chosen": {
+         "x": 3.11,
+         "z": 4.31,
+         "admissible": true,
+         "cost": {
+          "total": 0,
+          "terms": {
+           "corner": 0,
+           "seatDist": 0,
+           "tvUnit": 0
+          },
+          "wallGaps": [
+           0.03,
+           0.03
+          ],
+          "seatDistM": 1.448
+         }
+        },
+        "nearestCornerM": 0.41
+       }
+      ],
+      "spots": {
+       "restored": [],
+       "kept": []
+      }
+     }
+    },
+    "elapsedMs": 199
+   },
+   {
+    "id": "b-unseen-open-plan-dining",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.9,
+    "cohesion": 0.833,
+    "coffeeGapsM": [
+     0.35,
+     0.35
+    ],
+    "coffeeOk": true,
+    "focalSeatOk": true,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": null,
+    "seating": {
+     "flag": true,
+     "requested": "auto",
+     "intent": "tv",
+     "outcome": "COMMITTED",
+     "reasons": [],
+     "tvWallKept": true,
+     "committedIds": [
+      "ai-bunseenope-s1",
+      "ai-bunseenope-s2",
+      "ai-bunseenope-s3",
+      "ai-bunseenope-s4",
+      "ai-bunseenope-s5",
+      "ai-bunseenope-s6"
+     ],
+     "proposals": 31280,
+     "rejected": {
+      "outsideRoom": 26748,
+      "seatTooCloseToTable": 11336,
+      "rugOversizeOrOnSeat": 5332,
+      "noSeatFacesTv": 11448,
+      "validateScene": 43,
+      "walkway": 2
+     },
+     "candidates": [
+      {
+       "rank": 1,
+       "archetype": "L",
+       "wallIndex": 3,
+       "score": 0.342,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.018,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.065,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0.258,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.07,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.715,
+        "groupWidthM": 2.77,
+        "freeWidthM": 4.4,
+        "unusedWidthM": 1.63,
+        "freeDepthM": 7.15,
+        "unusedDepthM": 4.14,
+        "airFrontM": 1.04,
+        "airBehindM": 4.14,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.35,
+        "seatBackGapMinM": 0.52
+       }
+      },
+      {
+       "rank": 2,
+       "archetype": "L",
+       "wallIndex": 3,
+       "score": 0.342,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.018,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.065,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0.258,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.07,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.715,
+        "groupWidthM": 2.77,
+        "freeWidthM": 4.4,
+        "unusedWidthM": 1.63,
+        "freeDepthM": 7.15,
+        "unusedDepthM": 4.14,
+        "airFrontM": 1.04,
+        "airBehindM": 4.14,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.35,
+        "seatBackGapMinM": 0.52
+       }
+      },
+      {
+       "rank": 3,
+       "archetype": "L",
+       "wallIndex": 3,
+       "score": 0.702,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.378,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.065,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0.258,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 1.82,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.715,
+        "groupWidthM": 2.77,
+        "freeWidthM": 4.4,
+        "unusedWidthM": 1.63,
+        "freeDepthM": 7.15,
+        "unusedDepthM": 4.39,
+        "airFrontM": 0.79,
+        "airBehindM": 4.39,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.35,
+        "seatBackGapMinM": 1.4
+       }
+      },
+      {
+       "rank": 4,
+       "archetype": "L",
+       "wallIndex": 3,
+       "score": 1.555,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.047,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.01,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0.5,
+        "axis": 0,
+        "rug": 0.7,
+        "rugRule": 0,
+        "balance": 0.297,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.05,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.959,
+        "groupWidthM": 2.88,
+        "freeWidthM": 4.4,
+        "unusedWidthM": 1.52,
+        "freeDepthM": 7.15,
+        "unusedDepthM": 4.16,
+        "airFrontM": 0.6,
+        "airBehindM": 4.16,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.7,
+        "seatBackGapMinM": 0.41
+       }
+      },
+      {
+       "rank": 5,
+       "archetype": "L",
+       "wallIndex": 3,
+       "score": 1.631,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.702,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.065,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0.258,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0.3,
+        "windowBlock": 0.306,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.57,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.715,
+        "groupWidthM": 2.77,
+        "freeWidthM": 4.4,
+        "unusedWidthM": 1.63,
+        "freeDepthM": 7.15,
+        "unusedDepthM": 3.64,
+        "airFrontM": 1.54,
+        "airBehindM": 3.64,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.35,
+        "seatBackGapMinM": 1.4
+       }
+      }
+     ],
+     "gate": {
+      "good": false,
+      "label": "[REDACTED_TEXT]",
+      "evaluations": [],
+      "margin": 5,
+      "bestScore": 0.342
+     },
+     "committedRank": 1,
+     "attempts": [
+      {
+       "rank": 1
+      }
+     ]
+    },
+    "elapsedMs": 613
+   },
+   {
+    "id": "b-unseen-trapezoid",
+    "completed": true,
+    "failure": null,
+    "mandatoryPass": true,
+    "mandatoryFailed": [],
+    "placedRatio": 1,
+    "walkwayM": 0.9,
+    "cohesion": 1,
+    "coffeeGapsM": [
+     0.35,
+     0.35
+    ],
+    "coffeeOk": true,
+    "focalSeatOk": true,
+    "nightstandOk": true,
+    "useZoneIntrusions": 0,
+    "unplaced": [],
+    "lostInputItems": [],
+    "movedOverHalfMetre": null,
+    "seating": {
+     "flag": true,
+     "requested": "auto",
+     "intent": "tv",
+     "outcome": "COMMITTED",
+     "reasons": [],
+     "tvWallKept": true,
+     "committedIds": [
+      "ai-bunseentra-s1",
+      "ai-bunseentra-s2",
+      "ai-bunseentra-s3",
+      "ai-bunseentra-s4",
+      "ai-bunseentra-s5"
+     ],
+     "proposals": 12994,
+     "rejected": {
+      "outsideRoom": 10460,
+      "seatTooCloseToTable": 4746,
+      "noSeatFacesTv": 4718,
+      "outsideOrBlocked": 110
+     },
+     "candidates": [
+      {
+       "rank": 1,
+       "archetype": "L",
+       "wallIndex": 0,
+       "score": 1.102,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.004,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.811,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0.288,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.08,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.704,
+        "groupWidthM": 2.41,
+        "freeWidthM": 5.531,
+        "unusedWidthM": 3.121,
+        "freeDepthM": 4.09,
+        "unusedDepthM": 1.13,
+        "airFrontM": 0.85,
+        "airBehindM": 1.13,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.35,
+        "seatBackGapMinM": 1.03
+       }
+      },
+      {
+       "rank": 2,
+       "archetype": "L",
+       "wallIndex": 0,
+       "score": 1.102,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.004,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.811,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0.288,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.08,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.704,
+        "groupWidthM": 2.41,
+        "freeWidthM": 5.531,
+        "unusedWidthM": 3.121,
+        "freeDepthM": 4.09,
+        "unusedDepthM": 1.13,
+        "airFrontM": 0.85,
+        "airBehindM": 1.13,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.35,
+        "seatBackGapMinM": 1.03
+       }
+      },
+      {
+       "rank": 3,
+       "archetype": "L",
+       "wallIndex": 0,
+       "score": 1.102,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.004,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.811,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0.288,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.08,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.704,
+        "groupWidthM": 2.41,
+        "freeWidthM": 5.531,
+        "unusedWidthM": 3.121,
+        "freeDepthM": 4.09,
+        "unusedDepthM": 1.13,
+        "airFrontM": 0.85,
+        "airBehindM": 1.13,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.35,
+        "seatBackGapMinM": 1.13
+       }
+      },
+      {
+       "rank": 4,
+       "archetype": "L",
+       "wallIndex": 0,
+       "score": 1.102,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.004,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.811,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0.288,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.08,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.704,
+        "groupWidthM": 2.41,
+        "freeWidthM": 5.531,
+        "unusedWidthM": 3.121,
+        "freeDepthM": 4.09,
+        "unusedDepthM": 1.13,
+        "airFrontM": 0.85,
+        "airBehindM": 1.13,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.35,
+        "seatBackGapMinM": 1.13
+       }
+      },
+      {
+       "rank": 5,
+       "archetype": "L",
+       "wallIndex": 0,
+       "score": 1.102,
+       "walkwayWidthM": 0.9,
+       "moved": false,
+       "costs": {
+        "tvDistance": 0.004,
+        "tvAngle": 0,
+        "facing": 0,
+        "deadFloor": 0.811,
+        "centring": 0,
+        "tvGap": 0,
+        "coffee": 0,
+        "axis": 0,
+        "rug": 0,
+        "rugRule": 0,
+        "balance": 0.288,
+        "placement": 0,
+        "focalWall": 0,
+        "formation": 0,
+        "doorBack": 0,
+        "window": 0,
+        "windowBlock": 0,
+        "path": 0
+       },
+       "metrics": {
+        "tvDistanceM": 2.08,
+        "tvAngleDeg": 0,
+        "tvDiagonalM": 1.041,
+        "groupDiameterM": 1.704,
+        "groupWidthM": 2.41,
+        "freeWidthM": 5.531,
+        "unusedWidthM": 3.121,
+        "freeDepthM": 4.194,
+        "unusedDepthM": 1.234,
+        "airFrontM": 0.85,
+        "airBehindM": 1.234,
+        "coffeeGapMinM": 0.35,
+        "coffeeGapMaxM": 0.35,
+        "seatBackGapMinM": 1.234
+       }
+      }
+     ],
+     "gate": {
+      "good": false,
+      "label": "[REDACTED_TEXT]",
+      "evaluations": [],
+      "margin": 5,
+      "bestScore": 1.102
+     },
+     "committedRank": 1,
+     "attempts": [
+      {
+       "rank": 1
+      }
+     ],
+     "accents": {
+      "lamps": [
+       {
+        "itemId": "ai-bunseentra-s6",
+        "choice": "CORNER",
+        "moved": false,
+        "margin": 0.5,
+        "proposed": {
+         "x": 3.625,
+         "z": 1.875,
+         "admissible": true,
+         "cost": {
+          "total": 4,
+          "terms": {
+           "corner": 4,
+           "seatDist": 0,
+           "tvUnit": 0
+          },
+          "wallGaps": [
+           1.594,
+           1.615
+          ],
+          "seatDistM": 0.395
+         }
+        },
+        "chosen": {
+         "x": 0.29,
+         "z": 0.29,
+         "admissible": true,
+         "cost": {
+          "total": 0,
+          "terms": {
+           "corner": 0,
+           "seatDist": 0,
+           "tvUnit": 0
+          },
+          "wallGaps": [
+           0.03,
+           0.03
+          ],
+          "seatDistM": 0.95
+         }
+        },
+        "nearestCornerM": 0.41
+       }
+      ],
+      "spots": {
+       "restored": [],
+       "kept": []
+      }
+     }
+    },
+    "elapsedMs": 256
+   }
+  ]
+ },
+ "finalScenes": {
+  "a-unseen-lshape": {
+   "off": [
+    {
+     "id": "sofa",
+     "productId": "ada-uc-kisilik-kanepe",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3,
+      "y": 0,
+      "z": 3.2
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL"
+    },
+    {
+     "id": "berjer-1",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.72,
+      "y": 0,
+      "z": 4.3100000000000005
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "berjer-2",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.28,
+      "y": 0,
+      "z": 4.3100000000000005
+     },
+     "rotationY": -1.5707963267948968,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "coffee",
+     "productId": "yuvarlak-mese-sehpa",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3,
+      "y": 0,
+      "z": 4.3100000000000005
+     },
+     "rotationY": 3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "tvstand",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.7,
+      "y": 0,
+      "z": 0.2105
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "tv",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.7,
+      "y": 0.31,
+      "z": 0.2105
+     },
+     "rotationY": 0,
+     "anchor": "SURFACE",
+     "parentItemId": "tvstand",
+     "origin": "AI"
+    },
+    {
+     "id": "rug",
+     "productId": "keten-dokulu-salon-halisi",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3,
+      "y": 0,
+      "z": 3.9
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL"
+    },
+    {
+     "id": "lamp",
+     "productId": "yel-kavisli-lambader",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.3,
+      "y": 0,
+      "z": 2.45
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ],
+   "on": [
+    {
+     "id": "sofa",
+     "productId": "ada-uc-kisilik-kanepe",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 6.049999999999999,
+      "y": 0,
+      "z": 3.74
+     },
+     "rotationY": -1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "berjer-1",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.4,
+      "y": 0,
+      "z": 4.92
+     },
+     "rotationY": 3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "berjer-2",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.37,
+      "y": 0,
+      "z": 3.74
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "coffee",
+     "productId": "yuvarlak-mese-sehpa",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.4,
+      "y": 0,
+      "z": 3.74
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "tvstand",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 5,
+      "y": 0,
+      "z": 2.24
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "tv",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 5,
+      "y": 0.31,
+      "z": 2.24
+     },
+     "rotationY": 0,
+     "anchor": "SURFACE",
+     "parentItemId": "tvstand",
+     "origin": "AI"
+    },
+    {
+     "id": "rug",
+     "productId": "keten-dokulu-salon-halisi",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.4,
+      "y": 0,
+      "z": 3.74
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "lamp",
+     "productId": "yel-kavisli-lambader",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 6.31,
+      "y": 0,
+      "z": 5.11
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ]
+  },
+  "a-unseen-long-narrow": {
+   "off": [
+    {
+     "id": "sofa",
+     "productId": "mercan-ikili-kanepe",
+     "position": {
+      "x": 1.45,
+      "y": 0,
+      "z": 3
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "berjer",
+     "productId": "peri-keten-berjer",
+     "position": {
+      "x": 1,
+      "y": 0,
+      "z": 5.6
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "coffee",
+     "productId": "cam-ustlu-orta-sehpa",
+     "position": {
+      "x": 1.45,
+      "y": 0,
+      "z": 4.3
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "tvstand",
+     "productId": "golden-tvstand",
+     "position": {
+      "x": 2.68,
+      "y": 0,
+      "z": 2
+     },
+     "rotationY": -1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "tv",
+     "productId": "golden-tv",
+     "position": {
+      "x": 2.68,
+      "y": 0.31,
+      "z": 2
+     },
+     "rotationY": -1.5707963267948966,
+     "anchor": "SURFACE",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1,
+     "parentItemId": "tvstand"
+    },
+    {
+     "id": "shelf",
+     "productId": "rota-acik-kitaplik",
+     "position": {
+      "x": 0.17,
+      "y": 0,
+      "z": 6.2
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    }
+   ],
+   "on": [
+    {
+     "id": "sofa",
+     "productId": "mercan-ikili-kanepe",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.54,
+      "y": 0,
+      "z": 2.0100000000000002
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "berjer",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.54,
+      "y": 0,
+      "z": 4.99
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "coffee",
+     "productId": "cam-ustlu-orta-sehpa",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.54,
+      "y": 0,
+      "z": 3.7
+     },
+     "rotationY": -1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "tvstand",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.66,
+      "y": 0,
+      "z": 3.7
+     },
+     "rotationY": -1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "tv",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.66,
+      "y": 0.31,
+      "z": 3.7
+     },
+     "rotationY": -1.5707963267948966,
+     "anchor": "SURFACE",
+     "parentItemId": "tvstand",
+     "origin": "AI"
+    },
+    {
+     "id": "shelf",
+     "productId": "rota-acik-kitaplik",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.16050000000000003,
+      "y": 0,
+      "z": 3.7
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ]
+  },
+  "a-unseen-two-doors-square": {
+   "off": [
+    {
+     "id": "loveseat",
+     "productId": "golden-loveseat",
+     "position": {
+      "x": 2.1,
+      "y": 0,
+      "z": 2.1
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "wing-1",
+     "productId": "golden-wing",
+     "position": {
+      "x": 0.7,
+      "y": 0,
+      "z": 3.3
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "wing-2",
+     "productId": "golden-wing",
+     "position": {
+      "x": 3.4,
+      "y": 0,
+      "z": 1
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "coffee",
+     "productId": "golden-coffee",
+     "position": {
+      "x": 2.1,
+      "y": 0,
+      "z": 3.2
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "tvstand",
+     "productId": "golden-tvstand",
+     "position": {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "tv",
+     "productId": "golden-tv",
+     "position": {
+      "x": 2.6,
+      "y": 0.31,
+      "z": 0.22
+     },
+     "rotationY": 0,
+     "anchor": "SURFACE",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1,
+     "parentItemId": "tvstand"
+    },
+    {
+     "id": "rug",
+     "productId": "golden-rug",
+     "position": {
+      "x": 2.1,
+      "y": 0,
+      "z": 2.6
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    }
+   ],
+   "on": [
+    {
+     "id": "loveseat",
+     "productId": "golden-loveseat",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.645,
+      "y": 0,
+      "z": 1.5579999999999998
+     },
+     "rotationY": -1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "wing-1",
+     "productId": "golden-wing",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.1,
+      "y": 0,
+      "z": 2.908
+     },
+     "rotationY": 3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "wing-2",
+     "productId": "golden-wing",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.6665000000000001,
+      "y": 0,
+      "z": 1.5579999999999998
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "coffee",
+     "productId": "golden-coffee",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.1,
+      "y": 0,
+      "z": 1.5579999999999998
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "tvstand",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.1,
+      "y": 0,
+      "z": 0.24
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "tv",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.1,
+      "y": 0.31,
+      "z": 0.24
+     },
+     "rotationY": 0,
+     "anchor": "SURFACE",
+     "parentItemId": "tvstand",
+     "origin": "AI"
+    },
+    {
+     "id": "rug",
+     "productId": "golden-rug",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.1,
+      "y": 0,
+      "z": 1.5579999999999998
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ]
+  },
+  "a-unseen-bedroom-side-door": {
+   "off": [
+    {
+     "id": "bed",
+     "productId": "yalin-cift-kisilik-yatak",
+     "position": {
+      "x": 1.7,
+      "y": 0,
+      "z": 2.3
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "night-1",
+     "productId": "ceviz-cekmeceli-komodin",
+     "position": {
+      "x": 0.4,
+      "y": 0,
+      "z": 4
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "night-2",
+     "productId": "ceviz-cekmeceli-komodin",
+     "position": {
+      "x": 3,
+      "y": 0,
+      "z": 0.4
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "wardrobe",
+     "productId": "arca-dort-kapili-gardirop",
+     "position": {
+      "x": 1.7,
+      "y": 0,
+      "z": 4.27
+     },
+     "rotationY": 3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "berjer",
+     "productId": "peri-keten-berjer",
+     "position": {
+      "x": 2.8,
+      "y": 0,
+      "z": 3.4
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "lamp",
+     "productId": "yel-kavisli-lambader",
+     "position": {
+      "x": 0.4,
+      "y": 0,
+      "z": 2.4
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    }
+   ],
+   "on": [
+    {
+     "id": "berjer",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.7,
+      "y": 0,
+      "z": 2.44
+     },
+     "rotationY": 3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "bed",
+     "productId": "yalin-cift-kisilik-yatak",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.7,
+      "y": 0,
+      "z": 3.7394999999999996
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "wardrobe",
+     "productId": "arca-dort-kapili-gardirop",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.31050000000000005,
+      "y": 0,
+      "z": 2.3
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "lamp",
+     "productId": "yel-kavisli-lambader",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.11,
+      "y": 0,
+      "z": 4.31
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "night-1",
+     "productId": "ceviz-cekmeceli-komodin",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.375,
+      "y": 0,
+      "z": 4.125
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "night-2",
+     "productId": "ceviz-cekmeceli-komodin",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.8299999999999998,
+      "y": 0,
+      "z": 2.5894999999999992
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ]
+  },
+  "a-unseen-open-plan-dining": {
+   "off": [
+    {
+     "id": "sofa",
+     "productId": "ada-uc-kisilik-kanepe",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.4,
+      "y": 0,
+      "z": 3.9295000000000004
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "berjer",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 6.375,
+      "y": 0,
+      "z": 2.125
+     },
+     "rotationY": -0.5072612065483315,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "coffee",
+     "productId": "cam-ustlu-orta-sehpa",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 5.125,
+      "y": 0,
+      "z": 2.625
+     },
+     "rotationY": -0.5072612065483315,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "tvstand",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 5,
+      "y": 0,
+      "z": 0.2105
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "tv",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 5,
+      "y": 0.31,
+      "z": 0.2105
+     },
+     "rotationY": 0,
+     "anchor": "SURFACE",
+     "parentItemId": "tvstand",
+     "origin": "AI"
+    },
+    {
+     "id": "rug",
+     "productId": "golden-rug",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 5.092260229848135,
+      "y": 0,
+      "z": 3.0180606302971773
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "table",
+     "productId": "liman-alti-kisilik-yemek-masasi",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.8,
+      "y": 0,
+      "z": 1.9500000000000002
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "chair-1",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.35,
+      "y": 0,
+      "z": 1.9500000000000002
+     },
+     "rotationY": -1.5707963267948968,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "chair-2",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.25,
+      "y": 0,
+      "z": 1.9500000000000002
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "chair-3",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.35,
+      "y": 0,
+      "z": 1.35
+     },
+     "rotationY": -1.5707963267948968,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "chair-4",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.25,
+      "y": 0,
+      "z": 1.35
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "chair-5",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.35,
+      "y": 0,
+      "z": 2.5500000000000003
+     },
+     "rotationY": -1.5707963267948968,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "chair-6",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.25,
+      "y": 0,
+      "z": 2.5500000000000003
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "shelf",
+     "productId": "rota-acik-kitaplik",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.16050000000000003,
+      "y": 0,
+      "z": 2.2
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ],
+   "on": [
+    {
+     "id": "sofa",
+     "productId": "ada-uc-kisilik-kanepe",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.8,
+      "y": 0,
+      "z": 3.9295000000000004
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "berjer",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 6.265000000000001,
+      "y": 0,
+      "z": 3.125
+     },
+     "rotationY": -1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "coffee",
+     "productId": "cam-ustlu-orta-sehpa",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.875,
+      "y": 0,
+      "z": 3.125
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "tvstand",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.5999999999999996,
+      "y": 0,
+      "z": 0.2105
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "tv",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.5999999999999996,
+      "y": 0.31,
+      "z": 0.2105
+     },
+     "rotationY": 0,
+     "anchor": "SURFACE",
+     "parentItemId": "tvstand",
+     "origin": "AI"
+    },
+    {
+     "id": "rug",
+     "productId": "golden-rug",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.6825,
+      "y": 0,
+      "z": 3.4272500000000004
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "table",
+     "productId": "liman-alti-kisilik-yemek-masasi",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.8,
+      "y": 0,
+      "z": 2.2
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "chair-1",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.8,
+      "y": 0,
+      "z": 2.75
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "chair-2",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.8,
+      "y": 0,
+      "z": 1.6500000000000001
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "chair-3",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.3999999999999995,
+      "y": 0,
+      "z": 2.75
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "chair-4",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.3999999999999995,
+      "y": 0,
+      "z": 1.6500000000000001
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "chair-5",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.1999999999999997,
+      "y": 0,
+      "z": 2.75
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "chair-6",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.1999999999999997,
+      "y": 0,
+      "z": 1.6500000000000001
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "shelf",
+     "productId": "rota-acik-kitaplik",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.16050000000000003,
+      "y": 0,
+      "z": 2.2
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ]
+  },
+  "a-unseen-trapezoid": {
+   "off": [
+    {
+     "id": "sofa",
+     "productId": "mercan-ikili-kanepe",
+     "position": {
+      "x": 2.6,
+      "y": 0,
+      "z": 2.4
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "berjer",
+     "productId": "peri-keten-berjer",
+     "position": {
+      "x": 4.4,
+      "y": 0,
+      "z": 1
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "coffee",
+     "productId": "yuvarlak-mese-sehpa",
+     "position": {
+      "x": 2.6,
+      "y": 0,
+      "z": 3.5
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "tvstand",
+     "productId": "golden-tvstand",
+     "position": {
+      "x": 2.4,
+      "y": 0,
+      "z": 0.22
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    },
+    {
+     "id": "tv",
+     "productId": "golden-tv",
+     "position": {
+      "x": 2.4,
+      "y": 0.31,
+      "z": 0.22
+     },
+     "rotationY": 0,
+     "anchor": "SURFACE",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1,
+     "parentItemId": "tvstand"
+    },
+    {
+     "id": "lamp",
+     "productId": "yel-kavisli-lambader",
+     "position": {
+      "x": 0.5,
+      "y": 0,
+      "z": 2
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "MANUAL",
+     "variantId": null,
+     "assetVersion": 1
+    }
+   ],
+   "on": [
+    {
+     "id": "sofa",
+     "productId": "mercan-ikili-kanepe",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.4,
+      "y": 0,
+      "z": 2.97
+     },
+     "rotationY": 3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "berjer",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.2199999999999998,
+      "y": 0,
+      "z": 1.74
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "coffee",
+     "productId": "yuvarlak-mese-sehpa",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.4,
+      "y": 0,
+      "z": 1.74
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "tvstand",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.4,
+      "y": 0,
+      "z": 0.24
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "tv",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.4,
+      "y": 0.31,
+      "z": 0.24
+     },
+     "rotationY": 0,
+     "anchor": "SURFACE",
+     "parentItemId": "tvstand",
+     "origin": "AI"
+    },
+    {
+     "id": "lamp",
+     "productId": "yel-kavisli-lambader",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.29,
+      "y": 0,
+      "z": 0.29
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ]
+  },
+  "b-unseen-lshape": {
+   "off": [
+    {
+     "id": "ai-bunseenlsh-s1",
+     "productId": "ada-uc-kisilik-kanepe",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.87,
+      "y": 0,
+      "z": 3.0905
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlsh-s3",
+     "productId": "yuvarlak-mese-sehpa",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 5.23,
+      "y": 0,
+      "z": 3.0905
+     },
+     "rotationY": -1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlsh-s4",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.7,
+      "y": 0,
+      "z": 0.2105
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlsh-s2-1",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 5.23,
+      "y": 0,
+      "z": 4.3705
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlsh-s2-2",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.875,
+      "y": 0,
+      "z": 3.625
+     },
+     "rotationY": 1.5707963267948968,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlsh-s7",
+     "productId": "yel-kavisli-lambader",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.8,
+      "y": 0,
+      "z": 2.7
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlsh-s5",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.7,
+      "y": 0.31,
+      "z": 0.2105
+     },
+     "rotationY": 0,
+     "anchor": "SURFACE",
+     "parentItemId": "ai-bunseenlsh-s4",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlsh-s6",
+     "productId": "keten-dokulu-salon-halisi",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.227500000000001,
+      "y": 0,
+      "z": 3.3705
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ],
+   "on": [
+    {
+     "id": "ai-bunseenlsh-s4",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.24,
+      "y": 0,
+      "z": 2.7
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlsh-s5",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.24,
+      "y": 0.31,
+      "z": 2.7
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "SURFACE",
+     "parentItemId": "ai-bunseenlsh-s4",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlsh-s2-1",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.77,
+      "y": 0,
+      "z": 2.7
+     },
+     "rotationY": 4.71238898038469,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlsh-s2-2",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.74,
+      "y": 0,
+      "z": 3.8800000000000003
+     },
+     "rotationY": 3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlsh-s1",
+     "productId": "ada-uc-kisilik-kanepe",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.74,
+      "y": 0,
+      "z": 1.4400000000000004
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlsh-s3",
+     "productId": "yuvarlak-mese-sehpa",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.74,
+      "y": 0,
+      "z": 2.7
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlsh-s6",
+     "productId": "keten-dokulu-salon-halisi",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.74,
+      "y": 0,
+      "z": 2.7
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlsh-s7",
+     "productId": "yel-kavisli-lambader",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.29,
+      "y": 0,
+      "z": 0.29
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ]
+  },
+  "b-unseen-long-narrow": {
+   "off": [
+    {
+     "id": "ai-bunseenlon-s4",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.45,
+      "y": 0,
+      "z": 7.189500000000001
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlon-s6",
+     "productId": "rota-acik-kitaplik",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.16050000000000003,
+      "y": 0,
+      "z": 3.7
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlon-s5",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.45,
+      "y": 0.31,
+      "z": 7.189500000000001
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "SURFACE",
+     "parentItemId": "ai-bunseenlon-s4",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlon-s1",
+     "productId": "mercan-ikili-kanepe",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.1999999999999997,
+      "y": 0,
+      "z": 4.5395
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlon-s3",
+     "productId": "cam-ustlu-orta-sehpa",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.1999999999999997,
+      "y": 0,
+      "z": 5.7395000000000005
+     },
+     "rotationY": 3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlon-s2",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.375,
+      "y": 0,
+      "z": 6.875
+     },
+     "rotationY": 3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ],
+   "on": [
+    {
+     "id": "ai-bunseenlon-s4",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.66,
+      "y": 0,
+      "z": 3.7
+     },
+     "rotationY": -1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlon-s5",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.66,
+      "y": 0.31,
+      "z": 3.7
+     },
+     "rotationY": -1.5707963267948966,
+     "anchor": "SURFACE",
+     "parentItemId": "ai-bunseenlon-s4",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlon-s1",
+     "productId": "mercan-ikili-kanepe",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.54,
+      "y": 0,
+      "z": 2.0100000000000002
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlon-s2",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.54,
+      "y": 0,
+      "z": 4.99
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlon-s3",
+     "productId": "cam-ustlu-orta-sehpa",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.54,
+      "y": 0,
+      "z": 3.7
+     },
+     "rotationY": -1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenlon-s6",
+     "productId": "rota-acik-kitaplik",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.16050000000000003,
+      "y": 0,
+      "z": 3.7
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ]
+  },
+  "b-unseen-two-doors-square": {
+   "off": [
+    {
+     "id": "ai-bunseentwo-s1",
+     "productId": "golden-loveseat",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.1,
+      "y": 0,
+      "z": 3.6045
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentwo-s4",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.9000000000000001,
+      "y": 0,
+      "z": 0.2105
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentwo-s3",
+     "productId": "golden-coffee",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.0999999999999999,
+      "y": 0,
+      "z": 2.4379999999999997
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentwo-s5",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.9000000000000001,
+      "y": 0.31,
+      "z": 0.2105
+     },
+     "rotationY": 0,
+     "anchor": "SURFACE",
+     "parentItemId": "ai-bunseentwo-s4",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentwo-s2-1",
+     "productId": "golden-wing",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.2835,
+      "y": 0,
+      "z": 2.4379999999999997
+     },
+     "rotationY": -1.5707963267948968,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentwo-s2-2",
+     "productId": "golden-wing",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.125,
+      "y": 0,
+      "z": 0.625
+     },
+     "rotationY": -1.5707963267948968,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentwo-s6",
+     "productId": "golden-rug",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.899,
+      "y": 0,
+      "z": 2.1369999999999996
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ],
+   "on": [
+    {
+     "id": "ai-bunseentwo-s4",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.1,
+      "y": 0,
+      "z": 0.24
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentwo-s5",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.1,
+      "y": 0.31,
+      "z": 0.24
+     },
+     "rotationY": 0,
+     "anchor": "SURFACE",
+     "parentItemId": "ai-bunseentwo-s4",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentwo-s2-1",
+     "productId": "golden-wing",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.1,
+      "y": 0,
+      "z": 2.908
+     },
+     "rotationY": 3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentwo-s2-2",
+     "productId": "golden-wing",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.6665000000000001,
+      "y": 0,
+      "z": 1.5579999999999998
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentwo-s1",
+     "productId": "golden-loveseat",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.645,
+      "y": 0,
+      "z": 1.5579999999999998
+     },
+     "rotationY": -1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentwo-s3",
+     "productId": "golden-coffee",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.1,
+      "y": 0,
+      "z": 1.5579999999999998
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentwo-s6",
+     "productId": "golden-rug",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.1,
+      "y": 0,
+      "z": 1.5579999999999998
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ]
+  },
+  "b-unseen-bedroom-side-door": {
+   "off": [
+    {
+     "id": "ai-bunseenbed-s1",
+     "productId": "yalin-cift-kisilik-yatak",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.7,
+      "y": 0,
+      "z": 3.5294999999999996
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenbed-s3",
+     "productId": "arca-dort-kapili-gardirop",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.31050000000000005,
+      "y": 0,
+      "z": 2.3
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenbed-s4",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.625,
+      "y": 0,
+      "z": 1.625
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenbed-s5",
+     "productId": "yel-kavisli-lambader",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.375,
+      "y": 0,
+      "z": 1.125
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenbed-s2-1",
+     "productId": "ceviz-cekmeceli-komodin",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.85,
+      "y": 0,
+      "z": 4.3995
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenbed-s2-2",
+     "productId": "ceviz-cekmeceli-komodin",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.5499999999999999,
+      "y": 0,
+      "z": 4.3995
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ],
+   "on": [
+    {
+     "id": "ai-bunseenbed-s4",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.7,
+      "y": 0,
+      "z": 2.44
+     },
+     "rotationY": 3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenbed-s1",
+     "productId": "yalin-cift-kisilik-yatak",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.7,
+      "y": 0,
+      "z": 3.7394999999999996
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenbed-s3",
+     "productId": "arca-dort-kapili-gardirop",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.31050000000000005,
+      "y": 0,
+      "z": 2.3
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenbed-s5",
+     "productId": "yel-kavisli-lambader",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.11,
+      "y": 0,
+      "z": 4.31
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenbed-s2-1",
+     "productId": "ceviz-cekmeceli-komodin",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.375,
+      "y": 0,
+      "z": 4.125
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenbed-s2-2",
+     "productId": "ceviz-cekmeceli-komodin",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.8299999999999998,
+      "y": 0,
+      "z": 2.5894999999999992
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ]
+  },
+  "b-unseen-open-plan-dining": {
+   "off": [
+    {
+     "id": "ai-bunseenope-s1",
+     "productId": "ada-uc-kisilik-kanepe",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.8,
+      "y": 0,
+      "z": 3.9295000000000004
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s7",
+     "productId": "liman-alti-kisilik-yemek-masasi",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.8,
+      "y": 0,
+      "z": 2.2
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s3",
+     "productId": "cam-ustlu-orta-sehpa",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.875,
+      "y": 0,
+      "z": 3.125
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s4",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.5999999999999996,
+      "y": 0,
+      "z": 0.2105
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s2",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 6.265000000000001,
+      "y": 0,
+      "z": 3.125
+     },
+     "rotationY": -1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s9",
+     "productId": "rota-acik-kitaplik",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.16050000000000003,
+      "y": 0,
+      "z": 2.2
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s5",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.5999999999999996,
+      "y": 0.31,
+      "z": 0.2105
+     },
+     "rotationY": 0,
+     "anchor": "SURFACE",
+     "parentItemId": "ai-bunseenope-s4",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s8-1",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.8,
+      "y": 0,
+      "z": 2.75
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s8-2",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.8,
+      "y": 0,
+      "z": 1.6500000000000001
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s8-3",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.3999999999999995,
+      "y": 0,
+      "z": 2.75
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s8-4",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.3999999999999995,
+      "y": 0,
+      "z": 1.6500000000000001
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s8-5",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.1999999999999997,
+      "y": 0,
+      "z": 2.75
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s8-6",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 3.1999999999999997,
+      "y": 0,
+      "z": 1.6500000000000001
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s6",
+     "productId": "golden-rug",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.6825,
+      "y": 0,
+      "z": 3.4272500000000004
+     },
+     "rotationY": -3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ],
+   "on": [
+    {
+     "id": "ai-bunseenope-s4",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.24,
+      "y": 0,
+      "z": 2.2
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s5",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.24,
+      "y": 0.31,
+      "z": 2.2
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "SURFACE",
+     "parentItemId": "ai-bunseenope-s4",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s1",
+     "productId": "ada-uc-kisilik-kanepe",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.99,
+      "y": 0,
+      "z": 2.2
+     },
+     "rotationY": 4.71238898038469,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s2",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.8599999999999999,
+      "y": 0,
+      "z": 3.49
+     },
+     "rotationY": 3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s3",
+     "productId": "cam-ustlu-orta-sehpa",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.8599999999999999,
+      "y": 0,
+      "z": 2.2
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s6",
+     "productId": "golden-rug",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.8599999999999999,
+      "y": 0,
+      "z": 2.2
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s7",
+     "productId": "liman-alti-kisilik-yemek-masasi",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.654999999999999,
+      "y": 0,
+      "z": 2.0949999999999998
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s9",
+     "productId": "rota-acik-kitaplik",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.16050000000000003,
+      "y": 0,
+      "z": 3.6000000000000005
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s8-1",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 5.204999999999999,
+      "y": 0,
+      "z": 2.0949999999999998
+     },
+     "rotationY": -1.5707963267948968,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s8-2",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.1049999999999995,
+      "y": 0,
+      "z": 2.0949999999999998
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s8-3",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 5.204999999999999,
+      "y": 0,
+      "z": 1.4949999999999997
+     },
+     "rotationY": -1.5707963267948968,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s8-4",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.1049999999999995,
+      "y": 0,
+      "z": 1.4949999999999997
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s8-5",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 5.204999999999999,
+      "y": 0,
+      "z": 2.695
+     },
+     "rotationY": -1.5707963267948968,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseenope-s8-6",
+     "productId": "doruk-dosemeli-sandalye",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.1049999999999995,
+      "y": 0,
+      "z": 2.695
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ]
+  },
+  "b-unseen-trapezoid": {
+   "off": [
+    {
+     "id": "ai-bunseentra-s1",
+     "productId": "mercan-ikili-kanepe",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.95616861177125,
+      "y": 0,
+      "z": 4.0616861177125
+     },
+     "rotationY": -3.0419240010986313,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentra-s3",
+     "productId": "yuvarlak-mese-sehpa",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.8238286654733216,
+      "y": 0,
+      "z": 2.7382866547332148
+     },
+     "rotationY": 0.09966865249116186,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentra-s4",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.5500000000000003,
+      "y": 0,
+      "z": 0.2105
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentra-s2",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 4.097476268942108,
+      "y": 0,
+      "z": 2.6109218943863364
+     },
+     "rotationY": -1.4711276743037347,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentra-s6",
+     "productId": "yel-kavisli-lambader",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.875,
+      "y": 0,
+      "z": 1.875
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentra-s5",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.5500000000000003,
+      "y": 0.31,
+      "z": 0.2105
+     },
+     "rotationY": 0,
+     "anchor": "SURFACE",
+     "parentItemId": "ai-bunseentra-s4",
+     "origin": "AI"
+    }
+   ],
+   "on": [
+    {
+     "id": "ai-bunseentra-s4",
+     "productId": "golden-tvstand",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.24
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentra-s5",
+     "productId": "golden-tv",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.6,
+      "y": 0.31,
+      "z": 0.24
+     },
+     "rotationY": 0,
+     "anchor": "SURFACE",
+     "parentItemId": "ai-bunseentra-s4",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentra-s1",
+     "productId": "mercan-ikili-kanepe",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.6,
+      "y": 0,
+      "z": 2.97
+     },
+     "rotationY": 3.141592653589793,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentra-s2",
+     "productId": "peri-keten-berjer",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 1.42,
+      "y": 0,
+      "z": 1.74
+     },
+     "rotationY": 1.5707963267948966,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentra-s3",
+     "productId": "yuvarlak-mese-sehpa",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 2.6,
+      "y": 0,
+      "z": 1.74
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    },
+    {
+     "id": "ai-bunseentra-s6",
+     "productId": "yel-kavisli-lambader",
+     "variantId": null,
+     "assetVersion": 1,
+     "position": {
+      "x": 0.29,
+      "y": 0,
+      "z": 0.29
+     },
+     "rotationY": 0,
+     "anchor": "FLOOR",
+     "origin": "AI"
+    }
+   ]
+  }
+ }
+}
