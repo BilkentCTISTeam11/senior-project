@@ -82,7 +82,7 @@ const lineOptions = { frontFinish: [{ id: 'oak', labelTr: 'Meşe', labelEn: 'Oak
 const setup = (
   stored: SceneDocument,
   flags: {
-    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
+    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; match?: boolean; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
     currentRev?: number; productStatus?: string;
   } = {},
 ) => {
@@ -152,7 +152,9 @@ const setup = (
               ? flags.curtainLayers ?? false
               : key === 'SKIRTING_ENABLED'
                 ? flags.skirting ?? false
-                : false,
+                : key === 'ROOM_MATCH_ENABLED'
+                  ? flags.match ?? false
+                  : false,
   } as unknown as AppConfigService;
   const empty = new EmptyModularCatalogProvider();
   const modular = { forScene: vi.fn(async (...args: Parameters<EmptyModularCatalogProvider['forScene']>) => flags.catalog ?? empty.forScene(...args)) };
@@ -869,5 +871,41 @@ describe('skirting presets (CV2-25a1)', () => {
     const many = Array.from({ length: 257 }, (_, i) => ({ wallIndex: i, at: [i, 0], enabled: false }));
     for (const bad of [{ ...legacy, profile: 'Ogee!' }, { ...legacy, profile: 'a'.repeat(25) }, { ...legacy, wallOverrides: many }])
       expect(await codeOf(service.check('u', 'd', withBoard(bad), KEY))).toBe('400 SCENE_INVALID');
+  });
+});
+
+describe('scan-to-editor matcher origin (M9-4 P1c)', () => {
+  const KEY = new Set(['match-origin-v1']);
+  const matched = (extra: Partial<PlacedItem> = {}): SceneDocument => ({ ...emptyScene('room'), items: [item('sofa', 1, { origin: 'MATCH', ...extra })] });
+
+  it('409 SCENE_CAPABILITY_REQUIRED without the key, stored or submitted', async () => {
+    for (const [from, to] of [[plain, matched()], [matched(), plain], [matched(), matched()]] as const) {
+      const { service, update } = setup(from, { match: true });
+      await expect(save(service, to)).rejects.toMatchObject({ response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['match-origin-v1'] } } });
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: an item whose origin becomes MATCH is 422 FEATURE_DISABLED (save and check)', async () => {
+    const { service, update } = setup(plain);
+    expect(await codeOf(save(service, matched({ id: 'new' }), KEY))).toBe('422 FEATURE_DISABLED');
+    expect(await codeOf(service.check('u', 'd', matched({ id: 'new' }), KEY))).toBe('422 FEATURE_DISABLED');
+    // The same id turning from MANUAL into MATCH counts too.
+    expect(await codeOf(save(setup(plain).service, matched({ id: 'sofa' }), KEY))).toBe('422 FEATURE_DISABLED');
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('flag off: stored matcher items stay movable, rotatable, swappable and removable (never frozen)', async () => {
+    for (const to of [matched(), matched({ position: { x: 2, y: 0, z: 3 }, rotationY: 1 }), matched({ productId: 'oven' }), plain, { ...emptyScene('room'), items: [] }] as SceneDocument[]) {
+      const { service, update } = setup(matched());
+      expect(await codeOf(save(service, to, KEY))).toBe('OK');
+      expect(update).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('flag on: new matcher items save with the key', async () => {
+    const { service, update } = setup(plain, { match: true });
+    expect(await codeOf(save(service, matched({ id: 'new' }), KEY))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
   });
 });

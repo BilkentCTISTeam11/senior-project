@@ -129,7 +129,7 @@ describe('M9-4 matcher enqueue and read route, ROOM_MATCH_ENABLED=true', () => {
     await t.prisma.roomMatchRun.update({ where: { id: size!.id }, data: { status: 'READY', proposal, counts: { objects: 1 }, finishedAt: new Date() } });
     expect((await t.http().get(`/api/v1/rooms/${roomId}/match`).set(bearer(a.token)).expect(200)).body.run).toMatchObject({ status: 'READY', proposal, counts: { objects: 1 } });
     await t.prisma.roomMatchRun.update({ where: { id: size!.id }, data: { status: 'SUPERSEDED' } });
-    expect((await t.http().get(`/api/v1/rooms/${roomId}/match`).set(bearer(a.token)).expect(200)).body).toEqual({ run: null, stale: false });
+    expect((await t.http().get(`/api/v1/rooms/${roomId}/match`).set(bearer(a.token)).expect(200)).body).toEqual({ run: null, stale: false, designs: {} });
   });
 
   it('the table refuses malformed rows (status, pass, SIZE with crops, oversized or missing proposal, free-text error, duplicate identity)', async () => {

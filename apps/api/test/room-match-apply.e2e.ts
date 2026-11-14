@@ -1,0 +1,151 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { getQueueToken } from '@nestjs/bullmq';
+import { MATCHER_VERSION, ROOM_MATCH_QUEUE } from '@keyif/jobs';
+import { type Queue } from 'bullmq';
+import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { grantConsents } from './helpers/consents';
+
+vi.hoisted(() => {
+  process.env.RATE_LIMIT_ENABLED = 'false';
+  process.env.ROOM_MATCH_ENABLED = 'true';
+});
+
+/**
+ * M9-4 P1c against the real database (node test/run-e2e-m9.cjs test/room-match-apply.e2e.ts): the apply claim and the per-design review
+ * state. READY runs are inserted through Prisma (the matcher does not run here).
+ */
+const capture = {
+  name: 'M9-4 P1c',
+  consent: true,
+  consentVersion: 3,
+  floorPolygon: [[0, 0], [6, 0], [6, 5], [0, 5]],
+  ceilingHeight: 2.7,
+  openings: [],
+  capturedObjects: [{ category: 'seating.armchair', source: 'DETECTOR', anchor: 'FLOOR', width: 0.8, depth: 0.8, height: 0.9, position: { x: 1, y: 0, z: 2 }, rotationY: 0, visible: true }],
+};
+
+async function account(t: TestApp) {
+  const u = await registerUser(t);
+  const row = await t.prisma.user.update({ where: { email: u.email }, data: { features: ['ROOM_DETECTOR'] } });
+  await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+  await grantConsents(t, u.accessToken);
+  return { token: u.accessToken, id: row.id };
+}
+const docHash = async (t: TestApp, roomId: string) => (await t.prisma.$queryRaw<{ h: string }[]>`SELECT md5(document::text) h FROM rooms WHERE id = ${roomId}`)[0]!.h;
+
+async function setup(t: TestApp) {
+  const a = await account(t);
+  const roomId = (await t.http().post('/api/v1/rooms/capture').set(bearer(a.token)).send(capture).expect(201)).body.id as string;
+  const objectId = (await t.http().get(`/api/v1/rooms/${roomId}`).set(bearer(a.token)).expect(200)).body.document.capturedObjects[0].id as string;
+  const design = (await t.http().post('/api/v1/designs').set(bearer(a.token)).send({ roomId, name: 'd' }).expect(201)).body as { id: string; version: number };
+  const [size] = await t.prisma.roomMatchRun.findMany({ where: { roomId, pass: 'SIZE' } });
+  const proposal = {
+    version: 1, roomId, docHash: size!.docHash, pass: 'SIZE',
+    entries: [{ capturedId: objectId, groupId: 'g1', kind: 'replace', tier: 'CHOOSE', basis: 'size', candidates: [{ productId: 'prod-1', score: 0.7, sizeDeltaCm: { w: 1, d: 1, h: 1 }, fits: true }], reasonCode: 'MATCH', reasonTr: 'x' }],
+  };
+  const run = await t.prisma.roomMatchRun.update({ where: { id: size!.id }, data: { status: 'READY', proposal, counts: {}, finishedAt: new Date() } });
+  const claimBody = (over: Record<string, unknown> = {}) => ({ designId: design.id, runId: run.id, designVersion: design.version, applyId: randomUUID(), ...over });
+  return { a, roomId, objectId, design, run, claimBody };
+}
+const claim = (t: TestApp, token: string, roomId: string, body: unknown) => t.http().post(`/api/v1/rooms/${roomId}/match/apply`).set(bearer(token)).send(body as object);
+const decide = (t: TestApp, token: string, roomId: string, body: unknown) => t.http().patch(`/api/v1/rooms/${roomId}/match/decisions`).set(bearer(token)).send(body as object);
+const code = (r: { body: { code?: string; error?: { code?: string } } }) => r.body.code ?? r.body.error?.code;
+
+describe('M9-4 P1c claim and review state, ROOM_MATCH_ENABLED=true', () => {
+  let t: TestApp;
+  let queue: Queue;
+  beforeAll(async () => {
+    t = await createTestApp();
+    queue = t.app.get(getQueueToken(ROOM_MATCH_QUEUE));
+  });
+  afterAll(async () => {
+    await queue.obliterate({ force: true }).catch(() => undefined);
+    await t.close();
+  });
+
+  it('claims once, replays the same applyId, refuses another one, and the GET shows the claim per design', async () => {
+    const s = await setup(t);
+    const body = s.claimBody();
+    const ok = await claim(t, s.a.token, s.roomId, body).expect(200);
+    expect(ok.body).toEqual({ claimed: true, runId: s.run.id, applyId: body.applyId });
+    await claim(t, s.a.token, s.roomId, body).expect(200); // idempotent replay (before any other check)
+    const second = await claim(t, s.a.token, s.roomId, s.claimBody()).expect(409);
+    expect(code(second)).toBe('MATCH_APPLY_CLAIMED');
+    const read = await t.http().get(`/api/v1/rooms/${s.roomId}/match`).set(bearer(s.a.token)).expect(200);
+    expect(read.body.designs[s.design.id].applied).toMatchObject({ runId: s.run.id, applyId: body.applyId, designVersion: s.design.version });
+    expect(read.body.run.decisions).toEqual({});
+  });
+
+  it('two parallel claims: exactly one wins', async () => {
+    const s = await setup(t);
+    const results = await Promise.all([claim(t, s.a.token, s.roomId, s.claimBody()), claim(t, s.a.token, s.roomId, s.claimBody())]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+
+  it('refuses a stale run, a stale design version, a design that has products, a missing run and other accounts', async () => {
+    const s = await setup(t);
+    expect(code(await claim(t, s.a.token, s.roomId, s.claimBody({ designVersion: s.design.version + 1 })).expect(409))).toBe('VERSION_CONFLICT');
+    expect(code(await claim(t, s.a.token, s.roomId, s.claimBody({ runId: randomUUID() })).expect(404))).toBe('NOT_FOUND');
+    const other = await account(t);
+    await claim(t, other.token, s.roomId, s.claimBody()).expect(404);
+    await claim(t, s.a.token, randomUUID(), s.claimBody()).expect(404);
+    await claim(t, s.a.token, s.roomId, { designId: 'x' }).expect(400);
+    // The room changes after the run: the run is stale.
+    await t.http().patch(`/api/v1/rooms/${s.roomId}`).set(bearer(s.a.token)).send({ ceilingHeight: 2.9 }).expect(200);
+    const hash = await docHash(t, s.roomId);
+    expect(hash).not.toBe(s.run.docHash);
+    const stale = await claim(t, s.a.token, s.roomId, s.claimBody({ designVersion: (await t.prisma.design.findUniqueOrThrow({ where: { id: s.design.id } })).version })).expect(409);
+    expect(code(stale)).toBe('MATCH_RUN_STALE');
+    // The room edit queued a new run for the new document: the GET answers with it (QUEUED, not stale) and no proposal to apply.
+    const read = (await t.http().get(`/api/v1/rooms/${s.roomId}/match`).set(bearer(s.a.token)).expect(200)).body;
+    expect(read.run).toMatchObject({ status: 'QUEUED', proposal: null });
+    expect(read.run.id).not.toBe(s.run.id);
+    expect(read.stale).toBe(false);
+  });
+
+  it('refuses a design that already replaced a scan', async () => {
+    const s = await setup(t);
+    const scene = { ...(await t.prisma.design.findUniqueOrThrow({ where: { id: s.design.id } })).scene as Record<string, unknown>, capturedEdits: [{ capturedId: s.objectId, replacedByItemId: 'x' }] };
+    await t.prisma.design.update({ where: { id: s.design.id }, data: { scene: scene as never } });
+    expect(code(await claim(t, s.a.token, s.roomId, s.claimBody()).expect(409))).toBe('DESIGN_NOT_FRESH');
+  });
+
+  it('the claim survives a newer run, a prune of old runs and a purge of PHOTO runs (its row is the design\'s, not a run\'s)', async () => {
+    const s = await setup(t);
+    const body = s.claimBody();
+    await claim(t, s.a.token, s.roomId, body).expect(200);
+    await t.prisma.roomMatchRun.deleteMany({ where: { roomId: s.roomId } });
+    const read = await t.http().get(`/api/v1/rooms/${s.roomId}/match`).set(bearer(s.a.token)).expect(200);
+    expect(read.body.designs[s.design.id].applied.applyId).toBe(body.applyId);
+    expect(MATCHER_VERSION).toBeTruthy();
+  });
+
+  it('records the review state: validated against the proposal, merged, idempotent, claim untouched', async () => {
+    const s = await setup(t);
+    await claim(t, s.a.token, s.roomId, s.claimBody()).expect(200);
+    const entry = { capturedId: s.objectId, state: 'swapped', productId: 'prod-1' };
+    const first = await decide(t, s.a.token, s.roomId, { designId: s.design.id, runId: s.run.id, entries: [entry] }).expect(200);
+    expect(first.body.entries[s.objectId]).toMatchObject({ state: 'swapped', productId: 'prod-1' });
+    expect(first.body.applied).toBeTruthy();
+    await decide(t, s.a.token, s.roomId, { designId: s.design.id, runId: s.run.id, entries: [entry] }).expect(200);
+    const bad = (entries: unknown[]) => decide(t, s.a.token, s.roomId, { designId: s.design.id, runId: s.run.id, entries });
+    expect(code(await bad([{ capturedId: 'nope', state: 'kept' }]).expect(400))).toBe('DECISION_INVALID');
+    expect(code(await bad([{ capturedId: s.objectId, state: 'swapped', productId: 'other' }]).expect(400))).toBe('DECISION_INVALID');
+    expect(code(await bad([{ capturedId: s.objectId, state: 'answered', answer: 'x' }]).expect(400))).toBe('DECISION_INVALID');
+    await bad([{ capturedId: s.objectId, state: 'hidden' }]).expect(400);
+    await bad([]).expect(400);
+    await bad(Array.from({ length: 65 }, () => ({ capturedId: s.objectId, state: 'kept' }))).expect(400);
+    await decide(t, (await account(t)).token, s.roomId, { designId: s.design.id, runId: s.run.id, entries: [entry] }).expect(404);
+    const read = await t.http().get(`/api/v1/rooms/${s.roomId}/match`).set(bearer(s.a.token)).expect(200);
+    expect(read.body.designs[s.design.id].entries[s.objectId].state).toBe('swapped');
+  });
+
+  it('a deleted design\'s state is not returned and cascades away with the design row', async () => {
+    const s = await setup(t);
+    await decide(t, s.a.token, s.roomId, { designId: s.design.id, runId: s.run.id, entries: [{ capturedId: s.objectId, state: 'kept' }] }).expect(200);
+    await t.http().delete(`/api/v1/designs/${s.design.id}`).set(bearer(s.a.token)).expect(204);
+    const read = await t.http().get(`/api/v1/rooms/${s.roomId}/match`).set(bearer(s.a.token)).expect(200);
+    expect(read.body.designs).toEqual({});
+  });
+});

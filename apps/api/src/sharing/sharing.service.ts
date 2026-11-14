@@ -242,6 +242,12 @@ export class SharingService {
         uses: async () => needs.has('skirting-v1'),
         message: 'This design uses skirting presets, which are not available yet.',
       },
+      // M9-4 P1c: items the scan-to-editor matcher placed do not spread into other accounts while the matcher is off.
+      'match-origin-v1': {
+        flag: this.config.get('ROOM_MATCH_ENABLED'),
+        uses: async () => needs.has('match-origin-v1'),
+        message: 'This design uses scanned-object matches, which are not available yet.',
+      },
     };
     for (const feature of SCENE_CAPABILITIES) {
       const { flag, uses, message } = refusals[feature];

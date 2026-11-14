@@ -141,6 +141,8 @@ export const SCENE_FEATURE_CHECKS = {
   'curtain-layers-v1': 'assertCurtainLayers',
   // CV2-25a1: skirting presets (new or changed skirting-v1 baseboard content needs the flag; removal-only edits never do).
   'skirting-v1': 'assertSkirting',
+  // M9-4 P1c: items the scan-to-editor matcher placed (origin MATCH): new or changed ones need ROOM_MATCH_ENABLED; removal-only edits never do.
+  'match-origin-v1': 'assertMatchOrigin',
 } as const satisfies Record<SceneCapability, string>;
 
 export interface CatalogSnapshot {
@@ -844,6 +846,27 @@ export class DesignsService {
         code: 'FEATURE_DISABLED',
         message: 'Skirting presets are not available yet.',
         details: { feature: 'skirting-v1', flag: 'SKIRTING_ENABLED' },
+      });
+    }
+  }
+
+  /**
+   * M9-4 P1c: an item whose origin BECOMES `MATCH` (a new id, or the origin changed) needs `ROOM_MATCH_ENABLED`. Stored matcher items
+   * stay saveable (moved, rotated, swapped, removed) with the flag off.
+   */
+  private assertMatchOrigin(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('ROOM_MATCH_ENABLED')) return;
+    const before = new Map(stored.items.map((item) => [item.id, item]));
+    const added = scene.items.some((item) => {
+      if (item.origin !== 'MATCH') return false;
+      const was = before.get(item.id);
+      return !was || was.origin !== 'MATCH';
+    });
+    if (added) {
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Placing scanned objects from the catalogue is not available yet.',
+        details: { feature: 'match-origin-v1', flag: 'ROOM_MATCH_ENABLED' },
       });
     }
   }

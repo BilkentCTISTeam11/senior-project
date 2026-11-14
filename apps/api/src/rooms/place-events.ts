@@ -13,6 +13,7 @@ import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 export interface PlacedItemRef {
   id: string;
   productId: string;
+  origin?: string;
 }
 
 const pairKey = (item: PlacedItemRef): string => `${item.id}\u0000${item.productId}`;
@@ -39,7 +40,8 @@ export function placeEventItems<T extends PlacedItemRef>(
   const exempt = exemptDefaultSpotIds(scene as Pick<SceneDocument, 'lighting' | 'items'>, room);
   return newlyPlacedItems(
     previous,
-    scene.items.filter((item) => !exempt.has(item.id)),
+    // M9-4 P1c: an item the scan-to-editor matcher placed (origin MATCH) is not a user's placement choice either; a later swap by the user is MANUAL.
+    scene.items.filter((item) => !exempt.has(item.id) && item.origin !== 'MATCH'),
     knownProducts,
   );
 }
