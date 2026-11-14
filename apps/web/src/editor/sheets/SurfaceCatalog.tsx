@@ -11,6 +11,7 @@ import { useEditorStore } from '../editor.store';
 import { libraryTabHidden, SHOW_BUILTIN_FINISHES } from '../builtinFinishes';
 import { materialByKey } from '../materials';
 import { productSurfaceRef, resolveSurface, type SurfaceTarget } from '../surfaceProducts';
+import { FreeColorField } from './FreeColorField';
 import { LoadMoreFooter, useLoadMore } from './LoadMoreFooter';
 import { useCatalogScrollMemory, useSheetScrollBox } from './useCatalogScrollMemory';
 
@@ -77,11 +78,16 @@ export function SurfacePicker({
   const id = useId();
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const products = useEditorStore((s) => s.products);
+  const materialColorEnabled = useEditorStore((s) => s.materialColorEnabled);
   const resolved = resolveSurface(current, products, target);
   const segments = ['library', 'catalog'] as const;
   // The remembered segment never opens a hidden tab.
   const activeSegment = catalogOnly ? 'catalog' : segment;
-  const builtinName = !current.productId && !resolved.product ? t(`editor.materials.${materialByKey(current.key).nameKey}`) : null;
+  const builtinName = current.colorHex
+    ? t('editor.surfaceProducts.freeColor.label', { hex: current.colorHex.toUpperCase() })
+    : !current.productId && !resolved.product
+      ? t(`editor.materials.${materialByKey(current.key).nameKey}`)
+      : null;
   return (
     <div>
       {catalogOnly && builtinName && !probing && (
@@ -149,6 +155,8 @@ export function SurfacePicker({
           />
         )}
       </div>
+      {/* LV-8 ADR-1 (material-color-v1): the free colour, only while the flag is on; the key remounts the field when the stored colour changes. */}
+      {materialColorEnabled && <FreeColorField key={current.colorHex ?? ''} target={target} current={current} onPick={onPick} />}
     </div>
   );
 }

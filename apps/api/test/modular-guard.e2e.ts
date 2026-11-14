@@ -128,10 +128,10 @@ describe('MOD-1a modular flag, composition refusals and share filter', () => {
 
   it('GET and save report features.modular from MODULAR_ENABLED (false by default)', async () => {
     const d = await fresh();
-    expect((await t.http().get(`${path}/designs/${d.id}`).set(bearer(d.token)).expect(200)).body.features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false });
+    expect((await t.http().get(`${path}/designs/${d.id}`).set(bearer(d.token)).expect(200)).body.features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false });
     flags.MODULAR_ENABLED = true;
-    expect((await t.http().get(`${path}/designs/${d.id}`).set(bearer(d.token)).expect(200)).body.features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false });
-    expect((await d.put(plain(d.roomId), {}).expect(200)).body.features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false });
+    expect((await t.http().get(`${path}/designs/${d.id}`).set(bearer(d.token)).expect(200)).body.features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false });
+    expect((await d.put(plain(d.roomId), {}).expect(200)).body.features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false });
   });
 
   it.each(['stored', 'submitted'])('409 SCENE_CAPABILITY_REQUIRED without the header (%s composition), nothing written', async (which) => {
@@ -295,7 +295,7 @@ describe('MOD-1a modular flag, composition refusals and share filter', () => {
     // MOD-1b §6.1: the fixture system is not an ACTIVE row of modular_systems, so even a fully published composition is
     // dropped and its members stay as plain items (the ACTIVE case is in modular-systems.e2e.ts).
     const kept = await share(whole);
-    expect(kept.features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false });
+    expect(kept.features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false });
     expect(kept.design.scene.compositions ?? []).toEqual([]);
     expect(kept.design.scene.items.map((i: PlacedItem) => i.compositionId)).toEqual([undefined, undefined, undefined]);
     expect(SceneDocumentSchema.safeParse(kept.design.scene).success).toBe(true);

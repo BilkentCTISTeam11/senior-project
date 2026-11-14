@@ -212,6 +212,16 @@ export function deltaE2000(a: ColorHex, b: ColorHex): number;   // sRGB -> linea
   the zone area (`surfaceWaste` rules) before the tap.
 - Test vectors: the 34 CIEDE2000 pairs of Sharma, Wu, Dalal (2005) plus black/white/grey-axis edges.
 
+**Stage 1a.2 (follow-up, after the CV2-25 sign-off):** the baseboard `colorHex` (`baseboardLookFields`, `isLegacyBaseboard`,
+`changedSkirting`/`assertSkirting` and `assertCopyFeatures` symmetry, `sceneUsesColorHex` over `baseboard`/`wallOverrides`, render) is NOT in
+stage 1a; skirting code is untouched there.
+
+**Stage 1a limitations (implemented):** the products API has no paint or price-unit filter, so the web suggestion pages the surface
+listing of the target client-side up to 5 pages (120 products) and filters `LITRE` paints (paint hex plus each COLOUR variant hex,
+with `variantId`); paints beyond that are not suggested. `changedMaterialColor` keys scene walls by `wallIndex` (walls carry no id), so with
+the flag off a wall deletion can shift keys and read as a changed colour (spurious 422 until the flag is on). AI compose and the web
+merge keep `colorHex` refs (floor, ceiling, default wall, per-wall) as the user's own choice.
+
 ### 4.3 Capability for colour
 
 `material-color-v1` (flag `MATERIAL_COLOR_ENABLED`): required when **any** material-like value in the scene has

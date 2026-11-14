@@ -412,6 +412,8 @@ export interface EditorState {
   curtainLayersEnabled: boolean;
   /** CV2-25 `features.skirting` (SKIRTING_ENABLED): the skirting preset controls show and write only while it is on (25d); stored skirting always renders. */
   skirtingEnabled: boolean;
+  /** LV-8 ADR-1 `features.materialColor` (MATERIAL_COLOR_ENABLED): the free-colour field of the finish pickers shows only while it is on; a stored colour always renders. */
+  materialColorEnabled: boolean;
   /**
    * MOD-3b §3.1: the design-scoped modular catalogue (null = not loaded: the groups are then read-only), the product ids the
    * reader may see (what a save validates against) and the baseline of the loaded or last saved scene. `validateEditorScene`
@@ -599,6 +601,8 @@ export interface EditorState {
     curtainLayersEnabled?: boolean;
     /** CV2-25: `features.skirting`. */
     skirtingEnabled?: boolean;
+    /** LV-8 ADR-1: `features.materialColor`. */
+    materialColorEnabled?: boolean;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
     modularVisibleProductIds?: ReadonlySet<string>;
@@ -3727,6 +3731,7 @@ const state: EditorState = {
   customFurnitureEnabled: false,
   curtainLayersEnabled: false,
   skirtingEnabled: false,
+  materialColorEnabled: false,
   layerTarget: null,
   modularCatalog: null,
   modularVisibleProductIds: undefined,
@@ -3873,6 +3878,7 @@ const state: EditorState = {
     customFurnitureEnabled = false,
     curtainLayersEnabled = false,
     skirtingEnabled = false,
+    materialColorEnabled = false,
     modularCatalog = null,
     modularVisibleProductIds,
     modularEnabled = false,
@@ -3908,6 +3914,7 @@ const state: EditorState = {
       customFurnitureEnabled,
       curtainLayersEnabled,
       skirtingEnabled,
+      materialColorEnabled,
       modularCatalog,
       modularVisibleProductIds,
       modularBaseline,
@@ -6052,11 +6059,11 @@ const state: EditorState = {
     if (!room || !scene) return { wall: false, floor: false, spots: 0 };
     // CV2-19 C: only the untouched built-ins are replaced: a ref with a product, another key or per-wall overrides is left alone.
     const wallRef: MaterialRef | null =
-      wall && scene.walls.length === 0 && !scene.defaultWall.productId && scene.defaultWall.key === BUILTIN_WALL_KEY
+      wall && scene.walls.length === 0 && !scene.defaultWall.productId && scene.defaultWall.colorHex === undefined && scene.defaultWall.key === BUILTIN_WALL_KEY
         ? { key: BUILTIN_WALL_KEY, productId: wall.id }
         : null;
     const floorRef: MaterialRef | null =
-      floor && !scene.floor.productId && scene.floor.key === BUILTIN_FLOOR_KEY ? { key: BUILTIN_FLOOR_KEY, productId: floor.id } : null;
+      floor && !scene.floor.productId && scene.floor.colorHex === undefined && scene.floor.key === BUILTIN_FLOOR_KEY ? { key: BUILTIN_FLOOR_KEY, productId: floor.id } : null;
     const items = spots ? defaultSpotItems(room, scene, get().products, spots.product, spots.points) : [];
     if (!wallRef && !floorRef && items.length === 0) return { wall: false, floor: false, spots: 0 };
     get().addProducts([...(wallRef && wall ? [wall] : []), ...(floorRef && floor ? [floor] : []), ...(items.length > 0 && spots ? [spots.product] : [])]);

@@ -82,7 +82,7 @@ const lineOptions = { frontFinish: [{ id: 'oak', labelTr: 'Meşe', labelEn: 'Oak
 const setup = (
   stored: SceneDocument,
   flags: {
-    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
+    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
     currentRev?: number; productStatus?: string;
   } = {},
 ) => {
@@ -152,7 +152,9 @@ const setup = (
               ? flags.curtainLayers ?? false
               : key === 'SKIRTING_ENABLED'
                 ? flags.skirting ?? false
-                : false,
+                : key === 'MATERIAL_COLOR_ENABLED'
+                  ? flags.materialColor ?? false
+                  : false,
   } as unknown as AppConfigService;
   const empty = new EmptyModularCatalogProvider();
   const modular = { forScene: vi.fn(async (...args: Parameters<EmptyModularCatalogProvider['forScene']>) => flags.catalog ?? empty.forScene(...args)) };
@@ -222,10 +224,10 @@ describe('custom-furniture flag (CV3-01a Part E)', () => {
   });
 
   it('get reports features.customFurniture from the flag (false by default)', async () => {
-    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false });
-    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false, itemParams: false, curtainLayers: false, skirting: false });
-    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false });
-    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: true, curtainLayers: false, skirting: false });
+    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false });
+    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false });
+    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false });
+    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: true, curtainLayers: false, skirting: false, materialColor: false });
   });
 });
 
@@ -237,7 +239,7 @@ describe('save write and limits (CV3-01a-2 review)', () => {
   });
 
   it('save returns features too, so the design cache keeps them', async () => {
-    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false });
+    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false });
   });
 
   it('refuses more than 400 items before the quota and validation (save and check)', async () => {
@@ -869,5 +871,67 @@ describe('skirting presets (CV2-25a1)', () => {
     const many = Array.from({ length: 257 }, (_, i) => ({ wallIndex: i, at: [i, 0], enabled: false }));
     for (const bad of [{ ...legacy, profile: 'Ogee!' }, { ...legacy, profile: 'a'.repeat(25) }, { ...legacy, wallOverrides: many }])
       expect(await codeOf(service.check('u', 'd', withBoard(bad), KEY))).toBe('400 SCENE_INVALID');
+  });
+});
+
+describe('free colour (LV-8 ADR-1 material-color-v1)', () => {
+  const KEY = new Set(['material-color-v1']);
+  const colour = (hex: string) => ({ key: 'wall/paint-white', colorHex: hex });
+  const withFloor = (floor: object): SceneDocument => ({ ...emptyScene('room'), floor } as SceneDocument);
+  const plain = emptyScene('room');
+  const red = withFloor(colour('#aa0000'));
+  const details = async (promise: Promise<unknown>) =>
+    promise.then(() => null, (e: { getResponse: () => { code: string; details?: unknown } }) => e.getResponse());
+
+  it('a scene without a colour needs no key and saves, flag off', async () => {
+    const { service, update } = setup(plain);
+    expect(await codeOf(save(service, plain))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('old client (no key): 409 SCENE_CAPABILITY_REQUIRED, stored or submitted, nothing written', async () => {
+    for (const [from, to] of [[plain, red], [red, plain], [red, red]] as const) {
+      const { service, update } = setup(from, { materialColor: true });
+      await expect(save(service, to)).rejects.toMatchObject({
+        response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['material-color-v1'] } },
+      });
+      expect(await codeOf(service.check('u', 'd', to))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: a new or changed colour is 422 FEATURE_DISABLED with the flag (save and check)', async () => {
+    const cases: [string, SceneDocument, SceneDocument][] = [
+      ['a new floor colour', plain, red],
+      ['a changed colour', red, withFloor(colour('#00aa00'))],
+      ['a wall colour', plain, { ...plain, walls: [{ wallIndex: 0, material: colour('#123456') }] }],
+      ['a ceiling colour', plain, { ...plain, ceiling: colour('#ffffff') }],
+    ];
+    for (const [label, from, to] of cases) {
+      const { service, update } = setup(from);
+      expect(await details(save(service, to, KEY)), label).toMatchObject({
+        code: 'FEATURE_DISABLED', details: { feature: 'material-color-v1', flag: 'MATERIAL_COLOR_ENABLED' },
+      });
+      expect(await codeOf(service.check('u', 'd', to, KEY)), label).toBe('422 FEATURE_DISABLED');
+      expect(update, label).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: an unchanged stored colour and every removal are accepted', async () => {
+    for (const to of [red, plain, withFloor({ key: 'floor/oak-light' })]) {
+      const { service, update } = setup(red);
+      expect(await codeOf(save(service, to, KEY))).toBe('OK');
+      expect(update).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('flag on: a colour saves with the key; a colour with a productId is a 400 SCENE_INVALID; the features say so', async () => {
+    const { service, update } = setup(plain, { materialColor: true });
+    expect(await codeOf(save(service, red, KEY))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+    const both = withFloor({ key: 'floor/oak-light', colorHex: '#aa0000', productId: '11111111-1111-4111-8111-111111111111' });
+    expect(await codeOf(service.check('u', 'd', both, KEY))).toBe('400 SCENE_INVALID');
+    expect((await setup(red).service.get('u', 'd')).features.materialColor).toBe(false);
+    expect((await setup(red, { materialColor: true }).service.get('u', 'd')).features.materialColor).toBe(true);
   });
 });

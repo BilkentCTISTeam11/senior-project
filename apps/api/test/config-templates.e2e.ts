@@ -386,7 +386,7 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
       expect(pub.configLines).toEqual([expect.objectContaining({ id: lineId, carcassDefaults })]);
       expect(pub.configLines[0].options.frontFinish.map((o: { id: string }) => o.id)).toEqual(['oak', 'walnut']);
       expect(JSON.stringify(pub)).not.toContain('secret');
-      expect(pub.features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false });
+      expect(pub.features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false });
       expect(pub.design.cost.configuredLines).toEqual([expect.objectContaining({ itemId: 'm1', productId: moduleId })]);
       expect(pub.design.cost.unpriced).toEqual(['x1']);
       expect(JSON.stringify(pub.design.cost.vendors)).not.toContain(PLATFORM_LINE_OWNER.vendorId);

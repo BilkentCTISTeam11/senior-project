@@ -570,12 +570,22 @@ export const PlacedItemSchema = z.object({
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
-export const MaterialRefSchema = z.object({
-  productId: z.string().uuid().optional(),
-  variantId: z.string().uuid().optional(),
-  /** Key into the platform material library (e.g. "floor/oak-light"). */
-  key: z.string().min(1),
-});
+export const MaterialRefSchema = z
+  .object({
+    productId: z.string().uuid().optional(),
+    variantId: z.string().uuid().optional(),
+    /** Key into the platform material library (e.g. "floor/oak-light"). Stays the fallback an older client reads next to `colorHex`. */
+    key: z.string().min(1),
+    /**
+     * LV-8 ADR-1 §4 (capability `material-color-v1`): a free sRGB colour instead of a catalogue product. Exclusive with
+     * `productId`/`variantId`; never priced. Strict `#rrggbb` lowercase: clients normalise (`normalizeColorHex`) before save.
+     */
+    colorHex: ColorHexSchema.optional(),
+  })
+  .superRefine((material, ctx) => {
+    if (material.colorHex !== undefined && (material.productId !== undefined || material.variantId !== undefined))
+      ctx.addIssue({ code: 'custom', path: ['colorHex'], message: 'MATERIAL_COLOR_WITH_PRODUCT' });
+  });
 export type MaterialRef = z.infer<typeof MaterialRefSchema>;
 
 export const WallFinishSchema = z.object({

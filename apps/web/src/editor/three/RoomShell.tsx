@@ -60,7 +60,7 @@ import { type InspectShellTreatment, inspectShellTreatment, inspectSubject } fro
 import { CeilingKornis } from './CeilingKornis';
 import { WallRail } from './WallRail';
 import { CeilingHolePreview } from './CeilingHolePreview';
-import { ceilingColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
+import { ceilingColorOf, refColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
 import { surfaceMaps } from './surfaceTextures';
@@ -91,8 +91,11 @@ function SurfaceMaterial({
   highlighted = false,
   product,
   variantId,
+  colorHex,
 }: {
   materialKey: string;
+  /** LV-8 ADR-1 `MaterialRef.colorHex`: a free sRGB colour; wins over the key and any product, no texture. */
+  colorHex?: string;
   product?: EditorProduct;
   variantId?: string;
   wall?: boolean;
@@ -118,6 +121,22 @@ function SurfaceMaterial({
   // CV2-16b1a: every paint gets the shared plaster relief; null while loading or after a failed load (plain colour).
   const relief = usePaintRelief(isPaintProduct(product));
   const tint = product ? surfaceVariantAppearance(product, variantId).tint : '#ffffff';
+  if (colorHex !== undefined)
+    return (
+      <meshStandardMaterial
+        ref={materialRef}
+        color={colorHex}
+        roughness={wall ? 0.9 : materialKey.startsWith('floor/') ? 0.6 : 0.95}
+        emissive="#34d399"
+        emissiveIntensity={highlighted ? 0.3 : 0}
+        transparent={transparent || wall || fading || opacity < 1}
+        {...(doubleSided ? { side: DoubleSide } : {})}
+        {...(polygonOffset ? { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } : {})}
+        opacity={opacity}
+        depthWrite={opacity >= 1 && !fading}
+        userData={wall ? { base: opacity } : undefined}
+      />
+    );
   return (
     <meshStandardMaterial
       // A normal map appearing on an already compiled material needs a new shader program (USE_NORMALMAP): remount the
@@ -1247,7 +1266,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         receiveShadow
         {...(interactive ? floorShell : {})}
       >
-        <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} />
+        <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} colorHex={scene.floor.colorHex} />
       </mesh>
       <SurfaceTransitionOverlay geometry={cutFloorGeo} materialKey={scene.floor.key} />
       <FloorOutline polygon={room.floorPolygon} />
@@ -1259,14 +1278,14 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         seen from outside the room anyway.
       */}
       <mesh geometry={floorBottomGeo} receiveShadow raycast={() => null}>
-        <meshStandardMaterial color={materialByKey(scene.floor.key).color} roughness={0.9} />
+        <meshStandardMaterial color={(scene.floor.colorHex ?? materialByKey(scene.floor.key).color)} roughness={0.9} />
       </mesh>
       <mesh geometry={floorEdgeGeo} receiveShadow raycast={() => null}>
-        <meshStandardMaterial color={materialByKey(scene.floor.key).color} roughness={0.9} />
+        <meshStandardMaterial color={(scene.floor.colorHex ?? materialByKey(scene.floor.key).color)} roughness={0.9} />
       </mesh>
       {floorHoleSidesGeo && (
         <mesh ref={floorHoleSidesMesh} name="shell-floor-hole-sides" geometry={floorHoleSidesGeo} receiveShadow raycast={() => null}>
-          <meshStandardMaterial color={materialByKey(scene.floor.key).color} roughness={0.9} side={DoubleSide} />
+          <meshStandardMaterial color={(scene.floor.colorHex ?? materialByKey(scene.floor.key).color)} roughness={0.9} side={DoubleSide} />
         </mesh>
       )}
       {raisedTopGeos.map((geo, index) => (
@@ -1279,7 +1298,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             receiveShadow
             {...(interactive ? floorShell : {})}
           >
-            <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} />
+            <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} colorHex={scene.floor.colorHex} />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={scene.floor.key} />
         </group>
@@ -1293,7 +1312,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             geometry={geo}
             receiveShadow
           >
-            <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} doubleSided />
+            <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} colorHex={scene.floor.colorHex} doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={scene.floor.key} />
         </group>
@@ -1312,7 +1331,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           receiveShadow
           raycast={() => null}
         >
-          <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} doubleSided polygonOffset />
+          <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} colorHex={scene.floor.colorHex} doubleSided polygonOffset />
         </mesh>
       ))}
       {/* Task 15: the dropped-ceiling area's own lowered underside and vertical drop — same pattern
@@ -1328,7 +1347,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             receiveShadow
             {...ceilingPick}
           >
-            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
+            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} colorHex={scene.ceiling?.colorHex} transparent doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={holeGeos.get(`area:${index}`) ?? geo} materialKey={ceilingKey} />
         </group>
@@ -1344,7 +1363,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             receiveShadow
             {...ceilingPick}
           >
-            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
+            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} colorHex={scene.ceiling?.colorHex} transparent doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
         </group>
@@ -1361,7 +1380,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           receiveShadow
           raycast={() => null}
         >
-          <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided polygonOffset />
+          <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} colorHex={scene.ceiling?.colorHex} transparent doubleSided polygonOffset />
         </mesh>
       ))}
       {/* Task 15 follow-up: the whole-room ceiling frame's border ring and its open-centre drop —
@@ -1377,7 +1396,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             receiveShadow
             {...ceilingPick}
           >
-            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
+            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} colorHex={scene.ceiling?.colorHex} transparent doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
         </group>
@@ -1393,7 +1412,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             receiveShadow
             {...ceilingPick}
           >
-            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
+            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} colorHex={scene.ceiling?.colorHex} transparent doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
         </group>
@@ -1416,7 +1435,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             transparent
           />
         ) : (
-          <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
+          <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} colorHex={scene.ceiling?.colorHex} transparent doubleSided />
         )}
       </mesh>
       {ceilingCutGeos && (
@@ -1483,7 +1502,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           {floor && (
             <mesh geometry={floor} receiveShadow raycast={() => null}>
               <meshStandardMaterial
-                color={materialByKey(scene.floor.key).color}
+                color={(scene.floor.colorHex ?? materialByKey(scene.floor.key).color)}
                 roughness={0.9}
                 transparent
                 userData={{ base: 1 }}
@@ -1558,7 +1577,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                 flashWall(index);
               } : interactive ? (event) => wallShell().onClick(event) : undefined}
             >
-              <SurfaceMaterial product={wallSurface.product} variantId={ref.variantId} materialKey={key} wall highlighted={
+              <SurfaceMaterial product={wallSurface.product} variantId={ref.variantId} materialKey={key} colorHex={ref.colorHex} wall highlighted={
                 (sheet === 'wall' && highlightedWall === index) || (wallPick && hoveredWall === index)
               } />
             </mesh>
@@ -1589,7 +1608,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                 <group key={`floor-band-${index}`}>
                   <mesh geometry={c.geo} receiveShadow raycast={() => null}>
                     <meshStandardMaterial
-                      color={materialByKey(scene.floor.key).color}
+                      color={(scene.floor.colorHex ?? materialByKey(scene.floor.key).color)}
                       roughness={0.9}
                       transparent
                       userData={{ base: 1 }}
@@ -1707,7 +1726,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         const topColor =
           surface.product?.surface?.priceUnit === 'LITRE' && surface.product.surface.paintHex
             ? surface.product.surface.paintHex
-            : materialByKey(ref.key).color;
+            : refColorOf(ref);
         const structureShell = shellHandlers({ kind: 'structure', id });
         return (
         <group key={`structure-${id}`}>
@@ -1732,6 +1751,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           >
             <SurfaceMaterial
               materialKey={ref.key}
+              colorHex={ref.colorHex}
               product={surface.product}
               variantId={ref.variantId}
               highlighted={

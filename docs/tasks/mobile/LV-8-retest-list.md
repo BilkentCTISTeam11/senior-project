@@ -26,3 +26,7 @@ Not: liste editörü sunucu işareti desteklenene kadar kapalıdır; açmak içi
 2. Daha fazla it: ayak izi üst kota tam sığıyorsa üstüne çıkıyor mu; sığmıyorsa yapışık kalıyor mu? Geri çek: iniyor mu, titremiyor mu?
 3. Halı ve duvara monteli ürünler eskisi gibi mi? Podyumsuz odada hiçbir şey değişmemeli.
 4. Kayıtlı tasarımı aç: mevcut ürünler sessizce oynamamalı.
+
+## ADR-1 stage 1a (free colour, flag MATERIAL_COLOR_ENABLED off by default)
+- Suggestion limitation: paints are found by paging the surface listing up to 5 pages client-side (no API paint filter); check a catalogue with more than 120 surface products.
+- Baseboard colour is not part of 1a (stage 1a.2 after CV2-25 sign-off).

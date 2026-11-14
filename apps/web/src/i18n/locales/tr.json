@@ -4068,6 +4068,18 @@
       "catalog": "Katalog",
       "current": "Uygulanan ürün: {{name}}",
       "currentBuiltin": "Mevcut: {{name}}",
+      "freeColor": {
+        "label": "Serbest renk {{hex}}",
+        "title": "Serbest renk",
+        "swatch": "Renk seçici",
+        "input": "Renk kodu (#rrggbb)",
+        "apply": "Uygula",
+        "invalid": "Geçerli bir renk kodu girin (ör. #a1b2c3).",
+        "unpriced": "Bu renk fiyatlandırılmaz.",
+        "nearPaint": "Yakın boya: {{name}}",
+        "buy": "Bunu satın al",
+        "noPaint": "Bu renge yakın bir boya ürünü katalogda yok."
+      },
       "unavailable": "Ürün artık satışta değil",
       "search": "Yüzey malzemesi ara",
       "variants": "Ürün seçenekleri",
