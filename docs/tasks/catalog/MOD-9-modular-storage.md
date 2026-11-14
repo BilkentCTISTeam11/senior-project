@@ -1,6 +1,7 @@
 # MOD-9 — Modular storage (shelf / bookcase / TV-unit series)
 
-- **Status:** spec rev 1, 2026-11-14 (Dilara's session), docs only. Owner roadmap (2026-11-11, MOD-7 header): "Bagley live →
+- **Status:** spec rev 2, 2026-11-14 (Dilara's session), docs only. Rev 1 had an independent architect review (APPROVE WITH
+  CHANGES); §8 is binding and overrides §1–§7 where they differ. Owner roadmap (2026-11-11, MOD-7 header): "Bagley live →
   Elvas + ottoman → **modular storage (shelves / TV units)**". Wardrobes stay in CV3-09 (MOD-00 D3, §6).
 - **Branch:** `feature/mod-9-storage` (on top of `feature/mod-8-series-card-main`; MOD-7 #147 and MOD-8 #148 open).
 
@@ -116,3 +117,34 @@ interior accessories (CV3-09 / `WARDROBE`); free modules for storage; moving the
 - Web: copy by kind (sofa strings unchanged), ottoman controls hidden, preview height/camera, overlay W×D×H, admin kind and
   type lists, editor new storage group stands back-to-wall.
 - Browser: Iris CX series in the configurator (mixed heights, corner L), placed in a room against a wall, saved and reloaded.
+
+## 8. Rev 2 — architect review changes (binding)
+1. **Compatibility settled: no new scene capability, no payloadVersion bump.** An older client safe-parses revisions
+   (`modularCatalogOf`) and drops one with an unknown type: the group opens read-only (`COMPOSITION_SYSTEM_UNKNOWN`, a WARNING
+   while unchanged, so the design still saves), the old configurator shows "not available". Same precedent as CONSOLE (7c).
+   Mobile does not parse compositions; the series card is server-built.
+2. **Migration:** `ALTER TYPE "ModularSystemKind" ADD VALUE IF NOT EXISTS 'STORAGE'` following
+   `20261110120000_catalog_cv222_room_types` (`SET LOCAL lock_timeout`, `INVERSE: none` header). Nothing else in the same
+   migration uses the value. Rollback rule: no STORAGE row may exist before an older API image is deployed (its Prisma client
+   cannot read the value).
+3. **Orient-to-wall, new group only:**
+   - Order: choose the wall and rotation first, then search the spot along that wall (`findCompositionSpot` with the turned
+     group), then clamp.
+   - Candidate walls nearest first; a candidate stretch is skipped when the group would hit an opening frame
+     (`OPENING_FRAME_COLLISION`) or a door swing (`DOOR_SWING`); when no wall works, today's placement without orientation.
+   - v1 orients only to walls within 1° of the room axes (the clamp works on the axis-aligned rectangle); other walls fall back.
+   - Rotation uses the same formula as `mountOnWall` (`editor.store.ts` ~1700).
+   - L groups: orient to a room corner whose two walls meet at ~90° with the preset's handedness; otherwise orient the head arm.
+   - **Not at drop** (a deliberate user turn must survive; MOD-FIX-01 C). A "Duvara yasla" action is later.
+4. **The editor knows the kind:** `kind` is added to `ModularCatalogEntry` (engine), `DesignModularSystem` and the design
+   catalogue read (API), and the public system read used by the configurator.
+5. **Keep `UNIT` / `CORNER_UNIT`** (not relabelled sofa types): storage must not inherit sofa rules; stacking/TV types will
+   need their own anyway.
+6. **Preview height needs data:** `ModularPublicProductResponse` gains `width`, `depth`, `height` (additive; api-client
+   regenerated) in 9a; until then the preview box stays 0.8 m.
+7. **Also:** `MODULAR_SYSTEM_KINDS` (DTO / Swagger) gains STORAGE; `assertModularCategory(kind, categoryId)`; kind is
+   immutable server-side (no update field; a test proves a PATCH cannot change it); check the MOD-8 series-card copy in
+   `depolama` categories; quota unchanged (one group = one placement); tall-item checks already run in `validateScene`;
+   wall-mounted shelf systems later with a `WALL`-anchored group (named, not built).
+8. **Tests added:** window wall and door wall skipped by orient-to-wall; slanted-wall fallback; L to a matching corner;
+   older-bundle behaviour with an unknown type (read-only, saves); migration in the chain test.
