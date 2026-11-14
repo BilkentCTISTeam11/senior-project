@@ -264,3 +264,17 @@ Store tests (`editor.store.test.ts`): drag across an edge in 1 cm moves -> one u
 - Owner/RoomPlan/M9: confirm 3 cm magnet range, `STEPPED_DOWN`, "set = one level".
 - Unverified: referential stability of `room.raisedAreas` between moves; rAF throttle of drag; rotate/resize routes; phone frame rate; M9 wiring; `roomCaptureFingerprint` unaffected (no stored field added).
 - Not in 8h: raised areas on stairs/slopes (`FloorSpan` STAIR/SLOPE have no source yet), items on stairs; walkthrough collision against risers.
+
+## 16. Conditions for the call-site switch (M9 sign-off as consumer, 2026-11-14)
+
+1. Zero raised areas stays **byte-identical** at every switched call site: the P0 differential test runs for each
+   switched call site in CI, not only for the function.
+2. **No relevel writer moves existing placed items silently.** `ceilingFit.ts` (`relevelForRoom`), `ceilingCheck.ts`
+   (`settleFloorItems`) and any load-time pass are NOT switched to write the new result: they keep today's behaviour,
+   and where the new function would give a different level for a saved item they REPORT it (a note), they do not
+   write (owner rule: never change existing items without approval). This replaces the "relevel rule" of §15 for
+   saved designs; the rule applies to items the user moves in the editor.
+3. Budget-0 paths (AI layout candidates `layout/candidates.ts`, `runs/layout.ts`, modular `compositions.ts`) must not
+   newly reject placements in rooms without raised areas.
+4. Owners to ask before the switch: editor store and `buildPlacedItem.ts` (editor owner), `layout/candidates.ts` and
+   `runs/layout.ts` (the AI window), `compositions.ts` (the modular window). RoomPlan and M9 are consumers, not owners.
