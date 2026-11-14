@@ -9,6 +9,11 @@ import { useSession } from '../../auth/session';
 import { CaptureNormalizationError, type CaptureProbeSetup } from '../../capture/types';
 import { captureNativeErrorCode, startCapture } from '../../capture/capture';
 import { syncDetectorModel } from '../../capture/detectorModel';
+import { consentCurrent, declineKey, consentText, nextConsentCard } from '../../capture/detectorConsent';
+import { useConsentDeclines } from '../../capture/consentDeclines';
+import { DetectorConsentCard } from '../../capture/DetectorConsentCard';
+import { ScanNotice } from '../../capture/ScanNotice';
+import { detectorReadiness } from '../../capture/detectorState';
 import { captureConsentRequiredVersion, hasActiveCaptureConsent, hasCurrentCaptureConsent } from '../../capture/flow';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { sampleScan } from '../../capture/sample';
@@ -44,6 +49,12 @@ export default function Capture() {
   const [message, setMessage] = useState<string | null>(null);
   const [homeIntro, setHomeIntro] = useState(false);
   const [homeName, setHomeName] = useState('');
+  // M9-3c: the optional detector consent cards (T2, T3, T3b) and the scan notice (T4).
+  const declined = useConsentDeclines((state) => state.declined);
+  const owner = useSession((state) => state.principal?.id);
+  const [consentGranted, setConsentGranted] = useState(false);
+  const [notice, setNotice] = useState(false);
+  const consentCard = nextConsentCard(me.data, declined, owner);
   const homeAvailable = isHomeCaptureAvailable();
   const homeIntroHeader = useRef<Text>(null);
   const homeStartButton = useRef<View>(null);
@@ -99,6 +110,16 @@ export default function Capture() {
         }}
       />
     );
+  /** T4: before every scan the detector will assist, the short notice first; "Anladım" starts the scan. */
+  function requestStart() {
+    if (captureRunning.current || updateRequired || (!current && !accepted)) return;
+    const resuming = !!useCaptureStore.getState().input;
+    if (!resuming && me.data?.entitlements.captureEnabled && detectorReadiness().state !== 'off' && consentCurrent(me.data, 'DETECTOR')) {
+      setNotice(true);
+      return;
+    }
+    void capture(false);
+  }
   async function capture(sample: boolean) {
     if (captureRunning.current || updateRequired || (!current && !accepted)) return;
     if (!me.data?.entitlements.captureEnabled) {
@@ -265,15 +286,24 @@ export default function Capture() {
                 />
               </View>
             )}
+            {consentCard && (
+              <DetectorConsentCard
+                key={consentCard}
+                testID={`capture-consent-card-${consentCard}`}
+                type={consentCard}
+                me={me.data}
+                focusOnMount={consentGranted}
+                onGranted={() => setConsentGranted(true)}
+                onDismiss={() => useConsentDeclines.getState().decline(declineKey(owner, consentCard, consentText(consentCard)?.version ?? 0))}
+              />
+            )}
             <Button
               testID="capture-start"
               variant={homeCue ? 'secondary' : 'primary'}
               loading={busy}
               disabled={updateRequired || (!current && !accepted)}
               accessibilityHint={!current && !accepted ? t('capture.consentHint') : undefined}
-              onPress={() => {
-                void capture(false);
-              }}
+              onPress={requestStart}
             >
               {t(useCaptureStore.getState().input ? 'capture.continueReview' : 'capture.start')}
             </Button>
@@ -361,6 +391,15 @@ export default function Capture() {
           </>
         )}
       </View>
+      <ScanNotice
+        visible={notice}
+        photos={consentCurrent(me.data, 'OBJECT_PHOTOS')}
+        onCancel={() => setNotice(false)}
+        onContinue={() => {
+          setNotice(false);
+          void capture(false);
+        }}
+      />
     </Screen>
   );
 }

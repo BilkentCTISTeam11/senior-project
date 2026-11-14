@@ -2982,5 +2982,83 @@
         }
       }
     }
+  },
+  "consent": {
+    "privacyLink": "KVKK aydınlatma metni",
+    "allow": "İzin ver",
+    "notNow": "Şimdi değil",
+    "understood": "Anladım",
+    "withdraw": "Geri çek",
+    "cancel": "Vazgeç",
+    "turkishOnly": "Onay metinleri şimdilik yalnızca Türkçedir.",
+    "saved": "İzin kaydedildi.",
+    "updateRequired": "Bu izin için uygulamanın yeni sürümü gerekli.",
+    "rows": {
+      "DETECTOR": "Nesne tanıma",
+      "OBJECT_PHOTOS": "Nesne fotoğrafları",
+      "OBJECT_PHOTOS_GEN": "3B model üretimi"
+    },
+    "status": {
+      "given": "{{date}} tarihinde verildi",
+      "notGiven": "Verilmedi",
+      "reconsent": "Yeni metin için yeniden izin gerekli",
+      "update": "Uygulamayı güncelle"
+    },
+    "errors": {
+      "network": "Bağlantı yok. İnternete bağlanıp tekrar dene.",
+      "disabled": "Nesne tanıma bu hesapta açık değil.",
+      "outdated": "Bu izin metni bu uygulama sürümünde güncel değil. Uygulamayı güncelle.",
+      "notApproved": "Bu metin henüz onaylanmadı; şimdilik kullanılamıyor.",
+      "purgePending": "Önceki silme işlemi sürüyor. Kısa süre sonra tekrar dene.",
+      "prerequisite": "Önce önceki izin gerekli.",
+      "generic": "İzin kaydedilemedi. Tekrar dene.",
+      "withdrawGeneric": "İzin geri çekilemedi. Tekrar dene."
+    },
+    "legal": {
+      "draft": "TASLAK — avukat onayı gerekir.",
+      "notice": {
+        "title": "Taramadan önce",
+        "items": [
+          "Odada kimse olmasın.",
+          "Ekranları kapat, belgeleri ve fotoğrafları kaldır."
+        ],
+        "detectorOn": "Eşya tanıma açık.",
+        "photos": "Eşyaların küçük fotoğrafları çekilecek."
+      },
+      "withdraw": {
+        "DETECTOR": {
+          "title": "Nesne tanıma iznini geri çek?",
+          "items": [
+            "Bundan sonraki taramalarda eşyalar otomatik tanınmaz.",
+            "Nesne fotoğrafı ve 3B model izinlerin de geri çekilir.",
+            "Renoda'daki fotoğrafların ve 3B modellerin silinir.",
+            "fal.ai'ye daha önce gönderilmiş fotoğraflar orada en fazla 7 gün içinde silinir; bunu öne çekemiyoruz.",
+            "Telefonundaki tanıma modeli ve tarama dosyalarındaki tanıma bilgileri (kamera konumları dahil), uygulamayı bu telefonda bir dahaki açışında silinir.",
+            "Odalarına daha önce eklenen eşya kutuları kalır; istersen odadan silebilirsin. [Q4, L7]"
+          ]
+        },
+        "OBJECT_PHOTOS": {
+          "title": "Nesne fotoğrafı iznini geri çek?",
+          "items": [
+            "Bundan sonra fotoğraf çekilmez ve 3B model üretilmez.",
+            "Renoda'daki nesne fotoğrafların, ekip kopyaları ve 3B modellerin silinir.",
+            "fal.ai'ye gönderilmiş fotoğraflar orada en fazla 7 gün içinde silinir.",
+            "Telefonundaki fotoğraflar, uygulamayı bu telefonda bir dahaki açışında silinir."
+          ]
+        },
+        "OBJECT_PHOTOS_GEN": {
+          "title": "3B model iznini geri çek?",
+          "items": [
+            "Bundan sonra fotoğrafların yurt dışına gönderilmez.",
+            "Üretilmiş 3B modellerin silinir.",
+            "fal.ai'deki fotoğraflar orada en fazla 7 gün içinde silinir."
+          ]
+        }
+      },
+      "after": {
+        "done": "İznin geri çekildi. Silme işlemi başlatıldı; Renoda'daki dosyaların silindi.",
+        "pending": "İznin geri çekildi. Bazı dosyalar şu an silinemedi; kısa süre içinde yeniden denenecek."
+      }
+    }
   }
 }

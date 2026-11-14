@@ -9,6 +9,8 @@ import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { useCaptureStore } from '../../capture/store';
 import { deleteRoomScans, usePurgeWithdrawnRoomScans } from '../../capture/rawScans';
 import { purgeHomeCaptures } from '../../capture/homeCaptureControl';
+import { DetectorConsentSettings } from '../../capture/DetectorConsentSettings';
+import { detectorAccountFlagged } from '../../capture/detectorConsent';
 import { useSession } from '../../auth/session';
 import { capabilityClass } from '../../capabilities';
 import { useMe } from '../../api/client';
@@ -91,7 +93,7 @@ export default function Settings() {
             plain
           />
         </ListGroup>
-        {(activeConsent || showRawScans) && (
+        {(activeConsent || showRawScans || detectorAccountFlagged(me.data)) && (
           <>
             <Text accessibilityRole="header" style={{ color: colors.ink[700], fontWeight: typography.weights.semibold }}>
               {t('capture.privacy')}
@@ -105,6 +107,7 @@ export default function Settings() {
                   onPress={() => setConfirm(true)}
                 />
               )}
+              <DetectorConsentSettings me={me.data} />
               {showRawScans && (
                 <ListRow
                   title={t('rawScans.title')}
