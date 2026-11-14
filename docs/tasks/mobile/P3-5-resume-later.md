@@ -185,3 +185,8 @@ Order: 5a → 5b → 5c; 5p can run in parallel on the owner's phone once a DEBU
 4. *C was described as "store the map and relaunch".* P3-1 finding 1 shows the room frame is not the world frame, and old `CapturedRoom`s are never kept, so a restored map alone does not place a room. Fixed: §4.1 and probe items (2)-(4); Go criteria include the pose fit; Apple API claims are marked "verify".
 5. *Privacy:* first draft copied the geometry store's `completeUntilFirstUserAuthentication`. That class exists for background room builds; a map is read only in the foreground, so `complete` is chosen. Retention numbers now cite `RoomScanStore.swift:57-66`.
 6. *Remaining risks not resolved here:* (a) `HomeCaptureSessionFile` decoding of new fields in Swift and in `listHomeCaptures` is assumed tolerant — verify; (b) the width of the shared-wall gap in the door snap is a guess (0.10 m) until P3-3f/E-tests give a real thickness; (c) chained resumes accumulate door error; (d) the review card adds a screen state to an already large `home-review.tsx`; (e) numbers in §3.6 and §4.2 are provisional and must be set after the first owner runs; (f) iOS version behaviour of `getCurrentWorldMap` with RoomPlan is unverified.
+
+## Owner answers (2026-11-14)
+- Q1 scope: **A in the first release; B in the same release if the device test reaches the provisional numbers.**
+- Q2 the scoped capture-layout rule (the connection diff touches only spaces named in the body): **approved.**
+- Q3 (C probe timing) and Q4 (file protection) were not asked yet; the recommendations in §7 stand until he decides.
