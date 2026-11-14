@@ -26,10 +26,24 @@ export function activeObjectCaptureGrant(me: ConsentMe | undefined): { textVersi
   return newest;
 }
 
-/** The version of a grant the server accepts for an upload today (at least its required version), or null. */
-export function currentObjectCaptureGrant(me: ConsentMe | undefined): number | null {
+export type ObjectCaptureGrant = { textVersion: number; grantedAt: string };
+/** The grant the server accepts for an upload today (at least its required version), or null. */
+export function currentObjectCaptureGrant(me: ConsentMe | undefined): ObjectCaptureGrant | null {
   const grant = activeObjectCaptureGrant(me);
-  return grant && me?.objectCaptureConsent && grant.textVersion >= me.objectCaptureConsent.required ? grant.textVersion : null;
+  return grant && me?.objectCaptureConsent && grant.textVersion >= me.objectCaptureConsent.required ? grant : null;
+}
+/**
+ * What is known about the grant. `unknown`: the account is not loaded, or its server sends no `objectCaptureConsent`
+ * (older than this app). Frames are deleted only on a positive `none`, never on `unknown`.
+ */
+export type ObjectCaptureGrantKnowledge = 'unknown' | 'none' | ObjectCaptureGrant;
+export function objectCaptureGrantKnowledge(me: ConsentMe | undefined): ObjectCaptureGrantKnowledge {
+  if (!me?.objectCaptureConsent) return 'unknown';
+  return currentObjectCaptureGrant(me) ?? 'none';
+}
+/** Two grant moments are the same grant. */
+export function sameGrant(a: string | undefined, b: string | undefined): boolean {
+  return !!a && !!b && Date.parse(a) === Date.parse(b);
 }
 
 /** The feature works end to end: evidence storage is on and this person's grant of the latest text would be accepted. */
@@ -72,23 +86,46 @@ export function loadConsentMe(): Promise<Me> {
   return queryClient.fetchQuery({ queryKey: ['me'], queryFn: () => unwrap<Me>(client.GET('/api/v1/users/me')), staleTime: 30_000 });
 }
 
+/** The latest consent text in the app's language, or null when the account or this build does not have it. */
+export function objectCaptureConsentText(me: ConsentMe | undefined, language: string): LegalText | null {
+  const latest = me?.objectCaptureConsent?.latest;
+  return latest === undefined ? null : legalText(CONSENT_TYPE, latest, language);
+}
+
 export async function grantObjectCaptureConsent(text: LegalText): Promise<void> {
   const userId = useSession.getState().principal?.id;
-  await grantConsent(OBJECT_CAPTURE_CONSENT_ROUTE, text);
+  const granted = await grantConsent(OBJECT_CAPTURE_CONSENT_ROUTE, text);
   if (userId) await forgetObjectCaptureDecline(userId).catch(() => {});
-  await queryClient.invalidateQueries({ queryKey: ['me'] });
+  if (useSession.getState().principal?.id !== userId) return;
+  // The grant is on the server. It goes into the cached account at once, so the flow goes on even when the refetch fails.
+  queryClient.setQueryData<Me>(['me'], (me) => me && {
+    ...me,
+    consents: [...me.consents.filter((consent) => consent.type !== CONSENT_TYPE || consent.withdrawnAt !== null),
+      { type: CONSENT_TYPE, grantedAt: granted.grantedAt, withdrawnAt: null, textVersion: granted.textVersion }],
+  });
+  await queryClient.invalidateQueries({ queryKey: ['me'] }).catch(() => {});
 }
 export async function withdrawObjectCaptureConsent(): Promise<void> {
   await withdrawConsent(OBJECT_CAPTURE_CONSENT_ROUTE);
-  await queryClient.invalidateQueries({ queryKey: ['me'] });
+  await queryClient.invalidateQueries({ queryKey: ['me'] }).catch(() => {});
 }
 
-/** The consent as the scan flow needs it. `request` is set only while frames may be selected and sent for this user. */
+/** Without an answer about the consent after this long, a scan goes on as if the feature were off. */
+export const CONSENT_WAIT_MS = 3_000;
+
+/**
+ * The consent as the scan flow needs it.
+ * - `state` is `loading` for at most `CONSENT_WAIT_MS`; after that it is `off` for the life of this screen (this scan).
+ * - `request` is set only while frames may be selected for this user.
+ * - `grant` is what is known now, whatever `state` says: it decides whether existing frames may be deleted or sent.
+ */
 export function useObjectCaptureConsent(): {
   state: ObjectCaptureConsentState;
   text: LegalText | null;
+  userId: string | undefined;
+  grant: ObjectCaptureGrantKnowledge;
   request: EvidenceRequest | null;
-  grant(): Promise<void>;
+  give(): Promise<void>;
   decline(): Promise<void>;
 } {
   const { i18n } = useTranslation();
@@ -102,15 +139,22 @@ export function useObjectCaptureConsent(): {
     return () => { active = false; };
   }, [userId]);
   const latest = me.data?.objectCaptureConsent?.latest;
-  const text = latest === undefined ? null : legalText(CONSENT_TYPE, latest, i18n.language);
+  const text = objectCaptureConsentText(me.data, i18n.language);
   const ready = !!userId && declined?.userId === userId && (!!me.data || me.isError);
-  const state = ready ? objectCaptureConsentState(me.data, declined.version, !!text) : 'loading';
+  const [gaveUp, setGaveUp] = useState(false);
+  useEffect(() => {
+    if (ready) return;
+    const timer = setTimeout(() => setGaveUp(true), CONSENT_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [ready]);
+  const state = gaveUp ? 'off' : ready ? objectCaptureConsentState(me.data, declined.version, !!text) : 'loading';
   const granted = state === 'granted' ? currentObjectCaptureGrant(me.data) : null;
-  const grant = useCallback(async () => { if (text) await grantObjectCaptureConsent(text); }, [text]);
+  const give = useCallback(async () => { if (text) await grantObjectCaptureConsent(text); }, [text]);
   const decline = useCallback(async () => {
     if (!userId || latest === undefined) return;
     setDeclined({ userId, version: latest });
     await rememberObjectCaptureDecline(userId, latest).catch(() => {});
   }, [latest, userId]);
-  return { state, text, request: userId && granted !== null ? { userId, consentVersion: granted } : null, grant, decline };
+  return { state, text, userId, grant: objectCaptureGrantKnowledge(me.data), give, decline,
+    request: userId && granted ? { userId, consentVersion: granted.textVersion, grantedAt: granted.grantedAt } : null };
 }

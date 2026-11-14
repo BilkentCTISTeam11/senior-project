@@ -2654,6 +2654,7 @@
       "decline": "İzin vermeden devam et",
       "grantFailed": "İzin kaydedilemedi. Tekrar dene veya izin vermeden devam et.",
       "row": "Tarama fotoğrafları izni",
+      "rowGive": "İzin ver",
       "rowOff": "İzin verilmedi. Tarama fotoğrafların telefonundan çıkmaz.",
       "withdrawConfirm": "Tarama fotoğrafları iznini geri çekmek istiyor musun? Saklanan tarama fotoğrafların kullanılmaz olur ve silinir; bu telefonda bekleyenler de silinir. Taramaların ve modellerin kalır."
     },
@@ -2679,6 +2680,8 @@
       "modelReady": "3D model yüklemeye hazır",
       "photos_one": "{{count}} kayıtlı fotoğraf",
       "photos_other": "{{count}} kayıtlı fotoğraf",
+      "deletesIn_one": "Bu tamamlanmamış tarama {{count}} gün içinde silinecek.",
+      "deletesIn_other": "Bu tamamlanmamış tarama {{count}} gün içinde silinecek.",
       "continue": "Devam et",
       "discard": "Kaydı sil",
       "continueCapture": "Devam et: {{name}} taraması",

@@ -639,3 +639,11 @@ upload could create and re-create consent by itself (now OC-08 part 4's single w
 recorded with the frames). B4: the probe list could not de-risk fixed mode and the session would have produced no data
 (now probes 0 to 5, the export and E1 to E5). The twelve majors, the minors, the answers to open questions 2 and 3 and
 the evidence for every statement are in `OC-06-review-rev1.md`; all blockers and majors are taken into this revision.
+
+## Open points from the 06b/06c review (2026-11-14)
+
+- `grantable` is computed by the server for the profile locale, while the card shows the app language. If one locale
+  is released and the other is still a draft, the card can offer a grant that production refuses. To settle when the
+  texts are released: release both locales together, or make `grantable` per shown locale.
+- Consent rows without a text hash count as a grant on the phone but not on the server (dev data only): such a user
+  is never asked and the upload ends 400. No fix planned; dev rows are re-granted.

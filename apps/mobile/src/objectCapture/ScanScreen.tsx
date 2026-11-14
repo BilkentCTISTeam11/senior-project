@@ -13,10 +13,10 @@ import { colors, spacing, typography } from '../theme';
 import { ErrorText } from '../ui/ErrorText';
 import { AppBar, Button, Card, Field, Screen, Spinner } from '../ui';
 import { useVendorMe } from '../vendor/vendor.api';
-import { useObjectCaptureConsent } from './consent';
-import { useEvidenceOutbox } from './useEvidenceOutbox';
+import { sameGrant, useObjectCaptureConsent } from './consent';
+import { evidenceIdle, flushEvidence } from './evidenceUpload';
 import {
-  cancelReconstruction, discardObjectCapture, getObjectCaptureSupport, listObjectCaptures,
+  OBJECT_CAPTURE_MAX_AGE_DAYS, cancelReconstruction, discardObjectCapture, getObjectCaptureSupport, listObjectCaptures,
   objectCaptureErrorMessage, reconstructObject, reconstructObjectWithEvidence, removeObjectCaptureEvidence,
   startObjectCapture, useObjectReconstructionProgress,
   type ObjectCaptureMeta, type ObjectReconstructionResult, type StoredObjectCapture,
@@ -26,6 +26,13 @@ import { useScanProducts } from './products.api';
 import { ScanProgress } from './Progress';
 import { recoverSentUpload, UploadUncertainError, uploadErrorMessage, uploadObjectCapture, type UploadInput } from './upload';
 import { discardSavedCapture, readUncertainUpload, readUploadReceipt, type UploadReceipt } from './uploadReceipts';
+
+/** Whole days until the native retention rule deletes a capture made at `createdAt` (at least one). */
+export function daysLeft(createdAt: string, now = Date.now()): number {
+  const made = Date.parse(createdAt);
+  if (!Number.isFinite(made)) return OBJECT_CAPTURE_MAX_AGE_DAYS;
+  return Math.min(OBJECT_CAPTURE_MAX_AGE_DAYS, Math.max(1, Math.ceil((made + OBJECT_CAPTURE_MAX_AGE_DAYS * 86_400_000 - now) / 86_400_000)));
+}
 
 type Step = 'loading' | 'loadError' | 'resume' | 'picker' | 'tips' | 'capturing' | 'reconstructing' | 'reviewLoading' | 'review' | 'uploading' | 'accepted' | 'uncertain';
 type Flow = { step: Step; startedAt?: number; assetId?: string; meta?: ObjectCaptureMeta; captureId?: string; model?: ObjectReconstructionResult };
@@ -57,8 +64,6 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
   // OC-06 06b: asked before the first scan; frames are selected and sent only with it.
   const consent = useObjectCaptureConsent();
   const [consentBusy, setConsentBusy] = useState(false);
-  // Frames that still wait for an earlier model go out while this screen is open and when the app returns (06c-2).
-  useEvidenceOutbox();
   const navigation = useNavigation();
   const [confirm, setConfirm] = useState<{ action: () => void } | null>(null);
   const [leaving, setLeaving] = useState<{ action: () => void } | null>(null);
@@ -87,15 +92,17 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     const generation = scope.current.generation;
     scope.current.busy = true;
     setFlow({ step: 'loading' }); setError(null);
-    void listObjectCaptures().then(async (captures) => {
+    // A running outbox flush deletes and trims captures: list only once it is done.
+    void evidenceIdle().then(() => listObjectCaptures()).then(async (captures) => {
       const remaining: StoredObjectCapture[] = [];
       const uploaded: Record<string, UploadReceipt> = {};
       const attempts: Record<string, number> = {};
+      let waiting = false;
       for (const capture of captures) {
         if (!scope.current.active || scope.current.generation !== generation) return;
         const receipt = await readUploadReceipt(capture.captureId);
         // The model is sent and its reference frames still wait (06c-2): not offered here; the outbox below sends them.
-        if (receipt?.evidence && (capture.evidenceCount ?? 0) > 0) continue;
+        if (receipt?.evidence && (capture.evidenceCount ?? 0) > 0) { waiting = true; continue; }
         if (receipt) {
           try { await discardSavedCapture(capture.captureId, receipt); continue; }
           catch { uploaded[capture.captureId] = receipt; }
@@ -111,6 +118,8 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
       if (!scope.current.active || scope.current.generation !== generation) return;
       setSaved(remaining); setReceipts(uploaded); setUncertainUploads(attempts);
       setFlow({ step: remaining.length ? 'resume' : 'picker' });
+      // The app's root flushes on sign-in and on foreground; this covers a vendor who simply comes back to this screen.
+      if (waiting) void flushEvidence();
     }).catch((failure: unknown) => {
       if (scope.current.active && scope.current.generation === generation) {
         setError(objectCaptureErrorMessage(failure)); setFlow({ step: 'loadError' });
@@ -141,14 +150,19 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     else router.back();
   };
 
-  // The frames of a model go with it only when they were selected for the user who is signed in and consents now.
-  const evidenceOf = (model: ObjectReconstructionResult): UploadInput['evidence'] => {
-    const request = consent.request;
-    return request && model.evidence?.length && model.evidenceUserId === request.userId
-      ? { userId: request.userId, consentVersion: Number(model.evidenceConsentVersion) || request.consentVersion, frames: model.evidence.length }
+  // Frames are deleted only on a positive answer: another user is signed in, or the account is loaded and the grant
+  // they were selected under is not this user's current one. While the account is unknown (loading, offline) they stay.
+  const mustDropEvidence = (owner: { evidenceUserId?: string; evidenceGrantedAt?: string }) =>
+    owner.evidenceUserId !== consent.userId || consent.grant === 'none' ||
+    (consent.grant !== 'unknown' && !sameGrant(consent.grant.grantedAt, owner.evidenceGrantedAt));
+  // The frames of a model go with it when they are the signed-in user's and nothing says the grant is gone. The outbox
+  // checks the grant against the server again before anything is sent.
+  const evidenceOf = (model: ObjectReconstructionResult): UploadInput['evidence'] =>
+    model.evidence?.length && consent.userId && model.evidenceUserId === consent.userId && model.evidenceGrantedAt && !mustDropEvidence(model)
+      ? { userId: consent.userId, consentVersion: Number(model.evidenceConsentVersion) || 0, grantedAt: model.evidenceGrantedAt, frames: model.evidence.length }
       : undefined;
-  };
-  const buildModel = async (captureId: string, meta: ObjectCaptureMeta, hasModel = false, startedAt?: number, evidenceUserId?: string) => {
+  const buildModel = async (captureId: string, meta: ObjectCaptureMeta, hasModel = false, startedAt?: number,
+    owner?: { evidenceUserId?: string; evidenceGrantedAt?: string }) => {
     const generation = scope.current.generation;
     reconstructing.current = captureId;
     cancelPending.current = false; setCancelling(false);
@@ -156,8 +170,8 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     setFlow({ step: hasModel ? 'reviewLoading' : 'reconstructing', captureId, meta });
     try {
       const request = consent.request;
-      // Frames of another user, or of a user who no longer consents, are deleted before anything else (06b).
-      if (evidenceUserId && evidenceUserId !== request?.userId) await removeObjectCaptureEvidence(captureId).catch(() => {});
+      // Frames of another user, or of a grant that is known to be gone, are deleted before anything else (06b).
+      if (owner?.evidenceUserId && mustDropEvidence(owner)) await removeObjectCaptureEvidence(captureId).catch(() => {});
       // For a completed capture this only retrieves its cached file URL; no photogrammetry starts.
       const model = request ? await reconstructObjectWithEvidence(captureId, request) : await reconstructObject(captureId);
       if (alive(generation)) {
@@ -177,10 +191,11 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     }
   };
   const resume = (capture: StoredObjectCapture) => {
-    if (scope.current.busy || receipts[capture.captureId] || !canResumeCapture(capture, vendorId)) return;
+    // Held while the consent is still being read (at most three seconds): what happens to the frames depends on it.
+    if (scope.current.busy || receipts[capture.captureId] || !canResumeCapture(capture, vendorId) || consent.state === 'loading') return;
     scope.current.busy = true;
     void buildModel(capture.captureId, { productId: capture.meta.productId, productName: capture.meta.productName, vendorId: capture.meta.vendorId },
-      capture.hasModel, uncertainUploads[capture.captureId], capture.meta.evidenceUserId);
+      capture.hasModel, uncertainUploads[capture.captureId], capture.meta);
   };
   const discard = async (captureId: string, fromReview = false) => {
     if (scope.current.busy || preview.current) return;
@@ -317,7 +332,7 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
   const answerConsent = async (grant: boolean) => {
     if (consentBusy) return;
     setConsentBusy(true); setError(null);
-    try { await (grant ? consent.grant() : consent.decline()); }
+    try { await (grant ? consent.give() : consent.decline()); }
     catch { setError(t('objectCapture.consent.grantFailed')); }
     finally { setConsentBusy(false); }
   };
@@ -335,7 +350,8 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
         {saved.map((capture) => <Card key={capture.captureId} style={{ gap: spacing[3] }}>
           <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{canResumeCapture(capture, vendorId) ? capture.meta.productName : t('objectCapture.flow.otherAccount')}</Text>
           {receipts[capture.captureId] ? copy(t('objectCapture.flow.alreadyUploaded')) : copy(capture.hasModel ? t('objectCapture.flow.modelReady') : t('objectCapture.flow.photos', { count: capture.imageCount }))}
-          {canResumeCapture(capture, vendorId) && !receipts[capture.captureId] && <Button accessibilityLabel={t('objectCapture.flow.continueCapture', { name: capture.meta.productName })} onPress={() => resume(capture)}>{t('objectCapture.flow.continue')}</Button>}
+          {!receipts[capture.captureId] && copy(t('objectCapture.flow.deletesIn', { count: daysLeft(capture.createdAt) }))}
+          {canResumeCapture(capture, vendorId) && !receipts[capture.captureId] && <Button accessibilityLabel={t('objectCapture.flow.continueCapture', { name: capture.meta.productName })} loading={consent.state === 'loading'} onPress={() => resume(capture)}>{t('objectCapture.flow.continue')}</Button>}
           {canResumeCapture(capture, vendorId) && receipts[capture.captureId] && <Button accessibilityLabel={t('objectCapture.flow.viewStatus')} onPress={() => viewReceipt(capture)}>{t('objectCapture.flow.viewStatus')}</Button>}
           <Button variant="danger" accessibilityLabel={t('objectCapture.flow.discardCapture', { name: canResumeCapture(capture, vendorId) ? capture.meta.productName : t('objectCapture.flow.otherAccount') })} onPress={() => { void discard(capture.captureId); }}>{t('objectCapture.flow.discard')}</Button>
         </Card>)}

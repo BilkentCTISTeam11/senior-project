@@ -52,6 +52,7 @@ const originalXHR = global.XMLHttpRequest;
 const originalFormData = global.FormData;
 
 const productId = '00000000-0000-4000-8000-000000000002';
+const grantedAt = '2026-11-14T09:00:00.000Z';
 const assetId = '00000000-0000-4000-8000-000000000003';
 const frames = [{ uri: 'file:///c/Evidence/00.jpg', bytes: 300_000 }, { uri: 'file:///c/Evidence/01.jpg', bytes: 310_000 }];
 let sequence = 0;
@@ -59,14 +60,14 @@ let sequence = 0;
 const nextId = () => `capture-${++sequence}`;
 const stored = (captureId: string, overrides: Partial<StoredObjectCapture> = {}): StoredObjectCapture => ({
   captureId, imageCount: 0, hasModel: true, bytes: 1, createdAt: '2026-11-14T10:00:00Z',
-  meta: { productId, productName: 'Chair', vendorId: 'vendor', evidenceUserId: 'user-a', evidenceConsentVersion: '1' },
+  meta: { productId, productName: 'Chair', vendorId: 'vendor', evidenceUserId: 'user-a', evidenceConsentVersion: '1', evidenceGrantedAt: grantedAt },
   evidenceCount: frames.length, evidence: frames, ...overrides,
 });
 const receipt = (overrides: Partial<NonNullable<UploadReceipt['evidence']>> = {}): UploadReceipt => ({
-  assetId, productId, evidence: { state: 'PENDING', attempts: 0, firstAt: Date.now(), userId: 'user-a', consentVersion: 1, ...overrides },
+  assetId, productId, evidence: { state: 'PENDING', attempts: 0, firstAt: Date.now(), userId: 'user-a', consentVersion: 1, grantedAt, ...overrides },
 });
 const me = (overrides: { consents?: unknown[]; enabled?: boolean; required?: number } = {}) => ({
-  consents: overrides.consents ?? [{ type: 'OBJECT_CAPTURE', grantedAt: '2026-11-14T09:00:00Z', withdrawnAt: null, textVersion: 1 }],
+  consents: overrides.consents ?? [{ type: 'OBJECT_CAPTURE', grantedAt, withdrawnAt: null, textVersion: 1 }],
   objectCaptureConsent: { enabled: overrides.enabled ?? true, grantable: true, latest: 1, required: overrides.required ?? 1 },
 });
 
@@ -91,7 +92,7 @@ afterAll(() => { global.XMLHttpRequest = originalXHR; global.FormData = original
 describe('evidenceOutcome', () => {
   it.each([
     [201, undefined, 'sent'], [200, undefined, 'sent'],
-    [0, undefined, 'retryNow'], [429, 'THROTTLED', 'retryNow'], [503, 'EVIDENCE_BUSY', 'retryNow'], [503, undefined, 'retryNow'],
+    [0, undefined, 'retryNow'], [429, 'THROTTLED', 'retryNow'], [400, undefined, 'retryNow'], [403, undefined, 'retryNow'], [404, undefined, 'retryNow'], [413, undefined, 'retryNow'], [503, 'EVIDENCE_BUSY', 'retryNow'], [503, undefined, 'retryNow'],
     [500, undefined, 'retryNow'], [502, undefined, 'retryNow'], [401, 'UNAUTHORIZED', 'retryNow'], [408, undefined, 'retryNow'],
     [503, 'EVIDENCE_STORAGE_UNAVAILABLE', 'retryLater'],
     [400, 'OBJECT_CAPTURE_CONSENT_REQUIRED', 'final'], [400, 'OBJECT_CAPTURE_CONSENT_OUTDATED', 'final'], [400, 'EVIDENCE_ASSET_INVALID', 'final'],
@@ -134,7 +135,7 @@ describe('nextEvidenceState', () => {
 describe('upload receipt', () => {
   it('keeps the evidence part and still reads an old receipt', async () => {
     await rememberUpload('new', receipt({ attempts: 2, firstAt: 123 }));
-    expect(await readUploadReceipt('new')).toEqual({ assetId, productId, evidence: { state: 'PENDING', attempts: 2, firstAt: 123, userId: 'user-a', consentVersion: 1 } });
+    expect(await readUploadReceipt('new')).toEqual({ assetId, productId, evidence: { state: 'PENDING', attempts: 2, firstAt: 123, userId: 'user-a', consentVersion: 1, grantedAt } });
     await AsyncStorage.setItem('keyif.object-capture.uploaded.old', JSON.stringify({ assetId, productId }));
     expect(await readUploadReceipt('old')).toEqual({ assetId, productId });
   });
@@ -248,7 +249,7 @@ describe('flushEvidence', () => {
   });
   it.each([
     [409, 'EVIDENCE_ASSET_APPROVED'], [400, 'OBJECT_CAPTURE_CONSENT_REQUIRED'], [413, 'PAYLOAD_TOO_LARGE'], [404, 'NOT_FOUND'],
-  ])('deletes the frames on the final answer %s %s', async (status, code) => {
+  ] as const)('deletes the frames on the final answer %s %s', async (status, code) => {
     const id = nextId();
     await rememberUpload(id, receipt());
     jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
@@ -269,8 +270,9 @@ describe('flushEvidence', () => {
     expect(queryClient.fetchQuery).not.toHaveBeenCalled();
     expect(native.discardObjectCapture).toHaveBeenCalledWith(id);
   });
-  it('deletes without sending when the consent was withdrawn or is below the required version', async () => {
-    for (const account of [me({ consents: [{ type: 'OBJECT_CAPTURE', grantedAt: 'x', withdrawnAt: '2026-11-14T11:00:00Z', textVersion: 1 }] }), me({ required: 2 })]) {
+  it('deletes without sending when the consent was withdrawn, is below the required version, or was withdrawn and given again', async () => {
+    const regranted = me({ consents: [{ type: 'OBJECT_CAPTURE', grantedAt: '2026-11-14T12:00:00.000Z', withdrawnAt: null, textVersion: 1 }] });
+    for (const account of [me({ consents: [{ type: 'OBJECT_CAPTURE', grantedAt, withdrawnAt: '2026-11-14T11:00:00Z', textVersion: 1 }] }), me({ required: 2 }), regranted]) {
       jest.mocked(native.discardObjectCapture).mockClear();
       const id = nextId();
       await rememberUpload(id, receipt());
@@ -324,7 +326,8 @@ describe('flushEvidence', () => {
     jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
     FakeXHR.answers = [{ status: 201, body: {} }];
     const second = flushEvidence();
-    release([]);
+    // The folder was on the phone all along (a receipt is only ever written for a listed capture); it had no receipt yet.
+    release([stored(id)]);
     await Promise.all([first, second]);
     expect(native.listObjectCaptures).toHaveBeenCalledTimes(2);
     expect(native.discardObjectCapture).toHaveBeenCalledWith(id);
@@ -336,18 +339,18 @@ describe('an accepted model', () => {
   const asset = { id: assetId, status: 'PENDING' as const, rejectionReason: null };
   it('keeps the folder and writes the evidence receipt first when frames of the signed-in user wait', async () => {
     jest.mocked(findSentScanAsset).mockResolvedValue(asset);
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([]);
-    const result = await recoverSentUpload({ ...input, evidence: { userId: 'user-a', consentVersion: 1, frames: 10 } }, 1, jest.fn());
+    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored('accepted', { evidenceCount: 0, evidence: [] })]);
+    const result = await recoverSentUpload({ ...input, evidence: { userId: 'user-a', consentVersion: 1, grantedAt, frames: 10 } }, 1, jest.fn());
     expect(result).toEqual({ asset, cleanupFailed: false });
     expect(native.discardObjectCapture).not.toHaveBeenCalled();
-    expect(await readUploadReceipt('accepted')).toEqual({ assetId, productId, evidence: { state: 'PENDING', attempts: 0, firstAt: expect.any(Number), userId: 'user-a', consentVersion: 1 } });
+    expect(await readUploadReceipt('accepted')).toEqual({ assetId, productId, evidence: { state: 'PENDING', attempts: 0, firstAt: expect.any(Number), userId: 'user-a', consentVersion: 1, grantedAt } });
     await flushEvidence();
     expect(native.listObjectCaptures).toHaveBeenCalled();
   });
   it.each([
     ['no frames were selected', undefined],
-    ['zero frames', { userId: 'user-a', consentVersion: 1, frames: 0 }],
-    ['the frames are another user’s', { userId: 'user-b', consentVersion: 1, frames: 10 }],
+    ['zero frames', { userId: 'user-a', consentVersion: 1, grantedAt, frames: 0 }],
+    ['the frames are another user’s', { userId: 'user-b', consentVersion: 1, grantedAt, frames: 10 }],
   ])('deletes the capture as before when %s', async (_name, evidence) => {
     jest.mocked(findSentScanAsset).mockResolvedValue(asset);
     await recoverSentUpload({ ...input, evidence }, 1, jest.fn());
@@ -356,29 +359,94 @@ describe('an accepted model', () => {
   });
 });
 
+describe('retention from the root (no scan screen opened)', () => {
+  it('deletes another user’s frames, and frames nobody is on record for, of captures whose model is not sent yet', async () => {
+    const foreign = nextId(), ownerless = nextId(), own = nextId(), leftover = nextId(), empty = nextId();
+    const noOwner = { productId, productName: 'Chair', vendorId: 'vendor' };
+    jest.mocked(native.listObjectCaptures).mockResolvedValue([
+      stored(foreign, { meta: { ...stored(foreign).meta, evidenceUserId: 'user-b' } }),   // model kept, frames go
+      stored(ownerless, { imageCount: 30, hasModel: false, meta: noOwner }),              // images kept, frames go
+      stored(own),                                                                         // untouched
+      stored(leftover, { hasModel: false, meta: { ...stored(leftover).meta, evidenceUserId: 'user-b' } }), // only frames left: the folder goes
+      stored(empty, { hasModel: false, meta: noOwner, evidenceCount: 0, evidence: [] }),   // nothing left: the folder goes
+    ]);
+    await flushEvidence();
+    expect(jest.mocked(native.removeObjectCaptureEvidence).mock.calls.map(([id]) => id)).toEqual([foreign, ownerless]);
+    expect(jest.mocked(native.discardObjectCapture).mock.calls.map(([id]) => id)).toEqual([leftover, empty]);
+    expect(FakeXHR.instances).toHaveLength(0);
+  });
+  it('sweeps the stored keys of captures that are no longer on the phone', async () => {
+    const kept = nextId();
+    await rememberUpload(kept, { assetId, productId });
+    await AsyncStorage.setItem('keyif.object-capture.uploaded.gone', JSON.stringify(receipt()));
+    await AsyncStorage.setItem('keyif.object-capture.uncertain.gone', '123');
+    await AsyncStorage.setItem('keyif.object-capture.consent-declined.user-a', '1');
+    await AsyncStorage.setItem('keyif.locale', 'tr');
+    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(kept.toUpperCase())]);
+    await flushEvidence();
+    expect([...(await AsyncStorage.getAllKeys())].sort()).toEqual([
+      'keyif.locale', 'keyif.object-capture.consent-declined.user-a', `keyif.object-capture.uploaded.${kept}`,
+    ]);
+  });
+  it('sweeps nothing when the captures cannot be listed', async () => {
+    await AsyncStorage.setItem('keyif.object-capture.uploaded.unknown', JSON.stringify(receipt()));
+    jest.mocked(native.listObjectCaptures).mockRejectedValue({ code: 'BUSY' });
+    await flushEvidence();
+    expect(await AsyncStorage.getItem('keyif.object-capture.uploaded.unknown')).not.toBeNull();
+  });
+  it('waits, and deletes nothing, when the server says nothing about the consent (an older server)', async () => {
+    const id = nextId();
+    await rememberUpload(id, receipt());
+    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
+    jest.mocked(queryClient.fetchQuery).mockResolvedValue({ consents: [] });
+    await flushEvidence();
+    expect(FakeXHR.instances).toHaveLength(0);
+    expect(native.discardObjectCapture).not.toHaveBeenCalled();
+    expect((await readUploadReceipt(id))?.evidence).toBeDefined();
+  });
+  it('retries a 4xx that carries no error code instead of deleting the frames', async () => {
+    jest.useFakeTimers();
+    const id = nextId();
+    await rememberUpload(id, receipt());
+    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
+    FakeXHR.answers = [{ status: 403 }, { status: 404, body: '<html>' }];
+    const flush = flushEvidence();
+    await jest.advanceTimersByTimeAsync(EVIDENCE_RETRY_DELAY_MS + 1);
+    await flush;
+    expect(FakeXHR.instances).toHaveLength(2);
+    expect(native.discardObjectCapture).not.toHaveBeenCalled();
+    expect((await readUploadReceipt(id))?.evidence?.attempts).toBe(2);
+  });
+});
+
 describe('purgeLocalEvidence (withdrawal)', () => {
-  it('deletes the withdrawing user’s frames and nobody else’s', async () => {
-    const sent = nextId(), unsent = nextId(), other = nextId(), plain = nextId();
+  it('deletes the withdrawing user’s frames and ownerless frames, and nobody else’s', async () => {
+    const sent = nextId(), unsent = nextId(), other = nextId(), plain = nextId(), ownerless = nextId();
     await rememberUpload(sent, receipt());
     jest.mocked(native.listObjectCaptures).mockResolvedValue([
       stored(sent),                                                              // model sent, frames waiting: the whole capture goes
       stored(unsent),                                                            // model not sent yet: only the frames go
       stored(other, { meta: { ...stored(other).meta, evidenceUserId: 'user-b' } }),
       stored(plain, { meta: { productId, productName: 'Chair', vendorId: 'vendor' }, evidenceCount: 0, evidence: [] }),
+      stored(ownerless, { meta: { productId, productName: 'Chair', vendorId: 'vendor' } }),
     ]);
     await purgeLocalEvidence('user-a');
     expect(native.discardObjectCapture).toHaveBeenCalledTimes(1);
     expect(native.discardObjectCapture).toHaveBeenCalledWith(sent);
     expect(await readUploadReceipt(sent)).toBeNull();
-    expect(native.removeObjectCaptureEvidence).toHaveBeenCalledTimes(1);
-    expect(native.removeObjectCaptureEvidence).toHaveBeenCalledWith(unsent);
+    expect(jest.mocked(native.removeObjectCaptureEvidence).mock.calls.map(([id]) => id)).toEqual([unsent, ownerless]);
   });
-  it('never rejects: not on this phone, or busy', async () => {
+  it('resolves on a phone without Object Capture: there are no frames', async () => {
     jest.mocked(native.listObjectCaptures).mockRejectedValueOnce({ code: 'UNSUPPORTED' });
     await expect(purgeLocalEvidence('user-a')).resolves.toBeUndefined();
-    const id = nextId();
-    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(id)]);
-    jest.mocked(native.removeObjectCaptureEvidence).mockRejectedValueOnce({ code: 'BUSY' });
-    await expect(purgeLocalEvidence('user-a')).resolves.toBeUndefined();
+  });
+  it('rejects when the captures cannot be listed or a frame set cannot be deleted, after trying the rest', async () => {
+    jest.mocked(native.listObjectCaptures).mockRejectedValueOnce({ code: 'BUSY' });
+    await expect(purgeLocalEvidence('user-a')).rejects.toEqual({ code: 'BUSY' });
+    const first = nextId(), second = nextId();
+    jest.mocked(native.listObjectCaptures).mockResolvedValue([stored(first), stored(second)]);
+    jest.mocked(native.removeObjectCaptureEvidence).mockRejectedValueOnce({ code: 'CAPTURE_FAILED' });
+    await expect(purgeLocalEvidence('user-a')).rejects.toEqual({ code: 'CAPTURE_FAILED' });
+    expect(native.removeObjectCaptureEvidence).toHaveBeenCalledTimes(2);
   });
 });

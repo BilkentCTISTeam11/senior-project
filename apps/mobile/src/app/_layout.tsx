@@ -17,6 +17,7 @@ import { onSessionExpired, useSession } from '../auth/session';
 import { isCustomer } from '../auth/roles';
 import { useHomeCaptureUploads } from '../capture/useHomeCaptureUploads';
 import { installDetectorModelSessionClear } from '../capture/detectorState';
+import { useEvidenceHousekeeping } from '../objectCapture/useEvidenceHousekeeping';
 
 void SplashScreen.preventAutoHideAsync();
 // Sign-out and account switches remove the detector model, whether or not the capture screen was opened.
@@ -28,6 +29,8 @@ export default function RootLayout() {
   const role = useSession((state) => state.principal?.role);
   const customer = isCustomer(role);
   useHomeCaptureUploads();
+  // OC-06: scan photos of another user, or older than their limits, go on sign-in and on every return to the foreground.
+  useEvidenceHousekeeping();
   useEffect(() => {
     void useSession.getState().bootstrap().catch(() => {});
     return onSessionExpired((reason) => toast.show(i18n.t(reason === 'suspended' ? 'roleShell.accountSuspended' : 'login.sessionExpired')));

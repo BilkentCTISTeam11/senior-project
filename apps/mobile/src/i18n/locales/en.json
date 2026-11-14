@@ -2662,6 +2662,7 @@
       "decline": "Continue without allowing",
       "grantFailed": "The consent could not be saved. Try again or continue without allowing.",
       "row": "Scan photos consent",
+      "rowGive": "Allow",
       "rowOff": "Not given. Your scan photos do not leave your phone.",
       "withdrawConfirm": "Withdraw the scan photos consent? Your stored scan photos become unusable and are deleted, and so are the ones waiting on this phone. Your scans and models stay."
     },
@@ -2687,6 +2688,8 @@
       "modelReady": "3D model ready to upload",
       "photos_one": "{{count}} saved photo",
       "photos_other": "{{count}} saved photos",
+      "deletesIn_one": "This unfinished scan will be deleted in {{count}} day.",
+      "deletesIn_other": "This unfinished scan will be deleted in {{count}} days.",
       "continue": "Continue",
       "discard": "Discard",
       "continueCapture": "Continue scanning {{name}}",

@@ -199,7 +199,8 @@ public class CapabilitiesModule: Module {
       MainActor.assumeIsolated {
         let userId = options["userId"] ?? ""
         self.startObjectReconstruction(captureId,
-          evidence: userId.isEmpty ? nil : (userId: userId, consentVersion: options["consentVersion"] ?? ""), promise: promise)
+          evidence: userId.isEmpty ? nil : ObjectCaptureEvidenceRequest(userId: userId,
+            consentVersion: options["consentVersion"] ?? "", grantedAt: options["grantedAt"] ?? ""), promise: promise)
       }
     }.runOnQueue(.main)
     AsyncFunction("trimObjectCaptureToEvidence") { (captureId: String, promise: Promise) in
@@ -296,7 +297,7 @@ public class CapabilitiesModule: Module {
     }
   }
 
-  @MainActor private func startObjectReconstruction(_ captureId: String, evidence: (userId: String, consentVersion: String)?, promise: Promise) {
+  @MainActor private func startObjectReconstruction(_ captureId: String, evidence: ObjectCaptureEvidenceRequest?, promise: Promise) {
     #if targetEnvironment(simulator)
     promise.reject("UNSUPPORTED", "UNSUPPORTED")
     #else

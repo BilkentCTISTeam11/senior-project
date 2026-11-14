@@ -205,10 +205,20 @@ struct CaptureUtilitiesTests {
     assert(orderCaptureImages(names: ["10.heic", "9.heic"], dates: [t0, t0]) == ["9.heic", "10.heic"], "equal dates: the name decides")
     assert(orderCaptureImages(names: ["x"], dates: []) == ["x"])
     let now = ISO8601DateFormatter().date(from: "2026-11-14T12:00:00Z")!
-    assert(shouldPruneObjectCapture(createdAt: nil, now: now) && shouldPruneObjectCapture(createdAt: "yesterday", now: now))
-    assert(!shouldPruneObjectCapture(createdAt: "2026-11-01T12:00:00Z", now: now))
-    assert(shouldPruneObjectCapture(createdAt: "2026-10-31T11:59:59Z", now: now))
-    assert(!shouldPruneObjectCapture(createdAt: "2026-11-20T12:00:00Z", now: now), "a clock set back never prunes")
+    let old = now.addingTimeInterval(-30 * 86_400), quiet = now.addingTimeInterval(-7_200), recent = now.addingTimeInterval(-600)
+    func prune(_ record: ObjectCaptureRecordState, _ createdAt: String?, folder: Date? = nil, modified: Date? = quiet) -> Bool {
+      shouldPruneObjectCapture(record: record, createdAt: createdAt, folderCreatedAt: folder, lastModifiedAt: modified, now: now)
+    }
+    assert(!prune(.parsed, "2026-11-01T12:00:00Z"))
+    assert(prune(.parsed, "2026-10-31T11:59:59Z"))
+    assert(!prune(.parsed, "2026-11-20T12:00:00Z"), "a clock set back never prunes")
+    assert(!prune(.parsed, "2026-10-01T12:00:00Z", modified: recent), "changed within the hour: left alone")
+    assert(prune(.parsed, "2026-10-01T12:00:00Z", modified: nil))
+    assert(prune(.unparseable, nil) && !prune(.unparseable, nil, modified: recent), "read and not a record: pruned once quiet")
+    assert(!prune(.missing, nil) && !prune(.missing, nil, folder: now.addingTimeInterval(-86_400)), "no record: only by the folder's age")
+    assert(prune(.missing, nil, folder: old) && !prune(.missing, nil, folder: old, modified: recent))
+    assert(prune(.parsed, "yesterday", folder: old) && !prune(.parsed, nil, folder: nil), "a record without a date: the folder's age")
+    assert(!prune(.missing, "2026-10-01T12:00:00Z"), "a date is believed only from a parsed record")
 
     let cache = ObjectCaptureSupportCache()
     assert(cache.value == "unsupported")

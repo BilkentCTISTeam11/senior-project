@@ -1,12 +1,12 @@
 import { useSession } from '../auth/session';
 import { API_URL } from '../config';
-import { currentObjectCaptureGrant, loadConsentMe } from './consent';
+import { currentObjectCaptureGrant, loadConsentMe, sameGrant } from './consent';
 import { evidenceOutcome, EVIDENCE_PENDING_LIMIT_MS, nextEvidenceState, type EvidenceState } from './evidence';
 import {
-  listObjectCaptures, removeObjectCaptureEvidence, trimObjectCaptureToEvidence,
+  discardObjectCapture, listObjectCaptures, removeObjectCaptureEvidence, trimObjectCaptureToEvidence,
   type EvidenceFrame, type StoredObjectCapture,
 } from './objectCapture';
-import { discardSavedCapture, readUploadReceipt, rememberUpload } from './uploadReceipts';
+import { discardSavedCapture, readUploadReceipt, rememberUpload, sweepUploadKeys } from './uploadReceipts';
 
 // OC-06 06c-2: the reference frames of a scan go to the evidence route after the model was accepted. The scan never
 // depends on it: nothing here throws to a screen, and a failure only leaves the frames waiting (or deletes them).
@@ -86,13 +86,22 @@ export function evidenceResult(assetId: string): EvidenceResult | null { return 
 const delay = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
 async function settle(capture: StoredObjectCapture): Promise<void> {
-  const receipt = await readUploadReceipt(capture.captureId);
-  if (!receipt?.evidence) return;
-  const { assetId, productId, evidence } = receipt;
   const principal = useSession.getState().principal;
   // Signed out: the frames wait for their user (or for the seven days).
   if (useSession.getState().status !== 'authenticated' || !principal) return;
+  const receipt = await readUploadReceipt(capture.captureId);
   const frames = capture.evidence ?? [];
+  if (!receipt) {
+    // The model is not sent yet. Frames of another user, or frames nobody is on record for, go now, whichever screen
+    // the signed-in user opens; a folder that holds nothing else goes whole.
+    const foreign = (capture.evidenceCount ?? frames.length) > 0 && capture.meta.evidenceUserId !== principal.id;
+    // Without a receipt nothing says which model frames belong to: a folder with no model and no images is of no use.
+    if (!capture.hasModel && capture.imageCount === 0) await discardObjectCapture(capture.captureId);
+    else if (foreign) await removeObjectCaptureEvidence(capture.captureId);
+    return;
+  }
+  if (!receipt.evidence) return;
+  const { assetId, productId, evidence } = receipt;
   const done = async (result: EvidenceResult) => {
     results.set(assetId, result);
     // The receipt loses its evidence part first, so a failed delete is finished by the scan screen as before.
@@ -107,10 +116,12 @@ async function settle(capture: StoredObjectCapture): Promise<void> {
   let me: Awaited<ReturnType<typeof loadConsentMe>>;
   try { me = await loadConsentMe(); } catch { return; }
   if (useSession.getState().principal?.id !== evidence.userId) return;
-  // Withdrawn since the frames were selected: they are deleted, never sent.
-  if (currentObjectCaptureGrant(me) === null) { await done('failed'); return; }
+  // A server older than this app says nothing about the consent: that is "wait", not "withdrawn".
+  if (!me.objectCaptureConsent) return;
+  // Withdrawn since the frames were selected (also: withdrawn and given again): they are deleted, never sent.
+  if (!sameGrant(currentObjectCaptureGrant(me)?.grantedAt, evidence.grantedAt)) { await done('failed'); return; }
   // Evidence storage is off on the server: every upload would answer 503. Wait.
-  if (!me.objectCaptureConsent?.enabled) return;
+  if (!me.objectCaptureConsent.enabled) return;
   if (Date.now() - (lastTry.get(capture.captureId) ?? -Infinity) < EVIDENCE_MIN_INTERVAL_MS) return;
 
   let attempts = evidence.attempts;
@@ -134,6 +145,8 @@ async function run(): Promise<void> {
   let captures: StoredObjectCapture[];
   // BUSY (a capture or a reconstruction runs) or no Object Capture on this phone: nothing to do now.
   try { captures = await listObjectCaptures(); } catch { return; }
+  // Listing has pruned what is too old; the keys of captures that are gone go with them.
+  await sweepUploadKeys(captures.map((capture) => capture.captureId)).catch(() => {});
   for (const capture of captures) await settle(capture).catch(() => {});
 }
 
@@ -143,6 +156,9 @@ let queued = false;
  * Sends every waiting frame set, one flush at a time. A call during a flush makes it run once more, so a receipt written
  * meanwhile is not missed. Never rejects.
  */
+/** Resolves when no flush is running (at once when none is). */
+export function evidenceIdle(): Promise<void> { return running ?? Promise.resolve(); }
+
 export function flushEvidence(): Promise<void> {
   if (running) { queued = true; return running; }
   running = (async () => {
@@ -152,20 +168,29 @@ export function flushEvidence(): Promise<void> {
 }
 
 /**
- * Withdrawal (06b): every frame on this phone that was recorded for `userId` goes. A capture whose model is already sent
- * goes whole; one that still holds its model or images loses only its frames. Never rejects: what cannot be deleted now
- * (BUSY) is deleted by the next flush, which finds no consent.
+ * Withdrawal (06b): every frame on this phone that was recorded for `userId`, and every frame nobody is on record for,
+ * goes. A capture whose model is already sent goes whole; one that still holds its model or images loses only its frames.
+ * Rejects when something could not be listed or deleted, so the caller does not report a finished withdrawal; a phone
+ * without Object Capture holds no frames and resolves.
  */
 export async function purgeLocalEvidence(userId: string): Promise<void> {
-  await running?.catch(() => {});
+  await evidenceIdle();
   let captures: StoredObjectCapture[];
-  try { captures = await listObjectCaptures(); } catch { return; }
+  try { captures = await listObjectCaptures(); }
+  catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'UNSUPPORTED') return;
+    throw error;
+  }
+  let failed: unknown;
   for (const capture of captures) {
     try {
       const receipt = await readUploadReceipt(capture.captureId);
-      if ((receipt?.evidence?.userId ?? capture.meta.evidenceUserId) !== userId) continue;
+      const owner = receipt?.evidence?.userId ?? capture.meta.evidenceUserId;
+      const held = !!receipt?.evidence || (capture.evidenceCount ?? 0) > 0 || !!capture.meta.evidenceUserId;
+      if (!held || (owner !== undefined && owner !== userId)) continue;
       if (receipt) await discardSavedCapture(capture.captureId, { assetId: receipt.assetId, productId: receipt.productId });
       else await removeObjectCaptureEvidence(capture.captureId);
-    } catch { /* see above */ }
+    } catch (error) { failed = error ?? new Error('purge failed'); }
   }
+  if (failed) throw failed;
 }

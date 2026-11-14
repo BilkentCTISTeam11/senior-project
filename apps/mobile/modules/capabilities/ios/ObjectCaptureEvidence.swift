@@ -19,6 +19,14 @@ enum ObjectCaptureEvidenceLimits {
   static let temporaryFolder = "Evidence.tmp"
 }
 
+/// Who asked for frames: the consenting user, the consent's version and the moment that grant was given (a grant that
+/// was withdrawn and given again is a different grant). All strings, as they are written to `meta.json`.
+struct ObjectCaptureEvidenceRequest {
+  let userId: String
+  let consentVersion: String
+  let grantedAt: String
+}
+
 /// The capture's image files in capture order.
 func objectCaptureEvidenceSources(_ images: URL) -> [URL] {
   let keys: [URLResourceKey] = [.isRegularFileKey, .creationDateKey]

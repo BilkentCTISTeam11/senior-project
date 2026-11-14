@@ -136,19 +136,19 @@ it('does not subscribe without a capture or with a missing event API', async () 
 it('keeps Object Capture supported with a dev client that lacks the evidence functions, and falls back without frames', async () => {
   expect(getObjectCaptureSupport()).toBe('supported');
   native.reconstructObject.mockResolvedValue({ uri: 'file:///model.usdz', bytes: 5 });
-  await expect(capture.reconstructObjectWithEvidence('capture', { userId: 'user', consentVersion: 2 })).resolves.toEqual({ uri: 'file:///model.usdz', bytes: 5 });
+  await expect(capture.reconstructObjectWithEvidence('capture', { userId: 'user', consentVersion: 2, grantedAt: '2026-11-14T09:00:00.000Z' })).resolves.toEqual({ uri: 'file:///model.usdz', bytes: 5 });
   expect(native.reconstructObject).toHaveBeenCalledWith('capture');
   await expect(capture.trimObjectCaptureToEvidence('capture')).resolves.toBeUndefined();
   await expect(capture.removeObjectCaptureEvidence('capture')).resolves.toBeUndefined();
 });
 
-it('asks the newer native module for frames with the consenting user and the consent version as strings', async () => {
+it('asks the newer native module for frames with the consenting user, the consent version and the grant date as strings', async () => {
   const withEvidence = { ...native, reconstructObjectWithEvidence: jest.fn(), trimObjectCaptureToEvidence: jest.fn(), removeObjectCaptureEvidence: jest.fn() };
   requireOptionalNativeModule.mockReturnValue(withEvidence);
   const result = { uri: 'file:///model.usdz', bytes: 5, evidence: [{ uri: 'file:///Evidence/00.jpg', bytes: 9 }], evidenceUserId: 'user', evidenceConsentVersion: '2' };
   withEvidence.reconstructObjectWithEvidence.mockResolvedValue(result);
-  await expect(capture.reconstructObjectWithEvidence('capture', { userId: 'user', consentVersion: 2 })).resolves.toEqual(result);
-  expect(withEvidence.reconstructObjectWithEvidence).toHaveBeenCalledWith('capture', { userId: 'user', consentVersion: '2' });
+  await expect(capture.reconstructObjectWithEvidence('capture', { userId: 'user', consentVersion: 2, grantedAt: '2026-11-14T09:00:00.000Z' })).resolves.toEqual(result);
+  expect(withEvidence.reconstructObjectWithEvidence).toHaveBeenCalledWith('capture', { userId: 'user', consentVersion: '2', grantedAt: '2026-11-14T09:00:00.000Z' });
   expect(native.reconstructObject).not.toHaveBeenCalled();
   await capture.trimObjectCaptureToEvidence('capture'); expect(withEvidence.trimObjectCaptureToEvidence).toHaveBeenCalledWith('capture');
   await capture.removeObjectCaptureEvidence('capture'); expect(withEvidence.removeObjectCaptureEvidence).toHaveBeenCalledWith('capture');

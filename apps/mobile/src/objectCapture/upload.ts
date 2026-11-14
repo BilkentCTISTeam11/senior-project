@@ -27,7 +27,7 @@ export function uploadErrorMessage(error: unknown): string {
  * caller sets it only while that user is signed in and still consents; without it the frames are deleted with the capture.
  */
 export type UploadInput = { captureId: string; productId: string; vendorId: string; uri: string; bytes: number;
-  evidence?: { userId: string; consentVersion: number; frames: number } };
+  evidence?: { userId: string; consentVersion: number; grantedAt: string; frames: number } };
 type UploadResult = { asset: ScanAsset; cleanupFailed: boolean };
 
 async function acceptUpload(input: UploadInput, asset: ScanAsset, onAccepted: (asset: ScanAsset) => void): Promise<UploadResult> {
@@ -36,7 +36,7 @@ async function acceptUpload(input: UploadInput, asset: ScanAsset, onAccepted: (a
   const owner = !!evidence && useSession.getState().principal?.id === evidence.userId;
   const sending = nextEvidenceState('MODEL_READY', { type: 'MODEL_ACCEPTED', frames: evidence?.frames ?? 0, owner }) === 'EVIDENCE_SENDING';
   const receipt = { assetId: asset.id, productId: input.productId,
-    ...(sending && evidence ? { evidence: { state: 'PENDING' as const, attempts: 0, firstAt: Date.now(), userId: evidence.userId, consentVersion: evidence.consentVersion } } : {}) };
+    ...(sending && evidence ? { evidence: { state: 'PENDING' as const, attempts: 0, firstAt: Date.now(), userId: evidence.userId, consentVersion: evidence.consentVersion, grantedAt: evidence.grantedAt } } : {}) };
   let cleanupFailed = false;
   try {
     // Persist acceptance BEFORE deleting files. A relaunch never offers a marked capture for upload.

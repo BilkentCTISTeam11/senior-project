@@ -76,27 +76,40 @@ struct ObjectCaptureStore {
   func discard() throws { try FileManager.default.removeItem(at: folder) }
 
   // meta.json stays `[String: String]`: `list()` parses it as that, and a file it cannot parse is pruned.
-  var meta: [String: String]? {
-    guard let data = try? Data(contentsOf: metaFile) else { return nil }
-    return (try? JSONSerialization.jsonObject(with: data)) as? [String: String]
+  var meta: [String: String]? { record.values }
+  /// The record and whether it was read: a file that is missing or unreadable is not "unparseable" (retention rule).
+  var record: (state: ObjectCaptureRecordState, values: [String: String]?) {
+    guard let data = try? Data(contentsOf: metaFile) else { return (.missing, nil) }
+    guard let values = (try? JSONSerialization.jsonObject(with: data)) as? [String: String] else { return (.unparseable, nil) }
+    return (.parsed, values)
   }
+  /// The newest change of the folder, its record and its direct children.
+  var lastModifiedAt: Date? {
+    let children = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+    return ([folder] + children).compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }.max()
+  }
+  static let evidenceOwnerKeys = ["evidenceUserId", "evidenceConsentVersion", "evidenceGrantedAt"]
   var evidenceFiles: [[String: Any]] { objectCaptureEvidenceFiles(folder: folder) }
   var hasEvidence: Bool { FileManager.default.fileExists(atPath: evidence.path) }
 
   /// Frames for `userId`: kept when they are that user's, replaced when they are someone else's, selected from `Images/`
   /// when there are none. Never throws; without frames the scan goes on as before. Not on the main thread (it decodes images).
-  func prepareEvidence(userId: String, consentVersion: String) {
+  func prepareEvidence(userId: String, consentVersion: String, grantedAt: String) {
     guard !userId.isEmpty, var record = meta else { return }
     if hasEvidence {
-      if record["evidenceUserId"] == userId { return }
+      // The same user's frames under the same grant stay. Another user's, or frames of a grant that was withdrawn and
+      // given again, are replaced.
+      if record["evidenceUserId"] == userId && record["evidenceGrantedAt"] == grantedAt { return }
       guard (try? removeEvidence()) != nil else { return }
       record = meta ?? record
     }
-    guard selectObjectCaptureEvidence(images: images, folder: folder) > 0 else { return }
+    // The owner is on record before any frame exists, so frames are never on disk without one (a kill in between
+    // leaves an owner without frames, which is harmless).
     record["evidenceUserId"] = userId
     record["evidenceConsentVersion"] = consentVersion
-    // Frames without their owner on record are never sent: drop them when the record cannot be written.
-    if (try? JSONSerialization.data(withJSONObject: record).write(to: metaFile, options: .atomic)) == nil { try? removeEvidence() }
+    record["evidenceGrantedAt"] = grantedAt
+    guard (try? JSONSerialization.data(withJSONObject: record).write(to: metaFile, options: .atomic)) != nil else { return }
+    if selectObjectCaptureEvidence(images: images, folder: folder) == 0 { try? removeEvidence() }
   }
 
   /// Deletes the frames and their owner's record; the images and the model stay.
@@ -104,9 +117,8 @@ struct ObjectCaptureStore {
     let fm = FileManager.default
     for url in [evidence, folder.appendingPathComponent(ObjectCaptureEvidenceLimits.temporaryFolder, isDirectory: true)]
     where fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
-    guard var record = meta, record["evidenceUserId"] != nil || record["evidenceConsentVersion"] != nil else { return }
-    record["evidenceUserId"] = nil
-    record["evidenceConsentVersion"] = nil
+    guard var record = meta, Self.evidenceOwnerKeys.contains(where: { record[$0] != nil }) else { return }
+    for key in Self.evidenceOwnerKeys { record[key] = nil }
     try JSONSerialization.data(withJSONObject: record).write(to: metaFile, options: .atomic)
   }
 
@@ -131,11 +143,16 @@ struct ObjectCaptureStore {
     let now = Date()
     return entries.compactMap { url -> [String: Any]? in
       guard let id = UUID(uuidString: url.lastPathComponent), let store = try? ObjectCaptureStore(id: id) else { return nil }
-      // OC-06 local retention: a folder older than 14 days, or one whose record does not parse (it could never be listed,
-      // so never deleted), is removed here. Callers hold no capture or reconstruction while listing (BUSY otherwise).
-      let record = store.meta
-      if shouldPruneObjectCapture(createdAt: record?["createdAt"], now: now) { try? store.discard(); return nil }
-      guard let record, let createdAt = record["createdAt"], let productId = record["productId"],
+      // OC-06 local retention (see shouldPruneObjectCapture). Callers hold no capture or reconstruction while listing
+      // (BUSY otherwise), and a folder that changed within the last hour is left alone in any case.
+      let read = store.record
+      let folderCreatedAt = try? store.folder.resourceValues(forKeys: [.creationDateKey]).creationDate
+      if shouldPruneObjectCapture(record: read.state, createdAt: read.values?["createdAt"], folderCreatedAt: folderCreatedAt,
+                                  lastModifiedAt: store.lastModifiedAt, now: now) { try? store.discard(); return nil }
+      // A leftover of a killed selection, and frames nobody is on record for, can never be sent: they go here.
+      try? FileManager.default.removeItem(at: store.folder.appendingPathComponent(ObjectCaptureEvidenceLimits.temporaryFolder, isDirectory: true))
+      if store.hasEvidence, read.state == .parsed, (read.values?["evidenceUserId"] ?? "").isEmpty { try? store.removeEvidence() }
+      guard let record = read.values, let createdAt = record["createdAt"], let productId = record["productId"],
         let productName = record["productName"], let vendorId = record["vendorId"] else { return nil }
       var bytes = 0
       if let iterator = FileManager.default.enumerator(at: store.folder, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey], options: []) {
@@ -146,7 +163,7 @@ struct ObjectCaptureStore {
         }
       }
       var meta = ["productId": productId, "productName": productName, "vendorId": vendorId]
-      for key in ["evidenceUserId", "evidenceConsentVersion"] { if let value = record[key] { meta[key] = value } }
+      for key in evidenceOwnerKeys { if let value = record[key] { meta[key] = value } }
       let evidence = store.evidenceFiles
       return ["captureId": id.uuidString, "imageCount": store.imageCount, "hasModel": store.hasCompletedModel,
               "bytes": bytes, "createdAt": createdAt, "meta": meta, "evidenceCount": evidence.count, "evidence": evidence]

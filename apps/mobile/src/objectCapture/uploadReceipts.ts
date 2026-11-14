@@ -3,18 +3,19 @@ import { isScanId } from './model';
 import { discardObjectCapture } from './objectCapture';
 
 /**
- * OC-06 06c-2: frames that still wait to be sent for an accepted model (the state machine's EVIDENCE_PENDING). `userId` and
- * `consentVersion` are the consenting user's; the text's hash and locale travel with the grant, not with the frames.
+ * OC-06 06c-2: frames that still wait to be sent for an accepted model (the state machine's EVIDENCE_PENDING). `userId`,
+ * `consentVersion` and `grantedAt` name the grant the frames were selected under; they are sent only while exactly that
+ * grant is still the user's current one. The text's hash and locale travel with the grant, not with the frames.
  */
-export type EvidenceReceipt = { state: 'PENDING'; attempts: number; firstAt: number; userId: string; consentVersion: number };
+export type EvidenceReceipt = { state: 'PENDING'; attempts: number; firstAt: number; userId: string; consentVersion: number; grantedAt: string };
 export type UploadReceipt = { assetId: string; productId: string; evidence?: EvidenceReceipt };
 function evidenceReceipt(value: unknown): EvidenceReceipt | undefined {
   if (!value || typeof value !== 'object') return undefined;
-  const { state, attempts, firstAt, userId, consentVersion } = value as Record<string, unknown>;
+  const { state, attempts, firstAt, userId, consentVersion, grantedAt } = value as Record<string, unknown>;
   return state === 'PENDING' && typeof attempts === 'number' && Number.isFinite(attempts) &&
     typeof firstAt === 'number' && Number.isFinite(firstAt) && typeof userId === 'string' && !!userId &&
-    typeof consentVersion === 'number' && Number.isFinite(consentVersion)
-    ? { state, attempts, firstAt, userId, consentVersion } : undefined;
+    typeof consentVersion === 'number' && Number.isFinite(consentVersion) && typeof grantedAt === 'string' && !!grantedAt
+    ? { state, attempts, firstAt, userId, consentVersion, grantedAt } : undefined;
 }
 const key = (captureId: string) => `keyif.object-capture.uploaded.${captureId}`;
 // Keep an accepted upload protected in this process even if storage temporarily fails.
@@ -69,4 +70,20 @@ export async function discardSavedCapture(captureId: string, receipt?: UploadRec
   await clearUncertainUpload(captureId);
   await AsyncStorage.removeItem(key(captureId));
   pending.delete(captureId);
+}
+
+/**
+ * Removes the receipt and uncertain-upload keys of captures that are no longer on the phone (pruned by age, or deleted
+ * while a key could not be removed). `captureIds` is the full native listing.
+ */
+export async function sweepUploadKeys(captureIds: string[]): Promise<void> {
+  const listed = new Set(captureIds.map((id) => id.toLowerCase()));
+  const prefixes = [key(''), attemptKey('')];
+  const stale = (await AsyncStorage.getAllKeys()).filter((name) => {
+    const prefix = prefixes.find((candidate) => name.startsWith(candidate));
+    if (prefix === undefined) return false;
+    const id = name.slice(prefix.length);
+    return !listed.has(id.toLowerCase()) && !pending.has(id) && !uncertain.has(id);
+  });
+  if (stale.length) await AsyncStorage.multiRemove(stale);
 }

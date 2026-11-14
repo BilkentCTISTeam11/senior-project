@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import RootLayout from '../app/_layout';
 import { useSession } from '../auth/session';
 
+// OC-06: the root's scan-photo housekeeping has its own suite (objectCaptureOutbox).
+jest.mock('../objectCapture/useEvidenceHousekeeping', () => ({ useEvidenceHousekeeping: jest.fn() }));
 jest.mock('../capabilities', () => ({}));
 jest.mock('../capture/detectorState', () => ({ installDetectorModelSessionClear: jest.fn() }));
 jest.mock('expo-splash-screen', () => ({ preventAutoHideAsync: jest.fn(), hideAsync: jest.fn() }));

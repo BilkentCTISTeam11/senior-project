@@ -10,9 +10,10 @@ export type EvidenceOutcome = 'sent' | 'retryNow' | 'retryLater' | 'final';
 export function evidenceOutcome(status: number, code?: string): EvidenceOutcome {
   if (status >= 200 && status < 300) return 'sent';
   if (status === 503) return code === 'EVIDENCE_STORAGE_UNAVAILABLE' ? 'retryLater' : 'retryNow';
-  // Every 400, 403, 404, 409 and 413 is final: EVIDENCE_ASSET_APPROVED, EVIDENCE_ASSET_INVALID, EVIDENCE_EXPIRED,
-  // OBJECT_CAPTURE_CONSENT_*, EVIDENCE_LIMIT, IMAGE_*, FRAMES_COUNT. 401, 408 and 429 are not.
-  if (status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) return 'final';
+  // Every 400, 403, 404, 409 and 413 of the API is final: EVIDENCE_ASSET_APPROVED, EVIDENCE_ASSET_INVALID, EVIDENCE_EXPIRED,
+  // OBJECT_CAPTURE_CONSENT_*, EVIDENCE_LIMIT, IMAGE_*, FRAMES_COUNT. 401, 408 and 429 are not. The API's errors carry a
+  // JSON `code`; a 4xx without one came from something in between (a proxy, a captive portal) and decides nothing.
+  if (code && status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) return 'final';
   return 'retryNow';
 }
 

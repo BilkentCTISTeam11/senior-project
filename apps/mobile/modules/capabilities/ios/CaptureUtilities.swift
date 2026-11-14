@@ -175,10 +175,19 @@ func orderCaptureImages(names: [String], dates: [Date?]) -> [String] {
   guard names.count == dates.count, !dates.contains(where: { $0 == nil }) else { return names.sorted(by: byName) }
   return zip(names, dates).sorted { a, b in a.1! != b.1! ? a.1! < b.1! : byName(a.0, b.0) }.map { $0.0 }
 }
-// OC-06 local retention: a capture folder older than 14 days, or one whose record does not give a date, is removed at list time.
+// OC-06 local retention, applied when captures are listed. A folder goes when it is older than 14 days, or when its
+// record was read and is not a record (it could never be listed, so never deleted). A folder that changed within the
+// last hour is never touched: something may still be writing to it. A record that is missing or cannot be read is not
+// "unparseable": such a folder goes only by its own age.
 let objectCaptureMaxAgeDays = 14.0
-func shouldPruneObjectCapture(createdAt: String?, now: Date) -> Bool {
-  guard let createdAt, let date = ISO8601DateFormatter().date(from: createdAt) else { return true }
+let objectCapturePruneQuietSeconds = 3_600.0
+enum ObjectCaptureRecordState { case parsed, unparseable, missing }
+func shouldPruneObjectCapture(record: ObjectCaptureRecordState, createdAt: String?, folderCreatedAt: Date?,
+                              lastModifiedAt: Date?, now: Date) -> Bool {
+  if let lastModifiedAt, now.timeIntervalSince(lastModifiedAt) < objectCapturePruneQuietSeconds { return false }
+  if record == .unparseable { return true }
+  let recorded = record == .parsed ? createdAt.flatMap { ISO8601DateFormatter().date(from: $0) } : nil
+  guard let date = recorded ?? folderCreatedAt else { return false }
   return now.timeIntervalSince(date) > objectCaptureMaxAgeDays * 86_400
 }
 // After finish(): the session must leave `capturing` within 20 s and reach `completed` within 120 s.

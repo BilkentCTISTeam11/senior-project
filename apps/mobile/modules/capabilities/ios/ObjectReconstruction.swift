@@ -18,9 +18,9 @@ final class ObjectReconstruction {
   private var settled = false
   private var throttle = ReconstructionProgressThrottle()
   /// OC-06 06c-1: set when JS asked for reference frames in this call (the consenting user and the consent's version).
-  private let evidence: (userId: String, consentVersion: String)?
+  private let evidence: ObjectCaptureEvidenceRequest?
 
-  init(store: ObjectCaptureStore, evidence: (userId: String, consentVersion: String)? = nil,
+  init(store: ObjectCaptureStore, evidence: ObjectCaptureEvidenceRequest? = nil,
        progress: @escaping (Double) -> Void, completion: @escaping ([String: Any]?, String?) -> Void) {
     self.store = store; captureId = store.id.uuidString
     self.evidence = evidence
@@ -62,7 +62,7 @@ final class ObjectReconstruction {
       // reconstruction. Selection never fails the scan.
       let store = self.store
       await Task.detached(priority: .userInitiated) {
-        store.prepareEvidence(userId: evidence.userId, consentVersion: evidence.consentVersion)
+        store.prepareEvidence(userId: evidence.userId, consentVersion: evidence.consentVersion, grantedAt: evidence.grantedAt)
       }.value
       if let requestedError { return requestedError }
     }
@@ -112,7 +112,7 @@ final class ObjectReconstruction {
         // The frames on disk and whose they are; JS sends them only for that user (OC-06 06b).
         result["evidence"] = store.evidenceFiles
         if let record = store.meta {
-          for key in ["evidenceUserId", "evidenceConsentVersion"] { if let value = record[key] { result[key] = value } }
+          for key in ObjectCaptureStore.evidenceOwnerKeys { if let value = record[key] { result[key] = value } }
         }
         // Completion is the explicit exception to the 4 Hz intermediate-progress limit.
         progress(1)
