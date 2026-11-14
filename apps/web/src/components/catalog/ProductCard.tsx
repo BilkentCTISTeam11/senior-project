@@ -115,8 +115,9 @@ function SeriesSwatches({ name, slug, series }: { name: string; slug: string; se
         </li>
       ))}
       {more > 0 && (
-        <li className="px-1 text-xs font-medium text-ink-500" aria-label={t('catalog.series.moreColours', { count: more })}>
-          {t('catalog.series.more', { count: more })}
+        <li className="px-1 text-xs font-medium text-ink-500">
+          <span aria-hidden="true">{t('catalog.series.more', { count: more })}</span>
+          <span className="sr-only">{t('catalog.series.moreColours', { count: more })}</span>
         </li>
       )}
     </ul>
@@ -304,7 +305,8 @@ export function ProductCardView({
       ) : (
         <FamilySwatches product={product} />
       )}
-      <FavoriteIconButton productId={product.id} className="absolute left-2 top-2" />
+      {/* MOD-8 review: a favourite is per product, so on a series card it would save one module, not the series. Hidden there. */}
+      {!series && <FavoriteIconButton productId={product.id} className="absolute left-2 top-2" />}
     </div>
   );
 }

@@ -11,7 +11,7 @@ import { ProductCardView } from './ProductCard';
 
 /** MOD-8: the catalogue series card of a modular system. */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-vi.mock('./FavoriteButton', () => ({ FavoriteIconButton: () => null }));
+vi.mock('./FavoriteButton', () => ({ FavoriteIconButton: () => <span data-testid="favorite-button" /> }));
 
 const finish = (key: string, labelTr: string, labelEn: string, colourHex: string | null = '#aabbcc') => ({ key, labelTr, labelEn, colourHex });
 const series = (over: Partial<ProductModularSeries> = {}): ProductModularSeries => ({
@@ -114,14 +114,20 @@ it('shows at most six dots and "+N" for the rest', async () => {
   const el = await mount(card({ modular: { systemId: 'sys', slug: 'elvas', name: 'Elvas', series: series({ finishes, finishCount: 9 }) } }));
   expect(el.querySelectorAll('[data-testid="card-series-swatches"] a')).toHaveLength(6);
   const more = el.querySelector<HTMLElement>('[data-testid="card-series-swatches"] li:last-child')!;
-  expect(more.textContent).toBe('+3');
-  expect(more.getAttribute('aria-label')).toBe('3 renk daha');
+  expect(more.querySelector('[aria-hidden="true"]')!.textContent).toBe('+3');
+  expect(more.querySelector('.sr-only')!.textContent).toBe('3 renk daha');
 });
 
 it('shows no family swatches on a series card, even when the representative has a family', async () => {
   const el = await mount(card({ family: cardFamily() }));
   expect(el.querySelector('[data-testid="card-swatches"]')).toBeNull();
   expect(el.querySelector('[data-testid="card-series-swatches"]')).not.toBeNull();
+});
+
+it('hides the favourite button on a series card (a favourite would save one module), keeps it on a module card', async () => {
+  expect((await mount(card())).querySelector('[data-testid="favorite-button"]')).toBeNull();
+  const single = await mount(card({ modular: { systemId: 'sys', slug: 'elvas', name: 'Elvas', series: null } }));
+  expect(single.querySelector('[data-testid="favorite-button"]')).not.toBeNull();
 });
 
 it('a modular card without a series block stays a product card', async () => {

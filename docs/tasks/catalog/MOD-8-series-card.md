@@ -154,3 +154,8 @@ URL after use so a reload does not fight a later user choice. Same for the edito
 11. **Known limitations (noted, not fixed):** the series card's thumbnail is the representative module's image (may be a single
     seat); module `/p/` pages lose their listing links (no sitemap in the repo today; product pages stay reachable from the
     configurator and direct links).
+
+## 7. Code review follow-ups (2026-11-14)
+- The favourite button is hidden on a series card (a favourite is per product, so it would save one module).
+- The "+N" colour count uses visually hidden text instead of an `aria-label` on a list item.
+- Known limitation added to §6.11: the price-estimate ("Tahmini") badge on a series card is the representative module's.
