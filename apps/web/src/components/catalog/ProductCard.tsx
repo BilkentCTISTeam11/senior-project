@@ -2,8 +2,15 @@ import { Box, BrickWall, ChevronLeft, ChevronRight, Sofa } from 'lucide-react';
 import { useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { formatPrice, priceUnitSuffix, type ProductCard as ProductCardData } from '../../catalog/catalog.api';
+import {
+  formatPrice,
+  priceUnitSuffix,
+  type ProductCard as ProductCardData,
+  type ProductModularSeries,
+  type ProductModularSeriesFinish,
+} from '../../catalog/catalog.api';
 import { type FamilySwatch, familyPickerHidden, isPickerMember, trAblativeSuffix } from '../../catalog/family';
+import { labelOf } from '../../configurator/labelOf';
 import { cn } from '../../lib/cn';
 import { FavoriteIconButton } from './FavoriteButton';
 import { IndicativeBadge } from './IndicativeBadge';
@@ -86,6 +93,61 @@ function SwatchLink({ swatch, current, name }: { swatch: FamilySwatch; current: 
   );
 }
 
+/** MOD-8: the configurator of a series, optionally in one of its finishes. */
+export const seriesConfigureHref = (slug: string, finish?: string): string =>
+  `/configure/${encodeURIComponent(slug)}${finish ? `?finish=${encodeURIComponent(finish)}` : ''}`;
+
+/**
+ * MOD-8: the colours of a series card (only finishes that build at least one preset, at most six, "+N" for the rest). A dot
+ * opens the configurator in that colour; a finish without a colour is a text chip. Rendered outside the card's link, like
+ * the family swatches.
+ */
+function SeriesSwatches({ name, slug, series }: { name: string; slug: string; series: ProductModularSeries }) {
+  const { t } = useTranslation();
+  const swatches = series.finishes.slice(0, SWATCH_LIMIT);
+  if (swatches.length === 0) return null;
+  const more = Math.max(0, series.finishCount - swatches.length);
+  return (
+    <ul className="mt-1 flex flex-wrap items-center" data-testid="card-series-swatches" aria-label={t('catalog.series.colours')}>
+      {swatches.map((finish) => (
+        <li key={finish.key}>
+          <SeriesSwatchLink finish={finish} name={name} slug={slug} />
+        </li>
+      ))}
+      {more > 0 && (
+        <li className="px-1 text-xs font-medium text-ink-500" aria-label={t('catalog.series.moreColours', { count: more })}>
+          {t('catalog.series.more', { count: more })}
+        </li>
+      )}
+    </ul>
+  );
+}
+
+function SeriesSwatchLink({ finish, name, slug }: { finish: ProductModularSeriesFinish; name: string; slug: string }) {
+  const { t, i18n } = useTranslation();
+  const label = labelOf(finish, i18n.language);
+  const chip = finish.colourHex === null;
+  return (
+    <Link
+      to={seriesConfigureHref(slug, finish.key)}
+      aria-label={t('catalog.series.configureIn', { name, label })}
+      title={label}
+      data-testid={`card-series-finish-${finish.key}`}
+      className={cn('flex h-11 min-w-11 items-center justify-center', chip && 'px-0.5')}
+    >
+      <span
+        className={cn(
+          'flex items-center justify-center rounded-full ring-1 ring-ink-500',
+          chip ? 'h-6 max-w-[88px] bg-white px-2 text-[11px] font-medium text-ink-700' : 'size-6',
+        )}
+        style={chip ? undefined : { background: finish.colourHex! }}
+      >
+        {chip && <span className="truncate">{label}</span>}
+      </span>
+    </Link>
+  );
+}
+
 /**
  * Figma "ProductCard" (Web Screens 03/04): flat card — rounded image, name, vendor, price, [3D] badge.
  * Swiping between photographs in-card (FR-CAT-12) is Second Increment; v1 cycles on dot tap and on the
@@ -100,6 +162,10 @@ export function ProductCardView({
 }) {
   const { t } = useTranslation();
   const [index, setIndex] = useState(0);
+  // MOD-8: a collapsed modular series stands for the whole system: its name, the configurator, its colours; no family swatches.
+  const system = product.modular?.series ? product.modular : null;
+  const series = system?.series ?? null;
+  const title = system ? system.name : product.name;
   const image = product.images[index] ?? product.images[0];
   // The arrows step through the same photos as the dots (at most five).
   const photoCount = Math.min(product.images.length, 5);
@@ -126,12 +192,12 @@ export function ProductCardView({
           extra box in the flex layout — the favorite button below stays a sibling, not nested
           inside the link, since a <button> is not valid content for an <a> (invalid HTML, and
           ambiguous keyboard/screen-reader activation). */}
-      <Link to={`/p/${product.slug}`} className="contents">
+      <Link to={system ? seriesConfigureHref(system.slug) : `/p/${product.slug}`} className="contents" data-testid="card-link">
         <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-ink-100">
           {image ? (
             <img
               src={image.url}
-              alt={product.name}
+              alt={title}
               loading="lazy"
               className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
             />
@@ -205,22 +271,39 @@ export function ProductCardView({
             </div>
           )}
         </div>
-        <div className={cn('flex flex-col pt-2.5', !product.family && 'flex-1')}>
-          <p className="line-clamp-2 text-[15px] font-semibold leading-snug">{product.name}</p>
-          <p className="mt-0.5 text-xs text-ink-500">{product.vendor.companyName}</p>
+        <div className={cn('flex flex-col pt-2.5', !product.family && !series && 'flex-1')}>
+          <p className="line-clamp-2 text-[15px] font-semibold leading-snug" data-testid="card-title">{title}</p>
+          <p className="mt-0.5 text-xs text-ink-500" data-testid="card-subtitle">
+            {series
+              ? [
+                  product.vendor.companyName,
+                  t('catalog.series.label'),
+                  t('catalog.series.modules', { count: series.moduleCount }),
+                ].join(' · ')
+              : product.vendor.companyName}
+          </p>
           <p className="mt-1 text-sm font-semibold" data-testid="card-price">
-            {product.family && product.family.priceMin < product.family.priceMax
+            {series
+              ? t('catalog.series.modulesFrom', {
+                  price: formatPrice(series.priceMin, series.currency),
+                  suffix: trAblativeSuffix(series.priceMin),
+                })
+              : product.family && product.family.priceMin < product.family.priceMax
               ? t('catalog.family.priceFrom', {
                   price: formatPrice(product.family.priceMin, product.currency),
                   suffix: trAblativeSuffix(product.family.priceMin),
                 })
               : formatPrice(product.price, product.currency)}
-            {priceUnitSuffix(product.priceUnit)}
+            {!series && priceUnitSuffix(product.priceUnit)}
             {product.priceIndicative && <IndicativeBadge />}
           </p>
         </div>
       </Link>
-      <FamilySwatches product={product} />
+      {system && series ? (
+        <SeriesSwatches name={system.name} slug={system.slug} series={series} />
+      ) : (
+        <FamilySwatches product={product} />
+      )}
       <FavoriteIconButton productId={product.id} className="absolute left-2 top-2" />
     </div>
   );

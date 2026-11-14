@@ -71,9 +71,7 @@ export function counterIds(prefix = 'm'): () => string {
   return () => `${prefix}${++n}`;
 }
 
-/** The label of a payload entry in the active language (presets only have a Turkish label). */
-export const labelOf = (entry: { labelTr: string; labelEn?: string }, language: string): string =>
-  language.startsWith('en') && entry.labelEn ? entry.labelEn : entry.labelTr;
+export { labelOf } from './labelOf';
 
 type Comp = CompositionDraft;
 

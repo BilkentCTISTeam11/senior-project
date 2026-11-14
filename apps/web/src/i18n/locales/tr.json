@@ -2837,6 +2837,17 @@
     },
     "mountableBadge": "Duvara monte",
     "modularBadge": "Modüler",
+    "series": {
+      "label": "Modüler seri",
+      "modules_one": "{{count}} modül",
+      "modules_other": "{{count}} modül",
+      "modulesFrom": "Modüller {{price}}'{{suffix}}",
+      "colours": "Renkler",
+      "configureIn": "{{name}}, {{label}} renginde yapılandır",
+      "more": "+{{count}}",
+      "moreColours_one": "{{count}} renk daha",
+      "moreColours_other": "{{count}} renk daha"
+    },
     "modularPart": "Bu ürün <b>{{name}}</b> modüler serisinin parçası",
     "configure": "Yapılandır",
     "emptyMountable": "Bu seçimde duvara monte edilebilen ürün yok.",
