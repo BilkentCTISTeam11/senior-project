@@ -1,7 +1,7 @@
 import { MATCHER_VERSION, roomMatchJobId } from '@keyif/jobs';
 import { describe, expect, it, vi } from 'vitest';
 import type { StuckRun } from './db.js';
-import { RERUN_PER_TICK, rerunAfterVersionBump, SWEEP_MAX_REOPENS, sweepStuckRuns } from './sweep.js';
+import { RERUN_MAX_WAITING, RERUN_PER_TICK, RERUN_PRIORITY, rerunAfterVersionBump, SWEEP_MAX_REOPENS, sweepStuckRuns } from './sweep.js';
 
 const run = (over: Partial<StuckRun> = {}): StuckRun => ({
   id: 'run-1', room_id: 'room-1', user_id: 'u', pass: 'SIZE', status: 'RUNNING', doc_hash: 'd'.repeat(32), crop_hash: 'none', matcher_version: MATCHER_VERSION, attempts: 0, created_at: new Date(0), updated_at: new Date(0), ...over,
@@ -22,7 +22,7 @@ function fake(stuck: StuckRun[], opts: { reopened?: boolean } = {}) {
 }
 const queue = (existing?: { state: string }) => {
   const job = existing && { getState: vi.fn(async () => existing.state), retry: vi.fn(async () => undefined), remove: vi.fn(async () => undefined) };
-  return { job, q: { getJob: vi.fn(async () => job), add: vi.fn(async () => ({})) } };
+  return { job, q: { getJob: vi.fn(async () => job), add: vi.fn(async () => ({})), getWaitingCount: vi.fn(async () => 0) } };
 };
 
 describe('sweepStuckRuns (M9-4 §3.2)', () => {
@@ -86,5 +86,30 @@ describe('rerunAfterVersionBump (M9-4 P1b)', () => {
     expect(sql).toContain("r.pass = 'SIZE' OR EXISTS (SELECT 1 FROM room_object_crops"); // a PHOTO pass needs crops
     expect(values).toEqual([MATCHER_VERSION, RERUN_PER_TICK]);
     expect(q.add).not.toHaveBeenCalled();
+  });
+  it('queues nothing while a backlog waits (back-pressure) and never more than once per tick', async () => {
+    const db = { query: vi.fn(async () => ({ rows: [], rowCount: 0 })) };
+    const q = queue().q;
+    q.getWaitingCount.mockResolvedValue(RERUN_MAX_WAITING + 1);
+    expect(await rerunAfterVersionBump(db, q as never)).toBe(0);
+    expect(db.query).not.toHaveBeenCalled();
+  });
+  it('adds re-run jobs at a lower priority than a user job, and one failing pair does not stop the others', async () => {
+    const room = (id: string) => ({ user_id: 'u', source: 'CAPTURE', deleted_at: null, doc_hash: 'd'.repeat(32), document: {} , id });
+    let inserted = 0;
+    const db = {
+      query: vi.fn(async (sql: string, values: unknown[] = []) => {
+        if (sql.includes('FROM room_match_runs r')) return { rows: [{ room_id: 'room-1', pass: 'SIZE' }, { room_id: 'room-2', pass: 'SIZE' }], rowCount: 2 };
+        if (sql.includes('FROM rooms WHERE')) return { rows: [room(String(values[0]))], rowCount: 1 };
+        if (sql.includes('INSERT INTO room_match_runs')) { inserted++; return { rows: [], rowCount: 1 }; }
+        if (sql.includes('FROM room_match_runs') && sql.includes('WHERE room_id')) return { rows: [run({ id: `run-${inserted}`, room_id: String(values[0]), status: 'QUEUED' as never, doc_hash: 'd'.repeat(32) })], rowCount: 1 };
+        return { rows: [], rowCount: 0 };
+      }),
+    };
+    const q = queue().q;
+    q.add.mockRejectedValueOnce(new Error('redis blip'));
+    expect(await rerunAfterVersionBump(db as never, q as never)).toBe(1); // the first add fails, the second pair still goes
+    expect(q.add).toHaveBeenCalledTimes(2);
+    expect(q.add).toHaveBeenLastCalledWith('match-room', expect.objectContaining({ pass: 'SIZE' }), expect.objectContaining({ priority: RERUN_PRIORITY }));
   });
 });

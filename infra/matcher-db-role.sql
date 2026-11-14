@@ -42,7 +42,8 @@ GRANT SELECT (id, code, category_id, capture_keys, anchor_type, fixture_type, st
               width_min_cm, width_max_cm, depth_min_cm, depth_max_cm, height_min_cm, height_max_cm) ON proxy_mesh_templates TO keyif_matcher;
 -- What it writes: the run record, nothing else, and not its identity or the editor's `decisions`. (No DELETE: runs go with their room or
 -- account, and the API prunes them.)
-GRANT SELECT ON room_match_runs TO keyif_matcher;
+-- Read by column too: the proposal, counts, params and the editor's `decisions` are not for the matcher to read back.
+GRANT SELECT (id, room_id, user_id, pass, status, doc_hash, crop_hash, matcher_version, attempts, created_at, updated_at) ON room_match_runs TO keyif_matcher;
 GRANT INSERT (id, room_id, user_id, pass, doc_hash, crop_hash, matcher_version) ON room_match_runs TO keyif_matcher;
 GRANT UPDATE (status, proposal, counts, params, catalogue_version, error_code, attempts, finished_at, updated_at) ON room_match_runs TO keyif_matcher;
 

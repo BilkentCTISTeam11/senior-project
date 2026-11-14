@@ -48,6 +48,35 @@ describe('group (C)', () => {
   });
 });
 
+describe('boundaries of the ported constants', () => {
+  it('size tolerance is 10 % of the larger axis (1.10 links, 1.13 does not)', () => {
+    expect(sizeSimilar([1, 1, 1], [1.1, 1, 1])).toBe(true);
+    expect(sizeSimilar([1, 1, 1], [1.13, 1, 1])).toBe(false);
+  });
+  it('the photo cosine bar is 0.80', () => {
+    const a: GItem = { id: 'a', category: 'seating.chair', dims: [0.5, 0.9, 0.5], vec: unit(1, 0) };
+    const at = (c: number): GItem => ({ ...a, id: 'b', vec: unit(c, Math.sqrt(1 - c * c)) });
+    expect(link(a, at(0.8001)).ok).toBe(true);
+    expect(link(a, at(0.7999)).ok).toBe(false);
+  });
+  it('two colours link up to dE2000 25', () => {
+    const near = link({ id: 'a', category: 'x', dims: [1, 1, 1], colorHex: '#808080' }, { id: 'b', category: 'x', dims: [1, 1, 1], colorHex: '#8c8c80' });
+    const far = link({ id: 'a', category: 'x', dims: [1, 1, 1], colorHex: '#808080' }, { id: 'b', category: 'x', dims: [1, 1, 1], colorHex: '#ff8080' });
+    expect(near.ok).toBe(true);
+    expect(far).toMatchObject({ ok: false, why: 'colour' });
+  });
+  it('the scale grid has 31 steps of 0.01 within +-15 %', () => {
+    expect(sizeEval([[1, 1, 1]], [1.115, 1.115, 1.115]).scale).toBeCloseTo(0.9, 6);
+    expect(sizeEval([[1, 1, 1]], [2, 2, 2]).scale).toBeCloseTo(0.85, 6);
+  });
+  it('a height off by more than 25 % is flagged (raw mode: against the product as placed)', () => {
+    const p: Product = { productId: 'p', slug: 'sandalye', familyId: null, dims: [0.5, 1.0, 0.5], anchor: 'FLOOR', boundsOk: true };
+    const rank = (h: number) => rankGroup({ category: 'seating.chair', memberDims: [[0.5, h, 0.5]], compat: { sandalye: 1 }, wallType: false, hasMemberPhoto: false, colourLab: null }, [p], { productColours: new Map(), appSims: {} }).top[0]!.components.heightOff;
+    expect(rank(1.2)).toBe(false);
+    expect(rank(1.3)).toBe(true);
+  });
+});
+
 describe('score (B)', () => {
   it('scores the size components like the reference', () => {
     const ev = sizeEval([[0.5, 0.9, 0.5]], [0.5, 0.9, 0.5]);
@@ -135,11 +164,14 @@ describe('plan: decisions, tiers inputs', () => {
   });
 
   it('keeps the box with the nearest product marked approximate when the size does not fit', async () => {
-    const wide = [{ ...prods[0]!, dims: [0.9, 0.9, 0.9] as const }];
+    const wide = [{ ...prods[0]!, dims: [0.6, 0.9, 0.6] as const }];
     const [g] = await buildPlan(chairs, { products: wide, productColours: new Map() });
     expect(g!.decision).toBe('keep-box');
     expect(g!.approximate).toBe(true);
     expect(g!.candidates).toHaveLength(1);
+    // far off in size: no approximate product at all (the floor), the box stays
+    const [far] = await buildPlan(chairs, { products: [{ ...prods[0]!, dims: [0.9, 0.9, 0.9] as const }], productColours: new Map() });
+    expect(far).toMatchObject({ decision: 'keep-box', approximate: false, candidates: [] });
   });
 
   it('does not rank a hidden structure and gives an unmapped category no candidates', async () => {
@@ -188,23 +220,32 @@ describe('category compatibility', () => {
 });
 
 describe('plausibility rules (R1 to R4) and kitchen flags', () => {
-  // Derived boxes of the owner's salon 5 hood regression (classes and numbers only): the "hood" is the wall AC.
-  const hood = obj({ id: 'h', category: 'appliances.range_hood', source: 'DETECTOR', x: 3.76, y: 2.35, z: 6.16, w: 0.98, h: 0.52, d: 0.2 });
-  const stove = obj({ id: 's', category: 'appliances.hob', x: -1.58, y: 0.45, z: 3.37, w: 0.6, h: 0.9, d: 0.6 });
-  const oven = obj({ id: 'o', category: 'appliances.oven', x: -1.58, y: 0.45, z: 3.37, w: 0.6, h: 0.9, d: 0.6 });
-  const ac = obj({ id: 'a', category: 'climate.air_conditioner', source: 'DETECTOR', x: 3.73, y: 2.34, z: 5.84, w: 0.9, h: 0.3, d: 0.2 });
+  // `position.y` of a captured object is the BOTTOM of its box (normalizeCapture: y = centre.y - height/2 - floorY).
+  // Derived boxes of the owner's salon 5 hood regression (classes and numbers only): the "hood" is the wall AC, 2.35 m up (centre), the stove 6 m away.
+  const hood = obj({ id: 'h', category: 'appliances.range_hood', source: 'DETECTOR', x: 3.76, y: 2.09, z: 6.16, w: 0.98, h: 0.52, d: 0.2 });
+  const stove = obj({ id: 's', category: 'appliances.hob', x: -1.58, y: 0, z: 3.37, w: 0.6, h: 0.9, d: 0.6 });
+  const oven = obj({ id: 'o', category: 'appliances.oven', x: -1.58, y: 0, z: 3.37, w: 0.6, h: 0.9, d: 0.6 });
+  const ac = obj({ id: 'a', category: 'climate.air_conditioner', source: 'DETECTOR', x: 3.73, y: 2.19, z: 5.84, w: 0.9, h: 0.3, d: 0.2 });
 
-  it('R1: a hood 6 m from the stove becomes a question that defaults to the AC next to it', () => {
+  it('R1: the salon 5 hood (one object, 6 m from the stove, 2.35 m up) defaults to the air conditioner, with or without a separate AC object', () => {
+    const alone = plausibilityRules([hood, stove, oven]);
+    expect(alone).toEqual([{ rule: 'R1', default: 'climate.air_conditioner', alternatives: ['appliances.range_hood', 'climate.air_conditioner', 'none'], members: ['h'] }]);
     expect(plausibilityRules([hood, stove, oven, ac])).toEqual([
       { rule: 'R1', default: 'climate.air_conditioner', alternatives: ['appliances.range_hood', 'climate.air_conditioner', 'none'], members: ['h', 'a'] },
     ]);
-    expect(plausibilityRules([hood, stove])[0]).toMatchObject({ default: 'none' });
   });
 
-  it('R1: a hood over a hob raises nothing', () => {
-    const ok = obj({ id: 'h2', category: 'appliances.range_hood', x: 0, y: 2.0, z: 0.1, w: 0.6, h: 0.5, d: 0.5 });
-    const hob = obj({ id: 'b', category: 'appliances.hob', x: 0, y: 0.45, z: 0, w: 0.6, h: 0.9, d: 0.6 });
-    expect(plausibilityRules([ok, hob])).toEqual([]);
+  it('R1: a low "hood" far from any hob has no AC default ("Hicbiri")', () => {
+    expect(plausibilityRules([{ ...hood, y: 1.0 }, stove])[0]).toMatchObject({ default: 'none' });
+  });
+
+  it('R1: the 0.5 to 1.2 m window is measured from the hob top to the hood bottom (bottoms, not centres)', () => {
+    const hob = obj({ id: 'b', category: 'appliances.hob', x: 0, y: 0, z: 0, w: 0.6, h: 0.9, d: 0.6 }); // top at 0.9 m
+    const hoodAt = (bottom: number) => obj({ id: 'h2', category: 'appliances.range_hood', x: 0, y: bottom, z: 0.1, w: 0.6, h: 0.5, d: 0.5 });
+    for (const [bottom, flagged] of [[1.39, true], [1.41, false], [1.9, false], [2.09, false], [2.11, true]] as const) {
+      expect(plausibilityRules([hoodAt(bottom), hob]).length, `hood bottom ${bottom}`).toBe(flagged ? 1 : 0);
+    }
+    expect(plausibilityRules([{ ...hoodAt(1.5), x: 1.6 }, hob])).toHaveLength(1); // beyond 1.5 m horizontally
   });
 
   it('R2: a chandelier and a ceiling fan on the same spot are one object read twice', () => {
@@ -226,9 +267,12 @@ describe('plausibility rules (R1 to R4) and kitchen flags', () => {
   });
 
   it('R4: a detector box fully inside a RoomPlan box of another class is demoted', () => {
-    const host = obj({ id: 'tv', category: 'storage.tv_unit', source: 'ROOMPLAN', x: 0, y: 0.3, z: 0, w: 1.6, h: 0.6, d: 0.5 });
-    const inner = obj({ id: 'p', category: 'decor.plant', source: 'DETECTOR', x: 0.2, y: 0.4, z: 0, w: 0.3, h: 0.4, d: 0.3 });
+    const host = obj({ id: 'tv', category: 'storage.tv_unit', source: 'ROOMPLAN', x: 0, y: 0, z: 0, w: 1.6, h: 0.6, d: 0.5 });
+    const inner = obj({ id: 'p', category: 'decor.plant', source: 'DETECTOR', x: 0.2, y: 0.1, z: 0, w: 0.3, h: 0.4, d: 0.3 });
     expect(nestedInRoomPlanBox(inner, [host, inner])).toBe('tv');
+    expect(nestedInRoomPlanBox({ ...inner, y: 0.3 }, [host])).toBeNull(); // sticks out of the top (0.3 + 0.4 > 0.6 + 0.05)
+    // a 0.4 m plant inside a tall bookcase (0 to 2.0 m) at 1.0 to 1.4 m is inside, at any height
+    expect(nestedInRoomPlanBox({ ...inner, y: 1.0 }, [{ ...host, h: 2.0 }])).toBe('tv');
     expect(nestedInRoomPlanBox({ ...inner, x: 2 }, [host])).toBeNull();
     expect(nestedInRoomPlanBox({ ...inner, source: 'ROOMPLAN' }, [host])).toBeNull();
   });
@@ -255,10 +299,21 @@ describe('objectsFromRoom', () => {
     ] } as unknown as Parameters<typeof objectsFromRoom>[0];
     const all = objectsFromRoom(room);
     expect(all.objects.map((o) => [o.id, o.replaceable])).toEqual([['a', true], ['d', true], ['c', false]]);
-    const capped = objectsFromRoom(room, 2);
+    const capped = objectsFromRoom(room, 1);
     expect(capped).toMatchObject({ capped: 1 });
-    expect(capped.objects.map((o) => o.id)).toEqual(['a', 'd']); // the largest stay; 'a' and 'c' tie on volume and the lower id wins
-    expect(objectsFromRoom(room, 2).objects).toEqual(capped.objects);
+    expect(capped.objects.map((o) => o.id)).toEqual(['d', 'c']); // the largest replaceable stays (the 2 m sofa); structure stays as context, sorted by category
+    expect(objectsFromRoom(room, 1).objects).toEqual(capped.objects);
+  });
+  it('does not let large structure boxes take the slots of matchable furniture', () => {
+    const base = { position: { x: 0, y: 0, z: 0 }, rotationY: 0, visible: true, userCorrected: false };
+    const room = { capturedObjects: [
+      ...Array.from({ length: 70 }, (_, i) => ({ ...base, id: `c${String(i).padStart(2, '0')}`, category: 'seating.chair', width: 0.5 + i * 0.001, depth: 0.5, height: 0.9 })),
+      ...Array.from({ length: 10 }, (_, i) => ({ ...base, id: `w${i}`, category: 'structure.wall', width: 6, depth: 0.2, height: 2.6 })),
+    ] } as unknown as Parameters<typeof objectsFromRoom>[0];
+    const r = objectsFromRoom(room);
+    expect(r.capped).toBe(6);
+    expect(r.objects.filter((o) => o.replaceable)).toHaveLength(64);
+    expect(r.objects.filter((o) => !o.replaceable)).toHaveLength(10);
   });
 });
 

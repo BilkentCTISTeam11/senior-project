@@ -577,9 +577,10 @@ embedding space is `MATCHER_EMBEDDING` in `@keyif/jobs` (model `siglip2-base`, r
    components that exist (the 0.10 goes proportionally to the rest); the spec text says it "moves to appearance". The reference behaviour is kept
    (golden parity). The hook `materialFor` stays for a later text tower.
 3. **Colour**: the object side is `colorHex` only (no masked-crop Lab: that used GEN crops, which P1a excluded for consent). The product side is the
-   `lab` column of the catalogue vectors (P1a baseline: sharp's dominant colour of a 64 px copy), not the reference's k-means; golden colours were
-   taken from the reference's own features. Expect small colour-score differences on live data; the weights are small (photo 0.10) except in size-only
-   mode (0.25): the calibration session (P1d) is the check.
+   `lab` column of the catalogue vectors, now computed with the reference's method (`dominant-colour.ts`: border-ring background removal, then
+   k-means, k = 3, deterministic seed; see 11.7: the P1a baseline took the backdrop colour). Golden colours were taken from the reference's own
+   features. The `lab` column and every vector wait for the licence answer of section 6, so until the backfill ran colour does not take part
+   (`counts.productsWithColour` says how many products had one).
 4. **Families** come from `product_family_members` (the reference derived shared-image families from a local file). Curtain inheritance uses them.
 5. **Catalogue filter** adds `taken_down_at IS NULL` and vendor `APPROVED` (the public listing rule); the reference's SQL had neither.
 6. **L0 low-tier skip and R2** need detector tiers and C4 conflict groups, which are not in the room document (F11). R2 is the room-only part: a
@@ -599,8 +600,7 @@ embedding space is `MATCHER_EMBEDDING` in `@keyif/jobs` (model `siglip2-base`, r
   `onnxruntime-node` 1.31.1 (MIT, CPU). int8 stays NO-GO (parity 0.94). The file is never in the repo or the image: the operator mounts it
   (`MATCHER_MODEL_DIR` -> `/models:ro`, compose `matcher` and `vector-backfill`) and pins the hash (`ROOM_MATCH_EMBEDDER_MODEL` /
   `_SHA256`, both or none); a different hash refuses to start. Without it a PHOTO run ends PARTIAL carrying the SIZE result (nothing is faked).
-- **TypeScript preprocessing parity (the open P0 caveat) is closed.** sharp has no Pillow-equivalent bilinear (its `linear` kernel gave cosine 0.986 to
-  0.9999), so Pillow's bilinear (fixed point, horizontal then vertical pass) is ported (`resizeBilinearPil`): bit-exact against Pillow on the unit
+- **TypeScript preprocessing parity (the open P0 caveat) is closed.** sharp has no Pillow-equivalent bilinear (its `linear` kernel gave cosine mean 0.997, min 0.986 on 20 images, 20 % of them >= 0.999), so Pillow's bilinear (fixed point, horizontal then vertical pass) is ported (`resizeBilinearPil`): bit-exact against Pillow on the unit
   fixtures. Measured on the P0 spike's 200 catalogue images against the stored Python vectors: **cosine min 0.99981, mean 0.9999984, all 200 >= 0.999**
   (largest pixel difference 0.0078 = one grey level, PNGs with alpha). Latency on an M4 Pro (preprocess + model, one image at a time): 35 ms median
   (20 images), 67 ms median (200 images); the prod host's CPU is still unmeasured, so no budget is claimed beyond the 90 s photo budget in `photo.ts`
@@ -634,3 +634,41 @@ basis ('photo'|'size'), candidates[<=3] {productId, score, components{category, 
 fits, imageId|null, colourDE|null}, generic?{templateId}, conflict?{rule 'R1'|'R2', default, alternatives[], members[]}, question?{key
 'which-one'|'kitchen-modules', options[]}, mergedInto?, place?{x,z,width,members[]}, reasonCode, reasonTr`. Run record: `counts`, `params` (thresholds,
 weights, `partialReasons`), `catalogue_version`, `partial` -> status PARTIAL. Group members share candidates; an editor applies a group as one choice.
+
+### 11.7 After the P1b reviews (docs/tasks/mobile/M9-4-P1b-code-review.md, M9-4-P1b-ml-review.md)
+ML review, 2 BLOCK and 5 SHOULD; code review, 10 SHOULD; all applied unless listed under "open".
+- **Product colour (ML BLOCK 1):** sharp's `stats().dominant` is the most frequent histogram bucket, i.e. the white backdrop of most catalogue photos. `dominantLab`
+  is now the reference method (`dominant-colour.ts`); a brown object on white gives L about 30, not 100 (test). Rows written by the P1a baseline hold the backdrop
+  colour and must not be read: none exist on live (the vector table is empty), and `ON CONFLICT DO NOTHING` means a rewrite needs a new revision.
+- **Vertical convention (ML BLOCK 2):** `position.y` of a captured object is the box BOTTOM (`normalizeCapture`). R1 and R4 used the centre. Fixed (gap = hood
+  bottom minus hob top; R4 compares `y .. y + height`); boundary tests added. Also fixed on the way: the hood matched itself as a cooking appliance
+  (`appliances.range` is a prefix of `appliances.range_hood`).
+- **R1 default (ML SHOULD 5):** a hood with no cooking appliance within 1.2 m whose centre is higher than 1.6 m defaults to the air conditioner even with no AC
+  object (C4 L8; the salon 5 case is one object); a separate AC within 0.8 m also makes it the default. 1.5 m stays the support radius of spec 3.5. **Decision
+  for the architect/owner if they want the AC default narrower.**
+- **Q2a (ML SHOULD 4):** below the bar the product offered is the nearest in SIZE (not the best look) and only when its raw size score is at least
+  `APPROX_MIN_SIZE` 0.5; otherwise GENERIC or the box (no more "TV 1.6 m box, 0.9 m product" cards). Raw mode only; the golden reference mode is unchanged.
+- **Thresholds (ML SHOULD 3):** the production configuration (raw size, SigLIP 2 only, no material) on the golden room gives 30 `benzer` against the
+  reference's 38, 10 decision flips (pinned in `golden.test.ts`), and re-orders the top-1 of about 38 % of groups. 0.60 / 0.70 were calibrated for the
+  reference: P1d must re-derive them for this configuration, and `T_auto` stays null until then. The spec sentence "material moves to appearance" is wrong
+  for the code (proportional renormalisation, as the reference); read 11.2 item 2.
+- **Embedder inputs (ML SHOULD 6):** the tight crop is no longer re-encoded as JPEG (lossless PNG, `.raw()` size checked for 8-bit RGB); the 200-image parity
+  was on catalogue images only, so parity on crops is still unmeasured (needs non-private test crops). sharp converts an embedded ICC profile to sRGB where
+  Pillow ignores it: both sides now go through the same path for crops, recorded here, not removed.
+- **Golden (ML SHOULD 7):** assertions on the weight basis, boundary tests for the ported constants (size tolerance, cosine bar, colour bar, scale grid,
+  height flag), a production-configuration snapshot.
+- **Liveness (code S1):** a hung socket cannot hold the job: 20 s per crop read and per embedding, a 110 s per-job deadline (`ctx.signal`, checked at every
+  yield), pg pool timeouts. **Retry semantics (S2):** an undecodable or refused crop is that crop's problem (PARTIAL with the SIZE result); only
+  an all-infrastructure failure throws. **Queue fairness (S3):** re-run jobs carry BullMQ priority 10 and a tick queues nothing while more than 5 jobs
+  wait; one failing pair no longer stops the tick, and the stuck sweep and the re-run fail separately.
+- **Grants (S6):** `room_match_runs` is read by column (no `proposal`, `counts`, `params`, `decisions`). A full SIZE job was run under the real role on
+  `keyif_m95` (READY, proposal written; `proposal`, `decisions`, `users`, `products.name` and DELETE denied). **CPU (S7):** compose `cpus: 2` and 2 ONNX
+  threads (`ROOM_MATCH_EMBEDDER_THREADS`). **Cap (S9):** only replaceable objects count toward the 64. **Ids (S10):** an object id with a control character
+  or over 64 characters is `INVALID_INPUT`; the JS-side proposal limit is 235 KB (jsonb's text form is longer than compact JSON). The ONNX binding is
+  imported lazily; `.env.matcher.example` ships the embedder variables commented out.
+- **Open (known, not fixed here):** (a) **S4:** nothing re-runs when the catalogue or the embedder changes, only on a `MATCHER_VERSION` bump: after the
+  vector backfill finishes or the model is mounted, the operator bumps `MATCHER_VERSION` (or a later phase adds a `catalogue_version` trigger), or existing
+  rooms keep their size-only or PARTIAL proposals. (b) The re-run cannot see a revoked ROOM_DETECTOR (P1a item 5). (c) The wall-clock photo budget makes a
+  PARTIAL cut host-dependent (objects are now embedded largest first, so the cut drops the smallest). (d) `RoomPlan attributes refine the category` (spec
+  L1) is not implemented; crops are the first 8 by index. (e) The prod host's CPU and latency are unmeasured.
+

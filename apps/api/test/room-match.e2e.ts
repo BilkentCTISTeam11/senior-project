@@ -183,17 +183,21 @@ describe('M9-4 matcher enqueue and read route, ROOM_MATCH_ENABLED=true', () => {
     const base = { roomId, userId: a.id, pass: 'SIZE', cropHash: 'none', matcherVersion: 'old.0' };
     const day = 24 * 3600_000;
     const make = (n: number, status: string, ageMs: number) =>
-      t.prisma.roomMatchRun.create({ data: { ...base, docHash: `${String(n).padStart(3, '0')}`.padEnd(32, 'a'), status, createdAt: new Date(Date.now() - ageMs), ...(status === 'READY' ? { proposal: {}, finishedAt: new Date() } : status === 'FAILED' ? { errorCode: 'STUCK', finishedAt: new Date() } : {}) } as never });
+      t.prisma.roomMatchRun.create({ data: { ...base, docHash: `${String(n).padStart(3, '0')}`.padEnd(32, 'a'), status, createdAt: new Date(Date.now() - ageMs), ...(status === 'READY' || status === 'PARTIAL' ? { proposal: {}, finishedAt: new Date() } : status === 'FAILED' ? { errorCode: 'STUCK', finishedAt: new Date() } : {}) } as never });
     const ready = await make(0, 'READY', 40 * day);
+    const agedPartial = await make(90, 'PARTIAL', 50 * day);
+    const agedRunning = await make(91, 'RUNNING', 60 * day);
+    const agedQueued = await make(92, 'QUEUED', 70 * day);
     const ancient = await make(1, 'SUPERSEDED', 45 * day);
     for (let n = 2; n < 2 + RUN_KEEP_PER_ROOM + 4; n++) await make(n, n % 2 ? 'FAILED' : 'SUPERSEDED', (n + 1) * 60_000);
     const enqueuer = t.app.get(RoomMatchEnqueuer);
     const deleted = await enqueuer.pruneRoomRuns(roomId);
     const left = await runs(t, roomId);
-    expect(deleted).toBeGreaterThanOrEqual(5); // the 45-day SUPERSEDED row and the four beyond the cap
+    expect(deleted).toBe(6); // the 45-day SUPERSEDED row and the five of the 12 recent rows that fall outside the newest 8
     expect(left.map((r) => r.id)).toContain(ready.id); // a proposal is never pruned, however old
     expect(left.map((r) => r.id)).not.toContain(ancient.id);
-    expect(left.filter((r) => r.status === 'QUEUED').length).toBe(1); // the Save's own SIZE run in flight
+    for (const kept of [agedPartial, agedRunning, agedQueued]) expect(left.map((r) => r.id)).toContain(kept.id); // proposals and runs in flight are never pruned, however old
+    expect(left.filter((r) => r.status === 'QUEUED').length).toBe(2); // the Save's own SIZE run and the aged one
     expect(left.filter((r) => ['FAILED', 'SUPERSEDED'].includes(r.status)).length).toBeLessThanOrEqual(RUN_KEEP_PER_ROOM);
     expect(await enqueuer.pruneRoomRuns(roomId)).toBe(0); // idempotent
   });

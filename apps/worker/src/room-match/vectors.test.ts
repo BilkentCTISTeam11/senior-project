@@ -19,12 +19,25 @@ describe('rgbToLab', () => {
     await expect(dominantLab(gif)).rejects.toThrow(/format/);
     await expect(dominantLab(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'))).rejects.toThrow();
   });
-  it('dominantLab reads a flat image, and a transparent background counts as white', async () => {
+  it('dominantLab reads a flat image', async () => {
     const red = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#ff0000' } }).png().toBuffer();
     const [L, a] = await dominantLab(red);
     expect(L).toBeGreaterThan(40); expect(L).toBeLessThan(60); expect(a).toBeGreaterThan(60);
-    const clear = await sharp({ create: { width: 32, height: 32, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
-    expect((await dominantLab(clear))[0]).toBeGreaterThan(95);
+  });
+  it('dominantLab returns the object, not its white backdrop (a brown object on white, a brown object on transparency)', async () => {
+    const square = await sharp({ create: { width: 80, height: 80, channels: 3, background: '#643c1e' } }).png().toBuffer();
+    const onWhite = await sharp({ create: { width: 160, height: 160, channels: 3, background: '#ffffff' } }).composite([{ input: square, left: 40, top: 40 }]).png().toBuffer();
+    const [L1, a1] = await dominantLab(onWhite);
+    expect(L1).toBeLessThan(40); // the object (L about 30), never the backdrop (L about 100)
+    expect(a1).toBeGreaterThan(3);
+    const onClear = await sharp({ create: { width: 160, height: 160, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 0 } } }).composite([{ input: square, left: 40, top: 40 }]).png().toBuffer();
+    expect((await dominantLab(onClear))[0]).toBeLessThan(40);
+    // an object that fills the frame (no uniform border): the whole image is used
+    expect((await dominantLab(square))[0]).toBeLessThan(40);
+  });
+  it('dominantLab is deterministic', async () => {
+    const img = await sharp({ create: { width: 90, height: 90, channels: 3, background: '#cccccc' } }).composite([{ input: await sharp({ create: { width: 40, height: 40, channels: 3, background: '#2040a0' } }).png().toBuffer(), left: 10, top: 10 }]).png().toBuffer();
+    expect(await dominantLab(img)).toEqual(await dominantLab(img));
   });
 });
 

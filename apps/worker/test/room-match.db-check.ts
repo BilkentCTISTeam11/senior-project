@@ -142,7 +142,7 @@ describe('the re-run after a matcher version bump against the real schema', () =
     await old(deleted, 'SIZE');
     await old(photoNoCrops, 'PHOTO', { cropHash: 'c'.repeat(32) });
     await pool.query('UPDATE rooms SET deleted_at = now() WHERE id = $1', [deleted]);
-    const queue = { getJob: vi.fn(async () => undefined), add: vi.fn(async () => ({})) };
+    const queue = { getJob: vi.fn(async () => undefined), add: vi.fn(async () => ({})), getWaitingCount: vi.fn(async () => 0) };
     const before = queue.add.mock.calls.length;
     await rerunAfterVersionBump(pool, queue as never, { limit: 500 });
     const mine = queue.add.mock.calls.filter(([, data]) => [live, deleted, photoNoCrops, stranger].includes((data as { roomId: string }).roomId));
@@ -155,7 +155,7 @@ describe('the re-run after a matcher version bump against the real schema', () =
     for (const other of [deleted, photoNoCrops, stranger]) {
       expect((await pool.query('SELECT 1 FROM room_match_runs WHERE room_id = $1 AND matcher_version = $2', [other, MATCHER_VERSION])).rowCount).toBe(0);
     }
-    const again = { getJob: vi.fn(async () => undefined), add: vi.fn(async () => ({})) };
+    const again = { getJob: vi.fn(async () => undefined), add: vi.fn(async () => ({})), getWaitingCount: vi.fn(async () => 0) };
     await rerunAfterVersionBump(pool, again as never, { limit: 500 });
     expect(again.add.mock.calls.filter(([, data]) => (data as { roomId: string }).roomId === live)).toHaveLength(0); // the pair now has a current run
   });
@@ -186,7 +186,7 @@ describe('catalogue vectors against the real schema', () => {
   });
 
   it('the pending query finds a validated product image once, the vector insert is idempotent per revision, and the 768-d cosine search works', async () => {
-    if (!haveCatalogue) return;
+    expect(haveCatalogue, 'the e2e database needs a seeded product of an approved vendor').toBe(true);
     expect((await pendingImages(pool, SIGLIP2_BASE_MODEL, REV, 100)).map((r) => r.id)).toContain(imageId);
     expect(await insertVector(pool, { imageId, model: SIGLIP2_BASE_MODEL, revision: REV, vec: vec(0), lab: [50, 10, -10] })).toBe(true);
     expect(await insertVector(pool, { imageId, model: SIGLIP2_BASE_MODEL, revision: REV, vec: vec(1) })).toBe(false); // kept
@@ -203,7 +203,7 @@ describe('catalogue vectors against the real schema', () => {
     await expect(pool.query(`INSERT INTO product_image_vectors (image_id, model, revision, vec) VALUES ($1, 'm', 'r', '[1,2]')`, [imageId])).rejects.toThrow(/dimensions/);
   });
   it('backfill writes through the same SQL and a second run has nothing pending', async () => {
-    if (!haveCatalogue) return;
+    expect(haveCatalogue, 'the e2e database needs a seeded product of an approved vendor').toBe(true);
     const embedder = { model: SIGLIP2_BASE_MODEL, revision: 'fed9876', embed: async () => Float32Array.from(vec(5)) };
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
     const first = await backfill(pool, embedder, { limit: 5000, assetPublicUrl: 'http://localhost:9000/e2e', fetchImage: async () => png });
@@ -214,7 +214,7 @@ describe('catalogue vectors against the real schema', () => {
     expect(again.written).toBe(0);
   });
   it('the P1b catalogue reader returns the product with its size, slug, anchor, colour and gallery vector (as the matcher role would read them)', async () => {
-    if (!haveCatalogue) return;
+    expect(haveCatalogue, 'the e2e database needs a seeded product of an approved vendor').toBe(true);
     const REV2 = 'cat0001';
     await pool.query('UPDATE products SET width = 0.5, height = 0.9, depth = 0.5 WHERE id = $1', [productId]);
     await insertVector(pool, { imageId, model: SIGLIP2_BASE_MODEL, revision: REV2, vec: vec(3), lab: [60, 5, -5] });

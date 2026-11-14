@@ -32,6 +32,8 @@ export const matcherEnvSchema = z.object({
   /** The ONNX image embedder (SigLIP 2 base, fp32) and the sha256 that pins the file. Both together or none (none: PHOTO runs end PARTIAL). */
   ROOM_MATCH_EMBEDDER_MODEL: optional,
   ROOM_MATCH_EMBEDDER_SHA256: optional.pipe(z.string().regex(/^[0-9a-f]{64}$/).optional()),
+  /** ONNX Runtime intra-op threads: the matcher must not take every core of the host (compose also caps `cpus`). */
+  ROOM_MATCH_EMBEDDER_THREADS: z.coerce.number().int().min(1).max(8).default(2),
   /** Public catalogue images (the vector backfill CLI fetches from this origin only). */
   ASSET_PUBLIC_URL: optional.pipe(z.string().url().optional()),
 });

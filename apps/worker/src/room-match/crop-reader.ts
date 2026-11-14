@@ -6,6 +6,9 @@ export const CROP_READ_MAX_BYTES = 2 * 1024 * 1024;
 /** `u/<user>/rooms/<room>/crops/<objectRef>/[gen/]<index>.jpg` (apps/api/src/capture/object-crops.ts). */
 const KEY = /^u\/([0-9a-f-]{36})\/rooms\/([0-9a-f-]{36})\/crops\/[0-9a-f-]{36}\/(?:gen-)?\d\.jpg$/;
 
+/** A crop the reader refuses by rule (key outside the room prefix, object too large): deterministic, never retried. */
+export class CropRefusedError extends Error {}
+
 export interface CropReader {
   /** The bytes of one crop of the run's room. Refuses a key outside that room's crop prefix and an object larger than the cap. */
   read(storageKey: string, scope: { userId: string; roomId: string }, signal?: AbortSignal): Promise<Buffer>;
@@ -22,11 +25,11 @@ type Send = (command: GetObjectCommand, options?: { abortSignal?: AbortSignal })
 export function makeCropReader(bucket: string, send: Send): CropReader {
   return {
     async read(storageKey, scope, signal) {
-      if (!isCropKeyOf(storageKey, scope)) throw new Error('crop key outside the room prefix');
+      if (!isCropKeyOf(storageKey, scope)) throw new CropRefusedError('crop key outside the room prefix');
       const res = await send(new GetObjectCommand({ Bucket: bucket, Key: storageKey }), signal ? { abortSignal: signal } : undefined);
-      if ((res.ContentLength ?? 0) > CROP_READ_MAX_BYTES) throw new Error('crop object too large');
+      if ((res.ContentLength ?? 0) > CROP_READ_MAX_BYTES) throw new CropRefusedError('crop object too large');
       const bytes = Buffer.from((await res.Body?.transformToByteArray()) ?? []);
-      if (bytes.length > CROP_READ_MAX_BYTES) throw new Error('crop object too large');
+      if (bytes.length > CROP_READ_MAX_BYTES) throw new CropRefusedError('crop object too large');
       return bytes;
     },
   };

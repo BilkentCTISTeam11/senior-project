@@ -13,7 +13,7 @@ import { openRunForCurrentRoom } from './run.js';
 /** A run is opened again this many times before it ends FAILED / STUCK. */
 export const SWEEP_MAX_REOPENS = 3;
 
-type SweepQueue = Pick<Queue<RoomMatchJob>, 'add' | 'getJob'>;
+type SweepQueue = Pick<Queue<RoomMatchJob>, 'add' | 'getJob' | 'getWaitingCount'>;
 
 /**
  * Re-queues runs stuck QUEUED or RUNNING for more than ROOM_MATCH_STUCK_AFTER_MS (§3.2): a job lost with Redis, a crashed matcher, a producer
@@ -43,17 +43,20 @@ export async function sweepStuckRuns(db: MatchDb, queue: SweepQueue, opts: { ver
   return queued;
 }
 
-async function requeue(queue: SweepQueue, run: RunRow, jobId: string, existing: Awaited<ReturnType<SweepQueue['getJob']>>): Promise<void> {
+async function requeue(queue: SweepQueue, run: RunRow, jobId: string, existing: Awaited<ReturnType<SweepQueue['getJob']>>, extra: { priority?: number } = {}): Promise<void> {
   if (existing) {
     // A failed job keeps its attempts: reset them, or it gets one more try only. A completed one is removed so the same id can be added.
     if ((await existing.getState()) === 'failed') { await existing.retry('failed', { resetAttemptsMade: true }); return; }
     await existing.remove();
   }
-  await queue.add('match-room', { type: 'match-room', roomId: run.room_id, pass: run.pass, runId: run.id }, { ...ROOM_MATCH_JOB_OPTIONS, jobId });
+  await queue.add('match-room', { type: 'match-room', roomId: run.room_id, pass: run.pass, runId: run.id }, { ...ROOM_MATCH_JOB_OPTIONS, ...extra, jobId });
 }
 
 /** At most this many (room, pass) pairs are opened per sweep tick, so a version bump over thousands of rooms is spread out and never floods the queue. */
 export const RERUN_PER_TICK = 20;
+/** BullMQ priority of a re-run job (a higher number runs later than the default 0 of a user's Save), and the backlog above which a tick queues none. */
+export const RERUN_PRIORITY = 10;
+export const RERUN_MAX_WAITING = 5;
 
 /**
  * The re-run trigger after a MATCHER_VERSION bump (spec 3.2; P1a hand-off item 4). Runs are made on Save and on a crop manifest only, so a room that
@@ -63,17 +66,24 @@ export const RERUN_PER_TICK = 20;
  */
 export async function rerunAfterVersionBump(db: MatchDb, queue: SweepQueue, opts: { version?: string; limit?: number } = {}): Promise<number> {
   const version = opts.version ?? MATCHER_VERSION;
+  // Back-pressure: a re-run is background work behind a single-concurrency consumer. While a backlog waits, queue nothing more.
+  if ((await queue.getWaitingCount()) > RERUN_MAX_WAITING) return 0;
   const pairs = await roomsNeedingRerun(db, version, opts.limit ?? RERUN_PER_TICK);
   let queued = 0;
   for (const pair of pairs) {
-    const run = await openRunForCurrentRoom(db, { roomId: pair.room_id, pass: pair.pass }, version);
-    if (!run || run.status !== 'QUEUED') continue;
-    const jobId = roomMatchJobId({ roomId: run.room_id, pass: run.pass, docHash: run.doc_hash, cropHash: run.crop_hash, version: run.matcher_version });
-    const existing = await queue.getJob(jobId);
-    const state = existing ? await existing.getState() : undefined;
-    if (existing && state !== 'failed' && state !== 'completed') continue;
-    await requeue(queue, run, jobId, existing);
-    queued++;
+    // One poisoned pair (a failed add, a vanished room) must not stop the rest of the tick; its QUEUED row, if any, is recovered by the stuck sweep.
+    try {
+      const run = await openRunForCurrentRoom(db, { roomId: pair.room_id, pass: pair.pass }, version);
+      if (!run || run.status !== 'QUEUED') continue;
+      const jobId = roomMatchJobId({ roomId: run.room_id, pass: run.pass, docHash: run.doc_hash, cropHash: run.crop_hash, version: run.matcher_version });
+      const existing = await queue.getJob(jobId);
+      const state = existing ? await existing.getState() : undefined;
+      if (existing && state !== 'failed' && state !== 'completed') continue;
+      await requeue(queue, run, jobId, existing, { priority: RERUN_PRIORITY });
+      queued++;
+    } catch {
+      continue;
+    }
   }
   return queued;
 }

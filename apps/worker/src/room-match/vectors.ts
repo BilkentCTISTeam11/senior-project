@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import type { MatchDb } from './db.js';
+import { dominantColourLab } from './dominant-colour.js';
 
 /** The embedding space of the matcher (spec §3.4): SigLIP 2 base, 768-d. A new model gets its own `model` key and its own index. */
 export const VECTOR_DIM = 768;
@@ -9,6 +10,9 @@ export const SIGLIP2_BASE_MODEL = 'siglip2-base';
  * Turns one catalogue image into a vector. The runtime is decided by the P0 spike (ONNX Runtime in the matcher, or a Python sidecar); P1a
  * ships only this interface, so the table, the CLI and the SQL are ready and tested without a model dependency.
  */
+/** The image bytes cannot be decoded or are refused (not a raster image, over the pixel cap): deterministic for that crop, so never an infrastructure failure. */
+export class ImageDecodeError extends Error {}
+
 export interface ImageEmbedder {
   readonly model: string;
   /** The model revision the vectors belong to (a git sha of the weights): part of the key, so a new revision is new rows. */
@@ -43,16 +47,14 @@ export function rgbToLab(r: number, g: number, b: number): [number, number, numb
 }
 
 /**
- * The dominant colour of a product photo as Lab. A baseline: sharp's histogram-bucket `dominant`, on a 64 px copy with the alpha flattened
- * to white (catalogue photos are mostly on a white background, so a transparent background must not read as black). P1b may recompute the
- * column with the reference method of tools/m9-match; the column is `lab real[3]`, nullable, and the backfill is idempotent per revision.
+ * The dominant colour of a product photo as Lab, with the reference's method (`dominant-colour.ts`: background removal, then k-means on the
+ * foreground), so the `lab` column is the object's colour and not its white backdrop. Rows written before this method (the P1a baseline, sharp's
+ * histogram `dominant`) hold the backdrop colour: they must not be read; the revision key makes a rewrite new rows.
  */
 export async function dominantLab(image: Buffer): Promise<[number, number, number]> {
   await assertRasterImage(image);
-  // `stats()` reads the pipeline's input, not its output, so the flattened small copy is rendered first.
-  const small = await sharp(image, { limitInputPixels: 50_000_000 }).flatten({ background: '#ffffff' }).resize(64, 64, { fit: 'inside' }).png().toBuffer();
-  const { dominant } = await sharp(small).stats();
-  return rgbToLab(dominant.r, dominant.g, dominant.b);
+  const lab = await dominantColourLab(image);
+  return [lab[0], lab[1], lab[2]];
 }
 
 /** Catalogue photos are JPEG, PNG or WebP. libvips would also open SVG, TIFF, GIF or PDF-like input: refused before any decode. */

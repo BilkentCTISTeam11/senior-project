@@ -176,7 +176,7 @@ export async function roomsNeedingRerun(db: MatchDb, version: string, limit: num
     `SELECT DISTINCT r.room_id, r.pass
      FROM room_match_runs r
      JOIN rooms rm ON rm.id = r.room_id AND rm.deleted_at IS NULL AND rm.source = 'CAPTURE' AND rm.user_id IS NOT NULL
-     WHERE r.matcher_version <> $1
+     WHERE r.matcher_version <> $1 -- also a NEWER version's runs count as 'other': harmless (created_at order keeps the newer proposal), only wasted work during a rollback
        AND NOT EXISTS (SELECT 1 FROM room_match_runs n WHERE n.room_id = r.room_id AND n.pass = r.pass AND n.matcher_version = $1)
        AND (r.pass = 'SIZE' OR EXISTS (SELECT 1 FROM room_object_crops c WHERE c.room_id = r.room_id AND c.kind = 'MATCH'))
      ORDER BY r.room_id, r.pass LIMIT $2`,

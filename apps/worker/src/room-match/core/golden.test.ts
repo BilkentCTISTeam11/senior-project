@@ -36,7 +36,7 @@ const photo = new Set(fx.objects.filter((o) => o.photo).map((o) => o.id));
 const near = (got: number, want: number, tol: number, msg: string) => expect(Math.abs(got - want), `${msg}: ${got} vs ${want}`).toBeLessThanOrEqual(tol);
 const groupOf = (ids: readonly string[]) => fx.groups.find((g) => g.members.join() === [...ids].sort().join())!;
 
-function run(rankBy: 'scaled' | 'raw'): Promise<PlanGroup[]> {
+function run(rankBy: 'scaled' | 'raw', production = false): Promise<PlanGroup[]> {
   return buildPlan(objects, {
     products, productColours: colours, rankBy, threshold: fx.threshold, tau: fx.tau,
     hasPhoto: (id) => photo.has(id),
@@ -47,10 +47,11 @@ function run(rankBy: 'scaled' | 'raw'): Promise<PlanGroup[]> {
     appearance: (ids): AppSims => {
       const g = groupOf(ids);
       const out: AppSims = {};
-      for (const c of g.candidates) for (const [model, cos] of Object.entries(c.cos)) (out[model] ??= new Map()).set(c.productId, [cos, c.imageId ?? '']);
+      for (const c of g.candidates) for (const [model, cos] of Object.entries(c.cos)) if (!production || model === 'siglip2') (out[model] ??= new Map()).set(c.productId, [cos, c.imageId ?? '']);
       return out;
     },
-    materialFor: (ids, pid) => groupOf(ids).candidates.find((c) => c.productId === pid)?.material ?? null,
+    // Production has no text tower (no material) and no DINOv2: only the SigLIP 2 cosines count.
+    materialFor: production ? undefined : (ids, pid) => groupOf(ids).candidates.find((c) => c.productId === pid)?.material ?? null,
   });
 }
 
@@ -80,9 +81,10 @@ describe('golden: the trial plan.json of an owner scan', () => {
     let compared = 0;
     for (const exp of fx.groups) {
       const got = plan.find((g) => g.id === exp.id)!;
+      expect(got.scoredWithPhoto, `${exp.id} scored with photo`).toBe(exp.candidates.length > 0 && exp.candidates[0]!.appearance !== null);
       expect(got.decision, `${exp.id} ${exp.category} decision`).toBe(exp.decision);
       expect(got.thresholdUsed, `${exp.id} threshold`).toBeCloseTo(exp.thresholdUsed, 3);
-      expect(got.stats.weights, exp.id).toBe(exp.candidates.length && exp.candidates[0]!.appearance !== null ? 'photo' : got.stats.weights);
+      expect(got.stats.weights, exp.id).toBe(exp.candidates.length && exp.candidates[0]!.appearance !== null ? 'photo' : 'no-photo');
       // The same three products; their order may only swap where the reference's own scores are within 0.003 (sizes are rounded to 3 decimals here).
       expect(got.candidates.map((c) => c.productId).sort(), `${exp.id} top candidates`).toEqual(exp.candidates.map((c) => c.productId).sort());
       const rank = new Map(got.candidates.map((c, i) => [c.productId, i]));
@@ -120,7 +122,17 @@ describe('golden: the trial plan.json of an owner scan', () => {
       if (g.decision === 'benzer' && !g.reason.startsWith('curtain family')) expect(g.candidates[0]!.score, g.id).toBeGreaterThanOrEqual(g.thresholdUsed);
     }
     // Raw can only lose matches (the +-15 % scale is a bonus the editor cannot place): never gain one.
-    expect(raw.filter((g) => g.decision === 'benzer').length).toBeLessThanOrEqual(scaled.filter((g) => g.decision === 'benzer').length + 0);
+    expect(raw.filter((g) => g.decision === 'benzer').length).toBeLessThanOrEqual(scaled.filter((g) => g.decision === 'benzer').length);
     expect(flips).toBeLessThan(fx.groups.length / 2);
+  });
+
+  it('production configuration (raw ranking, SigLIP 2 only, no material) on the same room: a regression snapshot of how far it moves from the reference', async () => {
+    // Measured, not expected from the reference: dropping DINOv2 and the text-tower material term shifts every appearance score and the thresholds
+    // (0.60 / 0.70) were calibrated without that. The numbers below pin today's behaviour so a change is noticed; P1d must re-derive the thresholds.
+    const reference = await run('scaled');
+    const production = await run('raw', true);
+    const benzer = (p: PlanGroup[]) => p.filter((g) => g.decision === 'benzer').length;
+    const flips = production.filter((g) => g.decision !== reference.find((r) => r.id === g.id)!.decision).length;
+    expect({ reference: benzer(reference), production: benzer(production), flips }).toEqual({ reference: 38, production: 30, flips: 10 });
   });
 });

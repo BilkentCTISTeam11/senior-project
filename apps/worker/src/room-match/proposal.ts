@@ -121,7 +121,8 @@ export function buildProposal(input: ProposalInput): MatchProposal {
       const o = byId.get(id)!;
       const runLeader = g.merged.get(id);
       const place = g.places.get(id);
-      const cands = g.candidates.map((c) => candidateOf(c, dimsOf(o)));
+      // A merged curtain run was scored on the run's width: its leader's size deltas are against that width, not the single box's.
+      const cands = g.candidates.map((c) => candidateOf(c, place ? [place.width, o.h, o.d] : dimsOf(o)));
       const generic = genericFor(id);
       let tier: ProposalTier;
       let approximate = false;

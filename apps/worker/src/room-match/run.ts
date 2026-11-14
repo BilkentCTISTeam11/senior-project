@@ -14,6 +14,11 @@ import { MATCH_LIMITS, type MatchContext, type RunMatch } from './engine.js';
 
 /** The run record holds at most this many bytes of proposal (CHECK in migration 20261114120000, spec §3.3). */
 export const PROPOSAL_MAX_BYTES = 262_144;
+/**
+ * The CHECK measures `octet_length(proposal::text)`, and jsonb's text form adds a space after every `:` and `,`, so it is longer than the compact JSON
+ * measured here. A proposal over this conservative limit fails with PROPOSAL_TOO_LARGE instead of reaching the CHECK and being retried.
+ */
+export const PROPOSAL_JS_MAX_BYTES = 235_000;
 
 export type JobOutcome =
   /** The run ended READY or PARTIAL. */
@@ -101,7 +106,7 @@ export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promi
     await supersedeRun(db, run.id);
     return 'SUPERSEDED';
   }
-  if (Buffer.byteLength(JSON.stringify(result.proposal)) > PROPOSAL_MAX_BYTES) {
+  if (Buffer.byteLength(JSON.stringify(result.proposal)) > PROPOSAL_JS_MAX_BYTES) {
     await failRun(db, run.id, ROOM_MATCH_ERROR_CODES.PROPOSAL_TOO_LARGE);
     return 'FAILED';
   }

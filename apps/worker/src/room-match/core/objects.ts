@@ -49,7 +49,7 @@ export function compatFor(category: string, childrenOf?: ReadonlyMap<string, rea
   const parts = category.split('.');
   while (parts.length) {
     const key = parts.join('.');
-    const hit = COMPAT[key];
+    const hit = Object.hasOwn(COMPAT, key) ? COMPAT[key] : undefined;
     if (hit) return Object.fromEntries(hit);
     parts.pop();
   }
@@ -76,8 +76,8 @@ export const dimsOf = (o: Pick<MatchObject, 'w' | 'h' | 'd'>): Dims => [o.w, o.h
 
 /**
  * The visible captured objects, sorted by (category, id). Hidden objects are skipped; structure and anything the editor cannot replace is kept
- * in the list as not replaceable (it still takes part in the plausibility rules). `capped` is the number of objects dropped over `maxObjects`
- * (the largest by volume stay).
+ * in the list as not replaceable (it still takes part in the plausibility rules). `capped` is the number of replaceable objects dropped over
+ * `maxObjects` (the largest by volume stay).
  */
 export function objectsFromRoom(room: Pick<RoomDocument, 'capturedObjects'>, maxObjects = 64): { objects: MatchObject[]; capped: number } {
   const all: MatchObject[] = [];
@@ -94,12 +94,16 @@ export function objectsFromRoom(room: Pick<RoomDocument, 'capturedObjects'>, max
       wallType: startsWithAny(category, WALL_PREFIXES),
     });
   }
-  let kept = all;
-  if (all.length > maxObjects) {
-    kept = [...all].sort((a, b) => b.w * b.h * b.d - a.w * a.h * a.d || (a.id < b.id ? -1 : 1)).slice(0, maxObjects);
-  }
+  // Only objects the matcher can replace count toward the cap: large structure boxes (walls, beams) would win a volume sort and push furniture out.
+  // Structure stays as context for the rules, bounded by the same number.
+  const volume = (o: MatchObject) => o.w * o.h * o.d;
+  const largest = (xs: MatchObject[]) => [...xs].sort((a, b) => volume(b) - volume(a) || (a.id < b.id ? -1 : 1)).slice(0, maxObjects);
+  const replaceable = all.filter((o) => o.replaceable);
+  const context = all.filter((o) => !o.replaceable);
+  const kept = [...(replaceable.length > maxObjects ? largest(replaceable) : replaceable), ...(context.length > maxObjects ? largest(context) : context)];
+  const capped = replaceable.length - kept.filter((o) => o.replaceable).length;
   kept.sort((a, b) => (a.category < b.category ? -1 : a.category > b.category ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return { objects: kept, capped: all.length - kept.length };
+  return { objects: kept, capped };
 }
 
 // ---------------------------------------------------------------- footprints
@@ -163,28 +167,39 @@ export function kitchenCandidates(objects: readonly MatchObject[], gap = ADJACEN
 export const HOB_RADIUS_M = 1.5;
 export const HOB_GAP_Y = [0.5, 1.2] as const;
 export const AC_NEAR_M = 0.8;
+/** C4 L8 (`hoodNoCooktop`): a "hood" with no cooking appliance within this distance and a centre higher than `HOOD_HIGH_M` is the wall air conditioner. */
+export const NO_COOKTOP_M = 1.2;
+export const HOOD_HIGH_M = 1.6;
 export const COOKING = ['appliances.hob', 'appliances.oven', 'appliances.range'] as const;
 
 export interface Conflict { rule: 'R1' | 'R2'; default: string; alternatives: string[]; members: string[] }
 
 /**
- * R1: a range hood needs a hob, oven or range within 1.5 m horizontally and 0.5 to 1.2 m below it. Otherwise it is a "Hangisi?" card whose default
- * is the wall air conditioner when an AC object lies within 0.8 m, else "none" (salon 5: the hood mark was the AC, the stove 6 m away).
+ * Vertical convention of the room document: `position.y` is the BOTTOM of the box (position is the box centre in x and z, `normalizeCapture`:
+ * `y = centre.y - height / 2 - floorY`), so a box spans `y .. y + height`. Every vertical test below uses that.
+ *
+ * R1: a range hood needs a hob, oven or range within 1.5 m horizontally and 0.5 to 1.2 m below its bottom edge. Otherwise it is a "Hangisi?" card.
+ * The default is the wall air conditioner when a separate AC object lies within 0.8 m, or (C4 L8, the salon 5 case: one object that IS the AC) when
+ * no cooking appliance is within 1.2 m and the hood's centre is higher than 1.6 m; else "none".
  * R2 (room-only part): a ceiling fan and a chandelier whose centres are within 0.4 m or whose footprints overlap by IoU >= 0.5 are one object read twice.
  */
 export function plausibilityRules(objects: readonly MatchObject[]): Conflict[] {
   const out: Conflict[] = [];
-  const cooking = objects.filter((o) => startsWithAny(o.category, COOKING));
+  // `appliances.range` is a prefix of `appliances.range_hood`: match whole keys (or their children), never the hood itself.
+  const cooking = objects.filter((o) => COOKING.some((p) => o.category === p || o.category.startsWith(`${p}.`)));
   const acs = objects.filter((o) => o.category.startsWith('climate.air_conditioner'));
+  const horizontal = (a: MatchObject, b: MatchObject) => Math.hypot(a.x - b.x, a.z - b.z);
   for (const hood of objects.filter((o) => o.category.startsWith('appliances.range_hood'))) {
-    const bottom = hood.y - hood.h / 2;
     const supported = cooking.some((c) => {
-      const gap = bottom - (c.y + c.h / 2);
-      return Math.hypot(c.x - hood.x, c.z - hood.z) <= HOB_RADIUS_M && gap >= HOB_GAP_Y[0] && gap <= HOB_GAP_Y[1];
+      const gap = hood.y - (c.y + c.h);
+      return horizontal(c, hood) <= HOB_RADIUS_M && gap >= HOB_GAP_Y[0] && gap <= HOB_GAP_Y[1];
     });
     if (supported) continue;
-    const ac = acs.find((a) => Math.hypot(a.x - hood.x, a.y - hood.y, a.z - hood.z) <= AC_NEAR_M);
-    out.push({ rule: 'R1', default: ac ? 'climate.air_conditioner' : 'none', alternatives: ['appliances.range_hood', 'climate.air_conditioner', 'none'], members: [hood.id, ...(ac ? [ac.id] : [])] });
+    const centreY = hood.y + hood.h / 2;
+    const ac = acs.find((a) => Math.hypot(a.x - hood.x, a.y + a.h / 2 - centreY, a.z - hood.z) <= AC_NEAR_M);
+    const noCooktop = !cooking.some((c) => horizontal(c, hood) <= NO_COOKTOP_M);
+    const isAc = !!ac || (noCooktop && centreY > HOOD_HIGH_M);
+    out.push({ rule: 'R1', default: isAc ? 'climate.air_conditioner' : 'none', alternatives: ['appliances.range_hood', 'climate.air_conditioner', 'none'], members: [hood.id, ...(ac ? [ac.id] : [])] });
   }
   const fans = objects.filter((o) => o.category.startsWith('climate.ceiling_fan'));
   for (const fan of fans) {
@@ -239,7 +254,7 @@ export function nestedInRoomPlanBox(o: MatchObject, others: readonly MatchObject
     if (host.id === o.id || host.source !== 'ROOMPLAN' || host.category === o.category) continue;
     const poly = footprint(host, NESTED_GROW_M);
     if (!footprint(o).every((p) => inside(p, poly))) continue;
-    if (o.y - o.h / 2 >= host.y - host.h / 2 - NESTED_GROW_M && o.y + o.h / 2 <= host.y + host.h / 2 + NESTED_GROW_M) return host.id;
+    if (o.y >= host.y - NESTED_GROW_M && o.y + o.h <= host.y + host.h + NESTED_GROW_M) return host.id; // y is the bottom of a box
   }
   return null;
 }

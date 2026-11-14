@@ -8,7 +8,6 @@ import { loadMatcherConfig } from './config.js';
 import { makeCatalogueReader } from './catalogue.js';
 import { createCropReader } from './crop-reader.js';
 import { runMatch } from './engine.js';
-import { createOnnxEmbedder } from './onnx-embedder.js';
 import { databaseRoleProblem } from './role-check.js';
 import { markExhausted, processMatchJob } from './run.js';
 import { rerunAfterVersionBump, sweepStuckRuns } from './sweep.js';
@@ -19,6 +18,7 @@ import type { ImageEmbedder } from './vectors.js';
  * read-only bucket key and none of the other services' secrets. It imports nothing of the asset worker (no `../config`, `../db`,
  * `../storage`: eslint enforces it). ROOM_MATCH_ENABLED off (the default): it idles and touches neither Redis nor the database.
  */
+const RUN_DEADLINE_MS = 110_000;
 const config = loadMatcherConfig(process.env);
 const log = pino({
   level: config.LOG_LEVEL,
@@ -32,7 +32,7 @@ if (!config.ROOM_MATCH_ENABLED) {
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 } else {
-  const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 3 });
+  const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 3, connectionTimeoutMillis: 5_000, query_timeout: 30_000, idleTimeoutMillis: 60_000 });
   // A database restart emits 'error' on an idle client; unhandled it would crash the process.
   pool.on('error', () => log.error('matcher database connection failure'));
   const problem = await databaseRoleProblem(pool);
@@ -49,7 +49,9 @@ if (!config.ROOM_MATCH_ENABLED) {
   let embedder: ImageEmbedder | undefined;
   if (config.ROOM_MATCH_EMBEDDER_MODEL && config.ROOM_MATCH_EMBEDDER_SHA256) {
     try {
-      embedder = await createOnnxEmbedder({ modelPath: config.ROOM_MATCH_EMBEDDER_MODEL, sha256: config.ROOM_MATCH_EMBEDDER_SHA256 });
+      // Imported here, not at the top: a disabled or SIZE-only matcher never loads the native ONNX binding.
+      const { createOnnxEmbedder } = await import('./onnx-embedder.js');
+      embedder = await createOnnxEmbedder({ modelPath: config.ROOM_MATCH_EMBEDDER_MODEL, sha256: config.ROOM_MATCH_EMBEDDER_SHA256, threads: config.ROOM_MATCH_EMBEDDER_THREADS });
     } catch (e) {
       log.error({ err: (e as Error).message }, 'matcher refuses to start: the image embedder could not be loaded');
       await pool.end().catch(() => undefined);
@@ -60,7 +62,8 @@ if (!config.ROOM_MATCH_ENABLED) {
 
   const worker = new Worker<RoomMatchJob>(
     ROOM_MATCH_QUEUE,
-    (job) => processMatchJob(job.data, { db: pool, runMatch, ctx: { crops, catalogue, embedder }, log }),
+    (job) => // The per-job deadline sits inside the 2 min lock: an aborted run throws and is retried instead of holding the lock.
+    processMatchJob(job.data, { db: pool, runMatch, ctx: { crops, catalogue, embedder, signal: AbortSignal.timeout(RUN_DEADLINE_MS) }, log }),
     // A long CPU-bound pass must yield to the event loop (P1b), or the 2 min lock expires and BullMQ runs the job again.
     { connection, concurrency: 1, lockDuration: 120_000 },
   );
@@ -77,11 +80,12 @@ if (!config.ROOM_MATCH_ENABLED) {
   let shuttingDown = false;
   const sweep = () => {
     if (shuttingDown || sweeping) return;
-    const pending = sweepStuckRuns(pool, queue)
-      .then((n) => { if (n) log.info({ requeued: n }, 'stuck match runs queued again'); })
-      .then(() => rerunAfterVersionBump(pool, queue))
-      .then((n) => { if (n) log.info({ queued: n, version: MATCHER_VERSION }, 'match runs queued for rooms of an older matcher version'); })
-      .catch(() => log.error('match sweep failed; will retry next interval'))
+    // Each step on its own: a failing stuck sweep must not skip the re-run, nor the other way round.
+    const pending = Promise.allSettled([
+      sweepStuckRuns(pool, queue).then((n) => { if (n) log.info({ requeued: n }, 'stuck match runs queued again'); }),
+      rerunAfterVersionBump(pool, queue).then((n) => { if (n) log.info({ queued: n, version: MATCHER_VERSION }, 'match runs queued for rooms of an older matcher version'); }),
+    ])
+      .then((results) => { if (results.some((r) => r.status === 'rejected')) log.error('match sweep failed; will retry next interval'); })
       .finally(() => { sweeping = undefined; });
     sweeping = pending;
   };

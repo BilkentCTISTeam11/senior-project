@@ -3,7 +3,7 @@ import type { RoomDocument } from '@keyif/scene-schema';
 import type { CropReader } from './crop-reader.js';
 import type { CatalogueReader } from './catalogue.js';
 import { compatFor, curtainOverDoor, kitchenCandidates, nestedInRoomPlanBox, objectsFromRoom, plausibilityRules, type MatchObject } from './core/objects.js';
-import { buildPlan, DEFAULT_THRESHOLD, SIZE_ONLY_EXTRA } from './core/plan.js';
+import { APPROX_MIN_SIZE, buildPlan, DEFAULT_THRESHOLD, SIZE_ONLY_EXTRA } from './core/plan.js';
 import { TAU } from './core/group.js';
 import { APP_RANGE, appearanceSims, AXIS_W, FIT_TOL, type Gallery, WEIGHTS_NO_PHOTO, WEIGHTS_PHOTO, type AppSims } from './core/score.js';
 import type { CropRow } from './db.js';
@@ -67,12 +67,16 @@ export type RunMatch = (input: MatchInput, ctx: MatchContext) => Promise<MatchRe
 
 const setImmediateYield = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+/** A captured object id the proposal can carry: the document schema only demands a non-empty string, but an id with a control character (NUL breaks jsonb) or an absurd length is refused. */
+const safeObjectId = (id: string): boolean => id.length >= 1 && id.length <= 64 && ![...id].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f);
+
 /** The parameters this version ranks with, stored on the run (`params`) so a proposal says what produced it. */
 export const MATCH_PARAMS = {
-  rankBy: 'raw',
+  rankBy: 'raw' as const,
   threshold: DEFAULT_THRESHOLD,
   sizeOnlyExtra: SIZE_ONLY_EXTRA,
   tAuto: null,
+  approximateMinSize: APPROX_MIN_SIZE,
   groupTau: TAU,
   weightsPhoto: WEIGHTS_PHOTO,
   weightsNoPhoto: WEIGHTS_NO_PHOTO,
@@ -90,8 +94,11 @@ export const MATCH_PARAMS = {
  */
 export const runMatch: RunMatch = async (input, ctx) => {
   if (!ctx.catalogue) throw new Error('the matcher has no catalogue reader');
-  const yieldFn = ctx.yieldFn ?? setImmediateYield;
+  const baseYield = ctx.yieldFn ?? setImmediateYield;
+  // The per-job deadline (ctx.signal) is checked at every yield: an aborted run throws (infrastructure: the job retries) instead of holding the lock.
+  const yieldFn = async () => { await baseYield(); if (ctx.signal?.aborted) throw new Error('aborted'); };
   const { room, limits } = input;
+  if (room.capturedObjects.some((o) => !safeObjectId(o.id))) return { kind: 'failed', errorCode: 'INVALID_INPUT' };
   const partialReasons: string[] = [];
 
   const { objects: all, capped } = objectsFromRoom(room, limits.maxObjects);
@@ -126,7 +133,7 @@ export const runMatch: RunMatch = async (input, ctx) => {
   if (input.run.pass === 'PHOTO') {
     if (!embedder || !ctx.crops) partialReasons.push(!ctx.crops ? 'no private bucket settings: crops were not read' : 'no image embedder: photos were not compared');
     else {
-      const ids = new Set(planObjects.filter((o) => o.replaceable).map((o) => o.id));
+      const ids = planObjects.filter((o) => o.replaceable).sort((a, b) => b.w * b.h * b.d - a.w * a.h * a.d || (a.id < b.id ? -1 : 1)).map((o) => o.id);
       const res = await objectVectors(input.crops, ids, {
         reader: ctx.crops, embedder, scope: { userId: input.run.userId, roomId: input.run.roomId }, maxCropsPerObject: limits.maxCropsPerObject, signal: ctx.signal, yieldFn,
       });
@@ -156,7 +163,7 @@ export const runMatch: RunMatch = async (input, ctx) => {
 
   const plan = await buildPlan(planObjects, {
     products: catalogue.products, childrenOf: catalogue.childrenOf, productColours: catalogue.colours, objVecs, appearance,
-    rankBy: 'raw', top: limits.maxCandidates, yieldFn,
+    rankBy: MATCH_PARAMS.rankBy, top: limits.maxCandidates, yieldFn,
   });
 
   const captured = new Map(room.capturedObjects.map((c) => [c.id, c]));
@@ -165,7 +172,7 @@ export const runMatch: RunMatch = async (input, ctx) => {
   });
   const counts = proposalCounts(proposal, {
     objects: all.length, objectsCapped: capped, groups: plan.length, products: catalogue.products.length,
-    photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, demoted: demoted.length,
+    photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, demoted: demoted.length, productsWithColour: catalogue.colours.size,
   });
   const result: MatchResult = {
     kind: 'proposal', proposal, counts, params: { ...MATCH_PARAMS, partialReasons }, catalogueVersion: catalogue.version, ...(partialReasons.length ? { partial: true } : {}),

@@ -195,6 +195,8 @@ export interface RankStats {
 export interface RankOptions {
   top?: number;
   rankBy?: RankBy;
+  /** 'score' (default): best score first. 'size': nearest size first (the owner's Q2a: below the bar the nearest-size product is offered). */
+  sortBy?: 'score' | 'size';
   productColours: ReadonlyMap<string, Lab>;
   /**
    * Zero-shot material overlap of the group with a product, 0..1 (reference: SigLIP 2 text tower). Not provided in production (no text tower
@@ -214,7 +216,7 @@ export function rankGroup(ctx: GroupCtx, products: readonly Product[], opts: Ran
   const excluded = { noCompat: 0, bounds: 0, badDims: 0 };
   const rows: Candidate[] = [];
   for (const p of products) {
-    const c = ctx.compat[p.slug] ?? 0;
+    const c = Object.hasOwn(ctx.compat, p.slug) ? ctx.compat[p.slug]! : 0;
     if (c <= 0) { excluded.noCompat++; continue; }
     if (!p.boundsOk) { excluded.bounds++; continue; }
     if (Math.min(...p.dims) <= 0) { excluded.badDims++; continue; }
@@ -251,7 +253,8 @@ export function rankGroup(ctx: GroupCtx, products: readonly Product[], opts: Ran
     };
     const scoreScaled = round(total(ev.scaledScore), 4);
     const scoreRaw = round(total(ev.rawScore), 4);
-    const heightOff = ev.flexWidth ? false : ctx.memberDims.some((m) => Math.abs(m[1] - ev.scP[1]) > Math.max(HEIGHT_STRICT * ev.scP[1], FIT_ABS));
+    const hp = rankBy === 'raw' ? ev.rawP : ev.scP; // the product as it would be placed in this mode
+    const heightOff = ev.flexWidth ? false : ctx.memberDims.some((m) => Math.abs(m[1] - hp[1]) > Math.max(HEIGHT_STRICT * hp[1], FIT_ABS));
     rows.push({
       productId: p.productId, familyId: p.familyId, slug: p.slug, sizeM: [round(p.dims[0], 3), round(p.dims[1], 3), round(p.dims[2], 3)], anchor: p.anchor, imageId: thumb,
       components: {
@@ -265,7 +268,8 @@ export function rankGroup(ctx: GroupCtx, products: readonly Product[], opts: Ran
     });
   }
   const errOf = (r: Candidate) => (rankBy === 'raw' ? r.ev.rawErr : r.ev.scaledErr);
-  rows.sort((a, b) => b.score - a.score || errOf(a) - errOf(b) || cmp(a.productId, b.productId));
+  if (opts.sortBy === 'size') rows.sort((a, b) => errOf(a) - errOf(b) || b.score - a.score || cmp(a.productId, b.productId));
+  else rows.sort((a, b) => b.score - a.score || errOf(a) - errOf(b) || cmp(a.productId, b.productId));
   const { kept, hidden } = dedupeFamilyCandidates(rows.slice(0, top * 30));
   return { top: kept.slice(0, top), stats: { candidates: rows.length, excluded, familyHidden: hidden, weights: hasPhoto ? 'photo' : 'no-photo' } };
 }

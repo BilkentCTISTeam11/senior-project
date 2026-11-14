@@ -65,14 +65,21 @@ describe('matcher engine (P1b)', () => {
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
   });
 
-  it('shows the nearest product as approximate (Q2a) when it does not fit, and keeps the box when the category has no product', async () => {
+  it('shows the nearest-size product as approximate (Q2a) when it does not fit, and keeps the box when the category has no product', async () => {
     const room = roomOf([...chairs, obj('proj', 'electronics.projector', 0.3, 0.2, 0.3, { position: { x: 3, y: 2.4, z: 2 } })]);
-    const res = await runMatch(inputOf(room), { crops: undefined, catalogue: catalogue([prod('p-big', 'sandalye', 0.9, 0.9, 0.9)]), yieldFn: noYield });
+    const res = await runMatch(inputOf(room), { crops: undefined, catalogue: catalogue([prod('p-big', 'sandalye', 0.6, 0.9, 0.6)]), yieldFn: noYield });
     const p = proposalOf(res);
     const chair = p.entries.find((e) => e.capturedId === 'c1')!;
     expect(chair).toMatchObject({ tier: 'CHOOSE', approximate: true });
     expect(chair.reasonTr).toMatch(/^Yaklaşık/);
     expect(p.entries.find((e) => e.capturedId === 'proj')).toMatchObject({ tier: 'KEEP', candidates: [], reasonCode: 'NO_PRODUCT' });
+  });
+
+  it('offers no approximate product when even the nearest is far off in size (a floor), and orders approximate candidates by size, not by look', async () => {
+    const far = await runMatch(inputOf(roomOf(chairs)), { crops: undefined, catalogue: catalogue([prod('huge', 'sandalye', 0.9, 0.9, 0.9)]), yieldFn: noYield });
+    expect(proposalOf(far).entries[0]).toMatchObject({ tier: 'KEEP', candidates: [] });
+    const cat = catalogue([prod('close', 'sandalye', 0.6, 0.9, 0.6), prod('closer', 'sandalye', 0.55, 0.9, 0.55)]);
+    expect(proposalOf(await runMatch(inputOf(roomOf(chairs)), { crops: undefined, catalogue: cat, yieldFn: noYield })).entries[0]!.candidates.map((c) => c.productId)).toEqual(['closer', 'close']);
   });
 
   it('R1: a hood with no hob becomes a question defaulting to the AC; the kitchen run is a kitchen-config entry', async () => {
@@ -107,6 +114,24 @@ describe('matcher engine (P1b)', () => {
     const many = Array.from({ length: 70 }, (_, i) => obj(`o${String(i).padStart(2, '0')}`, 'seating.chair', 0.5 + i * 0.01, 0.9, 0.5));
     const res = await runMatch(inputOf(roomOf(many)), { crops: undefined, catalogue: catalogue([prod('p', 'sandalye', 0.5, 0.9, 0.5)]), yieldFn: noYield });
     expect(res).toMatchObject({ kind: 'proposal', partial: true, counts: { objects: 64, objectsCapped: 6 } });
+  });
+
+  it('refuses a room whose captured object id the proposal cannot carry (control character, empty, over 64 chars) as INVALID_INPUT, not a retry', async () => {
+    for (const id of ['a\u0000b', 'x'.repeat(65), 'tab\there']) {
+      const res = await runMatch(inputOf(roomOf([obj(id, 'seating.chair', 0.5, 0.9, 0.5)])), { crops: undefined, catalogue: catalogue([]), yieldFn: noYield });
+      expect(res).toEqual({ kind: 'failed', errorCode: 'INVALID_INPUT' });
+    }
+  });
+
+  it('stops with an error (a retry) when the per-job deadline has passed', async () => {
+    const ac = new AbortController();
+    ac.abort();
+    await expect(runMatch(inputOf(roomOf(chairs)), { crops: undefined, catalogue: catalogue([prod('p', 'sandalye', 0.5, 0.9, 0.5)]), signal: ac.signal })).rejects.toThrow('aborted');
+  });
+
+  it('reports how many catalogue products had a colour, so a run says whether colour took part', async () => {
+    const cat = catalogue([prod('p', 'sandalye', 0.5, 0.9, 0.5)], { colours: new Map([['p', [50, 0, 0] as const]]) });
+    expect(await runMatch(inputOf(roomOf(chairs)), { crops: undefined, catalogue: cat, yieldFn: noYield })).toMatchObject({ counts: { productsWithColour: 1 } });
   });
 
   it('yields to the event loop between groups', async () => {
@@ -157,6 +182,13 @@ describe('matcher engine (P1b)', () => {
       expect(res).toMatchObject({ kind: 'proposal', partial: true, counts: { photoCrops: 1, photoCropsFailed: 1 } });
       const dead = { read: async () => { throw new Error('bucket down'); } };
       await expect(runMatch(inputOf(roomOf([chairs[0]!]), 'PHOTO', [crop('c1', 0)]), { ...ctxOf(cat, embedder(pad(1, 0))), crops: dead })).rejects.toThrow();
+    });
+
+    it('ends PARTIAL with the SIZE result when every crop is an undecodable image (a deterministic problem is not a retry)', async () => {
+      const cat = catalogue([prod('p', 'sandalye', 0.5, 0.9, 0.5)]);
+      const garbage = { read: async () => Buffer.from('definitely not an image') };
+      const res = await runMatch(inputOf(roomOf([chairs[0]!]), 'PHOTO', [crop('c1', 0)]), { ...ctxOf(cat, embedder(pad(1, 0))), crops: garbage });
+      expect(res).toMatchObject({ kind: 'proposal', partial: true, counts: { photoCrops: 0, photoCropsFailed: 1 } });
     });
 
     it('never reads a crop of an object that is not in the room, and reads at most 8 per object', async () => {

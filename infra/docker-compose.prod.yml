@@ -160,6 +160,8 @@ services:
     mem_limit: 2g
     memswap_limit: 2g
     pids_limit: 256
+    # ONNX Runtime must not take every core of the host (it also runs the API, Postgres and Valkey): two cores, two intra-op threads.
+    cpus: 2
     networks:
       default: {}
       matcher-egress:

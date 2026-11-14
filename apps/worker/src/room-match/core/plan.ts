@@ -9,6 +9,8 @@ import { FLEX_WIDTH_CATEGORIES, rankGroup, type AppSims, type Candidate, type Pr
 export const DEFAULT_THRESHOLD = 0.6;
 /** A group with no photo must beat the threshold by this much. */
 export const SIZE_ONLY_EXTRA = 0.1;
+/** Owner answer Q2a offers the nearest-size product below the bar; it must still be close enough in size to be worth showing (raw size score floor). */
+export const APPROX_MIN_SIZE = 0.5;
 
 export type Decision = 'benzer' | 'keep-box';
 
@@ -147,6 +149,12 @@ export async function buildPlan(objs: readonly MatchObject[], deps: PlanDeps): P
     else if (best.score < thr) { decision = 'keep-box'; reason = `best score ${best.score.toFixed(2)} < threshold ${thr.toFixed(2)}` + (hasPhoto ? '' : ' (size-only: no photo)'); approximate = true; }
     else if (!fitsOk(best)) { decision = 'keep-box'; reason = rankBy === 'raw' ? 'size does not fit at the scanned size' : 'size does not fit even with a +-15 % scale'; approximate = true; }
     else decision = 'benzer';
+    if (approximate && rankBy === 'raw') {
+      // Q2a: below the bar the product offered is the nearest in size (not the best look), and only when its size is close enough to show.
+      const near = rankGroup(ctx, deps.products, { ...rankOpts, appSims, sortBy: 'size' }).top.filter((c) => c.components.sizeRaw >= APPROX_MIN_SIZE);
+      if (near.length) top = near;
+      else { approximate = false; top = []; reason += '; no product close in size'; }
+    }
     if (flex.has(cat) && hasPhoto && decision === 'benzer' && best) {
       const prev = roomFlex.get(cat);
       if (!prev || best.score > prev.score) roomFlex.set(cat, { group: g.id, familyId: best.familyId, productId: best.productId, score: best.score });

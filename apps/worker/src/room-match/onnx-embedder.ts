@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { MATCHER_EMBEDDING } from '@keyif/jobs';
 import * as ort from 'onnxruntime-node';
-import sharp from 'sharp';
-import type { ImageEmbedder } from './vectors.js';
+import sharp, { type OutputInfo } from 'sharp';
+import { ImageDecodeError, type ImageEmbedder } from './vectors.js';
 
 /**
  * The image embedder of the matcher: the SigLIP 2 base vision tower (google/siglip2-base-patch16-224 at MATCHER_EMBEDDING.revision, Apache-2.0)
@@ -19,6 +19,8 @@ import type { ImageEmbedder } from './vectors.js';
 export const SIGLIP2_INPUT = 224;
 export const NEUTRAL_BACKGROUND = { r: 240, g: 240, b: 240 } as const;
 const OUTPUT_DIM = 768;
+/** The API refuses crops over 4096 px a side (16.8 M pixels); the matcher is not the weaker gate. */
+export const MAX_INPUT_PIXELS = 17_000_000;
 
 const PRECISION_BITS = 22; // Pillow's fixed-point precision for 8-bit resampling (32 - 8 - 2)
 
@@ -101,13 +103,20 @@ export function resizeBilinearPil(rgb: Uint8Array, inW: number, inH: number, out
 
 /** Image bytes -> float32 [3,224,224] in CHW order, normalised to [-1, 1]. Pure and deterministic; exported for the parity checks and the tests. */
 export async function preprocessSiglip2(image: Buffer): Promise<Float32Array> {
-  const { data, info } = await sharp(image, { limitInputPixels: 50_000_000, failOn: 'error' })
-    .flatten({ background: NEUTRAL_BACKGROUND })
-    .toColourspace('srgb')
-    .removeAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-  if (info.channels !== 3 || info.width < 1 || info.height < 1) throw new Error('unexpected decoded image shape');
+  let decoded: { data: Buffer; info: OutputInfo };
+  try {
+    decoded = await sharp(image, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error' })
+      .flatten({ background: NEUTRAL_BACKGROUND })
+      .toColourspace('srgb')
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+  } catch {
+    throw new ImageDecodeError('image cannot be decoded');
+  }
+  const { data, info } = decoded;
+  // `.raw()` of a 16-bit input would hand back 2 bytes per sample: only 8-bit RGB is what the model was calibrated on.
+  if (info.channels !== 3 || info.width < 1 || info.height < 1 || data.length !== info.width * info.height * 3) throw new ImageDecodeError('unexpected decoded image shape');
   const small = resizeBilinearPil(data, info.width, info.height, SIGLIP2_INPUT);
   const plane = SIGLIP2_INPUT * SIGLIP2_INPUT;
   const out = new Float32Array(3 * plane);
@@ -151,6 +160,7 @@ export async function createOnnxEmbedder(opts: OnnxEmbedderOptions): Promise<Ima
       const embeds = result.image_embeds;
       if (!embeds || embeds.dims.length !== 2 || embeds.dims[1] !== OUTPUT_DIM) throw new Error('embedder returned an unexpected shape');
       const v = Float32Array.from(embeds.data as Float32Array);
+      if (!v.every(Number.isFinite)) throw new Error('embedder returned a non-finite value');
       let n = 0;
       for (const x of v) n += x * x;
       n = Math.sqrt(n);

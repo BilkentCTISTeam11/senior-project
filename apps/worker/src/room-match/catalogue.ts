@@ -46,7 +46,7 @@ const PRODUCT_SQL = `
   LEFT JOIN product_family_members fm ON fm.product_id = p.id
   WHERE p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL AND p.kind = 'OBJECT' AND p.is_bundle = false
     AND c.slug = ANY($1::text[])
-  ORDER BY p.id, a.version DESC`;
+  ORDER BY p.id, a.version DESC, fm.family_id`; // a product in several families: the first by id, like the reference
 
 const COLOUR_SQL = `
   SELECT DISTINCT ON (pi.product_id) pi.product_id, v.lab
