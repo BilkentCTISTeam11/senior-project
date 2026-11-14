@@ -1,6 +1,6 @@
 import { Bounds, OrbitControls, Stage, useGLTF } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
-import { Suspense, useMemo } from 'react';
+import { Component, type ReactNode, Suspense, useMemo } from 'react';
 import { type Mesh, MeshBasicMaterial, type Object3D } from 'three';
 
 function Model({ url, wireframe }: { url: string; wireframe: boolean }) {
@@ -20,22 +20,55 @@ function Model({ url, wireframe }: { url: string; wireframe: boolean }) {
   return <primitive object={object} />;
 }
 
-/** Inline GLB preview with orbit controls and an optional wireframe (V26 "döndür / tel kafes"). */
+/**
+ * Reports a failed model load to the caller instead of letting it reach the page. The failed entry is dropped from the
+ * loader cache, which would otherwise answer the same URL with the same error for the rest of the session.
+ */
+class LoadBoundary extends Component<{ url: string; onError: (error: unknown) => void; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch(error: unknown) {
+    useGLTF.clear(this.props.url);
+    this.props.onError(error);
+  }
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/**
+ * Inline GLB preview with orbit controls and an optional wireframe (V26 "döndür / tel kafes"). With `onError` a model
+ * that cannot be loaded (for example an expired signed link) is reported once and the canvas stays empty; without it
+ * the error propagates as before.
+ */
 export default function ModelCanvas({
   url,
   wireframe = false,
+  onError,
 }: {
   url: string;
   wireframe?: boolean;
+  onError?: (error: unknown) => void;
 }) {
+  const stage = (
+    <Stage environment="city" intensity={0.6} shadows="contact" adjustCamera={1.4}>
+      <Bounds fit clip observe margin={1.2}>
+        <Model url={url} wireframe={wireframe} />
+      </Bounds>
+    </Stage>
+  );
   return (
     <Canvas shadows camera={{ position: [1.4, 1.1, 1.6], fov: 40 }} className="size-full">
       <Suspense fallback={null}>
-        <Stage environment="city" intensity={0.6} shadows="contact" adjustCamera={1.4}>
-          <Bounds fit clip observe margin={1.2}>
-            <Model url={url} wireframe={wireframe} />
-          </Bounds>
-        </Stage>
+        {onError ? (
+          <LoadBoundary key={url} url={url} onError={onError}>
+            {stage}
+          </LoadBoundary>
+        ) : (
+          stage
+        )}
       </Suspense>
       <OrbitControls makeDefault enablePan={false} minDistance={0.4} maxDistance={8} />
     </Canvas>

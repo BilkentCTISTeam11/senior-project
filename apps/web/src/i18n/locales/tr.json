@@ -1389,6 +1389,7 @@
       "detailTitle": "3D Model İncelemesi",
       "detailSubtitle": "Model görüntüleyici, teknik rapor ve gerekçeli karar.",
       "noGlb": "Bu sürüm için GLB yok.",
+      "loadFailed": "Model yüklenemedi. Sayfayı yenileyip tekrar deneyin.",
       "toolbar": {
         "orbit": "Döndür: sürükle",
         "wireframe": "Tel kafes",

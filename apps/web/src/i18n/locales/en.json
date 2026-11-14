@@ -1390,6 +1390,7 @@
       "detailTitle": "3D Model Review",
       "detailSubtitle": "Model viewer, technical report and a reasoned decision.",
       "noGlb": "No GLB for this version.",
+      "loadFailed": "The model could not be loaded. Refresh the page and try again.",
       "toolbar": {
         "orbit": "Orbit: drag",
         "wireframe": "Wireframe",

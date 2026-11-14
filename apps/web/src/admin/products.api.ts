@@ -63,7 +63,8 @@ export interface ProductDetail {
   category: { id: string; slug?: string; name: string; depth: number; placementRule: { allowedAnchors: Anchor[]; defaultAnchor: Anchor } | null };
   images: { id: string; url: string }[];
   vendor: { id: string; companyName: string; slug: string; status: string };
-  model: { id: string; status: string; tier: string; glbUrl: string | null; version: number } | null;
+  /** `previewUrl` is a signed link valid for 300 s; the route never returns the public `glbUrl` (not yet approved). */
+  model: { id: string; status: string; tier: string; previewUrl: string | null; version: number } | null;
   checks: { failed: ProductCheck[]; risk: Risk; kind: 'NEW' | 'UPDATE'; productKind?: ProductKind; hasModel: boolean } | null;
   inQueue: boolean;
   /** CV2-21: `{ curtainType }` only while the leaf is perde and a type is set; null otherwise (R8). */
@@ -88,7 +89,11 @@ export interface AssetDetail extends Omit<AssetRow, 'product'> {
   updatedAt: string;
   recessDepth: number | null;
   recessShape: string | null;
-  glbUrl: string | null;
+  /**
+   * A signed link to the GLB, valid for 300 s and different in every response; null when the version has no GLB. The
+   * route leaves out `glbUrl` and `mobileGlbUrl` on purpose: the public URL exists before a human approved the model.
+   */
+  previewUrl: string | null;
   boundsWidth: number | null;
   boundsDepth: number | null;
   boundsHeight: number | null;

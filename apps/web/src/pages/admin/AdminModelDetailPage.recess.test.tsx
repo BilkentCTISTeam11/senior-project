@@ -41,7 +41,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: 
 
 const asset = (extra: Record<string, unknown> = {}) => ({
   id: 'a1', version: 2, tier: 'TIER3_VENDOR_SCAN', status: 'VALIDATED', fileSize: 1, triangleCount: 1, createdAt: '2026-10-27T10:00:00.000Z',
-  updatedAt: '2026-10-27T10:00:00.000Z', glbUrl: null, boundsWidth: 0.6, boundsDepth: 0.5, boundsHeight: 0.3, rejectionReason: null,
+  updatedAt: '2026-10-27T10:00:00.000Z', previewUrl: null, boundsWidth: 0.6, boundsDepth: 0.5, boundsHeight: 0.3, rejectionReason: null,
   recessDepth: null, recessShape: null, versions: [], modelRequest: null, comparison: null,
   product: { id: 'p', name: 'Evye', slug: 'evye', width: 0.6, depth: 0.5, height: 0.3, anchorType: 'SURFACE', fixtureType: 'NONE', vendor: { id: 'v', companyName: 'V' } },
   ...extra,

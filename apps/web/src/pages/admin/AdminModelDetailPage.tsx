@@ -64,7 +64,7 @@ export function AdminModelDetailPage() {
   return (
     <AdminPage title={t('admin.models.detailTitle')} description={t('admin.models.detailSubtitle')} subNav={nav} actions={actions}>
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
-        <Viewer asset={a} />
+        <Viewer asset={a} refetch={() => detail.refetch()} />
         <div className="space-y-6">
           <Report asset={a} />
           <RecessCard key={a.id} asset={a} />
@@ -75,22 +75,78 @@ export function AdminModelDetailPage() {
   );
 }
 
-function Viewer({ asset: a }: { asset: AssetDetail }) {
+interface HeldLink {
+  identity: string;
+  url: string | null;
+  /** 0 for the link of the first response, 1 after the single refetch that follows a load error. */
+  attempt: number;
+  state: 'ready' | 'refreshing' | 'failed';
+}
+
+type Refetch = () => Promise<{ data?: AssetDetail; isError?: boolean }>;
+
+/**
+ * The signed preview link, held per version. Every response of the detail route carries a different `previewUrl`
+ * (valid for 300 s), so reading it from the latest response would reload the model on every refetch. The first link of
+ * an `id + updatedAt` is kept; a new one is taken only when the version changed or after a load error, which refetches
+ * the detail once (the link had expired) and retries with the fresh link.
+ */
+function usePreviewLink(a: AssetDetail, refetch: Refetch) {
+  const identity = `${a.id}:${a.updatedAt}`;
+  const offered = a.previewUrl ?? null;
+  const [held, setHeld] = useState<HeldLink>({ identity, url: offered, attempt: 0, state: 'ready' });
+  let link = held;
+  if (held.identity !== identity || (held.state === 'ready' && held.url === null && offered !== null)) {
+    link = { identity, url: offered, attempt: 0, state: 'ready' };
+    setHeld(link);
+  }
+  const onLoadError = () => {
+    if (link.state !== 'ready') return;
+    if (link.attempt > 0) {
+      setHeld({ ...link, state: 'failed' });
+      return;
+    }
+    setHeld({ ...link, state: 'refreshing' });
+    const settle = (next: (h: HeldLink) => HeldLink) => setHeld((h) => (h.identity === identity && h.state === 'refreshing' ? next(h) : h));
+    refetch().then(
+      (r) => {
+        const fresh = r.data;
+        if (r.isError || !fresh) settle((h) => ({ ...h, state: 'failed' }));
+        // A changed version is picked up by the render above; only the same version takes the fresh link here.
+        else if (`${fresh.id}:${fresh.updatedAt}` === identity) settle(() => ({ identity, url: fresh.previewUrl ?? null, attempt: 1, state: 'ready' }));
+      },
+      () => settle((h) => ({ ...h, state: 'failed' })),
+    );
+  };
+  return { link, onLoadError };
+}
+
+function Viewer({ asset: a, refetch }: { asset: AssetDetail; refetch: Refetch }) {
   const { t } = useTranslation();
   const [wireframe, setWireframe] = useState(false);
   const [resetKey, setResetKey] = useState(0);
+  const { link, onLoadError } = usePreviewLink(a, refetch);
+  const message = (key: string, alert = false) => (
+    <p role={alert ? 'alert' : undefined} className="flex h-full items-center justify-center p-6 text-sm text-ink-500">
+      {t(key)}
+    </p>
+  );
   return (
     <AdminCard
       title={`${a.product.name} · v${a.version}`}
       actions={<StatusChip tone={STATUS_TONE[a.status] ?? 'neutral'}>{t(`admin.models.assetStatus.${a.status}`, { defaultValue: a.status })}</StatusChip>}
     >
       <div className="h-[420px] overflow-hidden rounded-[10px] bg-ink-100">
-        {a.glbUrl ? (
+        {link.state === 'refreshing' ? (
+          message('common.loading')
+        ) : link.state === 'failed' ? (
+          message('admin.models.loadFailed', true)
+        ) : link.url ? (
           <Suspense fallback={<p className="p-6 text-sm text-ink-500">{t('common.loading')}</p>}>
-            <ModelCanvas key={resetKey} url={a.glbUrl} wireframe={wireframe} />
+            <ModelCanvas key={`${link.identity}:${link.attempt}:${resetKey}`} url={link.url} wireframe={wireframe} onError={onLoadError} />
           </Suspense>
         ) : (
-          <p className="flex h-full items-center justify-center p-6 text-sm text-ink-500">{t('admin.models.noGlb')}</p>
+          message('admin.models.noGlb')
         )}
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-center gap-2 rounded-full bg-ink-100 px-4 py-2 text-xs font-semibold text-ink-900">
