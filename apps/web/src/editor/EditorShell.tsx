@@ -22,6 +22,8 @@ import { useEditorStore } from './editor.store';
 import { IssuePills, IssuesStatusButton, useIssueNoticeClock } from './IssueNotices';
 import { IssuesSheet } from './sheets/IssuesSheet';
 import { GuestListSheet } from './sheets/GuestListSheet';
+import { MatchSheet } from './sheets/MatchSheet';
+import { MatchBanner } from './match/MatchBanner';
 import { FloorPlanView } from './FloorPlanView';
 import { AiPreviewBanner, AiRuntime, AiSheet, AiStatusPill } from './sheets/AiSheet';
 import { CatalogSheet } from './sheets/CatalogSheet';
@@ -262,6 +264,7 @@ export function EditorShell({
             {spotsNotice}
           </Alert>
         )}
+        <MatchBanner />
         {saveError && (
           <div className="pointer-events-auto w-full">
             <Alert tone="danger">
@@ -350,6 +353,7 @@ export function EditorShell({
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'guests' && <GuestListSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet === 'match' && <MatchSheet onClose={closeSheet} />}
       {modularOpen && store.modularSheet && <ModularSheet key={modularSheetKey(store.modularSheet)} request={store.modularSheet} />}
 
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}

@@ -5,11 +5,11 @@
  */
 export type MatchTier = 'AUTO' | 'CHOOSE' | 'GENERIC' | 'KEEP';
 export type MatchKind = 'replace' | 'question' | 'kitchen-config';
-export type MatchState = 'accepted' | 'swapped' | 'kept' | 'hidden' | 'answered' | 'reverted';
+export type MatchState = 'accepted' | 'swapped' | 'kept' | 'answered' | 'reverted';
 
 export const MATCH_TIERS: readonly MatchTier[] = ['AUTO', 'CHOOSE', 'GENERIC', 'KEEP'];
 export const MATCH_KINDS: readonly MatchKind[] = ['replace', 'question', 'kitchen-config'];
-export const MATCH_STATES: readonly MatchState[] = ['accepted', 'swapped', 'kept', 'hidden', 'answered', 'reverted'];
+export const MATCH_STATES: readonly MatchState[] = ['accepted', 'swapped', 'kept', 'answered', 'reverted'];
 
 export interface MatchCandidate {
   productId: string;
@@ -65,6 +65,7 @@ export interface MatchDesignDecisions {
   entries: Record<string, MatchDecisionEntry>;
 }
 
+/** `GET /rooms/:id/match` `designs`: the review state by design id. */
 export type MatchDecisions = Record<string, MatchDesignDecisions>;
 
 export type MatchRunStatus = 'QUEUED' | 'RUNNING' | 'READY' | 'PARTIAL' | 'FAILED' | 'SUPERSEDED';
@@ -76,13 +77,13 @@ export interface MatchRun {
   matcherVersion: string;
   errorCode: string | null;
   proposal: unknown;
-  decisions: unknown;
   createdAt: string;
   finishedAt: string | null;
 }
 
 export interface MatchResponse {
   stale: boolean;
+  designs: unknown;
   run: MatchRun | null;
 }
 
@@ -111,7 +112,7 @@ function parseEntry(v: unknown): MatchEntry | null {
     candidates.push(parsed);
   }
   let conflict: MatchConflict | null = null;
-  if (v.conflict !== undefined) {
+  if (v.conflict != null) {
     const c = v.conflict;
     const alternatives = isRecord(c) ? strings(c.alternatives) : null;
     const members = isRecord(c) ? strings(c.members) : null;
@@ -126,20 +127,20 @@ function parseEntry(v: unknown): MatchEntry | null {
     };
   }
   let question: MatchEntry['question'] = null;
-  if (v.question !== undefined) {
+  if (v.question != null) {
     const options = isRecord(v.question) ? strings(v.question.options) : null;
     if (!isRecord(v.question) || !str(v.question.key, 64) || !options) return null;
     question = { key: v.question.key, options };
   }
   let place: MatchEntry['place'] = null;
-  if (v.place !== undefined) {
+  if (v.place != null) {
     const p = v.place;
     const members = isRecord(p) ? strings(p.members, 64) : null;
     if (!isRecord(p) || !num(p.x) || !num(p.z) || !num(p.width) || !members) return null;
     place = { x: p.x, z: p.z, width: p.width, members };
   }
   let generic: MatchEntry['generic'] = null;
-  if (v.generic !== undefined) {
+  if (v.generic != null) {
     if (!isRecord(v.generic) || !str(v.generic.templateId, 64)) return null;
     generic = { templateId: v.generic.templateId };
   }

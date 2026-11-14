@@ -177,6 +177,8 @@ import {
 } from '@keyif/scene-engine';
 import { type AiMergeContext, type AiProposal, type AiSelection } from './ai/ai.types';
 import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposal';
+import { planMatchApply, planMatchRevert, type MatchApplyPlan, type MatchPick, type MatchRevertPlan } from './match/matchPlan';
+import type { MatchDesignDecisions, MatchProposal } from './match/matchTypes';
 import { buildPlacedItem } from './buildPlacedItem';
 import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
@@ -266,6 +268,8 @@ export type Sheet =
   | 'issues'
   /** Task 66-A: "Üzerindekiler", the products on the selected product (the host is the selection). */
   | 'guests'
+  /** M9-4 P1c: "Taranan eşyalar", the review of the scan-to-editor matcher's proposal. */
+  | 'match'
   | 'ai';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
@@ -616,6 +620,20 @@ export interface EditorState {
   resetCaptured: (id: string) => void;
   startReplaceCaptured: (id: string) => void;
   replaceCaptured: (id: string, product: EditorProduct, limit?: number | null) => string | null;
+  /**
+   * M9-4 P1c: places the picked catalogue products over their scanned objects in ONE commit (`planMatchApply`: every item origin `MATCH`, floor
+   * height from `resolveFloorPlacement`, a pick that cannot be placed is skipped with its reason). `removeItemIds` are the matcher items a swap
+   * replaces (removed in the same commit). The products must already be in the store (`addProducts`). Null: nothing could change (read-only, no room).
+   */
+  applyMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean; removeItemIds?: readonly string[] }) => MatchApplyPlan | null;
+  /** M9-4 P1c: what `applyMatchPicks` would do on the current scene (nothing is committed). */
+  previewMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean }) => MatchApplyPlan | null;
+  /** M9-4 P1c: removes matcher items (`planMatchRevert`) in ONE commit; the boxes come back. */
+  revertMatch: (context: { proposal: MatchProposal | null; decisions: MatchDesignDecisions | undefined }, only?: readonly string[]) => MatchRevertPlan | null;
+  /** M9-4 P1c: hides several scanned boxes in ONE commit (a "Hangisi?" answer, "Hiçbiri"). */
+  hideCapturedMany: (ids: readonly string[]) => void;
+  /** M9-4 P1c: the replace catalogue of a scanned object, opened on a category branch (a "Hangisi?" answer). */
+  openCatalogForCaptured: (id: string, branch: string | null) => void;
   setHoveredCaptured: (id: string | null) => void;
   setHoveredItem: (id: string | null) => void;
   setHoveredHandle: (handle: 'height' | 'sun' | null) => void;
@@ -1532,6 +1550,24 @@ function modularBaselineFor(
   return modularBaselineOf(saved, catalog, { room, ...(visibleProductIds ? { visibleProductIds } : {}) });
 }
 
+/** The match plan of `picks` over `base` for the editor's room, products and plan limit; validation is judged against the editor's baselines. */
+function matchPlanFor(state: EditorState, base: SceneDocument, picks: readonly MatchPick[], options: { allowEdited?: boolean }): MatchApplyPlan {
+  const { room, products, placementLimit } = state;
+  const verdicts = new WeakMap<SceneDocument, ValidationResult>();
+  const check = (candidate: SceneDocument) => {
+    let v = verdicts.get(candidate);
+    if (!v) {
+      v = validateEditorScene(room!, candidate, products, state.validationBaseline, state.surfaceValidationBaseline, state.customFurnitureBaseline, { skipWalkway: true });
+      verdicts.set(candidate, v);
+    }
+    return v;
+  };
+  return planMatchApply(
+    { room: room!, scene: base, products, limit: placementLimit, newId, allowEdited: options.allowEdited === true, blocksNew: (before, after) => newBlockIssues(check(before), check(after)).length > 0 },
+    picks,
+  );
+}
+
 export function validateEditorScene(
   room: RoomDocument,
   scene: SceneDocument,
@@ -2199,7 +2235,7 @@ function rotateGroup(target: { itemId: string } | { compositionId: string }, tur
 }
 
 /** `scene` without the items in `removed` (and their lighting entries, fixture link and captured replacements). */
-function withoutItems(scene: SceneDocument, removed: ReadonlySet<string>): SceneDocument {
+export function withoutItems(scene: SceneDocument, removed: ReadonlySet<string>): SceneDocument {
   let next = scene;
   for (const edit of scene.capturedEdits ?? []) {
     if (edit.replacedByItemId && removed.has(edit.replacedByItemId))
@@ -4101,6 +4137,45 @@ const state: EditorState = {
     );
     set({ ...selectionPatch({ item: item.id }), capturedNotice: null, hoveredCapturedId: null });
     return item.id;
+  },
+  previewMatchPicks: (picks, options = {}) => {
+    const { room, scene, readOnly } = get();
+    if (readOnly || !room || !scene) return null;
+    return matchPlanFor(get(), scene, picks, options);
+  },
+  applyMatchPicks: (picks, options = {}) => {
+    const { room, scene, readOnly } = get();
+    if (readOnly || !room || !scene) return null;
+    let plan: MatchApplyPlan | null = null;
+    get().commit((current) => {
+      const base = options.removeItemIds?.length ? withoutItems(current, new Set(options.removeItemIds)) : current;
+      plan = matchPlanFor(get(), base, picks, options);
+      return plan.placed.length === 0 && base === current ? current : plan.scene;
+    });
+    return plan;
+  },
+  revertMatch: (context, only) => {
+    const { room, scene, readOnly } = get();
+    if (readOnly || !room || !scene) return null;
+    let plan: MatchRevertPlan | null = null;
+    get().commit((current) => {
+      plan = planMatchRevert({ scene: current, proposal: context.proposal, decisions: context.decisions, remove: withoutItems }, only);
+      return plan.scene;
+    });
+    return plan;
+  },
+  hideCapturedMany: (ids) => {
+    const room = get().room;
+    const known = ids.filter((id) => room?.capturedObjects.some((o) => o.id === id));
+    if (known.length === 0) return;
+    get().commit((scene) => known.reduce((next, id) => withCapturedEdit(next, id, { hidden: true }), scene));
+    set((s) => ({ ...(s.selectedCapturedId && known.includes(s.selectedCapturedId) ? selectionPatch(null) : {}), hoveredCapturedId: null }));
+  },
+  openCatalogForCaptured: (id, branch) => {
+    const { room, scene } = get();
+    const object = room && scene && effectiveCapturedObjects(room, scene).find((o) => o.id === id && o.visible);
+    if (object && capturedPermissions(object).replace)
+      set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: branch, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'captured', id }, guestListReturn: null, addOnTopHostId: null }));
   },
   setHoveredCaptured: (id) => set({ hoveredCapturedId: id }),
   setHoveredItem: (id) => set({ hoveredItemId: id }),

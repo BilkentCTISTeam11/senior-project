@@ -19,6 +19,7 @@ import { usePendingPlacements } from './usePendingPlacements';
 import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
 import { usePrefetchCategoryTrees } from '../catalog/categories.api';
+import { useMatchProposal } from './match/useMatchProposal';
 
 // FR-DSN-11. Owner decision 2026-11-11 (ClickUp z8tj1hf692): 10 s idle instead of 2 min, so an edit reaches the server
 // before the user leaves or wonders whether it was kept.
@@ -129,7 +130,7 @@ export function EditorPage() {
    * Resolves to the error text shown, or null when it saved (61-H: the room form awaits this). `blocked` is true when
    * the server refused it with PLACEMENT_BLOCKED (task 59: only the manual save paths open the issues panel then).
    */
-  const runSave = async (autosave = false): Promise<{ message: string | null; blocked: boolean }> => {
+  const runSave = async (autosave = false, noNavigate = false): Promise<{ message: string | null; blocked: boolean }> => {
     const s = useEditorStore.getState();
     if (s.readOnly || !s.scene || !s.designId) return { message: t('common.error'), blocked: false };
     // A save bumps the design version: a same-key retry of a pending AI request would then meet VERSION_CONFLICT.
@@ -195,6 +196,12 @@ export function EditorPage() {
             setSaveError(message);
             return { message, blocked: false };
           }
+          // The match apply (M9-4 P1c) saves with `noNavigate`: a refused quota is a plain failure there, never a trip to /plans.
+          if (noNavigate) {
+            message = t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) });
+            setSaveError(message);
+            return { message, blocked: false };
+          }
           navigate('/plans', { state: { reason: 'quota' } });
           return { message: t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) }), blocked: false };
         } else message = toErrorText(t, e);
@@ -253,6 +260,15 @@ export function EditorPage() {
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // M9-4 P1c: the scan-to-editor matcher's proposal (inert unless VITE_ROOM_MATCH=1 and the server answers).
+  useMatchProposal({
+    roomId: room.data?.id,
+    designId,
+    editable,
+    hasScan: (room.data?.document.capturedObjects.length ?? 0) > 0,
+    save: async () => (await runSave(false, true)).message,
+  });
 
   if (design.isError || room.isError || loadError)
     return (

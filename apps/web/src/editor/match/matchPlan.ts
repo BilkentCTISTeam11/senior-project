@@ -1,7 +1,8 @@
 import { effectiveAnchor, type CapturedObject, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { countedPlacements, createLevelIndex, type LevelIndex } from '@keyif/scene-engine';
-import { capturedEditFor, capturedPermissions, withCapturedEdit } from '../capturedEdits';
+import { capturedEditFor, capturedPermissions, countedPlacements, createLevelIndex, type LevelIndex } from '@keyif/scene-engine';
+import { withCapturedEdit } from '../capturedEdits';
 import type { EditorProduct } from '../editor.api';
+import { guestsOf } from '../guests';
 import { buildMatchedItem, type MatchBlockReason } from './matchPlacement';
 import type { MatchDesignDecisions, MatchEntry, MatchProposal, MatchTier } from './matchTypes';
 
@@ -171,7 +172,8 @@ export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick
     // A curtain run: the boxes merged into this leader disappear behind its one item.
     for (const memberId of entry.place?.members ?? []) {
       if (memberId === object.id || !roomObjects.has(memberId)) continue;
-      scene = withCapturedEdit(scene, memberId, { replacedByItemId: item.id });
+      // The schema allows one replacing item per scan only (`index.ts:851`): the other boxes of the run are hidden, not replaced.
+      scene = withCapturedEdit(scene, memberId, { hidden: true });
       done.add(memberId);
     }
   }
@@ -194,4 +196,56 @@ export function rowPicks(row: MatchRow, productId: string): MatchPick[] {
 /** The picks of "Tümünü yerleştir": the top candidate of every open choice row. */
 export function choosePicks(rows: readonly MatchRow[]): MatchPick[] {
   return rows.filter((r) => r.state === 'open' && r.kind === 'choose' && r.entry.candidates[0]).flatMap((r) => rowPicks(r, r.entry.candidates[0]!.productId));
+}
+
+// ───────────────────────────── revert ─────────────────────────────
+
+export interface MatchRevertPlan {
+  scene: SceneDocument;
+  removed: string[];
+  /** MATCH items left alone: the user accepted them, or products sit on them. */
+  keptAccepted: number;
+  keptGuests: number;
+}
+
+/**
+ * "Tümünü geri al" (spec 3.4): removes the MATCH items the user has not accepted (nor swapped) and that carry no guests, clears their
+ * scan replacements and un-hides the boxes of a merged curtain run. `only` (a row's "Kutuya dön") removes exactly those items whatever
+ * their state. `remove` is the store's item removal (lighting entries, fixtures, replacements); it is injected so this stays pure.
+ */
+export function planMatchRevert(
+  ctx: {
+    scene: SceneDocument;
+    proposal: MatchProposal | null;
+    decisions: MatchDesignDecisions | undefined;
+    remove: (scene: SceneDocument, ids: ReadonlySet<string>) => SceneDocument;
+  },
+  only?: readonly string[],
+): MatchRevertPlan {
+  const { scene } = ctx;
+  const capturedOf = new Map<string, string>();
+  for (const edit of scene.capturedEdits ?? []) if (edit.replacedByItemId) capturedOf.set(edit.replacedByItemId, edit.capturedId);
+  const removed: string[] = [];
+  let keptAccepted = 0;
+  let keptGuests = 0;
+  for (const id of only ?? matchedItemIds(scene)) {
+    const item = scene.items.find((i) => i.id === id);
+    if (!item || item.origin !== 'MATCH') continue;
+    if (!only) {
+      const state = ctx.decisions?.entries[capturedOf.get(id) ?? '']?.state;
+      if (state === 'accepted' || state === 'swapped') { keptAccepted++; continue; }
+      if (guestsOf(scene, id).length > 0) { keptGuests++; continue; }
+    }
+    removed.push(id);
+  }
+  if (removed.length === 0) return { scene, removed, keptAccepted, keptGuests };
+  let next = ctx.remove(scene, new Set(removed));
+  const entries = new Map((ctx.proposal?.entries ?? []).map((e) => [e.capturedId, e]));
+  for (const id of removed) {
+    const leader = capturedOf.get(id);
+    for (const memberId of (leader && entries.get(leader)?.place?.members) || []) {
+      if (memberId !== leader && capturedEditFor(next, memberId)?.hidden) next = withCapturedEdit(next, memberId, { hidden: undefined });
+    }
+  }
+  return { scene: next, removed, keptAccepted, keptGuests };
 }

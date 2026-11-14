@@ -11,7 +11,6 @@ import { isFreshScene, mergeEntries, patchProblem, readClaim, readEntries, readS
 const disabled = () => new NotFoundException({ code: 'MATCH_DISABLED', message: 'Scan matching is not enabled for this account.' });
 const notFound = (what: string) => new NotFoundException({ code: 'NOT_FOUND', message: `${what} not found.` });
 
-type Tx = Prisma.TransactionClient;
 interface RunRow { id: string; status: string; doc_hash: string; proposal: unknown }
 interface StateRow { applied: unknown; entries: unknown }
 

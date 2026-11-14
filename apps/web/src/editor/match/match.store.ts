@@ -1,0 +1,112 @@
+import { create } from 'zustand';
+import type { MatchSnapshot, DecisionPatch } from './match.api';
+import { patchMatchDecisions } from './match.api';
+import type { MatchDesignDecisions, MatchProposal } from './matchTypes';
+
+/**
+ * M9-4 P1c: what the match UI shows (banner, review sheet). Driven by `useMatchProposal`; nothing here is saved in the design.
+ * The review decisions are written optimistically and PATCHed in one batch after a short pause.
+ */
+export interface MatchUiState {
+  roomId: string | null;
+  designId: string | null;
+  /** 404 MATCH_DISABLED (server flag off or no ROOM_DETECTOR): no match UI for the session. */
+  disabled: boolean;
+  status: MatchSnapshot['status'];
+  runId: string | null;
+  stale: boolean;
+  proposal: MatchProposal | null;
+  design: MatchDesignDecisions | undefined;
+  /** The automatic apply happened: its placed items and the scene it produced (for "Geri al"). */
+  auto: { itemIds: string[]; appliedScene: unknown } | null;
+  /** A notice for the banner: the apply was skipped, the save failed, the sheet was opened on purpose. */
+  notice: 'saveFailed' | 'pending' | null;
+  /** The banner and its auto-apply summary are dismissed for this design. */
+  bannerDismissed: boolean;
+  reset: (roomId: string | null, designId: string | null) => void;
+  setSnapshot: (s: MatchSnapshot) => void;
+  setDisabled: () => void;
+  setAuto: (auto: MatchUiState['auto']) => void;
+  setNotice: (notice: MatchUiState['notice']) => void;
+  dismissBanner: () => void;
+  /** Records review decisions: local state at once, the PATCH after 400 ms (batched, one quiet retry). */
+  decide: (entries: DecisionPatch[]) => void;
+}
+
+const empty = { disabled: false, status: 'NONE' as const, runId: null, stale: false, proposal: null, design: undefined, auto: null, notice: null, bannerDismissed: false };
+let queue: DecisionPatch[] = [];
+let timer: ReturnType<typeof setTimeout> | null = null;
+
+async function flush(retry = true): Promise<void> {
+  const { roomId, designId, runId } = useMatchStore.getState();
+  const entries = queue;
+  queue = [];
+  timer = null;
+  if (!roomId || !designId || !runId || entries.length === 0) return;
+  try {
+    // Last write per object wins inside one batch.
+    const byId = new Map(entries.map((e) => [e.capturedId, e]));
+    await patchMatchDecisions(roomId, { designId, runId, entries: [...byId.values()].slice(0, 64) });
+  } catch {
+    // Offline or a refusal: the local state wins for the session; one quiet retry.
+    if (retry) {
+      queue = [...entries, ...queue];
+      timer = setTimeout(() => void flush(false), 4000);
+    }
+  }
+}
+
+export const useMatchStore = create<MatchUiState>((set) => ({
+  roomId: null,
+  designId: null,
+  ...empty,
+  reset: (roomId, designId) => {
+    queue = [];
+    if (timer) clearTimeout(timer);
+    timer = null;
+    set({ roomId, designId, ...empty });
+  },
+  setSnapshot: (s) =>
+    set((prev) => ({
+      status: s.status,
+      runId: s.runId,
+      stale: s.stale,
+      proposal: s.proposal,
+      // The server's state is the base; decisions written here but not yet sent stay on top.
+      design: mergeLocal(prev.designId ? s.designs[prev.designId] : undefined, queue),
+    })),
+  setDisabled: () => set({ disabled: true }),
+  setAuto: (auto) => set({ auto }),
+  setNotice: (notice) => set({ notice }),
+  dismissBanner: () => set({ bannerDismissed: true }),
+  decide: (entries) => {
+    if (entries.length === 0) return;
+    const at = new Date().toISOString();
+    set((prev) => ({
+      design: {
+        ...(prev.design ?? { entries: {} }),
+        entries: {
+          ...(prev.design?.entries ?? {}),
+          ...Object.fromEntries(entries.map((e) => [e.capturedId, { state: e.state, ...(e.productId ? { productId: e.productId } : {}), ...(e.answer ? { answer: e.answer } : {}), at }])),
+        },
+      },
+    }));
+    queue.push(...entries);
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => void flush(), 400);
+  },
+}));
+
+function mergeLocal(server: MatchDesignDecisions | undefined, pending: readonly DecisionPatch[]): MatchDesignDecisions | undefined {
+  if (pending.length === 0) return server;
+  const at = new Date().toISOString();
+  const base = server ?? { entries: {} };
+  return { ...base, entries: { ...base.entries, ...Object.fromEntries(pending.map((e) => [e.capturedId, { state: e.state, ...(e.productId ? { productId: e.productId } : {}), ...(e.answer ? { answer: e.answer } : {}), at }])) } };
+}
+
+/** Tests only: forget a pending batch. */
+export function resetMatchQueueForTests(): void {
+  queue = [];
+  if (timer) clearTimeout(timer);
+  timer = null;
+}

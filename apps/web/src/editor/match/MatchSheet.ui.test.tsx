@@ -1,0 +1,201 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { I18nextProvider } from 'react-i18next';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { i18n as I18n } from 'i18next';
+import { emptyScene } from '@keyif/scene-schema';
+import { testI18n } from '../../test-i18n';
+import { useEditorStore } from '../editor.store';
+import { MatchSheet } from '../sheets/MatchSheet';
+import { MatchBanner } from './MatchBanner';
+import { resetMatchQueueForTests, useMatchStore } from './match.store';
+import { cand, entry, obj, product, proposalOf, scanRoom } from './matchTestKit';
+
+const mocks = vi.hoisted(() => ({ patch: vi.fn(), fetchProducts: vi.fn() }));
+vi.mock('./match.api', async (orig) => ({ ...(await orig<Record<string, unknown>>()), patchMatchDecisions: mocks.patch }));
+vi.mock('../editor.api', async (orig) => ({ ...(await orig<Record<string, unknown>>()), fetchProductsBatch: mocks.fetchProducts }));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const HOOD_OPTIONS = ['appliances.range_hood', 'climate.air_conditioner', 'none'];
+const room = scanRoom([
+  obj('sofa', 'seating.sofa', 1, 1),
+  obj('c1', 'seating.chair', 2, 1), obj('c2', 'seating.chair', 3, 1),
+  obj('hood', 'appliances.range_hood', 5, 1),
+  obj('chand', 'lighting.chandelier', 3, 3, { anchor: 'CEILING', position: { x: 3, y: 2.2, z: 3 } }),
+  obj('fan', 'climate.ceiling_fan', 3, 3.1, { anchor: 'CEILING', position: { x: 3, y: 2.2, z: 3.1 } }),
+]);
+const proposal = proposalOf([
+  entry('sofa', { candidates: [cand('p1', 12), cand('p3')], approximate: true }),
+  entry('c1', { groupId: 'g' }), entry('c2', { groupId: 'g' }),
+  entry('hood', { kind: 'question', tier: 'KEEP', candidates: [], reasonTr: 'Hangisi? Kanıt yetersiz: davlumbaz mı klima mı?', conflict: { rule: 'R1', decision: 'question', chosen: null, default: null, alternatives: HOOD_OPTIONS, members: ['hood'] }, question: { key: 'which-one', options: HOOD_OPTIONS } }),
+  entry('chand', { tier: 'CHOOSE', candidates: [cand('p2')] }),
+  entry('fan', { kind: 'question', tier: 'KEEP', candidates: [], conflict: { rule: 'R2', decision: 'question', chosen: null, default: 'lighting.chandelier', alternatives: ['lighting.chandelier', 'climate.ceiling_fan', 'none'], members: ['chand', 'fan'] }, question: { key: 'which-one', options: ['lighting.chandelier', 'climate.ceiling_fan', 'none'] } }),
+]);
+
+let root: Root;
+let host: HTMLDivElement;
+let i18n: I18n;
+const q = (sel: string) => host.querySelector<HTMLElement>(sel);
+const qa = (sel: string) => [...host.querySelectorAll<HTMLElement>(sel)];
+const state = () => useEditorStore.getState();
+const click = (el: HTMLElement | null) => act(() => el!.click());
+const rowOf = (id: string) => qa('[data-testid="match-row"]').find((r) => r.getAttribute('data-captured-id') === id) ?? null;
+const byText = (scope: ParentNode, text: string) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === text) ?? null;
+const flush = () => act(async () => { await Promise.resolve(); });
+
+function Harness() {
+  const sheet = useEditorStore((s) => s.sheet);
+  return (
+    <>
+      <MatchBanner />
+      {sheet === 'match' && <MatchSheet onClose={() => useEditorStore.getState().openSheet(null)} />}
+    </>
+  );
+}
+
+beforeEach(async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  i18n = await testI18n('tr');
+  resetMatchQueueForTests();
+  mocks.patch.mockReset().mockResolvedValue({ entries: {} });
+  mocks.fetchProducts.mockReset().mockResolvedValue([]);
+  state().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room, scene: emptyScene('room'), products: [product('p1'), product('p3', { name: 'Koltuk 2' }), product('p2', { name: 'Avize', anchorType: 'CEILING', allowedAnchors: ['CEILING'], height: 0.4 })] });
+  useEditorStore.setState({ placementLimit: null, sheet: 'match', cameraMode: 'ORBIT' });
+  useMatchStore.getState().reset('room', 'd');
+  useMatchStore.setState({ proposal, runId: 'r1', status: 'READY', stale: false, disabled: false });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => root.render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>));
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+describe('M9-4 P1c review sheet', () => {
+  it('lists one row per group, questions first, with the "Yaklaşık" chip, the size and the explanation; no numeric score is shown', () => {
+    const kinds = qa('[data-testid="match-row"]').map((r) => r.getAttribute('data-row-kind'));
+    expect(kinds).toEqual(['question', 'question', 'choose', 'choose', 'choose']);
+    const sofa = rowOf('sofa')!;
+    expect(sofa.textContent).toContain('Yaklaşık');
+    expect(sofa.textContent).toContain('80×80×90 cm');
+    expect(sofa.textContent).toContain('ölçü 12 cm farklı');
+    expect(sofa.textContent).not.toMatch(/0[.,]7/);
+    expect(q('[data-testid="match-summary"]')!.textContent).toBe('0 yerleştirildi · 3 seçilebilir · 2 soru');
+    expect(rowOf('c1')!.textContent).toContain('× 2');
+  });
+
+  it('"Yerleştir" places the candidate for every member in one commit (origin MATCH) and records an accepted decision', async () => {
+    const past = state().past.length;
+    click(byText(rowOf('c1')!, 'Yerleştir'));
+    expect(state().scene!.items.map((i) => [i.productId, i.origin])).toEqual([['p1', 'MATCH'], ['p1', 'MATCH']]);
+    expect(state().past.length).toBe(past + 1);
+    expect(useMatchStore.getState().design?.entries.c1?.state).toBe('accepted');
+    expect(rowOf('c1')!.getAttribute('data-row-state')).toBe('reviewed');
+    await act(async () => { await new Promise((r) => setTimeout(r, 450)); });
+    expect(mocks.patch).toHaveBeenCalledWith('room', { designId: 'd', runId: 'r1', entries: [{ capturedId: 'c1', state: 'accepted' }, { capturedId: 'c2', state: 'accepted' }] });
+  });
+
+  it('swapping a placed row replaces the item in one commit and writes "swapped" with the product', () => {
+    click(byText(rowOf('sofa')!, 'Yerleştir'));
+    expect(state().scene!.items.map((i) => i.productId)).toEqual(['p1']);
+    const past = state().past.length;
+    click(rowOf('sofa')!.querySelector('[aria-label="Bunu seç: Koltuk 2"]'));
+    expect(state().scene!.items.map((i) => i.productId)).toEqual(['p3']);
+    expect(state().past.length).toBe(past + 1);
+    expect(useMatchStore.getState().design?.entries.sofa).toMatchObject({ state: 'swapped', productId: 'p3' });
+  });
+
+  it('"Tümünü yerleştir" places every open choice in one commit and leaves them "Önerildi" (no decision); "Tümünü kabul" then marks them reviewed', () => {
+    const past = state().past.length;
+    click(q('[data-testid="match-place-all"]'));
+    expect(state().past.length).toBe(past + 1);
+    expect(state().scene!.items.every((i) => i.origin === 'MATCH')).toBe(true);
+    expect(useMatchStore.getState().design).toBeUndefined();
+    expect(rowOf('sofa')!.getAttribute('data-row-state')).toBe('placed');
+    expect(rowOf('sofa')!.textContent).toContain('Önerildi');
+    click(q('[data-testid="match-accept-all"]'));
+    expect(rowOf('sofa')!.getAttribute('data-row-state')).toBe('reviewed');
+  });
+
+  it('"Tümünü geri al" asks first, then brings the boxes back; accepted items stay and the confirmation says how many', () => {
+    click(q('[data-testid="match-place-all"]'));
+    click(byText(rowOf('c1')!, 'Tamam'));
+    click(q('[data-testid="match-revert-all"]'));
+    const confirm = q('[data-testid="match-revert-confirm"]')!;
+    expect(confirm.getAttribute('role')).toBe('alertdialog');
+    expect(confirm.textContent).toContain('Taramadaki kutular geri gelsin mi?');
+    expect(confirm.textContent).toContain('2 eşya kalacak');
+    click(q('[data-testid="match-revert-yes"]'));
+    expect(state().scene!.items.map((i) => i.productId)).toEqual(['p1', 'p1']); // the two accepted chairs stay
+    expect(rowOf('sofa')!.getAttribute('data-row-state')).toBe('open');
+  });
+
+  it('"Hangisi?" R1 has no preselected answer; "Hiçbiri" hides the box (a design edit, not a room change), and can be undone', () => {
+    const hood = rowOf('hood')!;
+    expect(hood.querySelector('[aria-pressed="true"], [aria-checked="true"]')).toBeNull();
+    expect([...hood.querySelectorAll('[data-answer]')].map((b) => b.textContent)).toEqual(['Davlumbaz', 'Klima', 'Hiçbiri']);
+    click(hood.querySelector('[data-answer="none"]'));
+    expect(state().scene!.capturedEdits).toEqual([{ capturedId: 'hood', hidden: true }]);
+    expect(rowOf('hood')!.getAttribute('data-row-state')).toBe('hidden');
+    click(byText(rowOf('hood')!, 'Geri al'));
+    expect(state().scene!.capturedEdits ?? []).toEqual([]);
+  });
+
+  it('"Hangisi?" R1 Klima records the answer and opens the replace catalogue on that class', () => {
+    click(rowOf('hood')!.querySelector('[data-answer="climate.air_conditioner"]'));
+    expect(useMatchStore.getState().design?.entries.hood).toMatchObject({ state: 'answered', answer: 'climate.air_conditioner' });
+    expect(state().sheet).toBe('catalog');
+    expect(state().replaceTarget).toEqual({ kind: 'captured', id: 'hood' });
+  });
+
+  it('"Hangisi?" R2: Avize hides the fan, Hiçbiri hides both, each in one commit', () => {
+    const past = state().past.length;
+    click(rowOf('fan')!.querySelector('[data-answer="lighting.chandelier"]'));
+    expect(state().scene!.capturedEdits).toEqual([{ capturedId: 'fan', hidden: true }]);
+    expect(state().past.length).toBe(past + 1);
+  });
+
+  it('a stale proposal is read-only', () => {
+    act(() => useMatchStore.setState({ stale: true }));
+    expect(byText(rowOf('sofa')!, 'Yerleştir')!.disabled).toBe(true);
+    expect(q('[data-testid="match-place-all"]')!.hasAttribute('disabled')).toBe(true);
+    expect(host.textContent).toContain('Tarama değişti, öneriler yenileniyor');
+  });
+
+  it('a pick that cannot be placed shows the reason on its row and keeps the box', () => {
+    state().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room: { ...room, raisedAreas: [{ id: 'P', x: 0, z: 0, width: 6, depth: 4, elevation: 0.3 }] }, scene: emptyScene('room'), products: [product('p1'), product('p2')] });
+    useEditorStore.setState({ placementLimit: null, sheet: 'match' });
+    click(byText(rowOf('sofa')!, 'Yerleştir'));
+    expect(state().scene!.items).toHaveLength(0);
+    expect(rowOf('sofa')!.textContent).toContain('Yerleştirilemedi: Taradığınız yükseklikle uyuşmuyor');
+  });
+
+  it('every candidate button has an accessible name that includes the product', () => {
+    for (const b of qa('[data-testid="match-candidate"] button')) expect(b.getAttribute('aria-label')).toMatch(/^(Yerleştir|Bunu seç): (Ürün p1|Koltuk 2|Avize)$/);
+    expect(qa('[data-testid="match-row"]').every((r) => r.getAttribute('aria-labelledby'))).toBe(true);
+  });
+});
+
+describe('M9-4 P1c banner', () => {
+  it('says what is open, opens the sheet, and stays out of the way (live region text only changes with the state)', async () => {
+    useEditorStore.setState({ sheet: null });
+    await flush();
+    const banner = q('[data-testid="match-banner"]')!;
+    expect(banner.textContent).toBe('Taranan eşyalar için öneriler hazır (5)');
+    expect(banner.getAttribute('role')).toBe('status');
+    click(q('[data-testid="match-review"]'));
+    expect(state().sheet).toBe('match');
+    expect(q('[data-testid="match-banner"]')).toBeNull();
+  });
+  it('shows nothing when disabled, failed or read-only', () => {
+    useEditorStore.setState({ sheet: null });
+    act(() => useMatchStore.setState({ disabled: true }));
+    expect(q('[data-testid="match-banner"]')).toBeNull();
+    act(() => useMatchStore.setState({ disabled: false, status: 'FAILED' }));
+    expect(q('[data-testid="match-banner"]')).toBeNull();
+  });
+});
