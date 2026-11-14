@@ -156,6 +156,19 @@ in 8a if the multi-step model needs it); the editor-store call sites switch to i
 shared with M9 and RoomPlan; they review the call-site diff); M9-4 P1c auto-apply calls it. The signature is sent to
 RoomPlan and M9 for review before coding.
 
+## 4c. Decisions taken by the owner (2026-11-14, in this window)
+
+- **ADR-1: designs hold designed zones.** Designed finish zones, custom walls and presets live in the **design**
+  (a scene-level layer merged over the room's facts, behind a scene capability key); the room keeps as-built and
+  scanned facts. 8e–8g can now be specced on that basis (a separate ADR document is still written with the
+  architects of RoomPlan, Katalog v2 and M9 before 8e).
+- **Ceiling holes** (a ring-shaped ceiling area) are deferred to 8b: 8a ships many areas, bands, steps, slopes and
+  lists without them.
+- **Free colours** are a **generic MaterialRef variant** (one carrier for floor, ceiling, wall and skirting), behind
+  a scene capability key; to be written into the 8e spec and shared with Katalog v2.
+- **PRs:** LV-8c and LV-8a are opened together as one PR chain when the phone step is done and reviewed (nothing is
+  pushed before).
+
 ## 5. Constraints that apply to every part
 
 - **Phone editing cost (8b).** `extrudeRoom`, `ceilingFaces` (lowest wins over up to 64 areas), validation and the
