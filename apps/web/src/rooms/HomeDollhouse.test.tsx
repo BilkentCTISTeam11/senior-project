@@ -1008,6 +1008,24 @@ describe('P3-6p: the selected room opens (classic 3B)', () => {
     expect(bodies.some((b) => !lifts.includes(b.id) && b.levelId === upperId)).toBe(true);
   });
 
+  it('a body that stands whole because its neighbour has no cut is not clipped by the open room\'s cut (clipping follows the stance), and is clipped again when it is `low`', async () => {
+    const h = two();
+    await mount(h, 'l1', null);
+    const ctx = vi.mocked(engine.homeDollhouseRooms).mock.results.at(-1)!.value;
+    const b0 = ctx.sharedWalls.bodies[0] as engine.SharedWallBody;
+    act(() => root!.unmount());
+    element.remove();
+    vi.mocked(engine.homeDollhouseRooms).mockImplementationOnce(() => ({ ...ctx, sharedWalls: { ...ctx.sharedWalls, bodies: [{ ...b0, b: { ...b0.b, spaceId: 'gone' } }] } }) as never);
+    {
+      await mount(h, 'l1', null);
+      const mat = () => vi.mocked(cutWalls.buildBodies).mock.results.at(-1)!.value.values().next().value.mat as { clippingPlanes: unknown[] | null };
+      expect(mat().clippingPlanes).toHaveLength(1);
+      await select(h, 'l1', 's-a'); // the open room is tall, the neighbour has no cut: whole
+      expect(mat().clippingPlanes ?? null).toBeNull();
+      await select(h, 'l1', null);
+      expect(mat().clippingPlanes).toHaveLength(1);
+    }
+  });
   it('both sides tall (a stair-room neighbour of the open room): the body stays whole, one piece, normal on the open room\'s face', async () => {
     const h = two();
     await mount(h, 'l1', 's-a', { highlightSpaceIds: { lower: 's-b' } });
@@ -1326,6 +1344,35 @@ describe('P3-6o: walls between the camera and the focus fade (classic 3B)', () =
       expect(fakes.get(lift)!.opacity).toBe(1);
       await move([2, 1.6, 1.5], [7, 1, 1.5]);
       expect(fakes.get(lift)!.opacity).toBeCloseTo(engine.WALL_GHOST_ALPHA, 9);
+    });
+    it('a body that goes whole -> split -> whole keeps no ghost on its shared material (the unmounted group cannot be reached through the registry)', async () => {
+      const hh = two();
+      const hl = { highlightSpaceIds: { lower: 's-b' } };
+      element = document.createElement('div');
+      document.body.appendChild(element);
+      root = createRoot(element);
+      const show = (sel: string | null) => act(async () => { root!.render(<HomeDollhouse home={hh} levelId="l1" selectedSpaceId={sel} onSelect={vi.fn()} openSelected {...hl} />); });
+      // The real shared material stands in for the whole body's group (the fake traverse of the other groups yields a material of their own).
+      const visual = () => vi.mocked(cutWalls.buildBodies).mock.results.at(-1)!.value.values().next().value as { mat: FakeMat };
+      proto.traverse = function (this: Element, fn: (o: unknown) => void) {
+        const name = this.getAttribute('name') ?? '';
+        const id = /^shared-wall-(.+)$/.exec(name)?.[1];
+        const whole = id !== undefined && this.parentElement?.querySelector(`group[name="shared-lift-${id}"]`) == null;
+        fn({ material: whole ? visual().mat : matOf(this) });
+      };
+      await show('s-a'); // s-b is a stair room, s-a opens: both tall, the body stays whole
+      attachFakes();
+      const body = vi.mocked(engine.wallsFacingOut).mock.calls.at(-1)![1].filter((w) => w.id.startsWith('body:'));
+      expect(body.every((w) => !w.id.endsWith(':lift'))).toBe(true);
+      await move([7, 1.6, 1.5], [2, 1, 1.5]); // the camera on the stair room's side: the whole body ghosts
+      expect(visual().mat.opacity).toBeCloseTo(engine.WALL_GHOST_ALPHA, 9);
+      await show(null); // s-a closes: the body splits, the whole group unmounts
+      await move([2, 1.6, 1.5], [2, 1, 1.5]);
+      await show('s-a'); // and opens again: the body mounts whole with the shared material
+      attachFakes();
+      expect(visual().mat.opacity).toBe(1);
+      expect(visual().mat.transparent).toBe(false);
+      expect(visual().mat.depthWrite).toBe(true);
     });
     it('a faded wall of the open room leaves no transparent mesh outside the 120 ms ramp (hidden at alpha 0, no sorting cost afterwards)', async () => {
       const { lift } = await mountOpen(two(), 's-a');

@@ -14,7 +14,7 @@ import {
   type CameraFrame, type DollhouseFrame, type HighlightSpaceIds, type LevelMode,
 } from './dollhouseView';
 import type { HomeDetail } from './homes.api';
-import { bodyCutY, bodyStance, buildBodies, buildBodyBand, buildWallCaps, disposeBodyBand, indexWallLifts, NO_WALL_LIFTS, type BodyStance, type BodyBandVisual, type BodyVisual, type WallCapVisual, type WallLiftIndex } from './cutWalls';
+import { bodyStance, buildBodies, buildBodyBand, buildWallCaps, disposeBodyBand, indexWallLifts, NO_WALL_LIFTS, type BodyStance, type BodyBandVisual, type BodyVisual, type WallCapVisual, type WallLiftIndex } from './cutWalls';
 import { sharedWallsOf } from './overviewHome';
 import { lowWallHeight } from './overviewStage';
 import { roomTone, TONE_HEX } from './roomTone';
@@ -440,6 +440,23 @@ function Scene({ rooms, bodies, bodyVisuals, stances, bands, lifts, cuts, caps, 
   // A new set of fading walls (another level, a stair draft, the tall set changed) or a moved focus box: back to opaque, then evaluated
   // afresh before the next frame is drawn (a layout effect, declared after the framing one so the camera is already in place): a wall
   // that is still in front does not flash opaque, and newly mounted wall meshes never show one opaque frame.
+  // A body that changes stance (whole / split / low) remounts its groups, and the unmounted one can no longer be reached through the registry:
+  // the shared material it leaves behind is put back to its base state directly, before the forced evaluation below ghosts it again if needed.
+  const lastModes = useRef(new Map<string, string | undefined>());
+  const stanceKey = bodies.map((b) => `${b.id}:${stances.get(b.id)?.mode ?? ''}`).join('|');
+  useLayoutEffect(() => {
+    const prev = lastModes.current;
+    lastModes.current = new Map(bodies.map((b) => [b.id, stances.get(b.id)?.mode]));
+    for (const v of bodyVisuals.values()) {
+      const id = v.body.id;
+      if (!prev.has(id) || prev.get(id) === lastModes.current.get(id)) continue;
+      const base = (v.mat.userData as { fadeBase?: { opacity: number; transparent: boolean; depthWrite: boolean } }).fadeBase;
+      if (!base) continue;
+      v.mat.opacity = base.opacity;
+      if (v.mat.transparent !== base.transparent) { v.mat.transparent = base.transparent; v.mat.needsUpdate = true; }
+      v.mat.depthWrite = base.depthWrite;
+    }
+  }, [stanceKey, bodyVisuals]); // eslint-disable-line react-hooks/exhaustive-deps
   const boxKey = fadeBoxes.map((b) => `${b.min.join()}|${b.max.join()}`).join(';');
   useLayoutEffect(() => {
     const f = fade.current;
@@ -833,13 +850,8 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
   }, [home, dollhouse.rooms, wallLifts, wholeLifts, baseTall]);
   useEffect(() => () => { for (const c of caps.values()) { c.geo.dispose(); c.mat.dispose(); } }, [caps]);
   const bodyVisuals = useMemo(() => {
-    const map = buildBodies(roomsCtx.sharedWalls?.bodies ?? []);
-    for (const v of map.values()) {
-      const cutY = bodyCutY(cuts.get(v.body.a.spaceId)?.y, cuts.get(v.body.b.spaceId)?.y, baseTall.has(v.body.a.spaceId), baseTall.has(v.body.b.spaceId));
-      if (cutY !== undefined && cutY < v.body.yMax - 1e-3 && !lifts.bodies.has(v.body.id)) v.mat.clippingPlanes = [new Plane(new Vector3(0, -1, 0), cutY)];
-    }
-    return map;
-  }, [roomsCtx, cuts, lifts, baseTall]);
+    return buildBodies(roomsCtx.sharedWalls?.bodies ?? []);
+  }, [roomsCtx]);
   // P3-6o §2b: walls of a tall room that stay at the low cut (nested in a smaller tall room); full-height ranges of the lifted walls of CUT rooms.
   const lowWalls = useMemo(() => {
     const out = new Map<string, Set<number>>();
@@ -878,6 +890,15 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
     for (const b of shownBodies) out.set(b.id, bodyStance(b, cuts, tall, openRoom, lifts.bodies.has(b.id)));
     return out;
   }, [shownBodies, cuts, tall, openRoom, lifts]);
+  // The single-piece body material is clipped from the STANCE (a `low` body at its cut; a `whole` one not at all, so it never clips an open room's
+  // wall with no cap while it fades). three re-links a program when the number of clip planes changes.
+  useLayoutEffect(() => {
+    for (const v of bodyVisuals.values()) {
+      const st = stances.get(v.body.id);
+      const cutY = st?.mode === 'low' ? st.cutY : undefined;
+      v.mat.clippingPlanes = cutY !== undefined && cutY < v.body.yMax - 1e-3 ? [new Plane(new Vector3(0, -1, 0), cutY)] : null;
+    }
+  }, [bodyVisuals, stances]);
   const splitKey = shownBodies.flatMap((b) => { const st = stances.get(b.id); return st?.mode === 'split' ? [`${b.id}@${st.cutY!.toFixed(4)}`] : []; }).join('|');
   const bands = useMemo(() => {
     const out = new Map<string, BodyBandVisual>();

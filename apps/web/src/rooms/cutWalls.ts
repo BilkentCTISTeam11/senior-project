@@ -191,7 +191,11 @@ export function bodyBandCutY(cutA: number | undefined, cutB: number | undefined,
   return bodyCutY(cutA, cutB);
 }
 
-/** How the classic 3B draws one shared body (P3-6p): `low` one piece cut at `cutY` (when set; with its cap), `whole` one uncut piece, `split` a low band plus a full-height upper part cut at `cutY`. */
+/**
+ * How the classic 3B draws one shared body (P3-6p): `low` one piece cut at `cutY` (with its cap), `whole` one uncut piece, `split` a low band
+ * plus a full-height upper part cut at `cutY`. A `low` body next to a tall room has nothing above the neighbour's cut: it has no `cutY` (no
+ * clip, no cap) and no `inside` (it never fades).
+ */
 export interface BodyStance {
   mode: 'low' | 'whole' | 'split';
   cutY?: number;
