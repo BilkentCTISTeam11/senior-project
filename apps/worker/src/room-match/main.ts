@@ -8,7 +8,7 @@ import { loadMatcherConfig } from './config.js';
 import { makeCatalogueReader } from './catalogue.js';
 import { createCropReader } from './crop-reader.js';
 import { runMatch } from './engine.js';
-import { databaseRoleProblem, openingSpecGrantMissing } from './role-check.js';
+import { databaseRoleProblem, detectionSummaryGrantMissing, openingSpecGrantMissing } from './role-check.js';
 import { markExhausted, processMatchJob } from './run.js';
 import { rerunAfterVersionBump, sweepStuckRuns } from './sweep.js';
 import type { ImageEmbedder } from './vectors.js';
@@ -42,6 +42,7 @@ if (!config.ROOM_MATCH_ENABLED) {
     process.exit(1);
   }
   if (await openingSpecGrantMissing(pool)) log.warn('matcher role cannot read product_opening_specs: runs carry no door/window proposals until infra/matcher-db-role.sql is re-applied');
+  if (await detectionSummaryGrantMissing(pool)) log.warn({ detectionSummaryGrantMissing: true }, 'matcher role cannot read rooms.detection_summary: runs end PARTIAL without table and shelf proposals until the API migration is applied and infra/matcher-db-role.sql is re-applied');
   const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
   const queue = new Queue<RoomMatchJob>(ROOM_MATCH_QUEUE, { connection });
   const crops = createCropReader(config);

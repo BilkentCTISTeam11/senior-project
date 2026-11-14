@@ -36,6 +36,16 @@ export async function getRoom(db: MatchDb, roomId: string): Promise<RoomRow | un
   )).rows[0];
 }
 
+/**
+ * M9-4 P3: the capture's detection summary (`rooms.detection_summary`), the raw jsonb or null. A separate query on purpose, not a column of `getRoom`:
+ * `getRoom` serves every run, and a missing column grant (infra/matcher-db-role.sql not re-applied yet) must cost the lane proposals only. The caller
+ * degrades on SQLSTATE 42501/42703/42P01 and lets any other error retry the job.
+ */
+export async function getDetectionSummary(db: MatchDb, roomId: string): Promise<unknown> {
+  const row = (await db.query<{ detection_summary: unknown }>(`SELECT detection_summary FROM rooms WHERE id = $1`, [roomId])).rows[0];
+  return row?.detection_summary ?? null;
+}
+
 export interface CropRow {
   object_ref: string;
   kind: string;

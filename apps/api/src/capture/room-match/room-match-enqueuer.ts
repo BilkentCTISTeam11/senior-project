@@ -48,6 +48,19 @@ export class RoomMatchEnqueuer {
   }
 
   /**
+   * M9-4 P3: may a capture's `detectionSummary` be stored for this account? Only while the matcher is on and the account holds ROOM_DETECTOR
+   * (nothing reads the summary otherwise, so storing it would break minimisation). `null` means yes; else the short code the caller counts. Never throws.
+   */
+  async summaryGate(userId: string): Promise<null | 'matcher_off' | 'not_flagged'> {
+    if (!this.enabled) return 'matcher_off';
+    try {
+      return (await this.gate.isFlagged(userId)) ? null : 'not_flagged';
+    } catch {
+      return 'not_flagged';
+    }
+  }
+
+  /**
    * The room document was written (Save, a geometry edit, a retype). SIZE always; PHOTO too when the room already has crops (the
    * document changed under them). `photoFallback` (Save only) adds the delayed PHOTO job that covers a crop manifest that never arrives.
    * Each pass has its own failure scope: a Redis blip on SIZE must not stop the PHOTO row or the fallback from being written.

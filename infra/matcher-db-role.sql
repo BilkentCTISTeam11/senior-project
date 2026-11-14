@@ -28,6 +28,10 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM keyif_matcher;
 -- ranks against, named one by one in apps/worker/src/room-match/catalogue.ts). No product name, description, price, URL or vendor data other than
 -- the approval status; a new column read needs a new line here.
 GRANT SELECT (id, user_id, source, deleted_at, document) ON rooms TO keyif_matcher;
+-- P3 (table and shelf items): the capture's lane summary, read by its own query so a missing grant costs the lane proposals only (a PARTIAL run), never a run.
+-- Deploy order: the API with migration 20261114160000_room_detection_summary (it creates the column; this line fails under ON_ERROR_STOP before it), then
+-- re-apply this file, then the worker.
+GRANT SELECT (detection_summary) ON rooms TO keyif_matcher;
 GRANT SELECT (room_id, object_ref, kind, index, storage_key, sha256, bytes, width, height, azimuth_bin, meta) ON room_object_crops TO keyif_matcher;
 -- P1b catalogue (read only): products that are live and placeable, their category tree, GLB bounds, families, image ids and SigLIP 2 vectors,
 -- and the proxy templates of the GENERIC tier.

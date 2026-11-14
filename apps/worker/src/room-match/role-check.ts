@@ -32,3 +32,16 @@ export async function openingSpecGrantMissing(db: MatchDb): Promise<boolean> {
     return true;
   }
 }
+
+/**
+ * M9-4 P3: true when the role can read `rooms.detection_summary` (`infra/matcher-db-role.sql`, applied after the API migration 20261114160000 and before the
+ * worker that reads it). A missing grant (or column) is not fatal: runs end PARTIAL without table and shelf proposals. Logged at start so the operator sees it.
+ */
+export async function detectionSummaryGrantMissing(db: MatchDb): Promise<boolean> {
+  try {
+    const { rows } = await db.query<{ ok: boolean | null }>(`SELECT has_column_privilege(current_user, 'rooms', 'detection_summary', 'SELECT') AS ok`);
+    return rows[0]?.ok !== true;
+  } catch {
+    return true;
+  }
+}

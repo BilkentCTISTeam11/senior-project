@@ -22,6 +22,7 @@ type Marks = Partial<Record<'sessionsRevokedAt' | 'dataPurgedAt' | 'contentRemov
 /** A recording stand-in for Prisma: every `model.op` call is logged; the few reads the service needs return canned rows. */
 function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; purge?: 'done' | 'pending'; training?: 'done' | 'pending'; purgeThrowsFor?: string; due?: string[]; stale?: string[]; overdueDays?: number } = {}) {
   const calls: string[] = [];
+  const roomUpdates: { data?: Record<string, unknown> }[] = [];
   const evidence: string[] = [];
   const marks = { sessionsRevokedAt: null, dataPurgedAt: null, contentRemovedAt: null, notifiedAt: null, anonymisedAt: null, ...over.marks };
   const user = { id: USER, role: over.role ?? 'END_USER', deletedAt: over.deletedAt ?? null, passwordHash: 'h', locale: 'tr', email: 'a@b.c', name: 'Ayşe' };
@@ -38,6 +39,7 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
   const model = (name: string) => new Proxy({}, {
     get: (_t, op: string) => async (args?: { where?: { userId?: { gt?: string }; anonymisedAt?: unknown } }) => {
       calls.push(`${name}.${op}`);
+      if (name === 'room' && op === 'updateMany') roomUpdates.push(args as { data?: Record<string, unknown> });
       if (name === 'accountDeletion' && op === 'findMany') {
         const ids = args?.where?.anonymisedAt === null ? (over.stale ?? []) : (over.due ?? []);
         const fresh = ids.filter((id) => !seen.has(`${op}:${args?.where?.anonymisedAt === null}:${id}`));
@@ -67,7 +69,7 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
   const training = { purge: vi.fn(async (_id: string, _reason: string) => over.training ?? 'done') };
   const config = { get: () => 'postgresql://u:p@localhost:5432/db?schema=public' };
   const service = new AccountDeletionService(prisma as never, config as never, crops as never, ev as never, reviews as never, mail as never, counter, training as never);
-  return { service, calls, evidence, crops, reviews, mail, counter, training };
+  return { service, calls, roomUpdates, evidence, crops, reviews, mail, counter, training };
 }
 const idx = (calls: string[], name: string) => calls.indexOf(name);
 
@@ -125,6 +127,16 @@ describe('AccountDeletionService.request', () => {
     expect(h.reviews.recomputeProduct).toHaveBeenCalledTimes(1); // two reviews of one product: counted once
     expect(h.reviews.recomputeVendor).toHaveBeenCalledTimes(1);
     for (const c of ['message.updateMany', 'tenantAccessLog.updateMany', 'productQuestion.updateMany', 'inquiryThread.updateMany', 'designShare.deleteMany']) expect(h.calls).toContain(c);
+  });
+
+  it('the content step soft-deletes the rooms and clears their detection summary in the same write (M9-4 P3)', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness();
+    await h.service.request(USER, 'pw', NOW);
+    expect(h.roomUpdates).toHaveLength(1);
+    expect(h.roomUpdates[0]!.data).toMatchObject({ deletedAt: NOW });
+    expect(h.roomUpdates[0]!.data).toHaveProperty('detectionSummary');
+    expect(String(h.roomUpdates[0]!.data!.detectionSummary)).toContain('DbNull');
   });
 
   it('asks the training-set hook for the person (account_deleted); a pending answer is a pending purge that keeps the marker open', async () => {

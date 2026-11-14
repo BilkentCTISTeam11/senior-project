@@ -1140,3 +1140,115 @@ describe('M9-4 matcher enqueue points (§3.2)', () => {
     await expect(service.update('owner', 'room', { ceilingHeight: 2.9 })).resolves.toBeTruthy();
   });
 });
+
+describe('M9-4 P3 detection summary (capture write, retention, exposure)', () => {
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const matcher = { onRoomSaved: vi.fn(async () => undefined), summaryGate: vi.fn(async (): Promise<null | string> => null), dropRoomRuns: vi.fn(async () => undefined) };
+  const sofaIn = { category: 'seating.sofa', rawCategory: 'sofa', source: 'ROOMPLAN', anchor: 'FLOOR', width: 2, depth: 0.9, height: 0.9, position: { x: 1, y: 0, z: 2 }, rotationY: 0, visible: true };
+  const body = (summary: unknown, objects: unknown[] = [sofaIn]) => ({
+    name: 'capture', consent: true, consentVersion: 3, floorPolygon: document.floorPolygon, ceilingHeight: 3, openings: [], capturedObjects: objects, detectionSummary: summary,
+  });
+  const good = { version: 1, lane: [{ cls: 'cushion', key: 'textiles.cushion', count: 1, approx: false, items: [{ id: uuid(1), size: [0.4, 0.4], carrierIndex: 0, local: [0.3, 0.1] }] }] };
+  const summaryWrites = () => tx.$executeRaw.mock.calls.filter((c) => String((c[0] as string[]).join('?')).includes('detection_summary'));
+  beforeEach(() => {
+    matcher.summaryGate.mockResolvedValue(null);
+    (service as unknown as { matcher: unknown }).matcher = matcher;
+    consentState.isCurrent.mockResolvedValue(true);
+    tx.userConsent.findMany.mockResolvedValue([]);
+    tx.room.create.mockImplementation(async ({ data }) => ({ ...record, id: 'new-room', ...data }));
+    prisma.$transaction.mockImplementation(async (fn) => fn(tx));
+  });
+
+  it('stores the resolved summary in the same transaction, carrier index mapped to the created object id, without touching updated_at', async () => {
+    const view = await service.createCapture('owner', body(good) as never);
+    const writes = summaryWrites();
+    expect(writes).toHaveLength(1);
+    const stored = JSON.parse(writes[0]![1] as string);
+    expect(stored.lane[0].items[0]).toEqual({ id: uuid(1), size: [0.4, 0.4], carrierId: view.document.capturedObjects[0]!.id, local: [0.3, 0.1] });
+    expect(String((writes[0]![0] as string[]).join('?'))).not.toContain('updated_at');
+    expect(tx.room.update).not.toHaveBeenCalled(); // no Prisma update: it would bump updated_at behind the response
+    expect(consentState.isCurrent).toHaveBeenCalledWith('owner', 'DETECTOR', tx);
+    expect(consentState.count).not.toHaveBeenCalledWith('detection_summary_dropped', expect.anything());
+    expect(JSON.stringify(view)).not.toContain('detection');
+    expect(JSON.stringify(view)).not.toContain(uuid(1));
+  });
+
+  it('drops and counts (never a 400) when a gate fails: matcher off, no ROOM_DETECTOR, no matcher, no active DETECTOR consent', async () => {
+    matcher.summaryGate.mockResolvedValueOnce('matcher_off');
+    await expect(service.createCapture('owner', body(good) as never)).resolves.toBeTruthy();
+    matcher.summaryGate.mockResolvedValueOnce('not_flagged');
+    await expect(service.createCapture('owner', body(good) as never)).resolves.toBeTruthy();
+    consentState.isCurrent.mockResolvedValueOnce(false);
+    await expect(service.createCapture('owner', body(good) as never)).resolves.toBeTruthy(); // enforcement off but no DETECTOR row: isCurrent, not allows()
+    (service as unknown as { matcher: unknown }).matcher = undefined;
+    await expect(service.createCapture('owner', body(good) as never)).resolves.toBeTruthy();
+    expect(summaryWrites()).toHaveLength(0);
+    expect(consentState.allows).not.toHaveBeenCalledWith('owner', 'DETECTOR', expect.anything()); // no DETECTOR box in these bodies
+    expect(consentState.count.mock.calls.filter((c) => c[0] === 'detection_summary_dropped').map((c) => c[1])).toEqual(['matcher_off', 'not_flagged', 'no_consent', 'no_matcher']);
+    expect(tx.room.create).toHaveBeenCalledTimes(4); // every scan saved
+  });
+
+  it('a malformed or oversized summary still saves the room and is counted', async () => {
+    for (const bad of ['text', 5, { version: 1, lane: 'x' }, { version: 1, lane: [{ cls: 'cushion', key: 'textiles.cushion', count: 1, approx: false, items: Array.from({ length: 7 }, (_, i) => ({ id: uuid(i + 1), size: [0.4, 0.4] })) }] }]) {
+      await expect(service.createCapture('owner', body(bad) as never)).resolves.toBeTruthy();
+    }
+    expect(summaryWrites()).toHaveLength(0);
+    expect(consentState.count).toHaveBeenCalledTimes(4);
+    expect(consentState.count).toHaveBeenCalledWith('detection_summary_dropped', 'malformed');
+    expect(tx.room.create).toHaveBeenCalledTimes(4);
+  });
+
+  it('six cushions (the phone limit) are stored, not rejected', async () => {
+    const six = { version: 1, lane: [{ cls: 'cushion', key: 'textiles.cushion', count: 6, approx: false, items: Array.from({ length: 6 }, (_, i) => ({ id: uuid(i + 1), size: [0.4, 0.4] })) }] };
+    await service.createCapture('owner', body(six) as never);
+    expect(summaryWrites()).toHaveLength(1);
+  });
+
+  it('no summary sent (or null) touches nothing and counts nothing', async () => {
+    await service.createCapture('owner', body(undefined) as never);
+    await service.createCapture('owner', body(null) as never);
+    expect(summaryWrites()).toHaveLength(0);
+    expect(matcher.summaryGate).not.toHaveBeenCalled();
+    expect(consentState.count).not.toHaveBeenCalled();
+  });
+
+  it('with the DETECTOR strip (no consent) the summary is dropped too: no consent, no carrier mix-up', async () => {
+    consentState.allows.mockResolvedValue(false);
+    consentState.isCurrent.mockResolvedValue(false);
+    await service.createCapture('owner', body(good, [sofaIn, { ...sofaIn, source: 'DETECTOR' }]) as never);
+    expect(summaryWrites()).toHaveLength(0);
+  });
+
+  it('a failed carrier check stores the item without carrier and offset', async () => {
+    await service.createCapture('owner', body(good, [{ ...sofaIn, visible: false }]) as never);
+    const stored = JSON.parse(summaryWrites()[0]![1] as string);
+    expect(stored.lane[0].items[0]).toEqual({ id: uuid(1), size: [0.4, 0.4] });
+  });
+
+  it('the home capture path (createCaptureInTx) stores it the same way', async () => {
+    await service.createCaptureInTx(tx as never, 'owner', body(good) as never, { withHome: false });
+    expect(summaryWrites()).toHaveLength(1);
+  });
+
+  it('remove() sets the column to NULL in the delete write', async () => {
+    tx.room.findFirst.mockResolvedValue(record);
+    const original = prisma.room;
+    prisma.room = { findFirst: vi.fn(async () => record) } as never;
+    try { await service.remove('owner', 'room'); } finally { prisma.room = original; }
+    const data = tx.room.updateMany.mock.calls.at(-1)![0].data;
+    expect(data.deletedAt).toBeInstanceOf(Date);
+    expect(data).toHaveProperty('detectionSummary');
+    expect(String(data.detectionSummary)).toContain('DbNull');
+  });
+
+  it('copyDocument leaves the copy without a summary, and no response view exposes the column', async () => {
+    const persisted: Record<string, unknown>[] = [];
+    tx.room.create.mockImplementation(async ({ data }) => { persisted.push(data); return { ...record, ...data }; });
+    const source = { ...record, name: 'n', detectionSummary: good };
+    await service.copyDocument(tx as never, 'other', source as never, new Map());
+    expect(persisted[0]).not.toHaveProperty('detectionSummary');
+    tx.room.findFirst.mockResolvedValue({ ...record, detectionSummary: good, space: null });
+    const view = await service.getOwned('owner', 'room');
+    expect(JSON.stringify(view)).not.toMatch(/detectionSummary|detection_summary|textiles\.cushion/);
+  });
+});

@@ -1,5 +1,5 @@
 import { MATCHER_EMBEDDING } from '@keyif/jobs';
-import { RoomDocumentSchema } from '@keyif/scene-schema';
+import { DetectionSummarySchema, RoomDocumentSchema } from '@keyif/scene-schema';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
@@ -306,5 +306,128 @@ describe('matcher engine: openings (P2)', () => {
     expect(asked).toBe(0);
     const noMethod = proposalOf(await runMatch(inputOf(withOpenings([], [door])), { crops: undefined, catalogue: catalogue([]), yieldFn: noYield }));
     expect(noMethod.openings?.[0]).toMatchObject({ candidates: [], reasonCode: 'NO_PRODUCT' });
+  });
+});
+
+describe('surface items from the detection summary (M9-4 P3)', () => {
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const sofa = obj('sofa-id', 'seating.sofa', 2, 0.9, 0.9, { rawCategory: 'sofa' });
+  const chairs = [obj('c1', 'seating.chair', 0.5, 0.9, 0.5), obj('c2', 'seating.chair', 0.5, 0.9, 0.5, { position: { x: 3, y: 0.45, z: 3 } })];
+  const cushion = (n: number, extra: Record<string, unknown> = {}) => ({ id: uuid(n), size: [0.4, 0.4], ...extra });
+  const lane = (...rows: Array<{ cls: string; key: string; items: unknown[] }>) => ({
+    kind: 'ok' as const,
+    summary: DetectionSummarySchema.parse({ version: 1, lane: rows.map((r) => ({ ...r, count: r.items.length, approx: false })) }),
+  });
+  const cushions = lane({ cls: 'cushion', key: 'textiles.cushion', items: [cushion(1, { carrierId: 'sofa-id', local: [0.4, 0.1] }), cushion(2)] });
+  const surfaceProducts = [prod('k-fit', 'kirlent', 0.4, 0.1, 0.4), prod('k-big', 'kirlent', 0.5, 0.1, 0.45), prod('chair-p', 'sandalye', 0.5, 0.9, 0.5)];
+  const run = (room: ReturnType<typeof roomOf>, detection?: MatchInput['detection'], cat = catalogue(surfaceProducts), pass: 'SIZE' | 'PHOTO' = 'SIZE') =>
+    runMatch({ ...inputOf(room, pass), ...(detection ? { detection } : {}) }, { crops: undefined, catalogue: cat, yieldFn: noYield });
+
+  it('with a summary: one surface entry per item, size-only approximate candidates from the lane slug, a live carrier link; MATCHER_VERSION is untouched', async () => {
+    const cat = catalogue(surfaceProducts);
+    const res = await run(roomOf([sofa]), cushions, cat);
+    const p = proposalOf(res);
+    expect(p.surface).toHaveLength(2);
+    expect(p.surface![0]).toMatchObject({
+      key: `s-${uuid(1)}`, cls: 'cushion', slug: 'kirlent', carrierId: 'sofa-id', carrierCategory: 'sofa', local: [0.4, 0.1], sizeCm: [40, 40], reasonCode: 'SIZE_ONLY', approximate: true,
+    });
+    expect(p.surface![0]!.candidates.map((c) => c.productId)).toEqual(['k-fit', 'k-big']);
+    expect(p.surface![1]).not.toHaveProperty('carrierId');
+    expect(cat.slugs.has('kirlent')).toBe(true);
+    expect(res.kind === 'proposal' && res.counts).toMatchObject({ surface: 2, surfaceWithCandidates: 2, surfaceSkipped: 0 });
+    expect(res.kind === 'proposal' && res.partial).toBeUndefined();
+    expect(p.version).toBe(1);
+  });
+
+  it('without a summary the proposal is byte-identical to one made with a summary that proposes nothing, and no lane slug is loaded', async () => {
+    const room = roomOf([sofa, ...chairs]);
+    const bare = await run(room, undefined, catalogue(surfaceProducts));
+    const catNone = catalogue(surfaceProducts);
+    const placeholders = await run(room, lane({ cls: 'box', key: 'decor', items: [cushion(1)] }, { cls: 'cushion', key: 'textiles.cushion', items: [] }), catNone);
+    expect(JSON.stringify(proposalOf(placeholders))).toBe(JSON.stringify(proposalOf(bare)));
+    expect('surface' in proposalOf(bare)).toBe(false);
+    expect('surface' in proposalOf(placeholders)).toBe(false);
+    const catBare = catalogue(surfaceProducts);
+    await run(room, undefined, catBare);
+    expect(catBare.slugs.has('kirlent')).toBe(false);
+    expect(catNone.slugs.has('kirlent')).toBe(false); // count-only and placeholder rows need no products either
+    expect(proposalOf(bare).entries.length).toBe(3);
+  });
+
+  it('the object entries are the same with and without the summary (the lane never touches them)', async () => {
+    const room = roomOf([sofa, ...chairs]);
+    const a = proposalOf(await run(room));
+    const b = proposalOf(await run(room, cushions));
+    expect(JSON.stringify(b.entries)).toBe(JSON.stringify(a.entries));
+  });
+
+  it('a room with a summary and no scanned objects still gets its surface rows (a table-top scene with only lane items)', async () => {
+    const p = proposalOf(await run(roomOf([]), cushions));
+    expect(p.entries).toEqual([]);
+    expect(p.surface).toHaveLength(2);
+  });
+
+  it('a class with no product is NO_PRODUCT; a placeholder class and count-only rows are counted, not proposed', async () => {
+    const res = await run(roomOf([]), lane(
+      { cls: 'decoration', key: 'decor', items: [cushion(3)] }, { cls: 'box', key: 'decor', items: [cushion(4)] }, { cls: 'table_lamp', key: 'lighting.table_lamp', items: [] },
+    ));
+    const p = proposalOf(res);
+    expect(p.surface).toEqual([expect.objectContaining({ cls: 'decoration', candidates: [], reasonCode: 'NO_PRODUCT' })]);
+    expect(res.kind === 'proposal' && res.counts).toMatchObject({ surface: 1, surfaceWithCandidates: 0, surfaceSkipped: 1 });
+  });
+
+  it('a summary that failed validation is ignored and counted, the run is not PARTIAL', async () => {
+    const res = await run(roomOf([sofa]), { kind: 'invalid' });
+    expect('surface' in proposalOf(res)).toBe(false);
+    expect(res.kind === 'proposal' && res.counts).toMatchObject({ detectionSummaryInvalid: 1 });
+    expect(res.kind === 'proposal' && res.partial).toBeUndefined();
+  });
+
+  it('a summary that could not be read (grant missing) ends PARTIAL with a reason, no surface key, the rest of the proposal unchanged', async () => {
+    const room = roomOf([sofa, ...chairs]);
+    const bare = await run(room);
+    const res = await run(room, { kind: 'unreadable', code: '42501' });
+    expect(res.kind === 'proposal' && res.partial).toBe(true);
+    expect(res.kind === 'proposal' && (res.params.partialReasons as string[])).toEqual(['detection summary could not be read (42501)']);
+    expect(JSON.stringify(proposalOf(res))).toBe(JSON.stringify(proposalOf(bare)));
+    expect(res.kind === 'proposal' && res.counts).not.toHaveProperty('surface');
+  });
+
+  it('doors and windows and surface rows live side by side; a failed opening-products read does not touch the surface rows', async () => {
+    const room = RoomDocumentSchema.parse({
+      schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [6, 0], [6, 5], [0, 5]], ceilingHeight: 2.6, capturedObjects: [sofa],
+      openings: [{ id: 'd1', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1, swing: 'NONE' }],
+    });
+    const cat = Object.assign(catalogue(surfaceProducts), { openingProducts: async () => { throw Object.assign(new Error('denied'), { code: '42501' }); } });
+    const res = await run(room, cushions, cat);
+    expect(proposalOf(res).surface).toHaveLength(2);
+    expect('openings' in proposalOf(res)).toBe(false);
+    expect(res.kind === 'proposal' && res.partial).toBe(true);
+  });
+
+  it('size guard: the lane proposals are dropped first (PARTIAL), the objects and the openings stay', async () => {
+    // Long product ids make each candidate heavy: 64 objects fill most of the 225 000 bytes, 30 surface entries would not fit beside them.
+    const long = (s: string) => `${s}-${'x'.repeat(860)}`;
+    const heavy = [prod(long('a'), 'sandalye', 0.5, 0.9, 0.5), prod(long('b'), 'sandalye', 0.52, 0.9, 0.5), prod(long('c'), 'sandalye', 0.54, 0.9, 0.5),
+      ...['a', 'b', 'c'].map((n, i) => prod(long(`k${n}`), 'kirlent', 0.4 + i * 0.01, 0.1, 0.4))];
+    const many = Array.from({ length: 64 }, (_, i) => obj(`c${String(i).padStart(2, '0')}`, 'seating.chair', 0.5, 0.9, 0.5, { position: { x: 0.5 + (i % 8) * 0.7, y: 0.45, z: 0.5 + Math.floor(i / 8) * 0.6 } }));
+    const bareRes = await run(roomOf(many), undefined, catalogue(heavy));
+    const bareSize = Buffer.byteLength(JSON.stringify(proposalOf(bareRes)));
+    expect(bareSize).toBeLessThan(225_000);
+    expect(bareSize).toBeGreaterThan(200_000); // the objects alone nearly fill the limit
+    const items = Array.from({ length: 6 }, (_, i) => cushion(i + 1));
+    const big = lane(
+      { cls: 'cushion', key: 'textiles.cushion', items }, { cls: 'decoration', key: 'decor', items: items.map((c, i) => ({ ...c, id: uuid(i + 10) })) },
+      { cls: 'table_lamp', key: 'lighting.table_lamp', items: items.slice(0, 4).map((c, i) => ({ ...c, id: uuid(i + 20) })) },
+    );
+    const res = await run(roomOf(many), big, catalogue(heavy));
+    const p = proposalOf(res);
+    expect(p.entries).toHaveLength(64); // the objects stay whole
+    expect('surface' in p).toBe(false); // the lane proposals gave way
+    expect(res.kind === 'proposal' && res.partial).toBe(true);
+    expect(res.kind === 'proposal' && (res.params.partialReasons as string[])).toContain('table and shelf item proposals dropped: proposal too large');
+    expect(JSON.stringify(p)).toBe(JSON.stringify(proposalOf(bareRes))); // exactly the proposal without the summary
+    expect(res.kind === 'proposal' && res.counts).toMatchObject({ surface: 0, surfaceDropped: 16 });
+    expect(Buffer.byteLength(JSON.stringify(p))).toBeLessThanOrEqual(225_000);
   });
 });

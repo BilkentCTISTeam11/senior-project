@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Queue } from 'bullmq';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { claimRun, ensureRun, failRun, finishWithProposal, getRoom, getRun, listCrops, reopenRun, stuckRuns, supersedeOlder } from '../src/room-match/db.js';
+import { claimRun, ensureRun, failRun, finishWithProposal, getDetectionSummary, getRoom, getRun, listCrops, reopenRun, stuckRuns, supersedeOlder } from '../src/room-match/db.js';
 import { runMatch, type RunMatch } from '../src/room-match/engine.js';
 import { makeCatalogueReader } from '../src/room-match/catalogue.js';
 import { backfill, countPending, embeddingSourceOfImage, insertVector, pendingImages, SIGLIP2_BASE_MODEL } from '../src/room-match/vectors.js';
@@ -85,6 +85,16 @@ describe('room-match SQL against the real schema', () => {
     const roomId = await newRoom();
     expect((await getRoom(pool, roomId))!.doc_hash).toBe((await pool.query('SELECT md5(document::text) h FROM rooms WHERE id = $1', [roomId])).rows[0].h);
     expect(await listCrops(pool, roomId)).toEqual([]);
+  });
+
+  it('M9-4 P3: the detection summary is its own query (NULL by default, the stored jsonb back), not part of getRoom, and the 16 KB CHECK refuses a larger value', async () => {
+    const roomId = await newRoom();
+    expect(await getDetectionSummary(pool, roomId)).toBeNull();
+    expect(Object.keys((await getRoom(pool, roomId))!)).not.toContain('detection_summary');
+    const summary = { version: 1, lane: [{ cls: 'cushion', key: 'textiles.cushion', count: 1, approx: false, items: [{ id: randomUUID(), size: [0.4, 0.4] }] }] };
+    await pool.query('UPDATE rooms SET detection_summary = $2::jsonb WHERE id = $1', [roomId, JSON.stringify(summary)]);
+    expect(await getDetectionSummary(pool, roomId)).toEqual(summary);
+    await expect(pool.query('UPDATE rooms SET detection_summary = $2::jsonb WHERE id = $1', [roomId, JSON.stringify({ pad: 'x'.repeat(17_000) })])).rejects.toThrow();
   });
 });
 

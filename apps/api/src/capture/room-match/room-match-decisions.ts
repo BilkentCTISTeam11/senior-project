@@ -64,7 +64,7 @@ export interface PatchEntry {
 
 interface Decidable { answers: Set<string>; candidates: Set<string> }
 
-/** The objects (and, from P2, the doors and windows) a proposal can be decided about: each question's accepted answers and each entry's candidate products. */
+/** The objects (and, from P2, the doors and windows; from P3, the surface items) a proposal can be decided about: each question's accepted answers and each entry's candidate products. */
 export function decidableObjects(proposal: unknown): Map<string, Decidable> {
   const out = new Map<string, Decidable>();
   const entries = isRecord(proposal) && Array.isArray(proposal.entries) ? proposal.entries : [];
@@ -84,6 +84,17 @@ export function decidableObjects(proposal: unknown): Map<string, Decidable> {
     out.set(o.key, {
       answers: new Set(),
       candidates: new Set(Array.isArray(o.candidates) ? o.candidates.flatMap((c) => (isRecord(c) && typeof c.productId === 'string' ? [c.productId] : [])) : []),
+    });
+  }
+  // M9-4 P3: the proposal's surface items are decided by their `key` (`s-<itemId>`, 38 characters): candidate products only. States: `accepted` (placed with a
+  // candidate or chipped-then-placed, no productId), `swapped` + one of that item's candidates, `kept` ("Gerek yok"), `reverted`; `answered` is refused (no question).
+  // The same collision rule as the openings: a key already taken by an object or an opening is never overridden.
+  const surface = isRecord(proposal) && Array.isArray(proposal.surface) ? proposal.surface : [];
+  for (const i of surface) {
+    if (!isRecord(i) || typeof i.key !== 'string' || out.has(i.key)) continue;
+    out.set(i.key, {
+      answers: new Set(),
+      candidates: new Set(Array.isArray(i.candidates) ? i.candidates.flatMap((c) => (isRecord(c) && typeof c.productId === 'string' ? [c.productId] : [])) : []),
     });
   }
   return out;

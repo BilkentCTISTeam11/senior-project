@@ -323,6 +323,8 @@ export class AdminUsersController {
       if (!user) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Customer not found.' });
       if ([...user.features].sort().join() === features.join()) return { id, features };
       await tx.user.update({ where: { id }, data: { features } });
+      // M9-4 P3: removing ROOM_DETECTOR clears the account's stored detection summaries (raw SQL: no `updated_at` bump on rooms the user did not touch).
+      if (!features.includes(UserFeature.ROOM_DETECTOR)) await tx.$executeRaw`UPDATE rooms SET detection_summary = NULL WHERE user_id = ${id} AND detection_summary IS NOT NULL`;
       await this.audit.record(
         { actorId: admin.id, action: 'user.features', targetType: 'user', targetId: id, targetLabel: user.name, note: dto.note?.trim(), metadata: { from: user.features, to: features } },
         tx,

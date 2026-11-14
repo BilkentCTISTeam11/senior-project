@@ -56,12 +56,13 @@ import {
 import { randomUUID } from 'node:crypto';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
-import { ConsentType, CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
+import { ConsentType, CapabilityClass, Prisma, type Room, RoomSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ObjectCropsService } from '../capture/object-crops.service';
 import { RoomMatchEnqueuer } from '../capture/room-match/room-match-enqueuer';
 import { StorageService } from '../storage/storage.service';
 import { DesignsService } from './designs.service';
+import { resolveDetectionSummary } from './detection-summary';
 import { ConsentStateService } from '../users/consent-state.service';
 import { type ApplyOpeningProductDto } from './dto/opening-product.dto';
 import { CAPTURE_COLOR_CONSENT_VERSION, CAPTURE_CONSENT_LATEST_VERSION, CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
@@ -321,7 +322,26 @@ export class RoomsService {
       dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captured.structures, capturedObjects,
       { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome, intoLiveHome: options.intoLiveHome, structureOpeningsInput: captured.structureOpenings });
     if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
+    // M9-4 P3: the lane summary rides on the room row (never in `document`); best effort, it never fails the scan.
+    if (dto.detectionSummary !== undefined && dto.detectionSummary !== null) await this.storeDetectionSummary(tx, userId, dto, created.room);
     return created;
+  }
+
+  /**
+   * Stores the capture's `detectionSummary` in `rooms.detection_summary` (spec M9-4-P3 section 2). Gates, all required: the matcher is on, the
+   * account holds ROOM_DETECTOR, an ACTIVE DETECTOR consent (`isCurrent`: `allows` is also true while enforcement is off), a CAPTURE room. Anything
+   * else, a malformed or oversized summary or a payload whose object count does not match, drops it and counts `detection_summary_dropped`; the
+   * capture saves. Raw SQL on purpose: the Prisma update would bump `updated_at`, and the response (already built) carries the old value.
+   */
+  private async storeDetectionSummary(tx: Prisma.TransactionClient, userId: string, dto: CaptureRoomDto, room: RoomView): Promise<void> {
+    const drop = (reason: string) => this.consentState.count('detection_summary_dropped', reason);
+    const gated = this.matcher ? await this.matcher.summaryGate(userId) : 'no_matcher';
+    if (gated) return drop(gated);
+    if (room.source !== RoomSource.CAPTURE) return drop('not_capture');
+    if (!(await this.consentState.isCurrent(userId, 'DETECTOR', tx))) return drop('no_consent');
+    const resolved = resolveDetectionSummary(dto.detectionSummary, room.document.capturedObjects, dto.capturedObjects.length);
+    if ('reason' in resolved) return drop(resolved.reason);
+    await tx.$executeRaw`UPDATE rooms SET detection_summary = ${resolved.json}::jsonb WHERE id = ${room.id}`;
   }
 
   async update(
@@ -938,7 +958,8 @@ export class RoomsService {
       // Home lock first (lock order home → designs/room, as in a move).
       const space = await this.homes.lockRoomHome(tx, id);
       await tx.design.updateMany({ where: { roomId: id, deletedAt: null }, data: { deletedAt: now } });
-      const result = await tx.room.updateMany({ where: { id, userId, deletedAt: null }, data: { deletedAt: now } });
+      // M9-4 P3: a deleted room keeps no detection summary (soft delete: nothing else would ever clear it).
+      const result = await tx.room.updateMany({ where: { id, userId, deletedAt: null }, data: { deletedAt: now, detectionSummary: Prisma.DbNull } });
       if (result.count === 0) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
       if (space) await this.homes.afterRoomDeleted(tx, space, now);
     });

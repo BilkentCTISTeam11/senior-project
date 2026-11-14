@@ -205,4 +205,51 @@ describe('M9-4 matcher enqueue and read route, ROOM_MATCH_ENABLED=true', () => {
       await t.prisma.roomMatchRun.deleteMany({ where: { roomId } }); // the aged QUEUED/RUNNING rows would look stuck to the matcher's own db-check
     }
   });
+  // M9-4 P3: the capture's detection summary (spec M9-4-P3-surface-lights-spec.md section 2). Needs the migration 20261114160000.
+  describe('detection summary column', () => {
+    const itemId = '0198f1a2-0000-4000-8000-0000000000a1';
+    const summary = { version: 1, lane: [{ cls: 'cushion', key: 'textiles.cushion', count: 1, approx: false, items: [{ id: itemId, size: [0.4, 0.4], carrierIndex: 0, local: [0.2, 0.1] }] }] };
+    const sofa = { category: 'seating.sofa', rawCategory: 'sofa', source: 'ROOMPLAN', anchor: 'FLOOR', width: 2, depth: 0.9, height: 0.9, position: { x: 2, y: 0, z: 2 }, rotationY: 0, visible: true };
+    const withSummary = (detectionSummary: unknown) => ({ ...capture, capturedObjects: [sofa], detectionSummary });
+    const stored = async (roomId: string) => (await t.prisma.$queryRaw<{ s: unknown; u: Date }[]>`SELECT detection_summary AS s, updated_at AS u FROM rooms WHERE id = ${roomId}`)[0]!;
+
+    it('stores the resolved form (carrier id, not index), exposes it in no response, and leaves updated_at as the response says', async () => {
+      const a = await account(t);
+      const res = await t.http().post('/api/v1/rooms/capture').set(bearer(a.token)).send(withSummary(summary)).expect(201);
+      const row = await stored(res.body.id);
+      const carrierId = res.body.document.capturedObjects[0].id as string;
+      expect(row.s).toEqual({ version: 1, lane: [{ cls: 'cushion', key: 'textiles.cushion', count: 1, approx: false, items: [{ id: itemId, size: [0.4, 0.4], carrierId, local: [0.2, 0.1] }] }] });
+      expect(row.u.toISOString()).toBe(res.body.updatedAt);
+      for (const path of [`/api/v1/rooms/${res.body.id}`, '/api/v1/rooms']) {
+        const body = JSON.stringify((await t.http().get(path).set(bearer(a.token)).expect(200)).body);
+        expect(body).not.toMatch(/detection|textiles\.cushion/);
+        expect(body).not.toContain(itemId);
+      }
+      expect(JSON.stringify(res.body)).not.toContain(itemId);
+      await t.http().delete(`/api/v1/rooms/${res.body.id}`).set(bearer(a.token)).expect(204);
+      expect((await stored(res.body.id)).s).toBeNull(); // a delete clears it
+    });
+
+    it('a malformed, oversized or ungated summary never fails the scan: the room saves and the column stays NULL', async () => {
+      const a = await account(t);
+      const six = { version: 1, lane: [{ cls: 'cushion', key: 'textiles.cushion', count: 6, approx: false, items: Array.from({ length: 6 }, (_, i) => ({ id: `0198f1a2-0000-4000-8000-0000000001${i}0`, size: [0.4, 0.4] })) }] };
+      const tooMany = { ...six, lane: [{ ...six.lane[0]!, items: [...six.lane[0]!.items, six.lane[0]!.items[0]] }] };
+      const first = await t.http().post('/api/v1/rooms/capture').set(bearer(a.token)).send(withSummary('not an object')).expect(201);
+      const second = await t.http().post('/api/v1/rooms/capture').set(bearer(a.token)).send(withSummary(tooMany)).expect(201);
+      const ok = await t.http().post('/api/v1/rooms/capture').set(bearer(a.token)).send(withSummary(six)).expect(201); // six cushions is valid
+      expect((await stored(first.body.id)).s).toBeNull();
+      expect((await stored(second.body.id)).s).toBeNull();
+      expect((await stored(ok.body.id)).s).not.toBeNull();
+      const plain = await account(t, { flagged: false }); // no ROOM_DETECTOR: dropped, and the scan still saves
+      const dropped = await t.http().post('/api/v1/rooms/capture').set(bearer(plain.token)).send({ ...withSummary(summary), consent: true }).expect(201);
+      expect((await stored(dropped.body.id)).s).toBeNull();
+    });
+
+    it('the table refuses a value over 16 KB (octet_length of the jsonb text)', async () => {
+      const a = await account(t);
+      const res = await t.http().post('/api/v1/rooms/capture').set(bearer(a.token)).send(withSummary(summary)).expect(201);
+      expect((await stored(res.body.id)).s).not.toBeNull();
+      await expect(t.prisma.$executeRaw`UPDATE rooms SET detection_summary = ${JSON.stringify({ pad: 'x'.repeat(17_000) })}::jsonb WHERE id = ${res.body.id}`).rejects.toThrow();
+    });
+  });
 });

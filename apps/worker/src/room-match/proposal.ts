@@ -2,6 +2,7 @@ import { pickProxyTemplate, type ProxyTemplate } from '@keyif/scene-engine';
 import type { CapturedObject } from '@keyif/scene-schema';
 import type { Conflict, MatchObject } from './core/objects.js';
 import type { OpeningProposal } from './core/openings.js';
+import type { SurfaceProposal } from './core/surface.js';
 import { dimsOf } from './core/objects.js';
 import type { PlanGroup } from './core/plan.js';
 import { memberSize, type Candidate } from './core/score.js';
@@ -62,6 +63,8 @@ export interface MatchProposal {
   entries: ProposalEntry[];
   /** M9-4 P2 (additive, version stays 1): one item per door or window of the room, with its finish suggestion, fitting products and glass question. Absent when the room has none or the matcher is older. */
   openings?: OpeningProposal[];
+  /** M9-4 P3 (additive, version stays 1): one item per table or shelf item of a candidate class from the capture's detection summary, with size-only `approximate` candidates. Absent when the room has no summary or the matcher is older. */
+  surface?: SurfaceProposal[];
 }
 
 export interface DemotedObject { id: string; reasonCode: 'R3' | 'R4' | 'R1_AC_DUPLICATE'; reasonTr: string }

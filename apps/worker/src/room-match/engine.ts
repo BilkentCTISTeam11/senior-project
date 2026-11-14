@@ -1,8 +1,9 @@
 import { MATCHER_EMBEDDING, type RoomMatchErrorCode, type RoomMatchPass } from '@keyif/jobs';
-import type { RoomDocument } from '@keyif/scene-schema';
+import type { DetectionSummary, RoomDocument } from '@keyif/scene-schema';
 import type { CropReader } from './crop-reader.js';
 import type { CatalogueReader } from './catalogue.js';
 import { openingProposals, OPENINGS_PROPOSAL_MAX_BYTES, type OpeningProduct } from './core/openings.js';
+import { candidateRows, laneSlugs, surfaceProposals } from './core/surface.js';
 import { compatFor, curtainOverDoor, kitchenCandidates, nestedInRoomPlanBox, objectsFromRoom, plausibilityRules, R1_DECIDE_MARGIN, R1_WEIGHTS, type MatchObject } from './core/objects.js';
 import { APPROX_MIN_SIZE, buildPlan, DEFAULT_THRESHOLD, SIZE_ONLY_EXTRA } from './core/plan.js';
 import { TAU } from './core/group.js';
@@ -38,10 +39,19 @@ export interface MatchRunKey {
 /** The per-room budget of §3.2. The CPU budget is set by the P0 measurement and is not part of P1a. */
 export const MATCH_LIMITS = { maxCropsPerObject: 8, maxObjects: 64, maxCandidates: 3 } as const;
 
+/**
+ * M9-4 P3: what the plumbing found of the room's detection summary. `ok`: a valid summary. `invalid`: stored but failed the shared schema (no summary is
+ * used, counted). `unreadable`: the read was refused (missing grant, table or column): the run ends PARTIAL without lane proposals. Absent: no summary
+ * (the run is exactly what it was before P3).
+ */
+export type DetectionInput = { kind: 'ok'; summary: DetectionSummary } | { kind: 'invalid' } | { kind: 'unreadable'; code: string };
+
 export interface MatchInput {
   run: MatchRunKey;
   /** The room document, already validated against the scene schema. */
   room: RoomDocument;
+  /** The capture's detection summary, read separately from the room (see `getDetectionSummary`). */
+  detection?: DetectionInput;
   /** Crop metadata rows of the room (empty for a SIZE run). Bytes come from `ctx.crops`. */
   crops: readonly CropRow[];
   limits: typeof MATCH_LIMITS;
@@ -122,11 +132,15 @@ export const runMatch: RunMatch = async (input, ctx) => {
   const planObjects = all.filter((o) => !demotedIds.has(o.id));
   const kitchen = kitchenCandidates(planObjects);
 
+  const detection = input.detection;
+  const laneRows = detection?.kind === 'ok' ? candidateRows(detection.summary) : [];
   const catalogue = await ctx.catalogue.load((childrenOf) => {
     const slugs = new Set<string>();
     for (const o of planObjects) if (o.replaceable) for (const s of Object.keys(compatFor(o.category, childrenOf))) slugs.add(s);
     // R1 compares a hood box with air conditioners (photo evidence) and may re-class it: the AC slugs are needed whenever a hood is in the room.
     if (planObjects.some((o) => o.category.startsWith('appliances.range_hood'))) for (const s of Object.keys(compatFor('climate.air_conditioner', childrenOf))) slugs.add(s);
+    // P3: the lane classes with items add their slug and every descendant (only then: a room without a summary loads exactly what it did before).
+    for (const row of laneRows) for (const s of laneSlugs(row.key, childrenOf).slugs) slugs.add(s);
     return slugs;
   });
 
@@ -222,8 +236,20 @@ export const runMatch: RunMatch = async (input, ctx) => {
       openingStats = { openings: items.length, openingsWithCandidates: items.filter((i) => i.candidates.length > 0).length, openingsFinish: items.filter((i) => i.finish).length, openingsSkipped: skipped };
     }
   }
+  // P3: table and shelf items from the capture's detection summary (size-only, approximate). Read-only; nothing is applied. The size guard runs after the
+  // openings, and the lane proposals are dropped first (objects and openings stay).
+  let surfaceStats: Record<string, number> = {};
+  if (detection?.kind === 'unreadable') partialReasons.push(`detection summary could not be read (${detection.code})`);
+  else if (detection?.kind === 'invalid') surfaceStats = { detectionSummaryInvalid: 1 };
+  else if (detection?.kind === 'ok') {
+    const { items, skipped } = surfaceProposals(room, detection.summary, catalogue.products, catalogue.childrenOf);
+    if (items.length > 0 && Buffer.byteLength(JSON.stringify({ ...proposal, surface: items })) <= OPENINGS_PROPOSAL_MAX_BYTES) proposal.surface = items;
+    else if (items.length > 0) partialReasons.push('table and shelf item proposals dropped: proposal too large');
+    const kept = proposal.surface ?? [];
+    surfaceStats = { surface: kept.length, surfaceWithCandidates: kept.filter((i) => i.candidates.length > 0).length, surfaceSkipped: skipped, ...(items.length > kept.length ? { surfaceDropped: items.length - kept.length } : {}) };
+  }
   const counts = proposalCounts(proposal, {
-    ...openingStats,
+    ...openingStats, ...surfaceStats,
     objects: all.length, objectsCapped: capped, groups: plan.length, products: catalogue.products.length,
     photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, r1Decided: conflicts.filter((c) => c.rule === 'R1' && c.decision === 'decided').length, demoted: demoted.length, productsWithColour: catalogue.colours.size,
   });

@@ -1078,6 +1078,11 @@
             "minimum": 1,
             "type": "integer"
           },
+          "detectionSummary": {
+            "additionalProperties": true,
+            "description": "M9-4 P3: capture-time lane summary `{version: 1, lane: [{cls, key, count, approx, items: [{id, size: [w, d], carrierIndex?, local?: [x, z]}]}]}` (`carrierIndex` indexes `capturedObjects`; `local` is the offset in the carrier's frame). Optional and best effort: it is stored only for a ROOM_DETECTOR account with an active DETECTOR consent while the matcher is on, and a malformed, oversized or ungated summary is dropped without failing the scan (never a 400). It is never returned by any room response.",
+            "type": "object"
+          },
           "elevation": {
             "description": "Floor offset relative to the level, metres",
             "maximum": 500,
@@ -1983,6 +1988,11 @@
             "maximum": 1000,
             "minimum": 1,
             "type": "integer"
+          },
+          "detectionSummary": {
+            "additionalProperties": true,
+            "description": "M9-4 P3: capture-time lane summary `{version: 1, lane: [{cls, key, count, approx, items: [{id, size: [w, d], carrierIndex?, local?: [x, z]}]}]}` (`carrierIndex` indexes `capturedObjects`; `local` is the offset in the carrier's frame). Optional and best effort: it is stored only for a ROOM_DETECTOR account with an active DETECTOR consent while the matcher is on, and a malformed, oversized or ungated summary is dropped without failing the scan (never a 400). It is never returned by any room response.",
+            "type": "object"
           },
           "floorPolygon": {
             "items": {
@@ -7867,7 +7877,7 @@
             "type": "string"
           },
           "capturedId": {
-            "description": "A captured object of the room, or (P2) a door or window by its proposal key `o-<openingId>`, named in the run's proposal.",
+            "description": "A captured object of the room, a door or window by its proposal key `o-<openingId>` (P2), or a table/shelf item by its proposal key `s-<itemId>` (P3), named in the run's proposal.",
             "type": "string"
           },
           "productId": {

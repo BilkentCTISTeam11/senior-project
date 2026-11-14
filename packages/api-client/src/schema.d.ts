@@ -624,6 +624,193 @@ export interface paths {
         patch: operations["AdminHomeController_update_v1"];
         trace?: never;
     };
+    "/api/v1/admin/match-calibration/crop-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A 60 s presigned URL of one MATCH crop of the owner's own object (never GEN, never another account) */
+        post: operations["RoomMatchCalibrationController_cropUrl_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Labels as CSV or JSON: derived ids, scores and enums only (no image, name or URL); audit-logged */
+        get: operations["RoomMatchCalibrationController_export_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Label up to three candidates of one object (idempotent; CLEAR removes a label). Snapshot columns come from the stored proposal. */
+        put: operations["RoomMatchCalibrationController_putLabels_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Calibration overview: version, source accounts, the proposed and the approved table (owner only) */
+        get: operations["RoomMatchCalibrationController_status_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Labelling tasks (one per scanned group): candidates, scores and the labels already given */
+        get: operations["RoomMatchCalibrationController_tasks_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/thresholds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Per-family T_auto derivation from the labels of one matcher version (read-only report) */
+        get: operations["RoomMatchCalibrationController_thresholds_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/thresholds/configs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The last threshold tables and their status */
+        get: operations["RoomMatchCalibrationController_configs_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/thresholds/configs/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner's explicit approval of a PROPOSED table (records it; the matcher does not read it in P1d) */
+        post: operations["RoomMatchCalibrationController_approve_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/thresholds/configs/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a PROPOSED table */
+        post: operations["RoomMatchCalibrationController_reject_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/thresholds/propose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Derive the per-family table from the labels and store it as PROPOSED (the client sends no numbers) */
+        post: operations["RoomMatchCalibrationController_propose_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/tuning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read-only tuning statistics: R1 margin and weights, APPROX_MIN_SIZE, ranking and score bands. Changes nothing. */
+        get: operations["RoomMatchCalibrationController_tuning_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/me": {
         parameters: {
             query?: never;
@@ -5270,6 +5457,12 @@ export interface components {
             /** @description Optional note shown to the vendor. */
             note?: string;
         };
+        ApproveDto: {
+            /** @description Must be true: the explicit click. */
+            confirm: boolean;
+            /** @description The digest of the PROPOSED row the owner saw; the server compares it with the stored one and with a fresh derivation. */
+            digest: string;
+        };
         AssetRecessDto: {
             /** @description updatedAt of the version as loaded; a stale value is refused with 409. */
             expectedUpdatedAt: string;
@@ -5461,6 +5654,10 @@ export interface components {
             ceilingHeight: number;
             consent?: boolean;
             consentVersion?: number;
+            /** @description M9-4 P3: capture-time lane summary `{version: 1, lane: [{cls, key, count, approx, items: [{id, size: [w, d], carrierIndex?, local?: [x, z]}]}]}` (`carrierIndex` indexes `capturedObjects`; `local` is the offset in the carrier's frame). Optional and best effort: it is stored only for a ROOM_DETECTOR account with an active DETECTOR consent while the matcher is on, and a malformed, oversized or ungated summary is dropped without failing the scan (never a 400). It is never returned by any room response. */
+            detectionSummary?: {
+                [key: string]: unknown;
+            };
             /** @description Floor offset relative to the level, metres */
             elevation?: number;
             floorPolygon: number[][];
@@ -5686,6 +5883,10 @@ export interface components {
             ceilingHeight: number;
             consent?: boolean;
             consentVersion?: number;
+            /** @description M9-4 P3: capture-time lane summary `{version: 1, lane: [{cls, key, count, approx, items: [{id, size: [w, d], carrierIndex?, local?: [x, z]}]}]}` (`carrierIndex` indexes `capturedObjects`; `local` is the offset in the carrier's frame). Optional and best effort: it is stored only for a ROOM_DETECTOR account with an active DETECTOR consent while the matcher is on, and a malformed, oversized or ungated summary is dropped without failing the scan (never a 400). It is never returned by any room response. */
+            detectionSummary?: {
+                [key: string]: unknown;
+            };
             floorPolygon: number[][];
             name: string;
             openings: components["schemas"]["OpeningInputDto"][];
@@ -6642,6 +6843,21 @@ export interface components {
         };
         /** @enum {string} */
         CreditSource: "abo" | "renoda-fixture" | "renoda-sam3d";
+        CropUrlDto: {
+            capturedId: string;
+            /** @default 0 */
+            index: number;
+            /** Format: uuid */
+            runId: string;
+        };
+        CropUrlResponse: {
+            count: number;
+            /** Format: date-time */
+            expiresAt: string;
+            index: number;
+            /** @description A presigned GET of one MATCH crop, valid 60 s. Never log or store it. */
+            url: string;
+        };
         CurtainSpecDto: {
             /** @description SHEER (Tül), DRAPE (Fon) or BLACKOUT (Karartma). Only for OBJECT listings in the perde category. */
             curtainType: components["schemas"]["CurtainType"];
@@ -7283,6 +7499,18 @@ export interface components {
             itemCount: number;
             roomName: string;
         };
+        LabelEntryDto: {
+            /**
+             * @description CLEAR removes the label (undo).
+             * @enum {string}
+             */
+            label: "SAME" | "SIMILAR" | "DIFFERENT" | "SKIP" | "CLEAR";
+            productId: string;
+        };
+        LabelsSavedResponse: {
+            cleared: number;
+            saved: number;
+        };
         LiftDto: {
             note: string;
         };
@@ -7329,7 +7557,7 @@ export interface components {
         MatchDecisionEntryDto: {
             /** @description Only with `answered`: one of the proposal entry's question options. */
             answer?: string;
-            /** @description A captured object of the room, or (P2) a door or window by its proposal key `o-<openingId>`, named in the run's proposal. */
+            /** @description A captured object of the room, a door or window by its proposal key `o-<openingId>` (P2), or a table/shelf item by its proposal key `s-<itemId>` (P3), named in the run's proposal. */
             capturedId: string;
             /** @description Only with `swapped`. */
             productId?: string;
@@ -8385,29 +8613,8 @@ export interface components {
             slug: string;
         };
         ProposeDto: {
-            /** @description Consent to move the design's own items; only with mode PLACE_ONLY. */
-            allowMoveManual?: boolean;
-            /** @description Saved-design version the editor scene is based on (as in PUT /designs/:id). */
-            baseVersion: number;
-            /** @description 1..2000 characters after normalisation (raw input up to 8000) */
-            brief: string;
-            /** @description AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY). */
-            existingSuggestions?: boolean;
-            /**
-             * @description AI-15: language of the designer notes (the UI language); default tr.
-             * @enum {string}
-             */
-            locale?: "tr" | "en";
-            /** @enum {string} */
-            mode: "FULL_ROOM" | "PLACE_ONLY" | "PICK_ONLY";
-            /** @description Products the user chose (OBJECT, non-opening, non-bundle). */
-            pinnedProductIds?: string[];
-            /** @description AI-14 F8: absent = no budget (the AI picks what fits the design best). */
-            priceBand?: components["schemas"]["PriceBandDto"];
-            /** @description One per click; reused only for a network retry with exactly the same body. */
-            requestKey: string;
-            /** @description The editor's current SceneDocument; absent means the saved scene. */
-            scene?: Record<string, never>;
+            /** @description Must be the current MATCHER_VERSION. */
+            matcherVersion: string;
         };
         ProxyBounds: {
             d: number;
@@ -8482,6 +8689,12 @@ export interface components {
             name: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        PutLabelsDto: {
+            capturedId: string;
+            labels: components["schemas"]["LabelEntryDto"][];
+            /** Format: uuid */
+            runId: string;
         };
         PutModularMappingDto: {
             /** @description The system contentVersion the change was made from (compare-and-set). */
@@ -10604,6 +10817,346 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    RoomMatchCalibrationController_cropUrl_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CropUrlDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CropUrlResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_export_v1: {
+        parameters: {
+            query?: {
+                /** @description Default: the current MATCHER_VERSION. */
+                matcherVersion?: string;
+                format?: "csv" | "json";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_putLabels_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutLabelsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelsSavedResponse"];
+                };
+            };
+            /** @description TASK_STALE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_status_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CALIBRATION_DISABLED: flag off, allowlist empty, or not the owner's admin account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_tasks_v1: {
+        parameters: {
+            query?: {
+                state?: "open" | "done" | "skipped" | "all";
+                /** @description PHOTO-basis tasks by default; SIZE-basis tasks never count toward a threshold. */
+                basis?: "photo" | "size";
+                family?: string;
+                /** @description The offset returned as `nextCursor`. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_thresholds_v1: {
+        parameters: {
+            query?: {
+                /** @description Default: the current MATCHER_VERSION. */
+                matcherVersion?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_configs_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_approve_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveDto"];
+            };
+        };
+        responses: {
+            /** @description CONFIG_NOT_PROPOSED, CONFIG_STALE, VERSION_MISMATCH, CONFIG_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_reject_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_propose_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeDto"];
+            };
+        };
+        responses: {
+            /** @description VERSION_MISMATCH, CONFIG_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description NOTHING_TO_PROPOSE, MIXED_SCORING */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_tuning_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };

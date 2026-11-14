@@ -1549,6 +1549,8 @@ model Room {
   document      Json
   captureStatus RoomCaptureStatus? @map("capture_status")
   captureReport Json?              @map("capture_report")
+  /// M9-4 P3: the capture's lane summary (scene-schema DetectionSummary, resolved form). Never in `document`, never in a response; NULL after a delete.
+  detectionSummary Json?           @map("detection_summary")
   schemaVersion Int                @default(1) @map("schema_version")
   createdAt     DateTime           @default(now()) @map("created_at")
   updatedAt     DateTime           @updatedAt @map("updated_at")

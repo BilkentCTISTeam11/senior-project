@@ -18,7 +18,7 @@ export class MatchApplyResponse {
 }
 
 export class MatchDecisionEntryDto {
-  @ApiProperty({ description: 'A captured object of the room, or (P2) a door or window by its proposal key `o-<openingId>`, named in the run\'s proposal.' }) @IsString() @Matches(/^(?!__proto__$|constructor$|prototype$)[\w-]{1,64}$/) capturedId!: string;
+  @ApiProperty({ description: 'A captured object of the room, a door or window by its proposal key `o-<openingId>` (P2), or a table/shelf item by its proposal key `s-<itemId>` (P3), named in the run\'s proposal.' }) @IsString() @Matches(/^(?!__proto__$|constructor$|prototype$)[\w-]{1,64}$/) capturedId!: string;
   @ApiProperty({ enum: DECISION_STATES, description: 'A hidden box is read from the scene, not recorded here.' }) @IsIn(DECISION_STATES as unknown as string[]) state!: DecisionState;
   @ApiPropertyOptional({ description: 'Only with `swapped`.' }) @IsOptional() @IsString() @Matches(PRODUCT_ID_RE) productId?: string;
   @ApiPropertyOptional({ description: 'Only with `answered`: one of the proposal entry\'s question options.' }) @IsOptional() @IsString() @Matches(/^[\w.-]{1,64}$/) answer?: string;

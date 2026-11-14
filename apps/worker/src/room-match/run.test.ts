@@ -12,10 +12,14 @@ const store = vi.hoisted(() => ({
   crops: [] as Record<string, unknown>[],
   calls: [] as string[],
   ensured: 0,
+  summary: null as unknown,
+  summaryError: undefined as unknown,
+  summaryReads: 0,
 }));
 vi.mock('./db.js', () => ({
   getRun: async (_db: unknown, id: string) => store.runs.get(id),
   getRoom: async () => store.room,
+  getDetectionSummary: async () => { store.summaryReads++; if (store.summaryError) throw store.summaryError; return store.summary; },
   findRun: async (_db: unknown, key: Record<string, string>) => [...store.runs.values()].find((r) => r.room_id === key.roomId && r.pass === key.pass && r.doc_hash === key.docHash && r.crop_hash === key.cropHash && r.matcher_version === key.version),
   listCrops: async () => store.crops,
   ensureRun: async (_db: unknown, key: Record<string, string>) => {
@@ -71,7 +75,7 @@ const go = (j: RoomMatchJob, runMatch: (i: MatchInput) => Promise<MatchResult>) 
 const status = (id = 'run-1') => store.runs.get(id)?.status;
 
 beforeEach(() => {
-  store.runs.clear(); store.calls.length = 0; store.crops = []; store.ensured = 0;
+  store.runs.clear(); store.calls.length = 0; store.crops = []; store.ensured = 0; store.summary = null; store.summaryError = undefined; store.summaryReads = 0;
   store.room = { user_id: USER, source: 'CAPTURE', deleted_at: null, doc_hash: DOC, document } satisfies RoomRow;
   vi.clearAllMocks();
 });
@@ -237,5 +241,50 @@ describe('retry policy', () => {
     expect(await markExhausted({} as never, { ...failed(3, 3, undefined), data: job({ pass: 'PHOTO', runId: undefined }) })).toBe(true);
     expect(store.runs.get('run-1')).toMatchObject({ status: 'FAILED', error_code: 'RETRIES_EXHAUSTED' });
     expect(await markExhausted({} as never, { ...failed(3, 3, undefined), data: job({ pass: 'SIZE', runId: undefined }) })).toBe(false); // no such run
+  });
+});
+
+describe('the detection summary read (M9-4 P3)', () => {
+  const uuid = '0198f1a2-0000-4000-8000-0000000000a1';
+  const valid = { version: 1, lane: [{ cls: 'cushion', key: 'textiles.cushion', count: 1, approx: false, items: [{ id: uuid, size: [0.4, 0.4] }] }] };
+  const seen = async (): Promise<MatchInput> => { let input: MatchInput | undefined; put(run()); await go(job(), async (i) => { input = i; return ok; }); return input!; };
+
+  it('no stored summary: the engine input has no `detection` key at all (the run is what it was before P3)', async () => {
+    const input = await seen();
+    expect(input).not.toHaveProperty('detection');
+    expect(store.summaryReads).toBe(1);
+  });
+  it('a valid summary reaches the engine, validated with the shared schema', async () => {
+    store.summary = valid;
+    expect((await seen()).detection).toEqual({ kind: 'ok', summary: valid });
+  });
+  it('an invalid stored summary becomes `invalid` (no summary used) and the run still ends READY', async () => {
+    store.summary = { version: 1, lane: [{ cls: 'cushion', key: 'wrong', count: 1, approx: false, items: [] }] };
+    expect((await seen()).detection).toEqual({ kind: 'invalid' });
+    expect(status()).toBe('READY');
+  });
+  it('only a missing privilege, table or column degrades (`unreadable`, logged); the engine still runs', async () => {
+    for (const code of ['42501', '42703', '42P01']) {
+      store.runs.clear(); store.summaryError = Object.assign(new Error('permission denied'), { code });
+      expect((await seen()).detection).toEqual({ kind: 'unreadable', code });
+    }
+    expect(log.warn).toHaveBeenCalled();
+  });
+  it('any other database error is infrastructure: the job throws and retries, the run stays RUNNING', async () => {
+    store.summaryError = Object.assign(new Error('connection terminated'), { code: '57P01' });
+    put(run());
+    await expect(go(job(), async () => ok)).rejects.toThrow('connection terminated');
+    expect(status()).toBe('RUNNING');
+    store.summaryError = new Error('timeout'); // no SQLSTATE
+    await expect(go(job(), async () => ok)).rejects.toThrow('timeout');
+  });
+  it('the summary is not read for a run that is skipped, superseded or whose room is gone', async () => {
+    put(run({ status: 'READY' }));
+    await go(job(), async () => ok);
+    store.runs.clear(); put(run()); store.room = { ...store.room!, doc_hash: 'b'.repeat(32) };
+    await go(job(), async () => ok);
+    store.runs.clear(); put(run()); store.room = undefined;
+    await go(job(), async () => ok);
+    expect(store.summaryReads).toBe(0);
   });
 });

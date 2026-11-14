@@ -50,6 +50,17 @@ describe('RoomMatchEnqueuer (M9-4 §3.2)', () => {
   let h: ReturnType<typeof harness>;
   beforeEach(() => { h = harness(); });
 
+  it('summaryGate (M9-4 P3): open only while the matcher is on and the account holds ROOM_DETECTOR; never throws', async () => {
+    expect(await h.enqueuer.summaryGate(USER)).toBeNull();
+    h.state.flagged = false;
+    expect(await h.enqueuer.summaryGate(USER)).toBe('not_flagged');
+    h.gate.isFlagged.mockRejectedValueOnce(new Error('db'));
+    expect(await h.enqueuer.summaryGate(USER)).toBe('not_flagged');
+    h = harness({ enabled: false });
+    expect(await h.enqueuer.summaryGate(USER)).toBe('matcher_off');
+    expect(h.gate.isFlagged).not.toHaveBeenCalled(); // the flag is not even read while the matcher is off
+  });
+
   it('does nothing while ROOM_MATCH_ENABLED is off: no query, no run, no job', async () => {
     h = harness({ enabled: false });
     await h.enqueuer.onRoomSaved(ROOM, { photoFallback: true });

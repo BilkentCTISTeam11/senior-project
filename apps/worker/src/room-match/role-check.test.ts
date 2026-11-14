@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { databaseRoleProblem, openingSpecGrantMissing } from './role-check.js';
+import { databaseRoleProblem, detectionSummaryGrantMissing, openingSpecGrantMissing } from './role-check.js';
 
 const db = (row?: { super: boolean; users: boolean; designs: boolean }) => ({ query: async () => ({ rows: row ? [row] : [], rowCount: row ? 1 : 0 }) }) as never;
 
@@ -23,5 +23,21 @@ describe('openingSpecGrantMissing (P2)', () => {
     expect(await openingSpecGrantMissing(ask([{ ok: null }]))).toBe(true);
     expect(await openingSpecGrantMissing(ask([]))).toBe(true);
     expect(await openingSpecGrantMissing(ask(new Error('relation does not exist')))).toBe(true);
+  });
+});
+
+describe('detectionSummaryGrantMissing (P3)', () => {
+  const ask = (rows: unknown[] | Error) => ({ query: async () => { if (rows instanceof Error) throw rows; return { rows, rowCount: rows.length }; } }) as never;
+  it('is false only when the column privilege is held; a missing grant, a missing column (error), null or an empty answer counts as missing', async () => {
+    expect(await detectionSummaryGrantMissing(ask([{ ok: true }]))).toBe(false);
+    expect(await detectionSummaryGrantMissing(ask([{ ok: false }]))).toBe(true);
+    expect(await detectionSummaryGrantMissing(ask([{ ok: null }]))).toBe(true);
+    expect(await detectionSummaryGrantMissing(ask([]))).toBe(true);
+    expect(await detectionSummaryGrantMissing(ask(new Error('column "detection_summary" does not exist')))).toBe(true);
+  });
+  it('asks about rooms.detection_summary with has_column_privilege for the current user', async () => {
+    let sql = '';
+    await detectionSummaryGrantMissing({ query: async (q: string) => { sql = q; return { rows: [{ ok: true }], rowCount: 1 }; } } as never);
+    expect(sql).toContain("has_column_privilege(current_user, 'rooms', 'detection_summary', 'SELECT')");
   });
 });

@@ -6,11 +6,11 @@ import {
   type RoomMatchJob,
   type RoomMatchPass,
 } from '@keyif/jobs';
-import { RoomDocumentSchema } from '@keyif/scene-schema';
+import { DetectionSummarySchema, RoomDocumentSchema } from '@keyif/scene-schema';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
-import { claimRun, ensureRun, failRun, findRun, finishWithProposal, getRoom, getRun, listCrops, supersedeOlder, supersedeRun, type CropRow, type MatchDb, type RunRow } from './db.js';
-import { MATCH_LIMITS, type MatchContext, type RunMatch } from './engine.js';
+import { claimRun, ensureRun, failRun, findRun, finishWithProposal, getDetectionSummary, getRoom, getRun, listCrops, supersedeOlder, supersedeRun, type CropRow, type MatchDb, type RunRow } from './db.js';
+import { MATCH_LIMITS, type DetectionInput, type MatchContext, type RunMatch } from './engine.js';
 
 /** The run record holds at most this many bytes of proposal (CHECK in migration 20261114120000, spec §3.3). */
 export const PROPOSAL_MAX_BYTES = 262_144;
@@ -80,12 +80,14 @@ export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promi
     return 'FAILED';
   }
 
+  const detection = await readDetection(db, run.room_id, log);
   const result = await deps.runMatch(
     {
       run: { id: run.id, roomId: run.room_id, userId: run.user_id, pass: run.pass, docHash: run.doc_hash, cropHash: run.crop_hash, matcherVersion: run.matcher_version },
       room: parsed.data,
       crops,
       limits: MATCH_LIMITS,
+      ...(detection ? { detection } : {}),
     },
     deps.ctx,
   );
@@ -122,6 +124,27 @@ export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promi
   await supersedeOlder(db, run.room_id, run.id);
   log.info({ runId: run.id, pass: run.pass, status, counts: result.counts }, 'match run finished');
   return status;
+}
+
+/**
+ * M9-4 P3: the room's stored detection summary for the lane proposals, validated with the shared schema. No summary: `undefined` (the run is exactly what it
+ * was before P3). An invalid one: no summary, counted by the engine (the run is not PARTIAL: nothing is missing that could be read). A missing privilege, table
+ * or column (the deploy-order slip) degrades to `unreadable` (the engine adds a `partialReasons` entry and the run ends PARTIAL, objects intact); any other
+ * error is infrastructure: it throws and the job retries.
+ */
+async function readDetection(db: MatchDb, roomId: string, log: Pick<Logger, 'warn'>): Promise<DetectionInput | undefined> {
+  let raw: unknown;
+  try {
+    raw = await getDetectionSummary(db, roomId);
+  } catch (e) {
+    const code = (e as { code?: unknown } | null)?.code;
+    if (code !== '42501' && code !== '42703' && code !== '42P01') throw e;
+    log.warn({ sqlState: code }, 'match run: the detection summary could not be read (matcher role grant missing?)');
+    return { kind: 'unreadable', code: String(code) };
+  }
+  if (raw === null || raw === undefined) return undefined;
+  const parsed = DetectionSummarySchema.safeParse(raw);
+  return parsed.success ? { kind: 'ok', summary: parsed.data } : { kind: 'invalid' };
 }
 
 const cropHashOf = (pass: RoomMatchPass, crops: Pick<CropRow, 'storage_key' | 'sha256' | 'azimuth_bin' | 'meta'>[]): string =>

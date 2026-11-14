@@ -166,7 +166,7 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           await tx.favorite.deleteMany({ where: { userId } });
           await tx.interactionEvent.updateMany({ where: { userId }, data: { userId: null } });
           await tx.design.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now } });
-          await tx.room.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now } });
+          await tx.room.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now, detectionSummary: Prisma.DbNull } }); // M9-4 P3: the lane summary goes with the content
           await tx.accountDeletion.update({ where: { userId }, data: { contentRemovedAt: now } });
         },
         { timeout: 60_000, maxWait: 10_000 },

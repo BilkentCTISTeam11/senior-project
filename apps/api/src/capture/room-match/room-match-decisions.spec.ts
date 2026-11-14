@@ -105,3 +105,52 @@ describe('opening decisions (M9-4 P2)', () => {
     expect(128).toBeLessThan(MAX_DECISION_ENTRIES);
   });
 });
+
+describe('surface decisions (M9-4 P3)', () => {
+  const withSurface = {
+    ...proposal,
+    openings: [{ key: 'o-d1', openingId: 'd1', candidates: [{ productId: 'door-1' }] }],
+    surface: [
+      { key: 's-0198f1a2-0000-4000-8000-000000000001', itemId: '0198f1a2-0000-4000-8000-000000000001', candidates: [{ productId: 'lamp-1' }, { productId: 'lamp-2' }] },
+      { key: 's-0198f1a2-0000-4000-8000-000000000002', candidates: [] },
+      { key: 'sofa', candidates: [{ productId: 'evil' }] },
+      { key: 'o-d1', candidates: [{ productId: 'evil' }] },
+      { itemId: 'no-key' },
+      'junk',
+    ],
+  };
+  const A = 's-0198f1a2-0000-4000-8000-000000000001';
+  const B = 's-0198f1a2-0000-4000-8000-000000000002';
+
+  it('lists each surface key with its candidate ids and no answers; an existing object or opening key is never overridden', () => {
+    const d = decidableObjects(withSurface);
+    expect([...d.keys()].sort()).toEqual(['ac', 'hood', 'o-d1', 's-0198f1a2-0000-4000-8000-000000000001', 's-0198f1a2-0000-4000-8000-000000000002', 'sofa']);
+    expect([...d.get(A)!.candidates]).toEqual(['lamp-1', 'lamp-2']);
+    expect(d.get(A)!.answers.size).toBe(0);
+    expect([...d.get('sofa')!.candidates]).toEqual(['p1', 'p_2']);
+    expect([...d.get('o-d1')!.candidates]).toEqual(['door-1']);
+  });
+
+  it('accepted, kept and reverted need no product; swapped takes one of that item\'s candidates only; answered is refused', () => {
+    expect(patchProblem(withSurface, [
+      { capturedId: A, state: 'accepted' }, { capturedId: B, state: 'kept' }, { capturedId: B, state: 'reverted' }, { capturedId: A, state: 'swapped', productId: 'lamp-2' },
+    ])).toBeNull();
+    expect(patchProblem(withSurface, [{ capturedId: A, state: 'swapped', productId: 'door-1' }])).toMatch(/not a candidate/);
+    expect(patchProblem(withSurface, [{ capturedId: B, state: 'swapped', productId: 'lamp-1' }])).toMatch(/not a candidate/);
+    expect(patchProblem(withSurface, [{ capturedId: A, state: 'accepted', productId: 'lamp-1' }])).toMatch(/swapped only/);
+    expect(patchProblem(withSurface, [{ capturedId: A, state: 'answered', answer: 'x' }])).toMatch(/not an option/);
+    expect(patchProblem(withSurface, [{ capturedId: 's-unknown', state: 'kept' }])).toMatch(/not in the proposal/);
+    expect(patchProblem(proposal, [{ capturedId: A, state: 'kept' }])).toMatch(/not in the proposal/); // an old proposal has no surface keys
+  });
+
+  it('a proposal without surface[] or with a malformed one decides exactly as before', () => {
+    expect([...decidableObjects({ ...proposal, surface: 'x' }).keys()].sort()).toEqual(['ac', 'hood', 'sofa']);
+    expect([...decidableObjects(proposal).keys()].sort()).toEqual(['ac', 'hood', 'sofa']);
+  });
+
+  it('an s- key (s- + 36 characters) fits the PATCH id pattern and the 256 cap leaves room for 64 objects, 64 openings and 30 items', () => {
+    expect(A).toMatch(/^[\w-]{1,64}$/);
+    expect(A.length).toBe(38);
+    expect(64 + 64 + 30).toBeLessThanOrEqual(MAX_DECISION_ENTRIES);
+  });
+});
