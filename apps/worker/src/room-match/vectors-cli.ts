@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import pg from 'pg';
 import { z } from 'zod';
-import { backfill, countPending, EMBEDDERS, insertVector, SIGLIP2_BASE_MODEL } from './vectors.js';
+import { backfill, countPending, EMBEDDERS, embeddingSourceOfImage, insertVector, SIGLIP2_BASE_MODEL } from './vectors.js';
 
 /**
  * Ops CLI of the catalogue vector table (M9-4 §3.4). Run through the `vector-backfill` compose service (profile `ops`):
@@ -63,13 +63,16 @@ async function main(): Promise<number> {
       const file = flags.get('file');
       if (typeof file !== 'string') throw new Error('import needs --file');
       const line = z.object({ imageId: z.string().min(1), vec: z.array(z.number()).length(768), lab: z.tuple([z.number(), z.number(), z.number()]).optional() });
-      let written = 0; let kept = 0;
+      let written = 0; let kept = 0; let refused = 0;
       for await (const raw of createInterface({ input: createReadStream(file), crlfDelay: Infinity })) {
         if (!raw.trim()) continue;
         const row = line.parse(JSON.parse(raw));
-        if (await insertVector(pool, { imageId: row.imageId, model, revision, vec: row.vec, lab: row.lab ?? null })) written++; else kept++;
+        // The source is read from the catalogue, never from the file: an image whose source or licence is not allowed is refused.
+        const source = await embeddingSourceOfImage(pool, row.imageId);
+        if (!source) { refused++; continue; }
+        if (await insertVector(pool, { imageId: row.imageId, model, revision, source, vec: row.vec, lab: row.lab ?? null })) written++; else kept++;
       }
-      console.log(JSON.stringify({ written, kept }));
+      console.log(JSON.stringify({ written, kept, refused }));
       return 0;
     }
 

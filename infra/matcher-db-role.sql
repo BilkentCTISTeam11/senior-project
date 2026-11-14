@@ -37,7 +37,7 @@ GRANT SELECT (id, status) ON vendor_profiles TO keyif_matcher;
 GRANT SELECT (product_id, is_current, status, version, bounds_width, bounds_height, bounds_depth) ON assets_3d TO keyif_matcher;
 GRANT SELECT (product_id, family_id) ON product_family_members TO keyif_matcher;
 GRANT SELECT (id, product_id, sort_order) ON product_images TO keyif_matcher;
-GRANT SELECT (image_id, model, revision, vec, lab) ON product_image_vectors TO keyif_matcher;
+GRANT SELECT (image_id, model, revision, source, vec, lab) ON product_image_vectors TO keyif_matcher;
 GRANT SELECT (id, code, category_id, capture_keys, anchor_type, fixture_type, status, bounds_width, bounds_depth, bounds_height,
               width_min_cm, width_max_cm, depth_min_cm, depth_max_cm, height_min_cm, height_max_cm) ON proxy_mesh_templates TO keyif_matcher;
 -- What it writes: the run record, nothing else, and not its identity or the editor's `decisions`. (No DELETE: runs go with their room or

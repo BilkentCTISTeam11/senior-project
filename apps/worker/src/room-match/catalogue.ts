@@ -3,6 +3,7 @@ import type { AnchorType } from '@keyif/scene-schema';
 import type { MatchDb } from './db.js';
 import type { Lab } from './core/colour.js';
 import { Gallery, type Product } from './core/score.js';
+import { EMBEDDING_SOURCES } from './licence.js';
 
 /**
  * The matcher's read-only view of the catalogue (M9-4 §3.4). Every column read here is granted by name in infra/matcher-db-role.sql; a new column
@@ -51,11 +52,11 @@ const PRODUCT_SQL = `
 const COLOUR_SQL = `
   SELECT DISTINCT ON (pi.product_id) pi.product_id, v.lab
   FROM product_images pi
-  JOIN product_image_vectors v ON v.image_id = pi.id AND v.model = $1 AND v.revision = $2
+  JOIN product_image_vectors v ON v.image_id = pi.id AND v.model = $1 AND v.revision = $2 AND v.source = ANY($4::text[])
   WHERE pi.product_id = ANY($3::text[]) AND v.lab IS NOT NULL
   ORDER BY pi.product_id, pi.sort_order, pi.id`;
 
-const VECTOR_COUNT_SQL = 'SELECT count(*)::text AS n FROM product_image_vectors WHERE model = $1 AND revision = $2';
+const VECTOR_COUNT_SQL = 'SELECT count(*)::text AS n FROM product_image_vectors WHERE model = $1 AND revision = $2 AND source = ANY($3::text[])';
 
 const PROXY_SQL = `
   SELECT t.id, t.code, c.slug AS category_slug, t.capture_keys, t.anchor_type::text AS anchor, t.fixture_type::text AS fixture,
@@ -66,7 +67,7 @@ const PROXY_SQL = `
 const GALLERY_SQL = `
   SELECT pi.product_id, pi.id AS image_id, pi.sort_order, v.vec::real[] AS vec
   FROM product_images pi
-  JOIN product_image_vectors v ON v.image_id = pi.id AND v.model = $1 AND v.revision = $2
+  JOIN product_image_vectors v ON v.image_id = pi.id AND v.model = $1 AND v.revision = $2 AND v.source = ANY($4::text[])
   WHERE pi.product_id = ANY($3::text[])
   ORDER BY pi.product_id, pi.sort_order, pi.id`;
 
@@ -92,11 +93,11 @@ export function makeCatalogueReader(db: MatchDb, embedding: { model: string; rev
       });
       const colours = new Map<string, Lab>();
       if (products.length) {
-        const lab = await db.query<{ product_id: string; lab: number[] | null }>(COLOUR_SQL, [embedding.model, embedding.revision, products.map((p) => p.productId)]);
+        const lab = await db.query<{ product_id: string; lab: number[] | null }>(COLOUR_SQL, [embedding.model, embedding.revision, products.map((p) => p.productId), EMBEDDING_SOURCES]);
         for (const r of lab.rows) if (r.lab?.length === 3) colours.set(r.product_id, [r.lab[0]!, r.lab[1]!, r.lab[2]!]);
       }
       const proxy = await db.query<ProxyRow>(PROXY_SQL);
-      const vectors = await db.query<{ n: string }>(VECTOR_COUNT_SQL, [embedding.model, embedding.revision]);
+      const vectors = await db.query<{ n: string }>(VECTOR_COUNT_SQL, [embedding.model, embedding.revision, EMBEDDING_SOURCES]);
       const newest = rows.reduce((m, r) => Math.max(m, new Date(r.updated_at).getTime()), 0);
       return {
         products, childrenOf, colours,
@@ -112,7 +113,7 @@ export function makeCatalogueReader(db: MatchDb, embedding: { model: string; rev
 
     async gallery(productIds, model, revision) {
       if (!productIds.length) return Gallery.fromRows([]);
-      const res = await db.query<{ product_id: string; image_id: string; sort_order: number; vec: number[] }>(GALLERY_SQL, [model, revision, [...productIds]]);
+      const res = await db.query<{ product_id: string; image_id: string; sort_order: number; vec: number[] }>(GALLERY_SQL, [model, revision, [...productIds], EMBEDDING_SOURCES]);
       return Gallery.fromRows(res.rows.map((r) => ({ productId: r.product_id, imageId: r.image_id, sortOrder: r.sort_order, vec: Float32Array.from(r.vec) })));
     },
   };

@@ -372,9 +372,16 @@ The proposal holds **no photo bytes and no world coordinates**, only ids, scores
 - **Licences.**
   - SigLIP 2 weights (Apache-2.0) and ONNX Runtime (MIT) go into `THIRD_PARTY_NOTICES`; so do the sidecar packages if the fallback
     is used.
-  - Whether catalogue product images (ABO, vendor photos) may be used as embedding inputs is a **separate licence question**, to be
-    checked per source with catalog-v2 before P1a ships to live.
-
+  - **Licence decision for the vector backfill (owner, 2026-11-14), per source.** Catalogue photos may be embedded for all four groups:
+    `abo` (CC-BY-4.0); our renders `renoda-fixture`, `renoda-blender`, `renoda-sam3d` (CC0); textures and paint `ambientcg`, `polyhaven`,
+    `renoda-paint`; and vendor uploads (a product with no `catalog_source_products` row, group key `vendor`). Implemented as an explicit allowlist in
+    code (`apps/worker/src/room-match/licence.ts`): a new or unknown source is NO; an imported image needs a listed licence (`CC-BY-4.0`, `CC0-1.0`,
+    `LicenseRef-Renoda`, read from `catalog_source_images.licence` {spdx | id} or `catalog_source_textures.licence_id`), a missing licence row is NO.
+    Each vector stores its source key (`product_image_vectors.source`, migration 20261114130000) next to model and revision, so a source's vectors
+    can be deleted by one statement if the decision changes, and the matcher reads only allowed sources, so narrowing the list also takes effect without
+    a delete. Imports of precomputed vectors take the source from the catalogue, never from the file. Texture and paint swatches belong to SURFACE products:
+    the backfill embeds OBJECT products only (the matcher ranks objects), so swatches never enter the object classes; they are allowed in the list for a
+    later surface matcher. The CC-BY-4.0 attribution duty stays with the catalogue's own credits for ABO; vectors are derived numbers and are not shown.
 ## 7. Phasing
 
 | Phase | Content | Size | Depends on |

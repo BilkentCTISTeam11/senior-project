@@ -1713,11 +1713,15 @@ model ProductImageVector {
   revision  String
   vec       Unsupported("vector(768)")
   lab       Float[]                      @db.Real
+  /// The catalogue source of the image (abo, renoda-*, ambientcg, polyhaven, or 'vendor'): the licence decision is per source, and a source's vectors
+  /// can be deleted by this key. 'unknown' (the default) is never read.
+  source    String                       @default("unknown")
   createdAt DateTime                     @default(now()) @map("created_at")
 
   image ProductImage @relation(fields: [imageId], references: [id], onDelete: Cascade)
 
   @@id([imageId, model, revision])
+  @@index([source, model, revision], map: "product_image_vectors_source_idx")
   @@map("product_image_vectors")
 }
 

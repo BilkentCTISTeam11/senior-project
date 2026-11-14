@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import type { MatchDb } from './db.js';
 import { dominantColourLab } from './dominant-colour.js';
+import { allowedExpr, EMBEDDING_LICENCES, EMBEDDING_SOURCES, isEmbeddingSource, SOURCE_EXPR, SOURCE_JOINS } from './licence.js';
 
 /** The embedding space of the matcher (spec §3.4): SigLIP 2 base, 768-d. A new model gets its own `model` key and its own index. */
 export const VECTOR_DIM = 768;
@@ -65,34 +66,48 @@ export async function assertRasterImage(image: Buffer): Promise<void> {
 
 // ───────────────────────────── rows ─────────────────────────────
 
-export interface PendingImage { id: string; url: string; product_id: string }
+export interface PendingImage { id: string; url: string; product_id: string; source: string }
 
 /**
- * Catalogue images that still need a vector for (model, revision): images of ACTIVE OBJECT products that have a current VALIDATED GLB
- * (the products the matcher can propose, spec §3.4), oldest first.
+ * Catalogue images that still need a vector for (model, revision): images of ACTIVE OBJECT products that have a current VALIDATED GLB (the products
+ * the matcher can propose, spec 3.4) whose SOURCE and licence the owner allowed (`licence.ts`), oldest first. Each row carries its source key, which
+ * is stored with the vector. Texture and paint swatches belong to SURFACE products: they are not object classes and are not embedded here.
  */
 export async function pendingImages(db: MatchDb, model: string, revision: string, limit: number): Promise<PendingImage[]> {
   return (await db.query<PendingImage>(
-    `SELECT pi.id, pi.url, pi.product_id
+    `SELECT pi.id, pi.url, pi.product_id, ${SOURCE_EXPR} AS source
      FROM product_images pi
-     JOIN products p ON p.id = pi.product_id AND p.status = 'ACTIVE' AND p.kind = 'OBJECT'
+     JOIN products p ON p.id = pi.product_id AND p.status = 'ACTIVE' AND p.kind = 'OBJECT'${SOURCE_JOINS}
      WHERE EXISTS (SELECT 1 FROM assets_3d a WHERE a.product_id = p.id AND a.is_current AND a.status = 'VALIDATED')
+       AND ${allowedExpr('$4', '$5')}
        AND NOT EXISTS (SELECT 1 FROM product_image_vectors v WHERE v.image_id = pi.id AND v.model = $1 AND v.revision = $2)
      ORDER BY pi.created_at, pi.id LIMIT $3`,
-    [model, revision, limit],
+    [model, revision, limit, EMBEDDING_SOURCES, EMBEDDING_LICENCES],
   )).rows;
 }
 
-export async function countPending(db: MatchDb, model: string, revision: string): Promise<{ pending: number; total: number }> {
-  const r = (await db.query<{ pending: string; total: string }>(
-    `SELECT count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM product_image_vectors v WHERE v.image_id = pi.id AND v.model = $1 AND v.revision = $2)) AS pending,
-            count(*) AS total
+export async function countPending(db: MatchDb, model: string, revision: string): Promise<{ pending: number; total: number; excluded: number }> {
+  const r = (await db.query<{ pending: string; total: string; excluded: string }>(
+    `SELECT count(*) FILTER (WHERE ${allowedExpr('$3', '$4')} AND NOT EXISTS (SELECT 1 FROM product_image_vectors v WHERE v.image_id = pi.id AND v.model = $1 AND v.revision = $2)) AS pending,
+            count(*) FILTER (WHERE ${allowedExpr('$3', '$4')}) AS total,
+            count(*) FILTER (WHERE NOT ${allowedExpr('$3', '$4')}) AS excluded
      FROM product_images pi
-     JOIN products p ON p.id = pi.product_id AND p.status = 'ACTIVE' AND p.kind = 'OBJECT'
+     JOIN products p ON p.id = pi.product_id AND p.status = 'ACTIVE' AND p.kind = 'OBJECT'${SOURCE_JOINS}
      WHERE EXISTS (SELECT 1 FROM assets_3d a WHERE a.product_id = p.id AND a.is_current AND a.status = 'VALIDATED')`,
-    [model, revision],
+    [model, revision, EMBEDDING_SOURCES, EMBEDDING_LICENCES],
   )).rows[0]!;
-  return { pending: Number(r.pending), total: Number(r.total) };
+  return { pending: Number(r.pending), total: Number(r.total), excluded: Number(r.excluded) };
+}
+
+/** The source key of an image if the owner's licence decision allows embedding it (any product kind), else null: the guard of precomputed imports. */
+export async function embeddingSourceOfImage(db: MatchDb, imageId: string): Promise<string | null> {
+  const r = await db.query<{ source: string; allowed: boolean }>(
+    `SELECT ${SOURCE_EXPR} AS source, ${allowedExpr('$2', '$3')} AS allowed
+     FROM product_images pi JOIN products p ON p.id = pi.product_id${SOURCE_JOINS} WHERE pi.id = $1`,
+    [imageId, EMBEDDING_SOURCES, EMBEDDING_LICENCES],
+  );
+  const row = r.rows[0];
+  return row && row.allowed ? row.source : null;
 }
 
 const vectorLiteral = (vec: ArrayLike<number>): string => {
@@ -104,13 +119,14 @@ const vectorLiteral = (vec: ArrayLike<number>): string => {
 /** Writes one vector; an existing (image, model, revision) row is left as it is. Returns whether a row was written. */
 export async function insertVector(
   db: MatchDb,
-  row: { imageId: string; model: string; revision: string; vec: ArrayLike<number>; lab?: readonly number[] | null },
+  row: { imageId: string; model: string; revision: string; source: string; vec: ArrayLike<number>; lab?: readonly number[] | null },
 ): Promise<boolean> {
+  if (!isEmbeddingSource(row.source)) throw new Error('the source is not in the licence allowlist');
   if (row.lab && (row.lab.length !== 3 || row.lab.some((n) => !Number.isFinite(n)))) throw new Error('lab must be three finite numbers');
   const r = await db.query(
-    `INSERT INTO product_image_vectors (image_id, model, revision, vec, lab) VALUES ($1, $2, $3, $4::vector, $5::real[])
+    `INSERT INTO product_image_vectors (image_id, model, revision, source, vec, lab) VALUES ($1, $2, $3, $6, $4::vector, $5::real[])
      ON CONFLICT (image_id, model, revision) DO NOTHING`,
-    [row.imageId, row.model, row.revision, vectorLiteral(row.vec), row.lab ? `{${row.lab.join(',')}}` : null],
+    [row.imageId, row.model, row.revision, vectorLiteral(row.vec), row.lab ? `{${row.lab.join(',')}}` : null, row.source],
   );
   return (r.rowCount ?? 0) > 0;
 }
@@ -164,7 +180,7 @@ export async function backfill(
       const bytes = await fetchImage(image.url);
       await assertRasterImage(bytes); // before the embedder decodes it too
       const [vec, lab] = await Promise.all([embedder.embed(bytes), dominantLab(bytes)]);
-      if (await insertVector(db, { imageId: image.id, model: embedder.model, revision: embedder.revision, vec, lab })) result.written++;
+      if (await insertVector(db, { imageId: image.id, model: embedder.model, revision: embedder.revision, source: image.source, vec, lab })) result.written++;
       else result.skipped++;
     } catch {
       result.failed++;
