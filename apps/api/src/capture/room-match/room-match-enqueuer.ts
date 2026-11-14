@@ -1,0 +1,131 @@
+import { InjectQueue } from '@nestjs/bullmq';
+import { Injectable, Logger } from '@nestjs/common';
+import {
+  MATCHER_VERSION,
+  ROOM_MATCH_JOB_OPTIONS,
+  ROOM_MATCH_NO_CROPS,
+  ROOM_MATCH_PHOTO_FALLBACK_DELAY_MS,
+  ROOM_MATCH_QUEUE,
+  roomMatchCropSetHash,
+  roomMatchFallbackJobId,
+  roomMatchJobId,
+  type RoomMatchJob,
+  type RoomMatchPass,
+} from '@keyif/jobs';
+import { type Queue } from 'bullmq';
+import { AppConfigService } from '../../config/app-config.service';
+import { PrismaService } from '../../prisma/prisma.service';
+import { DetectorAccountGate } from '../detector-account-gate';
+
+const ENQUEUE_TIMEOUT_MS = 1_500;
+
+/**
+ * M9-4 §3.2: the one place that turns "a room was saved / its crops arrived" into a matcher run. Every entry point is a no-op unless
+ * ROOM_MATCH_ENABLED is on and the room's owner has the ROOM_DETECTOR feature, and none of them ever throws: saving a room or a crop
+ * manifest must not depend on the matcher (the matcher sweep re-queues a run row whose job was lost).
+ *
+ * The run row is written first (QUEUED, unique per room, pass, document hash, crop hash and matcher version), then the job with the
+ * deterministic id. A duplicate enqueue therefore changes nothing, whatever Redis still remembers. `doc_hash` is Postgres' own
+ * `md5(document::text)`, the value the capture worker uses, so the API and the matcher always agree on it.
+ */
+@Injectable()
+export class RoomMatchEnqueuer {
+  private readonly log = new Logger(RoomMatchEnqueuer.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
+    private readonly gate: DetectorAccountGate,
+    @InjectQueue(ROOM_MATCH_QUEUE) private readonly queue: Queue<RoomMatchJob>,
+  ) {}
+
+  get enabled(): boolean {
+    return this.config.get('ROOM_MATCH_ENABLED');
+  }
+
+  /**
+   * The room document was written (Save, a geometry edit, a retype). SIZE always; PHOTO too when the room already has crops (the
+   * document changed under them). `photoFallback` (Save only) adds the delayed PHOTO job that covers a crop manifest that never arrives.
+   */
+  async onRoomSaved(roomId: string, opts: { photoFallback?: boolean } = {}): Promise<void> {
+    if (!this.enabled) return;
+    await this.guarded(roomId, async () => {
+      const room = await this.openRoom(roomId);
+      if (!room) return;
+      await this.enqueue(room, 'SIZE');
+      await this.enqueue(room, 'PHOTO');
+      if (opts.photoFallback) await this.enqueueFallback(room);
+    });
+  }
+
+  /** The crop manifest PUT is the completion signal of the crop upload (§3.2): the PHOTO run for the crops stored now. */
+  async onCropManifest(roomId: string): Promise<void> {
+    if (!this.enabled) return;
+    await this.guarded(roomId, async () => {
+      const room = await this.openRoom(roomId);
+      if (room) await this.enqueue(room, 'PHOTO');
+    });
+  }
+
+  private async guarded(roomId: string, work: () => Promise<void>): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        work(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Match enqueue timed out')), ENQUEUE_TIMEOUT_MS * 3);
+        }),
+      ]);
+    } catch (error) {
+      // Saving succeeded. The matcher sweep recovers a QUEUED run row whose job never reached Redis. No ids beyond the room in the log.
+      this.log.warn({ event: 'room_match.enqueue_failed', roomId, err: (error as Error).name });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** A live capture room of a flagged account, with its document hash. `null` means "nothing to match" (never an error). */
+  private async openRoom(roomId: string): Promise<{ id: string; userId: string; docHash: string } | null> {
+    const rows = await this.prisma.$queryRaw<{ user_id: string; doc_hash: string }[]>`
+      SELECT user_id, md5(document::text) AS doc_hash FROM rooms
+      WHERE id = ${roomId} AND deleted_at IS NULL AND source = 'CAPTURE' AND user_id IS NOT NULL`;
+    const row = rows[0];
+    if (!row || !(await this.gate.isFlagged(row.user_id))) return null;
+    return { id: roomId, userId: row.user_id, docHash: row.doc_hash };
+  }
+
+  private async cropHash(roomId: string, pass: RoomMatchPass): Promise<string | null> {
+    if (pass === 'SIZE') return ROOM_MATCH_NO_CROPS;
+    const crops = await this.prisma.roomObjectCrop.findMany({ where: { roomId }, select: { storageKey: true, sha256: true } });
+    return crops.length ? roomMatchCropSetHash(crops) : null;
+  }
+
+  private async enqueue(room: { id: string; userId: string; docHash: string }, pass: RoomMatchPass): Promise<void> {
+    const cropHash = await this.cropHash(room.id, pass);
+    if (cropHash === null) return; // PHOTO without crops: nothing to look at
+    const key = { roomId: room.id, pass, docHash: room.docHash, cropHash, matcherVersion: MATCHER_VERSION };
+    await this.prisma.roomMatchRun.createMany({ data: [{ ...key, userId: room.userId }], skipDuplicates: true });
+    const run = await this.prisma.roomMatchRun.findUnique({
+      where: { roomId_pass_docHash_cropHash_matcherVersion: key },
+      select: { id: true, status: true },
+    });
+    // Only a run that still waits needs a job; a run that is already RUNNING, READY, FAILED or SUPERSEDED is left alone (the same
+    // input would give the same result, and the sweep owns the stuck ones).
+    if (!run || run.status !== 'QUEUED') return;
+    await this.add({ type: 'match-room', roomId: room.id, pass, runId: run.id }, { jobId: roomMatchJobId({ roomId: room.id, pass, docHash: room.docHash, cropHash }) });
+  }
+
+  private async enqueueFallback(room: { id: string; docHash: string }): Promise<void> {
+    await this.add(
+      { type: 'match-room', roomId: room.id, pass: 'PHOTO' },
+      { jobId: roomMatchFallbackJobId({ roomId: room.id, docHash: room.docHash }), delay: ROOM_MATCH_PHOTO_FALLBACK_DELAY_MS },
+    );
+  }
+
+  private async add(job: RoomMatchJob, opts: { jobId: string; delay?: number }): Promise<void> {
+    await Promise.race([
+      this.queue.add('match-room', job, { ...ROOM_MATCH_JOB_OPTIONS, ...opts }),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Queue add timed out')), ENQUEUE_TIMEOUT_MS).unref()),
+    ]);
+  }
+}

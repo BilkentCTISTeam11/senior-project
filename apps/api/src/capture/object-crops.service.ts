@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException, Optional, t
 import { Prisma, UserFeature } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PrivateStorageService } from '../storage/private-storage.service';
+import { RoomMatchEnqueuer } from './room-match/room-match-enqueuer';
 import { DetectorAccountGate } from './detector-account-gate';
 import { addGeneratedPurge, GeneratedModelsPurge, type GeneratedPurgeResult, noGeneratedPurge, redact, withdrawnCapture, withdrawnConsent } from './generated-models-purge';
 import { type ObjectCropListResponse, type ObjectCropManifestDto, type ObjectCropStoredResponse } from './dto/object-crops.dto';
@@ -50,6 +51,8 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
     private readonly storage: PrivateStorageService,
     /** M9-3W: generated 3D models (D11). Absent in the purge script of crops and in older tests: then only crops are purged. */
     @Optional() private readonly generated?: GeneratedModelsPurge,
+    /** M9-4: the manifest PUT queues the PHOTO match pass. Absent in the purge scripts and in older tests: then nothing is queued. */
+    @Optional() private readonly matcher?: RoomMatchEnqueuer,
   ) {}
 
   /** Retention: one sweep shortly after boot and then daily (the API runs one replica). The script runs it on demand. */
@@ -168,6 +171,8 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
         updated += result.count;
       }
     }
+    // M9-4 §3.2: the manifest is the completion signal of the crop upload. After the writes, never failing the request.
+    await this.matcher?.onCropManifest(roomId);
     return { updated };
   }
 
