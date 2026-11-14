@@ -8,7 +8,7 @@ export const obj = (id: string, category: string, x: number, z: number, extra: P
 });
 
 export const scanRoom = (objects: CapturedObject[], extra: Partial<RoomDocument> = {}): RoomDocument => ({
-  schemaVersion: 1, source: 'ROOMPLAN', originClass: 'C', floorPolygon: rectangularRoomPolygon(6, 4), ceilingHeight: 2.7, openings: [],
+  schemaVersion: 1, source: 'CAPTURE', originClass: 'C', floorPolygon: rectangularRoomPolygon(6, 4), ceilingHeight: 2.7, openings: [],
   capturedObjects: objects, raisedAreas: [], ceilingAreas: [], ...extra,
 });
 

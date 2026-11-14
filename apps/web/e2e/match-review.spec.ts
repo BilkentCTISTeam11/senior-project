@@ -12,7 +12,7 @@ const obj = (id: string, category: string, x: number, z: number) => ({
   id, category, source: 'DETECTOR', width: 0.8, depth: 0.8, height: 0.9, position: { x, y: 0, z }, rotationY: 0, visible: true, userCorrected: false,
 });
 const room = {
-  schemaVersion: 1, source: 'ROOMPLAN', originClass: 'C', floorPolygon: rectangularRoomPolygon(6, 4), ceilingHeight: 2.7, openings: [],
+  schemaVersion: 1, source: 'CAPTURE', originClass: 'C', floorPolygon: rectangularRoomPolygon(6, 4), ceilingHeight: 2.7, openings: [],
   capturedObjects: [obj('c1', 'seating.chair', 1, 1), obj('c2', 'seating.chair', 2, 1), obj('sofa', 'seating.sofa', 4, 3), obj('hood', 'appliances.range_hood', 5, 0.5)],
   raisedAreas: [], ceilingAreas: [],
 };

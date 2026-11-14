@@ -13,6 +13,7 @@ const run = (over: Record<string, unknown> = {}) => ({
 function build(opts: { enabled?: boolean; flagged?: boolean; room?: boolean; run?: ReturnType<typeof run> | null; runs?: ReturnType<typeof run>[]; doc?: string } = {}) {
   const prisma = {
     room: { findFirst: vi.fn(async () => (opts.room === false ? null : { id: ROOM })) },
+    roomMatchDesignState: { findMany: vi.fn(async () => [] as unknown[]) },
     roomMatchRun: { findMany: vi.fn(async () => (opts.runs ?? (opts.run === undefined ? [run()] : opts.run ? [opts.run] : []))) },
     $queryRaw: vi.fn(async () => [{ h: opts.doc ?? 'x' }]),
   };
@@ -39,7 +40,7 @@ describe('RoomMatchService.latest', () => {
     expect(prisma.roomMatchRun.findMany).toHaveBeenCalledWith({ where: { roomId: ROOM, userId: USER, status: { not: 'SUPERSEDED' } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20 });
   });
   it('answers run: null for a room without a run', async () => {
-    expect(await build({ run: null }).service.latest(USER, ROOM)).toEqual({ run: null, stale: false });
+    expect(await build({ run: null }).service.latest(USER, ROOM)).toEqual({ run: null, stale: false, designs: {} });
   });
   it('returns the proposal of READY and PARTIAL runs only, never from a queued, running or failed one', async () => {
     for (const status of ['READY', 'PARTIAL']) expect((await build({ run: run({ status }) }).service.latest(USER, ROOM)).run?.proposal).toEqual({ version: 1, entries: [] });

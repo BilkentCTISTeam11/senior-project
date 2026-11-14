@@ -3697,6 +3697,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rooms/{roomId}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The latest scan-to-editor match run of one room (M9-4; owner only) */
+        get: operations["RoomMatchController_latest_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rooms/{roomId}/match/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Claim the automatic apply of a proposal on a fresh design (M9-4 P1c; idempotent per applyId; nothing is written to the design) */
+        post: operations["RoomMatchController_apply_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rooms/{roomId}/match/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Record the review state (accepted, swapped, kept, hidden, answered) of scanned objects for one design (M9-4 P1c; idempotent) */
+        patch: operations["RoomMatchController_decide_v1"];
+        trace?: never;
+    };
     "/api/v1/shares/{id}": {
         parameters: {
             query?: never;
@@ -5359,12 +5410,36 @@ export interface components {
              */
             captureKey: string;
             capturedObjects: components["schemas"]["CapturedObjectInputDto"][];
-            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
+            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops */
             ceilingAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
                 id: string;
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
@@ -5408,12 +5483,37 @@ export interface components {
              * @default true
              */
             placed: boolean;
-            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
+            /** @description At most 32 raised floor areas in metres: a rectangle, the piece on one side of a straight line (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` */
             raisedAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
+                holes?: number[][][];
                 id: string;
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
@@ -5535,12 +5635,36 @@ export interface components {
         };
         CaptureRoomDto: {
             capturedObjects: components["schemas"]["CapturedObjectInputDto"][];
-            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
+            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops */
             ceilingAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
                 id: string;
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
@@ -5565,12 +5689,37 @@ export interface components {
             floorPolygon: number[][];
             name: string;
             openings: components["schemas"]["OpeningInputDto"][];
-            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
+            /** @description At most 32 raised floor areas in metres: a rectangle, the piece on one side of a straight line (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` */
             raisedAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
+                holes?: number[][][];
                 id: string;
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
@@ -6076,12 +6225,36 @@ export interface components {
             title: string;
         };
         CreatePolygonRoomDto: {
-            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
+            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops */
             ceilingAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
                 id: string;
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
@@ -6147,12 +6320,37 @@ export interface components {
              * @enum {string}
              */
             originClass: "A" | "B" | "C";
-            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
+            /** @description At most 32 raised floor areas in metres: a rectangle, the piece on one side of a straight line (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` */
             raisedAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
+                holes?: number[][][];
                 id: string;
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
@@ -6262,12 +6460,36 @@ export interface components {
             width: number;
         };
         CreateRectRoomDto: {
-            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
+            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops */
             ceilingAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
                 id: string;
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
@@ -6317,12 +6539,37 @@ export interface components {
              * @enum {string}
              */
             originClass: "A" | "B" | "C";
-            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
+            /** @description At most 32 raised floor areas in metres: a rectangle, the piece on one side of a straight line (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` */
             raisedAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
+                holes?: number[][][];
                 id: string;
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
@@ -6798,7 +7045,7 @@ export interface components {
             openings: {
                 [key: string]: unknown;
             }[];
-            /** @description Raised floor areas (rectangles); empty when none or unreadable */
+            /** @description Raised floor areas (rectangles, split or band pieces, free polygons with optional `holes`; LV-8a); empty when none or unreadable */
             raisedAreas: {
                 [key: string]: unknown;
             }[];
@@ -7058,6 +7305,46 @@ export interface components {
             id: string;
             productCount: number;
             slug: string;
+        };
+        MatchApplyDto: {
+            /**
+             * Format: uuid
+             * @description Client nonce: the same value on a retry makes the claim idempotent for its winner.
+             */
+            applyId: string;
+            /** Format: uuid */
+            designId: string;
+            /** @description The design version the editor loaded; the claim only succeeds while it is still the stored one. */
+            designVersion: number;
+            /** Format: uuid */
+            runId: string;
+        };
+        MatchApplyResponse: {
+            /** Format: uuid */
+            applyId: string;
+            claimed: boolean;
+            /** Format: uuid */
+            runId: string;
+        };
+        MatchDecisionEntryDto: {
+            /** @description Only with `answered`: one of the proposal entry's question options. */
+            answer?: string;
+            /** @description A captured object of the room, named in the run's proposal. */
+            capturedId: string;
+            /** @description Only with `swapped`. */
+            productId?: string;
+            /**
+             * @description A hidden box is read from the scene, not recorded here.
+             * @enum {string}
+             */
+            state: "accepted" | "swapped" | "kept" | "answered" | "reverted";
+        };
+        MatchDecisionsDto: {
+            /** Format: uuid */
+            designId: string;
+            entries: components["schemas"]["MatchDecisionEntryDto"][];
+            /** Format: uuid */
+            runId: string;
         };
         MeResponseDto: {
             consentRequirements: components["schemas"]["ConsentRequirementsResponse"];
@@ -8355,6 +8642,43 @@ export interface components {
              */
             units?: "m" | "cm";
         };
+        RoomMatchResponse: {
+            /** @description M9-4 P1c: the review state of each live design of the room, by design id: `{applied?, entries}` (`applied` = `{runId, applyId, at, designVersion}` once the editor claimed the automatic apply; `entries` = `{[capturedId]: {state, productId?, answer?, at}}`). */
+            designs: {
+                [key: string]: unknown;
+            };
+            /** @description The newest run with a proposal for the current document, else the newest run that is not SUPERSEDED, or null when the room has none yet. */
+            run: components["schemas"]["RoomMatchRunResponse"] | null;
+            /** @description True when the run was made for an older document than the room has now: do not apply its proposal. */
+            stale: boolean;
+        };
+        RoomMatchRunResponse: {
+            catalogueVersion: string | null;
+            counts: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The P1a column, unused since P1c (the review state is `designs` on the response); always `{}`. */
+            decisions: {
+                [key: string]: unknown;
+            };
+            /** @description A code (NOT_IMPLEMENTED, ROOM_GONE, RETRIES_EXHAUSTED ...), never free text. */
+            errorCode: string | null;
+            /** Format: date-time */
+            finishedAt: string | null;
+            /** Format: uuid */
+            id: string;
+            matcherVersion: string;
+            /** @enum {string} */
+            pass: "SIZE" | "PHOTO";
+            /** @description Only READY and PARTIAL runs carry a proposal (ids, scores and room-local numbers; no photos). */
+            proposal: {
+                [key: string]: unknown;
+            } | null;
+            /** @enum {string} */
+            status: "QUEUED" | "RUNNING" | "READY" | "PARTIAL" | "FAILED" | "SUPERSEDED";
+        };
         RoomResponse: {
             area: number;
             /** @description GET room detail only; at most 50 items, unconfirmed questions first. */
@@ -8887,12 +9211,36 @@ export interface components {
             baseUpdatedAt?: string;
             /** @description P3-2g-f: shows or hides captured objects by id in the same update (e.g. an object turned into an interior wall); omit to leave them unchanged. An unknown id is a 400 CAPTURED_OBJECT_NOT_FOUND. */
             capturedObjectVisibility?: components["schemas"]["CapturedObjectVisibilityDto"][];
-            /** @description Replaces the dropped ceiling area (empty array removes it) */
+            /** @description Replaces the dropped ceiling areas (empty array removes them). With `shapes` (>= 2) the list is the full list (at most 64). Without it, a room that stores several areas keeps the ones this list does not replace (see `shapes`) */
             ceilingAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
                 id: string;
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
@@ -8930,12 +9278,37 @@ export interface components {
             name?: string;
             /** @description Replaces the opening set */
             openings?: components["schemas"]["OpeningInputDto"][];
-            /** @description Replaces the raised floor area (empty array removes it) */
+            /** @description Replaces the raised floor areas (empty array removes them). With `shapes` (>= 2) the list is the full list (at most 32). Without it, a room that stores several areas keeps the ones this list does not replace (see `shapes`) */
             raisedAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
+                holes?: number[][][];
                 id: string;
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
@@ -8946,6 +9319,8 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, `groupId`, `preset` and `transition` and sends full lists. A marked list replaces the stored list as sent and needs `baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. Never stored */
+            shapes?: number;
             /** @description Replaces the doors/windows in interior walls (task 50-E); omit to leave them unchanged. Openings of an interior wall that `structures` removes are dropped. */
             structureOpenings?: components["schemas"]["StructureOpeningInputDto"][];
             /** @description Replaces the columns and interior walls (task 40); omit to leave them unchanged, an empty array removes them all. An id that does not name a structure of this room is replaced by a server id (CV3-01a). */
@@ -15685,6 +16060,154 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoomResponse"];
+                };
+            };
+        };
+    };
+    RoomMatchController_latest_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomMatchResponse"];
+                };
+            };
+            /** @description MATCH_DISABLED: the matcher is off or the account has no ROOM_DETECTOR feature. NOT_FOUND: not the caller's room, or it was deleted. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchController_apply_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchApplyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchApplyResponse"];
+                };
+            };
+            /** @description MATCH_DISABLED, or NOT_FOUND (room, design or run is not the caller's). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MATCH_APPLY_CLAIMED, MATCH_RUN_STALE, VERSION_CONFLICT (details.currentVersion), DESIGN_NOT_FRESH. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchController_decide_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchDecisionsDto"];
+            };
+        };
+        responses: {
+            /** @description The merged review state of the design: `{applied?, entries}`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description DECISION_INVALID: an object not in the proposal, a wrong product or answer. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MATCH_DISABLED, or NOT_FOUND (room, design or run is not the caller's). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description DECISIONS_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
         };

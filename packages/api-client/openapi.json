@@ -817,14 +817,97 @@
             "type": "array"
           },
           "ceilingAreas": {
-            "description": "At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops",
+            "description": "At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops",
             "items": {
               "properties": {
+                "bandSplit": {
+                  "properties": {
+                    "first": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    },
+                    "second": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "first",
+                    "second"
+                  ],
+                  "type": "object"
+                },
                 "depth": {
                   "type": "number"
                 },
                 "elevation": {
                   "type": "number"
+                },
+                "groupId": {
+                  "description": "LV-8a display-only group label; geometry never depends on it. A share view omits it",
+                  "pattern": "^[A-Za-z0-9_-]{1,40}$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "id": {
                   "type": "string"
@@ -841,6 +924,27 @@
                   "maxItems": 64,
                   "minItems": 3,
                   "type": "array"
+                },
+                "preset": {
+                  "properties": {
+                    "kind": {
+                      "example": "COFFER_GRID",
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": true,
+                      "description": "At most 16 numbers, texts or [x, z] points; at most 1 KB",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "params"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "split": {
                   "properties": {
@@ -1022,14 +1126,114 @@
             "type": "boolean"
           },
           "raisedAreas": {
-            "description": "At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)",
+            "description": "At most 32 raised floor areas in metres: a rectangle, the piece on one side of a straight line (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes`",
             "items": {
               "properties": {
+                "bandSplit": {
+                  "properties": {
+                    "first": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    },
+                    "second": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "first",
+                    "second"
+                  ],
+                  "type": "object"
+                },
                 "depth": {
                   "type": "number"
                 },
                 "elevation": {
                   "type": "number"
+                },
+                "groupId": {
+                  "description": "LV-8a display-only group label; geometry never depends on it. A share view omits it",
+                  "pattern": "^[A-Za-z0-9_-]{1,40}$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "holes": {
+                  "items": {
+                    "items": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "maxItems": 32,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "maxItems": 8,
+                  "type": "array"
                 },
                 "id": {
                   "type": "string"
@@ -1046,6 +1250,27 @@
                   "maxItems": 64,
                   "minItems": 3,
                   "type": "array"
+                },
+                "preset": {
+                  "properties": {
+                    "kind": {
+                      "example": "COFFER_GRID",
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": true,
+                      "description": "At most 16 numbers, texts or [x, z] points; at most 1 KB",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "params"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "split": {
                   "properties": {
@@ -1498,14 +1723,97 @@
             "type": "array"
           },
           "ceilingAreas": {
-            "description": "At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops",
+            "description": "At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops",
             "items": {
               "properties": {
+                "bandSplit": {
+                  "properties": {
+                    "first": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    },
+                    "second": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "first",
+                    "second"
+                  ],
+                  "type": "object"
+                },
                 "depth": {
                   "type": "number"
                 },
                 "elevation": {
                   "type": "number"
+                },
+                "groupId": {
+                  "description": "LV-8a display-only group label; geometry never depends on it. A share view omits it",
+                  "pattern": "^[A-Za-z0-9_-]{1,40}$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "id": {
                   "type": "string"
@@ -1522,6 +1830,27 @@
                   "maxItems": 64,
                   "minItems": 3,
                   "type": "array"
+                },
+                "preset": {
+                  "properties": {
+                    "kind": {
+                      "example": "COFFER_GRID",
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": true,
+                      "description": "At most 16 numbers, texts or [x, z] points; at most 1 KB",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "params"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "split": {
                   "properties": {
@@ -1662,14 +1991,114 @@
             "type": "array"
           },
           "raisedAreas": {
-            "description": "At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)",
+            "description": "At most 32 raised floor areas in metres: a rectangle, the piece on one side of a straight line (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes`",
             "items": {
               "properties": {
+                "bandSplit": {
+                  "properties": {
+                    "first": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    },
+                    "second": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "first",
+                    "second"
+                  ],
+                  "type": "object"
+                },
                 "depth": {
                   "type": "number"
                 },
                 "elevation": {
                   "type": "number"
+                },
+                "groupId": {
+                  "description": "LV-8a display-only group label; geometry never depends on it. A share view omits it",
+                  "pattern": "^[A-Za-z0-9_-]{1,40}$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "holes": {
+                  "items": {
+                    "items": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "maxItems": 32,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "maxItems": 8,
+                  "type": "array"
                 },
                 "id": {
                   "type": "string"
@@ -1686,6 +2115,27 @@
                   "maxItems": 64,
                   "minItems": 3,
                   "type": "array"
+                },
+                "preset": {
+                  "properties": {
+                    "kind": {
+                      "example": "COFFER_GRID",
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": true,
+                      "description": "At most 16 numbers, texts or [x, z] points; at most 1 KB",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "params"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "split": {
                   "properties": {
@@ -3372,14 +3822,97 @@
       "CreatePolygonRoomDto": {
         "properties": {
           "ceilingAreas": {
-            "description": "At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops",
+            "description": "At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops",
             "items": {
               "properties": {
+                "bandSplit": {
+                  "properties": {
+                    "first": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    },
+                    "second": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "first",
+                    "second"
+                  ],
+                  "type": "object"
+                },
                 "depth": {
                   "type": "number"
                 },
                 "elevation": {
                   "type": "number"
+                },
+                "groupId": {
+                  "description": "LV-8a display-only group label; geometry never depends on it. A share view omits it",
+                  "pattern": "^[A-Za-z0-9_-]{1,40}$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "id": {
                   "type": "string"
@@ -3396,6 +3929,27 @@
                   "maxItems": 64,
                   "minItems": 3,
                   "type": "array"
+                },
+                "preset": {
+                  "properties": {
+                    "kind": {
+                      "example": "COFFER_GRID",
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": true,
+                      "description": "At most 16 numbers, texts or [x, z] points; at most 1 KB",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "params"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "split": {
                   "properties": {
@@ -3607,14 +4161,114 @@
             "type": "string"
           },
           "raisedAreas": {
-            "description": "At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)",
+            "description": "At most 32 raised floor areas in metres: a rectangle, the piece on one side of a straight line (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes`",
             "items": {
               "properties": {
+                "bandSplit": {
+                  "properties": {
+                    "first": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    },
+                    "second": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "first",
+                    "second"
+                  ],
+                  "type": "object"
+                },
                 "depth": {
                   "type": "number"
                 },
                 "elevation": {
                   "type": "number"
+                },
+                "groupId": {
+                  "description": "LV-8a display-only group label; geometry never depends on it. A share view omits it",
+                  "pattern": "^[A-Za-z0-9_-]{1,40}$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "holes": {
+                  "items": {
+                    "items": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "maxItems": 32,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "maxItems": 8,
+                  "type": "array"
                 },
                 "id": {
                   "type": "string"
@@ -3631,6 +4285,27 @@
                   "maxItems": 64,
                   "minItems": 3,
                   "type": "array"
+                },
+                "preset": {
+                  "properties": {
+                    "kind": {
+                      "example": "COFFER_GRID",
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": true,
+                      "description": "At most 16 numbers, texts or [x, z] points; at most 1 KB",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "params"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "split": {
                   "properties": {
@@ -3931,14 +4606,97 @@
       "CreateRectRoomDto": {
         "properties": {
           "ceilingAreas": {
-            "description": "At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops",
+            "description": "At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops",
             "items": {
               "properties": {
+                "bandSplit": {
+                  "properties": {
+                    "first": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    },
+                    "second": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "first",
+                    "second"
+                  ],
+                  "type": "object"
+                },
                 "depth": {
                   "type": "number"
                 },
                 "elevation": {
                   "type": "number"
+                },
+                "groupId": {
+                  "description": "LV-8a display-only group label; geometry never depends on it. A share view omits it",
+                  "pattern": "^[A-Za-z0-9_-]{1,40}$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "id": {
                   "type": "string"
@@ -3955,6 +4713,27 @@
                   "maxItems": 64,
                   "minItems": 3,
                   "type": "array"
+                },
+                "preset": {
+                  "properties": {
+                    "kind": {
+                      "example": "COFFER_GRID",
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": true,
+                      "description": "At most 16 numbers, texts or [x, z] points; at most 1 KB",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "params"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "split": {
                   "properties": {
@@ -4144,14 +4923,114 @@
             "type": "string"
           },
           "raisedAreas": {
-            "description": "At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)",
+            "description": "At most 32 raised floor areas in metres: a rectangle, the piece on one side of a straight line (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes`",
             "items": {
               "properties": {
+                "bandSplit": {
+                  "properties": {
+                    "first": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    },
+                    "second": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "first",
+                    "second"
+                  ],
+                  "type": "object"
+                },
                 "depth": {
                   "type": "number"
                 },
                 "elevation": {
                   "type": "number"
+                },
+                "groupId": {
+                  "description": "LV-8a display-only group label; geometry never depends on it. A share view omits it",
+                  "pattern": "^[A-Za-z0-9_-]{1,40}$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "holes": {
+                  "items": {
+                    "items": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "maxItems": 32,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "maxItems": 8,
+                  "type": "array"
                 },
                 "id": {
                   "type": "string"
@@ -4168,6 +5047,27 @@
                   "maxItems": 64,
                   "minItems": 3,
                   "type": "array"
+                },
+                "preset": {
+                  "properties": {
+                    "kind": {
+                      "example": "COFFER_GRID",
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": true,
+                      "description": "At most 16 numbers, texts or [x, z] points; at most 1 KB",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "params"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "split": {
                   "properties": {
@@ -5750,7 +6650,7 @@
             "type": "array"
           },
           "raisedAreas": {
-            "description": "Raised floor areas (rectangles); empty when none or unreadable",
+            "description": "Raised floor areas (rectangles, split or band pieces, free polygons with optional `holes`; LV-8a); empty when none or unreadable",
             "items": {
               "additionalProperties": true,
               "type": "object"
@@ -6806,6 +7706,111 @@
           "slug",
           "companyName",
           "productCount"
+        ],
+        "type": "object"
+      },
+      "MatchApplyDto": {
+        "properties": {
+          "applyId": {
+            "description": "Client nonce: the same value on a retry makes the claim idempotent for its winner.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "designId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "designVersion": {
+            "description": "The design version the editor loaded; the claim only succeeds while it is still the stored one.",
+            "type": "number"
+          },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "designId",
+          "runId",
+          "designVersion",
+          "applyId"
+        ],
+        "type": "object"
+      },
+      "MatchApplyResponse": {
+        "properties": {
+          "applyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "claimed": {
+            "type": "boolean"
+          },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claimed",
+          "runId",
+          "applyId"
+        ],
+        "type": "object"
+      },
+      "MatchDecisionEntryDto": {
+        "properties": {
+          "answer": {
+            "description": "Only with `answered`: one of the proposal entry's question options.",
+            "type": "string"
+          },
+          "capturedId": {
+            "description": "A captured object of the room, named in the run's proposal.",
+            "type": "string"
+          },
+          "productId": {
+            "description": "Only with `swapped`.",
+            "type": "string"
+          },
+          "state": {
+            "description": "A hidden box is read from the scene, not recorded here.",
+            "enum": [
+              "accepted",
+              "swapped",
+              "kept",
+              "answered",
+              "reverted"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "capturedId",
+          "state"
+        ],
+        "type": "object"
+      },
+      "MatchDecisionsDto": {
+        "properties": {
+          "designId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/MatchDecisionEntryDto"
+            },
+            "type": "array"
+          },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "designId",
+          "runId",
+          "entries"
         ],
         "type": "object"
       },
@@ -11764,6 +12769,123 @@
         ],
         "type": "object"
       },
+      "RoomMatchResponse": {
+        "properties": {
+          "designs": {
+            "additionalProperties": true,
+            "description": "M9-4 P1c: the review state of each live design of the room, by design id: `{applied?, entries}` (`applied` = `{runId, applyId, at, designVersion}` once the editor claimed the automatic apply; `entries` = `{[capturedId]: {state, productId?, answer?, at}}`).",
+            "type": "object"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoomMatchRunResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest run with a proposal for the current document, else the newest run that is not SUPERSEDED, or null when the room has none yet."
+          },
+          "stale": {
+            "description": "True when the run was made for an older document than the room has now: do not apply its proposal.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stale",
+          "designs",
+          "run"
+        ],
+        "type": "object"
+      },
+      "RoomMatchRunResponse": {
+        "properties": {
+          "catalogueVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "counts": {
+            "additionalProperties": true,
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decisions": {
+            "additionalProperties": true,
+            "description": "The P1a column, unused since P1c (the review state is `designs` on the response); always `{}`.",
+            "type": "object"
+          },
+          "errorCode": {
+            "description": "A code (NOT_IMPLEMENTED, ROOM_GONE, RETRIES_EXHAUSTED ...), never free text.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finishedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "matcherVersion": {
+            "type": "string"
+          },
+          "pass": {
+            "enum": [
+              "SIZE",
+              "PHOTO"
+            ],
+            "type": "string"
+          },
+          "proposal": {
+            "additionalProperties": true,
+            "description": "Only READY and PARTIAL runs carry a proposal (ids, scores and room-local numbers; no photos).",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "READY",
+              "PARTIAL",
+              "FAILED",
+              "SUPERSEDED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "pass",
+          "status",
+          "matcherVersion",
+          "catalogueVersion",
+          "counts",
+          "proposal",
+          "decisions",
+          "errorCode",
+          "createdAt",
+          "finishedAt"
+        ],
+        "type": "object"
+      },
       "RoomResponse": {
         "properties": {
           "area": {
@@ -13575,14 +14697,97 @@
             "type": "array"
           },
           "ceilingAreas": {
-            "description": "Replaces the dropped ceiling area (empty array removes it)",
+            "description": "Replaces the dropped ceiling areas (empty array removes them). With `shapes` (>= 2) the list is the full list (at most 64). Without it, a room that stores several areas keeps the ones this list does not replace (see `shapes`)",
             "items": {
               "properties": {
+                "bandSplit": {
+                  "properties": {
+                    "first": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    },
+                    "second": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "first",
+                    "second"
+                  ],
+                  "type": "object"
+                },
                 "depth": {
                   "type": "number"
                 },
                 "elevation": {
                   "type": "number"
+                },
+                "groupId": {
+                  "description": "LV-8a display-only group label; geometry never depends on it. A share view omits it",
+                  "pattern": "^[A-Za-z0-9_-]{1,40}$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "id": {
                   "type": "string"
@@ -13599,6 +14804,27 @@
                   "maxItems": 64,
                   "minItems": 3,
                   "type": "array"
+                },
+                "preset": {
+                  "properties": {
+                    "kind": {
+                      "example": "COFFER_GRID",
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": true,
+                      "description": "At most 16 numbers, texts or [x, z] points; at most 1 KB",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "params"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "split": {
                   "properties": {
@@ -13782,14 +15008,114 @@
             "type": "array"
           },
           "raisedAreas": {
-            "description": "Replaces the raised floor area (empty array removes it)",
+            "description": "Replaces the raised floor areas (empty array removes them). With `shapes` (>= 2) the list is the full list (at most 32). Without it, a room that stores several areas keeps the ones this list does not replace (see `shapes`)",
             "items": {
               "properties": {
+                "bandSplit": {
+                  "properties": {
+                    "first": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    },
+                    "second": {
+                      "properties": {
+                        "a": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "b": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2,
+                          "type": "array"
+                        },
+                        "side": {
+                          "enum": [
+                            1,
+                            -1
+                          ],
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "a",
+                        "b",
+                        "side"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "first",
+                    "second"
+                  ],
+                  "type": "object"
+                },
                 "depth": {
                   "type": "number"
                 },
                 "elevation": {
                   "type": "number"
+                },
+                "groupId": {
+                  "description": "LV-8a display-only group label; geometry never depends on it. A share view omits it",
+                  "pattern": "^[A-Za-z0-9_-]{1,40}$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "holes": {
+                  "items": {
+                    "items": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "maxItems": 32,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "maxItems": 8,
+                  "type": "array"
                 },
                 "id": {
                   "type": "string"
@@ -13806,6 +15132,27 @@
                   "maxItems": 64,
                   "minItems": 3,
                   "type": "array"
+                },
+                "preset": {
+                  "properties": {
+                    "kind": {
+                      "example": "COFFER_GRID",
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": true,
+                      "description": "At most 16 numbers, texts or [x, z] points; at most 1 KB",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "params"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "split": {
                   "properties": {
@@ -13864,6 +15211,12 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "shapes": {
+            "description": "LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, `groupId`, `preset` and `transition` and sends full lists. A marked list replaces the stored list as sent and needs `baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. Never stored",
+            "maximum": 9,
+            "minimum": 2,
+            "type": "number"
           },
           "structureOpenings": {
             "description": "Replaces the doors/windows in interior walls (task 50-E); omit to leave them unchanged. Openings of an interior wall that `structures` removes are dropped.",
@@ -25404,6 +26757,217 @@
           }
         ],
         "summary": "Give a room saved before wall ids its ids (idempotent; geometry unchanged); a lost race returns ROOM_CHANGED (409)",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/{roomId}/match": {
+      "get": {
+        "operationId": "RoomMatchController_latest_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomMatchResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MATCH_DISABLED: the matcher is off or the account has no ROOM_DETECTOR feature. NOT_FOUND: not the caller's room, or it was deleted."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The latest scan-to-editor match run of one room (M9-4; owner only)",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/{roomId}/match/apply": {
+      "post": {
+        "operationId": "RoomMatchController_apply_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchApplyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchApplyResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MATCH_DISABLED, or NOT_FOUND (room, design or run is not the caller's)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MATCH_APPLY_CLAIMED, MATCH_RUN_STALE, VERSION_CONFLICT (details.currentVersion), DESIGN_NOT_FRESH."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Claim the automatic apply of a proposal on a fresh design (M9-4 P1c; idempotent per applyId; nothing is written to the design)",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/{roomId}/match/decisions": {
+      "patch": {
+        "operationId": "RoomMatchController_decide_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchDecisionsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The merged review state of the design: `{applied?, entries}`."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "DECISION_INVALID: an object not in the proposal, a wrong product or answer."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MATCH_DISABLED, or NOT_FOUND (room, design or run is not the caller's)."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "DECISIONS_TOO_LARGE"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record the review state (accepted, swapped, kept, hidden, answered) of scanned objects for one design (M9-4 P1c; idempotent)",
         "tags": [
           "rooms"
         ]
