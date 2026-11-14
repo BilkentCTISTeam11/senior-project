@@ -159,6 +159,7 @@ import {
   diffForReconfigure,
   reanchorComposition,
   findCompositionSpot,
+  orientedStorageSpot,
   isFreeMember,
   modularBaselineOf,
   moveComposition,
@@ -6480,14 +6481,24 @@ const state: EditorState = {
       x: (Math.min(...room.floorPolygon.map((p) => p[0])) + Math.max(...room.floorPolygon.map((p) => p[0]))) / 2,
       z: (Math.min(...room.floorPolygon.map((p) => p[1])) + Math.max(...room.floorPolygon.map((p) => p[1]))) / 2,
     };
-    const spot = findCompositionSpot(scene, room, comp, rev, dimsOf(products), start);
-    if (!spot.ok) return failGroup('NO_SPACE', 'editor.duplicateNoSpace');
+    const dims = dimsOf(products);
+    // MOD-9b (spec MOD-9 §8.3): a new STORAGE group stands with its back to the nearest wall that has room (clear of opening
+    // frames and door swings); when no wall works, and for every sofa, today's free-spot placement unchanged. New groups only:
+    // drop, move, nudge, rotate and remove-module never re-orient.
+    const oriented = entry.kind === 'STORAGE' ? orientedStorageSpot(synced, room, comp, rev, dims, start) : null;
+    let target: Composition;
+    if (oriented) target = { ...comp, position: oriented.position, rotationY: oriented.rotationY };
+    else {
+      const spot = findCompositionSpot(scene, room, comp, rev, dims, start);
+      if (!spot.ok) return failGroup('NO_SPACE', 'editor.duplicateNoSpace');
+      target = { ...comp, position: spot.position };
+    }
     const placed = relayoutGroup(
-      { ...synced, compositions: [...(scene.compositions ?? []), { ...comp, position: spot.position }] },
+      { ...synced, compositions: [...(scene.compositions ?? []), target] },
       room,
       rev,
       comp,
-      { ...comp, position: spot.position },
+      target,
       { avoidStructures: 'nearest' },
     );
     if (!placed.ok) return failGroup(placed.reason, placed.reason === 'outside' ? 'editor.modular.outside' : 'editor.modular.layoutFailed');
