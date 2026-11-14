@@ -44,7 +44,7 @@ const state = () => useEditorStore.getState();
 const click = (el: HTMLElement | null) => act(() => el!.click());
 const rowOf = (id: string) => qa('[data-testid="match-opening-row"]').find((r) => r.getAttribute('data-opening-key') === `o-${id}`) ?? null;
 const byText = (scope: ParentNode, text: string) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === text) ?? null;
-const set = (patch: Parameters<typeof useEditorStore.setState>[0]) => act(() => { useEditorStore.setState(patch); });
+const set = (patch: Partial<ReturnType<typeof useEditorStore.getState>>) => act(() => { useEditorStore.setState(patch); });
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
 function Harness() {

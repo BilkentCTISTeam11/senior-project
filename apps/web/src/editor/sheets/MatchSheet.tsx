@@ -9,10 +9,16 @@ import { useEditorStore } from '../editor.store';
 import { acceptRows, answerQuestion, boxBack, ensureCandidateProducts, keepBox, placeAll, placeRow, previewRevertAll, reopenCatalogue, reopenQuestion, revertAll, showRow, type RowNotes } from '../match/matchActions';
 import { useMatchStore } from '../match/match.store';
 import { buildRows, openRows, type MatchRow } from '../match/matchPlan';
+import { buildLightRows } from '../match/lightRows';
 import { applyOpeningStyles, ensureOpeningProducts } from '../match/openingActions';
 import { bulkStyleRows, buildOpeningRows, openOpeningRows } from '../match/openingRows';
+import { ensureSurfaceProducts } from '../match/surfaceActions';
+import { buildSurfaceRows } from '../match/surfaceRows';
+import { keyPlaced } from '../pendingPlacements';
 import { useApplyOpeningProduct } from '../useOpeningsPersist';
+import { MatchLightsSection } from './MatchLightsSection';
 import { MatchOpeningRow } from './MatchOpeningRow';
+import { MatchSurfaceSection } from './MatchSurfaceSection';
 import { DANGER, FOCUS_HEADING, PRIMARY, SECONDARY } from './matchSheetStyles';
 import { Sheet } from './Sheet';
 
@@ -69,13 +75,22 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
     () => (proposal && room && scene ? buildOpeningRows(proposal.openings, room, scene, products, design) : []),
     [proposal, room, scene, products, design],
   );
+  // P3: small items on tables and shelves (a section of their own) and the scan's lights (counts). The tray is read so a chip made here updates the rows.
+  const designId = useEditorStore((s) => s.designId);
+  const tray = useEditorStore((s) => s.pendingPlacements);
+  const surfaceRows = useMemo(
+    () => (proposal ? buildSurfaceRows(proposal.surface, { decisions: design, trayKeys: new Set(tray.flatMap((e) => (e.key ? [e.key] : []))), isPlaced: (key) => !!designId && keyPlaced(designId, key) }) : []),
+    [proposal, design, tray, designId],
+  );
+  const lightRows = useMemo(() => (proposal && room && scene ? buildLightRows(room, proposal, scene) : []), [proposal, room, scene]);
   const retryProducts = () => {
     setProductsFailed(false);
-    void Promise.all([ensureCandidateProducts(rows), ensureOpeningProducts(openingRows)]).catch(() => setProductsFailed(true));
+    void Promise.all([ensureCandidateProducts(rows), ensureOpeningProducts(openingRows), ensureSurfaceProducts(surfaceRows)]).catch(() => setProductsFailed(true));
   };
   useEffect(() => {
     if (rows.length > 0) void ensureCandidateProducts(rows).catch(() => setProductsFailed(true));
     if (openingRows.length > 0) void ensureOpeningProducts(openingRows).catch(() => setProductsFailed(true));
+    if (surfaceRows.length > 0) void ensureSurfaceProducts(surfaceRows).catch(() => setProductsFailed(true));
     // Candidate products are fetched once per proposal, not per scene change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [proposal]);
@@ -141,7 +156,7 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
       <div data-testid="match-panel" className="flex flex-col gap-3">
         {notice === 'saveFailed' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-ink-950">{t('editor.match.saveFailed')}</p>}
         {stale && <p className="rounded-lg bg-ink-100 p-3 text-sm text-ink-700">{t('editor.match.stale')}</p>}
-        {rows.length === 0 && openingRows.length === 0 ? (
+        {rows.length === 0 && openingRows.length === 0 && surfaceRows.length === 0 && lightRows.length === 0 ? (
           <p className="text-sm text-ink-700">{status === 'QUEUED' || status === 'RUNNING' ? t('editor.match.running') : t('editor.match.empty')}</p>
         ) : (
           <>
@@ -203,6 +218,8 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
                 </ul>
               </section>
             )}
+            {surfaceRows.length > 0 && <MatchSurfaceSection rows={surfaceRows} readOnly={readOnly} onSummary={setSummary} />}
+            {lightRows.length > 0 && <MatchLightsSection rows={lightRows} readOnly={readOnly} onSummary={setSummary} />}
             {status === 'PARTIAL' && <p className="text-xs text-ink-700">{t('editor.match.partial')}</p>}
           </>
         )}

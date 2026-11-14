@@ -4939,6 +4939,66 @@
     "match": {
       "readyOpenings_one": "Kapı ve pencereler için öneriler hazır ({{count}})",
       "readyOpenings_other": "Kapı ve pencereler için öneriler hazır ({{count}})",
+      "readyMore_one": "Tarama için öneriler hazır ({{count}})",
+      "readyMore_other": "Tarama için öneriler hazır ({{count}})",
+      "surface": {
+        "heading": "Masa ve raf üstü",
+        "summary_one": "{{count}} eşya grubu için öneri",
+        "summary_other": "{{count}} eşya grubu için öneri",
+        "list": "Masa ve raf üstü listesi",
+        "rowName": "{{name}} × {{count}}",
+        "itemLine": "{{where}} · {{w}} × {{d}} cm",
+        "size": "{{w}} × {{d}} cm",
+        "on": {
+          "sofa": "kanepenin üstünde",
+          "bed": "yatağın üstünde",
+          "chair": "sandalyenin üstünde",
+          "table": "masanın üstünde",
+          "storage": "dolabın üstünde",
+          "other": "taranan bir eşyanın üstünde",
+          "unknown": "yeri belirsiz"
+        },
+        "reason": {
+          "SIZE_ONLY": "Yalnızca ölçü karşılaştırıldı: fotoğraf yok",
+          "NO_PRODUCT": "Katalogda bu ölçüye uyan ürün yok"
+        },
+        "choose": "Bunu seç",
+        "chosen": "Seçili",
+        "candidates": "Ürün seçenekleri",
+        "add": "Yerleştirilecekler'e ekle",
+        "keep": "Gerek yok",
+        "reopen": "Yeniden göster",
+        "state": {
+          "inTray": "Yerleştirilecekler'de",
+          "placed": "Yerleştirildi",
+          "kept": "Gerek yok"
+        },
+        "added_one": "{{count}} eşya Yerleştirilecekler'e eklendi",
+        "added_other": "{{count}} eşya Yerleştirilecekler'e eklendi",
+        "covered_one": "{{count}} eşya listedeki aynı ürünle karşılandı",
+        "covered_other": "{{count}} eşya listedeki aynı ürünle karşılandı",
+        "failed_one": "{{count}} eşya eklenemedi: liste dolu ya da ürün yerleştirilemiyor",
+        "failed_other": "{{count}} eşya eklenemedi: liste dolu ya da ürün yerleştirilemiyor",
+        "kept_status": "Gerek yok olarak işaretlendi",
+        "reopened_status": "Yeniden gösteriliyor"
+      },
+      "lights": {
+        "heading": "Işıklar",
+        "list": "Taramadaki ışıklar",
+        "line": {
+          "spot": "Spot: taramada {{n}} · tavana yerleştirilen {{m}}",
+          "ceiling": "Plafonyer: taramada {{n}} · tavana yerleştirilen {{m}}",
+          "chandelier": "Avize ve sarkıt: taramada {{n}} · tavana yerleştirilen {{m}}",
+          "track": "Ray spot: taramada {{n}} · tavana yerleştirilen {{m}}",
+          "sconce": "Aplik: taramada {{n}} · duvara yerleştirilen {{m}}",
+          "floor": "Lambader: taramada {{n}} · yerleştirilen {{m}}"
+        },
+        "note": "Algılama gerçek sayıdan az bulabilir; eksik ışıkları Işık aracından ekleyebilirsin",
+        "removeSpots": "Varsayılan spotları kaldır",
+        "removeHint": "Taranan ışıklar yerleştirildi; odaya eklenen varsayılan spotlar ayrıca duruyor.",
+        "removed_one": "{{count}} varsayılan spot kaldırıldı",
+        "removed_other": "{{count}} varsayılan spot kaldırıldı"
+      },
     "openings": {
       "heading": "Kapı ve pencereler",
       "summary_one": "{{count}} kapı/pencere önerisi",

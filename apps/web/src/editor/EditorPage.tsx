@@ -277,8 +277,9 @@ export function EditorPage() {
     roomId: room.data?.id,
     designId,
     editable,
-    // P2: a scan with doors or windows but no detected objects still has an opening proposal.
-    hasScan: (room.data?.document.capturedObjects.length ?? 0) > 0 || (room.data?.document.source === 'CAPTURE' && (room.data.document.openings ?? []).some((o) => o.type === 'DOOR' || o.type === 'WINDOW')),
+    // P2/P3: a scan with no detected objects can still have an opening proposal or small items on surfaces (`surface[]`), which only the
+    // proposal itself tells: any scanned room asks (a 404 MATCH_DISABLED or an empty proposal costs one request).
+    hasScan: (room.data?.document.capturedObjects.length ?? 0) > 0 || room.data?.document.source === 'CAPTURE',
     save: async () => (await runSave(false, true)).message,
   });
 

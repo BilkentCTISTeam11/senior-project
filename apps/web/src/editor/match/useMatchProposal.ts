@@ -3,6 +3,7 @@ import { isApiError } from '../../api/client';
 import { fetchProductsBatch } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { claimMatchApply, fetchMatch, isMatchDisabled, matchWebEnabled } from './match.api';
+import { setCarrierLookup, setOnKeyPlaced, type CarrierLookupResult } from './carrierPlacement';
 import { useMatchStore } from './match.store';
 import { autoPicks, isFreshDesign } from './matchPlan';
 
@@ -89,6 +90,26 @@ export async function runAutoApply(deps: MatchAutoDeps, applied: Set<string>): P
   return 'failed';
 }
 
+/**
+ * M9-4 P3 / M9-1f B1: the carrier of a tray chip's key, read from the proposal on show at tap time. `pending` while a run is being prepared (the chip
+ * says so and takes the host pick); `undefined` when there is nothing to use (no proposal, key, carrier or a disabled matcher): today's host pick.
+ * Exported for tests.
+ */
+export function carrierLookupFor(key: string): CarrierLookupResult {
+  const ui = useMatchStore.getState();
+  if (ui.disabled) return undefined;
+  if (!ui.proposal) return ui.status === 'QUEUED' || ui.status === 'RUNNING' ? 'pending' : undefined;
+  const carrier = ui.proposal.surface.find((item) => item.key === key)?.carrier;
+  return carrier ? { carrierId: carrier.carrierId, carrierCategory: carrier.carrierCategory, local: carrier.local } : undefined;
+}
+
+/** A keyed chip was placed: the decision `accepted` goes to the run of the proposal on show, only for a key that proposal lists (one unknown key would fail its batch). */
+export function keyPlacedDecision(key: string): void {
+  const ui = useMatchStore.getState();
+  if (!ui.runId || ui.disabled || !ui.proposal?.surface.some((item) => item.key === key)) return;
+  ui.decide([{ capturedId: key, state: 'accepted' }], ui.runId);
+}
+
 /** The poll of the open design's room: one at a time, a fresh cap per (re)start, paused while the tab is hidden, rescheduled after a transient error. */
 const poller: { roomId: string | null; timer: ReturnType<typeof setTimeout> | undefined; startedAt: number } = { roomId: null, timer: undefined, startedAt: 0 };
 
@@ -153,9 +174,14 @@ export function useMatchProposal(args: { roomId: string | undefined; designId: s
   useEffect(() => {
     if (!active) return;
     useMatchStore.getState().reset(roomId!, designId!);
+    // B1/P3: the tray's keyed chips find their carrier in the proposal on show, and a placed chip records its decision.
+    setCarrierLookup(carrierLookupFor);
+    setOnKeyPlaced(keyPlacedDecision);
     startPolling(roomId!);
     return () => {
       stopPolling();
+      setCarrierLookup(null);
+      setOnKeyPlaced(null);
       useMatchStore.getState().reset(null, null);
     };
   }, [active, roomId, designId]);

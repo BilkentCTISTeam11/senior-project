@@ -4946,6 +4946,66 @@
     "match": {
       "readyOpenings_one": "Suggestions for doors and windows are ready ({{count}})",
       "readyOpenings_other": "Suggestions for doors and windows are ready ({{count}})",
+      "readyMore_one": "Suggestions for the scan are ready ({{count}})",
+      "readyMore_other": "Suggestions for the scan are ready ({{count}})",
+      "surface": {
+        "heading": "On tables and shelves",
+        "summary_one": "{{count}} group of items with suggestions",
+        "summary_other": "{{count}} groups of items with suggestions",
+        "list": "Items on tables and shelves",
+        "rowName": "{{name}} × {{count}}",
+        "itemLine": "{{where}} · {{w}} × {{d}} cm",
+        "size": "{{w}} × {{d}} cm",
+        "on": {
+          "sofa": "on the sofa",
+          "bed": "on the bed",
+          "chair": "on the chair",
+          "table": "on the table",
+          "storage": "on the cabinet",
+          "other": "on a scanned piece",
+          "unknown": "position unknown"
+        },
+        "reason": {
+          "SIZE_ONLY": "Only the size was compared: there is no photo",
+          "NO_PRODUCT": "No product in the catalogue matches this size"
+        },
+        "choose": "Choose this",
+        "chosen": "Chosen",
+        "candidates": "Product options",
+        "add": "Add to To place",
+        "keep": "Not needed",
+        "reopen": "Show again",
+        "state": {
+          "inTray": "In To place",
+          "placed": "Placed",
+          "kept": "Not needed"
+        },
+        "added_one": "{{count}} item added to To place",
+        "added_other": "{{count}} items added to To place",
+        "covered_one": "{{count}} item is covered by the same product already in the list",
+        "covered_other": "{{count}} items are covered by the same product already in the list",
+        "failed_one": "{{count}} item could not be added: the list is full or the product cannot be placed",
+        "failed_other": "{{count}} items could not be added: the list is full or the product cannot be placed",
+        "kept_status": "Marked as not needed",
+        "reopened_status": "Showing again"
+      },
+      "lights": {
+        "heading": "Lights",
+        "list": "Lights in the scan",
+        "line": {
+          "spot": "Spots: {{n}} in the scan · {{m}} placed on the ceiling",
+          "ceiling": "Ceiling lights: {{n}} in the scan · {{m}} placed on the ceiling",
+          "chandelier": "Chandeliers and pendants: {{n}} in the scan · {{m}} placed on the ceiling",
+          "track": "Track lights: {{n}} in the scan · {{m}} placed on the ceiling",
+          "sconce": "Wall sconces: {{n}} in the scan · {{m}} placed on the wall",
+          "floor": "Floor lamps: {{n}} in the scan · {{m}} placed"
+        },
+        "note": "Detection may find fewer lights than there really are; add the missing ones with the Light tool",
+        "removeSpots": "Remove default spots",
+        "removeHint": "The scanned lights are placed; the default spots added to the room are still there.",
+        "removed_one": "{{count}} default spot removed",
+        "removed_other": "{{count}} default spots removed"
+      },
     "openings": {
       "heading": "Doors and windows",
       "summary_one": "{{count}} door/window suggestion",

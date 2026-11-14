@@ -71,6 +71,37 @@ export interface MatchOpening {
   reasonTr: string;
 }
 
+/** M9-4 P3: one size-only candidate of a small item on a table or shelf (no height: `sizeDeltaCm` has width and depth). Always approximate. */
+export interface MatchSurfaceCandidate {
+  productId: string;
+  score: number;
+  sizeDeltaCm: { w: number; d: number };
+  fits: boolean;
+  approximate: boolean;
+}
+export type SurfaceReasonCode = 'SIZE_ONLY' | 'NO_PRODUCT';
+/** The decision key of a surface item: `s-` + the cluster id (the same shape as the tray's keyed chip). */
+export const SURFACE_KEY = /^s-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** How many surface items a proposal may carry (the matcher caps at 30). */
+export const SURFACE_MAX = 30;
+/** M9-4 P3: one small item the phone saw on a table or shelf (additive `surface[]` of proposal v1). */
+export interface MatchSurfaceItem {
+  /** The decision id and the tray chip key: `s-` + the item id. */
+  key: string;
+  itemId: string;
+  /** The lane class (`cushion`, `table_lamp`, `decoration`, `small_appliance`, `microwave`). */
+  cls: string;
+  captureKey: string;
+  slug: string | null;
+  /** The scanned object the item rested on, with its RoomPlan category and the item's offset in the carrier's frame (metres); all three or none. */
+  carrier: { carrierId: string; carrierCategory: string; local: [number, number] } | null;
+  /** Detected footprint, width x depth in cm. */
+  sizeCm: [number, number];
+  candidates: MatchSurfaceCandidate[];
+  approximate: boolean;
+  reasonCode: SurfaceReasonCode;
+}
+
 export interface MatchProposal {
   version: 1;
   roomId: string;
@@ -79,6 +110,8 @@ export interface MatchProposal {
   entries: MatchEntry[];
   /** Doors and windows (P2); empty for a proposal of an older matcher. */
   openings: MatchOpening[];
+  /** Small items on tables and shelves (P3); empty for a proposal of an older matcher. */
+  surface: MatchSurfaceItem[];
 }
 
 export interface MatchDecisionEntry {
@@ -213,6 +246,38 @@ function parseOpening(v: unknown): MatchOpening | null {
   };
 }
 
+function parseSurfaceItem(v: unknown): MatchSurfaceItem | null {
+  if (!isRecord(v) || typeof v.key !== 'string' || !SURFACE_KEY.test(v.key) || !str(v.itemId, 64) || !str(v.cls, 32) || !str(v.captureKey, 64)) return null;
+  const size = v.sizeCm;
+  if (!Array.isArray(size) || size.length !== 2 || !size.every((n) => num(n) && n > 0 && n <= 1000)) return null;
+  if (!Array.isArray(v.candidates) || v.candidates.length > 3 || (v.reasonCode !== 'SIZE_ONLY' && v.reasonCode !== 'NO_PRODUCT')) return null;
+  const candidates: MatchSurfaceCandidate[] = [];
+  for (const c of v.candidates) {
+    if (!isRecord(c) || !str(c.productId, 64) || !num(c.score) || typeof c.fits !== 'boolean' || !isRecord(c.sizeDeltaCm) || !num(c.sizeDeltaCm.w) || !num(c.sizeDeltaCm.d)) return null;
+    candidates.push({ productId: c.productId, score: c.score, fits: c.fits, approximate: c.approximate !== false, sizeDeltaCm: { w: c.sizeDeltaCm.w, d: c.sizeDeltaCm.d } });
+  }
+  // A carrier exists only with all three parts: an incomplete link is "no carrier" (the chip then takes the host pick).
+  const local = v.local;
+  const carrier = str(v.carrierId, 64) && str(v.carrierCategory, 32) && Array.isArray(local) && local.length === 2 && local.every(num)
+    ? { carrierId: v.carrierId, carrierCategory: v.carrierCategory, local: [local[0] as number, local[1] as number] as [number, number] }
+    : null;
+  return { key: v.key, itemId: v.itemId, cls: v.cls, captureKey: v.captureKey, slug: typeof v.slug === 'string' ? v.slug.slice(0, 64) : null, carrier, sizeCm: [size[0] as number, size[1] as number], candidates, approximate: v.approximate === true || candidates.length > 0, reasonCode: v.reasonCode };
+}
+
+/** M9-4 P3: a malformed item is dropped on its own; a duplicate key keeps the first; at most `SURFACE_MAX`. */
+export function parseSurface(raw: unknown): MatchSurfaceItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: MatchSurfaceItem[] = [];
+  const seen = new Set<string>();
+  for (const item of raw.slice(0, SURFACE_MAX)) {
+    const parsed = parseSurfaceItem(item);
+    if (!parsed || seen.has(parsed.key)) continue;
+    seen.add(parsed.key);
+    out.push(parsed);
+  }
+  return out;
+}
+
 /** The proposal of a run, or null when it is absent, another version, or malformed. */
 export function parseProposal(raw: unknown): MatchProposal | null {
   if (!isRecord(raw) || raw.version !== 1 || !str(raw.roomId, 64) || !str(raw.docHash, 64) || !Array.isArray(raw.entries) || raw.entries.length > 512) return null;
@@ -224,7 +289,7 @@ export function parseProposal(raw: unknown): MatchProposal | null {
   }
   // P2: a malformed opening is dropped on its own (never the whole proposal: the object rows stay usable).
   const openings = (Array.isArray(raw.openings) ? raw.openings.slice(0, 64) : []).flatMap((o) => { const parsed = parseOpening(o); return parsed ? [parsed] : []; });
-  return { version: 1, roomId: raw.roomId, docHash: raw.docHash, pass: raw.pass === 'PHOTO' ? 'PHOTO' : 'SIZE', entries, openings };
+  return { version: 1, roomId: raw.roomId, docHash: raw.docHash, pass: raw.pass === 'PHOTO' ? 'PHOTO' : 'SIZE', entries, openings, surface: parseSurface(raw.surface) };
 }
 
 /** The merged decisions of the API (2.4); anything malformed is dropped (an empty map is always safe). */

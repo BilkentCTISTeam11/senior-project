@@ -5,6 +5,8 @@ import { undoAutoApply } from './matchActions';
 import { useMatchStore } from './match.store';
 import { buildRows, openRows } from './matchPlan';
 import { buildOpeningRows, openOpeningRows } from './openingRows';
+import { buildSurfaceRows, openSurfaceRows } from './surfaceRows';
+import { keyPlaced } from '../pendingPlacements';
 
 const LINK = 'inline-flex min-h-11 items-center px-2 text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
 
@@ -33,8 +35,18 @@ export function MatchBanner() {
   const rows = useMemo(() => (proposal && room && scene ? buildRows(proposal, room, scene, design) : []), [proposal, room, scene, design]);
   const products = useEditorStore((s) => s.products);
   const openingRows = useMemo(() => (proposal && room && scene ? buildOpeningRows(proposal.openings, room, scene, products, design) : []), [proposal, room, scene, products, design]);
+  // P3: items on tables and shelves with a product to add are open work too (a row with no product is information, not work).
+  const designId = useEditorStore((s) => s.designId);
+  const tray = useEditorStore((s) => s.pendingPlacements);
+  const surfaceRows = useMemo(
+    () => (proposal ? buildSurfaceRows(proposal.surface, { decisions: design, trayKeys: new Set(tray.flatMap((e) => (e.key ? [e.key] : []))), isPlaced: (key) => !!designId && keyPlaced(designId, key) }) : []),
+    [proposal, design, tray, designId],
+  );
   // P2: a door or window with a style to apply or products to fit is open work too.
-  const open = openRows(rows).length + openOpeningRows(openingRows).length;
+  const openObjects = openRows(rows).length;
+  const openOpenings = openOpeningRows(openingRows).length;
+  const openSurface = openSurfaceRows(surfaceRows).length;
+  const open = openObjects + openOpenings + openSurface;
   const unreviewed = rows.filter((r) => r.state === 'placed').length;
   if (disabled || readOnly || walking || status === 'NONE' || status === 'FAILED') return null;
   const openSheet = () => useEditorStore.getState().openSheet('match');
@@ -54,7 +66,7 @@ export function MatchBanner() {
       </>
     );
   } else if (open > 0) {
-    text = notice === 'saveFailed' ? t('editor.match.saveFailed') : t(rows.length === 0 ? 'editor.match.readyOpenings' : 'editor.match.ready', { count: open });
+    text = notice === 'saveFailed' ? t('editor.match.saveFailed') : t(rows.length > 0 ? 'editor.match.ready' : openSurface > 0 ? 'editor.match.readyMore' : 'editor.match.readyOpenings', { count: open });
     live = notice === 'saveFailed' ? text : t('editor.match.readyLive');
     actions = <button type="button" className={LINK} data-testid="match-review" onClick={openSheet}>{t('editor.match.review')}</button>;
   } else if (unreviewed > 0) {
