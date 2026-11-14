@@ -102,7 +102,7 @@
     },
     "yatak-ortusu-kapitone-gri-90": {
       "drape": {
-        "down": 0.28,
+        "down": 0.38,
         "foot": 0.035,
         "side": 0.035
       },
@@ -222,7 +222,7 @@
     },
     "yatak-ortusu-kapitone-mavi-90": {
       "drape": {
-        "down": 0.28,
+        "down": 0.38,
         "foot": 0.035,
         "side": 0.035
       },
@@ -342,7 +342,7 @@
     },
     "yatak-ortusu-pike-beyaz-90": {
       "drape": {
-        "down": 0.28,
+        "down": 0.38,
         "foot": 0.035,
         "side": 0.035
       },
@@ -462,7 +462,7 @@
     },
     "yatak-ortusu-pike-ekru-90": {
       "drape": {
-        "down": 0.28,
+        "down": 0.38,
         "foot": 0.035,
         "side": 0.035
       },
@@ -482,7 +482,7 @@
     },
     "yorgan-nevresim-cizgili-lacivert-beyaz-100": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -502,7 +502,7 @@
     },
     "yorgan-nevresim-cizgili-lacivert-beyaz-120": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -522,7 +522,7 @@
     },
     "yorgan-nevresim-cizgili-lacivert-beyaz-140": {
       "drape": {
-        "down": 0.235,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -542,7 +542,7 @@
     },
     "yorgan-nevresim-cizgili-lacivert-beyaz-160": {
       "drape": {
-        "down": 0.16,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -562,7 +562,7 @@
     },
     "yorgan-nevresim-cizgili-lacivert-beyaz-180": {
       "drape": {
-        "down": 0.36,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -582,7 +582,7 @@
     },
     "yorgan-nevresim-cizgili-lacivert-beyaz-90": {
       "drape": {
-        "down": 0.285,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -602,7 +602,7 @@
     },
     "yorgan-nevresim-keten-haki-100": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -622,7 +622,7 @@
     },
     "yorgan-nevresim-keten-haki-120": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -642,7 +642,7 @@
     },
     "yorgan-nevresim-keten-haki-140": {
       "drape": {
-        "down": 0.235,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -662,7 +662,7 @@
     },
     "yorgan-nevresim-keten-haki-160": {
       "drape": {
-        "down": 0.16,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -682,7 +682,7 @@
     },
     "yorgan-nevresim-keten-haki-180": {
       "drape": {
-        "down": 0.36,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -702,7 +702,7 @@
     },
     "yorgan-nevresim-keten-haki-90": {
       "drape": {
-        "down": 0.285,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -722,7 +722,7 @@
     },
     "yorgan-nevresim-ranforce-bej-100": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -742,7 +742,7 @@
     },
     "yorgan-nevresim-ranforce-bej-120": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -762,7 +762,7 @@
     },
     "yorgan-nevresim-ranforce-bej-140": {
       "drape": {
-        "down": 0.235,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -782,7 +782,7 @@
     },
     "yorgan-nevresim-ranforce-bej-160": {
       "drape": {
-        "down": 0.16,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -802,7 +802,7 @@
     },
     "yorgan-nevresim-ranforce-bej-180": {
       "drape": {
-        "down": 0.36,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -822,7 +822,7 @@
     },
     "yorgan-nevresim-ranforce-bej-90": {
       "drape": {
-        "down": 0.285,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -842,7 +842,7 @@
     },
     "yorgan-nevresim-ranforce-beyaz-100": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -862,7 +862,7 @@
     },
     "yorgan-nevresim-ranforce-beyaz-120": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -882,7 +882,7 @@
     },
     "yorgan-nevresim-ranforce-beyaz-140": {
       "drape": {
-        "down": 0.235,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -902,7 +902,7 @@
     },
     "yorgan-nevresim-ranforce-beyaz-160": {
       "drape": {
-        "down": 0.16,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -922,7 +922,7 @@
     },
     "yorgan-nevresim-ranforce-beyaz-180": {
       "drape": {
-        "down": 0.36,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -942,7 +942,7 @@
     },
     "yorgan-nevresim-ranforce-beyaz-90": {
       "drape": {
-        "down": 0.285,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -962,7 +962,7 @@
     },
     "yorgan-nevresim-ranforce-gri-100": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -982,7 +982,7 @@
     },
     "yorgan-nevresim-ranforce-gri-120": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1002,7 +1002,7 @@
     },
     "yorgan-nevresim-ranforce-gri-140": {
       "drape": {
-        "down": 0.235,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1022,7 +1022,7 @@
     },
     "yorgan-nevresim-ranforce-gri-160": {
       "drape": {
-        "down": 0.16,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1042,7 +1042,7 @@
     },
     "yorgan-nevresim-ranforce-gri-180": {
       "drape": {
-        "down": 0.36,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1062,7 +1062,7 @@
     },
     "yorgan-nevresim-ranforce-gri-90": {
       "drape": {
-        "down": 0.285,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1082,7 +1082,7 @@
     },
     "yorgan-nevresim-ranforce-toz-pembe-100": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1102,7 +1102,7 @@
     },
     "yorgan-nevresim-ranforce-toz-pembe-120": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1122,7 +1122,7 @@
     },
     "yorgan-nevresim-ranforce-toz-pembe-140": {
       "drape": {
-        "down": 0.235,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1142,7 +1142,7 @@
     },
     "yorgan-nevresim-ranforce-toz-pembe-160": {
       "drape": {
-        "down": 0.16,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1162,7 +1162,7 @@
     },
     "yorgan-nevresim-ranforce-toz-pembe-180": {
       "drape": {
-        "down": 0.36,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1182,7 +1182,7 @@
     },
     "yorgan-nevresim-ranforce-toz-pembe-90": {
       "drape": {
-        "down": 0.285,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1202,7 +1202,7 @@
     },
     "yorgan-nevresim-saten-antrasit-100": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1222,7 +1222,7 @@
     },
     "yorgan-nevresim-saten-antrasit-120": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1242,7 +1242,7 @@
     },
     "yorgan-nevresim-saten-antrasit-140": {
       "drape": {
-        "down": 0.235,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1262,7 +1262,7 @@
     },
     "yorgan-nevresim-saten-antrasit-160": {
       "drape": {
-        "down": 0.16,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1282,7 +1282,7 @@
     },
     "yorgan-nevresim-saten-antrasit-180": {
       "drape": {
-        "down": 0.36,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1302,7 +1302,7 @@
     },
     "yorgan-nevresim-saten-antrasit-90": {
       "drape": {
-        "down": 0.285,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1322,7 +1322,7 @@
     },
     "yorgan-nevresim-saten-ekru-100": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1342,7 +1342,7 @@
     },
     "yorgan-nevresim-saten-ekru-120": {
       "drape": {
-        "down": 0.26,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1362,7 +1362,7 @@
     },
     "yorgan-nevresim-saten-ekru-140": {
       "drape": {
-        "down": 0.235,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1382,7 +1382,7 @@
     },
     "yorgan-nevresim-saten-ekru-160": {
       "drape": {
-        "down": 0.16,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1402,7 +1402,7 @@
     },
     "yorgan-nevresim-saten-ekru-180": {
       "drape": {
-        "down": 0.36,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1422,7 +1422,7 @@
     },
     "yorgan-nevresim-saten-ekru-90": {
       "drape": {
-        "down": 0.285,
+        "down": 0.3,
         "foot": 0.055,
         "side": 0.055
       },
@@ -1441,6 +1441,7 @@
       }
     }
   },
+  "dropModel": "uniform",
   "generatedFrom": "bedding-sizes-v1.json",
-  "version": 1
+  "version": 2
 }

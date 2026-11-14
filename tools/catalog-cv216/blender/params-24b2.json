@@ -31,7 +31,7 @@
   "drape": {
     "sizesFile": "bedding-sizes-v1.json",
     "drapeFile": "drape-v1.json",
-    "version": 1
+    "version": 2
   },
   "widths": [
     {
@@ -367,13 +367,14 @@
       "heightM": 0.055,
       "reachM": 0.055,
       "panelM": 0.03,
+      "dropM": 0.3,
       "flareM": 0.08,
       "edgeRadiusM": 0.03,
       "stepM": 0.035,
       "pathStepM": 0.035,
       "cornerSegments": 4,
       "rippleM": 0.003,
-      "skirtRippleM": 0.012,
+      "skirtRippleM": 0,
       "patterns": {
         "*": {
           "kind": "quilt",
@@ -417,13 +418,14 @@
       "heightM": 0.01,
       "reachM": 0.035,
       "panelM": 0.012,
+      "dropM": 0.38,
       "flareM": 0.08,
       "edgeRadiusM": 0.012,
       "stepM": 0.035,
       "pathStepM": 0.035,
       "cornerSegments": 4,
       "rippleM": 0.0005,
-      "skirtRippleM": 0.006,
+      "skirtRippleM": 0,
       "patterns": {
         "pike": {
           "kind": "none"

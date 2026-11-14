@@ -28,7 +28,8 @@ Contract (CV2-24 rev 11 section 4.2a), asserted per asset before the receipt is 
 
 * DRAPING duvet + cover and bedspread on REAL retail sizes (bedding-sizes-v1.json): a top cover lying on the mattress (support footprint = mattress W + 0.025 by
   mattress L + 0.008, head end at the mattress head end, foot edge at the bed bbox zmax) and a skirt (rolled edge, flare, vertical panel, rounded hem, rounded
-  foot corners, seeded hem ripple) hanging on the two sides and the foot; drape: Ds = (Wp - Wm)/2 - c, Df = (Lp - Lm) - c, down = max(Ds, Df); the rest plane
+  foot corners, seeded hem ripple) hanging on the two sides and the foot; drape (rev 12): ONE uniform model drop per leaf (duvet 0.30, bedspread 0.38) on the sides AND the foot, so the hem is level and covers the mattress side; the real retail
+  size only names the product (the drops it would imply, Ds = (Wp - Wm)/2 - c and Df = (Lp - Lm) - c, are informational); the rest plane
   (underside of the top cover) is the plane y = down of the GLB; outer w = support w + 2 side, outer l = support l + foot, outer h = thickness + down;
 * the folded model of every duvet / bedspread: footprint Wp/2 x Lp/4, 8 layers (duvet 0.03, bedspread 0.008 each), staggered edges, <= 6 000 triangles;
 * pillow 0.70 x 0.50 x 12-14 cm (1 adet) or two with a 2 cm gap, 1.42 wide (2'li); throws are folded stacks (large 3 x 0.02 = 0.06, small 4 x 0.02 = 0.08),
@@ -80,7 +81,7 @@ SUPPORT_OVERHANG = 0.0125  # rolled edge a side: support w = Wm + 0.025
 FOOT_GAP = 0.008  # the B1 footGapM: support l = Lm + 0.008, so the foot edge is at the bed bbox zmax
 SUPPORT_W_RANGE = (0.02, 0.03)
 SUPPORT_L_TOL = 0.005
-DRAPE_TOL = 0.002  # Ds / Df / down against the formulas
+DRAPE_TOL = 0.002  # down against the pinned leaf drop
 HEM_TOL = 0.005
 PILLOW_H = (0.12, 0.14)
 HEAD_ZONE_OFFSET = 0.10  # BED_HEAD_ZONE_OFFSET (66-D): pillow head edge at bbox.zmin + 0.10
@@ -97,11 +98,10 @@ MAX_FOLD_TRIANGLES = 6000
 DRAPE_MAX_TRIANGLES = 20000
 FOLD_LAYERS = 8
 # table of 4.2a.3 (pinned): top thickness, reach (side = foot), skirt panel thickness
-SLAB_PINS = {"duvet": {"heightM": 0.055, "reachM": 0.055, "panelM": 0.03, "edgeAllowanceM": 0.04, "foldLayerM": 0.03},
-             "bedspread": {"heightM": 0.010, "reachM": 0.035, "panelM": 0.012, "edgeAllowanceM": 0.02, "foldLayerM": 0.008}}
+SLAB_PINS = {"duvet": {"heightM": 0.055, "reachM": 0.055, "panelM": 0.03, "dropM": 0.30, "edgeAllowanceM": 0.04, "foldLayerM": 0.03},
+             "bedspread": {"heightM": 0.010, "reachM": 0.035, "panelM": 0.012, "dropM": 0.38, "edgeAllowanceM": 0.02, "foldLayerM": 0.008}}
 # profile sampling of the skirt sweep: flare rows, vertical rows, hem cap points
 THROW_LAYERS = {"buyuk": (3, 0.02), "kucuk": (4, 0.02)}
-SKIRT_BLEND_M = 0.30  # path length over which the hem blends from Ds to Df, centred on each foot corner
 SKIRT_NFLARE, SKIRT_NVERT, SKIRT_NCAP = 4, 2, 5
 SKIRT_RING = (SKIRT_NFLARE + 1 + SKIRT_NVERT) * 2 + SKIRT_NCAP  # 19 vertices per ring (outer, cap, inner)
 SKIRT_HEM_INDEX = SKIRT_NFLARE + SKIRT_NVERT + (SKIRT_NCAP + 1) // 2  # ring index of the lowest hem vertex (cap theta = 90 deg)
@@ -215,8 +215,8 @@ def _validate_params(p):
     _keys(p["drape"], ["sizesFile", "drapeFile", "version"], "drape")
     _bare_json(p["drape"]["sizesFile"], "drape.sizesFile")
     _bare_json(p["drape"]["drapeFile"], "drape.drapeFile")
-    if p["drape"]["version"] != 1:
-        raise ParamsError("drape.version must be 1")
+    if p["drape"]["version"] != 2:  # version 2 = the uniform model drop (rev 12); version 1 (Ds / Df derived from the real size) was never frozen
+        raise ParamsError("drape.version must be 2")
     # widths: the six mattress widths of the B1 beds
     if not isinstance(p["widths"], list) or len(p["widths"]) != 6:
         raise ParamsError("widths: six mattress widths expected")
@@ -273,7 +273,7 @@ def _validate_params(p):
         shape = lv.get("shape") if isinstance(lv, dict) else None
         if shape not in SHAPES or SHAPES.index(shape) != LEAVES.index(leaf):
             raise ParamsError(f"leaves.{leaf}.shape must be {SHAPES[LEAVES.index(leaf)]}")
-        slab = ["heightM", "reachM", "panelM", "flareM", "edgeRadiusM", "stepM", "pathStepM", "cornerSegments", "rippleM", "skirtRippleM", "patterns", "fold"]
+        slab = ["heightM", "reachM", "panelM", "dropM", "flareM", "edgeRadiusM", "stepM", "pathStepM", "cornerSegments", "rippleM", "skirtRippleM", "patterns", "fold"]
         extra = {"duvet": slab, "bedspread": slab, "pillow": ["widthM", "depthM", "heightM", "gapM", "exponents", "pinch", "seam", "dimple", "rings", "around"], "throw": []}[shape]
         _keys(lv, common + extra, f"leaves.{leaf}")
         _str(lv["titleTr"], f"leaves.{leaf}.titleTr")
@@ -295,7 +295,7 @@ def _validate_params(p):
             if lv["members"] != members:
                 raise ParamsError(f"leaves.{leaf}.members must be the six widths {members}")
             pins = SLAB_PINS[shape]
-            for k in ("heightM", "reachM", "panelM"):  # the table of 4.2a.3 is pinned
+            for k in ("heightM", "reachM", "panelM", "dropM"):  # the table of 4.2a.3 is pinned
                 if lv[k] != pins[k]:
                     raise ParamsError(f"leaves.{leaf}.{k} is pinned at {pins[k]} (spec 4.2a.3)")
             _num(lv["flareM"], f"leaves.{leaf}.flareM", 0.05, 0.12)
@@ -507,21 +507,16 @@ def sizes_of(p, sizes=None):
 
 DROP_MIN = 0.05
 DROP_MAX = 0.40
-DUVET_DROP_MAX = 0.30
-# the ONE named exception to the owner's 0.30 duvet maximum (spec 0a D1, 4.2a.3): the 220x240 King duvet on the 180 bed, Df = 0.36 (owner question open)
-DROP_ALLOWANCE = {("yorgan-nevresim", "180"): 0.36}
+# rev 12: the MODEL drop is one pinned constant per leaf (duvet 0.30, bedspread 0.38, both within the owner's 0.30 / 0.42 maxima, no exception left); the drops
+# implied by the REAL retail size (Ds, Df, informational, receipt `realDrop`) only have to stay in the sanity envelope below
 
 
 def check_drop_envelope(leaf, member, ds, df):
-    """Spec envelope: 0.05 <= Ds, Df and down <= 0.40; a duvet's drops stay <= 0.30 except the named allowance. Raises SizesError, so a hostile table can
-    never reach `--write-drape` or a generation."""
-    cap = DROP_MAX if leaf == "yatak-ortusu" else DUVET_DROP_MAX
-    cap = max(cap, DROP_ALLOWANCE.get((leaf, member), 0.0)) if (leaf, member) in DROP_ALLOWANCE else cap
-    for name, v in (("Ds", ds), ("Df", df), ("down", max(ds, df))):
-        if not (DROP_MIN - 1e-9 <= v <= cap + 1e-9):
-            raise SizesError(f"{leaf} {member}: {name} {v} outside the drop envelope [{DROP_MIN}, {cap}]")
-    if (leaf, member) in DROP_ALLOWANCE and abs(max(ds, df) - DROP_ALLOWANCE[(leaf, member)]) > 1e-9:
-        raise SizesError(f"{leaf} {member}: the named allowance is exactly {DROP_ALLOWANCE[(leaf, member)]}, got {max(ds, df)}")
+    """Sanity envelope of the drops IMPLIED by a real retail size: 0.05 <= Ds, Df <= 0.40. Raises SizesError, so a hostile size table can never reach
+    `--write-drape` or a generation. (The model's own drop is the pinned `dropM` of the leaf.)"""
+    for name, v in (("Ds", ds), ("Df", df)):
+        if not (DROP_MIN - 1e-9 <= v <= DROP_MAX + 1e-9):
+            raise SizesError(f"{leaf} {member}: implied {name} {v} outside the drop envelope [{DROP_MIN}, {DROP_MAX}]")
 
 
 def drape_numbers(p, a, sizes=None):
@@ -535,15 +530,15 @@ def drape_numbers(p, a, sizes=None):
     c = sz["edgeAllowanceM"]
     ds = round((wp - wd["w"]) / 2.0 - c, 6)
     df = round((lp - wd["l"]) - c, 6)
-    down = max(ds, df)
     check_drop_envelope(a["leaf"], a["member"], ds, df)
+    down = lv["dropM"]  # rev 12: one uniform model drop per leaf, NOT max(Ds, Df)
     side = foot = lv["reachM"]
     sw, sl = round(wd["w"] + 2 * SUPPORT_OVERHANG, 6), round(wd["l"] + FOOT_GAP, 6)
     layers = lv["fold"]["layers"]
     return {
         "ref": {"w": wd["w"], "l": wd["l"]},
         "realSize": {"w": round(wp, 6), "l": round(lp, 6)},
-        "ds": ds, "df": df,
+        "ds": ds, "df": df,  # informational: the drops the real retail size would give (receipt realDrop)
         "drape": {"side": side, "foot": foot, "down": down},
         "support": {"w": sw, "l": sl},
         "outer": {"w": round(sw + 2 * side, 6), "l": round(sl + foot, 6), "h": round(lv["heightM"] + down, 6)},
@@ -560,7 +555,7 @@ def build_drape_file(p, sizes=None):
         if a["leaf"] in DRAPE_LEAVES:
             d = drape_numbers(p, a, sizes)
             out[a["assetId"]] = {"ref": d["ref"], "realSize": d["realSize"], "drape": d["drape"], "fold": d["fold"]}
-    return {"version": p["drape"]["version"], "generatedFrom": p["drape"]["sizesFile"], "assets": out}
+    return {"version": p["drape"]["version"], "generatedFrom": p["drape"]["sizesFile"], "dropModel": "uniform", "assets": out}
 
 
 def drape_file_bytes(p, sizes=None):
@@ -597,7 +592,7 @@ def footprint(p, a, sizes=None):
         d = drape_numbers(p, a, sizes)
         wd = width_of(p, a["member"])
         return {"w": d["outer"]["w"], "l": d["outer"]["l"], "h": d["outer"]["h"], "nominalMattress": {"w": wd["w"], "l": wd["l"]}, "realSize": d["realSize"],
-                "refMattress": d["ref"], "drape": d["drape"], "support": d["support"], "restPlaneY": d["drape"]["down"], "fold": d["fold"],
+                "refMattress": d["ref"], "drape": d["drape"], "realDrop": {"side": d["ds"], "foot": d["df"]}, "support": d["support"], "restPlaneY": d["drape"]["down"], "fold": d["fold"],
                 "foldLayers": {"layers": lv["fold"]["layers"], "layerT": lv["fold"]["layerM"]}}
     if shape == "pillow":
         n = lv["members"][a["member"]]
@@ -924,31 +919,17 @@ def skirt_mesh(p, a, seed, sizes=None):
     n_ref = reach - panel / 2.0
     path = skirt_path(hw, zh, zf, lv["pathStepM"], mseg, n_ref, ns, nf)
     assert len(path) == n_total
-    # hem drop per sample: Ds on the sides, Df at the foot, a smooth blend in the corners; a seeded ripple only RAISES the hem, and the ripple is shifted so
-    # the longest segment touches y = 0 exactly (min y = 0 and outer h = thickness + down)
+    # UNIFORM hem (rev 12, owner feedback on the prototype): the same drop `down` all around, sides AND foot, so the hem is level. The seeded ripple (params
+    # skirtRippleM, 0 in the frozen params) can only RAISE the hem and is shifted so the lowest hem is y = 0 exactly (min y = 0, outer h = thickness + down).
     rnd = random.Random(seed * 7919 + 13)
     waves = [(rnd.uniform(4.0, 11.0), rnd.uniform(0.0, 2 * math.pi), rnd.uniform(0.5, 1.0)) for _ in range(3)]
     raw = [sum(am * math.sin(2 * math.pi * f * s["s"] + ph) for f, ph, am in waves) for s in path]
     lo, hi = min(raw), max(raw)
     rip = [lv["skirtRippleM"] * (r - lo) / (hi - lo) for r in raw]
-    # the hem blends from Ds (sides) to Df (foot) over SKIRT_BLEND_M of path centred on each foot corner, so the hem slope stays gentle (a blend inside the
-    # tiny corner arc would shear the surface and stretch the UVs)
-    arc = n_ref * math.pi / 2.0
-    s_cl, s_cr = sl + arc / 2.0, sl + arc + 2.0 * hw + arc / 2.0
-    s_mid = (s_cl + s_cr) / 2.0
-    wts = []
     for s in path:
-        if s["s"] <= s_mid:
-            u = (s["s"] - (s_cl - SKIRT_BLEND_M / 2.0)) / SKIRT_BLEND_M
-        else:
-            u = ((s_cr + SKIRT_BLEND_M / 2.0) - s["s"]) / SKIRT_BLEND_M
-        wts.append(smooth01(u))
-    base = [d["ds"] + (d["df"] - d["ds"]) * w for w in wts]
-    for s, w in zip(path, wts):
-        s["pure"] = "side" if w == 0.0 else ("foot" if w == 1.0 else "blend")
-    long_kind = {"side"} if d["ds"] >= d["df"] - 1e-9 else {"foot"}
-    cmin = min(r for r, s in zip(rip, path) if s["pure"] in long_kind)
-    hem_y = [min(down, max(0.0, down - b + r - cmin)) for b, r in zip(base, rip)]
+        s["pure"] = s["kind"] if s["kind"] in ("side", "foot") else "blend"
+    cmin = min(rip)
+    hem_y = [min(down, max(0.0, r - cmin)) for r in rip]
     verts, uvs, faces = [], [], []
 
     def add(pos, uv):
@@ -1160,8 +1141,6 @@ def check_facts(p, a, facts, sizes=None):
     sz = sizes_of(p, sizes)["leaves"][a["leaf"]]
     s = sz["sizes"][a["member"]]
     wd = width_of(p, a["member"])
-    ds = (s["wCm"] / 100.0 - wd["w"]) / 2.0 - sz["edgeAllowanceM"]  # the formulas of 4.2a.3, recomputed here from the table
-    df = (s["lCm"] / 100.0 - wd["l"]) - sz["edgeAllowanceM"]
     dr = facts["drape"]
     bad = []
 
@@ -1169,7 +1148,7 @@ def check_facts(p, a, facts, sizes=None):
         if not ok:
             bad.append(msg)
 
-    need(abs(dr["down"] - max(ds, df)) <= DRAPE_TOL and abs(dr["down"] - fp["drape"]["down"]) <= DRAPE_TOL, f"down {dr['down']} != max(Ds {ds:.3f}, Df {df:.3f})")
+    need(abs(dr["down"] - lv["dropM"]) <= DRAPE_TOL and abs(dr["down"] - fp["drape"]["down"]) <= DRAPE_TOL, f"down {dr['down']} != the leaf's uniform drop {lv['dropM']}")
     sup = facts["support"]
     need(wd["w"] + SUPPORT_W_RANGE[0] - 1e-9 <= sup["w"] <= wd["w"] + SUPPORT_W_RANGE[1] + 1e-9, f"support w {sup['w']} not in [W + 0.02, W + 0.03]")
     need(abs(sup["l"] - (wd["l"] + FOOT_GAP)) <= SUPPORT_L_TOL, f"support l {sup['l']} != Lm + 0.008")
@@ -1179,9 +1158,10 @@ def check_facts(p, a, facts, sizes=None):
     need(abs(facts["footEdgeZ"] - (sup["l"] - dr["foot"]) / 2.0) <= DIM_TOL, "support foot edge is not at the origin + (support l - foot) / 2")
     need(abs(facts["headEdgeZ"] - (-(sup["l"] + dr["foot"]) / 2.0)) <= DIM_TOL, "support head edge is not at the bbox head end")
     rip = lv["skirtRippleM"]
-    for key, drop in (("hemSide", ds), ("hemFoot", df)):
+    for key in ("hemSide", "hemFoot"):  # level hem: sides and foot hang the same drop, hem y = 0 (+ the ripple, which only raises)
         h = facts[key]
-        need(h["min"] >= dr["down"] - drop - rip - HEM_TOL and h["max"] <= dr["down"] - drop + rip + HEM_TOL, f"{key} {h} outside down - drop = {dr['down'] - drop:.3f} (+- ripple)")
+        need(-1e-9 <= h["min"] and h["max"] <= rip + HEM_TOL, f"{key} {h} is not level at y = 0 (ripple {rip})")
+    need(abs(facts["hemSide"]["min"] - facts["hemFoot"]["min"]) <= rip + HEM_TOL, "side and foot hems differ")
     need(abs(facts["minY"]) <= DIM_TOL and facts["skirtMinY"] >= -DIM_TOL, "min y is not 0")
     need(abs(facts["centre"]["x"]) <= 0.002 and abs(facts["centre"]["z"]) <= 0.002, "bbox not centred")
     for k, v in (("w", fp["w"]), ("l", fp["l"]), ("h", fp["h"])):
@@ -1428,7 +1408,7 @@ def fit_fixture(p, bed_params, drape=None, sizes=None):
     # non-matching `current` rows (the shopper's member is not the one built for the host): the 'chosen member shown folded' and 'largest folded footprint that fits'
     # branches of pick_match. A draped-eligible member always wins over the chosen one.
     syn = {h["id"]: h for h in synthetic_hosts()}
-    for hid, leaf, cur in (("synthetic-w164-seat279", "yatak-ortusu", "90"), ("synthetic-w164-seat279", "yorgan-nevresim", "90"),
+    for hid, leaf, cur in (("synthetic-w164-seat279", "yatak-ortusu", "90"), ("synthetic-w164-seat414", "yorgan-nevresim", "90"),
                            ("synthetic-w94-seat279", "yatak-ortusu", "180"), ("synthetic-w94-seat279", "yorgan-nevresim", "180")):
         h = syn[hid]
         host = {"w": h["w"], "d": h["d"], "H": h["H"], "seat": h["seat"]}
@@ -1854,7 +1834,7 @@ def generate_asset(inputs, bed_params, bed_raw, asset, directory, image_digest, 
         "measured": measured,
     }
     if draping:
-        receipt.update({"realSize": fp["realSize"], "refMattress": fp["refMattress"], "drape": fp["drape"], "support": fp["support"], "restPlaneY": fp["restPlaneY"], "fold": fold_info})
+        receipt.update({"realSize": fp["realSize"], "refMattress": fp["refMattress"], "drape": fp["drape"], "realDrop": fp["realDrop"], "support": fp["support"], "restPlaneY": fp["restPlaneY"], "fold": fold_info})
     if "folds" in fp:
         receipt["folds"] = fp["folds"]
     write_exclusive(os.path.join(directory, "receipt.json"), (json.dumps(receipt, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))

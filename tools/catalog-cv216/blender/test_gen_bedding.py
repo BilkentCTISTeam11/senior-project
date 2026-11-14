@@ -46,14 +46,14 @@ WIDTHS = ["90", "100", "120", "140", "160", "180"]
 # ---- spec 4.2a literals (rev 11) ------------------------------------------------------------------------------------------------------------------------
 REAL_DUVET_CM = {"90": (155, 215), "100": (160, 220), "120": (180, 220), "140": (195, 215), "160": (200, 220), "180": (220, 240)}
 REAL_SPREAD_CM = {"90": (150, 200), "100": (160, 240), "120": (180, 240), "140": (200, 230), "160": (200, 240), "180": (220, 240)}
-# member: (Ds, Df, down, outer w, outer l, outer h) - the table of 4.2a.3
-DUVET_TABLE = {"90": (0.285, 0.210, 0.285, 1.035, 1.963, 0.340), "100": (0.260, 0.160, 0.260, 1.135, 2.063, 0.315), "120": (0.260, 0.160, 0.260, 1.335, 2.063, 0.315),
-               "140": (0.235, 0.210, 0.235, 1.535, 1.963, 0.290), "160": (0.160, 0.160, 0.160, 1.735, 2.063, 0.215), "180": (0.160, 0.360, 0.360, 1.935, 2.063, 0.415)}
-SPREAD_TABLE = {"90": (0.280, 0.080, 0.280, 0.995, 1.943, 0.290), "100": (0.280, 0.380, 0.380, 1.095, 2.043, 0.390), "120": (0.280, 0.380, 0.380, 1.295, 2.043, 0.390),
-                "140": (0.280, 0.380, 0.380, 1.495, 1.943, 0.390), "160": (0.180, 0.380, 0.380, 1.695, 2.043, 0.390), "180": (0.180, 0.380, 0.380, 1.895, 2.043, 0.390)}
+# member: (implied real Ds, implied real Df - informational, MODEL down, outer w, outer l, outer h) - rev 12: the model drop is uniform per leaf (duvet 0.30, bedspread 0.38)
+DUVET_TABLE = {"90": (0.285, 0.210, 0.30, 1.035, 1.963, 0.355), "100": (0.260, 0.160, 0.30, 1.135, 2.063, 0.355), "120": (0.260, 0.160, 0.30, 1.335, 2.063, 0.355),
+               "140": (0.235, 0.210, 0.30, 1.535, 1.963, 0.355), "160": (0.160, 0.160, 0.30, 1.735, 2.063, 0.355), "180": (0.160, 0.360, 0.30, 1.935, 2.063, 0.355)}
+SPREAD_TABLE = {"90": (0.280, 0.080, 0.38, 0.995, 1.943, 0.390), "100": (0.280, 0.380, 0.38, 1.095, 2.043, 0.390), "120": (0.280, 0.380, 0.38, 1.295, 2.043, 0.390),
+                "140": (0.280, 0.380, 0.38, 1.495, 1.943, 0.390), "160": (0.180, 0.380, 0.38, 1.695, 2.043, 0.390), "180": (0.180, 0.380, 0.38, 1.895, 2.043, 0.390)}
 # member: (hem y on the lowest B1 bed 0.48, on the highest 0.52)
-DUVET_HEMS = {"90": (0.195, 0.235), "100": (0.220, 0.260), "120": (0.220, 0.260), "140": (0.245, 0.285), "160": (0.320, 0.360), "180": (0.120, 0.160)}
-SPREAD_HEMS = {"90": (0.200, 0.240), "100": (0.100, 0.140), "120": (0.100, 0.140), "140": (0.100, 0.140), "160": (0.100, 0.140), "180": (0.100, 0.140)}
+DUVET_HEMS = {m: (0.18, 0.22) for m in ("90", "100", "120", "140", "160", "180")}
+SPREAD_HEMS = {m: (0.10, 0.14) for m in ("90", "100", "120", "140", "160", "180")}
 DUVET_FOLD = {"90": (0.775, 0.5375, 0.24), "100": (0.80, 0.55, 0.24), "120": (0.90, 0.55, 0.24), "140": (0.975, 0.5375, 0.24), "160": (1.00, 0.55, 0.24), "180": (1.10, 0.60, 0.24)}
 SPREAD_FOLD = {"90": (0.75, 0.50, 0.064), "100": (0.80, 0.60, 0.064), "120": (0.90, 0.60, 0.064), "140": (1.00, 0.575, 0.064), "160": (1.00, 0.60, 0.064), "180": (1.10, 0.60, 0.064)}
 # explicit-size table (5a.10 item 6): refused (fold-fit) sizes per bed width; every other size that is not equal is folded; equal is draped
@@ -105,7 +105,7 @@ def drape_assets(p):
 
 
 class EnvelopeTest(unittest.TestCase):
-    """Spec drop envelope: 0.05 <= Ds, Df, down <= 0.40, duvet <= 0.30 except the one named 220x240 allowance (0.36)."""
+    """Sanity envelope of the drops a REAL retail size would imply (informational since rev 12): 0.05 <= Ds, Df <= 0.40. The model drop itself is the pinned dropM."""
 
     def hostile(self, leaf, member, wcm, lcm):
         p = gen.validate_params(params())
@@ -115,12 +115,11 @@ class EnvelopeTest(unittest.TestCase):
         return p, sizes, a
 
     def test_hostile_sizes_are_refused_before_anything_is_frozen(self):
-        for leaf, member, w, l in (("yorgan-nevresim", "160", 240, 220),  # Ds 0.36 on a duvet that is not the named one
-                                   ("yorgan-nevresim", "160", 200, 260),  # Df 0.36
-                                   ("yorgan-nevresim", "160", 170, 220),  # Ds < 0.05 (negative)
-                                   ("yorgan-nevresim", "160", 180, 205),  # Df < 0.05
-                                   ("yorgan-nevresim", "180", 220, 250),  # the named allowance is exactly 0.36, not 0.46
-                                   ("yorgan-nevresim", "180", 220, 230),  # a smaller King (0.26) is not the frozen allowance value
+        for leaf, member, w, l in (("yorgan-nevresim", "160", 260, 220),  # Ds 0.56
+                                   ("yorgan-nevresim", "160", 200, 270),  # Df 0.46
+                                   ("yorgan-nevresim", "160", 170, 220),  # Ds 0.01
+                                   ("yorgan-nevresim", "160", 180, 205),  # Df 0.01
+                                   ("yorgan-nevresim", "180", 220, 290),  # Df 0.86
                                    ("yatak-ortusu", "160", 200, 250),  # bedspread Df 0.48 > 0.40
                                    ("yatak-ortusu", "90", 150, 190)):  # Df -0.02
             p, sizes, a = self.hostile(leaf, member, w, l)
@@ -136,7 +135,7 @@ class EnvelopeTest(unittest.TestCase):
             for name in ("params-24b2.json", "params-24b1.json", "drape-v1.json"):
                 shutil.copy(HERE / name, tmp)
             s = json.loads(SIZES.read_text("utf-8"))
-            s["leaves"]["yorgan-nevresim"]["sizes"]["160"].update(wCm=240)
+            s["leaves"]["yorgan-nevresim"]["sizes"]["160"].update(wCm=260)
             Path(tmp, "bedding-sizes-v1.json").write_text(json.dumps(s), "utf-8")
             out = Path(tmp, "new.json")
             res = subprocess.run([sys.executable, str(HERE / "gen_bedding.py"), "--params", str(Path(tmp, "params-24b2.json")), "--write-drape", str(out)], capture_output=True, text=True)
@@ -144,17 +143,12 @@ class EnvelopeTest(unittest.TestCase):
             self.assertIn("drop envelope", res.stderr)
             self.assertFalse(out.exists())
 
-    def test_the_frozen_table_is_inside_the_envelope_with_one_named_allowance(self):
-        self.assertEqual(gen.DROP_ALLOWANCE, {("yorgan-nevresim", "180"): 0.36})
+    def test_the_frozen_table_is_inside_the_envelope(self):
         p = gen.validate_params(params())
-        big = []
         for a in drape_assets(p):
             d = gen.drape_numbers(p, a)
-            for v in (d["ds"], d["df"], d["drape"]["down"]):
-                self.assertTrue(0.05 <= v <= 0.40, (a["assetId"], v))
-            if a["leaf"] == "yorgan-nevresim" and d["drape"]["down"] > 0.30:
-                big.append(a["member"])
-        self.assertEqual(set(big), {"180"})
+            for v in (d["ds"], d["df"]):
+                self.assertTrue(0.05 <= v <= 0.40, (a["assetId"], v))  # the real King duvet's 0.36 is inside; it no longer needs an exception
 
 
 class ParamsTest(unittest.TestCase):
@@ -269,7 +263,9 @@ class ParamsTest(unittest.TestCase):
         bad(lambda p: p["widths"][0].update(bedSize="91x190"))
         bad(lambda p: p["colourways"]["cizgili-lacivert-beyaz"].pop("color2"))
         bad(lambda p: p["looks"]["ranforce"].update(kind="glass"))
-        bad(lambda p: p["drape"].update(version=2))
+        bad(lambda p: p["drape"].update(version=1))
+        bad(lambda p: p["leaves"]["yorgan-nevresim"].update(dropM=0.25))
+        bad(lambda p: p["leaves"]["yatak-ortusu"].update(dropM=0.45))
         bad(lambda p: p["drape"].update(sizesFile="../bedding-sizes-v1.json"))
         bad(lambda p: p["bed"].update(lowStyle="nope"))
 
@@ -342,23 +338,30 @@ class SizesTest(unittest.TestCase):
                     self.assertAlmostEqual(highest - down, hems[a["member"]][1], places=6, msg=a["assetId"])
                     self.assertGreaterEqual(lowest - down, 0.10 - 1e-9, a["assetId"])  # no B1 bed touches the floor with any draped member
 
-    def test_the_drop_maxima_and_the_one_named_duvet_exceedance(self):
-        # Owner: drops are maxima 0.30 (duvet) / 0.42 (bedspread). The frozen duvet table exceeds 0.30 for ONE member: 220x240 on the 180 bed, Df = 0.36
-        # (reported to the owner; the table is the more specific decision and is built as frozen).
-        over = []
+    def test_the_model_drop_is_uniform_per_leaf_and_inside_the_owner_maxima(self):
+        # Rev 12: one uniform model drop per leaf (duvet 0.30, bedspread 0.38) on sides and foot; the 0.36 King exception of rev 11 is gone. The drops the REAL size
+        # would give (King duvet Df 0.36, 160 duvet 0.16 ...) are informational only.
         for a in drape_assets(self.p):
-            down = gen.drape_numbers(self.p, a)["drape"]["down"]
-            cap = 0.30 if a["leaf"] == "yorgan-nevresim" else 0.42
-            if down > cap + 1e-9:
-                over.append((a["leaf"], a["member"], down))
-        self.assertEqual(sorted(set(over)), [("yorgan-nevresim", "180", 0.36)])
-        self.assertEqual(len(over), 8)  # eight colourways of that single size
-        for a in drape_assets(self.p):
-            self.assertLess(gen.drape_numbers(self.p, a)["drape"]["down"], 0.4, a["assetId"])
+            d = gen.drape_numbers(self.p, a)
+            self.assertEqual(d["drape"]["down"], 0.30 if a["leaf"] == "yorgan-nevresim" else 0.38, a["assetId"])
+            self.assertLessEqual(d["drape"]["down"], 0.30 if a["leaf"] == "yorgan-nevresim" else 0.42)
+        k = gen.drape_numbers(self.p, asset(self.p, "yorgan-nevresim-ranforce-gri-180"))
+        self.assertEqual((k["ds"], k["df"]), (0.16, 0.36))  # the real King size would drop 0.36 at the foot: informational
+        self.assertFalse(hasattr(gen, "DROP_ALLOWANCE"))
+
+    def test_the_skirt_hides_the_mattress_side_on_every_b1_style(self):
+        # owner feedback: no visible mattress band between the hem and the frame. The mattress side is `mattressH` (0.225-0.235) tall; the skirt hangs >= 5 cm below it.
+        b = bed_params()
+        for style, st in b["styles"].items():
+            for a in drape_assets(self.p):
+                down = gen.drape_numbers(self.p, a)["drape"]["down"]
+                self.assertGreaterEqual(down - st["mattressH"], 0.05 - 1e-9, (style, a["assetId"]))
+                self.assertGreaterEqual(st["topY"] - down, 0.10 - 1e-9, (style, a["assetId"]))  # and the hem still clears the floor by >= 10 cm
 
     def test_drape_file_is_generated_from_the_table_and_does_not_drift(self):
         drape = json.loads(DRAPE.read_text("utf-8"))
-        self.assertEqual(drape["version"], 1)
+        self.assertEqual(drape["version"], 2)
+        self.assertEqual(drape["dropModel"], "uniform")
         self.assertEqual(len(drape["assets"]), 72)
         gen.check_drape_file(self.p, drape)
         self.assertEqual(DRAPE.read_bytes(), gen.drape_file_bytes(self.p))  # byte for byte what --write-drape writes
@@ -372,7 +375,7 @@ class SizesTest(unittest.TestCase):
             with self.assertRaises(gen.ContractError):
                 gen.check_drape_file(self.p, d, sizes)
 
-        drifted(lambda d: d.update(version=2))
+        drifted(lambda d: d.update(version=3))
         drifted(lambda d: d["assets"]["yorgan-nevresim-ranforce-gri-160"]["drape"].update(down=0.17))
         drifted(lambda d: d["assets"]["yorgan-nevresim-ranforce-gri-160"]["fold"].update(h=0.25))
         drifted(lambda d: d["assets"].pop("yatak-ortusu-pike-beyaz-90"))
@@ -515,22 +518,26 @@ class MeshTest(unittest.TestCase):
             self.assertAlmostEqual(facts["outer"]["l"], facts["support"]["l"] + d["drape"]["foot"], delta=0.001)
             self.assertAlmostEqual(facts["outer"]["h"], (0.055 if a["leaf"] == "yorgan-nevresim" else 0.010) + d["drape"]["down"], delta=0.001)
 
-    def test_hem_heights_follow_the_drops_and_ripple_only_raises(self):
+    def test_the_hem_is_level_all_around(self):
         for a in drape_assets(self.p):
-            table = DUVET_TABLE if a["leaf"] == "yorgan-nevresim" else SPREAD_TABLE
-            ds, df, down, *_ = table[a["member"]]
+            down = gen.drape_numbers(self.p, a)["drape"]["down"]
             rip = self.p["leaves"][a["leaf"]]["skirtRippleM"]
-            facts = gen.mesh_facts(self.p, a, gen.mesh_parts(self.p, a, gen.C.seed_of(a["assetId"])))
-            for key, drop in (("hemSide", ds), ("hemFoot", df)):
-                h = facts[key]
-                self.assertGreaterEqual(h["min"], down - drop - rip - 0.005 - 1e-9, (a["assetId"], key))
-                self.assertLessEqual(h["max"], down - drop + rip + 0.005 + 1e-9, (a["assetId"], key))
-                if drop >= down - 1e-9:  # a longer segment's hem stays within the ripple of y = 0 and ripple only raises it
-                    self.assertGreaterEqual(h["min"], 0.0, (a["assetId"], key))
-                    self.assertLessEqual(h["min"], rip + 1e-9)
-            long_mins = [facts[k]["min"] for k, drop in (("hemSide", ds), ("hemFoot", df)) if drop >= down - 1e-9]
-            self.assertEqual(min(long_mins), 0.0, a["assetId"])  # the lowest hem of the longest segment is y = 0 exactly
+            self.assertEqual(rip, 0)  # frozen: a perfectly level hem (the ripple mechanism can only raise a hem and is off)
+            parts = gen.mesh_parts(self.p, a, gen.C.seed_of(a["assetId"]))
+            facts = gen.mesh_facts(self.p, a, parts)
+            self.assertEqual((facts["hemSide"], facts["hemFoot"]), ({"min": 0.0, "max": 0.0}, {"min": 0.0, "max": 0.0}), a["assetId"])
+            skirt = parts[1]
+            hem = {round(y, 6) for _, y in skirt["meta"]["hem"]}
+            self.assertEqual(hem, {0.0}, a["assetId"])  # every sample, corners included: hem y = down - down = 0
             self.assertEqual(facts["skirtMinY"], 0.0)
+            self.assertAlmostEqual(facts["restPlaneY"] - 0.0, down, delta=0.001)
+        # a ripple, if ever switched on, only raises the hem and keeps the lowest hem at y = 0
+        p = copy.deepcopy(self.p)
+        p["leaves"]["yorgan-nevresim"]["skirtRippleM"] = 0.01
+        a = asset(p, "yorgan-nevresim-ranforce-gri-160")
+        ys = [y for _, y in gen.mesh_parts(p, a, 5)[1]["meta"]["hem"]]
+        self.assertEqual(min(ys), 0.0)
+        self.assertLessEqual(max(ys), 0.01 + 1e-9)
 
     def test_the_bedspread_90_foot_reach_hits_the_foot_exactly_despite_the_short_flare(self):
         a = asset(self.p, "yatak-ortusu-pike-beyaz-90")  # Df = 0.08 = the flare length
@@ -688,7 +695,7 @@ class MeshTest(unittest.TestCase):
             self.assertGreaterEqual(v[1], 0.0)
         self.assertAlmostEqual(max(v[1] for v in m["verts"]), spec["h"], places=6)
         cover = gen.cover_mesh(self.p, a, 5)
-        self.assertAlmostEqual(min(v[1] for v in cover["verts"]), 0.16, places=6)  # the 160 duvet: down = 0.16
+        self.assertAlmostEqual(min(v[1] for v in cover["verts"]), 0.30, places=6)  # every duvet: down = 0.30
 
     def test_contract_rejects_violations(self):
         duvet = asset(self.p, "yorgan-nevresim-ranforce-gri-160")
@@ -729,11 +736,6 @@ class MeshTest(unittest.TestCase):
             bad_fact("down", lambda f: f["drape"].update(down=f["drape"]["down"] + 0.01))
             bad_fact("hem too high", lambda f: f["hemSide"].update(min=f["hemSide"]["min"] + 0.05, max=f["hemSide"]["max"] + 0.05))
             bad_fact("min y", lambda f: f.update(minY=0.01))
-        # a drape whose numbers came from another size table is refused
-        bigger = copy.deepcopy(json.loads(SIZES.read_text("utf-8")))
-        bigger["leaves"]["yorgan-nevresim"]["sizes"]["160"]["wCm"] = 210
-        with self.assertRaises(gen.ContractError):
-            gen.check_facts(self.p, duvet, gen.mesh_facts(self.p, duvet, gen.mesh_parts(self.p, duvet, 1234)), bigger)
         fold_m = measured_of(self.p, gen.fold_parts(self.p, duvet, 1234), duvet)
         gen.check_fold_contract(self.p, duvet, fold_m)
         for label, over in (("triangles", {"triangles": 6001}), ("bytes", {"bytes": 2 * 1024 * 1024 + 1}), ("tall", {"max": [fold_m["max"][0], 0.26, fold_m["max"][2]]}),
@@ -921,23 +923,24 @@ class FitMatrixTest(unittest.TestCase):
             self.assertIn(h["seat"], (0.414, 0.279))
         fam = {leaf: {m["member"]: m for m in gen.family_members(self.p, self.p["assets"], leaf, self.p["leaves"][leaf]["colourways"][0])} for leaf in gen.DRAPE_LEAVES}
         st = lambda hid, leaf, member: gen.bedding_state(hosts[hid], fam[leaf][member])  # noqa: E731
-        for leaf in gen.DRAPE_LEAVES:  # at seat 0.414 every draped member is admitted (the largest down 0.38 leaves 0.034)
+        for leaf in gen.DRAPE_LEAVES:  # at seat 0.414 every draped member is admitted (the largest down 0.38 leaves 0.034; the duvet 0.30 leaves 0.114)
             self.assertEqual(st("synthetic-w164-seat414", leaf, "160"), "draped")
             self.assertEqual(st("synthetic-w94-seat414", leaf, "90"), "draped")
         self.assertEqual(round(0.414 - 0.38, 6), 0.034)
-        # at seat 0.279: the 160 duvet stays draped (hem 0.119), the 160 bedspread (-0.101), the 90 duvet (-0.006) and the 90 bedspread (-0.001) are folded
-        self.assertEqual(st("synthetic-w164-seat279", "yorgan-nevresim", "160"), "draped")
-        self.assertEqual(st("synthetic-w164-seat279", "yatak-ortusu", "160"), "folded")
-        self.assertEqual(st("synthetic-w94-seat279", "yorgan-nevresim", "90"), "folded")
-        self.assertEqual(st("synthetic-w94-seat279", "yatak-ortusu", "90"), "folded")
-        self.assertAlmostEqual(0.279 - 0.160, 0.119, places=6)
-        self.assertAlmostEqual(0.279 - 0.285, -0.006, places=6)
+        # at seat 0.279 (rev 12: duvet 0.30, bedspread 0.38) every member is folded: 0.279 - 0.30 = -0.021, 0.279 - 0.38 = -0.101
+        for leaf in gen.DRAPE_LEAVES:
+            self.assertEqual(st("synthetic-w164-seat279", leaf, "160"), "folded")
+            self.assertEqual(st("synthetic-w94-seat279", leaf, "90"), "folded")
+        self.assertAlmostEqual(0.279 - 0.30, -0.021, places=6)
         # a host too small for the folded footprint refuses (fold-fit): the 160 duvet folded is 1.00 wide, a 0.50 wide low host cannot take it
         tiny = {"w": 0.5, "d": 2.0, "seat": 0.279, "H": 0.31}
         self.assertIsNone(gen.bedding_state(tiny, fam["yorgan-nevresim"]["160"]))
-        # the 100 duvet at seat 0.279 sits 1 mm from the 0.02 limit (0.019): folded; any later row with that pair needs another seat
-        self.assertEqual(gen.bedding_state({"w": 1.04, "d": 2.068, "seat": 0.279, "H": 0.31}, fam["yorgan-nevresim"]["100"]), "folded")
-        self.assertEqual(gen.bedding_state({"w": 1.04, "d": 2.068, "seat": 0.28, "H": 0.31}, fam["yorgan-nevresim"]["100"]), "draped")
+        # the vertical admission edge: duvet seat >= 0.32, bedspread seat >= 0.40
+        host = {"w": 1.04, "d": 2.068, "H": 0.4}
+        self.assertEqual(gen.bedding_state(dict(host, seat=0.32), fam["yorgan-nevresim"]["100"]), "draped")
+        self.assertEqual(gen.bedding_state(dict(host, seat=0.319), fam["yorgan-nevresim"]["100"]), "folded")
+        self.assertEqual(gen.bedding_state(dict(host, seat=0.40), fam["yatak-ortusu"]["100"]), "draped")
+        self.assertEqual(gen.bedding_state(dict(host, seat=0.399), fam["yatak-ortusu"]["100"]), "folded")
 
     def test_explicit_size_table_12_sizes_on_4_beds(self):
         rows = gen.explicit_size_fixture(self.p, self.b)
@@ -1033,7 +1036,7 @@ class FitMatrixTest(unittest.TestCase):
                 self.assertEqual((round(m["w"] - 2 * fz["drape"]["side"], 6), round(m["l"] - fz["drape"]["foot"], 6)), (fp["support"]["w"], fp["support"]["l"]))
                 self.assertEqual(m["outerH"], fp["h"])
         states = {(r["bed"], r["leaf"]): r["expectedState"] for r in got if r["bed"].startswith("synthetic")}
-        self.assertEqual(states[("synthetic-w164-seat279", "yorgan-nevresim")], "draped")
+        self.assertEqual(states[("synthetic-w164-seat279", "yorgan-nevresim")], "folded")
         self.assertEqual(states[("synthetic-w164-seat279", "yatak-ortusu")], "folded")
         self.assertEqual(states[("synthetic-w94-seat279", "yorgan-nevresim")], "folded")
         self.assertEqual(states[("synthetic-w94-seat414", "yatak-ortusu")], "draped")
@@ -1153,6 +1156,8 @@ class GenerationTest(unittest.TestCase):
                 self.assertEqual(rec["realSize"], fp["realSize"])
                 self.assertEqual(rec["refMattress"], fp["refMattress"])
                 self.assertEqual(rec["drape"], fp["drape"])
+                self.assertEqual(rec["realDrop"], fp["realDrop"])  # informational: what the real size would give
+                self.assertEqual(rec["drape"]["side"], rec["drape"]["foot"])
                 self.assertEqual(rec["support"], fp["support"])
                 self.assertEqual(rec["restPlaneY"], fp["drape"]["down"])
                 gen.check_facts(p, a, m["facts"])
