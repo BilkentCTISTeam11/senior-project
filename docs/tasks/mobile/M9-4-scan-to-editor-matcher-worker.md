@@ -540,3 +540,97 @@ stub ends every run FAILED / `NOT_IMPLEMENTED` without a retry. Deviations from 
   matcher does not re-read ROOM_DETECTOR or consent at run time (it cannot read `users`): a fallback job queued before a revocation still runs
   on geometry and colour; (6) the eslint import ban is a literal-pattern lint (`../../src/config.js` slips through); the env refusal, the own
   env file and the role check are the boundary; (7) log lines carry the run and room id (as the API logs do).
+
+## 11. P1b implementation notes (2026-11-14, branch `feature/m9-5-matcher`, after P1a 12d93e55)
+
+What P1b built: the algorithm (`apps/worker/src/room-match/core/`: colour, group, score, plan, curtain runs, rules; a TypeScript port of
+`tools/m9-match/m9_match/trial`), the engine (`engine.ts` `runMatch`, `proposal.ts`, `catalogue.ts`, `photo.ts`), the ONNX SigLIP 2 embedder
+(`onnx-embedder.ts`), the re-run trigger after a `MATCHER_VERSION` bump (`sweep.ts`) and run retention (API). `MATCHER_VERSION` is `p1b.0`; the
+embedding space is `MATCHER_EMBEDDING` in `@keyif/jobs` (model `siglip2-base`, revision `75de2d55...`). Flags are unchanged (everything off by default).
+
+### 11.1 Golden test (substitution: salon 5 has no plan.json)
+- **No salon 5 plan exists.** The offline trial ran on two rooms before salon 5 was scanned (`~/m9-match-data/trial/01a1bd1f...` 64 objects,
+  `01a1c1dc...` 72 objects, the "40 of 72" room of F1); salon 5's scan is a later raw scan. The Python reference reads the off-limits `keyif_m9`
+  and the catalogue mirror, so it was not re-run. The golden is `01a1c1dc` (`core/__fixtures__/golden-salon2-plan.json`, 110 KB): boxes, classes,
+  sizes (3 decimals), colours, the reference's pair cosines, catalogue ids with their recorded appearance cosines, and the expected scores and
+  decisions of all 63 groups. Derived numbers only: no photo, crop, 768-d vector or pose. Expected values come from the reference's `plan.json`.
+  Salon 5 is used for the R1 hood regression only, as derived boxes and classes (`core/core.test.ts`).
+- **Result:** all 63 groups reproduce (partition, basis, ids), all 63 decisions (`benzer`/`keep-box`) and the same top-3 products for every group.
+  Scores (`score`, `score_raw`, `score_tinted`) agree within 0.01, size components within 0.02, colour within 0.002.
+- **Accepted differences** (all caused by what plan.json cannot carry): (1) sizes are rounded to 3 decimals, so six identical chairs tie on volume
+  and the group order is ambiguous: one box carries a 1e-6 m nudge so that 777d5e76 sorts first, as the reference's unrounded sizes did (its partition
+  proves it); (2) two candidates whose reference scores are within 0.003 may swap places; (3) the best scale step can move by up to 0.05 where the
+  error curve is flat; (4) curtain runs cannot be rebuilt (no positions in plan.json; the plan merged none): `runDims` hook, runs are unit-tested on
+  synthetic geometry; (5) the full ranking of a photo group cannot be replayed (only the top 3 carry cosines): the fixture injects the recorded
+  per-candidate cosines (SigLIP 2 and DINOv2) and material, which is sound because the pool only adds products that score lower; (6) the no-photo
+  groups are ranked over the union of the 130 recorded products (the ABO manifest uses other ids), which reproduces the top 3 for the same reason;
+  (7) the kitchen adjacency flags need positions, which plan.json lacks (the category-based ones and the adjacency rule are unit-tested).
+- **Production mode differs from the reference on purpose.** The reference ranks by the best uniform scale within +-15 % (`score_scaled`,
+  `fits_scaled`); the editor always places scale 1 (F3), so production ranks by `score_raw` and gates on `fits_raw` (`rankBy: 'raw'`, a parameter).
+  On this room 11 of 63 groups change decision (`benzer` 38 -> 29); the golden test runs the reference mode and asserts that raw never gains a match.
+  Below the bar the nearest product is kept as `approximate` (owner Q2a) instead of "keep-box".
+
+### 11.2 Deviations from the spec text
+1. **L4 appearance** is the reference's (best catalogue photo per product, mean over members), not "mean of the top 3 views". **DINOv2 is not shipped**
+   (appearance = SigLIP 2 only); the scoring code is generic over models, which is what lets the golden replay use both.
+2. **L6 material is not produced** (it needs the SigLIP 2 text tower, which the vision-only ONNX file does not hold). The reference renormalises over the
+   components that exist (the 0.10 goes proportionally to the rest); the spec text says it "moves to appearance". The reference behaviour is kept
+   (golden parity). The hook `materialFor` stays for a later text tower.
+3. **Colour**: the object side is `colorHex` only (no masked-crop Lab: that used GEN crops, which P1a excluded for consent). The product side is the
+   `lab` column of the catalogue vectors (P1a baseline: sharp's dominant colour of a 64 px copy), not the reference's k-means; golden colours were
+   taken from the reference's own features. Expect small colour-score differences on live data; the weights are small (photo 0.10) except in size-only
+   mode (0.25): the calibration session (P1d) is the check.
+4. **Families** come from `product_family_members` (the reference derived shared-image families from a local file). Curtain inheritance uses them.
+5. **Catalogue filter** adds `taken_down_at IS NULL` and vendor `APPROVED` (the public listing rule); the reference's SQL had neither.
+6. **L0 low-tier skip and R2** need detector tiers and C4 conflict groups, which are not in the room document (F11). R2 is the room-only part: a
+   chandelier and a ceiling fan within 0.4 m (or footprint IoU >= 0.5), default chandelier. Replaceable = not `structure.*` and `capturedPermissions().replace`.
+7. **R1** (hood needs a hob/oven/range within 1.5 m horizontally and 0.5 to 1.2 m below the hood; else a "Hangisi?" question defaulting to the AC
+   within 0.8 m), **R3** (a DETECTOR curtain box over an interior door narrower than 1.2 m, at least half its width), **R4** (a DETECTOR box fully
+   inside a RoomPlan box of another class, grown 0.05 m) demote to KEEP or a question; R3/R4 objects are left out of the groups. R3 is re-derived from
+   `apps/api/src/scripts/m9-trial/trial-scene.ts` of the M9 worktree (that file is not in this branch).
+8. **No `variantId`** in candidates (the matcher reads no variant data); **no names, URLs or storage keys** in the proposal (ids and numbers only).
+9. **Tiers:** `AUTO` is never produced (`T_auto` null until the owner signs it, 3.6); `CHOOSE` for a passing product or an `approximate` one (Q2a); `GENERIC`
+   through scene-engine's `pickProxyTemplate` on the `proxy_mesh_templates`; `KEEP` otherwise. Q6(c): no radiator questions. A curtain group without a
+   photo and without a photographed curtain in the room stays a box (reference rule), also under Q2a.
+10. **Objects over 64** keep the 64 largest by volume and end PARTIAL; the proposal stays far below 256 KB (64 entries x 3 candidates, about 50 KB).
+
+### 11.3 PHOTO pass and the embedder (P0 evidence: GO, `~/m9-match-data/spike/p0-onnx-results.md`)
+- **Real embedder, not a test double.** SigLIP 2 base vision tower exported to ONNX fp32 (372 MB, sha256 `d3392bfb...eed50`, Apache-2.0), run with
+  `onnxruntime-node` 1.31.1 (MIT, CPU). int8 stays NO-GO (parity 0.94). The file is never in the repo or the image: the operator mounts it
+  (`MATCHER_MODEL_DIR` -> `/models:ro`, compose `matcher` and `vector-backfill`) and pins the hash (`ROOM_MATCH_EMBEDDER_MODEL` /
+  `_SHA256`, both or none); a different hash refuses to start. Without it a PHOTO run ends PARTIAL carrying the SIZE result (nothing is faked).
+- **TypeScript preprocessing parity (the open P0 caveat) is closed.** sharp has no Pillow-equivalent bilinear (its `linear` kernel gave cosine 0.986 to
+  0.9999), so Pillow's bilinear (fixed point, horizontal then vertical pass) is ported (`resizeBilinearPil`): bit-exact against Pillow on the unit
+  fixtures. Measured on the P0 spike's 200 catalogue images against the stored Python vectors: **cosine min 0.99981, mean 0.9999984, all 200 >= 0.999**
+  (largest pixel difference 0.0078 = one grey level, PNGs with alpha). Latency on an M4 Pro (preprocess + model, one image at a time): 35 ms median
+  (20 images), 67 ms median (200 images); the prod host's CPU is still unmeasured, so no budget is claimed beyond the 90 s photo budget in `photo.ts`
+  (over it the run is PARTIAL). Peak RSS ~600 MB per P0.
+- **Cost of the dependency:** `onnxruntime-node` unpacks to ~300 MB (all platforms; the linux x64 and arm64 libraries are ~70 MB). Its install script
+  only fetches optional CUDA libraries and is disabled in `pnpm-workspace.yaml` (`allowBuilds`).
+- **Vectors are not written anywhere yet.** The catalogue vector table is empty in dev; the backfill CLI now has `--embedder siglip2-onnx`. Until the
+  vectors exist, a PHOTO run finds no gallery and, like the reference, scores with the no-photo weights (basis `photo` only when a gallery exists).
+  Writing vectors on live still waits for the licence answer of section 6.
+- **Reading crops:** at most 8 MATCH crops per object, objects not in the room never read, tight crop from `meta.boxInCrop`/`objectRectInCrop`, one
+  vector per object = L2-normalised mean. A crop that fails is counted (PARTIAL); a run where no crop at all embeds throws (infrastructure, retried).
+
+### 11.4 Re-run after a version bump and retention (P1a items 3 and 4)
+- **Re-run:** each matcher sweep tick (10 min) opens the current version's run for at most 20 (room, pass) pairs that have runs of an older version and
+  none of this one, for the room's current document and crops (`rerunAfterVersionBump`). Only rooms that already have runs qualify, so the API's gate
+  (ROOM_DETECTOR, consent) still decides who is matched; deleted rooms and PHOTO without crops are never selected. Known gap (unchanged from P1a item
+  5): the matcher cannot re-read the flag or the consent, so an account that lost ROOM_DETECTOR after its first run is re-matched on geometry and colour.
+- **Retention:** done in the API (the matcher role has no DELETE and was not widened): when the API adds a run it deletes the room's FAILED and
+  SUPERSEDED rows beyond the newest 8 or older than 30 days. READY, PARTIAL, QUEUED and RUNNING rows are never pruned.
+
+### 11.5 Database role
+`infra/matcher-db-role.sql` now names every catalogue column read: `products` (13), `categories` (3), `vendor_profiles` (id, status), `assets_3d` (7),
+`product_family_members` (2), `product_images` (3), `product_image_vectors` (5), `proxy_mesh_templates` (16). Verified on `keyif_m95` with the
+real role: the catalogue queries run; `users`, `designs`, `products.name`, `products.price`, `product_images.url` and an UPDATE are denied. (Finding:
+the catalogue id columns are `text`, not `uuid`; the first draft's `uuid[]` casts failed there and are fixed.)
+
+### 11.6 Proposal JSON for P1c (`apps/worker/src/room-match/proposal.ts`, version 1)
+`{version:1, roomId, docHash, pass:'SIZE'|'PHOTO', entries[]}`; one entry per matched or demoted captured object, sorted by group then id:
+`capturedId, groupId|null, kind ('replace'|'question'|'kitchen-config'), tier ('CHOOSE'|'GENERIC'|'KEEP'; AUTO reserved), approximate?:true,
+basis ('photo'|'size'), candidates[<=3] {productId, score, components{category, appearance|null, colour|null, size, material|null}, sizeDeltaCm{w,d,h},
+fits, imageId|null, colourDE|null}, generic?{templateId}, conflict?{rule 'R1'|'R2', default, alternatives[], members[]}, question?{key
+'which-one'|'kitchen-modules', options[]}, mergedInto?, place?{x,z,width,members[]}, reasonCode, reasonTr`. Run record: `counts`, `params` (thresholds,
+weights, `partialReasons`), `catalogue_version`, `partial` -> status PARTIAL. Group members share candidates; an editor applies a group as one choice.
