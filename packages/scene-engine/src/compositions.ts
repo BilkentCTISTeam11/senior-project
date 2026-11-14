@@ -1851,25 +1851,31 @@ const SPOT_STEP = 0.1;
 const SPOT_MAX_CANDIDATES = 2000;
 
 /**
- * MOD-3b §3.4: where a group fits. Searches outward from `start` (where the group's bounding rectangle should be centred)
- * for the nearest spot whose rectangle lies inside the room, overlaps no floor item and no column or interior wall, as
- * `findDuplicatePlacement` does for a copy. `dims` is the productId-keyed size catalogue (as `itemDims`); an item with
- * no entry is IGNORED (not avoided). The group's own members (and its id) are ignored. The search is capped
- * (`SPOT_MAX_CANDIDATES` grid points), then `{ok: false}`. `position` is the new anchor position.
+ * MOD-9b: `findCompositionSpot`'s fit test, shared with the storage orient-to-wall search (`orientedStorageSpot`) so both
+ * judge a spot alike. `offset` is the placement rectangle's centre minus the anchor position, `half` its half extents
+ * (`compositionPlacementBounds`, MOD-7 7a-5), and `fits(cx, cz)` says whether that rectangle centred there lies inside the
+ * room with every member box clear of floor items (with dims; the group's own members are ignored), columns and interior
+ * walls. Null when the group does not lay out.
  */
-export function findCompositionSpot(
+export interface CompositionSpotProbe {
+  offset: { x: number; z: number };
+  half: { w: number; d: number };
+  fits: (cx: number, cz: number) => boolean;
+}
+
+/** {@link CompositionSpotProbe} of `comp` (at its current rotation) in `scene` and `room`. */
+export function compositionSpotProbe(
   scene: SceneDocument,
   room: GroupRoom,
   comp: Composition | CompositionDraft,
   rev: ModularSystemRevPayload,
   dims: ReadonlyMap<string, GeometricSize>,
-  start: { x: number; z: number },
-): { ok: true; position: { x: number; z: number } } | { ok: false } {
+): CompositionSpotProbe | null {
   // MOD-7 7a-5: the member boxes (against items, columns and interior walls) and the room test carry the wall clearance,
   // plain only when the grown rectangle cannot fit the room (`compositionPlacementBounds`). The search runs once: a gap that
   // only the plain boxes would fit is not tried (the capped search stays within its budget).
   const bounds = compositionPlacementBounds(comp, rev, room.floorPolygon);
-  if (!bounds) return { ok: false };
+  if (!bounds) return null;
   const [ox, oz] = centreOf(bounds.rect);
   const offset = { x: ox - comp.position.x, z: oz - comp.position.z };
   const own = new Set(comp.modules.map((m) => m.itemId));
@@ -1895,6 +1901,28 @@ export function findCompositionSpot(
       return !obstacles.some((o) => convexPolygonsOverlap(corners, o));
     });
   };
+  return { offset, half, fits };
+}
+
+/**
+ * MOD-3b §3.4: where a group fits. Searches outward from `start` (where the group's bounding rectangle should be centred)
+ * for the nearest spot whose rectangle lies inside the room, overlaps no floor item and no column or interior wall, as
+ * `findDuplicatePlacement` does for a copy. `dims` is the productId-keyed size catalogue (as `itemDims`); an item with
+ * no entry is IGNORED (not avoided). The group's own members (and its id) are ignored. The search is capped
+ * (`SPOT_MAX_CANDIDATES` grid points), then `{ok: false}`. `position` is the new anchor position. The fit test is
+ * {@link compositionSpotProbe} (MOD-9b).
+ */
+export function findCompositionSpot(
+  scene: SceneDocument,
+  room: GroupRoom,
+  comp: Composition | CompositionDraft,
+  rev: ModularSystemRevPayload,
+  dims: ReadonlyMap<string, GeometricSize>,
+  start: { x: number; z: number },
+): { ok: true; position: { x: number; z: number } } | { ok: false } {
+  const probe = compositionSpotProbe(scene, room, comp, rev, dims);
+  if (!probe) return { ok: false };
+  const { offset, fits } = probe;
 
   const xs = room.floorPolygon.map((p) => p[0]);
   const zs = room.floorPolygon.map((p) => p[1]);

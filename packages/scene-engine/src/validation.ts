@@ -962,6 +962,31 @@ export function runGeometryBaselineOf(
   return keys;
 }
 
+/**
+ * MOD-9b: the per-item room checks (`itemIssues`: boundary, opening frame, structure, door swing, …) of the named items
+ * only, with the context `validateScene` builds for this scene (no runs, no floor-pair or walkway pass). The storage
+ * orient-to-wall search (`orientedStorageSpot`) uses it to skip a wall stretch where a member would hit an opening frame
+ * or a door swing, so it judges exactly as validation does. Items without dims are skipped.
+ */
+export function itemRoomIssues(
+  room: RoomDocument,
+  scene: SceneDocument,
+  products: ReadonlyMap<string, ProductDims>,
+  itemIds: Iterable<string>,
+  options: Pick<ValidationOptions, 'walkwayWidth' | 'wallTolerance'> = {},
+): PlacementIssue[] {
+  const ids = new Set(itemIds);
+  const polygon = ensureCounterClockwise(room.floorPolygon);
+  const ctx = itemCheckContext(room, scene, polygon, { ...DEFAULTS, ...options }, undefined, products);
+  const issues: PlacementIssue[] = [];
+  for (const item of scene.items) {
+    if (!ids.has(item.id)) continue;
+    const p = placedEntryOf(item, products, polygon);
+    if (p) issues.push(...itemIssues(p, ctx));
+  }
+  return issues;
+}
+
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
 /**
