@@ -18,7 +18,6 @@ import {
   type FixtureType,
   ceilingElevationAt,
   clampPointToPolygon,
-  floorElevationAt,
   geometricSize,
   dropOf,
   isHangingItem,
@@ -56,6 +55,7 @@ import { useRecessMasks } from './useRecessMasks';
 import { setRecessRenderRefused } from './recessRenderIssues';
 import { wallUnderRay } from './wallDrag';
 import { ceilingDragTarget } from './ceilingDrag';
+import { floorDragHit } from './floorDrag';
 import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
 import { GroupToolbar } from '../GroupToolbar';
@@ -1438,6 +1438,8 @@ interface Grab {
   plane: Plane;
   offset: Vector3;
   grabHeight: number;
+  /** FLOOR: the committed height of the item when `offset` was taken; the drag plane follows the store (`floorDragHit`). */
+  levelY: number;
   surfaceLift: number;
   /** Wall item: the wall `alongOffset` was measured on, and the grab point's distance from the item's centre along it. */
   wallIndex?: number;
@@ -1679,6 +1681,7 @@ export function Draggable({
       pointerId: e.pointerId,
       plane,
       grabHeight: y - item.position.y,
+      levelY: item.position.y,
       surfaceLift: y - surfaceBase,
       offset: new Vector3(item.position.x - hit.x, 0, item.position.z - hit.z),
       wallIndex: item.wallIndex,
@@ -1741,14 +1744,11 @@ export function Draggable({
       return;
     }
     if (item.anchor === 'FLOOR') {
-      // Retain the grabbed height above the support surface, including raised platforms.
-      const elevation = room.raisedAreas[0]?.elevation ?? 0;
-      const raisedHit = new Vector3();
-      const onRaised = elevation > 0 && raycaster.ray.intersectPlane(
-        new Plane(new Vector3(0, 1, 0), -(elevation + d.grabHeight)), raisedHit,
-      ) && floorElevationAt(room, raisedHit.x + d.offset.x, raisedHit.z + d.offset.z) === elevation;
-      const level = (onRaised ? elevation : 0) + d.grabHeight;
-      if (!raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -level), hit)) return;
+      // Retain the grabbed height above the support surface, on every level: the plane sits at the item's committed height
+      // (LV-8h step 1: not `raisedAreas[0]`, and not decided from the pointer, which flip-flopped at an edge).
+      const committed =
+        useEditorStore.getState().scene?.items.find((i) => i.id === item.id)?.position ?? item.position;
+      if (!floorDragHit(raycaster.ray, d, committed, hit)) return;
     } else if (item.anchor === 'CEILING') {
       if (!ceilingDragTarget(raycaster.ray, -d.plane.constant, hit)) return;
     } else if (!raycaster.ray.intersectPlane(d.plane, hit)) return;

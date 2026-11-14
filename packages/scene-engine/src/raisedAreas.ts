@@ -149,7 +149,7 @@ function boxMatches(
 }
 
 /** A raised area as the readers see it. LV-8a: a `polygon` counts with or without a `split` (a free polygon / ring is supported). */
-type RaisedShape = Parameters<typeof areaOutline>[0] & {
+export type RaisedShape = Parameters<typeof areaOutline>[0] & {
   split?: unknown;
   bandSplit?: unknown;
   holes?: readonly (readonly Vec2[])[];
@@ -470,6 +470,29 @@ function validatePairs(
   }
 }
 
+/**
+ * LV-8h: the raised area that `floorElevationAt` reads at a point (null: the room floor). With several areas the highest
+ * level wins; ties at one height go to the lexically smallest id, so the answer never depends on list order.
+ */
+export function raisedAreaAt<T extends RaisedArea>(areas: readonly T[], x: number, z: number): T | null {
+  let best: T | null = null;
+  for (const area of areas) {
+    if (area.elevation <= 0) continue;
+    if (best && (area.elevation < best.elevation || (area.elevation === best.elevation && area.id >= best.id))) continue;
+    const polygon = area.polygon;
+    if (polygon) {
+      if (!pointInPolygon([x, z], polygon)) continue;
+      if (area.holes && area.holes.some((h) => strictlyInsideRing([x, z], h))) continue;
+      best = area;
+      continue;
+    }
+    if (x >= area.x && x <= area.x + area.width && z >= area.z && z <= area.z + area.depth) {
+      best = area;
+    }
+  }
+  return best;
+}
+
 /** A point on an edge belongs to the raised level. With several areas the highest level wins; holes are not part of an area. */
 export function floorElevationAt(
   room: Pick<RoomDocument, 'raisedAreas'>,
@@ -495,6 +518,8 @@ export function floorElevationAt(
 
 /** Items snapped flush against the step edge (within 2 mm) must not count as straddling it. */
 const STEP_EDGE_TOLERANCE = 0.002;
+/** LV-8h: the same 2 mm, exported for the placement engine (`FLOOR_PLACEMENT.EDGE_TOL`). */
+export const EDGE_TOL = STEP_EDGE_TOLERANCE;
 
 /**
  * LV-4m: the polygon version, a 2 mm depth rule like the rectangle path. A footprint straddles when it
@@ -503,14 +528,32 @@ const STEP_EDGE_TOLERANCE = 0.002;
  * (some vertex of footprint ∩ region lies more than 2 mm from the region's boundary). The region is
  * never offset (mitre offsets are fragile on concave outlines).
  */
-function footprintStraddlesRegion(corners: readonly Vec2[], region: readonly Vec2[]): boolean {
+const perimeterOf = (c: readonly Vec2[]) =>
+  c.reduce((s, p, i) => {
+    const q = c[(i + 1) % c.length]!;
+    return s + Math.hypot(q[0] - p[0], q[1] - p[1]);
+  }, 0);
+const polygonAreaOf = (c: readonly Vec2[]) => Math.abs(polygonArea(c));
+
+function regionNotWhollyOn(corners: readonly Vec2[], region: readonly Vec2[]): boolean {
   const tol = STEP_EDGE_TOLERANCE;
   const outside = corners.some((c) => !pointInPolygon(c, region) && distanceToBoundary(c, region) > tol);
   const notch = region.some((v) => pointInPolygon(v, corners) && distanceToBoundary(v, corners) > tol);
-  if (!outside && !notch) return false;
+  if (outside || notch) return true;
+  // A through-slit notch crosses the footprint with no vertex inside it: the footprint is not covered by the region.
+  const footprint = ensureCounterClockwise(corners);
+  return polygonsOverlapArea(footprint, region) < polygonAreaOf(footprint) - tol * perimeterOf(footprint);
+}
+
+function regionReachesInto(corners: readonly Vec2[], region: readonly Vec2[]): boolean {
+  const tol = STEP_EDGE_TOLERANCE;
   return intersectionVertices(region, ensureCounterClockwise(corners)).some(
     (v) => distanceToBoundary(v, region) > tol,
   );
+}
+
+function footprintStraddlesRegion(corners: readonly Vec2[], region: readonly Vec2[]): boolean {
+  return regionNotWhollyOn(corners, region) && regionReachesInto(corners, region);
 }
 
 /**
@@ -519,7 +562,7 @@ function footprintStraddlesRegion(corners: readonly Vec2[], region: readonly Vec
  * inside the footprint: a notch) AND it reaches into the region deeper than 2 mm (a vertex of footprint ∩ outline more
  * than 2 mm from every ring, or an overlap area beyond the 2 mm strip around the footprint). No sampling.
  */
-function footprintStraddlesRegionWithHoles(corners: readonly Vec2[], region: AreaRegion): boolean {
+function holesNotWhollyOn(corners: readonly Vec2[], region: AreaRegion): boolean {
   const tol = STEP_EDGE_TOLERANCE;
   const rings = [region.outline, ...region.holes];
   const inRegion = (p: Vec2) =>
@@ -527,7 +570,18 @@ function footprintStraddlesRegionWithHoles(corners: readonly Vec2[], region: Are
   const ringDistance = (p: Vec2) => Math.min(...rings.map((r) => distanceToBoundary(p, r)));
   const outside = corners.some((c) => !inRegion(c) && ringDistance(c) > tol);
   const notch = rings.some((r) => r.some((v) => pointInPolygon(v, corners) && distanceToBoundary(v, corners) > tol));
-  if (!outside && !notch) return false;
+  if (outside || notch) return true;
+  // A slot hole crossing the footprint with no vertex inside it: part of the footprint is over a hole.
+  const footprint = ensureCounterClockwise(corners);
+  return region.holes.some((h) => polygonsOverlapArea(footprint, h) > tol * perimeterOf(footprint));
+}
+
+function holesReachesInto(corners: readonly Vec2[], region: AreaRegion): boolean {
+  const tol = STEP_EDGE_TOLERANCE;
+  const rings = [region.outline, ...region.holes];
+  const inRegion = (p: Vec2) =>
+    pointInPolygon(p, region.outline) && !region.holes.some((h) => strictlyInsideRing(p, h));
+  const ringDistance = (p: Vec2) => Math.min(...rings.map((r) => distanceToBoundary(p, r)));
   const footprint = ensureCounterClockwise(corners);
   if (
     intersectionVertices(region.outline, footprint).some((v) => inRegion(v) && ringDistance(v) > tol)
@@ -543,13 +597,20 @@ function footprintStraddlesRegionWithHoles(corners: readonly Vec2[], region: Are
   return overlap > tol * perimeter;
 }
 
-/** One raised area's straddle test (rectangle: the 2 mm rule of old; polygon / ring: exact polygon tests). */
-function straddlesArea(corners: readonly Vec2[], area: RaisedShape): boolean {
+function footprintStraddlesRegionWithHoles(corners: readonly Vec2[], region: AreaRegion): boolean {
+  return holesNotWhollyOn(corners, region) && holesReachesInto(corners, region);
+}
+
+/**
+ * LV-8h: the first half of the straddle test: the footprint is NOT wholly on the area (a corner outside beyond 2 mm, or a ring
+ * vertex inside the footprint beyond 2 mm; rectangles: the 2 mm `wholly` test). `fullyOn = !notWhollyOn`.
+ */
+export function notWhollyOn(corners: readonly Vec2[], area: RaisedShape): boolean {
   const tol = STEP_EDGE_TOLERANCE;
   if (area.polygon) {
     return hasHoles(area)
-      ? footprintStraddlesRegionWithHoles(corners, raisedRegion(area))
-      : footprintStraddlesRegion(corners, raisedOutline(area));
+      ? holesNotWhollyOn(corners, raisedRegion(area))
+      : regionNotWhollyOn(corners, raisedOutline(area));
   }
   const wholly = corners.every(
     ([x, z]) =>
@@ -558,7 +619,20 @@ function straddlesArea(corners: readonly Vec2[], area: RaisedShape): boolean {
       z >= area.z - tol &&
       z <= area.z + area.depth + tol,
   );
-  if (wholly) return false;
+  return !wholly;
+}
+
+/**
+ * LV-8h: the second half of the straddle test: the footprint reaches deeper than 2 mm into the area (rectangles: the 2 mm core
+ * intersection; polygons and rings: intersection vertices and the strip-area test). `fullyOff = !reachesInto`.
+ */
+export function reachesInto(corners: readonly Vec2[], area: RaisedShape): boolean {
+  const tol = STEP_EDGE_TOLERANCE;
+  if (area.polygon) {
+    return hasHoles(area)
+      ? holesReachesInto(corners, raisedRegion(area))
+      : regionReachesInto(corners, raisedOutline(area));
+  }
   const core = raisedAreaCorners({
     ...area,
     x: area.x + tol,
@@ -583,6 +657,11 @@ function straddlesArea(corners: readonly Vec2[], area: RaisedShape): boolean {
     }
   }
   return false;
+}
+
+/** One raised area's straddle test: `notWhollyOn && reachesInto` (the short-circuit keeps today's cost). */
+function straddlesArea(corners: readonly Vec2[], area: RaisedShape): boolean {
+  return notWhollyOn(corners, area) && reachesInto(corners, area);
 }
 
 /**
