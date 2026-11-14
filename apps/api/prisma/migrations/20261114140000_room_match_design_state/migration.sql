@@ -28,3 +28,6 @@ ALTER TABLE "room_match_design_state" ADD CONSTRAINT "room_match_design_state_ro
 
 -- AddForeignKey
 ALTER TABLE "room_match_design_state" ADD CONSTRAINT "room_match_design_state_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- CreateIndex
+CREATE INDEX "room_match_design_state_user_id_idx" ON "room_match_design_state"("user_id");

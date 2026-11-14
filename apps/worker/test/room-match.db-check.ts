@@ -316,4 +316,10 @@ describe('catalogue vectors against the real schema', () => {
     await pool.query("UPDATE products SET taken_down_at = now() WHERE id = $1", [productId]);
     expect((await reader.load(() => new Set([slug]))).products.find((p) => p.productId === productId)).toBeUndefined(); // an A11 takedown hides it
   });
+  it('M9-4 P1c: the matcher role holds no privilege at all on the review state table (apply claims and choices are the API\'s)', async () => {
+    const r = await pool.query(
+      "SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'keyif_matcher') THEN has_table_privilege('keyif_matcher', 'room_match_design_state', 'SELECT,INSERT,UPDATE,DELETE') ELSE false END AS p",
+    );
+    expect(r.rows[0].p).toBe(false);
+  });
 });

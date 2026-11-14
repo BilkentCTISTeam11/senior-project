@@ -148,4 +148,34 @@ describe('M9-4 P1c claim and review state, ROOM_MATCH_ENABLED=true', () => {
     const read = await t.http().get(`/api/v1/rooms/${s.roomId}/match`).set(bearer(s.a.token)).expect(200);
     expect(read.body.designs).toEqual({});
   });
+  it('abuse cases: another user\'s design, a design of another room, a soft-deleted design, no ROOM_DETECTOR, a superseded run, __proto__', async () => {
+    const s = await setup(t);
+    const other = await setup(t);
+    // Own room + another user's design id; another room's design on this room's path.
+    expect((await claim(t, s.a.token, s.roomId, s.claimBody({ designId: other.design.id })).expect(404)).status).toBe(404);
+    expect((await decide(t, s.a.token, s.roomId, { designId: other.design.id, runId: s.run.id, entries: [{ capturedId: s.objectId, state: 'kept' }] }).expect(404)).status).toBe(404);
+    const second = (await t.http().post('/api/v1/designs').set(bearer(s.a.token)).send({ roomId: s.roomId, name: 'x' }).expect(201)).body as { id: string };
+    await t.http().delete(`/api/v1/designs/${second.id}`).set(bearer(s.a.token)).expect(204);
+    await claim(t, s.a.token, s.roomId, s.claimBody({ designId: second.id })).expect(404);
+    // Flag on, account without ROOM_DETECTOR.
+    await t.prisma.user.update({ where: { id: s.a.id }, data: { features: [] } });
+    expect(code(await claim(t, s.a.token, s.roomId, s.claimBody()).expect(404))).toBe('MATCH_DISABLED');
+    await t.prisma.user.update({ where: { id: s.a.id }, data: { features: ['ROOM_DETECTOR'] } });
+    // __proto__ and other reserved ids never reach the store; a superseded run takes no decisions.
+    await decide(t, s.a.token, s.roomId, { designId: s.design.id, runId: s.run.id, entries: [{ capturedId: '__proto__', state: 'kept' }] }).expect(400);
+    await t.prisma.roomMatchRun.update({ where: { id: s.run.id }, data: { status: 'SUPERSEDED' } });
+    await decide(t, s.a.token, s.roomId, { designId: s.design.id, runId: s.run.id, entries: [{ capturedId: s.objectId, state: 'kept' }] }).expect(404);
+  });
+
+  it('retention: a deleted room drops the review state; a crop purge clears the choices but keeps the claim', async () => {
+    const s = await setup(t);
+    await claim(t, s.a.token, s.roomId, s.claimBody()).expect(200);
+    await decide(t, s.a.token, s.roomId, { designId: s.design.id, runId: s.run.id, entries: [{ capturedId: s.objectId, state: 'swapped', productId: 'prod-1' }] }).expect(200);
+    await t.http().delete(`/api/v1/capture/rooms/${s.roomId}/object-crops`).set(bearer(s.a.token)).expect(200);
+    const row = await t.prisma.roomMatchDesignState.findUniqueOrThrow({ where: { designId: s.design.id } });
+    expect(row.entries).toEqual({});
+    expect(row.applied).toBeTruthy();
+    await t.http().delete(`/api/v1/rooms/${s.roomId}`).set(bearer(s.a.token)).expect(204);
+    expect(await t.prisma.roomMatchDesignState.count({ where: { roomId: s.roomId } })).toBe(0);
+  });
 });

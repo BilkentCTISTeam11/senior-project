@@ -3,7 +3,7 @@ import { emptyScene, type PlacedItem } from '@keyif/scene-schema';
 import { ApiError } from '../../api/client';
 import { useEditorStore } from '../editor.store';
 import { useMatchStore, resetMatchQueueForTests } from './match.store';
-import { runAutoApply } from './useMatchProposal';
+import { refreshMatch, runAutoApply, startPolling } from './useMatchProposal';
 import { cand, entry, obj, product, proposalOf, scanRoom } from './matchTestKit';
 
 const mocks = vi.hoisted(() => ({ claim: vi.fn(), fetchMatch: vi.fn(), fetchProducts: vi.fn() }));
@@ -143,5 +143,30 @@ describe('M9-4 P1c automatic apply', () => {
     useEditorStore.setState({ placementLimit: 0 });
     expect(await runAutoApply(deps(), new Set())).toBe('skipped');
     expect(mocks.claim).not.toHaveBeenCalled();
+  });
+
+  it('polls while the proposal is stale and stops when it is current; a transient error does not end the poll; a refresh restarts it', async () => {
+    vi.useFakeTimers();
+    try {
+      const snap = (stale: boolean) => ({ stale, status: 'READY', runId: 'r1', proposal: AUTO, designs: {} });
+      mocks.fetchMatch.mockReset().mockResolvedValueOnce(snap(true)).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(snap(false));
+      startPolling('room');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(useMatchStore.getState().stale).toBe(true);
+      await vi.advanceTimersByTimeAsync(5000); // the error: rescheduled
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(useMatchStore.getState().stale).toBe(false);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(mocks.fetchMatch).toHaveBeenCalledTimes(3); // current: no further polling
+      mocks.fetchMatch.mockResolvedValue(snap(true));
+      refreshMatch('room'); // a room edit asks again and polls again
+      await vi.advanceTimersByTimeAsync(0);
+      expect(useMatchStore.getState().stale).toBe(true);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(mocks.fetchMatch.mock.calls.length).toBeGreaterThanOrEqual(5);
+      useMatchStore.getState().reset(null, null);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

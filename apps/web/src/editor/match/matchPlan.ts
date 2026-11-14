@@ -1,5 +1,5 @@
 import { effectiveAnchor, type CapturedObject, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { capturedEditFor, capturedPermissions, countedPlacements, createLevelIndex, type LevelIndex } from '@keyif/scene-engine';
+import { capturedEditFor, capturedPermissions, countedPlacements, createLevelIndex, effectiveCapturedObjects, type LevelIndex } from '@keyif/scene-engine';
 import { withCapturedEdit } from '../capturedEdits';
 import type { EditorProduct } from '../editor.api';
 import { guestsOf } from '../guests';
@@ -105,7 +105,7 @@ export const openRows = (rows: readonly MatchRow[]): MatchRow[] => rows.filter((
 
 // ───────────────────────────── apply ─────────────────────────────
 
-export type MatchSkipReason = 'gone' | 'replaced' | 'edited' | 'anchor' | 'limit' | 'blocked' | 'noProduct' | MatchBlockReason;
+export type MatchSkipReason = 'gone' | 'guests' | 'replaced' | 'edited' | 'anchor' | 'limit' | 'blocked' | 'noProduct' | MatchBlockReason;
 
 export interface MatchPick {
   entry: MatchEntry;
@@ -148,16 +148,20 @@ export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick
   const skipped: MatchApplyPlan['skipped'] = [];
   const skip = (capturedId: string, reason: MatchSkipReason) => skipped.push({ capturedId, reason });
   const roomObjects = new Map(room.capturedObjects.map((o) => [o.id, o]));
+  // A row tap on an object the user moved places at its effective pose (the move applied); `colorHex` is deliberately not carried over.
+  const effective = new Map(effectiveCapturedObjects(room, ctx.scene).map((o) => [o.id, o]));
   const done = new Set<string>();
   for (const { entry, productId } of picks) {
     if (done.has(entry.capturedId)) continue;
-    const object = roomObjects.get(entry.capturedId);
+    const object = effective.get(entry.capturedId) ?? roomObjects.get(entry.capturedId);
     const product = products[productId];
-    if (!object || !object.visible || !capturedPermissions(object).replace) { skip(entry.capturedId, 'gone'); continue; }
+    if (!object || !roomObjects.get(object.id)?.visible) { skip(entry.capturedId, 'gone'); continue; }
+    if (!capturedPermissions(object).replace) { skip(object.id, 'anchor'); continue; }
     if (!product || !product.asset?.glbUrl || product.available === false || product.isBundle) { skip(object.id, 'noProduct'); continue; }
     const edit = capturedEditFor(scene, object.id);
     if (edit?.replacedByItemId && scene.items.some((i) => i.id === edit.replacedByItemId)) { skip(object.id, 'replaced'); continue; }
-    if (!ctx.allowEdited && (edit?.move || edit?.colorHex || edit?.hidden)) { skip(object.id, 'edited'); continue; }
+    // A box the user hid is never placed over; a moved or recoloured one only by an explicit row tap.
+    if (edit?.hidden || (!ctx.allowEdited && (edit?.move || edit?.colorHex))) { skip(object.id, 'edited'); continue; }
     // The scanned anchor (the box never changes anchor here), like `capturedReplaceRefusal`.
     if (!allowedAnchorsOf(product).includes(effectiveAnchor(object))) { skip(object.id, 'anchor'); continue; }
     if (ctx.limit === undefined || (ctx.limit !== null && countedPlacements(scene, room) >= ctx.limit)) { skip(object.id, 'limit'); continue; }
@@ -194,8 +198,11 @@ export function rowPicks(row: MatchRow, productId: string): MatchPick[] {
 }
 
 /** The picks of "Tümünü yerleştir": the top candidate of every open choice row. */
-export function choosePicks(rows: readonly MatchRow[]): MatchPick[] {
-  return rows.filter((r) => r.state === 'open' && r.kind === 'choose' && r.entry.candidates[0]).flatMap((r) => rowPicks(r, r.entry.candidates[0]!.productId));
+export function choosePicks(rows: readonly MatchRow[], available: (productId: string) => boolean = () => true): MatchPick[] {
+  return rows.flatMap((r) => {
+    const top = r.state === 'open' && r.kind === 'choose' ? r.entry.candidates.find((c) => available(c.productId)) : undefined;
+    return top ? rowPicks(r, top.productId) : [];
+  });
 }
 
 // ───────────────────────────── revert ─────────────────────────────
@@ -231,10 +238,11 @@ export function planMatchRevert(
   for (const id of only ?? matchedItemIds(scene)) {
     const item = scene.items.find((i) => i.id === id);
     if (!item || item.origin !== 'MATCH') continue;
+    // Products the user put on a matched item are never removed with it (neither by the bulk revert nor by a row's "Kutuya dön").
+    if (guestsOf(scene, id).length > 0) { keptGuests++; continue; }
     if (!only) {
       const state = ctx.decisions?.entries[capturedOf.get(id) ?? '']?.state;
       if (state === 'accepted' || state === 'swapped') { keptAccepted++; continue; }
-      if (guestsOf(scene, id).length > 0) { keptGuests++; continue; }
     }
     removed.push(id);
   }

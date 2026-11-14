@@ -41,20 +41,25 @@ export async function runAutoApply(deps: MatchAutoDeps, applied: Set<string>): P
   if (picks.length === 0) return 'skipped';
   applied.add(key);
   const runId = ui.runId;
+  const s0 = store0.scene;
   try {
     store0.addProducts(await fetchProductsBatch([...new Set(picks.map((p) => p.productId))]));
   } catch {
     applied.delete(key);
     return 'skipped';
   }
-  const s0 = useEditorStore.getState().scene;
+  // The user may have acted during the product fetch: the claim is only spent on a scene still quiet and unchanged.
+  if (useEditorStore.getState().scene !== s0 || !editorIsQuiet()) {
+    applied.delete(key);
+    return 'skipped';
+  }
   const preview = useEditorStore.getState().previewMatchPicks(picks);
   if (!preview || preview.placed.length === 0) return 'skipped'; // nothing to place: no claim (a failed fetch or a refusal never burns it)
   try {
     await claimMatchApply(deps.roomId, { designId: deps.designId, runId, designVersion: useEditorStore.getState().version, applyId: (deps.newApplyId ?? (() => crypto.randomUUID()))() });
   } catch (error) {
     useMatchStore.getState().setNotice('pending');
-    if (isApiError(error) && (error.code === 'VERSION_CONFLICT' || error.code === 'DESIGN_NOT_FRESH')) void refreshMatch(deps.roomId);
+    if (isApiError(error) && (error.code === 'VERSION_CONFLICT' || error.code === 'DESIGN_NOT_FRESH')) refreshMatch(deps.roomId);
     return 'skipped';
   }
   // The claim is a network call: the user may have done something meanwhile. The claim stays, nothing is applied.
@@ -71,8 +76,9 @@ export async function runAutoApply(deps: MatchAutoDeps, applied: Set<string>): P
   const error = await deps.save();
   const after = useEditorStore.getState();
   if (error === null && after.version > claimedVersion) {
-    useMatchStore.getState().setAuto({ itemIds: placedIds, appliedScene: after.scene });
-    void refreshMatch(deps.roomId);
+    // The scene the apply produced (not the one after the save: a user edit made while the save ran must not be undone by "Geri al").
+    useMatchStore.getState().setAuto({ itemIds: placedIds, appliedScene });
+    refreshMatch(deps.roomId);
     return 'applied';
   }
   // The save did not happen: take back exactly what was applied (the claim stays, so nothing is applied twice).
@@ -83,12 +89,52 @@ export async function runAutoApply(deps: MatchAutoDeps, applied: Set<string>): P
   return 'failed';
 }
 
-export async function refreshMatch(roomId: string): Promise<void> {
+/** The poll of the open design's room: one at a time, a fresh cap per (re)start, paused while the tab is hidden, rescheduled after a transient error. */
+const poller: { roomId: string | null; timer: ReturnType<typeof setTimeout> | undefined; startedAt: number } = { roomId: null, timer: undefined, startedAt: 0 };
+
+function stopPolling(): void {
+  if (poller.timer) clearTimeout(poller.timer);
+  poller.timer = undefined;
+  poller.roomId = null;
+}
+
+async function pollTick(roomId: string): Promise<void> {
+  poller.timer = undefined;
+  if (poller.roomId !== roomId) return;
+  const again = () => {
+    if (poller.roomId !== roomId) return;
+    if (Date.now() - poller.startedAt < MATCH_POLL_MAX_MS) poller.timer = setTimeout(() => void pollTick(roomId), MATCH_POLL_MS);
+    else useMatchStore.getState().setGaveUp(true);
+  };
+  // A hidden tab only waits (the WebView's visibility events are unreliable, so the cap and the unmount are what really stop it).
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return again();
   try {
-    useMatchStore.getState().setSnapshot(await fetchMatch(roomId));
+    const snapshot = await fetchMatch(roomId);
+    if (poller.roomId !== roomId) return; // unmounted or another room meanwhile
+    useMatchStore.getState().setSnapshot(snapshot);
+    // A computing run and a stale proposal (the room changed after the run: a new run is on its way) are both polled, up to the cap.
+    if (snapshot.stale || snapshot.status === 'QUEUED' || snapshot.status === 'RUNNING') again();
   } catch (error) {
-    if (isMatchDisabled(error)) useMatchStore.getState().setDisabled();
+    if (isMatchDisabled(error)) {
+      useMatchStore.getState().setDisabled();
+      return;
+    }
+    again(); // a transient error does not end the poll
   }
+}
+
+/** Starts (or restarts, with a fresh cap) polling the room's match run. */
+export function startPolling(roomId: string): void {
+  if (poller.timer) clearTimeout(poller.timer);
+  poller.roomId = roomId;
+  poller.startedAt = Date.now();
+  useMatchStore.getState().setGaveUp(false);
+  void pollTick(roomId);
+}
+
+/** Asks again now and keeps asking while the run is computing or stale (after a room edit, an apply or a refused claim). */
+export function refreshMatch(roomId: string): void {
+  if (useMatchStore.getState().roomId === roomId) startPolling(roomId);
 }
 
 /**
@@ -107,30 +153,9 @@ export function useMatchProposal(args: { roomId: string | undefined; designId: s
   useEffect(() => {
     if (!active) return;
     useMatchStore.getState().reset(roomId!, designId!);
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const startedAt = Date.now();
-    const tick = async () => {
-      try {
-        const snapshot = await fetchMatch(roomId!);
-        if (stopped) return;
-        useMatchStore.getState().setSnapshot(snapshot);
-        if ((snapshot.status === 'QUEUED' || snapshot.status === 'RUNNING') && Date.now() - startedAt < MATCH_POLL_MAX_MS) timer = setTimeout(() => void tick(), MATCH_POLL_MS);
-      } catch (error) {
-        if (isMatchDisabled(error)) useMatchStore.getState().setDisabled();
-        // Any other failure is quiet: the editor works without the matcher.
-      }
-    };
-    void tick();
-    // Polling stops on unmount (the WebView's visibility events are unreliable); a hidden tab only pauses the next tick.
-    const onVisible = () => {
-      if (document.visibilityState === 'visible' && !stopped && !timer && Date.now() - startedAt < MATCH_POLL_MAX_MS) void tick();
-    };
-    document.addEventListener('visibilitychange', onVisible);
+    startPolling(roomId!);
     return () => {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisible);
+      stopPolling();
       useMatchStore.getState().reset(null, null);
     };
   }, [active, roomId, designId]);
@@ -142,7 +167,7 @@ export function useMatchProposal(args: { roomId: string | undefined; designId: s
     if (!active) return;
     if (firstRoom.current === room) return;
     firstRoom.current = room;
-    void refreshMatch(roomId!);
+    refreshMatch(roomId!);
   }, [active, room, roomId]);
 
   // The automatic apply: whenever something it depends on changes.

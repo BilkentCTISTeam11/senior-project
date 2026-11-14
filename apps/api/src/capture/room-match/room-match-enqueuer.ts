@@ -100,6 +100,13 @@ export class RoomMatchEnqueuer {
    */
   async dropPhotoRunsWithoutCrops(scope: { roomId?: string; userId?: string } = {}): Promise<number> {
     try {
+      // M9-4 P1c: the review choices (products picked from a photo-derived proposal) go with those photos; the apply claim stays.
+      await this.prisma.$executeRaw`
+        UPDATE room_match_design_state s SET entries = '{}'::jsonb
+        WHERE s.entries <> '{}'::jsonb
+          AND (${scope.roomId ?? null}::text IS NULL OR s.room_id = ${scope.roomId ?? null})
+          AND (${scope.userId ?? null}::text IS NULL OR s.user_id = ${scope.userId ?? null})
+          AND NOT EXISTS (SELECT 1 FROM room_object_crops c WHERE c.room_id = s.room_id)`;
       return await this.prisma.$executeRaw`
         DELETE FROM room_match_runs r WHERE r.pass = 'PHOTO'
           AND (${scope.roomId ?? null}::text IS NULL OR r.room_id = ${scope.roomId ?? null})
@@ -111,10 +118,11 @@ export class RoomMatchEnqueuer {
     }
   }
 
-  /** A deleted room keeps no proposals (rooms are soft-deleted, so the foreign-key cascade does not fire). */
+  /** A deleted room keeps no proposals or review state (rooms are soft-deleted, so the foreign-key cascade does not fire). */
   async dropRoomRuns(roomId: string): Promise<void> {
     try {
       await this.prisma.roomMatchRun.deleteMany({ where: { roomId } });
+      await this.prisma.roomMatchDesignState.deleteMany({ where: { roomId } });
     } catch (error) {
       this.log.warn({ event: 'room_match.drop_runs_failed', err: (error as Error).name });
     }

@@ -23,18 +23,23 @@ export interface MatchUiState {
   notice: 'saveFailed' | 'pending' | null;
   /** The banner and its auto-apply summary are dismissed for this design. */
   bannerDismissed: boolean;
+  /** The 5-minute poll ended while the run was still computing. */
+  gaveUp: boolean;
   reset: (roomId: string | null, designId: string | null) => void;
   setSnapshot: (s: MatchSnapshot) => void;
   setDisabled: () => void;
   setAuto: (auto: MatchUiState['auto']) => void;
   setNotice: (notice: MatchUiState['notice']) => void;
   dismissBanner: () => void;
+  setGaveUp: (gaveUp: boolean) => void;
   /** Records review decisions: local state at once, the PATCH after 400 ms (batched, one quiet retry). */
   decide: (entries: DecisionPatch[]) => void;
 }
 
-const empty = { disabled: false, status: 'NONE' as const, runId: null, stale: false, proposal: null, design: undefined, auto: null, notice: null, bannerDismissed: false };
+const empty = { disabled: false, status: 'NONE' as const, runId: null, stale: false, proposal: null, design: undefined, auto: null, notice: null, bannerDismissed: false, gaveUp: false };
 let queue: DecisionPatch[] = [];
+/** The batch being sent: it stays part of the local state until the PATCH resolves (a snapshot in that window must not flicker it back). */
+let inflight: DecisionPatch[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 async function flush(retry = true): Promise<void> {
@@ -46,22 +51,30 @@ async function flush(retry = true): Promise<void> {
   try {
     // Last write per object wins inside one batch.
     const byId = new Map(entries.map((e) => [e.capturedId, e]));
-    await patchMatchDecisions(roomId, { designId, runId, entries: [...byId.values()].slice(0, 64) });
-  } catch {
-    // Offline or a refusal: the local state wins for the session; one quiet retry.
-    if (retry) {
+    const all = [...byId.values()];
+    inflight = all;
+    for (let i = 0; i < all.length; i += 64) await patchMatchDecisions(roomId, { designId, runId, entries: all.slice(i, i + 64) });
+    inflight = [];
+  } catch (error) {
+    inflight = [];
+    // A refusal (4xx) will not change on a retry; offline or a server error: the local state wins for the session, one quiet retry.
+    const refused = typeof error === 'object' && error !== null && 'statusCode' in error && typeof (error as { statusCode: unknown }).statusCode === 'number' && (error as { statusCode: number }).statusCode < 500;
+    if (retry && !refused) {
       queue = [...entries, ...queue];
       timer = setTimeout(() => void flush(false), 4000);
     }
   }
 }
 
-export const useMatchStore = create<MatchUiState>((set) => ({
+export const useMatchStore = create<MatchUiState>((set, get) => ({
   roomId: null,
   designId: null,
   ...empty,
   reset: (roomId, designId) => {
+    // Decisions of the last 400 ms are sent before the state is forgotten (the sender reads the ids first).
+    if (queue.length > 0 && get().roomId) void flush(false);
     queue = [];
+    inflight = [];
     if (timer) clearTimeout(timer);
     timer = null;
     set({ roomId, designId, ...empty });
@@ -73,12 +86,13 @@ export const useMatchStore = create<MatchUiState>((set) => ({
       stale: s.stale,
       proposal: s.proposal,
       // The server's state is the base; decisions written here but not yet sent stay on top.
-      design: mergeLocal(prev.designId ? s.designs[prev.designId] : undefined, queue),
+      design: mergeLocal(prev.designId ? s.designs[prev.designId] : undefined, [...inflight, ...queue]),
     })),
   setDisabled: () => set({ disabled: true }),
   setAuto: (auto) => set({ auto }),
   setNotice: (notice) => set({ notice }),
   dismissBanner: () => set({ bannerDismissed: true }),
+  setGaveUp: (gaveUp) => set({ gaveUp }),
   decide: (entries) => {
     if (entries.length === 0) return;
     const at = new Date().toISOString();
@@ -107,6 +121,7 @@ function mergeLocal(server: MatchDesignDecisions | undefined, pending: readonly 
 /** Tests only: forget a pending batch. */
 export function resetMatchQueueForTests(): void {
   queue = [];
+  inflight = [];
   if (timer) clearTimeout(timer);
   timer = null;
 }

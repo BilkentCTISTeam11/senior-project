@@ -4150,7 +4150,12 @@ const state: EditorState = {
     get().commit((current) => {
       const base = options.removeItemIds?.length ? withoutItems(current, new Set(options.removeItemIds)) : current;
       plan = matchPlanFor(get(), base, picks, options);
-      return plan.placed.length === 0 && base === current ? current : plan.scene;
+      // A swap that could not place everything changes nothing (the old item stays); so does a pick list that placed nothing.
+      if (plan.placed.length === 0 || (base !== current && plan.skipped.length > 0)) {
+        plan = { ...plan, scene: current, placed: [] };
+        return current;
+      }
+      return plan.scene;
     });
     return plan;
   },

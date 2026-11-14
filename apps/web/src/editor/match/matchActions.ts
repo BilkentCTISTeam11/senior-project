@@ -1,5 +1,7 @@
 import { matchCategoryForCaptureKey, toCaptureKey } from '@keyif/scene-schema';
+import { withCapturedEdit } from '../capturedEdits';
 import { fetchProductsBatch } from '../editor.api';
+import { guestsOf } from '../guests';
 import { useEditorStore } from '../editor.store';
 import { useMatchStore } from './match.store';
 import { choosePicks, planMatchRevert, rowPicks, type MatchApplyPlan, type MatchRow, type MatchSkipReason } from './matchPlan';
@@ -39,6 +41,9 @@ const notesOf = (plan: MatchApplyPlan, rows: readonly MatchRow[]): RowNotes => {
 /** A row tap: places (or swaps to) one candidate for every member of the row. The decision is written only for what was placed. */
 export function placeRow(row: MatchRow, productId: string): RowNotes {
   const swapped = matchItemIdsOf(row);
+  // Never swap an item out from under the products the user put on it.
+  const scene = editor().scene;
+  if (scene && swapped.some((id) => guestsOf(scene, id).length > 0)) return { [row.key]: 'guests' };
   const plan = editor().applyMatchPicks(rowPicks(row, productId), { allowEdited: true, removeItemIds: swapped });
   if (!plan) return {};
   if (plan.placed.length > 0) {
@@ -49,7 +54,8 @@ export function placeRow(row: MatchRow, productId: string): RowNotes {
 
 /** "Tümünü yerleştir": the top candidate of every open choice row in one commit, no decisions (the items stay "Önerildi"). */
 export function placeAll(rows: readonly MatchRow[]): RowNotes {
-  const plan = editor().applyMatchPicks(choosePicks(rows));
+  const products = editor().products;
+  const plan = editor().applyMatchPicks(choosePicks(rows, (id) => !!products[id]));
   return plan ? notesOf(plan, rows) : {};
 }
 
@@ -59,17 +65,20 @@ export function acceptRows(rows: readonly MatchRow[]): void {
 }
 
 /** "Kutu kalsın": records the choice. A placed item goes back to its box first. */
-export function keepBox(row: MatchRow): void {
-  if (matchItemIdsOf(row).length > 0) boxBack(row);
-  ui().decide(row.entries.map((e) => ({ capturedId: e.capturedId, state: 'kept' as const })));
+export function keepBox(row: MatchRow): RowNotes {
+  const notes = matchItemIdsOf(row).length > 0 ? boxBack(row) : {};
+  if (Object.keys(notes).length === 0) ui().decide(row.entries.map((e) => ({ capturedId: e.capturedId, state: 'kept' as const })));
+  return notes;
 }
 
 /** "Kutuya dön": removes one row's matcher items (whatever their state) and records `reverted`. */
-export function boxBack(row: MatchRow): void {
+export function boxBack(row: MatchRow): RowNotes {
   const ids = matchItemIdsOf(row);
-  if (ids.length === 0) return;
-  editor().revertMatch({ proposal: ui().proposal, decisions: ui().design }, ids);
+  if (ids.length === 0) return {};
+  const plan = editor().revertMatch({ proposal: ui().proposal, decisions: ui().design }, ids);
+  if (!plan || plan.removed.length === 0) return plan && plan.keptGuests > 0 ? { [row.key]: 'guests' } : {};
   ui().decide(row.entries.map((e) => ({ capturedId: e.capturedId, state: 'reverted' as const })));
+  return {};
 }
 
 /** What "Tümünü geri al" would do, for the confirmation (nothing is changed). */
@@ -119,12 +128,24 @@ export function answerQuestion(row: MatchRow, answer: string): void {
   ui().decide([{ capturedId: entry.capturedId, state: 'answered', answer }]);
 }
 
-/** Undo of a "Hiçbiri" / hidden answer: shows the box again. */
-export function unhide(row: MatchRow): void {
+/**
+ * Asks a "Hangisi?" question again (and undoes a "Hiçbiri"): the boxes the answer hid come back in ONE commit and the answer is recorded as
+ * `reverted`, so the row is open again. Also the way back from a hidden row.
+ */
+export function reopenQuestion(row: MatchRow): void {
   const state = editor();
-  for (const e of row.entries) state.hideCaptured(e.capturedId, false);
-  const conflict = row.entry.conflict;
-  if (conflict?.rule === 'R2') for (const id of conflict.members) state.hideCaptured(id, false);
+  const ids = new Set(row.entries.map((e) => e.capturedId));
+  for (const id of row.entry.conflict?.members ?? []) ids.add(id);
+  const hidden = [...ids].filter((id) => state.scene?.capturedEdits?.some((e) => e.capturedId === id && e.hidden));
+  if (hidden.length > 0) state.commit((scene) => hidden.reduce((next, id) => withCapturedEdit(next, id, { hidden: undefined }), scene));
+  ui().decide([{ capturedId: row.entry.capturedId, state: 'reverted' }]);
+}
+
+/** "Göster": selects the scanned box or the placed item of a row in the 3D view. */
+export function showRow(row: MatchRow): void {
+  const state = editor();
+  if (row.itemIds[0]) state.select(row.itemIds[0]);
+  else state.selectCaptured(row.entry.capturedId);
 }
 
 /** "Ürün seç" on an answered R1 question: the replace catalogue on the class the user named. */

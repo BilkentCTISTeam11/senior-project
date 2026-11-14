@@ -1,23 +1,24 @@
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert } from '../../components/ui/Alert';
 import { useEditorStore } from '../editor.store';
 import { undoAutoApply } from './matchActions';
 import { useMatchStore } from './match.store';
 import { buildRows, openRows } from './matchPlan';
-import { useMemo } from 'react';
 
 const LINK = 'inline-flex min-h-11 items-center px-2 text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
 
 /**
- * M9-4 P1c (spec 5.1): the one-line status under the top bar. Running, ready with open work, or the result of the automatic apply. Its text is
- * a status region that changes only when the state does (never per poll); counts are plain text. Hidden when another sheet is open, in the
- * walkthrough, when read-only, when the web flag or the server says no, and once dismissed.
+ * M9-4 P1c (spec 5.1): the one-line status under the top bar. Running, ready with open work, items awaiting the user's OK, or the result of
+ * the automatic apply. One persistent screen-reader status node (mounted whenever the match UI is on, so a new text is announced) carries the
+ * text; the visible banner has no live role of its own. Its text changes only with the state, never per poll. The "×" never hides the
+ * automatic apply's "Geri al" or items that still await an OK.
  */
 export function MatchBanner() {
   const { t } = useTranslation();
   const disabled = useMatchStore((s) => s.disabled);
   const status = useMatchStore((s) => s.status);
   const stale = useMatchStore((s) => s.stale);
+  const gaveUp = useMatchStore((s) => s.gaveUp);
   const proposal = useMatchStore((s) => s.proposal);
   const design = useMatchStore((s) => s.design);
   const auto = useMatchStore((s) => s.auto);
@@ -28,16 +29,20 @@ export function MatchBanner() {
   const sheet = useEditorStore((s) => s.sheet);
   const readOnly = useEditorStore((s) => s.readOnly);
   const walking = useEditorStore((s) => s.cameraMode === 'WALKTHROUGH');
-  const open = useMemo(() => (proposal && room && scene ? openRows(buildRows(proposal, room, scene, design)).length : 0), [proposal, room, scene, design]);
-  if (disabled || dismissed || readOnly || walking || sheet !== null || status === 'NONE' || status === 'FAILED') return null;
+  const rows = useMemo(() => (proposal && room && scene ? buildRows(proposal, room, scene, design) : []), [proposal, room, scene, design]);
+  const open = openRows(rows).length;
+  const unreviewed = rows.filter((r) => r.state === 'placed').length;
+  if (disabled || readOnly || walking || status === 'NONE' || status === 'FAILED') return null;
   const openSheet = () => useEditorStore.getState().openSheet('match');
+  const sticky = !!auto || unreviewed > 0;
 
   let text: string | null = null;
+  let live: string | null = null;
   let actions = null;
-  if (stale) text = t('editor.match.stale');
-  else if (status === 'QUEUED' || status === 'RUNNING') text = t('editor.match.running');
+  if (stale) text = live = t('editor.match.stale');
+  else if (status === 'QUEUED' || status === 'RUNNING') text = live = gaveUp ? t('editor.match.stillRunning') : t('editor.match.running');
   else if (auto) {
-    text = t('editor.match.autoApplied', { count: auto.itemIds.length });
+    text = live = t('editor.match.autoApplied', { count: auto.itemIds.length });
     actions = (
       <>
         <button type="button" className={LINK} onClick={openSheet}>{t('editor.match.review')}</button>
@@ -46,14 +51,26 @@ export function MatchBanner() {
     );
   } else if (open > 0) {
     text = notice === 'saveFailed' ? t('editor.match.saveFailed') : t('editor.match.ready', { count: open });
+    live = notice === 'saveFailed' ? text : t('editor.match.readyLive');
+    actions = <button type="button" className={LINK} data-testid="match-review" onClick={openSheet}>{t('editor.match.review')}</button>;
+  } else if (unreviewed > 0) {
+    text = t('editor.match.pendingReview', { count: unreviewed });
+    live = t('editor.match.pendingLive');
     actions = <button type="button" className={LINK} data-testid="match-review" onClick={openSheet}>{t('editor.match.review')}</button>;
   }
-  if (!text) return null;
+  const visible = !!text && sheet === null && (sticky || !dismissed);
   return (
-    <Alert tone="info" className="pointer-events-auto flex w-full flex-wrap items-center gap-x-2">
-      <span data-testid="match-banner" role="status" aria-live="polite">{text}</span>
-      {actions}
-      <button type="button" className={`${LINK} ml-auto`} aria-label={t('editor.match.dismiss')} onClick={() => useMatchStore.getState().dismissBanner()}>×</button>
-    </Alert>
+    <>
+      <div className="sr-only" role="status" data-testid="match-banner-live">{visible ? live : ''}</div>
+      {visible && (
+        <div className="pointer-events-auto flex w-full flex-wrap items-center gap-x-2 rounded-xl border border-ink-200 bg-ink-100 px-4 py-3 text-sm text-ink-900" data-testid="match-banner-box">
+          <span data-testid="match-banner">{text}</span>
+          {actions}
+          {!sticky && (
+            <button type="button" className={`${LINK} ml-auto min-w-11 justify-center`} aria-label={t('editor.match.dismissBanner')} onClick={() => useMatchStore.getState().dismissBanner()}>×</button>
+          )}
+        </div>
+      )}
+    </>
   );
 }

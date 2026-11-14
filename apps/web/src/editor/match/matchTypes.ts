@@ -183,7 +183,7 @@ export function parseDecisions(raw: unknown): MatchDecisions {
     const entries: Record<string, MatchDecisionEntry> = {};
     if (isRecord(value.entries)) {
       for (const [capturedId, e] of Object.entries(value.entries)) {
-        if (!isRecord(e) || !MATCH_STATES.includes(e.state as MatchState)) continue;
+        if (capturedId === '__proto__' || !isRecord(e) || !MATCH_STATES.includes(e.state as MatchState)) continue;
         entries[capturedId] = {
           state: e.state as MatchState,
           ...(typeof e.productId === 'string' ? { productId: e.productId } : {}),

@@ -56,4 +56,10 @@ describe('room-match design state (M9-4 P1c)', () => {
     expect(isFreshScene({ items: [], lighting, capturedEdits: [{ capturedId: 'a', replacedByItemId: 'x' }] })).toBe(false);
     expect(isFreshScene(null)).toBe(false);
   });
+
+  it('the worst case (256 entries, 64-char ids, a swapped product, a time) stays under the table\'s 64 KB CHECK', () => {
+    const entries = Object.fromEntries(Array.from({ length: MAX_DECISION_ENTRIES }, (_, i) => [`${'a'.repeat(60)}${String(i).padStart(4, '0')}`, { state: 'swapped', productId: 'p'.repeat(64), at: '2026-11-14T10:00:00.000Z' }]));
+    // jsonb's text form adds a space after ':' and ','.
+    expect(Buffer.byteLength(JSON.stringify(entries).replace(/":/g, '": ').replace(/,"/g, ', "'))).toBeLessThan(65536);
+  });
 });

@@ -17,6 +17,7 @@ function harness(opts: { enabled?: boolean; flagged?: boolean } = {}) {
   const prisma = {
     $queryRaw: vi.fn(async (sql: TemplateStringsArray) => (!state.room ? [] : sql.join('?').includes('md5') ? [{ doc_hash: state.docHash }] : [{ user_id: USER }])),
     $executeRaw: vi.fn(async () => 2),
+    roomMatchDesignState: { deleteMany: vi.fn(async (_: unknown) => ({ count: 1 })) },
     roomObjectCrop: { findMany: vi.fn(async (_: unknown) => state.crops) },
     roomMatchRun: {
       createMany: vi.fn(async ({ data }: { data: Omit<Row, 'id' | 'status'>[] }) => {
@@ -181,9 +182,13 @@ describe('RoomMatchEnqueuer (M9-4 §3.2)', () => {
     expect(await h.enqueuer.dropPhotoRunsWithoutCrops()).toBe(0);
     await h.enqueuer.dropRoomRuns(ROOM);
     expect(h.prisma.roomMatchRun.deleteMany).toHaveBeenCalledWith({ where: { roomId: ROOM } });
-    const [sql] = h.prisma.$executeRaw.mock.calls[0] as unknown as [string[]];
-    expect(sql.join('?')).toContain("pass = 'PHOTO'");
-    expect(sql.join('?')).toContain('NOT EXISTS');
+    expect(h.prisma.roomMatchDesignState.deleteMany).toHaveBeenCalledWith({ where: { roomId: ROOM } });
+    const sqls = h.prisma.$executeRaw.mock.calls.map((c) => (c as unknown as [string[]])[0]!.join('?'));
+    // The review choices made from photos are cleared first (the claim stays), then the PHOTO runs go.
+    expect(sqls[0]).toContain('UPDATE room_match_design_state');
+    expect(sqls[0]).toContain("entries = '{}'");
+    expect(sqls[1]).toContain("pass = 'PHOTO'");
+    expect(sqls[1]).toContain('NOT EXISTS');
   });
   it('keeps the hash of the document from Postgres (md5(document::text)), never a client-side digest', async () => {
     await h.enqueuer.onRoomSaved(ROOM);

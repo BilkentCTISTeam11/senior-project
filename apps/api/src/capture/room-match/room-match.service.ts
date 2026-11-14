@@ -120,7 +120,7 @@ export class RoomMatchService {
       if (!design) throw notFound('Design');
       const [run] = await tx.$queryRaw<RunRow[]>`
         SELECT id, status, doc_hash, proposal FROM room_match_runs WHERE id = ${dto.runId} AND room_id = ${roomId} AND user_id = ${userId}`;
-      if (!run || run.proposal === null) throw notFound('Run');
+      if (!run || run.proposal === null || !(ROOM_MATCH_PROPOSAL_STATUSES as readonly string[]).includes(run.status)) throw notFound('Run');
       const problem = patchProblem(run.proposal, dto.entries);
       if (problem) throw new BadRequestException({ code: 'DECISION_INVALID', message: problem });
       await tx.$executeRaw`INSERT INTO room_match_design_state (design_id, room_id, user_id) VALUES (${dto.designId}, ${roomId}, ${userId}) ON CONFLICT (design_id) DO NOTHING`;
