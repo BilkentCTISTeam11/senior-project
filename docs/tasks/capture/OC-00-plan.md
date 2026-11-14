@@ -64,6 +64,13 @@ product's door frames, routed band, grips and real handles "much better". From t
     images, the photo-model route (front, both diagonals, side) and the detail and material close-ups; the system
     sorts them, says which view is missing, and asks for a specific close-up when a part or a surface cannot be read.
     Nothing is shot twice. (OC-08 pre-check classifies; OC-10 uses the sorted set; OC-06 owns the in-app capture.)
+17. **The system chooses the route during the shoot** (owner, 2026-11-14, after a string chair scanned at 2 of 5): a
+    pre-check looks at the first photos or the first scan frames and tells the vendor at once when a scan cannot work
+    (thin parts, see-through weave, mirror, chrome, high gloss) and to switch to photos and video, naming the views.
+18. **A scan that is too poor to keep is still a measurement** (owner, same day): its size and rough shape are used,
+    the declared size is compared with it (a mismatch is asked back), Claude builds the model from the photos with
+    that size, and the judge compares the repaired scan and the photo model against the photos and puts the better
+    one forward. These layers must work well: each decision is measured on real products before it is trusted.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
@@ -173,6 +180,7 @@ Each item: spec → architect review → implementation → review → checks �
 | OC-08 | `capture-ai` queue processed in the API: pre-check, leave check, strategy, judge, re-shoot messages | OC-04, 05, 07 |
 | OC-09 | Admin and vendor review UI (score, note, before/after) | OC-08 |
 | OC-10 | Photo model as a product: job type, vendor UI (live preview, corrections, questions), frames from video in the browser | G1, OC-04, 05, 08 |
+| OC-11 | Hybrid route (rules 17, 18): route pre-check in the shoot; a poor scan used as a measurement (size, rough shape, compared with the declared size); the photo model built with it; the judge picks the better of repaired scan and photo model. Builder vocabulary for it: rings, curved bands, woven or perforated panels, rounded volumes | OC-08c, OC-10 |
 
 - **Wave 1 (parallel):** OC-01, OC-02, OC-03, OC-06a. **Wave 2:** OC-04, OC-05, OC-07, then OC-06.
   **Wave 3:** OC-08, then OC-09 and OC-10.
