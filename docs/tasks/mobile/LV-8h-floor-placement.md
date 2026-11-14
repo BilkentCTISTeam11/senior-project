@@ -265,13 +265,16 @@ Store tests (`editor.store.test.ts`): drag across an edge in 1 cm moves -> one u
 - Unverified: referential stability of `room.raisedAreas` between moves; rAF throttle of drag; rotate/resize routes; phone frame rate; M9 wiring; `roomCaptureFingerprint` unaffected (no stored field added).
 - Not in 8h: raised areas on stairs/slopes (`FloorSpan` STAIR/SLOPE have no source yet), items on stairs; walkthrough collision against risers.
 
-## 15. Implementation notes, steps 1-2 (2026-11-14; amend §3.3 and §3.2 accordingly)
+## 16. Conditions for the call-site switch (M9 sign-off as consumer, 2026-11-14)
 
-- §3.3 step 4: a **magnet** drop that fails the safety check is dropped silently; the item stays where it is on its level (`ON_LEVEL` / `STEPPED_*`). Only a **slide** (a straddler) ends in `BLOCKED_WALL/COLUMN`.
-- Blocked level: `preferred` is chosen only among the levels the footprint touches: `previous`, else the level at `from`; without either, the lowest touched level (ties by id). The same level is used for the slide direction and for a blocked result. `levelOfFootprint` returns the same lowest touched level for a straddler (not "the centre's level").
-- A `previous` level that no longer exists, or that the footprint does not touch, counts as absent.
-- Default `slideBudget`: `Infinity` only with `from`; `previous` alone gets `MAGNET_RANGE`; neither gets 0.
-- Slide candidates: the destination side must be the side `from` is on; an edge also counts when the footprint lies wholly beyond it and `from` is given (hold at the edge it came from). The magnet also runs after a slide. The magnet is skipped when the item is flush to a wall, structure face or riser the shift has a component along.
-- Equal-height level changes return `ON_LEVEL` (new level id kept). `observedBaseY` only breaks ties between levels that both fit.
-- **Validator change (8a code, adds STEP_STRADDLE reports):** `notWhollyOn` now also counts a footprint over a hole (`polygonsOverlapArea(fp, hole) > EDGE_TOL * perimeter`) and, for polygon areas, a footprint not covered by the region (through-slit notches), so a slot hole that crosses the footprint without a vertex inside it is a straddle. Only 8a ring areas can have holes and none exist in saved data yet, so no stored design changes verdict.
-- Riser-ness of an edge is decided at its midpoint, 6 mm outside; the index memo assumes a `raisedAreas` array is never mutated in place.
+1. Zero raised areas stays **byte-identical** at every switched call site: the P0 differential test runs for each
+   switched call site in CI, not only for the function.
+2. **No relevel writer moves existing placed items silently.** `ceilingFit.ts` (`relevelForRoom`), `ceilingCheck.ts`
+   (`settleFloorItems`) and any load-time pass are NOT switched to write the new result: they keep today's behaviour,
+   and where the new function would give a different level for a saved item they REPORT it (a note), they do not
+   write (owner rule: never change existing items without approval). This replaces the "relevel rule" of §15 for
+   saved designs; the rule applies to items the user moves in the editor.
+3. Budget-0 paths (AI layout candidates `layout/candidates.ts`, `runs/layout.ts`, modular `compositions.ts`) must not
+   newly reject placements in rooms without raised areas.
+4. Owners to ask before the switch: editor store and `buildPlacedItem.ts` (editor owner), `layout/candidates.ts` and
+   `runs/layout.ts` (the AI window), `compositions.ts` (the modular window). RoomPlan and M9 are consumers, not owners.
