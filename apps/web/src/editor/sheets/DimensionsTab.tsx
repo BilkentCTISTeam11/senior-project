@@ -38,7 +38,9 @@ import { CeilingStepPicker, StepGoneAlert, type StepDraft } from './CeilingStepP
 import { CeilingTransitionSection } from './CeilingTransitionField';
 import { RaisedSideSection } from './RaisedSideSection';
 import { AreaListSection } from './AreaListSection';
-import { areaListsEnabled } from './areaListGate';
+import { areaEditEnabled, areaListsEnabled } from './areaListGate';
+import { useAreaEdit } from '../areaEdit.store';
+import { liftOpeningsForAreas, planRoomFrom } from '../areaEdit/areaEditDraft';
 import { useAreaListDraft, useDebounced } from './useAreaListDraft';
 import { LIST_CAPS, listDraftFromRoom, parseLists, toWire, type ListDraft } from './areaListDraft';
 import { deriveRaisedState, liftOpeningsToRaisedFloor, parseRaised, toRaisedDraft, type RaisedDraft } from './raisedSideDraft';
@@ -61,6 +63,8 @@ const IMPACT_DEBOUNCE_MS = 250;
 const ANNOUNCE_DEBOUNCE_MS = 800;
 /** Task 61-H (architect 9): at most this many offender lines; the rest is "+N daha". */
 const MAX_ERROR_LINES = 5;
+/** LV-8b: no raised area is lifted (a shared empty set, so a reset never allocates). */
+const NO_LIFT: ReadonlySet<string> = new Set();
 
 type ProductNames = Record<string, { name?: string } | undefined>;
 /** A placed item's product name, or its id (task 59 reuses it for the issues panel labels). */
@@ -463,6 +467,8 @@ export function DimensionsTab() {
   );
   // LV-4m-3: "move the openings onto the raised floor" goes into the next save.
   const [liftDoors, setLiftDoors] = useState(false);
+  // LV-8b: with the plan editor on, the door lift is per raised area (the ids whose doors go onto THEIR floor); the boolean above stays the fallback.
+  const [liftAreas, setLiftAreas] = useState<ReadonlySet<string>>(NO_LIFT);
   const [serverAreaIssues, setServerAreaIssues] = useState<{ code: string; message: string }[]>([]);
   const [rawCeilingDropDraft, setCeilingDropDraft] = useState<CeilingDropDraft | null>(() => initialDropDraft(room));
   // LV-8a: the list editors replace the single-area sections only when the API is known to take the marker (`areaListGate`);
@@ -589,6 +595,30 @@ export function DimensionsTab() {
     [rect, widthCm, depthCm, polygon, room],
   );
   const parsedLists = useMemo(() => parseLists(lists.draft, listPolygon), [lists.draft, listPolygon]);
+  // LV-8b: the plan editor edits (and the plan draws) the room the PARSED rows describe, published whenever the draft changes.
+  const editMode = listMode && areaEditEnabled();
+  const typedCeiling = Number(ceilingCm) / 100;
+  const planCeiling = typedCeiling > 0 ? typedCeiling : (room?.ceilingHeight ?? 2.7);
+  useEffect(() => {
+    if (!editMode || !room) return;
+    // While a row does not parse the plan editor is frozen (no draft room, no handles): it never edits a stale room.
+    if (!parsedLists.ok) {
+      useAreaEdit.getState().publish(null, null);
+      return;
+    }
+    useAreaEdit.getState().publish(planRoomFrom(room, listPolygon, planCeiling, parsedLists), parsedLists);
+  }, [editMode, room, parsedLists, listPolygon, planCeiling]);
+  useEffect(() => () => useAreaEdit.getState().publish(null, null), []);
+  // A plan edit changes the draft like a row edit does: the server's answers about the old draft go away.
+  useEffect(() => {
+    if (!editMode) return;
+    return useAreaEdit.subscribe((now, before) => {
+      if (now.history?.draft === before.history?.draft) return;
+      setServerAreaIssues((cur) => (cur.length ? [] : cur));
+      setServerCeilingAreaIssues((cur) => (cur.length ? [] : cur));
+      setServerFrameIssues((cur) => (cur.length ? [] : cur));
+    });
+  }, [editMode]);
   const listUpdate = useCallback(
     (next: ListDraft | ((d: ListDraft) => ListDraft), coalesce?: string | null) => {
       setServerAreaIssues([]);
@@ -713,9 +743,14 @@ export function DimensionsTab() {
     const resized = resizedOpenings(floorPolygon);
     if (resized && (resized.tooWide > 0 || resized.overlapping > 0)) return;
     // LV-4m-3: the openings of this save (the saved ones, resized if the walls moved), lifted onto the raised floor when asked.
-    const lifted = liftDoors
-      ? liftOpeningsToRaisedFloor({ floorPolygon, raisedAreas, ceilingHeight: ceiling, openings: resized?.changed ? resized.openings : savedOpenings })
-      : null;
+    const liftInput = { floorPolygon, raisedAreas, ceilingHeight: ceiling, openings: resized?.changed ? resized.openings : savedOpenings };
+    const lifted = editMode
+      ? liftAreas.size > 0
+        ? liftOpeningsForAreas(liftInput, liftAreas)
+        : null
+      : liftDoors
+        ? liftOpeningsToRaisedFloor(liftInput)
+        : null;
     const sentOpenings = lifted?.changed ? lifted.openings : resized?.changed ? resized.openings : null;
     const fromPolygon = room.floorPolygon;
     const draft = room.openings.find((o) => o.id === draftOpeningId);
@@ -796,6 +831,7 @@ export function DimensionsTab() {
         setWallCm(wallsOf(result.document.floorPolygon).map((w) => cm(w.length)));
         setRaisedDraft(result.document.raisedAreas[0] ? toRaisedDraft(result.document.raisedAreas[0]) : null);
         setLiftDoors(false);
+        setLiftAreas(NO_LIFT);
         setCeilingDropDraft(initialDropDraft(result.document));
         lists.reset(listDraftFromRoom(result.document));
         seedJson.current = JSON.stringify([result.document.raisedAreas, result.document.ceilingAreas, result.document.ceilingFrame ?? null]);
@@ -817,6 +853,7 @@ export function DimensionsTab() {
           }
           const refreshed = useEditorStore.getState().room!;
           setLiftDoors(false);
+          setLiftAreas(NO_LIFT);
           // The lists are the full lists: another client's change is adopted, never overwritten by this stale draft.
           lists.reset(listDraftFromRoom(refreshed));
           seedJson.current = JSON.stringify([refreshed.raisedAreas, refreshed.ceilingAreas, refreshed.ceilingFrame ?? null]);
@@ -911,6 +948,7 @@ export function DimensionsTab() {
     ? openingsBelowRaisedFloor({ ...room, floorPolygon: nextPolygon() ?? room.floorPolygon, openings: savedOpenings, raisedAreas: parsedLists.raised }).length
     : raisedState.doorsBelow.length;
   if (liftDoors && doorsBelowCount === 0) setLiftDoors(false);
+  if (liftAreas.size > 0 && doorsBelowCount === 0) setLiftAreas(NO_LIFT);
   const stepResult = ceilingDropDraft?.mode === 'step' ? parseStep(ceilingDropDraft.step, nextPolygon() ?? room.floorPolygon) : null;
   const stepDoesNotFit = stepResult === 'split';
   const parsedCeilingArea =
@@ -1079,6 +1117,20 @@ export function DimensionsTab() {
               openings={savedOpenings}
               liftDoors={liftDoors}
               onLiftDoors={setLiftDoors}
+              {...(editMode
+                ? {
+                    areaEdit: true,
+                    redo: lists.redo,
+                    canRedo: lists.canRedo,
+                    liftAreas,
+                    onToggleLift: (id: string) =>
+                      setLiftAreas((cur) => {
+                        const next = new Set(cur);
+                        if (!next.delete(id)) next.add(id);
+                        return next;
+                      }),
+                  }
+                : {})}
             />
           ))}
         </>

@@ -7,6 +7,10 @@ import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
 import { labelPoint } from '../polygonLabel';
 import { useAreaHighlight } from '../areaHighlight.store';
+import { useAreaEdit } from '../areaEdit.store';
+import { convertCommand } from '../areaEdit/areaEditActions';
+import { makeWallLabeler } from '../areaEdit/wallLabelText';
+import type { ConvertOp } from '../areaEdit/areaEditDraft';
 import { CeilingStepPicker } from './CeilingStepPicker';
 import { CeilingTransitionField } from './CeilingTransitionField';
 import { defaultRunCm, isFrameIssue, TRANSITION_CODE } from './ceilingTransitionDraft';
@@ -58,6 +62,11 @@ export function AreaListSection({
   openings,
   liftDoors,
   onLiftDoors,
+  areaEdit = false,
+  redo,
+  canRedo = false,
+  liftAreas,
+  onToggleLift,
 }: {
   kind: AreaKind;
   draft: ListDraft;
@@ -73,6 +82,12 @@ export function AreaListSection({
   openings: RoomOpening[];
   liftDoors: boolean;
   onLiftDoors: (lift: boolean) => void;
+  /** LV-8b (flag `editor.areaEdit`): named wall labels in the pickers, per-area door lift, redo and row conversions. Off = today's list. */
+  areaEdit?: boolean;
+  redo?: () => void;
+  canRedo?: boolean;
+  liftAreas?: ReadonlySet<string>;
+  onToggleLift?: (areaId: string) => void;
 }) {
   const { t } = useTranslation();
   const raised = kind === 'raised';
@@ -80,6 +95,7 @@ export function AreaListSection({
   const parsedAreas = raised ? parsed.raised : parsed.ceiling;
   const parsedRows = raised ? parsed.raisedRows : parsed.ceilingRows;
   const highlight = useAreaHighlight();
+  const pendingConvert = useAreaEdit((s) => (areaEdit ? s.pendingConvert : null));
   const [adding, setAdding] = useState<StepDraft | null>(null);
   useEffect(() => () => useAreaHighlight.getState().clear(), []);
 
@@ -87,6 +103,11 @@ export function AreaListSection({
     () => ({ floorPolygon, ceilingHeight, raisedAreas: parsed.raised, ceilingAreas: parsed.ceiling, ceilingFrame: parsed.frame ?? undefined }),
     [floorPolygon, ceilingHeight, parsed],
   );
+  const wallLabels = useMemo(
+    () => (areaEdit ? makeWallLabeler(t as never, { ...room, floorPolygon }) : undefined),
+    [areaEdit, t, room, floorPolygon],
+  );
+  const onConvert = useCallback((key: string, op: ConvertOp) => void convertCommand(op, { areaId: key }), []);
   const preview = useMemo(() => (adding ? previewStep(stepRoom, kind, adding) : null), [adding, stepRoom, kind]);
   const items = useMemo(() => listItems(rows), [rows]);
   const parsedOf = (row: AreaRow) => parsedAreas[parsedRows.indexOf(row)];
@@ -148,11 +169,18 @@ export function AreaListSection({
     <section className="min-w-0 space-y-3 border-t border-ink-200 pt-4" aria-label={t(raised ? 'editor.raisedArea.title' : 'editor.ceilingArea.title')} data-testid={`area-list-${kind}`}>
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-ink-900">{t(`${P}.${raised ? 'raisedTitle' : 'ceilingTitle'}`)}</h3>
-        {canUndo && (
-          <Button type="button" size="sm" variant="secondary" className="min-h-11" data-testid="area-undo" onClick={undo}>
-            {t(`${P}.undo`)}
-          </Button>
-        )}
+        <div className="flex gap-2">
+          {canUndo && (
+            <Button type="button" size="sm" variant="secondary" className="min-h-11" data-testid="area-undo" onClick={undo}>
+              {t(`${P}.undo`)}
+            </Button>
+          )}
+          {areaEdit && canRedo && redo && (
+            <Button type="button" size="sm" variant="secondary" className="min-h-11" data-testid="area-redo" onClick={redo}>
+              {t('editor.areaEdit.redo')}
+            </Button>
+          )}
+        </div>
       </div>
       {!raised && draft.frame && (
         <div className="space-y-2 rounded-xl border border-ink-200 bg-white px-3 py-2" data-testid="area-frame-row">
@@ -232,8 +260,9 @@ export function AreaListSection({
               rise={note ? note.rise : null}
               hiddenUnder={hiddenKeys.has(row.key)}
               doorsBelow={doorsByKey.get(row.key) ?? 0}
-              liftDoors={liftDoors}
+              liftDoors={areaEdit && liftAreas ? liftAreas.has(row.key) : liftDoors}
               onLiftDoors={onLiftDoors}
+              {...(areaEdit ? { onToggleLift, onConvert, wallLabels } : {})}
               onChange={onRowChange}
               onHighlight={onHighlight}
               onDelete={onDelete}
@@ -241,6 +270,21 @@ export function AreaListSection({
           );
         })}
       </ul>
+      {pendingConvert && pendingConvert.kind === kind && (
+        <div className="space-y-2" data-testid="area-row-convert-warning">
+          {pendingConvert.warnings.map((w) => (
+            <Alert key={w} tone="info">{t(`editor.areaEdit.${w === 'group' ? 'detachedFromGroup' : 'droppedFull'}`)}</Alert>
+          ))}
+          <div className="flex gap-2">
+            <Button type="button" size="sm" className="min-h-11" data-testid="area-row-convert-continue" onClick={() => convertCommand(pendingConvert.op as ConvertOp, { areaId: pendingConvert.areaId, ...(pendingConvert.edge !== undefined ? { edge: pendingConvert.edge } : {}), confirmed: true })}>
+              {t('editor.areaEdit.convertContinue')}
+            </Button>
+            <Button type="button" size="sm" variant="secondary" className="min-h-11" onClick={() => useAreaEdit.getState().setPendingConvert(null)}>
+              {t(`${P}.cancel`)}
+            </Button>
+          </div>
+        </div>
+      )}
       {adding && (
         <div className="space-y-3 rounded-xl border border-ink-200 p-3" data-testid="area-add-step">
           <CeilingStepPicker
@@ -248,6 +292,7 @@ export function AreaListSection({
             draft={adding}
             i18nPrefix={`${P}.stepPicker`}
             showSlopeHint={false}
+            {...(wallLabels ? { wallLabels } : {})}
             onChange={setAdding}
           />
           {!parsed.ok && <Alert tone="info">{t(`${P}.stepFixRows`)}</Alert>}

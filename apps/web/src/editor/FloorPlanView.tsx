@@ -21,6 +21,9 @@ import {
 import { useVisibleIssueIds } from './IssueNotices';
 import { useEditorStore } from './editor.store';
 import { useAreaHighlight } from './areaHighlight.store';
+import { useAreaEdit } from './areaEdit.store';
+import { AreaEditLayer } from './areaEdit/AreaEditLayer';
+import { AreaEditToolbar } from './areaEdit/AreaEditToolbar';
 import { labelPoint } from './polygonLabel';
 import { PlanHomeStairs } from './PlanHomeStairs';
 import { isSlidingDoor, resolveOpeningProduct } from './openings';
@@ -64,7 +67,10 @@ function lowEdgeOf(
 export function FloorPlanView() {
   const { t } = useTranslation();
   const hatchId = `slope-hatch-${useId().replace(/:/g, '')}`;
-  const room = useEditorStore((s) => s.room);
+  const storedRoom = useEditorStore((s) => s.room);
+  // LV-8b: while the plan editor is on, the plan draws the DRAFT room (published on commit / release, never per pointer move).
+  const draftRoom = useAreaEdit((s) => s.draftRoom);
+  const room = draftRoom ?? storedRoom;
   const scene = useEditorStore((s) => s.aiPreview ?? s.scene);
   const aiLocked = useEditorStore((s) => s.aiPhase !== 'idle');
   const products = useEditorStore((s) => s.products);
@@ -465,7 +471,10 @@ export function FloorPlanView() {
             </g>
           );
         })}
+        {/* LV-8b: the area edit layer (renders nothing while the flag, the list mode or the Düzenle chip is off). */}
+        <AreaEditLayer />
       </svg>
+      <AreaEditToolbar />
       {/* Room facts + selected-item clearances float above the bottom chrome. */}
       <div className="absolute bottom-[calc(0.75rem+3.5rem+0.75rem)] left-1/2 w-[min(92vw,560px)] -translate-x-1/2 rounded-2xl bg-ink-50/95 px-4 py-3 text-sm shadow-[0_6px_18px_rgba(26,23,20,0.16)] backdrop-blur md:bottom-[7.5rem]">
         <p>

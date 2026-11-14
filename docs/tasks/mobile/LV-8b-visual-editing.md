@@ -460,3 +460,14 @@ read of ring ceilings; mobile locale file path; `getCoalescedEvents` on iOS 16.
 6. Rise cascade and platform-on-step (8a open 2 and 3) stay out of 8b; a free polygon with a hole **can** now express a platform on a step by
    hand (a ring around a step, a platform inside), which 8a refused: owner to confirm that this by-hand route is enough.
 7. A room-draft leave-guard (unsaved changes on closing the sheet) is not verified to exist; default: none added.
+
+## 14. Step 3 as built (web plan editor): amendments to the text above
+- **No global undo shortcut.** `editorShortcuts` already binds Ctrl/Cmd+Z to the scene's undo; the plan editor uses the toolbar buttons (Geri al / İleri al) only, so one key never undoes two things.
+- **No dimming of the dragged zone** (§3); the preview outline is drawn over it. No `memo` extraction of the plan's per-area drawing: `FloorPlanView` does not re-render per pointer move at all.
+- **`?areaPerf=1`** works only in a dev build or with `VITE_AREA_PERF=1`; never in production builds.
+- **"Orta açıklık ekle" is raised-only** until step 2 (ceiling holes) lands.
+- **Overlapping handle discs** (< 44 px apart): the handle nearer the press wins; there is no "Yaklaş" hint and the zone stays draggable.
+- **Tap cycling:** a tap inside the selected zone also cycles to the next zone under the finger (smallest first); a lone zone stays selected. A press-drag-release on empty floor is not a tap.
+- **Keyboard nudge** follows §8: 1 cm, Alt 5 cm, Shift 10 cm; the first nudge rounds the handle to the cm lattice. The new handle name is announced in the live region.
+- A second finger never starts a drag; a missed mouse button-up, blur, pointercancel and lost capture cancel or finish the gesture. While a list row does not parse, the plan editor is frozen. Deleting a grouped zone deletes its group (as the list does), undoable.
+- Flag: `VITE_AREA_EDIT=1` (`areaEditEnabled`), default off.

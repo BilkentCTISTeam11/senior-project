@@ -29,3 +29,13 @@ export function areaListsEnabled(view: { shapesSupported?: number } | null | und
   const build = flag ?? (import.meta.env.VITE_AREA_LISTS as string | undefined);
   return build === '1' || (view?.shapesSupported ?? 0) >= 2 || roomHoldsListData(room);
 }
+
+/**
+ * LV-8b step 3: the visual plan editor (`editor.areaEdit`). Default OFF in production: it is on only in a build with
+ * `VITE_AREA_EDIT=1` (same mechanism as `VITE_AREA_LISTS`, so staging, the owner's phone build and tests can switch it).
+ * Flag off = today's plan and today's list: no store write, no handle, no new prop. It also needs the list mode (the edits flow
+ * into the list draft), which `DimensionsTab` combines with `areaListsEnabled`.
+ */
+export function areaEditEnabled(flag?: string): boolean {
+  return (flag ?? (import.meta.env.VITE_AREA_EDIT as string | undefined)) === '1';
+}
