@@ -47,5 +47,11 @@ export function buildLightRows(
   return rows;
 }
 
-/** Whether any scanned light was placed: the one condition (with default spots in the design) under which "Varsayılan spotları kaldır" is offered. */
-export const anyLightPlaced = (rows: readonly LightRow[]): boolean => rows.some((r) => r.placed > 0);
+/** The ceiling-type classes: only these can stand in for the default ceiling spots (a floor lamp or a wall sconce does not light the room the same way). */
+const CEILING_CLASSES: readonly LightClass[] = ['spot', 'ceiling', 'chandelier', 'track'];
+
+/** The scan's ceiling-type lights and how many of them were placed: "Varsayılan spotları kaldır" is offered only when `placed` is above 0 (and default spots stand). */
+export function ceilingLightCounts(rows: readonly LightRow[]): { scanned: number; placed: number } {
+  const ceiling = rows.filter((r) => CEILING_CLASSES.includes(r.cls));
+  return { scanned: ceiling.reduce((n, r) => n + r.scanned, 0), placed: ceiling.reduce((n, r) => n + r.placed, 0) };
+}

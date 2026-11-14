@@ -6,7 +6,7 @@ import { useMatchStore } from './match.store';
 import { buildRows, openRows } from './matchPlan';
 import { buildOpeningRows, openOpeningRows } from './openingRows';
 import { buildSurfaceRows, openSurfaceRows } from './surfaceRows';
-import { keyPlaced } from '../pendingPlacements';
+import { placedKeySet } from '../pendingPlacements';
 
 const LINK = 'inline-flex min-h-11 items-center px-2 text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
 
@@ -39,7 +39,7 @@ export function MatchBanner() {
   const designId = useEditorStore((s) => s.designId);
   const tray = useEditorStore((s) => s.pendingPlacements);
   const surfaceRows = useMemo(
-    () => (proposal ? buildSurfaceRows(proposal.surface, { decisions: design, trayKeys: new Set(tray.flatMap((e) => (e.key ? [e.key] : []))), isPlaced: (key) => !!designId && keyPlaced(designId, key) }) : []),
+    () => (proposal ? buildSurfaceRows(proposal.surface, { decisions: design, trayKeys: new Set(tray.flatMap((e) => (e.key ? [e.key] : []))), isPlaced: ((placed) => (key: string) => placed.has(key))(designId ? placedKeySet(designId) : new Set<string>()) }) : []),
     [proposal, design, tray, designId],
   );
   // P2: a door or window with a style to apply or products to fit is open work too.

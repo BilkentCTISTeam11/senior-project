@@ -14,7 +14,7 @@ import { applyOpeningStyles, ensureOpeningProducts } from '../match/openingActio
 import { bulkStyleRows, buildOpeningRows, openOpeningRows } from '../match/openingRows';
 import { ensureSurfaceProducts } from '../match/surfaceActions';
 import { buildSurfaceRows } from '../match/surfaceRows';
-import { keyPlaced } from '../pendingPlacements';
+import { placedKeySet } from '../pendingPlacements';
 import { useApplyOpeningProduct } from '../useOpeningsPersist';
 import { MatchLightsSection } from './MatchLightsSection';
 import { MatchOpeningRow } from './MatchOpeningRow';
@@ -79,7 +79,7 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
   const designId = useEditorStore((s) => s.designId);
   const tray = useEditorStore((s) => s.pendingPlacements);
   const surfaceRows = useMemo(
-    () => (proposal ? buildSurfaceRows(proposal.surface, { decisions: design, trayKeys: new Set(tray.flatMap((e) => (e.key ? [e.key] : []))), isPlaced: (key) => !!designId && keyPlaced(designId, key) }) : []),
+    () => (proposal ? buildSurfaceRows(proposal.surface, { decisions: design, trayKeys: new Set(tray.flatMap((e) => (e.key ? [e.key] : []))), isPlaced: ((placed) => (key: string) => placed.has(key))(designId ? placedKeySet(designId) : new Set<string>()) }) : []),
     [proposal, design, tray, designId],
   );
   const lightRows = useMemo(() => (proposal && room && scene ? buildLightRows(room, proposal, scene) : []), [proposal, room, scene]);

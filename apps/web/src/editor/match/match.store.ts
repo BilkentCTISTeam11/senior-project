@@ -16,6 +16,8 @@ export interface MatchUiState {
   runId: string | null;
   stale: boolean;
   proposal: MatchProposal | null;
+  /** The surface lane of the last proposal shown in this session: a tray chip still finds its carrier while a new run is queued (the proposal is null then). */
+  lastSurface: MatchProposal['surface'] | null;
   design: MatchDesignDecisions | undefined;
   /** The automatic apply happened: its placed items and the scene it produced (for "Geri al"). */
   auto: { itemIds: string[]; appliedScene: unknown } | null;
@@ -39,7 +41,7 @@ export interface MatchUiState {
   decide: (entries: DecisionPatch[], runId?: string | null) => void;
 }
 
-const empty = { pickBusy: false, disabled: false, status: 'NONE' as const, runId: null, stale: false, proposal: null, design: undefined, auto: null, notice: null, bannerDismissed: false, gaveUp: false };
+const empty = { pickBusy: false, disabled: false, status: 'NONE' as const, runId: null, stale: false, proposal: null, lastSurface: null, design: undefined, auto: null, notice: null, bannerDismissed: false, gaveUp: false };
 /** A decision remembers the run the sheet showed when it was made: a pick that changes the room starts a new run before the batch is sent. */
 type Queued = DecisionPatch & { runId: string | null };
 let queue: Queued[] = [];
@@ -97,6 +99,7 @@ export const useMatchStore = create<MatchUiState>((set, get) => ({
       runId: s.runId,
       stale: s.stale,
       proposal: s.proposal,
+      lastSurface: s.proposal ? s.proposal.surface : prev.lastSurface,
       // The server's state is the base; decisions written here but not yet sent stay on top.
       design: mergeLocal(prev.designId ? s.designs[prev.designId] : undefined, [...inflight, ...queue]),
     })),

@@ -124,12 +124,12 @@ describe('M9-4 P3 surface section', () => {
     click(q('[data-testid="match-surface-add"]'));
     await flush();
     expect(state().pendingPlacements).toEqual([1, 2].map((n) => ({ id: `pend-${surfaceId(n)}`, productId: B, source: 'b1', key: surfaceId(n) })));
-    expect(q('[data-testid="match-result"]')!.textContent).toBe("2 eşya Yerleştirilecekler'e eklendi");
+    expect(q('[data-testid="match-result"]')!.textContent).toBe("Kırlent × 2: 2 eşya Yerleştirilecekler'e eklendi. Taranan kanepe, masa gibi bir eşyanın üstündekileri yerleştirmeden önce o eşyayı bir ürünle değiştir.");
     expect(state().scene).toBe(scene);
     expect(row('cushion')!.getAttribute('data-row-state')).toBe('added');
     expect([...row('cushion')!.querySelectorAll('[data-testid="match-surface-item"]')].every((l) => l.textContent!.includes("Yerleştirilecekler'de"))).toBe(true);
     expect(q('[data-testid="match-surface-add"]')).toBeNull();
-    expect(q('[data-testid="match-surface-summary"]')!.textContent).toBe('0 eşya grubu için öneri');
+    expect(q('[data-testid="match-surface-summary"]')!.textContent).toBe('Bekleyen öneri yok');
   });
 
   it('a nearly full tray: the free slots are filled and "N eklenemedi" is said', async () => {
@@ -138,7 +138,7 @@ describe('M9-4 P3 surface section', () => {
     click(q('[data-testid="match-surface-add"]'));
     await flush();
     expect(state().pendingPlacements).toHaveLength(PENDING_TRAY_MAX);
-    expect(q('[data-testid="match-result"]')!.textContent).toBe("1 eşya Yerleştirilecekler'e eklendi. 1 eşya eklenemedi: liste dolu ya da ürün yerleştirilemiyor");
+    expect(q('[data-testid="match-result"]')!.textContent).toBe("Kırlent × 2: 1 eşya Yerleştirilecekler'e eklendi. 1 eşya eklenemedi: liste dolu ya da ürün yerleştirilemiyor. Taranan kanepe, masa gibi bir eşyanın üstündekileri yerleştirmeden önce o eşyayı bir ürünle değiştir.");
   });
 
   it('"Gerek yok" records kept without a scene change and collapses the row; "Yeniden göster" reopens it', async () => {
@@ -179,11 +179,58 @@ describe('M9-4 P3 surface section', () => {
       expect(row('cushion')!.querySelector('[aria-pressed="true"]')).not.toBeNull();
       click(q('[data-testid="match-surface-keep"]'));
       expect(document.activeElement).toBe(row('cushion')!.querySelector('h3'));
-      expect(q('[data-testid="match-result"]')!.textContent).toBe('Gerek yok olarak işaretlendi');
+      expect(q('[data-testid="match-result"]')!.textContent).toBe('Kırlent × 2: Gerek yok olarak işaretlendi');
       expect(q('[data-testid="match-live"]')!.getAttribute('role')).toBe('status');
     } finally {
       vi.restoreAllMocks();
     }
+  });
+});
+
+describe('M9-4 P3 surface section: review fixes', () => {
+  const same = [1, 2, 3].map((n) => surfaceItem(n, { candidates: [surfaceCand(A, 3)] }));
+
+  it('S4: a row with some items kept and the rest chipped still offers "Yeniden göster"', async () => {
+    await mount({ surfaceItems: same });
+    expect(q('[data-testid="match-surface-reopen"]')).toBeNull();
+    useMatchStore.setState({ design: { entries: { [surfaceId(1)]: { state: 'kept', at: '2026-01-01T00:00:00.000Z' } } } });
+    set({ pendingPlacements: [2, 3].map((n) => ({ id: `pend-${surfaceId(n)}`, productId: A, source: 'b1' as const, key: surfaceId(n) })) });
+    expect(row('cushion')!.getAttribute('data-row-state')).toBe('added');
+    click(q('[data-testid="match-surface-reopen"]'));
+    expect(row('cushion')!.getAttribute('data-row-state')).toBe('open');
+  });
+
+  it('equal where + size + state lines are grouped ("· 3 adet"); the reason is the description of the add and keep buttons', async () => {
+    await mount({ surfaceItems: same.map((i) => ({ ...i, carrier: null })) });
+    expect(qa('[data-testid="match-surface-item"]').map((l) => l.textContent)).toEqual(['yeri belirsiz · 40 × 40 cm · 3 adet']);
+    const why = q('[data-testid="match-surface-row"] [id$="-why"]')!;
+    expect(q('[data-testid="match-surface-add"]')!.getAttribute('aria-describedby')).toBe(why.id);
+    expect(q('[data-testid="match-surface-keep"]')!.getAttribute('aria-describedby')).toBe(why.id);
+    expect(q('[data-testid="match-surface-add"]')!.className).toContain('aria-disabled:opacity-50');
+  });
+
+  it('S3: the status names the row, so two rows with the same outcome still change the text', async () => {
+    const two = [surfaceItem(1, { candidates: [surfaceCand(A, 3)] }), surfaceItem(2, { cls: 'vase', captureKey: 'decor.vase', slug: 'vazo', candidates: [surfaceCand(A, 3)] })];
+    await mount({ surfaceItems: two });
+    const seen: string[] = [];
+    for (const cls of ['cushion', 'vase']) {
+      click(row(cls)!.querySelector('[data-testid="match-surface-keep"]') as HTMLElement);
+      seen.push(q('[data-testid="match-result"]')!.textContent!);
+    }
+    expect(seen[0]).not.toBe(seen[1]);
+    expect(seen.every((text) => text.endsWith('Gerek yok olarak işaretlendi'))).toBe(true);
+  });
+
+  it('the add status says a not yet replaced sofa/table must be replaced first, and drops the sentence when the carrier was replaced', async () => {
+    await mount({ surfaceItems: [same[0]!] });
+    click(q('[data-testid="match-surface-add"]'));
+    await flush();
+    expect(q('[data-testid="match-result"]')!.textContent).toContain('o eşyayı bir ürünle değiştir');
+    const scene = { ...emptyScene('room'), capturedEdits: [{ capturedId: 'sofa-1', replacedByItemId: 'x' }] };
+    await mount({ surfaceItems: [same[0]!], scene });
+    click(q('[data-testid="match-surface-add"]'));
+    await flush();
+    expect(q('[data-testid="match-result"]')!.textContent).not.toContain('değiştir');
   });
 });
 
@@ -213,10 +260,21 @@ describe('M9-4 P3 lights section', () => {
     click(button);
     expect(state().scene!.items.map((i) => i.id)).toEqual(['m1']);
     expect(state().past.length).toBe(1);
-    expect(q('[data-testid="match-result"]')!.textContent).toBe('2 varsayılan spot kaldırıldı');
+    expect(q('[data-testid="match-result"]')!.textContent).toBe('2 varsayılan spot kaldırıldı. Geri alabilirsin.');
     expect(q('[data-testid="match-lights-remove-defaults"]')).toBeNull();
     state().undo();
     expect(state().scene!.items).toHaveLength(3);
+  });
+
+  it('S6: a placed wall sconce or floor lamp alone does not offer the removal; the hint carries the counts and the undo', async () => {
+    const base = withSpots(false, 2);
+    const sconce = { ...base, items: [...base.items, matchSpot('m2')], capturedEdits: [{ capturedId: 'sc1', replacedByItemId: 'm2' }] };
+    await mount({ surfaceItems: [], entries, scene: sconce });
+    expect(qa('[data-testid="match-light-row"]').map((r) => r.textContent)).toEqual(['Spot: taramada 2 · tavana yerleştirilen 0', 'Aplik: taramada 1 · duvara yerleştirilen 1']);
+    expect(q('[data-testid="match-lights-remove-defaults"]')).toBeNull();
+    await mount({ surfaceItems: [], entries, scene: withSpots(true, 1) });
+    expect(q('[data-testid="match-lights-remove-defaults"]')!.parentElement!.textContent).toContain('Taramadaki 2 tavan ışığından 1 tanesi yerleştirildi');
+    expect(q('[data-testid="match-lights-remove-defaults"]')!.parentElement!.textContent).toContain('Geri alabilirsin');
   });
 
   it('no default spots (or none placed) means no button, and the section is read-only while stale', async () => {

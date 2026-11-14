@@ -94,6 +94,20 @@ async function mockApi(page: Page) {
   return calls;
 }
 
+/** No horizontal overflow of the document, of the sheet panel and of the sheet's scroll area (the part that can overflow: rows, candidates, long strings). */
+async function expectNoHorizontalOverflow(page: Page) {
+  const over = await page.evaluate(() => {
+    const doc = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+    const panel = document.querySelector<HTMLElement>('[data-testid="editor-sheet-panel"]');
+    const scroller = document.querySelector<HTMLElement>('[data-sheet-content]')?.parentElement ?? null;
+    return { doc, panel: panel ? panel.scrollWidth - panel.clientWidth : null, scroller: scroller ? scroller.scrollWidth - scroller.clientWidth : null };
+  });
+  expect(over.doc).toBeLessThanOrEqual(0);
+  expect(over.panel).not.toBeNull();
+  expect(over.panel!).toBeLessThanOrEqual(0);
+  expect(over.scroller!).toBeLessThanOrEqual(0);
+}
+
 /** Runs `fn` with the live editor store (`store`) in the page, as the other editor e2e specs do. */
 async function inPage<T>(page: Page, fn: string): Promise<T> {
   return page.evaluate(async (body) => {
@@ -115,9 +129,10 @@ test('surface items: the rows show, one tap fills the tray, a chip places a cush
   await expect(section).toBeVisible();
   const row = page.locator('[data-testid="match-surface-row"][data-surface-cls="cushion"]');
   await expect(row.getByRole('heading', { level: 3 })).toHaveText('Kırlent × 2');
-  await expect(row.getByTestId('match-surface-item')).toHaveText(['kanepenin üstünde · 40 × 40 cm', 'kanepenin üstünde · 40 × 40 cm']);
+  await expect(row.getByTestId('match-surface-item')).toHaveText(['kanepenin üstünde · 40 × 40 cm · 2 adet']); // equal lines are grouped
   await expect(row.getByTestId('match-surface-candidate')).toHaveCount(2);
   await expect(row.getByTestId('match-surface-candidate').first()).toContainText('Yaklaşık');
+  await expectNoHorizontalOverflow(page); // the sheet is open with its rows and candidates
 
   // The lights: two scanned spots, one replaced by a matcher item; the note is always there; no default spot exists, so no removal button.
   await expect(page.getByTestId('match-light-row')).toHaveText(['Spot: taramada 2 · tavana yerleştirilen 1']);
@@ -127,13 +142,16 @@ test('surface items: the rows show, one tap fills the tray, a chip places a cush
   // One tap adds a keyed chip per cushion (the second candidate chosen); nothing is placed in the scene.
   await row.getByRole('button', { name: 'Bunu seç: Kırlent Beta (Kırlent × 2)' }).click();
   await row.getByRole('button', { name: "Yerleştirilecekler'e ekle: Kırlent × 2" }).click();
-  await expect(page.getByTestId('match-result')).toHaveText("2 eşya Yerleştirilecekler'e eklendi");
+  await expect(page.getByTestId('match-result')).toHaveText("Kırlent × 2: 2 eşya Yerleştirilecekler'e eklendi");
   await expect(row).toHaveAttribute('data-row-state', 'added');
   expect(await inPage<number>(page, 'return store.getState().scene.items.length')).toBe(2);
   expect(await inPage<string[]>(page, 'return store.getState().pendingPlacements.map((e) => e.id)')).toEqual([`pend-${KEY_1}`, `pend-${KEY_2}`]);
 
-  // Close the sheet and place the first chip: the cushion goes onto the sofa that replaced the scanned one (MANUAL, a SURFACE guest of that item).
-  await inPage(page, "store.getState().openSheet(null)");
+  await expectNoHorizontalOverflow(page); // rows after the add (state chips, status line)
+  // Close the sheet with its real close button (focus returns to the page), then place the first chip: the cushion goes onto the sofa that replaced
+  // the scanned one (MANUAL, a SURFACE guest of that item).
+  await page.getByRole('dialog').getByRole('button', { name: 'Kapat' }).click();
+  await expect(page.getByTestId('match-panel')).toHaveCount(0);
   const chip = page.getByTestId(`pending-place-${CUSHION_B}`).first();
   await expect(chip).toBeVisible();
   await chip.click();
@@ -144,12 +162,14 @@ test('surface items: the rows show, one tap fills the tray, a chip places a cush
   expect(guest.position.y).toBeCloseTo(0.45, 1);
   expect(guest.position.x).toBeCloseTo(2.8, 1);
   expect(await inPage<string[]>(page, 'return store.getState().pendingPlacements.map((e) => e.key)')).toEqual([KEY_2]);
+  // The placed chip took its focus with it: it lands on the chip that took its place (real browser, real tab order).
+  await expect(page.locator('[data-pending-place]').first()).toBeFocused();
 
   // The placed key is recorded as `accepted` on the run shown (and only that key).
   await expect.poll(() => JSON.stringify(calls.patch)).toContain('"state":"accepted"');
   expect(calls.patch.flatMap((p) => p.entries).map((e) => [e.capturedId, e.state])).toEqual([[KEY_1, 'accepted']]);
 
-  // No horizontal overflow on the phone.
+  // No horizontal overflow on the phone, with the tray in view.
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
@@ -158,8 +178,11 @@ test('surface items: "Gerek yok" collapses the row without touching the scene, "
   await page.goto(`/editor/${DESIGN_ID}`);
   await page.getByTestId('match-review').click();
   const row = page.locator('[data-testid="match-surface-row"][data-surface-cls="cushion"]');
+  await expectNoHorizontalOverflow(page);
   await row.getByRole('button', { name: 'Gerek yok: Kırlent × 2' }).click();
   await expect(row).toHaveAttribute('data-row-state', 'kept');
+  await expect(page.getByTestId('match-result')).toHaveText('Kırlent × 2: Gerek yok olarak işaretlendi');
+  await expectNoHorizontalOverflow(page);
   await expect(row.getByTestId('match-surface-candidate')).toHaveCount(0);
   expect(await inPage<number>(page, 'return store.getState().scene.items.length')).toBe(2);
   await expect.poll(() => calls.patch.flatMap((p) => p.entries).filter((e) => e.state === 'kept').length).toBe(2);

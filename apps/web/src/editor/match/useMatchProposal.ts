@@ -3,7 +3,7 @@ import { isApiError } from '../../api/client';
 import { fetchProductsBatch } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { claimMatchApply, fetchMatch, isMatchDisabled, matchWebEnabled } from './match.api';
-import { setCarrierLookup, setOnKeyPlaced, type CarrierLookupResult } from './carrierPlacement';
+import { bumpCarrierLookup, setCarrierLookup, setOnKeyPlaced, type CarrierLookupResult } from './carrierPlacement';
 import { useMatchStore } from './match.store';
 import { autoPicks, isFreshDesign } from './matchPlan';
 
@@ -91,16 +91,17 @@ export async function runAutoApply(deps: MatchAutoDeps, applied: Set<string>): P
 }
 
 /**
- * M9-4 P3 / M9-1f B1: the carrier of a tray chip's key, read from the proposal on show at tap time. `pending` while a run is being prepared (the chip
- * says so and takes the host pick); `undefined` when there is nothing to use (no proposal, key, carrier or a disabled matcher): today's host pick.
- * Exported for tests.
+ * M9-4 P3 / M9-1f B1: the carrier of a tray chip's key, read from the proposal on show at tap time, else from the last proposal's surface lane (a re-run
+ * drops the proposal for a while; the carrier by key stays valid and the placement re-checks the host). `pending` only while a run is being prepared
+ * and the poll has not given up (the chip says so and takes the host pick); `undefined` when there is nothing to use (no proposal, key, carrier or a
+ * disabled matcher, or the poll gave up): today's host pick. Exported for tests.
  */
 export function carrierLookupFor(key: string): CarrierLookupResult {
   const ui = useMatchStore.getState();
   if (ui.disabled) return undefined;
-  if (!ui.proposal) return ui.status === 'QUEUED' || ui.status === 'RUNNING' ? 'pending' : undefined;
-  const carrier = ui.proposal.surface.find((item) => item.key === key)?.carrier;
-  return carrier ? { carrierId: carrier.carrierId, carrierCategory: carrier.carrierCategory, local: carrier.local } : undefined;
+  const carrier = (ui.proposal?.surface ?? ui.lastSurface)?.find((item) => item.key === key)?.carrier;
+  if (carrier) return { carrierId: carrier.carrierId, carrierCategory: carrier.carrierCategory, local: carrier.local };
+  return !ui.proposal && !ui.gaveUp && (ui.status === 'QUEUED' || ui.status === 'RUNNING') ? 'pending' : undefined;
 }
 
 /** A keyed chip was placed: the decision `accepted` goes to the run of the proposal on show, only for a key that proposal lists (one unknown key would fail its batch). */
@@ -185,6 +186,12 @@ export function useMatchProposal(args: { roomId: string | undefined; designId: s
       useMatchStore.getState().reset(null, null);
     };
   }, [active, roomId, designId]);
+
+  // The tray's chips word their carrier from the proposal on show: tell it when that changes.
+  const shown = useMatchStore((s) => s.proposal);
+  useEffect(() => {
+    if (active) bumpCarrierLookup();
+  }, [active, shown]);
 
   // The room changed under the proposal (a room form save): ask again, the run may be stale.
   const room = useEditorStore((s) => s.room);

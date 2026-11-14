@@ -133,6 +133,11 @@ export function keyPlaced(designId: string, key: string): boolean {
   return read(designId).placedKeys.some((p) => p.key === key);
 }
 
+/** The placed keys of a design as a set, read once (a list that checks many keys reads the record once, not per key). */
+export function placedKeySet(designId: string): ReadonlySet<string> {
+  return new Set(read(designId).placedKeys.map((p) => p.key));
+}
+
 /** Records that a keyed chip was placed; the list is capped at 40 (oldest first out) and has no TTL (the placed guest stays in the design). */
 export function markKeyPlaced(designId: string, key: string): void {
   if (!PENDING_KEY.test(key)) return;

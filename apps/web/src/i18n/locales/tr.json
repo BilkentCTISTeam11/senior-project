@@ -4189,8 +4189,11 @@
       "title": "Yerleştirilecekler",
       "place": "Yerleştir",
       "placeLabel": "{{name}} ürününü yerleştir",
+      "placeLabelNote": "{{name}} ürününü yerleştir ({{note}})",
       "remove": "Kaldır",
       "removeLabel": "{{name}} ürününü listeden kaldır",
+      "removeLabelNote": "{{name}} ürününü listeden kaldır ({{note}})",
+      "chipOn": "{{carrier}} üzerinde",
       "unknown": "Ürün",
       "unavailable": "Bu ürün artık satışta değil.",
       "failed": "Yerleştirilemedi. Tekrar dene.",
@@ -4945,16 +4948,18 @@
         "heading": "Masa ve raf üstü",
         "summary_one": "{{count}} eşya grubu için öneri",
         "summary_other": "{{count}} eşya grubu için öneri",
+        "summaryNone": "Bekleyen öneri yok",
         "list": "Masa ve raf üstü listesi",
         "rowName": "{{name}} × {{count}}",
         "itemLine": "{{where}} · {{w}} × {{d}} cm",
+        "itemLineMany": "{{where}} · {{w}} × {{d}} cm · {{count}} adet",
         "size": "{{w}} × {{d}} cm",
         "on": {
           "sofa": "kanepenin üstünde",
           "bed": "yatağın üstünde",
           "chair": "sandalyenin üstünde",
           "table": "masanın üstünde",
-          "storage": "dolabın üstünde",
+          "storage": "dolabın/rafın üstünde",
           "other": "taranan bir eşyanın üstünde",
           "unknown": "yeri belirsiz"
         },
@@ -4975,12 +4980,14 @@
         },
         "added_one": "{{count}} eşya Yerleştirilecekler'e eklendi",
         "added_other": "{{count}} eşya Yerleştirilecekler'e eklendi",
-        "covered_one": "{{count}} eşya listedeki aynı ürünle karşılandı",
-        "covered_other": "{{count}} eşya listedeki aynı ürünle karşılandı",
+        "covered_one": "{{count}} eşya listedeki aynı ürünle eşleştirildi",
+        "covered_other": "{{count}} eşya listedeki aynı ürünle eşleştirildi",
         "failed_one": "{{count}} eşya eklenemedi: liste dolu ya da ürün yerleştirilemiyor",
         "failed_other": "{{count}} eşya eklenemedi: liste dolu ya da ürün yerleştirilemiyor",
         "kept_status": "Gerek yok olarak işaretlendi",
-        "reopened_status": "Yeniden gösteriliyor"
+        "reopened_status": "Yeniden gösteriliyor",
+        "rowStatus": "{{name}}: {{text}}",
+        "carrierHint": "Taranan kanepe, masa gibi bir eşyanın üstündekileri yerleştirmeden önce o eşyayı bir ürünle değiştir."
       },
       "lights": {
         "heading": "Işıklar",
@@ -4995,9 +5002,9 @@
         },
         "note": "Algılama gerçek sayıdan az bulabilir; eksik ışıkları Işık aracından ekleyebilirsin",
         "removeSpots": "Varsayılan spotları kaldır",
-        "removeHint": "Taranan ışıklar yerleştirildi; odaya eklenen varsayılan spotlar ayrıca duruyor.",
-        "removed_one": "{{count}} varsayılan spot kaldırıldı",
-        "removed_other": "{{count}} varsayılan spot kaldırıldı"
+        "removeHint": "Taramadaki {{n}} tavan ışığından {{m}} tanesi yerleştirildi; odaya eklenen varsayılan spotlar duruyor. Kaldırırsan oda daha karanlık olabilir. Geri alabilirsin.",
+        "removed_one": "{{count}} varsayılan spot kaldırıldı. Geri alabilirsin.",
+        "removed_other": "{{count}} varsayılan spot kaldırıldı. Geri alabilirsin."
       },
     "openings": {
       "heading": "Kapı ve pencereler",

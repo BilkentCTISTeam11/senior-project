@@ -1,10 +1,11 @@
 import { X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '../lib/cn';
 import { fetchProductsBatch } from './editor.api';
 import { capturedLabel } from './capturedEdits';
 import { useEditorStore } from './editor.store';
+import { carrierLookupVersion, getCarrierLookup, subscribeCarrierLookup } from './match/carrierPlacement';
 
 /**
  * M9-1f part 2: "Yerleştirilecekler", the generic pending-placements tray. A chip is a product picked elsewhere (the capture review now,
@@ -19,6 +20,9 @@ export function PendingPlacementsTray({ className }: { className?: string }) {
   const products = useEditorStore((s) => s.products);
   const skipped = useEditorStore((s) => s.pendingSkipped);
   const picking = useEditorStore((s) => s.surfacePick !== null);
+  const room = useEditorStore((s) => s.room);
+  // The carrier word of a keyed chip comes from the proposal on show: read it so the note appears when the proposal arrives.
+  useSyncExternalStore(subscribeCarrierLookup, carrierLookupVersion);
   // The last refusal of a chip, shown on that chip as text (never colour alone).
   const [errors, setErrors] = useState<Record<string, string>>({});
   const region = useRef<HTMLDivElement>(null);
@@ -38,8 +42,14 @@ export function PendingPlacementsTray({ className }: { className?: string }) {
         return fail(id, t('editor.pending.failed'));
       }
     }
+    const index = useEditorStore.getState().pendingPlacements.findIndex((e) => e.id === id);
     const result = useEditorStore.getState().placePendingPlacement(id);
-    if (result.ok) return clear(id);
+    if (result.ok) {
+      clear(id);
+      // A placed chip leaves the tray with its focus (B1 makes this a loop of up to 16 chips): carry on with the chip that took its place.
+      if (result.state === 'placed') focusAfter(index);
+      return;
+    }
     if (result.reason === 'editor.surface.noHost') fail(id, t('editor.pending.needHost'));
     else if (result.reason.startsWith('editor.')) {
       // M9-1f B1: a carrier note names the scanned object ("masa", "kanepe") the chip's item rested on.
@@ -50,15 +60,31 @@ export function PendingPlacementsTray({ className }: { className?: string }) {
         : t(result.reason));
     } else fail(id, t('editor.pending.failed'));
   };
+  // The chip that had the focus is gone: land on the chip that took its place (the last one when it was last); an emptied tray hands the focus to the editor.
+  const focusAfter = (index: number) =>
+    queueMicrotask(() => {
+      const buttons = region.current?.querySelectorAll<HTMLElement>('[data-pending-place]');
+      if (buttons?.length) buttons[Math.min(index, buttons.length - 1)]?.focus();
+      else if (useEditorStore.getState().pendingPlacements.length === 0) document.querySelector<HTMLElement>('[data-testid="editor"]')?.focus();
+    });
   const remove = (id: string) => {
     const index = useEditorStore.getState().pendingPlacements.findIndex((e) => e.id === id);
     useEditorStore.getState().removePendingPlacement(id);
     clear(id);
-    // The removed chip took the focus with it: land on the chip that took its place (the last one when it was last).
-    queueMicrotask(() => {
-      const buttons = region.current?.querySelectorAll<HTMLElement>('[data-pending-place]');
-      if (buttons?.length) buttons[Math.min(index, buttons.length - 1)]?.focus();
-    });
+    focusAfter(index);
+  };
+  // What tells keyed chips of one product apart: the scanned piece the item rested on ("kanepe üzerinde") and the ordinal among them ("2/6").
+  const noteOf = (entry: (typeof entries)[number]): string => {
+    if (!entry.key) return '';
+    const lookup = getCarrierLookup()(entry.key);
+    const parts: string[] = [];
+    if (lookup && lookup !== 'pending') {
+      const piece = room?.capturedObjects.find((o) => o.id === lookup.carrierId);
+      parts.push(t('editor.pending.chipOn', { carrier: piece ? capturedLabel(piece, i18n.language).toLocaleLowerCase(i18n.language) : t('editor.pending.carrierFallback') }));
+    }
+    const same = entries.filter((e) => e.key && e.productId === entry.productId);
+    if (same.length > 1) parts.push(`${same.indexOf(entry) + 1}/${same.length}`);
+    return parts.join(', ');
   };
 
   return (
@@ -85,26 +111,28 @@ export function PendingPlacementsTray({ className }: { className?: string }) {
         {entries.map((entry) => {
           const name = products[entry.productId]?.name ?? t('editor.pending.unknown');
           const error = errors[entry.id];
+          const note = noteOf(entry);
           return (
-            <li key={entry.id} className="flex shrink-0 flex-col rounded-2xl border border-ink-200 bg-white">
+            <li key={entry.id} data-key={entry.key} data-entry-id={entry.id} className="flex shrink-0 flex-col rounded-2xl border border-ink-200 bg-white">
               <div className="flex items-center">
                 <button
                   type="button"
                   data-pending-place
                   data-testid={`pending-place-${entry.productId}`}
                   className="flex min-h-11 items-center gap-2 rounded-l-full px-3 text-sm focus-visible:outline focus-visible:outline-2"
-                  aria-label={t('editor.pending.placeLabel', { name })}
+                  aria-label={note ? t('editor.pending.placeLabelNote', { name, note }) : t('editor.pending.placeLabel', { name })}
                   aria-describedby={error ? `pending-error-${entry.id}` : undefined}
                   onClick={() => void place(entry.id)}
                 >
                   <span className="max-w-[9rem] truncate" title={name}>{name}</span>
+                  {note && <span className="max-w-[9rem] truncate text-xs text-ink-700" data-testid={`pending-note-${entry.id}`}>{note}</span>}
                   <span className="font-semibold">{t('editor.pending.place')}</span>
                 </button>
                 <button
                   type="button"
                   data-testid={`pending-remove-${entry.productId}`}
                   className="flex min-h-11 min-w-11 items-center justify-center rounded-r-full focus-visible:outline focus-visible:outline-2"
-                  aria-label={t('editor.pending.removeLabel', { name })}
+                  aria-label={note ? t('editor.pending.removeLabelNote', { name, note }) : t('editor.pending.removeLabel', { name })}
                   title={t('editor.pending.remove')}
                   onClick={() => remove(entry.id)}
                 >
@@ -112,7 +140,7 @@ export function PendingPlacementsTray({ className }: { className?: string }) {
                 </button>
               </div>
               {error && (
-                <p id={`pending-error-${entry.id}`} role="status" data-testid={`pending-error-${entry.productId}`} className="max-w-[14rem] px-3 pb-2 text-xs">
+                <p id={`pending-error-${entry.id}`} role="status" data-testid={`pending-error-${entry.id}`} className="max-w-[14rem] px-3 pb-2 text-xs">
                   {error}
                 </p>
               )}

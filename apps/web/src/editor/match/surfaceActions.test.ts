@@ -74,12 +74,28 @@ describe('M9-4 P3 "Yerleştirilecekler\'e ekle"', () => {
     expect(await addSurfaceToTray(rowsOf()[0]!, A)).toEqual({ added: 0, failed: 3, covered: 0 });
   });
 
-  it('an unkeyed hand-off chip of the same product covers one item each', async () => {
+  it('an unkeyed hand-off chip of the same product is replaced by the keyed chip of one item each (the item becomes chipped, no loop)', async () => {
     useEditorStore.setState({ pendingPlacements: [{ id: 'u1', productId: A, source: 'capture' }, { id: 'u2', productId: B, source: 'capture' }] });
     const result = await addSurfaceToTray(rowsOf()[0]!, A);
     expect(result).toEqual({ added: 2, failed: 0, covered: 1 });
-    expect(state().pendingPlacements.filter((e) => e.key)).toHaveLength(2);
-    expect(state().pendingPlacements.filter((e) => !e.key)).toHaveLength(2);
+    expect(state().pendingPlacements.filter((e) => e.key)).toHaveLength(3);
+    expect(state().pendingPlacements.filter((e) => !e.key).map((e) => e.id)).toEqual(['u2']);
+    expect(rowsOf()[0]!.state).toBe('added'); // nothing is left open: no "Ekle" again
+  });
+
+  it('a full tray still takes the swap (the unkeyed chip leaves first); a swap that cannot add gives the old chip back', async () => {
+    const filler = Array.from({ length: PENDING_TRAY_MAX - 1 }, (_, i) => ({ id: `f${i}`, productId: 'x', source: 'capture' as const }));
+    useEditorStore.setState({ pendingPlacements: [...filler, { id: 'u1', productId: A, source: 'capture' }] });
+    const one = surfaceItem(1, { candidates: [surfaceCand(A)] });
+    expect(await addSurfaceToTray(rowsOf([one])[0]!, A)).toEqual({ added: 0, failed: 0, covered: 1 });
+    expect(state().pendingPlacements).toHaveLength(PENDING_TRAY_MAX);
+    expect(state().pendingPlacements.at(-1)).toMatchObject({ key: surfaceId(1), productId: A, source: 'b1' });
+    // The key was placed meanwhile (a stale row): the swap adds nothing and the unkeyed chip comes back.
+    useEditorStore.setState({ pendingPlacements: [{ id: 'u1', productId: A, source: 'capture' }] });
+    const stale = rowsOf([one])[0]!;
+    markKeyPlaced('d', surfaceId(1));
+    expect(await addSurfaceToTray(stale, A)).toEqual({ added: 0, failed: 1, covered: 0 });
+    expect(state().pendingPlacements.map((e) => [e.productId, e.key])).toEqual([[A, undefined]]);
   });
 
   it('a product that is not loaded (fetch fails) or cannot be placed is reported, never chipped', async () => {
@@ -151,12 +167,31 @@ describe('M9-4 P3 wiring of the tray to the proposal on show', () => {
     expect(carrierLookupFor(surfaceId(1))).toBe('pending');
     useMatchStore.setState({ status: 'QUEUED' });
     expect(carrierLookupFor(surfaceId(1))).toBe('pending');
+    // The poll gave up while the run still reads RUNNING: no false promise, the host pick.
+    useMatchStore.setState({ status: 'RUNNING', gaveUp: true });
+    expect(carrierLookupFor(surfaceId(1))).toBeUndefined();
+    useMatchStore.setState({ gaveUp: false });
     useMatchStore.setState({ status: 'FAILED' });
     expect(carrierLookupFor(surfaceId(1))).toBeUndefined();
     useMatchStore.setState({ status: 'NONE' });
     expect(carrierLookupFor(surfaceId(1))).toBeUndefined();
     useMatchStore.setState({ proposal: proposalOf([], [], [surfaceItem(1, { carrier })]), status: 'READY', disabled: true });
     expect(carrierLookupFor(surfaceId(1))).toBeUndefined();
+  });
+
+  it('while a new run is queued the last proposal\'s surface still gives the carrier of a key (unknown keys are pending)', () => {
+    useMatchStore.setState({ proposal: null, status: 'QUEUED', lastSurface: proposalOf([], [], [surfaceItem(1, { carrier })]).surface });
+    expect(carrierLookupFor(surfaceId(1))).toEqual({ carrierId: 'sofa-1', carrierCategory: 'sofa', local: [0.3, 0] });
+    expect(carrierLookupFor(surfaceId(9))).toBe('pending');
+    useMatchStore.setState({ status: 'READY', gaveUp: false });
+    expect(carrierLookupFor(surfaceId(9))).toBeUndefined();
+  });
+
+  it('the store keeps the last proposal\'s surface across a snapshot with no proposal (a queued re-run)', () => {
+    ui().setSnapshot({ stale: false, status: 'READY', runId: 'r1', proposal: proposalOf([], [], [surfaceItem(1, { carrier })]), designs: {} });
+    ui().setSnapshot({ stale: true, status: 'QUEUED', runId: 'r2', proposal: null, designs: {} });
+    expect(ui().proposal).toBeNull();
+    expect(carrierLookupFor(surfaceId(1))).toEqual({ carrierId: 'sofa-1', carrierCategory: 'sofa', local: [0.3, 0] });
   });
 
   it('a placed key posts "accepted" on the run shown, only for a key the proposal lists', async () => {

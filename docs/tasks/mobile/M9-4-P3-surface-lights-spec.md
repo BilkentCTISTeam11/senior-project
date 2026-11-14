@@ -76,4 +76,4 @@ Files in `apps/web/src/editor/match/`: `matchTypes.ts` (`MatchSurfaceItem`, defe
 1. Stored lane data is carrier id + carrier-local offset (equivalent to a room-local position for linked items, none for others), not the room-local x/z of every item (Q3 a): less coverage, shift-proof.
 2. Surface guests are `MANUAL`, counted in the quota; quota-free guests need a new earned rule.
 3. Light rows are counts and taps; a spot grid (24 spots) needs spacing data from the catalogue and a better detector.
-4. ROOM_DETECTOR test accounts only until the M9-3 legal review; the column holds item sizes and carrier offsets (confirm with the consent text; withdrawal leaves it like the boxes).
+4. ROOM_DETECTOR test accounts only until the M9-3 legal review; the column holds item sizes and carrier offsets (confirm with the consent text; DETECTOR withdrawal nulls it (the boxes stay as decided; L7 wording to confirm with the lawyer)).

@@ -141,7 +141,20 @@ let lookup: CarrierLookup = () => undefined;
 /** Wires the proposal's `surface[]` lookup. Default: no carrier for any key (today's host pick). Returns the previous lookup. */
 export function setCarrierLookup(next: CarrierLookup | null): void {
   lookup = next ?? (() => undefined);
+  bumpCarrierLookup();
 }
+/** A counter the tray subscribes to: the lookup was replaced or its source (the proposal on show) changed, so the carrier word of a chip may differ. */
+let lookupVersion = 0;
+const lookupListeners = new Set<() => void>();
+export function bumpCarrierLookup(): void {
+  lookupVersion++;
+  for (const listener of [...lookupListeners]) listener();
+}
+export function subscribeCarrierLookup(listener: () => void): () => void {
+  lookupListeners.add(listener);
+  return () => void lookupListeners.delete(listener);
+}
+export const carrierLookupVersion = (): number => lookupVersion;
 export function getCarrierLookup(): CarrierLookup {
   return lookup;
 }
