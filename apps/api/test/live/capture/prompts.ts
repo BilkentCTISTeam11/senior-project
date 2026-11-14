@@ -382,3 +382,131 @@ export const ownerReviewTask = (product: ProductFacts, photoCount: number, draft
     photoNumbering(photoCount),
     `This model was revised after the owner's corrections below. Check each one against the photos and the looks, and keep what the owner said is good. Keep restsOn and hubOpen where they are set. Give a revision only for what is still wrong.\n${ownerPointsText(points)}`,
   ].join('\n\n');
+
+/**
+ * OC-11: the frame layer. The model writes no coordinates: it joins named points (landmarks on the hoop, computed from
+ * the current draft's ring, and on the frame as the owner's phone scan measured it) with bars. `frame.ts` turns the bars
+ * into cylinders and puts them in the draft in place of its frame; the rope, the bowl, the cushion and the hub stay.
+ */
+const POINT_TEXT = 'a landmark\'s or a joint\'s name, or a name plus an offset in mm: "F2", "hoop.back-top + (0, -15, -30)", "L1.120 - (0, 0, 10)". The offset is (dx, dy, dz) in the box\'s axes: x to the right face, y up, z to the front.';
+const bar = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'from', 'via', 'to', 'mirror', 'radius', 'photos', 'why'],
+  properties: {
+    id: { type: 'string', description: 'A short name: back_leg, floor_rail, cradle...' },
+    from: { type: 'string', description: `Where the bar starts: ${POINT_TEXT}` },
+    via: { type: 'array', items: { type: 'string', description: POINT_TEXT }, description: 'The bends between from and to, in order; empty for a straight bar.' },
+    to: { type: 'string', description: `Where the bar ends: ${POINT_TEXT}` },
+    mirror: { type: 'string', enum: ['none', 'x'], description: '"x" when the same bar is on the other side too, mirrored about the centre plane x = W/2; "none" for a bar on the centre plane or one that has no twin.' },
+    radius: { anyOf: [{ type: 'integer' }, { type: 'null' }], description: 'The bar\'s radius in mm, or null for the frame\'s usual radius.' },
+    photos: { type: 'array', items: { type: 'integer' }, description: 'The photos (numbered as above, from 0) where you see this bar.' },
+    why: { type: 'string', description: 'One line: what the bar is and what it meets at each end.' },
+  },
+};
+const joint = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'at'],
+  properties: {
+    id: { type: 'string', description: 'A name for a point several bars share (a knee, a crossing): knee, cradle_corner...' },
+    at: { type: 'string', description: `The point: ${POINT_TEXT} It may use the joints listed before it.` },
+  },
+};
+export const FRAME_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['topology', 'joints', 'bars', 'uncertain'],
+  properties: {
+    topology: { type: 'string', description: 'The frame in your own words, before any bar: how many feet and where, each bar from end to end and what it meets, bends, what is one bent bar.' },
+    joints: { type: 'array', items: joint },
+    bars: { type: 'array', items: bar },
+    uncertain: { type: 'array', items: { type: 'string' } },
+  },
+};
+export const FRAME_CHECK_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['photoBars', 'verdict', 'joints', 'bars', 'notes'],
+  properties: {
+    photoBars: {
+      type: 'array',
+      description: 'Every bar of the frame you can see in the photos, one entry each.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['bar', 'present', 'differs'],
+        properties: {
+          bar: { type: 'string', description: 'The bar as the photos show it, from end to end.' },
+          present: { type: 'string', enum: ['yes', 'partly', 'no'], description: 'Whether the model has it.' },
+          differs: { type: 'string', description: 'Where the model\'s bar differs (its ends, its bend, its height), or "" when it matches.' },
+        },
+      },
+    },
+    verdict: { type: 'string', enum: ['accept', 'correct'] },
+    joints: { type: 'array', items: joint, description: 'With "correct": the joints of the corrected frame. With "accept": empty.' },
+    bars: { type: 'array', items: bar, description: 'With "correct": every bar of the corrected frame, the unchanged ones too. With "accept": empty.' },
+    notes: { type: 'string' },
+  },
+};
+
+export interface FrameLandmarkText { name: string; x: number; y: number; z: number; what: string }
+
+const landmarkLines = (landmarks: readonly FrameLandmarkText[]) => landmarks.map((l) => `- ${l.name}: (${l.x}, ${l.y}, ${l.z}) ${l.what}`).join('\n');
+
+/** What the scan measured, in words the task gives the model. */
+export interface FrameScanFacts {
+  feet: number;
+  scanSize: { x: number; y: number; z: number };
+  notes: readonly string[];
+  dropped: number;
+}
+
+const frameRules = (scan: FrameScanFacts) =>
+  [
+    'The language:',
+    `- Every point is ${POINT_TEXT} The program resolves it; you write no bare coordinates.`,
+    '- A bar runs from "from" through the "via" bends to "to"; one bent bar is one entry with its bends in via. A bar that ends on another bar ends at a joint both use (define it once in joints, by a landmark plus an offset) or at a landmark the other bar passes through.',
+    '- mirror "x" builds the bar and its twin on the other side of the centre plane x = W/2. A bar on the centre plane is not mirrored.',
+    '- A piece that reaches the floor is a leg; the rest are rails and struts. Everything is the frame\'s black steel at its usual radius unless you give a radius.',
+    'The landmarks:',
+    '- hoop.*: points on the centre line of the hoop\'s tube in the current model, every 30°. The model\'s hoop stays where it is; a bar that holds the hoop ends at a hoop point, or just below or behind it by an offset of about the tube\'s radius plus the bar\'s, so it meets the tube.',
+    `- F*: the feet, where the owner's phone scan of this very chair touches the floor; the scan shows ${scan.feet} floor contact${scan.feet === 1 ? '' : 's'}. L*.<height>: each leg as the scan traces it upward from its foot, where it passes that height. S<height>.<n>: other thin pieces the scan cuts at that height. The scan was too poor to keep as the model, but where it has a leg there is a leg: its feet and legs are measurements, not guesses. Its own size is ${scan.scanSize.x} × ${scan.scanSize.z} mm across and ${scan.scanSize.y} mm high; it is centred in the box.`,
+    `- The scan is read in horizontal slices, so it sees legs and struts that rise, and it cannot see a rail that runs level: the floor rails and the bars under the bowl must come from the photos. A level without a point is no evidence that there is nothing there. ${scan.dropped} wide cuts (the melted bowl and the web of cords) were left out.`,
+    ...(scan.notes.length ? [`- What the program did to the scan's feet: ${scan.notes.join('; ')}.`] : []),
+    '- When the vendor\'s note and the scan or the photos disagree on how many legs there are, the scan and the photos decide.',
+  ].join('\n');
+
+/**
+ * The frame task: after the photos, the looks of the current model's frame (photo crop beside render) and a map of the
+ * landmarks. It answers with the frame in its own words, then joints and bars in the landmark language.
+ */
+export const frameTask = (product: ProductFacts, photoCount: number, landmarks: readonly FrameLandmarkText[], scan: FrameScanFacts, currentFrame: unknown): string =>
+  [
+    'Task: write the steel frame of this chair, and only the frame. Everything else of the model (the hoop wrapped in rope, the cords, the hub, the cushion) is settled and stays as it is.',
+    facts(product),
+    photoNumbering(photoCount),
+    'Earlier models of this chair had a generic frame (four legs at the corners and level rails between them) that does not follow the photos. Do not start from a standard layout. Look at the frame in every photo first, above all the side and back views and the close-up of the bend, and the map: the scan\'s legs are drawn there in blue, its feet in red, the hoop in grey.',
+    frameRules(scan),
+    `The landmarks (x from the left face, y from the floor, z from the back face, mm):\n${landmarkLines(landmarks)}`,
+    `The current model's frame, which your bars replace (for reference only; its coordinates are not evidence):\n${JSON.stringify(currentFrame)}`,
+    'Answer with one JSON object: "topology" first (the frame in your own words: how many feet and where, each bar from end to end and what it meets, where it bends), then "joints", "bars" (every bar of the frame) and "uncertain".',
+  ].join('\n\n');
+
+/**
+ * The frame check: after the photos, the looks of the new build's frame (owner's photos beside renders from the left
+ * side and from behind) and the map with the bars drawn on it. Asked only about the frame; a correction is the whole
+ * frame again in the same language.
+ */
+export const frameCheckTask = (product: ProductFacts, photoCount: number, landmarks: readonly FrameLandmarkText[], scan: FrameScanFacts, answer: unknown): string =>
+  [
+    'Task: check the steel frame of the model, and only the frame, against the photos. The rope, the cords, the hub and the cushion are not part of this check.',
+    facts(product),
+    photoNumbering(photoCount),
+    'The looks above set the owner\'s photos beside the model seen straight from the left side and from behind; the map draws the model\'s bars in black over the landmarks.',
+    'In "photoBars" list every bar of the frame you can see in the photos, from end to end, and say whether the model has it and where it differs. Then the verdict: "accept" when every bar is there and its ends and bends are where the photos show them, within a few centimetres; otherwise "correct", with the complete corrected frame in joints and bars, in the same language as before (unchanged bars too).',
+    frameRules(scan),
+    `The landmarks (x from the left face, y from the floor, z from the back face, mm):\n${landmarkLines(landmarks)}`,
+    `The frame the model was built from:\n${JSON.stringify(answer)}`,
+    'Answer with one JSON object: photoBars, verdict, joints, bars, notes.',
+  ].join('\n\n');

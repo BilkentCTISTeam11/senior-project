@@ -7,7 +7,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { isSpikeModel, spikeCostMicroUsd, spikeWorstCaseMicroUsd, type SpikeModel } from './pricing';
 import { jsonOf } from '../../../src/ai/ai-plain-json';
 import { armDraftOf, armOutcome, builderCallOf, builderInputsHash, draftDiff, experimentArms, experimentCellName, layerCell, layerCounts, medianDeltas, runSettingsMismatch, textHash, type ArmOutcome, type BuilderArm, type BuilderCall, type DraftLayer, type ExperimentArm } from './experiment';
-import { blueprintTask, detailTask, LOOKS_EVIDENCE_NOTE, ownerFeedbackOf, ownerReviewTask, ownerReviseTask, type OwnerPoint, REFEREE_V2_SCHEMA, REFEREE_V2_VIEWS, refereeTask, refereeV2Of, refereeV2Task, repairTask, reviewOf, reviewTask, SCORE_SCHEMA, SYSTEM, type ProductFacts, type RefereeV2, type RefereeV2Score, type Review } from './prompts';
+import sharp from 'sharp';
+import { barsToCylinders, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, landmarkMapSvg, metalMaterials, replaceFrame, scanLandmarks, type FrameAnswer, type Landmark, type ScanMeasureJson } from './frame';
+import { blueprintTask, detailTask, FRAME_CHECK_SCHEMA, FRAME_SCHEMA, frameCheckTask, frameTask, LOOKS_EVIDENCE_NOTE, ownerFeedbackOf, ownerReviewTask, ownerReviseTask, type OwnerPoint, REFEREE_V2_SCHEMA, REFEREE_V2_VIEWS, refereeTask, refereeV2Of, refereeV2Task, repairTask, reviewOf, reviewTask, SCORE_SCHEMA, SYSTEM, type ProductFacts, type RefereeV2, type RefereeV2Score, type Review } from './prompts';
 import { closeupsOfLooks, hashInputs, inputsHash, looksOf, refereeCalls, rescoreCellName, RUN_ID, sceneEngineStale, scoreSpreads, sourceCells, spreadCell, type LookRef, type SourceCell, type Spread } from './rescore';
 import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './spend';
 
@@ -73,6 +75,17 @@ import { appendLedger, cellTotals, estimatePromptTokens, invocationMicroUsd, led
  * `done.json` names the last built round as `best`, so a rescore run can score it. Answers are stored with a hash of
  * what they were made from; a revise run is continued only with its source, feedback, effort and system prompt.
  *
+ * Frame mode (OC-11, the hybrid route's frame layer): with CAPTURE_SPIKE_FRAME=<run> none of the above runs. Every cell
+ * of that run (narrowed as in the rescore mode) has the draft of its best round built again with its looks, into
+ * `<run>/<product>/<model>/source/`. The product's phone scan (`<product>/scan/model.glb`) is measured by the worker
+ * (`photo-model scan`, into `scan/`): its feet and the legs its slices trace become named landmarks, with points on the
+ * draft's hoop (`landmarks.json`, drawn in `landmark-map.png`). One call of the cell's model gets the photos, the
+ * frame looks, the map and the landmarks, and answers with the frame as bars between landmarks (`round-0/answer.json`);
+ * `frame.ts` turns them into cylinders in place of the draft's frame (everything else stays), built into `round-0/`. One
+ * check by the same model, asked only about the frame, with the new frame looks and the map with the bars on it
+ * (`round-0/check.json`); a correction is built into `round-1/` and the cell stops. `done.json` names the last built
+ * round as `best`, so a rescore run can score it. Answers are stored with a hash of what they were made from.
+ *
  * Before anything is paid for, in every mode: the scene engine's build must not be older than its blueprint
  * sources (`pnpm --filter @keyif/scene-engine build`), because the worker and the prompt read the built code.
  */
@@ -106,11 +119,15 @@ const EXPERIMENT = list(env.CAPTURE_SPIKE_EXPERIMENT);
 /** The earlier run whose best drafts the owner's feedback revises, and the feedback file; null in the other modes. */
 const REVISE = env.CAPTURE_SPIKE_REVISE?.trim() || null;
 const FEEDBACK_FILE = env.CAPTURE_SPIKE_FEEDBACK_FILE?.trim() || null;
+/** The earlier run whose best drafts get a new frame from landmarks; null in the other modes. */
+const FRAME = env.CAPTURE_SPIKE_FRAME?.trim() || null;
 /** A run has one mode. Asking for two is refused before anything else runs. */
 const MODE =
-  [RESCORE.length > 0, EXPERIMENT.length > 0, REVISE !== null].filter(Boolean).length > 1
+  [RESCORE.length > 0, EXPERIMENT.length > 0, REVISE !== null, FRAME !== null].filter(Boolean).length > 1
     ? 'conflict'
-    : REVISE !== null
+    : FRAME !== null
+      ? 'frame'
+      : REVISE !== null
       ? 'revise'
       : EXPERIMENT.length > 0
         ? 'experiment'
@@ -131,6 +148,8 @@ const BUILD_TOKENS = 24_000;
 const STEP_TOKENS = 12_000;
 /** The review after the owner's revision: a review and a complete blueprint, with room for thinking at high effort. */
 const REVIEW_TOKENS = 32_000;
+/** The frame layer's answer and its check: bars in the landmark language, with room for thinking at high effort. */
+const FRAME_TOKENS = 24_000;
 const SCORE_TOKENS = 6_000;
 /** A review at or above this needs no further round. */
 const GOOD_ENOUGH = 90;
@@ -375,7 +394,9 @@ const runSettings = (): Record<string, unknown> =>
       ? { sources: RESCORE, referee: REFEREE, refereeEffort: REFEREE_EFFORT }
       : MODE === 'revise'
         ? { source: REVISE, feedback: textHash(FEEDBACK_TEXT ?? ''), effort: EFFORT, prompts: textHash(SYSTEM) }
-        : {};
+        : MODE === 'frame'
+          ? { source: FRAME, effort: EFFORT, prompts: textHash(SYSTEM) }
+          : {};
 
 /**
  * A run has one mode and one surface setting. A resumed cell is built again but keeps its stored reviews and scores,
@@ -393,7 +414,7 @@ function claimRun(): void {
       throw new Error(`run ${RUN} is a ${String(mode)} run and this is a ${MODE} run: give a new CAPTURE_SPIKE_RUN`);
     if (stored.surface !== SURFACE_SETTING)
       throw new Error(`run ${RUN} was made with CAPTURE_SPIKE_SURFACE=${String(stored.surface)}: continue it with that setting, or give a new CAPTURE_SPIKE_RUN`);
-    const mismatch = MODE === 'experiment' || MODE === 'revise' ? runSettingsMismatch(stored, runSettings()) : null;
+    const mismatch = MODE === 'experiment' || MODE === 'revise' || MODE === 'frame' ? runSettingsMismatch(stored, runSettings()) : null;
     if (mismatch) throw new Error(`run ${RUN} ${mismatch}: continue it with its own settings, or give a new CAPTURE_SPIKE_RUN`);
     return;
   }
@@ -913,6 +934,179 @@ async function runRevise(session: Session, cell: SourceCell, model: SpikeModel, 
   return result;
 }
 
+
+/** The looks that show the frame, in the order they are given; the others are not about the frame. */
+const FRAME_LOOKS = ['frame-side', 'frame-back', 'bend', 'legs'] as const;
+
+interface FrameRound { round: number; built: boolean; issues: string[]; validation: string[]; triangles: number; bars: number; cylinders: number; refused: { id: string; why: string }[]; notes: string[] }
+
+interface FrameResult {
+  run: string;
+  sourceRun: string;
+  sourceRound: number;
+  product: string;
+  model: string;
+  effort: string;
+  scan: { alignment: ScanMeasureJson['alignment']; scanSize: ScanMeasureJson['scanSize']; feet: Landmark[]; chains: { name: string; points: number }[]; notes: string[] };
+  /** The frame in the model's own words, and its bars as it wrote them. */
+  topology: string;
+  answer: FrameAnswer;
+  check: { verdict: string; photoBars: unknown; notes: string; corrected: FrameAnswer | null } | null;
+  removed: string[];
+  rounds: FrameRound[];
+  best: number;
+  calls: { frame: BuilderCall | null; check: BuilderCall | null };
+  callCount: number;
+  costUsd: number;
+  seconds: number;
+}
+
+/**
+ * The frame looks of a build in `out` (photo crop beside render, composed by the worker) and a map, as image blocks; the
+ * two frame looks are also put one above the other into `frame-compare.jpg` for a person to look at.
+ */
+async function frameEvidence(signal: AbortSignal, productDir: string, out: string, looks: readonly LookRef[], map: { png: Buffer; width: number; height: number; label: string }): Promise<Content> {
+  const composed = (await worker(['looks', productDir, out, out], signal)) as LooksOutput;
+  const blocks: Content = [];
+  for (const id of FRAME_LOOKS) {
+    const look = looks.find((item) => item.id === id);
+    const made = composed.looks?.find((item) => item.id === id);
+    if (!look || !made || made.file !== `look-${id}.jpg`) continue;
+    blocks.push(text(`Look ${look.id}: ${look.what}`), sizedImage(readFileSync(join(out, made.file)), { width: number(made.width) ?? 1024, height: number(made.height) ?? 512 }));
+  }
+  const pair = ['frame-side', 'frame-back'].map((id) => join(out, `look-${id}.jpg`)).filter((path) => existsSync(path));
+  if (pair.length > 0) {
+    const images = await Promise.all(pair.map((path) => sharp(readFileSync(path)).resize({ width: 1024 }).toBuffer({ resolveWithObject: true })));
+    const height = images.reduce((sum, image) => sum + image.info.height, 0);
+    let top = 0;
+    const layers = images.map((image) => {
+      const layer = { input: image.data, left: 0, top };
+      top += image.info.height;
+      return layer;
+    });
+    await sharp({ create: { width: 1024, height, channels: 3, background: '#ffffff' } }).composite(layers).jpeg({ quality: 88 }).toFile(join(out, 'frame-compare.jpg'));
+  }
+  const mapImage: Anthropic.ImageBlockParam = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: map.png.toString('base64') }, cache_control: { type: 'ephemeral' } };
+  SIZES.set(mapImage, { width: map.width, height: map.height });
+  return [...blocks, text(map.label), mapImage];
+}
+
+/**
+ * OC-11's frame layer on one stored cell: its best draft built again, the phone scan measured, landmarks named, one call
+ * for the frame as bars between them, its build, one check of that build asked only about the frame, and the build of
+ * its correction when it gives one. Every paid answer is stored as it arrives, with a hash of what it was made from.
+ */
+async function runFrame(session: Session, cell: SourceCell, model: SpikeModel): Promise<FrameResult> {
+  const { dir, facts, photos } = loadProduct(cell.product);
+  const { looksText, looks } = productLooks(dir, cell.product);
+  const source = join(SPIKE, cell.sourceRun, cell.product, cell.model);
+  const sourceRound = number((readJson(join(source, 'done.json')) as { best?: unknown }).best);
+  const draftPath = sourceRound === null ? null : join(source, `round-${sourceRound}`, 'draft.json');
+  if (sourceRound === null || !draftPath || !existsSync(draftPath)) throw new Error(`${cell.sourceRun}/${cell.product}/${cell.model} has no draft of a best round`);
+  const sourceText = readFileSync(draftPath, 'utf8');
+  const sourceDraft: unknown = JSON.parse(sourceText);
+  const scanGlb = join(dir, 'scan', 'model.glb');
+  if (!existsSync(scanGlb)) throw new Error(`${cell.product} has no scan/model.glb to measure`);
+  const out = join(RUN_DIR, cell.product, model);
+  const box = { width: Math.round(facts.width * 1000), depth: Math.round(facts.depth * 1000), height: Math.round(facts.height * 1000) };
+
+  // 1. The current model with today's builder and its looks.
+  const sourceBuild = await buildWithCloseups(session.signal, dir, sourceText, join(out, 'source'), looks);
+  if (sourceBuild.ok !== true) throw new Error(`the stored draft does not build today: ${JSON.stringify(sourceBuild.notes ?? sourceBuild.issues ?? null).slice(0, 300)}`);
+
+  // 2. The scan as a measurement, and the landmarks: the hoop's from the draft, the frame's from the scan.
+  await worker(['scan', scanGlb, ...sizeArgs(facts), join(out, 'scan')], session.signal);
+  const measure = readJson(join(out, 'scan', 'scan-measure.json')) as ScanMeasureJson;
+  const hoop = hoopOf(sourceDraft);
+  if (!hoop) throw new Error('the draft has no ring to name the hoop\'s landmarks on');
+  const scan = scanLandmarks(measure, box);
+  const landmarks: Landmark[] = [...hoopLandmarks(hoop), ...scan.feet, ...scan.chains.flatMap((chain) => chain.points), ...scan.loose];
+  const scanFacts = { feet: scan.feet.length, scanSize: measure.scanSize, notes: scan.notes, dropped: scan.dropped };
+  writeJson(join(out, 'landmarks.json'), { box, hoop, landmarks, chains: scan.chains, notes: scan.notes, dropped: scan.dropped });
+  const mapOf = async (bars: Parameters<typeof landmarkMapSvg>[0]['bars'], title: string, file: string) => {
+    const png = await sharp(Buffer.from(landmarkMapSvg({ box, hoop, landmarks, chains: scan.chains, bars, title }))).png().toBuffer();
+    writeFileSync(file, png);
+    const meta = await sharp(png).metadata();
+    return { png, width: meta.width ?? 1680, height: meta.height ?? 590 };
+  };
+  const sourceMap = await mapOf(undefined, 'Landmarks: hoop (grey) from the current model, the scan\'s feet (red) and legs (blue).', join(out, 'landmark-map.png'));
+  const mapLabel = 'The map of the landmarks, three straight views of the measured box: from the left side (front on the right), from behind, from above (front at the bottom). Grey: the hoop. Red: the scan\'s feet. Blue: its legs traced through the slices. Black, when there: the bars of the model being checked.';
+  const sourceEvidence = await frameEvidence(session.signal, dir, join(out, 'source'), looks, { ...sourceMap, label: mapLabel });
+
+  const style = frameStyle(sourceDraft);
+  if (!style.material) throw new Error('the draft has no metal material for the frame');
+  const metals = metalMaterials(sourceDraft);
+  const currentFrame = ((sourceDraft as { cylinders?: unknown[] }).cylinders ?? []).filter((part) => {
+    const p = part as { role?: unknown; material?: unknown };
+    return (p.role === 'leg' || p.role === 'frame') && metals.has(String(p.material));
+  });
+  const prefix = photoBlocks(photos);
+  const ask1 = async (round: number, role: string, path: string, evidence: Content, task: string, schema: Record<string, unknown>, draft: string): Promise<StoredOwnerAnswer> => {
+    const inputs = hashInputs({ role, model, effort: EFFORT, maxTokens: FRAME_TOKENS, task, looks: looksText, draft, schema, system: textHash(SYSTEM) }, photos);
+    const stored = await remembered<StoredOwnerAnswer>(path, async () => {
+      const asked = await ask(session, role, round, model, [...prefix, ...evidence, text(task)], schema, FRAME_TOKENS, EFFORT);
+      return { inputs, json: asked.json, call: builderCallOf(asked.entry) };
+    });
+    if (stored.inputs !== inputs) throw new Error(`${path} was made from other inputs (the scan, the landmarks, the draft, the photos, the task, the model or the effort changed since): give a new CAPTURE_SPIKE_RUN`);
+    return stored;
+  };
+
+  // 3. The frame as bars between landmarks.
+  mkdirSync(join(out, 'round-0'), { recursive: true });
+  const asked = await ask1(0, 'frame', join(out, 'round-0', 'answer.json'), sourceEvidence, frameTask(facts, photos.length, landmarks, scanFacts, currentFrame), FRAME_SCHEMA, sourceText);
+  const answer = frameAnswerOf(asked.json);
+  if (!answer) throw new Error('the frame answer has no bars');
+
+  const rounds: FrameRound[] = [];
+  let removed: string[] = [];
+  const buildFrame = async (round: number, bars: FrameAnswer): Promise<{ ok: boolean; draftText: string; polylines: ReturnType<typeof barsToCylinders>['polylines'] }> => {
+    const built = barsToCylinders(bars, landmarks, box, { material: style.material!, radius: style.radius });
+    const replaced = replaceFrame(sourceDraft, built.cylinders);
+    removed = replaced.removed;
+    const draftText = `${JSON.stringify(replaced.draft, null, 2)}\n`;
+    const roundDir = join(out, `round-${round}`);
+    mkdirSync(roundDir, { recursive: true });
+    writeJson(join(roundDir, 'frame-build.json'), { polylines: built.polylines, notes: built.notes, refused: built.refused, removed: replaced.removed });
+    const build = built.cylinders.length > 0 ? await buildWithCloseups(session.signal, dir, draftText, roundDir, looks) : { ok: false, issues: [], validation: [] };
+    rounds.push({ round, built: build.ok === true, issues: codes(build.issues), validation: codes(build.validation), triangles: number(build.triangles) ?? 0, bars: bars.bars.length, cylinders: built.cylinders.length, refused: built.refused, notes: built.notes });
+    return { ok: build.ok === true, draftText, polylines: built.polylines };
+  };
+  const first = await buildFrame(0, answer);
+  if (!first.ok) throw new Error(`the frame's draft does not build: ${JSON.stringify(rounds[0])}`.slice(0, 400));
+
+  // 4. One check, asked only about the frame, of that build; a correction is built and the cell stops.
+  const firstMap = await mapOf(first.polylines, 'The model\'s bars (black) over the landmarks.', join(out, 'round-0', 'frame-map.png'));
+  const firstEvidence = await frameEvidence(session.signal, dir, join(out, 'round-0'), looks, { ...firstMap, label: mapLabel });
+  const checked = await ask1(0, 'frame-check', join(out, 'round-0', 'check.json'), firstEvidence, frameCheckTask(facts, photos.length, landmarks, scanFacts, answer), FRAME_CHECK_SCHEMA, first.draftText);
+  const checkJson = (checked.json ?? {}) as { verdict?: unknown; photoBars?: unknown; notes?: unknown };
+  const corrected = checkJson.verdict === 'correct' ? frameAnswerOf(checked.json) : null;
+  let best = 0;
+  if (corrected && corrected.bars.length > 0) {
+    const second = await buildFrame(1, { ...corrected, topology: answer.topology, uncertain: [] });
+    if (second.ok) {
+      await mapOf(second.polylines, 'The corrected bars (black) over the landmarks.', join(out, 'round-1', 'frame-map.png'));
+      await frameEvidence(session.signal, dir, join(out, 'round-1'), looks, { ...firstMap, label: mapLabel });
+      best = 1;
+    }
+  }
+
+  const totals = cellTotals(readLedger(LEDGER), RUN, cell.product, session.cell);
+  const result: FrameResult = {
+    run: RUN, sourceRun: cell.sourceRun, sourceRound, product: cell.product, model, effort: EFFORT,
+    scan: { alignment: measure.alignment, scanSize: measure.scanSize, feet: scan.feet, chains: scan.chains.map((chain) => ({ name: chain.name, points: chain.points.length })), notes: scan.notes },
+    topology: answer.topology,
+    answer,
+    check: checked.json ? { verdict: String(checkJson.verdict ?? ''), photoBars: checkJson.photoBars ?? null, notes: String(checkJson.notes ?? ''), corrected } : null,
+    removed,
+    rounds,
+    best,
+    calls: { frame: asked.call, check: checked.call },
+    callCount: totals.calls, costUsd: totals.costUsd, seconds: totals.seconds,
+  };
+  writeJson(join(out, 'done.json'), result);
+  return result;
+}
+
 const open = (product: string, cell: string): { session: Session; stop: () => void } => {
   const ai = liveAi();
   const controller = new AbortController();
@@ -1087,7 +1281,7 @@ describe.skipIf(!ENABLED || STALE !== null || MODE !== 'rescore')('OC-01c rescor
 
 describe.skipIf(!ENABLED || MODE !== 'conflict')('OC-01 spike mode', () => {
   it('is given one mode', () => {
-    throw new Error('more than one of CAPTURE_SPIKE_RESCORE, CAPTURE_SPIKE_EXPERIMENT and CAPTURE_SPIKE_REVISE is set: a run has one mode');
+    throw new Error('more than one of CAPTURE_SPIKE_RESCORE, CAPTURE_SPIKE_EXPERIMENT, CAPTURE_SPIKE_REVISE and CAPTURE_SPIKE_FRAME is set: a run has one mode');
   });
 });
 
@@ -1126,6 +1320,48 @@ describe.skipIf(!ENABLED || STALE !== null || MODE !== 'revise')('OC-01 revision
           sec: result.seconds,
         }]);
         expect(result.rounds[0]?.built, 'the revised draft was built').toBe(true);
+      } finally {
+        stop();
+      }
+      printTable('OC-01 spend', [{ ledgerUsd: (ledgerMicroUsd(readLedger(LEDGER)) / 1e6).toFixed(3), capUsd: (CAP_MICRO_USD / 1e6).toFixed(2), thisRunLimitUsd: liveMaxUsd().toFixed(2) }]);
+    }, CELL_MS);
+  }
+});
+
+
+const frameCells = ENABLED && MODE === 'frame' && FRAME && existsSync(SPIKE) ? sourceCells(SPIKE, [FRAME], products, env.CAPTURE_SPIKE_MODELS ? MODELS : null) : [];
+
+describe.skipIf(!ENABLED || STALE !== null || MODE !== 'frame')('OC-11 frame layer from landmarks', () => {
+  it('keeps its data outside the repository, names a run that exists and has a price for every model', () => {
+    expect(ROOT === REPO || ROOT.startsWith(REPO + sep), `CAPTURE_SPIKE_DIR must not be inside the repository (${REPO})`).toBe(false);
+    expect(RUN_ID.test(FRAME ?? '') && existsSync(join(SPIKE, FRAME ?? '', 'run.json')), `CAPTURE_SPIKE_FRAME names ${FRAME}, which is not a run under ${SPIKE}`).toBe(true);
+    expect(FRAME, 'a frame run needs a CAPTURE_SPIKE_RUN of its own, not that of the run it starts from').not.toBe(RUN);
+    expect(frameCells.length, `no cell with a done.json in ${FRAME} for the chosen products and models`).toBeGreaterThan(0);
+    for (const cell of frameCells) expect(isSpikeModel(cell.model), `no price for ${cell.model}`).toBe(true);
+  });
+
+  for (const cell of frameCells) {
+    it(`${cell.sourceRun} › ${cell.product} × ${cell.model}`, async () => {
+      if (!isSpikeModel(cell.model)) throw new Error(`no price for ${cell.model}`);
+      if (cell.sourceRun === RUN) throw new Error('a frame run needs a CAPTURE_SPIKE_RUN of its own');
+      if (existsSync(join(RUN_DIR, cell.product, cell.model, 'done.json'))) return;
+      claimRun();
+      const { session, stop } = open(cell.product, `frame/${cell.sourceRun}/${cell.model}`);
+      try {
+        const result = await runFrame(session, cell, cell.model);
+        printTable(`OC-11 frame ${RUN}`, [{
+          source: `${result.sourceRun} r${result.sourceRound}`,
+          product: result.product,
+          feet: result.scan.feet.length,
+          bars: result.answer.bars.length,
+          rounds: result.rounds.map((round) => `${round.round}:${round.built ? 'built' : 'not built'} ${round.cylinders} cyl${round.refused.length ? ` ${round.refused.length} refused` : ''}`).join(' '),
+          check: result.check?.verdict ?? null,
+          best: result.best,
+          calls: result.callCount,
+          usd: result.costUsd.toFixed(3),
+          sec: result.seconds,
+        }]);
+        expect(result.rounds[0]?.built, 'the frame\'s draft was built').toBe(true);
       } finally {
         stop();
       }

@@ -9,6 +9,9 @@
  *        [--samples 48] [--closeups <file.json>] [--build-report <build.json>]
  *        (`box` renders a plain box of that size: the baseline a model must beat)
  *   pnpm --filter @keyif/worker photo-model looks <productDir> <rendersDir> <outDir>
+ *   pnpm --filter @keyif/worker photo-model scan <scan.glb> <width> <depth> <height> <outDir> [--yaw deg]
+ *        (OC-11: a poor scan read as a measurement: `scan-measure.json` with its feet and slices in the blueprint's
+ *        millimetres, and `scan-aligned.glb`, the scan turned and normalised as measured; see `scan-measure.ts`)
  *
  * A product directory holds `spec.json`, `photos/` and optionally `video.*` and `looks.json`. The last line on stdout
  * is one JSON object; everything else goes to stderr.
@@ -32,6 +35,7 @@ import { composeLooks } from './looks.js';
 import { prepareProduct, readPrepared, readProductSpec } from './prepare.js';
 import { buildParametricBox, normalizeGlb, readGlb, writeGlb } from '../glb.js';
 import { renderViewsAndCloseups, silhouetteScore, VIEW_NAMES } from './render.js';
+import { measureScan, worldTriangles } from './scan-measure.js';
 import { contactSheet } from './sheet.js';
 
 const TMP_ROOT = join(tmpdir(), 'keyif-photo-model');
@@ -157,7 +161,33 @@ async function main(): Promise<unknown> {
     const spec = await readProductSpec(productDir);
     return { command, outDir, ...(await composeLooks(productDir, rendersDir, outDir, { width: spec.width, depth: spec.depth, height: spec.height })) };
   }
-  throw new Error('Usage: photo-model prepare | build | score | render | looks (see the header of cli.ts)');
+  if (command === 'scan' && positional.length === 5) {
+    const source = resolve(positional[0]!);
+    const [width, depth, height] = positional.slice(1, 4).map(Number) as [number, number, number];
+    const outDir = resolve(positional[4]!);
+    if (![width, depth, height].every((value) => Number.isFinite(value) && value > 0)) throw new Error('width, depth and height must be positive');
+    const yawRaw = flags.get('yaw');
+    const yawDeg = yawRaw === undefined ? undefined : Number(yawRaw);
+    if (yawDeg !== undefined && !Number.isFinite(yawDeg)) throw new Error('--yaw must be a number of degrees');
+    const doc = await normalizeGlb(await readGlb(await readFile(source)));
+    const { measure } = measureScan(worldTriangles(doc), { width, depth, height }, yawDeg === undefined ? {} : { yawDeg });
+    // The same turn on the file itself, normalised again: the scan as it was measured, for looking at.
+    const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0]!;
+    const pivot = doc.createNode('keyif-scan-yaw');
+    for (const child of scene.listChildren()) {
+      scene.removeChild(child);
+      pivot.addChild(child);
+    }
+    const half = (measure.alignment.yawDeg * Math.PI) / 360;
+    pivot.setRotation([0, Math.sin(half), 0, Math.cos(half)]);
+    scene.addChild(pivot);
+    const aligned = await writeGlb(await normalizeGlb(doc));
+    await mkdir(outDir, { recursive: true });
+    await writeFile(join(outDir, 'scan-measure.json'), `${JSON.stringify(measure, null, 2)}\n`);
+    await writeFile(join(outDir, 'scan-aligned.glb'), aligned);
+    return { command, outDir, alignment: measure.alignment, scanSize: measure.scanSize, feet: measure.feet.length, slices: measure.slices.map((slice) => slice.clusters.length) };
+  }
+  throw new Error('Usage: photo-model prepare | build | score | render | looks | scan (see the header of cli.ts)');
 }
 
 main().then(
