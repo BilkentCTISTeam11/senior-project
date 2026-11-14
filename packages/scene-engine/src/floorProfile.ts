@@ -2,7 +2,7 @@ import { type RaisedArea, type RoomDocument, type Vec2 } from '@keyif/scene-sche
 import { ensureCounterClockwise, pointInPolygon, wallsOf } from './polygon';
 import { raisedOutline } from './raisedAreas';
 import { structureCorners } from './structures';
-import { ON_LINE_TOLERANCE, wallCoveredIntervals } from './wallCoincidence';
+import { mergeIntervals, ON_LINE_TOLERANCE, wallCoveredIntervals } from './wallCoincidence';
 
 export type FloorSpan =
   | { kind: 'FLAT'; s0: number; s1: number; y: number; sourceId?: string }
@@ -76,6 +76,43 @@ export function raisedRiserSegments(
         cursor = Math.max(cursor, interval.to);
       }
       if (length > cursor + 1e-6) piece(cursor, length);
+    }
+  }
+  return segments;
+}
+
+/** One wall-covered (merged) piece of a raised area's outline, `from`..`to` metres along the edge from `start`. */
+export interface RaisedWallCapSegment {
+  start: Vec2;
+  dir: Vec2;
+  from: number;
+  to: number;
+  elevation: number;
+  sourceId: string;
+}
+
+/**
+ * LV-8c: the complement of `raisedRiserSegments` on each outline edge: the wall-covered intervals (merged, from the same
+ * `wallCoveredIntervals` list) where a platform meets a wall and no riser is drawn. `extrudeRoom` closes them with
+ * `raisedWallCaps`; `stepEdges` and the floor profile keep the omitted-interval semantics and never read this.
+ */
+export function raisedWallCapSegments(
+  poly: readonly Vec2[],
+  raisedAreas: readonly RaisedArea[],
+): RaisedWallCapSegment[] {
+  const segments: RaisedWallCapSegment[] = [];
+  const walls = wallsOf(poly);
+  for (const raised of raisedAreas) {
+    const corners = raisedOutline(raised);
+    for (let i = 0; i < corners.length; i++) {
+      const start = corners[i]!;
+      const end = corners[(i + 1) % corners.length]!;
+      const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
+      if (length < 1e-9) continue;
+      const dir: Vec2 = [(end[0] - start[0]) / length, (end[1] - start[1]) / length];
+      for (const interval of mergeIntervals(wallCoveredIntervals(walls, start, end))) {
+        segments.push({ start, dir, from: interval.from, to: interval.to, elevation: raised.elevation, sourceId: raised.id });
+      }
     }
   }
   return segments;

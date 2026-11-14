@@ -85,6 +85,7 @@ function SurfaceMaterial({
   fading = false,
   transparent = false,
   doubleSided = false,
+  polygonOffset = false,
   materialRef,
   highlighted = false,
   product,
@@ -101,6 +102,11 @@ function SurfaceMaterial({
   transparent?: boolean;
   /** A surface seen from its back face (the ceiling reuses the upward-facing floor geometry). */
   doubleSided?: boolean;
+  /**
+   * LV-8c: a surface lying exactly on a wall's inner face (the wall caps of a platform or a dropped ceiling): pushed back in
+   * depth so the opaque wall always wins where both are drawn, instead of z-fighting with it.
+   */
+  polygonOffset?: boolean;
   materialRef?: (material: Material | null) => void;
   highlighted?: boolean;
 }) {
@@ -130,6 +136,7 @@ function SurfaceMaterial({
       emissiveIntensity={highlighted ? 0.3 : 0}
       transparent={transparent || wall || fading || opacity < 1}
       {...(doubleSided ? { side: DoubleSide } : {})}
+      {...(polygonOffset ? { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } : {})}
       opacity={opacity}
       depthWrite={opacity >= 1 && !fading}
       userData={wall ? { base: opacity } : undefined}
@@ -599,6 +606,12 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   );
   const raisedTopGeos = useMemo(() => cut.raisedTops.map(toGeometry), [cut]);
   const raisedRiserGeos = useMemo(() => cut.raisedRisers.map(toGeometry), [cut]);
+  // LV-8c: the closing faces against the walls; `cut` clips the platform caps where a stairwell opening reaches the wall.
+  const raisedWallCapGeos = useMemo(() => cut.raisedWallCaps.map(toGeometry), [cut]);
+  const droppedCeilingWallCapGeos = useMemo(
+    () => geometry.droppedCeilingWallCaps.map(toGeometry),
+    [geometry],
+  );
   const droppedCeilingTopGeos = useMemo(
     () => geometry.droppedCeilingTops.map(toGeometry),
     [geometry],
@@ -825,6 +838,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       });
       raisedTopGeos.forEach((geo) => geo.dispose());
       raisedRiserGeos.forEach((geo) => geo.dispose());
+      raisedWallCapGeos.forEach((geo) => geo.dispose());
+      droppedCeilingWallCapGeos.forEach((geo) => geo.dispose());
       droppedCeilingTopGeos.forEach((geo) => geo.dispose());
       droppedCeilingRiserGeos.forEach((geo) => geo.dispose());
       ceilingFrameTopGeos.forEach((geo) => geo.dispose());
@@ -864,6 +879,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       floorBandGeos,
       raisedTopGeos,
       raisedRiserGeos,
+      raisedWallCapGeos,
+      droppedCeilingWallCapGeos,
       droppedCeilingTopGeos,
       droppedCeilingRiserGeos,
       ceilingFrameTopGeos,
@@ -1075,6 +1092,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const floorHoleSidesMesh = useRef<Mesh | null>(null);
   const raisedTopMeshes = useRef<(Mesh | null)[]>([]);
   const raisedRiserMeshes = useRef<(Mesh | null)[]>([]);
+  const raisedWallCapMeshes = useRef<(Mesh | null)[]>([]);
+  const droppedCeilingWallCapMeshes = useRef<(Mesh | null)[]>([]);
   const droppedCeilingTopMeshes = useRef<(Mesh | null)[]>([]);
   const droppedCeilingRiserMeshes = useRef<(Mesh | null)[]>([]);
   const ceilingFrameTopMeshes = useRef<(Mesh | null)[]>([]);
@@ -1098,6 +1117,10 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       if (mesh) mesh.visible = floorVisibility.current;
     });
     raisedRiserMeshes.current.forEach((mesh) => {
+      if (mesh) mesh.visible = floorVisibility.current;
+    });
+    // LV-8c: the platform's wall caps go with the platform (never with wall alpha).
+    raisedWallCapMeshes.current.forEach((mesh) => {
       if (mesh) mesh.visible = floorVisibility.current;
     });
 
@@ -1136,6 +1159,15 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     // Task 15: the dropped-ceiling area is part of the interior ceiling surface, so it fades with
     // the same camera-height threshold as the flat ceiling above (both hidden from TOP_DOWN/TOP_3D).
     droppedCeilingTopMeshes.current.forEach((mesh) => {
+      if (!mesh) return;
+      const material = mesh.material as Material & { opacity: number };
+      mesh.visible = ceilingAlpha.current > 0.02;
+      material.transparent = true;
+      material.opacity = ceilingAlpha.current;
+      material.depthWrite = ceilingAlpha.current > 0.5;
+    });
+    // LV-8c: the dropped ceiling's wall caps fade with the ceiling plane, not with the wall.
+    droppedCeilingWallCapMeshes.current.forEach((mesh) => {
       if (!mesh) return;
       const material = mesh.material as Material & { opacity: number };
       mesh.visible = ceilingAlpha.current > 0.02;
@@ -1262,6 +1294,23 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           <SurfaceTransitionOverlay geometry={geo} materialKey={scene.floor.key} />
         </group>
       ))}
+      {/* LV-8c: platform faces against the walls (where the risers above omit them), seen through a faded wall. They lie on
+          the wall's inner face: polygon offset keeps the wall in front, no picking (would steal wall clicks), and no shadow
+          caster (the wall faces already cast). */}
+      {raisedWallCapGeos.map((geo, index) => (
+        <mesh
+          key={`raised-wall-cap-${index}`}
+          ref={(mesh) => {
+            raisedWallCapMeshes.current[index] = mesh;
+          }}
+          name="shell-raised-wall-cap"
+          geometry={geo}
+          receiveShadow
+          raycast={() => null}
+        >
+          <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} doubleSided polygonOffset />
+        </mesh>
+      ))}
       {/* Task 15: the dropped-ceiling area's own lowered underside and vertical drop — same pattern
           as the raised-floor top/riser above, painted with the ceiling material instead. */}
       {droppedCeilingTopGeos.map((geo, index) => (
@@ -1295,6 +1344,21 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
         </group>
+      ))}
+      {/* LV-8c: the dropped ceiling's closing faces at the walls; ceiling material and fade, like the risers above. */}
+      {droppedCeilingWallCapGeos.map((geo, index) => (
+        <mesh
+          key={`dropped-ceiling-wall-cap-${index}`}
+          ref={(mesh) => {
+            droppedCeilingWallCapMeshes.current[index] = mesh;
+          }}
+          name="shell-ceiling-dropped-wall-cap"
+          geometry={geo}
+          receiveShadow
+          raycast={() => null}
+        >
+          <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided polygonOffset />
+        </mesh>
       ))}
       {/* Task 15 follow-up: the whole-room ceiling frame's border ring and its open-centre drop —
           same pattern as the positioned dropped-ceiling area above. */}

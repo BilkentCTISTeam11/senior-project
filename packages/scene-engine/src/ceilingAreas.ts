@@ -18,7 +18,7 @@ import { areaOutline, raisedAreaCorners } from './raisedAreas';
 import { clipConvex } from './structureOpenings';
 import { deriveSplitRegion } from './ceilingSplit';
 import { ceilingSurfaceFaces, minFaceHeightAt, type CeilingMembersField } from './ceilingSurface';
-import { outlineInsideRoomTolerant, wallCoveredIntervals } from './wallCoincidence';
+import { outlineInsideRoomTolerant, wallCoveredIntervals, type WallCapQuad } from './wallCoincidence';
 
 export type CeilingAreaIssueCode =
   | 'TOO_MANY_CEILING_AREAS'
@@ -125,6 +125,83 @@ export function freeEdgeIntervals(poly: readonly Vec2[], outline: readonly Vec2[
     if (length > cursor + 1e-6) free.push({ from: cursor, to: length });
     return { start, dir, length, free };
   });
+}
+
+/**
+ * LV-8c: the wall-covered intervals of a free-edge list, as the exact complement of each edge's `free` pieces (so the
+ * risers and the wall caps built from them cannot overlap or leave a gap larger than the 1 µm drop tolerance).
+ */
+function coveredFromFree(edge: FreeEdge): { from: number; to: number }[] {
+  const covered: { from: number; to: number }[] = [];
+  if (edge.length < 1e-9) return covered;
+  let cursor = 0;
+  for (const piece of edge.free) {
+    if (piece.from > cursor + 1e-6) covered.push({ from: cursor, to: piece.from });
+    cursor = Math.max(cursor, piece.to);
+  }
+  if (edge.length > cursor + 1e-6) covered.push({ from: cursor, to: edge.length });
+  return covered;
+}
+
+/**
+ * LV-8c: the faces that close a dropped ceiling area where it meets a wall (the risers omit those edge portions on the
+ * assumption the wall hides them, which a faded wall does not). The same branches as `extrudeRoom`: a valid CHAMFER, a
+ * valid FULL split (never on the cut), else the vertical step. Each quad lies on the wall's inner face and carries the
+ * normal into the room. `poly` is the room's counter-clockwise floor polygon, `h` the full ceiling height.
+ */
+export function droppedCeilingWallCaps(
+  poly: readonly Vec2[],
+  area: CeilingArea,
+  h: number,
+): WallCapQuad[] {
+  const caps: WallCapQuad[] = [];
+  const droppedY = h - area.elevation;
+  const inward = (dir: Vec2): Vec2 => [-dir[1], dir[0]];
+  const chamfer =
+    area.transition?.kind === 'CHAMFER' ? chamferGeometry(poly, area, area.transition.run) : null;
+  if (chamfer?.ok) {
+    const { outline, flat, freeEdge } = chamfer;
+    const n = outline.length;
+    for (let i = 0; i < n; i++) {
+      if (freeEdge[i]) continue;
+      const a = outline[i]!;
+      const b = outline[(i + 1) % n]!;
+      const fa = flat[i]!;
+      const fb = flat[(i + 1) % n]!;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 1e-9) continue;
+      const dir: Vec2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+      // `flat[i]` always lies on this wall edge's own line (its offset is 0), so the face is the trapezoid between the
+      // two inclined band ends, in the wall plane.
+      caps.push({
+        points: [[a[0], h, a[1]], [b[0], h, b[1]], [fb[0], droppedY, fb[1]], [fa[0], droppedY, fa[1]]],
+        normal: inward(dir),
+      });
+    }
+    return caps;
+  }
+  const full = area.transition?.kind === 'FULL' ? fullSplitGeometry(poly, area, h) : null;
+  const outline = full?.ok ? full.outline : ensureCounterClockwise(ceilingAreaOutline(area));
+  const edges = freeEdgeIntervals(poly, outline);
+  edges.forEach((edge, i) => {
+    if (full?.ok && full.onCut[i]) return;
+    const yAt = (t: number) =>
+      full?.ok
+        ? full.ys[i]! + (full.ys[(i + 1) % outline.length]! - full.ys[i]!) * (t / edge.length)
+        : droppedY;
+    for (const c of coveredFromFree(edge)) {
+      const y0 = yAt(c.from);
+      const y1 = yAt(c.to);
+      if (h - y0 < 1e-9 && h - y1 < 1e-9) continue;
+      const p = (t: number, y: number): [number, number, number] => [
+        edge.start[0] + edge.dir[0] * t,
+        y,
+        edge.start[1] + edge.dir[1] * t,
+      ];
+      caps.push({ points: [p(c.from, h), p(c.to, h), p(c.to, y1), p(c.from, y0)], normal: inward(edge.dir) });
+    }
+  });
+  return caps;
 }
 
 /** Chamfer face angle limits (degrees) and the shortest run (metres). Exported so the editor can explain them. */

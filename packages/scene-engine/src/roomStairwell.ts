@@ -50,6 +50,8 @@ export interface CuttableRoomGeometry {
   floorBottom: MeshData;
   raisedTops: MeshData[];
   raisedRisers: MeshData[];
+  /** LV-8c: optional so older callers still type-check; clipped by the cut when present. */
+  raisedWallCaps?: MeshData[];
 }
 /** The room fields the floor cut reads: the polygon and the room's LIVE raised areas (the ones the geometry was extruded from). */
 export interface CuttableRoom {
@@ -77,6 +79,7 @@ export function applyStairwellCut<G extends CuttableRoomGeometry>(
       raisedAreas: [...(room.raisedAreas ?? [])] as never,
       raisedTops: geometry.raisedTops,
       raisedRisers: geometry.raisedRisers,
+      ...(geometry.raisedWallCaps ? { raisedWallCaps: geometry.raisedWallCaps } : {}),
     });
   } catch (e) {
     stairwellWarn('floor cut failed; the floor stays uncut', e);
@@ -91,6 +94,7 @@ export function applyStairwellCut<G extends CuttableRoomGeometry>(
     floorBottom: cut.floorBottom,
     raisedTops: cut.raisedTops,
     raisedRisers: cut.raisedRisers,
+    ...(cut.raisedWallCaps ? { raisedWallCaps: cut.raisedWallCaps } : {}),
     floorHoleSides: cut.floorHoleSides,
   };
 }

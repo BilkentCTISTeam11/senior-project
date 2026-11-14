@@ -23,12 +23,14 @@ import {
   fullSplitGeometry,
   chamferGeometry,
   freeEdgeIntervals,
+  droppedCeilingWallCaps,
 } from './ceilingAreas';
 import { ceilingFaces, type CeilingFace } from './ceilingSurface';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, pointInPolygon, signedArea, wallsOf } from './polygon';
 import { raisedOutline } from './raisedAreas';
-import { raisedRiserSegments } from './floorProfile';
+import { raisedRiserSegments, raisedWallCapSegments } from './floorProfile';
+import { type WallCapQuad } from './wallCoincidence';
 import { isHangingWall, structureBottom, structureCorners } from './structures';
 import { clipConvex } from './structureOpenings';
 
@@ -188,12 +190,24 @@ export interface RoomGeometry {
   raisedTops: MeshData[];
   raisedRisers: MeshData[];
   /**
+   * LV-8c: vertical faces (floor to the platform's elevation, facing into the room) on the wall-covered intervals of each
+   * raised area's outline, where `raisedRisers` deliberately draws nothing. They lie on the wall's inner face, so draw them
+   * with a polygon offset and never pick them. A separate array: `raisedRisers` keeps its omitted-interval semantics.
+   */
+  raisedWallCaps: MeshData[];
+  /**
    * Dropped-ceiling area (task 15) — symmetric to `raisedTops`: the lowered flat underside of the
    * dropped area (drawn with the ceiling material, faces down like `ceiling`).
    */
   droppedCeilingTops: MeshData[];
   /** Symmetric to `raisedRisers`: the dropped area's vertical sides, omitted where they meet a wall. */
   droppedCeilingRisers: MeshData[];
+  /**
+   * LV-8c: the closing faces of a dropped ceiling area at the walls (vertical step, CHAMFER trapezoid, FULL split end),
+   * facing into the room, on the wall's inner face. A separate array: `droppedCeilingRisers` is unchanged. The ceiling
+   * frame needs none (its lip riser already spans the perimeter).
+   */
+  droppedCeilingWallCaps: MeshData[];
   /**
    * Whole-room ceiling frame (task 15 follow-up, "asma tavan"): the border ring's top surface, tiled
    * as one quad per wall between the room's own `floorPolygon` and its inward-offset open centre —
@@ -758,8 +772,21 @@ export function extrudeRoom(
   for (const r of raisedRiserSegments(poly, room.raisedAreas ?? [])) {
     raisedRisers.push(riserMesh(r.start, r.dir, r.from, r.to, r.elevation));
   }
+  // LV-8c: close each platform against the walls it touches (the risers above omit those portions).
+  const raisedWallCaps: MeshData[] = raisedWallCapSegments(poly, room.raisedAreas ?? []).map((c) =>
+    wallCapMesh({
+      points: [
+        [c.start[0] + c.dir[0] * c.from, 0, c.start[1] + c.dir[1] * c.from],
+        [c.start[0] + c.dir[0] * c.to, 0, c.start[1] + c.dir[1] * c.to],
+        [c.start[0] + c.dir[0] * c.to, c.elevation, c.start[1] + c.dir[1] * c.to],
+        [c.start[0] + c.dir[0] * c.from, c.elevation, c.start[1] + c.dir[1] * c.from],
+      ],
+      normal: [-c.dir[1], c.dir[0]],
+    }),
+  );
   const droppedCeilingTops: MeshData[] = [];
   const droppedCeilingRisers: MeshData[] = [];
+  const droppedCeilingWallCapMeshes: MeshData[] = [];
   // LV-5e-m1b: the ceiling tops come from the shared face list (`ceilingFaces`), so heights read by
   // validation and the meshes cannot drift apart. Only the risers are built here.
   // CV2-23 C0b: mesh only, so this derived room deliberately carries no `ceilingMembers` (members are not drawn here).
@@ -773,6 +800,7 @@ export function extrudeRoom(
     f.kind === 'FLAT' ? planeMesh(f.outline, f.y[0]!, false) : polygonMesh(f.outline, f.y);
   for (const f of lowered) if (f.source === 'AREA' && !f.wholeRoom) droppedCeilingTops.push(faceMesh(f));
   for (const dropped of room.ceilingAreas ?? []) {
+    for (const cap of droppedCeilingWallCaps(poly, dropped, h)) droppedCeilingWallCapMeshes.push(wallCapMesh(cap));
     const corners = ensureCounterClockwise(ceilingAreaOutline(dropped));
     const droppedY = h - dropped.elevation;
     // LV-5e: a valid CHAMFER replaces the vertical risers by inclined faces; an invalid one falls
@@ -858,8 +886,10 @@ export function extrudeRoom(
     corners,
     raisedTops,
     raisedRisers,
+    raisedWallCaps,
     droppedCeilingTops,
     droppedCeilingRisers,
+    droppedCeilingWallCaps: droppedCeilingWallCapMeshes,
     ceilingFrameTops,
     ceilingFrameRisers,
     structures: (room.structures ?? []).map((s) =>
@@ -1433,6 +1463,33 @@ function baseboardCorner(vertex: Vec2, prevInward: Vec2, nextInward: Vec2, heigh
     [[0, 0], [thickness, 0], [thickness, thickness], [0, thickness]],
   ));
   return mergeMeshData(faces);
+}
+
+/**
+ * LV-8c: one wall-cap quad as mesh data: two triangles wound so the front face looks along `normal` (into the room),
+ * uv = metres along the wall x metres of height.
+ */
+export function wallCapMesh(cap: WallCapQuad): MeshData {
+  const [p0, p1, p2, p3] = cap.points;
+  const nx = cap.normal[0];
+  const nz = cap.normal[1];
+  // Newell normal of the loop (robust when one triangle is degenerate); flip the loop when it looks away from `normal`.
+  let faces = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = cap.points[i]!;
+    const b = cap.points[(i + 1) % 4]!;
+    faces += (a[1] - b[1]) * (a[2] + b[2]) * nx + (a[0] - b[0]) * (a[1] + b[1]) * nz;
+  }
+  const flip = faces < 0;
+  const tx = nz;
+  const tz = -nx;
+  const pts = [p0, p1, p2, p3];
+  return {
+    positions: new Float32Array(pts.flatMap((p) => p)),
+    normals: new Float32Array(pts.flatMap(() => [nx, 0, nz])),
+    uvs: new Float32Array(pts.flatMap((p) => [(p[0] - p0[0]) * tx + (p[2] - p0[2]) * tz, p[1]])),
+    indices: new Uint32Array(flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]),
+  };
 }
 
 /**
