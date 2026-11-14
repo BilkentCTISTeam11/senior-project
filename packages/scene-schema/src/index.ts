@@ -989,3 +989,4 @@ export * from './home';
 export * from './capabilities';
 export * from './paramSpec';
 export * from './configTemplates';
+export * from './detectionSummary';
