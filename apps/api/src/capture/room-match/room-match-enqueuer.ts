@@ -19,6 +19,9 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { DetectorAccountGate } from '../detector-account-gate';
 
 const ENQUEUE_TIMEOUT_MS = 1_500;
+/** Run retention (spec 3.3): per room, FAILED and SUPERSEDED rows beyond the newest few or older than this are deleted. READY, PARTIAL, QUEUED and RUNNING are never pruned. */
+export const RUN_KEEP_PER_ROOM = 8;
+export const RUN_PRUNE_AFTER_DAYS = 30;
 
 /**
  * M9-4 §3.2: the one place that turns "a room was saved / its crops arrived" into a matcher run. Every entry point is a no-op unless
@@ -57,6 +60,7 @@ export class RoomMatchEnqueuer {
       const steps: (() => Promise<void>)[] = [() => this.enqueue(room, 'SIZE'), () => this.enqueue(room, 'PHOTO')];
       if (opts.photoFallback) steps.push(() => this.enqueueFallback(room));
       const results = await Promise.allSettled(steps.map((step) => step()));
+      await this.pruneRoomRuns(roomId);
       const failed = results.find((r) => r.status === 'rejected');
       if (failed) throw (failed as PromiseRejectedResult).reason;
     });
@@ -68,7 +72,26 @@ export class RoomMatchEnqueuer {
     await this.guarded(roomId, async () => {
       const room = await this.openRoom(roomId);
       if (room) await this.enqueue(room, 'PHOTO');
+      await this.pruneRoomRuns(roomId);
     });
+  }
+
+  /**
+   * Retention of one room's run rows. The matcher's database role has no DELETE (by design), so the API prunes, at the moment it adds a run:
+   * the newest `RUN_KEEP_PER_ROOM` rows stay whatever their status, and of the rest only FAILED and SUPERSEDED rows go (and any of those older than
+   * `RUN_PRUNE_AFTER_DAYS`). A proposal (READY, PARTIAL) and a run in flight are never deleted here. Never throws.
+   */
+  async pruneRoomRuns(roomId: string): Promise<number> {
+    try {
+      return await this.prisma.$executeRaw`
+        DELETE FROM room_match_runs r
+        WHERE r.room_id = ${roomId} AND r.status IN ('FAILED', 'SUPERSEDED')
+          AND (r.created_at < now() - make_interval(days => ${RUN_PRUNE_AFTER_DAYS})
+            OR r.id NOT IN (SELECT n.id FROM room_match_runs n WHERE n.room_id = ${roomId} ORDER BY n.created_at DESC, n.id DESC LIMIT ${RUN_KEEP_PER_ROOM}))`;
+    } catch (error) {
+      this.log.warn({ event: 'room_match.prune_failed', err: (error as Error).name });
+      return 0;
+    }
   }
 
   /**

@@ -1,7 +1,7 @@
 import { MATCHER_VERSION, roomMatchJobId } from '@keyif/jobs';
 import { describe, expect, it, vi } from 'vitest';
 import type { StuckRun } from './db.js';
-import { SWEEP_MAX_REOPENS, sweepStuckRuns } from './sweep.js';
+import { RERUN_PER_TICK, rerunAfterVersionBump, SWEEP_MAX_REOPENS, sweepStuckRuns } from './sweep.js';
 
 const run = (over: Partial<StuckRun> = {}): StuckRun => ({
   id: 'run-1', room_id: 'room-1', user_id: 'u', pass: 'SIZE', status: 'RUNNING', doc_hash: 'd'.repeat(32), crop_hash: 'none', matcher_version: MATCHER_VERSION, attempts: 0, created_at: new Date(0), updated_at: new Date(0), ...over,
@@ -70,6 +70,21 @@ describe('sweepStuckRuns (M9-4 §3.2)', () => {
   it('skips a run that moved on between the list and the update', async () => {
     const { q } = queue();
     expect(await sweepStuckRuns(fake([run()], { reopened: false }).db, q as never)).toBe(0);
+    expect(q.add).not.toHaveBeenCalled();
+  });
+});
+
+describe('rerunAfterVersionBump (M9-4 P1b)', () => {
+  it('asks only for rooms that already have runs of an older version, capped per tick, and does nothing when there are none', async () => {
+    const db = { query: vi.fn(async () => ({ rows: [], rowCount: 0 })) };
+    const q = queue().q;
+    expect(await rerunAfterVersionBump(db, q as never)).toBe(0);
+    const [sql, values] = db.query.mock.calls[0] as unknown as [string, unknown[]];
+    expect(sql).toContain('r.matcher_version <> $1');
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM room_match_runs n');
+    expect(sql).toContain('rm.deleted_at IS NULL'); // a deleted room is never selected, so no pair can starve the tick
+    expect(sql).toContain("r.pass = 'SIZE' OR EXISTS (SELECT 1 FROM room_object_crops"); // a PHOTO pass needs crops
+    expect(values).toEqual([MATCHER_VERSION, RERUN_PER_TICK]);
     expect(q.add).not.toHaveBeenCalled();
   });
 });

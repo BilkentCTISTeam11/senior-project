@@ -125,7 +125,7 @@ const cropHashOf = (pass: RoomMatchPass, crops: Pick<CropRow, 'storage_key' | 's
     : roomMatchCropSetHash(crops.map((c) => ({ storageKey: c.storage_key, sha256: c.sha256, azimuthBin: c.azimuth_bin, meta: c.meta })));
 
 /** The delayed PHOTO fallback has no run row: open the one for the room's current document and crops (idempotent). */
-async function openRunForCurrentRoom(db: MatchDb, job: Pick<RoomMatchJob, 'roomId' | 'pass'>, version: string): Promise<RunRow | undefined> {
+export async function openRunForCurrentRoom(db: MatchDb, job: Pick<RoomMatchJob, 'roomId' | 'pass'>, version: string): Promise<RunRow | undefined> {
   const room = await getRoom(db, job.roomId);
   if (!room || room.deleted_at || room.source !== 'CAPTURE' || !room.user_id) return undefined;
   const crops = job.pass === 'PHOTO' ? await listCrops(db, job.roomId) : [];

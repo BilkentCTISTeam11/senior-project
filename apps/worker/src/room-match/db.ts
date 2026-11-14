@@ -165,3 +165,21 @@ export async function reopenRun(db: MatchDb, runId: string): Promise<boolean> {
   );
   return (r.rowCount ?? 0) > 0;
 }
+
+/**
+ * (room, pass) pairs that have runs of an OLDER matcher version and none of this one: the rooms a MATCHER_VERSION bump left behind (spec 3.2).
+ * Only rooms that already have runs qualify, so the API's gate (ROOM_DETECTOR, consent) that created those runs still applies; a deleted room
+ * and a PHOTO pass whose crops are gone (a withdrawal purges them) are left out, so no pair can be selected forever without a run being made.
+ */
+export async function roomsNeedingRerun(db: MatchDb, version: string, limit: number): Promise<Array<{ room_id: string; pass: RoomMatchPass }>> {
+  return (await db.query<{ room_id: string; pass: RoomMatchPass }>(
+    `SELECT DISTINCT r.room_id, r.pass
+     FROM room_match_runs r
+     JOIN rooms rm ON rm.id = r.room_id AND rm.deleted_at IS NULL AND rm.source = 'CAPTURE' AND rm.user_id IS NOT NULL
+     WHERE r.matcher_version <> $1
+       AND NOT EXISTS (SELECT 1 FROM room_match_runs n WHERE n.room_id = r.room_id AND n.pass = r.pass AND n.matcher_version = $1)
+       AND (r.pass = 'SIZE' OR EXISTS (SELECT 1 FROM room_object_crops c WHERE c.room_id = r.room_id AND c.kind = 'MATCH'))
+     ORDER BY r.room_id, r.pass LIMIT $2`,
+    [version, limit],
+  )).rows;
+}

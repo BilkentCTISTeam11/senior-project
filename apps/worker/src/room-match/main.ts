@@ -11,7 +11,7 @@ import { runMatch } from './engine.js';
 import { createOnnxEmbedder } from './onnx-embedder.js';
 import { databaseRoleProblem } from './role-check.js';
 import { markExhausted, processMatchJob } from './run.js';
-import { sweepStuckRuns } from './sweep.js';
+import { rerunAfterVersionBump, sweepStuckRuns } from './sweep.js';
 import type { ImageEmbedder } from './vectors.js';
 
 /**
@@ -79,6 +79,8 @@ if (!config.ROOM_MATCH_ENABLED) {
     if (shuttingDown || sweeping) return;
     const pending = sweepStuckRuns(pool, queue)
       .then((n) => { if (n) log.info({ requeued: n }, 'stuck match runs queued again'); })
+      .then(() => rerunAfterVersionBump(pool, queue))
+      .then((n) => { if (n) log.info({ queued: n, version: MATCHER_VERSION }, 'match runs queued for rooms of an older matcher version'); })
       .catch(() => log.error('match sweep failed; will retry next interval'))
       .finally(() => { sweeping = undefined; });
     sweeping = pending;

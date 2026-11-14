@@ -4,6 +4,7 @@ import { type Queue } from 'bullmq';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { tinyJpeg } from '../src/capture/object-crops.fixtures';
+import { RoomMatchEnqueuer, RUN_KEEP_PER_ROOM } from '../src/capture/room-match/room-match-enqueuer';
 import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
 import { grantConsents } from './helpers/consents';
 
@@ -174,5 +175,26 @@ describe('M9-4 matcher enqueue and read route, ROOM_MATCH_ENABLED=true', () => {
     expect(await runs(t, roomId)).toHaveLength(1);
     await t.prisma.$executeRaw`DELETE FROM rooms WHERE id = ${roomId}`;
     expect(await runs(t, roomId)).toHaveLength(0);
+  });
+
+  it('run retention keeps the newest rows, every proposal and every run in flight, and prunes old FAILED and SUPERSEDED rows', async () => {
+    const a = await account(t);
+    const roomId = await save(t, a.token);
+    const base = { roomId, userId: a.id, pass: 'SIZE', cropHash: 'none', matcherVersion: 'old.0' };
+    const day = 24 * 3600_000;
+    const make = (n: number, status: string, ageMs: number) =>
+      t.prisma.roomMatchRun.create({ data: { ...base, docHash: `${String(n).padStart(3, '0')}`.padEnd(32, 'a'), status, createdAt: new Date(Date.now() - ageMs), ...(status === 'READY' ? { proposal: {}, finishedAt: new Date() } : status === 'FAILED' ? { errorCode: 'STUCK', finishedAt: new Date() } : {}) } as never });
+    const ready = await make(0, 'READY', 40 * day);
+    const ancient = await make(1, 'SUPERSEDED', 45 * day);
+    for (let n = 2; n < 2 + RUN_KEEP_PER_ROOM + 4; n++) await make(n, n % 2 ? 'FAILED' : 'SUPERSEDED', (n + 1) * 60_000);
+    const enqueuer = t.app.get(RoomMatchEnqueuer);
+    const deleted = await enqueuer.pruneRoomRuns(roomId);
+    const left = await runs(t, roomId);
+    expect(deleted).toBeGreaterThanOrEqual(5); // the 45-day SUPERSEDED row and the four beyond the cap
+    expect(left.map((r) => r.id)).toContain(ready.id); // a proposal is never pruned, however old
+    expect(left.map((r) => r.id)).not.toContain(ancient.id);
+    expect(left.filter((r) => r.status === 'QUEUED').length).toBe(1); // the Save's own SIZE run in flight
+    expect(left.filter((r) => ['FAILED', 'SUPERSEDED'].includes(r.status)).length).toBeLessThanOrEqual(RUN_KEEP_PER_ROOM);
+    expect(await enqueuer.pruneRoomRuns(roomId)).toBe(0); // idempotent
   });
 });

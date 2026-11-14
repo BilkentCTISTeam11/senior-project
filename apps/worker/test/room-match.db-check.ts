@@ -8,7 +8,7 @@ import { runMatch, type RunMatch } from '../src/room-match/engine.js';
 import { makeCatalogueReader } from '../src/room-match/catalogue.js';
 import { backfill, countPending, insertVector, pendingImages, SIGLIP2_BASE_MODEL } from '../src/room-match/vectors.js';
 import { processMatchJob } from '../src/room-match/run.js';
-import { sweepStuckRuns } from '../src/room-match/sweep.js';
+import { rerunAfterVersionBump, sweepStuckRuns } from '../src/room-match/sweep.js';
 
 /** Runs only through test/run-room-match.cjs (it pins the isolated e2e database). */
 if (process.env.KEYIF_ROOM_MATCH_DB_CHECK !== '1') throw new Error('run this through test/run-room-match.cjs');
@@ -125,6 +125,39 @@ describe('processMatchJob and the sweep against the real schema', () => {
     expect((await pool.query('SELECT status, error_code FROM room_match_runs WHERE id = $1', [exhausted.id])).rows[0]).toEqual({ status: 'FAILED', error_code: 'STUCK' });
     expect(await status(fresh.id)).toBe('QUEUED');
     expect(await reopenRun(pool, exhausted.id)).toBe(false); // FAILED stays failed
+  });
+});
+
+describe('the re-run after a matcher version bump against the real schema', () => {
+  const old = (roomId: string, pass: string, over: Record<string, string> = {}) => pool.query(
+    `INSERT INTO room_match_runs (id, room_id, user_id, pass, doc_hash, crop_hash, matcher_version) VALUES ($1, $2, $3, $4, $5, $6, 'old.0')`,
+    [randomUUID(), roomId, userId, pass, over.docHash ?? 'o'.repeat(32), over.cropHash ?? 'none'],
+  );
+  it('opens the current version for rooms that have older runs, once, for the room\'s current document, and skips deleted rooms and PHOTO without crops', async () => {
+    const live = await newRoom();
+    const deleted = await newRoom();
+    const photoNoCrops = await newRoom();
+    const stranger = await newRoom(); // never had a run: the API gate never let it in, so the matcher must not start one
+    await old(live, 'SIZE');
+    await old(deleted, 'SIZE');
+    await old(photoNoCrops, 'PHOTO', { cropHash: 'c'.repeat(32) });
+    await pool.query('UPDATE rooms SET deleted_at = now() WHERE id = $1', [deleted]);
+    const queue = { getJob: vi.fn(async () => undefined), add: vi.fn(async () => ({})) };
+    const before = queue.add.mock.calls.length;
+    await rerunAfterVersionBump(pool, queue as never, { limit: 500 });
+    const mine = queue.add.mock.calls.filter(([, data]) => [live, deleted, photoNoCrops, stranger].includes((data as { roomId: string }).roomId));
+    expect(queue.add.mock.calls.length).toBeGreaterThanOrEqual(before);
+    expect(mine).toHaveLength(1);
+    const hash = (await getRoom(pool, live))!.doc_hash;
+    const row = (await pool.query('SELECT id, status, doc_hash, crop_hash FROM room_match_runs WHERE room_id = $1 AND matcher_version = $2', [live, MATCHER_VERSION])).rows;
+    expect(row).toEqual([{ id: expect.any(String), status: 'QUEUED', doc_hash: hash, crop_hash: 'none' }]);
+    expect(mine[0]).toEqual(['match-room', { type: 'match-room', roomId: live, pass: 'SIZE', runId: row[0].id }, expect.objectContaining({ jobId: roomMatchJobId({ roomId: live, pass: 'SIZE', docHash: hash, cropHash: 'none' }) })]);
+    for (const other of [deleted, photoNoCrops, stranger]) {
+      expect((await pool.query('SELECT 1 FROM room_match_runs WHERE room_id = $1 AND matcher_version = $2', [other, MATCHER_VERSION])).rowCount).toBe(0);
+    }
+    const again = { getJob: vi.fn(async () => undefined), add: vi.fn(async () => ({})) };
+    await rerunAfterVersionBump(pool, again as never, { limit: 500 });
+    expect(again.add.mock.calls.filter(([, data]) => (data as { roomId: string }).roomId === live)).toHaveLength(0); // the pair now has a current run
   });
 });
 

@@ -192,4 +192,16 @@ describe('RoomMatchEnqueuer (M9-4 §3.2)', () => {
     expect(sqls).toContain("source = 'CAPTURE'");
     expect(sqls).toContain('deleted_at IS NULL');
   });
+
+  it('prunes the room\'s old FAILED and SUPERSEDED runs after it queues one, and never fails the save when the prune does', async () => {
+    await h.enqueuer.onRoomSaved(ROOM);
+    const prune = (h.prisma.$executeRaw.mock.calls as unknown as unknown[][]).find(([sql]) => (sql as TemplateStringsArray).join('?').includes('DELETE FROM room_match_runs r\n        WHERE r.room_id'));
+    expect(prune).toBeDefined();
+    const text = (prune![0] as TemplateStringsArray).join('?');
+    expect(text).toContain("r.status IN ('FAILED', 'SUPERSEDED')"); // a proposal or a run in flight is never in the statement's reach
+    expect(prune!.slice(1)).toContain(ROOM);
+    h.prisma.$executeRaw.mockRejectedValue(new Error('db down'));
+    await expect(h.enqueuer.pruneRoomRuns(ROOM)).resolves.toBe(0);
+    await expect(h.enqueuer.onCropManifest(ROOM)).resolves.toBeUndefined();
+  });
 });
