@@ -224,3 +224,63 @@ describe('wallOccluders hysteresis (previous)', () => {
     expect(wallOccluders({ camera: [2, 1, -1], focusPoints: [focus], walls: [wall], nearWall: 0, previous: new Set(['w']) }).has('w')).toBe(false);
   });
 });
+
+describe('bodyWallRects inside (P3-6p)', () => {
+  // Body between room A (z <= 0, face on z = 0) and room B (z >= 0.1, face on z = 0.1): A's face is p0->p1, B's is p2->p3.
+  const ccw = [[0, 0], [4, 0], [4, 0.1], [0, 0.1]] as const;
+  const cw = [[0, 0.1], [4, 0.1], [4, 0], [0, 0]] as const; // mirrored: A is the room at z >= 0.1
+  const body = (polygon: typeof ccw | typeof cw) => ({ id: 'b', polygon: polygon as never, yMin: 0, yMax: 2.5 });
+  const withN = (r: readonly WallRect[]) => r.filter((x) => x.nx !== undefined);
+
+  it('inside "a": only the edge on A\'s face carries the unit normal pointing to the other face; the other edge none', () => {
+    const r = bodyWallRects([body(ccw)], new Map([['b', 'a' as const]]));
+    expect(r).toHaveLength(2);
+    expect(withN(r)).toHaveLength(1);
+    expect(withN(r)[0]).toMatchObject({ id: 'body:b', ax: 0, az: 0, bx: 4, bz: 0, nz: 1 });
+    expect(withN(r)[0]!.nx!).toBeCloseTo(0, 9);
+    expect(Math.hypot(withN(r)[0]!.nx!, withN(r)[0]!.nz!)).toBeCloseTo(1, 9);
+  });
+  it('inside "b": the edge on B\'s face, normal pointing back toward A', () => {
+    const r = bodyWallRects([body(ccw)], new Map([['b', 'b' as const]]));
+    expect(withN(r)).toHaveLength(1);
+    expect(withN(r)[0]).toMatchObject({ ax: 4, az: 0.1, bx: 0, bz: 0.1, nz: -1 });
+    expect(withN(r)[0]!.nx!).toBeCloseTo(0, 9);
+  });
+  it('a mirrored (clockwise) polygon gives the same directions: the normal always points to the other face', () => {
+    const a = withN(bodyWallRects([body(cw)], new Map([['b', 'a' as const]])))[0]!;
+    expect(a.nz).toBeCloseTo(-1, 9); // A's face is at z = 0.1, the other face at z = 0
+    const b = withN(bodyWallRects([body(cw)], new Map([['b', 'b' as const]])))[0]!;
+    expect(b.nz).toBeCloseTo(1, 9);
+  });
+  it('bodies without inside are unchanged: no normals, also when another body is named', () => {
+    expect(withN(bodyWallRects([body(ccw)]))).toHaveLength(0);
+    expect(withN(bodyWallRects([body(ccw)], new Map([['x', 'a' as const]])))).toHaveLength(0);
+  });
+  it('wallsFacingOut on an opened body: camera on the neighbour\'s side beyond the margin fades it, the room side keeps it, inside the margin the last state stands', () => {
+    // Room A is the open one (z < 0); its face is on z = 0, the neighbour B is at z > 0.1.
+    const rects = bodyWallRects([body(ccw)], new Map([['b', 'a' as const]]));
+    const facing = (cam: [number, number, number], prev?: string[]) => [...wallsFacingOut(cam, rects, prev ? new Set(prev) : undefined)];
+    expect(facing([2, 1.5, 3])).toEqual(['body:b']);
+    expect(facing([2, 1.5, -3])).toEqual([]);
+    const m = WALL_FACING_MARGIN;
+    expect(facing([2, 1.5, m / 2])).toEqual([]);
+    expect(facing([2, 1.5, m / 2], ['body:b'])).toEqual(['body:b']);
+    expect(facing([2, 1.5, -m / 2], ['body:b'])).toEqual(['body:b']);
+    expect(facing([2, 1.5, -m - 0.01], ['body:b'])).toEqual([]);
+  });
+});
+
+describe('wallOccluders segmentExempt (P3-6p)', () => {
+  const wall: WallRect = { id: 'w', ax: 0, az: 0, bx: 4, bz: 0, y0: 0, y1: 2.5 };
+  it('an exempt wall behind the target is not an occluder; a wall that is not exempt still is', () => {
+    const input = { camera: [2, 1, -4] as [number, number, number], focusPoints: [[2, 1, 4] as [number, number, number]], walls: [wall] };
+    expect(wallOccluders(input).has('w')).toBe(true);
+    expect(wallOccluders({ ...input, segmentExempt: new Set(['w']) }).has('w')).toBe(false);
+    expect(wallOccluders({ ...input, segmentExempt: new Set(['other']) }).has('w')).toBe(true);
+  });
+  it('the near-camera rule still applies to an exempt wall', () => {
+    const input = { camera: [2, 1, -0.2] as [number, number, number], focusPoints: [[2, 1, -4] as [number, number, number]], walls: [wall], segmentExempt: new Set(['w']) };
+    expect(wallOccluders(input).has('w')).toBe(true);
+    expect(wallOccluders({ ...input, camera: [2, 1, -0.5] }).has('w')).toBe(false);
+  });
+});

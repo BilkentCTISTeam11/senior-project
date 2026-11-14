@@ -285,7 +285,7 @@ export function HomeDetailPage() {
         ) : (
           <DollhouseBoundary>
             <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
-              <HomeDollhouse home={home} levelId={showAll ? levels[levels.length - 1]!.id : levelId} levelMode={showAll ? 'upTo' : 'only'} outerWalls="tall" selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} />
+              <HomeDollhouse home={home} levelId={showAll ? levels[levels.length - 1]!.id : levelId} levelMode={showAll ? 'upTo' : 'only'} outerWalls="tall" openSelected selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} />
             </Suspense>
           </DollhouseBoundary>
         )}

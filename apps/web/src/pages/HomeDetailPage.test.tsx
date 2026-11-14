@@ -40,8 +40,8 @@ vi.mock('../rooms/rooms.api', () => ({
 vi.mock('../rooms/HomeDollhouse', () => {
   state.dollhouseLoaded = true;
   return {
-    default: ({ levelId, levelMode, selectedSpaceId, onSelect }: { levelId: string; levelMode?: string; selectedSpaceId: string | null; onSelect: (id: string) => void }) => (
-      <div data-testid="dollhouse" data-level={levelId} data-mode={levelMode ?? ''} data-selected={selectedSpaceId ?? ''}>
+    default: ({ levelId, levelMode, selectedSpaceId, onSelect, openSelected }: { levelId: string; levelMode?: string; selectedSpaceId: string | null; onSelect: (id: string) => void; openSelected?: boolean }) => (
+      <div data-testid="dollhouse" data-open={String(!!openSelected)} data-level={levelId} data-mode={levelMode ?? ''} data-selected={selectedSpaceId ?? ''}>
         <button type="button" onClick={() => onSelect('s-b')}>pick-b</button>
       </div>
     ),
@@ -416,6 +416,7 @@ it('shares the level tabs and the selection between the plan and the 3D view', a
   await click(button(view.element, 'Ground'));
   await click(button(view.element, 'pick-b'));
   expect(box().getAttribute('data-selected')).toBe('s-b');
+  expect(box().getAttribute('data-open')).toBe('true'); // P3-6p: the selected room opens on the home page
   expect(view.element.querySelector('[data-testid="home-room-panel"]')?.textContent).toContain('Bad');
   await click(button(view.element, 'homes.dollhouse.tabPlan'));
   expect(room(view.element, 's-b')).not.toBeNull();

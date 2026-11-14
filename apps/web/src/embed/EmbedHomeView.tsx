@@ -264,6 +264,7 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
               home={home}
               levelId={levelId}
               selectedSpaceId={editor ? null : selected}
+              openSelected={!editor}
               onSelect={(spaceId) => { if (editor) return; setSelected(spaceId); postToHost({ type: 'homeRoom/selected', spaceId }); }}
               draft={editor ? { rev: appliedRev ?? 0 } : undefined}
               focus={editor ? focus ?? undefined : undefined}

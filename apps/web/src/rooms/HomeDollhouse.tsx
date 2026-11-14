@@ -1,7 +1,7 @@
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
-import { Component, createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementRef, type MutableRefObject, type ReactNode } from 'react';
+import { Component, createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementRef, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DoubleSide, Plane, Raycaster, TOUCH, Vector2, Vector3, type BufferGeometry, type Object3D } from 'three';
 import { bodyWallRects, cameraAzimuth, fadeStep, homeDollhouseRooms, homeDollhouseStairs, nestedPairs, roomWallRects, WALL_GHOST_ALPHA, wallOccluders, wallsFacingOut, type DollhouseBounds, type DollhouseRoomGeometry, type DollhouseStair, type MeshData, type SharedWallBody, type WallRect } from '@keyif/scene-engine';
@@ -14,7 +14,7 @@ import {
   type CameraFrame, type DollhouseFrame, type HighlightSpaceIds, type LevelMode,
 } from './dollhouseView';
 import type { HomeDetail } from './homes.api';
-import { bodyCutY, buildBodies, buildWallCaps, indexWallLifts, NO_WALL_LIFTS, type BodyVisual, type WallCapVisual, type WallLiftIndex } from './cutWalls';
+import { bodyCutY, bodyStance, buildBodies, buildBodyBand, buildWallCaps, disposeBodyBand, indexWallLifts, NO_WALL_LIFTS, type BodyStance, type BodyBandVisual, type BodyVisual, type WallCapVisual, type WallLiftIndex } from './cutWalls';
 import { sharedWallsOf } from './overviewHome';
 import { lowWallHeight } from './overviewStage';
 import { roomTone, TONE_HEX } from './roomTone';
@@ -191,12 +191,15 @@ export const RoomMesh = memo(function RoomMesh({ room, geos, selected, highlight
   );
 });
 
+const NO_SPLIT_BODIES: ReadonlySet<string> = new Set();
+
 /**
  * The fade id of the wall a handrail part is mounted on (the id its wall group is registered and faded under): a shared body, a tall
  * room's wall, a wall lifted over its whole length (the wall's own id) or the lifted part of a partly lifted wall. No host: no id (stays opaque).
  */
-export function railFadeId(part: { spaceId?: string; wallIndex?: number; bodyId?: string }, tall: ReadonlySet<string>, wholeLifts: ReadonlyMap<string, ReadonlySet<number>>): string | null {
-  if (part.bodyId !== undefined) return `body:${part.bodyId}`;
+export function railFadeId(part: { spaceId?: string; wallIndex?: number; bodyId?: string }, tall: ReadonlySet<string>, wholeLifts: ReadonlyMap<string, ReadonlySet<number>>, splitBodies: ReadonlySet<string> = NO_SPLIT_BODIES): string | null {
+  // P3-6p: a split body fades by its upper part (the band never fades), so a rail on it joins the upper part's id.
+  if (part.bodyId !== undefined) return splitBodies.has(part.bodyId) ? `body:${part.bodyId}${LIFT_ID}` : `body:${part.bodyId}`;
   if (part.spaceId === undefined || part.wallIndex === undefined) return null;
   const base = `${part.spaceId}:${part.wallIndex}`;
   return tall.has(part.spaceId) || wholeLifts.get(part.spaceId)?.has(part.wallIndex) ? base : `${base}${LIFT_ID}`;
@@ -225,18 +228,21 @@ interface ZoomApi {
   reset: () => void;
 }
 
-function Scene({ rooms, bodies, bodyVisuals, lifts, cuts, caps, tall, lowWalls, liftRanges, wholeLifts, fadeRects, fadeBoxes, stairs, stairGeos, geos, frame, viewAngle, bounds, selectedSpaceId, highlightSpaceIds, onSelect, onAzimuth, dragStairId, onStairDrag, reduced, apiRef }: {
+function Scene({ rooms, bodies, bodyVisuals, stances, bands, lifts, cuts, caps, tall, lowWalls, liftRanges, wholeLifts, fadeRects, fadeExempt, fadeBoxes, stairs, stairGeos, geos, frame, viewAngle, bounds, selectedSpaceId, highlightSpaceIds, onSelect, onAzimuth, dragStairId, onStairDrag, reduced, apiRef }: {
   rooms: DollhouseRoomGeometry[];
   /** P3-3f: the shared wall bodies to draw (one mesh each); shown while either of the two walls they replace is. */
   bodies: SharedWallBody[];
   bodyVisuals: Map<string, BodyVisual>;
+  /** P3-6p: how each body is drawn (one low piece, one whole piece, or a low band plus a full-height upper part) and the extra visuals of the split ones. */
+  stances: ReadonlyMap<string, BodyStance>;
+  bands: ReadonlyMap<string, BodyBandVisual>;
   /** P3-6m: the walls and shared bodies that stay full height behind a wall handrail. */
   lifts: WallLiftIndex;
   /** E22b: the low-wall clip plane and cut height (home frame) of each room. */
   cuts: Map<string, { y: number; plane: Plane }>;
   /** The solid cap laid on each cut room's walls. */
   caps: Map<string, WallCapVisual>;
-  /** P3-6o: rooms standing full height (no cut, no cap), the walls of a tall room that keep the cut, the lifted ranges of cut rooms. */
+  /** P3-6o: rooms standing full height (no cut, no cap; P3-6p: the stair rooms and the open room), the walls of a tall room that keep the cut, the lifted ranges of cut rooms. */
   tall: ReadonlySet<string>;
   lowWalls: ReadonlyMap<string, ReadonlySet<number>>;
   liftRanges: ReadonlyMap<string, ReadonlyMap<number, Plane[][]>>;
@@ -247,6 +253,8 @@ function Scene({ rooms, bodies, bodyVisuals, lifts, cuts, caps, tall, lowWalls, 
    * shown stair of the home page). E31: a room wall also fades while the camera sees its outer side (`wallsFacingOut`).
    */
   fadeRects: readonly WallRect[];
+  /** P3-6p: ids of the open room's walls and bodies: they fade by the camera seeing their outer side only (no orbit-target rule). */
+  fadeExempt: ReadonlySet<string>;
   fadeBoxes: readonly FadeBox[];
   stairs: { stair: DrawnStair; showMain: boolean; showUpper: boolean }[];
   stairGeos: Map<string, StairGeos>;
@@ -268,6 +276,7 @@ function Scene({ rooms, bodies, bodyVisuals, lifts, cuts, caps, tall, lowWalls, 
   const invalidate = useThree((s) => s.invalidate);
   const controls = useRef<ElementRef<typeof OrbitControls>>(null);
   const registry = useRef<Registry>(new Map());
+  const splitIds = useMemo(() => new Set([...stances].filter(([, st]) => st.mode === 'split').map(([id]) => id)), [stances]);
   const minDistance = frame.radius * 0.15;
   const maxDistance = frame.radius * 5;
 
@@ -294,8 +303,8 @@ function Scene({ rooms, bodies, bodyVisuals, lifts, cuts, caps, tall, lowWalls, 
   // user looks the walls in front open and the ones behind stay (with the handrails on them). Evaluated when the camera or target
   // moved (`applyVisibility`); a ramp runs by animation frame only while some alpha is on its way, invalidating the demand frame loop.
   const fade = useRef<{ alpha: Map<string, number>; target: Map<string, number>; raf: number | null; last: number | null; pose: number[] | null; facing: Set<string>; occ: Set<string> }>({ alpha: new Map(), target: new Map(), raf: null, last: null, pose: null, facing: new Set(), occ: new Set() });
-  const fadeInputs = useRef({ fadeRects, fadeBoxes });
-  useLayoutEffect(() => { fadeInputs.current = { fadeRects, fadeBoxes }; }, [fadeRects, fadeBoxes]);
+  const fadeInputs = useRef({ fadeRects, fadeBoxes, fadeExempt });
+  useLayoutEffect(() => { fadeInputs.current = { fadeRects, fadeBoxes, fadeExempt }; }, [fadeRects, fadeBoxes, fadeExempt]);
   const applyAlpha = useCallback((id: string, alpha: number) => {
     for (const g of registry.current.get(id) ?? []) setGroupAlpha(g, alpha);
   }, []);
@@ -319,7 +328,7 @@ function Scene({ rooms, bodies, bodyVisuals, lifts, cuts, caps, tall, lowWalls, 
   }, [applyAlpha, invalidate]);
   useEffect(() => { rampRef.current = rampStep; }, [rampStep]);
   const evaluateFade = useCallback((force = false) => {
-    const { fadeRects: rects, fadeBoxes: boxes } = fadeInputs.current;
+    const { fadeRects: rects, fadeBoxes: boxes, fadeExempt: exempt } = fadeInputs.current;
     if (rects.length === 0) return;
     const t = controls.current?.target;
     const pose = [camera.position.x, camera.position.y, camera.position.z, t?.x ?? 0, t?.y ?? 0, t?.z ?? 0];
@@ -331,16 +340,16 @@ function Scene({ rooms, bodies, bodyVisuals, lifts, cuts, caps, tall, lowWalls, 
     // Hysteresis: a wall that was hidden at the last evaluation stays hidden a little longer (`previous`), so a camera sliding along the
     // edge of a wall does not flip it every few frames (each flip restarts a ramp: flicker while orbiting).
     const prevOcc = force || !last ? undefined : fade.current.occ;
-    const hidden = wallOccluders({ camera: eye, focusPoints: t ? [[t.x, t.y, t.z]] : [], walls: rects, ...(prevOcc ? { previous: prevOcc } : {}) });
+    const hidden = wallOccluders({ camera: eye, focusPoints: t ? [[t.x, t.y, t.z]] : [], walls: rects, ...(exempt.size > 0 ? { segmentExempt: exempt } : {}), ...(prevOcc ? { previous: prevOcc } : {}) });
     const occ = new Set(hidden);
     // 2. E31: the room walls whose outer side the camera sees (the room editor's rule). The walls seen from the room side stay.
     const f = fade.current;
     f.facing = wallsFacingOut(eye, rects, f.facing);
     for (const id of f.facing) hidden.add(id);
-    // 3. The stairs' boxes: only the shared bodies are tested against them (a body has no outer side; a room wall in front of a
-    //    stair is already open by 2, and one behind it must stay, with the handrail on it).
+    // 3. The stairs' boxes: only the shared bodies are tested against them (a body has no outer side, or, P3-6p, only on its open
+    //    face; a room wall in front of a stair is already open by 2, and one behind it must stay, with the handrail on it).
     if (boxes.length > 0) {
-      const bodies = rects.filter((r) => r.nx === undefined);
+      const bodies = rects.filter((r) => r.id.startsWith('body:'));
       const samples: [number, number, number][] = [];
       for (const box of boxes) {
         const y = (box.min[1] + box.max[1]) / 2;
@@ -589,7 +598,7 @@ function Scene({ rooms, bodies, bodyVisuals, lifts, cuts, caps, tall, lowWalls, 
         return g ? (
           <group key={room.spaceId}>
             <RoomMesh room={room} geos={g} selected={room.spaceId === selectedSpaceId} highlight={highlightOf(room.spaceId, highlightSpaceIds)} onSelect={onSelect} registry={registry} {...(cut && !isTall ? { clip: [cut.plane] } : {})} {...(cut && isTall && low ? { wallCut: [cut.plane], lowWalls: low } : {})} {...(ranges ? { liftRanges: ranges } : {})} {...(whole ? { wholeLifts: whole } : {})} />
-            {cap && (
+            {cap && !isTall && (
               <group position={[room.transform.x, room.transform.y, room.transform.z]} rotation={[0, room.transform.rotationY, 0]}>
                 <mesh name={`wall-cap-${room.spaceId}`} geometry={cap.geo} material={cap.mat} position={[0, lowWallHeight(room.height), 0]} />
               </group>
@@ -600,7 +609,24 @@ function Scene({ rooms, bodies, bodyVisuals, lifts, cuts, caps, tall, lowWalls, 
       {bodies.map((body) => {
         const v = bodyVisuals.get(body.id);
         if (!v?.geo) return null;
-        const cutY = bodyCutY(cuts.get(body.a.spaceId)?.y, cuts.get(body.b.spaceId)?.y, tall.has(body.a.spaceId), tall.has(body.b.spaceId));
+        const stance = stances.get(body.id);
+        const band = stance?.mode === 'split' ? bands.get(body.id) : undefined;
+        if (stance?.mode === 'split' && band && stance.cutY !== undefined) {
+          // P3-6p: a body next to an open room. The low band (the neighbour's continuous low wall with its cap) never fades; the
+          // upper part is its own group and fades with the camera on the neighbour's side.
+          return (
+            <Fragment key={body.id}>
+              <WallGroup id={`body:${body.id}`} name={`shared-wall-${body.id}`} registry={registry}>
+                <mesh geometry={v.geo} material={band.band} />
+                {band.cap && <mesh name={`shared-cap-${body.id}`} geometry={band.cap.geo} material={band.cap.mat} position={[0, stance.cutY, 0]} />}
+              </WallGroup>
+              <WallGroup id={`body:${body.id}${LIFT_ID}`} name={`shared-lift-${body.id}`} registry={registry}>
+                <mesh geometry={v.geo} material={band.upper} />
+              </WallGroup>
+            </Fragment>
+          );
+        }
+        const cutY = stance?.mode === 'low' ? stance.cutY : undefined;
         return (
           <WallGroup key={body.id} id={`body:${body.id}`} name={`shared-wall-${body.id}`} registry={registry}>
             <mesh geometry={v.geo} material={v.mat} />
@@ -619,7 +645,7 @@ function Scene({ rooms, bodies, bodyVisuals, lifts, cuts, caps, tall, lowWalls, 
             {/* A wall handrail (rail and brackets) fades with the wall it is mounted on: it joins that wall's fade id (same value, same ramp). */}
             {showMain && g.railParts.map((part, i) => {
               const mesh = <mesh name={`stair-wall-rail-${stair.connectionId}${g.railParts.length > 1 ? `-${i}` : ''}`} geometry={part.geo}><Mat color={STAIR} offset /></mesh>;
-              const id = railFadeId(part, tall, wholeLifts);
+              const id = railFadeId(part, tall, wholeLifts, splitIds);
               return id ? <WallGroup key={i} id={id} name={`rail-host-${stair.connectionId}-${i}`} registry={registry}>{mesh}</WallGroup> : <group key={i}>{mesh}</group>;
             })}
           </group>
@@ -692,9 +718,16 @@ export interface HomeDollhouseProps {
    * every wall of a room without a stair is cut low (the stair editor preview).
    */
   outerWalls?: 'tall' | 'low';
+  /**
+   * P3-6p: the selected room OPENS: its walls (outer and inner) stand at full height, have no cap and fade while the camera sees their
+   * outer side (the room editor's rule); the shared walls between it and a neighbour stand tall above the neighbour's low cut, the
+   * neighbour keeping its low wall. One room at a time; no selection (or a room that is not drawn) opens nothing. Default false:
+   * the stair editor preview and other callers keep every non-stair room low.
+   */
+  openSelected?: boolean;
 }
 
-export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect, fill = false, draft, focus, levelMode = 'upTo', highlightSpaceIds, onCameraAzimuth, viewAngle = 0, dragStairId, onStairDrag, fadeFocus, outerWalls = 'low' }: HomeDollhouseProps) {
+export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect, fill = false, draft, focus, levelMode = 'upTo', highlightSpaceIds, onCameraAzimuth, viewAngle = 0, dragStairId, onStairDrag, fadeFocus, outerWalls = 'low', openSelected = false }: HomeDollhouseProps) {
   const { t } = useTranslation();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [failed, setFailed] = useState(false);
@@ -759,7 +792,7 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
   // P3-6o: tall rooms: the rooms of a shown stair (home page: every stair of the shown levels; stair editor preview: the edited stair's lower and
   // upper room) stand full height: no low cut, no cap, and a body next to one is not cut. Everything else keeps the E22b low cut.
   const hlLower = highlightSpaceIds?.lower, hlUpper = highlightSpaceIds?.upper;
-  const tall = useMemo(() => {
+  const baseTall = useMemo(() => {
     const shownIds = new Set(shown.map((r) => r.spaceId));
     const ids = new Set<string>();
     if (hlLower || hlUpper) { if (hlLower) ids.add(hlLower); if (hlUpper) ids.add(hlUpper); }
@@ -771,6 +804,10 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
     }
     return new Set([...ids].filter((id) => shownIds.has(id)));
   }, [shown, shownStairs, home.connections, hlLower, hlUpper]);
+  // P3-6p: the selected room opens. `baseTall` (the stairs' rooms) feeds the heavy memos (caps, body visuals); the open room only the cheap ones
+  // (which clip plane a room gets, low walls, fade candidates, the split bodies), so a tap rebuilds no cap and no body geometry.
+  const openRoom = openSelected && selectedSpaceId !== null && shown.some((r) => r.spaceId === selectedSpaceId) ? selectedSpaceId : null;
+  const tall = useMemo(() => (openRoom === null || baseTall.has(openRoom) ? baseTall : new Set([...baseTall, openRoom])), [baseTall, openRoom]);
   // E22b: low walls. One clip plane per room (keep y <= floor + low-wall height), the cap laid on each cut, the shared bodies cut at the
   // taller of their two rooms' cuts (`bodyCutY`, as in the overview).
   const cuts = useMemo(() => new Map(dollhouse.rooms.map((r) => {
@@ -790,54 +827,98 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
     return out;
   }, [dollhouse.rooms, wallLifts]);
   const caps = useMemo(() => {
-    const map = buildWallCaps(home, dollhouse.rooms, wallLifts.filter((l) => l.bodyId === undefined && wholeLifts.get(l.spaceId)?.has(l.wallIndex)), tall);
+    const map = buildWallCaps(home, dollhouse.rooms, wallLifts.filter((l) => l.bodyId === undefined && wholeLifts.get(l.spaceId)?.has(l.wallIndex)), baseTall);
     for (const c of map.values()) { c.mat.polygonOffset = true; c.mat.polygonOffsetFactor = 1; c.mat.polygonOffsetUnits = 1; }
     return map;
-  }, [home, dollhouse.rooms, wallLifts, wholeLifts, tall]);
+  }, [home, dollhouse.rooms, wallLifts, wholeLifts, baseTall]);
   useEffect(() => () => { for (const c of caps.values()) { c.geo.dispose(); c.mat.dispose(); } }, [caps]);
   const bodyVisuals = useMemo(() => {
     const map = buildBodies(roomsCtx.sharedWalls?.bodies ?? []);
     for (const v of map.values()) {
-      const cutY = bodyCutY(cuts.get(v.body.a.spaceId)?.y, cuts.get(v.body.b.spaceId)?.y, tall.has(v.body.a.spaceId), tall.has(v.body.b.spaceId));
+      const cutY = bodyCutY(cuts.get(v.body.a.spaceId)?.y, cuts.get(v.body.b.spaceId)?.y, baseTall.has(v.body.a.spaceId), baseTall.has(v.body.b.spaceId));
       if (cutY !== undefined && cutY < v.body.yMax - 1e-3 && !lifts.bodies.has(v.body.id)) v.mat.clippingPlanes = [new Plane(new Vector3(0, -1, 0), cutY)];
     }
     return map;
-  }, [roomsCtx, cuts, lifts, tall]);
+  }, [roomsCtx, cuts, lifts, baseTall]);
   // P3-6o §2b: walls of a tall room that stay at the low cut (nested in a smaller tall room); full-height ranges of the lifted walls of CUT rooms.
   const lowWalls = useMemo(() => {
     const out = new Map<string, Set<number>>();
-    if (tall.size < 2) return out;
-    for (const id of nestedLowWalls(shown.filter((r) => tall.has(r.spaceId)), nestedPairs(home), tall)) {
+    // P3-6p: the open room's nested partners join the set: where the open room is the LARGER one of a nested pair its wall in the plane of
+    // the smaller room's wall keeps the low cut (the smaller room's low wall carries it). A partner's own walls are cut anyway.
+    const only = new Set(tall);
+    if (openRoom !== null) {
+      for (const p of nestedPairs(home)) {
+        const other = p.aId === openRoom ? p.bId : p.bId === openRoom ? p.aId : null;
+        if (other !== null && shown.some((r) => r.spaceId === other)) only.add(other);
+      }
+    }
+    if (only.size < 2) return out;
+    for (const id of nestedLowWalls(shown.filter((r) => only.has(r.spaceId)), nestedPairs(home), only)) {
       const at = id.lastIndexOf(':');
       const space = id.slice(0, at);
+      if (!tall.has(space)) continue;
       (out.get(space) ?? out.set(space, new Set()).get(space)!).add(Number(id.slice(at + 1)));
     }
     return out;
-  }, [shown, tall, home]);
+  }, [shown, tall, openRoom, home]);
   const liftRanges = useMemo(() => {
     const out = new Map<string, ReadonlyMap<number, Plane[][]>>();
     for (const room of dollhouse.rooms) {
       const cut = cuts.get(room.spaceId);
-      if (!cut || tall.has(room.spaceId) || wallLifts.length === 0) continue;
+      if (!cut || baseTall.has(room.spaceId) || wallLifts.length === 0) continue;
       const ranges = liftRangePlanes(room, wallLifts, cut.y);
       if (ranges.size > 0) out.set(room.spaceId, ranges);
     }
     return out;
-  }, [dollhouse, cuts, tall, wallLifts]);
-  // Fade candidates: tall walls (not the ones kept low), the lifted stretches of cut rooms' walls (E31) and bodies that are not cut.
-  // A low band with a cap on it never fades (the cap is one mesh per room, and the band hides nothing).
+  }, [dollhouse, cuts, baseTall, wallLifts]);
+  // P3-6p: how each shown body is drawn: next to a tall room (a stair room or the open one) it is split at the neighbour's cut into a low band
+  // (never fades, keeps the neighbour's wall and cap) and a full-height upper part; between two cut rooms it is cut as before.
+  const stances = useMemo(() => {
+    const out = new Map<string, BodyStance>();
+    for (const b of shownBodies) out.set(b.id, bodyStance(b, cuts, tall, openRoom, lifts.bodies.has(b.id)));
+    return out;
+  }, [shownBodies, cuts, tall, openRoom, lifts]);
+  const splitKey = shownBodies.flatMap((b) => { const st = stances.get(b.id); return st?.mode === 'split' ? [`${b.id}@${st.cutY!.toFixed(4)}`] : []; }).join('|');
+  const bands = useMemo(() => {
+    const out = new Map<string, BodyBandVisual>();
+    for (const b of shownBodies) {
+      const st = stances.get(b.id);
+      if (st?.mode === 'split') out.set(b.id, buildBodyBand(b, st.cutY!));
+    }
+    return out;
+    // Keyed by which bodies are split and at what cut: a tap that opens no body leaves the extras alone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [splitKey, roomsCtx]);
+  useEffect(() => () => { for (const v of bands.values()) disposeBodyBand(v); }, [bands]);
+  // Fade candidates: tall walls (not the ones kept low), the lifted stretches of cut rooms' walls (E31) and bodies that are not cut
+  // (a split body: its upper part only). A low band with a cap on it never fades (the cap is one mesh per room, and the band hides nothing).
+  // An open body gets the normal of its open face (`bodyWallRects` inside), so it fades while the camera is on the neighbour's side.
   const fadeRects = useMemo(() => {
     const walls = roomWallRects(shown.filter((r) => tall.has(r.spaceId))).filter((w) => {
       const at = w.id.lastIndexOf(':');
       return !lowWalls.get(w.id.slice(0, at))?.has(Number(w.id.slice(at + 1)));
     });
     const lifted = shown.filter((r) => !tall.has(r.spaceId)).flatMap((r) => liftedWallRects(r, wallLifts, wholeLifts.get(r.spaceId)));
-    const open = shownBodies.filter((b) => {
-      const cutY = bodyCutY(cuts.get(b.a.spaceId)?.y, cuts.get(b.b.spaceId)?.y, tall.has(b.a.spaceId), tall.has(b.b.spaceId));
-      return cutY === undefined || cutY >= b.yMax - 1e-3 || lifts.bodies.has(b.id);
-    });
-    return [...walls, ...lifted, ...bodyWallRects(open)];
-  }, [shown, shownBodies, tall, lowWalls, cuts, lifts, wallLifts, wholeLifts]);
+    const candidates: { id: string; polygon: SharedWallBody['polygon']; yMin: number; yMax: number }[] = [];
+    const inside = new Map<string, 'a' | 'b'>();
+    for (const b of shownBodies) {
+      const st = stances.get(b.id);
+      if (!st || st.mode === 'low') continue;
+      const id = st.mode === 'split' ? `${b.id}${LIFT_ID}` : b.id;
+      candidates.push({ id, polygon: b.polygon, yMin: st.mode === 'split' ? st.cutY! : b.yMin, yMax: b.yMax });
+      if (st.inside) inside.set(id, st.inside);
+    }
+    return [...walls, ...lifted, ...bodyWallRects(candidates, inside)];
+  }, [shown, shownBodies, tall, lowWalls, stances, wallLifts, wholeLifts]);
+  // P3-6p: the open room's walls and the bodies it stands at fade only by the camera seeing their outer side (`wallOccluders` segmentExempt): an
+  // orbit target beyond the wall you stand in front of must not hide it.
+  const fadeExempt = useMemo(() => {
+    const out = new Set<string>();
+    if (openRoom === null) return out;
+    for (const r of fadeRects) if (r.id.startsWith(`${openRoom}:`)) out.add(r.id);
+    for (const b of shownBodies) if (b.a.spaceId === openRoom || b.b.spaceId === openRoom) { out.add(`body:${b.id}`); out.add(`body:${b.id}${LIFT_ID}`); }
+    return out;
+  }, [openRoom, fadeRects, shownBodies]);
   const fmin = fadeFocus?.min.join(), fmax = fadeFocus?.max.join();
   // The focus boxes: the editor's stair, else the box of every stair whose flight is shown (plan extent of its mesh, at mid-rise).
   const fadeBoxes = useMemo<FadeBox[]>(() => {
@@ -886,7 +967,7 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
             camera={initialCamera}
             onCreated={({ gl }) => { gl.localClippingEnabled = true; gl.domElement.addEventListener('webglcontextlost', onError, { once: true }); }}
           >
-            <Scene rooms={shown} bodies={shownBodies} bodyVisuals={bodyVisuals} lifts={lifts} cuts={cuts} caps={caps} tall={tall} lowWalls={lowWalls} liftRanges={liftRanges} wholeLifts={wholeLifts} fadeRects={fadeRects} fadeBoxes={fadeBoxes} stairs={shownStairs} stairGeos={stairGeos} geos={geos} frame={frame} viewAngle={viewAngle} bounds={roomsCtx.bounds} selectedSpaceId={selectedSpaceId} highlightSpaceIds={highlightSpaceIds} onSelect={onSelect} onAzimuth={onCameraAzimuth} dragStairId={dragStairId} onStairDrag={onStairDrag} reduced={reduced} apiRef={api} />
+            <Scene rooms={shown} bodies={shownBodies} bodyVisuals={bodyVisuals} stances={stances} bands={bands} lifts={lifts} cuts={cuts} caps={caps} tall={tall} lowWalls={lowWalls} liftRanges={liftRanges} wholeLifts={wholeLifts} fadeRects={fadeRects} fadeExempt={fadeExempt} fadeBoxes={fadeBoxes} stairs={shownStairs} stairGeos={stairGeos} geos={geos} frame={frame} viewAngle={viewAngle} bounds={roomsCtx.bounds} selectedSpaceId={selectedSpaceId} highlightSpaceIds={highlightSpaceIds} onSelect={onSelect} onAzimuth={onCameraAzimuth} dragStairId={dragStairId} onStairDrag={onStairDrag} reduced={reduced} apiRef={api} />
           </Canvas>
         </WebglBoundary>
       </div>

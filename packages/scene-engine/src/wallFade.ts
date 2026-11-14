@@ -69,6 +69,11 @@ export function wallOccluders(input: {
   nearWall?: number;
   /** The result of the previous evaluation: those walls get the `WALL_OCCLUDER_HOLD` margin (hysteresis). */
   previous?: ReadonlySet<string>;
+  /**
+   * P3-6p: ids that skip the focus-point test (the near-camera rule still applies). The open room's walls fade only while the camera
+   * sees their outer side: an orbit target beyond the wall you stand in front of must not hide it.
+   */
+  segmentExempt?: ReadonlySet<string>;
 }): Set<string> {
   const { camera, focusPoints, walls } = input;
   const near = input.nearWall ?? WALL_NEAR_DISTANCE;
@@ -80,6 +85,7 @@ export function wallOccluders(input: {
       out.add(w.id);
       continue;
     }
+    if (input.segmentExempt?.has(w.id)) continue;
     for (const f of focusPoints) {
       if (segmentCrossesRect(camera, f, w, hold)) {
         out.add(w.id);
@@ -152,15 +158,41 @@ export function roomWallRects(
   return out;
 }
 
-/** Shared wall bodies: the polygon (A start, A end, B end, B start) is already in the home frame; its two long edges are emitted under `body:${id}`. */
+/**
+ * P3-6p: the outward unit plan normal of one face of a shared body: `face` = the face's two polygon points, `other` = the opposite
+ * face's. The sign is chosen so that the normal points to the other face (independent of the polygon's winding); null for a degenerate face.
+ */
+function faceNormalToward(face: readonly [Vec2, Vec2], other: readonly [Vec2, Vec2]): [number, number] | null {
+  const ex = face[1][0] - face[0][0], ez = face[1][1] - face[0][1];
+  const len = Math.hypot(ex, ez);
+  if (len < 1e-9) return null;
+  let nx = -ez / len, nz = ex / len;
+  const mx = (other[0][0] + other[1][0]) / 2 - (face[0][0] + face[1][0]) / 2;
+  const mz = (other[0][1] + other[1][1]) / 2 - (face[0][1] + face[1][1]) / 2;
+  if (nx * mx + nz * mz < 0) { nx = -nx; nz = -nz; }
+  return [nx, nz];
+}
+
+/**
+ * Shared wall bodies: the polygon (A start, A end, B end, B start) is already in the home frame; its two long edges are emitted under `body:${id}`.
+ * P3-6p: `inside` names, per body id, the room that is OPEN ('a' or 'b'): the edge on that room's face (A: polygon[0]->[1], B: polygon[2]->[3])
+ * gets the unit normal pointing to the other face, so `wallsFacingOut` fades the body while the camera is on the neighbour's side. Only that
+ * ONE edge carries a normal (two opposite normals under one id would fade the body from both sides). Without `inside` a body has none.
+ */
 export function bodyWallRects(
   bodies: readonly { id: string; polygon: readonly [Vec2, Vec2, Vec2, Vec2]; yMin: number; yMax: number }[],
+  inside?: ReadonlyMap<string, 'a' | 'b'>,
 ): WallRect[] {
   const out: WallRect[] = [];
   for (const b of bodies) {
     const [p0, p1, p2, p3] = b.polygon;
-    for (const [s, e] of [[p0, p1], [p2, p3]] as const) {
-      out.push({ id: `body:${b.id}`, ax: s[0], az: s[1], bx: e[0], bz: e[1], y0: b.yMin, y1: b.yMax });
+    const side = inside?.get(b.id);
+    const edges = [
+      { s: p0, e: p1, n: side === 'a' ? faceNormalToward([p0, p1], [p3, p2]) : null },
+      { s: p2, e: p3, n: side === 'b' ? faceNormalToward([p2, p3], [p0, p1]) : null },
+    ];
+    for (const { s, e, n } of edges) {
+      out.push({ id: `body:${b.id}`, ax: s[0], az: s[1], bx: e[0], bz: e[1], y0: b.yMin, y1: b.yMax, ...(n ? { nx: n[0], nz: n[1] } : {}) });
     }
   }
   return out;

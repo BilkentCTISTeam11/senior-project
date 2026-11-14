@@ -74,6 +74,8 @@ it('renders the dollhouse, posts ready once and homeRoom/selected on a room tap,
   await act(async () => house().click());
   expect(messages(postMessage)).toContainEqual({ type: 'homeRoom/selected', spaceId: 's1' });
   expect(house().dataset.selected).toBe('s1');
+  // P3-6p: the phone's room view opens the selected room (opt-in prop of the shared web component).
+  expect(state.props.at(-1)!.openSelected).toBe(true);
 });
 
 it('shows level tabs sorted by sortOrder and switches the level passed to the dollhouse', async () => {
@@ -364,6 +366,7 @@ it('editor mode: the dollhouse camera azimuth goes to the host as homeStair/came
   const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
   await render('/embed/home/h1?editor=1');
   const camera = () => messages(postMessage).filter((m) => m.type === 'homeStair/camera');
+  expect(state.props.at(-1)!.openSelected).toBe(false); // the stair editor preview opens nothing
   const report = last().onCameraAzimuth as (a: number) => void;
   expect(report).toBeTypeOf('function');
   vi.useFakeTimers();
