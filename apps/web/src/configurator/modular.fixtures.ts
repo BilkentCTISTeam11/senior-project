@@ -1,3 +1,4 @@
+import { defaultConnectors } from '@keyif/scene-engine';
 import type { ModularPublicMapping, ModularPublicView } from './modular.api';
 import { mod } from '../admin/modular.fixtures';
 
@@ -61,3 +62,36 @@ export const ottomanView = (): ModularPublicView =>
     payload: payload({ modules: [...payload().modules, { ...mod('footrest', 'OTTOMAN', 0.93, 0.93), labelTr: 'Puf', labelEn: 'Footrest', free: true as const }] }),
     mapping: [...view().mapping, mappingRow('footrest', 'dove'), mappingRow('footrest', 'linen')],
   });
+
+/**
+ * MOD-9c: a STORAGE system (Iris-CX-like): three 40 × 29 cm units in a run. `white` products are 1.2 m tall, `oak` 0.9 m;
+ * the `oak` mapping of `cx-2` has no height (0), so its preview box falls back to 0.8 m.
+ */
+export const storageView = (): ModularPublicView => {
+  const unit = (key: string) => ({ ...mod(key, 'UNIT', 0.4, 0.29), connectors: defaultConnectors('UNIT', { w: 0.4, d: 0.29 }) });
+  const row = (moduleKey: string, finishKey: string, height: number) => {
+    const base = mappingRow(moduleKey, finishKey);
+    return { ...base, product: { ...base.product, width: 0.4, depth: 0.29, height } };
+  };
+  return {
+    system: { id: SYSTEM_ID, slug: 'iris-cx', name: 'Iris CX', kind: 'STORAGE', currentRev: 1 },
+    payload: {
+      payloadVersion: 1,
+      modules: [unit('cx-1'), unit('cx-2'), unit('cx-3')],
+      finishes: [
+        { key: 'white', labelTr: 'Beyaz', labelEn: 'White', colourHex: '#ffffff' },
+        { key: 'oak', labelTr: 'Meşe', labelEn: 'Oak', colourHex: '#b08a5a' },
+      ],
+      presets: [{ key: 'run', labelTr: 'Üçlü', shape: 'STRAIGHT', chain: ['cx-1', 'cx-2', 'cx-3'] }],
+      rules: { maxModules: 8, openEnd: 'ALLOW' },
+    },
+    mapping: [
+      row('cx-1', 'white', 1.2),
+      row('cx-2', 'white', 1.2),
+      row('cx-3', 'white', 1.2),
+      row('cx-1', 'oak', 0.9),
+      row('cx-2', 'oak', 0),
+      row('cx-3', 'oak', 0.9),
+    ],
+  };
+};

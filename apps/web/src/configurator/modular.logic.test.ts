@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chainOrder, modularMappingKey } from '@keyif/scene-engine';
 import { COMPOSE_PARAM_MAX, encodeComposeDraft } from '@keyif/scene-schema';
-import { mappingRow, payload, SYSTEM_ID, view } from './modular.fixtures';
+import { mappingRow, payload, storageView, SYSTEM_ID, view } from './modular.fixtures';
 import {
   buildConfiguratorData,
   candidatesAt,
@@ -13,7 +13,9 @@ import {
   draftIssues,
   initialDraft,
   memberViews,
+  PREVIEW_BOX_HEIGHT,
   placeProductId,
+  previewSignature,
   priceOf,
   restoreDraft,
   type ConfiguratorData,
@@ -205,5 +207,47 @@ describe('noticeableSkips (MOD-7 7a-2: "N modülde yok")', () => {
 
   it('counts a module that has other finishes but not this one, and ignores unknown ids', () => {
     expect(noticeableSkips(comp, ['s1', 'c1', 'gone'], data)).toBe(1);
+  });
+});
+
+describe('MOD-9c storage preview', () => {
+  const storage = () => buildConfiguratorData(storageView())!;
+
+  it('carries the system kind into the engine entry (the editor orients a new storage group, 9b)', () => {
+    expect(storage().catalog.get(SYSTEM_ID)!.kind).toBe('STORAGE');
+    expect(data().catalog.get(SYSTEM_ID)!.kind).toBe('SOFA');
+  });
+
+  it('member boxes are as tall as the mapped product in the current finish, 0.8 m without a height', () => {
+    const d = storage();
+    const comp = draftOf(d);
+    expect(memberViews(comp, d).members.map((m) => m.height)).toEqual([1.2, 1.2, 1.2]);
+    const oak = { ...comp, finishKey: 'oak' };
+    expect(memberViews(oak, d).members.map((m) => m.height)).toEqual([0.9, PREVIEW_BOX_HEIGHT, 0.9]);
+    // An override follows the module's own finish.
+    const mixed = { ...comp, modules: comp.modules.map((m, i) => (i === 0 ? { ...m, finishKey: 'oak' } : m)) };
+    expect(memberViews(mixed, d).members.map((m) => m.height)).toEqual([0.9, 1.2, 1.2]);
+    // Unmapped: the fallback.
+    const unmapped = { ...comp, finishKey: 'none' };
+    expect(memberViews(unmapped, d).members.every((m) => m.height === PREVIEW_BOX_HEIGHT)).toBe(true);
+  });
+
+  it('the composition height is the tallest member', () => {
+    const d = storage();
+    const comp = draftOf(d);
+    expect(dimensionsOf(comp, d)).toMatchObject({ width: 1.2, depth: 0.29, height: 1.2 });
+    expect(dimensionsOf({ ...comp, finishKey: 'oak' }, d)!.height).toBe(0.9);
+    // Sofa fixtures: 0.8 m products.
+    expect(dimensionsOf(draftOf(data()), data())!.height).toBe(0.8);
+  });
+
+  it('the camera refit key is today\'s floor key for sofas and adds the tallest member for storage', () => {
+    const rect = { minX: -0.6, minZ: -0.145, maxX: 0.6, maxZ: 0.145 };
+    const legacy = [rect.minX, rect.minZ, rect.maxX, rect.maxZ].map((n) => n.toFixed(2)).join(',');
+    expect(previewSignature(rect, [{ height: 1.2 }, { height: 0.9 }])).toBe(legacy);
+    expect(previewSignature(rect, [{ height: 1.2 }, { height: 0.9 }], false)).toBe(legacy);
+    expect(previewSignature(rect, [{ height: 1.2 }, { height: 0.9 }], true)).toBe(`${legacy},1.20`);
+    expect(previewSignature(rect, [{ height: 0.9 }], true)).not.toBe(previewSignature(rect, [{ height: 1.2 }], true));
+    expect(previewSignature(null, [], true)).toBe('none');
   });
 });

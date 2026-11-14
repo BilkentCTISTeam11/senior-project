@@ -2493,6 +2493,7 @@
       },
       "rev": "Rev {{rev}}",
       "coveragePresets": "Bozulacak hazır düzenler: {{presets}}",
+      "kinds": { "SOFA": "Kanepe", "STORAGE": "Raf / depolama", "WARDROBE": "Gardırop" },
       "moduleTypes": {
         "ARM_LEFT": "Sol kollu",
         "ARM_RIGHT": "Sağ kollu",
@@ -2540,7 +2541,10 @@
         "slug": "URL anahtarı",
         "slugInvalid": "2–80 karakter: küçük harf, rakam ve tire. “revisions” ve “by-product” kullanılamaz.",
         "category": "Kategori",
-        "submit": "Oluştur"
+        "submit": "Oluştur",
+        "kind": "Tür",
+        "kindSofa": "Kanepe",
+        "kindStorage": "Raf / depolama"
       },
       "general": {
         "title": "Genel",
@@ -2552,6 +2556,7 @@
         "slug": "URL anahtarı",
         "createdAt": "Oluşturuldu",
         "updatedAt": "Güncellendi",
+        "kind": "Tür",
         "actions": {
           "publish": "Yayınla",
           "republish": "Yeniden yayınla",
@@ -6988,6 +6993,7 @@
       "total": "Toplam",
       "modules": "toplam {{count}} modül",
       "dimensions": "{{width}} × {{depth}} cm",
+      "dimensionsHeight": "{{width}} × {{depth}} × {{height}} cm",
       "legs": "Kollar: {{legs}} cm",
       "unpriced": "{{count}} modülün fiyatı yok"
     },
@@ -7053,6 +7059,36 @@
       "notFoundTitle": "Bu sürüm bulunamadı",
       "notFoundBody": "İstediğin aydınlatma metni sürümü yok.",
       "currentLink": "Güncel aydınlatma metnini aç"
+    }
+  },
+  "modularStorage": {
+    "configurator": {
+      "loading": "Raf sistemi yükleniyor…",
+      "finish": {
+        "group": "Renk (tüm raf sistemi)"
+      },
+      "canvas": {
+        "alt": "Raf sistemi önizlemesi. Ölçüler: {{dimensions}}. Modüller: {{modules}}.",
+        "altNoSize": "Raf sistemi önizlemesi. Modüller: {{modules}}."
+      }
+    },
+    "editor": {
+      "modular": {
+        "lastModule": "Son modül çıkarılamaz. Raf sistemini sil.",
+        "toolbar": "Raf sistemi araçları",
+        "toolbarHint": "Ok tuşları: raf sistemini 5 cm kaydır. R: 15° döndür.",
+        "deleteTitle": "Raf sisteminden ne silinsin?",
+        "deleteBody": "Bir modülü çıkarabilir ya da tüm raf sistemini silebilirsin.",
+        "deleteGroupGuests": "Raf sisteminin üstündeki {{count}} ürün de kalkar.",
+        "removeGroup": "Raf sistemini sil",
+        "sheetTitle": "Raf sistemi yapılandırıcı",
+        "sheetUnavailable": "Bu raf sistemi şu an açılamıyor.",
+        "failed": "Raf sistemi yerleştirilemedi. Yeniden dene."
+      }
+    },
+    "placement": {
+      "systemSofa": "{{system}} raf sistemi",
+      "sofa": "Modüler raf sistemi"
     }
   }
 }

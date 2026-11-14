@@ -2494,6 +2494,7 @@
       },
       "rev": "Rev {{rev}}",
       "coveragePresets": "Presets that would break: {{presets}}",
+      "kinds": { "SOFA": "Sofa", "STORAGE": "Shelving / storage", "WARDROBE": "Wardrobe" },
       "moduleTypes": {
         "ARM_LEFT": "Arm left",
         "ARM_RIGHT": "Arm right",
@@ -2541,7 +2542,10 @@
         "slug": "URL key",
         "slugInvalid": "2–80 characters: lowercase letters, digits and hyphens. “revisions” and “by-product” are reserved.",
         "category": "Category",
-        "submit": "Create"
+        "submit": "Create",
+        "kind": "Type",
+        "kindSofa": "Sofa",
+        "kindStorage": "Shelving / storage"
       },
       "general": {
         "title": "General",
@@ -2553,6 +2557,7 @@
         "slug": "URL key",
         "createdAt": "Created",
         "updatedAt": "Updated",
+        "kind": "Type",
         "actions": {
           "publish": "Publish",
           "republish": "Publish again",
@@ -6995,6 +7000,7 @@
       "total": "Total",
       "modules": "{{count}} modules in total",
       "dimensions": "{{width}} × {{depth}} cm",
+      "dimensionsHeight": "{{width}} × {{depth}} × {{height}} cm",
       "legs": "Legs: {{legs}} cm",
       "unpriced": "{{count}} modules have no price"
     },
@@ -7060,6 +7066,36 @@
       "notFoundTitle": "This version was not found",
       "notFoundBody": "The privacy notice version you asked for does not exist.",
       "currentLink": "Open the current privacy notice"
+    }
+  },
+  "modularStorage": {
+    "configurator": {
+      "loading": "Loading the shelf system…",
+      "finish": {
+        "group": "Colour (whole shelf system)"
+      },
+      "canvas": {
+        "alt": "Shelf system preview. Size: {{dimensions}}. Modules: {{modules}}.",
+        "altNoSize": "Shelf system preview. Modules: {{modules}}."
+      }
+    },
+    "editor": {
+      "modular": {
+        "lastModule": "The last module cannot be removed. Delete the shelf system.",
+        "toolbar": "Shelf system tools",
+        "toolbarHint": "Arrow keys: nudge the shelf system 5 cm. R: turn 15°.",
+        "deleteTitle": "What should be deleted?",
+        "deleteBody": "Remove one module or delete the whole shelf system.",
+        "deleteGroupGuests": "{{count}} item(s) on the shelf system go too.",
+        "removeGroup": "Delete shelf system",
+        "sheetTitle": "Shelf system configurator",
+        "sheetUnavailable": "This shelf system can't be opened right now.",
+        "failed": "The shelf system could not be placed. Try again."
+      }
+    },
+    "placement": {
+      "systemSofa": "{{system}} shelf system",
+      "sofa": "modular shelf system"
     }
   }
 }

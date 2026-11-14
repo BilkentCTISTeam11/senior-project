@@ -23,6 +23,7 @@ import { Card, SectionLabel } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { HomePlanThumb } from '../rooms/HomePlanThumb';
 import { useHomes } from '../rooms/homes.api';
+import { modularCopy } from '../configurator/modularCopy';
 import { composeSearch, useOpenRoom } from '../rooms/useOpenRoom';
 import { groupRoomsByHome } from '../rooms/savedHomes';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
@@ -72,6 +73,9 @@ export function RoomsPage() {
   // MOD-FIX-01 E: a configurator hand-off names the sofa and its module count; anything else keeps the product banner.
   const composeCount = composeModuleCount(new URLSearchParams(location.search).get('compose'), place);
   const composeName = (location.state as { composeName?: unknown } | null)?.composeName;
+  // MOD-9c: a storage hand-off reads "… raf sistemi"; no kind (a shared link) keeps the sofa wording.
+  const composeKind = (location.state as { composeKind?: unknown } | null)?.composeKind === 'STORAGE' ? 'STORAGE' : null;
+  const copy = modularCopy(composeKind);
   const [productName, setProductName] = useState('');
   useEffect(() => {
     let active = true;
@@ -81,7 +85,7 @@ export function RoomsPage() {
   const placeLabel =
     composeCount !== null
       ? t('placement.chooseComposition', {
-          name: typeof composeName === 'string' && composeName ? t('placement.systemSofa', { system: composeName }) : t('placement.sofa'),
+          name: typeof composeName === 'string' && composeName ? t(copy('placement.systemSofa'), { system: composeName }) : t(copy('placement.sofa')),
           count: composeCount,
         })
       : t('placement.choose', { name: productName || t('placement.product') });

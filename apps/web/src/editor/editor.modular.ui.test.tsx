@@ -242,6 +242,52 @@ describe('two-choice delete', () => {
   });
 });
 
+describe('MOD-9c: storage wording', () => {
+  const storageCatalog = () => new Map([[SYSTEM_ID, { ...entryOf(), kind: 'STORAGE' as const }]]);
+
+  it('the toolbar of a storage group reads "Raf sistemi araçları" and its own nudge hint', async () => {
+    loadGroup(stored.scene, { catalog: storageCatalog() });
+    state().select('m1');
+    await render(<SelectedItemToolbar />);
+    const toolbar = host.querySelector<HTMLElement>('[role="toolbar"]')!;
+    expect(toolbar.getAttribute('aria-label')).toBe('Raf sistemi araçları');
+    expect(toolbar.getAttribute('title')).toBe('Ok tuşları: raf sistemini 5 cm kaydır. R: 15° döndür.');
+  });
+
+  it('the sofa toolbar keeps "Kanepe araçları"', async () => {
+    state().select('m1');
+    await render(<SelectedItemToolbar />);
+    expect(host.querySelector('[role="toolbar"]')!.getAttribute('aria-label')).toBe('Kanepe araçları');
+  });
+
+  it('the delete dialog of a storage group offers "Raf sistemini sil" with storage wording', async () => {
+    loadGroup({ ...stored.scene, items: [...stored.scene.items, guestOn('g1', 'm1', stored.scene)] }, { catalog: storageCatalog() });
+    state().requestRemoveItem('m0');
+    await render(<SurfacePlacementUI />);
+    const dialog = host.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Raf sisteminden ne silinsin?');
+    expect(dialog.textContent).toContain('Bir modülü çıkarabilir ya da tüm raf sistemini silebilirsin.');
+    expect(dialog.textContent).toContain('Raf sisteminin üstündeki 1 ürün de kalkar.');
+    expect(host.querySelector('[data-testid="remove-group"]')!.textContent).toBe('Raf sistemini sil');
+    expect(dialog.textContent).not.toMatch(/kanepe/i);
+  });
+
+  it('the last module of a storage group points to "Raf sistemini sil"', async () => {
+    const single = storedGroup(['laf-loveseat']);
+    loadGroup(single.scene, { catalog: storageCatalog() });
+    state().requestRemoveItem('m0');
+    await render(<SurfacePlacementUI />);
+    expect(host.querySelector('[role="dialog"]')!.textContent).toContain('Son modül çıkarılamaz. Raf sistemini sil.');
+  });
+
+  it('the sofa delete dialog is unchanged', async () => {
+    state().requestRemoveItem('m0');
+    await render(<SurfacePlacementUI />);
+    expect(host.querySelector('[role="dialog"]')!.textContent).toContain('Kanepeden ne silinsin?');
+    expect(host.querySelector('[data-testid="remove-group"]')!.textContent).toBe('Kanepeyi sil');
+  });
+});
+
 describe('member finish picker', () => {
   it('offers only the finishes mapped for the module and a pick sets the module finish', async () => {
     // armless-chair is mapped in dove and stone only (not linen): the picker lists exactly those two.

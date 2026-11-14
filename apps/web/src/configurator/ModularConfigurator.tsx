@@ -21,6 +21,7 @@ import {
   type EndSide,
   type FreeDirection,
 } from './modular.logic';
+import { modularCopy, showsHeight } from './modularCopy';
 import { type ConfiguratorInit, useModularConfigurator } from './useModularConfigurator';
 import { useFocusTrap } from './useFocusTrap';
 
@@ -107,6 +108,13 @@ export function ModularConfigurator({ data, init, onPlace, onReady, placeLabel, 
   const blocked = issues.some((i) => i.severity === 'BLOCK') || price.unpriced > 0 || view.members.length === 0 || compose === null;
   const moduleName = (key: string) => labelOf(defs.get(key) ?? { labelTr: key }, language);
   const finishName = (key: string) => labelOf(finishes.get(key) ?? { labelTr: key }, language);
+  // MOD-9c: storage systems read their own wording ("Renk (tüm raf sistemi)", …) and show W × D × H.
+  const copy = modularCopy(data.system.kind);
+  const withHeight = showsHeight(data.system.kind);
+  const sizeText = (d: NonNullable<typeof dims>) =>
+    withHeight
+      ? t('configurator.summary.dimensionsHeight', { width: cm(d.width), depth: cm(d.depth), height: cm(d.height) })
+      : t('configurator.summary.dimensions', { width: cm(d.width), depth: cm(d.depth) });
 
   // Cmd/Ctrl+Z / Shift+Z / Y: the configurator's own history.
   const { undo, redo } = store;
@@ -165,9 +173,7 @@ export function ModularConfigurator({ data, init, onPlace, onReady, placeLabel, 
   }, [draft]);
 
   const moduleList = [...order, ...draft.modules.filter(isFreeMember)].map((m) => moduleName(m.moduleKey)).join(', ');
-  const alt = dims
-    ? t('configurator.canvas.alt', { dimensions: t('configurator.summary.dimensions', { width: cm(dims.width), depth: cm(dims.depth) }), modules: moduleList })
-    : t('configurator.canvas.altNoSize', { modules: moduleList });
+  const alt = dims ? t(copy('configurator.canvas.alt'), { dimensions: sizeText(dims), modules: moduleList }) : t(copy('configurator.canvas.altNoSize'), { modules: moduleList });
   const candidateLists = useMemo(
     () => ({
       start: ends.start === null ? [] : candidatesAt(draft, data, ends.start),
@@ -198,6 +204,7 @@ export function ModularConfigurator({ data, init, onPlace, onReady, placeLabel, 
     );
 
   // MOD-7 7b: free modules (ottomans): "Puf ekle" per free module type (disabled with the engine's reason), their own tiles.
+  // MOD-9c: a revision without a free module (every STORAGE system) shows no ottoman controls at all.
   const freeDefs = useMemo(() => freeModuleDefs(data.rev), [data.rev]);
   const freeMembers = draft.modules.filter(isFreeMember);
   const freeAdds = useMemo(
@@ -288,7 +295,7 @@ export function ModularConfigurator({ data, init, onPlace, onReady, placeLabel, 
               </Button>
             </div>
           ) : (
-            <Suspense fallback={<p role="status" className="p-6 text-center">{t('configurator.loading')}</p>}>
+            <Suspense fallback={<p role="status" className="p-6 text-center">{t(copy('configurator.loading'))}</p>}>
               <ModularPreviewCanvas
                 key={lost}
                 members={view.members}
@@ -296,6 +303,7 @@ export function ModularConfigurator({ data, init, onPlace, onReady, placeLabel, 
                 selectedItemId={selectedId}
                 onSelect={store.select}
                 dimensions={dims}
+                showHeight={withHeight}
                 {...(onReady ? { onReady } : {})}
                 onContextLost={() => setCanvasLost(true)}
               />
@@ -327,9 +335,9 @@ export function ModularConfigurator({ data, init, onPlace, onReady, placeLabel, 
 
         <div>
           <p className="mb-2 text-xs font-semibold text-ink-500">
-            {selected ? t('configurator.finish.module', { name: moduleName(selected.moduleKey) }) : t('configurator.finish.group')}
+            {selected ? t('configurator.finish.module', { name: moduleName(selected.moduleKey) }) : t(copy('configurator.finish.group'))}
           </p>
-          <div role="group" aria-label={selected ? t('configurator.finish.module', { name: moduleName(selected.moduleKey) }) : t('configurator.finish.group')} className="flex flex-wrap gap-2">
+          <div role="group" aria-label={selected ? t('configurator.finish.module', { name: moduleName(selected.moduleKey) }) : t(copy('configurator.finish.group'))} className="flex flex-wrap gap-2">
             {data.rev.finishes.map((f) => (
               <button
                 key={f.key}
@@ -442,7 +450,7 @@ export function ModularConfigurator({ data, init, onPlace, onReady, placeLabel, 
               {dims && (
                 <>
                   {' · '}
-                  <span data-testid="dimensions">{t('configurator.summary.dimensions', { width: cm(dims.width), depth: cm(dims.depth) })}</span>
+                  <span data-testid="dimensions">{sizeText(dims)}</span>
                   {dims.legs.length > 1 && (
                     <>
                       {' · '}

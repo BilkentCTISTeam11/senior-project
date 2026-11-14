@@ -2,7 +2,7 @@ import { Bounds, ContactShadows, Html, Line, OrbitControls, useBounds } from '@r
 import { Canvas } from '@react-three/fiber';
 import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { GlbMember, useModelRegistry } from '../components/catalog/glbMembers';
-import type { MemberView } from './modular.logic';
+import { type MemberView, previewSignature } from './modular.logic';
 
 export interface PreviewRect {
   minX: number;
@@ -16,21 +16,23 @@ export interface ModularPreviewCanvasProps {
   rect: PreviewRect | null;
   selectedItemId: string | null;
   onSelect: (itemId: string | null) => void;
-  /** Overall width × depth in metres; null hides the dimension lines (the group does not lay out). */
-  dimensions: { width: number; depth: number } | null;
+  /** Overall width × depth (and height) in metres; null hides the dimension lines (the group does not lay out). */
+  dimensions: { width: number; depth: number; height?: number } | null;
+  /** MOD-9c: STORAGE shows W × D × H (a height line) and refits the camera when the tallest member changes. */
+  showHeight?: boolean;
   /** The canvas was created (the host's `ready`). */
   onReady?: () => void;
   /** The WebGL context was lost: the page replaces the canvas with a retry panel. */
   onContextLost?: () => void;
 }
 
-const BOX_HEIGHT = 0.8;
 const cm = (m: number) => Math.round(m * 100);
 
+/** MOD-9c: the placeholder box is as tall as the module's mapped product in its current finish (0.8 m when unknown). */
 function GreyBox({ member }: { member: MemberView }) {
   return (
-    <mesh name={`grey-${member.itemId}`} position={[0, BOX_HEIGHT / 2, 0]}>
-      <boxGeometry args={[member.width, BOX_HEIGHT, member.depth]} />
+    <mesh name={`grey-${member.itemId}`} position={[0, member.height / 2, 0]}>
+      <boxGeometry args={[member.width, member.height, member.depth]} />
       <meshStandardMaterial color="#9ca3af" transparent opacity={0.85} />
     </mesh>
   );
@@ -59,9 +61,10 @@ function Refit({ signature }: { signature: string }) {
 const rectLine = (corners: [number, number][], y: number): [number, number, number][] =>
   [...corners, corners[0]!].map(([x, z]) => [x, y, z]);
 
-function Dimensions({ rect, dimensions }: { rect: PreviewRect; dimensions: { width: number; depth: number } }) {
+function Dimensions({ rect, dimensions, showHeight }: { rect: PreviewRect; dimensions: { width: number; depth: number; height?: number }; showHeight: boolean }) {
   const zFront = rect.maxZ + 0.18;
   const xSide = rect.maxX + 0.18;
+  const height = showHeight ? dimensions.height : undefined;
   return (
     <>
       <Line points={[[rect.minX, 0.01, zFront], [rect.maxX, 0.01, zFront]]} color="#c2410c" lineWidth={2} />
@@ -76,6 +79,16 @@ function Dimensions({ rect, dimensions }: { rect: PreviewRect; dimensions: { wid
           {cm(dimensions.depth)} cm
         </span>
       </Html>
+      {height !== undefined && height > 0 && (
+        <>
+          <Line points={[[xSide, 0, rect.minZ], [xSide, height, rect.minZ]]} color="#c2410c" lineWidth={2} />
+          <Html position={[xSide + 0.1, height / 2, rect.minZ]} center distanceFactor={6} style={{ pointerEvents: 'none' }}>
+            <span data-testid="dimension-height" className="whitespace-nowrap rounded bg-white/90 px-1.5 py-0.5 text-[11px] font-semibold text-ink-900">
+              {cm(height)} cm
+            </span>
+          </Html>
+        </>
+      )}
     </>
   );
 }
@@ -86,10 +99,10 @@ function Dimensions({ rect, dimensions }: { rect: PreviewRect; dimensions: { wid
  * stands in while a model loads or when it is unmapped. Built from `ProductViewerCanvas`'s parts (dpr, OrbitControls,
  * ContactShadows, context-loss handling) and `ModularPresetCanvas`'s per-URL disposal (`useModelRegistry`).
  */
-export default function ModularPreviewCanvas({ members, rect, selectedItemId, onSelect, dimensions, onReady, onContextLost }: ModularPreviewCanvasProps) {
+export default function ModularPreviewCanvas({ members, rect, selectedItemId, onSelect, dimensions, showHeight = false, onReady, onContextLost }: ModularPreviewCanvasProps) {
   const urls = useMemo(() => [...new Set(members.flatMap((m) => (m.glbUrl ? [m.glbUrl] : [])))], [members]);
   const register = useModelRegistry(urls);
-  const signature = rect ? [rect.minX, rect.minZ, rect.maxX, rect.maxZ].map((n) => n.toFixed(2)).join(',') : 'none';
+  const signature = previewSignature(rect, members, showHeight);
   const selected = members.find((m) => m.itemId === selectedItemId);
   const lostListener = useRef<{ canvas: HTMLCanvasElement; handler: (event: Event) => void } | null>(null);
   const onLost = useRef(onContextLost);
@@ -150,7 +163,7 @@ export default function ModularPreviewCanvas({ members, rect, selectedItemId, on
           </group>
         ))}
         {selected && <Line points={rectLine(selected.corners, 0.02)} color="#059669" lineWidth={3} />}
-        {rect && dimensions && <Dimensions rect={rect} dimensions={dimensions} />}
+        {rect && dimensions && <Dimensions rect={rect} dimensions={dimensions} showHeight={showHeight} />}
       </Bounds>
       <ContactShadows position={[0, 0, 0]} opacity={0.35} scale={12} blur={2.4} far={3} />
       <OrbitControls makeDefault enablePan={false} minPolarAngle={0.2} maxPolarAngle={Math.PI / 2 - 0.05} minDistance={0.8} maxDistance={14} />

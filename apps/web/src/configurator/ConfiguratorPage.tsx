@@ -81,14 +81,16 @@ function ConfiguratorContent({ slug }: { slug: string }) {
     if (isEmbedded()) postToHost({ type: 'ready' });
   }, []);
   const systemName = data?.system.name;
+  const systemKind = data?.system.kind;
   const onPlace = useCallback(
     ({ compose, productId }: PlaceRequest) => {
       const path = `/rooms?place=${encodeURIComponent(productId)}&compose=${encodeURIComponent(compose)}`;
       if (isEmbedded()) postToHost({ type: 'nav', path });
       // MOD-FIX-01 E: the room picker names the sofa (system) rather than the one module whose id `place` carries.
-      else void navigate(path, systemName ? { state: { composeName: systemName } } : undefined);
+      // MOD-9c: and its kind, so a storage system reads "… raf sistemi".
+      else void navigate(path, systemName ? { state: { composeName: systemName, composeKind: systemKind } } : undefined);
     },
-    [navigate, systemName],
+    [navigate, systemName, systemKind],
   );
 
   const state = failed || unavailable ? 'error' : data ? 'ready' : 'loading';

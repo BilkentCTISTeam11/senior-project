@@ -14,7 +14,9 @@ vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<ty
   key === 'placement.choose' ? `Choose where to place ${vars?.name}`
     : key === 'placement.chooseComposition' ? `Choose a room for the ${vars?.name} (${vars?.count} modules)`
       : key === 'placement.systemSofa' ? `${vars?.system} sofa`
-        : key === 'placement.sofa' ? 'modular sofa' : key, i18n: {} }) }));
+        : key === 'placement.sofa' ? 'modular sofa'
+          : key === 'modularStorage.placement.systemSofa' ? `${vars?.system} shelf system`
+            : key === 'modularStorage.placement.sofa' ? 'modular shelf system' : key, i18n: {} }) }));
 vi.mock('../rooms/homes.api', () => ({ useHomes: () => ({ data: undefined, isError: true }), useHome: () => ({ data: undefined }) }));
 vi.mock('../rooms/rooms.api', () => ({
   useRooms: () => ({ data: data.rooms }), useDesigns: () => ({ data: data.designs }),
@@ -67,6 +69,13 @@ describe('MOD-FIX-01 E: the banner of a configurator hand-off names the sofa', (
 
   it('uses the system name the configurator passes in the navigation state', async () => {
     expect(await banner(`?place=${id}&compose=${compose}`, { composeName: 'Bagley' })).toContain('Choose a room for the Bagley sofa (3 modules)');
+  });
+
+  it('MOD-9c: a storage hand-off names the shelf system; an unknown kind keeps the sofa wording', async () => {
+    expect(await banner(`?place=${id}&compose=${compose}`, { composeName: 'Iris CX', composeKind: 'STORAGE' })).toContain('Choose a room for the Iris CX shelf system (3 modules)');
+    expect(await banner(`?place=${id}&compose=${compose}`, { composeKind: 'STORAGE' })).toContain('Choose a room for the modular shelf system (3 modules)');
+    expect(await banner(`?place=${id}&compose=${compose}`, { composeName: 'Bagley', composeKind: 'SOFA' })).toContain('Choose a room for the Bagley sofa (3 modules)');
+    expect(await banner(`?place=${id}&compose=${compose}`, { composeName: 'Bagley', composeKind: 'OTHER' })).toContain('Choose a room for the Bagley sofa (3 modules)');
   });
 
   it('falls back to a generic sofa name without state (a shared link)', async () => {

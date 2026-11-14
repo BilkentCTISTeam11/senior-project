@@ -5,7 +5,7 @@ import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { r3f, resetR3f, setGltfPending, silenceIntrinsicWarnings } from '../test-r3f-viewer';
 import { testI18n } from '../test-i18n';
-import { ottomanView, view } from './modular.fixtures';
+import { ottomanView, storageView, view } from './modular.fixtures';
 import { buildConfiguratorData, composeParamOf } from './modular.logic';
 import { decodeComposeDraft } from '@keyif/scene-schema';
 import { ModularConfigurator } from './ModularConfigurator';
@@ -356,4 +356,51 @@ describe('MOD-7 7b-2: free modules (ottoman)', () => {
     expect(seatX.getAttribute('aria-describedby')).toBe('last-seat-reason');
     expect(q('#last-seat-reason')!.textContent).toBe('Pufu bırakmak için en az bir oturma modülü gerekir.');
   });
+});
+
+describe('MOD-9c: a storage system', () => {
+  const storage = buildConfiguratorData(storageView())!;
+  beforeEach(() => {
+    for (const row of storageView().mapping) setGltfPending(row.product.mobileGlb!);
+  });
+
+  it('reads the storage wording, shows W × D × H and no ottoman controls', async () => {
+    await mount({ data: storage });
+    expect(q('[data-testid="dimensions"]')!.textContent).toBe('120 × 29 × 120 cm');
+    expect(q('[role="img"]')!.getAttribute('aria-label')).toBe('Raf sistemi önizlemesi. Ölçüler: 120 × 29 × 120 cm. Modüller: cx-1, cx-2, cx-3.');
+    expect(container.textContent).toContain('Renk (tüm raf sistemi)');
+    expect(q('[role="group"][aria-label="Renk (tüm raf sistemi)"]')).not.toBeNull();
+    expect(container.textContent).not.toMatch(/kanepe|Puf/i);
+    expect(qa('[data-testid^="free-add-"]')).toEqual([]);
+    expect(q('[data-testid="dimension-height"]')!.textContent).toBe('120 cm');
+    expect(q('[data-testid="dimension-width"]')!.textContent).toBe('120 cm');
+    expect(q('[data-testid="dimension-depth"]')!.textContent).toBe('29 cm');
+  });
+
+  it('the placeholder boxes follow the product height of the current finish and the view refits when it changes', async () => {
+    await mount({ data: storage });
+    const box = (itemId: string) => q(`mesh[name="grey-${itemId}"] boxgeometry`)!.getAttribute('args');
+    const ids = qa('[data-testid^="tile-"]').map((el) => el.dataset.testid!.slice(5));
+    expect(ids.map(box)).toEqual(['0.4,1.2,0.29', '0.4,1.2,0.29', '0.4,1.2,0.29']);
+    const fits = r3f.boundsFit.mock.calls.length;
+    click(q('[data-testid="finish-oak"]'));
+    expect(ids.map(box)).toEqual(['0.4,0.9,0.29', '0.4,0.8,0.29', '0.4,0.9,0.29']);
+    expect(q('[data-testid="dimensions"]')!.textContent).toBe('120 × 29 × 90 cm');
+    expect(q('[data-testid="dimension-height"]')!.textContent).toBe('90 cm');
+    expect(r3f.boundsFit.mock.calls.length).toBeGreaterThan(fits);
+  });
+
+  it('English storage wording', async () => {
+    await mount({ data: storage }, 'en');
+    expect(q('[role="img"]')!.getAttribute('aria-label')).toBe('Shelf system preview. Size: 120 × 29 × 120 cm. Modules: cx-1, cx-2, cx-3.');
+    expect(container.textContent).toContain('Colour (whole shelf system)');
+  });
+});
+
+it('MOD-9c: a sofa keeps W × D, the sofa wording and no height line', async () => {
+  await mount();
+  expect(q('[data-testid="dimensions"]')!.textContent).toMatch(/^\d+ × \d+ cm$/);
+  expect(container.textContent).toContain('Renk (tüm kanepe)');
+  expect(q('[data-testid="dimension-height"]')).toBeNull();
+  expect(q('[data-testid="dimension-width"]')).not.toBeNull();
 });
