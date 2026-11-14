@@ -103,6 +103,12 @@ interior accessories (CV3-09 / `WARDROBE`); free modules for storage; moving the
 4. **TV units:** no modular TV series in the live catalogue today; keep the type list generic (`UNIT`) so a future series
    (e.g. a TV base + side towers) fits without new types?
 
+## 5a. Owner answers (Ulaş via Dilara, 2026-11-14)
+1. **Stacking:** side by side first; stacking comes later (its own spec).
+2. **First series:** Iris Ohyama CX (+ slim shelves of the same depth) — yes.
+3. **Wall-mounted shelf systems:** later — yes.
+4. **TV units:** none in the catalogue → leave them out (no TV-specific types or copy).
+
 ## 6. Parts and order
 - **9a** schema + API: kind, migration, category root, module types by kind, validator, defaults, api-client.
 - **9b** engine: orient-to-wall, `defaultConnectors` for the new types.
