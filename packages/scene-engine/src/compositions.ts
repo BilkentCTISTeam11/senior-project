@@ -64,10 +64,10 @@ export function defaultConnectors(
     case 'ARM_LEFT': return [right];
     case 'ARM_RIGHT': return [left];
     // MOD-7 7c: a console / table module joins on both sides like an armless seat (mid-run or at an end).
+    // MOD-9: a storage unit joins on both sides at any height.
     case 'ARMLESS':
     case 'CHAISE':
     case 'CONSOLE':
-    // MOD-9: a storage unit joins on both sides at any height.
     case 'UNIT': return [left, right];
     case 'CORNER':
     case 'CORNER_UNIT': return [left, { key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile, mates: 'LEFT' }];

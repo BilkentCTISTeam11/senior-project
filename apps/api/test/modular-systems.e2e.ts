@@ -125,7 +125,7 @@ describe('MOD-1b modular systems', () => {
   const create = (token = admin, body: Record<string, unknown> = {}) =>
     t.http().post(`${api}/admin/modular-systems`).set(bearer(token))
       .send({ vendorId: vendor.id, name: `Bagley ${stamp}`, slug: `bagley-${stamp}-${seq++}`, categoryId: rootCategoryId, ...body });
-  const revise = (id: string, baseRev: number | null, body = payload(), token = admin) =>
+  const revise = (id: string, baseRev: number | null, body: object = payload(), token = admin) =>
     t.http().post(`${api}/admin/modular-systems/${id}/revisions`).set(bearer(token)).send({ baseRev, payload: body });
   const map = (id: string, contentVersion: number, set: unknown[], remove: unknown[] = [], token = admin) =>
     t.http().put(`${api}/admin/modular-systems/${id}/mapping`).set(bearer(token)).send({ contentVersion, set, remove });
