@@ -7,7 +7,8 @@ import { useSession } from '../auth/session';
 import i18n from '../i18n';
 import type { CaptureProbeSetup, CaptureResult } from './types';
 import { detectorClassesJSON, detectorKeyLimitsJSON, type DetectorMode } from './detectorClasses';
-import { detectorReadiness } from './detectorState';
+import { consentCurrent, detectorAccountFlagged } from './detectorConsent';
+import { detectorReadiness, scanEnded, scanStarted } from './detectorState';
 import { markKeysJSON } from './markDefaults';
 import type { RawScanRecord } from './rawScans';
 import { objectPhotosGranted } from './surfaceLane';
@@ -52,8 +53,12 @@ export async function startCapture(options: CaptureOptions = {}): Promise<Captur
   // The flagged-account detector (Release too) runs on the Neural Engine with the downloaded model; the DEBUG
   // switch can still force a mode. A missing model never blocks the scan: native logs MODEL_MISSING instead.
   const readiness = detectorReadiness();
-  const devMode = __DEV__ && options.detector && options.detector !== 'off' ? options.detector : undefined;
-  const mode = devMode ?? (readiness.state !== 'off' ? 'ane' : undefined);
+  // M9-3c: the detector runs only with a current DETECTOR consent, read from the `/me` cache now (readiness is process memory and can
+  // be a stale `ready`). The debug switch cannot bypass it for a flagged account; an unflagged developer account has no consent flow.
+  const cachedMe = queryClient.getQueryData<Me>(['me']);
+  const consented = consentCurrent(cachedMe, 'DETECTOR');
+  const devMode = __DEV__ && options.detector && options.detector !== 'off' && (consented || !detectorAccountFlagged(cachedMe)) ? options.detector : undefined;
+  const mode = devMode ?? (readiness.state !== 'off' && consented ? 'ane' : undefined);
   const detectorOptions: { detector?: DetectorMode; detectorClasses?: string; detectorKeyLimits?: string; detectorVersion?: string } = mode
     ? {
         detector: mode,
@@ -63,11 +68,21 @@ export async function startCapture(options: CaptureOptions = {}): Promise<Captur
       }
     : {};
   // M9-1f: lane thumbnails only with the detector on and OBJECT_PHOTOS current; absent means native records none.
-  const surfaceOptions: { surfaceCrops?: '1' } = mode && objectPhotosGranted(queryClient.getQueryData<Me>(['me'])) ? { surfaceCrops: '1' } : {};
+  const surfaceOptions: { surfaceCrops?: '1' } = mode && objectPhotosGranted(cachedMe) ? { surfaceCrops: '1' } : {};
   const nativeOptions = { ownerKey, ...detectorOptions, ...surfaceOptions, markKeys: markKeysJSON(i18n.language.startsWith('tr') ? 'tr' : 'en'), ...(__DEV__ && options.probe ? { probe: options.probe } : {}) };
-  const result = native.listRoomScans
-    ? await native.startCapture(labels, nativeOptions)
-    : await native.startCapture(labels);
+  scanStarted();
+  let result: Awaited<ReturnType<RoomCaptureModule['startCapture']>>;
+  try {
+    result = native.listRoomScans
+      ? await native.startCapture(labels, nativeOptions)
+      : await native.startCapture(labels);
+  } finally {
+    scanEnded();
+    // M9-3c: native records object crops whenever the detector runs; without OBJECT_PHOTOS they are removed again (twice: the sidecar
+    // commits behind the encoder queues, after the scan result). A cancelled scan can leave some too.
+    // Loaded lazily: the purge pulls in the raw-scan and home-capture modules, which a scan start does not otherwise need.
+    if (mode) void import('./detectorConsentPurge').then((purge) => purge.schedulePurgeCropsWithoutConsent(ownerKey)).catch(() => {});
+  }
   return 'version' in result
     ? { scan: result, rawScan: null }
     : { scan: result.result, rawScan: result.rawScan };

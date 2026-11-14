@@ -34,6 +34,11 @@ export interface DetectorModelModule {
 }
 
 let readiness: DetectorReadiness = { state: 'off' };
+let scansRunning = 0;
+/** A native single-room scan is running: the consent sweep must not touch the scan's sidecar folders meanwhile. */
+export const isScanRunning = () => scansRunning > 0;
+export const scanStarted = () => { scansRunning += 1; };
+export const scanEnded = () => { scansRunning = Math.max(0, scansRunning - 1); };
 let generation = 0;
 
 export function detectorReadiness(): DetectorReadiness {

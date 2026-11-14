@@ -1,0 +1,138 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { queryClient } from '../api/queryClient';
+import { useSession } from '../auth/session';
+import { clearDetectorModel } from '../capture/detectorState';
+import { purgeCropsWithoutConsent, purgeLocalForWithdrawal, schedulePurgeCropsWithoutConsent, sweepDetectorData, withdrawalCutoff } from '../capture/detectorConsentPurge';
+import * as homeCaptureControl from '../capture/homeCaptureControl';
+import { deleteObjectCrops } from '../capture/objectCrops';
+import { deleteRoomScans } from '../capture/rawScans';
+
+jest.mock('../capture/objectCrops', () => ({ deleteObjectCrops: jest.fn() }));
+jest.mock('../capture/rawScans', () => ({ deleteRoomScans: jest.fn() }));
+jest.mock('../capture/homeCaptureControl', () => ({ purgeHomeCaptures: jest.fn() }));
+jest.mock('../capture/detectorState', () => ({ clearDetectorModel: jest.fn(), isScanRunning: jest.fn() }));
+
+const requirements = { CAPTURE: 4, DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1, TRAINING: 1 };
+const row = (type: string, extra: Record<string, unknown> = {}) => ({ type, grantedAt: '2026-11-10T10:00:00Z', withdrawnAt: null, textVersion: 1, ...extra });
+const me = (consents: unknown[], features = ['ROOM_DETECTOR']) => ({ features, entitlements: { captureEnabled: true }, consents, consentRequirements: requirements }) as never;
+const WITHDRAWN = '2026-11-12T10:00:00Z';
+const withdrawnMs = Date.parse(WITHDRAWN);
+const detectorWithdrawn = [row('DETECTOR', { withdrawnAt: WITHDRAWN }), row('OBJECT_PHOTOS', { withdrawnAt: WITHDRAWN })];
+
+const principal = (id: string) => ({ id, email: `${id}@test.local`, role: 'END_USER' as const });
+beforeEach(async () => {
+  jest.clearAllMocks();
+  await AsyncStorage.clear();
+  const { isScanRunning } = jest.requireMock('../capture/detectorState') as { isScanRunning: jest.Mock };
+  isScanRunning.mockReturnValue(false);
+  [deleteObjectCrops, deleteRoomScans, clearDetectorModel].forEach((fn) => (fn as jest.Mock).mockResolvedValue(undefined));
+  // A sign-in resets the in-memory sweep marks, as at a real launch.
+  useSession.setState({ status: 'authenticated', principal: principal('x') });
+  useSession.setState({ status: 'authenticated', principal: principal('owner') });
+});
+
+describe('in-app withdrawal purge (phone column of the spec table)', () => {
+  it('GEN removes nothing locally', async () => {
+    expect(await purgeLocalForWithdrawal('owner', 'OBJECT_PHOTOS_GEN')).toBe(true);
+    expect(deleteObjectCrops).not.toHaveBeenCalled();
+  });
+  it('OBJECT_PHOTOS removes the crop folders only', async () => {
+    await purgeLocalForWithdrawal('owner', 'OBJECT_PHOTOS');
+    expect(deleteObjectCrops).toHaveBeenCalledWith('owner');
+    expect(clearDetectorModel).not.toHaveBeenCalled();
+    expect(deleteRoomScans).not.toHaveBeenCalled();
+  });
+  it('DETECTOR also clears the model and the raw scans, never the pending home scans', async () => {
+    await purgeLocalForWithdrawal('owner', 'DETECTOR');
+    expect(deleteObjectCrops).toHaveBeenCalledWith('owner');
+    expect(clearDetectorModel).toHaveBeenCalled();
+    expect(deleteRoomScans).toHaveBeenCalledWith('owner', expect.any(Number));
+    expect(homeCaptureControl.purgeHomeCaptures).not.toHaveBeenCalled();
+  });
+  it('reports a failed job as false without throwing', async () => {
+    (deleteRoomScans as jest.Mock).mockRejectedValue(new Error('disk'));
+    expect(await purgeLocalForWithdrawal('owner', 'DETECTOR')).toBe(false);
+  });
+});
+
+describe('crops without OBJECT_PHOTOS', () => {
+  it('deletes the sidecars of a flagged account without a current OBJECT_PHOTOS', async () => {
+    queryClient.setQueryData(['me'], me([row('DETECTOR')]));
+    await purgeCropsWithoutConsent('owner');
+    expect(deleteObjectCrops).toHaveBeenCalledWith('owner');
+  });
+  it('keeps them with the consent, for an unflagged account, another owner, or while a scan runs', async () => {
+    queryClient.setQueryData(['me'], me([row('DETECTOR'), row('OBJECT_PHOTOS')]));
+    await purgeCropsWithoutConsent('owner');
+    queryClient.setQueryData(['me'], me([], []));
+    await purgeCropsWithoutConsent('owner');
+    queryClient.setQueryData(['me'], me([row('DETECTOR')]));
+    await purgeCropsWithoutConsent('someone-else');
+    (jest.requireMock('../capture/detectorState') as { isScanRunning: jest.Mock }).isScanRunning.mockReturnValue(true);
+    await purgeCropsWithoutConsent('owner');
+    expect(deleteObjectCrops).not.toHaveBeenCalled();
+  });
+  it('after a scan it retries for about a minute (the sidecar commits late), without keeping a process alive', () => {
+    jest.useFakeTimers();
+    queryClient.setQueryData(['me'], me([row('DETECTOR')]));
+    schedulePurgeCropsWithoutConsent('owner');
+    expect(deleteObjectCrops).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(60_000);
+    expect(deleteObjectCrops).toHaveBeenCalledTimes(4);
+    jest.useRealTimers();
+  });
+});
+
+describe('/me-driven sweep', () => {
+  it('does nothing for an unflagged account or when everything is granted', async () => {
+    await sweepDetectorData(me(detectorWithdrawn, []), 'owner');
+    await sweepDetectorData(me([row('DETECTOR'), row('OBJECT_PHOTOS')]), 'owner');
+    expect(clearDetectorModel).not.toHaveBeenCalled();
+    expect(deleteObjectCrops).not.toHaveBeenCalled();
+    expect(deleteRoomScans).not.toHaveBeenCalled();
+  });
+  it('a DETECTOR withdrawn elsewhere clears the model and crops and removes the scans made before it (with the skew margin), once', async () => {
+    await sweepDetectorData(me(detectorWithdrawn), 'owner');
+    expect(clearDetectorModel).toHaveBeenCalledTimes(1);
+    expect(deleteObjectCrops).toHaveBeenCalledWith('owner');
+    expect(deleteRoomScans).toHaveBeenCalledWith('owner', withdrawnMs + 2 * 60 * 1000);
+    expect(homeCaptureControl.purgeHomeCaptures).not.toHaveBeenCalled();
+    await sweepDetectorData(me(detectorWithdrawn), 'owner');
+    expect(deleteRoomScans).toHaveBeenCalledTimes(1);
+  });
+  it('remembers a purged withdrawal across launches (persisted marker), but purges a newer one', async () => {
+    await sweepDetectorData(me(detectorWithdrawn), 'owner');
+    useSession.setState({ principal: principal('x') });
+    useSession.setState({ principal: principal('owner') }); // a new launch: the in-memory marks are gone
+    await sweepDetectorData(me(detectorWithdrawn), 'owner');
+    expect(deleteRoomScans).toHaveBeenCalledTimes(1);
+    await sweepDetectorData(me([row('DETECTOR', { withdrawnAt: '2026-11-13T10:00:00Z' })]), 'owner');
+    expect(deleteRoomScans).toHaveBeenCalledTimes(2);
+  });
+  it('still purges after a re-grant on another device, but never scans made under the new consent', async () => {
+    const regrant = '2026-11-12T10:00:30Z';
+    const rows = [...detectorWithdrawn, row('DETECTOR', { grantedAt: regrant })];
+    await sweepDetectorData(me(rows), 'owner');
+    expect(deleteRoomScans).toHaveBeenCalledWith('owner', Date.parse(regrant));
+    expect(clearDetectorModel).not.toHaveBeenCalled(); // DETECTOR is current again
+    expect(withdrawalCutoff(me(rows), withdrawnMs)).toBe(Date.parse(regrant));
+  });
+  it('never deletes scans for a person who never withdrew; it only clears the model and the crops', async () => {
+    await sweepDetectorData(me([]), 'owner');
+    expect(clearDetectorModel).toHaveBeenCalled();
+    expect(deleteObjectCrops).toHaveBeenCalled();
+    expect(deleteRoomScans).not.toHaveBeenCalled();
+  });
+  it('is skipped while a scan runs and retried after a failure', async () => {
+    const { isScanRunning } = jest.requireMock('../capture/detectorState') as { isScanRunning: jest.Mock };
+    isScanRunning.mockReturnValue(true);
+    await sweepDetectorData(me(detectorWithdrawn), 'owner');
+    expect(deleteRoomScans).not.toHaveBeenCalled();
+    isScanRunning.mockReturnValue(false);
+    (deleteRoomScans as jest.Mock).mockRejectedValueOnce(new Error('disk'));
+    await sweepDetectorData(me(detectorWithdrawn), 'owner');
+    await sweepDetectorData(me(detectorWithdrawn), 'owner');
+    expect(deleteRoomScans).toHaveBeenCalledTimes(2);
+    expect(await AsyncStorage.getItem('keyif.detectorSweep.owner')).toBe(String(withdrawnMs));
+  });
+});

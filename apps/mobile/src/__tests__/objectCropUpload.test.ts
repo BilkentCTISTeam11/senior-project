@@ -254,3 +254,37 @@ describe('uploadObjectCrops GEN pass', () => {
     expect((first!.meta.cameraToWorld as number[]).length).toBe(16);
   });
 });
+
+describe('M9-3c consent gates on the upload', () => {
+  const genStats = { objects: 3, crops: 6, bytes: 1, manifest: genManifest };
+  const genJob = { ...job, keptObjects: keptAC, frame: FRAME };
+  const bothManifest = { version: 2, scanId: 'scan', objects: [{ objectId: A, crops: [{ file: `${A}/0.jpg`, azimuthBin: 1, score: 0.9 }, { file: `${A}/1.jpg`, azimuthBin: 2, score: 0.8 }], gen: [genView(0, 0), genView(1, 1)] }] };
+  const bothStats = { objects: 1, crops: 2, bytes: 1, manifest: bothManifest };
+  beforeEach(() => { jest.mocked(objectCropStats).mockResolvedValue(genStats); });
+
+  it('sends nothing without OBJECT_PHOTOS (flagged() is false), whatever the manifest holds', async () => {
+    const d = deps({ flagged: () => false, wifi: async () => true });
+    expect(await uploadObjectCrops(genJob, d)).toMatchObject({ skipped: 'off', uploaded: 0 });
+    expect(d.read).not.toHaveBeenCalled();
+    expect(d.put).not.toHaveBeenCalled();
+  });
+  it('uploads the MATCH photos but not the GEN views without OBJECT_PHOTOS_GEN', async () => {
+    jest.mocked(objectCropStats).mockResolvedValue(bothStats);
+    const d = deps({ genAllowed: () => false, wifi: async () => true });
+    const result = await uploadObjectCrops(job, d);
+    expect(result.uploaded).toBeGreaterThan(0);
+    expect(result.gen).toEqual({ skipped: 'consent', uploaded: 0, unchanged: 0, failed: 0 });
+    expect(jest.mocked(d.put).mock.calls.every(([, crop]) => crop.kind === 'MATCH')).toBe(true);
+  });
+  it('a withdrawal in the middle of the pass stops it at once (MATCH and GEN)', async () => {
+    let allowed = true;
+    const put = jest.fn(async (..._args: Parameters<CropUploadDeps['put']>) => { allowed = false; return { status: 200 }; });
+    const d = deps({ put, flagged: () => allowed, genAllowed: () => allowed, wifi: async () => true });
+    jest.mocked(objectCropStats).mockResolvedValue(bothStats);
+    const result = await uploadObjectCrops(job, d);
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(result.skipped).toBe('off');
+    const gen = deps({ genAllowed: (() => { let n = 0; return () => n++ < 1; })(), wifi: async () => true });
+    expect((await uploadObjectCrops(genJob, gen)).gen!.skipped).toBe('consent');
+  });
+});

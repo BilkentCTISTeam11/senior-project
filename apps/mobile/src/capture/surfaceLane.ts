@@ -8,6 +8,7 @@ import {
   DETECTOR_SURFACE_NO_COUNT_CLASSES,
   DETECTOR_SURFACE_ROW_LIMIT,
 } from './detectorClasses';
+import { consentCurrent } from './detectorConsent';
 import type { CaptureMeta, SurfaceSuggestion, SurfaceSuggestionItem } from './types';
 
 /**
@@ -155,10 +156,5 @@ export function surfacePickList(state: SurfaceState): { cls: string; productId: 
  * only then; native gets no `surfaceCrops` otherwise.
  */
 export function objectPhotosGranted(me: Pick<Me, 'entitlements' | 'consents' | 'consentRequirements'> & { features?: readonly string[] } | undefined): boolean {
-  if (!me?.features?.includes('ROOM_DETECTOR') || !me.entitlements?.captureEnabled) return false;
-  const current = (type: 'DETECTOR' | 'OBJECT_PHOTOS') => {
-    const required = me.consentRequirements?.[type];
-    return typeof required === 'number' && (me.consents ?? []).some((c) => c.type === type && !c.withdrawnAt && c.textVersion === required);
-  };
-  return current('DETECTOR') && current('OBJECT_PHOTOS');
+  return consentCurrent(me, 'OBJECT_PHOTOS');
 }

@@ -1,6 +1,7 @@
 import { ApiError, unwrap, type ApiPaths, type Me } from '@keyif/api-client';
 import { client } from '../api/client';
 import { useSession } from '../auth/session';
+import { consentCurrent } from './detectorConsent';
 import {
   clearDetectorModel, detectorGeneration, detectorModelNative, detectorReadiness, setDetectorReadiness,
   type DetectorModelModule, type DetectorModelStatus, type DetectorReadiness,
@@ -9,7 +10,7 @@ import {
 type DetectorModelAnswer =
   ApiPaths['/api/v1/capture/detector-model']['get']['responses'][200]['content']['application/json'];
 /** `features` is optional here on purpose: an older API without it means the detector is off. */
-export type DetectorMe = Pick<Me, 'entitlements'> & { features?: readonly string[] };
+export type DetectorMe = Pick<Me, 'entitlements'> & Partial<Pick<Me, 'consents' | 'consentRequirements'>> & { features?: readonly string[] };
 
 /** An endpoint answer may stand in for a new call this long; a download always asks for a fresh link. */
 export const DETECTOR_ANSWER_REUSE_MS = 10 * 60 * 1000;
@@ -28,8 +29,9 @@ async function fetchAnswer(): Promise<DetectorModelAnswer | 'disabled' | 'unavai
   try {
     return await unwrap<DetectorModelAnswer>(client.GET('/api/v1/capture/detector-model', { params: { query: { caps: DETECTOR_CAPS } } }));
   } catch (error) {
-    if (error instanceof ApiError && error.statusCode === 404 &&
-      (error.code === 'DETECTOR_DISABLED' || error.code === 'DETECTOR_NONE')) return 'disabled';
+    if (error instanceof ApiError && ((error.statusCode === 404 && (error.code === 'DETECTOR_DISABLED' || error.code === 'DETECTOR_NONE')) ||
+      // M9-3c: the server refuses the download without a current DETECTOR consent; the cached model goes too.
+      (error.statusCode === 403 && error.code === 'DETECTOR_CONSENT_REQUIRED'))) return 'disabled';
     // Network errors, 429 and anything else keep the cache: the answer is unknown, not negative.
     return 'unavailable';
   }
@@ -91,14 +93,15 @@ async function prepare(module: DetectorModelModule, owner: string, run: number):
 }
 
 /**
- * Runs when the capture start screen opens (and when `/me` refreshes, unless a capture is running). `/me.features`
- * is checked every time; the endpoint answer is reused for 10 minutes. Never throws and never blocks a capture.
+ * Runs when the capture start screen opens (and when `/me` refreshes, unless a capture is running). `/me.features` and the
+ * DETECTOR consent (M9-3c) are checked every time; the endpoint answer is reused for 10 minutes. Never throws and never blocks a capture.
  */
 export async function syncDetectorModel(me: DetectorMe | undefined): Promise<DetectorReadiness> {
   const module = detectorModelNative();
   const owner = useSession.getState().principal?.id;
   if (!module || !owner) return OFF;
-  if (!me?.features?.includes('ROOM_DETECTOR') || !me.entitlements.captureEnabled) {
+  // M9-3c: the weights are downloaded only after the DETECTOR consent (and removed when it is withdrawn or outdated).
+  if (!me?.features?.includes('ROOM_DETECTOR') || !me.entitlements.captureEnabled || !consentCurrent(me, 'DETECTOR')) {
     await clearDetectorModel();
     return OFF;
   }

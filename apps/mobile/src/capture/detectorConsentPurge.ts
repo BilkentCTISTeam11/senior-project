@@ -1,0 +1,98 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { Me } from '@keyif/api-client';
+import { queryClient } from '../api/queryClient';
+import { useSession } from '../auth/session';
+import { consentCurrent, detectorAccountFlagged, type ConsentMe, type DetectorConsentType } from './detectorConsent';
+import { clearDetectorModel, isScanRunning } from './detectorState';
+import { deleteObjectCrops } from './objectCrops';
+import { deleteRoomScans } from './rawScans';
+
+/**
+ * M9-3c: what the phone removes when a detector consent is withdrawn or missing (spec M9-3 §4, phone column). Everything here is
+ * idempotent, never throws, and runs for flagged accounts only. Pending home scans are NOT touched: the home capture has no detector
+ * yet (3h adds that purge).
+ */
+
+/** Settled results: true when every job succeeded. */
+const allDone = (results: PromiseSettledResult<unknown>[]) => results.every((result) => result.status === 'fulfilled');
+
+/**
+ * In-app withdrawal, before the API call (the CAPTURE pattern). OBJECT_PHOTOS_GEN removes nothing here: its views sit in the
+ * OBJECT_PHOTOS sidecar and the phone has no per-kind delete (the upload stops through the `/me` cache, see `markWithdrawnInCache`).
+ * OBJECT_PHOTOS removes the crop folders (MATCH, GEN and surface-lane thumbnails share the sidecar). DETECTOR adds the model and the
+ * raw scans: no native call strips only the detector block, so they go whole.
+ */
+export async function purgeLocalForWithdrawal(ownerKey: string, type: DetectorConsentType): Promise<boolean> {
+  if (type === 'OBJECT_PHOTOS_GEN') return true;
+  const before = Date.now();
+  const jobs: Promise<unknown>[] = [deleteObjectCrops(ownerKey)];
+  if (type === 'DETECTOR') jobs.push(clearDetectorModel(), deleteRoomScans(ownerKey, before));
+  return allDone(await Promise.allSettled(jobs));
+}
+
+/** Crops the native recorder wrote for a scan whose OBJECT_PHOTOS consent is not current are removed again. */
+export async function purgeCropsWithoutConsent(ownerKey: string): Promise<void> {
+  if (useSession.getState().principal?.id !== ownerKey || isScanRunning()) return;
+  const me = queryClient.getQueryData<Me>(['me']);
+  if (!detectorAccountFlagged(me) || consentCurrent(me, 'OBJECT_PHOTOS')) return;
+  await deleteObjectCrops(ownerKey).catch(() => {});
+}
+/** The sidecar is committed behind the encoder queues, after the scan result: retried for about a minute (also after a failed scan). */
+export const CROP_PURGE_DELAYS_MS = [0, 5_000, 20_000, 60_000] as const;
+export function schedulePurgeCropsWithoutConsent(ownerKey: string): void {
+  for (const delay of CROP_PURGE_DELAYS_MS) {
+    if (delay === 0) void purgeCropsWithoutConsent(ownerKey);
+    else {
+      const timer = setTimeout(() => void purgeCropsWithoutConsent(ownerKey), delay) as unknown as { unref?: () => void };
+      timer.unref?.(); // never keeps a test process alive
+    }
+  }
+}
+
+const SWEEP_MARGIN_MS = 2 * 60 * 1000;
+const markerKey = (ownerKey: string) => `keyif.detectorSweep.${ownerKey}`;
+
+/**
+ * The raw-scan cutoff of one withdrawal: scans made before it carry detector data. `withdrawnAt` is a server time and scan ids carry the
+ * phone's clock, so a 2-minute margin is added; a later re-grant caps it, so a scan made under the new consent is never removed.
+ */
+export function withdrawalCutoff(me: ConsentMe | undefined, withdrawnAt: number): number {
+  const regrants = (me?.consents ?? []).filter((c) => c.type === 'DETECTOR' && !c.withdrawnAt && Date.parse(c.grantedAt) > withdrawnAt).map((c) => Date.parse(c.grantedAt));
+  return Math.min(withdrawnAt + SWEEP_MARGIN_MS, ...regrants);
+}
+
+const swept = new Map<string, string>();
+useSession.subscribe((state, previous) => {
+  if (state.principal?.id !== previous.principal?.id) swept.clear();
+});
+
+/**
+ * The same removals, driven by `/me` (a withdrawal made on another phone or the web, or a failed local purge): at every signed-in
+ * launch and `/me` change. No current DETECTOR clears the model; no current OBJECT_PHOTOS clears the crop folders. Each DETECTOR
+ * withdrawal also removes the raw scans made before it, exactly once per owner and withdrawal (a persisted marker), whatever the
+ * current state is (the person may have granted again on another device first). Never for a person who has not withdrawn: old test
+ * scans stay. Skipped while a scan runs.
+ */
+export async function sweepDetectorData(me: Me | undefined, ownerKey: string): Promise<void> {
+  if (isScanRunning() || !detectorAccountFlagged(me)) return;
+  const detectorOk = consentCurrent(me, 'DETECTOR');
+  const photosOk = consentCurrent(me, 'OBJECT_PHOTOS');
+  const withdrawals = (me?.consents ?? []).filter((c) => c.type === 'DETECTOR' && c.withdrawnAt).map((c) => Date.parse(c.withdrawnAt!)).filter(Number.isFinite);
+  const withdrawnAt = withdrawals.length ? Math.max(...withdrawals) : undefined;
+  const marker = Number(await AsyncStorage.getItem(markerKey(ownerKey)).catch(() => null)) || 0;
+  const scansDue = withdrawnAt !== undefined && withdrawnAt > marker;
+  if (detectorOk && photosOk && !scansDue) return;
+  const key = `${detectorOk ? 'd' : '-'}${photosOk ? 'p' : '-'}:${scansDue ? withdrawnAt : ''}`;
+  if (swept.get(ownerKey) === key) return;
+  const jobs: Promise<unknown>[] = [];
+  if (!detectorOk) jobs.push(clearDetectorModel());
+  if (!photosOk) jobs.push(deleteObjectCrops(ownerKey));
+  if (scansDue) jobs.push(deleteRoomScans(ownerKey, withdrawalCutoff(me, withdrawnAt)));
+  const results = await Promise.allSettled(jobs);
+  if (useSession.getState().principal?.id !== ownerKey) return;
+  // A failed job is retried at the next `/me` change or launch.
+  if (allDone(results)) {
+    swept.set(ownerKey, key);
+    if (scansDue) await AsyncStorage.setItem(markerKey(ownerKey), String(withdrawnAt)).catch(() => {});
+  }
+}
