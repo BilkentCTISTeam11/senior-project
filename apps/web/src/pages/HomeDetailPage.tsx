@@ -502,8 +502,13 @@ function OverviewTab({ home, overviewHome, stage, goStage, viewAngle, designs, d
   const fmt = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
   const levelOf = (id: string | null) => home.levels.find((l) => l.id === id);
   /** `homePlan`'s net area (P3-8c); the polygon area when the plan does not carry the room. */
+  const netAreas = useMemo(() => {
+    const byRoom = new Map<string, number>();
+    for (const l of home.levels) for (const r of homePlan(home, l.id).rooms) byRoom.set(r.spaceId, r.netArea);
+    return byRoom;
+  }, [home]);
   const netAreaOf = (s: HomeDetail['spaces'][number]) =>
-    homePlan(home, s.levelId).rooms.find((r) => r.spaceId === s.id)?.netArea ?? polygonArea(s.room.floorPolygon.map((p) => [p[0], p[1]] as [number, number]));
+    netAreas.get(s.id) ?? polygonArea(s.room.floorPolygon.map((p) => [p[0], p[1]] as [number, number]));
   const level = stage.stage === 'out' ? undefined : levelOf(stage.levelId);
   const drawable = new Set(overviewHome.rooms.map((r) => r.spaceId));
   const levelRooms = level ? home.spaces.filter((s) => s.levelId === level.id && drawable.has(s.id)) : [];

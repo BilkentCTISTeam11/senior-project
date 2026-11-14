@@ -6268,6 +6268,8 @@
       "outerWallHint": "Optional; {{min}}–{{max}} cm. Drawn dashed and marked as an estimate; it never changes an area.",
       "outerWallInvalid": "Enter a number between {{min}} and {{max}} cm.",
       "ack": "I understand this drawing is not an official document",
+      "acked": "acknowledged",
+      "saveFailed": "The outer wall thickness could not be saved; the drawing was downloaded anyway.",
       "dxf": "Download DXF",
       "areaTable": "Area table",
       "csv": "Download CSV",

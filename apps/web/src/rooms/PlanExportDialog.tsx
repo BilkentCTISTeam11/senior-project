@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert } from '../components/ui/Alert';
@@ -8,7 +8,7 @@ import { Field } from '../components/ui/Field';
 import { toErrorText } from '../lib/errorText';
 import { handleHomeChanged, invalidateAfterHomeRename, updateHomePlanSettings, type HomeDetail } from './homes.api';
 import { PlanExportAck } from './PlanExportAck';
-import { buildDxfFiles, defaultZeroLevel, downloadTextFile, OUTER_WALL_MAX_M, OUTER_WALL_MIN_M, usePlanExportAck } from './planExport';
+import { buildDxfFiles, defaultZeroLevel, downloadTextFiles, OUTER_WALL_MAX_M, OUTER_WALL_MIN_M, usePlanExportAck } from './planExport';
 
 interface Props {
   home: HomeDetail;
@@ -17,6 +17,8 @@ interface Props {
   onZeroLevelChange: (levelId: string | null) => void;
   onClose: () => void;
 }
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const cmText = (m: number | null | undefined): string => (m == null ? '' : String(Math.round(m * 1000) / 10));
 
@@ -30,10 +32,43 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
   const [thickness, setThickness] = useState(cmText(home.outerWallThickness));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  const [warning, setWarning] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; });
+
+  // Focus: into the dialog on open, back to the opener on close; Tab stays inside; Escape from anywhere closes it.
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    headingRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      const root = dialogRef.current;
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== 'Tab' || !root) return;
+      const items = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      const first = items[0], last = items[items.length - 1];
+      const active = document.activeElement;
+      if (!first || !last) { event.preventDefault(); headingRef.current?.focus(); return; }
+      if (!root.contains(active) || active === headingRef.current) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
+      else if (event.shiftKey && active === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      if (opener?.isConnected) opener.focus();
+    };
+  }, []);
   const effectiveZero = zeroLevelId ?? defaultZeroLevel(home) ?? '';
 
   const download = async () => {
     setError(undefined);
+    setWarning(false);
     const trimmed = thickness.trim().replace(',', '.');
     let metres: number | null = null;
     if (trimmed !== '') {
@@ -46,15 +81,23 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
     }
     setBusy(true);
     try {
+      // Every file is built before anything is written or downloaded, so the clicks below follow each other without work in between.
+      const ids = choice === 'all' ? levels.map((l) => l.id) : [choice];
+      const files = buildDxfFiles(home, ids, zeroLevelId, metres);
       const stored = home.outerWallThickness ?? null;
       if (metres !== stored) {
-        await updateHomePlanSettings(home.id, { outerWallThickness: metres }, home.updatedAt);
-        await invalidateAfterHomeRename(queryClient);
+        try {
+          await updateHomePlanSettings(home.id, { outerWallThickness: metres }, home.updatedAt);
+          await invalidateAfterHomeRename(queryClient);
+        } catch (e) {
+          // The home changed elsewhere: reload it and download nothing. Any other failure only costs the saved thickness.
+          if (handleHomeChanged(queryClient, home.id, e)) { setError('changed'); return; }
+          setWarning(true);
+        }
       }
-      const ids = choice === 'all' ? levels.map((l) => l.id) : [choice];
-      for (const file of buildDxfFiles(home, ids, zeroLevelId, metres)) downloadTextFile(file.name, file.content, 'application/dxf');
+      await downloadTextFiles(files, 'application/dxf');
     } catch (e) {
-      setError(handleHomeChanged(queryClient, home.id, e) ? 'changed' : e);
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -66,10 +109,10 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
       role="dialog"
       aria-modal="true"
       aria-labelledby="plan-export-title"
-      onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}
+      ref={dialogRef}
     >
       <Card className="max-h-full w-full max-w-md overflow-y-auto rounded-[20px] bg-ink-50 p-5 shadow-xl">
-        <h2 id="plan-export-title" className="text-[17px] font-semibold">{t('homes.export.title')}</h2>
+        <h2 id="plan-export-title" ref={headingRef} tabIndex={-1} className="text-[17px] font-semibold outline-none">{t('homes.export.title')}</h2>
         <div className="mt-4 space-y-4">
           <label className="block text-sm">
             <span className="mb-1 block font-medium">{t('homes.export.levels')}</span>
@@ -94,6 +137,7 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
           />
           <PlanExportAck />
         </div>
+        {warning && <Alert tone="warning" className="mt-3">{t('homes.export.saveFailed')}</Alert>}
         {Boolean(error) && error !== 'thickness' && <Alert tone="danger" className="mt-3">{error === 'changed' ? t('homes.changed') : toErrorText(t, error)}</Alert>}
         <div className="mt-5 flex justify-end gap-2">
           <Button size="sm" variant="secondary" onClick={onClose}>{t('common.close')}</Button>

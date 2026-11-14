@@ -1,6 +1,7 @@
 import { effectiveOpeningKind, type OpeningKind, spaceToHome, type Vec2 } from '@keyif/scene-schema';
 import type { DollhouseInput } from './homeDollhouse';
 import { homePlan, type HomePlan, type PlanDoor, type PlanRoom, type PlanWall } from './homePlan';
+import { signedArea } from './polygon';
 import { homeViewAngle, rotatePlanPoint } from './homeView';
 import { levelFloorReference } from './levelFloor';
 import {
@@ -81,6 +82,11 @@ export const PLAN_LAYERS: readonly PlanLayer[] = [
 /** Text heights in model millimetres at 1/50: 2.5 mm plotted and 3.5 mm plotted (room names). */
 export const PLAN_TEXT_HEIGHT = 125;
 export const PLAN_NAME_TEXT_HEIGHT = 175;
+/** Line pitch of the notes MTEXT as a multiple of its text height (AutoCAD's default pitch is 5/3, 1.67); used to place the block. */
+export const PLAN_NOTE_LINE_SPACING = 1.7;
+/** Longest home, level or room name written on the drawing, characters. */
+export const PLAN_NAME_MAX = 60;
+const clipName = (s: string): string => [...s].slice(0, PLAN_NAME_MAX).join('');
 
 export type PlanEntity =
   | { kind: 'polyline'; layer: string; points: PlanPoint[]; closed: boolean; dashed?: boolean }
@@ -196,7 +202,7 @@ function remainder(total: number, cuts: readonly [number, number][], min = 0.005
   return out.filter(([a, b]) => b - a >= min);
 }
 
-/** The part [t0, t1] of segment p->q (t in metres from p) that lies inside the box of an interior wall grown by `grow`. */
+/** The part [t0, t1] of segment p->q (t in metres from p) that lies inside the box of an interior wall, grown by `grow` across its thickness only (not along its length). */
 function segmentInWallBox(p: Vec2, q: Vec2, wall: PlanWall, grow: number): [number, number] | null {
   const dir = unit(sub(wall.b, wall.a));
   const nrm: Vec2 = [-dir[1], dir[0]];
@@ -213,7 +219,7 @@ function segmentInWallBox(p: Vec2, q: Vec2, wall: PlanWall, grow: number): [numb
     t1 = Math.min(t1, b);
     return t0 <= t1;
   };
-  if (!clip(lp[0], d[0], -grow, L + grow) || !clip(lp[1], d[1], -(wall.thickness / 2 + grow), wall.thickness / 2 + grow)) return null;
+  if (!clip(lp[0], d[0], 0, L) || !clip(lp[1], d[1], -(wall.thickness / 2 + grow), wall.thickness / 2 + grow)) return null;
   const e = len(sub(q, p));
   return t1 > t0 ? [t0 * e, t1 * e] : null;
 }
@@ -285,17 +291,17 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
       const pr = planRoomById.get(s.id);
       if (!pr) continue;
       if (!placedIds.has(s.id)) {
-        report.unplaced.push({ spaceId: s.id, name: s.room.name, netArea: pr.netArea, invalid: s.room.invalid });
+        report.unplaced.push({ spaceId: s.id, name: clipName(s.room.name), netArea: pr.netArea, invalid: s.room.invalid });
         continue;
       }
       const number = numbers.get(s.id) ?? '';
       const polygon = pr.polygon.map(P);
       entities.push({ kind: 'polyline', layer: PLAN_LAYER.roomOutline, points: polygon, closed: true });
-      rooms.push({ spaceId: s.id, levelId: lvl.id, number, name: s.room.name, polygon, area: pr.area, netArea: pr.netArea, overlaps: pr.overlaps });
-      if (pr.overlaps) report.overlapping.push({ spaceId: s.id, number, name: s.room.name });
+      rooms.push({ spaceId: s.id, levelId: lvl.id, number, name: clipName(s.room.name), polygon, area: pr.area, netArea: pr.netArea, overlaps: pr.overlaps });
+      if (pr.overlaps) report.overlapping.push({ spaceId: s.id, number, name: clipName(s.room.name) });
       const label: { text: string; height: number; layer: string }[] = [
         { text: number, height: PLAN_TEXT_HEIGHT, layer: PLAN_LAYER.roomText },
-        { text: s.room.name, height: PLAN_NAME_TEXT_HEIGHT, layer: PLAN_LAYER.roomText },
+        { text: clipName(s.room.name), height: PLAN_NAME_TEXT_HEIGHT, layer: PLAN_LAYER.roomText },
         { text: formatArea(pr.netArea), height: PLAN_TEXT_HEIGHT, layer: PLAN_LAYER.roomText },
       ];
       if (typeof s.room.ceilingHeight === 'number' && Number.isFinite(s.room.ceilingHeight)) label.push({ text: `h=${commaNumber(s.room.ceilingHeight)}`, height: PLAN_TEXT_HEIGHT, layer: PLAN_LAYER.roomText });
@@ -366,14 +372,17 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
     for (const s of levelSpaces) {
       if (!placedIds.has(s.id) || s.kind === 'OUTDOOR' || s.roomType === 'OUTDOOR') continue;
       const poly = planRoomById.get(s.id)!.polygon;
+      // The room side of an edge is its left normal for a counter-clockwise ring and its right normal for a clockwise one.
+      const side = signedArea(poly) < 0 ? -1 : 1;
       const sharedIntervals = shared?.byRoom.get(s.id)?.intervals ?? [];
-      const interior = plan.walls.filter((w) => w.spaceId === s.id);
+      const interior = plan.walls.filter((w) => w.spaceId === s.id && !w.hanging);
       const outerDoors = plan.doors.filter((d) => d.spaceId === s.id && d.host === 'outer');
       for (let i = 0; i < poly.length; i++) {
         const p = poly[i]!, q = poly[(i + 1) % poly.length]!;
         const L = len(sub(q, p));
         if (!(L > 1e-6)) continue;
         const dir = unit(sub(q, p));
+        const inward: Vec2 = [-dir[1] * side, dir[0] * side];
         const cuts: [number, number][] = sharedIntervals.filter((iv) => iv.wallIndex === i).map((iv) => [iv.u0, iv.u1]);
         for (const w of interior) {
           const r = segmentInWallBox(p, q, w, 0.03);
@@ -384,7 +393,6 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
           const off = (v: Vec2) => Math.abs(dot(sub(v, p), [-dir[1], dir[0]]));
           if (off(d.a) < 0.02 && off(d.b) < 0.02) cuts.push([along(d.a), along(d.b)]);
         }
-        const inward: Vec2 = [-dir[1], dir[0]];
         for (const [a, b] of remainder(L, cuts)) {
           const ea = add(p, mul(dir, a)), eb = add(p, mul(dir, b));
           entities.push({ kind: 'line', layer: PLAN_LAYER.wall, a: P(ea), b: P(eb) });
@@ -397,7 +405,11 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
     }
 
     // Doors and windows.
-    const drawn = pickDoors(plan.doors.filter((d) => placedIds.has(d.spaceId)), input, numbers, report);
+    const drawn = pickDoors(plan.doors.filter((d) => placedIds.has(d.spaceId)), input, numbers, report).map((d) => {
+      // `PlanDoor.inward` of an outer opening is the left normal of the polygon edge: wrong for a clockwise ring.
+      const sp = spaceById.get(d.spaceId);
+      return d.host === 'outer' && sp && signedArea(sp.room.floorPolygon) < 0 ? { ...d, inward: [-d.inward[0], -d.inward[1]] as Vec2 } : d;
+    });
     for (const d of drawn) {
       const thickness = d.host === 'interior' ? wallOf.get(`${d.spaceId}:${d.structureId}`)?.thickness ?? 0.1 : 0.1;
       drawOpening(d, thickness, P, D, entities);
@@ -419,18 +431,21 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
   // Level marks, title and notes above the plan.
   const notes = buildNotes(report, options, spaceById);
   const levelName = levelId === null ? null : levelInfo.get(levelId)?.name ?? null;
-  const title = [options.homeName?.trim(), levelName].filter(Boolean).join(' - ') || 'Rölöve taslağı';
+  const title = [clipName(options.homeName?.trim() ?? ''), levelName === null ? null : clipName(levelName)].filter(Boolean).join(' - ') || 'Rölöve taslağı';
   let y = -300;
   shown.forEach((l, k) => {
     const at: PlanPoint = [0, y - k * 450];
     entities.push({ kind: 'insert', layer: PLAN_LAYER.levelMark, block: 'ROLOVE_LEVELMARK', at, scale: [1, 1], rotation: 0 });
-    entities.push({ kind: 'text', layer: PLAN_LAYER.levelMark, at: [400, at[1] - 100], height: PLAN_NAME_TEXT_HEIGHT, text: `${formatKot(l.kot)}  ${l.name}` });
+    entities.push({ kind: 'text', layer: PLAN_LAYER.levelMark, at: [400, at[1] - 100], height: PLAN_NAME_TEXT_HEIGHT, text: `${formatKot(l.kot)}  ${clipName(l.name)}` });
   });
   y -= shown.length * 450 + 300;
   entities.push({ kind: 'text', layer: PLAN_LAYER.note, at: [0, y], height: PLAN_NAME_TEXT_HEIGHT, text: title });
+  // The notes MTEXT is anchored at its top and grows DOWN the page (towards the plan), so the block sits above the title:
+  // its bottom edge is 300 mm over the top of the title text.
   const noteLines = notes.flatMap((n) => wrapText(n, 110));
-  y -= 400 + noteLines.length * PLAN_TEXT_HEIGHT * 1.6;
-  entities.push({ kind: 'mtext', layer: PLAN_LAYER.note, at: [0, y + noteLines.length * PLAN_TEXT_HEIGHT * 1.6], height: PLAN_TEXT_HEIGHT, lines: noteLines });
+  const noteHeight = noteLines.length * PLAN_TEXT_HEIGHT * PLAN_NOTE_LINE_SPACING;
+  const noteTop = y - PLAN_NAME_TEXT_HEIGHT - 300 - noteHeight;
+  entities.push({ kind: 'mtext', layer: PLAN_LAYER.note, at: [0, noteTop], height: PLAN_TEXT_HEIGHT, lines: noteLines });
 
   return { units: 'mm', title, levelId, angle, origin: [minX, minZ], layers: PLAN_LAYERS, blocks: PLAN_BLOCKS.map((b) => ({ ...b })), entities, notes: noteLines, rooms, report };
 }
@@ -439,7 +454,7 @@ function buildNotes(report: PlanDrawingReport, options: PlanDrawingOptions, spac
   const notes = [PLAN_EXPORT_NOTICE, PLAN_EXPORT_TOLERANCE_NOTE];
   if (typeof options.outerWallThickness === 'number' && options.outerWallThickness > 0) notes.push(PLAN_EXPORT_OUTER_WALL_NOTE);
   if (report.unknownSwings.length > 0) {
-    notes.push(`Kapı açılımı belirsiz: ${report.unknownSwings.map((u) => `${u.number} ${spaces.get(u.spaceId)?.room.name ?? ''} (${u.count})`.replace('  ', ' ')).join(', ')}.`);
+    notes.push(`Kapı açılımı belirsiz: ${report.unknownSwings.map((u) => `${u.number} ${clipName(spaces.get(u.spaceId)?.room.name ?? '')} (${u.count})`.replace('  ', ' ')).join(', ')}.`);
   }
   if (report.unplaced.length > 0) {
     notes.push(`Planda yer almayan odalar: ${report.unplaced.map((u) => (u.invalid ? `${u.name} (geçersiz)` : `${u.name} (${formatArea(u.netArea)})`)).join(', ')}.`);

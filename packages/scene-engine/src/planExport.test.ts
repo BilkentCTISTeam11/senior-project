@@ -3,8 +3,8 @@ import type { RoomOpening, RoomStructure, Vec2 } from '@keyif/scene-schema';
 import type { DollhouseInput, DollhouseSpace } from './homeDollhouse';
 import { homePlan } from './homePlan';
 import { areaTableToCsv, homeAreaTable } from './homeAreaTable';
-import { homePlanDrawing, PLAN_LAYERS, type PlanDrawing } from './planDrawing';
-import { planDrawingToDxf, planDxfFileName } from './planDxf';
+import { homePlanDrawing, PLAN_LAYERS, PLAN_NOTE_LINE_SPACING, type PlanDrawing, type PlanEntity } from './planDrawing';
+import { dxfText, planDrawingToDxf, planDxfFileName } from './planDxf';
 import { PLAN_EXPORT_NOTICE } from './planCommon';
 import { LEVELS, STRAIGHT, rect, space, stairConn } from './roomStairTestKit';
 
@@ -237,7 +237,7 @@ describe('homeAreaTable', () => {
   it('groups, subtotals and totals', () => {
     expect(t.groups.map((g) => g.key)).toEqual(['INDOOR', 'OUTDOOR', 'CIRCULATION']);
     const indoor = t.groups[0]!;
-    expect(indoor.subtotal).toBeCloseTo(indoor.rows.filter((r) => r.counted).reduce((s, r) => s + r.netArea, 0), 9);
+    expect(indoor.subtotal).toBeCloseTo(indoor.rows.filter((r) => r.counted && !r.nested).reduce((s, r) => s + r.netArea, 0), 9);
     expect(t.placedCount).toBe(4);
     expect(t.roomCount).toBe(5);
     expect(t.totalLabel).toBe('Toplam (yerleştirilmiş 4/5 oda)');
@@ -280,5 +280,152 @@ describe('degenerate homes', () => {
     expect(homeAreaTable(empty).roomCount).toBe(0);
     const none = { levels: [], spaces: [], connections: [] } as unknown as DollhouseInput;
     expect(planDrawingToDxf(homePlanDrawing(none, null))).toContain('EOF');
+  });
+});
+
+// ----- review fixes ---------------------------------------------------------------------------------------------------------
+
+const oneRoom = (extra: Partial<DollhouseSpace['room']> = {}, over: Partial<DollhouseSpace> = {}): DollhouseInput =>
+  ({ levels: [{ ...LEVELS[0]!, name: 'Zemin' }], spaces: [space('r1', 'L0', { ...over, room: { name: 'Oda', floorPolygon: rect(4, 3), ...extra } })], connections: [] }) as unknown as DollhouseInput;
+
+/** [top, bottom] of an entity in the drawing frame (y down), text boxes by height and notes by line pitch. */
+function yRange(e: PlanEntity): [number, number] | null {
+  switch (e.kind) {
+    case 'text': return [e.at[1] - e.height, e.at[1]];
+    case 'mtext': return [e.at[1], e.at[1] + e.lines.length * e.height * PLAN_NOTE_LINE_SPACING];
+    case 'insert': return [e.at[1] - 250, e.at[1]];
+    case 'polyline': return [Math.min(...e.points.map((p) => p[1])), Math.max(...e.points.map((p) => p[1]))];
+    case 'line': return [Math.min(e.a[1], e.b[1]), Math.max(e.a[1], e.b[1])];
+    default: return null;
+  }
+}
+
+describe('notes block layout', () => {
+  for (const [label, input, level] of [['one room one level', oneRoom(), 'L0'], ['golden level 0', golden(), 'L0'], ['golden all levels', golden(), null]] as const) {
+    it(`keeps the notes clear of the title, level marks and room labels: ${label}`, () => {
+      const d = homePlanDrawing(input, level, { homeName: 'Ev' });
+      const notes = d.entities.find((e) => e.kind === 'mtext')!;
+      const [nTop, nBottom] = yRange(notes)!;
+      expect(notes.kind === 'mtext' && notes.lines.length).toBeGreaterThan(3);
+      const title = d.entities.find((e) => e.kind === 'text' && e.text === d.title)!;
+      const [tTop, tBottom] = yRange(title)!;
+      expect(nBottom).toBeLessThan(tTop);
+      const others = d.entities.filter((e) => e !== notes && e !== title);
+      for (const e of others) {
+        const r = yRange(e);
+        if (r) expect(nBottom).toBeLessThanOrEqual(r[0]);
+      }
+      const marks = d.entities.filter((e) => e.layer === 'A-LEVL--T-' && (e.kind === 'insert' || (e.kind === 'text' && e.at[0] >= 0 && e.at[1] < 0)));
+      expect(marks.length).toBeGreaterThan(0);
+      for (const m of marks) expect(yRange(m)![0]).toBeGreaterThanOrEqual(tBottom);
+      expect(nTop).toBeLessThan(nBottom);
+    });
+  }
+});
+
+describe('names and file names', () => {
+  it('cuts home, level and room names to 60 characters in the drawing', () => {
+    const long = 'Ü'.repeat(100);
+    const input = oneRoom({ name: long });
+    input.levels = [{ ...LEVELS[0]!, name: long }] as typeof input.levels;
+    const d = homePlanDrawing(input, 'L0', { homeName: long });
+    const texts = d.entities.flatMap((e) => (e.kind === 'text' ? [e.text] : []));
+    expect(texts.every((t) => !t.includes('Ü'.repeat(61)))).toBe(true);
+    expect(d.title).not.toContain('Ü'.repeat(61));
+    expect(d.rooms[0]!.name).toBe('Ü'.repeat(60));
+    expect(d.title).toContain('Ü'.repeat(60));
+  });
+  it('limits each folded file name segment to 80 characters', () => {
+    const n = planDxfFileName('a'.repeat(300), 'b'.repeat(300));
+    expect(n).toBe(`${'a'.repeat(80)}-${'b'.repeat(80)}-rolove-taslak.dxf`);
+  });
+});
+
+describe('dxfText escapes', () => {
+  it('writes a literal backslash and a literal \\U+0041 so they stay literal', () => {
+    expect(dxfText('\\U+0041')).toBe('\\U+005CU+0041');
+    expect(dxfText('a\\b')).toBe('a\\U+005Cb');
+  });
+  it('escapes ^ and %% and replaces characters outside the BMP', () => {
+    expect(dxfText('x^J')).not.toContain('^');
+    expect(dxfText('50%%u')).not.toContain('%');
+    expect(dxfText('Ev 🏠')).toBe('Ev ?');
+    const d = homePlanDrawing(oneRoom({ name: 'A^Jb %%c \\U+0041 🏠 {x}' }), 'L0');
+    const dxf = planDrawingToDxf(d);
+    expect(dxf).not.toMatch(/\^|%%|\\U\+D8|🏠/);
+    expect(/^[\x20-\x7e\n]*$/.test(dxf)).toBe(true);
+  });
+  it('escapes backslashes in the notes MTEXT without touching the line breaks', () => {
+    const d = homePlanDrawing(oneRoom({ name: 'a\\Pb^c' }), 'L0');
+    d.notes.push('x\\y {z} ^ %% 🏠');
+    const m = d.entities.find((e) => e.kind === 'mtext');
+    if (m?.kind === 'mtext') m.lines.push('x\\y {z} ^ %% 🏠');
+    const dxf = planDrawingToDxf(d);
+    expect(dxf).toContain('x\\\\y \\{z\\}');
+    expect(dxf).not.toMatch(/%%|\^|🏠/);
+  });
+});
+
+describe('outer wall estimate and doors', () => {
+  const outer = (d: PlanDrawing) => d.entities.flatMap((e) => (e.kind === 'line' && e.layer === 'A-WALLNME-' ? [e] : []));
+  const doorRoom = (poly: Vec2[], wallIndex: number) => oneRoom({ floorPolygon: poly, openings: [op({ id: 'dd', wallIndex, offset: 1, swing: 'INWARD_LEFT' })] });
+  const cw = [...rect(4, 3)].reverse();
+  it('draws the outer face estimate outside a clockwise room, as for a counter-clockwise one', () => {
+    for (const poly of [rect(4, 3), cw]) {
+      const d = homePlanDrawing(oneRoom({ floorPolygon: poly }), 'L0', { outerWallThickness: 0.25 });
+      const room = d.rooms[0]!.polygon;
+      const est = outer(d);
+      expect(est.length).toBeGreaterThan(0);
+      for (const e of est) expect(inside([(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2], room)).toBe(false);
+    }
+  });
+  it('opens an inward door into the room for a clockwise polygon', () => {
+    for (const [poly, wallIndex] of [[rect(4, 3), 0], [cw, 2]] as const) {
+      const d = homePlanDrawing(doorRoom(poly, wallIndex), 'L0');
+      const ins = d.entities.find((e) => e.kind === 'insert' && e.block === 'ROLOVE_DOOR');
+      if (ins?.kind !== 'insert') throw new Error('door missing');
+      // the leaf (open position) points along the block's +y turned by the rotation and mirrored by scale y
+      const leaf: Vec2 = [-Math.sin(ins.rotation) * ins.scale[1], Math.cos(ins.rotation) * ins.scale[1]];
+      const tip: Vec2 = [ins.at[0] + leaf[0] * 0.5, ins.at[1] + leaf[1] * 0.5];
+      expect(inside(tip, d.rooms[0]!.polygon)).toBe(true);
+    }
+  });
+});
+
+describe('hanging walls and the outer face', () => {
+  it('leaves the outer wall line whole beside a hanging wall and cuts it only across a standing wall', () => {
+    const hang = { id: 'h1', kind: 'WALL', shape: 'RECT', x: 2, z: 0.05, width: 2, depth: 0.1, rotationY: 0, drop: 0.5 } as RoomStructure;
+    const stand = { ...hang, id: 's1', drop: undefined } as RoomStructure;
+    delete (stand as { drop?: number }).drop;
+    const lines = (st: RoomStructure) => homePlanDrawing(oneRoom({ structures: [st] }), 'L0').entities.filter((e) => e.kind === 'line' && e.layer === 'A-WALL--E-');
+    const withHang = lines(hang), withStand = lines(stand);
+    const top = (l: ReturnType<typeof lines>) => l.filter((e) => e.kind === 'line' && Math.abs(e.a[1]) < 1 && Math.abs(e.b[1]) < 1);
+    expect(top(withHang)).toHaveLength(1);
+    expect(top(withStand).length).toBeGreaterThan(1);
+  });
+  it('does not grow the cut along the length of a standing wall', () => {
+    const stand = { id: 's2', kind: 'WALL', shape: 'RECT', x: 2, z: 0.05, width: 2, depth: 0.1, rotationY: 0 } as RoomStructure;
+    const d = homePlanDrawing(oneRoom({ structures: [stand] }), 'L0');
+    const top = d.entities.filter((e) => e.kind === 'line' && e.layer === 'A-WALL--E-' && Math.abs(e.a[1]) < 1 && Math.abs(e.b[1]) < 1);
+    const xs = top.flatMap((e) => (e.kind === 'line' ? [e.a[0], e.b[0]] : [])).sort((p, q) => p - q);
+    expect(xs).toHaveLength(4);
+    expect(xs[1]).toBeCloseTo(1000, 0);
+    expect(xs[2]).toBeCloseTo(3000, 0);
+  });
+});
+
+describe('nested rooms in the area table', () => {
+  const t = homeAreaTable(golden());
+  it('counts a room inside another room once', () => {
+    const nish = t.rows.find((r) => r.name === 'Niş')!;
+    const salon = t.rows.find((r) => r.name === 'Salon')!;
+    expect(nish.nested).toBe(true);
+    expect(salon.nested).toBe(false);
+    expect(nish.netArea).toBeCloseTo(2.25, 2);
+    expect(nish.notes).toContain('üst üste biniyor, toplama dahil değil');
+    const indoor = t.groups.find((g) => g.key === 'INDOOR')!;
+    expect(indoor.subtotal).toBeCloseTo(indoor.rows.filter((r) => r.counted && !r.nested).reduce((s, r) => s + r.netArea, 0), 9);
+    expect(indoor.subtotal).toBeCloseTo(indoor.rows.filter((r) => r.counted).reduce((s, r) => s + r.netArea, 0) - nish.netArea, 9);
+    expect(t.total).toBeCloseTo(indoor.subtotal + t.groups.find((g) => g.key === 'CIRCULATION')!.subtotal, 9);
   });
 });

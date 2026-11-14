@@ -95,7 +95,10 @@ it('shows the notice and keeps the download disabled until the acknowledgement i
   await click(ackBox(element));
   expect(dxf.disabled).toBe(false);
   expect(window.localStorage.getItem(PLAN_ACK_KEY)).toBe('1');
-  expect(ackBox(element)).toBeNull();
+  // The box stays mounted (checked, labelled "acknowledged") so focus is not lost.
+  expect(ackBox(element)).not.toBeNull();
+  expect(ackBox(element)!.checked).toBe(true);
+  expect(element.textContent).toContain('homes.export.acked');
   done();
 });
 
@@ -123,6 +126,7 @@ it('"all levels" downloads one DXF per level with the folded file names; one lev
   resetPlanExportAck();
   const { element, done } = await dialog(home());
   await click(button(element, 'homes.export.dxf'));
+  await vi.waitFor(() => expect(downloads).toHaveLength(2));
   expect(downloads.map((d) => d.name)).toEqual(['calisma-evi-zemin-kat-rolove-taslak.dxf', 'calisma-evi-birinci-kat-rolove-taslak.dxf']);
   expect(downloads.every((d) => d.type === 'application/dxf')).toBe(true);
   const text = await readBlob(blobs[0]!);
@@ -155,7 +159,7 @@ it('persists the outer wall thickness (cm → m) through PATCH with baseUpdatedA
   await click(button(element, 'homes.export.dxf'));
   expect(state.update).toHaveBeenCalledWith('h1', { outerWallThickness: 0.25 }, '2026-11-14T10:00:00Z');
   expect(invalidate).toHaveBeenCalled();
-  expect(downloads).toHaveLength(2);
+  await vi.waitFor(() => expect(downloads).toHaveLength(2));
   done();
 });
 
@@ -166,9 +170,11 @@ it('an unchanged thickness is not written again; clearing a stored one sends nul
   expect(first.element.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!.value).toBe('30');
   await click(button(first.element, 'homes.export.dxf'));
   expect(state.update).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(button(first.element, 'homes.export.dxf').hasAttribute('disabled')).toBe(false));
   await typeInto(first.element.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!, '');
   await click(button(first.element, 'homes.export.dxf'));
   expect(state.update).toHaveBeenCalledWith('h1', { outerWallThickness: null }, '2026-11-14T10:00:00Z');
+  await vi.waitFor(() => expect(downloads).toHaveLength(4)); // let the staggered downloads finish before the next test
   first.done();
 });
 
@@ -232,5 +238,85 @@ it('the CSV download needs the acknowledgement and is named <home>-alan-tablosu.
   expect(text).toContain('Salon');
   expect(text).toContain(';');
   expect(text).toContain('12,00');
+  done();
+});
+
+it('a failed (not 409) thickness save warns but still downloads every file', async () => {
+  window.localStorage.setItem(PLAN_ACK_KEY, '1');
+  resetPlanExportAck();
+  state.update = vi.fn().mockRejectedValue(new ApiError({ statusCode: 500, code: 'INTERNAL', message: 'x' }));
+  const { element, done } = await dialog(home());
+  await typeInto(element.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!, '20');
+  await click(button(element, 'homes.export.dxf'));
+  await vi.waitFor(() => expect(downloads).toHaveLength(2));
+  expect(element.textContent).toContain('homes.export.saveFailed');
+  done();
+});
+
+it('schedules the revocation of every object URL about 10 s after the download', async () => {
+  window.localStorage.setItem(PLAN_ACK_KEY, '1');
+  resetPlanExportAck();
+  const timeouts = vi.spyOn(globalThis, 'setTimeout');
+  const { element, done } = await dialog(home());
+  await click(button(element, 'homes.export.dxf'));
+  await vi.waitFor(() => expect(downloads).toHaveLength(2));
+  expect(timeouts.mock.calls.filter((c) => c[1] === 10_000).length).toBe(2);
+  done();
+});
+
+const focusables = (root: Element) => [...root.querySelectorAll<HTMLElement>('button:not([disabled]), select, input, [href], [tabindex]:not([tabindex="-1"])')];
+const key = (target: EventTarget, k: string, shift = false) => act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: k, shiftKey: shift, bubbles: true, cancelable: true })); });
+
+it('moves focus into the dialog on open and gives it back to the opener on close', async () => {
+  const opener = document.createElement('button');
+  document.body.appendChild(opener);
+  opener.focus();
+  const element = document.createElement('div');
+  document.body.appendChild(element);
+  const root = createRoot(element);
+  const client = new QueryClient();
+  const render = (open: boolean) => act(async () => { root.render(<QueryClientProvider client={client}>{open && <PlanExportDialog home={home()} zeroLevelId={null} onZeroLevelChange={() => undefined} onClose={() => undefined} />}</QueryClientProvider>); });
+  await render(true);
+  const dlg = element.querySelector('[role="dialog"]')!;
+  expect(dlg.contains(document.activeElement)).toBe(true);
+  await render(false);
+  expect(document.activeElement).toBe(opener);
+  act(() => root.unmount());
+  element.remove(); opener.remove();
+});
+
+it('traps Tab inside the dialog (both directions)', async () => {
+  const { element, done } = await dialog(home());
+  const dlg = element.querySelector('[role="dialog"]')!;
+  const items = focusables(dlg);
+  items[items.length - 1]!.focus();
+  await key(document, 'Tab');
+  expect(document.activeElement).toBe(items[0]);
+  await key(document, 'Tab', true);
+  expect(document.activeElement).toBe(items[items.length - 1]);
+  (document.activeElement as HTMLElement).blur();
+  await key(document, 'Tab');
+  expect(dlg.contains(document.activeElement)).toBe(true);
+  done();
+});
+
+it('closes on Escape pressed anywhere in the document, and stops listening after it closed', async () => {
+  const onClose = vi.fn();
+  const { done } = await mount(() => <PlanExportDialog home={home()} zeroLevelId={null} onZeroLevelChange={() => undefined} onClose={onClose} />);
+  (document.activeElement as HTMLElement).blur();
+  await key(document.body, 'Escape');
+  expect(onClose).toHaveBeenCalledTimes(1);
+  done();
+  await key(document.body, 'Escape');
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('ticking the acknowledgement keeps focus on the (still mounted) checkbox', async () => {
+  const { element, done } = await dialog(home());
+  const box = ackBox(element)!;
+  box.focus();
+  await click(box);
+  expect(ackBox(element)).toBe(box);
+  expect(document.activeElement).toBe(box);
   done();
 });

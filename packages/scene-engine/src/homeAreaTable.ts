@@ -88,14 +88,19 @@ export interface AreaTableRow {
   /** m² below 1,80 m clear height, or null when the room has no sloped or lowered ceiling data ('bilinmiyor'). */
   below180: number | null;
   notes: string[];
-  /** In the subtotals and the total (placed, valid). */
+  /** In the subtotals and the total (placed); see `nested`. */
   counted: boolean;
+  /**
+   * Lies wholly inside another counted room of the level: its floor is already part of that room's area, so the row keeps its own
+   * area but is left out of the subtotal and the total.
+   */
+  nested: boolean;
 }
 export interface AreaTableGroup {
   key: AreaGroupKey;
   title: string;
   rows: AreaTableRow[];
-  /** Sum of the counted rows, m² (the printed rows add up exactly). */
+  /** Sum of the counted, non-nested rows, m² (the printed rows add up exactly). */
   subtotal: number;
 }
 export interface AreaTable {
@@ -146,6 +151,34 @@ export function areaBelowHeadroom(room: HomePlanSpace['room'], limit = LOW_HEADR
   return hits * step * step;
 }
 
+const inTotals = (g: AreaGroupKey) => g !== 'OUTDOOR';
+
+/** Space ids whose floor lies wholly inside another placed, valid room of the same level (and the same totalling class). */
+function nestedRooms(input: HomePlanInput, rooms: ReadonlyMap<string, Vec2[]>): Set<string> {
+  const out = new Set<string>();
+  const cand = input.spaces.filter((s) => rooms.has(s.id) && !s.room.invalid);
+  for (const inner of cand) {
+    const ip = rooms.get(inner.id)!;
+    const ia = polygonArea(ip);
+    for (const outer of cand) {
+      if (outer === inner || outer.levelId !== inner.levelId) continue;
+      if (inTotals(areaGroupOf(outer.kind, outer.roomType)) !== inTotals(areaGroupOf(inner.kind, inner.roomType))) continue;
+      const op = rooms.get(outer.id)!;
+      const oa = polygonArea(op);
+      if (ia > oa + 1e-6 || (Math.abs(ia - oa) <= 1e-6 && inner.id < outer.id)) continue;
+      try {
+        const rest = pc.difference([[ring(ip)]], [[ring(op)]]);
+        let a = 0;
+        for (const poly of rest) poly.forEach((r, i) => (a += (i === 0 ? 1 : -1) * polygonArea(r as Vec2[])));
+        if (a < 0.005) { out.add(inner.id); break; }
+      } catch {
+        /* a failed clip leaves both rooms counted */
+      }
+    }
+  }
+  return out;
+}
+
 /** m² of each upper-level room taken up by a stair opening (the stair is counted on its lower level). */
 function stairVoids(input: HomePlanInput, rooms: ReadonlyMap<string, Vec2[]>): Map<string, number> {
   const out = new Map<string, number>();
@@ -180,6 +213,7 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
     if (s.placed && hasPlanPolygon(s)) homeRooms.set(s.id, s.room.floorPolygon.map((p) => { const h = spaceToHome(s, 0, p); return [h.x, h.z] as Vec2; }));
   }
   const voids = stairVoids(input, homeRooms);
+  const nested = nestedRooms(input, homeRooms);
 
   const rows: AreaTableRow[] = [];
   const levelOrder = new Map(levels.map((l, i) => [l.id, i]));
@@ -196,7 +230,8 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
     const notes: string[] = [];
     if (s.room.invalid) notes.push('geçersiz oda, alan yok');
     else if (!s.placed) notes.push('yerleştirilmemiş, toplama girmez');
-    if (pr.overlaps) notes.push('üst üste biniyor');
+    if (nested.has(s.id)) notes.push('üst üste biniyor, toplama dahil değil');
+    else if (pr.overlaps) notes.push('üst üste biniyor');
     if (stairVoid > 0) notes.push(`boşluk: merdiven ${commaNumber(stairVoid)} m² (alt katta sayıldı)`);
     const min = s.kind === 'CORRIDOR' ? PAIY29_MINIMUMS.HALLWAY : s.roomType ? PAIY29_MINIMUMS[s.roomType] : undefined;
     if (min && !s.room.invalid) {
@@ -222,6 +257,7 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
       below180: below === null ? null : cm2(below),
       notes,
       counted: placed,
+      nested: nested.has(s.id),
     });
   }
   rows.sort((a, b) => (levelOrder.get(a.levelId) ?? 0) - (levelOrder.get(b.levelId) ?? 0)
@@ -230,7 +266,7 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
 
   const groups: AreaTableGroup[] = AREA_TABLE_GROUPS.map((g) => {
     const gr = rows.filter((r) => r.group === g.key);
-    return { key: g.key, title: g.title, rows: gr, subtotal: cm2(gr.filter((r) => r.counted).reduce((sum, r) => sum + r.netArea, 0)) };
+    return { key: g.key, title: g.title, rows: gr, subtotal: cm2(gr.filter((r) => r.counted && !r.nested).reduce((sum, r) => sum + r.netArea, 0)) };
   });
   const sub = (k: AreaGroupKey) => groups.find((g) => g.key === k)!.subtotal;
   const eligible = rows.filter((r) => !r.invalid);

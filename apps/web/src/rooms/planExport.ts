@@ -62,7 +62,19 @@ export function downloadTextFile(name: string, content: string, mime: string): v
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  // Long enough for a slow browser to have started reading the blob.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** Pause between the clicks of a multi-file download (browsers ask before, or drop, a burst of downloads from one click). */
+export const DOWNLOAD_STAGGER_MS = 300;
+
+/** Downloads the files one after the other, the first at once and each next one `DOWNLOAD_STAGGER_MS` later. */
+export async function downloadTextFiles(files: readonly { name: string; content: string }[], mime: string): Promise<void> {
+  for (const [i, file] of files.entries()) {
+    if (i > 0) await new Promise<void>((resolve) => setTimeout(resolve, DOWNLOAD_STAGGER_MS));
+    downloadTextFile(file.name, file.content, mime);
+  }
 }
 
 export interface DxfFile {

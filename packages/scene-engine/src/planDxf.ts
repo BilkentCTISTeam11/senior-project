@@ -24,18 +24,19 @@ export function dxfNumber(v: number): string {
   return s === '-0.0' ? '0.0' : s;
 }
 
-/** Text for a TEXT/MTEXT group: control characters out, every non-ASCII character as `\U+XXXX`. */
-export function dxfText(text: string): string {
+/**
+ * Text for a TEXT/MTEXT group: control characters out, every non-ASCII character as `\U+XXXX`, characters outside the BMP
+ * (emoji) as `?`. A literal backslash is written `\U+005C` and `^` and `%` as their `\U+` forms, so no character of a name
+ * can be read as a formatting code (`\U+0041`, `^J`, `%%c`). With `mtext`, `\`, `{` and `}` are written escaped (`\\`, `\{`, `\}`); the caller joins lines with `\P`.
+ */
+export function dxfText(text: string, mtext = false): string {
   let out = '';
   for (const ch of text.replace(/\p{Cc}+/gu, ' ')) {
     const cp = ch.codePointAt(0)!;
-    if (cp < 0x80) out += ch;
-    else if (cp <= 0xffff) out += `\\U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
-    else {
-      // Outside the BMP: the two UTF-16 halves, as AutoCAD writes them.
-      const hi = 0xd800 + ((cp - 0x10000) >> 10), lo = 0xdc00 + ((cp - 0x10000) & 0x3ff);
-      out += `\\U+${hi.toString(16).toUpperCase()}\\U+${lo.toString(16).toUpperCase()}`;
-    }
+    if (cp > 0xffff) out += '?';
+    else if (mtext && (ch === '\\' || ch === '{' || ch === '}')) out += `\\${ch}`;
+    else if (cp >= 0x80 || ch === '\\' || ch === '^' || ch === '%') out += `\\U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
+    else out += ch;
   }
   return out;
 }
@@ -46,7 +47,6 @@ export function dxfName(name: string): string {
   return folded.length > 0 ? folded : '_';
 }
 
-const MTEXT_ESCAPE = (s: string) => s.replace(/[\\{}]/g, (c) => `\\${c}`);
 const deg = (rad: number) => (rad * 180) / Math.PI;
 const wrapDeg = (d: number) => ((d % 360) + 360) % 360;
 
@@ -193,7 +193,7 @@ export function planDrawingToDxf(drawing: PlanDrawing): string {
         w.g(41, 0); // no wrapping: the lines are broken already
         w.int(71, 1); // attached top-left
         w.int(72, 1);
-        const body = dxfText(e.lines.map(MTEXT_ESCAPE).join('\\P'));
+        const body = e.lines.map((l) => dxfText(l, true)).join('\\P');
         // Chunks of at most 240 characters that never cut an escape (`\\U+XXXX`, `\\P`, `\\\\`) in two.
         const chunks: string[] = [];
         let cur = '';
@@ -385,6 +385,7 @@ function foldAscii(text: string): string {
 
 /** `<home>-<level>-rolove-taslak.dxf`, ASCII folded; the level segment is left out when there is none. */
 export function planDxfFileName(homeName: string, levelName?: string | null): string {
-  const parts = [foldAscii(homeName) || 'ev', levelName ? foldAscii(levelName) : '', 'rolove-taslak'].filter(Boolean);
+  const seg = (t: string) => foldAscii(t).slice(0, 80).replace(/-+$/, '');
+  const parts = [seg(homeName) || 'ev', levelName ? seg(levelName) : '', 'rolove-taslak'].filter(Boolean);
   return `${parts.join('-')}.dxf`;
 }

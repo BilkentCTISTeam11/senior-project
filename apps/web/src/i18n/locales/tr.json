@@ -6261,6 +6261,8 @@
       "outerWallHint": "İsteğe bağlı; {{min}}–{{max}} cm. Çizimde kesikli çizgiyle, tahmini olarak gösterilir; alanları değiştirmez.",
       "outerWallInvalid": "{{min}}–{{max}} cm arasında bir sayı girin.",
       "ack": "Bu çizimin resmi bir belge olmadığını anladım",
+      "acked": "onaylandı",
+      "saveFailed": "Dış duvar kalınlığı kaydedilemedi; çizim yine de indirildi.",
       "dxf": "DXF indir",
       "areaTable": "Alan tablosu",
       "csv": "CSV indir",
