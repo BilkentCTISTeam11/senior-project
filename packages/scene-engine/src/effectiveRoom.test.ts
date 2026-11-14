@@ -504,13 +504,15 @@ describe('review fixes (content idempotence, products, reorder, lifted finish)',
     }
   });
 
-  it('a floor or ceiling zone finish product is accepted (LV-8e); a wall zone product is still DESIGN_ZONE_PRODUCT_UNSUPPORTED (BLOCK new, WARNING stored); keys and colours pass', () => {
+  it('a floor, ceiling or wall zone and a new wall may carry a finish product (LV-8e/8f); joinery never (DESIGN_ZONE_PRODUCT_UNSUPPORTED, BLOCK new, WARNING stored); keys and colours pass', () => {
     const UUID = '22222222-2222-4222-8222-222222222222';
     const floorProduct = zones([{ ...finishZone, finish: { key: 'floor/tile-grey', productId: UUID } }]);
     expect(designLayerIssues(floorProduct, designOf(effectiveRoom(baseRoom(), sceneOf(floorProduct))))).toEqual([]);
-    const product = zones([{ id: 'wz', kind: 'WALL_ZONE', wallId: 'w2', from: 0, to: 1, finish: { key: 'wall/paint-white', productId: UUID } }]);
+    const wallProduct = zones([{ id: 'wz', kind: 'WALL_ZONE', wallId: 'w2', from: 0, to: 1, finish: { key: 'wall/paint-white', productId: UUID } }, { id: 'nw', kind: 'NEW_WALL', x: 2.5, z: 2.5, width: 1, depth: 0.1, finish: { key: 'wall/paint-white', productId: UUID } }]);
+    expect(designLayerIssues(wallProduct, designOf(effectiveRoom(baseRoom(), sceneOf(wallProduct))))).toEqual([]);
+    const product = zones([{ id: 'wz', kind: 'JOINERY', wallId: 'w2', from: 0, to: 1, depth: 0.4, height: 0.5, baseY: 0, type: 'tv-unit', finish: { key: 'wall/paint-white', productId: UUID } }]);
     const eff = designOf(effectiveRoom(baseRoom(), sceneOf(product)));
-    expect(designLayerIssues(product, eff).map((i) => [i.code, i.severity, i.details])).toEqual([['DESIGN_ZONE_PRODUCT_UNSUPPORTED', 'BLOCK', { kind: 'WALL_ZONE' }]]);
+    expect(designLayerIssues(product, eff).map((i) => [i.code, i.severity, i.details])).toEqual([['DESIGN_ZONE_PRODUCT_UNSUPPORTED', 'BLOCK', { kind: 'JOINERY' }]]);
     expect(designLayerIssues(product, eff, product).map((i) => i.severity)).toEqual(['WARNING']);
     const colour = zones([{ ...finishZone, finish: { key: 'floor/tile-grey', colorHex: '#aabbcc' } }]);
     expect(designLayerIssues(colour, designOf(effectiveRoom(baseRoom(), sceneOf(colour))))).toEqual([]);

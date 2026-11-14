@@ -71,7 +71,7 @@ export function commitLayer(next: readonly DesignZone[]): boolean {
     return false;
   }
   if (next.length === 0 && !scene.designZones) return false;
-  const snapped = (snapDesignZones(next, room.floorPolygon) ?? []) as DesignZone[];
+  const snapped = (snapDesignZones(next, room.floorPolygon, room.walls) ?? []) as DesignZone[];
   // An edit that changes nothing (same level typed again, same finish picked, a blur on an untouched field) makes no history entry.
   if (JSON.stringify(snapped) === JSON.stringify(scene.designZones ?? [])) return false;
   let result = { count: 0, skipped: 0 };

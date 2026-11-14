@@ -1045,7 +1045,12 @@ describe('design layer (LV-8 ADR-1 stage 1b: design-zones-v1 / design-walls-v1 /
       ['a straddling floor zone names the podium (LV-8e A5)', [floorZone('s', { polygon: square(1, 1, 1) })], 'DESIGN_ZONE_SPANS_LEVELS', { areaId: 'podium' }],
       ['overlapping ceiling zones (LV-8e A1; the later one is refused)', [ceilingZone('a'), ceilingZone('b', { polygon: square(1.5, 1, 1) })], 'DESIGN_ZONE_OVERLAPS_ZONE', { otherZoneId: 'a' }],
       ['a ceiling zone outside the room', [ceilingZone('o', { polygon: square(4.5, 1, 1) })], 'DESIGN_ZONE_OUTSIDE_ROOM', undefined],
-      ['a wall zone product (not priced yet)', [wallZone('p', { finish: { key: 'wall/x', productId: PRODUCT } })], 'DESIGN_ZONE_PRODUCT_UNSUPPORTED', { kind: 'WALL_ZONE' }],
+      // LV-8f: wall zones and new walls are priced (their products are accepted); joinery is never priced
+      ['a joinery product finish (never priced)', [{ id: 'j', kind: 'JOINERY', wallId: 'w0', from: 0, to: 1, depth: 0.4, height: 0.5, baseY: 0.3, type: 'tv-unit', finish: { key: 'wall/x', productId: PRODUCT } }], 'DESIGN_ZONE_PRODUCT_UNSUPPORTED', { kind: 'JOINERY' }],
+      ['overlapping wall zones (LV-8f A1; the later one is refused)', [wallZone('a'), wallZone('b', { from: 0.5, to: 1.5 })], 'DESIGN_ZONE_OVERLAPS_ZONE', { otherZoneId: 'a', wallId: 'w0' }],
+      ['a niche deeper than nicheMax (8 cm)', [wallZone('n', { niche: 0.1, finish: undefined })], 'WALL_ZONE_NICHE_TOO_DEEP', { niche: 0.1, max: 0.08 }],
+      ['a wall zone whose bottom is above the ceiling', [wallZone('b', { bottom: 3 })], 'DESIGN_ZONE_GEOMETRY', undefined],
+      ['two overlapping joinery boxes', [{ id: 'j1', kind: 'JOINERY', wallId: 'w0', from: 0, to: 1, depth: 0.4, height: 0.5, baseY: 0.3, type: 'tv-unit' }, { id: 'j2', kind: 'JOINERY', wallId: 'w0', from: 0.5, to: 1.5, depth: 0.4, height: 0.5, baseY: 0.3, type: 'tv-unit' }], 'JOINERY_OVERLAPS_JOINERY', { otherZoneId: 'j1' }],
       ['over the per-kind cap', Array.from({ length: 65 }, (_, i) => floorZone(`f${i}`, { polygon: square(0.07 * i, 3, 0.05) })), 'DESIGN_ZONES_OVER_CAP', { list: 'floorZones', limit: 64 }],
     ];
     it.each(cases)('%s', async (_name, zones, code, extra) => {
@@ -1077,6 +1082,37 @@ describe('design layer (LV-8 ADR-1 stage 1b: design-zones-v1 / design-walls-v1 /
       // an unchanged stored zone product is not re-checked (a delisted product still saves, it shows as unpriced)
       (prisma.product.findMany as ReturnType<typeof vi.fn>).mockResolvedValueOnce([]);
       await expect(service.assertProductRules(podiumRoom, scene, scene)).resolves.toBeUndefined();
+    });
+
+    it('LV-8f: a wall zone or new wall product is accepted by the layer and has to pass the surface product rules for target WALL', async () => {
+      const scene = withZones([wallZone('p', { finish: { key: 'wall/x', productId: PRODUCT } }), { id: 'nw', kind: 'NEW_WALL', x: 2.5, z: 2, width: 1, depth: 0.1, finish: { key: 'wall/x', productId: PRODUCT } }]);
+      const { service, update, prisma } = setup(plain, { ...on, room });
+      expect(await details(save(service, scene, ALL))).toMatchObject({ code: 'SURFACE_PRODUCT_INVALID' });
+      expect(update).not.toHaveBeenCalled();
+      const row = (over: object) => ({ id: PRODUCT, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' }, kind: 'SURFACE', surface: { targets: ['WALL'] }, ...over });
+      const rules = (rows: object[]) => {
+        (prisma.product.findMany as ReturnType<typeof vi.fn>).mockResolvedValueOnce(rows);
+        return service.assertProductRules(room, scene, plain).then(() => 'OK', (e: { getResponse(): { code: string; field?: string } }) => `${e.getResponse().code} ${e.getResponse().field}`);
+      };
+      expect(await rules([row({})])).toBe('OK');
+      expect(await rules([row({ surface: { targets: ['FLOOR'] } })])).toMatch(/^SURFACE_PRODUCT_INVALID/);
+    });
+
+    it('LV-8f: a whole-wall zone on a scan-length wall (3.456 m) saves: the 1 cm snap clamps to the wall end instead of tripping DESIGN_ZONE_OUTSIDE_ROOM', async () => {
+      const scanRoom: RoomDocument = { ...room, floorPolygon: [[0, 0], [3.456, 0], [3.456, 4.321], [0, 4.321]] };
+      const scene = withZones([wallZone('whole', { from: 0, to: 3.456 })]);
+      const { service, update } = setup(plain, { ...on, room: scanRoom });
+      expect(await codeOf(save(service, scene, ALL))).toBe('OK');
+      expect((update.mock.calls[0]![0].data.scene as SceneDocument).designZones![0]).toMatchObject({ from: 0, to: 3.456 });
+    });
+
+    it('LV-8f: old clients (no design-walls-v1) get a 409 on a scene holding wall content; with the flag off a new wall zone is a 422 FEATURE_DISABLED, a removal is fine', async () => {
+      const held = withZones([wallZone('w'), { id: 'j', kind: 'JOINERY', wallId: 'w0', from: 1, to: 2, depth: 0.4, height: 0.5, baseY: 0.3, type: 'tv-unit' }]);
+      const { service } = setup(held, { ...on, room });
+      expect(await codeOf(save(service, held, ZONES))).toMatch(/SCENE_CAPABILITY_REQUIRED/);
+      expect(await details(save(service, held, ZONES))).toMatchObject({ code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['design-walls-v1'] } });
+      expect(await codeOf(save(setup(plain, { designZones: true, room }).service, withZones([wallZone('n')]), ALL))).toBe('422 FEATURE_DISABLED');
+      expect(await codeOf(save(setup(held, { designZones: true, room }).service, withZones([]), ALL))).toBe('OK');
     });
 
     it('a zone kept as stored only warns when a room edit broke it: the save still goes through', async () => {

@@ -112,6 +112,9 @@ const ISSUE_CODES = {
   DESIGN_CEILING_CONCEPT_CONFLICT: true, DESIGN_ZONE_PRODUCT_UNSUPPORTED: true,
   // LV-8e (8e-1): level and plane rules of finish zones.
   DESIGN_ZONE_SPANS_LEVELS: true, DESIGN_ZONE_SPANS_PLANES: true,
+  // LV-8f (8f-1): wall zones, new walls, joinery boxes and their obstacles.
+  WALL_ZONE_NICHE_OVER_OPENING: true, WALL_ZONE_NICHE_TOO_DEEP: true, NEW_WALL_BLOCKS_OPENING: true, NEW_WALL_OVERLAPS_SOLID: true, JOINERY_OVERLAPS_JOINERY: true,
+  JOINERY_ITEM_OVERLAP: true, JOINERY_RUN_OVERLAP: true,
 } as const satisfies Record<IssueCode, true>;
 
 describe('issue texts (CV3-03c phone round 2)', () => {

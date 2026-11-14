@@ -1,4 +1,4 @@
-import { designZoneProductIds, type MaterialRef, type RoomDocument, type RoomStructure, type SceneDocument } from '@keyif/scene-schema';
+import { DESIGN_ID_PREFIX, designZoneProductIds, type MaterialRef, type RoomDocument, type RoomStructure, type SceneDocument } from '@keyif/scene-schema';
 import { designOf, effectiveRoom, type DesignRoom } from './effectiveRoom';
 import { polygonArea, wallsOf } from './polygon';
 import { isHangingWall, structureFootprint } from './structures';
@@ -66,6 +66,15 @@ export function zoneCoverage(room: RoomDocument): { floor: number; ceiling: numb
 }
 
 /**
+ * LV-8f §2.4 base reduction for walls: the net area of the wall zones that carry a finish on wall `wallIndex` (a finish-less lining or niche
+ * keeps the base finish). The zone area already excludes the scanned openings, exactly as `wallArea` does, so the base never goes below 0.
+ * Zero for a room without a layer or one that did not go through `effectiveRoom`.
+ */
+export function wallZoneCoverage(room: RoomDocument, wallIndex: number): number {
+  return designOf(room as DesignRoom).wallZones.reduce((sum, z) => (z.wallIndex === wallIndex && z.finish ? sum + z.area : sum), 0);
+}
+
+/**
  * 51-B: the painted area of a column or interior wall, floor to ceiling. That is both faces of an
  * interior wall less its doors/windows (each cut through both), and every face of a column. An
  * interior wall's two narrow ends are left out. A hanging wall counts `drop` as its height plus its underside.
@@ -112,9 +121,12 @@ export function surfaceReferences(scene: SceneDocument, room?: RoomDocument): Su
     ...(scene.structureFinishes ?? [])
       .filter((f) => !room || (room.structures ?? []).some((s) => s.id === f.structureId))
       .map((f) => ({ target: 'WALL' as const, structureId: f.structureId, material: f.material })),
-    // LV-8e §2.4: floor and ceiling zone finishes (wall zones and new walls are not priced yet: `DESIGN_ZONE_PRODUCT_UNSUPPORTED`).
+    // LV-8e/8f §2.4: floor, ceiling and wall zone finishes (net areas), and the finish of a designed new wall (its structure area, both faces).
+    // A lining's finish is the wall zone's (front face only), never its synthetic structure. Joinery is unpriced (owner answer 2).
     ...(design?.floorFinishes ?? []).map((f) => ({ target: 'FLOOR' as const, zoneId: f.zoneId, area: f.area, material: f.finish })),
     ...(design?.ceilingZones ?? []).map((c) => ({ target: 'CEILING' as const, zoneId: c.zoneId, area: c.area, material: c.finish })),
+    ...(design?.wallZones ?? []).flatMap((w) => (w.finish ? [{ target: 'WALL' as const, wallIndex: w.wallIndex, zoneId: w.zoneId, area: w.area, material: w.finish }] : [])),
+    ...(design?.structureFinishes ?? []).map((f) => ({ target: 'WALL' as const, structureId: f.structureId, zoneId: f.structureId.slice(DESIGN_ID_PREFIX.length), material: f.material })),
   ];
 }
 export function surfaceProductIds(scene: SceneDocument): string[] {

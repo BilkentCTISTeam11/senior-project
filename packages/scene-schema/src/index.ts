@@ -1003,6 +1003,8 @@ export const WallZoneSchema = z
     wallId: z.string().regex(WALL_ID_PATTERN),
     ...zoneAlong,
     top: zoneM.positive().max(10).optional(),
+    /** LV-8f A3: the zone starts this high above the floor (an accent panel, an upper band); absent = 0. `bottom < top` when both are given. */
+    bottom: zoneM.min(0).max(10).optional(),
     finish: MaterialRefSchema.optional(),
     protrusion: zoneM.min(0.01).max(0.3).optional(),
     niche: zoneM.min(0.02).max(0.25).optional(),
@@ -1011,6 +1013,8 @@ export const WallZoneSchema = z
   .loose()
   .superRefine((zone, ctx) => {
     alongOrdered(zone, ctx);
+    if (zone.bottom !== undefined && zone.top !== undefined && !(zone.bottom < zone.top))
+      ctx.addIssue({ code: 'custom', path: ['bottom'], message: 'WALL_ZONE_BOTTOM_ABOVE_TOP' });
     if (zone.protrusion !== undefined && zone.niche !== undefined)
       ctx.addIssue({ code: 'custom', path: ['niche'], message: 'WALL_ZONE_PROTRUSION_AND_NICHE' });
   });

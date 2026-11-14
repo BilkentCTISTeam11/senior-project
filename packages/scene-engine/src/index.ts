@@ -132,6 +132,7 @@ export * from './cookies';
 export * from './wallFade';
 export * from './materialColor';
 export * from './designZones';
+export * from './designObstacles';
 export * from './designZoneEdit';
 export * from './effectiveRoom';
 export * from './paintMatch';

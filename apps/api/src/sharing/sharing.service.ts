@@ -383,10 +383,8 @@ export class SharingService {
       // its foreign key (a concurrent home capture would otherwise deadlock, 40P01, against this claim).
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
       // LV-8e: a copy is a write path: the layer is snapped to 1 cm like a save.
-      const scene = withSnappedLayer(
-        SceneDocumentSchema.parse(invite.design.scene),
-        RoomDocumentSchema.parse(invite.design.room.document).floorPolygon, // raw-room: only the outline, for the 1 cm snap
-      );
+      const copyRoom = RoomDocumentSchema.parse(invite.design.room.document); // raw-room: outline and wall ids, for the 1 cm snap
+      const scene = withSnappedLayer(SceneDocumentSchema.parse(invite.design.scene), copyRoom.floorPolygon, copyRoom.walls);
       await this.assertCopyFeatures(tx, scene);
       await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
       await this.entitlements.assertUser(userId, 'design.create', undefined, tx);

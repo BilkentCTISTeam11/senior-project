@@ -239,6 +239,15 @@ height, base height (0-2.40); the sheet says "Fiyatlandırılmaz, yalnızca tasa
 - New walls vs facts: `NEW_WALL_BLOCKS_OPENING` (BLOCK, footprint within 5 cm of a scanned opening on a room wall) and, via the effective structures, the
   existing structure rules; a new wall crossing a scanned column: `DESIGN_ZONE_OVERLAPS_FACT` with `details.structureId`.
 
+### 3.4a Implementation notes (8f-1, 2026-11-14)
+- `JOINERY_ITEM_OVERLAP` is always BLOCK, exactly like `STRUCTURE_COLLISION` (no stored-vs-new baseline). It does refuse a save: `designs.service` answers `PLACEMENT_BLOCKED` (400) whenever `validateScene` reports any BLOCK. Kitchen-run members get `JOINERY_RUN_OVERLAP` instead (once).
+- Obstacles: every joinery box and every lining that is not floor-to-ceiling (bottom > 0 or top < ceiling, 1 mm tolerance). An accent panel (finish only) is never an obstacle; a lining panel within 5 cm of the floor is, from its `bottom`. A floor-to-ceiling lining is a structure (and not an obstacle). Walkway counts obstacles whose base is under 0.5 m.
+- `resolveFloorPlacement` requires `itemHeight` (number or `'unknown'`) whenever `obstacles` is passed.
+- `NEW_WALL_OVERLAPS_SOLID`: a new wall overlapping an earlier new wall, floor-to-ceiling lining or joinery box (and a box over an earlier new wall/lining); the earlier zone wins.
+- The 1 cm snap also covers linings, niches, joinery size/baseY and clamps a whole-wall span to the wall length (`wallIds` argument); `rotationY` of new walls snaps to 0.1 degree.
+- Byte budget: a realistic full layer (product-priced wall zones, UUID wall ids) is 42.5 KB against the 34 KB budget; unchanged, RoomPlan to decide (section 9.1).
+- `VITE_DECLARE_DESIGN_WALLS=1` (dev/e2e only, default off) adds `design-walls-v1` to the web's declared capabilities; no env example file exists for web flags, this line is the flag documentation.
+
 ### 3.5 Niche depth decision (A6)
 The scan carries no wall thickness; the shell draws a 10 cm body (`WALL_THICKNESS`). `nicheMax(room, wallIndex) = body - 0.02` (0.08 m; the back wall stays 2 cm). Validator `WALL_ZONE_NICHE_TOO_DEEP` (BLOCK new/changed; a **stored** niche deeper than the cap WARNs and renders clamped). The schema
 upper bound 0.25 stays a parse bound so stored data never fails to parse. Real thickness (LV-8k) changes only `nicheMax` (open question 2).

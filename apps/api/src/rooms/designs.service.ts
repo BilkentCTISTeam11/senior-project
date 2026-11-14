@@ -358,14 +358,15 @@ export class DesignsService {
     }
     // LV-8e: the layer is snapped to 1 cm before any rule and before the stored-vs-incoming comparison (both sides; `snapDesignZones`).
     const roomRow = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
-    const snapPolygon = RoomDocumentSchema.parse(roomRow.document).floorPolygon; // raw-room: only the outline, for the 1 cm snap
-    const submitted = withSnappedLayer(parsed.data, snapPolygon);
+    const snapRoom = RoomDocumentSchema.parse(roomRow.document); // raw-room: the outline and wall ids, for the 1 cm snap
+    const snapPolygon = snapRoom.floorPolygon;
+    const submitted = withSnappedLayer(parsed.data, snapPolygon, snapRoom.walls);
     if (submitted.roomId !== design.roomId)
       throw new BadRequestException({
         code: 'SCENE_ROOM_MISMATCH',
         message: 'Scene belongs to a different room.',
       });
-    const storedScene = withSnappedLayer(SceneDocumentSchema.parse(design.scene), snapPolygon);
+    const storedScene = withSnappedLayer(SceneDocumentSchema.parse(design.scene), snapPolygon, snapRoom.walls);
     this.assertSceneCapabilities(storedScene, submitted, capabilities);
     await this.assertFeatures(storedScene, submitted);
     this.assertItemCount(submitted);
@@ -567,9 +568,10 @@ export class DesignsService {
       });
     }
     const roomRow = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
-    const snapPolygon = RoomDocumentSchema.parse(roomRow.document).floorPolygon; // raw-room: only the outline, for the 1 cm snap
-    const parsed = withSnappedLayer(result.data, snapPolygon);
-    const stored = withSnappedLayer(SceneDocumentSchema.parse(design.scene), snapPolygon);
+    const snapRoom = RoomDocumentSchema.parse(roomRow.document); // raw-room: the outline and wall ids, for the 1 cm snap
+    const snapPolygon = snapRoom.floorPolygon;
+    const parsed = withSnappedLayer(result.data, snapPolygon, snapRoom.walls);
+    const stored = withSnappedLayer(SceneDocumentSchema.parse(design.scene), snapPolygon, snapRoom.walls);
     this.assertSceneCapabilities(stored, parsed, capabilities);
     await this.assertFeatures(stored, parsed);
     this.assertItemCount(parsed);

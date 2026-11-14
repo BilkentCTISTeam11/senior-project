@@ -6,7 +6,7 @@
 import { type ParamPriceUnit, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductRefs, roomOpenings } from './openingProducts';
 import { effectiveRoom } from './effectiveRoom';
-import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea, zoneCoverage } from './surfaces';
+import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea, wallZoneCoverage, zoneCoverage } from './surfaces';
 import type { TemplateCatalog } from './templateCatalog';
 import type { ProductDims } from './validation';
 import { effectiveWastePct, wasteSource, type PricedSurface } from './surfaceWaste';
@@ -251,9 +251,13 @@ export function summarizeCost(
               ? Math.max(0, floorArea(room) - coverage.floor)
               : ref.target === 'CEILING'
                 ? Math.max(0, ceilingArea(room) - coverage.ceiling)
-                : wallArea(room, ref.wallIndex!);
-      // A base finish the zones cover completely has nothing left to buy: no empty line.
-      if (ref.area === undefined && area <= 1e-9 && ((ref.target === 'FLOOR' && coverage.floor > 0) || (ref.target === 'CEILING' && coverage.ceiling > 0))) continue;
+                : Math.max(0, wallArea(room, ref.wallIndex!) - wallZoneCoverage(room, ref.wallIndex!));
+      // A base finish the zones cover completely has nothing left to buy: no empty line (LV-8f: walls too, per wall index).
+      if (
+        ref.area === undefined && area <= 1e-5 &&
+        ((ref.target === 'FLOOR' && coverage.floor > 0) || (ref.target === 'CEILING' && coverage.ceiling > 0) ||
+          (ref.target === 'WALL' && ref.structureId === undefined && wallZoneCoverage(room, ref.wallIndex!) > 0))
+      ) continue;
       currency = p.currency;
       const variant = p.variants.find((v) => v.id === ref.material.variantId);
       const key = `${p.productId}:${variant?.id ?? ''}:${ref.target}`;
@@ -272,7 +276,7 @@ export function summarizeCost(
         wastePct: 0,
       };
       line.area += area;
-      if (ref.wallIndex !== undefined) line.wallIndexes.push(ref.wallIndex);
+      if (ref.wallIndex !== undefined && !line.wallIndexes.includes(ref.wallIndex)) line.wallIndexes.push(ref.wallIndex);
       if (ref.structureId !== undefined) (line.structureIds ??= []).push(ref.structureId);
       if (ref.zoneId !== undefined) (line.zoneIds ??= []).push(ref.zoneId);
       grouped.set(key, line);

@@ -53,8 +53,9 @@ import {
   type Footprint,
 } from './geometry';
 import { effectiveCapturedObjects } from './capturedEdits';
-import { designLayerIssues, type DesignIssueCode } from './designZones';
-import { designOf, effectiveRoom } from './effectiveRoom';
+import { designLayerIssues, type DesignIssueCode, type DesignObstacle } from './designZones';
+import { designOf, effectiveRoom, type DesignRoom } from './effectiveRoom';
+import { obstacleHit, WALKWAY_OBSTACLE_MAX_BASE_Y } from './designObstacles';
 import { capturedPairOverlaps } from './capturedPairs';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
@@ -252,6 +253,9 @@ export type IssueCode =
   // M9-1d C3: two captured boxes overlap each other (no placed item involved). Advisory only.
   | 'CAPTURED_PAIR_OVERLAP'
   | 'STRUCTURE_COLLISION'
+  // LV-8f §3.4: an item runs into a design joinery box or a partial lining (`designOf(room).obstacles`); a kitchen-run member gets the run code instead
+  | 'JOINERY_ITEM_OVERLAP'
+  | 'JOINERY_RUN_OVERLAP'
   | 'WALL_PENETRATION'
   | 'OPENING_FRAME_COLLISION'
   | 'CURTAIN_NOT_ON_WINDOW'
@@ -509,6 +513,10 @@ export interface ItemCheckContext {
   walkwayWidth: number;
   /** CV3-03 §9.2: the wall a WALL item hangs on (run members: their run frame's wall, room wall or face). */
   wallOf: (item: SceneDocument['items'][number]) => WallSegment | undefined;
+  /** LV-8f §3.4: the design's joinery boxes and partial linings (empty without a layer). */
+  obstacles?: readonly DesignObstacle[];
+  /** LV-8f: placed item id -> run id for the kitchen-run members (they get `JOINERY_RUN_OVERLAP`, once, not the item code). */
+  runMemberOf?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -628,6 +636,8 @@ function itemCheckContext(
     room, scene, polygon, walls, structures, doorArcs, doorFronts, openingFrames,
     wallTolerance: opt.wallTolerance, walkwayWidth: opt.walkwayWidth,
     wallOf: (item) => itemWallSegment(item, room, layout, walls) ?? undefined,
+    ...(designOf(room as DesignRoom).obstacles.length ? { obstacles: designOf(room as DesignRoom).obstacles } : {}),
+    ...(layout ? { runMemberOf: layout.memberOf } : {}),
   };
 }
 
@@ -859,6 +869,21 @@ export function itemIssues(p: PlacedEntry, ctx: ItemCheckContext, tooTall: boole
         itemIds: [p.id],
         message: 'This item goes into a column or wall.',
       });
+    }
+  }
+
+  // LV-8f §3.4: a design joinery box (or a lining that stops short of the ceiling) is solid over its own height range only, so a lamp hung above a
+  // TV unit is fine. Same shape as STRUCTURE_COLLISION (always BLOCK, no baseline); rugs are exempt like there. A kitchen-run member is
+  // reported by the run code, once.
+  if (ctx.obstacles?.length && productKind(p.dims, p.anchor) !== 'rug') {
+    const hit = obstacleHit(ctx.obstacles, [p.corners], p.item.position.y, p.item.position.y + p.dims.height);
+    if (hit) {
+      const runId = ctx.runMemberOf?.get(p.id);
+      issues.push(
+        runId !== undefined
+          ? { code: 'JOINERY_RUN_OVERLAP', severity: 'BLOCK', itemIds: [p.id], message: 'This kitchen run runs into built-in joinery.', details: { runId, zoneId: hit.zoneId } }
+          : { code: 'JOINERY_ITEM_OVERLAP', severity: 'BLOCK', itemIds: [p.id], message: 'This item goes into built-in joinery.', details: { zoneId: hit.zoneId } },
+      );
     }
   }
 
@@ -1425,6 +1450,8 @@ export function validateScene(
       ...captured.map((c) => c.corners),
       // A hanging wall leaves the passage below it open (P3-2g-i).
       ...structures.filter((s) => !s.hanging).map((s) => s.corners),
+      // LV-8f §3.4: a design box or partial lining a person cannot pass (it starts lower than `WALKWAY_OBSTACLE_MAX_BASE_Y`, E); the room polygon is never narrowed.
+      ...(ctx.obstacles ?? []).filter((o) => o.baseY < WALKWAY_OBSTACLE_MAX_BASE_Y).map((o) => [...o.footprint]),
     ];
     const blocked = walkwayClearance(polygon, room.openings, obstacles, opt.walkwayWidth);
     if (blocked.length > 0) {

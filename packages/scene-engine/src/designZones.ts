@@ -31,11 +31,12 @@ import { cachedTriangles, normalizeHoleWinding, overlapPieces, regionArea, regio
 import { ceilingFrameOpenPolygon } from './ceilingAreas';
 import { ceilingAreaRegion } from './ceilingRings';
 import { roundPointInRoom } from './areaEdit';
-import { distanceToBoundary } from './geometry';
+import { convexPolygonsOverlap, distanceToBoundary, polygonsOverlapArea } from './geometry';
+import { WALL_THICKNESS } from './extrude';
 import { HEADROOM_EPSILON, MIN_HEADROOM } from './headroom';
 import { ensureCounterClockwise, pointInPolygon, polygonArea, validatePolygon, wallsOf } from './polygon';
-import { areaOutline, raisedRegion } from './raisedAreas';
-import { isHangingWall, structureCorners } from './structures';
+import { areaOutline, floorElevationAt, raisedRegion } from './raisedAreas';
+import { isHangingWall, structureBottom, structureCorners } from './structures';
 
 // ───────────────────────────── result types ─────────────────────────────
 
@@ -54,6 +55,11 @@ export type DesignIssueCode =
   | 'DESIGN_ZONE_ORPHAN'
   | 'DESIGN_FRAME_CONFLICT'
   | 'WALL_ZONE_BLOCKS_OPENING'
+  | 'WALL_ZONE_NICHE_OVER_OPENING'
+  | 'WALL_ZONE_NICHE_TOO_DEEP'
+  | 'NEW_WALL_BLOCKS_OPENING'
+  | 'NEW_WALL_OVERLAPS_SOLID'
+  | 'JOINERY_OVERLAPS_JOINERY'
   | 'JOINERY_OVER_OPENING'
   | 'DESIGN_CEILING_CONCEPT_CONFLICT'
   | 'DESIGN_ZONE_PRODUCT_UNSUPPORTED';
@@ -116,9 +122,33 @@ export interface ResolvedWallZone {
   to: number;
   /** Metres, clamped to the ceiling height; default full height. */
   top: number;
+  /** LV-8f A3: the start height above the floor; absent = 0 (kept absent so a zone without it has the shape it always had). */
+  bottom?: number;
+  /** LV-8f §2.4: exact net area in m2 = span x (top - bottom) less the scanned openings (what pricing and the base reduction use). */
+  area: number;
   finish?: MaterialRef;
   protrusion?: number;
+  /** As stored. A niche deeper than `nicheMax` is kept and rendered at `nicheDepth` (§3.5). */
   niche?: number;
+  /** The depth the niche is drawn and built at: `min(niche, nicheMax)`; present exactly when `niche` is. */
+  nicheDepth?: number;
+}
+/**
+ * LV-8f §3.4: a solid the design adds that is NOT a structure: every joinery box and a lining that does not span floor to ceiling. Placement
+ * (`resolveFloorPlacement` `obstacles`) and validation (`JOINERY_ITEM_OVERLAP`, `JOINERY_RUN_OVERLAP`) read it through `designOf`.
+ */
+export interface DesignObstacle {
+  zoneId: string;
+  /** Counter-clockwise footprint in the room frame. */
+  footprint: Vec2[];
+  /**
+   * Metres above the room's BASE floor the solid starts and ends. A joinery box stands on the level its footprint centre is on (spec §3.1:
+   * `baseY` is relative to that level), so its figures include the podium or designed rise under it; a lining is measured from the base floor,
+   * like every wall coordinate. (`ResolvedJoinery.baseY/topY` stay the stored, level-relative numbers.)
+   */
+  baseY: number;
+  topY: number;
+  kind: 'joinery' | 'lining';
 }
 export interface ResolvedJoinery {
   zoneId: string;
@@ -145,11 +175,13 @@ export interface ResolvedDesign {
   ceilingZones: readonly ResolvedCeilingZone[];
   wallZones: readonly ResolvedWallZone[];
   joinery: readonly ResolvedJoinery[];
+  /** LV-8f: joinery boxes and partial linings, for placement and validation (empty without them). */
+  obstacles: readonly DesignObstacle[];
   /** Schema-level pass-through in stage 1b (8g feeds the hole feed later). */
   ceilingOpenings: readonly CeilingOpening[];
   /** The effective finish of every synthetic structure a design added (`NEW_WALL`). */
   structureFinishes: readonly ResolvedStructureFinish[];
-  /** Dropped zones and why. */
+  /** Dropped zones and why. One kind is NOT a drop: `WALL_ZONE_NICHE_TOO_DEEP` keeps the zone (rendered clamped) and only reports. */
   conflicts: readonly DesignZoneIssue[];
 }
 
@@ -159,6 +191,7 @@ export const EMPTY_DESIGN: ResolvedDesign = Object.freeze({
   ceilingZones: Object.freeze([]) as readonly ResolvedCeilingZone[],
   wallZones: Object.freeze([]) as readonly ResolvedWallZone[],
   joinery: Object.freeze([]) as readonly ResolvedJoinery[],
+  obstacles: Object.freeze([]) as readonly DesignObstacle[],
   ceilingOpenings: Object.freeze([]) as readonly CeilingOpening[],
   structureFinishes: Object.freeze([]) as readonly ResolvedStructureFinish[],
   conflicts: Object.freeze([]) as readonly DesignZoneIssue[],
@@ -170,6 +203,24 @@ export const EMPTY_DESIGN: ResolvedDesign = Object.freeze({
 const OUTSIDE_TOLERANCE = 0.001;
 /** A wall zone may run to the wall's end within a millimetre. */
 const SPAN_TOLERANCE = 0.001;
+/** LV-8f A1: two zones of one wall overlap from 1 cm2 (rectangles in the wall frame). */
+const WALL_OVERLAP_MIN = 1e-4;
+/** LV-8f: footprint overlaps below 1 cm2 (a new wall against a scanned structure, two joinery boxes) are rounding, not a clash. */
+const STRUCTURE_OVERLAP_MIN = 1e-4;
+/** LV-8f §3.4: a new wall this close (m) to a scanned door or window on a room wall is refused. */
+const NEW_WALL_OPENING_MARGIN = 0.05;
+/** LV-8f A6: the wall body the shell draws (`WALL_THICKNESS`, the one number LV-8k will replace) and the back wall a niche leaves. */
+export const WALL_BODY = WALL_THICKNESS;
+export const NICHE_BACK_WALL = 0.02;
+/**
+ * LV-8f A6 / §3.5: the deepest niche of a wall = body less the 2 cm back wall = 0.08 m today. ONE function, so the real wall thickness
+ * (LV-8k) changes only this body. The room argument is for that future per-wall thickness.
+ */
+export function nicheMax(room: Pick<RoomDocument, 'floorPolygon'>, wallIndex: number): number {
+  void room;
+  void wallIndex;
+  return Math.round((WALL_BODY - NICHE_BACK_WALL) * 1e6) / 1e6;
+}
 /** Overlap of a span / box with a scanned opening counts above this length or height (m). */
 const OPENING_TOLERANCE = 0.001;
 
@@ -239,6 +290,12 @@ const groupIdOf = (zoneId: string): string => zoneId.slice(0, 40);
 
 const m = (n: number): number => Math.round(n * 1e6) / 1e6;
 
+/** A point `s` metres along a wall and `d` metres into the room, millimetre-rounded (the footprint of a lining, a box, a margin). */
+const onWall = (wall: { start: Vec2; dir: Vec2; inwardNormal: Vec2 }, s: number, d: number): Vec2 => [
+  m(wall.start[0] + wall.dir[0] * s + wall.inwardNormal[0] * d),
+  m(wall.start[1] + wall.dir[1] * s + wall.inwardNormal[1] * d),
+];
+
 // ───────────────────────────── resolve ─────────────────────────────
 
 /**
@@ -248,7 +305,8 @@ const m = (n: number): number => Math.round(n * 1e6) / 1e6;
 export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]): { room: RoomDocument; design: ResolvedDesign } {
   const polygon = room.floorPolygon;
   const walls = wallsOf(polygon);
-  const wallIndexOf = (wallId: string): number => room.walls?.findIndex((w) => w.id === wallId) ?? -1;
+  // Wall ids are trusted only while they match the polygon edge for edge (the `reconcileWallIds` rule); a stale list keys nothing.
+  const wallIndexOf = (wallId: string): number => (room.walls && room.walls.length === polygon.length ? room.walls.findIndex((w) => w.id === wallId) : -1);
   const conflicts: DesignZoneIssue[] = [];
   const drop = (code: DesignIssueCode, zoneId: string, details?: Record<string, string | number>): void => {
     conflicts.push({ code, zoneId, ...(details ? { details } : {}) });
@@ -266,6 +324,8 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
   const ceilingFinishes: ResolvedCeilingFinish[] = [];
   const wallZones: ResolvedWallZone[] = [];
   const joinery: ResolvedJoinery[] = [];
+  const obstacles: DesignObstacle[] = [];
+  const acceptedWallRects: { zoneId: string; wallIndex: number; from: number; to: number; bottom: number; top: number }[] = [];
   const ceilingOpenings: CeilingOpening[] = [];
   const structureFinishes: ResolvedStructureFinish[] = [];
   const seen = new Set<string>();
@@ -386,15 +446,56 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
         continue;
       }
       const top = Math.min(zone.top ?? room.ceilingHeight, room.ceilingHeight);
+      const bottom = zone.bottom ?? 0;
+      // LV-8f A3: `bottom` below `top` (after the ceiling clamp), else nothing is left of the zone.
+      if (!(bottom < top - OPENING_TOLERANCE)) {
+        drop('DESIGN_ZONE_GEOMETRY', zone.id, { bottom, top });
+        continue;
+      }
+      const openingHit = (o: { offset: number; width: number; sillHeight: number; height: number }): boolean =>
+        alongOverlaps(zone.from, zone.to, o) && Math.min(top, o.sillHeight + o.height) - Math.max(bottom, o.sillHeight) > OPENING_TOLERANCE;
+      // LV-8f A1: zones of one wall never overlap as rectangles in the wall frame (>= 1 cm2); the earlier zone in array order wins.
+      const clash = acceptedWallRects.find((r) => {
+        const along = Math.min(zone.to, r.to) - Math.max(zone.from, r.from);
+        const up = Math.min(top, r.top) - Math.max(bottom, r.bottom);
+        return r.wallIndex === wallIndex && along > 0 && up > 0 && along * up >= WALL_OVERLAP_MIN;
+      });
+      if (clash) {
+        drop('DESIGN_ZONE_OVERLAPS_ZONE', zone.id, { otherZoneId: clash.zoneId, wallId: zone.wallId });
+        continue;
+      }
+      let footprint: Vec2[] | undefined;
       if (zone.protrusion !== undefined) {
         // §3.3: a lining over a scanned door or window is dropped, never a hole in the facts.
-        const blocked = openingsOn(wallIndex).find((o) => alongOverlaps(zone.from, zone.to, o) && Math.min(top, o.sillHeight + o.height) - Math.max(0, o.sillHeight) > OPENING_TOLERANCE);
+        const blocked = openingsOn(wallIndex).find(openingHit);
         if (blocked) {
           drop('WALL_ZONE_BLOCKS_OPENING', zone.id, { openingId: blocked.id });
           continue;
         }
-        // A lining that stops short of the ceiling cannot be a floor-to-ceiling structure: it renders (stage 3) but is not a structure.
-        if (top >= room.ceilingHeight - OPENING_TOLERANCE) {
+        footprint = [onWall(wall, zone.from, 0), onWall(wall, zone.to, 0), onWall(wall, zone.to, zone.protrusion), onWall(wall, zone.from, zone.protrusion)];
+        if (!ringInsideRoom(footprint, polygon)) {
+          drop('DESIGN_ZONE_OUTSIDE_ROOM', zone.id, { wallId: zone.wallId });
+          continue;
+        }
+      }
+      let nicheDepth: number | undefined;
+      if (zone.niche !== undefined) {
+        // §3.1: a niche over a scanned door or window is refused (same test as the lining).
+        const blocked = openingsOn(wallIndex).find(openingHit);
+        if (blocked) {
+          drop('WALL_ZONE_NICHE_OVER_OPENING', zone.id, { openingId: blocked.id });
+          continue;
+        }
+        // §3.5: deeper than the cap is a BLOCK for new/changed content and a WARNING for a stored zone (`designLayerIssues`); either way it
+        // renders clamped, so the zone is KEPT here (the one `conflicts` entry that is not a drop).
+        const cap = nicheMax(room, wallIndex);
+        nicheDepth = Math.min(zone.niche, cap);
+        if (zone.niche > cap + 1e-9) conflicts.push({ code: 'WALL_ZONE_NICHE_TOO_DEEP', zoneId: zone.id, details: { niche: zone.niche, max: cap } });
+      }
+      acceptedWallRects.push({ zoneId: zone.id, wallIndex, from: zone.from, to: zone.to, bottom, top });
+      if (footprint && zone.protrusion !== undefined) {
+        if (bottom <= OPENING_TOLERANCE && top >= room.ceilingHeight - OPENING_TOLERANCE) {
+          // Floor to ceiling: a real structure (collision, skirting, floor and ceiling area). The room POLYGON is never changed.
           const length = zone.to - zone.from;
           const along = (zone.from + zone.to) / 2;
           addedStructures.push({
@@ -407,8 +508,16 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
             depth: zone.protrusion,
             rotationY: Math.atan2(-wall.dir[1], wall.dir[0]),
           });
+        } else {
+          // §3.1: a lining that does not span floor to ceiling is not a structure; it blocks placement through `obstacles` with its y range.
+          obstacles.push({ zoneId: zone.id, footprint, baseY: bottom, topY: top, kind: 'lining' });
         }
       }
+      // Net wall area: span x height less the scanned openings' overlap (axis-aligned in the wall frame); openings of one wall do not overlap.
+      const holes = openingsOn(wallIndex).reduce(
+        (sum, o) => sum + Math.max(0, Math.min(zone.to, o.offset + o.width) - Math.max(zone.from, o.offset)) * Math.max(0, Math.min(top, o.sillHeight + o.height) - Math.max(bottom, o.sillHeight)),
+        0,
+      );
       wallZones.push({
         zoneId: zone.id,
         wallId: zone.wallId,
@@ -416,9 +525,11 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
         from: zone.from,
         to: zone.to,
         top,
+        ...(bottom > 0 ? { bottom } : {}),
+        area: m(Math.max(0, (zone.to - zone.from) * (top - bottom) - holes)),
         ...(zone.finish ? { finish: zone.finish } : {}),
         ...(zone.protrusion !== undefined ? { protrusion: zone.protrusion } : {}),
-        ...(zone.niche !== undefined ? { niche: zone.niche } : {}),
+        ...(zone.niche !== undefined ? { niche: zone.niche, nicheDepth: nicheDepth! } : {}),
       });
       continue;
     }
@@ -435,8 +546,35 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
         rotationY: zone.rotationY,
         ...(zone.drop !== undefined ? { drop: zone.drop } : {}),
       };
-      if (!ringInsideRoom(structureCorners(structure), polygon)) {
+      const corners = structureCorners(structure);
+      if (!ringInsideRoom(corners, polygon)) {
         drop('DESIGN_ZONE_OUTSIDE_ROOM', zone.id);
+        continue;
+      }
+      // §3.4: a new wall within 5 cm of a scanned door or window on a room wall (a hanging wall passes above a lower opening).
+      const bottomOfNew = structureBottom(structure, room.ceilingHeight);
+      const nearOpening = room.openings.find((o) => {
+        const w = walls[o.wallIndex];
+        if (!w || (isHangingWall(structure) && bottomOfNew >= o.sillHeight + o.height - OPENING_TOLERANCE)) return false;
+        const a = o.offset - NEW_WALL_OPENING_MARGIN, b = o.offset + o.width + NEW_WALL_OPENING_MARGIN;
+        return convexPolygonsOverlap(corners, [onWall(w, a, -NEW_WALL_OPENING_MARGIN), onWall(w, b, -NEW_WALL_OPENING_MARGIN), onWall(w, b, NEW_WALL_OPENING_MARGIN), onWall(w, a, NEW_WALL_OPENING_MARGIN)]);
+      });
+      if (nearOpening) {
+        drop('NEW_WALL_BLOCKS_OPENING', zone.id, { openingId: nearOpening.id });
+        continue;
+      }
+      // §3.4: a new wall crossing a scanned column or interior wall is a fact conflict naming the structure.
+      const crossed = (room.structures ?? []).find((fact) => !fact.id.startsWith(DESIGN_ID_PREFIX) && polygonsOverlapArea(structureCorners(fact), corners) >= STRUCTURE_OVERLAP_MIN);
+      if (crossed) {
+        drop('DESIGN_ZONE_OVERLAPS_FACT', zone.id, { structureId: crossed.id });
+        continue;
+      }
+      // A new wall never overlaps another new wall, a floor-to-ceiling lining accepted before it, or a joinery box (the earlier wins).
+      const solid =
+        addedStructures.find((st) => polygonsOverlapArea(structureCorners(st), corners) >= STRUCTURE_OVERLAP_MIN) ??
+        joinery.find((j) => polygonsOverlapArea(j.footprint, corners) >= STRUCTURE_OVERLAP_MIN);
+      if (solid) {
+        drop('NEW_WALL_OVERLAPS_SOLID', zone.id, { otherZoneId: 'id' in solid ? solid.id.slice(DESIGN_ID_PREFIX.length) : solid.zoneId });
         continue;
       }
       addedStructures.push(structure);
@@ -459,8 +597,7 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
         drop('DESIGN_ZONE_GEOMETRY', zone.id, { ceilingHeight: room.ceilingHeight });
         continue;
       }
-      const at = (s: number, d: number): Vec2 => [m(wall.start[0] + wall.dir[0] * s + wall.inwardNormal[0] * d), m(wall.start[1] + wall.dir[1] * s + wall.inwardNormal[1] * d)];
-      const footprint = [at(zone.from, 0), at(zone.to, 0), at(zone.to, zone.depth), at(zone.from, zone.depth)];
+      const footprint = [onWall(wall, zone.from, 0), onWall(wall, zone.to, 0), onWall(wall, zone.to, zone.depth), onWall(wall, zone.from, zone.depth)];
       if (!ringInsideRoom(footprint, polygon)) {
         drop('DESIGN_ZONE_OUTSIDE_ROOM', zone.id);
         continue;
@@ -472,6 +609,19 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
         drop('JOINERY_OVER_OPENING', zone.id, { openingId: over.id });
         continue;
       }
+      // §3.4: two boxes overlapping in footprint AND height range: the earlier wins.
+      const topY = zone.baseY + zone.height;
+      const twin = joinery.find((j) => Math.min(topY, j.topY) - Math.max(zone.baseY, j.baseY) > OPENING_TOLERANCE && polygonsOverlapArea(footprint, j.footprint) >= STRUCTURE_OVERLAP_MIN);
+      if (twin) {
+        drop('JOINERY_OVERLAPS_JOINERY', zone.id, { otherZoneId: twin.zoneId });
+        continue;
+      }
+      // ... and the other way round: a box over a new wall or a lining accepted before it.
+      const hitWall = addedStructures.find((st) => polygonsOverlapArea(structureCorners(st), footprint) >= STRUCTURE_OVERLAP_MIN);
+      if (hitWall) {
+        drop('NEW_WALL_OVERLAPS_SOLID', zone.id, { otherZoneId: hitWall.id.slice(DESIGN_ID_PREFIX.length) });
+        continue;
+      }
       joinery.push({
         zoneId: zone.id,
         wallId: zone.wallId,
@@ -479,9 +629,11 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
         type: zone.type,
         footprint,
         baseY: zone.baseY,
-        topY: zone.baseY + zone.height,
+        topY,
         ...(zone.finish ? { finish: zone.finish } : {}),
       });
+      // `productId` (reserved for CV3/modular) is carried in storage only: ignored here and never priced (spec §3.1, owner answer 2).
+      obstacles.push({ zoneId: zone.id, footprint, baseY: zone.baseY, topY, kind: 'joinery' });
       continue;
     }
 
@@ -610,9 +762,15 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
     acceptedCeiling.push({ zoneId: cand.zoneId, tris, box });
     ceilingZones.push({ zoneId: cand.zoneId, polygon: cand.outline, holes: cand.holes, planeKey, planeY, area: m(Math.max(0, gross - underStructures(tris, box, allStructureShapes))), finish: cand.finish });
   }
+  // LV-8f §3.1: a joinery box stands on its level (settled with the merged raised areas); linings keep their wall heights.
+  const stood = obstacles.map((o) => {
+    if (o.kind !== 'joinery') return o;
+    const lift = floorElevationAt(merged, o.footprint.reduce((n, p) => n + p[0], 0) / o.footprint.length, o.footprint.reduce((n, p) => n + p[1], 0) / o.footprint.length);
+    return lift > 0 ? { ...o, baseY: m(o.baseY + lift), topY: m(o.topY + lift) } : o;
+  });
   return {
     room: merged,
-    design: { floorFinishes: settled, ceilingFinishes, ceilingZones, wallZones, joinery, ceilingOpenings, structureFinishes, conflicts },
+    design: { floorFinishes: settled, ceilingFinishes, ceilingZones, wallZones, joinery, obstacles: stood, ceilingOpenings, structureFinishes, conflicts },
   };
 }
 
@@ -631,7 +789,7 @@ const MESSAGES: Record<DesignIssueCode, string> = {
   DESIGN_ZONE_ID_DUPLICATE: 'Two design zones share one id.',
   DESIGN_ZONES_OVER_CAP: 'The design holds more zones than allowed.',
   DESIGN_VERTEX_LIMIT: 'The design zones have too many corners in total.',
-  DESIGN_ZONES_TOO_LARGE: 'The design zones are too large to save.',
+  DESIGN_ZONES_TOO_LARGE: 'The design zones are too large to save; delete or simplify some zones.',
   DESIGN_ZONE_GEOMETRY: 'A design zone has an invalid shape.',
   DESIGN_ZONE_OUTSIDE_ROOM: 'A design zone lies outside the room.',
   DESIGN_ZONE_OVERLAPS_FACT: 'A design cannot change a scanned raised floor.',
@@ -642,6 +800,11 @@ const MESSAGES: Record<DesignIssueCode, string> = {
   DESIGN_FRAME_CONFLICT: 'The room already has a ceiling frame; the design frame is ignored.',
   WALL_ZONE_BLOCKS_OPENING: 'A wall lining would cover a door or window.',
   JOINERY_OVER_OPENING: 'Built-in joinery would cover a door or window.',
+  WALL_ZONE_NICHE_OVER_OPENING: 'A wall niche would cut into a door or window.',
+  WALL_ZONE_NICHE_TOO_DEEP: 'A wall niche cannot be deeper than the wall allows.',
+  NEW_WALL_BLOCKS_OPENING: 'A new wall would block a door or window.',
+  NEW_WALL_OVERLAPS_SOLID: 'A new wall overlaps another new wall, a wall lining or built-in joinery.',
+  JOINERY_OVERLAPS_JOINERY: 'Two built-in joinery boxes overlap.',
   DESIGN_CEILING_CONCEPT_CONFLICT: 'Ceiling presets are not available yet.',
   DESIGN_ZONE_PRODUCT_UNSUPPORTED: 'This kind of design zone cannot use a catalogue product yet; choose a colour or a material.',
 };
@@ -684,17 +847,17 @@ export function designLayerIssues(
   ] as const)
     limit('DESIGN_ZONES_OVER_CAP', count(zones, kind), cap, count(previous, kind), { list: key });
   limit('DESIGN_VERTEX_LIMIT', designZoneVertexTotal(zones), DESIGN_LIMITS.vertices, designZoneVertexTotal(previous), {});
-  limit('DESIGN_ZONES_TOO_LARGE', designZonesBytes(zones), DESIGN_LIMITS.bytes, designZonesBytes(previous), {});
+  limit('DESIGN_ZONES_TOO_LARGE', designZonesBytes(zones), DESIGN_LIMITS.bytes, designZonesBytes(previous), { bytes: designZonesBytes(zones) });
 
   for (const conflict of resolved.conflicts) {
     // A frame conflict, an over-cap drop or an orphan caused by a later room edit is stale when the zone itself is unchanged.
     push(conflict.code, previous === undefined || changed(conflict.zoneId) ? 'BLOCK' : 'WARNING', [conflict.zoneId], conflict.details);
   }
-  // LV-8e: a floor or ceiling zone finish may be a catalogue product (priced through `surfaceReferences`). The kinds below are not priced yet
-  // (wall zones and new walls: 8f; joinery is never priced, owner answer 2; a ceiling preset is blocked by Q4 anyway), so a product on them
-  // would render but never be priced: refused with the kind in the details.
+  // LV-8e/8f: floor, ceiling and wall zone finishes and a new wall's finish may be a catalogue product (priced through `surfaceReferences`).
+  // Joinery is never priced (owner answer 2) and a ceiling preset is blocked by Q4, so a product on them would render but never be priced: refused
+  // with the kind in the details.
   for (const zone of zones)
-    if (designZoneFinish(zone)?.productId !== undefined && !isDesignZoneOfKind(zone, 'FLOOR_ZONE') && !isDesignZoneOfKind(zone, 'CEILING_ZONE'))
+    if (designZoneFinish(zone)?.productId !== undefined && (isDesignZoneOfKind(zone, 'JOINERY') || isDesignZoneOfKind(zone, 'CEILING_PRESET')))
       push('DESIGN_ZONE_PRODUCT_UNSUPPORTED', previous === undefined || changed(zone.id) ? 'BLOCK' : 'WARNING', [zone.id], { kind: zone.kind });
   // Q4 (ceilingSystem plus a preset) is undecided, so a preset ships nowhere yet: any new or changed preset is a BLOCK.
   for (const zone of zones)
@@ -797,29 +960,77 @@ export function frameShiftZoneKinds(raw: unknown): string[] {
 
 const cm2 = (v: number): number => (Math.round(v * 100) / 100 === 0 ? 0 : Math.round(v * 100) / 100);
 
+/** `top` and `bottom` of a wall zone at 1 cm; a snap that would leave `bottom >= top` (the schema rule) keeps the unsnapped pair. */
+function snappedWallHeights(zone: { top?: number | undefined; bottom?: number | undefined }): { top?: number; bottom?: number } {
+  const top = zone.top !== undefined ? cm2(zone.top) : undefined;
+  const bottom = zone.bottom !== undefined ? cm2(zone.bottom) : undefined;
+  if (top !== undefined && bottom !== undefined && !(bottom < top)) return {};
+  return { ...(top !== undefined ? { top } : {}), ...(bottom !== undefined ? { bottom } : {}) };
+}
+
 /**
  * LV-8e byte-budget decision: every server write path (save, check, AI proposals, copy) snaps the layer's coordinates to 1 cm BEFORE
  * `designLayerIssues` and before the stored-versus-incoming `changed(zone)` comparison (callers snap BOTH sides, so an unrounded stored
  * zone is not "changed"). Polygon points of floor and ceiling zones use the 8b in-room rounding (`roundPointInRoom`: a point inside the room
- * never rounds outside it); rectangle fields and wall spans round to 1 cm. Rotations, heights, depths of joinery and everything else are
- * untouched. Returns the SAME array when nothing changes (so memoised `effectiveRoom` and byte-identical layer-free designs hold).
+ * never rounds outside it); rectangle fields, wall spans, linings, niches and joinery depth/height/baseY round to 1 cm (kept inside their schema bounds; a wall span is clamped to its
+ * wall when `wallIds` is given); `rotationY` of new walls and ceiling openings rounds to 0.1 degree. Everything else is untouched. Returns the SAME array when nothing changes (so memoised `effectiveRoom` and byte-identical layer-free designs hold).
  * A snap moves a coordinate by at most 5 mm (the in-room rule may use 1 mm), so a polygon area changes by less than perimeter x 5 mm: far
  * under the 0.05 m2 slivers (`liesOn`, `OVERLAP_MIN`) for any zone under 10 m of perimeter.
  *
  * `shiftDesignZones` stays unrounded and is NOT wired (stage 2): its wiring must call this after the shift.
  */
-export function snapDesignZones(zones: readonly DesignZone[] | undefined, floorPolygon: readonly Vec2[]): readonly DesignZone[] | undefined {
+export function snapDesignZones(
+  zones: readonly DesignZone[] | undefined,
+  floorPolygon: readonly Vec2[],
+  /** The room's `walls` ids (polygon order): lets a wall span be clamped to its wall (a whole-wall zone must not snap past the end). */
+  wallIds?: readonly { id: string }[],
+): readonly DesignZone[] | undefined {
   if (!zones?.length) return zones;
   const ring = (r: readonly Vec2[]): Vec2[] => r.map((p) => roundPointInRoom(floorPolygon, p));
+  const walls = wallsOf(floorPolygon as Vec2[]);
+  const lengthOf = (wallId: string): number | undefined => {
+    if (!wallIds || wallIds.length !== floorPolygon.length) return undefined;
+    const i = wallIds.findIndex((w) => w.id === wallId);
+    return i < 0 ? undefined : walls[i]?.length;
+  };
+  /** Never below `min` (the schema bound of the field), never above `max` when given. */
+  const atLeast = (v: number, min: number): number => Math.max(min, cm2(v));
+  const deg = (r: number): number => Math.round(((r * 180) / Math.PI) * 10) / 10;
+  const span = (zone: { wallId: string; from: number; to: number }): { from: number; to: number } | undefined => {
+    const len = lengthOf(zone.wallId);
+    let from = cm2(zone.from);
+    let to = cm2(zone.to);
+    // LV-8f: the 1 cm snap must not push a whole-wall span past the wall's end (the 1 mm tolerance would refuse it): clamp to [0, wall length].
+    if (len !== undefined) {
+      to = Math.min(to, len);
+      from = Math.max(0, Math.min(from, len));
+    }
+    return from >= to ? undefined : { from, to };
+  };
   let changed = false;
   const out = zones.map((zone): DesignZone => {
     let next: DesignZone = zone;
     if (isDesignZoneOfKind(zone, 'FLOOR_ZONE') || isDesignZoneOfKind(zone, 'CEILING_ZONE'))
       next = { ...zone, polygon: ring(zone.polygon), ...(zone.holes ? { holes: zone.holes.map(ring) } : {}) };
-    else if (isDesignZoneOfKind(zone, 'WALL_ZONE') || isDesignZoneOfKind(zone, 'JOINERY'))
-      next = cm2(zone.from) >= cm2(zone.to) ? zone : { ...zone, from: cm2(zone.from), to: cm2(zone.to), ...(isDesignZoneOfKind(zone, 'WALL_ZONE') && zone.top !== undefined ? { top: cm2(zone.top) } : {}) };
-    else if (isDesignZoneOfKind(zone, 'NEW_WALL') || isDesignZoneOfKind(zone, 'CEILING_OPENING'))
-      next = { ...zone, x: cm2(zone.x), z: cm2(zone.z), width: cm2(zone.width), depth: cm2(zone.depth) };
+    else if (isDesignZoneOfKind(zone, 'WALL_ZONE')) {
+      const sp = span(zone);
+      if (sp)
+        next = {
+          ...zone, ...sp, ...snappedWallHeights(zone),
+          ...(zone.protrusion !== undefined ? { protrusion: Math.min(0.3, atLeast(zone.protrusion, 0.01)) } : {}),
+          ...(zone.niche !== undefined ? { niche: Math.min(0.25, atLeast(zone.niche, 0.02)) } : {}),
+        };
+    } else if (isDesignZoneOfKind(zone, 'JOINERY')) {
+      const sp = span(zone);
+      if (sp)
+        next = {
+          ...zone, ...sp,
+          depth: Math.min(0.8, atLeast(zone.depth, 0.15)), height: Math.min(10, atLeast(zone.height, 0.2)), baseY: Math.min(2.4, Math.max(0, cm2(zone.baseY))),
+        };
+    } else if (isDesignZoneOfKind(zone, 'NEW_WALL') || isDesignZoneOfKind(zone, 'CEILING_OPENING')) {
+      next = { ...zone, x: cm2(zone.x), z: cm2(zone.z), width: cm2(zone.width), depth: cm2(zone.depth), rotationY: (deg(zone.rotationY) * Math.PI) / 180 };
+      if (isDesignZoneOfKind(zone, 'NEW_WALL') && zone.drop !== undefined) next = { ...next, drop: atLeast(zone.drop, 0.01) } as DesignZone;
+    }
     if (JSON.stringify(next) === JSON.stringify(zone)) return zone;
     changed = true;
     return next;
@@ -828,7 +1039,7 @@ export function snapDesignZones(zones: readonly DesignZone[] | undefined, floorP
 }
 
 /** A scene with its layer snapped to 1 cm (the same object when nothing changes). */
-export function withSnappedLayer<S extends Pick<SceneDocument, 'designZones'>>(scene: S, floorPolygon: readonly Vec2[]): S {
-  const snapped = snapDesignZones(scene.designZones, floorPolygon);
+export function withSnappedLayer<S extends Pick<SceneDocument, 'designZones'>>(scene: S, floorPolygon: readonly Vec2[], wallIds?: readonly { id: string }[]): S {
+  const snapped = snapDesignZones(scene.designZones, floorPolygon, wallIds);
   return snapped === scene.designZones ? scene : { ...scene, designZones: snapped as DesignZone[] };
 }

@@ -266,7 +266,8 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * LV-8 ADR-1 1a: `material-color-v1` (`colorHex` round-trips through the schema and renders on floor, walls, ceiling and structures; the
  * colour field is gated by `features.materialColor`, so declaring it is safe with the flag off).
  * LV-8 ADR-1 1b: `design-zones-v1` only (floor zones and ceiling presets round-trip untouched through the store and render read-only
- * through `effectiveRoom`; there is no editor yet, so declaring it is safe with the flag off). `design-walls-v1` and
+ * through `effectiveRoom`; there is no editor yet, so declaring it is safe with the flag off). `design-walls-v1` (only the dev override
+ * `VITE_DECLARE_DESIGN_WALLS=1`, see `declaredSceneCapabilities`) and
  * `design-openings-v1` are NOT declared: a design that holds a wall zone, new wall, joinery, ceiling opening or designed opening opens
  * read-only (banner) because this build neither renders nor edits them. A layer entry of an unknown kind opens read-only too.
  * LV-8e (8e-1, API/engine only): `CEILING_ZONE` joins the `design-zones-v1` family. DECLARATION TIMING (spec §6): this build still declares
@@ -275,7 +276,18 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * before the web render of floor/ceiling zone finishes merges. No client flag is added: the declaration is unchanged and pinned by
  * `EditorPage.capability.test.tsx`.
  */
-export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1'];
+/**
+ * LV-8f (spec §6): `design-walls-v1` is declared ONLY by the dev/e2e override `VITE_DECLARE_DESIGN_WALLS=1` (default off) until 8f-3 merges: a build
+ * that declares the key must render every kind the family holds (wall finish, lining, niche, new wall, joinery), else it would round-trip content
+ * it hides. The production declaration is a one-line change to the base list when 8f-3 ships. Pure so the default list stays pinned by a test.
+ */
+export const declaredSceneCapabilities = (declareDesignWalls: boolean): readonly SceneCapability[] => [
+  'custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1',
+  ...(declareDesignWalls ? (['design-walls-v1'] as const) : []),
+];
+export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = declaredSceneCapabilities(
+  (import.meta.env.VITE_DECLARE_DESIGN_WALLS as string | undefined) === '1',
+);
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
 export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> & Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes' | 'designZones'>>): (SceneCapability | typeof DESIGN_ZONES_FUTURE)[] => [
