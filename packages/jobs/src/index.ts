@@ -227,3 +227,5 @@ export function roomMatchFallbackJobId(input: { roomId: string; docHash: string;
   const { roomId, docHash, version = MATCHER_VERSION } = input;
   return ['room-match', jobIdPart(roomId, 'roomId'), 'PHOTO-fallback', jobIdPart(docHash, 'docHash'), jobIdPart(version, 'version')].join('-');
 }
+
+export * from './room-match-population';
