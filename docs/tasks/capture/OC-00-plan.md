@@ -54,6 +54,20 @@ product's door frames, routed band, grips and real handles "much better". From t
 12. **Vendors see advice and a three-step band** (good, needs work, re-shoot), never the score.
 13. **Consent texts:** the owner approves the wording; a text leaves draft only with the lawyer's written approval.
 
+### The vendor's product flow (owner, 2026-11-14, after the first shoot with the app)
+
+14. **The 3D model is a step of adding a product, not a separate place.** A vendor who adds or edits a product starts
+    the phone scan for that product from the product itself; the scan opens with the product already chosen. (Built
+    first, as a native button in the app's vendor panel on any product page, plus a button on the web model page
+    inside the app.)
+15. **The photos a vendor takes when adding a product are sorted by the system.** One set of photos serves the listing
+    images, the photo-model route (front, both diagonals, side) and the detail and material close-ups; the system
+    sorts them, says which view is missing, and asks for a specific close-up when a part or a surface cannot be read.
+    Nothing is shot twice. (OC-08 pre-check classifies; OC-10 uses the sorted set; OC-06 owns the in-app capture.)
+16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
+    the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
+    glossy, mirrored products), with the pre-check proposing which; the model goes to review.
+
 ## 3. Answers to the three research questions
 
 1. **Photos/video + dimensions → model with the Claude API and a tool.** Yes for box-like furniture (wardrobe, bed
