@@ -9,6 +9,7 @@ import { fetchHome, postCaptureHomeRoom, putCaptureLayout } from '../capture/hom
 import { rotateY } from '@keyif/scene-schema';
 import {
   buildLayoutBody,
+  doorOpenings,
   droppedItemsOf,
   roomTerminal,
   updateHomeLedger,
@@ -842,6 +843,34 @@ describe('P3-5a: a session that adds rooms to an existing home', () => {
     await scheduleHomeUpload(OWNER, SESSION);
     expect(jest.mocked(postCaptureHomeRoom)).toHaveBeenCalledTimes(1);
     expect(ledger()).toMatchObject({ homeId: 'home-1', rooms: { 0: { state: 'failed', error: 'HOME_NOT_FOUND' } } });
+  });
+
+  it('P3-2g-d: a door kept on an interior wall is matched with an outer door of the next room; its opening id is posted', () => {
+    const frame = { rotation: 0, minX: 0, minZ: 0, floorY: 0 };
+    const ledgerRoom = (key: string, id: string) => ({ captureKey: key, state: 'saved', roomId: `room-${id}`, spaceId: id, chip: 'living', frame });
+    const base: HomeCaptureLedger = {
+      version: 1, sessionId: SESSION, homeId: 'home-1', homeName: 'Evim', layout: { sentRevision: null, anchor: 0 },
+      rooms: { 0: ledgerRoom(KEYS[0]!, 's0'), 1: ledgerRoom(KEYS[1]!, 's1') },
+    } as never;
+    const file = layout(2, [0, 1]);
+    file.rooms[0]!.placement = { yaw: 0, x: 0, z: 0, floorY: 0 };
+    file.rooms[1]!.placement = { yaw: 0, x: 2, z: 0, floorY: 0 };
+    // Room 0 (4 x 3) has a partition at x = 2 (start (2,0), running +z); its door spans z 1.05..1.95. Room 1's west wall is at x = 2.
+    const host = { id: 'h1', kind: 'WALL', shape: 'RECT', x: 2, z: 1.5, width: 3, depth: 0.1, rotationY: -Math.PI / 2 };
+    const hostDoor = { id: 'hd', structureId: 'h1', type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1.05, swing: 'NONE' };
+    const outerDoor = { id: 'od', type: 'DOOR', wallIndex: 3, offset: 1.05, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE' };
+    const detail = homeDetail(['s0', 's1']);
+    detail.spaces[0]!.room = { ...detail.spaces[0]!.room, structures: [host] as never, structureOpenings: [hostDoor] as never };
+    detail.spaces[1]!.room = { ...detail.spaces[1]!.room, openings: [outerDoor] as never };
+    expect(buildLayoutBody(base, file, detail as never).connections).toEqual([
+      { kind: 'DOOR', a: { captureKey: KEYS[0], openingId: 'hd' }, b: { captureKey: KEYS[1], openingId: 'od' } },
+    ]);
+    // An API without 2g-a omits the fields: the outer doors alone, no throw.
+    const old = { ...detail, spaces: detail.spaces.map((space) => ({ ...space, room: { ...space.room, structures: undefined, structureOpenings: undefined } })) };
+    expect(buildLayoutBody(base, file, old as never).connections).toEqual([]);
+    // A host that is not a WALL, or an unknown host id, gives no door.
+    expect(doorOpenings([], [hostDoor], [{ ...host, kind: 'COLUMN' }])).toEqual([]);
+    expect(doorOpenings([], [{ ...hostDoor, structureId: 'zz' }], [host])).toEqual([]);
   });
 
   it('buildLayoutBody composes the group (5b writes it): rotation, shift, level height, names from the home’s levels', () => {

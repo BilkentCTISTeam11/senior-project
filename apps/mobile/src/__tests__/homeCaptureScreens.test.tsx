@@ -1026,6 +1026,24 @@ describe('P3-2f6f: dropped openings and neighbour doors', () => {
     const perpendicular = { ...pair(), spaces: [space('a', 0, [{ ...doorA, wallIndex: 0, offset: 3 }]), space('b', 4.15)] };
     expect(neighbourDoorHints(perpendicular as never, 'b', [])).toEqual([]);
   });
+  // P3-2g-d: B's partition at x = 4.15 + 1.5 runs along z; a door on it is a source, and this room's own partition door covers a hint.
+  const hostWall = (x: number) => ({ id: 'h', kind: 'WALL', shape: 'RECT', x, z: 1.5, width: 3, depth: 0.1, rotationY: -Math.PI / 2 });
+  const hostDoor = (offset: number) => ({ id: 'hd', structureId: 'h', type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset, swing: 'NONE' });
+  it('P3-2g-d: a door kept on another room\'s interior wall gives a hint; a door on this room\'s own interior wall clears it', () => {
+    // C (3 x 3) at x = 4.15 has a partition on its west edge x = 0 (local), i.e. home x = 4.15, door centred at z = 1.5.
+    const withHostDoor = { ...pair(), spaces: [space('a', 0), space('c', 4.15, [], { room: { ...space('c', 0).room, structures: [hostWall(0)] as never, structureOpenings: [hostDoor(1.05)] as never } })] };
+    const hints = neighbourDoorHints(withHostDoor as never, 'a', []);
+    expect(hints).toHaveLength(1);
+    expect(hints[0]).toMatchObject({ wallIndex: 1, width: 0.9, roomName: 'C' });
+    expect(hints[0]!.along).toBeCloseTo(1.5, 3);
+    // A's own partition door at the same spot (within 0.35 m along the wall) covers it; 0.5 m away it does not.
+    const own = (offset: number) => ({ ...withHostDoor, spaces: [space('a', 0, [], { room: { ...space('a', 0).room, structures: [hostWall(4)] as never, structureOpenings: [hostDoor(offset)] as never } }), withHostDoor.spaces[1]!] });
+    expect(neighbourDoorHints(own(1.2) as never, 'a', [])).toEqual([]);
+    expect(neighbourDoorHints(own(1.95) as never, 'a', [])).toHaveLength(1);
+    // A window on the host is no door.
+    const win = { ...withHostDoor, spaces: [withHostDoor.spaces[0]!, { ...withHostDoor.spaces[1]!, room: { ...withHostDoor.spaces[1]!.room, structureOpenings: [{ ...hostDoor(1.05), type: 'WINDOW' }] as never } }] };
+    expect(neighbourDoorHints(win as never, 'a', [])).toEqual([]);
+  });
   it('unplaced rooms give and get no hints (placedSpaceIds)', () => {
     expect(neighbourDoorHints(pair() as never, 'b', [], new Set(['a', 'b']))).toHaveLength(1);
     expect(neighbourDoorHints(pair() as never, 'b', [], new Set(['b']))).toEqual([]);

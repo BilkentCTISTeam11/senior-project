@@ -1,5 +1,6 @@
 import { ApiError, unwrap, type Me } from '@keyif/api-client';
-import { compensateOriginShift, type SpaceKind, type Vec2 } from '@keyif/scene-schema';
+import { interiorWallAxis } from '@keyif/scene-engine';
+import { compensateOriginShift, RoomStructureSchema, StructureOpeningSchema, type SpaceKind, type Vec2 } from '@keyif/scene-schema';
 import { create } from 'zustand';
 import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
@@ -393,7 +394,7 @@ function forgetRoomFile(ownerKey: string, sessionId: string, index: number) {
 
 /** A HomeDetail space for a room just posted, from the POST response (its stored document), for door matching. */
 function postedSpace(result: CaptureHomeRoomResult, body: CaptureHomeRoomBody): HomeDetail['spaces'][number] | null {
-  const document = result.room.document as { floorPolygon?: unknown; openings?: unknown } | undefined;
+  const document = result.room.document as { floorPolygon?: unknown; openings?: unknown; structures?: unknown; structureOpenings?: unknown } | undefined;
   if (!document || !Array.isArray(document.floorPolygon) || !Array.isArray(document.openings)) return null;
   return {
     id: result.spaceId, kind: body.kind, roomType: body.roomType ?? null, levelId: result.levelId, x: 0, z: 0, rotationY: 0,
@@ -401,8 +402,9 @@ function postedSpace(result: CaptureHomeRoomResult, body: CaptureHomeRoomBody): 
     room: {
       id: result.room.id, name: result.room.name, ceilingHeight: result.room.ceilingHeight,
       floorPolygon: document.floorPolygon as number[][], openings: document.openings as Record<string, unknown>[],
-      // P3-2g: `structures` is required in the home response now; 2g-d reads both from the stored document.
-      structureOpenings: [], structures: [], raisedAreas: [], invalid: false,
+      // P3-2g-d: both from the stored document; an API without 2g-a omits them.
+      structureOpenings: Array.isArray(document.structureOpenings) ? document.structureOpenings as Record<string, unknown>[] : [],
+      structures: Array.isArray(document.structures) ? document.structures as never : [], raisedAreas: [], invalid: false,
       // P3-6k/6l: a freshly posted room is read for the door match only: no scanned stairs yet.
       hasCapturedStairs: false, stairObjects: [],
     },
@@ -499,11 +501,29 @@ function publish(ownerKey: string, sessionId: string, patch: Partial<HomeSession
 }
 
 /** Opening records of a server room (`HomeSpaceRoomResponse.openings` are loosely typed). */
-function doorOpenings(openings: readonly Record<string, unknown>[]): DoorOpening[] {
-  return openings.flatMap((opening) => typeof opening.id === 'string' && typeof opening.type === 'string'
+export function doorOpenings(
+  openings: readonly Record<string, unknown>[],
+  /** P3-2g-d: the room's interior-wall openings and their hosts (both may be absent on an API without 2g-a). */
+  structureOpenings: readonly unknown[] = [],
+  structures: readonly unknown[] = [],
+): DoorOpening[] {
+  const outer = openings.flatMap((opening): DoorOpening[] => typeof opening.id === 'string' && typeof opening.type === 'string'
     && typeof opening.wallIndex === 'number' && typeof opening.offset === 'number' && typeof opening.width === 'number'
     ? [{ id: opening.id, type: opening.type, wallIndex: opening.wallIndex, offset: opening.offset, width: opening.width }]
     : []);
+  if (!structureOpenings.length || !structures.length) return outer;
+  const hosts = new Map(structures.flatMap((structure) => {
+    const parsed = RoomStructureSchema.safeParse(structure);
+    return parsed.success && parsed.data.kind === 'WALL' ? [[parsed.data.id, interiorWallAxis(parsed.data)] as const] : [];
+  }));
+  const inner = structureOpenings.flatMap((value): DoorOpening[] => {
+    const parsed = StructureOpeningSchema.safeParse(value);
+    const axis = parsed.success ? hosts.get(parsed.data.structureId) : undefined;
+    return parsed.success && axis
+      ? [{ id: parsed.data.id, type: parsed.data.type, host: 'structure', start: axis.start, dir: axis.dir, length: axis.length, offset: parsed.data.offset, width: parsed.data.width }]
+      : [];
+  });
+  return [...outer, ...inner];
 }
 
 /** The full desired layout over the `saved` keys (§5.3). */
@@ -534,7 +554,7 @@ export function buildLayoutBody(ledger: HomeCaptureLedger, layout: HomeCaptureLa
       floorY: placement.levelElevation + placement.elevation,
       placement: stored,
       polygon: server.room.floorPolygon.map(([x, z]) => [x!, z!] as Vec2),
-      openings: doorOpenings(server.room.openings),
+      openings: doorOpenings(server.room.openings, server.room.structureOpenings ?? [], server.room.structures ?? []),
     }];
   });
   return { levels, spaces, connections: captureConnections(doorSpaces, held) };

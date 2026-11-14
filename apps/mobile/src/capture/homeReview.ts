@@ -1,5 +1,5 @@
-import { pointInPolygon, polygonArea, wallsOf } from '@keyif/scene-engine';
-import { RoomOpeningSchema, spaceToHome, StructureOpeningSchema, type RoomOpening, type SpaceKind, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
+import { interiorWallAxis, pointInPolygon, polygonArea, wallsOf } from '@keyif/scene-engine';
+import { RoomOpeningSchema, RoomStructureSchema, spaceToHome, StructureOpeningSchema, type RoomOpening, type SpaceKind, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
 import type { HomeCaptureChip, HomeCaptureLayoutFile } from './homeCapture';
 import type { HomeDetail } from './homeCapture.api';
 import { DOOR_MATCH, WIDTH_MISMATCH } from './homeDoors';
@@ -129,6 +129,23 @@ const homePoint = (space: Parameters<typeof spaceToHome>[0], elevation: number, 
 const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
 const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1];
 
+/** P3-2g-d: a space's interior-wall openings as two end points (home frame) and the host direction; unreadable ones skipped. */
+function structureDoorFrames(space: Parameters<typeof spaceToHome>[0] & Pick<HomeDetail['spaces'][number], 'room'>, elevation: number):
+  { id: string; type: string; width: number; a: Point; b: Point; dir: Point }[] {
+  const hosts = new Map((space.room.structures ?? []).flatMap((structure) => {
+    const parsed = RoomStructureSchema.safeParse(structure);
+    return parsed.success && parsed.data.kind === 'WALL' ? [[parsed.data.id, interiorWallAxis(parsed.data)] as const] : [];
+  }));
+  return roomStructureOpeningsOf(space.room.structureOpenings).flatMap((opening) => {
+    const axis = hosts.get(opening.structureId);
+    if (!axis || !(axis.length > 0)) return [];
+    const at = (distance: number): Point => homePoint(space, elevation, [axis.start[0] + axis.dir[0] * distance, axis.start[1] + axis.dir[1] * distance]);
+    const start = at(0), end = at(axis.length);
+    return [{ id: opening.id, type: opening.type, width: opening.width, a: at(opening.offset), b: at(opening.offset + opening.width),
+      dir: [(end[0] - start[0]) / axis.length, (end[1] - start[1]) / axis.length] as Point }];
+  });
+}
+
 /**
  * P3-2f6f: the home's spaces that have a placement: every space except those of this scan's ledger rooms whose layout
  * entry has none (an unplaced room sits at the origin, so its walls would match by chance). Spaces from other scans
@@ -167,23 +184,30 @@ export function neighbourDoorHints(
     .flatMap((connection) => [connection.openingAId, connection.openingBId]).filter((id): id is string => !!id));
   const isDoor = (type: string) => type === 'DOOR' || type === 'OPENING';
   const hints: NeighbourDoorHint[] = [];
+  const myStructureDoors = structureDoorFrames(space, level.elevation).filter((door) => isDoor(door.type))
+    .map((door) => ({ centre: [(door.a[0] + door.b[0]) / 2, (door.a[1] + door.b[1]) / 2] as Point }));
   for (const other of home.spaces) {
     if (other.id === space.id || other.room.invalid || other.room.floorPolygon.length < 3 || (placed && !placed.has(other.id))) continue;
     const otherLevel = home.levels.find((candidate) => candidate.id === other.levelId);
     if (!otherLevel || Math.abs(otherLevel.elevation + other.elevation - floorY) > DOOR_MATCH.level) continue;
     const polygon = other.room.floorPolygon.map(([x, z]) => [x!, z!] as Point);
+    // Outer-wall doors and (P3-2g-d) doors kept on interior walls: each as its two ends and wall direction, home frame.
+    const sources: { id: string; type: string; width: number; a: Point; b: Point; otherDir: Point }[] = [];
     for (const opening of roomOpeningsOf(other.room.openings)) {
-      if (!isDoor(opening.type) || linked.has(opening.id)) continue;
       const wall = wallsOf(polygon)[opening.wallIndex];
       if (!wall || !(wall.length > 0)) continue;
       const at = (distance: number): Point => homePoint(other, otherLevel.elevation, [wall.start[0] + wall.dir[0] * distance, wall.start[1] + wall.dir[1] * distance]);
-      const a = at(opening.offset), b = at(opening.offset + opening.width);
       const wallStart = homePoint(other, otherLevel.elevation, wall.start), wallEnd = homePoint(other, otherLevel.elevation, wall.end);
       const otherLength = Math.hypot(wallEnd[0] - wallStart[0], wallEnd[1] - wallStart[1]);
       if (!(otherLength > 0)) continue;
-      const otherDir: Point = [(wallEnd[0] - wallStart[0]) / otherLength, (wallEnd[1] - wallStart[1]) / otherLength];
+      sources.push({ id: opening.id, type: opening.type, width: opening.width, a: at(opening.offset), b: at(opening.offset + opening.width),
+        otherDir: [(wallEnd[0] - wallStart[0]) / otherLength, (wallEnd[1] - wallStart[1]) / otherLength] });
+    }
+    for (const door of structureDoorFrames(other, otherLevel.elevation)) sources.push({ ...door, otherDir: door.dir });
+    for (const { id, type, width, a, b, otherDir } of sources) {
+      if (!isDoor(type) || linked.has(id)) continue;
       const centre: Point = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      let best: { hint: NeighbourDoorHint; distance: number } | null = null;
+      let best: { hint: NeighbourDoorHint; distance: number; mine: (typeof walls)[number] } | null = null;
       for (const mine of walls) {
         if (Math.abs(dot(mine.dir, otherDir)) <= DOOR_MATCH.parallel) continue;
         const offset = sub(centre, mine.start);
@@ -191,13 +215,19 @@ export function neighbourDoorHints(
         const distance = Math.abs(offset[0] * mine.dir[1] - offset[1] * mine.dir[0]);
         const along = dot(offset, mine.dir);
         if (distance > DOOR_MATCH.centre || along < 0 || along > mine.length) continue;
-        if (!best || distance < best.distance) best = { hint: { wallIndex: mine.index, along, width: opening.width, roomName: other.room.name }, distance };
+        if (!best || distance < best.distance) best = { hint: { wallIndex: mine.index, along, width, roomName: other.room.name }, distance, mine };
       }
       if (!best) continue;
-      const { wallIndex, along, width } = best.hint;
+      const { wallIndex, along } = best.hint;
       const lo = along - width / 2 - DOOR_MATCH.tangential, hi = along + width / 2 + DOOR_MATCH.tangential;
       const covered = roomOpenings.some((mine) => isDoor(mine.type) && mine.wallIndex === wallIndex
-        && mine.offset < hi && mine.offset + mine.width > lo);
+        && mine.offset < hi && mine.offset + mine.width > lo)
+        // P3-2g-d: a door kept on this room's own interior wall at the same spot also answers the hint (±0.35 m).
+        || myStructureDoors.some((mine) => {
+          const offset = sub(mine.centre, best!.mine.start);
+          return Math.abs(offset[0] * best!.mine.dir[1] - offset[1] * best!.mine.dir[0]) <= DOOR_MATCH.centre
+            && Math.abs(dot(offset, best!.mine.dir) - along) <= DOOR_MATCH.tangential;
+        });
       if (!covered) hints.push(best.hint);
     }
   }

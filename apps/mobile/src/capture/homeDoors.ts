@@ -19,13 +19,25 @@ export const DOOR_MATCH = {
 /** P3-2h §2: a linked pair whose widths differ by more than this (metres) is one door measured at two widths. */
 export const WIDTH_MISMATCH = 0.15;
 
-export interface DoorOpening {
+interface DoorOpeningBase {
   id: string;
   type: string;
-  wallIndex: number;
   offset: number;
   width: number;
 }
+/** An opening on an outer wall of the polygon (`host` absent = this, as before P3-2g-d). */
+export interface WallDoorOpening extends DoorOpeningBase {
+  host?: 'wall';
+  wallIndex: number;
+}
+/** P3-2g-d: an opening kept on an interior wall; its host axis (`interiorWallAxis`) is in the room frame. */
+export interface StructureDoorOpening extends DoorOpeningBase {
+  host: 'structure';
+  start: Vec2;
+  dir: Vec2;
+  length: number;
+}
+export type DoorOpening = WallDoorOpening | StructureDoorOpening;
 export interface DoorSpace {
   captureKey: string;
   kind: SpaceKind;
@@ -55,6 +67,15 @@ const toLocal = (placement: SpacePlacement, home: Vec2): Vec2 => rotateY([home[0
 
 /** Opening centre and wall direction in the home frame; null for a wall index outside the polygon. */
 function openingFrame(space: DoorSpace, opening: DoorOpening): Omit<Candidate, 'space' | 'opening'> | null {
+  if (opening.host === 'structure') {
+    const { start, dir } = opening;
+    if (!(opening.length > 0) || ![...start, ...dir].every(Number.isFinite)) return null;
+    const along = opening.offset + opening.width / 2;
+    return {
+      centre: toHome(space.placement, [start[0] + dir[0] * along, start[1] + dir[1] * along]),
+      dir: rotateY(dir, space.placement.rotationY),
+    };
+  }
   const n = space.polygon.length;
   if (!Number.isInteger(opening.wallIndex) || opening.wallIndex < 0 || opening.wallIndex >= n) return null;
   const start = space.polygon[opening.wallIndex]!;
