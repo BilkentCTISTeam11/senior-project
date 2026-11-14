@@ -258,6 +258,14 @@ describe('M9-4 P1c claim and review state, ROOM_MATCH_ENABLED=true', () => {
       const wrong = guest(other);
       const wrongRes = await put(scene([host, wrong]), s.design.version).expect(422);
       expect(wrongRes.body).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'product', itemIds: [wrong.id] } });
+      // P3 review S1: a MANUAL parent that DID replace the scanned object (it has a link) backs no free guest.
+      const underManual = guest(cup);
+      const manualRes = await put(scene([{ ...host, origin: 'MANUAL' }, underManual]), s.design.version).expect(422);
+      expect(manualRes.body).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'not-a-scan-replacement', itemIds: [underManual.id] } });
+      // P3 review S2: 20 identical guests on one matched host: the ones past 8 are refused as `cap` (the editor then demotes exactly those).
+      const crowd = Array.from({ length: 20 }, () => guest(cup));
+      const capRes = await put(scene([host, ...crowd]), s.design.version).expect(422);
+      expect(capRes.body).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'cap', itemIds: crowd.slice(8).map((g) => g.id) } });
       // The earned guest saves, keeps its origin and uses no plan quota slot.
       const good = guest(cup);
       const saved = await put(scene([host, good]), s.design.version).expect(200);

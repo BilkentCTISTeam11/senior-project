@@ -8,7 +8,7 @@ import { HANDLED_TTL_MS, keyPlaced, markHandoffHandled, markKeyPlaced, pendingKe
 import type * as runs from '../runs';
 import { isRunLocked } from '../runs';
 import { registerSurfaceCameraTarget } from '../surfaceCamera';
-import { planCarrierGuest, setCarrierLookup, setOnKeyPlaced, type CarrierLookup, type CarrierRef } from './carrierPlacement';
+import { carrierGuestOrigin, planCarrierGuest, setCarrierLookup, setOnKeyPlaced, type CarrierLookup, type CarrierRef } from './carrierPlacement';
 
 vi.mock('../runs', async (importOriginal) => {
   const actual = await importOriginal<typeof runs>();
@@ -341,6 +341,20 @@ describe('placePendingPlacement for a keyed chip (store)', () => {
       useEditorStore.setState({ placementLimit: 0 });
       setCarrierLookup(matching());
       expect(state().placePendingPlacement(chip().id)).toEqual({ ok: false, reason: 'editor.placementLimit' });
+    });
+    it('P3 S2: a host holds at most MATCH_GUESTS_PER_HOST (8) MATCH guests: the 9th identical guest on one carrier is MANUAL, and MANUAL guests do not count', () => {
+      const carrier = ref([0.3, 0.1]);
+      const host = hostOf('host-1', 'table-p', 3, 3);
+      const guests = (n: number, origin: PlacedItem['origin']) => Array.from({ length: n }, (_, i) => hostOf(`g${origin}${i}`, 'lamp-p', 3, 3, { anchor: 'SURFACE', parentItemId: 'host-1', origin }));
+      const originAfter = (existing: PlacedItem[]) => carrierGuestOrigin(sceneOf([host, ...existing]), { ...carrier, candidateProductIds: ['lamp-p'] }, 'lamp-p');
+      expect(originAfter(guests(7, 'MATCH'))).toBe('MATCH');
+      expect(originAfter(guests(8, 'MATCH'))).toBe('MANUAL');
+      expect(originAfter([...guests(8, 'MANUAL'), ...guests(3, 'MATCH')])).toBe('MATCH');
+      // Simulated placement of 20 identical guests one after another: exactly 8 are matcher placements.
+      let items: PlacedItem[] = [];
+      for (let i = 0; i < 20; i++) items = [...items, hostOf(`n${i}`, 'lamp-p', 3, 3, { anchor: 'SURFACE', parentItemId: 'host-1', origin: originAfter(items) })];
+      expect(items.filter((i) => i.origin === 'MATCH')).toHaveLength(8);
+      expect(items.slice(0, 8).every((i) => i.origin === 'MATCH')).toBe(true);
     });
     it('a MATCH guest whose plan is refused: the note first, then the host pick, which is a MANUAL placement and meets the quota', () => {
       load([hostOf('host-1', 'bare-p', 3, 3)]);

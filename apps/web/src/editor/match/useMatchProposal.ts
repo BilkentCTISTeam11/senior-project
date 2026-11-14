@@ -3,7 +3,7 @@ import { isApiError } from '../../api/client';
 import { fetchProductsBatch } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { claimMatchApply, fetchMatch, isMatchDisabled, matchWebEnabled } from './match.api';
-import { bumpCarrierLookup, setCarrierLookup, setOnKeyPlaced, type CarrierLookupResult } from './carrierPlacement';
+import { bumpCarrierLookup, setCarrierLookup, setCarrierProducts, setOnKeyPlaced, type CarrierLookupResult } from './carrierPlacement';
 import { useMatchStore } from './match.store';
 import { autoPicks, isFreshDesign } from './matchPlan';
 
@@ -105,6 +105,14 @@ export function carrierLookupFor(key: string): CarrierLookupResult {
   return !ui.proposal && !ui.gaveUp && (ui.status === 'QUEUED' || ui.status === 'RUNNING') ? 'pending' : undefined;
 }
 
+/** The products the (proposal on show, else last) surface lane offers for a carrier, all entries of it merged (the server merges them the same way). */
+export function carrierProductsFor(carrierId: string): readonly string[] | undefined {
+  const ui = useMatchStore.getState();
+  if (ui.disabled) return undefined;
+  const ids = (ui.proposal?.surface ?? ui.lastSurface)?.filter((item) => item.carrier?.carrierId === carrierId).flatMap((item) => item.candidates.map((c) => c.productId));
+  return ids && ids.length > 0 ? ids : undefined;
+}
+
 /** A keyed chip was placed: the decision `accepted` goes to the run of the proposal on show, only for a key that proposal lists (one unknown key would fail its batch). */
 export function keyPlacedDecision(key: string): void {
   const ui = useMatchStore.getState();
@@ -178,11 +186,13 @@ export function useMatchProposal(args: { roomId: string | undefined; designId: s
     useMatchStore.getState().reset(roomId!, designId!);
     // B1/P3: the tray's keyed chips find their carrier in the proposal on show, and a placed chip records its decision.
     setCarrierLookup(carrierLookupFor);
+    setCarrierProducts(carrierProductsFor);
     setOnKeyPlaced(keyPlacedDecision);
     startPolling(roomId!);
     return () => {
       stopPolling();
       setCarrierLookup(null);
+      setCarrierProducts(null);
       setOnKeyPlaced(null);
       useMatchStore.getState().reset(null, null);
     };

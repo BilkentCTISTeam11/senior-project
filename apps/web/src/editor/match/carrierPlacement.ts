@@ -1,5 +1,5 @@
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
-import { capturedPermissions, itemDims, itemSurfaceSupport, MATCH_PLACEMENT_CAP, placedItemRotationY, surfaceSpot, type ProductDims } from '@keyif/scene-engine';
+import { capturedPermissions, itemDims, itemSurfaceSupport, MATCH_GUESTS_PER_HOST, MATCH_PLACEMENT_CAP, placedItemRotationY, surfaceSpot, type ProductDims } from '@keyif/scene-engine';
 import type { EditorProduct } from '../editor.api';
 
 /**
@@ -66,13 +66,31 @@ export function carrierHostOf(scene: Pick<SceneDocument, 'items' | 'capturedEdit
 
 /**
  * The origin of a guest placed on a carrier's replacement (owner decision 2026-11-15, the server's `assertMatchBacking`): MATCH only when the product
- * is a candidate of THAT `surface[]` entry, the host is a MATCH item replacing the carrier (`carrierHostOf`) and the design is below the 64-item
- * matcher cap; MANUAL otherwise (counted in the plan quota, as before). A host-pick placement (no carrier) never asks: it is MANUAL.
+ * is a candidate of THAT `surface[]` entry, the host is a MATCH item replacing the carrier (`carrierHostOf`), the design is below the 64-item
+ * matcher cap and the host holds fewer than `MATCH_GUESTS_PER_HOST` MATCH guests (the server's bounds, P3 review S2: the guest past the bound is a
+ * MANUAL one); MANUAL otherwise (counted in the plan quota, as before). A host-pick placement (no carrier) never asks: it is MANUAL.
+ * `scene` is the scene WITHOUT the guest being judged (a guest that already exists is not counted against the bounds).
  */
 export function carrierGuestOrigin(scene: Pick<SceneDocument, 'items' | 'capturedEdits'>, carrier: CarrierRef, productId: string): 'MATCH' | 'MANUAL' {
   if (!carrier.candidateProductIds?.includes(productId)) return 'MANUAL';
-  if (carrierHostOf(scene, carrier.carrierId)?.origin !== 'MATCH') return 'MANUAL';
+  const host = carrierHostOf(scene, carrier.carrierId);
+  if (host?.origin !== 'MATCH') return 'MANUAL';
+  if (scene.items.filter((item) => item.origin === 'MATCH' && item.anchor === 'SURFACE' && item.parentItemId === host.id).length >= MATCH_GUESTS_PER_HOST) return 'MANUAL';
   return scene.items.filter((item) => item.origin === 'MATCH').length >= MATCH_PLACEMENT_CAP ? 'MANUAL' : 'MATCH';
+}
+
+/**
+ * The origin of an EXISTING guest moved onto another host (P3 review S4: the server only keeps MATCH on the same parent, so a re-parented guest would be
+ * refused on the first save): MATCH is kept only when the new host is a MATCH host whose carrier's `surface[]` entries list the product
+ * (`carrierGuestOrigin`, which also applies the bounds, the guest itself not counted); anything else is MANUAL. A MANUAL guest stays MANUAL.
+ */
+export function reparentedGuestOrigin(scene: Pick<SceneDocument, 'items' | 'capturedEdits'>, guest: PlacedItem, hostId: string): 'MATCH' | 'MANUAL' {
+  if (guest.origin !== 'MATCH') return 'MANUAL';
+  const carrierId = scene.capturedEdits?.find((edit) => edit.replacedByItemId === hostId)?.capturedId;
+  const candidateProductIds = carrierId === undefined ? undefined : carrierProducts(carrierId);
+  if (carrierId === undefined || !candidateProductIds) return 'MANUAL';
+  const others = { ...scene, items: scene.items.filter((item) => item.id !== guest.id) };
+  return carrierGuestOrigin(others, { carrierId, carrierCategory: '', local: [0, 0], candidateProductIds }, guest.productId);
 }
 
 /**
@@ -173,6 +191,12 @@ export function subscribeCarrierLookup(listener: () => void): () => void {
 export const carrierLookupVersion = (): number => lookupVersion;
 export function getCarrierLookup(): CarrierLookup {
   return lookup;
+}
+
+let carrierProducts: (carrierId: string) => readonly string[] | undefined = () => undefined;
+/** Wires the product ids the proposal's `surface[]` entries offer for a carrier (by captured id), for `reparentedGuestOrigin`. Default: none (a re-parented guest is MANUAL). */
+export function setCarrierProducts(next: ((carrierId: string) => readonly string[] | undefined) | null): void {
+  carrierProducts = next ?? (() => undefined);
 }
 
 let placedKeyHook: (key: string) => void = () => {};

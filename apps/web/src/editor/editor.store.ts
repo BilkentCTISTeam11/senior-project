@@ -184,7 +184,7 @@ import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOve
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
 import { placeDecision } from './placementLimit';
 import { type PendingPlacement, type PendingPlaceResult, PENDING_KEY, keyPlaced, markKeyPlaced, newPendingId, pendingKeyId } from './pendingPlacements';
-import { carrierGuestOrigin, getCarrierLookup, notifyKeyPlaced, planCarrierGuest, type CarrierRef } from './match/carrierPlacement';
+import { carrierGuestOrigin, getCarrierLookup, notifyKeyPlaced, planCarrierGuest, reparentedGuestOrigin, type CarrierRef } from './match/carrierPlacement';
 import { isHostItem, onTopSpot, showsGuestList, siblingDims } from './guests';
 import {
   changesRunContent,
@@ -1792,6 +1792,14 @@ function wallForNewItem(
 }
 
 /**
+ * P3 review S4: a matcher (MATCH) surface guest that leaves its host (becomes a wall or floor root, a curtain) has no scanned replacement of its own,
+ * so the server would refuse the origin on the first save: it becomes the user's own (MANUAL) placement. Anything else keeps its origin.
+ */
+function lostHostOrigin(item: PlacedItem): { origin?: 'MANUAL' } {
+  return item.origin === 'MATCH' && item.parentItemId !== undefined ? { origin: 'MANUAL' } : {};
+}
+
+/**
  * A floor item put on the wall nearest its back (D3): centred on its foot point on that wall, kept
  * inside the wall's ends, back face flush, facing the room (D5), at its category's mounting height
  * under the lowest ceiling over its footprint (D4). Null when no wall is long enough for it.
@@ -1818,7 +1826,7 @@ function mountOnWall(room: RoomDocument, item: PlacedItem, product: EditorProduc
       lowestCeilingOver(room, x, z, size, rotationY),
     );
   const { parentItemId: _parent, ...rest } = item;
-  return { ...rest, anchor: 'WALL', wallIndex: wall.index, rotationY, position: { x, y, z } };
+  return { ...rest, ...lostHostOrigin(item), anchor: 'WALL', wallIndex: wall.index, rotationY, position: { x, y, z } };
 }
 
 /**
@@ -1847,7 +1855,7 @@ function standOnFloor(room: RoomDocument, item: PlacedItem, product: EditorProdu
   const z = host
     ? host.position.z + Math.cos(angle) * step
     : item.position.z + (wall ? wall.inwardNormal[1] * WALL_RELEASE_STEP : 0);
-  const floorItem: PlacedItem = { ...rest, anchor: 'FLOOR', rotationY };
+  const floorItem: PlacedItem = { ...rest, ...lostHostOrigin(item), anchor: 'FLOOR', rotationY };
   const position = settleOnFloor(
     room,
     floorItem,
@@ -3845,7 +3853,9 @@ const state: EditorState = {
       hit.host.id === guest.parentItemId,
     );
     if (!supported || sameSurfacePlacement(guest, supported)) return;
-    get().commit((s) => ({ ...s, items: s.items.map((i) => (i.id === id ? supported : i)) }), {
+    // P3 review S4: a matcher guest dragged onto another host keeps MATCH only on a MATCH host whose carrier lists its product (as the server judges it).
+    const placed: PlacedItem = hit.host.id !== guest.parentItemId && guest.origin === 'MATCH' ? { ...supported, origin: reparentedGuestOrigin(scene, guest, hit.host.id) } : supported;
+    get().commit((s) => ({ ...s, items: s.items.map((i) => (i.id === id ? placed : i)) }), {
       transient: get().dragging,
     });
   },
@@ -5467,6 +5477,7 @@ const state: EditorState = {
       const { parentItemId: _parent, ...rest } = item;
       const curtain: PlacedItem = {
         ...rest,
+        ...lostHostOrigin(item),
         anchor: 'WALL',
         wallIndex: hung.wallIndex,
         rotationY: hung.rotationY,

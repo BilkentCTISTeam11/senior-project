@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AppConfigService } from '../config/app-config.service';
 import type { EntitlementsService } from '../entitlements/entitlements.service';
 import type { PrismaService } from '../prisma/prisma.service';
-import { layoutComposition, modularCatalogOf, type ModularCatalog, type ValidationOptions } from '@keyif/scene-engine';
+import { layoutComposition, MATCH_GUESTS_PER_HOST, modularCatalogOf, type ModularCatalog, type ValidationOptions } from '@keyif/scene-engine';
 import { DesignsService, SCENE_FEATURE_CHECKS } from './designs.service';
 import { EmptyModularCatalogProvider } from './modular-catalog.provider';
 
@@ -1025,13 +1025,13 @@ describe('scan-to-editor matcher origin (M9-4 P1c)', () => {
       expect(await codeOf(save(setup(plain, flags).service, hosted(), KEY))).toBe('OK');
     });
 
-    it('refused: no ROOM_DETECTOR (account), a product outside the entry\'s candidates (product), a carrier no surface[] entry names (product)', async () => {
+    it('refused: no ROOM_DETECTOR (account), a product outside the entry\'s candidates (product), a carrier no surface[] entry names (not-a-scan-replacement)', async () => {
       expect(await details(save(setup(hostOnly(), { ...flags, noDetector: true }).service, hosted(), KEY))).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'account', itemIds: ['cup'] } });
       expect(await details(save(setup(hostOnly(), flags).service, hosted({ productId: 'fridge' }), KEY))).toMatchObject({ details: { reason: 'product', itemIds: ['cup'] } });
-      expect(await details(save(setup(hostOnly(), { ...flags, surface: [{ carrierId: 'scan2', candidates: [{ productId: 'cup' }] }] }).service, hosted(), KEY))).toMatchObject({ details: { reason: 'product', itemIds: ['cup'] } });
+      expect(await details(save(setup(hostOnly(), { ...flags, surface: [{ carrierId: 'scan2', candidates: [{ productId: 'cup' }] }] }).service, hosted(), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['cup'] } });
       // The matcher's own `entries` candidates never back a guest, and neither does a run without surface[] or no run.
-      expect(await details(save(setup(hostOnly(), { match: true, entries: ENTRIES }).service, hosted(), KEY))).toMatchObject({ details: { reason: 'product', itemIds: ['cup'] } });
-      expect(await details(save(setup(hostOnly(), { match: true, noRun: true }).service, hosted(), KEY))).toMatchObject({ details: { reason: 'product', itemIds: ['cup'] } });
+      expect(await details(save(setup(hostOnly(), { match: true, entries: ENTRIES }).service, hosted(), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['cup'] } });
+      expect(await details(save(setup(hostOnly(), { match: true, noRun: true }).service, hosted(), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['cup'] } });
     });
 
     it('refused: the parent replaces no scanned object, or one the room does not have (not-a-scan-replacement)', async () => {
@@ -1051,7 +1051,7 @@ describe('scan-to-editor matcher origin (M9-4 P1c)', () => {
       // Moving the host (its link stays) is free too.
       expect(await codeOf(save(setup(stored, { match: true, noRun: true }).service, { ...moved, items: [{ ...moved.items[0]!, position: { x: 1.2, y: 0, z: 2 } }, moved.items[1]!] }, KEY))).toBe('OK');
       // Another product, another parent, or a host re-pointed at another scan falls back to earning (without a run: refused).
-      expect(await details(save(setup(stored, { match: true, noRun: true }).service, hosted({ productId: 'module' }), KEY))).toMatchObject({ details: { reason: 'product', itemIds: ['cup'] } });
+      expect(await details(save(setup(stored, { match: true, noRun: true }).service, hosted({ productId: 'module' }), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['cup'] } });
       const rehosted: SceneDocument = {
         ...hosted({ parentItemId: 'host2' }),
         items: [hosted().items[0]!, item('host2', 3, { origin: 'MATCH', productId: 'tbl' }), hosted({ parentItemId: 'host2' }).items[1]!],
@@ -1059,7 +1059,7 @@ describe('scan-to-editor matcher origin (M9-4 P1c)', () => {
       };
       expect(await details(save(setup(stored, { match: true, noRun: true }).service, rehosted, KEY))).toMatchObject({ details: { itemIds: expect.arrayContaining(['cup']) } });
       const repointed = hosted({}, [{ capturedId: 'scan2', replacedByItemId: 'host' }]);
-      expect(await details(save(setup(stored, flags).service, repointed, KEY))).toMatchObject({ details: { reason: 'product', itemIds: ['host', 'cup'] } });
+      expect(await details(save(setup(stored, flags).service, repointed, KEY))).toMatchObject({ details: { itemIds: ['host', 'cup'] } });
       // The relabel attack: the parent's replacement link is dropped while the guest stays MATCH.
       expect(await details(save(setup(stored, { match: true }).service, hosted({}, []), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement' } });
     });
@@ -1086,7 +1086,48 @@ describe('scan-to-editor matcher origin (M9-4 P1c)', () => {
       const refused = await details(save(setup(plain, big).service, scene(33), KEY));
       expect(refused).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'cap' } });
       expect(refused!.details!.itemIds!.length).toBe(64);
-      expect(await details(save(setup(plain, big).service, scene(32), KEY))).not.toMatchObject({ code: 'MATCH_ORIGIN_INVALID' });
+      // 32 + 32 gets past the matcher backing (the next check, the layout of 64 overlapping test items, is unrelated and says so).
+      expect(await codeOf(save(setup(plain, big).service, scene(32), KEY))).toBe('400 PLACEMENT_BLOCKED');
+    });
+
+    // P3 review S1: the earning guest's parent must itself be a MATCH item; its failure takes the guest down in the same pass.
+    it('S1: a MANUAL parent that replaced the carrier (it HAS a link) backs no earning guest; a kept guest stays lenient when its host was swapped', async () => {
+      const manualParent: SceneDocument = { ...hosted(), items: [item('host', 1, { productId: 'tbl' }), hosted().items[1]!] };
+      expect(await details(save(setup(plain, flags).service, manualParent, KEY))).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'not-a-scan-replacement', itemIds: ['cup'] } });
+      // Kept (same guest as stored, same link): the host demoted to MANUAL by a swap does not 422 the guests that stay.
+      expect(await codeOf(save(setup(hosted(), { match: true, noRun: true, noDetector: true }).service, manualParent, KEY))).toBe('OK');
+    });
+
+    it('S1: a failing host (product) takes its earning guest with it, so one demote of every listed id converges', async () => {
+      // scan1's entry does not offer the table, so the host fails for `product` and its guest (a candidate of the surface entry) must fail with it.
+      const noTable = { ...flags, entries: [{ capturedId: 'scan1', candidates: [{ productId: 'module' }] }] };
+      const badHost = (origin: 'MATCH' | 'MANUAL' = 'MATCH'): SceneDocument => ({ ...hosted(), items: hosted().items.map((i) => ({ ...i, origin })) });
+      const refused = await details(save(setup(plain, noTable).service, badHost(), KEY));
+      expect(refused).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'product', itemIds: ['host', 'cup'] } });
+      // The editor demotes exactly the listed ids and saves again: no second refusal.
+      expect(await codeOf(save(setup(plain, noTable).service, badHost('MANUAL'), KEY))).toBe('OK');
+      // Without ROOM_DETECTOR both fail with the account reason, the guest included.
+      expect(await details(save(setup(plain, { ...flags, noDetector: true }).service, hosted(), KEY))).toMatchObject({ details: { reason: 'account', itemIds: ['host', 'cup'] } });
+    });
+
+    // P3 review S2: a flat bound of MATCH guests per host.
+    it('S2: 20 identical guests on one carrier are refused as cap (the ones past MATCH_GUESTS_PER_HOST are listed) and demoting them converges', async () => {
+      const guests = (n: number, origin: 'MATCH' | 'MANUAL' = 'MATCH', from = 0) => Array.from({ length: n }, (_, i) => item(`g${from + i}`, 0.6 + ((from + i) % 8) * 0.11, { anchor: 'SURFACE', parentItemId: 'host', productId: 'cup', origin, position: { x: 0.6 + ((from + i) % 8) * 0.11, y: 0.7, z: 1.8 + Math.floor((from + i) / 8) * 0.12 } }));
+      const withGuests = (items: PlacedItem[]): SceneDocument => ({ ...hosted(), items: [hosted().items[0]!, ...items] });
+      expect(MATCH_GUESTS_PER_HOST).toBe(8);
+      const refused = await details(save(setup(plain, flags).service, withGuests(guests(20)), KEY));
+      expect(refused).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'cap' } });
+      expect(refused!.details!.itemIds).toEqual(Array.from({ length: 12 }, (_, i) => `g${8 + i}`));
+      expect(await codeOf(save(setup(plain, flags).service, withGuests([...guests(8), ...guests(12, 'MANUAL', 8)]), KEY))).toBe('OK');
+      // Exactly the bound is fine, also when stored (kept).
+      expect(await codeOf(save(setup(plain, flags).service, withGuests(guests(8)), KEY))).toBe('OK');
+      // The bound is per host: a second host takes its own eight.
+      const two: SceneDocument = {
+        ...hosted(),
+        items: [hosted().items[0]!, item('host2', 3, { origin: 'MATCH', productId: 'tbl' }), ...guests(8), ...guests(8, 'MATCH', 8).map((g) => ({ ...g, parentItemId: 'host2', position: { ...g.position, x: g.position.x + 2 } }))],
+        capturedEdits: [{ capturedId: 'scan1', replacedByItemId: 'host' }, { capturedId: 'scan2', replacedByItemId: 'host2' }],
+      };
+      expect(await codeOf(save(setup(plain, { ...flags, surface: [...SURFACE, { carrierId: 'scan2', candidates: [{ productId: 'cup' }] }], entries: [...ENTRIES.slice(0, 1), { capturedId: 'scan2', candidates: [{ productId: 'tbl' }] }] }).service, two, KEY))).toBe('OK');
     });
 
     it('a MATCH guest takes no quota slot, and the host neither', async () => {

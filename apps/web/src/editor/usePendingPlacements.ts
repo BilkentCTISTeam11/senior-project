@@ -111,12 +111,15 @@ export function usePendingPlacements(designId: string | undefined, loaded: boole
           // A keyed chip that is already in the tray or was placed before is not a new item: neither added nor counted as skipped.
           if (item.key && (inTray.has(pendingKeyId(item.key)) || keyPlaced(designId, item.key))) continue;
           const product = byId.get(item.productId);
-          if (!product || !trayable(product) || placeDecision(product, used, limit) !== 'place') {
+          // A keyed chip may rest on a scanned carrier and then be a free matcher placement (owner decision 2026-11-15), so only whether the tray can hold
+          // it is judged here (a model, available, not a bundle); its quota decision is made again when it is placed (`placePendingPlacement`), and it
+          // does not use up a slot meanwhile. An unkeyed chip is always a counted placement: one quota check per chip.
+          if (!product || !trayable(product) || (!item.key && placeDecision(product, used, limit) !== 'place')) {
             skipped += 1;
             continue;
           }
           queued.push({ productId: product.id, source: message.source ?? 'capture', ...(item.key ? { key: item.key } : {}) });
-          used += 1;
+          if (!item.key) used += 1;
         }
         const room = Math.max(0, PENDING_TRAY_MAX - useEditorStore.getState().pendingPlacements.length);
         skipped += Math.max(0, queued.length - room);

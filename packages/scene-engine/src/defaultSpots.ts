@@ -556,6 +556,13 @@ export function exemptDefaultSpotIds(
 export const MATCH_PLACEMENT_CAP = 64;
 
 /**
+ * The most surface guests (anchor SURFACE, origin `MATCH`) one host item may hold (M9-4 P3 review S2): a flat bound, so one `surface[]` entry
+ * ("2 cushions") cannot back dozens of identical free guests on one carrier. The server refuses more with `MATCH_ORIGIN_INVALID {reason: 'cap'}`
+ * and the editor makes the guest past the bound a MANUAL (counted) placement.
+ */
+export const MATCH_GUESTS_PER_HOST = 8;
+
+/**
  * The number of placements that count toward the per-design limit (§2.5): the CV3 §9 count (`placementCount`: a kitchen run
  * is one placement, its modules and slotted appliances are free) of every item except the exempt default spots and the items the
  * scan-to-editor matcher placed (origin `MATCH`, owner decision 2026-11-14: they do not use the plan's placement quota; the server only

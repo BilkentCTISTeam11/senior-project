@@ -190,12 +190,33 @@ it('M9-1f B1: items become one chip each; a keyed chip has the deterministic id 
   await view.unmount();
 });
 
-it('M9-1f B1: the plan quota is checked once per item, so three keyed items of one product use three slots', async () => {
+it('M9-1f B1: an unkeyed chip uses one quota slot each (three unkeyed items of one product against a limit of two)', async () => {
   vi.mocked(fetchProductsBatch).mockResolvedValue([prod(ids[0]!, { anchorType: 'SURFACE' })] as never);
   const view = await mount(2);
-  await send(withItems('i2', [1, 2, 3].map((n) => ({ productId: ids[0]!, key: K(n) }))));
-  expect(useEditorStore.getState().pendingPlacements).toHaveLength(2);
-  expect(useEditorStore.getState().pendingSkipped).toBe(1);
+  await send(withItems('i2', [{ productId: ids[0]! }, { productId: ids[0]! }, { productId: ids[0]! }]));
+  // unkeyed chips are unique by product: one chip, no quota issue
+  expect(useEditorStore.getState().pendingPlacements).toHaveLength(1);
+  await view.unmount();
+});
+
+it('M9-4 P3 S3: keyed chips are only checked for being trayable at hand-off (no quota check, no slot used), so a user at the limit still gets them; unkeyed ones keep the quota', async () => {
+  vi.mocked(fetchProductsBatch).mockResolvedValue([prod(ids[0]!, { anchorType: 'SURFACE' }), prod(ids[1]!), prod(ids[2]!, { asset: null })] as never);
+  const view = await mount(0);
+  // limit 0: nothing counted may be placed; a keyed chip's free placement is decided later, a model-less keyed chip never enters the tray
+  await send(withItems('s3', [{ productId: ids[0]!, key: K(1) }, { productId: ids[0]!, key: K(2) }, { productId: ids[0]!, key: K(3) }, { productId: ids[2]!, key: K(4) }, { productId: ids[1]! }]));
+  const chips = useEditorStore.getState().pendingPlacements;
+  expect(chips.map((e) => e.key)).toEqual([K(1), K(2), K(3)]);
+  // the model-less keyed chip and the unkeyed one (counted, limit 0) are skipped
+  expect(useEditorStore.getState().pendingSkipped).toBe(2);
+  await view.unmount();
+});
+
+it('M9-4 P3 S3: keyed chips do not use up quota slots of the unkeyed chips that follow', async () => {
+  vi.mocked(fetchProductsBatch).mockResolvedValue([prod(ids[0]!, { anchorType: 'SURFACE' }), prod(ids[1]!), prod(ids[2]!)] as never);
+  const view = await mount(2);
+  await send(withItems('s3b', [{ productId: ids[0]!, key: K(1) }, { productId: ids[0]!, key: K(2) }, { productId: ids[0]!, key: K(3) }, { productId: ids[1]! }, { productId: ids[2]! }]));
+  expect(useEditorStore.getState().pendingPlacements).toHaveLength(5);
+  expect(useEditorStore.getState().pendingSkipped).toBe(0);
   await view.unmount();
 });
 

@@ -44,6 +44,7 @@ import {
   type TemplateCatalog,
   countedPlacements,
   MATCH_PLACEMENT_CAP,
+  MATCH_GUESTS_PER_HOST,
   type CostSummary,
   type FixtureDims,
   productPlacement,
@@ -885,7 +886,9 @@ export class DesignsService {
    *   object) has no replacement of its own and is judged through its parent, which must replace a scanned object (the carrier) of this room.
    *   Kept: same id, `MATCH`, product, anchor and `parentItemId` as stored, and the parent still replaces the same carrier (stored and submitted
    *   links compared). Earned: ROOM_DETECTOR, and a `surface[]` entry of this room's READY, PARTIAL or SUPERSEDED runs has that carrier and names
-   *   the product among its candidates (`product` otherwise). Guests count toward the cap;
+   *   the product among its candidates (`product` otherwise), and its parent is itself a `MATCH` item of the submitted scene (a counted parent buys no
+   *   free guests); an earning guest whose parent fails here fails with it, so one demote-and-retry converges. A kept guest stays lenient about the
+   *   parent's origin. Guests count toward the cap, and one host holds at most `MATCH_GUESTS_PER_HOST` of them (`cap`, the ones past the bound listed);
    * - earned: an account with ROOM_DETECTOR, the item replaces a scanned object of THIS room that a READY, PARTIAL or SUPERSEDED matcher run of
    *   this room names in its proposal, and its product is one of that entry's candidates (an entry without candidates, such as a question or a
    *   box that stays, earns nothing: those picks are the user's own placements). Superseded runs count so undo/redo after a room edit works.
@@ -911,6 +914,12 @@ export class DesignsService {
     const isGuest = (item: SceneDocument['items'][number]) => item.anchor === 'SURFACE' && item.parentItemId !== undefined && !replaces.has(item.id);
     // The id whose replacement link backs an item: its own, or its parent's (the carrier's replacement) for a guest.
     const linkIdOf = (item: SceneDocument['items'][number]) => (isGuest(item) ? item.parentItemId! : item.id);
+    // Bound per host (P3 review S2): a flat cap of MATCH guests per parent item. The guests past the bound (scene order) are listed, so the editor's
+    // demote-and-retry leaves exactly the bound and converges.
+    const perHost = new Map<string, string[]>();
+    for (const item of matched) if (isGuest(item)) perHost.set(item.parentItemId!, [...(perHost.get(item.parentItemId!) ?? []), item.id]);
+    const overBound = [...perHost.values()].flatMap((ids) => ids.slice(MATCH_GUESTS_PER_HOST));
+    if (overBound.length > 0) throw refuse('cap', overBound);
     const wasKept = (item: SceneDocument['items'][number]) => {
       const was = before.get(item.id);
       if (was?.origin !== 'MATCH' || was.productId !== item.productId || was.anchor !== item.anchor) return false;
@@ -925,6 +934,12 @@ export class DesignsService {
     for (const item of matched) {
       const captured = replaces.get(linkIdOf(item));
       if (captured === undefined || !inRoom.has(captured)) fail(item, 'not-a-scan-replacement');
+    }
+    // An EARNING guest also needs a parent that is itself a MATCH item of the submitted scene (P3 review S1: the free guests belong to the matcher's
+    // replacement, never to a counted one). A kept guest stays lenient: the editor demotes a swapped host while its guests stay.
+    const byId = new Map(scene.items.map((item) => [item.id, item]));
+    for (const item of matched) {
+      if (!failing.has(item.id) && isGuest(item) && !wasKept(item) && byId.get(item.parentItemId!)?.origin !== 'MATCH') fail(item, 'not-a-scan-replacement');
     }
     const earning = matched.filter((item) => !failing.has(item.id) && !wasKept(item));
     if (earning.length > 0) {
@@ -957,11 +972,16 @@ export class DesignsService {
         // without candidates (KEEP, a question) earns nothing either: those picks are the user's own placements.
         for (const item of earning) {
           const named = (isGuest(item) ? guestCandidates : candidates).get(replaces.get(linkIdOf(item))!);
-          // A guest's parent replaces a scanned object of this room (checked above): a carrier no `surface[]` entry names backs no product.
-          if (!named) fail(item, isGuest(item) ? 'product' : 'not-a-scan-replacement');
+          // A carrier (or entry) no run names is not a scan replacement the matcher proposed, for a guest as for a replacement.
+          if (!named) fail(item, 'not-a-scan-replacement');
           else if (!named.has(item.productId)) fail(item, 'product');
         }
       }
+    }
+    // An earning guest whose parent fails (the editor demotes the parent to MANUAL) fails in the same pass: one demote-and-retry then converges.
+    for (const item of earning) {
+      const parentReason = isGuest(item) ? failing.get(item.parentItemId!) : undefined;
+      if (parentReason) fail(item, parentReason);
     }
     if (failing.size > 0) {
       const reasons = [...failing.values()];

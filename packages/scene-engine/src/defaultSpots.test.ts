@@ -11,6 +11,7 @@ import { ceilingElevationAt } from './ceilingAreas';
 import {
   countedPlacements,
   MATCH_PLACEMENT_CAP,
+  MATCH_GUESTS_PER_HOST,
   DEFAULT_SPOT_DIMS,
   DEFAULT_SPOT_HARD_MAX,
   DEFAULT_SPOT_PRODUCT_ID,
@@ -459,6 +460,7 @@ describe('countedPlacements / defaultSpotCap (§2.5)', () => {
     const scene = { ...base, items: [...base.items, { ...other('a'), origin: 'MATCH' as const }, { ...other('b'), origin: 'MATCH' as const }, other('c')] } as SceneDocument;
     expect(countedPlacements(scene, room)).toBe(1);
     expect(MATCH_PLACEMENT_CAP).toBe(64);
+    expect(MATCH_GUESTS_PER_HOST).toBe(8);
     // A matcher item that hosts a slotted guest keeps the normal accounting for the guest (the count is judged on the whole scene).
     const host = { ...other('host'), origin: 'MATCH' as const };
     const guest = { ...other('guest'), slot: { hostItemId: 'host', key: 'oven' } };

@@ -52,7 +52,7 @@ const EMPTY_GLB = (() => {
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
 async function mockApi(page: Page) {
-  const calls = { patch: [] as { entries: { capturedId: string; state: string }[] }[] };
+  const calls = { patch: [] as { entries: { capturedId: string; state: string }[] }[], put: [] as { scene: { items: { id: string; parentItemId?: string; origin: string }[] } }[] };
   const scene = JSON.parse(JSON.stringify(emptyScene(ROOM_ID)));
   scene.items = [{ id: SOFA_ITEM, productId: SOFA_PRODUCT, variantId: null, assetVersion: 1, anchor: 'FLOOR', position: { x: 2.5, y: 0, z: 2 }, rotationY: 0, origin: 'MATCH' }];
   scene.capturedEdits = [{ capturedId: 'sofa-1', replacedByItemId: SOFA_ITEM }];
@@ -79,7 +79,7 @@ async function mockApi(page: Page) {
         entitlements: { plan: { id: 'p', code: 'free', name: 'Ücretsiz', period: 'NONE' }, rooms: line, designs: line, placementsPerDesign: line, captureEnabled: true, aiEnabled: false, aiAllowanceRemaining: 0, variantsEnabled: false }, consents: [] });
     if (path === '/auth/refresh') return json({ statusCode: 401, code: 'UNAUTHORIZED' }, 401);
     if (path === `/designs/${DESIGN_ID}` && method === 'GET') return json({ ...design, ...evaluation });
-    if (path === `/designs/${DESIGN_ID}` && method === 'PUT') { const body = route.request().postDataJSON(); return json({ ...design, version: 2, scene: body.scene, ...evaluation }); }
+    if (path === `/designs/${DESIGN_ID}` && method === 'PUT') { const body = route.request().postDataJSON(); calls.put.push(body); return json({ ...design, version: 2, scene: body.scene, ...evaluation }); }
     if (path === `/rooms/${ROOM_ID}`) return json(roomView);
     if (path === `/rooms/${ROOM_ID}/match`) return json({ stale: false, designs: {}, run: { id: RUN_ID, pass: 'SIZE', status: 'READY', matcherVersion: 'p1b.0', catalogueVersion: null, counts: null, proposal, decisions: {}, errorCode: null, createdAt: '2026-01-01T00:00:00.000Z', finishedAt: '2026-01-01T00:00:00.000Z' } });
     if (path === `/rooms/${ROOM_ID}/match/decisions`) { calls.patch.push(route.request().postDataJSON()); return json({ entries: {} }); }
@@ -164,6 +164,10 @@ test('surface items: the rows show, one tap fills the tray, a chip places a cush
   expect(await inPage<string[]>(page, 'return store.getState().pendingPlacements.map((e) => e.key)')).toEqual([KEY_2]);
   // The placed chip took its focus with it: it lands on the chip that took its place (real browser, real tab order).
   await expect(page.locator('[data-pending-place]').first()).toBeFocused();
+
+  // The save the editor sends carries the origin its web rule decided (the server's earned rule accepts a surface guest of a MATCH host: P3 review N2).
+  await expect.poll(() => calls.put.some((body) => body.scene.items.some((i) => i.parentItemId === SOFA_ITEM)), { timeout: 15_000 }).toBe(true);
+  expect(calls.put.at(-1)!.scene.items.find((i) => i.parentItemId === SOFA_ITEM)).toMatchObject({ origin: 'MATCH' });
 
   // The placed key is recorded as `accepted` on the run shown (and only that key).
   await expect.poll(() => JSON.stringify(calls.patch)).toContain('"state":"accepted"');
