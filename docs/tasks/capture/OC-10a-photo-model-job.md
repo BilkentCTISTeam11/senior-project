@@ -1,380 +1,512 @@
 # OC-10a — The photo model as a job, and corrections from the vendor
 
-Status: spec rev 1 (2026-11-14), not reviewed by an architect yet, nothing built. First slice of OC-10 (`OC-00-plan.md`
-§10) with the part of OC-11 the spike has proven (a poor scan as a measurement, the frame layer). Depends on OC-04
-(built), OC-05 (built), OC-08a consent (built), OC-02 (Blender where the worker runs; without it nothing here can
-render). The spike it productises: `OC-01-results.md`, `OC-01c-layered-build.md`, commits `f3067f73` to `06ad6302`.
+Status: spec rev 2 (2026-11-14), after the architect review of rev 1 (`OC-10a-review-rev1.md`; what it changed is at
+the end) and the owner's answers of the same day. Nothing built. First slice of OC-10 (`OC-00-plan.md` §10) with the
+part of OC-11 the spike has proven (a poor scan as a measurement, the frame layer). Depends on OC-04, OC-05, OC-08a
+(built) and OC-02 (Blender where the worker runs: without it nothing here can render). Part 0 (the measurement) is done
+and is in this revision.
 
 ## Goal (owner, 2026-11-14)
 
 1. **Wiring.** A product with photos, a stated size and optionally a (possibly poor) scan gets its model without a
-   hand-started step: prepare photos → scan-measure (if a scan exists) → draft by Claude → build → frame layer (thin
-   metal frame) → code checks → renders → a candidate model on the product. Off by default; capture sub-budget; a spend
-   cap per product. Measured in the spike: about 1 to 2 USD for a first model, 0.5 to 1 USD per correction round.
-2. **Corrections from the vendor.** What the owner did by hand becomes a feature: look at renders beside the photos,
-   mark a region, write one sentence, optionally state a count; one correction round restricted to that layer; the new
-   model beside the old; accept. When a code check or Claude's own `uncertain` list does not know, the system asks,
-   with closed questions where possible.
+   hand-started step by us: prepare photos → scan-measure (if a scan exists) → draft by Claude → build → frame layer
+   (thin metal frame) → code checks → renders → a candidate model on the product. Off by default; capture sub-budget;
+   a spend cap per product.
+2. **Corrections from the vendor.** Look at renders beside the photos, mark a region, write one sentence, optionally
+   state a count; one correction round restricted to that layer; the new model beside the old; accept. When a code
+   check or Claude's own `uncertain` list does not know, the system asks, with closed questions where possible.
 
-## Rules carried in
+## Rules and owner decisions carried in
 
-- Rule 1: Claude API + worker only, no generative image-to-3D service.
-- Rule 11: an AI judgement never rejects. Rule 12: vendors see advice and a three-step band, never a score.
-- Rule 19: no invented detail; every layer has an automatic check that is independent of the model that built it; a
-  failed check goes back or to review, never ships silently.
-- Vendor photos are consented evidence: `OBJECT_CAPTURE` through the M9 grant only (`OC-08-capture-ai.md` part 4).
-- **Finding of 2026-11-14 (recorded here, in no other doc yet): the referee disagreed with the owner.** On the string
-  chair the owner-approved v7 scored 72 while the owner-rejected v5 and v6 scored 80 (same-model referee). With
-  `OC-01-results.md` ("The referee scores do not show the gain a person sees"; the range of one call is up to 7 points,
-  `OC-08-results.md`), the decision is: **no referee or self-review score gates, ranks or picks a version.** Code
-  checks and the vendor's acceptance do. The numbers behind this finding are from the owner's session, not from a file
-  in the repo (see "Not verified").
+- Rule 1: Claude API + worker only. Rule 11: an AI judgement never rejects. Rule 12: vendors see advice and a
+  three-step band, never a score. Rule 13: a consent text leaves draft only with the lawyer's written approval.
+- Rule 19: no invented detail; every layer has an automatic check independent of the model that built it; a failed
+  check goes back or to review, never ships silently.
+- Rule 21: the referee's score does not rank or gate versions (chair v7, approved by the owner, scored 72; v5 and v6,
+  which he corrected, scored 80). **No same-model review step exists in this slice**; the vendor's acceptance and the
+  code checks decide.
+- Owner answers (2026-11-14), folded in below:
+  1. The vendor starts a run with a "build my model" button once photos and size are in. Nothing starts by itself.
+  2. 6 correction rounds and 6 USD per product, over all runs of the product. At the cap the vendor accepts what
+     exists or asks the team. The vendor's monthly capture ceiling is raised to fit (number: open question 2).
+  3. An admin sees a photo model only after the vendor accepts a version.
+  4. A version with an open check failure may be accepted after the vendor confirms "the product is like this"; the
+     flag stays visible to the admin.
+  5. A framed product without a scan is built, its frame flagged as unmeasured, and a quick scan is suggested.
+  6. The consent text gets a line for written corrections (and, from the review, more: see "Consent").
 
-## What the code gives us today (verified 2026-11-14)
+## Part 0: what the spike's calls took (measured, read-only)
+
+From `capture-spike-data/_spike/calls.jsonl` (264 ledger lines, 20.75 USD, Opus 5.5 unless said; `outputTokens`
+includes thinking). Successful calls only.
+
+| Task (ledger role) | n | Seconds p50 / max | Output tokens p50 / max | Prompt tokens max | USD p50 / max |
+| --- | --- | --- | --- | --- | --- |
+| first draft (`blueprint`) | 17 | 27 / 88 | 2 659 / 8 385 | 28 193 | 0.11 / 0.31 |
+| review with revision (`review`, not carried over) | 28 | 33 / 118 | 3 330 / 10 836 | 33 729 | 0.09 / 0.24 |
+| frame (`frame`) | 5 | 136 / 213 | 12 369 / 19 455 | 43 999 | 0.46 / 0.59 |
+| frame fix (`frame-fix`) | 1 | 21 | 2 169 | 42 542 | 0.08 |
+| owner's revision (`owner-revise`) | 1 | 242 | 23 249 | 40 422 | 0.66 |
+| frame check, owner review (dropped steps) | 1 + 1 | 187, 219 | 16 252, 19 734 | 40 145 | 0.52, 0.59 |
+
+No call was cut off by its token limit. The revise call ended 751 tokens under the client's cap of 24 000. Samples of
+the two expensive tasks are thin (5 and 1), so the rule uses the maximum, not a percentile:
+
+- **Deadline = 1.5 × the longest call seen.** Draft, repair, fix: 135 s. Frame and revise: 365 s.
+- **Output cap = 1.25 × the most tokens seen, rounded up.** Draft, repair, fix: 12 000. Frame and revise: 32 000, so
+  `AI_TOKEN_CAPS['capture-build']` rises from 24 000 to 32 000; one worst case on Opus becomes 1.04 USD (80 000 prompt
+  tokens written to cache 0.40 + 32 000 output 0.64; it is 0.88 today, `ai.client.ts:327`).
+- **Lease.** The global `AI_LEASE_TTL_SECONDS` (120, every AI lease) is not raised. `AiLeaseService.acquire` takes a
+  TTL per scope; the new scope `build` has 400 s (deadline + 35 s). The runner's row lease is 480 s and the runner
+  refuses to start when the scope's TTL is under deadline + 5 s (as `capture-judge.runner.ts:63-70`).
+- Part 4 re-measures both through the real client with the generalised prompts, and tries effort `medium` for the
+  revise task; the numbers above are replaced by what it finds, by the same rule.
+- First model, from these numbers: 0.11 to 0.31 without a frame, about 0.7 to 1.0 with one. A correction round:
+  0.46 to 0.66. This agrees with the owner's 1 to 2 USD and 0.5 to 1 USD.
+
+## What the code gives us today (verified 2026-11-14, lines as of `c51f747f`)
 
 Spike, run by hand:
 
-- `apps/api/test/live/capture/spike.live.ts` is a vitest file with five modes chosen by env (`:132-143`): `build`
-  (`runCell :434`: blueprint, build, review rounds, referee), `revise` (`runRevise :872`: owner points → revised draft →
-  one review), `frame` (`runFrame :1013`), `rescore`, `experiment`. It calls the Anthropic SDK directly (`:1180`,
-  timeout 15 min, no retries), keeps its own ledger file, and spawns the worker CLI as a child without the key
-  (`worker() :197`).
-- `runCell` picks its `best` round by the model's own review score (`:514`) and stops on that score (`:507-508`).
-- Feedback file: `{"points":[{"tr","en"}]}`, 1 to 12 points (`prompts.ts:336`), plus `counts.hubRingBars`
-  (`frame.ts:674-690`: `statedCountsOf`, `countProblems`). That is the only stated count that exists.
-- `frame.ts` is pure and imports only `@keyif/scene-engine/blueprint` (`:10`): `scanLandmarks :191`, `hoopLandmarks
-  :141`, `hubLandmarks :129`, `resolvePoint :270`, `barsToCylinders :366`, `checkConnections :526` (every bar end must
-  touch floor, hub, hoop or a bar within 10 mm), `replaceFrame :605` (only frame parts change), `landmarkMapSvg :629`.
-  It is unit-tested from `apps/api/src/ai/capture-spike-frame.spec.ts`, which imports from `test/live`.
-- The frame prompts are written for one product: "this chair", hoop, hub, cords (`prompts.ts:477-493, 504, 508`);
-  `runFrame` throws when the draft has no ring (`spike.live.ts:1036`) or the product has no scan (`:1023`).
-- Layer facts: `experiment.ts:150` `DRAFT_FIELD_LAYERS` and `:265` `draftDiff` name every draft field's layer
-  (structure, detail, materials). The layer merge of OC-01c §C was not built.
-- A draft carries `uncertain`: at most 5 free strings, described to the model as "A short question to the vendor"
-  (`packages/scene-engine/src/blueprint/draft.ts:244`, `contracts.ts:45, 359`). `FRAME_SCHEMA` has its own `uncertain`
-  (`prompts.ts:436`).
-- Worker side, `apps/worker/src/photo-model/` (CLI only, "never imported by the worker", `cli.ts:1-2`):
-  `buildPhotoModel` (`build.ts:81`) reads the photos (colour samples, front photo, swatch tiles, wrapped never
-  mirrored `:170-174`), normalises and validates with the worker's `../glb.js` (`:185-192`), and renders through
-  `renderViewsAndCloseups` (`render.ts:34`), which uses `runBlenderLocal` (a local binary only, `render.ts:5`), not the
-  production `blenderWorkspace` (`convert.ts:208`, whose outputs are a fixed whitelist). `measureScan`
-  (`scan-measure.ts:298`) takes triangles and the declared size. `looks.ts` composes photo crop beside render close-up;
-  looks are hand-written `looks.json` per product (`looks.ts:33-45`).
-- Code checks that exist: bar ends (`checkConnections`), `hubRingBars`, builder issues `COPLANAR_OVERLAP`,
-  `NOT_ON_FLOOR`, `OFF_CENTRE`, `BOUNDS_UNDERFILLED`, `PART_DROPPED`, `PART_CLAMPED`
-  (`packages/scene-engine/src/blueprint/build.ts:149-372`), the worker's `validateGlb`, swatch outcomes
-  (`build.ts:44`). **Not existing:** a general part-intersection check, a support check ("the cushion floats" was fixed
-  by `restsOn`, commit `5cafebb6`, not by a check), a scan-size verdict, a texture direction or scale check.
+- `apps/api/test/live/capture/spike.live.ts`: a vitest file, modes by env (`:132-143`): `build` (`runCell :434`),
+  `revise` (`runRevise :872`), `frame` (`runFrame :1013`), `rescore`, `experiment`. Direct SDK calls (`:1180`, 15
+  minutes), a file ledger, the worker CLI as a child without the key (`:197`). `best` is the model's own review score
+  (`:514`).
+- Feedback file: `{"points":[{"tr","en"}]}`, 1 to 12 (`prompts.ts:336`), plus `counts.hubRingBars` (`frame.ts:755,
+  763`), the only stated count.
+- `frame.ts` is pure, imports only `@keyif/scene-engine/blueprint`, and only the API side calls it: `scanLandmarks
+  :191`, `barsToCylinders :398`, `checkConnections :604` (ends within 10 mm of floor, hub, hoop or a bar),
+  `replaceFrame :683`, `landmarkMapSvg :707`. Its prompts are written for one chair (`prompts.ts:478-512`); `runFrame`
+  throws without a ring (`spike.live.ts:1036`) or a scan (`:1023`), and fails the cell on a loose end (`:1135`).
+- `experiment.ts:150, 265`: `DRAFT_FIELD_LAYERS`, `draftDiff`. A draft's `uncertain`: at most 5 free strings
+  (`draft.ts:244`).
+- `apps/worker/src/photo-model/` is a CLI. `buildPhotoModel` (`build.ts:81`) reads photos (colour samples `:112-124`,
+  front photo `:130-143`, swatch tiles `:158-180`, wrapped never mirrored), puts pieces of them **into the GLB**,
+  normalises and validates with the worker's `../glb.js`, renders through `runBlenderLocal` (`render.ts:5`).
+  `measureScan` (`scan-measure.ts:298`) turns the scan until it is mirror-symmetric with its tallest part at the back
+  and slices up to 0.44 m (`:5-7, 322`): a chair's rule.
+- Checks that exist: bar ends, `hubRingBars`, builder issues (`build.ts:149-372` in `scene-engine`: `COPLANAR_OVERLAP`,
+  `NOT_ON_FLOOR`, `OFF_CENTRE`, `BOUNDS_UNDERFILLED`, `PART_DROPPED`, `PART_CLAMPED`), `validateGlb`, swatch outcomes,
+  stated against sampled colour with its spread (`build.ts:26-34`). Not existing: part intersection, support, a
+  scan-size verdict, pattern direction or scale, anything for detail.
 
 Product:
 
-- There is no scan model: a scan is `Asset3D` with `tier = TIER3_VENDOR_SCAN` (`schema.prisma:1193`, tiers `:1167`,
-  statuses `:1182`). A product's model is the asset with `isCurrent`. Size is `Product.width/depth/height` in metres
-  (`:812-817`).
-- Upload → `process-asset` job → worker → `ADMIN_REVIEW` → admin approve → `setCurrent`
-  (`vendor-assets.controller.ts:146, 305`; `pipeline.ts:89`; `admin-assets.controller.ts:136`;
-  `object-promotion.ts:17`). Repair children and the judge are both gated on `TIER3_VENDOR_SCAN`
-  (`pipeline.ts:271, 331`; `judge-store.ts:137`).
-- Jobs: one queue `asset-pipeline`, union `AssetJob` (`packages/jobs/src/index.ts:6, 49`). The API never hears a job
-  finish; the worker writes rows with `pg` (`apps/worker/src/db.ts`). The worker has no AI key and no evidence bucket.
-- Evidence: `capture_evidence` rows need a root scan asset; 1 to 12 JPEG at most 1280 px (`evidence-frames.ts:122-131`);
-  `forAsset`, `readFrames` (`capture-evidence.service.ts:279, 290`). A set without a scan was left to OC-10
-  (`OC-05-capture-evidence.md` "Out of scope"). No endpoint returns a frame.
-- `AiClient`: features `capture-build` and `capture-review` exist and have no caller; 24 000 output tokens each
-  (`ai.types.ts:19-20`), effort up to `high`, schema optional (`ai.client.ts:96-101`), 20 images, 48 blocks, 12 MiB,
-  80 000 prompt tokens, `timeoutMs` at most the lease TTL minus 5 s (`:246`; TTL default 120 s, max 900,
-  `env.schema.ts:144`), lease subject `vendor:<id>` unless `leaseScope: 'judge'` (`:275`). Budgets:
-  `AI_CAPTURE_MONTHLY_BUDGET_USD` default 0, `AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD` default 5 (`env.schema.ts:141,
-  143`). The spike used a 15-minute timeout and 32 000 tokens for the review after a revision (`spike.live.ts:157`).
-- Runner template: `CaptureJudgeRunner` (`capture-judge.runner.ts:44`): timer, `runOnce` in tests, claim with
-  `SKIP LOCKED`, lease token, look-ahead `captureCeilings`, failure table.
-- Web: `VendorModelPage` ("3D model lifecycle", `router.tsx:308`), hooks in `vendor/products.api.ts:337-360` (own
-  `api` client, polling 2.5 s). No web code reads `aiReview` or evidence. Mobile: `ScanScreen.tsx:34` takes `productId`;
-  no photo capture exists (OC-06 is a spec).
+- A scan is `Asset3D` with `tier = TIER3_VENDOR_SCAN` (`schema.prisma:1193`); the model is the asset with
+  `isCurrent`; size is `Product.width/depth/height` in metres. Upload → `process-asset` → `ADMIN_REVIEW` → approve →
+  `setCurrent`. A rejected scan stores **no GLB** (`pipeline.ts:138-152`); only a partial scan keeps a key
+  (`:325-331`). Review renders are made only for `TIER3_VENDOR_SCAN` (`pipeline.ts:271`).
+- Evidence: a row is due for the sweep when `asset_id IS NULL` and live only when it is not
+  (`evidence-sql.ts:10-17`); approval expires by `asset_id` (`capture-evidence.service.ts:232-237`); frames are
+  baseline JPEG, at most 1280 px. The consent text in force is titled "Scan photos", covers "photos taken during the
+  scan", and says "The photos are used only for this" (checking and repairing a model, advice on the shoot)
+  (`packages/legal/documents/object_capture/en/v1.md`).
+- Storage: `getReviewObject` takes only `review/scan-repair/…` PNG keys of at most 512 kB (`review-keys.ts:13`,
+  `storage.service.ts:19, 198`); the API cannot write to the review bucket; `S3_REVIEW_BUCKET` is optional.
+- Blender in production: outputs are a closed list of ten names (`runner-link.ts:36`, `convert.ts:167-168`), every PNG
+  must be 256 × 256 (`convert.ts:258`), the runner's limit is 180 s (`:189`), `maxArgs` 8. Valkey keeps nothing over a
+  restart (`infra/docker-compose.prod.yml:33`). The API has 1 GB, the worker 4 GB and 2 CPUs (`:138, 213-215`).
+- `AiClient`: `capture-build`, `capture-review` have no caller; 20 images, 48 blocks, 12 MiB, 80 000 prompt tokens;
+  `timeoutMs` ≤ lease TTL − 5 s (`ai.client.ts:246`); `leaseScope` accepts only `judge` (`:275`);
+  `operationUsage(operationId)` sums a ledger operation (`ai-usage.service.ts:59`). Budgets: capture 0, vendor month 5
+  (`env.schema.ts:142, 144`).
+- Photo slots already exist as one shared list, written for this spec by OC-08c: `CAPTURE_PHOTO_SLOTS` (`FRONT`,
+  `DIAGONAL_LEFT`, `DIAGONAL_RIGHT`, `SIDE`, `BACK`, `CLOSEUP`), `CAPTURE_PHOTO_REQUIRED`, `missingPhotoSlots`
+  (`packages/scene-schema/src/captureAdvice.ts:124-133`); the pre-check answers one slot per photo
+  (`capture-ai/precheck-rules.ts:140-142`). **This spec uses that list and adds nothing to it.**
 
 ## Design
 
-### D1. A polled runner in the API drives; the worker only measures a scan and renders
+### D1. A polled runner in the API drives; the worker measures a scan and renders
 
-`PhotoModelRunner` in a new `apps/api/src/photo-model/`, built like `CaptureJudgeRunner`. It owns the state of a run in
-the database and does one step per claim. Reason: Claude is called only from the API, the API hears no job finish, and
-Valkey has no persistence (`OC-08-capture-ai.md` "No queue").
+`PhotoModelRunner` in `apps/api/src/photo-model/`, built like `CaptureJudgeRunner` (timer, `runOnce` in tests, claim
+with `SKIP LOCKED`, lease token, look-ahead). A claim runs on through steps that need no call and no worker.
+
+One round, in this order (code checks before any render, one Blender run per round):
 
 | Step | Where | What |
 | --- | --- | --- |
-| `PREPARE` | API | read the photo set (`readFrames`), check views and size, downscale copies for the calls |
-| `SCAN_MEASURE` | worker job | only when the product has a scan with a stored GLB: `measureScan` → `scanMeasure` JSON on the run |
-| `DRAFT` | API, `capture-build` | `blueprintTask`; the scan's size and feet are given as facts when measured |
-| `BUILD` | API, no call | `buildPhotoModel` without render and validation; one `repairTask` call when it does not build |
-| `RENDER` | worker job | normalise, `validateGlb`, six views and close-ups in Blender, manifest written to the version row |
-| `FRAME` | API, `capture-build` | only under D4's condition: landmarks, `frameTask`, `barsToCylinders`, `checkConnections`, one `frameFixTask`; then `BUILD` and `RENDER` again |
-| `CHECK` | API, no call | D5's checks on the built version; a failure with a fix task goes back once, otherwise becomes a question or a flag |
-| `REVIEW` | API, `capture-review` | one review with the renders; a revision is built once more and checked. Its score is not stored for anyone to rank by |
-| `READY` | — | the version is shown to the vendor, with its flags and questions |
+| `PREPARE` | API | read the set, check slots and size, pick the images (D9) |
+| `SCAN_MEASURE` | worker | first round only, when the product has a scan (D4) |
+| `SIZE_QUESTION` | — | the one place a run waits for the vendor (D4) |
+| `DRAFT` or `REVISE` | API, `capture-build` | first round: `blueprintTask`; later rounds: D6 |
+| `BUILD` + `CHECK` | API thread, no call | build without render; D5's checks |
+| `FIX` | API, `capture-build` | at most one call that is given **all** failing checks, or the build's error; then `BUILD` + `CHECK` once more |
+| `FRAME` (+ fix) | API, `capture-build` | only under D4's condition: landmarks, `frameTask`, bars, `checkConnections`, one `frameFixTask` |
+| `RENDER` | worker | normalise, `validateGlb`, six views; result written to the version row |
+| `READY` | — | the version is shown with its flags and questions |
 
-Two new job types on the existing queue: `photo-model-scan { runId, assetId, glbObjectKey, declared }` and
-`photo-model-render { runId, versionId, glbKey, declared, closeups }`. The worker writes its result to the run or
-version row with a status the runner polls, as it does for assets. A step that waits for the worker holds no lease.
+**Paid calls per round, at most:** first round 5 (draft, one repair when the answer does not parse or build, one
+combined fix, frame, frame fix); a `PARTS` or `SURFACE` round 3 (revise, repair, fix); a `FRAME` round 2. A test
+counts them at the maximum. Whatever still fails after that is a flag or a question, never another call.
 
-**Where the build runs: in the API (option A, recommended).** `buildPhotoModel` needs the photos (colour samples,
-front photo, swatches). The worker must not read evidence (OC-05: it parses hostile files). So the build's pure part
-moves into a package the API imports, and the worker gets only what a render needs: our own GLB.
+**The build runs in the API, in one `worker_threads` thread** (one build at a time, a time limit of 30 s, a memory
+ceiling), not on the event loop and never holding the evidence decode mutex across a build; each photo is decoded once
+per build. Reason for the API: the build needs the photo files and the worker must not read evidence (OC-05). What
+this guarantees, exactly: the worker never gets a photo file, a photo key or evidence credentials. It **does** get
+photo pixels inside the GLB it renders (front photo, swatch tiles); that file is ours and is what gets published.
+Alternative B (copy the photos to a prefix the worker reads) is rejected: it gives a process that parses hostile files
+the photo files themselves. Part 1b measures build time and peak memory with 12 photos on the server's CPU before
+part 7 starts.
 
-| | A: build in the API | B: copy photos to a worker-readable prefix per run |
-| --- | --- | --- |
-| Gives up | API CPU for sharp and gltf-transform (build measured in tens of ms plus texture work; serialised through the existing decode mutex); one package move | the OC-05 boundary: a worker that parses vendor files can read vendor photos |
-| Keeps | worker never sees photos or the key | the spike's CLI shape, less moving |
+**Worker jobs** on the existing queue: `photo-model-scan { runId }` and `photo-model-render { versionId }`. The
+payload carries ids only; the worker reads keys and sizes from the row.
 
-The photo crop beside render ("look") is then also composed in the API, from the render read through
-`getReviewObject`.
+- Job ids without a colon: `pm-scan-<runId>-<try>`, `pm-render-<versionId>-<try>`.
+- A waiting row has `workerDeadlineAt` and `workerTries`. Deadlines: scan 5 minutes, render 6 minutes (to be replaced
+  by 2 × what part 3b measures on the server). After the deadline the runner enqueues once more; after the second
+  deadline the run is `FAILED/WORKER_TIMEOUT`. A refused enqueue counts as a try.
+- The worker writes once: `UPDATE … WHERE id = $1 AND status = 'RENDERING' AND worker_tries = $2`. A late or doubled
+  delivery changes nothing. It writes a result or a failure code: `BLENDER_UNAVAILABLE`, `RENDER_FAILED`, `VALIDATION`,
+  `SCAN_UNREADABLE`. `BLENDER_UNAVAILABLE` on a scan job lets the run go on without a measure; on a render it fails
+  the run and pauses enrolment for 30 minutes.
 
 ### D2. Photos: a product photo set is evidence without a scan
 
-`capture_evidence` gains `purpose` (`SCAN_FRAMES`, `PRODUCT_PHOTOS`); `assetId` may be null only for
-`PRODUCT_PHOTOS`; one live `PRODUCT_PHOTOS` set per product. Same consent check, bucket, sweep and `readFrames`.
-Reason: one write path and one retention rule for consented photos, as OC-08a did for consent. A second table would
-copy the purge, lease and consent code.
+`capture_evidence` gains `purpose` (`SCAN_FRAMES`, `PRODUCT_PHOTOS`) and `slots` (one `CapturePhotoSlot` per frame).
 
-- Upload: `POST vendor/products/:productId/photo-set` (multipart, 3 to 12 photos, each with a slot: `FRONT`,
-  `DIAGONAL_LEFT`, `DIAGONAL_RIGHT`, `SIDE`, `BACK`, `CLOSEUP`). `FRONT`, one diagonal and `SIDE` are required. The
-  vendor names the slot; automatic sorting (rule 15) waits for the pre-check (OC-08c, not built).
-- The set dies as today, and additionally lives until the run's asset is approved or the run is abandoned (30 days).
-- Stored edge: see open question 3 (1280 px today; a crop of a 3 mm line needs more, `OC-01c` "Evidence").
-- Listing images (`ProductImage`, public) are never read by this route: they are not consented evidence.
+- **Live and due (B1).** `DUE_EVIDENCE` and `LIVE_EVIDENCE` take the purpose: a missing asset makes a row due (and
+  not live) only for `SCAN_FRAMES`. Everything else in both fragments is unchanged.
+- **Approval.** Approving a `TIER3_PHOTO_MODEL` asset expires the product's live `PRODUCT_PHOTOS` set in the approve
+  transaction (found through the version's run). Scan approval is unchanged.
+- **One live `PRODUCT_PHOTOS` set per product, append-only while a run uses it.** `POST …/photo-set` creates it (3 to
+  12 photos, each with a slot; `missingPhotoSlots` must be empty). `POST …/photo-set/photos` adds frames at the end,
+  up to 12; numbers never move. Each version stores the sha256 list of the frames it was built from, and a build
+  refuses a set that does not start with that list. Adding photos is a round (`origin: PHOTOS_ADDED`). Replacing the
+  set cancels the run; the UI says so first.
+- The vendor names the slot; when the pre-check is on, its slot per photo is the proposal the vendor confirms. Listing
+  images and the photo set are still uploaded separately: a known departure from rule 15 until OC-08c feeds this.
+- Expiry stays 30 days from the first upload (database CHECK); appending does not extend it.
+- Web uploads are re-encoded in the browser to baseline JPEG under 2 MB at the stored edge (the decoder takes nothing
+  else). Stored edge: open question 1; 1280 until answered.
+- `ProductImage` (public listing images) is never read by this route.
 
-### D3. Runs, versions, and when a model becomes an asset
+### D3. Consent (B2)
 
-- `photo_model_runs`: one live run per product. `status`: `PENDING`, `RUNNING`, `WAITING_WORKER`, `READY`,
-  `ACCEPTED`, `FAILED`, `CANCELLED`; `step`; claim columns as `capture_judgements` (`attempts`, `nextAttemptAt`,
-  `leaseUntil`, `leaseToken`); `evidenceId`, `scanAssetId`, `scanMeasure`, `declared` (the size the run was started
-  with), `promptVersion`, `roundsUsed`, `failureCode`.
-- `photo_model_versions`: `runId`, `n`, `parentVersionId`, `origin` (`FIRST`, `AUTO_FIX`, `CORRECTION`, `ANSWER`),
-  `layer`, `draft` (JSON), `frame` (the bars answer), `buildReport`, `checks` (`[{ code, layer, status: PASS | FAIL |
-  REVIEW, params }]`), `changedOutsideLayer` (field list from `draftDiff`), `glbKey` (private), `renders` (manifest:
-  key, sha256, view), `status`, `aiCallIds`, `assetId` (set on acceptance). A version is immutable.
-- **Versions are ordered by time. Nothing is "best".** The spike's `best` by review score (`spike.live.ts:514`) is not
-  carried over.
-- **A version becomes an `Asset3D` only when the vendor accepts it.** Then: a row with a new tier
-  `TIER3_PHOTO_MODEL`, source format `GLB`, the version's GLB as its raw file, and an ordinary `process-asset` job.
-  That gives validation, review renders, mobile and USDZ files and `ADMIN_REVIEW` (owner decision 5) from the existing
-  pipeline; the tier keeps repair and the judge off it. Reason for waiting: an admin should see one model per product,
-  not seven; and "the vendor's acceptance" is the gate the owner named. Until then the product's model page shows the
-  version as "draft from your photos". (Open question 1: should an unaccepted first model also reach an admin?)
-- Run spend = the `ai_calls` rows of the run's `aiCallIds`, plus the look-ahead worst case of the next call.
+- `OBJECT_CAPTURE` gets a text **version 2** (`tr` and `en`) that names, beside what v1 says: photos uploaded for a
+  product without a scan; building the model from them; **pieces of the photos becoming part of the model** (a front
+  photo, surface patches), which is published when the model is approved; the vendor's written corrections and
+  answers, sent to Claude and kept with the run.
+- **Required version per purpose:** `SCAN_FRAMES` 1, `PRODUCT_PHOTOS` 2. The photo-set upload, the build button and
+  the runner (at every claim) require a grant of at least the purpose's version; the judge's check is unchanged.
+- **Dark in production** until the lawyer releases v2 (rule 13): a draft text is not grantable there, so no product
+  photo set, no run. Development and the owner's own data are not affected. The switch (D10) is a second lock, not a
+  substitute.
+- Withdrawal expires the user's sets as today, and cancels the runs that use them (D8 purges their files).
+- Readers: a product photo is served only to users of the vendor that owns the product (proxied, D8). An admin sees a
+  run's renders, flags and texts, not its photos, in this slice.
 
-### D4. The frame layer runs only where it has evidence
+### D4. The scan as a measurement, for any product (B6)
 
-Condition, in code: the draft has frame parts (`frameStyle().material !== null`, role `leg` or `frame` in a metal) with
-a bar radius of at most 15 mm, **and** a scan measure with at least 3 feet exists. Then the spike's flow runs: landmarks
-from the scan's feet and slices, plus ring landmarks when the draft has rings; bars; `checkConnections`; one fix.
-
-- Without a scan the frame stays as the draft wrote it and gets the check flag `FRAME_UNMEASURED` (`REVIEW`), and the
-  vendor is told that a phone scan, however poor, lets the system measure the legs (rule 18).
-- Still-dangling ends after one fix do **not** fail the run (the spike fails the cell, `spike.live.ts:1134`): the
-  version is kept with `FRAME_END_LOOSE` (`FAIL`) and one question per loose end (D7).
-- The prompts must be generalised before this is a product: no "this chair", hoop and hub only when the draft has them
-  (`prompts.ts:477-512`). That rewrite changes what was measured; it is re-measured on the chair and one other framed
-  product from the owner's shots before the switch is turned on (part 4).
+- **Which scan:** the product's newest root `TIER3_VENDOR_SCAN` asset, whatever its status.
+- **Reaching it:** the worker reads the asset's raw file and converts and normalises it with the pipeline's own code
+  (it already parses that file), then measures. `process-asset` is not changed and nothing new is stored. A USDZ needs
+  Blender; without it the run goes on unmeasured.
+- **Size, yaw-free:** height, and the long and short side of the smallest rectangle around the footprint, against the
+  declared height and the sorted declared width and depth. No axis is named, so a quarter turn cannot fake a mismatch.
+- **Threshold:** nothing is asked until it is calibrated on the owner's scans (part 6; rule 18). Starting values: a
+  ratio beyond 1.35 (the pipeline's own tolerance, `pipeline.ts:319`) asks; between 1.15 and 1.35 is recorded only.
+- **The one waiting rule:** a size mismatch holds the run before `DRAFT` (`status: WAITING_VENDOR`), because every
+  later call would be wasted on a wrong size. The question offers: the entered size is right (continue), use the
+  scan's size, enter a new size. The last two change `Product.width/depth/height` through the product's own update
+  (the asset is later checked against the product's size, not the run's), then the run continues. **Nothing else makes
+  a run wait** (open question 5 confirms this).
+- **Feet and legs:** slices run from the floor to the underside of the lowest part of the draft that is not frame
+  (0.44 m when the draft has none). Landmarks are used only when the yaw is trusted: the scan's symmetry share is at
+  least a value set in part 3a from the owner's scans. Below it the frame is `FRAME_UNMEASURED`.
+- **Frame layer condition:** the draft has frame parts (`frameStyle().material !== null`, bar radius ≤ 15 mm) and a
+  trusted measure with at least 3 feet. Ring landmarks only when the draft has rings.
+- No scan, or an untrusted one: the frame stays as drafted, flagged `FRAME_UNMEASURED`, and the vendor is told a quick
+  scan lets the system measure the legs (owner answer 5).
+- A bar with no scan landmark within reach is flagged `FRAME_BAR_FROM_PHOTOS`. Loose ends after the one fix are
+  `FRAME_END_LOOSE` with a question each; the run does not fail.
+- The frame call gets the photos and the landmark map (drawn in the API, no Blender), not renders. That differs from
+  the spike's evidence and is measured in part 4.
 
 ### D5. Checks in code, per layer (rule 19)
 
-| Layer | Check | Exists | Code | On failure |
-| --- | --- | --- | --- | --- |
-| size | scan size against declared size, per axis, beyond 10 % | new (pure, on `ScanMeasure`) | `SIZE_MISMATCH` | question before `DRAFT` spends anything |
-| structure | fill, floor, centre, dropped or clamped parts | yes (builder issues) | builder codes | `repairTask` once, then flag |
-| structure | parts passing through each other | **new** in `scene-engine` (volume overlap of parts that are not joined; today only `COPLANAR_OVERLAP`) | `PARTS_INTERSECT` | back once, then question |
-| structure | every part touches the floor or another part | **new** (the bar-end check generalised to boxes, panels, cushions) | `PART_FLOATS` | back once, then question |
-| frame | every bar end touches something | yes (`checkConnections`) | `FRAME_END_LOOSE` | `frameFixTask` once, then question |
-| all | stated counts against what was built | yes for one key; generalised (D6) | `COUNT_DIFFERS` | back once, then flag |
-| materials | swatch used, too small, on a reflective material | yes (`build.ts` swatches) | `SWATCH_*` | flag, and a close-up is asked for |
-| materials | tile keeps the patch's direction and scale | **new**: dominant direction of the patch against the tile; repeat width against the stated width | `PATTERN_DIRECTION`, `PATTERN_SCALE` | flag and question; never an automatic change |
-| file | `validateGlb` at the declared size | yes (worker) | validation codes | run `FAILED`, nothing shown as a model |
-| correction | fields changed outside the correction's layer | yes (`draftDiff`) | `CHANGED_OUTSIDE_LAYER` | shown on the version (D6) |
+"Independent" = the check uses evidence other than what the model wrote.
 
-A version with a `FAIL` cannot be accepted until the vendor has answered its question or confirmed "the product really
-is like this"; the flag then travels to the admin with the asset. The Claude review in `REVIEW` is not a check in this
-sense: it is the same model.
+| Layer | Check | Independent | Exists | Code | On failure |
+| --- | --- | --- | --- | --- | --- |
+| size | scan against declared size | yes (scan) | new | `SIZE_MISMATCH` | the run waits (D4) |
+| size | without a scan | **no** | — | `SIZE_UNCHECKED` | flag; the pre-check's photo ratio fills this when OC-08c is on |
+| structure | fill, floor, centre, dropped or clamped parts | partly (geometry rules) | yes | builder codes | `FIX` |
+| structure | parts passing through each other | partly | new, in `scene-engine` | `PARTS_INTERSECT` | `FIX`, then question |
+| structure | every part touches the floor or a part | partly | new | `PART_FLOATS` | `FIX`, then question |
+| structure | stated counts against what was built | yes (the vendor) | one key; generalised (D6) | `COUNT_DIFFERS` | `FIX`, then flag |
+| frame | every bar end touches something | partly | yes | `FRAME_END_LOOSE` | frame fix, then question |
+| frame | bars lie where the scan has legs | yes (scan) | new: bar against landmark chain | `FRAME_BAR_FROM_PHOTOS` | flag |
+| frame | bar paths against the photos | **no** | — | `FRAME_UNMEASURED` (no scan) | flag |
+| detail | handles, grips, frames, bands | **no** | — | `DETAIL_UNCHECKED` | flag |
+| materials | stated colour against the sampled patch | yes (photo) | measured today, verdict new | `COLOUR_DIFFERS` | flag |
+| materials | swatch used, too small, on a reflective material | yes | yes | `SWATCH_*` | flag; a close-up is asked for |
+| materials | tile keeps the patch's direction and scale | partly (catches our code, not the model's `quarterTurn`) | new | `PATTERN_DIRECTION`, `PATTERN_SCALE` | flag and question |
+| correction | fields changed outside the round's layer | yes | yes (`draftDiff`) | `CHANGED_OUTSIDE_LAYER` | `FAIL` to confirm (D6) |
+| file | `validateGlb` at the product's size | yes | yes (worker) | validation codes | run `FAILED` |
 
-Vendor band (rule 12), from checks only: **good** (no `FAIL`, no `REVIEW`), **needs work** (flags or open questions),
-**re-shoot** (a required view missing or a `needs` close-up asked for). No number is exposed; a test asserts the vendor
-JSON has no score.
+- Status per check: `PASS`, `FAIL`, `UNCHECKED`. A `FAIL` can be accepted only after the vendor answers its question
+  or confirms "the product is like this" (owner answer 4); it travels to the admin.
+- An `UNCHECKED` layer is not a silent pass: the compare view opens on that layer first, and accepting requires the
+  vendor to tick, per unchecked layer, that they compared it with their photos. That tick is the stated check.
+- Band (rule 12), from checks only: **good** (no `FAIL`, no open question), **needs work** (a `FAIL` or an open
+  question), **re-shoot** (a required slot missing or a close-up asked for). `UNCHECKED` does not lower the band:
+  detail is never checked in this slice, so a band that counted it would always read "needs work" and say nothing.
 
 ### D6. A correction
 
-Row `photo_model_corrections` (starting point: the spike's feedback file):
+Row `photo_model_corrections` (from the spike's feedback file):
 
 | Field | |
 | --- | --- |
-| `runId`, `baseVersionId`, `roundId` | points sent together form one round |
-| `text` | one sentence, at most 300 characters, in the vendor's language; sent in a delimited data block. The spike's English line (`OwnerPoint.en`) was written by hand and is dropped; the task says the text may be Turkish |
-| `layer` | chosen by the vendor from three chips: `FRAME` (legs, bars), `PARTS` (shape, number, place), `SURFACE` (colour, material, pattern) |
-| `photo` | optional `{ index, rect: { left, top, right, bottom } }`, 0..1 on the stored photo (the look format, `looks.ts:40`) |
+| `runId`, `roundId`, `baseVersionId` | points sent together are one round; the base may be any version (that is how a vendor goes back) |
+| `text` | one sentence, at most 300 characters after control characters are stripped (at parse, not only in the DTO); sent in a delimited data block; no English line |
+| `layer` | chosen by the vendor: `FRAME` (legs, bars), `PARTS` (shape, number, place), `SURFACE` (colour, material, pattern) |
+| `photo` | optional `{ index, rect }`, 0..1 on the stored frame |
 | `render` | optional `{ versionId, view, rect }` on one of the six views |
-| `counts` | optional, closed keys: `LEGS`, `DOORS`, `DRAWERS`, `SHELVES`, `CUSHIONS`, `BARS_AT_MARK` (the generalisation of `hubRingBars`: bars that meet inside the marked region). A key is offered only where code can count it in the built model |
-| `status`, `resultVersionId` | `QUEUED`, `APPLIED`, `FAILED` |
+| `counts` | optional, closed keys: `LEGS`, `DOORS`, `DRAWERS`, `SHELVES`, `CUSHIONS`, `BARS_AT_MARK` (bars meeting inside the marked region; `hubRingBars` generalised). A key is offered only where code can count it |
 
-One round = 1 to 5 points of one layer → one new version:
-
-- `FRAME`: `frameTask` with the points as ground truth (`ownerFrameText`, `prompts.ts:499`), bars replaced by
-  `replaceFrame`, so nothing else can change. Where D4's condition does not hold, it falls to `PARTS`.
-- `PARTS`, `SURFACE`: `ownerReviseTask` (`prompts.ts:358`, generalised like the frame prompts) with the points and,
-  per point, one composed image: the marked photo crop beside the marked render crop.
-- Restriction to the layer: `draftDiff` lists every changed field; fields outside the layer are **shown**
-  (`CHANGED_OUTSIDE_LAYER`), not reverted. Reason: the experiment's detail-only step kept to its layer in both drafts
-  (`OC-01-results.md` step B) and a code merge is the unbuilt half of OC-01c; it is built only if this flag shows up
-  on real corrections.
-- Then `BUILD`, `RENDER`, `CHECK`. No `REVIEW` call after a correction unless a check fails (the spike's
-  `ownerReviewTask` round is dropped: it cost a call and its verdict is the same model's).
-- Caps: `PHOTO_MODEL_MAX_ROUNDS` per run (default 6; the owner needed six rounds to reach v7) and
-  `PHOTO_MODEL_PRODUCT_BUDGET_USD` (default 6). At a cap the vendor keeps what exists, may accept it, and is offered the
-  team route (the existing model request, `Vendor3dSupportPage`). See open question 2.
+- One round = 1 to 5 points of one layer → one version. `POST …/corrections` is 409 unless the run is `READY` or
+  `ACCEPTED` and no round is queued.
+- `FRAME`: `frameTask` with the points as ground truth; `replaceFrame` guarantees nothing else changes. Where D4's
+  condition does not hold it runs as `PARTS`, and the version says the guarantee did not apply.
+- `PARTS`, `SURFACE`: the revise task with the points and one composed image per point (photo crop beside render
+  crop; made in memory for the call, never stored).
+- `CHANGED_OUTSIDE_LAYER` is a `FAIL`: the old-beside-new view lists the fields, and the vendor confirms or goes back.
+  Its rate is recorded; the code merge of OC-01c is built only if it fires on real rounds.
+- No review call after a round.
 
 ### D7. Questions
 
 Row `photo_model_questions`: `runId`, `versionId`, `source` (`CHECK`, `MODEL`), `code`, `params`, `kind` (`COUNT`,
-`CHOICE`, `YES_NO`, `TEXT`), `options`, `photoIndex`, `answer`, `status` (`OPEN`, `ANSWERED`, `DISMISSED`).
+`CHOICE`, `YES_NO`, `TEXT`), `options`, `photoIndex`, `answer`, `status`.
 
-- From checks, always closed, text from a code list shared by API and clients (as OC-08's advice codes):
-  `SIZE_MISMATCH` (choice: the entered size, the scan's size, a new value), `LEG_COUNT` (number; asked when the scan's
-  feet and the model's legs differ), `BAR_END` (choice: the floor, another bar, the seat's ring, there is no such bar;
-  with the loose end drawn on the render), `PART_FLOATS` (yes/no: does it rest on the named part), `PARTS_INTERSECT`
-  (yes/no), `PATTERN_DIRECTION` (choice of two thumbnails).
-- From the model: the task asks for a `questions` list beside the draft, each `{ kind, subject (closed list), part,
-  text, options }`; the lenient parser drops what it does not know. `uncertain` strings without a closed twin are
-  shown as they are with a free-text answer. At most 5 open questions per version.
-- Answers of one sitting form one round (`origin: ANSWER`, counts against the caps). They enter the next task as
-  stated facts, and a count answer becomes a stated count that `CHECK` enforces. When vendor, scan and photos disagree
-  on a count, the question is asked again with the evidence shown rather than one side winning silently.
-- A run never waits on an answer: the version is usable with its flags.
+- From checks, closed, texts from one code list in `@keyif/scene-schema` beside the advice codes: `SIZE_MISMATCH`,
+  `LEG_COUNT` (scan feet against model legs), `BAR_END` (the floor, another bar, the seat's ring, no such bar),
+  `PART_FLOATS`, `PARTS_INTERSECT`, `PATTERN_DIRECTION` (two thumbnails).
+- From the model, with the draft itself (no extra call): a `questions` list `{ kind, subject (closed), part, text,
+  options }`, asked for in Turkish, each text at most 160 characters, no numbers that read as a rating; the lenient
+  parser drops what it does not know; clients treat the text as untrusted. `uncertain` strings without a closed twin
+  are shown with a free-text answer. At most 5 open questions per version.
+- The answers of one sitting are one round (`origin: ANSWER`). They enter the next task as stated facts; a count
+  answer becomes a stated count. When vendor, scan and photos disagree on a count the question is asked again with the
+  evidence shown.
+- Only `SIZE_MISMATCH` holds a run (D4).
 
-### D8. API and vendor UI
+### D8. Storage (B3)
 
-API (all under the approved-vendor guard, object products only, current `OBJECT_CAPTURE` grant required):
-`POST …/photo-set`; `GET …/photo-model` (run, versions with checks, band, questions, corrections, spend state as
-"rounds left"; no score, no cost); `POST …/photo-model/corrections` (a round); `POST …/photo-model/answers`;
-`POST …/photo-model/versions/:id/accept`; `POST …/photo-model/cancel`; proxied reads for the vendor's own photos, the
-renders and a version's GLB (`private, no-store`; no presigned links). Admin: the run's history on the asset detail.
-
-**Start:** uploading a complete photo set enrols the run (no separate start step); "rebuild" enrols a new one.
-
-Web, a section of the model page (`/vendor/products/:id/model`), also what the mobile app shows in its web view:
-
-1. Photo slots with what is missing, then progress by step while the run works (poll 2.5 s, as assets).
-2. Compare view: per view, the vendor's photo beside the render of the same side; a rectangle can be drawn on either;
-   one sentence, a layer chip, an optional count; several points, then "send". The 3D preview of the version beside it.
-3. Questions, above the compare view when open.
-4. History: versions in order with their flags; any two side by side (old beside new by default after a round).
-5. Accept → the lifecycle the page already shows (`lifecycleOf`).
-
-### D9. Settings and money
-
-`PHOTO_MODEL_ENABLED` (default false; the runner neither enrols nor claims while off, rows wait),
-`PHOTO_MODEL_PRODUCT_BUDGET_USD`, `PHOTO_MODEL_MAX_ROUNDS`. The existing capture ceilings apply through `AiClient`;
-the failure table of the judge is reused (budget: wait and pause; vendor ceiling: next month; transient: one retry;
-refusal or invalid: `FAILED`, no retry). A lease scope `build` so that a run and a pre-check of the same vendor do not
-answer each other with `AI_BUSY`. Call time and tokens: see part 0.
-
-## Parts (each a day or less)
-
-| # | Part | Paid |
+| What | Where | Rule |
 | --- | --- | --- |
-| 0 | Measure from the spike's ledger (`calls.jsonl`, it has `ms` and tokens per call): duration and output tokens of blueprint, owner-revise, frame, frame-check calls. Settles `AI_LEASE_TTL_SECONDS` or a per-feature deadline, and whether 24 000 tokens hold. Reads files only | no |
-| 1 | Move pure code (list below); the spike imports from the new places; all existing tests pass unchanged | no |
-| 2 | Migrations and stores: `capture_evidence.purpose`, the four tables, tier value; photo-set upload endpoint | no |
-| 3 | Worker jobs `photo-model-scan` and `photo-model-render`: `render.py` through the production Blender path (new whitelisted outputs), review-key rule for `review/photo-model/…`, results written to rows | no |
-| 4 | Generalised prompts (frame, revise, questions) with a version constant; re-measured on the chair and one more framed product through the spike harness | about 3 to 5 USD |
-| 5 | Runner, steps `PREPARE` to `READY` without the frame layer; failure table; budget look-ahead; `GET photo-model` | no (fake client) |
-| 6 | Frame layer step and its condition (D4) | no |
-| 7 | New checks: size against scan, `PARTS_INTERSECT`, `PART_FLOATS`, pattern direction and scale; each with fixtures from the stored spike drafts (the floating cushion, the X tile, the v5 frame) | no |
-| 8 | Corrections and answers: tables' API, round building, counts, `CHANGED_OUTSIDE_LAYER`, caps | no |
-| 9 | Accept → asset → `process-asset`; admin detail shows history and flags | no |
-| 10 | Web: photo slots, progress, proxied reads | no |
-| 11 | Web: compare view, marking, send, questions | no |
-| 12 | Web: history, old beside new, accept; code list texts `tr` and `en` | no |
-| 13 | Live check on the owner's products with the switch on locally: first model and two correction rounds each | about 5 USD |
+| photos | evidence bucket, `evidence/<id>/NN.jpg` | as OC-05 |
+| a version's unnormalised GLB (the render job's input) | review bucket, `review/photo-model/<runId>/<n>/build.glb` | written by the API |
+| normalised GLB | `…/<n>/model-<sha256>.glb`, at most 6 MiB (the asset budget is 5) | written by the worker |
+| six renders | `…/<n>/<sha256>-<view>.png`, 768 px, at most 1.5 MB each (size confirmed in part 3b) | written by the worker |
+| composed looks, landmark map, downscaled photos | memory only | never stored |
+| the accepted model | the product's raw key, as an upload | a copy; the asset no longer depends on the run |
 
-### What moves out of `test/live`, and what stays
+- One key validator for `review/photo-model/…`, shared by API and worker. The API gains `putReviewObject` and a read
+  for these keys with its own caps and sha check. Vendor reads are proxied (`private, no-store`), never presigned.
+- **Gate:** no enrolment and no claim while the review bucket or evidence storage is unset (as the judge's `gate()`).
+- **Purge.** A run's files hold photo pixels, so they follow the set: they are deleted when the set expires or is
+  purged (30 days, approval, withdrawal of consent, withdrawal by the vendor), when the run is cancelled, or when the
+  product is deleted. Mechanism: `purgeDueAt` on the run, claimed and deleted by prefix like the evidence sweep,
+  `purgedAt` set; the run is then `EXPIRED` and keeps its texts and check results without images. Database checks
+  cover it. The vendor is shown the date; a version must be accepted before it.
 
-| From | To | |
+### D9. Images in one call (M9)
+
+One pure function in `image-budget.ts` picks them; the client's limits are 20 images, 48 blocks, 12 MiB.
+
+| Task | Photos | Other images | Most |
+| --- | --- | --- | --- |
+| draft, repair, fix | up to 12 | — | 12 |
+| revise | up to 12 | one sheet of the six renders, one composed image per point (≤ 5) | 18 |
+| frame, frame fix | up to 12 | landmark map; side and back photo crops beside the same views' renders when a version exists (≤ 2) | 15 |
+
+Photos come first, in set order, downscaled to 1280 px with identical bytes in every step of a run; the cache flags
+sit on the last photo and the last image. Over 12 MiB: `CLOSEUP` photos no point refers to are dropped first, then
+all photos go to 1024 px. A test builds the largest revise round. Steps a render apart can miss the five-minute
+cache, so part 4's cost is the cost to quote, not the spike's.
+
+### D10. Runs, versions, acceptance (M4, M8)
+
+- `photo_model_runs`: one live run per product (`PENDING`, `RUNNING`, `WAITING_WORKER`, `WAITING_VENDOR`,
+  `WAITING_BUDGET`, `READY`, `ACCEPTED` are live; `FAILED`, `CANCELLED`, `EXPIRED` are not). Columns: step, claim
+  columns as `capture_judgements`, `workerDeadlineAt`, `workerTries`, `evidenceId`, `scanAssetId`, `scanMeasure`,
+  `promptVersion`, `resumeAt`, `purgeDueAt`, `purgedAt`, `failureCode`.
+- `photo_model_versions`: `runId`, `n`, `parentVersionId`, `origin` (`FIRST`, `CORRECTION`, `ANSWER`, `PHOTOS_ADDED`),
+  `layer`, `draft`, `frame`, `buildReport`, `checks`, `frameShas`, `status`, `assetId` (unique). Written once by the
+  API at creation; `glbKey`, `renders`, `validation` and `status` are written once by the worker under the guard of D1.
+  No table and no stored answer has a score field; a test walks the stored JSON for a numeric `score` key.
+- Versions are ordered by `n`. Nothing is "best".
+- **Accept** (owner answer 3): takes the product lock, then creates the asset (tier `TIER3_PHOTO_MODEL`, format `GLB`,
+  the normalised GLB copied to the raw key) and enqueues `process-asset`, in the order approve uses
+  (`object-promotion.ts:6-10`); a failed enqueue fails the asset as an upload does and the vendor may accept again.
+  The pipeline gives validation, mobile and USDZ files and `ADMIN_REVIEW`; it gives **no review renders and no
+  judgement** for this tier, so the admin detail reads the version's renders, flags, corrections and answers from the
+  run (open question 3: whether the admin also gets an AI note).
+- A second accept is refused while an asset of the run is in `ADMIN_REVIEW`. After an admin's rejection the run is
+  `READY` again and correctable until its set expires. After approval the set and the run's files are gone (D2, D8); a
+  later change needs new photos and a new run.
+- The tier value ships with the accept part, not before, with every place it reaches: both web unions
+  (`vendor/products.api.ts:185`, `admin/products.api.ts:79`), the tier texts, `api-client` schema, the live-mirror
+  input enum (`live-mirror-input.ts:29`), approval (D2).
+- `GET …/photo-model` (polled every 2.5 s) returns state, step, band, versions' ids, flags and render refs,
+  questions, rounds left, and `resumeAt`; never a draft, a build report, a score or an amount.
+
+### D11. Settings and money (B5)
+
+- `PHOTO_MODEL_ENABLED` (default false; off: nothing is enrolled or claimed, rows wait).
+  `PHOTO_MODEL_CATEGORIES` (category ids the button is offered for; empty = none; gate G1, open question 4).
+- **Product cap: 6 rounds and 6 USD over all runs of the product, for the product's life** (owner answer 2; an admin
+  may reset it). Rounds count corrections, answers and added photos; the first model counts in USD only.
+- **Spend is read from the ledger, not from versions:** every call of a run carries `operationId = pm-<runId>`, and
+  the product's spend is the sum of `operationUsage` over its runs. Failed, timed-out and aborted calls (booked at
+  their worst case, 1.04 USD) are therefore counted. A deploy aborts a call in flight and books it so.
+- **How the product cap is applied:** a round starts only while the product's booked spend is at most 5.30 USD (the
+  cap minus one measured revise call, 0.66). Inside a round the call count is bounded (D1). So a product can end up
+  to one round over 6 USD; the alternative, reserving a worst case per call, would make the last 1.04 USD of 6
+  unusable and stop most products one round early. The vendor, capture and app ceilings stay worst-case guarded by
+  `AiClient` as today; their last 1.04 USD is unusable by design.
+- **Vendor month:** `AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD` proposed 20 (three products at their cap, or about ten
+  typical ones, plus judgements). Open question 2.
+- **A ceiling for builds inside the capture budget:** `AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD` for `capture-build` and
+  `capture-review` together, checked in the runner's look-ahead, so builds cannot starve the judge and the pre-check.
+  Proposed for the 200 USD month: capture 200, builds 160.
+- Enrolment caps per UTC day: 3 new runs per product, 10 per vendor (the judge's numbers).
+- Failure table, as the judge's, with these differences: an answer that does not parse or build gets the one repair
+  call instead of failing; a capture or app ceiling puts the run in `WAITING_BUDGET` with `resumeAt`; the vendor sees
+  "waiting, continues on <date>" and no amount; the vendor ceiling waits for the next UTC month the same way.
+
+## Parts
+
+| # | Part | Start |
 | --- | --- | --- |
-| `apps/api/test/live/capture/frame.ts` (all) | `packages/scene-engine/src/blueprint/frame.ts` | pure; its spec moves with it |
-| `prompts.ts`: `SYSTEM`, `blueprintTask`, `reviewTask`, `repairTask`, `ownerReviseTask`, frame tasks and schemas, `ProductFacts`, `reviewOf`, `frameAnswerOf` | `apps/api/src/photo-model/prompts.ts` | generalised in part 4 |
-| `experiment.ts`: `DRAFT_FIELD_LAYERS`, `fieldLayer`, `draftDiff`, `armDraftOf` | `apps/api/src/photo-model/draft-diff.ts` | |
-| `spend.ts`: `estimateImageTokens`, `estimatePromptTokens` | `apps/api/src/photo-model/image-budget.ts` | to fit 80 000 tokens, 20 images |
-| `apps/worker/src/photo-model/`: `build.ts` (without render and validation), `glb.ts`, `rectify.ts`, `swatch.ts`, `sheet.ts`, `closeups.ts`, the composing half of `looks.ts` | new `packages/photo-model` (node: sharp, gltf-transform) | imported by API and worker |
-| `scan-measure.ts`, `render.ts`, `render.py` | stay in the worker, called by the two jobs | `render.ts` moves off `runBlenderLocal` |
-| stays spike-only | `spike.live.ts`, `rescore.ts`, the rest of `experiment.ts`, referee tasks and schemas, `ownerReviewTask`, `pricing.ts`, the file ledger, `prepare.ts` (HEIC, video frames), `cli.ts` `score` | the harness stays the instrument for part 4 |
+| 0 | Measurement from the spike ledger | **done** (above) |
+| 1a | Plain moves: `frame.ts` and its spec → `apps/api/src/photo-model/`; prompts; `draftDiff`; token estimate. Spike imports from there; no behaviour change | **can start now** |
+| 1b | Package `packages/photo-model` (build without render and validation, own small GLB writer, rectify, swatch, sheet, composing); the worker keeps a wrapper with today's `buildPhotoModel` signature; `worker_threads` runner in the API; time and memory measured | **can start now**, after 1a |
+| 2a | Evidence purpose and slots, due/live SQL, approval rule, per-purpose consent version, create and append endpoints, the OC-05 database checks extended | **can start now** (edge 1280 until question 1) |
+| 2b | The four tables and their stores (D6, D7, D10) | needs this revision approved |
+| 2c | Consent text v2, `tr` and `en`, as a draft | needs the owner's wording (question 6) |
+| 3a | Worker: a scan measured from the asset's raw file; yaw-free size; slices from the draft; symmetry threshold from the owner's scans | **can start now** |
+| 3b | Worker: `render.py` through the production Blender path (new output names, PNG size per job, time limit); measured on the server | **can start now**; the server run needs the owner's SSH pane |
+| 3c | The two jobs writing rows: write-once guard, failure codes, deadline and re-enqueue in the runner's store | needs 2b, 3a, 3b |
+| 4 | Prompts generalised (frame, revise, questions with the draft) and re-measured on the chair and one more framed product, effort `high` and `medium` | needs 1a; about 3 to 5 USD, the owner's go |
+| 5 | `AiClient`: lease TTL per scope and scope `build`, `capture-build` cap 32 000, build ceiling, one `operationId` per run | **can start now** |
+| 6 | Checks: size, `PARTS_INTERSECT`, `PART_FLOATS`, `COLOUR_DIFFERS`, bar against landmark, pattern; fixtures; thresholds calibrated | **can start now** for the pure ones; calibration needs 3a |
+| 7 | Runner without the frame layer, image picker, storage methods and purge, `GET photo-model`, build button | needs 1b, 2a, 2b, 3c, 5, 6 |
+| 8 | Frame layer step | needs 4, 7 |
+| 9 | Corrections, answers, added photos, caps | needs 7 |
+| 10 | Accept, tier value and every place it reaches, admin detail | needs 7 |
+| 11 | Web: photo slots (browser re-encode), build button, progress, waiting states | needs 2a, 7 |
+| 12 | Web: compare view, marking, send, questions, unchecked-layer ticks | needs 9 |
+| 13 | Web: history, old beside new, accept, cap and expiry texts | needs 9, 10 |
+| 14 | Live check on the owner's products with the switch on locally | needs all; about 5 USD |
+
+Stays spike-only: `spike.live.ts`, `rescore.ts`, the rest of `experiment.ts`, the referee tasks, `ownerReviewTask`,
+`frameCheckTask`, `pricing.ts`, the file ledger, `prepare.ts`, the CLI's `score`. Stays in the worker:
+`scan-measure.ts`, `render.ts`, `render.py`.
 
 ### Migrations (listed, not written)
 
-1. `capture_evidence`: `purpose` enum column (default `SCAN_FRAMES`), `asset_id` null allowed only for
-   `PRODUCT_PHOTOS` (CHECK), partial unique index: one live `PRODUCT_PHOTOS` set per product; `slots` JSON.
-2. `AssetTier`: add `TIER3_PHOTO_MODEL`.
-3. `photo_model_runs` (partial unique: one live run per product), `photo_model_versions` (unique `runId, n`),
-   `photo_model_corrections`, `photo_model_questions`; all deleted with the product; no personal data except the
-   correction text and free answers (vendor-written, capped, deleted with the run).
+1. (2a) `capture_evidence`: `purpose` (default `SCAN_FRAMES`), `slots`; CHECK that `asset_id` is null only for
+   `PRODUCT_PHOTOS`; partial unique index, one live product set per product.
+2. (2b) `photo_model_runs`, `photo_model_versions`, `photo_model_corrections`, `photo_model_questions`; partial
+   unique: one live run per product, one queued round per run; unique `versions(run_id, n)` and `versions(asset_id)`.
+3. (10) `AssetTier` gains `TIER3_PHOTO_MODEL` (an enum value cannot be rolled back by the usual rollback).
 
 ## Tests
 
-- Runner: each step with a fake client and fake worker results; a lost lease discards a paid answer; budget and switch
-  make rows wait, not skip; a run is billed at most twice per step by its own retries.
-- Never a score: the vendor projection has no score or cost; no code path orders versions by anything but `n`.
-- Checks: fixtures built from stored drafts for every code in D5, each with a passing twin.
-- Corrections: a `FRAME` round changes only frame parts (property test over `replaceFrame`); a `SURFACE` round that
-  changes a structure field is flagged; counts enforced; caps refuse the next round and keep the versions.
-- Consent and evidence: no grant → no upload and no run; withdrawal expires the set and cancels the run; the worker
-  job payloads contain no photo key.
-- Accept: creates one asset, idempotent, ends in `ADMIN_REVIEW`, never repaired, never judged.
-- Web: marking returns 0..1 rectangles on the stored image whatever the zoom; unknown codes are left out.
+- Runner: every step with a fake client and fake worker rows; calls per round at the maximum (5, 3, 2); a lost
+  lease discards a paid answer; switch, budget and gate make rows wait.
+- Worker: a lost render job is enqueued once more, then the run fails; a doubled delivery writes once; Blender off.
+- Evidence, on a real database: a null-asset product set is live and not swept; a null-asset scan set is still swept;
+  approving a photo-model asset expires the set; a grant of version 1 is refused for `PRODUCT_PHOTOS`; a set that no
+  longer starts with a version's sha list refuses the build.
+- Money: the product cap across two runs of one product; a timed-out call counts; `WAITING_BUDGET` shows a date and
+  no amount; builds stop at their ceiling while a judgement still passes.
+- Storage: only valid keys are read or written; purge on expiry, cancel, withdrawal and product deletion leaves no
+  object under the run's prefix; the worker's payloads and rows carry no evidence key (stated as that, not as "no
+  photo pixels").
+- Checks: a fixture and a passing twin per code; the pattern fixture is a tile made in the old mirrored mode beside
+  its wrapped twin. Fixtures are copied from the owner's data folder with his consent, named in the part.
+- Corrections: a `FRAME` round changes only frame parts; an out-of-layer change is a `FAIL`; 409 while working; the
+  largest revise round has at most 20 images.
+- Accept: one asset per version; accept racing approve; ends in `ADMIN_REVIEW`, never repaired, never judged.
+- Projections: the vendor JSON has no score, cost, draft or build report; unknown codes are left out by clients.
 
 ## Out of scope
 
-Automatic photo sorting and the route pre-check (OC-08c, rule 15, 17); native compare view in the mobile app; the
-judge choosing between a repaired scan and a photo model (the rest of OC-11, and against today's finding until
-measured); video frames in the browser; a second model as checker; the OC-01c layer merge; auto-publish; mail or push.
+Automatic sorting of one photo set into listing images and slots (rule 15); the judge choosing between a repaired scan
+and a photo model (OC-11); a native compare view in the mobile app; video frames; a second model as checker; the
+OC-01c layer merge; a check for the detail layer; auto-publish; mail or push.
 
 ## Not verified
 
-- The v7/v5/v6 referee numbers and the 1 to 2 USD and 0.5 to 1 USD costs: taken from the owner's brief; the runs'
-  files are in the owner's data folder, outside the repo, and `OC-01-results.md` does not contain them yet.
-- Duration of single spike calls (part 0); whether one `capture-build` call at effort high fits 115 s.
-- Whether a scan the worker rejected still has a GLB to measure (`pipeline.ts:140-180` suggests not for conversion
-  failures; a USDZ would need Blender first).
-- Whether the six render views are orthographic enough to map a rectangle on a render back to model millimetres
-  (`render.py:99-107` has both kinds); D6 only crops, so nothing depends on it yet.
-- API CPU cost of the build with textures (measured only as the CLI's `ms.build` on a Mac).
-- `AiUsageService.operationUsage` as a per-run sum; D3 assumes summing by call id instead.
-- Whether `validateGlb` can move or must stay in the worker (D1 keeps it in the render job).
-- OC-02's state on the live server: without Blender there, this route cannot run there.
-- The web type `AssetTier` already differs from the server's (`products.api.ts:185`); a new tier touches it.
+- The owner's v5 to v7 runs are not in a results doc; the numbers in part 0 come from the ledger, the referee scores
+  from plan rule 21.
+- Render time and PNG size at 768 px on the server (part 3b); build time and memory in the API (part 1b).
+- The symmetry share that separates a trusted yaw from an untrusted one (part 3a); the size thresholds (part 6).
+- Whether effort `medium` holds the revise task's quality (part 4).
+- OC-02's state on the live server.
+- The retention the provider applies to what is sent (as in OC-08 part 5).
 
 ## Open questions for the owner
 
-1. **When does an admin see a photo model?** Proposed: only after the vendor accepts a version. Alternative: the
-   first model goes to `ADMIN_REVIEW` at once and each accepted correction replaces it.
-2. **Caps.** Proposed 6 rounds and 6 USD per product. The vendor's monthly capture ceiling is 5 USD today, which one
-   product with corrections can use up; and 200 USD a month is then roughly 40 to 60 products. Which numbers, and
-   what does the vendor see at the cap (proposed: accept what exists, or ask the team)?
-3. **Photo size kept for this route.** 1280 px (today) or 2048 px for product photo sets, so that crops of marked
-   regions and swatches are sharp? It is the same private bucket and retention, with larger files.
-4. **Start.** Proposed: uploading a complete photo set starts the run (1 to 2 USD) without a confirmation. Or a
-   "build my model" button?
-5. **Accepting with an open check failure.** Proposed: allowed after the vendor confirms "the product is like this",
-   and the admin sees the flag. Or blocked until fixed?
-6. **Vendor-written text to the provider.** Correction sentences and free answers are sent to Claude and stored with
-   the run. Does the `OBJECT_CAPTURE` text (still a draft) need a line for this before the lawyer sees it?
-7. **Without a scan, a thin frame is unmeasured.** Proposed: build it, flag it, and suggest a quick scan. Or require
-   a scan for framed products?
+1. **Photo size kept for this route.** (a) 1280 px, as scans: smallest files, a 3 mm line stays under 2 px in a crop.
+   (b) 1600 px: fits 2 MB at good quality, 1.25× sharper crops. (c) 2048 px: sharpest marks and swatches, needs
+   moderate JPEG quality to stay under 2 MB and about 9 MB of memory per decode. A stored set cannot be enlarged later.
+2. **The vendor's monthly ceiling, and the share for builds.** (a) 15 USD per vendor: two products at their cap.
+   (b) 20 USD: three at the cap, about ten typical (proposed). (c) 30 USD. With 200 USD a month in total and 160 for
+   builds, that is roughly 80 typical products or 26 at their cap, across all vendors.
+3. **An AI note for the admin on a photo model** (decision 5 promises one for every model; rule 21 only forbids
+   ranking and gating versions). (a) None in this slice: the admin sees renders, flags and the vendor's corrections
+   (proposed). (b) One judgement of the accepted version, shown to the admin only, about 0.10 to 0.15 USD each.
+   (c) Decide after the first 20 accepted models.
+4. **Where the button appears first (gate G1).** (a) Only the owner's own vendor, every category. (b) All vendors,
+   named categories (seating with a frame, case goods). (c) All vendors, every object product.
+5. **May a size mismatch hold a run?** (a) Yes, before anything is spent, with "the entered size is right, continue"
+   (proposed). (b) No: build at the entered size and flag it.
+6. **The consent text.** Your answer covered written corrections. The review found that v1 also does not cover photos
+   without a scan, building from them, and pieces of photos ending up in the published model. (a) One version 2 of
+   `OBJECT_CAPTURE` that says all of it (proposed). (b) A second consent of its own for "model from photos", asked
+   only on this route. Either way the route is dark in production until the lawyer releases it.
+7. **The product cap's lifetime.** (a) For the product's life, an admin can reset it (proposed). (b) Per calendar
+   month. (c) For the product's life, no reset; after it only the team route.
 
-## Owner answers (2026-11-14)
+## Review outcome (rev 1 → rev 2)
 
-1. **Start:** a "build my model" button, pressed by the vendor once photos and size are in; no automatic start.
-2. **Caps:** 6 correction rounds and 6 USD per product; at the cap the vendor accepts what exists or asks the team. The
-   vendor's monthly capture ceiling is raised to fit this.
-3. **Admin sees a photo model** only after the vendor accepts a version.
-4. **Accepting with an open check failure** is allowed after the vendor confirms "the product is like this"; the flag
-   stays visible to the admin.
-5. **Thin frame without a scan:** build it, flag the frame as unmeasured, suggest a quick scan.
-6. **Consent text:** a line saying that written corrections are processed too is added to the draft `OBJECT_CAPTURE`
-   text (the owner approves the wording, the lawyer releases it; rule 13).
-7. Still open: the photo size kept for this route (1280 or 2048 px).
+Every finding was checked against the cited code before it was taken.
+
+| Finding | Outcome |
+| --- | --- |
+| B1 evidence swept at once, survives approval | accepted (`evidence-sql.ts:10-17` confirmed) → D2 |
+| B2 consent text does not cover the use | accepted; one text version 2 and a required version per purpose → D3; the choice of v2 against a second consent is question 6 |
+| B3 storage | accepted → D8; the worker boundary is restated as files, keys and credentials |
+| B4 waiting forever | accepted → D1 |
+| B5.1 cap per run | accepted: per product over all runs (owner) |
+| B5.2 spend from the ledger | accepted: one `operationId` per run |
+| B5.3 unbounded loop | accepted: 5, 3, 2 calls |
+| B5.4 product cap below the vendor ceiling | **changed**: the owner set 6 USD, so the vendor ceiling rises (question 2). The product cap is applied to booked spend at the start of a round, not by reserving a worst case per call: with 6 USD and 1.04 USD per worst case the reserve would end most products a round early. The hard ceilings keep the reserve |
+| B5.5 a ceiling for builds, B5.6 a face for waiting | accepted → D11 |
+| B6 scan unreachable, chair-only, two waiting rules | accepted. Of the two fixes the raw-file conversion is chosen: `process-asset` stays as it is and nothing new is stored. Size is compared by the footprint's smallest rectangle, not by "sorted extents" of a turned box, which would still depend on the yaw |
+| M1 deadline, lease, cap | accepted, with one change: the rule uses the maximum seen × 1.5, not p95 × 1.5, because the two expensive tasks have 5 and 1 samples. The measurement also shows the cap must rise to 32 000 |
+| M2 same-model review | accepted: dropped; model questions come with the draft |
+| M3 independence | accepted (column, `COLOUR_DIFFERS`, `FRAME_BAR_FROM_PHOTOS`, unchecked flags). **Rejected in one point:** an unchecked layer does not lower the band, because detail has no check in this slice and the band would never read "good"; instead acceptance needs the vendor's tick per unchecked layer |
+| M4 tier | accepted; the tier is kept; the AI note for admins is question 3 |
+| M5 build in the API | accepted: one thread, own writer, measured |
+| M6 Blender path | accepted; close-up renders are left out of this slice (the vendor's marks are crops), so only the six views need new outputs; 768 px until measured |
+| M7 append-only set | accepted → D2 |
+| M8 life cycle | accepted → D6, D10; changed in one point: after the set expires the run is `EXPIRED`, not read-only, because its files hold photo pixels and must go with the set (B3) |
+| M9 20 images | accepted → D9 |
+| M10 parts | accepted, further split (2c, 3c, 5) |
+| Minor 1 line numbers | corrected |
+| Minor 2 `frame.ts` in the API | accepted |
+| Minor 3 out-of-layer as a `FAIL` | accepted |
+| Minor 4 tests | accepted |
+| Minor 5 model text to the vendor | accepted → D7 |
+| Minor 6 cache | accepted → D9 |
+| Minor 7 web upload | accepted → D2 |
+| Minor 8 readers | accepted → D3 |
+| Minor 9 rule 15, G1 | accepted: stated departure; `PHOTO_MODEL_CATEGORIES`; question 4 |
+| Minor 10, 11 | accepted → D1, D10 |
