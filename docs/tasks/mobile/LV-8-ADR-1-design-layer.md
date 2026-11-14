@@ -38,12 +38,14 @@ const Along = { from: m, to: m };    // metres along a wall from its start verte
 
 export const DesignZoneSchema = z.discriminatedUnion('kind', [
   FloorZone, CeilingPreset, WallZone, NewWall, Joinery, CeilingOpening,
-]).or(UnknownDesignZone);          // { id, kind: string } .passthrough(): an unknown FUTURE kind parses and round-trips (§5.4)
+]).or(UnknownDesignZone);
+// UnknownDesignZone = z.object({ id, kind: z.string().refine((k) => !KNOWN_KINDS.includes(k)) }).passthrough()
+// A KNOWN kind with a malformed payload must be REJECTED, never accepted as "unknown" (test, §11). Unknown FUTURE kinds round-trip (§5.5).
 ```
 
 | Kind | Fields (limits) | Capability family |
 |---|---|---|
-| `FLOOR_ZONE` | `polygon: Vec2[]` (3-32, CCW, simple, room frame), `holes?: Vec2[][]` (<= 8, 3-32), `finish?: MaterialRef`, `elevation?: m` (0 < e <= 0.60, absolute above the base floor; absent = finish only, no level change). Max **64** per design | `design-zones-v1` |
+| `FLOOR_ZONE` | `polygon: Vec2[]` (3-32, CCW, simple, room frame), `holes?: Vec2[][]` (<= 8, 3-32), `finish?: MaterialRef`, `elevation?: m` (0 < e <= 0.60, absolute above the base floor; absent = finish only, no level change). Max **64**, vertices capped in §2.1 | `design-zones-v1` |
 | `CEILING_PRESET` | `preset: AreaPreset` (`kind`, `params`: e.g. TRAY, COVE, ISLAND, CHAMFER_TRAY, POCKET; catalogue per LV-8d C1-C5, C8, C9, C17), `areas: CeilingArea[]` (1-64, the existing `CeilingAreaSchema`, ids unique in the zone), `frame?: CeilingFrame`, `finish?: MaterialRef` (the dropped faces). Max **16** per design | `design-zones-v1` |
 | `WALL_ZONE` | `wallId` (`WALL_ID_PATTERN`, `RoomWall.id`), `from`, `to`, `top?: m` (default full height), `finish?: MaterialRef`, `protrusion?: m` (0.01-0.30, lining that narrows the room), `niche?: m` (0.02-0.25, recess, never deeper than the wall body (unverified: `WALL_THICKNESS` constant)), `opening?: DesignOpening` (8f.2, §2.2). `protrusion` XOR `niche`. Max **64** | `design-walls-v1` |
 | `NEW_WALL` | `RoomStructureSchema` fields minus `id/kind/shape` (`x, z, width, depth, rotationY, drop?`), `finish?: MaterialRef`, `openings?: DesignOpening[]` (<= 4). Max **16** | `design-walls-v1` |
@@ -60,7 +62,7 @@ export const DesignZoneSchema = z.discriminatedUnion('kind', [
   scanned ceiling areas <= `CEILING_MAX` (64), checked on the **merged** list (`DESIGN_ZONES_OVER_CAP`, BLOCK on save).
   When a later room edit pushes the merged count over, **designed** members are dropped from the effective room first,
   with a WARN (§3.3), never scanned ones.
-- Body size: `DESIGN_BODY_LIMIT` is 192 kB (verified); 160 zones stay well under it **(E, measured in stage 1)**.
+- Body size: a `FLOOR_ZONE` can hold ~290 vertices (32 + 8x32), so 64 of them exceed `DESIGN_BODY_LIMIT` (192 kB, verified). Hence a **total-vertex cap per design** across all kinds, `DESIGN_VERTICES_MAX = 2000` (**E**, measured in stage 1 against the body limit; 422 `DESIGN_VERTEX_LIMIT`).
 - Numbers above are estimates (E) until the owner or Katalog approves; all are constants in one table `DESIGN_LIMITS`.
 
 ### 2.2 `DesignOpening` (8f.2)
@@ -76,23 +78,22 @@ Not in the layer: furniture, runs, compositions; skirting stays `scene.baseboard
 
 ```ts
 // packages/scene-engine/src/effectiveRoom.ts  (pure, deterministic, no store, no I/O)
-export interface EffectiveRoom extends RoomDocument {            // still a RoomDocument: every existing reader accepts it
-  readonly [EFFECTIVE]: true;                                    // brand: effectiveRoom(effectiveRoom(r, s), s) === the same object
-  readonly design: {
-    floorFinishes: readonly ResolvedFloorFinish[];              // polygon + holes + elevation + MaterialRef, in paint order
-    ceilingFinishes: readonly ResolvedCeilingFinish[];
-    wallZones: readonly ResolvedWallZone[];                     // wallId, wallIndex (looked up), span, protrusion, niche, finish
-    joinery: readonly ResolvedJoinery[];                        // wall-relative box -> room-frame footprint + y range
-    ceilingOpenings: readonly ResolvedCeilingOpening[];         // feeds the hole feed (§10)
-    conflicts: readonly DesignZoneIssue[];                      // dropped zones and why (WARN codes of §3.3)
-  };
+export type DesignRoom = RoomDocument & { readonly __designRoom: never };   // phantom type; the brand lives in a module WeakMap, NOT a symbol on the object (a spread would keep a stale brand)
+export function designOf(room: DesignRoom): ResolvedDesign;                // the only way to read layer data
+interface ResolvedDesign {
+  floorFinishes: readonly ResolvedFloorFinish[];              // polygon + holes + elevation + MaterialRef, in paint order
+  ceilingFinishes: readonly ResolvedCeilingFinish[];
+  wallZones: readonly ResolvedWallZone[];                     // wallId, wallIndex (looked up), span, protrusion, niche, finish
+  joinery: readonly ResolvedJoinery[];                        // wall-relative box -> room-frame footprint + y range
+  ceilingOpenings: readonly ResolvedCeilingOpening[];         // feeds the hole feed (§10)
+  conflicts: readonly DesignZoneIssue[];                      // dropped zones and why (WARN codes of §3.3)
 }
-export function effectiveRoom(room: RoomDocument, scene: Pick<SceneDocument, 'designZones'> | undefined): EffectiveRoom | RoomDocument;
+export function effectiveRoom(room: RoomDocument, scene: Pick<SceneDocument, 'designZones'> | undefined): DesignRoom; // no layer: the same `room` object, registered in the WeakMap
 ```
 
 - **No layer, no cost:** with `designZones` absent or empty it returns `room` itself (same object). Every golden,
   `liveShapesUnchanged` and `extrudeLegacyRegression` test must keep passing with no change (§9).
-- **Memo:** `WeakMap<room, WeakMap<designZones array, EffectiveRoom>>`. Arrays untouched by the layer are **reused by
+- **Memo:** `WeakMap<room, WeakMap<designZones array, DesignRoom>>`. Arrays untouched by the layer are **reused by
   identity** (`raisedAreas` when no designed rise; `createLevelIndex` memoises on that identity, verified in
   `floorPlacement.ts:109-117`, so a design without rises keeps its level index hot).
 - **Never mutates** `room` or `scene` (tests deep-freeze both).
@@ -105,7 +106,7 @@ export function effectiveRoom(room: RoomDocument, scene: Pick<SceneDocument, 'de
 | `FLOOR_ZONE` finish only | `design.floorFinishes` only; geometry unchanged |
 | `CEILING_PRESET` | its `areas` appended to `ceilingAreas` (`groupId = zone id`); `frame` becomes `ceilingFrame` **only if the room has none** (else `DESIGN_FRAME_CONFLICT`, the preset's areas still apply); `finish` to `design.ceilingFinishes` |
 | `NEW_WALL` | a `RoomStructure` `kind: 'WALL'` appended to `structures`, its finish as an effective `structureFinishes` entry, its openings as `structureOpenings` |
-| `WALL_ZONE` | `design.wallZones`; `protrusion` also adds a thin `RoomStructure` WALL strip (so validation, placement and `structureBaseboards` already treat it as a wall face; `hanging` not used); a `niche` only changes the render and the wall face depth, never the polygon |
+| `WALL_ZONE` | `design.wallZones`; `protrusion` also adds a thin `RoomStructure` WALL strip (so validation, placement and `structureBaseboards` already treat it as a wall face; `hanging` not used); a `niche` changes only the render; **placement and validation ignore niches** (an item still stops at the wall face; no reader consumes niche depth) |
 | `JOINERY` | `design.joinery` (box: footprint + `baseY..baseY+height`). **Not** a `RoomStructure`: those are floor-to-ceiling, and a 50 cm TV unit must not block a wall-hung item above it. Readers that need it: §3.4 |
 | `CEILING_OPENING` | `design.ceilingOpenings`, §10 |
 
@@ -126,7 +127,7 @@ export function effectiveRoom(room: RoomDocument, scene: Pick<SceneDocument, 'de
 5. **Interplay with CV2-23 `ceilingSystem`** (grid, slat, coffered): separate scene field with its own capability.
    `ceilingHeight` stays the mount plane; presets here define area levels/frame, `ceilingSystem` the finished main
    surface. Overlap rules between a preset and a system are **not** decided here (CV2-23 §2.1 does not define it): open
-   question Q4, owner of the answer = Katalog v2.
+   question Q4 (Katalog v2). **`CEILING_PRESET` does not ship in 8e while Q4 is open.** Default rule until answered: `ceilingSystem` other than FLAT plus any `CEILING_PRESET` gives BLOCK `DESIGN_CEILING_CONCEPT_CONFLICT`. Both specs widen the `requiredSceneCapabilities` `Pick`: **CV2-23 merges first** (further along), this stage rebases onto it.
 
 ### 3.3 What a design can never override (tests per line)
 
@@ -139,18 +140,20 @@ corridor narrower than the existing walkway minimum), `JOINERY_OVER_OPENING`. Co
 entries in `validation.ts` (WARN for stale, BLOCK for new/changed content, the C1 rule "a rule narrowed since the save
 only warns" applies).
 
+**Enforcement.** A lint/grep test: every `RoomDocumentSchema.parse` in `apps/api/src/{rooms,ai,sharing}` must be followed by `effectiveRoom` or carry `// raw-room: <reason>`. Pick-typed readers receive derived objects (e.g. `extrude.ts:~765`, CV2-23 §1) that drop the brand and `design.*`: stage 1 lists them and passes the layer data explicitly.
+
 ### 3.4 Reader call sites (verified by grep at `01aa904f`; "switch" = pass `effectiveRoom(room, scene)`)
 
 Rule: **entry points of design evaluation switch; engine internals receive the room from their caller and need no
-change** (an `EffectiveRoom` is a `RoomDocument`). Capture and room-editor code reads raw facts.
+change** (a `DesignRoom` is a `RoomDocument`). Capture and room-editor code reads raw facts.
 
 | Layer | Switch to the effective room | Stays on the raw room |
 |---|---|---|
-| Engine entry | `validateScene` (first line, so server, web and AI cannot forget it; idempotent by brand), `extrudeRoom` callers, `resolveFloorPlacement` callers, `layout/solve.ts` + `layout/candidates.ts` (AI layout input), `kitchenFromScan`, `surfaces.ts` `surfaceReferences(scene, room)` + `surfaceWaste.ts` + `cost.ts` (zone areas, §4.4) | `captureChecks.ts`, `homeDollhouse.ts`, `homeShell.ts`, `stairFromScan.ts` (scan-side; **(unverified)** that none of them is given a design) |
-| API | `designs.service.ts` (`evaluate`, `save`, `check`, `shareView`), `ai/propose/existing-suggestions.ts`, M9 matcher/auto-apply (`applyAiProposal` path to `resolveFloorPlacement`: must pass the design's scene) | `rooms.service.ts` PATCH guards (room lists are facts), `homes.service.ts`, `room-area-guards.ts` |
+| Engine entry | `validateScene`, `RoomShell`, `FloorPlanView` take `DesignRoom` (the type forces the call); `validateScene` (first line, so server, web and AI cannot forget it; idempotent by the WeakMap brand), `extrudeRoom` callers, `resolveFloorPlacement` callers, `layout/solve.ts` + `layout/candidates.ts` (AI layout input), `kitchenFromScan`, `surfaces.ts` `surfaceReferences(scene, room)` + `surfaceWaste.ts` + `cost.ts` (zone areas, §4.4) | `captureChecks.ts`, `homeDollhouse.ts`, `homeShell.ts`, `stairFromScan.ts` (scan-side; **(unverified)** that none of them is given a design) |
+| API | `designs.service.ts` (`evaluate`, `save`, `check`, `shareView`), `ai/propose/existing-suggestions.ts`, `ai/candidate-query.service.ts`, `messaging.service.ts`, `designs.service.ts` l.~361, ~396-398 (the locked-room recheck inside the transaction), ~555, ~674, ~1135, ~1147, ~1189 (all **unverified until stage 1 re-greps**), M9 matcher/auto-apply (`applyAiProposal` path to `resolveFloorPlacement`: must pass the design's scene) | `rooms.service.ts` PATCH guards (room lists are facts), `homes.service.ts`, `room-area-guards.ts` |
 | Web | `RoomShell.tsx`, `PlacedItemMesh.tsx`, `WalkthroughRig.tsx`, `FloorPlanView.tsx`, `buildPlacedItem.ts`, `editor.store.ts` (one selector `selectEffectiveRoom`, memoised on `[room, scene.designZones]`) | `DimensionsTab.tsx` and the room lists of `AreaListSection.tsx` edit raw facts |
 | Phone | the WebView editor (same web code) | `capture/levels.ts`, `structures.ts`, `HomeRoomOpenings.tsx`, `FloorPlanCanvas.tsx` (capture-side facts) |
-| New readers | `JOINERY`: floor-standing box blocks `resolveFloorPlacement` (`BLOCKED_WALL`-like reason `BLOCKED_JOINERY`) and gives `JOINERY_ITEM_OVERLAP` (same severity as the structure overlap issue **(unverified name)**) in `validateScene`; render in `RoomShell` | |
+| New readers | **Gate on 8f:** `deriveRuns` inside `validateScene` sees only `structures`; a JOINERY box is not one, so a kitchen run/composition could overlap it and `BLOCKED_JOINERY` does not cover run members. 8f adds `JOINERY_RUN_OVERLAP` (BLOCK) and needs the CV3/modular sign-off first. `JOINERY`: floor-standing box blocks `resolveFloorPlacement` (`BLOCKED_WALL`-like reason `BLOCKED_JOINERY`) and gives `JOINERY_ITEM_OVERLAP` (same severity as the structure overlap issue **(unverified name)**) in `validateScene`; render in `RoomShell` | |
 
 `lighting.ts`, `mountRules.ts`, `ceilingFit.ts`, `recessCeiling.ts`, `defaultSpots.ts`, `curtainRails.ts`, `compositions.ts` take `room` from the caller, so they see designed areas automatically; stage 1 adds one proving test per reader **(unverified until run)**.
 
@@ -162,7 +165,7 @@ change** (an `EffectiveRoom` is a `RoomDocument`). Capture and room-editor code 
 export const MaterialRefSchema = z.object({
   productId, variantId,                                  // unchanged
   key: z.string().min(1),                                // still required: the fallback an old client reads
-  colorHex: ColorHexSchema.optional(),                   // NEW, verified: ColorHexSchema is /^#[0-9a-f]{6}$/ (index.ts:169)
+  colorHex: ColorHexSchema.optional(),                   // NEW, verified: ColorHexSchema is /^#[0-9a-f]{6}$/ (index.ts:170)
 }).superRefine((m, ctx) => { if (m.colorHex && (m.productId || m.variantId))
   ctx.addIssue({ code: 'custom', path: ['colorHex'], message: 'MATERIAL_COLOR_WITH_PRODUCT' }); });
 ```
@@ -170,7 +173,7 @@ export const MaterialRefSchema = z.object({
 - **One carrier for floor, ceiling, wall, zone finishes, `structureFinishes`.** Skirting (CV2-25) reuses it by adding
   `colorHex?` to `baseboardLookFields` (key stays the fallback, as CV2-25 §3 already says "the nearest built-in colour
   into `key`"); Katalog owns that edit, the field and its rules are defined here. A baseboard colour is **not** a
-  new capability: it needs `skirting-v1` and `material-color-v1`.
+  new capability: it needs `skirting-v1` and `material-color-v1`, and **the CV2-25 owner must sign off** the baseboard `colorHex`; `isLegacyBaseboard` and `sceneUsesColorHex` must walk `wallOverrides[].style`.
 - **Fallback key:** the writer sets `key` to the nearest built-in key of the same surface class (`floor/*`,
   `wall/paint-*`, ceiling) by the same CIEDE2000 distance (§4.2), so an older client shows something close, never a
   broken material.
@@ -197,7 +200,7 @@ export function nearestPaintProduct(colorHex: ColorHex, surface: 'FLOOR'|'WALL'|
 export function deltaE2000(a: ColorHex, b: ColorHex): number;   // sRGB -> linear -> XYZ (D65) -> CIELAB -> CIEDE2000 (kL=kC=kH=1)
 ```
 
-- Candidates: published, purchasable products with `paintHex` and a `targets` entry for the surface, filtered by the
+- Candidates: published, purchasable products with `priceUnit === 'LITRE'` (verified: `surfaceProducts.ts:109,121` read `paintHex` only for LITRE) and `paintHex` and a `targets` entry for the surface, filtered by the
   **caller** (the engine has no publish state). Paint on FLOOR exists only if a product declares it.
 - Tiers (**E**, to approve with Katalog): `EXACT` deltaE <= 1, `CLOSE` <= 5, `FAR` <= 12; above 12 returns `null`.
   Tie-break: lowest deltaE, then productId ascending (deterministic). Lab per candidate cached in a `WeakMap`.
@@ -248,7 +251,7 @@ independent so 8e, 8f, 8g and colour roll out separately.
    {feature, flag}`); unchanged stored content stays saveable; removal-only edits never need it.
    `features()` (l.266) and `DesignDetail.features` (`dto/room.response.ts`) gain `designZones`, `designWalls`,
    `designOpenings`, `materialColor`; `designs.controller.ts` header and error docs are updated.
-4. `sharing.service.ts` `assertCopyFeatures` `refusals: Record<SceneCapability, ...>` (l.197): four entries, `uses:
+4. `sharing.service.ts` `assertCopyFeatures` `refusals: Record<SceneCapability, ...>` (l.198): four entries, `uses:
    needs.has(key)`; flag off means the copy is refused (422, same as modular/params). The share-view `features`
    block (l.158) gains the four flags.
 5. Web `SUPPORTED_SCENE_CAPABILITIES` (`editor.api.ts:263`): a key is added **only in the stage whose build can
@@ -259,17 +262,19 @@ independent so 8e, 8f, 8g and colour roll out separately.
 ### 5.3 Old clients (must not silently drop the layer)
 
 - **Write:** an old client sends no key for the layer; `assertSceneCapabilities` checks **stored and submitted** scene
-  (verified, `designs.service.ts:703`), so it gets 409 `SCENE_CAPABILITY_REQUIRED {missing:[...]}` and nothing is
+  (verified, `designs.service.ts:706`), so it gets 409 `SCENE_CAPABILITY_REQUIRED {missing:[...]}` and nothing is
   written. Applies to save and check.
-- **Read:** an old web bundle opens the design **read-only** with the existing banner (`missingSceneCapabilities`,
-  review C-F10, verified) and shows the room without the layer plus a banner line "Bu tasarım daha yeni bir sürüm
-  gerektiriyor: tavan/zemin bölgeleri gösterilmiyor". Rendering without the layer is acceptable read-only; saving is not.
+- **Read (correction after architect review):** the read-only banner is `missingSceneCapabilities(scene)` (`EditorPage.tsx:50`, `editor.api.ts:~266`), computed by the bundle's **own compiled** `requiredSceneCapabilities`. A bundle built before this stage does not know the key, so it opens the design **editable with the layer invisible**; its first save gets 409 `SCENE_CAPABILITY_REQUIRED` (`assertSceneCapabilities`, `designs.service.ts:706`, stored and submitted; call sites l.349, l.545) and nothing is written: no data is lost. Only builds that know the key show the read-only banner. Accepted UX: the existing 409 text "reload". Same for the phone WebView and cached TestFlight bundles.
 - **Old zod strip:** an old API (before this deploy) strips `designZones` silently on save. Deploy order is therefore
   fixed: **API (flags off) before any web/phone build that sends the key**; the web adds the key only after the API
   is live (same order LV-8a §13 uses).
 - **Phone:** the WebView follows web; native phone code is not known to read scene finishes **(unverified)**.
 
-### 5.4 Unknown future kind
+### 5.4 Rollback
+
+**Rollback means flag off, never reverting the schema or the API** once any design holds a layer: an older zod-stripping API drops `designZones` on the next save or GET-parse (`designs.service.ts:~255, ~348`) and destroys data. Flags off keeps stored content readable and saveable (unchanged content needs no flag, §5.2 item 3).
+
+### 5.5 Unknown future kind
 
 `UnknownDesignZone` keeps `{id, kind, ...rest}` through parse and save (a failing union would drop the whole scene). `requiredSceneCapabilities` cannot map it, so `assertSceneCapabilities` adds: an unknown kind in the stored or submitted scene gives 409 `missing: ['design-zones-future']` (undeclarable); web opens that design read-only.
 
@@ -288,7 +293,7 @@ independent so 8e, 8f, 8g and colour roll out separately.
   (`ceilingChanged || openingsDiffer`, l.482) gains `|| layerShifted`. It writes `designZones` only, so it is a scene
   write **by the server on the owner's behalf**: no `X-Scene-Capabilities` header applies (as the opening reconcile
   note says, l.706).
-- **Items:** whether scene `items` are re-anchored on such an edit is **(unverified)**; zones follow the same rule, one test places both.
+- **Items:** the room PATCH does **not** shift scene items (`rooms.service.ts:~370-420` shifts room lists only). Shifting zones alone would make zones and items diverge. **Rule to decide with RoomPlan before stage 2:** items and zones either both shift in `reconcileDesigns` or both stay (zone coordinates then re-derive from the new frame); one test places an item inside a zone, edits the polygon origin and asserts they stay together. Wall-keyed zones are safe either way.
 - **Wall edit:** a wall removed or split by `reconcileWallIds` (returns removed ids, verified `wallIds.ts`) orphans its
   zones: they are **kept in storage** and dropped from the effective room with `DESIGN_ZONE_ORPHAN`; the editor lists
   them "Duvar silindi: sil / başka duvara taşı". A wall that got shorter clamps nothing: the span beyond the end is
@@ -362,6 +367,7 @@ Each owner records a verdict in the Sign-off table at the end (all open). An arc
   (later wins) and order-independence of geometry; memo identity of untouched arrays; dropped zones carry the right code.
 - Per §3.3 line: a designed zone cannot change a fact (table-driven, one case each); overlap of a designed rise with a
   scanned podium; zone outside the room; orphan wall; cap overflow drops designed first.
+- A malformed payload of a KNOWN kind is rejected; an unknown kind round-trips.
 - Colour: `normalizeColorHex` table; `deltaE2000` vs the Sharma 34-pair set; `nearestPaintProduct`: empty catalogue,
   none within 12, tie-break, surface filter, tiers; schema: `colorHex` with `productId` rejected, old parser strips it
   and keeps `key`.
@@ -371,13 +377,12 @@ Each owner records a verdict in the Sign-off table at the end (all open). An arc
 
 **Web / phone:** capability read-only banner test (`EditorPage.capability` style); render tests (zone colour, niche, protrusion) in the `RoomShell` harness; suggestion card (no paint / close / far); badges; undo of "Bunu satın al"; phone-width layout. Device: open a design with zones in the WebView, edit a finish, drag budget as LV-8b §5, old TestFlight build shows the banner.
 
-**Stage plan (each stage = spec-reviewed, own commit, flags off by default):**
-1. **Schema + engine:** `designZones`, `MaterialRef.colorHex`, `effectiveRoom`, `shiftDesignZones`, `paintMatch`,
-   validator codes, `surfaces/cost` extension, reader switches inside the engine, all tests above. No API/web change.
-2. **API:** four capabilities, flags, checks, copy/share, `features`, room-PATCH reconcile, api-client regeneration,
-   e2e. Deploy before any client sends a key (flags still off in production).
-3. **Web:** `selectEffectiveRoom`, render (8e first, then 8f, 8g), editors, suggestion card, SUPPORTED keys per part.
-4. **Phone:** WebView sheet checks, device test; native readers confirmed unchanged.
+**Stage plan (each stage spec-reviewed, own commit, flags off by default):**
+1a. **Colour (Katalog):** `MaterialRef.colorHex`, `material-color-v1` (`capabilities.ts` key, flag map and `requiredSceneCapabilities` ship **in the same commit as the schema fields**, never later), `normalizeColorHex`, `deltaE2000`, `paintMatch`. `MaterialRefSchema` becomes a `ZodEffects`: no `.extend/.shape/.pick/.omit` on it (grep, verified); consumers to re-check: `WallFinish`, `StructureFinish`, scene `floor/defaultWall/ceiling`, `surfaces.ts:~49`, `surfaceProducts.ts`, `aiReview.ts`, `mergeProposal.ts`, `ai/propose/compose.ts:~20`, `editor.store.ts`, `newRoomDefaults.ts`.
+1b. **Layer:** `designZones`, the family keys (same-commit rule), `effectiveRoom`/`DesignRoom`, `shiftDesignZones`, validator codes, `surfaces/cost` extension, engine reader switches, tests above. No API/web change.
+2. **API:** flags, checks, copy/share, `features`, room-PATCH reconcile, api-client regeneration, e2e. Deploy before any client sends a key.
+3. **Web:** `selectEffectiveRoom`, render (8e, 8f, 8g), editors, suggestion card, SUPPORTED keys per part.
+4. **Phone:** WebView checks, device test; native readers confirmed unchanged.
 
 ## 12. Migrations
 
@@ -415,5 +420,7 @@ chosen. Not planned.
 | RoomPlan | | open | |
 | Katalog v2 | | open | |
 | M9 | | open | |
-| CV3 / modular (joinery) | | open | |
-| Owner | | open | answers to §14 |
+| CV3 / modular (joinery) | | open | gate on 8f |
+| CV2-25 owner (baseboard colour) | | open | |
+| CV2-23 owner (Q4, Pick merge order) | | open | |
+| Owner | | open | answers to §14 (record each) |
