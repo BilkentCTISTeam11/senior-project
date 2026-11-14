@@ -111,7 +111,7 @@ registered; neither is label-only, SURFACE-first or in the surface lane; `Detect
 `DETECTOR_KEY_LIMITS` gets `climate.ceiling_fan: 3` and `appliances.freezer: 2` (the old caps for the 61-class model are restored); replay tables have no entry for either class; native resolves by name, so no Swift change.
 Jest asserts both mappings, that no class is null, that all 65 labels of the model resolve by name in the model's own order, that
 indices 61-64 are the era-6 classes, and the class-order digest.
-Both classes keep the raised threshold **0.85** (`DETECTOR_THRESHOLDS`) until the first scans with the 65-class model.
+Both classes keep the raised threshold **0.85** (`DETECTOR_THRESHOLDS`) until the first scans with the 65-class model. Owner 2026-11-14: keep 0.85 (re-check after the next scans).
 **Owner question:** keep 0.85 for `ceiling_fan` and `freezer` after those scans, or drop to the default 0.7 (the new model has its own
 `troffer_light`/`ceiling_light`)? Jest pins the thresholds and caps.
 
