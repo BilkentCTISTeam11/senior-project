@@ -1,0 +1,419 @@
+import {
+  CEILING_MAX,
+  RAISED_MAX,
+  addStep,
+  relativeRise,
+  startLevel,
+  type AddStepResult,
+  type AreaCaps,
+  type StepKind,
+} from '@keyif/scene-engine';
+import type { CeilingArea, CeilingFrame, CeilingTransition, RaisedArea, RoomDocument, Vec2 } from '@keyif/scene-schema';
+import type { StepDraft } from './CeilingStepPicker';
+import {
+  draftFromTransition,
+  NO_TRANSITION,
+  parseTransition,
+  withTransitionKey,
+  type TransitionDraft,
+} from './ceilingTransitionDraft';
+import { cmText, parseRaisedSide } from './raisedSideDraft';
+
+/**
+ * LV-8a step 3: the draft of the raised-floor and ceiling LISTS of the Ölçüler tab, kept apart from DimensionsTab. Pure (no
+ * React) so every behaviour is unit-tested: rows from a room, parsing back to areas, the "Basamak ekle" operation
+ * (`addStep` of the engine), group detach and the draft undo stack.
+ *
+ * A row keeps `base`, the area it was loaded or created from. While a row's texts are untouched the parse returns `base`
+ * ITSELF, so unknown keys, polygons, holes, bands, groups and presets are sent back exactly as stored (byte-identical).
+ */
+export type AreaKind = StepKind;
+export type AnyArea = RaisedArea | CeilingArea;
+/** `rect`, a `split` line, a `band` of two lines, or `stored`: a free polygon / ring / scanned shape (height and delete only). */
+export type RowShape = 'rect' | 'split' | 'band' | 'stored';
+export type RectTexts = Record<'x' | 'z' | 'width' | 'depth', string>;
+
+export interface AreaRow {
+  /** The area id (stable across edits). */
+  key: string;
+  kind: AreaKind;
+  shape: RowShape;
+  base: AnyArea;
+  /** The height in cm, as typed (raised: absolute level above the floor; ceiling: absolute drop). */
+  elevation: string;
+  rect?: RectTexts;
+  step?: StepDraft;
+  /** Ceiling rows with a rectangle, step or band: the "Geçiş" choice. */
+  transition?: TransitionDraft;
+}
+
+export interface FrameRow {
+  width: string;
+  elevation: string;
+  transition: TransitionDraft;
+  stored?: CeilingFrame;
+}
+
+export interface ListDraft {
+  raised: AreaRow[];
+  ceiling: AreaRow[];
+  frame: FrameRow | null;
+}
+
+/** The caps every web caller passes explicitly (the engine's doc comments still say 1/1). */
+export const LIST_CAPS: AreaCaps = { raisedMax: RAISED_MAX, ceilingMax: CEILING_MAX };
+
+export const shapeOf = (area: AnyArea): RowShape =>
+  area.bandSplit ? 'band' : area.split ? 'split' : area.polygon || (area.holes?.length ?? 0) > 0 ? 'stored' : 'rect';
+
+export function rowFromArea(kind: AreaKind, area: AnyArea): AreaRow {
+  const shape = shapeOf(area);
+  const row: AreaRow = { key: area.id, kind, shape, base: area, elevation: cmText(area.elevation) };
+  if (shape === 'rect') {
+    row.rect = { x: cmText(area.x), z: cmText(area.z), width: cmText(area.width), depth: cmText(area.depth) };
+  }
+  if (shape === 'split') {
+    row.step = {
+      id: area.id,
+      a: { p: area.split!.a },
+      b: { p: area.split!.b },
+      side: area.split!.side,
+      elevation: cmText(area.elevation),
+    };
+  }
+  if (kind === 'ceiling' && shape !== 'stored') row.transition = draftFromTransition((area as CeilingArea).transition);
+  return row;
+}
+
+export const frameRowFromFrame = (frame: CeilingFrame): FrameRow => ({
+  width: cmText(frame.width),
+  elevation: cmText(frame.elevation),
+  transition: draftFromTransition(frame.transition),
+  stored: frame,
+});
+
+export function listDraftFromRoom(room: Pick<RoomDocument, 'raisedAreas' | 'ceilingAreas' | 'ceilingFrame'> | null | undefined): ListDraft {
+  return {
+    raised: (room?.raisedAreas ?? []).map((a) => rowFromArea('raised', a)),
+    ceiling: (room?.ceilingAreas ?? []).map((a) => rowFromArea('ceiling', a)),
+    frame: room?.ceilingFrame ? frameRowFromFrame(room.ceilingFrame) : null,
+  };
+}
+
+export type RowError = 'numbers' | 'split' | 'run';
+
+const RECT_KEYS = ['x', 'z', 'width', 'depth'] as const;
+const sameTransition = (a: CeilingTransition | undefined, b: CeilingTransition | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * The area a row stands for on `floorPolygon`: `base` itself while nothing was edited, `RowError` when a text is not a valid
+ * number / the line no longer cuts the room / the slope run is not a number.
+ */
+export function parseRow(row: AreaRow, floorPolygon: readonly Vec2[]): AnyArea | RowError {
+  const { base } = row;
+  const keepHeight = row.elevation === cmText(base.elevation);
+  const elevation = keepHeight ? base.elevation : Number(row.elevation) / 100;
+  if (!keepHeight && (row.elevation.trim() === '' || !Number.isFinite(elevation) || elevation <= 0)) return 'numbers';
+  let area: AnyArea;
+  if (row.shape === 'rect') {
+    const texts = row.rect!;
+    const same = RECT_KEYS.every((k) => texts[k] === cmText(base[k]));
+    if (same) {
+      area = keepHeight ? base : { ...base, elevation };
+    } else {
+      const v = RECT_KEYS.map((k) => Number(texts[k]) / 100);
+      if (RECT_KEYS.some((k) => texts[k].trim() === '') || v.some((n) => !Number.isFinite(n)) || v[2]! <= 0 || v[3]! <= 0) return 'numbers';
+      area = { id: base.id, x: v[0]!, z: v[1]!, width: v[2]!, depth: v[3]!, elevation };
+      if (base.groupId !== undefined) area.groupId = base.groupId;
+      if (base.preset) area.preset = base.preset;
+    }
+  } else if (row.shape === 'split') {
+    const parsed = parseRaisedSide({ ...row.step!, elevation: row.elevation }, floorPolygon, base as RaisedArea);
+    if (parsed === 'split') return 'split';
+    if (!parsed) return 'numbers';
+    area = parsed;
+  } else {
+    area = keepHeight ? base : { ...base, elevation };
+  }
+  if (row.kind === 'ceiling' && row.transition) {
+    const parsed = parseTransition(row.transition);
+    if (parsed === 'invalid') return 'run';
+    const current = (area as CeilingArea).transition;
+    if (!sameTransition(current, parsed ?? undefined)) {
+      const next = { ...area } as CeilingArea;
+      delete next.transition;
+      if (parsed) next.transition = parsed;
+      area = next;
+    }
+  }
+  return area;
+}
+
+export function parseFrameRow(frame: FrameRow): CeilingFrame | RowError {
+  const width = Number(frame.width) / 100;
+  const elevation = Number(frame.elevation) / 100;
+  if (frame.width.trim() === '' || frame.elevation.trim() === '') return 'numbers';
+  if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(elevation) || elevation <= 0) return 'numbers';
+  const transition = parseTransition(frame.transition);
+  if (transition === 'invalid') return 'run';
+  const { stored } = frame;
+  const same = stored && frame.width === cmText(stored.width) && frame.elevation === cmText(stored.elevation) && sameTransition(stored.transition, transition ?? undefined);
+  if (same) return stored;
+  return { width, elevation, ...(transition ? { transition } : {}) };
+}
+
+export interface ParsedLists {
+  /** Every row parsed. */
+  ok: boolean;
+  raised: RaisedArea[];
+  ceiling: CeilingArea[];
+  /** The rows that parsed, aligned with `raised` / `ceiling`. */
+  raisedRows: AreaRow[];
+  ceilingRows: AreaRow[];
+  frame: CeilingFrame | null;
+  errors: Record<string, RowError>;
+  frameError?: RowError;
+}
+
+/** All rows parsed against `floorPolygon`; a row that fails is left out of the lists and named in `errors`. */
+export function parseLists(draft: ListDraft, floorPolygon: readonly Vec2[]): ParsedLists {
+  const errors: Record<string, RowError> = {};
+  const take = (rows: AreaRow[]) => {
+    const areas: AnyArea[] = [];
+    const ok: AreaRow[] = [];
+    for (const row of rows) {
+      const parsed = parseRow(row, floorPolygon);
+      if (typeof parsed === 'string') errors[row.key] = parsed;
+      else {
+        areas.push(parsed);
+        ok.push(row);
+      }
+    }
+    return { areas, ok };
+  };
+  const raised = take(draft.raised);
+  const ceiling = take(draft.ceiling);
+  let frame: CeilingFrame | null = null;
+  let frameError: RowError | undefined;
+  if (draft.frame) {
+    const parsed = parseFrameRow(draft.frame);
+    if (typeof parsed === 'string') frameError = parsed;
+    else frame = parsed;
+  }
+  return {
+    ok: Object.keys(errors).length === 0 && !frameError,
+    raised: raised.areas as RaisedArea[],
+    ceiling: ceiling.areas as CeilingArea[],
+    raisedRows: raised.ok,
+    ceilingRows: ceiling.ok,
+    frame,
+    errors,
+    ...(frameError ? { frameError } : {}),
+  };
+}
+
+/**
+ * The lists as they go on the wire. An untouched row is the stored object itself (no key added). Only a plain rectangle
+ * (no polygon, split or band) gets `split: null` on the floor, exactly as the single-area editor always sent it; a ceiling
+ * rectangle / step carries its `transition` key (the value or `null`); stored free shapes and untouched bands are never
+ * normalised. `hadFrame`: the room stores a frame, so removing it sends `ceilingFrame: null`.
+ */
+export function toWire(parsed: ParsedLists, hadFrame: boolean) {
+  const raisedAreas = parsed.raised.map((r) => (!r.polygon && !r.split && !r.bandSplit && r.groupId === undefined ? { ...r, split: null } : r));
+  const ceilingAreas = parsed.ceiling.map((a, i) => {
+    const row = parsed.ceilingRows[i]!;
+    if (row.shape === 'stored' || (row.shape === 'band' && a === row.base)) return a;
+    return withTransitionKey(a);
+  });
+  const ceilingFrame = parsed.frame ? withTransitionKey(parsed.frame) : hadFrame ? null : undefined;
+  return { raisedAreas, ceilingAreas, ceilingFrame };
+}
+
+// ---------------------------------------------------------------- list operations (pure)
+
+export const uid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `a-${Math.random().toString(36).slice(2)}`);
+const listOf = (draft: ListDraft, kind: AreaKind) => (kind === 'raised' ? draft.raised : draft.ceiling);
+const withList = (draft: ListDraft, kind: AreaKind, rows: AreaRow[]): ListDraft => (kind === 'raised' ? { ...draft, raised: rows } : { ...draft, ceiling: rows });
+
+/** A new rectangle of at most 1 m x 1 m in the room's corner (15 cm). */
+export function addRect(draft: ListDraft, kind: AreaKind, floorPolygon: readonly Vec2[]): ListDraft {
+  const xs = floorPolygon.map((p) => p[0]);
+  const zs = floorPolygon.map((p) => p[1]);
+  const area: RaisedArea = {
+    id: uid(),
+    x: Math.min(...xs),
+    z: Math.min(...zs),
+    width: Math.min(1, (Math.max(...xs) - Math.min(...xs)) / 2),
+    depth: Math.min(1, (Math.max(...zs) - Math.min(...zs)) / 2),
+    elevation: 0.15,
+  };
+  const row = rowFromArea(kind, area);
+  row.rect = { x: cmText(area.x), z: cmText(area.z), width: cmText(area.width), depth: cmText(area.depth) };
+  return withList(draft, kind, [...listOf(draft, kind), row]);
+}
+
+/** A new, still unplaced step line (the existing picker draws it); it is a `split` row until a line is drawn. */
+export function addSplitRow(draft: ListDraft, kind: AreaKind): ListDraft {
+  const id = uid();
+  const base = { id, x: 0, z: 0, width: 1, depth: 1, elevation: 0.15 } as AnyArea;
+  const row: AreaRow = {
+    key: id,
+    kind,
+    shape: 'split',
+    base,
+    elevation: '15',
+    step: { id, a: null, b: null, side: null, elevation: '15' },
+    ...(kind === 'ceiling' ? { transition: NO_TRANSITION } : {}),
+  };
+  return withList(draft, kind, [...listOf(draft, kind), row]);
+}
+
+export const addFrameRow = (draft: ListDraft): ListDraft =>
+  draft.frame ? draft : { ...draft, frame: { width: '30', elevation: '15', transition: NO_TRANSITION } };
+
+export const removeFrameRow = (draft: ListDraft): ListDraft => ({ ...draft, frame: null });
+
+/** Removes one row (the others keep their levels); a group row is removed through `removeGroup`. */
+export const removeRow = (draft: ListDraft, kind: AreaKind, key: string): ListDraft =>
+  withList(draft, kind, listOf(draft, kind).filter((r) => r.key !== key));
+
+export const removeGroup = (draft: ListDraft, kind: AreaKind, groupId: string): ListDraft =>
+  withList(draft, kind, listOf(draft, kind).filter((r) => r.base.groupId !== groupId));
+
+export function updateRow(draft: ListDraft, kind: AreaKind, key: string, patch: Partial<AreaRow>): ListDraft {
+  return withList(draft, kind, listOf(draft, kind).map((r) => (r.key === key ? { ...r, ...patch } : r)));
+}
+
+/** The height of every member of a group (the group row's stepper). */
+export function setGroupElevation(draft: ListDraft, kind: AreaKind, groupId: string, elevation: string): ListDraft {
+  return withList(draft, kind, listOf(draft, kind).map((r) => (r.base.groupId === groupId ? { ...r, elevation } : r)));
+}
+
+/**
+ * "Ayır": every member of the group loses `groupId` and `preset` and becomes an ordinary row. The marked save path keeps
+ * no keys by itself, so simply dropping both keys is the detach (no `null` goes on the wire).
+ */
+export function detachGroup(draft: ListDraft, kind: AreaKind, groupId: string): ListDraft {
+  return withList(
+    draft,
+    kind,
+    listOf(draft, kind).map((r) => {
+      if (r.base.groupId !== groupId) return r;
+      const base = { ...r.base } as AnyArea;
+      delete base.groupId;
+      delete base.preset;
+      return { ...r, base };
+    }),
+  );
+}
+
+export interface GroupItem {
+  type: 'group';
+  groupId: string;
+  rows: AreaRow[];
+  preset?: { kind: string };
+}
+export interface RowItem {
+  type: 'row';
+  row: AreaRow;
+}
+/** The visible list: one item per `groupId` at the position of its first member, every other row on its own. */
+export function listItems(rows: readonly AreaRow[]): (GroupItem | RowItem)[] {
+  const items: (GroupItem | RowItem)[] = [];
+  const groups = new Map<string, GroupItem>();
+  for (const row of rows) {
+    const id = row.base.groupId;
+    if (id === undefined) {
+      items.push({ type: 'row', row });
+      continue;
+    }
+    let group = groups.get(id);
+    if (!group) {
+      group = { type: 'group', groupId: id, rows: [] };
+      groups.set(id, group);
+      items.push(group);
+    }
+    group.rows.push(row);
+    if (row.base.preset && !group.preset) group.preset = row.base.preset;
+  }
+  return items;
+}
+
+/** Whether the "add" buttons stay available: the caps of the engine (32 raised, 64 ceiling areas). */
+export const atCap = (draft: ListDraft, kind: AreaKind) => listOf(draft, kind).length >= (kind === 'raised' ? RAISED_MAX : CEILING_MAX);
+
+// ---------------------------------------------------------------- "Basamak ekle"
+
+export type StepRoomInput = {
+  floorPolygon: Vec2[];
+  ceilingHeight: number;
+  raisedAreas: RaisedArea[];
+  ceilingAreas: CeilingArea[];
+  ceilingFrame?: CeilingFrame;
+};
+
+export interface StepPreview {
+  result: AddStepResult;
+  /** The resulting absolute levels (cm), per touched area, in list order. */
+  levels: number[];
+  /** The rise the user typed relative to the host's level, for the note. */
+  host?: 'base' | 'split' | 'band';
+}
+
+/** Runs the engine's `addStep` on the parsed lists; `null` while the line, side or rise is not complete. */
+export function previewStep(room: StepRoomInput, kind: AreaKind, step: StepDraft): StepPreview | null {
+  if (!step.a || !step.b || !step.side) return null;
+  const rise = Number(step.elevation) / 100;
+  if (step.elevation.trim() === '' || !Number.isFinite(rise)) return null;
+  const result = addStep(room, kind, { a: step.a.p, b: step.b.p, side: step.side, rise }, undefined, LIST_CAPS);
+  if (!result.ok) return { result, levels: [] };
+  const touched = new Set([...result.added, ...result.changed]);
+  const levels = result.areas.filter((a) => touched.has(a.id)).map((a) => Math.round(a.elevation * 100));
+  return { result, levels, host: result.host };
+}
+
+/**
+ * Applies a successful `addStep` to the draft: rows whose area object is unchanged (`parsedByRow`) keep their row, new and
+ * changed areas become fresh rows. The result's order is the list order.
+ */
+export function applyStepResult(draft: ListDraft, kind: AreaKind, parsedRows: Map<AnyArea, AreaRow>, result: Extract<AddStepResult, { ok: true }>): ListDraft {
+  const rows = result.areas.map((area) => parsedRows.get(area) ?? rowFromArea(kind, area));
+  return withList(draft, kind, rows);
+}
+
+/** `parsed` area object -> its row, for `applyStepResult`. */
+export function rowsByParsed(rows: AreaRow[], parsed: AnyArea[]): Map<AnyArea, AreaRow> {
+  return new Map(parsed.map((a, i) => [a, rows[i]!] as const));
+}
+
+/** The level an area starts from and its rise, for the list name "Basamak 2 · +15 cm · seviye 30 cm". */
+export function stepNote(room: StepRoomInput, kind: AreaKind, area: AnyArea): { rise: number; level: number } | null {
+  const start = startLevel(room, kind, area);
+  if (start === undefined) return null;
+  return { rise: Math.round(relativeRise(start, area.elevation) * 100), level: Math.round(area.elevation * 100) };
+}
+
+// ---------------------------------------------------------------- draft undo (20 snapshots)
+
+export const HISTORY_LIMIT = 20;
+export interface History {
+  draft: ListDraft;
+  past: ListDraft[];
+  /** The key of the last coalescing edit (typing in one field is one undo step). */
+  lastKey: string | null;
+}
+export const newHistory = (draft: ListDraft): History => ({ draft, past: [], lastKey: null });
+
+/** Commits `next`; an edit with the same non-null `coalesce` key as the last one does not add a snapshot. */
+export function commit(history: History, next: ListDraft, coalesce: string | null = null): History {
+  if (next === history.draft) return history;
+  if (coalesce !== null && coalesce === history.lastKey) return { ...history, draft: next };
+  return { draft: next, past: [...history.past, history.draft].slice(-HISTORY_LIMIT), lastKey: coalesce };
+}
+export function undo(history: History): History {
+  const previous = history.past[history.past.length - 1];
+  if (!previous) return history;
+  return { draft: previous, past: history.past.slice(0, -1), lastKey: null };
+}
+/** A fresh start (after a save or a conflict): no undo across it. */
+export const resetHistory = (draft: ListDraft): History => newHistory(draft);

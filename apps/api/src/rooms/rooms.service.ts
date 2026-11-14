@@ -23,9 +23,12 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import {
+  areasWithoutDisplayKeys,
   captureStatus,
   captureReportView,
+  deriveBandRegion,
   deriveSplitRegion,
+  normalizeHoleWinding,
   footprintInsidePolygon,
   type CaptureReport,
   type CaptureStatus,
@@ -73,6 +76,14 @@ import {
   type UpdateRoomDto,
 } from './dto/room.dto';
 
+import {
+  areaCapIssue,
+  captureAreaIssue,
+  resolveAreaList,
+  stripNullDisplay,
+  stripNullSplit,
+} from './room-area-guards';
+
 /** 61-H: at most this many designs are named in a `ROOM_ITEMS_ABOVE_CEILING` error (`count` has the total). */
 const MAX_LISTED_DESIGNS = 10;
 /** CV2-16d0b: a room PATCH that changes its openings rewrites every live design of the room; above this many it is refused. */
@@ -92,7 +103,14 @@ interface LoadedRoomDesigns {
 /** 61-H: whether an edit changes anything the ceiling check depends on (ceiling, dropped areas, frame, floor shape). */
 function ceilingShapeChanged(a: RoomDocument, b: RoomDocument): boolean {
   const shape = (r: RoomDocument) =>
-    JSON.stringify([r.ceilingHeight, r.ceilingAreas ?? [], r.ceilingFrame ?? null, r.raisedAreas ?? [], r.floorPolygon]);
+    // LV-8a: `groupId` / `preset` are display-only; relabelling a group must not load every design of the room.
+    JSON.stringify([
+      r.ceilingHeight,
+      areasWithoutDisplayKeys(r.ceilingAreas) ?? [],
+      r.ceilingFrame ?? null,
+      areasWithoutDisplayKeys(r.raisedAreas) ?? [],
+      r.floorPolygon,
+    ]);
   return shape(a) !== shape(b);
 }
 
@@ -296,6 +314,8 @@ export class RoomsService {
     // create checks quota before geometry. A failure rolls back both room and consent.
     // P3-2g-f §12 A1: capture-local structure ids must be unique too (which wall would an opening name?).
     assertUniqueStructureIds(dto.structures);
+    const captureAreas = captureAreaIssue(dto.raisedAreas, dto.ceilingAreas);
+    if (captureAreas) throw new BadRequestException({ code: 'CAPTURE_AREAS_UNSUPPORTED', message: captureAreas });
     const captured = captureStructureIds(dto.structures, dto.structureOpenings ?? []);
     const created = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
       dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captured.structures, capturedObjects,
@@ -315,15 +335,19 @@ export class RoomsService {
       document: RoomDocument,
     ) => Promise<void>,
   ): Promise<RoomView> {
+    // LV-8a: a marked list replaces the stored list as sent, so the 409 compare-and-set below is its only protection against
+    // overwriting a list another client changed. `{name, shapes}` carries no list and stays a rename.
     const existing = await this.prisma.room.findFirst({ where: { id, userId, deletedAt: null } });
     if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    if (dto.shapes !== undefined && (dto.raisedAreas !== undefined || dto.ceilingAreas !== undefined) && dto.baseUpdatedAt === undefined)
+      throw new BadRequestException({ code: 'BASE_REQUIRED', message: 'A list of areas sent with `shapes` needs baseUpdatedAt.' });
     if (dto.baseUpdatedAt !== undefined && Date.parse(dto.baseUpdatedAt) !== existing.updatedAt.getTime())
       throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
     // CV3-01a: wall ids describe the edges of the polygon sent with them, one id per edge.
     if (dto.wallIds != null && dto.wallIds.length !== dto.floorPolygon?.length)
       throw new BadRequestException({ code: 'WALL_IDS_INVALID', message: 'Send one wall id per edge of floorPolygon.' });
     // Renames must work even for legacy documents and cannot overwrite geometry.
-    if (dto.name !== undefined && Object.keys(dto).every((key) => key === 'name' || key === 'baseUpdatedAt' || dto[key as keyof UpdateRoomDto] === undefined)) {
+    if (dto.name !== undefined && Object.keys(dto).every((key) => key === 'name' || key === 'baseUpdatedAt' || key === 'shapes' || dto[key as keyof UpdateRoomDto] === undefined)) {
       const result = await this.prisma.room.updateMany({
         where: { id, userId, deletedAt: null },
         data: { name: dto.name },
@@ -356,9 +380,20 @@ export class RoomsService {
     const storedRaisedFrames = dto.floorPolygon
       ? [current.raisedAreas, shiftIntoNewFrame(current.raisedAreas)]
       : [current.raisedAreas];
+    // LV-8a §9: a marked client (`shapes`) sends the full lists; an unmarked one holds at most one area per list and drops keys it
+    // does not know. `resolveAreaList` applies the table; `buildDocument` then derives, validates and caps.
+    const marked = dto.shapes !== undefined;
+    const onUnmarkedFullList = () =>
+      this.log.warn(`Room ${id}: more than one area list item without the shapes marker (a list-aware client forgot it).`);
     const raisedAreasInput =
       dto.raisedAreas !== undefined
-        ? keepStoredAreaSteps(dto.raisedAreas, storedRaisedFrames)
+        ? resolveAreaList(dto.raisedAreas, {
+            kind: 'raised',
+            marked,
+            stored: current.raisedAreas,
+            frames: storedRaisedFrames,
+            onUnmarkedFullList,
+          })
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.raisedAreas)
           : current.raisedAreas;
@@ -366,9 +401,23 @@ export class RoomsService {
     const storedCeilingFrames = dto.floorPolygon
       ? [current.ceilingAreas, shiftIntoNewFrame(current.ceilingAreas)]
       : [current.ceilingAreas];
+    // An old web tab in frame mode sends `ceilingAreas: []` with a frame object (or `ceilingFrame: null` while a frame is stored):
+    // that is not "delete the areas" when the room stores several. An old phone sends no `ceilingFrame` key at all.
+    const emptyKeepsAll =
+      dto.ceilingFrame !== undefined && (dto.ceilingFrame !== null || current.ceilingFrame !== undefined);
     const ceilingAreasInput =
       dto.ceilingAreas !== undefined
-        ? keepStoredCeilingTransitions(keepStoredAreaSteps(dto.ceilingAreas, storedCeilingFrames), current.ceilingAreas)
+        ? keepStoredCeilingTransitions(
+            resolveAreaList(dto.ceilingAreas, {
+              kind: 'ceiling',
+              marked,
+              stored: current.ceilingAreas,
+              frames: storedCeilingFrames,
+              emptyKeepsAll,
+              onUnmarkedFullList,
+            }),
+            current.ceilingAreas,
+          )
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.ceilingAreas)
           : current.ceilingAreas;
@@ -1084,8 +1133,17 @@ export class RoomsService {
       ...c,
       position: { ...c.position, x: c.position.x - minX, z: c.position.z - minZ },
     }));
-    // LV-4m-2: `split: null` is the "plain rectangle" signal (stripped with any polygon, like `transition: null`).
-    const parsedAreas = RaisedAreaSchema.array().safeParse(stripNullSplit(raisedAreasInput));
+    // LV-8a §5: the caps are checked on the lists AS SENT, before any parse or derive (a refused 33-area list costs nothing).
+    for (const [kind, list, code] of [
+      ['raised', raisedAreasInput, 'RAISED_AREA_INVALID'],
+      ['ceiling', ceilingAreasInput, 'CEILING_AREA_INVALID'],
+    ] as const) {
+      const over = areaCapIssue(kind, list);
+      if (over) throw new BadRequestException({ code, message: over.message, details: [over] });
+    }
+    // LV-4m-2: `split: null` is the "plain rectangle" signal (stripped with any polygon, like `transition: null`; `update()` has
+    // already kept the outline of a stored area without a split). LV-8a: `groupId: null` / `preset: null` detach and are stripped too.
+    const parsedAreas = RaisedAreaSchema.array().safeParse(stripNullDisplay(stripNullSplit(raisedAreasInput)));
     if (!parsedAreas.success) {
       const details = parsedAreas.error.issues.map((issue) => ({
         code: 'RAISED_AREA_SCHEMA',
@@ -1100,9 +1158,13 @@ export class RoomsService {
     }
     // Shift outline and raised-side line with x/z, then re-derive the region from the room outline (client polygon
     // and rectangle are never trusted for a `split` area); a line that no longer cuts fails validateRaisedAreas.
-    const raisedAreas = parsedAreas.data.map((input) => rederiveSplitArea(shiftArea(input, -minX, -minZ), shifted));
+    const raisedAreas = parsedAreas.data.map((input) =>
+      rederiveSplitArea(normalizeAreaHoles(shiftArea(input, -minX, -minZ)), shifted),
+    );
     // LV-5e: `transition: null` is the "clear" signal; the document never stores it (zod only accepts an object or absent).
-    const parsedCeilingAreas = CeilingAreaSchema.array().safeParse(stripNullTransition(stripNullSplit(ceilingAreasInput)));
+    const parsedCeilingAreas = CeilingAreaSchema.array().safeParse(
+      stripNullTransition(stripNullDisplay(stripNullSplit(ceilingAreasInput))),
+    );
     if (!parsedCeilingAreas.success) {
       const details = parsedCeilingAreas.error.issues.map((issue) => ({
         code: 'CEILING_AREA_SCHEMA',
@@ -1115,19 +1177,12 @@ export class RoomsService {
         details,
       });
     }
-    // Checked before any per-area derive; same code and message as validateCeilingAreas.
-    if (parsedCeilingAreas.data.length > 1) {
-      const message = 'Only one dropped ceiling area is supported.';
-      throw new BadRequestException({
-        code: 'CEILING_AREA_INVALID',
-        message,
-        details: [{ code: 'TOO_MANY_CEILING_AREAS', message }],
-      });
-    }
     // LV-5c: shift outline and step line with x/z, then re-derive a step's region from the (shifted)
     // room outline: client polygon and bounding rectangle are never trusted for a `split` area. A
     // step that no longer fits keeps its line and fails validateCeilingAreas (CEILING_SPLIT_INVALID).
-    const ceilingAreas = parsedCeilingAreas.data.map((input) => rederiveSplitArea(shiftArea(input, -minX, -minZ), shifted));
+    const ceilingAreas = parsedCeilingAreas.data.map((input) =>
+      rederiveSplitArea(normalizeAreaHoles(shiftArea(input, -minX, -minZ)), shifted),
+    );
     // A client removes the frame by sending `null`; zod's `.optional()` only accepts `undefined`.
     const parsedCeilingFrame = CeilingFrameSchema.optional().safeParse(
       ceilingFrameInput === null ? undefined : stripNullTransition(ceilingFrameInput),
@@ -1370,29 +1425,55 @@ interface ShiftableArea {
   z: number;
   polygon?: Vec2[];
   split?: { a: Vec2; b: Vec2; side: 1 | -1 };
+  /** LV-8a: the second carrier of a two-line step. */
+  bandSplit?: { first: { a: Vec2; b: Vec2; side: 1 | -1 }; second: { a: Vec2; b: Vec2; side: 1 | -1 } };
+  /** LV-8a: ring cut-outs (raised areas). */
+  holes?: Vec2[][];
+  /** LV-8a: display-only; the one point a preset may hold (`params.anchor`) moves with the area. */
+  preset?: { kind: string; params: Record<string, unknown> };
 }
 
-/** Moves an area, its outline and its step line by (dx, dz); rounded to mm like the area rectangle unless `rounded` is false. */
+const isVec2 = (v: unknown): v is Vec2 =>
+  Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+
+/**
+ * Moves an area, its outline, holes, step lines (`split`, both lines of a `bandSplit`) and a preset's anchor point by (dx, dz);
+ * rounded to mm like the area rectangle unless `rounded` is false. Groups hold no coordinates, so `groupId` and every other
+ * preset parameter stay as they are.
+ */
 function shiftArea<T extends ShiftableArea>(area: T, dx: number, dz: number, rounded = true): T {
   const r = (n: number) => (rounded ? round(n) : n);
   const move = ([x, z]: Vec2): Vec2 => [r(x + dx), r(z + dz)];
+  const moveLine = <L extends { a: Vec2; b: Vec2 }>(line: L): L => ({ ...line, a: move(line.a), b: move(line.b) });
+  const anchor = area.preset?.params?.anchor;
   return {
     ...area,
     x: r(area.x + dx),
     z: r(area.z + dz),
     ...(area.polygon ? { polygon: area.polygon.map(move) } : {}),
-    ...(area.split ? { split: { ...area.split, a: move(area.split.a), b: move(area.split.b) } } : {}),
+    ...(area.holes ? { holes: area.holes.map((hole) => hole.map(move)) } : {}),
+    ...(area.split ? { split: moveLine(area.split) } : {}),
+    ...(area.bandSplit ? { bandSplit: { first: moveLine(area.bandSplit.first), second: moveLine(area.bandSplit.second) } } : {}),
+    ...(area.preset && isVec2(anchor)
+      ? { preset: { ...area.preset, params: { ...area.preset.params, anchor: move(anchor) } } }
+      : {}),
   };
 }
 
+/** LV-8a: holes are stored clockwise whichever winding the client used (the engine accepts both and normalises on read). */
+function normalizeAreaHoles<T extends ShiftableArea>(area: T): T {
+  return area.holes && area.holes.length > 0 ? { ...area, holes: normalizeHoleWinding(area.holes) } : area;
+}
+
 /**
- * Re-derives a split area's region (polygon and bounding rectangle) from the room outline, rounded to 1e-6 unless
+ * Re-derives a split or band area's region (polygon and bounding rectangle) from the room outline, rounded to 1e-6 unless
  * that would push a vertex outside the room (a chord end sits on a wall). Shared by ceiling and raised areas. When
- * the line no longer cuts, the area keeps its line, loses the client polygon and fails validation.
+ * the line(s) no longer cut, the area keeps its lines, loses the client polygon and fails validation. A free polygon or ring
+ * (no line) is only shifted, never derived.
  */
 function rederiveSplitArea<T extends ShiftableArea & { width: number; depth: number }>(area: T, room: Vec2[]): T {
-  if (!area.split) return area;
-  const derived = deriveSplitRegion(room, area.split);
+  if (!area.split && !area.bandSplit) return area;
+  const derived = area.split ? deriveSplitRegion(room, area.split) : deriveBandRegion(room, area.bandSplit!);
   if (!derived.ok) {
     const { polygon: _clientPolygon, ...rest } = area;
     return rest as T;
@@ -1407,63 +1488,6 @@ function rederiveSplitArea<T extends ShiftableArea & { width: number; depth: num
   return { ...area, polygon, x, z, width: snap(Math.max(...xs) - x), depth: snap(Math.max(...zs) - z) };
 }
 
-/**
- * LV-5c stale-client guard (ceiling and, since LV-4m-2, raised areas). An old web tab or draft re-sends a step area as its bounding rectangle, without
- * `split`/`polygon`. When an incoming area has the same id as a stored step area and the same rectangle, the stored
- * `split`/`polygon` is kept (the incoming elevation wins). Any other difference is a user edit. Only matched ids are
- * touched: an explicit empty list still removes every area.
- *
- * The web draft works in whole centimetres, so it sends `Math.round(stored * 100) / 100` for x, z, width and depth.
- * A rectangle field therefore matches when it is within 1 mm of the stored value OR equals the stored value rounded
- * to the centimetre.
- *
- * `frames` holds the stored areas in each coordinate frame the client may have used, in priority order: as stored
- * (the client edited the polygon in place) and shifted by the incoming polygon's minimum corner (the client translated
- * everything). The first frame with a match supplies `polygon`/`split` in that same frame, so buildDocument's shift
- * lands it correctly. Without an incoming polygon both frames are the same.
- */
-function keepStoredAreaSteps(
-  incoming: unknown,
-  frames: readonly (readonly (ShiftableArea & { id: string; width: number; depth: number })[])[],
-): unknown {
-  if (!Array.isArray(incoming)) return incoming;
-  return incoming.map((item: unknown) => {
-    if (typeof item !== 'object' || item === null) return item;
-    const area = item as Record<string, unknown>;
-    if (area.split !== undefined || area.polygon !== undefined) return item;
-    for (const stored of frames) {
-      const match = stored.find(
-        (s) =>
-          s.split !== undefined &&
-          s.id === area.id &&
-          nearStored(area.x, s.x) &&
-          nearStored(area.z, s.z) &&
-          nearStored(area.width, s.width) &&
-          nearStored(area.depth, s.depth),
-      );
-      if (match) return { ...area, polygon: match.polygon, split: match.split };
-    }
-    return item;
-  });
-}
-
-/** True when `a` is a number within 1 mm of `b`. */
-const nearMm = (a: unknown, b: number) => typeof a === 'number' && Math.abs(a - b) <= 0.001 + 1e-9;
-
-/** True when `a` is within 1 mm of the stored `b`, or equals `b` rounded to the centimetre (the web draft's precision). */
-const nearStored = (a: unknown, b: number) =>
-  nearMm(a, b) || (typeof a === 'number' && Math.abs(a - Math.round(b * 100) / 100) <= 1e-6);
-
-/** LV-4m-2: `split: null` on an incoming area means "plain rectangle": drops it and any `polygon`, from every item of an array. */
-function stripNullSplit(input: unknown): unknown {
-  if (!Array.isArray(input)) return input;
-  return input.map((item: unknown) => {
-    if (typeof item !== 'object' || item === null || (item as Record<string, unknown>).split !== null) return item;
-    const { split: _cleared, polygon: _polygon, ...rest } = item as Record<string, unknown>;
-    return rest;
-  });
-}
-
 /** LV-5e: drops a `transition: null` key from one ceiling area / frame object, or from every item of an array. */
 function stripNullTransition(input: unknown): unknown {
   if (Array.isArray(input)) return input.map(stripNullTransition);
@@ -1475,14 +1499,14 @@ function stripNullTransition(input: unknown): unknown {
 }
 
 /**
- * LV-5e stale-client guard for areas (separate from keepStoredAreaSteps, which only matches split areas and returns
+ * LV-5e stale-client guard for areas (separate from `resolveAreaList`, the key-restore guard of room-area-guards.ts, which returns
  * early for split/polygon payloads). An incoming area without a `transition` key keeps the stored one when a stored
  * area has the same id. Nothing else is compared: a missing key means the client does not know about slopes, and the
  * web editor rounds the rectangle to whole centimetres, so a geometry match would lose the slope on millimetre-precise
  * areas. Shape and `elevation` may differ: the incoming values win and validation decides (400
  * CEILING_TRANSITION_INVALID when the slope no longer fits). A sent `transition: null` clears it (stripped later).
  * A stale rectangle payload for a stored free-polygon area keeps the transition but not the polygon (LV-5c behaviour:
- * keepStoredAreaSteps only restores split areas).
+ * resolveAreaList restores a polygon only for stepped areas, or any raised area, or when several are stored).
  */
 function keepStoredCeilingTransitions(incoming: unknown, stored: readonly CeilingArea[]): unknown {
   if (!Array.isArray(incoming)) return incoming;

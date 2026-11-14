@@ -1,11 +1,11 @@
 import earcut from 'earcut';
 import pc from 'polygon-clipping';
 import { homeToSpace, type Vec2 } from '@keyif/scene-schema';
-import { riserMesh, WALL_THICKNESS, type MeshData } from './extrude';
-import { raisedRiserSegments } from './floorProfile';
+import { riserMesh, wallCapMesh, WALL_THICKNESS, type MeshData } from './extrude';
+import { raisedRiserSegments, raisedWallCapSegments } from './floorProfile';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise } from './polygon';
-import { raisedOutline } from './raisedAreas';
+import { raisedOutline, raisedHoles } from './raisedAreas';
 import { isHangingWall, structureCorners } from './structures';
 import type { StairLayout } from './stairs';
 import type { HomePlanSpace } from './homePlan';
@@ -417,11 +417,14 @@ export interface CutFloorInput {
     depth: number;
     elevation: number;
     polygon?: readonly Vec2[];
-    /** The polygon counts only together with a split (LV-4m). */
+    /** LV-8a: a polygon counts with or without a split; `holes` are cut out of the top. */
     split?: unknown;
+    holes?: readonly (readonly Vec2[])[];
   }[];
   raisedTops: readonly MeshData[];
   raisedRisers: readonly MeshData[];
+  /** LV-8c: the platform's wall caps (`extrudeRoom().raisedWallCaps`); clipped where the opening reaches the wall. */
+  raisedWallCaps?: readonly MeshData[];
 }
 export interface CutFloorResult {
   floor: MeshData;
@@ -429,6 +432,7 @@ export interface CutFloorResult {
   floorHoleSides: MeshData;
   raisedTops: MeshData[];
   raisedRisers: MeshData[];
+  raisedWallCaps?: MeshData[];
 }
 
 /** The cut of a room's floor parts by an opening already in the room frame; null when the opening misses the room. */
@@ -492,8 +496,53 @@ export function cutRoomFloor(input: CutFloorInput): CutFloorResult | null {
         else keep.push([t0, t1]);
       }
       if (!removed) return [input.raisedRisers[i]!];
-      return keep.map(([t0, t1]) => riserMesh(s.start, s.dir, t0, t1, s.elevation));
+      return keep.map(([t0, t1]) => riserMesh(s.start, s.dir, t0, t1, s.elevation, s.yLow ?? 0));
     });
+  }
+  // LV-8c: a wall cap stands on the wall line; where the opening reaches that wall (just inside it) the cap is removed.
+  let raisedWallCaps: MeshData[] | undefined;
+  if (input.raisedWallCaps) {
+    const capSegments = raisedWallCapSegments(poly, input.raisedAreas as never);
+    if (capSegments.length !== input.raisedWallCaps.length) {
+      stairwellWarn(`wall cap count mismatch (${capSegments.length} vs ${input.raisedWallCaps.length}); caps left uncut`);
+    } else {
+      raisedWallCaps = capSegments.flatMap((s, i): MeshData[] => {
+        const ts = new Set<number>([s.from, s.to]);
+        for (const p of cut)
+          for (const ring of p)
+            for (const v of openRing(ring)) {
+              const t = (v[0] - s.start[0]) * s.dir[0] + (v[1] - s.start[1]) * s.dir[1];
+              if (t > s.from + 1e-9 && t < s.to - 1e-9) ts.add(t);
+            }
+        const sorted = [...ts].sort((x, y) => x - y);
+        const keep: [number, number][] = [];
+        let removed = false;
+        const inward: Vec2 = [-s.dir[1], s.dir[0]];
+        for (let k = 0; k + 1 < sorted.length; k++) {
+          const t0 = sorted[k]!;
+          const t1 = sorted[k + 1]!;
+          if (t1 - t0 < 1e-9) continue;
+          const mt = (t0 + t1) / 2;
+          const mx = s.start[0] + s.dir[0] * mt + inward[0] * 1e-4;
+          const mz = s.start[1] + s.dir[1] * mt + inward[1] * 1e-4;
+          if (inMP(cut, mx, mz)) removed = true;
+          else if (keep.length && Math.abs(keep[keep.length - 1]![1] - t0) < 1e-9) keep[keep.length - 1]![1] = t1;
+          else keep.push([t0, t1]);
+        }
+        if (!removed) return [input.raisedWallCaps![i]!];
+        return keep.map(([t0, t1]) =>
+          wallCapMesh({
+            points: [
+              [s.start[0] + s.dir[0] * t0, 0, s.start[1] + s.dir[1] * t0],
+              [s.start[0] + s.dir[0] * t1, 0, s.start[1] + s.dir[1] * t1],
+              [s.start[0] + s.dir[0] * t1, s.elevation, s.start[1] + s.dir[1] * t1],
+              [s.start[0] + s.dir[0] * t0, s.elevation, s.start[1] + s.dir[1] * t0],
+            ],
+            normal: inward,
+          }),
+        );
+      });
+    }
   }
   const empty = mpArea(remaining) < 1e-9;
   return {
@@ -506,5 +555,6 @@ export function cutRoomFloor(input: CutFloorInput): CutFloorResult | null {
     ),
     raisedTops,
     raisedRisers,
+    ...(raisedWallCaps ? { raisedWallCaps } : {}),
   };
 }

@@ -55,9 +55,13 @@ import {
   defaultWallMountHeight,
   findFreeOffsetOnWall,
   floorElevationAt,
+  FLOOR_PLACEMENT,
   footprintCorners,
   geometricSize,
   isHeightAdjustable,
+  levelOfFootprint,
+  resolveFloorPlacement,
+  type FloorPlacement,
   nearestMountWall,
   pinFixedItems,
   reconcileOpeningBindings,
@@ -354,6 +358,11 @@ export interface EditorState {
   setPendingSkipped: (count: number) => void;
   /** Tap on a chip: places the product the way the catalogue does (a SURFACE product opens the host pick, the chip then goes on placing). */
   placePendingPlacement: (id: string) => PendingPlaceResult;
+  /**
+   * LV-8h §10 (store state only; the edge line / flash / red outline render is a follow-up, see `placementHintOf`): what the last
+   * floor move of the current drag did at a raised edge. Transient, never saved; cleared on release or cancel.
+   */
+  placementHint: PlacementHint | null;
   placementNotice: string | null;
   /** CV2-04g (S2b): the values of the current notice (valid only while `key` is the shown notice). */
   placementNoticeParams: { key: string; values: NoticeParams } | null;
@@ -1613,6 +1622,42 @@ function staysOnLegacyOverlap(
   return overlapsObstacles(obstacles, { ...footprint, cx: from.x, cz: from.z });
 }
 
+/** LV-8h §10: what a drag move did at a raised edge. `edge` is the engine's area-ring edge (`areaId`, `ring`, `index`). */
+export interface PlacementHint {
+  kind: 'magnet' | 'stepped' | 'blocked';
+  edge?: NonNullable<FloorPlacement['edge']>;
+  /** Bumped on every new hint so a repeat restarts a flash. */
+  seq: number;
+}
+
+/**
+ * The hint for a floor placement result, or null when nothing happened at an edge (`ON_LEVEL`, `FLAT`, no result).
+ * FOLLOW-UP (not in this step): the render of the hint (3 px accent line on the edge in the plan and 3D next to the riser meshes,
+ * 200 ms flash on `stepped`, red outline on `blocked`, `editor.placement.*` strings) needs new drawing code and is left out; the
+ * red state stays the validator's existing STEP_STRADDLE.
+ */
+export function placementHintOf(placement: FloorPlacement | undefined, seq: number): PlacementHint | null {
+  if (!placement) return null;
+  const kind =
+    placement.reason === 'SNAPPED_TO_EDGE'
+      ? 'magnet'
+      : placement.reason === 'STEPPED_UP' || placement.reason === 'STEPPED_DOWN'
+        ? 'stepped'
+        : placement.reason === 'BLOCKED_STRADDLE'
+          ? 'blocked'
+          : null;
+  return kind ? { kind, ...(placement.edge ? { edge: placement.edge } : {}), seq: seq + 1 } : null;
+}
+
+/** LV-8h step 3 (bundle members): the y of the level a floor footprint fits; never moves it. */
+function floorYForMember(room: RoomDocument, footprint: FootprintBox, product: EditorProduct, anchor: PlacedItem['anchor']): number {
+  return resolveFloorPlacement({
+    room,
+    footprint,
+    ...(productKind(productDimsOf(product), anchor) === 'rug' ? { ignoreStructures: true } : {}),
+  }).y;
+}
+
 /**
  * Where a floor item comes to rest at `position` (CV2-07b D6, shared with `moveItem`):
  * snapped to a nearby wall when asked (floor items only), kept inside the room and out of columns and interior walls (task 64),
@@ -1626,6 +1671,7 @@ function settleOnFloor(
   position: { x: number; y: number; z: number },
   snap: boolean,
   from?: { x: number; z: number },
+  out?: { placement?: FloorPlacement; levelOnly?: boolean },
 ): { x: number; y: number; z: number } {
   // MOD-1a §3.3: a modular group member is placed by its group's layout, never snapped or clamped on its own (that
   // would pull it out of the layout); MOD-3's group operations replace this. It still rests on the local floor.
@@ -1637,12 +1683,21 @@ function settleOnFloor(
   if (staysOnLegacyOverlap(obstacles, { cx: x, cz: z, width: size.width, depth: size.depth, rotationY }, from, position)) {
     return { x: position.x, y: floorElevationAt(room, position.x, position.z), z: position.z };
   }
+  // LV-8h step 3: a room without raised areas takes exactly the code path it always had (byte-identical).
+  const raised = (room.raisedAreas?.length ?? 0) > 0;
   if (snap && item.anchor === 'FLOOR') {
     const snapped = snapFootprintToWalls(
       { cx: x, cz: z, width: size.width, depth: size.depth, rotationY },
       room.floorPolygon,
       undefined,
-      { openings: room.openings, y: position.y, height: size.height, heightMap: product.asset?.heightMap },
+      {
+        openings: room.openings,
+        // The opening-height test reads the floor the item will stand on, not the stale input y (spec §4 step 2). Only with
+        // raised areas: a flat room keeps the input y it always used.
+        y: raised ? levelOfFootprint(room, { cx: x, cz: z, width: size.width, depth: size.depth, rotationY }).y : position.y,
+        height: size.height,
+        heightMap: product.asset?.heightMap,
+      },
       // Columns and interior walls attract furniture like the room's own walls (task 40).
       structureFaces(room.structures ?? []),
     );
@@ -1651,7 +1706,26 @@ function settleOnFloor(
   }
   // Never let a floor item leave the room or rest inside a column or interior wall.
   const clamped = clampClearOfStructures(room, obstacles, { cx: x, cz: z, width: size.width, depth: size.depth, rotationY }, from);
-  return { x: clamped.cx, y: floorElevationAt(room, clamped.cx, clamped.cz), z: clamped.cz };
+  if (!raised || item.anchor !== 'FLOOR') return { x: clamped.cx, y: floorElevationAt(room, clamped.cx, clamped.cz), z: clamped.cz };
+  // LV-8h §4 step 4: the level rule goes last, because it is the only one that can refuse. `previous` is the level the item
+  // stands on now (the drag's level without any extra state), `from` its position before this move.
+  const placement = resolveFloorPlacement({
+    room,
+    footprint: { cx: clamped.cx, cz: clamped.cz, width: size.width, depth: size.depth, rotationY },
+    // `levelOnly` (a duplicate): the offset copy is a NEW item, so no slide: with `from` it would get an infinite budget and
+    // could slide back toward the original's level; level choice only (budget 0).
+    ...(from && !out?.levelOnly
+      ? {
+          from: [from.x, from.z] as [number, number],
+          previous: { levelId: levelOfFootprint(room, { cx: from.x, cz: from.z, width: size.width, depth: size.depth, rotationY }).levelId },
+        }
+      : {}),
+    attract: snap && !out?.levelOnly,
+    ...(productKind(productDimsOf(product), item.anchor) === 'rug' ? { ignoreStructures: true } : {}),
+  });
+  if (out) out.placement = placement;
+  // BLOCKED_*: the position stays the step-3 one (the result returns it unchanged) and only the held level's y is used.
+  return { x: placement.position[0], y: placement.y, z: placement.position[1] };
 }
 
 /**
@@ -2416,7 +2490,7 @@ export function findDuplicatePlacement(
       const z = item.position.z - Math.sin(angle) * dx + Math.cos(angle) * dz;
       let position: PlacedItem['position'];
       if (item.anchor === 'FLOOR') {
-        position = settleOnFloor(room, item, product, { x, y: item.position.y, z }, false, item.position);
+        position = settleOnFloor(room, item, product, { x, y: item.position.y, z }, false, item.position, { levelOnly: true });
       } else {
         const clamped = clampFootprintToPolygon(
           { cx: x, cz: z, width: size.width, depth: size.depth, rotationY: angle },
@@ -3119,13 +3193,28 @@ export function computeReplacement(
     0,
     lowestCeilingOverItem(room, { ...item, wallIndex: wall?.index ?? item.wallIndex, position: { x, z } }, size) - size.height,
   );
+  // LV-8h step 3 (row 5): a FLOOR replacement stands on the level its NEW footprint fits (the old pose's level is the hold level
+  // of a straddler); the automatic slide is the small one (`MAGNET_RANGE`), no attraction. A flat room: `floorElevationAt` as before.
+  const floorY = (): number => {
+    if (item.anchor !== 'FLOOR' || !room.raisedAreas?.length) return floorElevationAt(room, x, z);
+    const footprint = { cx: x, cz: z, width: size.width, depth: size.depth, rotationY: placedItemRotationY(item, room.floorPolygon) };
+    const placement = resolveFloorPlacement({
+      room,
+      footprint,
+      previous: { levelId: levelOfFootprint(room, { ...footprint, cx: item.position.x, cz: item.position.z }).levelId },
+      slideBudget: FLOOR_PLACEMENT.MAGNET_RANGE,
+      ...(productKind(productDimsOf(product), item.anchor) === 'rug' ? { ignoreStructures: true } : {}),
+    });
+    [x, z] = placement.position;
+    return placement.y;
+  };
   const y =
     pinned ??
     (item.anchor === 'CEILING'
       ? maxY
       : item.anchor === 'WALL'
         ? Math.min(item.position.y, maxY)
-        : item.anchor === 'SURFACE' ? item.position.y : floorElevationAt(room, x, z));
+        : item.anchor === 'SURFACE' ? item.position.y : floorY());
   let next: PlacedItem = {
     ...item,
     productId: product.id,
@@ -3459,6 +3548,7 @@ const state: EditorState = {
     set((s) => ({ pendingPlacements: s.pendingPlacements.filter((e) => e.id !== id) }));
     return { ok: true, state: 'placed' };
   },
+  placementHint: null,
   placementNotice: null,
   placementNoticeParams: null,
   placementNoticeSeq: 0,
@@ -3802,6 +3892,7 @@ const state: EditorState = {
       pendingPick: null,
       pendingSkipped: 0,
       placementNotice: null,
+      placementHint: null,
       deleteTarget: null,
       readOnly,
       publicCost: readOnly ? publicCost ?? null : null,
@@ -4345,6 +4436,7 @@ const state: EditorState = {
         const guest = scene?.items.find((i) => i.id === get().selectedId);
         set({
           dragging: true,
+          placementHint: null,
           hoveredShell: null,
           dragStartScene: scene,
           dragPointerId: pointerId ?? null,
@@ -4382,6 +4474,7 @@ const state: EditorState = {
       dragPointerId: null,
       dragStartScene: null,
       surfaceDragSpots: [],
+      placementHint: null,
       ...(changed ? { past: [...past.slice(-(UNDO_DEPTH - 1)), dragStartScene!], future: [] } : {}),
       // Full validation (including walkway) runs on the settled scene.
       validation:
@@ -4399,6 +4492,7 @@ const state: EditorState = {
       scene: dragStartScene,
       dragging: false,
       ceilingDragProbe: null,
+      placementHint: null,
       dragPointerId: null,
       dragStartScene: null,
       ...(changed ? { dirty: true, lastChangeAt: Date.now() } : {}),
@@ -4570,7 +4664,21 @@ const state: EditorState = {
                 ),
               )
             : maxY
-          : floorElevationAt(room, cx, cz);
+          : anchor === 'FLOOR' && room.raisedAreas?.length
+            ? // LV-8h step 3 (row 6): a new FLOOR item stands on the level it fits and may slide the small automatic distance
+              // to do so (attracted to a riser within the magnet range). A flat room: `floorElevationAt` as before.
+              (() => {
+                const placed = resolveFloorPlacement({
+                  room,
+                  footprint: { cx, cz, width: size.width, depth: size.depth, rotationY: 0 },
+                  attract: true,
+                  slideBudget: FLOOR_PLACEMENT.MAGNET_RANGE,
+                  ...(productKind(productDimsOf(product), anchor) === 'rug' ? { ignoreStructures: true } : {}),
+                });
+                [cx, cz] = placed.position;
+                return placed.y;
+              })()
+            : floorElevationAt(room, cx, cz);
     let item: PlacedItem = {
       id,
       productId: product.id,
@@ -4723,7 +4831,13 @@ const state: EditorState = {
             ? isHeightAdjustable({ ...product, anchor })
               ? Math.min(1.4, maxY)
               : maxY
-            : anchor === 'SURFACE' ? 0 : floorElevationAt(room, mx, mz);
+            : anchor === 'SURFACE'
+              ? 0
+              : room.raisedAreas?.length && anchor === 'FLOOR'
+                ? // LV-8h step 3 (row 7): the level the member's footprint fits (no attraction, no slide: a blocked member keeps
+                  // its place at the held level and shows the validator's red state; bundles are not sets).
+                  floorYForMember(room, { cx: mx, cz: mz, width: size.width, depth: size.depth, rotationY: member.rotationDelta }, product, anchor)
+                : floorElevationAt(room, mx, mz);
       return {
         id: newId(),
         productId: product.id,
@@ -4922,6 +5036,7 @@ const state: EditorState = {
     // 57-D review: raised after the commit (which clears the notice), or at the drop mid-drag.
     let curtainNotice: string | null = null;
     let curtainSlot: { railId: string; layer: number | null } | null = null;
+    const floorOut: { placement?: FloorPlacement } = {};
     get().commit(
       (s) => {
         const item = s.items.find((i) => i.id === id);
@@ -4942,7 +5057,7 @@ const state: EditorState = {
         }
         if (item && room && item.anchor === 'FLOOR') {
           position = product
-            ? settleOnFloor(room, item, product, position, options?.snap ?? false, item.position)
+            ? settleOnFloor(room, item, product, position, options?.snap ?? false, item.position, floorOut)
             : { ...position, y: floorElevationAt(room, position.x, position.z) };
         }
         // Never let a ceiling item leave the room either (floor/surface items were kept inside by
@@ -5096,6 +5211,11 @@ const state: EditorState = {
       { transient: get().dragging },
     );
     if (curtainNotice) set({ placementNotice: curtainNotice, placementNoticeSeq: get().placementNoticeSeq + 1 });
+    // LV-8h §10: the hint of this drag move (only while dragging; a flat room never produces one).
+    if (get().dragging) {
+      const hint = placementHintOf(floorOut.placement, get().placementHint?.seq ?? 0);
+      if (hint || get().placementHint) set({ placementHint: hint });
+    }
   },
   setItemAnchor: (itemId, anchor) => {
     const { room, scene, products, dragging } = get();
@@ -6359,6 +6479,7 @@ const state: EditorState = {
       toolbarPosition: null,
       orbiting: false,
       placementNotice: null,
+      placementHint: null,
     });
     return true;
   },

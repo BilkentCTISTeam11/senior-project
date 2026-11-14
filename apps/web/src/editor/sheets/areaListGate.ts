@@ -1,0 +1,31 @@
+import type { RoomDocument } from '@keyif/scene-schema';
+
+/**
+ * LV-8a: the list editors (and the `shapes: 2` marker) are available only when the API is known to accept them. An API
+ * that predates the marker answers 400 to `shapes` (`forbidNonWhitelisted`), so the gate controls the whole list path:
+ * off means today's single-area editor and today's payload, with no marker.
+ *
+ * The API reports nothing today, so the gate is any of (kept in one mockable place):
+ *  - the build flag `VITE_AREA_LISTS=1` (staging, manual tests, the release that ships with the API);
+ *  - a room response carrying `shapesSupported >= 2` (the API capability field; follow-up, the API does not send it yet);
+ *  - the room already holds list data (more than one area of a kind, a band, holes or a group): only an API that supports
+ *    the marker could have stored it, and that room cannot be edited correctly by the single-area editor.
+ */
+export type AreaListRoom = Pick<RoomDocument, 'raisedAreas' | 'ceilingAreas'> | null | undefined;
+
+export function roomHoldsListData(room: AreaListRoom): boolean {
+  if (!room) return false;
+  const areas = [...room.raisedAreas, ...room.ceilingAreas];
+  // A ceiling area with a free polygon is old data (LV-5c); a raised polygon without a split is new (it was refused before).
+  return (
+    room.raisedAreas.length > 1 ||
+    room.ceilingAreas.length > 1 ||
+    room.raisedAreas.some((a) => a.polygon && !a.split) ||
+    areas.some((a) => a.bandSplit || (a.holes?.length ?? 0) > 0 || a.groupId !== undefined)
+  );
+}
+
+export function areaListsEnabled(view: { shapesSupported?: number } | null | undefined, room: AreaListRoom, flag?: string): boolean {
+  const build = flag ?? (import.meta.env.VITE_AREA_LISTS as string | undefined);
+  return build === '1' || (view?.shapesSupported ?? 0) >= 2 || roomHoldsListData(room);
+}

@@ -1,5 +1,5 @@
 import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
-import { polygonArea, type CostSummary } from '@keyif/scene-engine';
+import { areasWithoutDisplayKeys, polygonArea, type CostSummary } from '@keyif/scene-engine';
 import { type Design, type Room } from '../generated/prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
 
@@ -30,8 +30,9 @@ export function toPublicRoom(room: Room) {
       floorPolygon: doc.floorPolygon,
       ceilingHeight: doc.ceilingHeight,
       openings: doc.openings,
-      raisedAreas: doc.raisedAreas,
-      ceilingAreas: doc.ceilingAreas,
+      // LV-8a: geometry only. `groupId` / `preset` (and LV-3s `origin`) are display-only editor data and are not shared.
+      raisedAreas: areasWithoutDisplayKeys(doc.raisedAreas) ?? [],
+      ceilingAreas: areasWithoutDisplayKeys(doc.ceilingAreas) ?? [],
       ...(doc.ceilingFrame ? { ceilingFrame: doc.ceilingFrame } : {}),
       ...(doc.structures ? { structures: doc.structures } : {}),
       // P3-2g §5.5: the doors/windows of those interior walls, geometry only, as for `openings`.

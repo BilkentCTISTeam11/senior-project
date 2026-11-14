@@ -3,6 +3,7 @@ import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
 import type { MeshData } from './extrude';
 import { homeDollhouse, type DollhouseInput, type DollhouseSpace } from './homeDollhouse';
 import { homePlan } from './homePlan';
+import { polygonsOverlapArea } from './geometry';
 import { homeStairs } from './homeStairs';
 import { stairLayout } from './stairs';
 import { STAIRWELL_HEADROOM, STAIRWELL_MARGIN, STAIRWELL_SLAB, stairwellOpening } from './stairwell';
@@ -229,13 +230,19 @@ describe('homeDollhouse stairwell cut', () => {
     expect(upper(d2, 'b').parts.raisedTops).toEqual(base.raisedTops);
     expect(upper(d2, 'b').parts.raisedRisers).toEqual(base.raisedRisers);
   });
-  it('a polygon raised area is cut with the same corners extrude uses (its rectangle)', () => {
+  // LV-8a: a polygon counts without a split now, so the top is the polygon (a triangle of area 1), not its rectangle.
+  it('a polygon raised area is cut with the same outline extrude uses (its polygon)', () => {
     const ra = { id: 'ra', x: 2, z: 0.5, width: 1, depth: 2, elevation: 0.15, polygon: [[2, 0.5], [3, 0.5], [2.5, 2.5]] };
     const sps = (_x: boolean) => [sp('a', 'L0', big), sp('b', 'L1', big, {}, { raisedAreas: [ra] })];
     const d = homeDollhouse(home(sps(true)));
     const base = upper(noStair(sps(true)), 'b').parts;
-    expect(meshArea(base.raisedTops[0]!)).toBeCloseTo(2, 5); // uncut top = the rectangle
-    expect(meshArea(upper(d, 'b').parts.raisedTops[0]!)).toBeCloseTo(1, 5);
+    expect(meshArea(base.raisedTops[0]!)).toBeCloseTo(1, 5); // uncut top = the triangle
+    // expected = triangle (area 1) minus its overlap with the opening rings, computed with the independent overlap helper
+    const rings = homeStairs(home(sps(true)) as never)[0]!.stairwell as Vec2[][];
+    const triangle = ra.polygon as Vec2[];
+    const removed = rings.reduce((sum, ring) => sum + polygonsOverlapArea(triangle, ring), 0);
+    expect(removed).toBeGreaterThan(0);
+    expect(meshArea(upper(d, 'b').parts.raisedTops[0]!)).toBeCloseTo(1 - removed, 5);
   });
   it('a hole through a raised platform: the strip starts at the platform elevation', () => {
     const ra = { id: 'ra', x: 2, z: 0.5, width: 1, depth: 2, elevation: 0.15 };

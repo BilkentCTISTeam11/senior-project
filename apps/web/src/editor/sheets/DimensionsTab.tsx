@@ -1,10 +1,11 @@
 import { refreshRoom } from '../refreshRoom';
 import type { RoomView } from '../../rooms/rooms.api';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   deriveSplitRegion,
+  openingsBelowRaisedFloor,
   openingsOverlap,
   polygonArea,
   remapWallSpans,
@@ -36,6 +37,10 @@ import { capturedLabel } from '../capturedEdits';
 import { CeilingStepPicker, StepGoneAlert, type StepDraft } from './CeilingStepPicker';
 import { CeilingTransitionSection } from './CeilingTransitionField';
 import { RaisedSideSection } from './RaisedSideSection';
+import { AreaListSection } from './AreaListSection';
+import { areaListsEnabled } from './areaListGate';
+import { useAreaListDraft, useDebounced } from './useAreaListDraft';
+import { LIST_CAPS, listDraftFromRoom, parseLists, toWire, type ListDraft } from './areaListDraft';
 import { deriveRaisedState, liftOpeningsToRaisedFloor, parseRaised, toRaisedDraft, type RaisedDraft } from './raisedSideDraft';
 import {
   applyDropTransition,
@@ -323,6 +328,8 @@ function draftRoomOf(
     polygon: Vec2[];
     raisedDraft: RaisedDraft | null;
     ceilingDropDraft: CeilingDropDraft | null;
+    /** LV-8a: the list editors' draft; when set they replace the single-area drafts. */
+    listDraft?: ListDraft | null;
     /** The unconfirmed draft opening: not part of the saved room, so a rectangle resize leaves it where it is. */
     draftOpeningId: string | null;
   },
@@ -335,6 +342,8 @@ function draftRoomOf(
   const sameOutline =
     outline.length === room.floorPolygon.length &&
     outline.every((p) => room.floorPolygon.some((q) => Math.abs(p[0] - q[0]) < 1e-9 && Math.abs(p[1] - q[1]) < 1e-9));
+  const listed = d.listDraft ? parseLists(d.listDraft, outline) : null;
+  if (listed && !listed.ok) return null;
   const raised = d.raisedDraft ? parseRaised(d.raisedDraft, outline) : null;
   if (d.raisedDraft && !raised) return null;
   const step = d.ceilingDropDraft?.mode === 'step' ? parseStep(d.ceilingDropDraft.step, outline) : null;
@@ -360,9 +369,9 @@ function draftRoomOf(
     ceilingHeight,
     floorPolygon: sameOutline ? room.floorPolygon : outline,
     openings,
-    raisedAreas: raised ? [raised] : [],
-    ceilingAreas: dropped ? [dropped] : [],
-    ceilingFrame: frame ?? undefined,
+    raisedAreas: listed ? listed.raised : raised ? [raised] : [],
+    ceilingAreas: listed ? listed.ceiling : dropped ? [dropped] : [],
+    ceilingFrame: (listed ? listed.frame : frame) ?? undefined,
   };
   const shape = (r: RoomDocument) =>
     JSON.stringify([r.ceilingHeight, r.floorPolygon, r.openings, r.raisedAreas, r.ceilingAreas, r.ceilingFrame ?? null]);
@@ -449,13 +458,27 @@ export function DimensionsTab() {
   const [polygon, setPolygon] = useState<Vec2[]>(initial);
   const [wallCm, setWallCm] = useState<string[]>(() => wallsOf(initial).map((w) => cm(w.length)));
   const [fieldError, setFieldError] = useState('');
-  const [raisedDraft, setRaisedDraft] = useState<RaisedDraft | null>(() =>
+  const [rawRaisedDraft, setRaisedDraft] = useState<RaisedDraft | null>(() =>
     room?.raisedAreas[0] ? toRaisedDraft(room.raisedAreas[0]) : null,
   );
   // LV-4m-3: "move the openings onto the raised floor" goes into the next save.
   const [liftDoors, setLiftDoors] = useState(false);
   const [serverAreaIssues, setServerAreaIssues] = useState<{ code: string; message: string }[]>([]);
-  const [ceilingDropDraft, setCeilingDropDraft] = useState<CeilingDropDraft | null>(() => initialDropDraft(room));
+  const [rawCeilingDropDraft, setCeilingDropDraft] = useState<CeilingDropDraft | null>(() => initialDropDraft(room));
+  // LV-8a: the list editors replace the single-area sections only when the API is known to take the marker (`areaListGate`);
+  // until then everything below behaves as before. In list mode the single-area drafts are not used at all.
+  // The flag ships only AFTER the API step (caps, marker, old-client table) is deployed: an older API answers 400 to `shapes`.
+  const listMode = areaListsEnabled(roomQuery.data, room);
+  const lists = useAreaListDraft(() => listDraftFromRoom(room));
+  // The room version the list draft was seeded from: a marked save sends THIS as `baseUpdatedAt`, never the cache's current
+  // value, so a refetch between opening and saving cannot smuggle a fresh base under a stale draft (the API answers 409).
+  const latestBase = () => qc.getQueryData<RoomView>(['room', roomId ?? ''])?.updatedAt ?? roomQuery.data?.updatedAt;
+  const listsJson = room ? JSON.stringify([room.raisedAreas, room.ceilingAreas, room.ceilingFrame ?? null]) : '';
+  const seedBase = useRef<string | undefined>(latestBase());
+  const seedJson = useRef(listsJson);
+  const listsUpdateRef = lists.update;
+  const raisedDraft = listMode ? null : rawRaisedDraft;
+  const ceilingDropDraft = listMode ? null : rawCeilingDropDraft;
   const [serverCeilingAreaIssues, setServerCeilingAreaIssues] = useState<
     { code: string; message: string; areaId?: string }[]
   >([]);
@@ -498,6 +521,7 @@ export function DimensionsTab() {
     polygon,
     raisedDraft,
     ceilingDropDraft,
+    listDraft: listMode ? lists.draft : null,
     draftOpeningId,
   });
   const draftKey = draftRoom ? JSON.stringify(draftRoom) : '';
@@ -544,6 +568,54 @@ export function DimensionsTab() {
     error.focus();
   }, [focusErrorTick]);
 
+  // A pristine (unedited) draft follows the room (a refetch, another save); a dirty one is kept and the 409 path decides.
+  const listsResetRef = lists.reset;
+  const listsDirty = lists.canUndo;
+  useEffect(() => {
+    if (!listMode || !room || listsDirty) return;
+    if (seedJson.current !== listsJson) {
+      seedJson.current = listsJson;
+      listsResetRef(listDraftFromRoom(room));
+    }
+    seedBase.current = latestBase();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listMode, listsJson, listsDirty, roomQuery.data?.updatedAt, room]);
+
+  const settledList = useDebounced(lists.draft, 150);
+  // Row parsing against the current outline, memoised on the draft and the dimensions only.
+  const listPolygon = useMemo(
+    () => (rect ? rectPolygon(initial, widthCm, depthCm) : polygon) ?? initial,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rect, widthCm, depthCm, polygon, room],
+  );
+  const parsedLists = useMemo(() => parseLists(lists.draft, listPolygon), [lists.draft, listPolygon]);
+  const listUpdate = useCallback(
+    (next: ListDraft | ((d: ListDraft) => ListDraft), coalesce?: string | null) => {
+      setServerAreaIssues([]);
+      setServerCeilingAreaIssues([]);
+      setServerFrameIssues([]);
+      listsUpdateRef(next, coalesce ?? null);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  // LV-8a: the draft's validation runs 150 ms after the last keystroke (row-local parsing is immediate, in render).
+  const listCheck = useMemo(() => {
+    if (!listMode || !room) return null;
+    const outline = rect ? rectPolygon(initial, widthCm, depthCm) : polygon;
+    const height = Number(ceilingCm) / 100;
+    if (!outline || !Number.isFinite(height)) return null;
+    const parsed = parseLists(settledList, outline);
+    if (!parsed.ok) return { raised: [], ceiling: [], frame: [] };
+    const raised = validateRaisedAreas({ floorPolygon: outline, ceilingHeight: height, raisedAreas: parsed.raised }, LIST_CAPS);
+    const ceiling = validateCeilingAreas(
+      { floorPolygon: outline, ceilingHeight: height, ceilingAreas: parsed.ceiling, raisedAreas: parsed.raised, ceilingFrame: parsed.frame ?? undefined },
+      LIST_CAPS,
+    );
+    return { raised, ceiling: ceiling.filter((i) => !isFrameIssue(i)), frame: ceiling.filter(isFrameIssue) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listMode, settledList, rect, widthCm, depthCm, polygon, ceilingCm, room]);
+
   if (!room || !roomId) return null;
 
   const nextPolygon = (): Vec2[] | null => (rect ? rectPolygon(initial, widthCm, depthCm) : polygon);
@@ -575,6 +647,24 @@ export function DimensionsTab() {
       setFieldError(t('rooms.validation.dimensions'));
       return;
     }
+    // LV-8a: with the list editors every row is parsed against the new outline; the lists go out in full with the marker.
+    const listed = listMode ? parseLists(lists.draft, floorPolygon) : null;
+    if (listed && !listed.ok) {
+      setFieldError(t('editor.areaList.invalidRows'));
+      return;
+    }
+    // `shapes` goes out only when the lists differ from the stored ones: a dimensions-only save stays unmarked.
+    const listsChanged =
+      Boolean(listed) &&
+      JSON.stringify([listed!.raised, listed!.ceiling, listed!.frame ?? null]) !==
+        JSON.stringify([room.raisedAreas, room.ceilingAreas, room.ceilingFrame ?? null]);
+    const marked = listsChanged;
+    const listBase = seedBase.current;
+    if (marked && !listBase) {
+      // The API answers BASE_REQUIRED to `shapes` without `baseUpdatedAt`: never send the marker blind.
+      setFieldError(t('editor.areaList.baseMissing'));
+      return;
+    }
     const raised = raisedDraft ? parseRaised(raisedDraft, floorPolygon) : null;
     if (raisedDraft && !raised) {
       // A line that does not fit is shown by the section itself (gone alert / error text), not twice.
@@ -604,17 +694,21 @@ export function DimensionsTab() {
       setFieldError(t('editor.ceilingTransition.errors.run'));
       return;
     }
-    const raisedAreas = raised ? [raised] : [];
-    const ceilingAreas = sendable.dropped ? [sendable.dropped] : [];
-    const areaIssues = validateRaisedAreas({ floorPolygon, ceilingHeight: ceiling, raisedAreas });
+    const raisedAreas = listed ? listed.raised : raised ? [raised] : [];
+    const ceilingAreas = listed ? listed.ceiling : sendable.dropped ? [sendable.dropped] : [];
+    const frameToSend = listed ? listed.frame : sendable.frame;
+    const areaIssues = validateRaisedAreas({ floorPolygon, ceilingHeight: ceiling, raisedAreas }, listed ? LIST_CAPS : undefined);
     if (areaIssues.length > 0) return;
-    const ceilingAreaIssues = validateCeilingAreas({
-      floorPolygon,
-      ceilingHeight: ceiling,
-      ceilingAreas,
-      raisedAreas,
-      ceilingFrame: sendable.frame ?? undefined,
-    });
+    const ceilingAreaIssues = validateCeilingAreas(
+      {
+        floorPolygon,
+        ceilingHeight: ceiling,
+        ceilingAreas,
+        raisedAreas,
+        ceilingFrame: frameToSend ?? undefined,
+      },
+      listed ? LIST_CAPS : undefined,
+    );
     if (ceilingAreaIssues.length > 0) return;
     const resized = resizedOpenings(floorPolygon);
     if (resized && (resized.tooWide > 0 || resized.overlapping > 0)) return;
@@ -660,7 +754,8 @@ export function DimensionsTab() {
         const result = await update.mutateAsync({
           id: roomId,
           input: {
-            baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
+            baseUpdatedAt: marked ? listBase : qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
+            ...(marked ? { shapes: 2 } : {}),
             name: name !== null && name.trim() && name.trim() !== roomQuery.data?.name ? name.trim() : undefined,
             ceilingHeight: ceiling,
             floorPolygon,
@@ -670,10 +765,16 @@ export function DimensionsTab() {
               ? { wallIds: room.walls.map((wall) => wall.id) }
               : {}),
             // LV-4m: `split: null` turns a former raised side into a plain rectangle; a side carries its line.
-            raisedAreas: raisedAreas.map((r) => ({ ...r, split: r.split ?? null })),
-            // LV-5e: the `transition` key is always sent (the value, or null for "Dik"), so a slope is never kept by accident.
-            ceilingAreas: ceilingAreas.map(withTransitionKey),
-            ceilingFrame: sendable.frame && withTransitionKey(sendable.frame),
+            ...(listed && marked
+              ? toWire(listed, Boolean(room.ceilingFrame))
+              : listed && (room.raisedAreas.length > 1 || room.ceilingAreas.length > 1)
+                ? {} // unchanged lists of a many-area room: leave them out, the server keeps and re-anchors them
+                : {
+                  raisedAreas: raisedAreas.map((r) => ({ ...r, split: r.split ?? null })),
+                  // LV-5e: the `transition` key is always sent (the value, or null for "Dik"), so a slope is never kept by accident.
+                  ceilingAreas: ceilingAreas.map(withTransitionKey),
+                  ceilingFrame: frameToSend && withTransitionKey(frameToSend),
+                }),
             // Without `openings` the API keeps the stored offsets, so a remap is sent in full, with every id (§5.5 point 3).
             ...(sentOpenings ? { openings: sentOpenings.map(toOpeningInput) } : {}),
           },
@@ -696,6 +797,9 @@ export function DimensionsTab() {
         setRaisedDraft(result.document.raisedAreas[0] ? toRaisedDraft(result.document.raisedAreas[0]) : null);
         setLiftDoors(false);
         setCeilingDropDraft(initialDropDraft(result.document));
+        lists.reset(listDraftFromRoom(result.document));
+        seedJson.current = JSON.stringify([result.document.raisedAreas, result.document.ceilingAreas, result.document.ceilingFrame ?? null]);
+        seedBase.current = result.updatedAt;
         setSaved(true);
         setMovedOpenings(resized?.moved ?? 0);
         setSavedSummary(pending ? impactSummary(t, pending, products) : '');
@@ -713,6 +817,10 @@ export function DimensionsTab() {
           }
           const refreshed = useEditorStore.getState().room!;
           setLiftDoors(false);
+          // The lists are the full lists: another client's change is adopted, never overwritten by this stale draft.
+          lists.reset(listDraftFromRoom(refreshed));
+          seedJson.current = JSON.stringify([refreshed.raisedAreas, refreshed.ceilingAreas, refreshed.ceilingFrame ?? null]);
+          seedBase.current = qc.getQueryData<RoomView>(['room', roomId])?.updatedAt;
           const reset = rect !== isAxisAlignedRect(refreshed.floorPolygon) || room.floorPolygon.length !== refreshed.floorPolygon.length;
           if (reset) {
             const next = refreshed.floorPolygon;
@@ -793,9 +901,16 @@ export function DimensionsTab() {
     openings: openingPlan?.changed && openingPlan.tooWide === 0 && openingPlan.overlapping === 0 ? openingPlan.openings : savedOpenings,
     serverIssues: serverAreaIssues,
   });
+  const listRaisedIssues = [...(listCheck?.raised ?? []), ...serverAreaIssues];
+  const listCeilingIssues = [...(listCheck?.ceiling ?? []), ...serverCeilingAreaIssues];
+  const listFrameIssues = [...(listCheck?.frame ?? []), ...serverFrameIssues];
+  const listBlocked = listMode && (!parsedLists.ok || listRaisedIssues.length > 0 || listCeilingIssues.length > 0 || listFrameIssues.length > 0);
   const { parsed: parsedArea, precheck: raisedIssues, gone: raisedGone } = raisedState;
   // The pending lift is cleared once no opening is below the raised floor any more.
-  if (liftDoors && raisedState.doorsBelow.length === 0) setLiftDoors(false);
+  const doorsBelowCount = listMode
+    ? openingsBelowRaisedFloor({ ...room, floorPolygon: nextPolygon() ?? room.floorPolygon, openings: savedOpenings, raisedAreas: parsedLists.raised }).length
+    : raisedState.doorsBelow.length;
+  if (liftDoors && doorsBelowCount === 0) setLiftDoors(false);
   const stepResult = ceilingDropDraft?.mode === 'step' ? parseStep(ceilingDropDraft.step, nextPolygon() ?? room.floorPolygon) : null;
   const stepDoesNotFit = stepResult === 'split';
   const parsedCeilingArea =
@@ -846,6 +961,7 @@ export function DimensionsTab() {
   const describedBy =
     [impactText ? impactId : null, errorsShown ? errorsId : null].filter(Boolean).join(' ') || undefined;
   const blocked = Boolean(
+    listBlocked ||
     (raisedDraft && (!parsedArea || raisedIssues.length > 0 || raisedGone)) ||
       (ceilingDropDraft?.mode === 'area' && !parsedCeilingArea) ||
       (ceilingDropDraft?.mode === 'step' && (!parsedCeilingArea || stepGone)) ||
@@ -944,6 +1060,29 @@ export function DimensionsTab() {
         onChange={(e) => setCeilingCm(e.target.value)}
         aria-describedby={describedBy}
       />
+      {listMode ? (
+        <>
+          {(['raised', 'ceiling'] as const).map((kind) => (
+            <AreaListSection
+              key={kind}
+              kind={kind}
+              draft={lists.draft}
+              update={listUpdate}
+              undo={lists.undo}
+              canUndo={lists.canUndo}
+              floorPolygon={listPolygon}
+              ceilingHeight={draftCeiling}
+              parsed={parsedLists}
+              issues={kind === 'raised' ? listRaisedIssues : listCeilingIssues}
+              frameIssues={listFrameIssues}
+              room={room}
+              openings={savedOpenings}
+              liftDoors={liftDoors}
+              onLiftDoors={setLiftDoors}
+            />
+          ))}
+        </>
+      ) : (
       <RaisedSideSection
         draft={raisedDraft}
         onChange={(next) => {
@@ -957,6 +1096,8 @@ export function DimensionsTab() {
         liftDoors={liftDoors}
         onLiftDoors={setLiftDoors}
       />
+      )}
+      {!listMode && (
       <section
         className="min-w-0 space-y-3 border-t border-ink-200 pt-4"
         aria-label={t('editor.ceilingArea.title')}
@@ -1165,6 +1306,7 @@ export function DimensionsTab() {
           />
         )}
       </section>
+      )}
       <p className="text-sm text-ink-700">
         {t('editor.roomArea')} <strong>{area.toFixed(2)} m²</strong>
       </p>

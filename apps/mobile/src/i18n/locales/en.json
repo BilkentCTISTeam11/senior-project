@@ -1977,6 +1977,8 @@
           "removedNoObject": "The dropped ceiling will be removed. Remember to save.",
           "undo": "Undo",
           "retypeFailed": "The object is back, but its type could not be changed",
+          "count_one": "Ceiling: {{count}} lowered area",
+          "count_other": "Ceiling: {{count}} lowered areas",
           "rowHint": "Shows it on the plan"
         }
       }

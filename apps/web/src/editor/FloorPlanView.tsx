@@ -1,5 +1,5 @@
 import { selectEffectiveCapturedObjects } from './capturedSelectors';
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   areaOutline,
@@ -11,6 +11,8 @@ import {
   geometricSize,
   isHangingWall,
   placedItemRotationY,
+  raisedHoles,
+  stepEdges,
   polygonArea,
   structureCorners,
   wallsOf,
@@ -18,6 +20,7 @@ import {
 } from '@keyif/scene-engine';
 import { useVisibleIssueIds } from './IssueNotices';
 import { useEditorStore } from './editor.store';
+import { useAreaHighlight } from './areaHighlight.store';
 import { labelPoint } from './polygonLabel';
 import { PlanHomeStairs } from './PlanHomeStairs';
 import { isSlidingDoor, resolveOpeningProduct } from './openings';
@@ -75,10 +78,17 @@ export function FloorPlanView() {
   const measurements = useEditorStore((s) => s.measurements);
   const zoom = useEditorStore((s) => s.planZoom); // the zoom buttons scale the SVG viewBox below
   const structureDrafts = useEditorStore((s) => s.structureDrafts);
+  const highlighted = useAreaHighlight((s) => s.ids);
 
   const captured = useEditorStore(selectEffectiveCapturedObjects);
   // Task 59: the red stroke follows the same visibility rule as the 3D marker.
   const visibleIssues = useVisibleIssueIds();
+  // LV-8a: risers and holes are worked out once per room object, not on every render.
+  const risers = useMemo(
+    () => (room && (room.raisedAreas.length >= 2 || room.raisedAreas.some((a) => (a.holes?.length ?? 0) > 0)) ? stepEdges(room) : []),
+    [room],
+  );
+  const holesById = useMemo(() => new Map((room?.raisedAreas ?? []).map((a) => [a.id, raisedHoles(a)] as const)), [room]);
   if (!room || !scene) return null;
 
   const poly = room.floorPolygon;
@@ -122,16 +132,30 @@ export function FloorPlanView() {
         {room.raisedAreas.map((raised) => {
           // LV-4m: a raised side has a polygon (the region of its step line): drawn along it, labelled at a point inside it.
           const outline = raised.polygon ? areaOutline(raised) : null;
+          const holes = holesById.get(raised.id) ?? [];
           const [labelX, labelZ] = outline ? labelPoint(outline) : [raised.x + raised.width / 2, raised.z + raised.depth / 2];
+          const marked = highlighted.includes(raised.id);
+          const ring = (pts: readonly (readonly number[])[]) => `M${pts.map((p) => p.join(',')).join('L')}Z`;
           return (
-            <g key={raised.id} data-testid="raised-area-plan">
-              {outline ? (
+            <g key={raised.id} data-testid="raised-area-plan" data-highlighted={marked ? 'true' : undefined}>
+              {holes.length > 0 ? (
+                // LV-8a: a ring is one path, filled even-odd so the holes stay open.
+                <path
+                  data-testid="raised-area-ring"
+                  d={[outline ?? areaOutline(raised), ...holes].map(ring).join(' ')}
+                  fillRule="evenodd"
+                  fill="#e8d5b5"
+                  fillOpacity={0.7}
+                  stroke="#986b37"
+                  strokeWidth={marked ? 0.09 : 0.045}
+                />
+              ) : outline ? (
                 <polygon
                   points={outline.map((p) => p.join(',')).join(' ')}
                   fill="#e8d5b5"
                   fillOpacity={0.7}
                   stroke="#986b37"
-                  strokeWidth={0.045}
+                  strokeWidth={marked ? 0.09 : 0.045}
                 />
               ) : (
                 <rect
@@ -142,7 +166,7 @@ export function FloorPlanView() {
                   fill="#e8d5b5"
                   fillOpacity={0.7}
                   stroke="#986b37"
-                  strokeWidth={0.045}
+                  strokeWidth={marked ? 0.09 : 0.045}
                 />
               )}
               <text
@@ -158,6 +182,20 @@ export function FloorPlanView() {
             </g>
           );
         })}
+        {/* LV-8a: with several areas (or a ring) the risers between levels are drawn; one plain area keeps today's plan. */}
+        {risers.map((edge, index) => (
+            <line
+              key={`riser-${index}`}
+              data-testid="raised-riser-plan"
+              x1={edge.a[0]}
+              y1={edge.a[1]}
+              x2={edge.b[0]}
+              y2={edge.b[1]}
+              stroke="#60431e"
+              strokeWidth={0.07}
+              strokeLinecap="round"
+            />
+          ))}
         {/* P3-6i: the home's stairs, read-only and not hit-testable. */}
         <PlanHomeStairs />
         {room.ceilingAreas.map((dropped) => {
@@ -165,13 +203,13 @@ export function FloorPlanView() {
           // A polygon's label sits at a point inside it, a rectangle's at its centre.
           const [labelX, labelZ] = dropped.polygon ? labelPoint(outline) : [dropped.x + dropped.width / 2, dropped.z + dropped.depth / 2];
           return (
-          <g key={dropped.id} data-testid="ceiling-area-plan">
+          <g key={dropped.id} data-testid="ceiling-area-plan" data-highlighted={highlighted.includes(dropped.id) ? 'true' : undefined}>
             <polygon
               points={outline.map((p) => p.join(',')).join(' ')}
               fill="#c9d8e8"
               fillOpacity={0.7}
               stroke="#3a5f86"
-              strokeWidth={0.045}
+              strokeWidth={highlighted.includes(dropped.id) ? 0.09 : 0.045}
               strokeDasharray="0.15 0.1"
             />
             <text

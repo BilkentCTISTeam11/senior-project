@@ -79,9 +79,29 @@ export function captureFingerprint(value: unknown): string {
       .join(',')}}`;
   return JSON.stringify(value) ?? 'null';
 }
-/** A room's capture-check identity. Wall ids (CV3-01a) are not geometry: minting them never re-queues checks. */
+/** LV-8a: display-only area keys (group, preset generator record; LV-3s `origin`) are not geometry. */
+export const DISPLAY_ONLY_AREA_KEYS = ['groupId', 'preset', 'origin'] as const;
+export function areasWithoutDisplayKeys<T extends object>(areas: readonly T[] | undefined): T[] | undefined {
+  if (!areas) return undefined;
+  return areas.map((area) => {
+    if (!DISPLAY_ONLY_AREA_KEYS.some((key) => key in area)) return area;
+    const copy = { ...(area as Record<string, unknown>) };
+    for (const key of DISPLAY_ONLY_AREA_KEYS) delete copy[key];
+    return copy as T;
+  });
+}
+/**
+ * A room's capture-check identity. Wall ids (CV3-01a) are not geometry: minting them never re-queues checks. Neither are
+ * the display-only keys of raised and ceiling areas (`groupId`, `preset`, `origin`): editing a group label never
+ * re-queues a check.
+ */
 export function roomCaptureFingerprint(room: RoomDocument): string {
-  return captureFingerprint({ ...room, walls: undefined });
+  return captureFingerprint({
+    ...room,
+    walls: undefined,
+    ...(room.raisedAreas ? { raisedAreas: areasWithoutDisplayKeys(room.raisedAreas) } : {}),
+    ...(room.ceilingAreas ? { ceilingAreas: areasWithoutDisplayKeys(room.ceilingAreas) } : {}),
+  });
 }
 export function captureReport(
   items: CaptureCheck[],

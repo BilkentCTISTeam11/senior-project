@@ -1974,6 +1974,8 @@
           "removedNoObject": "Tavan basamağı kaldırılacak. Kaydetmeyi unutma.",
           "undo": "Geri al",
           "retypeFailed": "Eşya geri geldi ama türü değiştirilemedi",
+          "count_one": "Tavan: {{count}} alçak alan",
+          "count_other": "Tavan: {{count}} alçak alan",
           "rowHint": "Plandaki yerini gösterir"
         }
       }

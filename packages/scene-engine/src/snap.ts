@@ -15,7 +15,8 @@ export interface OpeningSnapContext {
   heightMap?: HeightMap | null;
 }
 
-interface WallProjection {
+/** LV-8h: gap and along-overlap of a footprint against one face (also used for the raised-edge magnet). */
+export interface WallProjection {
   gap: number;
   overlaps: boolean;
 }
@@ -70,7 +71,7 @@ export function snapFootprintToWalls(
   return { cx, cz, walls: snappedWalls };
 }
 
-function wallProjection(cx: number, cz: number, footprint: Footprint, wall: WallSegment): WallProjection {
+export function wallProjection(cx: number, cz: number, footprint: Footprint, wall: WallSegment): WallProjection {
   const hw = footprint.width / 2;
   const hd = footprint.depth / 2;
   const c = Math.cos(footprint.rotationY);

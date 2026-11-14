@@ -3354,7 +3354,11 @@
     "noVariants": "This product has no vendor-defined options.",
     "sheet": {
       "resize": "Panel height",
-      "snap": { "peek": "Small", "half": "Half", "full": "Full" }
+      "snap": {
+        "peek": "Small",
+        "half": "Half",
+        "full": "Full"
+      }
     },
     "costTitle": "Cost summary",
     "costRuns": {
@@ -3676,14 +3680,24 @@
       "planLabel": "+{{height}} cm",
       "invalidNumbers": "Position and dimensions must be valid numbers; width, depth and elevation must be positive.",
       "errors": {
-        "TOO_MANY_RAISED_AREAS": "Only one raised floor area is supported.",
+        "TOO_MANY_RAISED_AREAS": "At most 32 raised areas can be added.",
         "RAISED_AREA_OUTSIDE": "The raised area must lie completely inside the room.",
         "RAISED_ELEVATION_RANGE": "Elevation must be between 2 and 100 cm.",
         "RAISED_HEADROOM": "At least 180 cm of headroom is required above the raised area.",
         "RAISED_AREA_SCHEMA": "The raised area dimensions are invalid.",
         "RAISED_SPLIT_INVALID": "The step line does not split the room in two.",
         "RAISED_POLYGON_INVALID": "The raised side does not fit inside the room.",
-        "RAISED_POLYGON_UNSUPPORTED": "This raised area shape is not supported."
+        "RAISED_POLYGON_UNSUPPORTED": "This raised area shape is not supported.",
+        "RAISED_BAND_INVALID": "The two lines of the step are invalid.",
+        "RAISED_BAND_LINES_CROSS": "The step lines must not cross.",
+        "RAISED_SHAPE_CONFLICT": "An area must have a single shape.",
+        "RAISED_HOLE_INVALID": "The hole of the area is invalid.",
+        "RAISED_AREAS_OVERLAP": "Raised areas overlap.",
+        "RAISED_NEIGHBOUR_SAME_HEIGHT": "Neighbouring areas must differ by at least 2 cm.",
+        "RAISED_NO_BASE": "The areas cover the whole room; no floor is left.",
+        "AREA_GROUP_INVALID": "The group information is invalid.",
+        "AREA_ID_DUPLICATE": "Two areas share an id.",
+        "AREA_STEP_SHAPE": "This area cannot be split by a line."
       }
     },
     "raisedSide": {
@@ -3732,14 +3746,22 @@
       "modeStep": "Diagonal step",
       "outlineGone": "The free-form dropped ceiling area no longer fits the room",
       "errors": {
-        "TOO_MANY_CEILING_AREAS": "Only one dropped ceiling area is supported.",
+        "TOO_MANY_CEILING_AREAS": "At most 64 lowered ceiling areas can be added.",
         "CEILING_AREA_OUTSIDE": "The dropped ceiling area must lie completely inside the room.",
         "CEILING_ELEVATION_RANGE": "The drop must be between 2 and 100 cm.",
         "CEILING_HEADROOM": "At least 180 cm of headroom is required under the dropped ceiling.",
         "CEILING_FLOOR_HEADROOM_CONFLICT": "The raised floor and the dropped ceiling need at least 180 cm of headroom where they overlap.",
         "CEILING_AREA_SCHEMA": "The dropped ceiling area dimensions are invalid.",
         "CEILING_SPLIT_INVALID": "The step line does not fit the room.",
-        "CEILING_POLYGON_INVALID": "The dropped ceiling area outline is invalid."
+        "CEILING_POLYGON_INVALID": "The dropped ceiling area outline is invalid.",
+        "CEILING_BAND_INVALID": "The two lines of the step are invalid.",
+        "CEILING_BAND_LINES_CROSS": "The step lines must not cross.",
+        "CEILING_OVERLAP_CROSSING": "Two sloped ceiling faces cross each other.",
+        "CEILING_HOLES_UNSUPPORTED": "Holes in a lowered ceiling area are not supported yet.",
+        "CEILING_TRANSITION_INVALID": "The slope does not fit this area.",
+        "AREA_GROUP_INVALID": "The group information is invalid.",
+        "AREA_ID_DUPLICATE": "Two areas share an id.",
+        "AREA_STEP_SHAPE": "This area cannot be split by a line."
       }
     },
     "ceilingStep": {
@@ -4461,7 +4483,11 @@
       },
       "notes": {
         "title": "Designer notes",
-        "kind": { "COLOR_LIGHT": "Colour and light", "LAYOUT": "Layout", "IDEA": "Idea" }
+        "kind": {
+          "COLOR_LIGHT": "Colour and light",
+          "LAYOUT": "Layout",
+          "IDEA": "Idea"
+        }
       },
       "groupOff": "Remove all",
       "groupOn": "Add all",
@@ -4735,7 +4761,75 @@
       "notAccepted": "This product cannot be placed on the selected product.",
       "notFound": "The selected product is no longer in the design.",
       "limitUnknown": "Your plan has not loaded yet, try again in a moment."
-    }
+    },
+    "areaList": {
+      "raisedTitle": "Raised floor",
+      "ceilingTitle": "Lowered ceiling",
+      "empty": "No areas yet.",
+      "rowArea": "Area {{n}} · {{cm}} cm",
+      "rowStep": "Step {{n}} · {{rise}} cm · level {{level}} cm",
+      "rowBand": "Step {{n}}",
+      "rowFrame": "Frame · {{cm}} cm",
+      "rowGroup": "Group · {{count}} areas",
+      "rowScanned": "Scanned shape {{n}} · {{cm}} cm",
+      "level": "Floor level {{cm}} cm",
+      "levelCeiling": "Ceiling height {{cm}} cm",
+      "rise": "Rise (cm)",
+      "riserNote": "A step is entered relative to the level before it; the plan shows the level.",
+      "hiddenUnder": "Hidden under another area",
+      "add": "Add",
+      "addRect": "Rectangle",
+      "addSide": "Raised side",
+      "addCustom": "Custom area",
+      "addDiagonal": "Diagonal step",
+      "addStep": "Add step",
+      "addStepApply": "Add the step",
+      "addFrame": "Frame",
+      "cancel": "Cancel",
+      "edit": "Edit",
+      "remove": "Remove",
+      "removeNote": "When an area is removed its place becomes floor (ceiling); other areas stay as they are.",
+      "undo": "Undo",
+      "stepDown": "Down 1 cm",
+      "stepUp": "Up 1 cm",
+      "scannedHint": "Shape from the scan. To change it, delete it and add a rectangle or a step.",
+      "groupDetach": "Detach",
+      "groupDetachConfirm": "{{count}} areas will become separate rows; the group information is removed.",
+      "limit": "The maximum number of areas is reached ({{count}}).",
+      "limitVertices": "The total corner limit is exceeded.",
+      "invalidRows": "Some areas have invalid values; fix them before saving.",
+      "baseMissing": "The room version is unknown; reload the page and try again.",
+      "stepFixRows": "Fix the invalid areas before adding a step.",
+      "stepLevels": "levels: {{levels}} cm",
+      "stepHost": {
+        "base": "Starts from the floor",
+        "split": "On top of a step",
+        "band": "On top of a step band"
+      },
+      "stepPicker": {
+        "tapHint": "Tap the two ends of the step line.",
+        "pickSide": "Choose the side that rises (drops).",
+        "planLabel": "Add-step plan",
+        "side": "Step side",
+        "sideOption": "Piece {{n}} ({{area}} m²)",
+        "drop": "Step difference (cm, relative to the previous level)",
+        "fromCorner": "Point {{n}}: distance to corner {{corner}} (cm)",
+        "pointOpen": "Point {{n}} is not on a wall.",
+        "redraw": "Redraw the line",
+        "move": "Move the line",
+        "remove": "Remove",
+        "placePoint": "Enter point {{n}} by wall and distance",
+        "wall": "Wall",
+        "wallOption": "Wall {{n}}",
+        "distanceFromStart": "Distance from the wall's start corner (cm)",
+        "place": "Place the point",
+        "errors": {
+          "NO_SPLIT": "This line does not split the room in two"
+        }
+      },
+      "groupMixed": "Members have different heights"
+    },
+    "areaPreset": {}
   },
   "messages": {
     "vendorsSkipped": "{{names}} do not accept messages right now, so they were skipped.",
@@ -6525,7 +6619,7 @@
         "viewUpper": "Upper level",
         "viewLower": "Lower level",
         "fit": "Fit to space",
-          "fitFailed": "These dimensions do not fit in the space; check the dimensions and walls.",
+        "fitFailed": "These dimensions do not fit in the space; check the dimensions and walls.",
         "left": "Nudge 10 cm left",
         "right": "Nudge 10 cm right",
         "up": "Nudge 10 cm up",

@@ -1,0 +1,274 @@
+import type { Vec2 } from '@keyif/scene-schema';
+import { CEILING_MAX, CEILING_VERTEX_BUDGET, RAISED_MAX, RAISED_VERTEX_BUDGET, normalizeHoleWinding } from '@keyif/scene-engine';
+
+/**
+ * LV-8a step 2: the server side of the area lists of a room PATCH. Pure functions (no I/O), used by `RoomsService`.
+ *
+ * Two kinds of clients send these lists:
+ *  - MARKED clients (`UpdateRoomDto.shapes` >= 2) know `polygon, holes, split, bandSplit, groupId, preset, transition` and send the
+ *    FULL list: the payload is the list (membership and key-restore guards are off).
+ *  - UNMARKED clients (older web tabs, the shipped phone build) hold at most one area per list and drop keys they do not know:
+ *    the guards below restore what they would otherwise destroy (LV-8a §9 table).
+ */
+
+export type AreaKind = 'raised' | 'ceiling';
+
+/** The part of a stored area the guards read. Stored documents satisfy it (zod output). */
+export interface StoredArea {
+  id: string;
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  polygon?: Vec2[];
+  holes?: Vec2[][];
+  split?: unknown;
+  bandSplit?: unknown;
+  groupId?: string;
+  preset?: unknown;
+}
+
+/** True when `a` is a number within 1 mm of `b`. */
+export const nearMm = (a: unknown, b: number) => typeof a === 'number' && Math.abs(a - b) <= 0.001 + 1e-9;
+
+/** True when `a` is within 1 mm of the stored `b`, or equals `b` rounded to the centimetre (the web draft's precision). */
+export const nearStored = (a: unknown, b: number) =>
+  nearMm(a, b) || (typeof a === 'number' && Math.abs(a - Math.round(b * 100) / 100) <= 1e-6);
+
+/** Deep equality at centimetre precision (numbers by `nearStored`, `null` equals `undefined`), for outlines, holes and lines. */
+function looseEqual(a: unknown, b: unknown): boolean {
+  if (a === null || a === undefined) return b === null || b === undefined;
+  if (typeof a === 'number') return typeof b === 'number' && (nearStored(a, b) || nearStored(b, a));
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((v, i) => looseEqual(v, b[i]));
+  if (typeof a === 'object') {
+    if (typeof b !== 'object' || b === null || Array.isArray(b)) return false;
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    return [...keys].every((k) => looseEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+  }
+  return a === b;
+}
+
+const holesEqual = (a: unknown, b: unknown): boolean =>
+  looseEqual(
+    Array.isArray(a) ? normalizeHoleWinding(a as Vec2[][]) : a,
+    Array.isArray(b) ? normalizeHoleWinding(b as Vec2[][]) : b,
+  );
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const rectNear = (a: Record<string, unknown>, s: StoredArea) =>
+  nearStored(a.x, s.x) && nearStored(a.z, s.z) && nearStored(a.width, s.width) && nearStored(a.depth, s.depth);
+
+export interface AreaListContext {
+  kind: AreaKind;
+  /** The payload carries the `shapes` marker: it is the full list. */
+  marked: boolean;
+  /** The areas of the stored document, as stored. */
+  stored: readonly StoredArea[];
+  /**
+   * The stored areas in every coordinate frame a client may have used, in priority order: as stored (the client edited in place)
+   * and shifted by the incoming polygon's minimum corner (the client translated everything). One entry when no polygon is sent.
+   * The LAST entry is the frame the kept areas are taken from (the same one the "list not sent" path uses).
+   */
+  frames: readonly (readonly StoredArea[])[];
+  /**
+   * Ceiling only: an unmarked payload with an EMPTY list keeps every stored area (old web in frame mode sends `ceilingAreas: []`
+   * with a frame object, or with `ceilingFrame: null` while a frame is stored).
+   */
+  emptyKeepsAll?: boolean;
+  /** Called for an unmarked list of more than one item with several stored areas (a list-aware client forgot the marker). */
+  onUnmarkedFullList?: () => void;
+}
+
+/** `split: null` means "plain rectangle". See `resolveSplitNull`. */
+function resolveSplitNull(item: unknown, stored: readonly StoredArea[]): unknown {
+  if (!isObject(item) || item.split !== null) return item;
+  const match = stored.find((s) => s.id === item.id);
+  // Only a stored same-id area WITHOUT `split` (a free polygon, ring, band or rectangle) keeps its outline: the null is then the
+  // old web's "no line" on an unchanged row. With a stored split, or no stored match, `stripNullSplit` removes `split` and `polygon`.
+  if (!match || match.split !== undefined) return item;
+  const { split: _cleared, ...rest } = item;
+  return rest;
+}
+
+const DISPLAY_KEYS = ['groupId', 'preset'] as const;
+
+function withoutDisplayKeys(a: Record<string, unknown>): Record<string, unknown> {
+  if (!DISPLAY_KEYS.some((k) => k in a)) return a;
+  const copy = { ...a };
+  for (const k of DISPLAY_KEYS) delete copy[k];
+  return copy;
+}
+
+/** Fills in the keys an older client dropped; the payload's own values (elevation above all) always win. */
+function fillFrom(a: Record<string, unknown>, m: StoredArea, keys: readonly (keyof StoredArea)[]): Record<string, unknown> {
+  const copy = { ...a };
+  for (const k of keys) if (m[k] !== undefined && copy[k] === undefined) copy[k] = m[k];
+  return copy;
+}
+
+/**
+ * The key-restore rows of the §9 table, for ONE unmarked item.
+ *  - no outline key: the rectangle equals a stored same-id area's bounding rectangle at cm precision (and `split` is undefined, or
+ *    null while the stored area has none): restore polygon, holes, split, bandSplit, groupId, preset (a ring re-sent as its bounding
+ *    rectangle; an old client that rounds to centimetres).
+ *  - `polygon` equal to the stored one at cm precision: restore holes, bandSplit, groupId, preset it dropped.
+ *  - geometry differs from the stored same-id area (a user edit): nothing restored, `groupId` / `preset` dropped (detach).
+ */
+function restoreKeys(item: unknown, ctx: AreaListContext): unknown {
+  if (!isObject(item)) return item;
+  const sameId = ctx.frames.flatMap((frame) => frame.filter((s) => s.id === item.id));
+  if (sameId.length === 0) return item; // a new area from an old client: nothing to restore, nothing to compare
+  const hasLine = isObject(item.split) || item.bandSplit !== undefined;
+  const hasOutline = item.polygon !== undefined || item.holes !== undefined || hasLine;
+  if (!hasOutline) {
+    // `split: null` here means the stored same-id area has a split: the user turned it into a plain rectangle.
+    if (item.split === null) return withoutDisplayKeys(item);
+    for (const frame of ctx.frames) {
+      const m = frame.find((s) => s.id === item.id && rectNear(item, s));
+      if (!m) continue;
+      // Before LV-8a only stepped areas were restored. A stored free ceiling polygon of a one-area room keeps its old behaviour
+      // (a stale rectangle replaces it); a raised free polygon never existed before, and with several areas the old rule is moot.
+      const withOutline = m.split !== undefined || m.bandSplit !== undefined || m.holes !== undefined || ctx.kind === 'raised' || ctx.stored.length > 1;
+      const restored = fillFrom(item, m, ['holes', 'split', 'bandSplit', 'groupId', 'preset']);
+      // The restored outline brings its own bounding rectangle (a cm-rounded one would not match the polygon of a free shape).
+      return withOutline && m.polygon !== undefined
+        ? { ...restored, polygon: m.polygon, x: m.x, z: m.z, width: m.width, depth: m.depth }
+        : restored;
+    }
+    return withoutDisplayKeys(item);
+  }
+  if (item.polygon !== undefined) {
+    for (const frame of ctx.frames) {
+      const m = frame.find((s) => s.id === item.id && looseEqual(item.polygon, s.polygon));
+      if (!m) continue;
+      const unchanged =
+        (item.holes === undefined || holesEqual(item.holes, m.holes)) &&
+        (item.bandSplit === undefined || looseEqual(item.bandSplit, m.bandSplit)) &&
+        (!isObject(item.split) || looseEqual(item.split, m.split));
+      if (!unchanged) return withoutDisplayKeys(item);
+      // Never restore a second shape description next to one the payload carries (that would be RAISED_SHAPE_CONFLICT).
+      const keys: (keyof StoredArea)[] = ['groupId', 'preset'];
+      if (!hasLine) keys.push('holes', 'bandSplit');
+      return fillFrom(item, m, keys);
+    }
+    return withoutDisplayKeys(item);
+  }
+  return item;
+}
+
+/**
+ * The list a PATCH stores for `raisedAreas` / `ceilingAreas`, from the payload and the stored areas (§9 of LV-8a-many-zones-editors).
+ *
+ *  1. `split: null` (marked or not): see `resolveSplitNull`; holes, bandSplit, groupId, preset, origin are never stripped by it.
+ *  2. Marked: the payload is the full list; nothing else here.
+ *  3. Unmarked and the room stores at most one area: today's behaviour (the payload is the list), plus the key restore.
+ *  4. Unmarked, the room stores several areas, and the payload has at most one item: the item replaces the stored area with the same
+ *     id in place (else `stored[0]`, an old client holds `raisedAreas[0]`); the other stored areas are kept in order. With `emptyKeepsAll` an empty payload keeps all.
+ *  5. Unmarked, more than one item: the payload is the full list (`onUnmarkedFullList` is told).
+ */
+export function resolveAreaList(incoming: unknown, ctx: AreaListContext): unknown {
+  if (!Array.isArray(incoming)) return incoming;
+  const items = incoming.map((item: unknown) => resolveSplitNull(item, ctx.stored));
+  if (ctx.marked) return items;
+  const kept = ctx.frames[ctx.frames.length - 1] ?? ctx.stored;
+  if (ctx.stored.length > 1) {
+    if (items.length > 1) ctx.onUnmarkedFullList?.();
+    else if (items.length === 0 && ctx.emptyKeepsAll) return [...kept];
+    else if (items.length === 0) return kept.slice(1);
+    else {
+      // One item: it replaces the stored area with its id, in place; an unknown id (a new area) replaces stored[0].
+      const restored = restoreKeys(items[0], ctx);
+      const sentId = isObject(restored) ? restored.id : undefined;
+      const found = kept.findIndex((s) => s.id === sentId);
+      const index = found < 0 ? 0 : found;
+      return kept.map((s, i) => (i === index ? restored : s));
+    }
+  }
+  return items.map((item) => restoreKeys(item, ctx));
+}
+
+/** LV-4m-2: `split: null` on an incoming area means "plain rectangle": drops it and any `polygon`. Runs after `resolveAreaList`. */
+export function stripNullSplit(input: unknown): unknown {
+  if (!Array.isArray(input)) return input;
+  return input.map((item: unknown) => {
+    if (!isObject(item) || item.split !== null) return item;
+    const { split: _cleared, polygon: _polygon, ...rest } = item;
+    return rest;
+  });
+}
+
+/** LV-8a: `groupId: null` / `preset: null` mean "detach" (stripped like `transition: null`; the schema accepts neither null). */
+export function stripNullDisplay(input: unknown): unknown {
+  if (!Array.isArray(input)) return input;
+  return input.map((item: unknown) => {
+    if (!isObject(item) || (item.groupId !== null && item.preset !== null)) return item;
+    const copy = { ...item };
+    if (copy.groupId === null) delete copy.groupId;
+    if (copy.preset === null) delete copy.preset;
+    return copy;
+  });
+}
+
+export interface AreaCapIssue {
+  code: 'TOO_MANY_RAISED_AREAS' | 'TOO_MANY_CEILING_AREAS' | 'AREA_ID_DUPLICATE';
+  message: string;
+}
+
+/**
+ * The cap check on the list as SENT, before any parse or derive (a 32/64-area list must not cost a derive per area when it is
+ * refused): the area count, then the corner total of every outline and hole sent (a rectangle counts 4).
+ * Same codes and texts as the engine validators, which recount the stored shapes afterwards.
+ */
+export function areaCapIssue(kind: AreaKind, input: unknown): AreaCapIssue | null {
+  if (!Array.isArray(input)) return null;
+  const raised = kind === 'raised';
+  const max: number = raised ? RAISED_MAX : CEILING_MAX;
+  const code = raised ? 'TOO_MANY_RAISED_AREAS' : 'TOO_MANY_CEILING_AREAS';
+  const what = raised ? 'raised floor' : 'dropped ceiling';
+  if (input.length > max) {
+    return { code, message: max === 1 ? `Only one ${what} area is supported.` : `At most ${max} ${what} areas are supported.` };
+  }
+  const budget = raised ? RAISED_VERTEX_BUDGET : CEILING_VERTEX_BUDGET;
+  let corners = 0;
+  for (const item of input as unknown[]) {
+    if (!isObject(item)) continue;
+    corners += Array.isArray(item.polygon) ? item.polygon.length : 4;
+    if (raised && Array.isArray(item.holes)) {
+      for (const hole of item.holes) corners += Array.isArray(hole) ? hole.length : 0;
+    }
+  }
+  if (corners > budget) {
+    return {
+      code,
+      message: `The ${raised ? 'raised' : 'dropped ceiling'} areas have ${corners} corners in total; at most ${budget} are supported.`,
+    };
+  }
+  const seen = new Set<unknown>();
+  for (const item of input as unknown[]) {
+    if (!isObject(item) || typeof item.id !== 'string') continue;
+    if (seen.has(item.id)) return { code: 'AREA_ID_DUPLICATE', message: `Two ${what} areas share the id ${item.id}.` };
+    seen.add(item.id);
+  }
+  return null;
+}
+
+/**
+ * The capture routes (`POST /rooms/capture`, `POST /homes/capture/rooms`) take at most this many raised and ceiling areas: the phone
+ * review (`HomeRoomOpenings`) still reads `ceilingAreas[0]` only. Raise with LV-3 / LV-5b-d once the phone readers are per area.
+ * The editor routes keep `RAISED_MAX` / `CEILING_MAX` (32 / 64).
+ */
+export const CAPTURE_AREA_MAX = 1;
+
+/** Why a capture payload's area lists are refused (named `CAPTURE_AREAS_UNSUPPORTED`), or null. No holes, no preset, no group. */
+export function captureAreaIssue(raised: unknown, ceiling: unknown): string | null {
+  for (const [name, list] of [['raisedAreas', raised], ['ceilingAreas', ceiling]] as const) {
+    if (!Array.isArray(list)) continue;
+    if (list.length > CAPTURE_AREA_MAX) return `A capture carries at most ${CAPTURE_AREA_MAX} area in ${name}.`;
+    for (const item of list) {
+      if (isObject(item) && (item.holes !== undefined || item.preset !== undefined || item.groupId !== undefined))
+        return `A capture area in ${name} cannot carry holes, a preset or a group.`;
+    }
+  }
+  return null;
+}

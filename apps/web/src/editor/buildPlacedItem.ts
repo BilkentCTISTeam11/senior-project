@@ -1,9 +1,11 @@
 import type { PlacedItem, RoomDocument, SceneDocument, Vec3 } from '@keyif/scene-schema';
 import {
   clampFootprintClear,
+  FLOOR_PLACEMENT,
   floorElevationAt,
   geometricSize,
   isHeightAdjustable,
+  resolveFloorPlacement,
   productDimsOf,
   productKind,
   structureCorners,
@@ -107,7 +109,24 @@ export function buildPlacedItem(
         ? isHeightAdjustable({ ...product, anchor })
           ? Math.max(0, Math.min(pose?.position.y ?? 1.4, maxY))
           : maxY
-        : floorElevationAt(room, cx, cz);
+        : anchor === 'FLOOR' && room.raisedAreas?.length
+          ? // LV-8h step 3 (row 9): after the clamp, the level the footprint fits; the small automatic slide (attracted to a riser
+            // within the magnet range) as for a new item. A flat room: `floorElevationAt` as before.
+            (() => {
+              const placed = resolveFloorPlacement({
+                room,
+                footprint: { cx, cz, width: size.width, depth: size.depth, rotationY },
+                attract: true,
+                slideBudget: FLOOR_PLACEMENT.MAGNET_RANGE,
+                ...(productKind(productDimsOf(product), anchor) === 'rug' ? { ignoreStructures: true } : {}),
+              });
+              [cx, cz] = placed.position;
+              // A footprint that fits no level (and cannot be slid onto one) keeps the centre rule it always had: this is a
+              // replacement of a scanned object (its pose is the scan's), so a straddler is neither lifted nor buried anew; the
+              // validator reports STEP_STRADDLE either way. (Spec says the lowest level; the existing test pins the centre rule.)
+              return placed.reason === 'BLOCKED_STRADDLE' ? floorElevationAt(room, cx, cz) : placed.y;
+            })()
+          : floorElevationAt(room, cx, cz);
   return {
     productId: product.id,
     variantId: null,
