@@ -1,5 +1,58 @@
 # CV2-24 B4e: cloth-simulated duvet / bedspread drape (prototype and plan)
 
+## 0. Update (rev 2, owner decisions 2026-11-14): the PRESSURE duvet is now the duvet default
+
+Owner decisions: (1) try a pressure (inflated) duvet for a filled shoulder and an outward flaring skirt; (2) bedspread foot corner r 0.30 accepted;
+(3) the contract changes and "simulate once on 4.2.3, freeze the 12 meshes by sha256" accepted; (4) no head turn-down for now. Sections 1-13 below describe
+the single-sheet prototype (rev 1) and stay valid for the BEDSPREAD (unchanged); for the duvet this section supersedes them where they differ.
+
+Method (duvet, `yorgan-nevresim` defaults in `gen_cloth_drape.py`):
+- The sheet becomes a closed thin pillow (`pillow_sheet`): top layer = the sheet, bottom layer = a copy of every non-seam vertex, the boundary is the shared
+  seam, outward normals; the top starts 1 cm above the bottom.
+- Pinned: the BOTTOM layer's inner part (mattress footprint inset 0.10) and the seam's head row; the top layer is free to loft.
+- Cloth pressure: `use_pressure`, `uniform_pressure_force` 0.5, `pressure_factor` 3, `use_pressure_volume` with `target_volume` = sheet area x 0.05.
+- Internal springs (`use_internal_springs`, max length 0.06, stiffness 20, normal check) act as the baffles of a real duvet. Without them the bag balloons:
+  force 3 without springs domed 0.20 m and pulled the hem up until the mattress showed; force 8 crashed.
+- Grid 0.03; `rollM` 0.09: the sheet is 0.07 m larger per side than the rev 1 duvet, because the loft and the flare take up length.
+- Export only the TOP layer; the bottom layer only carries the air in the simulation. On the closed two-layer shell the layers cross inside the hang (1 232
+  face-pair crossings, which render as dark / see-through spots, seen in the corner view). Self collision prevents the crossings but made the sheet slide and
+  never settle (7-20 mm/frame, the hem pulled up to the mattress top on one side, one width crashed): rejected.
+- Post-process: planar dissolve, then a collapse decimate restricted to a "flat" vertex group (the top inset 0.15 from the shoulders, so no chord on the
+  curved shoulder can cut into the bed), target 9 000 surface triangles, then solidify 6 mm.
+- New checks on the FINAL mesh (vertices, edge midpoints, face centroids): mattress penetration, frame clearance, BVH self-intersections (gated for a closed
+  shell); recorded in `report.json` -> `facts.postMesh`.
+
+Results (all gates pass; Blender 5.2.2 arm64):
+
+| Duvet | sheet (m) | triangles | GLB bytes | loft | coverage margin | realDrop L / R / foot | `down` | outer w x l x h | side / foot | seat - down min | clearance sim / final | final penetration / self-x | placement error x / z |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 90 | 1.68 x 2.298 | 17 332 | 1 137 892 | 0.026 | 0.089 | 0.403 / 0.377 / 0.383 | 0.4032 | 1.264 x 2.218 x 0.435 | 0.170 / 0.308 | 0.077 | 0.0078 / 0.0078 | 0 / 0 | **+53.8 mm** / -1.0 mm |
+| 160 | 2.38 x 2.398 | 18 552 | 1 164 732 | 0.026 | 0.079 | 0.386 / 0.398 / 0.382 | 0.3977 | 2.124 x 2.293 x 0.430 | 0.250 / 0.283 | 0.082 | 0.0079 / 0.008 | 0 / 0 | +22.3 mm / -1.0 mm |
+| 180 | 2.58 x 2.398 | 18 564 | 1 164 996 | 0.027 | 0.075 | 0.419 / 0.430 / 0.386 | 0.4300 | 2.327 x 2.246 x 0.463 | 0.251 / 0.236 | 0.050 | 0.008 / 0.009 | 0 / 0 | -4.1 mm / -1.0 mm |
+
+Determinism: duvet 160, one process with `-t 1`, run twice with the scene rebuilt: raw sim
+`0738042d875ed85a7c61a3a021141b6cba4c52a7ee114fd5828b7d6d70ed32d8`, final vertices `8f9d9df58fed7688866e79f76f6658f48db81c669f0176ac103614e91a0ca779`,
+GLB `12a3e7e42c099144ea8a020ede1f69d436096fb7eed42e1de5816411c6b3b088` in both runs, and the same three hashes from a second process with default threads.
+The raw sim hash also equals an earlier tuning run with the same simulation settings (a third process). Simulation 34-43 s for the 160 (the bag doubles
+the vertices).
+
+Triangle budget: 17.3-18.6k of 20k; the collapse target (9 000 surface triangles before the solidify) holds it independently of the width.
+
+Reference comparison: side by side `/private/tmp/claude-501/b4e-renders/reference-match-side-by-side.png` (reference left, ours right); ours alone
+`reference-match-pressure.png`.
+- Now matching: a filled duvet with a rounded shoulder; the skirt flares away from the base instead of hugging it; the foot corners are pointed, uneven and
+  flare outward; the top is smooth.
+- Still different: our skirt is longer, so the dark base shows less than in the reference (whose frame is taller and whose hem stops higher; a smaller
+  `rollM` / drop would show more base but lowers the coverage margin, now 7.5-8.9 cm against the 5 cm gate). The top has a fine wrinkle texture (normal
+  map + loft ripple); the reference top is smoother. No turn-down (owner: not now); pillows / cushion are placeholders (later pillow task). One or two
+  tiny grey marks remain at the shoulder in the low corner view (sub-centimetre).
+- **New contract finding: the flare is asymmetric**, so the bbox centre is off the support (mattress) centre in x by 22 mm (160) and 54 mm (90). With the
+  engine centring the bbox, the 90 duvet would sit 5 cm to one side. Options: (a) a per-asset `supportOffsetX` in the drape metadata (one more column);
+  (b) centre drape GLBs on the support instead of the bbox ("support centred" for drape guests); (c) mirror-symmetric seeding (looks artificial).
+  Recommended: (b), since the drape metadata already describes the support.
+- Contract numbers that change against rev 1: duvet `down` 0.398-0.430; height above the rest plane = loft ~0.026 + 0.006; duvet side 0.17-0.25 and foot
+  0.24-0.31. **The foot 0.308 (90) and the sides 0.25 exceed the 4c CHECK `<= 0.15`**: widen it to `<= 0.35` for the pressure duvet.
+
 Status: prototype, 2026-11-14. Branch `feat/cv2-24-b2-gen-bedding`. Not wired into `gen_bedding.py`; the B2 generator, its receipts, the folded models
 and the tests are unchanged (`python3 -m unittest discover -s tools/catalog-cv216/blender -p 'test_*.py'`: `Ran 226 tests ... OK (skipped=3)`; Blender
 5.2.2 is installed at `/opt/homebrew/bin/blender`, so the Blender generation tests ran, they were not skipped). Script:

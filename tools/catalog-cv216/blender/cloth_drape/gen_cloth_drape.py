@@ -50,14 +50,14 @@ GATES = {"coverageMarginM": 0.05, "frameClearanceM": 0.005, "maxTriangles": 2000
 STYLES = ("baza-kapitone", "ahsap-karyola", "metal-karyola", "dosemeli-cerceve")
 # tuned defaults (the table in the plan doc lists what was tried); per leaf, overridable with --tune '{"key": value}'
 DEFAULTS = {
-    "yorgan-nevresim": {"gridM": 0.025, "startGap": 0.012, "frames": 150, "quality": 10, "mass": 0.12, "air": 1.5, "tension": 8.0, "compression": 3.0,
+    "yorgan-nevresim": {"gridM": 0.03, "startGap": 0.012, "frames": 150, "quality": 10, "mass": 0.12, "air": 1.5, "tension": 8.0, "compression": 3.0,
                         "shear": 5.0, "bending": 0.15, "bendingDamping": 0.5, "collisionQuality": 4, "distance": 0.004, "colliderOuter": 0.004,
                         "friction": 8.0, "selfCollision": False, "selfDistance": 0.006, "pinInsetM": 0.10, "perturbM": 0.025, "perturbWaveM": 0.30,
-                        "perturbRampM": 0.2, "cornerLiftM": 0.06, "cornerRadiusM": 0.08, "tileM": None, "targetTris": 0, "planarDeg": 0.5, "thicknessM": 0.008},
+                        "perturbRampM": 0.2, "cornerLiftM": 0.06, "cornerRadiusM": 0.08, "tileM": None, "targetTris": 9000, "planarDeg": 0.5, "thicknessM": 0.006, "pressure": 0.5, "loft0": 0.01, "pressureFactor": 3.0, "targetLoftM": 0.05, "internalMaxM": 0.06, "internalStiff": 20.0, "rollM": 0.09, "flatInsetM": 0.15, "exportTop": True},
     "yatak-ortusu": {"gridM": 0.025, "startGap": 0.008, "frames": 150, "quality": 10, "mass": 0.08, "air": 1.5, "tension": 6.0, "compression": 2.0,
                      "shear": 4.0, "bending": 0.05, "bendingDamping": 0.5, "collisionQuality": 4, "distance": 0.003, "colliderOuter": 0.003,
                      "friction": 8.0, "selfCollision": False, "selfDistance": 0.005, "pinInsetM": 0.10, "perturbM": 0.025, "perturbWaveM": 0.25,
-                     "perturbRampM": 0.2, "cornerLiftM": 0.06, "cornerRadiusM": 0.30, "tileM": None, "targetTris": 0, "planarDeg": 0.5, "thicknessM": 0.004},
+                     "perturbRampM": 0.2, "cornerLiftM": 0.06, "cornerRadiusM": 0.30, "tileM": None, "targetTris": 0, "planarDeg": 0.5, "thicknessM": 0.004, "pressure": 0.0, "loft0": 0.01, "pressureFactor": 1.0, "targetLoftM": 0.0, "internalMaxM": 0.0, "internalStiff": 15.0, "rollM": 0.02, "flatInsetM": 0.15, "exportTop": False},
 }
 
 
@@ -160,6 +160,25 @@ def sheet(wp, lp, step, z0, radius, tile):
     return {"xz": xz, "ij": ij, "faces": faces, "uvs": [(x / tile, (z - z0) / tile) for x, z in xz], "head": head, "hem": [k for k in boundary if k not in hs]}
 
 
+def pillow_sheet(sh):
+    """PRESSURE duvet: the sheet as a closed thin pillow. Top layer = the sheet's vertices (indices unchanged, so `hem` / `head` stay valid), bottom layer =
+    a copy of every NON-boundary vertex appended after them; the boundary vertices are shared (the seam), the bottom faces are the top faces with the
+    bottom indices and reversed winding (outward normals). Returns a new sheet dict with `layer` (0 top or seam, 1 bottom) and `bottomOf` {top: bottom}."""
+    boundary = set(sh["hem"]) | set(sh["head"])
+    n = len(sh["xz"])
+    bottom_of, xz, uvs, layer = {}, list(sh["xz"]), list(sh["uvs"]), [0] * n
+    for k in range(n):
+        if k not in boundary:
+            bottom_of[k] = len(xz)
+            xz.append(sh["xz"][k])
+            uvs.append(sh["uvs"][k])
+            layer.append(1)
+    faces = list(sh["faces"]) + [tuple(reversed([bottom_of.get(k, k) for k in fc])) for fc in sh["faces"]]
+    out = dict(sh)
+    out.update({"xz": xz, "uvs": uvs, "faces": faces, "layer": layer, "bottomOf": bottom_of, "boundary": sorted(boundary), "nTop": n})
+    return out
+
+
 def perturbation(seed, tune, env, x, z):
     """Seeded vertical lift of the overhang only (0 on the mattress top), a few low-frequency waves along the edge + a lift of the free corners, so the drape
     does not fold symmetrically. Pure and deterministic."""
@@ -246,6 +265,32 @@ def mattress_penetration(p, env):
     return min(d, top - y, y + env["mattressH"])
 
 
+def post_checks(pp, env):
+    """The same mattress / frame checks on the FINAL (post-processed, decimated) mesh, at its vertices, edge midpoints and face centroids (sim space):
+    a decimated chord can cut into the bed even when every simulated vertex is clear."""
+    v = pp["verts"]
+    pts = list(v)
+    seen = set()
+    for fc in pp["faces"]:
+        pts.append(tuple(sum(v[i][a] for i in fc) / len(fc) for a in range(3)))
+        for a, b in zip(fc, fc[1:] + fc[:1]):
+            e = (min(a, b), max(a, b))
+            if e not in seen:
+                seen.add(e)
+                pts.append(tuple((v[a][i] + v[b][i]) / 2 for i in range(3)))
+    pen = [mattress_penetration(p, env) for p in pts]
+    low = [p for p in pts if p[1] <= -0.02]
+    clear = min(box_distance(p, b) for p in low for b in env["boxes"]) if low else 1.0
+    # self intersections of the final shell (the two layers of the pressure duvet crossing each other read as dark / see-through spots): face pairs
+    # that intersect and do not share a vertex
+    from mathutils.bvhtree import BVHTree  # noqa: PLC0415
+    tree = BVHTree.FromPolygons([tuple(p) for p in v], [list(fc) for fc in pp["faces"]], all_triangles=False, epsilon=0.0)
+    fs = [set(fc) for fc in pp["faces"]]
+    selfx = sum(1 for a, b in tree.overlap(tree) if a < b and not (fs[a] & fs[b]))
+    return {"checked": len(pts), "mattressPoints": sum(1 for d in pen if d > 0), "maxPenetrationM": round(max(0.0, max(pen)), 5), "frameClearanceM": round(clear, 4),
+            "selfIntersections": selfx}
+
+
 def gates_of(facts, info, tris):
     """The production gates on the settled mesh; returns {name: {value, limit, ok}}."""
     g = {
@@ -256,6 +301,12 @@ def gates_of(facts, info, tris):
         "triangles": {"value": tris, "limit": GATES["maxTriangles"], "ok": tris <= GATES["maxTriangles"]},
     }
     g["frameClearance"]["ok"] = g["frameClearance"]["value"] >= GATES["frameClearanceM"]
+    if "postMesh" in facts:
+        pm = facts["postMesh"]
+        g["postMattress"] = {"value": pm["maxPenetrationM"], "limit": 0.0, "ok": pm["mattressPoints"] == 0}
+        g["postFrameClearance"] = {"value": pm["frameClearanceM"], "limit": 0.001, "ok": pm["frameClearanceM"] >= 0.001}
+        if facts.get("closedShell"):  # the pressure duvet: its two layers must never cross (crossings render as dark / see-through spots)
+            g["selfIntersections"] = {"value": pm["selfIntersections"], "limit": 0, "ok": pm["selfIntersections"] == 0}
     g["floor"]["ok"] = info["down"] <= g["floor"]["limit"] + 1e-9
     return g
 
@@ -344,8 +395,19 @@ def build_cloth(env, tune, wp, lp, seed):
     bpy = bpy_()
     sh = sheet(wp, lp, tune["gridM"], env["z0"], tune["cornerRadiusM"], tune["tileM"])
     hw = env["w"] / 2
+    pressure = tune["pressure"] > 0
+    if pressure:
+        sh = pillow_sheet(sh)
+        bset = set(sh["boundary"])
+        # top layer starts `loft0` above the bottom (ramped to 0 at the seam over ~2 grid steps), the bottom lies at startGap
+        lift = [0.0] * len(sh["xz"])
+        for k in range(sh["nTop"]):
+            if k not in bset:
+                lift[k] = tune["loft0"]
+    else:
+        lift = [0.0] * len(sh["xz"])
     bm = C.bmesh.new()
-    vs = [bm.verts.new(B(x, round(tune["startGap"] + perturbation(seed, tune, env, x, z), 7), z)) for x, z in sh["xz"]]
+    vs = [bm.verts.new(B(x, round(tune["startGap"] + lift[k] + perturbation(seed, tune, env, x, z), 7), z)) for k, (x, z) in enumerate(sh["xz"])]
     uvl = bm.loops.layers.uv.new("UVMap")
     for fc in sh["faces"]:
         f = bm.faces.new([vs[k] for k in fc])
@@ -360,7 +422,11 @@ def build_cloth(env, tune, wp, lp, seed):
     vg = ob.vertex_groups.new(name="pin")
     ins = tune["pinInsetM"]
     hs = set(sh["head"])
-    pins = [k for k, (x, z) in enumerate(sh["xz"]) if (abs(x) <= hw - ins and env["z0"] <= z <= env["z1"] - ins) or (k in hs and abs(x) <= hw)]
+    inner = lambda x, z: abs(x) <= hw - ins and env["z0"] <= z <= env["z1"] - ins  # noqa: E731
+    if pressure:  # the BOTTOM layer's inner part lies pinned on the mattress, the top layer is free to loft; the seam head row is pinned
+        pins = [k for k, (x, z) in enumerate(sh["xz"]) if (sh["layer"][k] == 1 and inner(x, z)) or (k in hs and abs(x) <= hw)]
+    else:
+        pins = [k for k, (x, z) in enumerate(sh["xz"]) if inner(x, z) or (k in hs and abs(x) <= hw)]
     vg.add(pins, 1.0, "REPLACE")
     mod = ob.modifiers.new("Cloth", "CLOTH")
     s = mod.settings
@@ -375,6 +441,21 @@ def build_cloth(env, tune, wp, lp, seed):
     s.bending_model = "ANGULAR"
     s.vertex_group_mass = "pin"
     s.pin_stiffness = 1.0
+    if pressure:
+        s.use_pressure = True
+        s.uniform_pressure_force = tune["pressure"]
+        s.pressure_factor = tune["pressureFactor"]
+        s.fluid_density = 0.0
+        if tune["targetLoftM"] > 0:  # regulate the air volume to (sheet area x loft) instead of a fixed force only
+            s.use_pressure_volume = True
+            s.target_volume = round(wp * lp * tune["targetLoftM"], 6)
+        if tune["internalMaxM"] > 0:  # internal springs top <-> bottom: the baffles of a real duvet, they cap the loft so the bag does not balloon
+            s.use_internal_springs = True
+            s.internal_spring_max_length = tune["internalMaxM"]
+            s.internal_spring_max_diversion = math.radians(45)
+            s.internal_spring_normal_check = True
+            s.internal_tension_stiffness = tune["internalStiff"]
+            s.internal_compression_stiffness = tune["internalStiff"]
     cs = mod.collision_settings
     cs.use_collision = True
     cs.collision_quality = tune["collisionQuality"]
@@ -425,6 +506,15 @@ def post_process(verts, sh, tune):
     simulated surface, rim on, even thickness). The plane's UVs ride along (decimate interpolates them). Returns a pure mesh in SIM design space."""
     bpy = bpy_()
     base = {"verts": verts, "uvs": sh["uvs"], "faces": sh["faces"]}
+    flat = sh.get("flat") or []
+    if sh.get("nTop") and tune["exportTop"]:
+        # pressure duvet: the bottom layer only carried the air in the simulation; export the TOP layer (an open sheet that keeps the lofted shoulder and the
+        # flare). The two layers may cross inside the hang, which renders as dark / see-through spots on a closed shell; on the top sheet alone they vanish.
+        nf = len(sh["faces"]) // 2
+        used = sorted({k for fc in sh["faces"][:nf] for k in fc})
+        remap = {o: n for n, o in enumerate(used)}
+        base = {"verts": [verts[k] for k in used], "uvs": [sh["uvs"][k] for k in used], "faces": [tuple(remap[k] for k in fc) for fc in sh["faces"][:nf]]}
+        flat = [remap[k] for k in flat if k in remap]
     bm = C.bmesh.new()
     uvl = bm.loops.layers.uv.new("UVMap")
     bv = [bm.verts.new(B(*v)) for v in base["verts"]]
@@ -437,6 +527,9 @@ def post_process(verts, sh, tune):
     bm.free()
     ob = bpy.data.objects.new("pp", me)
     bpy.context.scene.collection.objects.link(ob)
+    if flat:  # only the flat top (away from the shoulders and the hang) may be collapsed: chords on the curved shoulder would cut into the bed
+        vgf = ob.vertex_groups.new(name="flat")
+        vgf.add(flat, 1.0, "REPLACE")
     surf = 2 * len(base["faces"])
     if tune["planarDeg"] > 0:  # planar dissolve: only the flat (pinned) top loses vertices, the folds keep every simulated vertex
         dm = ob.modifiers.new("Planar", "DECIMATE")
@@ -446,11 +539,19 @@ def post_process(verts, sh, tune):
         tr = ob.modifiers.new("Triangulate", "TRIANGULATE")
         tr.quad_method = "FIXED"
         tr.ngon_method = "BEAUTY"
-    if tune["targetTris"] and surf > tune["targetTris"]:
-        dm = ob.modifiers.new("Decimate", "DECIMATE")
-        dm.decimate_type = "COLLAPSE"
-        dm.ratio = tune["targetTris"] / surf
-        dm.use_collapse_triangulate = True
+    if tune["targetTris"] and surf > tune["targetTris"]:  # collapse only what is still above the target AFTER the planar dissolve
+        dg0 = bpy.context.evaluated_depsgraph_get()
+        m0 = bpy.data.meshes.new_from_object(ob.evaluated_get(dg0))
+        now = sum(len(p.vertices) - 2 for p in m0.polygons)
+        bpy.data.meshes.remove(m0)
+        if now > tune["targetTris"]:
+            dm = ob.modifiers.new("Decimate", "DECIMATE")
+            dm.decimate_type = "COLLAPSE"
+            dm.ratio = tune["targetTris"] / now
+            dm.use_collapse_triangulate = True
+            if flat:
+                dm.vertex_group = "flat"
+                dm.vertex_group_factor = 1.0
     if tune["thicknessM"] > 0:
         so = ob.modifiers.new("Solidify", "SOLIDIFY")
         so.thickness = tune["thicknessM"]
@@ -598,7 +699,7 @@ def run(args):
         tune["tileM"] = p["looks"][cw["look"]]["tileM"]
     asset = next(a for a in p["assets"] if a["leaf"] == args.leaf and a["member"] == args.member and a["colourway"] == args.colourway)
     env = envelope(inputs, bed_params, args.member)
-    wp, lp = cloth_size(inputs, args.leaf, args.member, args.size_mode, bed_params)
+    wp, lp = cloth_size(inputs, args.leaf, args.member, args.size_mode, bed_params, tune["rollM"])
     seed = C.seed_of(f"{args.leaf}-{args.member}")
     os.makedirs(args.out, exist_ok=True)
     runs = []
@@ -608,7 +709,11 @@ def run(args):
         verts, sh, stats = simulate(env, tune, wp, lp, seed)
         facts = facts_of(verts, env, sh)
         sl = round(env["l"] + GB.FOOT_GAP, 6)
+        hw0 = env["w"] / 2
+        sh["flat"] = [k for k, (x, z) in enumerate(sh["xz"]) if abs(x) <= hw0 - tune["flatInsetM"] and z <= env["z1"] - tune["flatInsetM"]]
         pp = post_process(verts, sh, tune)
+        facts["postMesh"] = post_checks(pp, env)
+        facts["closedShell"] = tune["pressure"] > 0 and not tune["exportTop"]
         vn, info = normalise(pp["verts"], env, sl)
         info["minTopY"] = min(d["topY"] for d in env["derive"].values())
         # UVs are the plane's own (head edge at v = 0); after normalisation the mesh is translated, UVs are not
