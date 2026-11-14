@@ -38,6 +38,75 @@ top + loft, rounded shoulder, straight outward slope ending well outside the wid
 differ from the reference's low frame: the mattress sits ON the base (0.225-0.235 m of mattress side above the frame top), so covering the mattress side
 forces the hem lower than in the reference, and the outward travel must come from the slope, not from a near-horizontal wing alone.
 
+## Rev 15 tent drape: method, results, honest comparison
+
+Status: duvet default in `gen_cloth_drape.py` (`collider: "tent"`). It supersedes the rev 2 pressure duvet in section 0, which the owner rejected. The
+bedspread is unchanged (single sheet on the bed envelope, r 0.30).
+
+Method:
+- **Collider = an invisible tent, never the bed** (`tent_profile`, `tent_collider`). The plateau is the mattress top + 0.03 loft. The shoulder is a
+  circular arc of r 0.06 leaving the plateau horizontally. Below it the side runs straight outward-and-down until, 0.29 m below the mattress top, it is
+  0.15 m outside the widest frame face (sides, 67 deg from horizontal) and 0.04 m outside the foot face. The foot reaches its offset inside the shoulder
+  arc, so its face below that is vertical: only 0.06 m outside the mattress, 0.052 m outside the frame face. Corners are elliptic arcs (side offset x,
+  foot offset z). The tent extends 0.6 m past the head end, so the side skirt next to the headboard behaves like the rest of the side.
+- **The real bed is used only for the checks**: penetration, frame clearance, floor rule and hem-outside-frame, all on the raw sheet and on the final mesh.
+- **Cloth**: a stiff, thick single sheet: bending 3 (was 0.15), tension 15, mass 0.15, friction 10, 150 frames, grid 0.03. The inner top is pinned flat
+  and only the corners get a small seeded lift, so the top is smooth. The two foot corners are rounded r 0.12, which keeps the tips above the floor rule.
+  The sheet reaches the hem depth along the tent plus 0.05 extra (`hemExtraM`).
+- **Post-process**: planar dissolve, collapse decimate only on the flat top (target 9 000), then **solidify 2.5 cm inward** (offset -1). The thick rounded
+  rim reads as a quilt edge; the inner surface goes into the tent space, never into the bed.
+- **New gates**:
+  - `hemOutsideFrame`: the minimum horizontal 2D distance from every hem vertex (sides, corners, foot; head row excluded) to the widest frame footprint,
+    >= 0.05 m.
+  - `printThrough`: the largest bend between neighbouring quads of the straight skirt in a ±3 cm band around the deepest mattress bottom, <= 20 deg. A
+    control band 9-15 cm below the top is reported next to it; a mattress / base step would show as a band value far above the control.
+
+| Duvet | sheet (m) | tris | GLB bytes | `down` | coverage margin | hem outside frame min (foot / L / R) | print-through band / control (deg) | side / foot overhang | outer w x l x h | seat - down min (dosemeli) | frame clearance (raw / final) | penetration raw / final | off-centre x / z | final-mesh self-x |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 90 | 1.756 x 2.304 | 12 072 | 1 022 168 | 0.4281 | 0.062 | 0.054 (0.059 / 0.057 / 0.054) | 16.3 / 16.2 | 0.241 / 0.268 | 1.406 x 2.177 x 0.469 | 0.052 | >= 0.045 / 0.022 | 0 / 0 | -2.3 mm / -0.6 mm | 457 |
+| 160 | 2.456 x 2.404 | 14 152 | 1 067 932 | 0.4453 | 0.0596 | 0.059 (0.059 / 0.086 / 0.075) | 16.0 / 19.8 | 0.239 / 0.276 | 2.103 x 2.285 x 0.487 | 0.035 | >= 0.045 / 0.021 | 0 / 0 | -8.1 mm / -0.7 mm | 316 |
+| 180 | 2.656 x 2.404 | 14 660 | 1 079 104 | 0.4339 | 0.0577 | 0.055 (0.058 / 0.057 / 0.055) | 17.8 / 12.7 | 0.248 / 0.272 | 2.320 x 2.281 x 0.476 | 0.046 | >= 0.045 / 0.022 | 0 / 0 | -1.1 mm / -0.7 mm | 461 |
+
+All gates pass for 90 / 160 / 180. The "final-mesh self-x" column counts face pairs where the 2.5 cm solidify crosses itself inside tight corner folds.
+It is not gated for an open sheet, and nothing showed in the renders. With `hemExtraM` 0.04 the 180 failed coverage (4.4 cm), so the default is 0.05.
+
+Determinism (duvet 160, Blender 5.2.2 arm64): one process with `-t 1` run twice gave, both times,
+- raw sim `a6c438754709b39e9e0cbc55feeed0918fed47b7fbce179b464a9f37e7af3017`
+- final vertices `8637a31910faa37d5add8cc00e19651e38db5c32cd67acec0206def567c2ada3`
+- GLB `4dbfbce89e4795cee129ab21eb2a24155986b4bd4cebf41d96356461351a1560`
+
+A process with default threads gave the same three hashes, and an earlier tuning process with the same settings gave the same GLB. Simulation 31-54 s.
+
+Contract numbers this gives (for re-deriving the 4c CHECK and the centring decision; wt-24c not touched):
+- side overhang 0.239-0.248 m, foot overhang 0.268-0.276 m: both above the current `<= 0.15` CHECK;
+- `down` 0.428-0.445 m;
+- height above the rest plane = loft 0.03 + cloth gap (outer h - down = 0.041-0.042);
+- off-centre at most 8.1 mm in x and 0.7 mm in z: the asymmetric-flare problem of rev 2 is gone, because the tent is symmetric and the seeding is small.
+
+Renders (`/private/tmp/claude-501/b4e-renders/`):
+- `rev15-match-side-by-side.png`: reference left, ours from the same 3/4 foot camera right;
+- `rev15-side-vs-reference-crop.png`: reference crop of the far-side wing, ours from a low side camera;
+- `rev15-foot-vs-reference-crop.png`: reference crop of the foot face, ours from a low foot camera;
+- singles `kB-…-match/side/foot/corner…` and `k90-…-match…`; `reference-match.png` is the new match render.
+
+Honest comparison:
+- **Better than rev 2 and what the owner asked for.** The skirt no longer comes back onto the frame: it leaves the mattress over a rounded shoulder, leans
+  outward and ends free outside the frame on every side (>= 5.4 cm, 7.5-8.6 cm on the long sides at 160). From the reference camera the near foot corner
+  hangs as one pointed tip and the far foot corner sticks out as a wing, as in the reference. The base shows below the foot hem. No mattress / base step
+  is visible in any view: the cloth never meets the bed, and the print-through band is no worse than the control band.
+- **Still different:**
+  1. The reference reads as a soft, thick, pillowy quilt with large-radius shading. Ours reads as a thick but **flat-faced, fairly stiff cloth**: the skirt
+     faces are near-planar, so the low side view looks like a box valance.
+  2. The skirt shows **fine vertical striations** (the plain-weave normal map, more visible on the vertical faces than on the top); the reference has none.
+  3. The reference foot hem sits at the frame top over a **short** fall. Our B1 mattress sits on the base, so our skirt must fall 0.29 m: longer, and less
+     base shows. The reference's long-side wing is nearly horizontal; ours slopes at 67 deg, and steeper slopes look worse than this one, not better.
+  4. There are small crumples at the hem near the corner tips.
+  5. No turn-down band at the head (owner: not now); the pillows / cushion are placeholders.
+- **Next levers, if the owner wants to go further:**
+  - a fuller tent belly: a convex skirt curve instead of a straight slope, for the pillowy shading;
+  - a softer or no normal map on the skirt (needs a material change: the same texture is used on the top);
+  - a larger shoulder radius, 0.10-0.12.
+
 ## 0. Update (rev 2, owner decisions 2026-11-14): the PRESSURE duvet is now the duvet default
 
 Owner decisions: (1) try a pressure (inflated) duvet for a filled shoulder and an outward flaring skirt; (2) bedspread foot corner r 0.30 accepted;
