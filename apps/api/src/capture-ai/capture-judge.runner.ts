@@ -1,15 +1,16 @@
 import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
-import { AiClient } from '../ai/ai.client';
+import { AiClient, type CaptureCeilingsCrossed } from '../ai/ai.client';
 import { AI_TOKEN_CAPS, modelForFeature } from '../ai/ai.types';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
 import { AppConfigService } from '../config/app-config.service';
 import { CaptureJudgeService, JUDGE_REVIEW_READER, type JudgeReviewReader } from './capture-judge.service';
 import { judgeAnswerOf, type StoredJudgement } from './judge-answer';
-import { pickJudgeImages } from './judge-images';
+import { pickJudgeImages, type JudgeImagePlan } from './judge-images';
 import { JUDGE_SYSTEM, judgeTask } from './judge-prompt';
 import {
-  JUDGE_CHILD_WAIT_MS, JUDGE_ROWS_PER_RUN, JUDGE_TICK_MS, JUDGE_TRANSIENT_PAUSE_MS, JUDGE_TRANSIENT_RETRY_MS,
-  judgeCallTimeoutMs, judgeEvidence, judgeFailureOf, judgeInputsHash, judgeMessage, judgeRowChange, judgeTarget, sizeMm, type JudgeGate,
+  JUDGE_CHILD_WAIT_MS, JUDGE_FAILURES, JUDGE_HOLD_RETRY_MS, JUDGE_ROWS_PER_RUN, JUDGE_TICK_MS, JUDGE_TRANSIENT_RETRY_MS,
+  judgeCallTimeoutMs, judgeEvidence, judgeFailureOf, judgeInputsHash, judgeMessage, judgeRowChange, judgeTarget, judgeTransientPauseMs, sizeMm,
+  type JudgeGate,
 } from './judge-rules';
 import { JUDGE_SCHEMA } from './judge-schema';
 import { CaptureJudgeStore, type ClaimedJudgement } from './judge-store';
@@ -30,9 +31,11 @@ class JudgeInputError extends Error {}
 /**
  * OC-08 08b-1, part 1 "The judge": no queue. A 15 s timer in the API (built like `CaptureEvidenceSweep`: off under
  * NODE_ENV=test, where tests call `runOnce`) that enrols PENDING rows of `capture_judgements` and claims them one at a time with
- * SKIP LOCKED. For each claimed row: re-check the asset, its lineage and its evidence; pick the images (a pure function of the
- * frame sizes); read the frames and renders; hash the inputs; call `capture-judge` under the lease subject `vendor:<id>:judge`;
- * store under the row's lease token. Failures follow the spec's table (`JUDGE_FAILURES`), including the runner's pauses.
+ * SKIP LOCKED. For each claimed row: re-check the asset, its lineage and its evidence; check the ceilings before anything is
+ * read; read the renders, pick the frames (a pure function of the frame sizes and the renders' sizes) and read them last; hash
+ * the inputs and renew the lease; call `capture-judge` under the lease subject `vendor:<id>:judge`; store under the row's lease
+ * token. Failures follow the spec's table (`JUDGE_FAILURES`), including the runner's pauses, with the changes of the 08b-1
+ * review: a vendor at its own ceiling waits for the next month alone (M1), and transient pauses double while an outage lasts (M2).
  *
  * Runs never overlap in this process; across processes the row lease and SKIP LOCKED keep two runners off the same row. On
  * shutdown it stops claiming and aborts a call in flight through its signal, so the client still writes the ledger row.
@@ -46,8 +49,10 @@ export class CaptureJudgeRunner implements OnApplicationBootstrap, OnModuleDestr
   private readonly abort = new AbortController();
   /** No claims before this time (epoch ms): the failure table's pauses. Enrolment goes on (it costs nothing). */
   private pausedUntil = 0;
-  /** Transient failures in a row, across rows; two pause the runner. */
+  /** Transient failures in a row, across rows and across pauses; two pause the runner, and so does each one after them. */
   private transientStreak = 0;
+  /** Streak pauses since the last successful call; each one doubles the next (`judgeTransientPauseMs`). */
+  private streakPauses = 0;
 
   constructor(
     private readonly store: CaptureJudgeStore,
@@ -121,37 +126,50 @@ export class CaptureJudgeRunner implements OnApplicationBootstrap, OnModuleDestr
     // 2. Re-check the asset, its lineage and its evidence set.
     const lineage = await this.store.lineage(row.assetId);
     if (!lineage) return (await this.store.skip(row, 'NOT_REVIEWABLE')) ? 'skipped' : 'lost';
-    const target = judgeTarget(lineage, { reviewStorage: this.reviews.reviewStorageConfigured, enrolledAt: row.createdAt, now: Date.now() });
+    const target = judgeTarget(lineage, { reviewStorage: this.reviews.reviewStorageConfigured, childWaitOver: row.childWaitOver });
     if (target.kind === 'skip') return (await this.store.skip(row, target.reason)) ? 'skipped' : 'lost';
     if (target.kind === 'wait') {
       return (await this.store.release(row, { countAttempt: false, afterMs: JUDGE_CHILD_WAIT_MS, code: 'LINEAGE_PROCESSING' })) ? 'delayed' : 'lost';
     }
     const set = judgeEvidence(await this.evidence.forAsset(row.assetId), this.judgements.requiredConsentVersion, row.evidenceId);
     if (!set) return (await this.store.skip(row, 'EVIDENCE_GONE')) ? 'skipped' : 'lost';
+    // m8: a condition that may pass (vendor not approved now, product deleted now, asset back in processing) holds the row
+    // without counting the attempt; it ends at the latest when its evidence set is gone (EVIDENCE_GONE above).
+    if (target.kind === 'hold') {
+      return (await this.store.release(row, { countAttempt: false, afterMs: JUDGE_HOLD_RETRY_MS, code: target.reason })) ? 'delayed' : 'lost';
+    }
+    const facts = lineage.asset;
 
-    // 3. The images, from the frame sizes the set records, before anything is read.
-    const plan = pickJudgeImages({
-      kind: target.judgeKind,
-      frames: set.frames.map((frame, index) => ({ index, bytes: frame.bytes })),
-      renders: { before: target.renders.before !== null, after: target.renders.after !== null },
-    });
-    if (plan.frames.length === 0) return (await this.store.fail(row, 'INPUTS_UNUSABLE')) ? 'failed' : 'lost';
+    // M1: the ceilings, before anything is read or uploaded (the client's count would upload the photos). One vendor at its own
+    // ceiling waits for the next month alone; the capture or app ceiling reached pauses the runner as the failure table says.
+    const budget = await this.budgetGate(row, facts.vendorId!);
+    if (budget) return budget;
 
-    // 4. Read the frames and the renders.
+    // 3. The images: which renders, and whether any frame is usable, from what the row's set records, before anything is read.
+    const frameSizes = set.frames.map((frame, index) => ({ index, bytes: frame.bytes }));
+    const renderSets = { before: target.renders.before !== null, after: target.renders.after !== null };
+    const first = pickJudgeImages({ kind: target.judgeKind, frames: frameSizes, renders: renderSets });
+    if (first.frames.length === 0) return (await this.store.fail(row, 'INPUTS_UNUSABLE')) ? 'failed' : 'lost';
+
+    // 4. Read the renders first (m2, m6), size the frames to what they leave of the 12 MiB, then read the frames last: their
+    // read is the evidence set's own live check, so it is the last thing before the call.
     let frames: Buffer[];
-    let renders: { phase: 'before' | 'after'; view: (typeof plan.renders)[number]['view']; data: Buffer; sha256: string }[];
+    let renders: { phase: 'before' | 'after'; view: (typeof first.renders)[number]['view']; data: Buffer; sha256: string }[];
+    let plan: JudgeImagePlan;
     try {
-      const all = await this.evidence.readFrames(set.id);
-      if (all.length !== set.frames.length) throw new JudgeInputError('frame count');
-      frames = plan.frames.map((index) => all[index]!);
       renders = [];
-      for (const { phase, view } of plan.renders) {
+      for (const { phase, view } of first.renders) {
         const entry = target.renders[phase]?.find((candidate) => candidate.view === view);
         if (!entry) throw new JudgeInputError('render entry');
         const object = await this.reviews.getReviewObject(entry.objectKey, entry.sha256);
         if (object.width !== entry.width || object.height !== entry.height) throw new JudgeInputError('render size');
         renders.push({ phase, view, data: object.data, sha256: entry.sha256 });
       }
+      plan = pickJudgeImages({ kind: target.judgeKind, frames: frameSizes, renders: renderSets, renderBytes: renders.map((render) => render.data.length) });
+      if (plan.frames.length === 0) return (await this.store.fail(row, 'INPUTS_UNUSABLE')) ? 'failed' : 'lost';
+      const all = await this.evidence.readFrames(set.id);
+      if (all.length !== set.frames.length) throw new JudgeInputError('frame count');
+      frames = plan.frames.map((index) => all[index]!);
     } catch (error) {
       // Expired or withdrawn while it was read: the set is gone. Evidence storage off for now: wait, nothing was spent.
       if (error instanceof NotFoundException) return (await this.store.skip(row, 'EVIDENCE_GONE')) ? 'skipped' : 'lost';
@@ -161,14 +179,16 @@ export class CaptureJudgeRunner implements OnApplicationBootstrap, OnModuleDestr
       return this.apply(row, judgeRowChange('INPUTS_UNREADABLE', { action: 'retry' }, row.attempts));
     }
 
-    // 5. The inputs' fingerprint, kept with the row before the call.
+    // 5. The inputs' fingerprint, kept with the row before the call; it also renews the lease and fails when it lapsed (m1).
     const model = modelForFeature('capture-judge', this.config);
-    const facts = lineage.asset;
     const inputsHash = judgeInputsHash({
       model, evidenceId: set.id, frameSha256: plan.frames.map((index) => set.frames[index]!.sha256), renderSha256: renders.map((render) => render.sha256),
       sizeMm: sizeMm(facts), name: facts.productName, categoryId: facts.categoryId,
     });
-    if (!(await this.store.setInputsHash(row, inputsHash))) return 'lost';
+    if (!(await this.store.setInputsHash(row, inputsHash))) {
+      this.log.warn(`Capture judge: judgement ${row.id} was not sent, its lease lapsed while its images were read.`);
+      return 'lost';
+    }
     if (this.stopped) return (await this.store.release(row, { countAttempt: false, afterMs: JUDGE_TRANSIENT_RETRY_MS, code: 'SHUTDOWN' })) ? 'delayed' : 'lost';
 
     // 6. The call.
@@ -197,25 +217,84 @@ export class CaptureJudgeRunner implements OnApplicationBootstrap, OnModuleDestr
       callId = result.callId;
       answeredBy = result.model;
     } catch (error) {
-      const { code, failure } = judgeFailureOf(error);
-      if (failure.action === 'retry' && !this.stopped) {
-        this.transientStreak++;
-        if (this.transientStreak >= 2) {
-          this.pause(JUDGE_TRANSIENT_PAUSE_MS, code);
-          this.transientStreak = 0;
-        }
-      } else if (failure.action === 'fail') {
-        this.transientStreak = 0;
-      }
-      if (failure.action !== 'retry' && failure.pauseMs) this.pause(failure.pauseMs, code);
-      return this.apply(row, judgeRowChange(code, failure, row.attempts));
+      return this.afterFailedCall(row, error, facts.vendorId!);
     }
 
     // 7. Store under the lease; a lost lease discards the answer (the ledger keeps the spend).
     this.transientStreak = 0;
-    if (await this.store.finish(row, answer, answeredBy, callId)) return 'done';
+    this.streakPauses = 0;
+    let stored: boolean;
+    try {
+      stored = await this.store.finish(row, answer, answeredBy, callId);
+    } catch (error) {
+      // m4: the answer was paid for but could not be written. The row becomes FAILED/STORE_FAILED (which also drops the lease)
+      // rather than lapsing back to the queue, where it would be billed again for a fault of the store, not of the scan.
+      this.log.error(`Capture judge: the answer of judgement ${row.id} could not be stored: ${(error as Error)?.name ?? 'error'}`);
+      try {
+        return (await this.store.fail(row, 'STORE_FAILED')) ? 'failed' : 'lost';
+      } catch {
+        return 'lost';
+      }
+    }
+    if (stored) return 'done';
     this.log.warn(`Capture judge: the answer of judgement ${row.id} was discarded, its lease was lost.`);
     return 'lost';
+  }
+
+  /**
+   * M1: which ceiling one worst-case judge call would cross now (`AiClient.captureCeilings`: this vendor's month and the capture
+   * and app months, with the reserves in flight). Null when none: go on. A lookup that fails is handled like a call that
+   * failed with that error, except that nothing was sent, so a transient one gives the attempt back.
+   */
+  private async budgetGate(row: ClaimedJudgement, vendorId: string): Promise<JudgeRowOutcome | null> {
+    let crossed: CaptureCeilingsCrossed;
+    try {
+      crossed = await this.ai.captureCeilings('capture-judge', vendorId, AI_TOKEN_CAPS['capture-judge']);
+    } catch (error) {
+      const { code, failure } = judgeFailureOf(error);
+      if (failure.action === 'fail') {
+        if (failure.pauseMs) this.pause(failure.pauseMs, code);
+        return (await this.store.fail(row, code)) ? 'failed' : 'lost';
+      }
+      const afterMs = failure.action === 'delay' ? failure.afterMs : JUDGE_TRANSIENT_RETRY_MS;
+      if (failure.action === 'delay' && failure.pauseMs) this.pause(failure.pauseMs, code);
+      return (await this.store.release(row, { countAttempt: false, afterMs, code })) ? 'delayed' : 'lost';
+    }
+    return this.budgetOutcome(row, crossed);
+  }
+
+  /** The row's fate when a ceiling is crossed (null when none is). */
+  private async budgetOutcome(row: ClaimedJudgement, crossed: CaptureCeilingsCrossed): Promise<JudgeRowOutcome | null> {
+    if (crossed.app || crossed.capture) {
+      const failure = JUDGE_FAILURES.AI_BUDGET_EXCEEDED;
+      this.pause(failure.pauseMs, 'AI_BUDGET_EXCEEDED');
+      return (await this.store.release(row, { countAttempt: false, afterMs: failure.afterMs, code: 'AI_BUDGET_EXCEEDED' })) ? 'delayed' : 'lost';
+    }
+    if (crossed.vendor) return (await this.store.deferToNextMonth(row)) ? 'delayed' : 'lost';
+    return null;
+  }
+
+  /** The failure table for a call that threw, with the transient streak (M2) and the vendor ceiling (M1). */
+  private async afterFailedCall(row: ClaimedJudgement, error: unknown, vendorId: string): Promise<JudgeRowOutcome> {
+    const { code, failure } = judgeFailureOf(error);
+    if (code === 'AI_BUDGET_EXCEEDED') {
+      // The look-ahead passed, but a ceiling refused the call (spend of other processes or features since): which one?
+      const crossed = await this.ai.captureCeilings('capture-judge', vendorId, AI_TOKEN_CAPS['capture-judge']).catch(() => null);
+      if (crossed && crossed.vendor && !crossed.app && !crossed.capture) return (await this.store.deferToNextMonth(row)) ? 'delayed' : 'lost';
+    }
+    if (failure.action === 'retry' && !this.stopped) {
+      // M2: the streak survives pauses; each streak pause doubles (15 min up to 6 h) and only a successful call resets it. The
+      // row whose failure starts a pause gets its attempt back, so an outage spends one probe per pause and fails no row.
+      this.transientStreak++;
+      if (this.transientStreak >= 2) {
+        const pauseMs = judgeTransientPauseMs(this.streakPauses);
+        this.streakPauses++;
+        this.pause(pauseMs, code);
+        return (await this.store.release(row, { countAttempt: false, afterMs: pauseMs, code })) ? 'delayed' : 'lost';
+      }
+    }
+    if (failure.action !== 'retry' && failure.pauseMs) this.pause(failure.pauseMs, code);
+    return this.apply(row, judgeRowChange(code, failure, row.attempts));
   }
 
   private async apply(row: ClaimedJudgement, change: ReturnType<typeof judgeRowChange>): Promise<JudgeRowOutcome> {

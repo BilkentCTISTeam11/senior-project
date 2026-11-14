@@ -76,43 +76,62 @@ wait. A worker-rejected scan has no renders and gets no judgement in v1.
 **One judgement per lineage.** A root with no child, or whose child failed, is judged alone. A repair child in
 `ADMIN_REVIEW` with an after manifest is judged in one call that sees before and after and answers for both; the
 root's row becomes `SKIPPED/SUPERSEDED`. Two separate calls would cost twice and their difference would be noise (the
-spike's referee varied by 18 points on alike models).
+spike's referee varied by 18 points on alike models). A lineage can still be billed twice in two ways, a documented
+trade-off: a root whose child is still processing after the 20-minute wait is judged alone and the child is judged
+again when it reaches review, and a child enrolled while its root's row is under a live lease does not supersede that
+row, so the root's call finishes and the child is judged as well.
 
-**Claim and run:**
+**Claim and run** (as built in 08b-1 and its review fixes):
 
-1. Claim one row with `SKIP LOCKED`: set the lease and token and `attempts + 1` before anything is spent.
-2. Re-check the asset: approved or rejected by an admin gives `SKIPPED/ASSET_DECIDED`; no longer reviewable, product
-   deleted or vendor not approved gives `SKIPPED/NOT_REVIEWABLE`; evidence expired or its consent too old gives
-   `SKIPPED/EVIDENCE_GONE`; a root whose child is still processing is released without counting the attempt and tried
-   again in 2 minutes, for at most 20.
-3. Pick the images (a pure function, from the frame sizes in the row, before anything is read): a root gets all its
-   frames (at most 12) and 6 renders; a child gets 8 frames evenly spaced by index and 6 before plus 6 after; further
-   frames are dropped evenly until the frames total at most 8 MB. One label per image: at most 20 images and 43
-   blocks. No cache flag (one call, nothing reads a cache).
-4. Read the frames (`readFrames`) and the renders: new `StorageService.getReviewObject`, which takes only a key that
-   passed the validation `repairReviewMetadata` does today (extracted into one function used by both), with a
-   timeout, a size cap of 512 kB, the manifest's sha256 checked and the PNG header's size read without decoding. No
-   review bucket means no manifest and so no enrolment.
-5. `inputsHash` = prompt and schema version, model id, evidence id and the chosen frames' sha256 in order, the
-   renders' sha256 in view order, declared size, name, category id.
-6. Call `capture-judge`: effort medium, `timeoutMs = min(100 s, TTL − 5 s)` (the runner refuses to start when that is
-   under 60 s), `operationId = judge-<judgementId>`, under a lease subject of its own (`vendor:<id>:judge`, a small
-   AiClient change) so that a vendor's pre-check and a judge never answer each other with `AI_BUSY`.
-7. Store with `WHERE id AND lease_token AND status = 'PENDING'`; a lost lease discards the result (the ledger keeps
-   the spend). A lapsed lease with two attempts becomes `FAILED/INTERRUPTED`.
+1. Claim one row with `SKIP LOCKED`: set the lease (300 s) and token and `attempts + 1` before anything is spent. The
+   claim also returns whether the 20-minute child wait is over, computed in SQL.
+2. Re-check the asset: approved or rejected by an admin gives `SKIPPED/ASSET_DECIDED`; what cannot come back (rejected
+   by the worker, wrong tier, not an object product, no valid manifest, no review bucket) gives
+   `SKIPPED/NOT_REVIEWABLE`; what can (vendor not approved, product deleted, asset back in processing) is held: released
+   for 6 h with the attempt given back. Evidence expired or its consent too old gives `SKIPPED/EVIDENCE_GONE` (which
+   also ends a hold, since the set expires within 30 days). A root whose child is still processing is released without
+   counting the attempt and tried again in 2 minutes, for at most 20.
+3. Look ahead at the budgets: `AiClient.captureCeilings` says which of the app, capture and vendor ceilings one
+   worst-case call would cross (the client's own arithmetic, nothing reserved, nothing sent). The vendor ceiling alone
+   defers the row to the next UTC month with the attempt given back and no pause, and leaves that vendor out of
+   enrolment until then; the capture or app ceiling pauses the runner (below).
+4. Read the renders: `StorageService.getReviewObject`, which takes only a key that passed the validation
+   `repairReviewMetadata` uses (one function for both), with a timeout over the body, a size cap of 512 kB, the
+   manifest's sha256 checked and the PNG header's size read without decoding.
+5. Pick the images (a pure function): a root gets all its frames (at most 12) and 6 renders; a child gets 8 frames
+   evenly spaced by index and 6 before plus 6 after; frames are dropped evenly until the frames total at most 8 MB and
+   the whole message's image data fits in 12 MiB of base64 beside the renders actually read. One label per image: at
+   most 20 images. No cache flag.
+6. Read the frames last (`readFrames`, whose own live check of the set is then the last thing before the call).
+7. `inputsHash` = prompt and schema version, model id, evidence id and the chosen frames' sha256 in order, the
+   renders' sha256 in view order, declared size, name, category id. Writing it renews the lease to 300 s and requires
+   the lease to be live; otherwise the row is dropped without a call.
+8. Call `capture-judge`: effort medium, `timeoutMs = min(100 s, TTL − 5 s)` (the runner refuses to start when that is
+   under 60 s), `operationId = judge-<judgementId>`, lease subject `vendor:<id>:judge` (accepted for this feature
+   only) so that a vendor's pre-check and a judge never answer each other with `AI_BUSY`; the vendor ceiling and the
+   in-process reserve stay per vendor.
+9. Store with `WHERE id AND lease_token AND status = 'PENDING'`; a lost lease discards the result (the ledger keeps
+   the spend). A lapsed lease with two attempts becomes `FAILED/INTERRUPTED`. If storing a paid answer fails, the row
+   becomes `FAILED/STORE_FAILED` rather than returning to the queue.
 
 **Failures:**
 
 | Outcome | Action |
 | --- | --- |
-| `AI_BUDGET_EXCEEDED` | stays `PENDING`, next attempt in 6 h, the runner pauses 10 min; nothing was sent |
+| `AI_BUDGET_EXCEEDED` (capture or app ceiling) | stays `PENDING`, next attempt in 6 h, the runner pauses 10 min |
+| vendor ceiling (look-ahead, or the client refusing) | next UTC month, attempt given back, no pause, vendor left out of enrolment |
 | `AI_BUSY`, `AI_RATE_LIMITED` | delayed, the attempt is not counted |
-| timeout, 5xx, broken stream, abort | one more attempt after 15 min, then `FAILED`; two in a row across rows pause the runner 15 min |
+| timeout, 5xx, broken stream, abort | one more attempt after 15 min, then `FAILED`; a streak of such failures across rows pauses the runner 15 min, doubling on each further streak up to 6 h, reset only by a successful call; the row whose failure starts a pause gets its attempt back |
 | refusal, truncation, invalid output | `FAILED`, no retry |
-| auth, unpriced model, invalid request, 400 | `FAILED` and a pause: it is configuration |
+| auth, unpriced model, invalid request, 400 | `FAILED` and a 30 min pause: it is configuration |
 | shutdown | stop claiming, abort the call through its signal so the ledger row is written |
 
-So a row is billed at most twice, and an outage does not bill every waiting scan.
+So a row is billed at most twice by its own attempts; during a long outage the row that probes the provider after
+each pause may be billed once more per pause (at most about four a day at the 6 h cap). A 3-hour outage over 20
+waiting rows makes 5 calls and fails none (before the review fix: 24 calls, 12 rows failed for good).
+
+**Enrolment order:** candidates are read by asset id (UUID v7, so creation order) with a cursor kept across ticks, and
+the daily caps are applied in the query, so a capped vendor or a scan that a later check rejects never blocks others.
 
 **The answer** is a closed shape, all enums: `score`, `layout`, `detail`, `materials` (integers); `flaws`, each
 `{ code, view, severity }` with `code` one of `HOLE`, `MELTED_SURFACE`, `LEFTOVER_PIECE`, `SURROUNDINGS_FUSED`,

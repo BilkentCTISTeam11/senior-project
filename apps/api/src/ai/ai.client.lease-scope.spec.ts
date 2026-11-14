@@ -121,11 +121,56 @@ describe('AiClient OC-08: the judge lease scope', () => {
   it.each([
     ['an existing feature', { feature: 'brief', vendorId: undefined, userId: 'u1', messages: [{ role: 'user', content: [{ type: 'text', text: 'x' }] }], effort: 'low', maxTokens: 100 }],
     ['an unknown scope', { leaseScope: 'precheck' }],
+    // 08b-1 review m7: the judge scope belongs to the judge alone, not to any capture feature.
+    ['another capture feature', { feature: 'capture-precheck', maxTokens: 2048 }],
   ])('a scope on %s is AI_REQUEST_INVALID before any lease or SDK call', async (_name, over) => {
     await expect(client.generate({ ...call('capture-judge', V1), leaseScope: 'judge', ...over } as unknown as AiRequest<{ value: number }>)).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
     expect(acquire).not.toHaveBeenCalled();
     expect(mock.count).not.toHaveBeenCalled();
     expect(mock.create).not.toHaveBeenCalled();
     expect(mock.stream).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * OC-08 08b-1 review M1: the judge's look-ahead. It prices one call at the largest prompt the client admits (80K tokens written to
+ * the cache) plus `maxTokens`, and compares exactly as the client's own capture check does (recorded spend plus the reserves in
+ * flight), per ceiling, without reserving anything or calling the provider.
+ */
+describe('AiClient.captureCeilings', () => {
+  const WORST = aiCostMicroUsd('claude-opus-5-5', { inputTokens: 0, outputTokens: 6000, cacheReadTokens: 0, cacheWriteTokens: 80_000 });
+  function clientWith(spend: { app?: bigint; capture?: bigint; vendor?: bigint }) {
+    const ai = { key: 'test-only-never-network', model: 'claude-haiku-5-5', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 20_000_000n, leaseTtlSeconds: 120 };
+    const aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', monthlyBudgetMicroUsd: 10_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n };
+    const monthlySpendMicroUsd = vi.fn(async (scope?: unknown) => (scope ? spend.capture ?? 0n : spend.app ?? 0n));
+    const vendorMonthlySpendMicroUsd = vi.fn(async () => spend.vendor ?? 0n);
+    const acquire = vi.fn();
+    const client = new AiClient({ ai, aiCapture } as unknown as AppConfigService,
+      { record: vi.fn(), monthlySpendMicroUsd, vendorMonthlySpendMicroUsd } as unknown as AiUsageService, { acquire } as unknown as AiLeaseService);
+    return { client, acquire, vendorMonthlySpendMicroUsd };
+  }
+
+  it('one worst-case Opus judge call is 0.52 USD (80K cache write + 6000 output)', () => {
+    expect(WORST).toBe(520_000n);
+  });
+  it('names only the ceiling that would be crossed, with the reserves in flight added', async () => {
+    const none = clientWith({ vendor: 5_000_000n - WORST });
+    expect(await none.client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: false, capture: false, vendor: false });
+    expect(none.vendorMonthlySpendMicroUsd).toHaveBeenCalledWith(V1, expect.arrayContaining(['capture-judge', 'capture-precheck']));
+    // One micro-USD more of this vendor's spend, or a reserve of this vendor in flight, crosses its ceiling alone.
+    expect(await clientWith({ vendor: 5_000_000n - WORST + 1n }).client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: false, capture: false, vendor: true });
+    none.client.captureReserves.shift(V1, 0n, 1n);
+    expect(await none.client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: false, capture: false, vendor: true });
+    // Another vendor's reserve counts for the capture and app ceilings only.
+    expect(await none.client.captureCeilings('capture-judge', V2, 6000)).toEqual({ app: false, capture: false, vendor: false });
+    expect(await clientWith({ capture: 10_000_000n - WORST + 1n }).client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: false, capture: true, vendor: false });
+    expect(await clientWith({ app: 20_000_000n }).client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: true, capture: false, vendor: false });
+  });
+  it('reserves nothing, takes no lease and calls no provider', async () => {
+    const { client, acquire } = clientWith({});
+    await client.captureCeilings('capture-judge', V1, 6000);
+    expect(client.captureReserves.totalMicroUsd).toBe(0n);
+    expect(acquire).not.toHaveBeenCalled();
+    expect(mock.count).not.toHaveBeenCalled();
   });
 });

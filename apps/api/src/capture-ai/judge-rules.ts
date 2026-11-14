@@ -38,6 +38,17 @@ export const JUDGE_BUSY_RETRY_MS = 60_000;
 export const JUDGE_TRANSIENT_RETRY_MS = 15 * 60_000;
 export const JUDGE_TRANSIENT_PAUSE_MS = 15 * 60_000;
 export const JUDGE_CONFIG_PAUSE_MS = 30 * 60_000;
+/** Consecutive transient pauses double, from 15 minutes up to this; only a successful call starts them at 15 minutes again. */
+export const JUDGE_TRANSIENT_PAUSE_MAX_MS = 6 * 60 * 60_000;
+/** A row held by a passing condition (vendor not approved for now, product deleted for now, asset back in processing). */
+export const JUDGE_HOLD_RETRY_MS = 6 * 60 * 60_000;
+/** The failure code of a row deferred to the next UTC month because its vendor's own capture ceiling would be crossed. */
+export const JUDGE_VENDOR_BUDGET_CODE = 'VENDOR_BUDGET';
+
+/** The pause after the `n`th consecutive transient streak (n from 0): 15 min, 30 min, 1 h, ... at most 6 h. */
+export function judgeTransientPauseMs(n: number): number {
+  return Math.min(JUDGE_TRANSIENT_PAUSE_MAX_MS, JUDGE_TRANSIENT_PAUSE_MS * 2 ** Math.min(Math.max(0, n), 16));
+}
 /** A row is billed at most this many times. */
 export const JUDGE_MAX_ATTEMPTS = 2;
 
@@ -98,25 +109,32 @@ export type JudgeSkipReason = 'ASSET_DECIDED' | 'NOT_REVIEWABLE' | 'EVIDENCE_GON
 export type JudgeTarget =
   | { kind: 'judge'; judgeKind: JudgeKind; renders: { before: ReviewEntry[] | null; after: ReviewEntry[] | null } }
   | { kind: 'skip'; reason: JudgeSkipReason }
+  | { kind: 'hold'; reason: 'NOT_REVIEWABLE' }
   | { kind: 'wait' };
 
 /**
- * What to do with one asset, from its lineage. Used at enrolment (no `enrolledAt`: a root whose child still processes is not
- * enrolled) and after a claim (with the row's `enrolledAt`: the root waits, then after 20 minutes is judged alone).
+ * What to do with one asset, from its lineage. Used at enrolment (no `childWaitOver`: a root whose child still processes is not
+ * enrolled) and after a claim (with the claim's `childWaitOver`, computed by the database: the root waits, then after 20 minutes
+ * from its enrolment is judged alone).
  *
  *  - approved, or rejected by an admin: ASSET_DECIDED (an approved repair child decides its root too);
- *  - not in review, not a vendor scan, product deleted or not an object, vendor not approved, or no valid manifest of the
- *    renders it needs (a root its `before`, a child its `after`; no review bucket = no manifest): NOT_REVIEWABLE;
+ *  - what cannot come back: rejected by the worker or failed, not a vendor scan, not an object (a product's kind is immutable),
+ *    a vendor id the client would refuse, no review bucket, or no valid manifest of the renders it needs (a root its `before`,
+ *    a child its `after`): NOT_REVIEWABLE, terminal;
+ *  - what may pass (owner review of 08b-1, m8): the vendor not approved now, the product deleted now, the asset back in
+ *    processing: `hold` (the runner tries again later, without counting the attempt, until the evidence set is gone);
  *  - a root whose repair child is in review with an `after` manifest: SUPERSEDED (the child is judged, before and after in one
  *    call); a root whose child is still processing: wait; a root with no child, or whose child failed or was rejected: judged alone.
  */
-export function judgeTarget(lineage: JudgeLineage, options: { reviewStorage: boolean; enrolledAt?: Date; now: number }): JudgeTarget {
+export function judgeTarget(lineage: JudgeLineage, options: { reviewStorage: boolean; childWaitOver?: boolean }): JudgeTarget {
   const asset = lineage.asset;
   if (asset.status === 'VALIDATED' || (asset.status === 'REJECTED' && asset.reviewedById !== null)) return { kind: 'skip', reason: 'ASSET_DECIDED' };
-  if (asset.status !== 'ADMIN_REVIEW' || asset.tier !== 'TIER3_VENDOR_SCAN' || asset.productKind !== 'OBJECT' || asset.productDeleted
-    || asset.vendorStatus !== 'APPROVED' || !VENDOR_PROFILE_ID.test(asset.vendorId ?? '') || !options.reviewStorage) {
+  const processing = PROCESSING.includes(asset.status);
+  if ((asset.status !== 'ADMIN_REVIEW' && !processing) || asset.tier !== 'TIER3_VENDOR_SCAN' || asset.productKind !== 'OBJECT'
+    || !VENDOR_PROFILE_ID.test(asset.vendorId ?? '') || !options.reviewStorage) {
     return { kind: 'skip', reason: 'NOT_REVIEWABLE' };
   }
+  if (processing || asset.productDeleted || asset.vendorStatus !== 'APPROVED') return { kind: 'hold', reason: 'NOT_REVIEWABLE' };
   if (asset.repairSourceAssetId !== null) {
     const after = reviewManifestEntries(asset, 'after');
     if (!after) return { kind: 'skip', reason: 'NOT_REVIEWABLE' };
@@ -127,10 +145,7 @@ export function judgeTarget(lineage: JudgeLineage, options: { reviewStorage: boo
   const children = lineage.children.filter((child) => child.repairSourceAssetId === asset.id);
   if (children.some((child) => child.status === 'VALIDATED')) return { kind: 'skip', reason: 'ASSET_DECIDED' };
   if (children.some((child) => child.status === 'ADMIN_REVIEW' && reviewManifestEntries(child, 'after'))) return { kind: 'skip', reason: 'SUPERSEDED' };
-  if (children.some((child) => PROCESSING.includes(child.status))) {
-    const waited = options.enrolledAt ? options.now - options.enrolledAt.getTime() : 0;
-    if (waited < JUDGE_CHILD_WAIT_LIMIT_MS) return { kind: 'wait' };
-  }
+  if (children.some((child) => PROCESSING.includes(child.status)) && options.childWaitOver !== true) return { kind: 'wait' };
   return { kind: 'judge', judgeKind: 'ROOT', renders: { before, after: null } };
 }
 

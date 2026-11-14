@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeJudgeStore } from './__fixtures__/fake-store';
-import { childFacts, childOf, CHILD, evidenceSet, rootLineage, ROOT, VENDOR } from './__fixtures__/judge';
-import { CaptureJudgeService } from './capture-judge.service';
+import { childFacts, childOf, CHILD, evidenceSet, manifest, rootLineage, ROOT, VENDOR } from './__fixtures__/judge';
+import { CaptureJudgeService, JUDGE_ENROL_BATCH } from './capture-judge.service';
 
 /** OC-08 08b-1: enrolment rules (AUTO) and the admin's re-judge, with an in-memory store and fake evidence and storage. */
 function harness(over: { required?: number; enabled?: boolean } = {}) {
@@ -94,5 +94,107 @@ describe('CaptureJudgeService projections', () => {
     await h.service.vendorReviews([{ id: 'a', status: 'ADMIN_REVIEW' }, { id: 'b', status: 'VALIDATED' }]);
     expect(forAssets).toHaveBeenCalledTimes(2);
     expect(forAssets.mock.calls[0]![0]).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('M3: enrolment cannot be starved by the oldest candidates', () => {
+  const OTHER = '0192f3a4-5b6c-7d8e-9f01-bbbbbbbbbbbb';
+  const id = (n: number) => `0192f3a4-5b6c-7d8e-9f01-${String(n).padStart(12, '0')}`;
+  function scans(h: ReturnType<typeof harness>, from: number, count: number, over: Parameters<typeof rootLineage>[1] = {}) {
+    const ids = Array.from({ length: count }, (_, i) => id(from + i));
+    for (const asset of ids) h.store.lineages.set(asset, rootLineage([], { id: asset, productId: `p-${asset}`, repairMetadata: { before: manifest(asset, 'before') }, ...over }));
+    h.store.candidateIds.push(...ids);
+    return ids;
+  }
+
+  it('a vendor at its daily cap is left out in the candidates query, so another vendor\'s scan behind 50 of its scans is enrolled at once', async () => {
+    const h = harness();
+    h.store.candidateIds = [];
+    h.store.lineages.delete(ROOT);
+    // VENDOR already has 10 AUTO rows today; 60 more of its scans are older than OTHER's one.
+    for (let i = 0; i < 10; i++) {
+      await h.store.enrol({ assetId: `done-${i}`, rootAssetId: `done-${i}`, evidenceId: `e${i}`, trigger: 'AUTO', promptVersion: 'judge-v1', vendorId: VENDOR, productId: `q${i}` });
+      h.store.rows.at(-1)!.status = 'DONE';
+    }
+    scans(h, 1, 60);
+    const [other] = scans(h, 900, 1, { vendorId: OTHER });
+    expect(await h.service.enrolAuto()).toBe(1);
+    expect(h.store.rows.at(-1)).toMatchObject({ assetId: other, vendorId: OTHER });
+  });
+
+  it('a product at its daily cap is left out the same way (3 a day; SKIPPED rows do not count)', async () => {
+    const h = harness();
+    h.store.candidateIds = [];
+    h.store.lineages.delete(ROOT);
+    for (let i = 0; i < 4; i++) {
+      await h.store.enrol({ assetId: `old-${i}`, rootAssetId: `old-${i}`, evidenceId: `e${i}`, trigger: 'AUTO', promptVersion: 'judge-v1', vendorId: VENDOR, productId: 'busy' });
+      h.store.rows.at(-1)!.status = i === 0 ? 'SKIPPED' : 'FAILED';
+    }
+    scans(h, 1, 55, { productId: 'busy' });
+    const [free] = scans(h, 900, 1);
+    expect(await h.service.enrolAuto()).toBe(1);
+    expect(h.store.rows.at(-1)!.assetId).toBe(free);
+  });
+
+  it('candidates the rules refuse do not hold their place: the next pass continues after them (keyset), then starts again', async () => {
+    const h = harness();
+    h.store.candidateIds = [];
+    h.store.lineages.delete(ROOT);
+    // 50 older scans whose manifest fails validation (the SQL only sees a JSON object), then a good one.
+    scans(h, 1, JUDGE_ENROL_BATCH, { repairMetadata: { before: { schemaVersion: 1, entries: [] } } });
+    const [good] = scans(h, 900, 1);
+    expect(await h.service.enrolAuto()).toBe(0);
+    expect(await h.service.enrolAuto()).toBe(1);
+    expect(h.store.rows.map((row) => row.assetId)).toEqual([good]);
+    // The first pass started at the beginning, the second after the 50th, the third (short page before) at the beginning again.
+    await h.service.enrolAuto();
+    expect(h.store.candidateCursors).toEqual([null, id(JUDGE_ENROL_BATCH), null]);
+  });
+});
+
+describe('m10: the status page counts only rows the runner should have taken', () => {
+  beforeEach(() => { vi.useFakeTimers({ now: Date.parse('2026-11-14T12:00:00Z'), toFake: ['Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  it('PENDING, older than 10 minutes, due and not leased', async () => {
+    const h = harness();
+    for (let i = 0; i < 4; i++) {
+      await h.store.enrol({ assetId: `a${i}`, rootAssetId: `a${i}`, evidenceId: 'e', trigger: 'ADMIN', promptVersion: 'judge-v1', vendorId: VENDOR, productId: `p${i}` });
+    }
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    const [due, later, leased, recent] = h.store.rows;
+    later!.nextAttemptAt = Date.now() + 60_000;
+    leased!.leaseUntil = Date.now() + 60_000;
+    recent!.createdAt = Date.now() - 60_000;
+    expect(await h.service.stalePendingCount()).toBe(1);
+    due!.nextAttemptAt = Date.now() - 1;
+    expect(await h.service.stalePendingCount()).toBe(1);
+  });
+});
+
+describe('m3, m11: the vendor projection reads the lineage', () => {
+  it('PENDING for a scan with no row yet that will be judged; null when it cannot be (judge off, no live set, lineage not settled)', async () => {
+    const h = harness();
+    expect((await h.service.vendorReviews([{ id: ROOT, status: 'ADMIN_REVIEW' }])).get(ROOT)).toEqual({ status: 'PENDING' });
+    const off = harness({ enabled: false });
+    expect((await off.service.vendorReviews([{ id: ROOT, status: 'ADMIN_REVIEW' }])).get(ROOT)).toBeNull();
+    const noSet = harness();
+    noSet.evidence.forAsset.mockResolvedValue([]);
+    expect((await noSet.service.vendorReviews([{ id: ROOT, status: 'ADMIN_REVIEW' }])).get(ROOT)).toBeNull();
+    const childProcessing = harness();
+    childProcessing.store.lineages.set(ROOT, rootLineage([childOf('CONVERTING')]));
+    expect((await childProcessing.service.vendorReviews([{ id: ROOT, status: 'ADMIN_REVIEW' }])).get(ROOT)).toBeNull();
+    const suspended = harness();
+    suspended.store.lineages.set(ROOT, rootLineage([], { vendorStatus: 'SUSPENDED' }));
+    expect((await suspended.service.vendorReviews([{ id: ROOT, status: 'ADMIN_REVIEW' }])).get(ROOT)).toBeNull();
+  });
+
+  it('null once an admin decided the scan, or approved its repair child, even while a PENDING row lingers', async () => {
+    const h = harness();
+    await h.store.enrol({ assetId: ROOT, rootAssetId: ROOT, evidenceId: h.set.id, trigger: 'ADMIN', promptVersion: 'judge-v1', vendorId: VENDOR, productId: 'p' });
+    expect((await h.service.vendorReviews([{ id: ROOT, status: 'ADMIN_REVIEW' }])).get(ROOT)).toEqual({ status: 'PENDING' });
+    h.store.lineages.set(ROOT, rootLineage([childOf('VALIDATED')]));
+    expect((await h.service.vendorReviews([{ id: ROOT, status: 'ADMIN_REVIEW' }])).get(ROOT)).toBeNull();
+    h.store.lineages.set(ROOT, rootLineage([], { status: 'REJECTED', reviewedById: 'admin-1' }));
+    expect((await h.service.vendorReviews([{ id: ROOT, status: 'REJECTED' }])).get(ROOT)).toBeNull();
   });
 });

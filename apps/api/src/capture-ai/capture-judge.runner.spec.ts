@@ -10,8 +10,8 @@ import { CaptureJudgeService } from './capture-judge.service';
 import type { StoredJudgement } from './judge-answer';
 import { JUDGE_SYSTEM } from './judge-prompt';
 import {
-  JUDGE_BUDGET_PAUSE_MS, JUDGE_BUDGET_RETRY_MS, JUDGE_CHILD_WAIT_LIMIT_MS, JUDGE_CHILD_WAIT_MS, JUDGE_CONFIG_PAUSE_MS, JUDGE_TRANSIENT_PAUSE_MS,
-  JUDGE_TRANSIENT_RETRY_MS, judgeInputsHash,
+  JUDGE_BUDGET_PAUSE_MS, JUDGE_BUDGET_RETRY_MS, JUDGE_CHILD_WAIT_LIMIT_MS, JUDGE_CHILD_WAIT_MS, JUDGE_CONFIG_PAUSE_MS, JUDGE_HOLD_RETRY_MS,
+  JUDGE_TRANSIENT_PAUSE_MS, JUDGE_TRANSIENT_RETRY_MS, judgeInputsHash,
 } from './judge-rules';
 import { JUDGE_SCHEMA } from './judge-schema';
 
@@ -58,16 +58,33 @@ function harness(over: { required?: number; ttl?: number; enabled?: boolean; cap
   const policy = { required: { OBJECT_CAPTURE: over.required ?? 1 }, latest: { OBJECT_CAPTURE: over.required ?? 1 } };
   const audit = { record: vi.fn(async () => undefined) };
   const generate = vi.fn(async (request: GenerateRequest) => ({ data: request.parse(ANSWER), callId: 'call-1', model: 'claude-opus-5-5', durationMs: 5 }));
+  // M1: the client's look-ahead; no ceiling crossed unless a test says so.
+  const captureCeilings = vi.fn(async (_feature: string, _vendorId: string, _maxTokens: number) => ({ app: false, capture: false, vendor: false }));
   const service = new CaptureJudgeService(store as never, evidence as never, reader as never, config as never, policy as never, audit as never);
-  const runner = new CaptureJudgeRunner(store as never, service, { generate } as never, evidence as never, reader as never, config as never);
+  const runner = new CaptureJudgeRunner(store as never, service, { generate, captureCeilings } as never, evidence as never, reader as never, config as never);
   const sent = () => generate.mock.calls.map(([request]) => request);
   const images = (request: GenerateRequest) => request.messages[0]!.content.filter((block) => block.type === 'image');
-  return { store, set, evidence, reader, config, policy, audit, generate, service, runner, sent, images };
+  return { store, set, evidence, reader, config, policy, audit, generate, captureCeilings, service, runner, sent, images };
 }
 
 beforeEach(() => { vi.useFakeTimers({ now: NOW, toFake: ['Date'] }); });
 afterEach(() => { vi.useRealTimers(); });
 const advance = (ms: number) => vi.setSystemTime(Date.now() + ms);
+const asset = (n: number) => (n === 0 ? ROOT : `0192f3a4-5b6c-7d8e-9f01-${String(n + 100).padStart(12, '0')}`);
+
+/** `n` waiting AUTO rows of one vendor, oldest first (ROOT first), one product each; nothing left for enrolment. */
+async function enrolRows(h: ReturnType<typeof harness>, n: number, vendorOf: (i: number) => string = () => VENDOR): Promise<string[]> {
+  const ids: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const id = asset(i);
+    h.store.lineages.set(id, rootLineage([], { id, vendorId: vendorOf(i), productId: `p${i}`, repairMetadata: { before: manifest(id, 'before') } }));
+    await h.store.enrol({ assetId: id, rootAssetId: id, evidenceId: h.set.id, trigger: 'AUTO', promptVersion: 'judge-v1', vendorId: vendorOf(i), productId: `p${i}` });
+    ids.push(id);
+    advance(1000);
+  }
+  h.store.candidateIds = [];
+  return ids;
+}
 
 describe('CaptureJudgeRunner: switch, budget and start-up', () => {
   it.each([
@@ -193,14 +210,37 @@ describe('CaptureJudgeRunner: enrol, claim and run', () => {
     it.each([
       ['approved', { status: 'VALIDATED' }, 'ASSET_DECIDED'],
       ['rejected by an admin', { status: 'REJECTED', reviewedById: 'admin-1' }, 'ASSET_DECIDED'],
-      ['product deleted', { productDeleted: true }, 'NOT_REVIEWABLE'],
-      ['vendor suspended', { vendorStatus: 'SUSPENDED' }, 'NOT_REVIEWABLE'],
-      ['no longer in review', { status: 'FAILED' }, 'NOT_REVIEWABLE'],
+      ['failed', { status: 'FAILED' }, 'NOT_REVIEWABLE'],
+      ['rejected by the worker', { status: 'REJECTED' }, 'NOT_REVIEWABLE'],
     ] as const)('%s: SKIPPED/%s, nothing read or sent', async (_name, over, reason) => {
       const { h, row } = await claimedAfter((x) => x.store.lineages.set(ROOT, rootLineage([], over)));
       expect(row).toMatchObject({ status: 'SKIPPED', skipReason: reason, leaseToken: null });
       expect(h.evidence.readFrames).not.toHaveBeenCalled();
       expect(h.generate).not.toHaveBeenCalled();
+    });
+    // m8: a condition that may pass delays the row (6 h, attempt given back) instead of ending it for good.
+    it.each([
+      ['product deleted for now', { productDeleted: true }],
+      ['vendor suspended for now', { vendorStatus: 'SUSPENDED' }],
+      ['asset back in processing', { status: 'CONVERTING' }],
+    ] as const)('%s: held, retried in 6 h without counting; judged once it passes; nothing read or sent meanwhile', async (_name, over) => {
+      const { h, row } = await claimedAfter((x) => x.store.lineages.set(ROOT, rootLineage([], over)));
+      expect(row).toMatchObject({ status: 'PENDING', attempts: 0, failureCode: 'NOT_REVIEWABLE', nextAttemptAt: NOW + JUDGE_HOLD_RETRY_MS, leaseToken: null });
+      expect(h.evidence.readFrames).not.toHaveBeenCalled();
+      expect(h.reader.getReviewObject).not.toHaveBeenCalled();
+      expect(h.generate).not.toHaveBeenCalled();
+      h.store.lineages.set(ROOT, rootLineage());
+      advance(JUDGE_HOLD_RETRY_MS);
+      expect(await h.runner.runOnce()).toMatchObject({ outcomes: ['done'] });
+      expect(row).toMatchObject({ status: 'DONE', attempts: 1 });
+    });
+    it('a held row ends when its evidence set is gone (SKIPPED/EVIDENCE_GONE), so a hold never lasts beyond the set', async () => {
+      const { h, row } = await claimedAfter((x) => x.store.lineages.set(ROOT, rootLineage([], { vendorStatus: 'SUSPENDED' })));
+      expect(row).toMatchObject({ status: 'PENDING', failureCode: 'NOT_REVIEWABLE' });
+      h.evidence.forAsset.mockResolvedValue([]);
+      advance(JUDGE_HOLD_RETRY_MS);
+      await h.runner.runOnce();
+      expect(row).toMatchObject({ status: 'SKIPPED', skipReason: 'EVIDENCE_GONE' });
     });
     it('evidence expired, withdrawn or replaced: SKIPPED/EVIDENCE_GONE', async () => {
       const { h, row } = await claimedAfter((x) => x.evidence.forAsset.mockResolvedValue([evidenceSet({ id: 'a-newer-set' })]));
@@ -269,7 +309,13 @@ describe('CaptureJudgeRunner: the failure table', () => {
   });
 
   it.each(['AI_TIMEOUT', 'AI_UNAVAILABLE', 'AI_ABORTED'] as const)('%s: one more attempt after 15 minutes, then FAILED: a row is billed at most twice', async (code) => {
-    const { h } = await failingWith(new AiError(code));
+    // Another row succeeds between the two failures (no outage): the second failure is this row's second strike, not a streak.
+    const h = harness();
+    await enrolRows(h, 2);
+    h.generate.mockRejectedValueOnce(new AiError(code))
+      .mockImplementationOnce(async (request: GenerateRequest) => ({ data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-5', durationMs: 1 }))
+      .mockRejectedValueOnce(new AiError(code));
+    expect((await h.runner.runOnce()).outcomes).toEqual(['delayed', 'done']);
     expect(h.store.rows[0]).toMatchObject({ status: 'PENDING', attempts: 1, failureCode: code, nextAttemptAt: Date.now() + JUDGE_TRANSIENT_RETRY_MS });
     expect((await h.runner.runOnce()).claimed).toBe(0);
     advance(JUDGE_TRANSIENT_RETRY_MS);
@@ -277,7 +323,7 @@ describe('CaptureJudgeRunner: the failure table', () => {
     expect(h.store.rows[0]).toMatchObject({ status: 'FAILED', attempts: 2, failureCode: code });
     advance(24 * 60 * 60_000);
     await h.runner.runOnce();
-    expect(h.generate).toHaveBeenCalledTimes(2);
+    expect(h.generate).toHaveBeenCalledTimes(3);
   });
 
   it('the same inputs hash on the second attempt', async () => {
@@ -371,6 +417,67 @@ describe('CaptureJudgeRunner: the failure table', () => {
     expect(h.store.rows[0]).toMatchObject({ status: 'PENDING', attempts: 1, failureCode: 'AI_ABORTED' });
     expect(h.runner.pausedUntilMs).toBe(0);
     expect((await h.runner.runOnce()).claimed).toBe(0);
+  });
+});
+
+describe('CaptureJudgeRunner: the 08b-1 review\'s minor findings', () => {
+  it('m1: the lease is renewed right before the call (300 s from then)', async () => {
+    const h = harness();
+    let leaseAtCall: number | null = null;
+    h.evidence.readFrames.mockImplementation(async () => { advance(200_000); return h.set.data; });
+    h.generate.mockImplementation(async (request: GenerateRequest) => {
+      leaseAtCall = h.store.rows[0]!.leaseUntil;
+      return { data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-5', durationMs: 1 };
+    });
+    expect(await h.runner.runOnce()).toMatchObject({ outcomes: ['done'] });
+    expect(leaseAtCall).toBe(Date.now() + 300_000);
+  });
+
+  it('m1: a lease that lapsed while the images were read is not used: nothing is sent, the row is left to its new holder', async () => {
+    const h = harness();
+    // Reading took longer than the lease; another runner claimed the row meanwhile.
+    let other: Awaited<ReturnType<typeof h.store.claim>> = null;
+    h.evidence.readFrames.mockImplementationOnce(async () => { advance(301_000); other = await h.store.claim(); return h.set.data; });
+    expect(await h.runner.runOnce()).toMatchObject({ outcomes: ['lost'] });
+    expect(h.generate).not.toHaveBeenCalled();
+    expect(h.store.rows[0]).toMatchObject({ status: 'PENDING', inputsHash: null, attempts: 2, leaseToken: other!.leaseToken });
+    // A lapsed lease that nobody took yet is not renewed either.
+    const g = harness();
+    g.evidence.readFrames.mockImplementation(async () => { g.store.rows[0]!.leaseUntil = Date.now(); return g.set.data; });
+    expect(await g.runner.runOnce()).toMatchObject({ outcomes: ['lost'] });
+    expect(g.generate).not.toHaveBeenCalled();
+  });
+
+  it('m2: the renders are read first and the frames last, right before the call', async () => {
+    const h = harness();
+    const order: string[] = [];
+    h.reader.getReviewObject.mockImplementation(async (key: string) => {
+      order.push('render');
+      const [, , owner, phase, file] = key.split('/');
+      return { data: renderPng(owner!, phase as 'before', file!.slice(65, -4)), width: 256, height: 256 };
+    });
+    h.evidence.readFrames.mockImplementation(async () => { order.push('frames'); return h.set.data; });
+    h.generate.mockImplementation(async (request: GenerateRequest) => { order.push('call'); return { data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-5', durationMs: 1 }; });
+    await h.runner.runOnce();
+    expect(order).toEqual([...Array.from({ length: 6 }, () => 'render'), 'frames', 'call']);
+  });
+
+  it('m4: an answer the store cannot write ends the row FAILED/STORE_FAILED (lease dropped), so it is never billed again', async () => {
+    const h = harness();
+    const finish = vi.spyOn(h.store, 'finish').mockRejectedValueOnce(new Error('invalid byte sequence'));
+    expect(await h.runner.runOnce()).toMatchObject({ outcomes: ['failed'] });
+    expect(finish).toHaveBeenCalledOnce();
+    expect(h.store.rows[0]).toMatchObject({ status: 'FAILED', failureCode: 'STORE_FAILED', leaseToken: null, leaseUntil: null, attempts: 1 });
+    advance(24 * 60 * 60_000);
+    await h.runner.runOnce();
+    expect(h.generate).toHaveBeenCalledOnce();
+  });
+
+  it('m4: if even that write fails, the run goes on and reports the row as lost', async () => {
+    const h = harness();
+    vi.spyOn(h.store, 'finish').mockRejectedValueOnce(new Error('down'));
+    vi.spyOn(h.store, 'fail').mockRejectedValueOnce(new Error('down'));
+    expect(await h.runner.runOnce()).toMatchObject({ outcomes: ['lost'] });
   });
 });
 

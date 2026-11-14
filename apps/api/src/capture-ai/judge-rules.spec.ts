@@ -4,13 +4,12 @@ import { AI_HTTP_TABLE } from '../ai/ai-http';
 import { assetFacts, childFacts, childOf, CHILD, evidenceSet, rootLineage, ROOT } from './__fixtures__/judge';
 import { JUDGE_PROMPT_VERSION } from './judge-prompt';
 import {
-  JUDGE_BUDGET_PAUSE_MS, JUDGE_BUDGET_RETRY_MS, JUDGE_CHILD_WAIT_LIMIT_MS, JUDGE_CONFIG_PAUSE_MS, JUDGE_FAILURES, JUDGE_TRANSIENT_RETRY_MS,
-  judgeCallTimeoutMs, judgeEvidence, judgeFailureOf, judgeGate, judgeInputsHash, judgeMessage, judgeRowChange, judgeTarget, sizeMm,
+  JUDGE_BUDGET_PAUSE_MS, JUDGE_BUDGET_RETRY_MS, JUDGE_CONFIG_PAUSE_MS, JUDGE_FAILURES, JUDGE_TRANSIENT_RETRY_MS,
+  judgeCallTimeoutMs, judgeEvidence, judgeFailureOf, judgeGate, judgeInputsHash, judgeMessage, judgeRowChange, judgeTarget, judgeTransientPauseMs, sizeMm,
   underAdminCap, underDailyCaps,
 } from './judge-rules';
 
-const NOW = Date.parse('2026-11-14T12:00:00Z');
-const on = { reviewStorage: true, now: NOW };
+const on = { reviewStorage: true };
 
 describe('OC-08 judge gate', () => {
   const base = { enabled: true, captureBudgetMicroUsd: 1n, vendorBudgetMicroUsd: 1n, reviewStorage: true, evidenceStorage: true, leaseTtlSeconds: 120 };
@@ -46,17 +45,27 @@ describe('OC-08 enrolment and re-check: judgeTarget', () => {
     ['approved', { status: 'VALIDATED' }, 'ASSET_DECIDED'],
     ['rejected by an admin', { status: 'REJECTED', reviewedById: 'admin' }, 'ASSET_DECIDED'],
     ['rejected by the worker', { status: 'REJECTED' }, 'NOT_REVIEWABLE'],
-    ['still processing', { status: 'CONVERTING' }, 'NOT_REVIEWABLE'],
     ['failed', { status: 'FAILED' }, 'NOT_REVIEWABLE'],
     ['not a vendor scan', { tier: 'TIER2_PARAMETRIC' }, 'NOT_REVIEWABLE'],
-    ['of a deleted product', { productDeleted: true }, 'NOT_REVIEWABLE'],
     ['of a surface product', { productKind: 'SURFACE' }, 'NOT_REVIEWABLE'],
-    ['of a suspended vendor', { vendorStatus: 'SUSPENDED' }, 'NOT_REVIEWABLE'],
     ['of a vendor whose id the client would refuse (not a uuid v7)', { vendorId: '00000000-0000-4000-8000-000000000000' }, 'NOT_REVIEWABLE'],
     ['without a before manifest', { repairMetadata: { state: 'SKIPPED_BLENDER_UNAVAILABLE', before: null } }, 'NOT_REVIEWABLE'],
     ['with a manifest of another asset', { id: '0192f3a4-5b6c-7d8e-9f01-000000000009' }, 'NOT_REVIEWABLE'],
   ] as const)('skips an asset %s', (_name, over, reason) => {
     expect(judgeTarget(rootLineage([], over), on)).toEqual({ kind: 'skip', reason });
+  });
+
+  // m8: what may pass holds the row (tried again later) instead of ending it.
+  it.each([
+    ['still processing', { status: 'CONVERTING' }],
+    ['of a deleted product', { productDeleted: true }],
+    ['of a suspended vendor', { vendorStatus: 'SUSPENDED' }],
+    ['of a vendor waiting for approval', { vendorStatus: 'PENDING' }],
+  ] as const)('holds an asset %s (a condition that may pass)', (_name, over) => {
+    expect(judgeTarget(rootLineage([], over), on)).toEqual({ kind: 'hold', reason: 'NOT_REVIEWABLE' });
+  });
+  it('an admin decision wins over a passing condition', () => {
+    expect(judgeTarget(rootLineage([], { status: 'VALIDATED', vendorStatus: 'SUSPENDED' }), on)).toEqual({ kind: 'skip', reason: 'ASSET_DECIDED' });
   });
 
   it('no review bucket means no manifest: nothing is judged', () => {
@@ -87,11 +96,12 @@ describe('OC-08 enrolment and re-check: judgeTarget', () => {
     it('a root whose child was approved is decided', () => {
       expect(judgeTarget(rootLineage([childOf('VALIDATED')]), on)).toEqual({ kind: 'skip', reason: 'ASSET_DECIDED' });
     });
-    it.each(['PENDING', 'CONVERTING', 'VALIDATING'])('a root whose child is %s waits (not enrolled; after a claim released) for at most 20 minutes', (status) => {
+    it.each(['PENDING', 'CONVERTING', 'VALIDATING'])('a root whose child is %s waits (not enrolled; after a claim released) until the claim says 20 minutes are over', (status) => {
       const lineage = rootLineage([childOf(status)]);
       expect(judgeTarget(lineage, on)).toEqual({ kind: 'wait' });
-      expect(judgeTarget(lineage, { ...on, enrolledAt: new Date(NOW - JUDGE_CHILD_WAIT_LIMIT_MS + 1) })).toEqual({ kind: 'wait' });
-      expect(judgeTarget(lineage, { ...on, enrolledAt: new Date(NOW - JUDGE_CHILD_WAIT_LIMIT_MS) })).toMatchObject({ kind: 'judge', judgeKind: 'ROOT' });
+      // m9: the 20 minutes are the database's (the claim's `child_wait_over`), never a JS clock against a stored timestamp.
+      expect(judgeTarget(lineage, { ...on, childWaitOver: false })).toEqual({ kind: 'wait' });
+      expect(judgeTarget(lineage, { ...on, childWaitOver: true })).toMatchObject({ kind: 'judge', judgeKind: 'ROOT' });
     });
   });
 });
@@ -201,6 +211,9 @@ describe('OC-08 the failure table', () => {
     const { code, failure } = judgeFailureOf(new AiError(name));
     expect(failure).toEqual({ action: 'fail', pauseMs: JUDGE_CONFIG_PAUSE_MS });
     expect(judgeRowChange(code, failure, 1)).toEqual({ kind: 'fail', code: name });
+  });
+  it('M2: consecutive transient pauses double from 15 minutes up to 6 hours', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 40].map((n) => judgeTransientPauseMs(n) / 60_000)).toEqual([15, 30, 60, 120, 240, 360, 360, 360]);
   });
   it('anything that is not an AiError is a transient fault', () => {
     expect(judgeFailureOf(new Error('boom'))).toEqual({ code: 'INTERNAL', failure: { action: 'retry' } });

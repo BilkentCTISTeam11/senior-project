@@ -42,11 +42,15 @@ const entries = (value: unknown): Record<string, unknown>[] =>
     ? value.slice(0, MAX_SCANNED).filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null && !Array.isArray(item))
     : [];
 
-/** Cut by code points, so that a character outside the basic plane is never split in two. */
+/**
+ * Cut by code points, so that a character outside the basic plane is never split in two. Control characters (`\p{Cc}`: NUL,
+ * which a Postgres text column refuses, line breaks, tabs, escapes) become one space per run before the cut.
+ */
 function cut(value: unknown, max: number): string {
   if (typeof value !== 'string') return '';
-  // The first slice only bounds the work on a huge string: `max` code points are at most `2 * max` code units.
-  return Array.from(value.trim().slice(0, max * 2)).slice(0, max).join('').trim();
+  // The first slice only bounds the work on a huge string: `max` code points are at most `2 * max` code units, and replacing a
+  // run of control characters never makes the text longer.
+  return Array.from(value.slice(0, max * 4).replace(/\p{Cc}+/gu, ' ').trim()).slice(0, max).join('').trim();
 }
 
 /**

@@ -8,7 +8,7 @@ import { jsonOf } from './ai-plain-json';
 import { AI_EXISTING_FEATURE_MODELS, aiCostMicroUsd, assertAiModelPriced } from './ai-pricing';
 import { AiError, AiInvalidOutputError, AiRefusalError, AiTruncatedError } from './ai.errors';
 import {
-  AI_CAPTURE_FEATURES, AI_TOKEN_CAPS, isCaptureFeature, modelForFeature,
+  AI_CAPTURE_FEATURES, AI_CAPTURE_IMAGE_DATA_CHARS, AI_TOKEN_CAPS, isCaptureFeature, modelForFeature,
   type AiCaptureFeature, type AiFeature, type AiOutcome, type AiRequest, type AiResult, type AiUsage,
 } from './ai.types';
 import { AiLeaseService } from './ai-lease.service';
@@ -53,7 +53,7 @@ const MAX_CAPTURE_BLOCKS = 48;
 const MAX_IMAGE_BREAKPOINTS = 2;
 /** The request as JSON with every image's `data` emptied (the pre-OC-04 envelope), and the sum of the `data` lengths. */
 const MAX_REQUEST_JSON_BYTES = 1_048_576;
-const MAX_IMAGE_DATA_CHARS = 12 * 1_048_576;
+const MAX_IMAGE_DATA_CHARS = AI_CAPTURE_IMAGE_DATA_CHARS;
 /** A capture call's deadline must end this long before its lease would expire (the lease is renewed once, before the call). */
 const LEASE_MARGIN_MS = 5_000;
 /** The count step of a capture call gets at most this much of the call's deadline. */
@@ -178,6 +178,24 @@ const VENDOR_PROFILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{
 
 type CaptureLimits = { monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint };
 
+/** OC-04 (D2): which of the three ceilings a capture call of `worstCase` would cross; used by the client's check and by OC-08's look-ahead. */
+export type CaptureCeilingsCrossed = { app: boolean; capture: boolean; vendor: boolean };
+
+/**
+ * The one comparison of a capture budget check: the month's recorded spend plus the other capture reserves in flight in this
+ * process plus this call's worst case, against the whole-app ceiling, the all-capture ceiling and the vendor's capture ceiling.
+ */
+export function captureCeilingsCrossed(input: {
+  appSpent: bigint; captureSpent: bigint; vendorSpent: bigint; othersInFlight: bigint; vendorOthersInFlight: bigint;
+  worstCase: bigint; limits: CaptureLimits; appBudget: bigint;
+}): CaptureCeilingsCrossed {
+  return {
+    app: input.appSpent + input.othersInFlight + input.worstCase > input.appBudget,
+    capture: input.captureSpent + input.othersInFlight + input.worstCase > input.limits.monthlyBudgetMicroUsd,
+    vendor: input.vendorSpent + input.vendorOthersInFlight + input.worstCase > input.limits.vendorMonthlyBudgetMicroUsd,
+  };
+}
+
 /**
  * OC-04 (D2, one hard total): the worst-case reserves of capture calls in this process that passed a budget check and have not
  * yet written their ledger row (or failed), in total and per vendor. Every capture budget check adds them to the recorded spend,
@@ -254,7 +272,7 @@ export class AiClient {
     // S-3: at most one spending request per user (or vendor) at a time. A caller-owned lease spans a whole
     // multi-call proposal; otherwise this call takes (and always releases) its own.
     // OC-08: a capture call's own lease scope (`vendor:<id>:judge`); the reserve and the ceilings below still use `vendorId`.
-    if (request.leaseScope !== undefined && !(capture && request.leaseScope === 'judge')) throw new AiError('AI_REQUEST_INVALID');
+    if (request.leaseScope !== undefined && !(input.feature === 'capture-judge' && request.leaseScope === 'judge')) throw new AiError('AI_REQUEST_INVALID');
     const vendorSubject = request.leaseScope ? `vendor:${input.vendorId}:${request.leaseScope}` : `vendor:${input.vendorId}`;
     const subject = input.userId ? `user:${input.userId}` : input.vendorId ? vendorSubject : undefined;
     if (request.lease && request.lease.subject !== subject) throw new AiError('AI_REQUEST_INVALID');
@@ -317,13 +335,30 @@ export class AiClient {
     // From here to the shift nothing awaits: the comparison and the reserve are one step for the event loop.
     const othersInFlight = this.captureReserves.totalMicroUsd - reserve.amount;
     const vendorOthersInFlight = this.captureReserves.vendorMicroUsd(vendorId) - reserve.amount;
-    if (appSpent + othersInFlight + worstCase > appBudget
-      || captureSpent + othersInFlight + worstCase > limits.monthlyBudgetMicroUsd
-      || vendorSpent + vendorOthersInFlight + worstCase > limits.vendorMonthlyBudgetMicroUsd) {
-      throw new AiError('AI_BUDGET_EXCEEDED');
-    }
+    const crossed = captureCeilingsCrossed({ appSpent, captureSpent, vendorSpent, othersInFlight, vendorOthersInFlight, worstCase, limits, appBudget });
+    if (crossed.app || crossed.capture || crossed.vendor) throw new AiError('AI_BUDGET_EXCEEDED');
     this.captureReserves.shift(vendorId, reserve.amount, worstCase);
     reserve.amount = worstCase;
+  }
+
+  /**
+   * OC-08: a look-ahead for a caller that must know which ceiling would refuse it before it reads or uploads anything (the
+   * capture judge, which treats one vendor at its own ceiling differently from the whole capture budget being spent). It prices
+   * one call of `feature` at the largest prompt the client admits (80K tokens written to the cache) plus `maxTokens` of output,
+   * which is never less than what the client reserves after its count, and compares it as `reserveWithinCaptureBudgets` does
+   * (same spend sums, same in-process reserves, same comparison). It reserves nothing and calls no provider.
+   */
+  async captureCeilings(feature: AiCaptureFeature, vendorId: string, maxTokens: number): Promise<CaptureCeilingsCrossed> {
+    const model = modelForFeature(feature, this.config);
+    const worstCase = this.worstCaseCost(model, MAX_PROMPT_TOKENS, maxTokens);
+    const limits = this.config.aiCapture;
+    const appSpent = await this.usage.monthlySpendMicroUsd();
+    const captureSpent = await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES });
+    const vendorSpent = await this.usage.vendorMonthlySpendMicroUsd(vendorId, AI_CAPTURE_FEATURES);
+    return captureCeilingsCrossed({
+      appSpent, captureSpent, vendorSpent, othersInFlight: this.captureReserves.totalMicroUsd,
+      vendorOthersInFlight: this.captureReserves.vendorMicroUsd(vendorId), worstCase, limits, appBudget: this.config.ai.monthlyBudgetMicroUsd,
+    });
   }
 
   private client(key: string, baseUrl: string): Anthropic {

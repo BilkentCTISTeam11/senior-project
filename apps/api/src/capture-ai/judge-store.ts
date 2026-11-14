@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { StoredJudgement } from './judge-answer';
-import { underAdminCap, underDailyCaps, type JudgeLineage, type JudgeSkipReason } from './judge-rules';
+import {
+  JUDGE_PRODUCT_DAILY, JUDGE_VENDOR_BUDGET_CODE, JUDGE_VENDOR_DAILY, underAdminCap, underDailyCaps, type JudgeLineage, type JudgeSkipReason,
+} from './judge-rules';
 
 /** A row as the runner holds it after its claim. */
 export interface ClaimedJudgement {
@@ -16,6 +18,18 @@ export interface ClaimedJudgement {
   attempts: number;
   leaseToken: string;
   createdAt: Date;
+  /** Computed by the database at the claim: the row was enrolled at least 20 minutes ago (a root stops waiting for its child). */
+  childWaitOver: boolean;
+}
+
+/** Where the last enrolment pass stopped (the keyset of `candidates`); null = from the start. */
+export type CandidateCursor = string | null;
+
+/** What the vendor projection needs of an asset's lineage: its status, who decided it, and its repair children's statuses. */
+export interface VendorLineageFacts {
+  status: string;
+  reviewedById: string | null;
+  childStatuses: string[];
 }
 
 /** What the projections read of a row. */
@@ -45,6 +59,8 @@ export type EnrolOutcome = { kind: 'INSERTED'; id: string } | { kind: 'CAPPED' }
 
 /** The start of the current UTC day, as a timestamptz (rows' `created_at` are written with `now()`). */
 const UTC_DAY_START = Prisma.sql`(date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')`;
+/** The start of the next UTC month, as a timestamptz. */
+const UTC_NEXT_MONTH_START = Prisma.sql`((date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC')`;
 /** Serialises enrolments across API processes, so two cannot both pass a daily cap on the same count. */
 const ENROL_LOCK = Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended('capture-judge:enrol', 0))`;
 
@@ -93,9 +109,28 @@ export class CaptureJudgeStore {
    * object product of an approved vendor, with the render manifest they need present, no PENDING row, no repair child that is
    * processing, approved or in review with renders (for a root), and a live evidence set at the required consent version
    * without an AUTO row for this prompt version. `judgeTarget` and `judgeEvidence` decide; this only narrows.
+   *
+   * Owner review of 08b-1 (M3, M1): it also leaves out what would only be refused later, so it cannot fill the page and starve
+   * the rest: vendors and products at their AUTO cap of today (counted exactly as `enrol` counts: AUTO rows of today that are
+   * not SKIPPED; `underDailyCaps`), and vendors with a row deferred to next month because their own capture ceiling would be
+   * crossed (that row's `next_attempt_at` ends the exclusion when the month turns). What the JS rules still refuse cannot
+   * starve the rest either: the page is a keyset over `a.id` (uuid v7, so creation order) that starts `after` the last id of
+   * the previous pass and goes back to the start when a pass comes back short.
    */
-  candidates(promptVersion: string, requiredConsentVersion: number, limit: number): Promise<{ id: string }[]> {
+  candidates(promptVersion: string, requiredConsentVersion: number, limit: number, after: CandidateCursor = null): Promise<{ id: string }[]> {
     return this.prisma.$queryRaw<{ id: string }[]>`
+      WITH today AS (
+        SELECT p2.vendor_id, a2.product_id FROM capture_judgements j2
+        JOIN assets_3d a2 ON a2.id = j2.asset_id JOIN products p2 ON p2.id = a2.product_id
+        WHERE j2."trigger" = 'AUTO' AND j2.status <> 'SKIPPED' AND j2.created_at >= ${UTC_DAY_START}
+      ),
+      capped_vendors AS (SELECT vendor_id FROM today GROUP BY vendor_id HAVING count(*) >= ${JUDGE_VENDOR_DAILY}::int),
+      capped_products AS (SELECT product_id FROM today GROUP BY product_id HAVING count(*) >= ${JUDGE_PRODUCT_DAILY}::int),
+      vendors_at_ceiling AS (
+        SELECT DISTINCT p3.vendor_id FROM capture_judgements j3
+        JOIN assets_3d a3 ON a3.id = j3.asset_id JOIN products p3 ON p3.id = a3.product_id
+        WHERE j3.status = 'PENDING' AND j3.failure_code = ${JUDGE_VENDOR_BUDGET_CODE} AND j3.next_attempt_at > now()
+      )
       SELECT a.id FROM assets_3d a
       JOIN products p ON p.id = a.product_id
       JOIN vendor_profiles v ON v.id = p.vendor_id
@@ -111,7 +146,11 @@ export class CaptureJudgeStore {
           WHERE e.asset_id = COALESCE(a.repair_source_asset_id, a.id) AND e.purged_at IS NULL AND e.expires_at > now()
             AND e.consent_version >= ${requiredConsentVersion}
             AND NOT EXISTS (SELECT 1 FROM capture_judgements j WHERE j.asset_id = a.id AND j."trigger" = 'AUTO' AND j.evidence_id = e.id AND j.prompt_version = ${promptVersion}))
-      ORDER BY a.created_at, a.id
+        AND NOT EXISTS (SELECT 1 FROM capped_vendors cv WHERE cv.vendor_id = p.vendor_id)
+        AND NOT EXISTS (SELECT 1 FROM capped_products cp WHERE cp.product_id = a.product_id)
+        AND NOT EXISTS (SELECT 1 FROM vendors_at_ceiling vc WHERE vc.vendor_id = p.vendor_id)
+        ${after === null ? Prisma.empty : Prisma.sql`AND a.id > ${after}`}
+      ORDER BY a.id
       LIMIT ${limit}`;
   }
 
@@ -175,10 +214,14 @@ export class CaptureJudgeStore {
   /**
    * The claim, one statement: the oldest due PENDING row that is not leased (or whose lease lapsed) and has an attempt left gets
    * the lease (300 seconds), the token and `attempts + 1` before anything is read or spent. SKIP LOCKED keeps two runners apart.
+   * Whether the row's 20 minutes of waiting for a repair child are over is computed here, on the database's clock (m9).
    */
   async claim(): Promise<ClaimedJudgement | null> {
     const token = randomUUID();
-    const [row] = await this.prisma.$queryRaw<{ id: string; asset_id: string; root_asset_id: string; evidence_id: string | null; trigger: 'AUTO' | 'ADMIN'; attempts: number; created_at: Date }[]>`
+    const [row] = await this.prisma.$queryRaw<{
+      id: string; asset_id: string; root_asset_id: string; evidence_id: string | null; trigger: 'AUTO' | 'ADMIN'; attempts: number; created_at: Date;
+      child_wait_over: boolean;
+    }[]>`
       UPDATE capture_judgements SET lease_until = now() + interval '300 seconds', lease_token = ${token}, attempts = attempts + 1
       WHERE status = 'PENDING' AND id IN (
         SELECT id FROM capture_judgements
@@ -187,10 +230,26 @@ export class CaptureJudgeStore {
         ORDER BY created_at, id
         LIMIT 1
         FOR UPDATE SKIP LOCKED)
-      RETURNING id, asset_id, root_asset_id, evidence_id, "trigger"::text AS trigger, attempts, created_at`;
+      RETURNING id, asset_id, root_asset_id, evidence_id, "trigger"::text AS trigger, attempts, created_at,
+        (created_at <= now() - interval '20 minutes') AS child_wait_over`;
     return row
-      ? { id: row.id, assetId: row.asset_id, rootAssetId: row.root_asset_id, evidenceId: row.evidence_id, trigger: row.trigger, attempts: row.attempts, leaseToken: token, createdAt: row.created_at }
+      ? {
+        id: row.id, assetId: row.asset_id, rootAssetId: row.root_asset_id, evidenceId: row.evidence_id, trigger: row.trigger, attempts: row.attempts,
+        leaseToken: token, createdAt: row.created_at, childWaitOver: row.child_wait_over === true,
+      }
       : null;
+  }
+
+  /**
+   * M1: back to PENDING without the lease and with the claim's attempt given back, due at the start of the next UTC month
+   * (computed by the database), with `VENDOR_BUDGET`: the vendor's own capture ceiling would be crossed this month.
+   */
+  async deferToNextMonth(row: ClaimedJudgement): Promise<boolean> {
+    const count = await this.prisma.$executeRaw`
+      UPDATE capture_judgements SET attempts = attempts - 1, lease_until = NULL, lease_token = NULL,
+        next_attempt_at = ${UTC_NEXT_MONTH_START}, failure_code = ${JUDGE_VENDOR_BUDGET_CODE}
+      WHERE id = ${row.id} AND lease_token = ${row.leaseToken} AND status = 'PENDING'`;
+    return count === 1;
   }
 
   /** Back to PENDING without the lease, next attempt after `afterMs`; `countAttempt: false` gives the claim's attempt back. */
@@ -218,9 +277,15 @@ export class CaptureJudgeStore {
     return count === 1;
   }
 
+  /**
+   * Keeps the inputs' fingerprint and renews the lease (300 seconds from now) right before the call (m1): only while the lease
+   * is still live, so a runner whose lease lapsed while it read the images (another one may have claimed the row since) gets
+   * false and discards without calling.
+   */
   async setInputsHash(row: ClaimedJudgement, inputsHash: string): Promise<boolean> {
     const count = await this.prisma.$executeRaw`
-      UPDATE capture_judgements SET inputs_hash = ${inputsHash} WHERE id = ${row.id} AND lease_token = ${row.leaseToken} AND status = 'PENDING'`;
+      UPDATE capture_judgements SET inputs_hash = ${inputsHash}, lease_until = now() + interval '300 seconds'
+      WHERE id = ${row.id} AND lease_token = ${row.leaseToken} AND status = 'PENDING' AND lease_until > now()`;
     return count === 1;
   }
 
@@ -235,11 +300,35 @@ export class CaptureJudgeStore {
     return count === 1;
   }
 
-  /** The status page's figure: rows still PENDING ten minutes after their enrolment. */
+  /**
+   * The status page's figure: rows still PENDING ten minutes after their enrolment that the runner should have taken by now,
+   * i.e. due (no next attempt set, or it has passed) and not under a live lease (m10). A row delayed on purpose (a budget, a
+   * busy vendor, a passing condition, next month) or being judged right now is not stale.
+   */
   async stalePendingCount(): Promise<number> {
     const [row] = await this.prisma.$queryRaw<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM capture_judgements WHERE status = 'PENDING' AND created_at < now() - interval '10 minutes'`;
+      SELECT count(*)::int AS n FROM capture_judgements
+      WHERE status = 'PENDING' AND created_at < now() - interval '10 minutes'
+        AND (next_attempt_at IS NULL OR next_attempt_at <= now()) AND (lease_until IS NULL OR lease_until < now())`;
     return row?.n ?? 0;
+  }
+
+  /**
+   * The vendor projection's view of each asset's lineage, in one query (m3, m11): its status, whether an admin decided it, and
+   * the statuses of its repair children.
+   */
+  async vendorLineages(assetIds: readonly string[]): Promise<Map<string, VendorLineageFacts>> {
+    const facts = new Map<string, VendorLineageFacts>();
+    if (assetIds.length === 0) return facts;
+    const rows = await this.prisma.$queryRaw<{ id: string; status: string; reviewed_by_id: string | null; child_statuses: string[] | null }[]>`
+      SELECT a.id, a.status::text AS status, a.reviewed_by_id,
+             array_remove(array_agg(c.status::text), NULL) AS child_statuses
+      FROM assets_3d a
+      LEFT JOIN assets_3d c ON c.repair_source_asset_id = a.id
+      WHERE a.id IN (${Prisma.join([...assetIds])})
+      GROUP BY a.id, a.status, a.reviewed_by_id`;
+    for (const row of rows) facts.set(row.id, { status: row.status, reviewedById: row.reviewed_by_id, childStatuses: row.child_statuses ?? [] });
+    return facts;
   }
 
   /**

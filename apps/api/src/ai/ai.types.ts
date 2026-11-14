@@ -66,6 +66,12 @@ export function modelForFeature(feature: AiFeature, config: AiModelSettings): st
   return isCaptureFeature(feature) ? config.aiCapture[AI_CAPTURE_MODEL_SETTING[feature]] : config.ai.model;
 }
 
+/**
+ * OC-04 04b: the sum of the base64 `data` lengths of every image in one capture request. The client refuses a request above it
+ * with AI_INPUT_TOO_LARGE; OC-08's judge sizes its frames so that its message stays under it.
+ */
+export const AI_CAPTURE_IMAGE_DATA_CHARS = 12 * 1_048_576;
+
 /** Which ledger rows a monthly sum covers (`AiUsageService.monthlySpendMicroUsd`); none = every row. */
 export type AiSpendScope = { features: readonly AiFeature[] };
 /**

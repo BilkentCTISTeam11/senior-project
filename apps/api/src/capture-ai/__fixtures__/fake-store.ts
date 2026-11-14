@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { StoredJudgement } from '../judge-answer';
-import { underAdminCap, underDailyCaps, type JudgeLineage, type JudgeSkipReason } from '../judge-rules';
-import type { ClaimedJudgement, EnrolOutcome, JudgementRow } from '../judge-store';
+import {
+  JUDGE_PRODUCT_DAILY, JUDGE_VENDOR_BUDGET_CODE, JUDGE_VENDOR_DAILY, underAdminCap, underDailyCaps, type JudgeLineage, type JudgeSkipReason,
+} from '../judge-rules';
+import type { CandidateCursor, ClaimedJudgement, EnrolOutcome, JudgementRow, VendorLineageFacts } from '../judge-store';
 
 /**
  * OC-08 08b-1: an in-memory `CaptureJudgeStore` with the semantics of its SQL (lease-guarded writes, the claim's conditions,
@@ -34,13 +36,35 @@ export interface FakeRow {
 export class FakeJudgeStore {
   rows: FakeRow[] = [];
   lineages = new Map<string, JudgeLineage>();
-  /** What `candidates` returns (the SQL's first cut is not modelled; the service's rules decide). */
+  /**
+   * The assets `candidates` may return. Of the SQL's first cut only what the 08b-1 review moved into it is modelled (no PENDING
+   * row, the day's AUTO caps, a vendor deferred to next month, the keyset by id); the service's rules decide the rest.
+   */
   candidateIds: string[] = [];
+  /** Every `candidates` call's cursor, for the keyset tests. */
+  candidateCursors: CandidateCursor[] = [];
   /** Called inside `finish` before the guard, to simulate a lease lost during the call. */
   beforeFinish?: (row: FakeRow) => void;
 
   async lineage(assetId: string) { return this.lineages.get(assetId) ?? null; }
-  async candidates() { return this.candidateIds.map((id) => ({ id })); }
+  async candidates(_promptVersion?: string, _required?: number, limit = 50, after: CandidateCursor = null) {
+    this.candidateCursors.push(after);
+    const now = Date.now();
+    const dayStart = new Date(now).setUTCHours(0, 0, 0, 0);
+    const today = this.rows.filter((row) => row.trigger === 'AUTO' && row.status !== 'SKIPPED' && row.createdAt >= dayStart);
+    const count = (key: 'vendorId' | 'productId', value: string | null | undefined) => today.filter((row) => row[key] === value).length;
+    const atCeiling = new Set(this.rows.filter((row) => row.status === 'PENDING' && row.failureCode === JUDGE_VENDOR_BUDGET_CODE && (row.nextAttemptAt ?? 0) > now).map((row) => row.vendorId));
+    return [...this.candidateIds].sort()
+      .filter((id) => after === null || id > after)
+      .filter((id) => {
+        const asset = this.lineages.get(id)?.asset;
+        if (this.rows.some((row) => row.assetId === id && row.status === 'PENDING')) return false;
+        if (!asset) return true;
+        return count('vendorId', asset.vendorId) < JUDGE_VENDOR_DAILY && count('productId', asset.productId) < JUDGE_PRODUCT_DAILY && !atCeiling.has(asset.vendorId ?? '');
+      })
+      .slice(0, limit)
+      .map((id) => ({ id }));
+  }
   async hasAutoRow(assetId: string, evidenceId: string, promptVersion: string) {
     return this.rows.some((row) => row.assetId === assetId && row.evidenceId === evidenceId && row.promptVersion === promptVersion && row.trigger === 'AUTO');
   }
@@ -96,7 +120,10 @@ export class FakeJudgeStore {
     row.leaseToken = randomUUID();
     row.leaseUntil = now + 300_000;
     row.attempts++;
-    return { id: row.id, assetId: row.assetId, rootAssetId: row.rootAssetId, evidenceId: row.evidenceId, trigger: row.trigger, attempts: row.attempts, leaseToken: row.leaseToken, createdAt: new Date(row.createdAt) };
+    return {
+      id: row.id, assetId: row.assetId, rootAssetId: row.rootAssetId, evidenceId: row.evidenceId, trigger: row.trigger, attempts: row.attempts,
+      leaseToken: row.leaseToken, createdAt: new Date(row.createdAt), childWaitOver: row.createdAt <= now - 20 * 60_000,
+    };
   }
 
   private held(claim: ClaimedJudgement): FakeRow | undefined {
@@ -121,10 +148,19 @@ export class FakeJudgeStore {
     Object.assign(row, { status: 'SKIPPED', skipReason: reason, failureCode: null, finishedAt: Date.now(), leaseUntil: null, leaseToken: null, nextAttemptAt: null });
     return true;
   }
-  async setInputsHash(claim: ClaimedJudgement, inputsHash: string) {
+  async deferToNextMonth(claim: ClaimedJudgement) {
     const row = this.held(claim);
     if (!row) return false;
+    const now = new Date(Date.now());
+    const nextMonth = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
+    Object.assign(row, { attempts: row.attempts - 1, leaseUntil: null, leaseToken: null, nextAttemptAt: nextMonth, failureCode: JUDGE_VENDOR_BUDGET_CODE });
+    return true;
+  }
+  async setInputsHash(claim: ClaimedJudgement, inputsHash: string) {
+    const row = this.held(claim);
+    if (!row || row.leaseUntil === null || row.leaseUntil <= Date.now()) return false;
     row.inputsHash = inputsHash;
+    row.leaseUntil = Date.now() + 300_000;
     return true;
   }
   async finish(claim: ClaimedJudgement, answer: StoredJudgement, model: string, aiCallId: string) {
@@ -136,7 +172,17 @@ export class FakeJudgeStore {
     return true;
   }
   async stalePendingCount() {
-    return this.rows.filter((row) => row.status === 'PENDING' && row.createdAt < Date.now() - 600_000).length;
+    const now = Date.now();
+    return this.rows.filter((row) => row.status === 'PENDING' && row.createdAt < now - 600_000
+      && (row.nextAttemptAt === null || row.nextAttemptAt <= now) && (row.leaseUntil === null || row.leaseUntil < now)).length;
+  }
+  async vendorLineages(assetIds: readonly string[]) {
+    const map = new Map<string, VendorLineageFacts>();
+    for (const id of assetIds) {
+      const lineage = this.lineages.get(id);
+      if (lineage) map.set(id, { status: lineage.asset.status, reviewedById: lineage.asset.reviewedById, childStatuses: lineage.children.map((child) => child.status) });
+    }
+    return map;
   }
   async forAssets(assetIds: readonly string[]) {
     const map = new Map<string, JudgementRow[]>();

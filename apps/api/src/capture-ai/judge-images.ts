@@ -1,11 +1,15 @@
+import { AI_CAPTURE_IMAGE_DATA_CHARS } from '../ai/ai.types';
 import { JUDGE_VIEWS, type JudgeView } from './codes';
 
 /**
  * OC-08: which images one judge call carries. A pure function of what the judgement's row already knows (the kind of
- * asset, the size of each evidence frame, which render sets exist), so the choice is made before anything is read
- * from storage and is the same on every attempt.
+ * asset, the size of each evidence frame, which render sets exist) and, once the renders were read, of their sizes, so the
+ * choice is the same on every attempt over the same inputs.
  *
- * The limits of a `capture-judge` call (`ai.client.ts`): at most 20 images and 48 blocks in the message.
+ * The limits of a `capture-judge` call (`ai.client.ts`): at most 20 images and 48 blocks in the message, and at most 12 MiB
+ * of base64 image data in it. The runner calls this twice: first without `renderBytes` (which renders to read, and whether any
+ * frame is usable at all), then with the sizes of the renders it read, so the frames fill only what the renders leave of the
+ * 12 MiB.
  */
 export const JUDGE_MAX_IMAGES = 20;
 export const JUDGE_MAX_BLOCKS = 48;
@@ -25,7 +29,15 @@ export interface JudgeImagesInput {
   frames: readonly { index: number; bytes: number }[];
   /** Which render manifests exist. A manifest always holds the six views. A root's `after` is never sent. */
   renders: { before: boolean; after: boolean };
+  /**
+   * The byte sizes of the renders as read, one per entry of the plan's `renders` (any order: only their sum is used). Without
+   * it the frames are bounded by the 8 MB allowance alone.
+   */
+  renderBytes?: readonly number[];
 }
+
+/** The length of the base64 text of `bytes` bytes (as `Buffer.toString('base64')` writes it, with padding). */
+export const base64Chars = (bytes: number): number => 4 * Math.ceil(bytes / 3);
 
 export interface JudgeImagePlan {
   /** The indexes of the frames to send, ascending. */
@@ -67,9 +79,14 @@ export function pickJudgeImages(input: JudgeImagesInput): JudgeImagePlan {
 
   const most = Math.min(input.kind === 'ROOT' ? JUDGE_ROOT_FRAMES : JUDGE_CHILD_FRAMES, JUDGE_MAX_IMAGES - renders.length);
   const weight = (frames: readonly { bytes: number }[]) => frames.reduce((sum, frame) => sum + frame.bytes, 0);
+  // The base64 the frames may take: what the renders read leave of the client's 12 MiB (unbounded before they are read).
+  const renderChars = (input.renderBytes ?? []).reduce((sum, bytes) => sum + base64Chars(Math.max(0, bytes)), 0);
+  const frameChars = input.renderBytes ? AI_CAPTURE_IMAGE_DATA_CHARS - renderChars : Number.POSITIVE_INFINITY;
+  const chars = (frames: readonly { bytes: number }[]) => frames.reduce((sum, frame) => sum + base64Chars(frame.bytes), 0);
+  const fits = (frames: readonly { bytes: number }[]) => weight(frames) <= JUDGE_FRAME_BYTES && chars(frames) <= frameChars;
   // Fewer and fewer frames, each time spread evenly over the whole set again, until they fit.
   let chosen = spaced(usable, Math.min(most, usable.length));
-  while (chosen.length > 0 && weight(chosen) > JUDGE_FRAME_BYTES) chosen = spaced(usable, chosen.length - 1);
+  while (chosen.length > 0 && !fits(chosen)) chosen = spaced(usable, chosen.length - 1);
 
   const images = chosen.length + renders.length;
   return { frames: chosen.map((frame) => frame.index), frameBytes: weight(chosen), renders, images, blocks: images * 2 + 1 };

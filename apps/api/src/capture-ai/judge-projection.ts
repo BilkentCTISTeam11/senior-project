@@ -3,14 +3,14 @@ import {
   type JudgeAdviceCode, type JudgeAdvicePart, type JudgeFlawCode, type JudgeSeverity, type JudgeView,
 } from './codes';
 import type { JudgementRow } from './judge-store';
-import type { JudgeGate, JudgeSkipReason } from './judge-rules';
+import { JUDGE_VENDOR_BUDGET_CODE, type JudgeGate, type JudgeSkipReason } from './judge-rules';
 
 /**
  * OC-08 08b-1 exposure: the one mapper from judgement rows to what a response carries, with two projections.
  *
  * Vendor (owner decision 2: advice only, never a number): `aiReview` is null when no judgement is expected, `{ status:
- * 'PENDING' }` while one waits (so clients keep polling past ADMIN_REVIEW), and `{ status: 'DONE', advice }` from the newest
- * DONE row. Nothing once the asset is approved. Every value is rebuilt from the code lists, so nothing else a row holds (a
+ * 'PENDING' }` while one waits or is expected (so clients keep polling past ADMIN_REVIEW), and `{ status: 'DONE', advice }`
+ * from the newest DONE row. Nothing once an admin decided the asset or its lineage. Every value is rebuilt from the code lists, so nothing else a row holds (a
  * score, a flaw, the note, a skip or failure reason) can reach a vendor.
  *
  * Admin: the newest row's state (status, trigger, skip and failure reasons, attempts, "waiting: budget") and the newest DONE
@@ -54,13 +54,34 @@ export function flawsOf(value: unknown): JudgementFlaw[] {
 const newestFirst = (rows: readonly JudgementRow[]) =>
   [...rows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
 
-/** The vendor's `aiReview` of one asset, from that asset's rows (any order). */
-export function vendorAiReview(rows: readonly JudgementRow[], asset: { status: string }): VendorAiReview {
-  if (asset.status === 'VALIDATED') return null;
+/** What the vendor projection knows of one asset besides its rows. */
+export interface VendorReviewFacts {
+  /** The asset's lineage: its status, who decided it (an admin's approval or rejection sets it), its repair children's statuses. */
+  status: string;
+  reviewedById: string | null;
+  childStatuses: readonly string[];
+  /**
+   * The asset has no row yet but meets the enrolment rules that do not depend on the day's caps (the judge is on, the lineage
+   * has settled, a live evidence set at the required consent version): a judgement will come, so clients keep polling.
+   */
+  expected: boolean;
+}
+
+/** Decided by an admin: approved, rejected by an admin, or an approved repair child (which decides its root). */
+export const lineageDecided = (facts: Pick<VendorReviewFacts, 'status' | 'reviewedById' | 'childStatuses'>): boolean =>
+  facts.status === 'VALIDATED' || (facts.status === 'REJECTED' && facts.reviewedById !== null) || facts.childStatuses.includes('VALIDATED');
+
+/**
+ * The vendor's `aiReview` of one asset, from that asset's rows (any order) and its lineage. Nothing once an admin decided the
+ * asset or its lineage, even while a PENDING row lingers; PENDING while a row waits, or while none exists yet but one is expected.
+ */
+export function vendorAiReview(rows: readonly JudgementRow[], facts: VendorReviewFacts): VendorAiReview {
+  if (lineageDecided(facts)) return null;
   const sorted = newestFirst(rows);
   if (sorted.some((row) => row.status === 'PENDING')) return { status: 'PENDING' };
   const done = sorted.find((row) => row.status === 'DONE');
-  return done ? { status: 'DONE', advice: adviceOf(done.advice) } : null;
+  if (done) return { status: 'DONE', advice: adviceOf(done.advice) };
+  return sorted.length === 0 && facts.expected ? { status: 'PENDING' } : null;
 }
 
 export interface AdminJudgementResult {
@@ -101,7 +122,7 @@ export function adminAiReview(rows: readonly JudgementRow[], gate: JudgeGate): A
   if (!latest) return null;
   const done = sorted.find((row) => row.status === 'DONE');
   const waiting = latest.status !== 'PENDING' ? null
-    : gate === 'BUDGET_ZERO' || latest.failureCode === 'AI_BUDGET_EXCEEDED' ? 'BUDGET'
+    : gate === 'BUDGET_ZERO' || latest.failureCode === 'AI_BUDGET_EXCEEDED' || latest.failureCode === JUDGE_VENDOR_BUDGET_CODE ? 'BUDGET'
       : gate !== 'ON' ? 'OFF' : null;
   return {
     judgementId: latest.id,

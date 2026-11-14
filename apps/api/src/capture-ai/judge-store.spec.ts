@@ -80,12 +80,12 @@ describe('CaptureJudgeStore.enrol', () => {
 });
 
 describe('CaptureJudgeStore writes after a claim', () => {
-  const claimed: ClaimedJudgement = { id: 'j1', assetId: 'a1', rootAssetId: 'a1', evidenceId: 'e1', trigger: 'AUTO', attempts: 1, leaseToken: 'tok', createdAt: new Date() };
+  const claimed: ClaimedJudgement = { id: 'j1', assetId: 'a1', rootAssetId: 'a1', evidenceId: 'e1', trigger: 'AUTO', attempts: 1, leaseToken: 'tok', createdAt: new Date(), childWaitOver: false };
   it.each([
     ['release', (s: CaptureJudgeStore) => s.release(claimed, { countAttempt: false, afterMs: 60_000, code: 'AI_BUSY' })],
     ['fail', (s: CaptureJudgeStore) => s.fail(claimed, 'AI_REFUSAL')],
     ['skip', (s: CaptureJudgeStore) => s.skip(claimed, 'EVIDENCE_GONE')],
-    ['setInputsHash', (s: CaptureJudgeStore) => s.setInputsHash(claimed, 'h')],
+    ['deferToNextMonth', (s: CaptureJudgeStore) => s.deferToNextMonth(claimed)],
     ['finish', (s: CaptureJudgeStore) => s.finish(claimed, { score: 1, layout: null, detail: 2, materials: 3, flaws: [], advice: [], noteTr: '' }, 'm', 'c')],
   ] as const)('%s is guarded by id, lease token and PENDING, and reports a lost lease', async (_name, write) => {
     const held = fakeClient({ changed: 1 });
@@ -95,6 +95,29 @@ describe('CaptureJudgeStore writes after a claim', () => {
     expect(call.values.slice(-2)).toEqual(['j1', 'tok']);
     const lost = fakeClient({ changed: 0 });
     expect(await write(lost.store)).toBe(false);
+  });
+  it('setInputsHash renews the lease for 300 s, and only while it is still live (m1)', async () => {
+    const held = fakeClient({ changed: 1 });
+    expect(await held.store.setInputsHash(claimed, 'h')).toBe(true);
+    const call = held.calls[0]!;
+    expect(call.text).toContain("lease_until = now() + interval '300 seconds'");
+    expect(call.text).toMatch(/WHERE id = \? AND lease_token = \? AND status = 'PENDING' AND lease_until > now\(\)$/);
+    expect(call.values.slice(-2)).toEqual(['j1', 'tok']);
+    expect(await fakeClient({ changed: 0 }).store.setInputsHash(claimed, 'h')).toBe(false);
+  });
+  it('deferToNextMonth gives the attempt back and sets the next attempt to the start of the next UTC month, in SQL (M1)', async () => {
+    const { store, calls } = fakeClient();
+    await store.deferToNextMonth(claimed);
+    expect(calls[0]!.text).toContain('attempts = attempts - 1');
+    expect(calls[0]!.values).toContainEqual(expect.stringContaining("date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month'"));
+    expect(calls[0]!.values).toContain('VENDOR_BUDGET');
+  });
+  it('the status page counts only PENDING rows that are due, not leased and older than 10 minutes (m10)', async () => {
+    const { store, calls } = fakeClient();
+    await store.stalePendingCount();
+    expect(calls[0]!.text).toContain("created_at < now() - interval '10 minutes'");
+    expect(calls[0]!.text).toContain('(next_attempt_at IS NULL OR next_attempt_at <= now())');
+    expect(calls[0]!.text).toContain('(lease_until IS NULL OR lease_until < now())');
   });
   it('a release that does not count gives the claim\'s attempt back; one that counts keeps it', async () => {
     const back = fakeClient();
@@ -110,5 +133,30 @@ describe('CaptureJudgeStore writes after a claim', () => {
     expect(calls[0]!.text).toContain('attempts = attempts + 1');
     expect(calls[0]!.text).toContain('FOR UPDATE SKIP LOCKED');
     expect(calls[0]!.text).toContain('attempts < 2');
+    // m9: the 20-minute child wait is computed by the database.
+    expect(calls[0]!.text).toContain("(created_at <= now() - interval '20 minutes') AS child_wait_over");
+  });
+});
+
+describe('CaptureJudgeStore.candidates (M3, M1)', () => {
+  it('leaves out vendors and products at their AUTO cap of today, counted as enrol counts, and vendors deferred to next month', async () => {
+    const { store, calls } = fakeClient();
+    await store.candidates('judge-v1', 1, 50);
+    const text = calls[0]!.text;
+    expect(text).toContain(`j2."trigger" = 'AUTO' AND j2.status <> 'SKIPPED' AND j2.created_at >= ?`);
+    expect(text).toMatch(/capped_vendors AS \(SELECT vendor_id FROM today GROUP BY vendor_id HAVING count\(\*\) >= \?::int\)/);
+    expect(text).toMatch(/capped_products AS \(SELECT product_id FROM today GROUP BY product_id HAVING count\(\*\) >= \?::int\)/);
+    expect(text).toContain('NOT EXISTS (SELECT 1 FROM capped_vendors cv WHERE cv.vendor_id = p.vendor_id)');
+    expect(text).toContain('NOT EXISTS (SELECT 1 FROM capped_products cp WHERE cp.product_id = a.product_id)');
+    expect(text).toContain('NOT EXISTS (SELECT 1 FROM vendors_at_ceiling vc WHERE vc.vendor_id = p.vendor_id)');
+    expect(calls[0]!.values).toEqual(expect.arrayContaining([10, 3, 'VENDOR_BUDGET', 1, 'judge-v1', 50]));
+    expect(text).toContain('ORDER BY a.id');
+    expect(calls[0]!.values).not.toContain('AND a.id > ?');
+  });
+  it('a cursor continues after the last id of the previous page', async () => {
+    const { store, calls } = fakeClient();
+    await store.candidates('judge-v1', 1, 50, 'last-id');
+    // The fragment `AND a.id > ${after}` is a nested value here (rendered as its own text).
+    expect(calls[0]!.values).toContain('AND a.id > ?');
   });
 });

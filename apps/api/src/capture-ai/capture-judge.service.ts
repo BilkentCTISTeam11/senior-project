@@ -4,10 +4,10 @@ import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.ser
 import { AppConfigService } from '../config/app-config.service';
 import type { StorageService } from '../storage/storage.service';
 import { CONSENT_POLICY, type ConsentPolicy } from '../users/consent';
-import { adminAiReview, vendorAiReview, type AdminAiReview, type VendorAiReview } from './judge-projection';
+import { adminAiReview, lineageDecided, vendorAiReview, type AdminAiReview, type VendorAiReview } from './judge-projection';
 import { JUDGE_PROMPT_VERSION } from './judge-prompt';
 import { judgeEvidence, judgeGate, judgeTarget, type JudgeGate } from './judge-rules';
-import { CaptureJudgeStore } from './judge-store';
+import { CaptureJudgeStore, type CandidateCursor } from './judge-store';
 
 /** The judge reads review renders through this narrow seam (provided by `StorageService`; tests and e2e put a fake in). */
 export const JUDGE_REVIEW_READER = Symbol('JUDGE_REVIEW_READER');
@@ -22,6 +22,9 @@ export const JUDGE_ENROL_BATCH = 50;
  */
 @Injectable()
 export class CaptureJudgeService {
+  /** Where the last enrolment pass stopped (see `enrolAuto`). */
+  private cursor: CandidateCursor = null;
+
   constructor(
     private readonly store: CaptureJudgeStore,
     private readonly evidence: CaptureEvidenceService,
@@ -48,15 +51,24 @@ export class CaptureJudgeService {
     return this.policy.required.OBJECT_CAPTURE;
   }
 
-  /** One enrolment pass (the runner's): AUTO rows for the scans that qualify now. Returns how many were enrolled. */
+  /**
+   * One enrolment pass (the runner's): AUTO rows for the scans that qualify now. Returns how many were enrolled.
+   *
+   * M3: each pass reads the page of candidates after the last one the previous pass looked at (a keyset cursor kept in this
+   * process; it goes back to the start after a short page), so a candidate the rules below refuse (a manifest that fails
+   * validation, a newest set that already has its AUTO row, ...) is passed over once per round instead of holding a place in
+   * every page and starving the scans behind it. The day's caps and vendors at their own ceiling are already left out in SQL.
+   */
   async enrolAuto(): Promise<number> {
     if (this.gate() !== 'ON') return 0;
     const required = this.requiredConsentVersion;
     let enrolled = 0;
-    for (const { id } of await this.store.candidates(JUDGE_PROMPT_VERSION, required, JUDGE_ENROL_BATCH)) {
+    const page = await this.store.candidates(JUDGE_PROMPT_VERSION, required, JUDGE_ENROL_BATCH, this.cursor);
+    this.cursor = page.length < JUDGE_ENROL_BATCH ? null : page.at(-1)!.id;
+    for (const { id } of page) {
       const lineage = await this.store.lineage(id);
       if (!lineage) continue;
-      const target = judgeTarget(lineage, { reviewStorage: this.reviews.reviewStorageConfigured, now: Date.now() });
+      const target = judgeTarget(lineage, { reviewStorage: this.reviews.reviewStorageConfigured });
       if (target.kind !== 'judge') continue;
       const set = judgeEvidence(await this.evidence.forAsset(id), required);
       if (!set || await this.store.hasAutoRow(id, set.id, JUDGE_PROMPT_VERSION)) continue;
@@ -76,7 +88,7 @@ export class CaptureJudgeService {
     const lineage = await this.store.lineage(assetId);
     if (!lineage || lineage.asset.productKind !== 'OBJECT') throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' });
     const required = this.requiredConsentVersion;
-    const target = judgeTarget(lineage, { reviewStorage: this.reviews.reviewStorageConfigured, now: Date.now() });
+    const target = judgeTarget(lineage, { reviewStorage: this.reviews.reviewStorageConfigured });
     if (target.kind !== 'judge') {
       const reason = target.kind === 'wait' ? 'LINEAGE_PROCESSING' : target.reason;
       throw new ConflictException({ code: 'JUDGE_NOT_ELIGIBLE', message: 'This version cannot be judged now.', details: { reason } });
@@ -107,10 +119,34 @@ export class CaptureJudgeService {
     return new Map(assetIds.map((id) => [id, adminAiReview(rows.get(id) ?? [], gate)]));
   }
 
-  /** The vendor projection of a page of assets: one query. */
+  /**
+   * The vendor projection of a page of assets: one query for the rows and one for the lineages (m3: an approved repair child
+   * decides its root). m11: an asset in review with no row yet is looked at once more, with the enrolment rules that do not
+   * depend on the day's caps (judge on, lineage settled, a live set at the required consent version); if it meets them a
+   * judgement is expected and the vendor sees PENDING. Only such assets cost the extra reads (two lineage queries and one
+   * evidence query each); a page's other assets cost nothing more.
+   */
   async vendorReviews(assets: readonly { id: string; status: string }[]): Promise<Map<string, VendorAiReview>> {
-    const rows = await this.store.forAssets(assets.map((asset) => asset.id));
-    return new Map(assets.map((asset) => [asset.id, vendorAiReview(rows.get(asset.id) ?? [], asset)]));
+    const ids = assets.map((asset) => asset.id);
+    const rows = await this.store.forAssets(ids);
+    const lineages = await this.store.vendorLineages(ids);
+    const reviews = new Map<string, VendorAiReview>();
+    for (const asset of assets) {
+      const own = rows.get(asset.id) ?? [];
+      const lineage = lineages.get(asset.id) ?? { status: asset.status, reviewedById: null, childStatuses: [] };
+      const facts = { ...lineage, expected: false };
+      if (own.length === 0 && lineage.status === 'ADMIN_REVIEW' && !lineageDecided(lineage)) facts.expected = await this.expected(asset.id);
+      reviews.set(asset.id, vendorAiReview(own, facts));
+    }
+    return reviews;
+  }
+
+  /** Whether an AUTO judgement of this asset is expected, the day's caps aside. */
+  private async expected(assetId: string): Promise<boolean> {
+    if (this.gate() !== 'ON') return false;
+    const lineage = await this.store.lineage(assetId);
+    if (!lineage || judgeTarget(lineage, { reviewStorage: this.reviews.reviewStorageConfigured }).kind !== 'judge') return false;
+    return judgeEvidence(await this.evidence.forAsset(assetId), this.requiredConsentVersion) !== null;
   }
 
   stalePendingCount(): Promise<number> {

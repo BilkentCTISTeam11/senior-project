@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adminAiReview, adviceOf, flawsOf, vendorAiReview } from './judge-projection';
+import { adminAiReview, adviceOf, flawsOf, vendorAiReview, type VendorReviewFacts } from './judge-projection';
 import type { JudgementRow } from './judge-store';
 
 /** OC-08 08b-1: the one mapper and its two projections. */
@@ -14,6 +14,9 @@ function row(over: Partial<JudgementRow> = {}): JudgementRow {
   };
 }
 
+const facts = (over: Partial<VendorReviewFacts> = {}): VendorReviewFacts => ({ status: 'ADMIN_REVIEW', reviewedById: null, childStatuses: [], expected: false, ...over });
+const inReview = facts();
+
 /** Every key anywhere in a JSON value. */
 function keys(value: unknown, into = new Set<string>()): Set<string> {
   if (Array.isArray(value)) value.forEach((item) => keys(item, into));
@@ -23,17 +26,17 @@ function keys(value: unknown, into = new Set<string>()): Set<string> {
 
 describe('vendor projection', () => {
   it('is null when no judgement is expected', () => {
-    expect(vendorAiReview([], { status: 'ADMIN_REVIEW' })).toBeNull();
-    expect(vendorAiReview([row({ status: 'SKIPPED', skipReason: 'SUPERSEDED', score: null })], { status: 'ADMIN_REVIEW' })).toBeNull();
-    expect(vendorAiReview([row({ status: 'FAILED', failureCode: 'AI_REFUSAL', score: null })], { status: 'ADMIN_REVIEW' })).toBeNull();
+    expect(vendorAiReview([], inReview)).toBeNull();
+    expect(vendorAiReview([row({ status: 'SKIPPED', skipReason: 'SUPERSEDED', score: null })], inReview)).toBeNull();
+    expect(vendorAiReview([row({ status: 'FAILED', failureCode: 'AI_REFUSAL', score: null })], inReview)).toBeNull();
   });
   it('is PENDING as soon as one is expected, even when an older one is done', () => {
-    expect(vendorAiReview([row({ status: 'PENDING', score: null, createdAt: at(5) }), row()], { status: 'ADMIN_REVIEW' })).toEqual({ status: 'PENDING' });
+    expect(vendorAiReview([row({ status: 'PENDING', score: null, createdAt: at(5) }), row()], inReview)).toEqual({ status: 'PENDING' });
   });
   it('from the newest DONE row: status and advice codes with their params, and nothing else', () => {
     const older = row({ id: 'j0', advice: [{ code: 'USE_PHOTO_ROUTE', params: {} }], createdAt: at(0) });
     const newer = row({ id: 'j2', createdAt: at(10) });
-    const review = vendorAiReview([older, newer], { status: 'ADMIN_REVIEW' });
+    const review = vendorAiReview([older, newer], inReview);
     expect(review).toEqual({ status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }, { code: 'RESHOOT_MORE_LIGHT', params: {} }] });
     const json = JSON.stringify(review);
     expect([...keys(JSON.parse(json))].sort()).toEqual(['advice', 'code', 'params', 'part', 'status']);
@@ -43,12 +46,26 @@ describe('vendor projection', () => {
   });
   it('the vendor JSON of a skipped or failed row has no reason in it', () => {
     const rows = [row({ status: 'FAILED', failureCode: 'AI_PROVIDER_AUTH', createdAt: at(9) }), row({ status: 'SKIPPED', skipReason: 'EVIDENCE_GONE', createdAt: at(8) }), row()];
-    const json = JSON.stringify(vendorAiReview(rows, { status: 'ADMIN_REVIEW' }));
+    const json = JSON.stringify(vendorAiReview(rows, inReview));
     expect(json).not.toMatch(/AI_PROVIDER_AUTH|EVIDENCE_GONE|failure|skip/);
   });
+  it('m11: PENDING when no row exists yet but a judgement is expected; not when rows exist and none waits', () => {
+    expect(vendorAiReview([], facts({ expected: true }))).toEqual({ status: 'PENDING' });
+    expect(vendorAiReview([row({ status: 'FAILED', failureCode: 'AI_REFUSAL', score: null })], facts({ expected: true }))).toBeNull();
+    expect(vendorAiReview([row()], facts({ expected: true }))).toMatchObject({ status: 'DONE' });
+  });
+  it('m3, m11: nothing once an admin decided the asset or its lineage, even while a PENDING row lingers', () => {
+    const pending = row({ status: 'PENDING', score: null });
+    expect(vendorAiReview([pending], facts({ status: 'REJECTED', reviewedById: 'admin-1' }))).toBeNull();
+    expect(vendorAiReview([pending, row()], facts({ childStatuses: ['VALIDATED'] }))).toBeNull();
+    expect(vendorAiReview([], facts({ childStatuses: ['VALIDATED'], expected: true }))).toBeNull();
+    // A worker rejection is not an admin decision; a child that failed decides nothing.
+    expect(vendorAiReview([pending], facts({ status: 'REJECTED' }))).toEqual({ status: 'PENDING' });
+    expect(vendorAiReview([row()], facts({ childStatuses: ['FAILED', 'REJECTED'] }))).toMatchObject({ status: 'DONE' });
+  });
   it('is nothing once the asset is approved', () => {
-    expect(vendorAiReview([row()], { status: 'VALIDATED' })).toBeNull();
-    expect(vendorAiReview([row({ status: 'PENDING', score: null })], { status: 'VALIDATED' })).toBeNull();
+    expect(vendorAiReview([row()], facts({ status: 'VALIDATED' }))).toBeNull();
+    expect(vendorAiReview([row({ status: 'PENDING', score: null })], facts({ status: 'VALIDATED' }))).toBeNull();
   });
 });
 
@@ -68,6 +85,7 @@ describe('admin projection', () => {
   it('says "waiting: budget" for a PENDING row held by a ceiling, and "off" while the judge cannot work', () => {
     const pending = row({ status: 'PENDING', score: null });
     expect(adminAiReview([{ ...pending, failureCode: 'AI_BUDGET_EXCEEDED' }], 'ON')?.waiting).toBe('BUDGET');
+    expect(adminAiReview([{ ...pending, failureCode: 'VENDOR_BUDGET' }], 'ON')?.waiting).toBe('BUDGET');
     expect(adminAiReview([pending], 'BUDGET_ZERO')?.waiting).toBe('BUDGET');
     expect(adminAiReview([pending], 'DISABLED')?.waiting).toBe('OFF');
     expect(adminAiReview([pending], 'ON')?.waiting).toBeNull();
