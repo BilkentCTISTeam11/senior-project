@@ -212,16 +212,6 @@ export function deltaE2000(a: ColorHex, b: ColorHex): number;   // sRGB -> linea
   the zone area (`surfaceWaste` rules) before the tap.
 - Test vectors: the 34 CIEDE2000 pairs of Sharma, Wu, Dalal (2005) plus black/white/grey-axis edges.
 
-**Stage 1a.2 (follow-up, after the CV2-25 sign-off):** the baseboard `colorHex` (`baseboardLookFields`, `isLegacyBaseboard`,
-`changedSkirting`/`assertSkirting` and `assertCopyFeatures` symmetry, `sceneUsesColorHex` over `baseboard`/`wallOverrides`, render) is NOT in
-stage 1a; skirting code is untouched there.
-
-**Stage 1a limitations (implemented):** the products API has no paint or price-unit filter, so the web suggestion pages the surface
-listing of the target client-side up to 5 pages (120 products) and filters `LITRE` paints (paint hex plus each COLOUR variant hex,
-with `variantId`); paints beyond that are not suggested. `changedMaterialColor` keys scene walls by `wallIndex` (walls carry no id), so with
-the flag off a wall deletion can shift keys and read as a changed colour (spurious 422 until the flag is on). AI compose and the web
-merge keep `colorHex` refs (floor, ceiling, default wall, per-wall) as the user's own choice.
-
 ### 4.3 Capability for colour
 
 `material-color-v1` (flag `MATERIAL_COLOR_ENABLED`): required when **any** material-like value in the scene has
@@ -393,16 +383,6 @@ Each owner records a verdict in the Sign-off table at the end (all open). An arc
 2. **API:** flags, checks, copy/share, `features`, room-PATCH reconcile, api-client regeneration, e2e. Deploy before any client sends a key.
 3. **Web:** `selectEffectiveRoom`, render (8e, 8f, 8g), editors, suggestion card, SUPPORTED keys per part.
 4. **Phone:** WebView checks, device test; native readers confirmed unchanged.
-
-**Stage 1b (implemented; layer foundation only, flags off, no editors).** Schema `designZones` with strict per-kind schemas and the permissive
-`UnknownDesignZone` (`z.union`, known kind malformed is rejected); the three family keys and flags registered in every registry exactly as `material-color-v1`
-(also `.env.example` files, which 1a had missed for `MATERIAL_COLOR_ENABLED`). Engine `effectiveRoom`/`designOf` (WeakMap brand storing `{source, zones}`: re-derived
-from the raw room when a branded room meets another layer, so a layer is never merged twice), `resolveDesign`, `designLayerIssues`, `shiftDesignZones` (pure, NOT wired:
-the room PATCH shifts room lists but no scene items), `changedDesignZoneFamilies`. `validateScene` merges on its first line (parameter stays `RoomDocument`, not `DesignRoom`: retyping
-every caller would touch every test). Decisions where this ADR is silent: limits other than the 160-zone container are validator/API checks, not zod; a layer limit already exceeded by the stored layer only
-warns; either winding accepted for zone rings; two designed rises overlapping each other: the earlier wins (`DESIGN_ZONE_OVERLAPS_ZONE`); a wall lining shorter than the ceiling renders but is not a structure;
-`DesignOpening` is schema-only; a new or changed `CEILING_PRESET` is refused (`DESIGN_CEILING_CONCEPT_CONFLICT`, reason Q4_OPEN) because `ceilingSystem` does not exist on this branch; a pure reorder is no change for the flag test;
-zone finishes may be a key or a free colour but NOT a catalogue product (`DESIGN_ZONE_PRODUCT_UNSUPPORTED`, BLOCK new / WARNING stored): zone pricing (§4.4) comes with 8e and the flags must not be turned on before that decision is made. Review fixes: layer byte budget 30 KB and vertex cap 1300 (existing worst case ~152 kB + layer stays under the body limit, payload.test.ts); known kinds are `.loose()` and an unknown kind takes any id (a newer client's data never makes GET fail); `effectiveRoom` is idempotent by content (`dz:` entries stripped from an unbranded copy); a room PATCH that shifts the frame is refused 409 `ROOM_HAS_DESIGN_ZONES` while a design holds FLOOR_ZONE, CEILING_PRESET, NEW_WALL or CEILING_OPENING (WALL_ZONE, JOINERY safe); wiring `shiftDesignZones` is a later stage together with the scene-items decision. Web declares only `design-zones-v1`; walls/openings/unknown kinds open read-only.
 
 ## 12. Migrations
 
