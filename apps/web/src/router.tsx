@@ -1,6 +1,8 @@
 import { EmbedPanel, panelErrorElement } from './embed/EmbedPanel';
 import { createBrowserRouter } from 'react-router';
 import { CommerceOnly, RequireAuth, RequireRole } from './auth/RequireAuth';
+import { BuildingPage } from './pages/BuildingPage';
+import { BuildingsPage } from './pages/BuildingsPage';
 import { HomeDetailPage } from './pages/HomeDetailPage';
 import { SharePage } from './pages/SharePage';
 import { PrivacyPage } from './pages/legal/PrivacyPage';
@@ -146,6 +148,22 @@ export const router = createBrowserRouter([
         element: (
           <RequireAuth feature="rooms">
             <RoomsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'buildings',
+        element: (
+          <RequireAuth feature="rooms">
+            <BuildingsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'buildings/:id',
+        element: (
+          <RequireAuth feature="rooms">
+            <BuildingPage />
           </RequireAuth>
         ),
       },
