@@ -269,16 +269,18 @@ body), so the phone already holds both ids in its receipt. There is no `GET`, si
 
 1. `VENDOR_USER`, `@VendorScoped({ access: 'approved' })`, as for the evidence upload and the pre-check.
 2. The gate, checked (in an interceptor) before the body is validated and before any database read. The check is on only while `CAPTURE_LEAVE_CHECK_ENABLED` is true, both
-   capture ceilings are above 0, evidence storage is configured, the call deadline is at least 10 s, and the
-   `OBJECT_CAPTURE` version-2 text can be granted here (`CONSENT_TEXT_UNRELEASED` otherwise). Otherwise it answers 503
+   capture ceilings are above 0, evidence storage is configured, the call deadline is at least 10 s, and some
+   `OBJECT_CAPTURE` text of a version from 2 to `latest` can be granted here in some locale (`CONSENT_TEXT_UNRELEASED`
+   otherwise). Otherwise it answers 503
    `CAPTURE_LEAVE_CHECK_UNAVAILABLE`.
 3. The product: owned (through `TenantService.assertOwned`), not deleted, an object product (a `SURFACE` gets 400
    `SURFACE_SPEC_INVALID`, as the pre-check gives it).
 4. The asset: one of this product's assets, a vendor scan (`TIER3_VENDOR_SCAN`) and a root (not a repair child).
    Otherwise 404 `NOT_FOUND`.
 5. The caller's current `OBJECT_CAPTURE` consent for scan frames (`assertObjectCaptureConsent(userId, 'SCAN_FRAMES')`):
-   400 `OBJECT_CAPTURE_CONSENT_REQUIRED` or `OUTDATED`. Then 400 `OBJECT_CAPTURE_CONSENT_OUTDATED` when its newest
-   current version is under `LEAVE_CHECK_CONSENT_VERSION` = 2 (OC-00 rule 25 (a)).
+   400 `OBJECT_CAPTURE_CONSENT_REQUIRED` or `OUTDATED`. Then 400 `OBJECT_CAPTURE_CONSENT_OUTDATED` unless one of the
+   caller's active rows matches a text that covers the leave check and can be granted now: version (2 to `latest`),
+   locale and sha256 all equal (OC-00 rule 25 (a); "Consent" below).
 6. The set: the asset's newest live set, with purpose `SCAN_FRAMES`, a consent version at or above the policy's current
    required version (the judge's rule, `judgeEvidence`), and all of its frames recorded. Otherwise 409
    `LEAVE_CHECK_NO_FRAMES`.
@@ -438,23 +440,43 @@ nothing and goes on (OC-06c-3). A leave check never blocks, fails or changes a s
 `LEAVE_CHECK_CONSENT_VERSION` = 2 or later (`leave-check-rules.ts`): version 2 is the amended text whose "Advice for the
 shoot" bullet covers the leave check. The evidence upload itself still needs only `required.OBJECT_CAPTURE` = 1. The
 service first runs the evidence service's check for scan frames (400 `OBJECT_CAPTURE_CONSENT_REQUIRED` / `OUTDATED`),
-then answers 400 `OBJECT_CAPTURE_CONSENT_OUTDATED` (details `requiredVersion: 2`, `latestVersion`) when the caller's
-newest current version is under 2, before the set is looked up, the lease is taken or a frame is read.
+before the set is looked up, the lease is taken or a frame is read. It then checks **which text** was granted (second
+review, 2026-11-15):
 
-**Why the route stays unusable in production until version 2 is released.** Two independent reasons:
+- **The grantable texts** (`leaveCheckGrantableTexts`): every `(version, locale, sha256)` with a version from 2 to the
+  policy's `latest`, for which `isTextGrantable` holds. That means the text exists in `packages/legal` and, in
+  production, is not a draft and its effective date has passed.
+- **The caller's rows** (`LeaveCheckStore.objectCaptureConsents`): active OBJECT_CAPTURE rows that name a text.
+- **The rule** (`leaveCheckConsentCovers`): at least one row's version, locale and sha256 must all equal one grantable
+  text. Otherwise the answer is 400 `OBJECT_CAPTURE_CONSENT_OUTDATED`, with details `requiredVersion: 2` and
+  `latestVersion`. The phone shows nothing; the user can grant the current text again.
+
+Two cases this closes, which a version-only check let through:
+
+- **A draft grant after the release.** A server run with `NODE_ENV` other than `production` lets users grant the
+  version-2 draft. When the lawyer releases version 2 (its TODO lines filled), its sha changes while its version stays
+  2. A row of the draft sha is then consent to a wording the user never saw, and it no longer counts.
+- **A grant in a locale whose text is not grantable here,** for example an English draft while only the Turkish text is
+  released. It does not count, even though the gate is open for the other locale.
+
+**The gate is not tied to version 2 exactly.** It is open when any version from 2 to `latest` is grantable. If version
+2 is superseded by version 3 before it is ever released, a released version 3 opens the route, and only version-3
+grants count.
+
+**Why the route stays unusable in production as shipped.** Two independent reasons:
 
 1. The gate has a state of its own, `CONSENT_TEXT_UNRELEASED`: the route answers 503 `CAPTURE_LEAVE_CHECK_UNAVAILABLE`
-   (before the body is read) unless `latest.OBJECT_CAPTURE` is at least 2 and the version-2 text is grantable in at
-   least one locale (`isTextGrantable`: it exists in `packages/legal` and, in production, is not a draft and its
-   effective date has passed). Today both version-2 texts in `packages/legal/index.json` are drafts without an
-   effective date, so in production the gate is shut whatever rows the database holds.
-2. No version-2 row can exist in production anyway: the only writer of OBJECT_CAPTURE rows is
-   `ConsentsService.grant`, which accepts only the policy's `latest` text and, in production, only a released one
-   (`users/consents.service.ts`, the `textVersion !== latest` and `isTextGrantable` checks); rows without the text's
-   hash do not count (`objectCaptureConsentVersion`).
+   (before the body is read) unless some text above is grantable. Today both version-2 texts in
+   `packages/legal/index.json` are drafts without an effective date, so in production the gate is shut whatever rows
+   the database holds. A test runs the gate against the shipped `legalConsentTexts`, with production on and the
+   default policy.
+2. In production no row can match a grantable text before its release. The only writer of OBJECT_CAPTURE rows is
+   `ConsentsService.grant`, which accepts only the policy's `latest` text and, in production, only a released one. A
+   row written earlier (a draft, or on a non-production server) carries another sha, or a locale that is not
+   grantable, and is refused by the match above.
 
-When the lawyer releases version 2 (draft flag off, effective date set), the gate opens by itself, and only users who
-have granted version 2 get a check; everyone else gets 400 OUTDATED and the phone shows nothing.
+When the lawyer releases version 2 (draft flag off, effective date set), the gate opens by itself. Only users who have
+granted that released wording get a check; everyone else gets 400 OUTDATED.
 
 **Setting.** `CAPTURE_LEAVE_CHECK_ENABLED`, default false. It also needs both capture ceilings above 0, the evidence
 storage and the released version-2 text (above). No other setting and no migration.
@@ -476,6 +498,10 @@ storage and the released version-2 text (above). No other setting and no migrati
   - consent is checked for the caller with `SCAN_FRAMES`, and a caller below version 2 gets 400 OUTDATED with no
     lease, read or call; the gate is `CONSENT_TEXT_UNRELEASED` for a draft in production, a missing text or a
     `latest` below 2;
+  - the text match: a row with the draft's sha after release, a row whose sha belongs to the other locale, and a row
+    in a locale whose text is not grantable are all OUTDATED; with v3 released and v2 never released, the gate is on,
+    a v3 grant goes on and a v2 grant is OUTDATED; with the shipped legal texts in production, the route is
+    unavailable;
   - no frame to send gives 409;
   - a storage failure, a hash mismatch or a short read gives 503;
   - a set that expires while the check waits for the lease leads to no call;

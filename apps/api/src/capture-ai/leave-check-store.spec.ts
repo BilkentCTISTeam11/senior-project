@@ -11,6 +11,16 @@ describe('LeaveCheckStore', () => {
     expect(findFirst).toHaveBeenCalledWith({ where: { id: 'a', productId: 'p' }, select: { id: true, tier: true, repairSourceAssetId: true } });
   });
 
+  it('the user\'s active OBJECT_CAPTURE rows that name a text, with version, locale and sha only', async () => {
+    const findMany = vi.fn(async () => []);
+    const store = new LeaveCheckStore({ userConsent: { findMany } } as unknown as PrismaService);
+    expect(await store.objectCaptureConsents('u')).toEqual([]);
+    expect(findMany).toHaveBeenCalledWith({
+      where: { userId: 'u', type: 'OBJECT_CAPTURE', withdrawnAt: null, textSha256: { not: null } },
+      select: { textVersion: true, locale: true, textSha256: true },
+    });
+  });
+
   it('the uploader of a scan-frame set only (a product photo set never matches)', async () => {
     const findFirst = vi.fn(async () => ({ uploadedById: 'u' }));
     const store = new LeaveCheckStore({ captureEvidence: { findFirst } } as unknown as PrismaService);

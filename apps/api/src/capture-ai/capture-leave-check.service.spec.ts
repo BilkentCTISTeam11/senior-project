@@ -7,7 +7,8 @@ import type { AiRequest } from '../ai/ai.types';
 import type { EvidenceSet } from '../capture-evidence/capture-evidence.service';
 import { CaptureLeaveCheckService, type LeaveCheckRequest } from './capture-leave-check.service';
 import { LEAVE_CHECK_SYSTEM } from './leave-check-prompt';
-import { LEAVE_CHECK_CONSENT_VERSION, type LeaveCheckRead } from './leave-check-rules';
+import { DEFAULT_CONSENT_POLICY, legalConsentTexts, type ConsentTexts } from '../users/consent';
+import { LEAVE_CHECK_CONSENT_VERSION, type LeaveCheckConsentRow, type LeaveCheckRead } from './leave-check-rules';
 import { LEAVE_CHECK_SCHEMA } from './leave-check-schema';
 
 /** OC-08d: the leave-check service with a stand-in model, a fake lease, fake stores and fake evidence. No database, no paid call. */
@@ -26,12 +27,16 @@ const set = (over: Partial<EvidenceSet> = {}): EvidenceSet => ({
 function setup(over: {
   enabled?: boolean; storage?: boolean; asset?: unknown; sets?: EvidenceSet[]; uploader?: { uploadedById: string | null } | null;
   assetCalls?: number; dayCalls?: number; answer?: unknown; required?: number;
-  /** The caller's newest current OBJECT_CAPTURE version, as the evidence service returns it. */
-  consentVersion?: number;
+  /** The caller's active OBJECT_CAPTURE rows that name a text. Default: version 2, `tr`, the shipped stand-in sha `sha`. */
+  consents?: LeaveCheckConsentRow[];
   /** `latest.OBJECT_CAPTURE` of the policy. */
   latest?: number;
   /** Whether a text is released (`approved`); with `production` a draft cannot be granted. */
   released?: boolean; production?: boolean; noText?: boolean;
+  /** Per text `version:locale`: its sha256 (absent = no such text) and whether it is released. Overrides the three above. */
+  textShas?: Record<string, string>; releasedKeys?: string[];
+  /** The real table instead of the stand-in. */
+  texts?: ConsentTexts;
   readFrames?: (id: string, only?: readonly number[]) => Promise<Buffer[]>;
 } = {}) {
   const order: string[] = [];
@@ -51,12 +56,13 @@ function setup(over: {
     asset: vi.fn(async () => (over.asset === undefined ? { id: ASSET, tier: 'TIER3_VENDOR_SCAN', repairSourceAssetId: null } : over.asset)),
     scanSetUploader: vi.fn(async () => (over.uploader === undefined ? { uploadedById: 'user-1' } : over.uploader)),
     assetCalls: vi.fn(async (_v: string, _a: string, _since: Date) => { order.push('assetCalls'); return over.assetCalls ?? 0; }),
+    objectCaptureConsents: vi.fn(async (_userId: string): Promise<LeaveCheckConsentRow[]> => over.consents ?? [{ textVersion: 2, locale: 'tr', textSha256: 'sha' }]),
   };
   const prechecks = { callsSince: vi.fn(async (_v: string, _since: Date) => { order.push('dayCalls'); return over.dayCalls ?? 0; }) };
   const frames = [Buffer.from('f0'), Buffer.from('f1'), Buffer.from('f2')];
   const evidence = {
     enabled: over.storage ?? true,
-    assertObjectCaptureConsent: vi.fn(async (_userId: string, _purpose?: string) => over.consentVersion ?? 2),
+    assertObjectCaptureConsent: vi.fn(async (_userId: string, _purpose?: string) => 2),
     forAsset: vi.fn(async () => over.sets ?? [set()]),
     readFrames: vi.fn(async (id: string, only?: readonly number[]) => {
       order.push('read');
@@ -69,13 +75,14 @@ function setup(over: {
     isProduction: over.production ?? false,
   };
   const policy = { required: { OBJECT_CAPTURE: over.required ?? 1 }, latest: { OBJECT_CAPTURE: over.latest ?? 2 } };
-  const texts = {
-    sha256: vi.fn((_type: string, _version: number, _locale: string) => (over.noText ? undefined : 'sha')),
-    approved: vi.fn((_type: string, _version: number, _locale: string) => over.released ?? true),
+  const shas = over.textShas;
+  const texts = over.texts ?? {
+    sha256: vi.fn((_type: string, version: number, locale: string) => (shas ? shas[`${version}:${locale}`] : over.noText ? undefined : 'sha')),
+    approved: vi.fn((_type: string, version: number, locale: string) => (over.releasedKeys ? over.releasedKeys.includes(`${version}:${locale}`) : over.released ?? true)),
   };
   const sleep = vi.fn(async (_ms: number): Promise<void> => undefined);
   const service = new CaptureLeaveCheckService(
-    store as never, prechecks as never, { generate } as never, leases as never, evidence as never, config as never, policy as never, sleep, texts,
+    store as never, prechecks as never, { generate } as never, leases as never, evidence as never, config as never, policy as never, sleep, texts as ConsentTexts,
   );
   return { service, generate, lease, leases, store, prechecks, evidence, sleep, requests, frames, order, texts };
 }
@@ -133,7 +140,7 @@ describe('a leave check that answers', () => {
     const view = await t.service.run(request(), NOW);
     expect(Object.keys(view).sort()).toEqual(['advice', 'checkedAt', 'evidenceId', 'frames', 'readable']);
     expect(JSON.stringify(view)).not.toMatch(/haiku|call-1|leave-v/);
-    expect(Object.keys(t.store).sort()).toEqual(['asset', 'assetCalls', 'scanSetUploader']);
+    expect(Object.keys(t.store).sort()).toEqual(['asset', 'assetCalls', 'objectCaptureConsents', 'scanSetUploader']);
   });
 
   it('an invalid answer is the client\'s AI_INVALID_OUTPUT, logged by operation and code only; the lease is released', async () => {
@@ -168,19 +175,63 @@ describe('refusals cost nothing: no frame read, no call', () => {
     }
   });
 
-  it('OC-00 rule 25 (a): a caller whose consent is current for scan frames but below version 2 gets 400 OUTDATED, before the set', async () => {
-    const t = setup({ consentVersion: 1 });
+  const outdated = async (t: ReturnType<typeof setup>, latestVersion = 2) => {
     await expect(t.service.run(request(), NOW)).rejects.toMatchObject({
-      status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', details: { requiredVersion: 2, latestVersion: 2 } },
+      status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', details: { requiredVersion: 2, latestVersion } },
     });
-    expect(LEAVE_CHECK_CONSENT_VERSION).toBe(2);
-    expect(t.evidence.assertObjectCaptureConsent).toHaveBeenCalledWith('user-1', 'SCAN_FRAMES');
+    expect(t.store.objectCaptureConsents).toHaveBeenCalledWith('user-1');
     expect(t.evidence.forAsset).not.toHaveBeenCalled();
     expect(t.leases.acquire).not.toHaveBeenCalled();
     expect(t.evidence.readFrames).not.toHaveBeenCalled();
     expect(t.generate).not.toHaveBeenCalled();
-    // Version 2 and later go on.
-    for (const consentVersion of [2, 3]) await expect(setup({ consentVersion }).service.run(request(), NOW)).resolves.toMatchObject({ readable: true });
+  };
+
+  it('OC-00 rule 25 (a): a caller whose consent is current for scan frames but only of version 1 gets 400 OUTDATED, before the set', async () => {
+    const t = setup({ consents: [{ textVersion: 1, locale: 'tr', textSha256: 'sha' }] });
+    await outdated(t);
+    expect(LEAVE_CHECK_CONSENT_VERSION).toBe(2);
+    expect(t.evidence.assertObjectCaptureConsent).toHaveBeenCalledWith('user-1', 'SCAN_FRAMES');
+    // Version 2 and, once it is the latest, version 3 go on.
+    await expect(setup().service.run(request(), NOW)).resolves.toMatchObject({ readable: true });
+    await expect(setup({ latest: 3, consents: [{ textVersion: 3, locale: 'en', textSha256: 'sha' }] }).service.run(request(), NOW)).resolves.toMatchObject({ readable: true });
+  });
+
+  it('second review: a row with the draft\'s sha after the release (same version, wording changed) is OUTDATED', async () => {
+    const released = { textShas: { '2:tr': 'released-sha', '2:en': 'released-sha-en' }, releasedKeys: ['2:tr', '2:en'], production: true };
+    const t = setup({ ...released, consents: [{ textVersion: 2, locale: 'tr', textSha256: 'draft-sha' }] });
+    expect(t.service.gate()).toBe('ON');
+    await outdated(t);
+    // A row of the released wording goes on.
+    await expect(setup({ ...released, consents: [{ textVersion: 2, locale: 'tr', textSha256: 'released-sha' }] }).service.run(request(), NOW))
+      .resolves.toMatchObject({ readable: true });
+    // The sha must belong to the row's own locale.
+    await outdated(setup({ ...released, consents: [{ textVersion: 2, locale: 'en', textSha256: 'released-sha' }] }));
+  });
+
+  it('second review: a row in a locale whose text is not grantable here (a draft in production) is OUTDATED', async () => {
+    const onlyTr = { textShas: { '2:tr': 'sha-tr', '2:en': 'sha-en' }, releasedKeys: ['2:tr'], production: true };
+    expect(setup(onlyTr).service.gate()).toBe('ON');
+    await outdated(setup({ ...onlyTr, consents: [{ textVersion: 2, locale: 'en', textSha256: 'sha-en' }] }));
+    await expect(setup({ ...onlyTr, consents: [{ textVersion: 2, locale: 'tr', textSha256: 'sha-tr' }] }).service.run(request(), NOW))
+      .resolves.toMatchObject({ readable: true });
+  });
+
+  it('second review: v3 released while v2 never was: the route is on, a v3 grant goes on, a v2 (draft) grant is OUTDATED', async () => {
+    const v3 = { latest: 3, textShas: { '2:tr': 'sha-v2', '3:tr': 'sha-v3' }, releasedKeys: ['3:tr'], production: true };
+    expect(setup(v3).service.gate()).toBe('ON');
+    await expect(setup({ ...v3, consents: [{ textVersion: 3, locale: 'tr', textSha256: 'sha-v3' }] }).service.run(request(), NOW))
+      .resolves.toMatchObject({ readable: true });
+    await outdated(setup({ ...v3, consents: [{ textVersion: 2, locale: 'tr', textSha256: 'sha-v2' }] }), 3);
+    // Neither released: dark.
+    expect(setup({ ...v3, releasedKeys: [] }).service.gate()).toBe('CONSENT_TEXT_UNRELEASED');
+  });
+
+  it('as shipped (the real legal texts, production, the default policy): the route is unavailable', async () => {
+    const t = setup({ texts: legalConsentTexts, production: true, latest: DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE });
+    expect(t.service.gate()).toBe('CONSENT_TEXT_UNRELEASED');
+    await expect(t.service.run(request(), NOW)).rejects.toMatchObject({ status: 503, response: { code: 'CAPTURE_LEAVE_CHECK_UNAVAILABLE' } });
+    expect(t.store.asset).not.toHaveBeenCalled();
+    expect(t.generate).not.toHaveBeenCalled();
   });
 
   it('503 while the version-2 text cannot be granted here: a draft in production, no such text, or latest below 2; nothing is read', async () => {

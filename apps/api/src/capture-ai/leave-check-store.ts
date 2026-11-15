@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { ConsentType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { leaveCheckOperationPrefix } from './leave-check-rules';
+import { leaveCheckOperationPrefix, type LeaveCheckConsentRow } from './leave-check-rules';
 
 /**
  * OC-08d: the database reads of the leave check. It writes nothing: a leave check leaves only the client's own ledger row
@@ -13,6 +14,17 @@ export class LeaveCheckStore {
   /** One asset of one product, with what decides whether it is a root vendor scan; null when it is not this product's. */
   asset(productId: string, assetId: string): Promise<{ id: string; tier: string; repairSourceAssetId: string | null } | null> {
     return this.prisma.asset3D.findFirst({ where: { id: assetId, productId }, select: { id: true, tier: true, repairSourceAssetId: true } });
+  }
+
+  /**
+   * The user's active OBJECT_CAPTURE consent rows that name a text (version, locale, sha256), for the leave check's own text
+   * match (`leaveCheckConsentCovers`). Rows without a hash never count (written before 08a, never through a grant).
+   */
+  objectCaptureConsents(userId: string): Promise<LeaveCheckConsentRow[]> {
+    return this.prisma.userConsent.findMany({
+      where: { userId, type: ConsentType.OBJECT_CAPTURE, withdrawnAt: null, textSha256: { not: null } },
+      select: { textVersion: true, locale: true, textSha256: true },
+    });
   }
 
   /** Who uploaded a scan-frame set; null when it is not a scan-frame set (a product photo set never passes). */

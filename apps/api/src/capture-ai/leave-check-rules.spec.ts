@@ -1,8 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import {
-  LEAVE_CHECK_CALL_MAX_MS, leaveCheckAdvice, leaveCheckAnswerOf, leaveCheckCallTimeoutMs, leaveCheckFrames, leaveCheckGate, leaveCheckMessage,
-  leaveCheckOperationPrefix, type LeaveCheckRead,
+  LEAVE_CHECK_CALL_MAX_MS, leaveCheckAdvice, leaveCheckAnswerOf, leaveCheckCallTimeoutMs, leaveCheckConsentCovers, leaveCheckFrames, leaveCheckGate,
+  leaveCheckGrantableTexts, leaveCheckMessage, leaveCheckOperationPrefix, type LeaveCheckRead,
 } from './leave-check-rules';
+
+describe('the consent texts that cover the leave check (second review)', () => {
+  const texts = {
+    sha256: (_type: string, version: number, locale: string) => ({ '1:tr': 'v1', '2:tr': 'v2-tr', '2:en': 'v2-en', '3:tr': 'v3-tr' } as Record<string, string>)[`${version}:${locale}`],
+    approved: (_type: string, version: number, locale: string) => ['1:tr', '3:tr'].includes(`${version}:${locale}`),
+  };
+
+  it('every version from 2 to latest in every grantable locale; drafts only outside production; version 1 never', () => {
+    expect(leaveCheckGrantableTexts(texts, 3, true)).toEqual([{ version: 3, locale: 'tr', sha256: 'v3-tr' }]);
+    expect(leaveCheckGrantableTexts(texts, 2, true)).toEqual([]);
+    expect(leaveCheckGrantableTexts(texts, 3, false).map((t) => `${t.version}:${t.locale}`)).toEqual(['2:tr', '2:en', '3:tr']);
+  });
+
+  it('a row counts only when version, locale and sha all match one grantable text', () => {
+    const grantable = [{ version: 2, locale: 'tr', sha256: 'a' }];
+    expect(leaveCheckConsentCovers([{ textVersion: 2, locale: 'tr', textSha256: 'a' }], grantable)).toBe(true);
+    for (const row of [
+      { textVersion: 2, locale: 'tr', textSha256: 'draft' }, { textVersion: 2, locale: 'en', textSha256: 'a' }, { textVersion: 3, locale: 'tr', textSha256: 'a' },
+      { textVersion: null, locale: 'tr', textSha256: 'a' }, { textVersion: 2, locale: null, textSha256: 'a' },
+    ]) expect(leaveCheckConsentCovers([row], grantable)).toBe(false);
+    expect(leaveCheckConsentCovers([], grantable)).toBe(false);
+  });
+});
 
 /** OC-08d: the leave check's rules as pure functions (OC-08 §3a). */
 const CLEAN: LeaveCheckRead = { productSeen: true, sidesMissing: [], blur: 'NONE', closeups: [], conditions: [], placement: 'FREE_STANDING' };

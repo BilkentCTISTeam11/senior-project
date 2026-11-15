@@ -9,15 +9,14 @@ import { AiError } from '../ai/ai.errors';
 import { AI_TOKEN_CAPS } from '../ai/ai.types';
 import { CaptureEvidenceService, EVIDENCE_UNAVAILABLE } from '../capture-evidence/capture-evidence.service';
 import { AppConfigService } from '../config/app-config.service';
-import {
-  CONSENT_LOCALES, CONSENT_POLICY, CONSENT_TEXTS, OBJECT_CAPTURE_CONSENT, isTextGrantable, type ConsentPolicy, type ConsentTexts,
-} from '../users/consent';
+import { CONSENT_POLICY, CONSENT_TEXTS, type ConsentPolicy, type ConsentTexts } from '../users/consent';
 import { PRECHECK_SLEEP, type PrecheckSleep } from './capture-precheck.service';
 import { judgeEvidence } from './judge-rules';
 import { LEAVE_CHECK_SYSTEM, leaveCheckTask } from './leave-check-prompt';
 import {
-  LEAVE_CHECK_ASSET_LIMIT, LEAVE_CHECK_ASSET_WINDOW_MS, LEAVE_CHECK_CONSENT_VERSION, leaveCheckAdvice, leaveCheckAnswerOf, leaveCheckCallTimeoutMs, leaveCheckFrames, leaveCheckGate,
-  leaveCheckMessage, leaveCheckOperationPrefix, type LeaveCheckGate, type LeaveCheckRead, type VendorLeaveCheck,
+  LEAVE_CHECK_ASSET_LIMIT, LEAVE_CHECK_ASSET_WINDOW_MS, LEAVE_CHECK_CONSENT_VERSION, leaveCheckAdvice, leaveCheckAnswerOf, leaveCheckCallTimeoutMs,
+  leaveCheckConsentCovers, leaveCheckFrames, leaveCheckGate, leaveCheckGrantableTexts, leaveCheckMessage, leaveCheckOperationPrefix,
+  type LeaveCheckConsentText, type LeaveCheckGate, type LeaveCheckRead, type VendorLeaveCheck,
 } from './leave-check-rules';
 import { LEAVE_CHECK_SCHEMA } from './leave-check-schema';
 import { LeaveCheckStore } from './leave-check-store';
@@ -68,8 +67,8 @@ export class CaptureLeaveCheckService {
 
   /**
    * ON only when switched on (`CAPTURE_LEAVE_CHECK_ENABLED`), both capture ceilings above 0, evidence storage on, the deadline
-   * long enough, and the OBJECT_CAPTURE text of `LEAVE_CHECK_CONSENT_VERSION` grantable here in at least one locale: the
-   * policy's `latest` has reached it and, in production, it is released (OC-00 rules 13 and 25).
+   * long enough, and some OBJECT_CAPTURE text of a version from `LEAVE_CHECK_CONSENT_VERSION` to the policy's `latest`
+   * grantable here (in production: released, OC-00 rules 13 and 25).
    */
   gate(): LeaveCheckGate {
     return leaveCheckGate({
@@ -78,9 +77,13 @@ export class CaptureLeaveCheckService {
       vendorBudgetMicroUsd: this.config.aiCapture.vendorMonthlyBudgetMicroUsd,
       evidenceStorage: this.evidence.enabled,
       leaseTtlSeconds: this.config.ai.leaseTtlSeconds,
-      consentTextGrantable: this.policy.latest.OBJECT_CAPTURE >= LEAVE_CHECK_CONSENT_VERSION
-        && CONSENT_LOCALES.some((locale) => isTextGrantable(this.texts, OBJECT_CAPTURE_CONSENT, LEAVE_CHECK_CONSENT_VERSION, locale, this.config.isProduction)),
+      consentTextGrantable: this.grantableTexts().length > 0,
     });
+  }
+
+  /** The texts that cover the leave check and can be granted here now (version, locale, sha256). */
+  private grantableTexts(): LeaveCheckConsentText[] {
+    return leaveCheckGrantableTexts(this.texts, this.policy.latest.OBJECT_CAPTURE, this.config.isProduction);
   }
 
   /** 503 while the leave check cannot work; the body is not read then (`CaptureLeaveCheckGateInterceptor`). */
@@ -92,8 +95,10 @@ export class CaptureLeaveCheckService {
    * Order: everything that costs nothing first; then the vendor's lease; under it the caps, the read of the frames and the call.
    *  1. 503 while off;
    *  2. 404 unless the asset is a root vendor scan of this product;
-   *  3. 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED: the caller's own current grant for scan frames, and OUTDATED too when
-   *     its newest current version is under `LEAVE_CHECK_CONSENT_VERSION` (OC-00 rule 25 (a));
+   *  3. 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED: the caller's own current grant for scan frames, and OUTDATED too unless
+   *     one of the caller's active rows is a grant of a text that covers the leave check and can be granted now: version from
+   *     `LEAVE_CHECK_CONSENT_VERSION` up, and version, locale and sha256 all equal to that text's (OC-00 rule 25 (a), second
+   *     review: a grant of a draft whose wording changed at release, or of a locale not released, does not count);
    *  4. 409 LEAVE_CHECK_NO_FRAMES without a live scan-frame set at the required consent version (the judge's rule);
    *  5. 403 LEAVE_CHECK_NOT_UPLOADER unless the caller uploaded that set (the consent that covers the frames is the uploader's);
    *  6. the frame plan, from the recorded sizes (nothing read yet);
@@ -113,9 +118,10 @@ export class CaptureLeaveCheckService {
 
     const asset = await this.store.asset(request.productId, request.assetId);
     if (!asset || asset.tier !== 'TIER3_VENDOR_SCAN' || asset.repairSourceAssetId !== null) throw notFound();
-    const consentVersion = await this.evidence.assertObjectCaptureConsent(request.userId, 'SCAN_FRAMES');
-    // OC-00 rule 25 (a): the text that covers the leave check is version 2; a grant of version 1 covers keeping the photos only.
-    if (consentVersion < LEAVE_CHECK_CONSENT_VERSION) {
+    await this.evidence.assertObjectCaptureConsent(request.userId, 'SCAN_FRAMES');
+    // OC-00 rule 25 (a): the texts that cover the leave check are version 2 and later; a grant of version 1 covers keeping the
+    // photos only. The row must name the very text that can be granted now (version, locale, sha256), not only its version.
+    if (!leaveCheckConsentCovers(await this.store.objectCaptureConsents(request.userId), this.grantableTexts())) {
       throw new BadRequestException({
         code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', message: 'The consent given is for an older text; it has to be given again.',
         details: { requiredVersion: LEAVE_CHECK_CONSENT_VERSION, latestVersion: this.policy.latest.OBJECT_CAPTURE },
