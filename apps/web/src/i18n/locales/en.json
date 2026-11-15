@@ -38,6 +38,9 @@
     "QUOTA_EXCEEDED": "Your plan quota is used up. Upgrade your plan to continue.",
     "FEATURE_NOT_IN_PLAN": "This feature is available on paid plans.",
     "ASSET_IN_REVIEW": "The 3D model is in admin review; the listing stays a draft until it is approved.",
+    "PHOTO_MODEL_NOT_LINKED": "This model's version was accepted again later; this model cannot be approved. Review the newer one.",
+    "PHOTO_MODEL_CONSENT_GONE": "The photos of this model, or the consent to use them, are no longer valid; the model cannot be published and is turned down automatically.",
+    "PHOTO_MODEL_REVIEW_UNAVAILABLE": "This photo model cannot be approved right now: its checks are not available. Nothing was changed; try again in a little while.",
     "ASSET_NOT_VALIDATED": "The 3D model has not been validated yet.",
     "ASSET_NOT_EDITABLE": "The recess depth of this version can no longer be edited.",
     "ASSET_REVISION_STALE": "This version changed while you were looking at it. Refresh and try again.",
@@ -1363,7 +1366,9 @@
         "runStarted": "Run started: {{date}}",
         "roundsUsed_one": "Rounds used: {{count}}",
         "roundsUsed_other": "Rounds used: {{count}}",
-        "filesDelete": "The renders and the model file are deleted on {{date}} (up to {{minutes}} minutes later); decide before that.",
+        "filesDelete": "The renders and the run's model file are deleted at least {{minutes}} minutes after {{date}}. A model still in review at that date is turned down automatically; decide before then.",
+        "notLinked": "This version was accepted again later and now belongs to a newer model. This model can be neither approved nor retried; review the newer one.",
+        "missing": "This model was built from photos, but the record of the run it came from was not found; where it came from cannot be shown.",
         "filesPurged": "The renders and the run's model file were deleted; the asset's own copy stays.",
         "filesDateUnknown": "When the renders are deleted is not known.",
         "status": {
@@ -1425,6 +1430,8 @@
         "acceptanceMissing": "The acceptance record could not be read.",
         "noAcceptedFails": "The accepted version had no failed row.",
         "byConfirmed": "The vendor confirmed: the product is like this.",
+        "byAcceptedAsIs": "The vendor accepted it as it is.",
+        "byConfirmedOther": "The vendor confirmed this row.",
         "byAnswered": "The vendor answered the question: {{answer}}",
         "byUnknown": "How it was cleared could not be read.",
         "noUnchecked": "No layer was left unchecked.",
@@ -1873,7 +1880,7 @@
       "PLAN_EMPTY": "Nothing to change.",
       "PLAN_EXPECTED": "Send the current value of every changed limit.",
       "ASSET_NOT_FAILED": "This job is no longer failed.",
-      "ASSET_NOT_RETRYABLE": "The source file of this job is gone; a new upload is needed.",
+      "ASSET_NOT_RETRYABLE": "This job cannot be retried here: its source file is gone, it belongs to a repaired version, or the vendor has to accept the photo model's version again.",
       "MODULAR_SLUG_TAKEN": "This URL key is used by another system.",
       "MODULAR_CATEGORY_INVALID": "The category must be Modular sofas or one of its subcategories.",
       "MODULAR_VENDOR_INVALID": "This vendor was not found.",
@@ -7416,7 +7423,7 @@
       "appendBlocked": {
         "WORKING": "Photos cannot be added while the model is being built. You can replace the photos.",
         "CLOSED": "Adding photos builds the model again and counts as a new round; no new round can be started right now.",
-        "IN_REVIEW": "The model you accepted is in our team's review. Photos cannot be added or replaced until the review ends."
+        "IN_REVIEW": "The model you accepted is being processed or is in our team's review. Meanwhile photos cannot be added or replaced."
       },
       "appendRound_one": "A model was built from these photos. If you add photos, the model is built again; this counts as a new round and is taken from the {{count}} round you have left.",
       "appendRound_other": "A model was built from these photos. If you add photos, the model is built again; this counts as a new round and is taken from the {{count}} rounds you have left.",
@@ -7490,8 +7497,13 @@
       "FAILED": "The model could not be built.",
       "CANCELLED": "The model run was cancelled.",
       "EXPIRED": "The model run has expired.",
+      "APPROVED": "The model was approved.",
       "lastRoundFailed": "The last attempt did not finish; the earlier model stands.",
-      "inReview": "The model you accepted is in our team's review. Until the review ends, no corrections, answers or photo changes can be sent. When the model is approved, your photos are deleted.",
+      "inReview": "The model you accepted is being processed or is in our team's review. Meanwhile no corrections, answers or photo changes can be sent. If the model is approved, your photos are deleted.",
+      "modelNext": {
+        "live": "Your photos are still kept; you can go on from this page.",
+        "gone": "This product's photos are no longer valid; this run ends shortly. For a new model, upload the photos again."
+      },
       "cancelInReview": "The run cannot be cancelled while the review lasts.",
       "reason": {
         "CANCELLED_BY_VENDOR": "The run was cancelled by your store.",
@@ -7508,9 +7520,12 @@
         "PRODUCT_LIMIT": "The limit of model builds for this product is reached. Ask our team to go on.",
         "SERVICE_UNAVAILABLE": "The model building service cannot be reached right now. Try again later.",
         "INTERNAL": "Something went wrong on our side. Try again; if it happens again, ask our team.",
-        "unknown": "The run could not be finished. Try again. (Code: {{code}})"
+        "MODEL_APPROVED": "Our team approved the model you accepted; it stays with your product. The run ended with it; the run's images, files and your photos are deleted.",
+        "MODEL_TURNED_DOWN": "The model you accepted was turned down and will not be published. It may have been turned down by our team, by the automatic file checks, or because the photos or the consent are no longer valid.",
+        "MODEL_NOT_PROCESSED": "The model you accepted could not be processed; it did not reach our team's review.",
+        "unknown": "The run could not be finished. Try again; if it happens again, ask our team."
       },
-      "expires": "The model's images and file are deleted on {{date}} at the latest. If you accept a version, accept it below before that date.",
+      "expires": "If you accept a version, accept it below before {{date}}. The run ends on that date, or earlier if the photos are deleted or replaced before; its images and model file are deleted after that.",
       "purged": "The images and the model file of this run were deleted.",
       "cancel": "Cancel the run",
       "cancelWarn": "If you cancel the run, the images and the model file made so far are deleted. Do you want to cancel?",
@@ -7616,7 +7631,7 @@
     },
     "accept": {
       "title": "Accept this version",
-      "intro": "If version {{n}} is as you want it, accept it; the model goes to our team's review.",
+      "intro": "If version {{n}} is as you want it, accept it. If the model is processed and passes the automatic file checks, it goes to our team's review.",
       "open": "Accept version {{n}}",
       "version": "Version {{n}} will be accepted.",
       "listIntro": "Before accepting, read and tick every item below.",
@@ -7631,16 +7646,18 @@
       "compared": "I compared this with my photos.",
       "whatTitle": "When you accept",
       "what": {
-        "review": "The model goes to our team's review.",
-        "stops": "Until the review ends, no corrections, answers or photo changes can be sent.",
+        "review": "If the model is processed and passes the automatic file checks, it goes to our team's review.",
+        "stops": "While the model is being processed or reviewed, no corrections, answers or photo changes can be sent.",
         "photos": "When the model is approved, your photos are deleted.",
-        "rejected": "If our team rejects the model, you can go on from this page."
+        "rejected": "If the model is turned down or cannot be processed while your photos are still kept, you can go on from this page."
       },
       "needAll": "Tick every item in the list to accept.",
       "send": "Accept and send to review",
       "close": "Cancel",
       "noFile": "This version's model file is no longer kept; this version cannot be accepted.",
-      "notNow": "A version cannot be accepted while the model is being prepared or waits. You can accept it when it is ready."
+      "notNow": "A version cannot be accepted while the model is being prepared, is waiting, or waits for an answer to a question. You can accept it when the model is ready.",
+      "inReviewNote": "The accepted model is being processed or is in our team's review; meanwhile no other version can be accepted.",
+      "ticksReset": "The version shown changed, so your ticks in the accept step were not carried over to version {{n}}. Tick them again for this version."
     },
     "compare": {
       "title": "Photo and model",
@@ -7748,6 +7765,7 @@
       "sent": "Your correction was received. A new version is being built.",
       "refilled": "The points of the round that did not finish are back in the form. Look them over and send them.",
       "marksDropped": "The marks on the model's image could not be carried over to this version; mark again if needed.",
+      "photoMarksDropped": "The photo set changed, so the marks on the photos were removed; mark again if needed.",
       "olderBase": "If you go on from this version, the corrections of the later versions are not applied."
     },
     "answers": {
@@ -7814,7 +7832,7 @@
         "ENDED": "No new round can start because this run has ended.",
         "PURGED": "No new round can start because this run's files were deleted.",
         "NO_VERSION": "You can ask for corrections once the first model is ready.",
-        "IN_REVIEW": "The model you accepted is in our team's review. No corrections or answers can be sent until the review ends.",
+        "IN_REVIEW": "The model you accepted is being processed or is in our team's review. Meanwhile no corrections or answers can be sent.",
         "OTHER": "No new round can start right now. The page updates while it stays open."
       }
     },
@@ -7841,7 +7859,7 @@
       "resendWarn": "The correction you are writing will be replaced by the points of the round that did not finish. Do you want to go on?",
       "resendConfirm": "Yes, replace it",
       "resendKeep": "Keep mine",
-      "failedNote": "This round made no new version. You can take its points back into the form and send them again.",
+      "failedNote": "This round made no new version. A round that did not finish may still count against your rounds; the rounds you have left are shown under \"Rounds\". You can take its points back into the form and send them again.",
       "photosAdded": "The model was built again with the added photos.",
       "answerYes": "Yes",
       "answerNo": "No",
@@ -7910,7 +7928,7 @@
       "PHOTO_MODEL_CAP_REACHED": "No new round can start for this product; its rounds are used up. You can ask our team.",
       "PHOTO_MODEL_CAP_REACHED_ROUNDS": "This product's rounds are used up; no new round can start. You can ask our team.",
       "PHOTO_MODEL_CAP_REACHED_SPEND": "The model building allowed for this product is used up; no new round can start. You can ask our team.",
-      "PHOTO_MODEL_RUN_ENDING": "The photos of this run have expired; the model files will be deleted soon.",
+      "PHOTO_MODEL_RUN_ENDING": "This run is ending; this can no longer be done. The page was updated.",
       "round": {
         "ROUND_INVALID": "The correction could not be read. Reload the page and try again.",
         "LAYER_INVALID": "Choose the part to correct.",
@@ -7946,8 +7964,12 @@
       "append": {
         "PHOTO_MODEL_CAP_REACHED_ROUNDS": "This product's rounds are used up. Adding photos would start a new round, so no photos can be added.",
         "PHOTO_MODEL_CAP_REACHED_SPEND": "The model building allowed for this product is used up. Adding photos would start a new round, so no photos can be added.",
-        "PHOTO_MODEL_RUN_ENDING": "The photos of this run have expired; no photos can be added. You can replace the photos.",
+        "PHOTO_MODEL_RUN_ENDING": "This run is ending; no photos can be added. The page was updated.",
         "PHOTO_MODEL_IN_REVIEW": "The model is in our team's review; photos can be added after the review."
+      },
+      "cancel": {
+        "PHOTO_MODEL_RUN_ENDING": "The model you accepted was approved; this run is ending and cannot be cancelled. The page was updated.",
+        "PHOTO_MODEL_IN_REVIEW": "The model you accepted is being processed or is in our team's review; meanwhile the run cannot be cancelled."
       },
       "accept": {
         "PHOTO_MODEL_ACCEPT_INCOMPLETE": "Every item has to be ticked to accept. The ones still missing are marked in the list; tick them too and send again.",
@@ -7955,9 +7977,9 @@
         "ACCEPT_CONFIRMATION_UNKNOWN": "This version's checks differ from the page. The list was updated; look it over and send again.",
         "ACCEPT_LAYER_UNKNOWN": "The parts not checked differ from the page. The list was updated; look it over and send again.",
         "PHOTO_MODEL_NO_RUN": "This product has no model run going on; there is no version left to accept.",
-        "PHOTO_MODEL_WORKING": "A version cannot be accepted while the model is being prepared. Try again when it is ready.",
-        "PHOTO_MODEL_RUN_ENDING": "The photos of this run have expired; the version can no longer be accepted.",
-        "PHOTO_MODEL_IN_REVIEW": "The accepted model of this run is already in our team's review. You can try again when the review ends.",
+        "PHOTO_MODEL_WORKING": "A version cannot be accepted while the model is being prepared, is waiting, or waits for an answer. Try again when the model is ready.",
+        "PHOTO_MODEL_RUN_ENDING": "This run is ending; the version can no longer be accepted. The page was updated.",
+        "PHOTO_MODEL_IN_REVIEW": "The accepted model of this run is being processed or is in our team's review. You can try again when that is over.",
         "PHOTO_MODEL_VERSION_UNAVAILABLE": "This version can no longer be accepted; its file may have been deleted. Choose the newest version.",
         "PHOTO_MODEL_FILE_UNAVAILABLE": "The model file cannot be read right now. Accept again in a little while.",
         "QUEUE_UNAVAILABLE": "The model could not be sent to review right now. Accept again in a little while.",

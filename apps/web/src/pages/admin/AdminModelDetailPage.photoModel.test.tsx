@@ -10,6 +10,9 @@ import type * as ProductsApi from '../../admin/products.api';
 import type * as Client from '../../api/client';
 import { ApiError } from '../../api/client';
 import en from '../../i18n/locales/en.json';
+import tr from '../../i18n/locales/tr.json';
+import { apiErrorMessage } from '../../admin/components/apiErrorMessage';
+import { toErrorText } from '../../lib/errorText';
 import { testI18n } from '../../test-i18n';
 import { AdminModelDetailPage } from './AdminModelDetailPage';
 import { adminPhotoModelFilePath, adminPhotoModelOf } from './model/photoModelAdmin';
@@ -57,7 +60,7 @@ const photoModel = (extra: Record<string, unknown> = {}, accepted: Record<string
     flags: [],
     acceptance: {
       schemaVersion: 1, acceptedById: 'user-7', at: '2026-11-15T11:00:00.000Z', comparedLayers: ['detail'],
-      fails: [{ code: 'PARTS_INTERSECT', by: 'ANSWERED', questionId: 'q1' }, { code: 'PATTERN_SEAM', by: 'CONFIRMED', statement: 'PRODUCT_IS_LIKE_THIS' }],
+      fails: [{ code: 'PARTS_INTERSECT', by: 'ANSWERED', questionId: 'q1' }, { code: 'PATTERN_SEAM', by: 'CONFIRMED', statement: 'ACCEPTED_AS_IS' }],
     },
     acceptedById: 'user-7',
     renders: VIEWS.map((view) => ({ view, path: `${base}/renders/${view}` })),
@@ -147,13 +150,25 @@ describe('the parser (allow-list)', () => {
 });
 
 describe('PhotoModelCard on the admin model detail', () => {
-  it('only when `photoModel` is there; the scan-photos card stays scan only; a scan has no photo-model card', async () => {
+  it('only for a TIER3_PHOTO_MODEL asset; the scan-photos card stays scan only; a scan has no photo-model card', async () => {
     await render(asset());
     expect(card()).not.toBeNull();
     expect(host.querySelector('[data-testid="evidence-card"]')).toBeNull();
     await render(asset({ tier: 'TIER3_VENDOR_SCAN', photoModel: null }));
     expect(card()).toBeNull();
     expect(host.querySelector('[data-testid="evidence-card"]')).not.toBeNull();
+  });
+
+  it('review m7: the tier decides, not the block: a model from photos without its block says so and still offers no "judge again"; a scan with a stray block keeps its own AI card', async () => {
+    await render(asset({ photoModel: null }));
+    expect(card()).toBeNull();
+    expect(host.querySelector('[data-testid="photo-model-missing"]')!.textContent).toBe(PM.missing);
+    expect(host.querySelector('[data-testid="ai-note-instead"]')!.textContent).toBe(PM.aiNote);
+    expect(button('Judge again')).toBeUndefined();
+    await render(asset({ tier: 'TIER3_VENDOR_SCAN' }));
+    expect(card()).toBeNull();
+    expect(host.querySelector('[data-testid="photo-model-missing"]')).toBeNull();
+    expect(host.querySelector('[data-testid="ai-note-instead"]')).toBeNull();
   });
 
   it('the fixed sentence first; the AI card says there is no AI note for these models (not NOT_A_SCAN) and offers no "judge again"', async () => {
@@ -208,7 +223,8 @@ describe('PhotoModelCard on the admin model detail', () => {
     expect(row.querySelector('[data-check-detail]')!.textContent).toBe('depthMm14.9partsseat, leg_1');
     const fails = host.querySelector('[data-testid="photo-model-accepted-fails"]')!;
     expect(fails.querySelector('[data-accepted-fail="PARTS_INTERSECT"]')!.textContent).toBe(`PARTS_INTERSECT ${PM.byAnswered.replace('{{answer}}', 'Yes')}`);
-    expect(fails.querySelector('[data-accepted-fail="PATTERN_SEAM"]')!.textContent).toBe(`PATTERN_SEAM ${PM.byConfirmed}`);
+    // PATTERN_SEAM is a fault of ours: the satıcı ticked "accept as it is", and the record says so (review of f25b24c6, M2).
+    expect(fails.querySelector('[data-accepted-fail="PATTERN_SEAM"]')!.textContent).toBe(`PATTERN_SEAM ${PM.byAcceptedAsIs}`);
     expect(host.querySelector('[data-testid="photo-model-acceptance"]')!.textContent).toContain('Accepted by user: user-7');
     expect(host.querySelector('[data-testid="photo-model-compared-layers"]')!.textContent).toBe(PM.comparedLayers.replace('{{ticked}}', 'Detail'));
     const versions = [...host.querySelectorAll('[data-testid="photo-model-versions"] li')].map((li) => li.textContent);
@@ -228,9 +244,11 @@ describe('PhotoModelCard on the admin model detail', () => {
     expect(rounds.textContent).toContain('PARTS_INTERSECT Answer: Yes');
   });
 
-  it('the files\' date with the grace and "decide before that"; "renders deleted" once purged, with no request', async () => {
+  it('the files\' date with the grace as a minimum and the automatic turn-down; "renders deleted" once purged, with no request', async () => {
     await render(asset());
-    expect(host.querySelector('[data-testid="photo-model-files-date"]')!.textContent).toMatch(/^The renders and the model file are deleted on .+ \(up to 30 minutes later\); decide before that\.$/);
+    expect(host.querySelector('[data-testid="photo-model-files-date"]')!.textContent).toMatch(/^The renders and the run's model file are deleted at least 30 minutes after .+\. A model still in review at that date is turned down automatically; decide before then\.$/);
+    expect(PM.filesDelete).not.toMatch(/up to|at most/);
+    expect(tr.admin.models.photoModel.filesDelete).not.toMatch(/en çok/);
     act(() => root.unmount());
     root = createRoot(host);
     mocks.apiBlob.mockClear();
@@ -262,6 +280,57 @@ describe('PhotoModelCard on the admin model detail', () => {
     expect(card()!.querySelector('[role="alert"]')!.textContent).toBe(PM.unreadable);
   });
 
+  it('review M2: the stored statement, allow-listed and used as stored: ACCEPTED_AS_IS has its own sentence, PRODUCT_IS_LIKE_THIS reads "the product is like this", anything else neutrally; derived only when none is stored', async () => {
+    const fails = [
+      { code: 'PATTERN_SEAM', by: 'CONFIRMED', statement: 'ACCEPTED_AS_IS' },
+      { code: 'PARTS_INTERSECT', by: 'CONFIRMED', statement: 'PRODUCT_IS_LIKE_THIS' },
+      { code: 'DETAIL_UNCHECKED', by: 'CONFIRMED', statement: '<b>SOMETHING_ELSE</b>' },
+    ];
+    await render(asset({ photoModel: photoModel({}, { acceptance: { ...photoModel().acceptedVersion.acceptance, fails } }) }));
+    const line = (code: string) => host.querySelector(`[data-accepted-fail="${code}"]`)!.textContent;
+    expect(line('PATTERN_SEAM')).toBe(`PATTERN_SEAM ${PM.byAcceptedAsIs}`);
+    expect(line('PARTS_INTERSECT')).toBe(`PARTS_INTERSECT ${PM.byConfirmed}`);
+    expect(line('DETAIL_UNCHECKED')).toBe(`DETAIL_UNCHECKED ${PM.byConfirmedOther}`);
+    expect(card()!.textContent).not.toContain('SOMETHING_ELSE');
+    // The block's own checked list (`acceptedFails`) is read before the record's when the API sends it.
+    await render(asset({ photoModel: photoModel({}, { acceptedFails: [{ code: 'PARTS_INTERSECT', by: 'CONFIRMED', statement: 'ACCEPTED_AS_IS', questionId: null }] }) }));
+    expect(line('PARTS_INTERSECT')).toBe(`PARTS_INTERSECT ${PM.byAcceptedAsIs}`);
+    expect(host.querySelector('[data-accepted-fail="PATTERN_SEAM"]')).toBeNull();
+    // A stored PRODUCT_IS_LIKE_THIS is not second-guessed, even on a row that is ours.
+    await render(asset({ photoModel: photoModel({}, { acceptedFails: [{ code: 'PATTERN_SEAM', by: 'CONFIRMED', statement: 'PRODUCT_IS_LIKE_THIS', questionId: null }] }) }));
+    expect(line('PATTERN_SEAM')).toBe(`PATTERN_SEAM ${PM.byConfirmed}`);
+    // None stored (null): derived from the check table, as the API decides TEAM (the row's own action when it has one).
+    await render(asset({ photoModel: photoModel({}, { acceptedFails: [{ code: 'PATTERN_SEAM', by: 'CONFIRMED', statement: null, questionId: null }] }) }));
+    expect(line('PATTERN_SEAM')).toBe(`PATTERN_SEAM ${PM.byAcceptedAsIs}`);
+    await render(asset({ photoModel: photoModel({}, {
+      checks: [{ code: 'PATTERN_SEAM', layer: 'materials', level: 'FAIL', question: false, reshoot: false, action: 'CORRECT', independent: null, calibrated: null, detail: null }],
+      acceptedFails: [{ code: 'PATTERN_SEAM', by: 'CONFIRMED', statement: null, questionId: null }],
+    }) }));
+    expect(line('PATTERN_SEAM')).toBe(`PATTERN_SEAM ${PM.byConfirmed}`);
+  });
+
+  it('review M4: an asset whose version was accepted again (`linked: false`) says it can be neither approved nor retried; a linked one says nothing', async () => {
+    await render(asset());
+    expect(host.querySelector('[data-testid="photo-model-not-linked"]')).toBeNull();
+    await render(asset({ photoModel: photoModel({}, { linked: false }) }));
+    expect(host.querySelector('[data-testid="photo-model-not-linked"]')!.textContent).toBe(PM.notLinked);
+    expect(adminPhotoModelOf(photoModel({}, { linked: false }), A)!.accepted.linked).toBe(false);
+    expect(adminPhotoModelOf(photoModel(), A)!.accepted.linked).toBe(true);
+  });
+
+  it('review M4: the refusals of the decision and the retry have their own sentences', () => {
+    const t = i18n.t.bind(i18n);
+    const refusal = (code: string) => new ApiError({ statusCode: 409, code, message: 'x' });
+    expect(toErrorText(t, refusal('PHOTO_MODEL_NOT_LINKED'))).toBe(en.apiErrors.PHOTO_MODEL_NOT_LINKED);
+    expect(toErrorText(t, refusal('PHOTO_MODEL_CONSENT_GONE'))).toBe(en.apiErrors.PHOTO_MODEL_CONSENT_GONE);
+    expect(toErrorText(t, new ApiError({ statusCode: 503, code: 'PHOTO_MODEL_REVIEW_UNAVAILABLE', message: 'x' }))).toBe(en.apiErrors.PHOTO_MODEL_REVIEW_UNAVAILABLE);
+    expect(tr.apiErrors.PHOTO_MODEL_REVIEW_UNAVAILABLE).toBeTruthy();
+    // The retry's (admin.errors) sentence is true for all three causes the API has for it.
+    expect(apiErrorMessage(t, refusal('ASSET_NOT_RETRYABLE'))).toBe(en.admin.errors.ASSET_NOT_RETRYABLE);
+    expect(en.admin.errors.ASSET_NOT_RETRYABLE).toMatch(/repaired/);
+    expect(en.admin.errors.ASSET_NOT_RETRYABLE).toMatch(/accept/);
+  });
+
   it('a 404 of a render after the purge says the file is gone', async () => {
     mocks.apiBlob.mockImplementation(async () => { throw new ApiError({ statusCode: 404, code: 'NOT_FOUND', message: 'x' }); });
     await render(asset());
@@ -271,23 +340,44 @@ describe('PhotoModelCard on the admin model detail', () => {
 });
 
 describe('the decision bar decides alone (OC-00 rule 11)', () => {
-  it('is the same DOM, equally enabled and empty, whatever the photo-model block holds', async () => {
+  const labels = [en.admin.models.approve, en.admin.models.rejectVersion];
+  it('is the same DOM, equally enabled and empty, whatever the photo-model block holds (a version accepted again included)', async () => {
     await render(asset({ tier: 'TIER3_VENDOR_SCAN', photoModel: null }));
     const plain = decisionBar().outerHTML;
+    // The comparison can fail: the bar it reads is the bar with both decisions in it.
+    for (const label of labels) expect(decisionBar().contains(button(label)!), label).toBe(true);
     const states: [string, Record<string, unknown>][] = [
       ['photo model', { photoModel: photoModel() }],
       ['read-only files', { photoModel: photoModel({ canViewFiles: false }) }],
       ['purged', { photoModel: photoModel({ run: { ...photoModel().run, filesPurged: true } }, { renders: [], glbPath: null }) }],
       ['all FAILs confirmed', { photoModel: photoModel({}, { acceptance: { acceptedById: 'u', at: '2026-11-15T11:00:00.000Z', comparedLayers: [], fails: [{ code: 'X', by: 'CONFIRMED' }] } }) }],
       ['no findings', { photoModel: photoModel({}, { checks: [], flags: [], acceptance: { fails: [], comparedLayers: [] } }) }],
+      // Review M4: the card says this asset cannot be approved; the bar is left to the API's 409.
+      ['accepted again (linked: false)', { photoModel: photoModel({}, { linked: false }) }],
+      ['block missing', { photoModel: null }],
       ['unreadable', { photoModel: { run: 'x' } }],
     ];
     for (const [name, extra] of states) {
       await render(asset(extra));
       expect(decisionBar().outerHTML, name).toBe(plain);
       expect((host.querySelector('#a20-note') as HTMLInputElement).value, name).toBe('');
-      for (const label of ['Approve model', 'Reject']) expect(button(label)!.disabled, `${name}: ${label}`).toBe(false);
-      expect(decisionBar().contains(card()), name).toBe(false);
+      for (const label of labels) expect(button(label)!.disabled, `${name}: ${label}`).toBe(false);
+      if (card()) expect(decisionBar().contains(card()), name).toBe(false);
     }
+  });
+
+  it('the comparison above sees a change of the bar: typed into, the same bar differs from its plain DOM', async () => {
+    await render(asset({ tier: 'TIER3_VENDOR_SCAN', photoModel: null }));
+    const plain = decisionBar().outerHTML;
+    const input = host.querySelector<HTMLInputElement>('#a20-note')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'note');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(input.value).toBe('note');
+    expect(decisionBar().outerHTML).not.toBe(plain);
+    // And a decided asset has no decisions to compare.
+    await render(asset({ id: 'other', status: 'VALIDATED' }));
+    expect(button(en.admin.models.approve)).toBeUndefined();
   });
 });

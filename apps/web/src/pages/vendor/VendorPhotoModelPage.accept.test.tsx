@@ -188,7 +188,7 @@ describe('part 10: the accept step', () => {
       sendButton().click();
     });
     await flush();
-    expect(posts).toEqual([{ path: `/vendor/products/${P}/photo-model/versions/${V1}/accept`, body: { confirmations: { PARTS_INTERSECT: 'PRODUCT_IS_LIKE_THIS', PATTERN_SEAM: 'PRODUCT_IS_LIKE_THIS' }, comparedLayers: { detail: true } } }]);
+    expect(posts).toEqual([{ path: `/vendor/products/${P}/photo-model/versions/${V1}/accept`, body: { confirmations: { PARTS_INTERSECT: 'PRODUCT_IS_LIKE_THIS', PATTERN_SEAM: 'ACCEPTED_AS_IS' }, comparedLayers: { detail: true } } }]);
     // After it: accepted and in review; the step, the form, the cancel and the photo changes are gone, each with why.
     expect(q('[data-testid="photo-model-run"]')!.getAttribute('data-run-status')).toBe('ACCEPTED');
     expect(q('[data-testid="photo-model-in-review"]')!.textContent).toBe(EN.run.inReview);
@@ -242,7 +242,118 @@ describe('part 10: the accept step', () => {
     answers[ACCEPT(V1)] = () => (answers[`/vendor/products/${P}/photo-model`] = accepted());
     await click(sendButton());
     await flush();
-    expect(posts.at(-1)!.body).toEqual({ confirmations: { PATTERN_SEAM: 'PRODUCT_IS_LIKE_THIS', BUILDER_SECRET_CODE: 'PRODUCT_IS_LIKE_THIS' }, comparedLayers: { counts: true } });
+    // The word of each tick shown: a fault of ours "as it is"; a code the version does not list and the 409 does not mark, the vendor's.
+    expect(posts.at(-1)!.body).toEqual({ confirmations: { PATTERN_SEAM: 'ACCEPTED_AS_IS', BUILDER_SECRET_CODE: 'PRODUCT_IS_LIKE_THIS' }, comparedLayers: { counts: true } });
+  });
+
+  it('review M2: a TEAM code that only the 409 names reads "accept as it is" with the team line, from `unconfirmedChecks`', async () => {
+    answers[`/vendor/products/${P}/photo-model`] = state({ versions: [version(V1, 1, { checks: CHECKS.slice(3, 4), uncheckedLayers: [] })] });
+    answers[ACCEPT(V1)] = error(409, 'PHOTO_MODEL_ACCEPT_INCOMPLETE', {
+      unconfirmed: ['BOUNDS_UNDERFILLED', 'SOMETHING_ELSE'],
+      unconfirmedChecks: [{ code: 'BOUNDS_UNDERFILLED', team: true }, { code: 'SOMETHING_ELSE', team: false }],
+      unticked: [],
+    });
+    await mount();
+    await openStep();
+    // Nothing to tick before the server answers: the version on the page has no FAIL.
+    expect(host.querySelectorAll('[data-accept-item]')).toHaveLength(0);
+    await click(sendButton());
+    await flush();
+    const team = item('code', 'BOUNDS_UNDERFILLED')!;
+    expect(team.textContent).toContain(EN.version.checks.action.TEAM);
+    expect(team.textContent).toContain(EN.accept.confirmTeam);
+    expect(team.textContent).not.toContain(EN.accept.confirm);
+    const own = item('code', 'SOMETHING_ELSE')!;
+    expect(own.textContent).toContain(EN.accept.confirm);
+    expect(own.textContent).not.toContain(EN.accept.confirmTeam);
+    // review m4: the focus goes to the first line the refusal marks.
+    expect(document.activeElement).toBe(team.querySelector('input'));
+    // Sent again with the word of each tick.
+    await tick('code', 'BOUNDS_UNDERFILLED');
+    await tick('code', 'SOMETHING_ELSE');
+    answers[ACCEPT(V1)] = () => (answers[`/vendor/products/${P}/photo-model`] = accepted());
+    await click(sendButton());
+    await flush();
+    expect(posts.at(-1)!.body).toEqual({ confirmations: { BOUNDS_UNDERFILLED: 'ACCEPTED_AS_IS', SOMETHING_ELSE: 'PRODUCT_IS_LIKE_THIS' } });
+  });
+
+  it('review M2: a FAIL row without an action is TEAM as the API derives it; a code with one row the vendor can act on is not', async () => {
+    answers[`/vendor/products/${P}/photo-model`] = state({ versions: [version(V1, 1, {
+      checks: [
+        { ...CHECKS[2], action: null },
+        { code: 'BOUNDS_UNDERFILLED', layer: 'structure', level: 'FAIL', question: false, reshoot: false, action: 'TEAM' },
+        { code: 'BOUNDS_UNDERFILLED', layer: 'structure', level: 'FAIL', question: false, reshoot: false, action: 'CORRECT' },
+      ],
+      uncheckedLayers: [],
+    })] });
+    await mount();
+    await openStep();
+    // A tile seam is ours.
+    expect(item('code', 'PATTERN_SEAM')!.textContent).toContain(EN.accept.confirmTeam);
+    // One row of the code is the vendor's: "the product is like this" (the API records PRODUCT_IS_LIKE_THIS then).
+    expect(item('code', 'BOUNDS_UNDERFILLED')!.textContent).toContain(EN.accept.confirm);
+    expect(item('code', 'BOUNDS_UNDERFILLED')!.textContent).not.toContain(EN.accept.confirmTeam);
+  });
+
+  it('review m4: a refusal that marks no line moves the focus to the sentence that says what went wrong', async () => {
+    answers[ACCEPT(V1)] = error(409, 'PHOTO_MODEL_RUN_ENDING');
+    await mount();
+    await openStep();
+    for (const [kind, key] of [['code', 'PARTS_INTERSECT'], ['code', 'PATTERN_SEAM'], ['layer', 'detail']] as const) await tick(kind, key);
+    await click(sendButton());
+    await flush();
+    expect(document.activeElement).toBe(q('[data-testid="accept-error"]'));
+    expect(q('[data-testid="accept-error"]')!.textContent).toBe(EN.errors.accept.PHOTO_MODEL_RUN_ENDING);
+  });
+
+  it('review m5: after a successful accept the focus lands on the line that took the step\'s place', async () => {
+    answers[ACCEPT(V1)] = () => (answers[`/vendor/products/${P}/photo-model`] = accepted());
+    await mount();
+    await openStep();
+    for (const [kind, key] of [['code', 'PARTS_INTERSECT'], ['code', 'PATTERN_SEAM'], ['layer', 'detail']] as const) await tick(kind, key);
+    sendButton().focus();
+    await click(sendButton());
+    await flush();
+    expect(step()).toBeNull();
+    const note = q('[data-testid="accept-in-review"]')!;
+    expect(note.textContent).toBe(EN.accept.inReviewNote);
+    expect(document.activeElement).toBe(note);
+  });
+
+  it('review m5: a poll that brings a newer version while the step is open resets the ticks, says so, and puts the focus on that line', async () => {
+    await mount();
+    await openStep();
+    await tick('code', 'PARTS_INTERSECT');
+    // The vendor is on that tick (a click in jsdom does not move the focus by itself).
+    act(() => item('code', 'PARTS_INTERSECT')!.querySelector('input')!.focus());
+    answers[`/vendor/products/${P}/photo-model`] = state({ versions: [version(V2, 2, { parentVersionId: V1, origin: 'CORRECTION', layer: 'PARTS' }), version(V1, 1)] });
+    await act(async () => { await client.invalidateQueries(); });
+    await flush();
+    expect(step()!.getAttribute('data-accept-open')).toBe('false');
+    const reset = q('[data-testid="accept-ticks-reset"]')!;
+    expect(reset.textContent).toBe(EN.accept.ticksReset.replace('{{n}}', '2'));
+    expect(document.activeElement).toBe(reset);
+    // Opening the new version's step starts with nothing ticked, and the line goes.
+    await click(buttonIn(step(), 'Accept version 2'));
+    expect([...host.querySelectorAll<HTMLInputElement>('[data-accept-item] input')].every((input) => !input.checked)).toBe(true);
+    expect(q('[data-testid="accept-ticks-reset"]')).toBeNull();
+  });
+
+  it('review m6: a TEXT answer and a MODEL question\'s answer do not clear a FAIL; the check\'s own counting answer does', () => {
+    const r = photoModelOf(state({
+      rounds: [{
+        id: 'r', origin: 'ANSWER', layer: null, baseVersionId: V1, createdAt: '2026-11-15T10:00:00.000Z', state: 'DONE', versionId: V2, versionN: 2, points: [],
+        answers: [
+          { questionId: 'q1', code: 'PARTS_INTERSECT', kind: 'TEXT', answer: { text: 'They touch on purpose.' }, text: null },
+          { questionId: 'q2', code: 'PARTS_INTERSECT', kind: 'YES_NO', answer: { yes: true }, text: 'Do the parts touch?' },
+        ],
+      }],
+    })).run!;
+    expect(acceptRequirementsOf(r, r.versions[0]!).answered).toEqual([]);
+    const counted = photoModelOf(state({
+      rounds: [{ id: 'r', origin: 'ANSWER', layer: null, baseVersionId: V1, createdAt: '2026-11-15T10:00:00.000Z', state: 'DONE', versionId: V2, versionN: 2, points: [], answers: [{ questionId: 'q1', code: 'PARTS_INTERSECT', kind: 'COUNT', answer: { count: 2 }, text: null }] }],
+    })).run!;
+    expect(acceptRequirementsOf(counted, counted.versions[0]!).answered).toEqual(['PARTS_INTERSECT']);
   });
 
   it('a key the server calls unknown: that row is marked, the run is read again, and the next request leaves it out', async () => {
@@ -375,6 +486,59 @@ describe('the stored photos in the compare view', () => {
     root = createRoot(host);
   });
 
+  it('review m10: flipping between photos fetches each stored photo once while the compare view stays; all revoked when it goes', async () => {
+    await mount();
+    const photoCalls = () => mocks.apiBlob.mock.calls.filter(([path]) => String(path).includes('/photo-set/photos/')).map(([path]) => String(path));
+    const choose = async (index: string) => {
+      const select = q<HTMLSelectElement>('[data-compare-side="photo"] select')!;
+      await act(async () => {
+        select.value = index;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await flush();
+    };
+    await choose('1');
+    await choose('0');
+    await choose('1');
+    expect(photoCalls().map((path) => path.split('/').at(-1))).toEqual(['0', '1']);
+    expect(q<HTMLImageElement>('[data-testid="compare-photo"] img')).not.toBeNull();
+    const fetched = made.slice();
+    act(() => root.unmount());
+    for (const url of fetched) expect(revoked).toContain(url);
+    root = createRoot(host);
+  });
+
+  it('review m10: the photo heading is a label only when there is a select to label', async () => {
+    answers[`/vendor/products/${P}/photo-set`] = { photoSet: { ...completeSet().photoSet, photos: [] } };
+    await mount();
+    const side = q('[data-compare-side="photo"]')!;
+    expect(side.querySelector('label')).toBeNull();
+    expect(side.textContent).toContain(EN.compare.photo);
+  });
+
+  it('review m1: a photo mark keeps its set; when the page reads another set the mark goes, with its own note', async () => {
+    answers[`POST /vendor/products/${P}/photo-model/corrections`] = () => state({ status: 'WORKING', step: 'DRAFTING' }, { canCorrect: false });
+    await mount();
+    const round = () => q('[data-testid="photo-model-round"]');
+    await click(buttonIn(round(), EN.round.open));
+    await click(round()!.querySelector('input[value="PARTS"]'));
+    await click(buttonIn(round(), EN.round.newPoint));
+    await type(round()!.querySelector('textarea'), 'The seat is woven.');
+    await click(buttonIn(q('[data-testid="compare-photo"]'), 'Photo: Top left'));
+    await click(buttonIn(round(), EN.round.addPoint));
+    expect(round()!.querySelector('[data-round-point="0"]')!.textContent).toContain('Mark on Photo 1');
+    // A poll of the set brings another set (replaced elsewhere): photo 1 there is another picture.
+    answers[`/vendor/products/${P}/photo-set`] = { photoSet: { ...completeSet().photoSet, id: 'set-2' } };
+    await act(async () => { await client.invalidateQueries(); });
+    await flush();
+    expect(round()!.textContent).toContain(EN.round.photoMarksDropped);
+    expect(round()!.textContent).not.toContain(EN.round.marksDropped);
+    expect(round()!.querySelector('[data-round-point="0"]')!.textContent).not.toContain('Mark on Photo');
+    await click(buttonIn(round(), EN.round.send));
+    await flush();
+    expect(posts.at(-1)!.body).toEqual({ layer: 'PARTS', baseVersionId: V1, points: [{ text: 'The seat is woven.' }] });
+  });
+
   it('404: "this photo is no longer kept", no retry; another fault offers one', async () => {
     mocks.apiBlob.mockImplementation(async (path: string) => {
       if (path.endsWith('/photo-set/photos/0')) throw error(404, 'NOT_FOUND');
@@ -479,15 +643,26 @@ describe('review of the committed page: the four majors and the page-level minor
     expect(box().checked).toBe(false);
   });
 
-  it('minor: the cancel question takes the focus, and "keep it" gives it back to the cancel button', async () => {
+  it('review M3: the cancel question takes the focus on "keep it" (never on the destructive choice); "keep it" and Escape give it back to the cancel button', async () => {
     await mount();
     const cancel = buttonIn(q('[data-testid="photo-model-run"]'), EN.run.cancel)!;
     cancel.focus();
     await click(cancel);
     const box = q('[data-testid="cancel-confirm"]')!;
-    expect(document.activeElement).toBe(buttonIn(box, EN.run.cancelConfirm));
-    await click(buttonIn(box, EN.run.cancelKeep));
+    const keep = buttonIn(box, EN.run.cancelKeep)!;
+    expect(document.activeElement).toBe(keep);
+    expect(document.activeElement).not.toBe(buttonIn(box, EN.run.cancelConfirm));
+    await click(keep);
     expect(q('[data-testid="cancel-confirm"]')).toBeNull();
+    expect(document.activeElement).toBe(buttonIn(q('[data-testid="photo-model-run"]'), EN.run.cancel));
+    // Escape anywhere in the question is "keep it": nothing is cancelled.
+    await click(buttonIn(q('[data-testid="photo-model-run"]'), EN.run.cancel));
+    expect(q('[data-testid="cancel-confirm"]')).not.toBeNull();
+    await act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(q('[data-testid="cancel-confirm"]')).toBeNull();
+    expect(posts.some((post) => post.path.endsWith('/cancel'))).toBe(false);
     expect(document.activeElement).toBe(buttonIn(q('[data-testid="photo-model-run"]'), EN.run.cancel));
   });
 

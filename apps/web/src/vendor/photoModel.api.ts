@@ -15,7 +15,9 @@ export const consentLost = (error: unknown): boolean => isApiError(error) && CON
 
 /**
  * Review of the committed page (major 2): a write refused because the consent is gone reads the account again, so the
- * consent step comes back at once instead of a dead end until the page is reloaded. Called by every write of the page.
+ * consent step comes back at once instead of a dead end until the page is reloaded. Called by every write of the page
+ * that the API gates on the caller's consent (start, photos, rounds, answers, accept). The cancel is not among them: its
+ * route checks no consent (`PhotoModelService.cancel`), so it cannot be refused for that reason.
  */
 export function refreshConsentOn(queryClient: QueryClient, error: unknown): void {
   if (consentLost(error)) void queryClient.invalidateQueries({ queryKey: meQueryKey });
@@ -204,6 +206,11 @@ export interface PhotoModelRoundAnswer {
   answer: PhotoModelAnswerValue;
   /** A MODEL question's own sentence as it was shown (untrusted plain text); null for a check's question (its text is ours, by code). */
   text: string | null;
+  /**
+   * The answer is to a MODEL question: the projection sends `text` for those only (`vendorRoundsOf`), so this is read from
+   * the raw value, before `plainModelText` may have emptied it. Such an answer never clears a FAIL for accepting.
+   */
+  fromModel: boolean;
 }
 export const PHOTO_MODEL_ROUND_ORIGINS = ['CORRECTION', 'ANSWER', 'PHOTOS_ADDED'] as const;
 export const PHOTO_MODEL_ROUND_STATES = ['WORKING', 'DONE', 'FAILED'] as const;
@@ -402,7 +409,9 @@ function roundOf(value: unknown): PhotoModelRound | null {
     const questionId = text(entry?.questionId);
     const answer = answerValueOf(entry?.answer);
     // The question's text is the model's own words (MODEL questions only): plain text, never markup or a key.
-    if (entry && questionId && answer) answers.push({ questionId, code: word(entry.code), kind: member(PHOTO_MODEL_QUESTION_KINDS, entry.kind), answer, text: plainModelText(entry.text) });
+    if (entry && questionId && answer) {
+      answers.push({ questionId, code: word(entry.code), kind: member(PHOTO_MODEL_QUESTION_KINDS, entry.kind), answer, text: plainModelText(entry.text), fromModel: typeof entry.text === 'string' });
+    }
   }
   return {
     id, origin, state, reason: state === 'FAILED' ? word(round.reason) : null,
@@ -607,10 +616,74 @@ export const useSendSizeAnswer = (productId: string | undefined) =>
 export const ACCEPT_CONFIRMATION = 'PRODUCT_IS_LIKE_THIS';
 
 /**
+ * WIRE NAMES NOT FINAL YET (review of f25b24c6, M2): the API is adding a stored statement for a TEAM code ("I accept it as
+ * it is") and a `team` flag per missing code of the 409 PHOTO_MODEL_ACCEPT_INCOMPLETE. The names below follow the API's
+ * work in progress (`accept-rules.ts` `ACCEPT_AS_IS`, `missingForAccept`'s `unconfirmedChecks`, `admin-projection.ts`
+ * `acceptedFails`); change them HERE only (the vendor's accept step and the admin's card both read this block).
+ *  - `statement.*`: the values of a confirmed code's `statement` (`acceptanceRecord`, `acceptedFailsOf`). Any other value
+ *    reads neutrally on the admin's card.
+ *  - `statementField`, `acceptedFails`: the field of a stored fail entry, and the admin block's list of them (read before
+ *    `acceptance.fails` when it is there).
+ *  - `incomplete.*`: the 409's `details`. `unconfirmed` lists codes; `checks` lists `{ [entryCode]: <code>, [entryTeam]:
+ *    true | false }`. An entry of either list may be a code or such an object.
+ *  - `checkAction`: the field of a check row that says what the vendor can do (the vendor's rows carry it; the admin's
+ *    rows may get it). Without it the action is derived as the API derives it (`checkIsTeam`).
+ * The accept body sends, per confirmed code, the word of the tick the vendor saw (`acceptBodyOf`); the API takes either word
+ * and records its own statement from the version's rows (`statementOf`), never the client's.
+ */
+export const PHOTO_MODEL_ACCEPT_WIRE = {
+  statement: { productIsLikeThis: 'PRODUCT_IS_LIKE_THIS', acceptedAsIs: 'ACCEPTED_AS_IS' },
+  statementField: 'statement',
+  acceptedFails: 'acceptedFails',
+  incomplete: { unconfirmed: 'unconfirmed', checks: 'unconfirmedChecks', unticked: 'unticked', entryCode: 'code', entryTeam: 'team' },
+  checkAction: 'action',
+} as const;
+
+/**
+ * Whether a FAIL row is a fault of ours (the API's `vendorCheckAction` returning TEAM, `vendor-projection.ts`): the row's own
+ * `action` when it carries one, else the API's rule mirrored here (the web cannot import `@keyif/photo-model`): not a
+ * photo request, a FAIL, and one of the two tile faults, any builder issue code (`BUILDER_ISSUE_LEVEL`'s keys) or any row
+ * of the file layer. `serverParsers.test.ts` holds the mirror to the API's own function.
+ */
+const OUR_FAULTS: readonly string[] = ['PATTERN_SEAM', 'PATTERN_DIRECTION'];
+const BUILDER_ISSUE_CODES: readonly string[] = [
+  'EMPTY', 'PART_DROPPED', 'PART_CLAMPED', 'INSTANCE_LIMIT', 'TRIANGLE_BUDGET', 'BOUNDS_UNDERFILLED', 'NOT_ON_FLOOR', 'OFF_CENTRE', 'COPLANAR_OVERLAP',
+  'UNKNOWN_MATERIAL', 'DUPLICATE_PART', 'PHOTO_ON_REFLECTIVE', 'SWATCH_ON_REFLECTIVE',
+];
+type TeamRow = { code: string; layer: string; level: string; reshoot: boolean; action?: string | null };
+export function checkIsTeam(row: TeamRow): boolean {
+  if (row.action) return row.action === 'TEAM';
+  if (row.reshoot || row.level !== 'FAIL') return false;
+  return OUR_FAULTS.includes(row.code) || BUILDER_ISSUE_CODES.includes(row.code) || row.layer === 'file';
+}
+
+/**
+ * A FAIL code is ours when EVERY FAIL row of it is (the API's `acceptRequirements` `team`): one row the vendor can act on
+ * makes it a finding about the product, confirmed as "the product is like this". False for a code without a FAIL row.
+ */
+export function codeIsTeam(checks: readonly TeamRow[], code: string): boolean {
+  const rows = checks.filter((row) => row.code === code && row.level === 'FAIL');
+  return rows.length > 0 && rows.every(checkIsTeam);
+}
+
+/**
  * Which check of a FAIL row opens a question (the API's `CHECK_ROW_QUESTIONS`, non-null entries): an answer to that
  * question of the same version clears the row for accepting. Every other FAIL code needs the vendor's confirmation.
  */
 const ACCEPT_QUESTION_OF: Readonly<Record<string, string>> = { PARTS_INTERSECT: 'PARTS_INTERSECT', PART_FLOATS: 'PART_FLOATS', PATTERN_DIRECTION: 'PATTERN_DIRECTION' };
+
+/**
+ * Which answers clear a FAIL (the API's `answerCounts`, `accept-rules.ts`): a yes/no answered "yes", a count, a choice.
+ * A "no" says the product is NOT like this, and a free sentence (TEXT) states nothing a code can hold against the row.
+ */
+function answerCounts(entry: Pick<PhotoModelRoundAnswer, 'kind' | 'answer'>): boolean {
+  switch (entry.kind) {
+    case 'YES_NO': return 'yes' in entry.answer && entry.answer.yes === true;
+    case 'COUNT': return 'count' in entry.answer;
+    case 'CHOICE': return 'choice' in entry.answer;
+    default: return false;
+  }
+}
 
 export interface AcceptRequirements {
   /** FAIL codes of the version that still need "the product is like this", each once, in the table's order. */
@@ -622,19 +695,21 @@ export interface AcceptRequirements {
 }
 
 /**
- * What accepting `version` asks of the vendor, from the run as the page has it (spec D5, `accept-rules.ts`): every FAIL
- * code (one confirmation covers every row of a code) unless an ANSWER round on this version answered its question, and
- * not with "no" (the product is NOT like this); every unchecked layer. The projection lists open questions only, so the
- * answers are read from the rounds. The server decides: a 409 PHOTO_MODEL_ACCEPT_INCOMPLETE names what it still misses,
- * and the page adds that (`withAcceptDetails`). Sending a confirmation for an answered code is accepted, so the page
- * can only err on the safe side.
+ * What accepting `version` asks of the vendor, from the run as the page has it, rebuilt as the server builds it
+ * (`acceptRequirements` in `accept-rules.ts`): every FAIL code (one confirmation covers every row of a code), unless the
+ * check's OWN question of this version (source CHECK, `ACCEPT_QUESTION_OF`) was answered with an answer that counts
+ * (`answerCounts`: not "no", not a TEXT answer); every unchecked layer. The projection lists open questions only, so the
+ * answered ones are read from the ANSWER rounds on this version (a failed ANSWER round leaves no answers: they are open
+ * again). An answer to a MODEL question never clears a row, even when its code matches. The server decides: a 409
+ * PHOTO_MODEL_ACCEPT_INCOMPLETE names what it still misses, and the page adds that (`withAcceptDetails`); a confirmation
+ * for a code the server counts as answered is accepted, so a doubt is resolved towards asking.
  */
 export function acceptRequirementsOf(run: Pick<PhotoModelRun, 'rounds'>, version: Pick<PhotoModelVersion, 'id' | 'checks' | 'uncheckedLayers'>): AcceptRequirements {
   const answeredCodes = new Set(
     run.rounds
       .filter((round) => round.origin === 'ANSWER' && round.baseVersionId === version.id)
       .flatMap((round) => round.answers)
-      .filter((entry) => entry.code !== null && !('yes' in entry.answer && entry.answer.yes === false))
+      .filter((entry) => entry.code !== null && !entry.fromModel && answerCounts(entry))
       .map((entry) => entry.code!),
   );
   const confirm: AcceptRequirements['confirm'] = [];
@@ -643,25 +718,53 @@ export function acceptRequirementsOf(run: Pick<PhotoModelRun, 'rounds'>, version
     if (row.level !== 'FAIL' || confirm.some((entry) => entry.code === row.code) || answered.includes(row.code)) continue;
     const question = ACCEPT_QUESTION_OF[row.code];
     if (question && answeredCodes.has(question)) answered.push(row.code);
-    else confirm.push({ code: row.code, team: row.action === 'TEAM' });
+    else confirm.push({ code: row.code, team: codeIsTeam(version.checks, row.code) });
   }
   const layers = [...new Set([...version.uncheckedLayers, ...version.checks.filter((row) => row.level === 'NOT_CHECKED').map((row) => row.layer)])];
   return { confirm, answered, layers };
 }
 
-/** The 409's `details` of an incomplete accept: what the server still misses (words only), or null when it says nothing usable. */
-export function acceptIncompleteOf(error: unknown): { unconfirmed: string[]; unticked: string[] } | null {
-  if (!isApiError(error) || error.code !== 'PHOTO_MODEL_ACCEPT_INCOMPLETE') return null;
-  const details = record(error.details) ?? {};
-  const words = (value: unknown) => [...new Set((Array.isArray(value) ? value : []).flatMap((entry) => word(entry) ?? []))];
-  return { unconfirmed: words(details.unconfirmed), unticked: words(details.unticked) };
+/** What the 409 of an incomplete accept still misses: codes and layers (words only), and which of the codes it marks TEAM. */
+export interface AcceptMissing {
+  unconfirmed: string[];
+  unticked: string[];
+  /** Codes the server marked as faults of ours (`PHOTO_MODEL_ACCEPT_WIRE.incomplete`); empty from a server that does not say. */
+  team: string[];
 }
 
-/** The requirements with what the server named as still missing added (a code or layer the page did not ask for). */
-export function withAcceptDetails(requirements: AcceptRequirements, missing: { unconfirmed: readonly string[]; unticked: readonly string[] } | null): AcceptRequirements {
+/** The 409's `details` of an incomplete accept, or null when it is not one. Reads the shapes `PHOTO_MODEL_ACCEPT_WIRE` names. */
+export function acceptIncompleteOf(error: unknown): AcceptMissing | null {
+  if (!isApiError(error) || error.code !== 'PHOTO_MODEL_ACCEPT_INCOMPLETE') return null;
+  const names = PHOTO_MODEL_ACCEPT_WIRE.incomplete;
+  const details = record(error.details) ?? {};
+  const unconfirmed: string[] = [];
+  const team: string[] = [];
+  const list = (name: string): unknown[] => (Array.isArray(details[name]) ? (details[name] as unknown[]) : []);
+  for (const entry of [...list(names.unconfirmed), ...list(names.checks)]) {
+    const object = record(entry);
+    const code = object ? word(object[names.entryCode]) : word(entry);
+    if (!code) continue;
+    if (!unconfirmed.includes(code)) unconfirmed.push(code);
+    if (object?.[names.entryTeam] === true && !team.includes(code)) team.push(code);
+  }
+  const unticked = [...new Set((Array.isArray(details[names.unticked]) ? (details[names.unticked] as unknown[]) : []).flatMap((entry) => word(entry) ?? []))];
+  return { unconfirmed, unticked, team };
+}
+
+/**
+ * The requirements with what the server named as still missing added (a code or layer the page did not ask for). Whether
+ * an added code is a fault of ours comes from the 409 when it says so, else from the version's own check rows
+ * (`codeIsTeam`); a code the version does not list and the 409 does not mark reads as the vendor's.
+ */
+export function withAcceptDetails(
+  requirements: AcceptRequirements,
+  missing: Pick<AcceptMissing, 'unconfirmed' | 'unticked'> & Partial<Pick<AcceptMissing, 'team'>> | null,
+  checks: readonly PhotoModelCheck[] = [],
+): AcceptRequirements {
   if (!missing) return requirements;
-  const confirm = [...requirements.confirm];
-  for (const code of missing.unconfirmed) if (!confirm.some((entry) => entry.code === code)) confirm.push({ code, team: false });
+  const teamOf = (code: string) => (missing.team ?? []).includes(code) || codeIsTeam(checks, code);
+  const confirm = requirements.confirm.map((entry) => (entry.team || !teamOf(entry.code) ? entry : { ...entry, team: true }));
+  for (const code of missing.unconfirmed) if (!confirm.some((entry) => entry.code === code)) confirm.push({ code, team: teamOf(code) });
   return {
     confirm,
     answered: requirements.answered.filter((code) => !missing.unconfirmed.includes(code)),
@@ -671,15 +774,25 @@ export function withAcceptDetails(requirements: AcceptRequirements, missing: { u
 
 export interface AcceptInput {
   versionId: string;
-  /** The FAIL codes the vendor confirmed; each is sent as `PRODUCT_IS_LIKE_THIS`. */
+  /** The FAIL codes the vendor confirmed; each is sent as `PRODUCT_IS_LIKE_THIS`, or `ACCEPTED_AS_IS` when listed in `asIs`. */
   confirmed: readonly string[];
+  /** Of `confirmed`, the codes the vendor ticked "accept as it is" (a fault of ours): sent with the word of that tick. */
+  asIs?: readonly string[];
   /** The unchecked layers the vendor ticked. */
   compared: readonly string[];
 }
 
-/** The accept body exactly as the route takes it: two maps, an explicit value per key, empty maps left out. */
-export function acceptBodyOf(input: Pick<AcceptInput, 'confirmed' | 'compared'>): { confirmations?: Record<string, typeof ACCEPT_CONFIRMATION>; comparedLayers?: Record<string, true> } {
-  const confirmations = Object.fromEntries([...new Set(input.confirmed)].map((code) => [code, ACCEPT_CONFIRMATION] as const));
+type AcceptStatementWord = (typeof PHOTO_MODEL_ACCEPT_WIRE.statement)[keyof typeof PHOTO_MODEL_ACCEPT_WIRE.statement];
+
+/**
+ * The accept body exactly as the route takes it: two maps, an explicit value per key, empty maps left out. Each confirmed
+ * code carries the word of the tick the vendor saw ("the product is like this" or "accept as it is"); the API takes either
+ * and records its own statement from the version's rows.
+ */
+export function acceptBodyOf(input: Pick<AcceptInput, 'confirmed' | 'compared' | 'asIs'>): { confirmations?: Record<string, AcceptStatementWord>; comparedLayers?: Record<string, true> } {
+  const asIs = new Set(input.asIs ?? []);
+  const { productIsLikeThis, acceptedAsIs } = PHOTO_MODEL_ACCEPT_WIRE.statement;
+  const confirmations = Object.fromEntries([...new Set(input.confirmed)].map((code) => [code, asIs.has(code) ? acceptedAsIs : productIsLikeThis] as const));
   const comparedLayers = Object.fromEntries([...new Set(input.compared)].map((layer) => [layer, true] as const));
   return {
     ...(Object.keys(confirmations).length > 0 ? { confirmations } : {}),

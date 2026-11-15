@@ -13,7 +13,12 @@ import {
 /** A point as written: its sentence, its marks, and counts as the fields hold them (text, so a half-typed field is kept). */
 export interface DraftPoint {
   text: string;
-  photo: { index: number; rect: MarkRect } | null;
+  /**
+   * A mark on a photo, with the photo set it was drawn on (review of f25b24c6, m1): a photo's number names another picture
+   * in another set, so the page drops the mark when the set changes (`dropPhotoMarks`). `setId` stays on the page: it is
+   * never sent (`roundInput`). Left out (undefined) only by a caller that does not know the set; such a mark is kept.
+   */
+  photo: { index: number; rect: MarkRect; setId?: string | null } | null;
   /** A mark on a render, with the version it was drawn on (review major 1). */
   render: { versionId: string; view: PhotoModelView; rect: MarkRect } | null;
   counts: Partial<Record<CorrectionCountKey, string>>;
@@ -26,7 +31,7 @@ export interface RoundDraft {
   editing: number | 'new' | null;
   draft: DraftPoint;
   /** A one-line note about the last change the page made by itself (a failed round put back, marks dropped). */
-  notes: ('refilled' | 'marksDropped')[];
+  notes: ('refilled' | 'marksDropped' | 'photoMarksDropped')[];
 }
 
 export const emptyPoint = (): DraftPoint => ({ text: '', photo: null, render: null, counts: {} });
@@ -112,7 +117,7 @@ export function roundInput(draft: Pick<RoundDraft, 'layer' | 'points'>, baseVers
  * cannot be carried (the API takes render marks on the base only): it is dropped, and the form says so. A layer the API
  * no longer offers (`offered`) is not refilled: the vendor chooses again.
  */
-export function refillFrom(points: readonly PhotoModelRoundPoint[], layer: string | null, baseVersionId: string, offered?: readonly string[]): RoundDraft {
+export function refillFrom(points: readonly PhotoModelRoundPoint[], layer: string | null, baseVersionId: string, offered?: readonly string[], photoSetId?: string | null): RoundDraft {
   let dropped = false;
   const refilled = points.slice(0, CORRECTION_POINTS_MAX).map((point): DraftPoint => {
     const keep = point.render !== null && point.render.versionId === baseVersionId;
@@ -121,7 +126,9 @@ export function refillFrom(points: readonly PhotoModelRoundPoint[], layer: strin
     for (const key of CORRECTION_COUNT_KEYS) if (point.counts?.[key] !== undefined) counts[key] = String(point.counts[key]);
     // BARS_AT_MARK needs a mark: without the dropped one it would be refused, so it goes with it (and the note says so).
     if (counts.BARS_AT_MARK !== undefined && !point.photo && !keep) delete counts.BARS_AT_MARK;
-    return { text: point.text, photo: point.photo, render: keep && point.render ? { versionId: point.render.versionId, view: point.render.view, rect: point.render.rect } : null, counts };
+    // A failed round's photo marks are on the run's set, which is the set on the page (a replaced set ends the run).
+    const photo = point.photo ? { index: point.photo.index, rect: point.photo.rect, ...(photoSetId !== undefined ? { setId: photoSetId } : {}) } : null;
+    return { text: point.text, photo, render: keep && point.render ? { versionId: point.render.versionId, view: point.render.view, rect: point.render.rect } : null, counts };
   });
   const keptLayer = layer !== null && (offered === undefined || offered.includes(layer)) ? layer : null;
   return { open: true, layer: keptLayer, points: refilled, editing: null, draft: emptyPoint(), notes: dropped ? ['refilled', 'marksDropped'] : ['refilled'] };
@@ -143,6 +150,26 @@ export function dropRenderMarks(draft: RoundDraft, versionId: string | null = nu
     return { ...point, render: null, counts };
   };
   return { ...draft, points: draft.points.map(strip), draft: strip(draft.draft), notes: [...new Set([...draft.notes, 'marksDropped' as const])] };
+}
+
+/**
+ * The photo set on the page is `setId` (null: none): photo marks drawn on another set cannot stay, since a photo's number
+ * names another picture there (review of f25b24c6, m1). Same contract as `dropRenderMarks`: the same draft when nothing is
+ * dropped; otherwise the marks go (BARS_AT_MARK with them when no render mark is left) and the form says so
+ * (`photoMarksDropped`).
+ */
+export function dropPhotoMarks(draft: RoundDraft, setId: string | null): RoundDraft {
+  const off = (point: DraftPoint) => point.photo !== null && point.photo.setId !== undefined && point.photo.setId !== setId;
+  const had = draft.points.some(off) || off(draft.draft);
+  if (!had) return draft;
+  const strip = (point: DraftPoint): DraftPoint => {
+    if (!off(point)) return point;
+    const counts = { ...point.counts };
+    if (!point.render) delete counts.BARS_AT_MARK;
+    return { ...point, photo: null, counts };
+  };
+  // Its own note: `marksDropped` speaks of the model's image and another version.
+  return { ...draft, points: draft.points.map(strip), draft: strip(draft.draft), notes: [...new Set([...draft.notes, 'photoMarksDropped' as const])] };
 }
 
 /** Correction layers of the check rows' layers: a row of the structure leads to PARTS, of the materials to SURFACE. */

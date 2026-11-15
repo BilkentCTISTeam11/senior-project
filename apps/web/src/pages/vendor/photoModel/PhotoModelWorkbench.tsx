@@ -1,4 +1,4 @@
-import { type RefObject, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import {
   acceptRequirementsOf, type PhotoModelLimits, type PhotoModelRun, type PhotoModelVersion, useAcceptVersion, useSendAnswers, useSendCorrection,
 } from '../../../vendor/photoModel.api';
@@ -27,6 +27,7 @@ export function PhotoModelWorkbench({
   version,
   isNewest,
   photos,
+  photoSetId = null,
   round,
   onRound,
   onBackToNewest,
@@ -38,6 +39,8 @@ export function PhotoModelWorkbench({
   version: PhotoModelVersion;
   isNewest: boolean;
   photos: readonly ComparePhoto[];
+  /** The photo set the page shows: a photo mark keeps it (review of f25b24c6, m1). */
+  photoSetId?: string | null;
   round: RoundDraft;
   onRound: (next: RoundDraft) => void;
   onBackToNewest: () => void;
@@ -81,20 +84,61 @@ export function PhotoModelWorkbench({
       step?.querySelector<HTMLInputElement>(`[data-accept-key="${code}"] input`)?.focus({ preventScroll: true });
     }, 0);
   };
-  const actions = run.inReview ? null : acceptable ? (
-    <PhotoModelAccept
-      key={`accept:${version.id}`}
-      ref={acceptRef}
-      version={version}
-      requirements={acceptRequirementsOf(run, version)}
-      draft={acceptDraft}
-      onDraft={setAcceptState}
-      onSend={(input) => accept.mutateAsync(input)}
-    />
-  ) : (
-    <p data-testid="accept-unavailable" className="rounded-[10px] bg-ink-100 px-3 py-2 text-sm text-ink-700">
-      {text(idle ? 'accept.noFile' : 'accept.notNow')}
-    </p>
+  // Review of f25b24c6 (m5): ticks of another version are not carried over. When the step had something (open, or a tick)
+  // for a version that is no longer the one shown (a poll brought a newer one, or the vendor chose another), a line says so.
+  const ticksReset = acceptState !== null && acceptState.versionId !== version.id && (acceptState.open || acceptState.codes.length > 0 || acceptState.layers.length > 0);
+  const actionKind = run.inReview ? 'review' : acceptable ? `step:${version.id}` : 'unavailable';
+  // When what stands in the step's place changes while the focus was in the step (an accept that succeeded, a poll that
+  // replaced the version or stopped the run), the step's elements are gone and the focus with them: it goes to the
+  // sentence that took its place (`data-accept-focus`), never to the top of the page.
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const lastKind = useRef(actionKind);
+  const focusWasInStep = useRef(false);
+  useEffect(() => {
+    const changed = lastKind.current !== actionKind;
+    lastKind.current = actionKind;
+    const active = document.activeElement;
+    const lost = !active || active === document.body || !active.isConnected;
+    if (changed && focusWasInStep.current && lost) actionsRef.current?.querySelector<HTMLElement>('[data-accept-focus]')?.focus();
+  }, [actionKind]);
+  // Where the vendor last was: read on the document, since the card (and this container) is mounted again per version,
+  // and an element that is removed while focused sends no event. A press elsewhere counts as leaving.
+  useEffect(() => {
+    const note = (event: Event) => {
+      focusWasInStep.current = event.target instanceof Node && actionsRef.current !== null && actionsRef.current.contains(event.target);
+    };
+    document.addEventListener('focusin', note);
+    document.addEventListener('pointerdown', note);
+    return () => {
+      document.removeEventListener('focusin', note);
+      document.removeEventListener('pointerdown', note);
+    };
+  }, []);
+  const focusable = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
+  const actions = (
+    <div ref={actionsRef} data-testid="accept-actions">
+      {run.inReview ? (
+        // Part 10: the accepted model is on its way to or in our team's review; no step meanwhile, and the line says why.
+        <p data-testid="accept-in-review" data-accept-focus tabIndex={-1} className={`rounded-[10px] bg-ink-100 px-3 py-2 text-sm text-ink-700 ${focusable}`}>
+          {text('accept.inReviewNote')}
+        </p>
+      ) : acceptable ? (
+        <PhotoModelAccept
+          key={`accept:${version.id}`}
+          ref={acceptRef}
+          version={version}
+          requirements={acceptRequirementsOf(run, version)}
+          draft={acceptDraft}
+          onDraft={setAcceptState}
+          onSend={(input) => accept.mutateAsync(input)}
+          ticksReset={ticksReset}
+        />
+      ) : (
+        <p data-testid="accept-unavailable" data-accept-focus tabIndex={-1} className={`rounded-[10px] bg-ink-100 px-3 py-2 text-sm text-ink-700 ${focusable}`}>
+          {text(idle ? 'accept.noFile' : 'accept.notNow')}
+        </p>
+      )}
+    </div>
   );
 
   return (
@@ -125,7 +169,7 @@ export function PhotoModelWorkbench({
             photos={photos}
             marks={{ photo: round.draft.photo, render: round.draft.render?.versionId === version.id ? round.draft.render : null }}
             marking={marking}
-            onMarkPhoto={(index, rect) => setDraft({ photo: rect ? { index, rect } : null })}
+            onMarkPhoto={(index, rect) => setDraft({ photo: rect ? { index, rect, setId: photoSetId } : null })}
             onMarkRender={(view, rect) => setDraft({ render: rect ? { versionId: version.id, view, rect } : null })}
           />
           {correctable && layers.length > 0 ? (

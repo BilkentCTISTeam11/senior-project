@@ -1,9 +1,9 @@
 import { capturePhotoSlotKey, type CapturePhotoSlot } from '@keyif/scene-schema';
-import { type KeyboardEvent, useId, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isApiError } from '../../../api/client';
+import { apiBlob, isApiError } from '../../../api/client';
 import { cn } from '../../../lib/cn';
-import { useHeldBlob } from '../../../lib/heldBlob';
+import { type HeldBlob, useHeldBlob } from '../../../lib/heldBlob';
 import { type MarkRect, type PhotoModelVersion, type PhotoModelView } from '../../../vendor/photoModel.api';
 import { MarkableImage } from './MarkableImage';
 import { fileGone, photoModelErrorText, type PhotoModelText, usePhotoModelText, useRetryWait } from './photoModelText';
@@ -82,15 +82,93 @@ function RenderSide({ version, view, label, mark, marking, onMark }: { version: 
 }
 
 /**
- * The photo side of the compare view: the file this page uploaded when it still holds it, else the stored photo from
- * the API (`GET …/photo-set/photos/:index`, private bytes with the bearer token) held as a blob by `set : index`
- * (`lib/heldBlob.ts`): fetched only for the photo shown, never again on a poll, revoked when it goes. A photo the API
- * no longer keeps (404) says so; a fault offers a retry; a 429 waits for its Retry-After.
+ * The stored photos this compare view has fetched, by `set : index`, while it is mounted (review of f25b24c6, m10): flipping
+ * back to a photo shows it again without a request. Every URL is revoked when the view goes; a fetch that ends after that
+ * is revoked at once.
  */
-function PhotoSide({ photo, name, mark, marking, onMark }: { photo: ComparePhoto; name: string; mark: MarkRect | null; marking: boolean; onMark: (rect: MarkRect | null) => void }) {
+class PhotoCache {
+  private readonly urls = new Map<string, string>();
+  private closed = false;
+  get(identity: string): string | null {
+    return this.urls.get(identity) ?? null;
+  }
+  /** Keeps a fetched photo; one that arrives after the view went is revoked at once. */
+  put(identity: string, url: string): void {
+    if (this.closed) URL.revokeObjectURL(url);
+    else this.urls.set(identity, url);
+  }
+  open(): void {
+    this.closed = false;
+  }
+  close(): void {
+    this.closed = true;
+    for (const url of this.urls.values()) URL.revokeObjectURL(url);
+    this.urls.clear();
+  }
+}
+function usePhotoCache(): PhotoCache {
+  // One cache for the view's life.
+  const [cache] = useState(() => new PhotoCache());
+  useEffect(() => {
+    cache.open();
+    return () => cache.close();
+  }, [cache]);
+  return cache;
+}
+
+/** One stored photo through the cache: the cached URL when there is one, else one fetch (`retry` asks once more). */
+function useStoredPhoto(cache: PhotoCache, identity: string, apiPath: string | null): HeldBlob {
+  const [state, setState] = useState<{ identity: string; state: 'loading' | 'failed'; error: unknown } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const cached = apiPath ? cache.get(identity) : null;
+  const [, setFetched] = useState(0);
+  const path = useRef(apiPath);
+  useEffect(() => {
+    path.current = apiPath;
+  });
+  const wanted = apiPath !== null;
+  useEffect(() => {
+    if (!wanted || path.current === null || cache.get(identity) !== null) return;
+    const controller = new AbortController();
+    let live = true;
+    setState({ identity, state: 'loading', error: null });
+    apiBlob(path.current, { signal: controller.signal }).then(
+      (blob) => {
+        cache.put(identity, URL.createObjectURL(blob));
+        if (live) {
+          setState(null);
+          setFetched((n) => n + 1);
+        }
+      },
+      (error: unknown) => {
+        if (live) setState({ identity, state: 'failed', error });
+      },
+    );
+    return () => {
+      live = false;
+      controller.abort();
+    };
+  }, [cache, identity, wanted, attempt]);
+  const current = state?.identity === identity ? state : null;
+  return {
+    url: cached,
+    state: !wanted ? 'idle' : cached ? 'ready' : current?.state ?? 'loading',
+    error: cached ? null : current?.error ?? null,
+    retry: () => setAttempt((n) => n + 1),
+  };
+}
+
+/**
+ * The photo side of the compare view: the file this page uploaded when it still holds it, else the stored photo from
+ * the API (`GET …/photo-set/photos/:index`, private bytes with the bearer token) held as a blob by `set : index` in the
+ * view's cache (`usePhotoCache`): fetched only for the photo shown, never again on a poll or when it is shown again,
+ * revoked when the view goes. A photo the API no longer keeps (404) says so; a fault offers a retry; a 429 waits for its
+ * Retry-After.
+ */
+function PhotoSide({ photo, name, mark, marking, onMark, cache }: { photo: ComparePhoto; name: string; mark: MarkRect | null; marking: boolean; onMark: (rect: MarkRect | null) => void; cache: PhotoCache }) {
   const text = usePhotoModelText();
   const { i18n } = useTranslation();
-  const held = useHeldBlob(photo.identity ?? `photo:${photo.index}`, photo.url ? null : photo.storedPath ?? null);
+  const held = useStoredPhoto(cache, photo.identity ?? `photo:${photo.index}`, photo.url ? null : photo.storedPath ?? null);
   const waiting = useRetryWait(held.state === 'failed' ? held.error : null);
   const src = photo.url ?? (held.state === 'ready' ? held.url : null);
   const gone = held.state === 'failed' && fileGone(held.error);
@@ -156,6 +234,7 @@ export function PhotoModelCompare({
 }) {
   const text = usePhotoModelText();
   const selectId = useId();
+  const photoCache = usePhotoCache();
   const views = version.renders.flatMap((render) => {
     const label = text(`version.view.${render.view}`);
     return label ? [{ view: render.view, label }] : [];
@@ -202,9 +281,14 @@ export function PhotoModelCompare({
       {marking && <p className="text-sm text-ink-900">{text('mark.hint')}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <figure className="min-w-0 space-y-2" data-compare-side="photo">
-          <label htmlFor={selectId} className="block text-sm font-semibold text-ink-950">
-            {text('compare.photo')}
-          </label>
+          {/* A label only when there is a choice to label (review m10); without photos the heading is plain text. */}
+          {named.length > 0 && photo ? (
+            <label htmlFor={selectId} className="block text-sm font-semibold text-ink-950">
+              {text('compare.photo')}
+            </label>
+          ) : (
+            <p className="text-sm font-semibold text-ink-950">{text('compare.photo')}</p>
+          )}
           {named.length > 0 && photo ? (
             <>
               <select
@@ -226,6 +310,7 @@ export function PhotoModelCompare({
                 mark={marks.photo && marks.photo.index === photo.index ? marks.photo.rect : null}
                 marking={marking}
                 onMark={(rect) => onMarkPhoto(photo.index, rect)}
+                cache={photoCache}
               />
               {photoMarkElsewhere && (
                 <p className="text-sm text-ink-900">

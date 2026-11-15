@@ -6,7 +6,7 @@ import { isApiError } from '../../../api/client';
 import { BeforeAfterViewer } from '../../../components/capture/BeforeAfterViewer';
 import { useHeldBlob } from '../../../lib/heldBlob';
 import { CORRECTION_COUNT_KEYS, type PhotoModelAnswerValue, type PhotoModelView, PHOTO_MODEL_VIEWS } from '../../../vendor/photoModel.api';
-import { type AdminPhotoModel, type AdminPhotoModelCheck, adminPhotoModelOf } from './photoModelAdmin';
+import { type AdminAcceptedFail, type AdminPhotoModel, type AdminPhotoModelCheck, adminPhotoModelOf } from './photoModelAdmin';
 
 const ModelCanvas = lazy(() => import('../../../components/catalog/ModelCanvas'));
 
@@ -22,8 +22,9 @@ const P = 'admin.models.photoModel';
  * reads as a score is shown (rule 21). What it holds, read-only:
  *   - the accepted version's six renders (the shared viewer, private files fetched as blobs, only when the role may open
  *     them: `canViewFiles`; a read-only role requests nothing) and a 3D preview from its GLB on request;
- *   - the check table with its detail, the flags, and the satıcı's acceptance: each FAIL with how it was cleared (answered or
- *     confirmed "the product is like this"), by whom and when, and the unchecked layers the satıcı ticked;
+ *   - the check table with its detail, the flags, and the satıcı's acceptance: each FAIL with how it was cleared (answered,
+ *     confirmed "the product is like this", or for a fault of ours accepted as it is), by whom and when, and the unchecked
+ *     layers the satıcı ticked; when the version was accepted again since, that this asset can be neither approved nor retried;
  *   - every version with its parent, and every round with the satıcı's sentences, marks, counts and answers as plain text;
  *   - when the run's renders are deleted (with the purge's grace), or that they were;
  *   - that there is no AI note for models built from photos in this version.
@@ -42,6 +43,12 @@ export function PhotoModelCard({ assetId, value }: { assetId: string; value: unk
           <p role="alert">{t(`${P}.unreadable`)}</p>
         ) : (
           <>
+            {/* Review of f25b24c6 (M4): said, not enforced here; the decision bar stays as it is and the API answers 409. */}
+            {!model.accepted.linked && (
+              <p data-testid="photo-model-not-linked" className="rounded-[10px] border border-ink-950 p-3 text-[13px] font-semibold text-ink-950">
+                {t(`${P}.notLinked`)}
+              </p>
+            )}
             <RunFacts model={model} when={when} />
             <p data-testid="photo-model-ai-note">{t(`${P}.aiNote`)}</p>
             <Files assetId={assetId} model={model} />
@@ -121,7 +128,7 @@ function Preview({ assetId, apiPath }: { assetId: string; apiPath: string | null
   return (
     <div className="space-y-2" data-testid="photo-model-admin-preview">
       {!open ? (
-        <button type="button" onClick={() => setOpen(true)} className="h-[42px] rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100">
+        <button type="button" onClick={() => setOpen(true)} className="min-h-11 rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100">
           {t(`${P}.previewOpen`)}
         </button>
       ) : gone ? (
@@ -129,7 +136,7 @@ function Preview({ assetId, apiPath }: { assetId: string; apiPath: string | null
       ) : held.state === 'failed' || broken ? (
         <div role="alert" className="space-y-2">
           <p>{t(`${P}.previewFailed`)}</p>
-          <button type="button" onClick={() => { setBroken(false); held.retry(); }} className="font-semibold text-ink-900 underline underline-offset-2">
+          <button type="button" onClick={() => { setBroken(false); held.retry(); }} className="inline-flex min-h-11 min-w-11 items-center font-semibold text-ink-900 underline underline-offset-2">
             {t('common.retry')}
           </button>
         </div>
@@ -195,6 +202,20 @@ function answerText(t: (key: string) => string, answer: PhotoModelAnswerValue | 
   return answer.text;
 }
 
+/**
+ * Review of f25b24c6 (M2): what the satıcı said for a CONFIRMED row, as the satıcı saw it. The stored statement is used as
+ * it is: ACCEPTED_AS_IS (a fault of ours, ticked "I accept it as it is") or PRODUCT_IS_LIKE_THIS. Only when none is stored
+ * (null) is it derived from the check table, as the API decides it (every FAIL row of the code is ours: TEAM). A value
+ * outside the list reads neutrally.
+ */
+function confirmedKey(fail: AdminAcceptedFail, checks: readonly AdminPhotoModelCheck[]): 'byConfirmed' | 'byAcceptedAsIs' | 'byConfirmedOther' {
+  if (fail.statement === 'ACCEPTED_AS_IS') return 'byAcceptedAsIs';
+  if (fail.statement === 'PRODUCT_IS_LIKE_THIS') return 'byConfirmed';
+  if (fail.statement === 'OTHER') return 'byConfirmedOther';
+  const rows = checks.filter((row) => row.code === fail.code && row.level === 'FAIL');
+  return rows.length > 0 && rows.every((row) => row.team) ? 'byAcceptedAsIs' : 'byConfirmed';
+}
+
 function Acceptance({ model, when }: { model: AdminPhotoModel; when: (iso: string | null) => string }) {
   const { t } = useTranslation();
   const { acceptance, acceptedById, acceptedAt, uncheckedLayers } = model.accepted;
@@ -217,7 +238,7 @@ function Acceptance({ model, when }: { model: AdminPhotoModel; when: (iso: strin
                   <li key={fail.code} data-accepted-fail={fail.code} data-by={fail.by ?? undefined} className="rounded-[9px] border border-ink-200 p-3">
                     <span className="font-mono text-[12px] font-semibold text-ink-950">{fail.code}</span>{' '}
                     {fail.by === 'CONFIRMED'
-                      ? t(`${P}.byConfirmed`)
+                      ? t(`${P}.${confirmedKey(fail, model.accepted.checks)}`)
                       : fail.by === 'ANSWERED'
                         ? t(`${P}.byAnswered`, { answer: answerText(t, question?.answer ?? null) })
                         : t(`${P}.byUnknown`)}

@@ -1,6 +1,6 @@
 import {
-  answerValueOf, PHOTO_MODEL_CHECK_LEVELS, PHOTO_MODEL_VIEWS, type PhotoModelAnswerValue, type PhotoModelCheckLevel, type PhotoModelRound, photoModelRoundsOf,
-  type PhotoModelView, plainModelText,
+  answerValueOf, checkIsTeam, PHOTO_MODEL_ACCEPT_WIRE, PHOTO_MODEL_CHECK_ACTIONS, PHOTO_MODEL_CHECK_LEVELS, PHOTO_MODEL_VIEWS, type PhotoModelAnswerValue, type PhotoModelCheckLevel,
+  type PhotoModelRound, photoModelRoundsOf, type PhotoModelView, plainModelText,
 } from '../../../vendor/photoModel.api';
 
 /**
@@ -36,6 +36,11 @@ export interface AdminPhotoModelCheck {
   independent: string | null;
   calibrated: boolean | null;
   detail: AdminDetailEntry[];
+  /**
+   * A FAIL that is a fault of ours, which the vendor could only accept as it is (the vendor's TEAM action): the row's own
+   * action when the API sends one (`PHOTO_MODEL_ACCEPT_WIRE.checkAction`), else derived as the API derives it (`checkIsTeam`).
+   */
+  team: boolean;
 }
 export interface AdminPhotoModelVersion {
   id: string;
@@ -48,10 +53,16 @@ export interface AdminPhotoModelVersion {
   acceptedAt: string | null;
   assetId: string | null;
 }
+/**
+ * What a CONFIRMED row's stored statement says, allow-listed (`PHOTO_MODEL_ACCEPT_WIRE.statement`): "the product is like
+ * this", "accepted as it is" (a fault of ours), any other value (`OTHER`), or none stored (null).
+ */
+export type AdminAcceptStatement = 'PRODUCT_IS_LIKE_THIS' | 'ACCEPTED_AS_IS' | 'OTHER' | null;
 export interface AdminAcceptedFail {
   code: string;
   by: 'ANSWERED' | 'CONFIRMED' | null;
   questionId: string | null;
+  statement: AdminAcceptStatement;
 }
 export interface AdminPhotoModelQuestion {
   id: string;
@@ -81,6 +92,11 @@ export interface AdminPhotoModel {
     flags: AdminPhotoModelCheck[];
     acceptance: { acceptedById: string | null; at: string | null; fails: AdminAcceptedFail[]; comparedLayers: string[] } | null;
     acceptedById: string | null;
+    /**
+     * False when the version was accepted again since and names a newer asset (`admin-projection.ts`): this asset can then
+     * be neither approved (409 PHOTO_MODEL_NOT_LINKED) nor retried. True when the API says so or does not say.
+     */
+    linked: boolean;
     renders: { view: PhotoModelView; apiPath: string }[];
     glbApiPath: string | null;
   };
@@ -121,10 +137,20 @@ function checkOf(value: unknown): AdminPhotoModelCheck | null {
     const shown = plainValue(entry);
     if (shown !== null) detail.push({ key, value: shown });
   }
+  const reshoot = row.reshoot === true;
+  const action = PHOTO_MODEL_CHECK_ACTIONS.find((known) => known === row[PHOTO_MODEL_ACCEPT_WIRE.checkAction]) ?? null;
   return {
-    code, layer, level, question: row.question === true, reshoot: row.reshoot === true, independent: word(row.independent),
+    code, layer, level, question: row.question === true, reshoot, independent: word(row.independent),
     calibrated: typeof row.calibrated === 'boolean' ? row.calibrated : null, detail,
+    team: level === 'FAIL' && checkIsTeam({ code, layer, level, reshoot, action }),
   };
+}
+
+/** A stored statement, allow-listed (`AdminAcceptStatement`). */
+function statementOf(value: unknown): AdminAcceptStatement {
+  if (value === undefined || value === null) return null;
+  const { productIsLikeThis, acceptedAsIs } = PHOTO_MODEL_ACCEPT_WIRE.statement;
+  return value === productIsLikeThis ? 'PRODUCT_IS_LIKE_THIS' : value === acceptedAsIs ? 'ACCEPTED_AS_IS' : 'OTHER';
 }
 
 function versionOf(value: unknown): AdminPhotoModelVersion | null {
@@ -138,14 +164,22 @@ function versionOf(value: unknown): AdminPhotoModelVersion | null {
   };
 }
 
-function acceptanceOf(value: unknown): AdminPhotoModel['accepted']['acceptance'] {
+/**
+ * The acceptance record. Its fails come from the block's own checked list (`PHOTO_MODEL_ACCEPT_WIRE.acceptedFails`) when the
+ * API sends one, else from the record's `fails`.
+ */
+function acceptanceOf(value: unknown, acceptedFails: unknown): AdminPhotoModel['accepted']['acceptance'] {
   const acceptance = record(value);
   if (!acceptance) return null;
-  const fails = (Array.isArray(acceptance.fails) ? acceptance.fails : []).flatMap((item): AdminAcceptedFail[] => {
+  const source = Array.isArray(acceptedFails) ? acceptedFails : Array.isArray(acceptance.fails) ? acceptance.fails : [];
+  const fails = source.flatMap((item): AdminAcceptedFail[] => {
     const entry = record(item);
     const code = word(entry?.code);
     if (!entry || !code) return [];
-    return [{ code, by: entry.by === 'ANSWERED' || entry.by === 'CONFIRMED' ? entry.by : null, questionId: id(entry.questionId) }];
+    return [{
+      code, by: entry.by === 'ANSWERED' || entry.by === 'CONFIRMED' ? entry.by : null, questionId: id(entry.questionId),
+      statement: statementOf(entry[PHOTO_MODEL_ACCEPT_WIRE.statementField]),
+    }];
   });
   return { acceptedById: id(acceptance.acceptedById), at: date(acceptance.at), fails, comparedLayers: words(acceptance.comparedLayers) };
 }
@@ -186,8 +220,9 @@ export function adminPhotoModelOf(value: unknown, assetId: string): AdminPhotoMo
       checks,
       uncheckedLayers: words(accepted.uncheckedLayers),
       flags: (Array.isArray(accepted.flags) ? accepted.flags : []).flatMap((row) => checkOf(row) ?? []),
-      acceptance: acceptanceOf(accepted.acceptance),
+      acceptance: acceptanceOf(accepted.acceptance, accepted[PHOTO_MODEL_ACCEPT_WIRE.acceptedFails]),
       acceptedById: id(accepted.acceptedById),
+      linked: accepted.linked !== false,
       renders: PHOTO_MODEL_VIEWS.flatMap((view) => renders.find((render) => render.view === view) ?? []),
       glbApiPath: adminPhotoModelFilePath(accepted.glbPath, assetId, 'glb'),
     },

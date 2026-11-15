@@ -842,14 +842,16 @@ test.describe('OC-10a part 10 at 360 × 640', () => {
     await expect(page.getByTestId('photo-model-in-review')).toBeVisible();
     expect(pm.accepts).toEqual([{
       versionId: VERSION,
-      body: { confirmations: { PARTS_INTERSECT: 'PRODUCT_IS_LIKE_THIS', PATTERN_SEAM: 'PRODUCT_IS_LIKE_THIS' }, comparedLayers: { size: true, detail: true } },
+      body: { confirmations: { PARTS_INTERSECT: 'PRODUCT_IS_LIKE_THIS', PATTERN_SEAM: 'ACCEPTED_AS_IS' }, comparedLayers: { size: true, detail: true } },
     }]);
     expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([`/vendor/products/${PRODUCT}/photo-model/versions/${VERSION}/accept`]);
     // In review: no step, no form, no cancel, no photo changes; each says why.
     await expect(page.getByTestId('photo-model-accept')).toHaveCount(0);
-    await expect(page.getByTestId('round-unavailable')).toContainText('Kabul ettiğiniz model ekibimizin incelemesinde.');
+    await expect(page.getByTestId('round-unavailable')).toContainText('Kabul ettiğiniz model işleniyor ya da ekibimizin incelemesinde.');
     await expect(page.getByTestId('cancel-in-review')).toBeVisible();
-    await expect(page.getByTestId('photo-upload-reason')).toContainText('İnceleme bitene kadar fotoğraflar eklenemez ve değiştirilemez.');
+    await expect(page.getByTestId('photo-upload-reason')).toContainText('Bu sürede fotoğraflar eklenemez ve değiştirilemez.');
+    // Review of f25b24c6 (m5): the step's place is taken by a line, and the focus is on it.
+    await expect(page.getByTestId('accept-in-review')).toBeFocused();
     await expect(page.locator('body')).not.toContainText(LEAKS);
     await expect(page.locator('body')).not.toContainText(/vendorPhotoModel\.|PRODUCT_IS_LIKE_THIS|PARTS_INTERSECT|PATTERN_SEAM/);
     expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
@@ -911,7 +913,7 @@ test.describe('OC-10a part 10 at 360 × 640', () => {
           acceptedAt: '2026-11-15T11:00:00.000Z', assetId: ASSET, band: 'NEEDS_WORK',
           checks: readyVersion.checks.map((row) => ({ ...row, independent: 'partly', calibrated: true })),
           uncheckedLayers: ['size', 'detail'], flags: [],
-          acceptance: { schemaVersion: 1, acceptedById: 'capture-VENDOR_USER', at: '2026-11-15T11:00:00.000Z', comparedLayers: ['size', 'detail'], fails: [{ code: 'PARTS_INTERSECT', by: 'CONFIRMED', statement: 'PRODUCT_IS_LIKE_THIS' }, { code: 'PATTERN_SEAM', by: 'CONFIRMED', statement: 'PRODUCT_IS_LIKE_THIS' }] },
+          acceptance: { schemaVersion: 1, acceptedById: 'capture-VENDOR_USER', at: '2026-11-15T11:00:00.000Z', comparedLayers: ['size', 'detail'], fails: [{ code: 'PARTS_INTERSECT', by: 'CONFIRMED', statement: 'PRODUCT_IS_LIKE_THIS' }, { code: 'PATTERN_SEAM', by: 'CONFIRMED', statement: 'ACCEPTED_AS_IS' }] },
           acceptedById: 'capture-VENDOR_USER',
           renders: PM_VIEWS.map((view) => ({ view, path: `${pmBase}/renders/${view}` })), glbPath: `${pmBase}/glb`,
         },
@@ -927,7 +929,9 @@ test.describe('OC-10a part 10 at 360 × 640', () => {
     await expect(card.locator('#photo-model-disclaimer')).toHaveText('Bu model, satıcının fotoğraflarından, yapay zekânın yazdığı bir tarife göre programımızla kuruldu. Buradaki hiçbir bilgi karar vermez; onay ve ret sizin kararınızdır.');
     await expect(card.getByRole('img', { name: '1. sürüm, Ön görünümü' })).toBeVisible();
     await expect(card.getByTestId('photo-model-files-date')).toContainText('kararınızı bundan önce verin');
-    await expect(card.locator('[data-accepted-fail="PATTERN_SEAM"]')).toContainText('Satıcı onayladı: ürün böyle.');
+    // Review of f25b24c6 (M2): a fault of ours was accepted as it is, not confirmed as the product.
+    await expect(card.locator('[data-accepted-fail="PATTERN_SEAM"]')).toContainText('Satıcı bu hâliyle kabul etti.');
+    await expect(card.locator('[data-accepted-fail="PARTS_INTERSECT"]')).toContainText('Satıcı onayladı: ürün böyle.');
     await expect(page.getByTestId('ai-note-instead')).toHaveText('Bu sürümde fotoğraflardan kurulan modeller için yapay zekâ notu yok.');
     await expect(page.getByRole('region', { name: 'Çekim fotoğrafları' })).toHaveCount(0);
     for (const name of ['Modeli onayla', 'Reddet']) await expect(page.getByRole('button', { name, exact: true })).toBeEnabled();

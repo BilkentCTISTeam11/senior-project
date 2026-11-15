@@ -38,6 +38,9 @@
     "QUOTA_EXCEEDED": "Planının kotası doldu. Devam etmek için planını yükselt.",
     "FEATURE_NOT_IN_PLAN": "Bu özellik ücretli planlarda var.",
     "ASSET_IN_REVIEW": "3D model admin incelemesinde; onaylanana kadar ürün taslak kalır.",
+    "PHOTO_MODEL_NOT_LINKED": "Bu modelin sürümü daha sonra yeniden kabul edildi; bu model onaylanamaz. Daha yeni modeli inceleyin.",
+    "PHOTO_MODEL_CONSENT_GONE": "Bu modelin fotoğrafları ya da kullanım izni artık geçerli değil; model yayımlanamaz ve kendiliğinden reddedilir.",
+    "PHOTO_MODEL_REVIEW_UNAVAILABLE": "Bu fotoğraf modeli şu anda onaylanamıyor: kontrolleri şu anda kullanılamıyor. Hiçbir şey değişmedi; biraz sonra yeniden deneyin.",
     "ASSET_NOT_VALIDATED": "3D model henüz doğrulanmadı.",
     "ASSET_NOT_EDITABLE": "Bu sürümün gömme derinliği artık düzenlenemez.",
     "ASSET_REVISION_STALE": "Bu sürüm sen bakarken değişti. Sayfayı yenileyip tekrar dene.",
@@ -1362,7 +1365,9 @@
         "runStarted": "Çalışma başladı: {{date}}",
         "roundsUsed_one": "Kullanılan tur: {{count}}",
         "roundsUsed_other": "Kullanılan tur: {{count}}",
-        "filesDelete": "Görüntüler ve modelin dosyası {{date}} tarihinde (en çok {{minutes}} dakika sonra) silinir; kararınızı bundan önce verin.",
+        "filesDelete": "Görüntüler ve çalışmanın model dosyası {{date}} tarihinden en az {{minutes}} dakika sonra silinir. Model o tarihte hâlâ incelemedeyse kendiliğinden reddedilir; kararınızı bundan önce verin.",
+        "notLinked": "Bu sürüm daha sonra yeniden kabul edildi ve artık daha yeni bir modele bağlı. Bu model ne onaylanabilir ne de yeniden denenebilir; daha yeni modeli inceleyin.",
+        "missing": "Bu model fotoğraflardan kuruldu, ancak kurulduğu çalışmanın kaydı bulunamadı; kaynağı gösterilemiyor.",
         "filesPurged": "Görüntüler ve çalışmanın model dosyası silindi; varlığın kendi kopyası duruyor.",
         "filesDateUnknown": "Görüntülerin silineceği tarih bilinmiyor.",
         "status": {
@@ -1424,6 +1429,8 @@
         "acceptanceMissing": "Kabul kaydı okunamadı.",
         "noAcceptedFails": "Kabul edilen sürümde başarısız satır yoktu.",
         "byConfirmed": "Satıcı onayladı: ürün böyle.",
+        "byAcceptedAsIs": "Satıcı bu hâliyle kabul etti.",
+        "byConfirmedOther": "Satıcı bu satırı onayladı.",
         "byAnswered": "Satıcı soruyu cevapladı: {{answer}}",
         "byUnknown": "Nasıl onaylandığı okunamadı.",
         "noUnchecked": "Kontrol edilmeyen bölüm yoktu.",
@@ -1872,7 +1879,7 @@
       "PLAN_EMPTY": "Değişiklik yok.",
       "PLAN_EXPECTED": "Değişen her limitin mevcut değeri gönderilmeli.",
       "ASSET_NOT_FAILED": "Bu iş artık hatalı değil.",
-      "ASSET_NOT_RETRYABLE": "Bu işin kaynak dosyası yok; yeni yükleme gerekiyor.",
+      "ASSET_NOT_RETRYABLE": "Bu iş burada yeniden denenemez: kaynak dosyası yok, iş onarılmış bir sürüme ait ya da fotoğraf modelinin sürümünü satıcının yeniden kabul etmesi gerekiyor.",
       "MODULAR_SLUG_TAKEN": "Bu URL anahtarı başka bir sistemde kullanılıyor.",
       "MODULAR_CATEGORY_INVALID": "Kategori, Modüler kanepe veya onun alt kategorisi olmalı.",
       "MODULAR_VENDOR_INVALID": "Bu vendor bulunamadı.",
@@ -7409,7 +7416,7 @@
       "appendBlocked": {
         "WORKING": "Model hazırlanırken fotoğraf eklenemez. Fotoğrafları değiştirebilirsiniz.",
         "CLOSED": "Fotoğraf eklemek modeli yeniden hazırlatır ve bu yeni bir tur sayılır; şu anda yeni tur başlatılamaz.",
-        "IN_REVIEW": "Kabul ettiğiniz model ekibimizin incelemesinde. İnceleme bitene kadar fotoğraflar eklenemez ve değiştirilemez."
+        "IN_REVIEW": "Kabul ettiğiniz model işleniyor ya da ekibimizin incelemesinde. Bu sürede fotoğraflar eklenemez ve değiştirilemez."
       },
       "appendRound_one": "Bu fotoğraflardan bir model hazırlandı. Fotoğraf eklerseniz model yeniden hazırlanır; bu yeni bir tur sayılır ve kalan {{count}} tur hakkınızdan düşer.",
       "appendRound_other": "Bu fotoğraflardan bir model hazırlandı. Fotoğraf eklerseniz model yeniden hazırlanır; bu yeni bir tur sayılır ve kalan {{count}} tur hakkınızdan düşer.",
@@ -7483,8 +7490,13 @@
       "FAILED": "Model hazırlanamadı.",
       "CANCELLED": "Model çalışması iptal edildi.",
       "EXPIRED": "Model çalışmasının süresi doldu.",
+      "APPROVED": "Model onaylandı.",
       "lastRoundFailed": "Son deneme tamamlanamadı; önceki model duruyor.",
-      "inReview": "Kabul ettiğiniz model ekibimizin incelemesinde. İnceleme bitene kadar düzeltme, cevap ve fotoğraf değişikliği gönderilemez. Model onaylandığında fotoğraflarınız silinir.",
+      "inReview": "Kabul ettiğiniz model işleniyor ya da ekibimizin incelemesinde. Bu sürede düzeltme, cevap ve fotoğraf değişikliği gönderilemez. Model onaylanırsa fotoğraflarınız silinir.",
+      "modelNext": {
+        "live": "Fotoğraflarınız duruyor; bu sayfadan devam edebilirsiniz.",
+        "gone": "Bu ürünün fotoğrafları artık geçerli değil; bu çalışma kısa süre içinde sona erer. Yeni bir model için fotoğrafları yeniden yükleyin."
+      },
       "cancelInReview": "İnceleme sürerken çalışma iptal edilemez.",
       "reason": {
         "CANCELLED_BY_VENDOR": "Çalışma mağazanız tarafından iptal edildi.",
@@ -7501,9 +7513,12 @@
         "PRODUCT_LIMIT": "Bu ürün için model hazırlama sınırına ulaşıldı. Devam etmek için ekibimize başvurun.",
         "SERVICE_UNAVAILABLE": "Model hazırlama hizmetine şu anda ulaşılamıyor. Daha sonra yeniden deneyin.",
         "INTERNAL": "Bizden kaynaklanan bir sorun oluştu. Yeniden deneyin; sorun sürerse ekibimize başvurun.",
-        "unknown": "Çalışma tamamlanamadı. Yeniden deneyin. (Kod: {{code}})"
+        "MODEL_APPROVED": "Kabul ettiğiniz model ekibimizce onaylandı ve ürününüzde duruyor. Çalışma bununla sona erdi; çalışmanın görüntüleri, dosyaları ve fotoğraflarınız silinir.",
+        "MODEL_TURNED_DOWN": "Kabul ettiğiniz model reddedildi ve yayımlanmayacak. Ret ekibimizden, otomatik dosya kontrollerinden ya da fotoğrafların veya iznin artık geçerli olmamasından gelmiş olabilir.",
+        "MODEL_NOT_PROCESSED": "Kabul ettiğiniz model işlenemedi; ekibimizin incelemesine ulaşmadı.",
+        "unknown": "Çalışma tamamlanamadı. Yeniden deneyin; sorun sürerse ekibimize başvurun."
       },
-      "expires": "Modelin görüntüleri ve dosyası en geç {{date}} tarihinde silinir. Bir sürümü kabul edecekseniz bu tarihten önce aşağıdan kabul edin.",
+      "expires": "Bir sürümü kabul edecekseniz {{date}} tarihinden önce aşağıdan kabul edin. Çalışma o tarihte, fotoğraflar daha önce silinir ya da değiştirilirse daha erken sona erer; görüntüleri ve model dosyası ardından silinir.",
       "purged": "Bu çalışmanın görüntüleri ve model dosyası silindi.",
       "cancel": "Çalışmayı iptal et",
       "cancelWarn": "Çalışmayı iptal ederseniz hazırlanan görüntüler ve model dosyası silinir. İptal etmek istiyor musunuz?",
@@ -7609,7 +7624,7 @@
     },
     "accept": {
       "title": "Bu sürümü kabul edin",
-      "intro": "{{n}}. sürüm istediğiniz gibiyse kabul edin; model ekibimizin incelemesine gider.",
+      "intro": "{{n}}. sürüm istediğiniz gibiyse kabul edin. Model işlenip otomatik dosya kontrollerinden geçerse ekibimizin incelemesine gider.",
       "open": "{{n}}. sürümü kabul et",
       "version": "{{n}}. sürüm kabul edilecek.",
       "listIntro": "Kabul etmeden önce aşağıdaki her maddeyi okuyup işaretleyin.",
@@ -7624,16 +7639,18 @@
       "compared": "Bunu fotoğraflarımla karşılaştırdım.",
       "whatTitle": "Kabul ettiğinizde",
       "what": {
-        "review": "Model ekibimizin incelemesine gider.",
-        "stops": "İnceleme bitene kadar düzeltme, cevap ve fotoğraf değişikliği gönderilemez.",
+        "review": "Model işlenip otomatik dosya kontrollerinden geçerse ekibimizin incelemesine gider.",
+        "stops": "Model işlenirken ve incelemedeyken düzeltme, cevap ve fotoğraf değişikliği gönderilemez.",
         "photos": "Model onaylandığında fotoğraflarınız silinir.",
-        "rejected": "Ekibimiz modeli reddederse bu sayfadan devam edebilirsiniz."
+        "rejected": "Model reddedilir ya da işlenemezse ve fotoğraflarınız hâlâ duruyorsa bu sayfadan devam edebilirsiniz."
       },
       "needAll": "Kabul etmek için listedeki her maddeyi işaretleyin.",
       "send": "Kabul et ve incelemeye gönder",
       "close": "Vazgeç",
       "noFile": "Bu sürümün model dosyası artık yok; bu sürüm kabul edilemez.",
-      "notNow": "Model hazırlanırken veya beklerken bir sürüm kabul edilemez. Hazırlık bitince kabul edebilirsiniz."
+      "notNow": "Model hazırlanırken, beklemedeyken ya da bir sorunun cevabını beklerken sürüm kabul edilemez. Model hazır olduğunda kabul edebilirsiniz.",
+      "inReviewNote": "Kabul edilen model işleniyor ya da ekibimizin incelemesinde; bu sürede başka bir sürüm kabul edilemez.",
+      "ticksReset": "Gösterilen sürüm değiştiği için kabul adımındaki işaretleriniz {{n}}. sürüme taşınmadı. Bu sürüm için yeniden işaretleyin."
     },
     "compare": {
       "title": "Fotoğraf ve model",
@@ -7741,6 +7758,7 @@
       "sent": "Düzeltmeniz alındı. Yeni sürüm hazırlanıyor.",
       "refilled": "Tamamlanamayan turun noktaları forma yeniden eklendi. Gözden geçirip gönderin.",
       "marksDropped": "Modelin görüntüsündeki işaretler bu sürüme taşınamadı; gerekirse yeniden işaretleyin.",
+      "photoMarksDropped": "Fotoğraf seti değiştiği için fotoğraflardaki işaretler kaldırıldı; gerekirse yeniden işaretleyin.",
       "olderBase": "Bu sürümden devam ederseniz sonraki sürümlerdeki düzeltmeler uygulanmaz."
     },
     "answers": {
@@ -7798,16 +7816,16 @@
       "options": "Şunları yapabilirsiniz:",
       "option": {
         "ACCEPT_EXISTING": "Hazır sürümlerden birini kabul edin: sürümün altındaki \"Bu sürümü kabul edin\" bölümünden.",
-        "ASK_TEAM": "Ekibimizden bu ürün için model isteyin; talebi 3B Destek ve AR sayfasından gönderebilirsiniz."
+        "ASK_TEAM": "Ekibimizden bu ürün için model isteyin; talebi 3D Destek ve AR sayfasından gönderebilirsiniz."
       },
-      "askTeamLink": "3B Destek ve AR sayfasını aç",
+      "askTeamLink": "3D Destek ve AR sayfasını aç",
       "cannot": {
         "WORKING": "Model hazırlanırken yeni tur başlatılamaz. Hazırlık bitince devam edebilirsiniz.",
         "WAITING": "Model beklemede; devam ettiğinde yeni tur başlatabilirsiniz.",
         "ENDED": "Bu çalışma sona erdiği için yeni tur başlatılamaz.",
         "PURGED": "Bu çalışmanın dosyaları silindiği için yeni tur başlatılamaz.",
         "NO_VERSION": "İlk model hazır olduğunda düzeltme isteyebilirsiniz.",
-        "IN_REVIEW": "Kabul ettiğiniz model ekibimizin incelemesinde. İnceleme bitene kadar düzeltme ve cevap gönderilemez.",
+        "IN_REVIEW": "Kabul ettiğiniz model işleniyor ya da ekibimizin incelemesinde. Bu sürede düzeltme ve cevap gönderilemez.",
         "OTHER": "Şu anda yeni tur başlatılamaz. Sayfa açık kaldıkça durum güncellenir."
       }
     },
@@ -7834,7 +7852,7 @@
       "resendWarn": "Yazmakta olduğunuz düzeltme, tamamlanamayan turun noktalarıyla değiştirilecek. Devam etmek istiyor musunuz?",
       "resendConfirm": "Evet, değiştir",
       "resendKeep": "Vazgeç",
-      "failedNote": "Bu tur yeni bir sürüm oluşturmadı. Noktaları forma geri alıp yeniden gönderebilirsiniz.",
+      "failedNote": "Bu tur yeni bir sürüm oluşturmadı. Tamamlanamayan bir tur da tur hakkınızdan düşebilir; kalan hakkınız \"Tur hakları\" bölümünde yazar. Noktaları forma geri alıp yeniden gönderebilirsiniz.",
       "photosAdded": "Eklenen fotoğraflarla model yeniden hazırlandı.",
       "answerYes": "Evet",
       "answerNo": "Hayır",
@@ -7903,7 +7921,7 @@
       "PHOTO_MODEL_CAP_REACHED": "Bu ürün için yeni tur başlatılamaz; tur hakları doldu. Ekibimize başvurabilirsiniz.",
       "PHOTO_MODEL_CAP_REACHED_ROUNDS": "Bu ürünün tur hakları doldu; yeni tur başlatılamaz. Ekibimize başvurabilirsiniz.",
       "PHOTO_MODEL_CAP_REACHED_SPEND": "Bu ürün için ayrılan model hazırlama hakkı doldu; yeni tur başlatılamaz. Ekibimize başvurabilirsiniz.",
-      "PHOTO_MODEL_RUN_ENDING": "Bu çalışmanın fotoğraflarının süresi doldu; model dosyaları yakında silinecek.",
+      "PHOTO_MODEL_RUN_ENDING": "Bu çalışma sona eriyor; bu işlem artık yapılamaz. Sayfa yenilendi.",
       "round": {
         "ROUND_INVALID": "Düzeltme okunamadı. Sayfayı yenileyip yeniden deneyin.",
         "LAYER_INVALID": "Düzeltilecek bölümü seçin.",
@@ -7939,8 +7957,12 @@
       "append": {
         "PHOTO_MODEL_CAP_REACHED_ROUNDS": "Bu ürünün tur hakları doldu. Fotoğraf eklemek yeni bir tur başlatacağı için fotoğraf eklenemez.",
         "PHOTO_MODEL_CAP_REACHED_SPEND": "Bu ürün için ayrılan model hazırlama hakkı doldu. Fotoğraf eklemek yeni bir tur başlatacağı için fotoğraf eklenemez.",
-        "PHOTO_MODEL_RUN_ENDING": "Bu çalışmanın fotoğraflarının süresi doldu; fotoğraf eklenemez. Fotoğrafları değiştirebilirsiniz.",
+        "PHOTO_MODEL_RUN_ENDING": "Bu çalışma sona eriyor; fotoğraf eklenemez. Sayfa yenilendi.",
         "PHOTO_MODEL_IN_REVIEW": "Model ekibimizin incelemesinde; fotoğraflar inceleme bittikten sonra eklenebilir."
+      },
+      "cancel": {
+        "PHOTO_MODEL_RUN_ENDING": "Kabul ettiğiniz model onaylandı; bu çalışma sona eriyor ve iptal edilemez. Sayfa yenilendi.",
+        "PHOTO_MODEL_IN_REVIEW": "Kabul ettiğiniz model işleniyor ya da ekibimizin incelemesinde; bu sürede çalışma iptal edilemez."
       },
       "accept": {
         "PHOTO_MODEL_ACCEPT_INCOMPLETE": "Kabul için her maddenin işaretlenmesi gerekiyor. Eksik kalanlar listede belirtildi; onları da işaretleyip yeniden gönderin.",
@@ -7948,9 +7970,9 @@
         "ACCEPT_CONFIRMATION_UNKNOWN": "Bu sürümün kontrolleri sayfadakinden farklı. Liste yenilendi; gözden geçirip yeniden gönderin.",
         "ACCEPT_LAYER_UNKNOWN": "Kontrol edilmeyen bölümler sayfadakinden farklı. Liste yenilendi; gözden geçirip yeniden gönderin.",
         "PHOTO_MODEL_NO_RUN": "Bu ürün için süren bir model çalışması yok; kabul edilecek bir sürüm kalmadı.",
-        "PHOTO_MODEL_WORKING": "Model hazırlanırken bir sürüm kabul edilemez. Hazırlık bitince yeniden deneyin.",
-        "PHOTO_MODEL_RUN_ENDING": "Bu çalışmanın fotoğraflarının süresi doldu; sürüm artık kabul edilemez.",
-        "PHOTO_MODEL_IN_REVIEW": "Bu çalışmanın kabul edilen modeli zaten ekibimizin incelemesinde. İnceleme bitince yeniden deneyebilirsiniz.",
+        "PHOTO_MODEL_WORKING": "Model hazırlanırken, beklemedeyken ya da bir cevap beklenirken sürüm kabul edilemez. Model hazır olduğunda yeniden deneyin.",
+        "PHOTO_MODEL_RUN_ENDING": "Bu çalışma sona eriyor; sürüm artık kabul edilemez. Sayfa yenilendi.",
+        "PHOTO_MODEL_IN_REVIEW": "Bu çalışmanın kabul edilen modeli işleniyor ya da ekibimizin incelemesinde. Bu bittiğinde yeniden deneyebilirsiniz.",
         "PHOTO_MODEL_VERSION_UNAVAILABLE": "Bu sürüm artık kabul edilemez; dosyası silinmiş olabilir. En yeni sürümü seçin.",
         "PHOTO_MODEL_FILE_UNAVAILABLE": "Model dosyası şu anda okunamıyor. Biraz sonra yeniden kabul edin.",
         "QUEUE_UNAVAILABLE": "Model şu anda incelemeye gönderilemedi. Biraz sonra yeniden kabul edin.",

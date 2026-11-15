@@ -22,7 +22,7 @@ import { isSizeQuestion, PhotoModelWorkbench } from './photoModel/PhotoModelWork
 import { missingGroupNames, photoModelErrorText, usePhotoModelText, useRetryWait } from './photoModel/photoModelText';
 import { PhotoSlotsCard, type PhotoSetUse } from './photoModel/PhotoSlotsCard';
 import { ConfirmBox } from './photoModel/ConfirmBox';
-import { draftInProgress, dropRenderMarks, emptyRound, refillFrom, type RoundDraft } from './photoModel/roundDraft';
+import { draftInProgress, dropPhotoMarks, dropRenderMarks, emptyRound, refillFrom, type RoundDraft } from './photoModel/roundDraft';
 import { useSentPhotos } from './photoModel/useSentPhotos';
 
 const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -51,7 +51,9 @@ export function VendorPhotoModelPage() {
   // The set is asked for only once the run's read has said that the feature is open for this vendor.
   const photoSet = usePhotoSet(id, model.data !== undefined && !modelClosed);
   // Either read may be the one that learns the feature was closed (the switch turned off between the two, a list change).
-  const closed = modelClosed || (photoSet.isError && photoSet.data === undefined && photoModelClosed(photoSet.error));
+  // Review of f25b24c6 (m8): the set's closed answer does not replace a page that already shows a run; that page keeps
+  // what it shows, and the set's card says its read failed.
+  const closed = modelClosed || (photoSet.isError && photoSet.data === undefined && photoModelClosed(photoSet.error) && !model.data?.run);
   const me = useMe();
   const grant = useGrantPhotoConsent();
   const start = useStartPhotoModel(id);
@@ -78,6 +80,14 @@ export function VendorPhotoModelPage() {
   if (marksFor !== shownVersionId) {
     setMarksFor(shownVersionId);
     setRound((current) => dropRenderMarks(current, shownVersionId));
+  }
+  // The same for the photo set (review of f25b24c6, m1): a photo mark names a photo of the set it was drawn on. Only a
+  // read that answered counts (a set read that failed keeps the last one), so a pending or failed read drops nothing.
+  const pageSetId = photoSet.data === undefined ? undefined : photoSet.data?.id ?? null;
+  const [photoMarksFor, setPhotoMarksFor] = useState(pageSetId);
+  if (pageSetId !== undefined && photoMarksFor !== pageSetId) {
+    setPhotoMarksFor(pageSetId);
+    setRound((current) => dropPhotoMarks(current, pageSetId));
   }
 
   const refresh = useCallback(() => {
@@ -183,7 +193,7 @@ export function VendorPhotoModelPage() {
     if (!base) return;
     setShownId(base.id === newest?.id ? null : base.id);
     // A layer the API no longer offers is not put back (review minor): the vendor chooses again.
-    setRound(refillFrom(failed.points, failed.layer, base.id, state.limits?.layers ?? []));
+    setRound(refillFrom(failed.points, failed.layer, base.id, state.limits?.layers ?? [], set?.id ?? null));
     setTimeout(() => formRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 0);
   };
   // A draft in progress is not overwritten without asking (review minor).
@@ -265,6 +275,8 @@ export function VendorPhotoModelPage() {
         <PhotoModelRunCard
           // What cannot be started is not offered: without the consent text there is no start, only the run that exists.
           state={available ? state : { ...state, canStart: false }}
+          // What the run card may say about a turned-down model (review of f25b24c6, M1): only a set read that answered.
+          photos={photoSet.data === undefined ? 'unknown' : set ? 'live' : 'gone'}
           needs={needs}
           starting={start.isPending}
           startWaiting={startWaiting}
@@ -272,7 +284,8 @@ export function VendorPhotoModelPage() {
           startError={start.isError && !consentTextUnreleased(start.error) ? photoModelErrorText(text, i18n.language, start.error) : null}
           onStart={() => start.mutate(undefined, { onError: failed })}
           cancelling={cancel.isPending}
-          cancelError={cancel.isError ? photoModelErrorText(text, i18n.language, cancel.error) : null}
+          // A cancel's refusals have their own sentences (the API's cancel answers 409 PHOTO_MODEL_RUN_ENDING and IN_REVIEW).
+          cancelError={cancel.isError ? photoModelErrorText(text, i18n.language, cancel.error, 'cancel') : null}
           onCancel={() => cancel.mutate(undefined, { onSuccess: () => start.reset() })}
         />
       )}
@@ -290,6 +303,7 @@ export function VendorPhotoModelPage() {
           version={shown}
           isNewest={shown.id === newest?.id}
           photos={photos}
+          photoSetId={set?.id ?? null}
           round={round}
           onRound={setRound}
           onBackToNewest={() => show(null)}

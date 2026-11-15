@@ -6,16 +6,49 @@ import { type PhotoModelRun, type PhotoModelState } from '../../../vendor/photoM
 import { ConfirmBox } from './ConfirmBox';
 import { dateText, dateTimeText, type PhotoModelText, usePhotoModelText } from './photoModelText';
 
-/** Why a run ended (or its last round failed), as a sentence: the reason's own, else the neutral one with the code. */
+/**
+ * Why a run ended (or its last round failed), as a sentence: the reason's own, else the neutral one. The code itself never
+ * reaches the vendor (OC-00 rule 12 as the owner applies it to this page).
+ */
 export function runReasonText(text: PhotoModelText, reason: string | null): string | null {
   if (!reason) return null;
-  return text(`run.reason.${reason}`) ?? text('run.reason.unknown', { code: reason });
+  return text(`run.reason.${reason}`) ?? text('run.reason.unknown');
 }
 
-function RunStatus({ run }: { run: PhotoModelRun }) {
+/**
+ * Review of f25b24c6 (M1): the reasons that say what became of an ACCEPTED model (`vendor-projection.ts`), not that a
+ * round failed: no "the last attempt did not finish" before them. MODEL_APPROVED is stored when the run ends with its
+ * approved model (status EXPIRED); the other two are derived for an idle run whose accepted model was turned down (by our
+ * team, by the automatic file checks, or automatically because the photos or a consent are no longer valid) or could not
+ * be processed (status READY again).
+ */
+export const MODEL_OUTCOME_REASONS: readonly string[] = ['MODEL_APPROVED', 'MODEL_TURNED_DOWN', 'MODEL_NOT_PROCESSED'];
+
+/**
+ * What the page knows of the photo set, from its own read: `live` (the product has a live set), `gone` (the read answered:
+ * none), `unknown` (no answer yet, or it failed). The projection does not say who turned a model down; the set is the one
+ * thing that tells the two outcomes apart: with the set gone (withdrawn, expired) the run ends soon (`DUE_RUN`).
+ */
+export type RunPhotos = 'live' | 'gone' | 'unknown';
+
+function ModelOutcome({ run, photos }: { run: PhotoModelRun; photos: RunPhotos }) {
+  const text = usePhotoModelText();
+  const reason = runReasonText(text, run.reason);
+  // Only an idle run can be gone on with; an ended one says only what happened.
+  const next = run.reason !== 'MODEL_APPROVED' && run.canCancel && photos !== 'unknown' ? text(photos === 'live' ? 'run.modelNext.live' : 'run.modelNext.gone') : null;
+  return (
+    <div data-testid="photo-model-outcome" data-reason={run.reason ?? undefined} className="space-y-1">
+      {reason && <p className="text-sm text-ink-900">{reason}</p>}
+      {next && <p className="text-sm text-ink-900">{next}</p>}
+    </div>
+  );
+}
+
+function RunStatus({ run, photos }: { run: PhotoModelRun; photos: RunPhotos }) {
   const { i18n } = useTranslation();
   const text = usePhotoModelText();
   const reason = runReasonText(text, run.reason);
+  const outcome = run.reason !== null && MODEL_OUTCOME_REASONS.includes(run.reason);
   switch (run.status) {
     case 'WORKING':
       return (
@@ -44,15 +77,16 @@ function RunStatus({ run }: { run: PhotoModelRun }) {
           <p className="text-sm font-semibold text-ink-950">{text(`run.${run.status}`)}</p>
           {/* Part 10: the accepted model is with our team; what that stops, and what happens to the photos. */}
           {run.inReview && <p role="status" data-testid="photo-model-in-review" className="text-sm text-ink-900">{text('run.inReview')}</p>}
-          {/* A later round failed while this version stands. */}
-          {reason && <p className="text-sm text-ink-900">{text('run.lastRoundFailed')} {reason}</p>}
+          {/* What became of the accepted model; else a later round failed while this version stands. */}
+          {outcome ? <ModelOutcome run={run} photos={photos} /> : reason && <p className="text-sm text-ink-900">{text('run.lastRoundFailed')} {reason}</p>}
         </div>
       );
     default:
       return (
-        <div role="alert" data-testid="photo-model-ended" data-run-status={run.status} className="space-y-1">
-          <p className="text-sm font-semibold text-ink-950">{text(`run.${run.status}`)}</p>
-          {reason && <p className="text-sm text-ink-900">{reason}</p>}
+        <div role={run.reason === 'MODEL_APPROVED' ? 'status' : 'alert'} data-testid="photo-model-ended" data-run-status={run.status} className="space-y-1">
+          {/* An approved model ends the run: "the run expired" would not be what happened. */}
+          <p className="text-sm font-semibold text-ink-950">{text(run.reason === 'MODEL_APPROVED' ? 'run.APPROVED' : `run.${run.status}`)}</p>
+          {outcome ? <ModelOutcome run={run} photos={photos} /> : reason && <p className="text-sm text-ink-900">{reason}</p>}
         </div>
       );
   }
@@ -75,7 +109,10 @@ export function PhotoModelRunCard({
   onCancel,
   startWaiting = false,
   cancelWaiting = false,
+  photos = 'unknown',
 }: {
+  /** What the page's own read of the photo set says (`RunPhotos`); `unknown` when the caller does not know. */
+  photos?: RunPhotos;
   /** The last start or cancel was refused with a `Retry-After` that has not passed: its button waits. */
   startWaiting?: boolean;
   cancelWaiting?: boolean;
@@ -105,11 +142,13 @@ export function PhotoModelRunCard({
   return (
     <section aria-label={title ?? undefined} data-testid="photo-model-run" data-run-status={run?.status ?? 'NONE'} className="space-y-4 rounded-[14px] border border-ink-200 bg-white p-4 sm:p-5">
       {title && <h2 className="text-lg font-semibold text-ink-950">{title}</h2>}
-      {run && <RunStatus run={run} />}
+      {run && <RunStatus run={run} photos={photos} />}
       {run?.filesPurged && <p className="text-sm text-ink-700">{text('run.purged')}</p>}
       {expires && <p data-testid="photo-model-expires" className="text-sm text-ink-700">{text('run.expires', { date: expires })}</p>}
 
-      {state.canStart && (
+      {/* The API may say canStart while an accepted model of the run is in review (coordinator, after the review of
+          f25b24c6); a new run is not offered then. */}
+      {state.canStart && !run?.inReview && (
         <div className="space-y-2" data-testid="photo-model-start">
           {!run && <p className="text-sm text-ink-700">{text('start.intro')}</p>}
           {needs.length > 0 && (

@@ -43,7 +43,7 @@ describe('photoModelOf, part 9 fields (OC-00 rule 12: allow-list)', () => {
       // The photo mark is clamped to the picture; a render mark under a hundredth is no mark; unknown and out-of-range counts are dropped.
       { text: 'Three bars', photo: { index: 1, rect: { x: 0.8, y: 0, w: 0.2, h: 0.5 } }, render: null, counts: { LEGS: 3 } },
     ]);
-    expect(round!.answers).toEqual([{ questionId: 'q1', code: 'PARTS_INTERSECT', kind: 'YES_NO', answer: { yes: false }, text: null }]);
+    expect(round!.answers).toEqual([{ questionId: 'q1', code: 'PARTS_INTERSECT', kind: 'YES_NO', answer: { yes: false }, text: null, fromModel: false }]);
     expect(JSON.stringify(state)).not.toMatch(/spentUsd|5\.9|PAY_MORE|WHEELS|rating|TELEPATHY/);
   });
 
@@ -169,12 +169,12 @@ describe('useSentPhotos: the files this page uploaded, revoked when they go', ()
 
   it('create, then append, then a replace by someone else: each URL made once and revoked when dropped and on unmount', async () => {
     await show(null);
-    await act(async () => api.onSent('create', [blob(), blob(), blob()], 0));
+    await act(async () => api.onSent('create', [blob(), blob(), blob()], 0, 'set-1'));
     // Not shown until the page has read the set the files went to.
     expect(api.urlOf(0)).toBeNull();
     await show(set('set-1', 3));
     expect([0, 1, 2].map((index) => api.urlOf(index))).toEqual(['blob:held/1', 'blob:held/2', 'blob:held/3']);
-    await act(async () => api.onSent('append', [blob()], 3));
+    await act(async () => api.onSent('append', [blob()], 3, 'set-1'));
     await show(set('set-1', 4));
     expect(api.urlOf(3)).toBe('blob:held/4');
     expect(revoked).toEqual([]);
@@ -182,13 +182,28 @@ describe('useSentPhotos: the files this page uploaded, revoked when they go', ()
     await show(set('set-2', 3));
     expect(api.urlOf(0)).toBeNull();
     expect(revoked.sort()).toEqual(['blob:held/1', 'blob:held/2', 'blob:held/3', 'blob:held/4']);
-    await act(async () => api.onSent('replace', [blob()], 0));
+    await act(async () => api.onSent('replace', [blob()], 0, 'set-3'));
     await show(set('set-3', 1));
     expect(api.urlOf(0)).toBe('blob:held/5');
     act(() => root.unmount());
     root = createRoot(host);
     expect(revoked).toContain('blob:held/5');
     expect(new Set(revoked).size).toBe(made.length);
+  });
+
+  it('review m2: only the set the upload answer names adopts the files; a set read later that is another one drops them', async () => {
+    await show(null);
+    // The answer named set-A; meanwhile another member's set-B is what the page reads first.
+    await act(async () => api.onSent('create', [blob(), blob(), blob()], 0, 'set-A'));
+    await show(set('set-B', 3));
+    expect(api.urlOf(0)).toBeNull();
+    expect(revoked.sort()).toEqual(['blob:held/1', 'blob:held/2', 'blob:held/3']);
+    // Even when set-A shows up afterwards, the files are gone (they were dropped, not adopted by set-B).
+    await show(set('set-A', 3));
+    expect(api.urlOf(0)).toBeNull();
+    // An answer that names no set holds nothing.
+    await act(async () => api.onSent('create', [blob()], 0, null));
+    expect(made).toHaveLength(3);
   });
 });
 

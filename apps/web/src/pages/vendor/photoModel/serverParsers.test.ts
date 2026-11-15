@@ -1,26 +1,36 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { acceptBodyOf } from '../../../vendor/photoModel.api';
+import en from '../../../i18n/locales/en.json';
+import tr from '../../../i18n/locales/tr.json';
+import { acceptBodyOf, acceptRequirementsOf, checkIsTeam, photoModelOf } from '../../../vendor/photoModel.api';
 import { cleanSentence, roundInput, type RoundDraft } from './roundDraft';
 
 /**
- * The server's own parsers (`apps/api/src/photo-model/correction.ts`, pure: no Nest, no database): the bodies this page
- * builds must pass them unchanged. Loaded at run time by a computed path, so the web's type check (which cannot compile
- * the API's sources) does not follow it; vitest resolves it like any module.
+ * The server's own pure modules (`apps/api/src/photo-model/correction.ts`, `accept-rules.ts`, `vendor-projection.ts`: no
+ * Nest, no database): the bodies this page builds must pass them unchanged, and what the page computes must be what they
+ * compute. Loaded at run time by a path relative to THIS file (not the working directory), so the web's type check (which
+ * cannot compile the API's sources) does not follow it; vitest resolves it like any module.
  */
-type ServerParsers = {
+type AcceptRequirements = { fails: string[]; answered: { code: string; questionId: string }[]; uncheckedLayers: string[] };
+type ServerModules = {
   cleanSentence: (value: unknown) => string | null;
   parseAnswer: (question: { kind: string; options: readonly string[] }, value: unknown) => unknown;
   parseCorrectionRound: (value: unknown, context: { frameCount: number }) => { ok: true; points: { text: string }[] } | { ok: false; code: string };
+  acceptRequirements: (checks: unknown, versionId: string, questions: readonly Record<string, unknown>[]) => AcceptRequirements;
+  parseAcceptBody: (body: unknown, requirements: AcceptRequirements) => { ok: true; body: { confirmations: string[]; comparedLayers: string[] } } | { ok: false; code: string };
+  missingForAccept: (requirements: AcceptRequirements, body: { confirmations: string[]; comparedLayers: string[] }) => { unconfirmed: string[]; unticked: string[] };
+  vendorCheckAction: (row: { code: string; layer: string; level: string; question: boolean; reshoot: boolean }) => string;
+  vendorChecksOf: (checks: unknown) => { code: string; layer: string; level: string; question: boolean; reshoot: boolean; action: string }[];
+  VENDOR_RUN_REASONS: readonly string[];
+  /** `@keyif/photo-model`'s builder issue codes (`checks/table.ts`), which the API's TEAM rule reads. */
+  BUILDER_ISSUE_LEVEL: Readonly<Record<string, unknown>>;
 };
-let server: ServerParsers;
+let server: ServerModules;
+const apiModule = (name: string) => new URL(`../../../../../api/src/photo-model/${name}.ts`, import.meta.url).href;
+const checksTable = new URL('../../../../../../packages/photo-model/src/checks/table.ts', import.meta.url).href;
 beforeAll(async () => {
-  // apps/web is the working directory of the web's tests.
-  const path = `${process.cwd()}/../api/src/photo-model/correction.ts`;
-  server = (await import(/* @vite-ignore */ path)) as ServerParsers;
+  const [correction, accept, projection, table] = await Promise.all([...['correction', 'accept-rules', 'vendor-projection'].map(apiModule), checksTable].map((path) => import(/* @vite-ignore */ path)));
+  server = { ...correction, ...accept, ...projection, BUILDER_ISSUE_LEVEL: table.BUILDER_ISSUE_LEVEL } as ServerModules;
 });
-const serverClean = (value: unknown) => server.cleanSentence(value);
-const parseAnswer = (question: { kind: string; options: readonly string[] }, value: unknown) => server.parseAnswer(question, value);
-const parseCorrectionRound = (value: unknown, context: { frameCount: number }) => server.parseCorrectionRound(value, context);
 
 const V1 = '55555555-5555-4555-8555-555555555555';
 const rect = { x: 0.1, y: 0.2, w: 0.3, h: 0.25 };
@@ -41,35 +51,132 @@ const wireBody = (draft: Pick<RoundDraft, 'layer' | 'points'>) => {
 };
 
 describe('the web-built bodies through the server\'s own parsers (review request)', () => {
-  it('a correction round with a photo mark, a render mark on the base and counts is accepted as built', () => {
+  it('a correction round with a photo mark (with its set id), a render mark on the base and counts is accepted as built; the set id is never sent', () => {
     const body = wireBody({
       layer: 'PARTS',
       points: [
-        { text: '  Üç çubuk  küçük halkada birleşiyor. ', photo: { index: 1, rect }, render: { versionId: V1, view: 'front', rect }, counts: { BARS_AT_MARK: '3' } },
+        { text: '  Üç çubuk  küçük halkada birleşiyor. ', photo: { index: 1, rect, setId: 'set-1' }, render: { versionId: V1, view: 'front', rect }, counts: { BARS_AT_MARK: '3' } },
         { text: 'Minder havada duruyor.', photo: null, render: null, counts: { CUSHIONS: '1' } },
       ],
     });
     const { baseVersionId, ...round } = body;
     expect(baseVersionId).toBe(V1);
-    const parsed = parseCorrectionRound(round, { frameCount: 3 });
+    expect(round.points[0]!.photo).toEqual({ index: 1, rect });
+    const parsed = server.parseCorrectionRound(round, { frameCount: 3 });
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(parsed.points.map((point) => point.text)).toEqual(['Üç çubuk küçük halkada birleşiyor.', 'Minder havada duruyor.']);
   });
 
   it('the page cleans a sentence exactly as the server stores it', () => {
     const samples = ['a\u0007b', 'x​y‍z', 'l‮r', `${String.fromCodePoint(0xe0041)}t`, ' many   spaces ', 'emoji 👍🏽'];
-    for (const sample of samples) expect(cleanSentence(sample), JSON.stringify(sample)).toBe(serverClean(sample) ?? '');
+    for (const sample of samples) expect(cleanSentence(sample), JSON.stringify(sample)).toBe(server.cleanSentence(sample) ?? '');
   });
 
   it('every answer kind the page sends fits the server\'s parseAnswer', () => {
-    expect(parseAnswer({ kind: 'YES_NO', options: [] }, { yes: false })).toEqual({ yes: false });
-    expect(parseAnswer({ kind: 'COUNT', options: [] }, { count: 3 })).toEqual({ count: 3 });
-    expect(parseAnswer({ kind: 'CHOICE', options: ['Me‍tal', 'Wood'] }, { choice: 'Me‍tal' })).toEqual({ choice: 'Me‍tal' });
-    expect(parseAnswer({ kind: 'TEXT', options: [] }, { text: cleanSentence(' A crossbar. ') })).toEqual({ text: 'A crossbar.' });
+    expect(server.parseAnswer({ kind: 'YES_NO', options: [] }, { yes: false })).toEqual({ yes: false });
+    expect(server.parseAnswer({ kind: 'COUNT', options: [] }, { count: 3 })).toEqual({ count: 3 });
+    expect(server.parseAnswer({ kind: 'CHOICE', options: ['Me‍tal', 'Wood'] }, { choice: 'Me‍tal' })).toEqual({ choice: 'Me‍tal' });
+    expect(server.parseAnswer({ kind: 'TEXT', options: [] }, { text: cleanSentence(' A crossbar. ') })).toEqual({ text: 'A crossbar.' });
+  });
+});
+
+describe('the accept step against the server\'s own accept rules (review of f25b24c6, tests)', () => {
+  const CHECKS = [
+    { code: 'PARTS_INTERSECT', layer: 'structure', level: 'FAIL', question: true, reshoot: false },
+    { code: 'PART_FLOATS', layer: 'structure', level: 'FAIL', question: true, reshoot: false },
+    { code: 'PATTERN_DIRECTION', layer: 'materials', level: 'FAIL', question: true, reshoot: false },
+    { code: 'PATTERN_SEAM', layer: 'materials', level: 'FAIL', question: false, reshoot: false },
+    { code: 'GLB_VALIDATION', layer: 'file', level: 'NOT_CHECKED', question: false, reshoot: false },
+    { code: 'DETAIL_UNCHECKED', layer: 'detail', level: 'NOT_CHECKED', question: false, reshoot: false },
+  ];
+  // The answered questions of version V1 as the server stores them, and as the vendor projection shows them in a round.
+  const QUESTIONS = [
+    { id: 'q1', versionId: V1, source: 'CHECK', code: 'PARTS_INTERSECT', kind: 'YES_NO', status: 'ANSWERED', answer: { yes: true } },
+    // A TEXT answer to a CHECK question: states nothing a code can hold against the row.
+    { id: 'q2', versionId: V1, source: 'CHECK', code: 'PART_FLOATS', kind: 'TEXT', status: 'ANSWERED', answer: { text: 'It is fixed with a screw.' } },
+    // A MODEL question that happens to share a code: not the check's own question.
+    { id: 'q3', versionId: V1, source: 'MODEL', code: 'PATTERN_DIRECTION', kind: 'YES_NO', status: 'ANSWERED', answer: { yes: true } },
+  ];
+  const run = () => photoModelOf({
+    run: {
+      id: 'run-1', status: 'READY', canCancel: true, inReview: false, questions: [],
+      // The version as the vendor projection sends it (`vendorChecksOf`, `vendorVersionOf`'s unchecked layers).
+      versions: [{ id: V1, n: 1, origin: 'FIRST', checks: server.vendorChecksOf(CHECKS), uncheckedLayers: [...new Set(server.vendorChecksOf(CHECKS).filter((row) => row.level === 'NOT_CHECKED').map((row) => row.layer))], renders: [], glbPath: null }],
+      rounds: [{
+        id: 'r', origin: 'ANSWER', layer: null, baseVersionId: V1, createdAt: '2026-11-15T10:00:00.000Z', state: 'DONE', versionId: null, versionN: null, points: [],
+        answers: [
+          { questionId: 'q1', code: 'PARTS_INTERSECT', kind: 'YES_NO', answer: { yes: true }, text: null },
+          { questionId: 'q2', code: 'PART_FLOATS', kind: 'TEXT', answer: { text: 'It is fixed with a screw.' }, text: null },
+          { questionId: 'q3', code: 'PATTERN_DIRECTION', kind: 'YES_NO', answer: { yes: true }, text: 'Is the stripe direction right?' },
+        ],
+      }],
+    },
+  }).run!;
+
+  it('TEXT answers and MODEL questions are not counted: the page asks for exactly what the server would miss', () => {
+    const page = acceptRequirementsOf(run(), run().versions[0]!);
+    const serverSide = server.acceptRequirements(CHECKS, V1, QUESTIONS);
+    // A GLB_VALIDATION row that is NOT_CHECKED reads OK on a rendered version: neither side asks a tick for its layer.
+    expect(serverSide.uncheckedLayers).toEqual(['detail']);
+    expect(page.answered).toEqual(serverSide.answered.map((entry) => entry.code));
+    expect(page.confirm.map((entry) => entry.code)).toEqual(serverSide.fails.filter((code) => !serverSide.answered.some((entry) => entry.code === code)));
+    expect(page.confirm.map((entry) => entry.code)).toEqual(['PART_FLOATS', 'PATTERN_DIRECTION', 'PATTERN_SEAM']);
   });
 
-  it('the accept body has exactly the two documented maps with explicit values', () => {
-    const body = acceptBodyOf({ confirmed: ['PARTS_INTERSECT'], compared: ['detail'] });
-    expect(body).toEqual({ confirmations: { PARTS_INTERSECT: 'PRODUCT_IS_LIKE_THIS' }, comparedLayers: { detail: true } });
+  it('the body the page sends for everything ticked passes parseAcceptBody and leaves nothing missing', () => {
+    const page = acceptRequirementsOf(run(), run().versions[0]!);
+    const requirements = server.acceptRequirements(CHECKS, V1, QUESTIONS);
+    expect(page.layers).toEqual(requirements.uncheckedLayers);
+    // What the vendor ticks: every line the step shows.
+    const body = acceptBodyOf({ confirmed: page.confirm.map((entry) => entry.code), compared: page.layers });
+    const parsed = server.parseAcceptBody(body, requirements);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(server.missingForAccept(requirements, parsed.body)).toMatchObject({ unconfirmed: [], unticked: [] });
+    // Without a confirmation the server misses exactly that code.
+    const short = server.parseAcceptBody(acceptBodyOf({ confirmed: ['PART_FLOATS', 'PATTERN_DIRECTION'], compared: ['detail'] }), requirements);
+    expect(short.ok && server.missingForAccept(requirements, short.body)).toMatchObject({ unconfirmed: ['PATTERN_SEAM'], unticked: [] });
+    // With the word of each tick shown ("accept as it is" for a fault of ours), as the page sends it.
+    const words = acceptBodyOf({ confirmed: page.confirm.map((entry) => entry.code), asIs: page.confirm.filter((entry) => entry.team).map((entry) => entry.code), compared: page.layers });
+    expect(words.confirmations).toEqual({ PART_FLOATS: 'PRODUCT_IS_LIKE_THIS', PATTERN_DIRECTION: 'ACCEPTED_AS_IS', PATTERN_SEAM: 'ACCEPTED_AS_IS' });
+    const withWords = server.parseAcceptBody(words, requirements);
+    expect(withWords.ok).toBe(true);
+    if (withWords.ok) expect(server.missingForAccept(requirements, withWords.body)).toMatchObject({ unconfirmed: [], unticked: [] });
+  });
+
+  it('which codes are "accept as it is" (TEAM) is what the server records as ACCEPTED_AS_IS, when it says', () => {
+    const page = acceptRequirementsOf(run(), run().versions[0]!);
+    const requirements = server.acceptRequirements(CHECKS, V1, QUESTIONS) as AcceptRequirements & { team?: string[] };
+    expect(page.confirm.filter((entry) => entry.team).map((entry) => entry.code)).toEqual(['PATTERN_DIRECTION', 'PATTERN_SEAM']);
+    // The API's list (work in progress at the time of writing): the same codes among those still to confirm.
+    if (Array.isArray(requirements.team)) expect(page.confirm.filter((entry) => entry.team).map((entry) => entry.code)).toEqual(requirements.team.filter((code) => page.confirm.some((entry) => entry.code === code)));
+  });
+
+  it('the body has exactly the two documented maps with explicit values', () => {
+    expect(acceptBodyOf({ confirmed: ['PARTS_INTERSECT'], compared: ['detail'] })).toEqual({ confirmations: { PARTS_INTERSECT: 'PRODUCT_IS_LIKE_THIS' }, comparedLayers: { detail: true } });
+  });
+
+  it('checkIsTeam (the derived TEAM of a row without an action) is the server\'s vendorCheckAction === TEAM', () => {
+    // Every builder issue code the package has (a code added there later fails here instead of reading as the vendor's).
+    const builder = Object.keys(server.BUILDER_ISSUE_LEVEL);
+    expect(builder.length).toBeGreaterThan(10);
+    const codes = [...builder, 'PATTERN_SEAM', 'PATTERN_DIRECTION', 'PARTS_INTERSECT', 'PART_FLOATS', 'SIZE_MISMATCH', 'COLOUR_DIFFERS', 'GLB_VALIDATION', 'CHANGED_OUTSIDE_LAYER'];
+    for (const code of codes) {
+      for (const layer of ['structure', 'materials', 'file', 'size']) {
+        for (const level of ['FAIL', 'FLAG', 'OK', 'NOT_CHECKED']) {
+          for (const reshoot of [false, true]) {
+            const row = { code, layer, level, question: code !== 'PATTERN_SEAM', reshoot };
+            expect(checkIsTeam(row), JSON.stringify(row)).toBe(server.vendorCheckAction(row) === 'TEAM');
+          }
+        }
+      }
+    }
+  });
+
+  it('every reason the API can send has its own sentence in tr and en (the model-outcome reasons included)', () => {
+    for (const reason of server.VENDOR_RUN_REASONS) {
+      expect((en.vendorPhotoModel.run.reason as Record<string, string>)[reason], `en ${reason}`).toBeTruthy();
+      expect((tr.vendorPhotoModel.run.reason as Record<string, string>)[reason], `tr ${reason}`).toBeTruthy();
+    }
+    expect(server.VENDOR_RUN_REASONS).toEqual(expect.arrayContaining(['MODEL_APPROVED', 'MODEL_TURNED_DOWN', 'MODEL_NOT_PROCESSED']));
   });
 });

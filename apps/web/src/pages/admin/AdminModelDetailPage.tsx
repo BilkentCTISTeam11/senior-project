@@ -88,6 +88,10 @@ export function AdminModelDetailPage() {
     );
   }
   const a = detail.data;
+  // Review of f25b24c6 (m7): what a model from photos changes on this page follows the asset's tier, not whether the block
+  // came: a TIER3_PHOTO_MODEL asset never has an AI note or "judge again" in this version (the judge never enrols it), and
+  // a missing block is said, not left out.
+  const fromPhotos = a.tier === 'TIER3_PHOTO_MODEL';
   return (
     <AdminPage title={t('admin.models.detailTitle')} description={t('admin.models.detailSubtitle')} subNav={nav} actions={actions}>
       {detail.isError && (
@@ -107,15 +111,25 @@ export function AdminModelDetailPage() {
             onSelectView={showView}
             // OC-10a part 10: a model from photos has no AI note in this version (`photoModel.aiNote`) and the judge
             // never enrols it, so its own sentence stands in for NOT_A_SCAN and "judge again" is not offered.
-            instead={a.photoModel ? t('admin.models.photoModel.aiNote') : null}
-            extra={a.photoModel ? null : <RejudgeButton key={a.id} assetId={a.id} status={a.status} onRequested={rejudged} />}
+            instead={fromPhotos ? t('admin.models.photoModel.aiNote') : null}
+            extra={fromPhotos ? null : <RejudgeButton key={a.id} assetId={a.id} status={a.status} onRequested={rejudged} />}
           />
           <RecessCard key={a.id} asset={a} />
         </div>
       </div>
       <ReviewRendersCard identity={assetIdentity(a)} repairReview={a.repairReview} selectedView={view} onSelectView={setView} onRetry={() => void detail.refetch()} />
       {a.tier === 'TIER3_VENDOR_SCAN' && <EvidencePhotosCard key={`photos:${a.id}`} assetId={a.id} />}
-      {a.photoModel ? <PhotoModelCard key={`photo-model:${a.id}`} assetId={a.id} value={a.photoModel} /> : null}
+      {fromPhotos &&
+        (a.photoModel ? (
+          <PhotoModelCard key={`photo-model:${a.id}`} assetId={a.id} value={a.photoModel} />
+        ) : (
+          // The API sends no block when no record of the run behind this asset is found (`PhotoModelAdminReview.detail`).
+          <AdminCard title={t('admin.models.photoModel.title')}>
+            <p role="status" data-testid="photo-model-missing" className="text-[13px] text-ink-700">
+              {t('admin.models.photoModel.missing')}
+            </p>
+          </AdminCard>
+        ))}
       {a.tier !== 'TIER1_TEAM' && a.tier !== 'TIER2_PARAMETRIC' && <PrecheckHistoryCard productId={a.product.id} />}
       {/* Keyed by version: a note typed for one version never carries over to another (the "repaired version" link). */}
       <DecisionBar key={`decision:${a.id}`} asset={a} />

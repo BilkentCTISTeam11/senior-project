@@ -61,10 +61,10 @@ describe('allow-lists', () => {
   it('a model-written choice never becomes part of a key; a check\'s choice code is looked up', () => {
     const looked: string[] = [];
     const text = (key: string, options?: Record<string, unknown>) => (looked.push(key), photoModelText(i18n, key, options));
-    expect(answerLine(text, { questionId: 'q', code: 'MODEL_X', kind: 'CHOICE', answer: { choice: 'title' }, text: 'Which?' })).toBe('Which? Answer: title');
+    expect(answerLine(text, { questionId: 'q', code: 'MODEL_X', kind: 'CHOICE', answer: { choice: 'title' }, text: 'Which?', fromModel: true })).toBe('Which? Answer: title');
     expect(looked.some((key) => key.startsWith('answers.option'))).toBe(false);
     looked.length = 0;
-    answerLine(text, { questionId: 'q', code: 'SIZE_MISMATCH', kind: 'CHOICE', answer: { choice: 'KEEP_ENTERED' }, text: null });
+    answerLine(text, { questionId: 'q', code: 'SIZE_MISMATCH', kind: 'CHOICE', answer: { choice: 'KEEP_ENTERED' }, text: null, fromModel: false });
     expect(looked).toContain('answers.option.SIZE_MISMATCH.KEEP_ENTERED');
   });
 

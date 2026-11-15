@@ -137,7 +137,8 @@ describe('PhotoModelRunCard: every state of a run, in the vendor\'s terms', () =
     expect(body()).toContain(EN.run.WAITING_ANSWER);
     await show(stateOf(wireRun()));
     expect(body()).toContain(EN.run.READY);
-    expect(host.querySelector('[data-testid="photo-model-expires"]')!.textContent).toMatch(/^The model's images and file are deleted on .*December.*2026 at the latest\. If you accept a version, accept it below before that date\.$/);
+    // Review of f25b24c6: the date is when accepting stops and the run ends; the files go after it, never "at the latest" on it.
+    expect(host.querySelector('[data-testid="photo-model-expires"]')!.textContent).toMatch(/^If you accept a version, accept it below before .*December.*2026\. The run ends on that date, or earlier if the photos are deleted or replaced before; its images and model file are deleted after that\.$/);
     await show(stateOf(wireRun({ status: 'ACCEPTED' })));
     expect(body()).toContain(EN.run.ACCEPTED);
   });
@@ -163,14 +164,67 @@ describe('PhotoModelRunCard: every state of a run, in the vendor\'s terms', () =
     expect(new Set(REASONS.map((each) => TR.run.reason[each])).size).toBe(REASONS.length);
   });
 
-  it('a reason this build has no sentence for: the neutral sentence with the code, never nothing and never a key', async () => {
+  it('a reason this build has no sentence for: the neutral sentence without the code, never nothing and never a key', async () => {
     await show(stateOf(wireRun({ status: 'FAILED', reason: 'MOON_PHASE', canCancel: false, versions: [], questions: [] }), true));
-    expect(host.querySelector('[data-testid="photo-model-ended"]')!.textContent).toBe(`${EN.run.FAILED}The run could not be finished. Try again. (Code: MOON_PHASE)`);
+    expect(host.querySelector('[data-testid="photo-model-ended"]')!.textContent).toBe(`${EN.run.FAILED}${EN.run.reason.unknown}`);
+    expect(body()).not.toContain('MOON_PHASE');
     // An ended run without a reason still says that it ended.
     await show(stateOf(wireRun({ status: 'EXPIRED', reason: null, canCancel: false, filesPurged: true, versions: [], questions: [] }), true));
     expect(host.querySelector('[data-testid="photo-model-ended"]')!.textContent).toBe(EN.run.EXPIRED);
     expect(body()).toContain(EN.run.purged);
     expect(host.querySelector('[data-testid="photo-model-expires"]')).toBeNull();
+  });
+
+  describe('review of f25b24c6 (M1): what became of the accepted model, never as a failed attempt and never with a code', () => {
+    const outcome = () => host.querySelector('[data-testid="photo-model-outcome"]');
+    it('MODEL_APPROVED: the run ended with it; its own heading (not "expired"), its sentence, nothing to go on with', async () => {
+      await show(stateOf(wireRun({ status: 'EXPIRED', reason: 'MODEL_APPROVED', canCancel: false, finishedAt: '2026-11-16T10:00:00.000Z', versions: [], questions: [] }), true), { photos: 'gone' });
+      const ended = host.querySelector('[data-testid="photo-model-ended"]')!;
+      expect(ended.getAttribute('role')).toBe('status');
+      expect(ended.textContent).toBe(`${EN.run.APPROVED}${EN.run.reason.MODEL_APPROVED}`);
+      expect(body()).not.toContain(EN.run.EXPIRED);
+      expect(body()).not.toContain(EN.run.lastRoundFailed);
+      expect(body()).not.toContain(EN.run.modelNext.gone);
+      expect(body()).not.toContain('MODEL_APPROVED');
+    });
+    it('MODEL_TURNED_DOWN with the photos still there: READY again, "you can go on", no "last attempt" prefix', async () => {
+      await show(stateOf(wireRun({ status: 'READY', reason: 'MODEL_TURNED_DOWN' })), { photos: 'live' });
+      expect(outcome()!.textContent).toBe(`${EN.run.reason.MODEL_TURNED_DOWN}${EN.run.modelNext.live}`);
+      expect(body()).not.toContain(EN.run.lastRoundFailed);
+      expect(body()).not.toContain('MODEL_TURNED_DOWN');
+      // The base sentence is true whoever turned it down: it does not say our team did.
+      expect(EN.run.reason.MODEL_TURNED_DOWN).toContain('may have been');
+    });
+    it('MODEL_TURNED_DOWN with the photos gone (withdrawn, expired): no "go on from this page", the run ends; nothing extra while the set is unknown', async () => {
+      await show(stateOf(wireRun({ status: 'READY', reason: 'MODEL_TURNED_DOWN' })), { photos: 'gone' });
+      expect(outcome()!.textContent).toBe(`${EN.run.reason.MODEL_TURNED_DOWN}${EN.run.modelNext.gone}`);
+      expect(body()).not.toContain(EN.run.modelNext.live);
+      await show(stateOf(wireRun({ status: 'READY', reason: 'MODEL_TURNED_DOWN' })), { photos: 'unknown' });
+      expect(outcome()!.textContent).toBe(EN.run.reason.MODEL_TURNED_DOWN);
+    });
+    it('MODEL_NOT_PROCESSED: its own sentence, then what the set allows', async () => {
+      await show(stateOf(wireRun({ status: 'READY', reason: 'MODEL_NOT_PROCESSED' })), { photos: 'live' });
+      expect(outcome()!.textContent).toBe(`${EN.run.reason.MODEL_NOT_PROCESSED}${EN.run.modelNext.live}`);
+      expect(body()).not.toContain(EN.run.lastRoundFailed);
+      expect(body()).not.toContain('MODEL_NOT_PROCESSED');
+    });
+    it.each(['MODEL_APPROVED', 'MODEL_TURNED_DOWN', 'MODEL_NOT_PROCESSED'] as const)('%s has its own sentence in tr and en', (reason) => {
+      expect(EN.run.reason[reason]).toMatch(/\.$/);
+      expect(TR.run.reason[reason]).toMatch(/\.$/);
+      expect(TR.run.reason[reason]).not.toBe(TR.run.reason.unknown);
+    });
+  });
+
+  it('a run whose accepted model is in review offers no new start, even when the API says canStart', async () => {
+    await show(stateOf(wireRun({ status: 'ACCEPTED', inReview: true }), true));
+    expect(host.querySelector('[data-testid="photo-model-start"]')).toBeNull();
+    expect(button('Build my model')).toBeUndefined();
+  });
+
+  it.each(['PHOTO_MODEL_RUN_ENDING', 'PHOTO_MODEL_IN_REVIEW'] as const)('a cancel refused with 409 %s has its own sentence in tr and en', (code) => {
+    const sentence = photoModelErrorText((key, options) => photoModelText(i18n, key, options), 'en', new ApiError({ statusCode: 409, code, message: 'x' }), 'cancel');
+    expect(sentence).toBe(EN.errors.cancel[code]);
+    expect(TR.errors.cancel[code]).toMatch(/\.$/);
   });
 
   it('cancel asks first: nothing is cancelled until the vendor confirms', async () => {
@@ -532,6 +586,13 @@ describe('OC-00 rule 12: nothing but check results, a band and sentences reaches
       expect(value, key).not.toMatch(/puan|skor|score|claude|anthropic|sonnet|opus|haiku|gpt|gemini|yapay zek|\bAI\b|dolar|USD|\$|ücret|maliyet|\bcost|bütçe|budget|token|prompt/i);
       expect(value.trim(), key).not.toBe('');
       expect(value, key).not.toMatch(/[!–—]/);
+    }
+  });
+
+  it('review of f25b24c6: "ask our team" names the 3D support page by its own title', () => {
+    for (const [tree, root] of [[TR, tr], [EN, en]] as const) {
+      expect(tree.limits.option.ASK_TEAM.toLowerCase()).toContain(root.vendor3d.title.toLowerCase());
+      expect(tree.limits.askTeamLink.toLowerCase()).toContain(root.vendor3d.title.toLowerCase());
     }
   });
 

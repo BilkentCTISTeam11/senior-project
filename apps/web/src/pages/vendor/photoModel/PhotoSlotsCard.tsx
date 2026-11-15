@@ -67,7 +67,7 @@ export function PhotoSlotsCard({
   upload = uploadPhotoSet,
 }: {
   /** The files that were stored, as encoded and sent, with the number of the first one in the set. */
-  onSent?: (mode: 'create' | 'replace' | 'append', photos: readonly PhotoUpload[], firstIndex: number) => void;
+  onSent?: (mode: 'create' | 'replace' | 'append', photos: readonly PhotoUpload[], firstIndex: number, setId: string | null) => void;
   /** A refused upload, for the page (a consent withdrawn elsewhere reads the account again). */
   onFailure?: (error: unknown) => void;
   /** `use` ROUND: the rounds the product has left, for the sentence before the upload. */
@@ -224,7 +224,8 @@ export function PhotoSlotsCard({
       const after = photoSetOf(answer);
       const sentIndices = after ? [...after.photos].sort((a, b) => a.index - b.index).slice(-encoded.length).map((photo) => photo.index) : [];
       const firstIndex = mode !== 'append' ? 0 : sentIndices.length === encoded.length ? sentIndices[0]! : stored.length;
-      onSent?.(mode, encoded, firstIndex);
+      // The set the answer names, and only that one (review of f25b24c6, m2): the files are not adopted by a set read later.
+      onSent?.(mode, encoded, firstIndex, after?.id ?? null);
       clearPicks();
       setReplacing(false);
       setDone(true);

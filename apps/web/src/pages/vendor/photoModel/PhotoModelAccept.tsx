@@ -5,7 +5,7 @@ import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../lib/cn';
 import {
-  acceptIncompleteOf, type AcceptInput, type AcceptRequirements, type PhotoModelVersion, withAcceptDetails,
+  acceptIncompleteOf, type AcceptInput, type AcceptMissing, type AcceptRequirements, type PhotoModelVersion, withAcceptDetails,
 } from '../../../vendor/photoModel.api';
 import { photoModelErrorText, type PhotoModelText, usePhotoModelText, useRetryWait } from './photoModelText';
 
@@ -75,7 +75,9 @@ export const PhotoModelAccept = forwardRef<HTMLElement, {
   draft: AcceptDraft;
   onDraft: (next: AcceptDraft) => void;
   onSend: (input: AcceptInput) => Promise<unknown>;
-}>(function PhotoModelAccept({ version, requirements: computed, draft, onDraft, onSend }, ref) {
+  /** The step had ticks (or was open) for another version: they were not carried over, and a line says so (review m5). */
+  ticksReset?: boolean;
+}>(function PhotoModelAccept({ version, requirements: computed, draft, onDraft, onSend, ticksReset = false }, ref) {
   const text = usePhotoModelText();
   const { i18n } = useTranslation();
   const ids = useId();
@@ -83,7 +85,7 @@ export const PhotoModelAccept = forwardRef<HTMLElement, {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   // What the server said is still missing (kept until the next send), and keys it called unknown for this version.
-  const [missing, setMissing] = useState<{ unconfirmed: string[]; unticked: string[] } | null>(null);
+  const [missing, setMissing] = useState<AcceptMissing | null>(null);
   const [refused, setRefused] = useState<{ code: string[]; layer: string[] }>({ code: [], layer: [] });
   const waiting = useRetryWait(error);
   // The focus goes into the step when it opens (its title) and back to the button that opened it when it closes; a row's
@@ -96,8 +98,22 @@ export const PhotoModelAccept = forwardRef<HTMLElement, {
     if (!draft.open && wasOpen.current) opener.current?.focus();
     wasOpen.current = draft.open;
   }, [draft.open]);
+  // Review of f25b24c6 (m4): a refusal moves the focus to what it is about: the first line it marks (its tick), else the
+  // sentence that says what went wrong. Runs after the render that shows them.
+  const step = useRef<HTMLElement | null>(null);
+  const errorBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!error) return;
+    const first = step.current?.querySelector<HTMLInputElement>('[data-invalid] input[type="checkbox"]');
+    (first ?? errorBox.current)?.focus();
+  }, [error]);
+  const setRefs = (element: HTMLElement | null) => {
+    step.current = element;
+    if (typeof ref === 'function') ref(element);
+    else if (ref) ref.current = element;
+  };
 
-  const merged = withAcceptDetails(computed, missing);
+  const merged = withAcceptDetails(computed, missing, version.checks);
   const requirements: AcceptRequirements = {
     ...merged,
     confirm: merged.confirm.filter((entry) => !refused.code.includes(entry.code)),
@@ -128,6 +144,8 @@ export const PhotoModelAccept = forwardRef<HTMLElement, {
         versionId: version.id,
         // Only what this step lists and the vendor ticked: never a key the vendor did not see.
         confirmed: requirements.confirm.map((entry) => entry.code).filter((code) => draft.codes.includes(code)),
+        // The word of the tick shown: "accept as it is" for a fault of ours.
+        asIs: requirements.confirm.filter((entry) => entry.team && draft.codes.includes(entry.code)).map((entry) => entry.code),
         compared: requirements.layers.filter((layer) => draft.layers.includes(layer)),
       });
       setMissing(null);
@@ -146,11 +164,18 @@ export const PhotoModelAccept = forwardRef<HTMLElement, {
   };
 
   if (!draft.open) {
+    const reset = ticksReset ? text('accept.ticksReset', { n: version.n }) : null;
     return (
-      <section ref={ref} aria-label={title ?? undefined} data-testid="photo-model-accept" data-accept-open="false" className="space-y-2 border-t border-ink-200 pt-4">
+      <section ref={setRefs} aria-label={title ?? undefined} data-testid="photo-model-accept" data-accept-open="false" className="space-y-2 border-t border-ink-200 pt-4">
         {title && <h3 className="text-base font-semibold text-ink-950">{title}</h3>}
+        {/* Where the focus goes when this step took the place of another version's (the Workbench moves it here). */}
+        {reset && (
+          <p data-testid="accept-ticks-reset" data-accept-focus tabIndex={-1} role="status" className="text-sm font-semibold text-ink-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500">
+            {reset}
+          </p>
+        )}
         <p className="text-sm text-ink-700">{text('accept.intro', { n: version.n })}</p>
-        <Button ref={opener} className="min-h-11" onClick={() => onDraft({ ...draft, open: true })}>
+        <Button ref={opener} data-accept-focus={reset ? undefined : true} className="min-h-11" onClick={() => onDraft({ ...draft, open: true })}>
           {text('accept.open', { n: version.n })}
         </Button>
       </section>
@@ -184,7 +209,7 @@ export const PhotoModelAccept = forwardRef<HTMLElement, {
   };
 
   return (
-    <section ref={ref} aria-label={title ?? undefined} data-testid="photo-model-accept" data-accept-open="true" className="space-y-4 rounded-[10px] border border-ink-950 p-3 sm:p-4">
+    <section ref={setRefs} aria-label={title ?? undefined} data-testid="photo-model-accept" data-accept-open="true" className="space-y-4 rounded-[10px] border border-ink-950 p-3 sm:p-4">
       <div className="space-y-1">
         <h3 ref={heading} tabIndex={-1} className="text-base font-semibold text-ink-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500">{title}</h3>
         <p className="text-sm font-semibold text-ink-950">{text('accept.version', { n: version.n })}</p>
@@ -215,7 +240,7 @@ export const PhotoModelAccept = forwardRef<HTMLElement, {
       </div>
 
       {errorSentence && (
-        <div id={errorId} data-testid="accept-error" data-error-code={isApiError(error) ? error.code : undefined}>
+        <div ref={errorBox} id={errorId} tabIndex={-1} data-testid="accept-error" data-error-code={isApiError(error) ? error.code : undefined} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500">
           <Alert tone="danger">{errorSentence}</Alert>
         </div>
       )}
