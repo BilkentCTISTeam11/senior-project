@@ -469,7 +469,11 @@ export interface RoofResult {
   ridgeY: number | null;
   /** Thickness of the slab (vertical, m): `ENVELOPE_ROOF_THICKNESS`, or the level's cap thickness for FLAT. */
   thickness: number;
-  /** The roof footprint: the patch grown by the overhang. */
+  /**
+   * The roof footprint: the patch grown by the overhang (the union of the faces; always covers the patch). A winged roof is built over the RECTIFIED plan,
+   * so its footprint is the rectified plan grown by the overhang: up to `SNAP_DEVIATION` (0.15 m) wider than the patch grown, never narrower over it.
+   * Nothing but the engine's own tests reads it today (the meshes use `cells`).
+   */
   grown: MultiPoly2;
   /** The faces of the roof top, convex for GABLE / HIP and any simple ring for SHED / FLAT; they tile `grown`. */
   cells: RoofCell[];

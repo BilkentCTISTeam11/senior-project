@@ -148,41 +148,88 @@ function rectify(ring: readonly Vec2[]): Rectified | WingRefusal {
   if (m < 4 || m % 2 !== 0) return 'NOT_RECTILINEAR';
   const orient = pts.map((p, i) => orientOf(p, pts[(i + 1) % m]!));
   if (orient.some((x, i) => x === null || x === orient[(i + 1) % m])) return 'NOT_RECTILINEAR';
-  // the line each edge lies on: H edge -> a v, V edge -> a u
+  // The line each edge lies on: H edge -> a v, V edge -> a u. It is the OUTERMOST coordinate of the edge's two ends (not their mean): the roof
+  // is evaluated over the snapped plan, and a scanned edge a degree off the grid has one end beyond its mean line, in the overhang zone, where the
+  // roof falls away to the drip edge: up to 3 cm UNDER the eave over the patch itself. Outward means away from the interior (counter-clockwise:
+  // the interior is on the left of an edge), so an H edge running +u faces -v and a V edge running +v faces +u.
+  const outward = pts.map((p, i) => {
+    const q = pts[(i + 1) % m]!;
+    return orient[i] === 'H' ? (q[0] > p[0] ? -1 : 1) : q[1] > p[1] ? 1 : -1;
+  });
   const lineOf = pts.map((p, i) => {
     const q = pts[(i + 1) % m]!;
-    return orient[i] === 'H' ? (p[1] + q[1]) / 2 : (p[0] + q[0]) / 2;
+    const k = orient[i] === 'H' ? 1 : 0;
+    return outward[i]! > 0 ? Math.max(p[k]!, q[k]!) : Math.min(p[k]!, q[k]!);
   });
-  // merge lines within CLUSTER (separately for u and v lines)
+  // merge lines within CLUSTER (separately for u and v lines); a cluster whose edges all face the same way takes its outermost line, a mixed one
+  // (two walls facing each other within 3 cm: a sliver notch) the mean
   const merge = (kind: 'H' | 'V') => {
     const idx = lineOf.map((_, i) => i).filter((i) => orient[i] === kind).sort((x, y) => lineOf[x]! - lineOf[y]!);
     let start = 0;
     for (let k = 1; k <= idx.length; k++) {
       if (k === idx.length || lineOf[idx[k]!]! - lineOf[idx[k - 1]!]! > CLUSTER) {
         const group = idx.slice(start, k);
-        const mean = group.reduce((a, i) => a + lineOf[i]!, 0) / group.length;
-        for (const i of group) lineOf[i] = mean;
+        const dir = outward[group[0]!]!;
+        const same = group.every((i) => outward[i] === dir);
+        const to = same ? (dir > 0 ? Math.max : Math.min)(...group.map((i) => lineOf[i]!)) : group.reduce((a, i) => a + lineOf[i]!, 0) / group.length;
+        for (const i of group) lineOf[i] = to;
         start = k;
       }
     }
   };
   merge('H');
   merge('V');
-  let snapped: Vec2[] = pts.map((_, i) => {
-    const prev = (i + m - 1) % m;
-    return orient[i] === 'H' ? [lineOf[prev]!, lineOf[i]!] : [lineOf[i]!, lineOf[prev]!];
-  });
-  // drop repeated and collinear vertices (a jog that the merge closed)
-  for (let guard = 0; guard < 4 * m; guard++) {
-    const k = snapped.length;
-    if (k < 4) return 'NOT_RECTILINEAR';
-    const at = snapped.findIndex((p, i) => {
-      const a = snapped[(i + k - 1) % k]!, b = snapped[(i + 1) % k]!;
-      return Math.hypot(p[0] - a[0], p[1] - a[1]) < 1e-9 || Math.abs((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) < 1e-9;
+  const build = (): Vec2[] | null => {
+    let snapped: Vec2[] = pts.map((_, i) => {
+      const prev = (i + m - 1) % m;
+      return orient[i] === 'H' ? [lineOf[prev]!, lineOf[i]!] : [lineOf[i]!, lineOf[prev]!];
     });
-    if (at < 0) break;
-    snapped = snapped.filter((_, i) => i !== at);
+    // drop repeated and collinear vertices (a jog that the merge closed)
+    for (let guard = 0; guard < 4 * m; guard++) {
+      const k = snapped.length;
+      if (k < 4) return null;
+      const at = snapped.findIndex((p, i) => {
+        const a = snapped[(i + k - 1) % k]!, b = snapped[(i + 1) % k]!;
+        return Math.hypot(p[0] - a[0], p[1] - a[1]) < 1e-9 || Math.abs((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) < 1e-9;
+      });
+      if (at < 0) break;
+      snapped = snapped.filter((_, i) => i !== at);
+    }
+    return snapped;
+  };
+  let snapped = build();
+  // The SCANNED ring (before simplifying: a step the simplification dropped, a kink vertex the merge dropped) must lie inside the snapped plan too:
+  // a vertex that does not pushes the line of the snapped edge nearest to it (the whole cluster on that line, facing the same way) out to it.
+  const scanned = ring.map((p) => toLocal(p, c, s));
+  for (let guard = 0; snapped && guard < 4 * scanned.length + 8; guard++) {
+    const sn: Vec2[] = snapped;
+    let worst: { p: Vec2; d: number } | null = null;
+    for (const p of scanned) {
+      if (pointInPoly(p, [sn])) continue;
+      const d = distToRing(p, sn);
+      if (d > 1e-4 && (!worst || d > worst.d)) worst = { p, d };
+    }
+    if (!worst) break;
+    // the nearest edge of the snapped plan
+    let best = { e: 0, d: Infinity };
+    sn.forEach((a, e) => {
+      const b = sn[(e + 1) % sn.length]!;
+      const d = distToRing(worst!.p, [a, b, a]);
+      if (d < best.d) best = { e, d };
+    });
+    const a = sn[best.e]!, b = sn[(best.e + 1) % sn.length]!;
+    const kind: 'H' | 'V' = Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]) ? 'H' : 'V';
+    const k = kind === 'H' ? 1 : 0;
+    const dir = kind === 'H' ? (b[0] > a[0] ? -1 : 1) : b[1] > a[1] ? 1 : -1;
+    const at = a[k]!;
+    const to = dir > 0 ? Math.max(at, worst.p[k]!) : Math.min(at, worst.p[k]!);
+    if (to === at) break;
+    for (let i = 0; i < m; i++) if (orient[i] === kind && outward[i] === dir && Math.abs(lineOf[i]! - at) < 1e-9) lineOf[i] = to;
+    const next = build();
+    if (!next) break;
+    snapped = next;
   }
+  if (!snapped) return 'NOT_RECTILINEAR';
   if (snapped.length < 4 || snapped.length % 2 !== 0) return 'NOT_RECTILINEAR';
   if (!(signedArea(snapped) > 1e-6) || !ringIsSimple(snapped)) return 'NOT_RECTILINEAR';
   // the snapped plan stays close to the real one
