@@ -137,7 +137,7 @@ describe('PhotoModelRunCard: every state of a run, in the vendor\'s terms', () =
     expect(body()).toContain(EN.run.WAITING_ANSWER);
     await show(stateOf(wireRun()));
     expect(body()).toContain(EN.run.READY);
-    expect(host.querySelector('[data-testid="photo-model-expires"]')!.textContent).toMatch(/^The model's images and file are deleted on .*December.*2026 at the latest\. A version has to be accepted before that date\.$/);
+    expect(host.querySelector('[data-testid="photo-model-expires"]')!.textContent).toMatch(/^The model's images and file are deleted on .*December.*2026 at the latest\. If you accept a version, accept it below before that date\.$/);
     await show(stateOf(wireRun({ status: 'ACCEPTED' })));
     expect(body()).toContain(EN.run.ACCEPTED);
   });
@@ -449,7 +449,8 @@ describe('PhotoModelVersionCard: the first model as its vendor sees it', () => {
     expect(items[2]!.querySelector('[lang="tr"]')!.textContent).toBe('Ayaklar metal mi?');
     // Read-only: no field, no button to answer.
     expect(host.querySelectorAll('[data-testid="photo-model-questions"] input, [data-testid="photo-model-questions"] button, textarea, select')).toHaveLength(0);
-    expect(host.querySelector('[data-testid="photo-model-soon"]')!.textContent).toBe(EN.version.soon);
+    // Part 10: the "accepting is coming" line is gone; without `actions` the card ends with the questions.
+    expect(host.querySelector('[data-testid="photo-model-soon"]')).toBeNull();
   });
 
   it('the model\'s own sentence is text, never markup', async () => {
@@ -473,7 +474,7 @@ describe('PhotoModelVersionCard: the first model as its vendor sees it', () => {
       lng: 'en',
       missing: [
         'vendorPhotoModel.version.checks.FAIL.PARTS_INTERSECT', 'vendorPhotoModel.version.checks.NOT_CHECKED.DETAIL_UNCHECKED', 'vendorPhotoModel.version.layer.detail', 'vendorPhotoModel.version.view.left',
-        'vendorPhotoModel.version.questions.CHECK.PARTS_INTERSECT', 'vendorPhotoModel.version.questions.unknown', 'vendorPhotoModel.version.title', 'vendorPhotoModel.version.soon', 'captureAdvice.band.NEEDS_WORK',
+        'vendorPhotoModel.version.questions.CHECK.PARTS_INTERSECT', 'vendorPhotoModel.version.questions.unknown', 'vendorPhotoModel.version.title', 'captureAdvice.band.NEEDS_WORK',
         'vendorPhotoModel.version.preview.title', 'vendorPhotoModel.version.alt',
       ],
     });

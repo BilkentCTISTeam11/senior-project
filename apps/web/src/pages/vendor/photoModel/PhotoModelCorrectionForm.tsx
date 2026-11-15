@@ -11,8 +11,18 @@ import { photoModelErrorText, type PhotoModelText, usePhotoModelText } from './p
 import { COUNTED_BY_CODE, type DraftPoint, emptyPoint, pointProblem, roundInput, type RoundDraft, sentenceLength } from './roundDraft';
 
 /**
- * Which part of the form a refusal names (OC-00 rule 19: an error is tied to its field). The API's `field` is the whole
- * `points` list and never a point's number, so a refusal about marks or counts points at the points that have them.
+ * The point a refusal names (`details.point`, 1-based, since the API's additions after part 10), or null when it names none.
+ */
+export function errorPointOf(error: unknown): number | null {
+  if (!isApiError(error) || error.details === null || typeof error.details !== 'object') return null;
+  const point = (error.details as Record<string, unknown>).point;
+  return typeof point === 'number' && Number.isInteger(point) && point >= 1 && point <= CORRECTION_POINTS_MAX ? point : null;
+}
+
+/**
+ * Which part of the form a refusal names (OC-00 rule 19: an error is tied to its field). `details.field` names the list
+ * (`points`, `layer`, `baseVersionId`); a refusal of one point carries `details.point` and only that point is marked
+ * (`errorPointOf`); one without it marks the points that have what it is about (marks or counts).
  */
 export function correctionErrorTarget(code: string): { area: 'layer' | 'points' | 'base' | 'form'; kind?: 'text' | 'photo' | 'render' | 'counts' } {
   switch (code) {
@@ -104,9 +114,13 @@ export const PhotoModelCorrectionForm = forwardRef<HTMLElement, CorrectionFormPr
   const errorCode = isApiError(error) ? error.code : null;
   const target = errorCode ? correctionErrorTarget(errorCode) : null;
   const errorSentence = error ? photoModelErrorText(text, i18n.language, error, 'round') : null;
-  const invalidPoint = (point: DraftPoint) =>
+  const errorPoint = errorPointOf(error);
+  // The point the refusal names (`details.point`, 1-based) is the one marked; without it, the points that have what it is about.
+  const invalidPoint = (point: DraftPoint, index: number) =>
     target?.area === 'points' &&
-    (target.kind === undefined || target.kind === 'text' || (target.kind === 'photo' && point.photo !== null) || (target.kind === 'render' && point.render !== null) || (target.kind === 'counts' && Object.values(point.counts).some((value) => value?.trim())));
+    (errorPoint !== null
+      ? index === errorPoint - 1
+      : target.kind === undefined || target.kind === 'text' || (target.kind === 'photo' && point.photo !== null) || (target.kind === 'render' && point.render !== null) || (target.kind === 'counts' && Object.values(point.counts).some((value) => value?.trim())));
   const errorId = `${ids}-error`;
 
   if (!round.open) {
@@ -193,7 +207,7 @@ export const PhotoModelCorrectionForm = forwardRef<HTMLElement, CorrectionFormPr
         {round.points.length > 0 && (
           <ol className="space-y-2">
             {round.points.map((point, index) => {
-              const invalid = invalidPoint(point);
+              const invalid = invalidPoint(point, index);
               return (
                 <li key={index} data-round-point={index} data-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined} className={'space-y-1 rounded-[9px] border p-3 ' + (invalid ? 'border-red-600' : 'border-ink-200')}>
                   <p className="text-xs font-semibold text-ink-500">{text('round.point', { n: index + 1 })}</p>

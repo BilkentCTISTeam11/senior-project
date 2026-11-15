@@ -1350,7 +1350,131 @@
       "tier": {
         "TIER1_TEAM": "Team model",
         "TIER2_PARAMETRIC": "Parametric",
-        "TIER3_VENDOR_SCAN": "Vendor scan"
+        "TIER3_VENDOR_SCAN": "Vendor scan",
+        "TIER3_PHOTO_MODEL": "Model from the vendor's photos"
+      },
+      "photoModel": {
+        "title": "Model from photos",
+        "disclaimer": "This model was built by our program from the vendor's photos, following a description written by the AI. Nothing here decides; approval and rejection are yours.",
+        "unreadable": "Where this model came from could not be read. Reload the page; if it persists, tell the team.",
+        "aiNote": "There is no AI note for models built from photos in this version.",
+        "acceptedVersion": "Version the vendor accepted: {{n}}",
+        "runStatus": "Run status: {{status}}",
+        "runStarted": "Run started: {{date}}",
+        "roundsUsed_one": "Rounds used: {{count}}",
+        "roundsUsed_other": "Rounds used: {{count}}",
+        "filesDelete": "The renders and the model file are deleted on {{date}} (up to {{minutes}} minutes later); decide before that.",
+        "filesPurged": "The renders and the run's model file were deleted; the asset's own copy stays.",
+        "filesDateUnknown": "When the renders are deleted is not known.",
+        "status": {
+          "READY": "Ready",
+          "ACCEPTED": "Accepted",
+          "EXPIRED": "Expired",
+          "CANCELLED": "Cancelled",
+          "FAILED": "Did not finish"
+        },
+        "rendersTitle": "Renders of the accepted version",
+        "rendersPane": "Version {{n}}",
+        "rendersGone": "The renders were deleted.",
+        "roleCannot": "Your role cannot open this model's renders and file.",
+        "noRenders": "This version has no renders.",
+        "previewOpen": "Open the 3D preview",
+        "previewFailed": "The 3D model could not be loaded.",
+        "previewNone": "This version has no 3D file.",
+        "view": {
+          "front": "Front",
+          "front_left": "Front left",
+          "front_right": "Front right",
+          "left": "Left",
+          "top_front": "From above",
+          "back_left": "Back left"
+        },
+        "checksTitle": "Checks (with their detail)",
+        "flagsCount_one": "Finding rows: {{count}} (failed or flagged).",
+        "flagsCount_other": "Finding rows: {{count}} (failed or flagged).",
+        "noFlags": "No failed or flagged row.",
+        "noChecks": "No check rows.",
+        "level": {
+          "FAIL": "Failed",
+          "FLAG": "Flagged",
+          "OK": "Passed",
+          "NOT_CHECKED": "Not checked"
+        },
+        "layer": "Layer: {{layer}}",
+        "layers": {
+          "size": "Size",
+          "structure": "Parts and structure",
+          "frame": "Thin metal frame",
+          "detail": "Detail",
+          "materials": "Colour and surface",
+          "file": "File",
+          "photos": "Photos",
+          "counts": "Counts",
+          "correction": "Correction"
+        },
+        "independent": "Independent evidence: {{value}}",
+        "independentValue": {
+          "yes": "yes",
+          "no": "no",
+          "partly": "partly"
+        },
+        "calibrated": "Calibrated by measurement",
+        "notCalibrated": "Not calibrated by measurement",
+        "acceptanceTitle": "The vendor's acceptance",
+        "acceptedBy": "Accepted by user: {{user}} · {{date}}",
+        "acceptanceMissing": "The acceptance record could not be read.",
+        "noAcceptedFails": "The accepted version had no failed row.",
+        "byConfirmed": "The vendor confirmed: the product is like this.",
+        "byAnswered": "The vendor answered the question: {{answer}}",
+        "byUnknown": "How it was cleared could not be read.",
+        "noUnchecked": "No layer was left unchecked.",
+        "comparedLayers": "Layers the vendor ticked as compared with their photos: {{ticked}}",
+        "yes": "Yes",
+        "no": "No",
+        "versionsTitle": "Versions",
+        "versionN": "Version {{n}}",
+        "fromVersion": "from version {{n}}",
+        "fromGone": "the earlier version's record is gone",
+        "acceptedOn": "accepted: {{date}}",
+        "origin": {
+          "FIRST": "First model",
+          "CORRECTION": "Correction",
+          "ANSWER": "Answers",
+          "PHOTOS_ADDED": "Photos added"
+        },
+        "roundLayer": {
+          "PARTS": "Parts and structure",
+          "SURFACE": "Colour and surface",
+          "FRAME": "Thin metal frame"
+        },
+        "versionStatus": {
+          "READY": "Ready",
+          "FAILED": "Did not finish",
+          "PENDING": "Being prepared"
+        },
+        "roundsTitle": "Rounds",
+        "noRounds": "No rounds after the first model.",
+        "untrusted": "The vendor's sentences and the model's questions are shown as they are, as plain text.",
+        "roundState": {
+          "WORKING": "Being prepared",
+          "DONE": "Done",
+          "FAILED": "Did not finish"
+        },
+        "made": "made version {{n}}",
+        "onVersion": "on version {{n}}",
+        "reason": "reason: {{reason}}",
+        "markPhoto": "Mark: on photo {{n}}",
+        "markRender": "Mark: on version {{n}}'s {{view}} render",
+        "count": "{{name}}: {{value}}",
+        "counts": {
+          "LEGS": "Legs",
+          "DOORS": "Doors",
+          "DRAWERS": "Drawers",
+          "SHELVES": "Shelves",
+          "CUSHIONS": "Cushions",
+          "BARS_AT_MARK": "Bars meeting in the marked region"
+        },
+        "answerLine": "{{question}} Answer: {{answer}}"
       },
       "triangles": "triangles",
       "reviewTitle": "Models waiting for review",
@@ -7291,7 +7415,8 @@
       "full": "A set holds at most {{max}} photos; the rest were not taken.",
       "appendBlocked": {
         "WORKING": "Photos cannot be added while the model is being built. You can replace the photos.",
-        "CLOSED": "Adding photos builds the model again and counts as a new round; no new round can be started right now."
+        "CLOSED": "Adding photos builds the model again and counts as a new round; no new round can be started right now.",
+        "IN_REVIEW": "The model you accepted is in our team's review. Photos cannot be added or replaced until the review ends."
       },
       "appendRound_one": "A model was built from these photos. If you add photos, the model is built again; this counts as a new round and is taken from the {{count}} round you have left.",
       "appendRound_other": "A model was built from these photos. If you add photos, the model is built again; this counts as a new round and is taken from the {{count}} rounds you have left.",
@@ -7366,6 +7491,8 @@
       "CANCELLED": "The model run was cancelled.",
       "EXPIRED": "The model run has expired.",
       "lastRoundFailed": "The last attempt did not finish; the earlier model stands.",
+      "inReview": "The model you accepted is in our team's review. Until the review ends, no corrections, answers or photo changes can be sent. When the model is approved, your photos are deleted.",
+      "cancelInReview": "The run cannot be cancelled while the review lasts.",
       "reason": {
         "CANCELLED_BY_VENDOR": "The run was cancelled by your store.",
         "PHOTOS_REPLACED": "The run ended because the photos were replaced.",
@@ -7383,7 +7510,7 @@
         "INTERNAL": "Something went wrong on our side. Try again; if it happens again, ask our team.",
         "unknown": "The run could not be finished. Try again. (Code: {{code}})"
       },
-      "expires": "The model's images and file are deleted on {{date}} at the latest. A version has to be accepted before that date.",
+      "expires": "The model's images and file are deleted on {{date}} at the latest. If you accept a version, accept it below before that date.",
       "purged": "The images and the model file of this run were deleted.",
       "cancel": "Cancel the run",
       "cancelWarn": "If you cancel the run, the images and the model file made so far are deleted. Do you want to cancel?",
@@ -7431,7 +7558,6 @@
           "CHANGED_OUTSIDE_LAYER": "The last correction also changed something outside the part you chose. If that is not what you wanted, ask for a correction; if it is, you can confirm that the product is like this."
         },
         "confirm": "The product is like this, confirm",
-        "confirmSoon": "Confirming that the product is like this comes to this page soon, together with accepting the model.",
         "FAIL": {
           "PARTS_INTERSECT": "Some parts of the model pass through each other.",
           "PART_FLOATS": "A part of the model rests on nothing.",
@@ -7457,7 +7583,7 @@
         },
         "NOT_CHECKED": {
           "SIZE_UNCHECKED": "The size could not be checked because the product has no scan. Check the size you entered.",
-          "FRAME_UNMEASURED": "The place of the thin metal frame could not be measured. A short scan of the product with the phone makes it measurable.",
+          "FRAME_UNMEASURED": "The place of the thin metal frame was not measured. Compare the frame in the model with your photos.",
           "DETAIL_UNCHECKED": "Details such as handles and frames are not checked automatically. Compare them with your photos.",
           "COUNTS_UNCHECKED": "The numbers you stated were not checked automatically. Compare the model with your photos."
         }
@@ -7486,8 +7612,35 @@
           "PATTERN_DIRECTION": "Is the direction of the pattern as on the product?",
           "SIZE_MISMATCH": "Is the size you entered right?"
         }
+      }
+    },
+    "accept": {
+      "title": "Accept this version",
+      "intro": "If version {{n}} is as you want it, accept it; the model goes to our team's review.",
+      "open": "Accept version {{n}}",
+      "version": "Version {{n}} will be accepted.",
+      "listIntro": "Before accepting, read and tick every item below.",
+      "nothingToConfirm": "This version has nothing for you to confirm.",
+      "failsTitle": "Found by the checks",
+      "layersTitle": "Not checked automatically",
+      "failOther": "The checks found one more point to look at ({{n}}). Compare the model with your photos.",
+      "layer": "{{layer}}: this part was not checked automatically.",
+      "layerOther": "One more part was not checked automatically ({{n}}). Compare the model with your photos.",
+      "confirm": "The product is like this; I confirm it.",
+      "confirmTeam": "I accept it as it is.",
+      "compared": "I compared this with my photos.",
+      "whatTitle": "When you accept",
+      "what": {
+        "review": "The model goes to our team's review.",
+        "stops": "Until the review ends, no corrections, answers or photo changes can be sent.",
+        "photos": "When the model is approved, your photos are deleted.",
+        "rejected": "If our team rejects the model, you can go on from this page."
       },
-      "soon": "Accepting the model is coming to this page soon."
+      "needAll": "Tick every item in the list to accept.",
+      "send": "Accept and send to review",
+      "close": "Cancel",
+      "noFile": "This version's model file is no longer kept; this version cannot be accepted.",
+      "notNow": "A version cannot be accepted while the model is being prepared or waits. You can accept it when it is ready."
     },
     "compare": {
       "title": "Photo and model",
@@ -7496,7 +7649,10 @@
       "photoOption": "Photo {{n}} · {{slot}}",
       "photoOptionBare": "Photo {{n}}",
       "photoAlt": "Your photo: {{photo}}",
-      "notShown": "{{photo}}: stored photos cannot be shown here. Photos you upload on this page are shown while the page stays open.",
+      "notShown": "{{photo}} cannot be shown here.",
+      "photoLoading": "Loading the photo.",
+      "photoFailed": "The photo could not be loaded.",
+      "photoGone": "This photo is no longer kept.",
       "noPhotos": "The photos of this run could not be read.",
       "render": "Model",
       "renderAlt": "Version {{n}}, {{view}} view",
@@ -7505,7 +7661,10 @@
       "backToNewest": "Back to the newest version"
     },
     "mark": {
-      "hint": "To mark a region, drag over the photo or the model with your finger or the mouse. A mark is optional.",
+      "hint": "To mark a region, choose one of the boxes under the picture, or press \"Mark a region\" and drag over the picture. A mark is optional.",
+      "draw": "Mark a region",
+      "drawFor": "{{target}}: mark a region by dragging",
+      "drawing": "Drag over the picture with your finger or the mouse. Once drawn, marking turns off and the page scrolls again.",
       "gridFor": "{{target}}: choose a region",
       "cell": {
         "0": "Top left",
@@ -7525,7 +7684,7 @@
       "targetRender": "Model image",
       "elsewhere": "The mark of this point is on another image: {{where}}.",
       "show": "Show",
-      "notShown": "This photo cannot be shown here, so it cannot be marked. You can put the mark on the model's image."
+      "notShown": "A photo cannot be marked before it shows. You can put the mark on the model's image."
     },
     "round": {
       "title": "Ask for a correction",
@@ -7645,15 +7804,17 @@
       },
       "options": "What you can do:",
       "option": {
-        "ACCEPT_EXISTING": "Accept one of the versions that are ready. Accepting is coming to this page soon.",
-        "ASK_TEAM": "Ask our team."
+        "ACCEPT_EXISTING": "Accept one of the versions that are ready, in \"Accept this version\" under the version.",
+        "ASK_TEAM": "Ask our team for a model of this product; you can send the request from the 3D support and AR page."
       },
+      "askTeamLink": "Open the 3D support and AR page",
       "cannot": {
         "WORKING": "No new round can start while the model is being built. You can go on when it has finished.",
         "WAITING": "The model is waiting; you can start a new round when it goes on.",
         "ENDED": "No new round can start because this run has ended.",
         "PURGED": "No new round can start because this run's files were deleted.",
         "NO_VERSION": "You can ask for corrections once the first model is ready.",
+        "IN_REVIEW": "The model you accepted is in our team's review. No corrections or answers can be sent until the review ends.",
         "OTHER": "No new round can start right now. The page updates while it stays open."
       }
     },
@@ -7677,7 +7838,10 @@
       "compareNamed": "Compare version {{n}} with the previous one",
       "closeCompare": "Close the comparison",
       "resend": "Send again",
-      "failedNote": "This round made no new version and counted as a round. You can take its points back into the form and send them again.",
+      "resendWarn": "The correction you are writing will be replaced by the points of the round that did not finish. Do you want to go on?",
+      "resendConfirm": "Yes, replace it",
+      "resendKeep": "Keep mine",
+      "failedNote": "This round made no new version. You can take its points back into the form and send them again.",
       "photosAdded": "The model was built again with the added photos.",
       "answerYes": "Yes",
       "answerNo": "No",
@@ -7784,6 +7948,22 @@
         "PHOTO_MODEL_CAP_REACHED_SPEND": "The model building allowed for this product is used up. Adding photos would start a new round, so no photos can be added.",
         "PHOTO_MODEL_RUN_ENDING": "The photos of this run have expired; no photos can be added. You can replace the photos.",
         "PHOTO_MODEL_IN_REVIEW": "The model is in our team's review; photos can be added after the review."
+      },
+      "accept": {
+        "PHOTO_MODEL_ACCEPT_INCOMPLETE": "Every item has to be ticked to accept. The ones still missing are marked in the list; tick them too and send again.",
+        "ACCEPT_BODY_INVALID": "The accept request could not be read. Reload the page and try again.",
+        "ACCEPT_CONFIRMATION_UNKNOWN": "This version's checks differ from the page. The list was updated; look it over and send again.",
+        "ACCEPT_LAYER_UNKNOWN": "The parts not checked differ from the page. The list was updated; look it over and send again.",
+        "PHOTO_MODEL_NO_RUN": "This product has no model run going on; there is no version left to accept.",
+        "PHOTO_MODEL_WORKING": "A version cannot be accepted while the model is being prepared. Try again when it is ready.",
+        "PHOTO_MODEL_RUN_ENDING": "The photos of this run have expired; the version can no longer be accepted.",
+        "PHOTO_MODEL_IN_REVIEW": "The accepted model of this run is already in our team's review. You can try again when the review ends.",
+        "PHOTO_MODEL_VERSION_UNAVAILABLE": "This version can no longer be accepted; its file may have been deleted. Choose the newest version.",
+        "PHOTO_MODEL_FILE_UNAVAILABLE": "The model file cannot be read right now. Accept again in a little while.",
+        "QUEUE_UNAVAILABLE": "The model could not be sent to review right now. Accept again in a little while.",
+        "OBJECT_CAPTURE_CONSENT_REQUIRED": "To accept, first give your consent for the photos.",
+        "OBJECT_CAPTURE_CONSENT_OUTDATED": "The consent text was renewed. Read the new text and give your consent to accept.",
+        "NOT_FOUND": "This version was not found. The page was updated; choose the newest version."
       }
     }
   },
@@ -7809,6 +7989,7 @@
     "loading": "Loading the image.",
     "fileGone": "This file is no longer kept.",
     "loadFailed": "The image could not be loaded.",
+    "rateLimited": "Asked too often. Wait a moment and try again.",
     "retry": "Try again"
   }
 }

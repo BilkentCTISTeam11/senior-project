@@ -183,7 +183,12 @@ export interface VendorProductListItem {
   family?: VendorFamilyContext | null;
 }
 
-export type AssetTier = 'TIER1_MISSING' | 'TIER2_PARAMETRIC' | 'TIER3_VENDOR_SCAN';
+/**
+ * The API's `AssetTier` enum (`schema.prisma`). This read 'TIER1_MISSING' until OC-10a part 10: a typo for TIER1_TEAM
+ * (no code compared against it, so nothing changes behaviour). TIER3_PHOTO_MODEL is a version a vendor accepted from a
+ * model built from their photos.
+ */
+export type AssetTier = 'TIER1_TEAM' | 'TIER2_PARAMETRIC' | 'TIER3_VENDOR_SCAN' | 'TIER3_PHOTO_MODEL';
 export type AssetSourceFormat = 'GLB' | 'GLTF' | 'OBJ' | 'FBX' | 'USDZ' | 'GENERATED';
 
 export interface VendorAsset {

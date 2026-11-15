@@ -86,6 +86,13 @@ export function clientToShare(client: Point, frame: ElementFrame, natural: Size,
   return shareOf(localPoint(client, frame), contentBox(frame.layout, natural, fit));
 }
 
+/**
+ * Review major 4: a drag counts as a mark only when it covers at least this many CSS pixels on each side, so a swipe or a
+ * tap over the picture never replaces the mark (device pixels never enter: the client coordinates are CSS pixels).
+ */
+export const MARK_MIN_DRAG_PX = 24;
+export const dragLongEnough = (a: Point, b: Point): boolean => Math.abs(a.x - b.x) >= MARK_MIN_DRAG_PX && Math.abs(a.y - b.y) >= MARK_MIN_DRAG_PX;
+
 /** The rectangle between two share points, in any drag direction; null when a side is under the minimum (a tap, a line). */
 export function rectBetween(a: Point, b: Point): MarkRect | null {
   const x = clamp01(Math.min(a.x, b.x));

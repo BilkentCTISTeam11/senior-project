@@ -145,12 +145,12 @@ async function decode(file: Blob): Promise<Drawable> {
 export async function encodeProductPhoto(file: Blob): Promise<EncodedPhoto> {
   let drawable: Drawable;
   try {
-    drawable = await decode(file);
+    drawable = await shrunk(await decode(file));
   } catch {
     throw new PhotoEncodeError('UNREADABLE');
   }
+  const canvas = document.createElement('canvas');
   try {
-    const canvas = document.createElement('canvas');
     const encoded = await encodeUnderLimit({ width: drawable.width, height: drawable.height }, (size, quality) => {
       canvas.width = size.width;
       canvas.height = size.height;
@@ -163,8 +163,6 @@ export async function encodeProductPhoto(file: Blob): Promise<EncodedPhoto> {
       context.drawImage(drawable.source, 0, 0, size.width, size.height);
       return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
     });
-    // Release the canvas's pixels now (up to 16 MB for one photo) instead of at the next garbage collection.
-    canvas.width = canvas.height = 0;
     if (encoded.blob.type !== 'image/jpeg') throw new PhotoEncodeError('NOT_JPEG');
     const head = new Uint8Array(await encoded.blob.slice(0, 64 * 1024).arrayBuffer());
     const kind = jpegKind(head);
@@ -172,6 +170,55 @@ export async function encodeProductPhoto(file: Blob): Promise<EncodedPhoto> {
     if (kind !== 'baseline' || jpegHasExif(head)) throw new PhotoEncodeError('NOT_BASELINE');
     return encoded;
   } finally {
+    // Release the canvas's pixels now (up to 16 MB for one photo) instead of at the next garbage collection, also when
+    // `encodeUnderLimit` throws (review minor).
+    canvas.width = canvas.height = 0;
     drawable.close();
+  }
+}
+
+/**
+ * Review minor (phone memory): the decoded file at the size it will be encoded at, not at the camera's 12 to 48
+ * megapixels: `createImageBitmap` with `resizeWidth`/`resizeHeight` gives a bitmap of the planned size and the full one
+ * is closed at once, so the encode loop draws from about 4 megapixels. Where that is not available the full one is used.
+ */
+async function shrunk(full: Drawable): Promise<Drawable> {
+  const plan = planPhotoSize({ width: full.width, height: full.height });
+  if (typeof createImageBitmap !== 'function' || (plan.width >= full.width && plan.height >= full.height)) return full;
+  try {
+    const bitmap = await createImageBitmap(full.source as ImageBitmapSource, { resizeWidth: plan.width, resizeHeight: plan.height, resizeQuality: 'high' });
+    full.close();
+    return { source: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close() };
+  } catch {
+    return full;
+  }
+}
+
+/** The long side of a chosen photo's thumbnail on the page. */
+export const PHOTO_THUMB_EDGE = 160;
+
+/**
+ * Review minor (phone memory): a small JPEG of a chosen file for its thumbnail, so the page does not keep a full-size
+ * decoded camera photo per thumbnail. Null where the browser cannot make one (the caller then shows the file itself).
+ */
+export async function photoThumbnail(file: Blob): Promise<Blob | null> {
+  if (typeof createImageBitmap !== 'function') return null;
+  let bitmap: ImageBitmap | null = null;
+  const canvas = document.createElement('canvas');
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image', resizeWidth: PHOTO_THUMB_EDGE, resizeQuality: 'medium' });
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0);
+    return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.7));
+  } catch {
+    return null;
+  } finally {
+    canvas.width = canvas.height = 0;
+    bitmap?.close();
   }
 }

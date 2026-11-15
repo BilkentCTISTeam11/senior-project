@@ -5,16 +5,20 @@ import { isApiError } from '../../../api/client';
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
 import { consentTextUnreleased } from '../../../vendor/photoConsent';
-import { encodeProductPhoto, PhotoEncodeError, type EncodedPhoto } from '../../../vendor/photoEncode';
-import { PHOTO_SET_MAX_PHOTOS, PHOTO_SET_MIN_PHOTOS, type PhotoSet, type PhotoUpload, uploadPhotoSet } from '../../../vendor/photoModel.api';
+import { encodeProductPhoto, PhotoEncodeError, photoThumbnail, type EncodedPhoto } from '../../../vendor/photoEncode';
+import { PHOTO_SET_MAX_PHOTOS, PHOTO_SET_MIN_PHOTOS, photoSetOf, type PhotoSet, type PhotoUpload, uploadPhotoSet } from '../../../vendor/photoModel.api';
+import { ConfirmBox } from './ConfirmBox';
 import { dateText, missingGroupNames, photoModelErrorText, usePhotoModelText } from './photoModelText';
 
 interface ChosenPhoto {
   key: number;
   slot: CapturePhotoSlot;
   file: File;
-  /** An object URL of the chosen file, for its thumbnail; revoked when the pick goes. */
-  url: string;
+  /**
+   * An object URL of the pick's thumbnail (a small JPEG made from the file where the browser can: review minor, phone
+   * memory; else the file itself); null while it is being made. Revoked when the pick goes.
+   */
+  url: string | null;
 }
 
 type Phase = { kind: 'encoding'; done: number; total: number } | { kind: 'uploading'; sent: number | null };
@@ -22,9 +26,10 @@ type Phase = { kind: 'encoding'; done: number; total: number } | { kind: 'upload
 /**
  * What adding photos means for the run that uses the set (part 9): nothing can be added while it works (`WORKING`); an
  * idle run takes them as a new round (`ROUND`: said before, asked again before the upload); an idle run that cannot take
- * a round now (a cap, its photos ending) takes none (`CLOSED`). Null: no run uses the set.
+ * a round now (a cap, its photos ending) takes none (`CLOSED`). `IN_REVIEW` (part 10): an accepted model built from the
+ * set is in our team's review; the set is neither added to nor replaced until the review ends. Null: no run uses the set.
  */
-export type PhotoSetUse = 'WORKING' | 'ROUND' | 'CLOSED' | null;
+export type PhotoSetUse = 'WORKING' | 'ROUND' | 'CLOSED' | 'IN_REVIEW' | null;
 
 /** How a slot counts towards the required views: alone, as one of a group, or not at all. */
 function requirementOf(slot: CapturePhotoSlot): 'required' | 'oneOf' | 'optional' {
@@ -41,9 +46,9 @@ function requirementOf(slot: CapturePhotoSlot): 'required' | 'oneOf' | 'optional
  * refused while a model run works; on an idle run it starts a new round, so it says so and asks first) and replace (a
  * whole new set; it ends the run, so it asks first).
  *
- * The stored photos are not shown: the API serves a product photo to nobody through this route. A slot shows how many
- * are stored; thumbnails are only of files chosen now, from the file itself. What was sent is handed to `onSent`, so
- * the page can show those files in the compare view while it stays open.
+ * The stored photos are not shown here (the compare view shows them, one at a time, through the API's photo route). A
+ * slot shows how many are stored; thumbnails are only of files chosen now, from the file itself. What was sent is handed
+ * to `onSent`, so the compare view can show those files without fetching them while the page stays open.
  */
 export function PhotoSlotsCard({
   productId,
@@ -55,12 +60,16 @@ export function PhotoSlotsCard({
   onConsentUnreleased,
   onPendingChange,
   onSent,
+  onFailure,
   roundsLeft = null,
   encode = encodeProductPhoto,
+  thumbnail = photoThumbnail,
   upload = uploadPhotoSet,
 }: {
   /** The files that were stored, as encoded and sent, with the number of the first one in the set. */
   onSent?: (mode: 'create' | 'replace' | 'append', photos: readonly PhotoUpload[], firstIndex: number) => void;
+  /** A refused upload, for the page (a consent withdrawn elsewhere reads the account again). */
+  onFailure?: (error: unknown) => void;
   /** `use` ROUND: the rounds the product has left, for the sentence before the upload. */
   roundsLeft?: number | null;
   productId: string;
@@ -76,6 +85,8 @@ export function PhotoSlotsCard({
   /** True while files are chosen but not sent, or a send is under way: the start waits for it. */
   onPendingChange?: (pending: boolean) => void;
   encode?: (file: Blob) => Promise<EncodedPhoto>;
+  /** A chosen file's small thumbnail (tests pass their own); used only where `createImageBitmap` exists. */
+  thumbnail?: (file: Blob) => Promise<Blob | null>;
   upload?: (productId: string, mode: 'create' | 'replace' | 'append', photos: readonly PhotoUpload[], onProgress: (sent: number | null) => void) => Promise<unknown>;
 }) {
   const { i18n } = useTranslation();
@@ -83,6 +94,13 @@ export function PhotoSlotsCard({
   const [picks, setPicks] = useState<ChosenPhoto[]>([]);
   const [replacing, setReplacing] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // The question replaces the upload button: when it closes, the focus goes back to that button (review minor).
+  const opener = useRef<HTMLButtonElement>(null);
+  const wasConfirming = useRef(false);
+  useEffect(() => {
+    if (wasConfirming.current && !confirming) opener.current?.focus();
+    wasConfirming.current = confirming;
+  }, [confirming]);
   const [phase, setPhase] = useState<Phase | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -104,8 +122,12 @@ export function PhotoSlotsCard({
   const pending = picks.length > 0 || phase !== null;
   useEffect(() => onPendingChange?.(pending), [pending, onPendingChange]);
 
+  // The keys of the picks on screen, for a thumbnail that is ready after its pick was removed (its URL is never made).
+  const liveKeys = useRef(new Set<number>());
   const release = (list: readonly ChosenPhoto[]) => {
     for (const pick of list) {
+      liveKeys.current.delete(pick.key);
+      if (!pick.url) continue;
       URL.revokeObjectURL(pick.url);
       urls.current.delete(pick.url);
     }
@@ -122,7 +144,8 @@ export function PhotoSlotsCard({
   const max = photoSet?.maxPhotos ?? PHOTO_SET_MAX_PHOTOS;
   const total = stored.length + picks.length;
   const busy = phase !== null;
-  const blocked = mode === 'append' && (use === 'WORKING' || use === 'CLOSED') ? use : null;
+  // Part 10: while an accepted model is in our team's review the set is not changed at all (no append, no replace).
+  const blocked = use === 'IN_REVIEW' ? use : mode === 'append' && (use === 'WORKING' || use === 'CLOSED') ? use : null;
   const asRound = mode === 'append' && use === 'ROUND';
   // What is still missing once the chosen files are sent: the set's views (when adding to it) with the chosen ones.
   const missing = missingPhotoSlots([...stored.map((photo) => photo.slot), ...picks.map((pick) => pick.slot)]);
@@ -134,12 +157,25 @@ export function PhotoSlotsCard({
     const room = Math.max(0, max - total);
     const taken = files.slice(0, room);
     if (taken.length < files.length) setError(text('slots.full', { max }));
-    const added = taken.map((file) => {
-      const url = URL.createObjectURL(file);
-      urls.current.add(url);
-      return { key: nextKey.current++, slot, file, url };
+    const small = typeof createImageBitmap === 'function';
+    const added = taken.map((file): ChosenPhoto => {
+      const url = small ? null : URL.createObjectURL(file);
+      if (url) urls.current.add(url);
+      const key = nextKey.current++;
+      liveKeys.current.add(key);
+      return { key, slot, file, url };
     });
     if (added.length > 0) setPicks((current) => [...current, ...added]);
+    if (small) {
+      for (const pick of added) {
+        void thumbnail(pick.file).then((blob) => {
+          if (!alive.current || !liveKeys.current.has(pick.key)) return;
+          const url = URL.createObjectURL(blob ?? pick.file);
+          urls.current.add(url);
+          setPicks((current) => current.map((entry) => (entry.key === pick.key ? { ...entry, url } : entry)));
+        });
+      }
+    }
   };
   const remove = (key: number) => {
     setPicks((current) => {
@@ -181,9 +217,14 @@ export function PhotoSlotsCard({
     }
     setPhase({ kind: 'uploading', sent: 0 });
     try {
-      await upload(productId, mode, encoded, (sent) => alive.current && setPhase({ kind: 'uploading', sent }));
+      const answer = await upload(productId, mode, encoded, (sent) => alive.current && setPhase({ kind: 'uploading', sent }));
       if (!alive.current) return;
-      onSent?.(mode, encoded, mode === 'append' ? stored.length : 0);
+      // The numbers of the sent photos come from the server's view of the set after the upload (review minor): the
+      // page's copy may be old (another member added photos). An append's photos are the set's last ones.
+      const after = photoSetOf(answer);
+      const sentIndices = after ? [...after.photos].sort((a, b) => a.index - b.index).slice(-encoded.length).map((photo) => photo.index) : [];
+      const firstIndex = mode !== 'append' ? 0 : sentIndices.length === encoded.length ? sentIndices[0]! : stored.length;
+      onSent?.(mode, encoded, firstIndex);
       clearPicks();
       setReplacing(false);
       setDone(true);
@@ -191,6 +232,8 @@ export function PhotoSlotsCard({
     } catch (failure) {
       if (!alive.current) return;
       if (consentTextUnreleased(failure)) onConsentUnreleased();
+      // The consent was withdrawn elsewhere or the text renewed: the account is read again, so the consent step returns.
+      onFailure?.(failure);
       setError(photoModelErrorText(text, i18n.language, failure, mode === 'append' ? 'append' : undefined));
       // The server's picture of the set differs from the page's (a set exists, or is gone): read it again.
       if (isApiError(failure) && failure.statusCode !== 400 && failure.statusCode !== 413) onUploaded();
@@ -250,7 +293,11 @@ export function PhotoSlotsCard({
                 <ul className="flex flex-wrap gap-2">
                   {chosen.map((pick, index) => (
                     <li key={pick.key} className="relative">
-                      <img src={pick.url} alt={text('slots.previewAlt', { slot: label, n: index + 1 }) ?? ''} className="size-20 rounded-[8px] bg-ink-100 object-cover" />
+                      {pick.url ? (
+                        <img src={pick.url} alt={text('slots.previewAlt', { slot: label, n: index + 1 }) ?? ''} className="size-20 rounded-[8px] bg-ink-100 object-cover" />
+                      ) : (
+                        <span role="img" aria-label={text('slots.previewAlt', { slot: label, n: index + 1 }) ?? undefined} className="block size-20 rounded-[8px] bg-ink-100" />
+                      )}
                       <button
                         type="button"
                         disabled={busy}
@@ -318,22 +365,16 @@ export function PhotoSlotsCard({
       {done && !error && <Alert tone="success">{text('slots.uploaded')}</Alert>}
 
       {confirming ? (
-        <div
-          role="alertdialog"
-          aria-label={text(mode === 'append' ? 'slots.append' : 'slots.replaceStart') ?? undefined}
-          data-testid={mode === 'append' ? 'append-confirm' : 'replace-confirm'}
-          className="space-y-3 rounded-[10px] border border-ink-950 p-3"
-        >
-          <p className="text-sm text-ink-950">{text(mode === 'append' ? 'slots.appendRoundWarn' : hasRun ? 'slots.replaceWarnRun' : 'slots.replaceWarn')}</p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Button variant={mode === 'append' ? 'primary' : 'danger'} className="min-h-11" onClick={() => void send()}>
-              {text(mode === 'append' ? 'slots.appendRoundConfirm' : 'slots.replaceConfirm')}
-            </Button>
-            <Button variant="secondary" className="min-h-11" onClick={() => setConfirming(false)}>
-              {text('slots.keep')}
-            </Button>
-          </div>
-        </div>
+        <ConfirmBox
+          testId={mode === 'append' ? 'append-confirm' : 'replace-confirm'}
+          danger={mode !== 'append'}
+          label={text(mode === 'append' ? 'slots.append' : 'slots.replaceStart')}
+          message={text(mode === 'append' ? 'slots.appendRoundWarn' : hasRun ? 'slots.replaceWarnRun' : 'slots.replaceWarn')}
+          confirm={text(mode === 'append' ? 'slots.appendRoundConfirm' : 'slots.replaceConfirm')}
+          keep={text('slots.keep')}
+          onConfirm={() => void send()}
+          onKeep={() => setConfirming(false)}
+        />
       ) : (
         <div className="space-y-2">
           {reason && !busy && (
@@ -342,14 +383,14 @@ export function PhotoSlotsCard({
             </p>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button className="min-h-11" disabled={reason !== null} loading={busy} onClick={() => (mode === 'replace' || asRound ? setConfirming(true) : void send())}>
+            <Button ref={opener} className="min-h-11" disabled={reason !== null} loading={busy} onClick={() => (mode === 'replace' || asRound ? setConfirming(true) : void send())}>
               {text(mode === 'create' ? 'slots.upload' : mode === 'replace' ? 'slots.replaceUpload' : 'slots.append')}
             </Button>
             {mode === 'append' && (
               <Button
                 variant="secondary"
                 className="min-h-11"
-                disabled={busy}
+                disabled={busy || use === 'IN_REVIEW'}
                 onClick={() => {
                   clearPicks();
                   setError(null);

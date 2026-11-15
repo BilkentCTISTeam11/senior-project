@@ -131,14 +131,15 @@ afterEach(() => {
 });
 
 describe('part 12: the compare view', () => {
-  it('a photo beside the render of its side; a stored photo the page does not hold is named, never fetched', async () => {
+  it('a photo beside the render of its side; a stored photo the page does not hold is fetched through the API, only the one shown', async () => {
     await mount();
     const compare = q('[data-testid="photo-model-compare"]')!;
     const select = compare.querySelector('select')!;
     expect([...select.options].map((option) => option.textContent)).toEqual(['Photo 1 · Front', 'Photo 2 · Left diagonal', 'Photo 3 · Side']);
-    // No route serves a stored product photo: its number and view stand in for it, and nothing is requested for it.
-    expect(compare.querySelector('[data-photo-not-shown]')!.textContent).toContain('Photo 1 · Front');
-    expect(mocks.apiBlob.mock.calls.map(([path]) => path).every((path: string) => path.includes('/renders/'))).toBe(true);
+    // The stored photo of the set, as a blob with the token: only the one shown (photo 1), never the others.
+    const photoCalls = () => mocks.apiBlob.mock.calls.map(([path]) => path as string).filter((path) => path.includes('/photo-set/photos/'));
+    expect(photoCalls()).toEqual([`/vendor/products/${P}/photo-set/photos/0`]);
+    expect(compare.querySelector('[data-testid="compare-photo"] img')!.getAttribute('src')).toMatch(/^blob:test\//);
     // The front photo shows the front render; the diagonal shows the front-left one.
     const checked = () => compare.querySelector('[data-compare-side="render"] [role="radio"][aria-checked="true"]')!.textContent;
     expect(checked()).toBe(EN.version.view.front);
@@ -158,7 +159,8 @@ describe('part 12: the compare view', () => {
     await mount();
     expect(q('[data-testid="compare-purged"]')!.textContent).toBe(EN.compare.purged);
     expect(q('[data-testid="photo-model-checks"]')).not.toBeNull();
-    expect(mocks.apiBlob).not.toHaveBeenCalled();
+    // No render is asked for; the stored photo still is (the set is live).
+    expect(mocks.apiBlob.mock.calls.map(([path]) => path)).toEqual([`/vendor/products/${P}/photo-set/photos/0`]);
   });
 });
 
@@ -315,7 +317,9 @@ describe('part 12: writing and sending a round', () => {
     expect(checks.textContent).not.toContain('coming to this page soon.Asking');
     const removed = checks.querySelector('[data-check-code="PARTS_REMOVED"]')!;
     expect(removed.querySelector('[data-check-explain]')!.textContent).toBe(EN.version.checks.explain.PARTS_REMOVED);
-    expect(removed.querySelector('[data-check-confirm-soon]')!.textContent).toBe(EN.version.checks.confirmSoon);
+    // Both ways out for real: correct it, or confirm it (which ticks it in the accept step).
+    expect(removed.querySelector('[data-check-confirm]')!.textContent).toBe(EN.version.checks.confirm);
+    expect(removed.querySelector('[data-check-confirm-soon]')).toBeNull();
     vi.useFakeTimers({ toFake: ['setTimeout'] });
     try {
       await click(buttonIn(checks.querySelector('[data-check-code="COLOUR_DIFFERS"]'), EN.version.checks.correct));
@@ -335,7 +339,9 @@ describe('part 12: writing and sending a round', () => {
     const card = q('[data-testid="photo-model-limits"]')!;
     expect(card.getAttribute('data-reached')).toBe('ROUNDS');
     expect(card.querySelector('[data-testid="rounds-left"]')!.textContent).toBe(EN.limits.roundsNone);
-    expect([...card.querySelectorAll('li')].map((li) => li.textContent)).toEqual([EN.limits.option.ACCEPT_EXISTING, EN.limits.option.ASK_TEAM]);
+    expect([...card.querySelectorAll('li')].map((li) => li.textContent)).toEqual([EN.limits.option.ACCEPT_EXISTING, `${EN.limits.option.ASK_TEAM}${EN.limits.askTeamLink}`]);
+    // "Ask our team" names a real way: the model request of the 3D support page.
+    expect(card.querySelector('[data-cap-option="ASK_TEAM"] a')!.getAttribute('href')).toBe('/vendor/3d-support');
     expect(card.textContent).not.toMatch(/USD|\$|cost/i);
   });
 
@@ -468,7 +474,7 @@ describe('part 13: the history', () => {
   const rounds = [
     { id: 'r1', origin: 'CORRECTION', layer: 'PARTS', baseVersionId: V1, createdAt: '2026-11-15T10:00:00.000Z', state: 'DONE', versionId: V2, versionN: 2,
       points: [{ text: 'Three bars join the small ring.', photo: { index: 1, rect: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 } }, render: null, counts: { BARS_AT_MARK: 3 } }], answers: [] },
-    { id: 'r2', origin: 'CORRECTION', layer: 'SURFACE', baseVersionId: V2, createdAt: '2026-11-15T11:00:00.000Z', state: 'FAILED', versionId: null, versionN: null,
+    { id: 'r2', origin: 'CORRECTION', layer: 'SURFACE', baseVersionId: V2, createdAt: '2026-11-15T11:00:00.000Z', state: 'FAILED', reason: 'CONSENT_WITHDRAWN', versionId: null, versionN: null,
       points: [
         { text: 'The cushion is linen.', photo: null, render: { versionId: V2, view: 'front_left', rect: { x: 0.5, y: 0.5, w: 0.2, h: 0.2 } }, counts: null },
         { text: 'The legs are oak.', photo: null, render: { versionId: V1, view: 'front', rect: { x: 0.1, y: 0.1, w: 0.1, h: 0.1 } }, counts: null },
@@ -476,7 +482,7 @@ describe('part 13: the history', () => {
   ];
 
   it('rounds oldest first with what the vendor wrote and what each made; old beside new with the checks that changed', async () => {
-    answers[`/vendor/products/${P}/photo-model`] = state({ versions: [v2(), version(V1, 1)], rounds, reason: 'CONSENT_WITHDRAWN' });
+    answers[`/vendor/products/${P}/photo-model`] = state({ versions: [v2(), version(V1, 1)], rounds, reason: 'COULD_NOT_RENDER' });
     await mount();
     const history = q('[data-testid="photo-model-history"]')!;
     expect([...history.querySelectorAll('[data-history-entry]')].map((li) => li.getAttribute('data-history-entry'))).toEqual(['FIRST', 'CORRECTION', 'CORRECTION']);
@@ -486,11 +492,12 @@ describe('part 13: the history', () => {
     expect(done.textContent).toContain('Three bars join the small ring.');
     expect(done.textContent).toContain('Mark on Photo 2');
     expect(done.textContent).toContain('Bars meeting in the marked region: 3');
-    // The failed round: failed, the run's reason (the last failure), and "send again".
+    // The failed round: failed, its own reason (not the run's), and "send again".
     const failed = history.querySelectorAll('[data-history-entry]')[2]!;
     expect(failed.getAttribute('data-round-state')).toBe('FAILED');
     expect(failed.textContent).toContain(EN.history.state.FAILED);
     expect(failed.textContent).toContain(EN.run.reason.CONSENT_WITHDRAWN);
+    expect(failed.textContent).not.toContain(EN.run.reason.COULD_NOT_RENDER);
     // Old beside new: both versions' renders through the API, and the checks that changed.
     const before = mocks.apiBlob.mock.calls.length;
     await click(buttonIn(done, 'Compare version 2 with the previous one'));

@@ -1,6 +1,25 @@
 import { CAPTURE_PHOTO_SLOTS, type CapturePhotoSlot } from '@keyif/scene-schema';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, apiUploadWithProgress, isApiError } from '../api/client';
+
+/**
+ * `auth.api.ts` `meQueryKey`, restated so that this module (read by the admin's photo-model card too) does not pull the
+ * auth module and its i18n set-up in; `photoModel.api.test.tsx` checks the two are equal.
+ */
+export const ME_QUERY_KEY = ['me'] as const;
+const meQueryKey = ME_QUERY_KEY;
+
+/** The refusals that say the caller's own consent is gone or old (withdrawn on another device, a new text). */
+const CONSENT_LOST = ['OBJECT_CAPTURE_CONSENT_REQUIRED', 'OBJECT_CAPTURE_CONSENT_OUTDATED', 'CONSENT_OUTDATED'];
+export const consentLost = (error: unknown): boolean => isApiError(error) && CONSENT_LOST.includes(error.code);
+
+/**
+ * Review of the committed page (major 2): a write refused because the consent is gone reads the account again, so the
+ * consent step comes back at once instead of a dead end until the page is reloaded. Called by every write of the page.
+ */
+export function refreshConsentOn(queryClient: QueryClient, error: unknown): void {
+  if (consentLost(error)) void queryClient.invalidateQueries({ queryKey: meQueryKey });
+}
 
 /**
  * OC-10a part 11: the vendor's photo set and photo-model run (`docs/tasks/capture/OC-10a-photo-model-job.md`, "As built
@@ -142,6 +161,12 @@ export interface PhotoModelRun {
   expiresAt: string | null;
   filesPurged: boolean;
   canCancel: boolean;
+  /**
+   * Part 10: an accepted model of this run is on its way to or in our team's review. Corrections, answers, photo changes,
+   * cancel and another accept are refused meanwhile (409 PHOTO_MODEL_IN_REVIEW); the page disables them and says why.
+   * False from a server that does not send it (the 409's sentence is the fallback).
+   */
+  inReview: boolean;
   versions: PhotoModelVersion[];
   questions: PhotoModelQuestion[];
   /** Part 9: the rounds after the first, oldest first. */
@@ -177,6 +202,8 @@ export interface PhotoModelRoundAnswer {
   code: string | null;
   kind: (typeof PHOTO_MODEL_QUESTION_KINDS)[number] | null;
   answer: PhotoModelAnswerValue;
+  /** A MODEL question's own sentence as it was shown (untrusted plain text); null for a check's question (its text is ours, by code). */
+  text: string | null;
 }
 export const PHOTO_MODEL_ROUND_ORIGINS = ['CORRECTION', 'ANSWER', 'PHOTOS_ADDED'] as const;
 export const PHOTO_MODEL_ROUND_STATES = ['WORKING', 'DONE', 'FAILED'] as const;
@@ -188,6 +215,8 @@ export interface PhotoModelRound {
   baseVersionId: string | null;
   createdAt: string | null;
   state: (typeof PHOTO_MODEL_ROUND_STATES)[number];
+  /** A FAILED round's own reason, a word of `run.reason`'s closed list; null when nothing stored says it, and for other states. */
+  reason: string | null;
   versionId: string | null;
   versionN: number | null;
   points: PhotoModelRoundPoint[];
@@ -271,13 +300,18 @@ function versionOf(value: unknown): PhotoModelVersion | null {
   };
 }
 
+/** The parameters a question's text may use (`runner-rules.ts` `sizeQuestionParams` and the check questions' `count`). */
+export const QUESTION_PARAM_KEYS: readonly string[] = ['count', 'scanLongMm', 'scanShortMm', 'scanHeightMm', 'declaredLongMm', 'declaredShortMm', 'declaredHeightMm'];
+
 function questionOf(value: unknown): PhotoModelQuestion | null {
   const question = record(value);
   const id = text(question?.id);
   const source = member(['CHECK', 'MODEL'] as const, question?.source);
   if (!question || !id || !source) return null;
+  // Review minor: only the keys a question's text is filled with (`count`, and the size question's six millimetre
+  // figures), each a finite number; anything else a server sends is dropped here.
   const params: Record<string, number | boolean> = {};
-  for (const [key, entry] of Object.entries(record(question.params) ?? {})) if (WORD.test(key) && (typeof entry === 'boolean' || (typeof entry === 'number' && Number.isFinite(entry)))) params[key] = entry;
+  for (const [key, entry] of Object.entries(record(question.params) ?? {})) if (QUESTION_PARAM_KEYS.includes(key) && typeof entry === 'number' && Number.isFinite(entry)) params[key] = entry;
   const model = source === 'MODEL';
   const raw = Array.isArray(question.options) ? question.options.slice(0, 8) : [];
   // A CHECK question's options are codes (shown by their texts); a MODEL question's are the model's words, sent back as
@@ -339,7 +373,8 @@ function pointOf(value: unknown): PhotoModelRoundPoint | null {
   };
 }
 
-function answerValueOf(value: unknown): PhotoModelAnswerValue | null {
+/** A stored answer reduced to its one field (plain text for words); null for anything else. Shared with the admin's card. */
+export function answerValueOf(value: unknown): PhotoModelAnswerValue | null {
   const answer = record(value);
   if (!answer) return null;
   const counted = count(answer.count);
@@ -352,6 +387,9 @@ function answerValueOf(value: unknown): PhotoModelAnswerValue | null {
   return words ? { text: words } : null;
 }
 
+/** The rounds of a run as the vendor projection shapes them (the admin's photo-model block uses the same shape). */
+export const photoModelRoundsOf = (value: unknown): PhotoModelRound[] => (Array.isArray(value) ? value : []).flatMap((round) => roundOf(round) ?? []);
+
 function roundOf(value: unknown): PhotoModelRound | null {
   const round = record(value);
   const id = text(round?.id);
@@ -363,10 +401,12 @@ function roundOf(value: unknown): PhotoModelRound | null {
     const entry = record(item);
     const questionId = text(entry?.questionId);
     const answer = answerValueOf(entry?.answer);
-    if (entry && questionId && answer) answers.push({ questionId, code: word(entry.code), kind: member(PHOTO_MODEL_QUESTION_KINDS, entry.kind), answer });
+    // The question's text is the model's own words (MODEL questions only): plain text, never markup or a key.
+    if (entry && questionId && answer) answers.push({ questionId, code: word(entry.code), kind: member(PHOTO_MODEL_QUESTION_KINDS, entry.kind), answer, text: plainModelText(entry.text) });
   }
   return {
-    id, origin, state, layer: word(round.layer), baseVersionId: text(round.baseVersionId), createdAt: date(round.createdAt),
+    id, origin, state, reason: state === 'FAILED' ? word(round.reason) : null,
+    layer: word(round.layer), baseVersionId: text(round.baseVersionId), createdAt: date(round.createdAt),
     versionId: text(round.versionId), versionN: count(round.versionN),
     points: (Array.isArray(round.points) ? round.points : []).flatMap((point) => pointOf(point) ?? []).slice(0, CORRECTION_POINTS_MAX),
     answers: answers.slice(0, ANSWERS_MAX),
@@ -394,7 +434,7 @@ function runOf(value: unknown): PhotoModelRun | null {
   return {
     id, status, step: member(PHOTO_MODEL_STEPS, run.step), reason: word(run.reason),
     resumeAt: date(run.resumeAt), createdAt: date(run.createdAt), finishedAt: date(run.finishedAt), expiresAt: date(run.expiresAt),
-    filesPurged: run.filesPurged === true, canCancel: run.canCancel === true,
+    filesPurged: run.filesPurged === true, canCancel: run.canCancel === true, inReview: run.inReview === true,
     versions: (Array.isArray(run.versions) ? run.versions : []).flatMap((version) => versionOf(version) ?? []),
     questions: (Array.isArray(run.questions) ? run.questions : []).flatMap((question) => questionOf(question) ?? []),
     rounds: (Array.isArray(run.rounds) ? run.rounds : []).flatMap((round) => roundOf(round) ?? []),
@@ -410,13 +450,14 @@ export function photoModelOf(value: unknown): PhotoModelState {
 // ── Whether the feature is there at all ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Owner decision: the route is open only for vendors the server allows. A 403 PHOTO_MODEL_NOT_OPEN and every 503 of
- * the read (switched off, storage unset) mean "not for this vendor now": the link and the page's content are hidden.
- * The one 503 that is not "closed" is the unreleased consent text: that is "not available yet", shown by the consent step.
+ * Owner decision: the route is open only for vendors the server allows. Exactly two answers mean "not for this vendor
+ * now": 403 PHOTO_MODEL_NOT_OPEN (not on the list) and 503 PHOTO_MODEL_UNAVAILABLE (switched off). Any other failure, a
+ * transient 503 of storage or the network included, is a fault: the page says so and keeps what it shows (review of
+ * the committed page, major 3). The page treats even these two as "closed" only while it has nothing on screen.
  */
 export function photoModelClosed(error: unknown): boolean {
-  if (!isApiError(error) || error.code === 'PHOTO_MODEL_CONSENT_TEXT_UNRELEASED') return false;
-  return error.statusCode === 503 || (error.statusCode === 403 && error.code === 'PHOTO_MODEL_NOT_OPEN');
+  if (!isApiError(error)) return false;
+  return (error.statusCode === 503 && error.code === 'PHOTO_MODEL_UNAVAILABLE') || (error.statusCode === 403 && error.code === 'PHOTO_MODEL_NOT_OPEN');
 }
 
 // ── Polling ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -478,6 +519,7 @@ export function useStartPhotoModel(productId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => api<unknown>(`/vendor/products/${productId}/photo-model`, { method: 'POST', body: {} }),
+    onError: (error) => refreshConsentOn(queryClient, error),
     // Whatever the answer: the run on the page is the server's (a refused start may mean another member started one).
     onSettled: () => void queryClient.invalidateQueries({ queryKey: photoModelKey(productId ?? '') }),
   });
@@ -532,6 +574,7 @@ function useRoundMutation<T>(productId: string | undefined, route: 'corrections'
       void queryClient.invalidateQueries({ queryKey: key });
     },
     onError: (error) => {
+      refreshConsentOn(queryClient, error);
       // The page's picture is old: the run moved on, or the version or question named is not the newest any more.
       const stale = isApiError(error) && (error.statusCode === 409 || error.code === 'BASE_INVALID' || error.code === 'QUESTION_UNKNOWN');
       if (stale) void queryClient.invalidateQueries({ queryKey: key });
@@ -557,6 +600,127 @@ export const useSendAnswers = (productId: string | undefined) =>
 
 export const useSendSizeAnswer = (productId: string | undefined) =>
   useRoundMutation<SizeAnswerInput>(productId, 'size-answer', (input) => (input.choice === 'NEW_SIZE' ? { choice: input.choice, size: input.size } : { choice: input.choice }));
+
+// ── Accepting a version (part 10) ──────────────────────────────────────────────────────────────────────────────────
+
+/** The one statement a confirmation carries (the API's `ACCEPT_CONFIRMATION`); the page shows its own sentence for it. */
+export const ACCEPT_CONFIRMATION = 'PRODUCT_IS_LIKE_THIS';
+
+/**
+ * Which check of a FAIL row opens a question (the API's `CHECK_ROW_QUESTIONS`, non-null entries): an answer to that
+ * question of the same version clears the row for accepting. Every other FAIL code needs the vendor's confirmation.
+ */
+const ACCEPT_QUESTION_OF: Readonly<Record<string, string>> = { PARTS_INTERSECT: 'PARTS_INTERSECT', PART_FLOATS: 'PART_FLOATS', PATTERN_DIRECTION: 'PATTERN_DIRECTION' };
+
+export interface AcceptRequirements {
+  /** FAIL codes of the version that still need "the product is like this", each once, in the table's order. */
+  confirm: { code: string; team: boolean }[];
+  /** FAIL codes an answered question of this version already clears (no confirmation asked). */
+  answered: string[];
+  /** Layers nothing checked: each needs the vendor's tick that they compared it with their photos. */
+  layers: string[];
+}
+
+/**
+ * What accepting `version` asks of the vendor, from the run as the page has it (spec D5, `accept-rules.ts`): every FAIL
+ * code (one confirmation covers every row of a code) unless an ANSWER round on this version answered its question, and
+ * not with "no" (the product is NOT like this); every unchecked layer. The projection lists open questions only, so the
+ * answers are read from the rounds. The server decides: a 409 PHOTO_MODEL_ACCEPT_INCOMPLETE names what it still misses,
+ * and the page adds that (`withAcceptDetails`). Sending a confirmation for an answered code is accepted, so the page
+ * can only err on the safe side.
+ */
+export function acceptRequirementsOf(run: Pick<PhotoModelRun, 'rounds'>, version: Pick<PhotoModelVersion, 'id' | 'checks' | 'uncheckedLayers'>): AcceptRequirements {
+  const answeredCodes = new Set(
+    run.rounds
+      .filter((round) => round.origin === 'ANSWER' && round.baseVersionId === version.id)
+      .flatMap((round) => round.answers)
+      .filter((entry) => entry.code !== null && !('yes' in entry.answer && entry.answer.yes === false))
+      .map((entry) => entry.code!),
+  );
+  const confirm: AcceptRequirements['confirm'] = [];
+  const answered: string[] = [];
+  for (const row of version.checks) {
+    if (row.level !== 'FAIL' || confirm.some((entry) => entry.code === row.code) || answered.includes(row.code)) continue;
+    const question = ACCEPT_QUESTION_OF[row.code];
+    if (question && answeredCodes.has(question)) answered.push(row.code);
+    else confirm.push({ code: row.code, team: row.action === 'TEAM' });
+  }
+  const layers = [...new Set([...version.uncheckedLayers, ...version.checks.filter((row) => row.level === 'NOT_CHECKED').map((row) => row.layer)])];
+  return { confirm, answered, layers };
+}
+
+/** The 409's `details` of an incomplete accept: what the server still misses (words only), or null when it says nothing usable. */
+export function acceptIncompleteOf(error: unknown): { unconfirmed: string[]; unticked: string[] } | null {
+  if (!isApiError(error) || error.code !== 'PHOTO_MODEL_ACCEPT_INCOMPLETE') return null;
+  const details = record(error.details) ?? {};
+  const words = (value: unknown) => [...new Set((Array.isArray(value) ? value : []).flatMap((entry) => word(entry) ?? []))];
+  return { unconfirmed: words(details.unconfirmed), unticked: words(details.unticked) };
+}
+
+/** The requirements with what the server named as still missing added (a code or layer the page did not ask for). */
+export function withAcceptDetails(requirements: AcceptRequirements, missing: { unconfirmed: readonly string[]; unticked: readonly string[] } | null): AcceptRequirements {
+  if (!missing) return requirements;
+  const confirm = [...requirements.confirm];
+  for (const code of missing.unconfirmed) if (!confirm.some((entry) => entry.code === code)) confirm.push({ code, team: false });
+  return {
+    confirm,
+    answered: requirements.answered.filter((code) => !missing.unconfirmed.includes(code)),
+    layers: [...new Set([...requirements.layers, ...missing.unticked])],
+  };
+}
+
+export interface AcceptInput {
+  versionId: string;
+  /** The FAIL codes the vendor confirmed; each is sent as `PRODUCT_IS_LIKE_THIS`. */
+  confirmed: readonly string[];
+  /** The unchecked layers the vendor ticked. */
+  compared: readonly string[];
+}
+
+/** The accept body exactly as the route takes it: two maps, an explicit value per key, empty maps left out. */
+export function acceptBodyOf(input: Pick<AcceptInput, 'confirmed' | 'compared'>): { confirmations?: Record<string, typeof ACCEPT_CONFIRMATION>; comparedLayers?: Record<string, true> } {
+  const confirmations = Object.fromEntries([...new Set(input.confirmed)].map((code) => [code, ACCEPT_CONFIRMATION] as const));
+  const comparedLayers = Object.fromEntries([...new Set(input.compared)].map((layer) => [layer, true] as const));
+  return {
+    ...(Object.keys(confirmations).length > 0 ? { confirmations } : {}),
+    ...(Object.keys(comparedLayers).length > 0 ? { comparedLayers } : {}),
+  };
+}
+
+/**
+ * `POST …/photo-model/versions/:versionId/accept`. The answer is the vendor's view of the run (ACCEPTED, in review): it is
+ * put in place at once and read again. A 409 (the run moved on, or something is still missing) and a 503 (the queue was
+ * down after the asset was made; the run may already read ACCEPTED) read it again too.
+ */
+export function useAcceptVersion(productId: string | undefined) {
+  const queryClient = useQueryClient();
+  const key = photoModelKey(productId ?? '');
+  return useMutation({
+    mutationFn: (input: AcceptInput) =>
+      api<unknown>(`/vendor/products/${productId}/photo-model/versions/${input.versionId}/accept`, { method: 'POST', body: acceptBodyOf(input) }),
+    onSuccess: (data) => {
+      const state = photoModelOf(data);
+      if (state.run) queryClient.setQueryData(key, state);
+      void queryClient.invalidateQueries({ queryKey: key });
+    },
+    onError: (error) => {
+      refreshConsentOn(queryClient, error);
+      const stale = isApiError(error) && (error.statusCode === 409 || error.statusCode === 503 || error.statusCode === 404 || error.code === 'ACCEPT_CONFIRMATION_UNKNOWN' || error.code === 'ACCEPT_LAYER_UNKNOWN');
+      if (stale) void queryClient.invalidateQueries({ queryKey: key });
+    },
+  });
+}
+
+// ── Stored photos (asked for after part 10) ────────────────────────────────────────────────────────────────────────
+
+/**
+ * The route that answers one stored photo of the product's LIVE set as private JPEG bytes (bearer token: fetched as a
+ * blob). 404 when there is no live set or the index is outside it; 429 with Retry-After. The index is the photo's own
+ * `index` of the set, as `photoSetOf` read it.
+ */
+export function storedPhotoPath(productId: string, index: number): string | null {
+  return /^[0-9a-fA-F-]{8,64}$/.test(productId) && Number.isInteger(index) && index >= 0 && index < 100 ? `/vendor/products/${productId}/photo-set/photos/${index}` : null;
+}
 
 export interface PhotoUpload {
   blob: Blob;

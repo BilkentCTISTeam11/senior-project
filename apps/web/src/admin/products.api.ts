@@ -77,7 +77,7 @@ export interface ProductDetail {
 export interface AssetRow {
   id: string;
   version: number;
-  tier: 'TIER1_TEAM' | 'TIER2_PARAMETRIC' | 'TIER3_VENDOR_SCAN';
+  tier: 'TIER1_TEAM' | 'TIER2_PARAMETRIC' | 'TIER3_VENDOR_SCAN' | 'TIER3_PHOTO_MODEL';
   status: string;
   fileSize: number | null;
   triangleCount: number | null;
@@ -172,6 +172,12 @@ export interface AssetDetail extends Omit<AssetRow, 'product'> {
   product: AssetRow['product'] & { anchorType: Anchor; fixtureType: Fixture };
   versions: { id: string; version: number; tier: string; status: string; isCurrent: boolean; rejectionReason: string | null; createdAt: string }[];
   modelRequest: { id: string; status: string } | null;
+  /**
+   * OC-10a part 10: where a TIER3_PHOTO_MODEL version came from (the run, the accepted version with its checks and the
+   * vendor's acceptance, every round), null for any other asset; absent from an older API. Parsed where it is shown
+   * (`pages/admin/model/photoModelAdmin.ts`); nothing in it decides or steers the decision (OC-00 rule 11).
+   */
+  photoModel?: unknown;
   comparison: {
     declared: { width: number; depth: number; height: number };
     model: { width: number; depth: number; height: number };

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
 import { type PhotoModelRun, type PhotoModelState } from '../../../vendor/photoModel.api';
+import { ConfirmBox } from './ConfirmBox';
 import { dateText, dateTimeText, type PhotoModelText, usePhotoModelText } from './photoModelText';
 
 /** Why a run ended (or its last round failed), as a sentence: the reason's own, else the neutral one with the code. */
@@ -41,6 +42,8 @@ function RunStatus({ run }: { run: PhotoModelRun }) {
       return (
         <div className="space-y-1">
           <p className="text-sm font-semibold text-ink-950">{text(`run.${run.status}`)}</p>
+          {/* Part 10: the accepted model is with our team; what that stops, and what happens to the photos. */}
+          {run.inReview && <p role="status" data-testid="photo-model-in-review" className="text-sm text-ink-900">{text('run.inReview')}</p>}
           {/* A later round failed while this version stands. */}
           {reason && <p className="text-sm text-ink-900">{text('run.lastRoundFailed')} {reason}</p>}
         </div>
@@ -89,6 +92,13 @@ export function PhotoModelRunCard({
   const { i18n } = useTranslation();
   const text = usePhotoModelText();
   const [confirming, setConfirming] = useState(false);
+  // The question replaces the cancel button: when it closes, the focus goes back to that button (review minor).
+  const opener = useRef<HTMLButtonElement>(null);
+  const wasConfirming = useRef(false);
+  useEffect(() => {
+    if (wasConfirming.current && !confirming) opener.current?.focus();
+    wasConfirming.current = confirming;
+  }, [confirming]);
   const { run } = state;
   const title = text('run.title');
   const expires = run && !run.filesPurged && run.canCancel ? dateText(i18n.language, run.expiresAt) : null;
@@ -119,30 +129,27 @@ export function PhotoModelRunCard({
         </div>
       )}
 
-      {run?.canCancel && (
+      {/* Part 10: the API refuses a cancel while the review lasts (409 PHOTO_MODEL_IN_REVIEW); it is not offered, and the line says why. */}
+      {run?.canCancel && run.inReview && <p data-testid="cancel-in-review" className="text-sm text-ink-700">{text('run.cancelInReview')}</p>}
+      {run?.canCancel && !run.inReview && (
         <div className="space-y-2">
           {cancelError && <Alert tone="danger">{cancelError}</Alert>}
           {confirming ? (
-            <div role="alertdialog" aria-label={text('run.cancel') ?? undefined} data-testid="cancel-confirm" className="space-y-3 rounded-[10px] border border-ink-950 p-3">
-              <p className="text-sm text-ink-950">{text('run.cancelWarn')}</p>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Button
-                  variant="danger"
-                  className="min-h-11"
-                  onClick={() => {
-                    setConfirming(false);
-                    onCancel();
-                  }}
-                >
-                  {text('run.cancelConfirm')}
-                </Button>
-                <Button variant="secondary" className="min-h-11" onClick={() => setConfirming(false)}>
-                  {text('run.cancelKeep')}
-                </Button>
-              </div>
-            </div>
+            <ConfirmBox
+              testId="cancel-confirm"
+              danger
+              label={text('run.cancel')}
+              message={text('run.cancelWarn')}
+              confirm={text('run.cancelConfirm')}
+              keep={text('run.cancelKeep')}
+              onConfirm={() => {
+                setConfirming(false);
+                onCancel();
+              }}
+              onKeep={() => setConfirming(false)}
+            />
           ) : (
-            <Button variant="secondary" className="min-h-11" disabled={cancelWaiting} loading={cancelling} onClick={() => setConfirming(true)}>
+            <Button ref={opener} variant="secondary" className="min-h-11" disabled={cancelWaiting} loading={cancelling} onClick={() => setConfirming(true)}>
               {text('run.cancel')}
             </Button>
           )}

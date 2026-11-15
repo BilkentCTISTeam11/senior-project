@@ -234,7 +234,7 @@ describe('VendorPhotoModelPage: consent, size and the start', () => {
 });
 
 describe('VendorPhotoModelPage: the run', () => {
-  it('a ready run: its status, the files\' date, the first version with its band, checks, questions and the "coming" line', async () => {
+  it('a ready run: its status, the files\' date, the first version with its band, checks, questions and the accept step (no "coming" line)', async () => {
     answers[`/vendor/products/${P}/photo-model`] = { run: readyRun(), roundsLeft: 6, canStart: false };
     await mount();
     expect(host.querySelector('[data-testid="photo-model-run"]')!.getAttribute('data-run-status')).toBe('READY');
@@ -244,9 +244,10 @@ describe('VendorPhotoModelPage: the run', () => {
     expect(version.querySelector('[data-capture-band]')!.textContent).toBe('Needs work');
     expect(version.textContent).toContain(`${EN.version.checks.FAIL.PARTS_INTERSECT}${EN.version.checks.action.ANSWER}`);
     expect(version.textContent).toContain(EN.version.questions.CHECK.PARTS_INTERSECT);
-    expect(version.querySelector('[data-testid="photo-model-soon"]')).not.toBeNull();
+    expect(version.querySelector('[data-testid="photo-model-soon"]')).toBeNull();
+    expect(version.querySelector('[data-testid="photo-model-accept"]')!.getAttribute('data-accept-open')).toBe('false');
     // The shown render was fetched through the API with the token, as a blob.
-    expect(mocks.apiBlob.mock.calls[0]![0]).toBe(`/vendor/products/${P}/photo-model/versions/${V}/renders/front`);
+    expect(mocks.apiBlob.mock.calls.map(([path]) => path)).toContain(`/vendor/products/${P}/photo-model/versions/${V}/renders/front`);
   });
 
   it('a working run while the photos are in use: the step, the cancel, and adding photos refused with its reason', async () => {

@@ -11,13 +11,6 @@ import { fileGone, photoModelErrorText, type PhotoModelText, usePhotoModelText, 
 const ModelCanvas = lazy(() => import('../../../components/catalog/ModelCanvas'));
 
 /**
- * PART 10 SEAM: accepting a version (and confirming "the product is like this" for a FAIL row) is not built on the
- * server yet. While this is false the card says it is coming; part 10 sets it, passes `actions`, and gives the
- * PARTS_REMOVED and CHANGED_OUTSIDE_LAYER rows their confirm button beside "ask for a correction".
- */
-export const ACCEPT_AVAILABLE = false;
-
-/**
  * A version's check table as a vendor reads it (OC-00 rules 12 and 19; spec D5). The API sends a code, a layer and a
  * level per row, never a number or a part's name. Here:
  *   - `OK` rows say nothing;
@@ -252,7 +245,8 @@ function Preview({ version }: { version: PhotoModelVersion }) {
  *
  * Parts 12 and 13 fill its slots: `compare` (the photo beside the render, with the correction form) takes the place of
  * the renders, `answering` the place of the read-only questions, `onCorrect` turns a CORRECT row into a way into the
- * form, and `actions` (accepting, part 10) renders last; until it is passed the line says accepting is coming.
+ * form, and `actions` (the accept step, part 10) renders last. `onConfirm` gives the rows that explain themselves
+ * (PARTS_REMOVED, CHANGED_OUTSIDE_LAYER) their second way out: confirming "the product is like this" in the accept step.
  */
 export function PhotoModelVersionCard({
   version,
@@ -261,14 +255,17 @@ export function PhotoModelVersionCard({
   compare,
   answering,
   onCorrect,
+  onConfirm,
   excludeQuestionIds = [],
   note,
 }: {
   version: PhotoModelVersion;
   /** The run's open questions; the ones of this version and of the run itself are listed. */
   questions: readonly PhotoModelQuestion[];
-  /** Part 10 (accepting a version). Until it is passed the card says it is coming. */
+  /** Part 10: the accept step (or why this version cannot be accepted now). */
   actions?: ReactNode;
+  /** Part 10: a FAIL row that explains itself offers "the product is like this"; called with the row's code. */
+  onConfirm?: (code: string) => void;
   /** Part 12: replaces the renders (the compare view and the correction form). */
   compare?: ReactNode;
   /** Part 12: replaces the read-only list of questions (the answers form). */
@@ -306,25 +303,37 @@ export function PhotoModelVersionCard({
         {findings.length > 0 ? (
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-ink-900">
             {findings.map(({ sentence, note: rowNote, code, layer, action }) => {
-              // PARTS_REMOVED and CHANGED_OUTSIDE_LAYER: what happened, and both ways out (correct it, or confirm it once accepting exists).
+              // PARTS_REMOVED and CHANGED_OUTSIDE_LAYER: what happened, and both ways out (correct it, or confirm it in the accept step).
               const explain = text(`version.checks.explain.${code}`);
               const correct = onCorrect && action === 'CORRECT' ? text('version.checks.correct') : null;
+              const confirm = explain && onConfirm ? text('version.checks.confirm') : null;
               return (
                 <li key={`${sentence}|${rowNote ?? ''}|${action ?? ''}`} data-check-code={code}>
                   {sentence}
                   {rowNote && <span data-check-note className="block text-xs text-ink-500">{rowNote}</span>}
                   {explain && <span data-check-explain className="block text-xs text-ink-700">{explain}</span>}
-                  {correct && (
+                  {(correct || confirm) && (
                     <span className="mt-1 flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onCorrect!(layer)}
-                        className="min-h-11 rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
-                      >
-                        {correct}
-                      </button>
-                      {/* Part 10's seam: "the product is like this" is confirmed together with accepting the model. */}
-                      {explain && !ACCEPT_AVAILABLE && <span data-check-confirm-soon className="text-xs text-ink-500">{text('version.checks.confirmSoon')}</span>}
+                      {correct && (
+                        <button
+                          type="button"
+                          onClick={() => onCorrect!(layer)}
+                          className="min-h-11 rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+                        >
+                          {correct}
+                        </button>
+                      )}
+                      {/* "The product is like this" is said in the accept step: this ticks it there and goes to it. */}
+                      {confirm && (
+                        <button
+                          type="button"
+                          data-check-confirm
+                          onClick={() => onConfirm!(code)}
+                          className="min-h-11 rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+                        >
+                          {confirm}
+                        </button>
+                      )}
                     </span>
                   )}
                 </li>
@@ -369,11 +378,7 @@ export function PhotoModelVersionCard({
         </div>
       ))}
 
-      {actions ?? (
-        <p data-testid="photo-model-soon" className="rounded-[10px] bg-ink-100 px-3 py-2 text-sm text-ink-700">
-          {text('version.soon')}
-        </p>
-      )}
+      {actions}
     </section>
   );
 }

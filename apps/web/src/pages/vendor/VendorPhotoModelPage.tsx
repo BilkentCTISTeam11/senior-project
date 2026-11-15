@@ -9,7 +9,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { consentTextUnreleased, PHOTO_CONSENT_MIN_VERSION, photoConsentState, photoConsentText, useGrantPhotoConsent } from '../../vendor/photoConsent';
 import {
-  type PhotoModelRound, photoModelClosed, photoModelKey, photoSetKey, useCancelPhotoModel, usePhotoModel, usePhotoSet, useSendSizeAnswer, useStartPhotoModel,
+  type PhotoModelRound, photoModelClosed, photoModelKey, photoSetKey, refreshConsentOn, storedPhotoPath, useCancelPhotoModel, usePhotoModel, usePhotoSet, useSendSizeAnswer, useStartPhotoModel,
 } from '../../vendor/photoModel.api';
 import { useVendorProduct } from '../../vendor/products.api';
 import { PhotoConsentStep } from './photoModel/PhotoConsentStep';
@@ -21,7 +21,8 @@ import { PhotoModelSizeQuestion } from './photoModel/PhotoModelSizeQuestion';
 import { isSizeQuestion, PhotoModelWorkbench } from './photoModel/PhotoModelWorkbench';
 import { missingGroupNames, photoModelErrorText, usePhotoModelText, useRetryWait } from './photoModel/photoModelText';
 import { PhotoSlotsCard, type PhotoSetUse } from './photoModel/PhotoSlotsCard';
-import { dropRenderMarks, emptyRound, refillFrom, type RoundDraft } from './photoModel/roundDraft';
+import { ConfirmBox } from './photoModel/ConfirmBox';
+import { draftInProgress, dropRenderMarks, emptyRound, refillFrom, type RoundDraft } from './photoModel/roundDraft';
 import { useSentPhotos } from './photoModel/useSentPhotos';
 
 const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -30,8 +31,8 @@ const positive = (value: unknown): value is number => typeof value === 'number' 
  * OC-10a part 11: the vendor's page for a product's model from photos: the photos by view, the consent for them, the
  * declared size, "Modelimi oluştur", the run's progress and the first model. Parts 12 and 13: the size question, the
  * rounds left, the compare view with marking and the correction form, answering the questions, and the history with
- * old beside new. Accepting a version is part 10 and not built on the server yet (`ACCEPT_AVAILABLE` in
- * `PhotoModelVersionCard` is its seam; the page says it is coming).
+ * old beside new. Part 10: the accept step under the version shown (`PhotoModelAccept`), and the run in our team's
+ * review (`run.inReview`), which stops corrections, answers, photo changes, cancel and another accept.
  *
  * The route is open only for vendors the server allows (owner): a 403 PHOTO_MODEL_NOT_OPEN or a 503 of the run's read
  * hides everything here behind one sentence, and the links to this page are not shown at all (`PhotoModelLink`).
@@ -45,11 +46,12 @@ export function VendorPhotoModelPage() {
   const queryClient = useQueryClient();
   const product = useVendorProduct(id);
   const model = usePhotoModel(id);
-  const modelClosed = model.isError && photoModelClosed(model.error);
+  // "Closed" only before anything was shown: a failed poll of a page on screen keeps it, with the refresh-failed line.
+  const modelClosed = model.isError && !model.data && photoModelClosed(model.error);
   // The set is asked for only once the run's read has said that the feature is open for this vendor.
   const photoSet = usePhotoSet(id, model.data !== undefined && !modelClosed);
   // Either read may be the one that learns the feature was closed (the switch turned off between the two, a list change).
-  const closed = modelClosed || (photoSet.isError && photoModelClosed(photoSet.error));
+  const closed = modelClosed || (photoSet.isError && photoSet.data === undefined && photoModelClosed(photoSet.error));
   const me = useMe();
   const grant = useGrantPhotoConsent();
   const start = useStartPhotoModel(id);
@@ -64,8 +66,19 @@ export function VendorPhotoModelPage() {
   // Parts 12 and 13: the version on screen (null: the newest) and the correction being written.
   const [shownId, setShownId] = useState<string | null>(null);
   const [round, setRound] = useState<RoundDraft>(emptyRound);
+  const [pendingResend, setPendingResend] = useState<PhotoModelRound | null>(null);
   const formRef = useRef<HTMLElement | null>(null);
   const sent = useSentPhotos(photoSet.data ?? null);
+  // The version on screen, however it changed (chosen in the history, or a poll that brought a newer one while the
+  // newest is shown): render marks drawn on another version leave the draft, and the form says so (review major 1).
+  const listed = model.data?.run?.versions ?? [];
+  const shownVersionId = (shownId ? listed.find((version) => version.id === shownId)?.id : null) ?? listed[0]?.id ?? null;
+  // State adjusted while rendering (React's pattern for "reset on a changed input"), not in an effect.
+  const [marksFor, setMarksFor] = useState(shownVersionId);
+  if (marksFor !== shownVersionId) {
+    setMarksFor(shownVersionId);
+    setRound((current) => dropRenderMarks(current, shownVersionId));
+  }
 
   const refresh = useCallback(() => {
     if (!id) return;
@@ -93,10 +106,11 @@ export function VendorPhotoModelPage() {
         {t('common.loading')}
       </p>
     );
+  // A vendor the feature is not open for never reads its name (as `PhotoModelLink`): the product, and one sentence.
   if (closed)
     return (
       <section className="space-y-4" data-testid="photo-model-closed">
-        {header}
+        {product.data && <h1 className="text-[26px] font-bold leading-tight tracking-tight text-ink-950 sm:text-[30px]">{product.data.name}</h1>}
         <p role="status" className="rounded-[14px] border border-ink-200 bg-white p-4 text-sm text-ink-700">
           {text('closed')}
         </p>
@@ -126,8 +140,17 @@ export function VendorPhotoModelPage() {
   const sized = positive(width) && positive(depth) && positive(height);
   const cm = (metres: number) => (Math.round(metres * 1000) / 10).toLocaleString(i18n.language);
   // Part 9: an idle run takes added photos as a round, when it can take a round at all.
+  // Part 10: an accepted model in our team's review keeps the set as it is (no append, no replace).
   const use: PhotoSetUse =
-    !run || !run.canCancel ? null : run.status === 'WORKING' || run.status === 'WAITING_BUDGET' || run.status === 'WAITING_ANSWER' ? 'WORKING' : state.limits?.canCorrect ? 'ROUND' : 'CLOSED';
+    !run || !run.canCancel
+      ? null
+      : run.inReview
+        ? 'IN_REVIEW'
+        : run.status === 'WORKING' || run.status === 'WAITING_BUDGET' || run.status === 'WAITING_ANSWER'
+          ? 'WORKING'
+          : state.limits?.canCorrect
+            ? 'ROUND'
+            : 'CLOSED';
 
   const needs: string[] = [];
   const need = (sentence: string | null) => {
@@ -150,19 +173,25 @@ export function VendorPhotoModelPage() {
   const show = (versionId: string | null) => {
     const next = versionId === newest?.id ? null : versionId;
     if (next === shownId) return;
+    // Render marks of another version are dropped by the effect above once this version is on screen.
     setShownId(next);
-    // Render marks belong to the version they were drawn on: another version on screen cannot keep them.
-    setRound((current) => dropRenderMarks(current));
   };
-  const resend = (failed: PhotoModelRound) => {
+  const refill = (failed: PhotoModelRound) => {
+    setPendingResend(null);
     // The round goes on from its own base when that version can still be looked at; otherwise from the newest.
     const base = run?.versions.find((version) => version.id === failed.baseVersionId && version.renders.length > 0) ?? newest;
     if (!base) return;
     setShownId(base.id === newest?.id ? null : base.id);
-    setRound(refillFrom(failed.points, failed.layer, base.id));
+    // A layer the API no longer offers is not put back (review minor): the vendor chooses again.
+    setRound(refillFrom(failed.points, failed.layer, base.id, state.limits?.layers ?? []));
     setTimeout(() => formRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 0);
   };
-  const photos: ComparePhoto[] = (set?.photos ?? []).map((photo) => ({ index: photo.index, slot: photo.slot, url: sent.urlOf(photo.index) }));
+  // A draft in progress is not overwritten without asking (review minor).
+  const resend = (failed: PhotoModelRound) => (draftInProgress(round) ? setPendingResend(failed) : refill(failed));
+  // The file this page uploaded first; else the stored photo, fetched by the compare view only while it is shown.
+  const photos: ComparePhoto[] = (set?.photos ?? []).map((photo) => ({
+    index: photo.index, slot: photo.slot, url: sent.urlOf(photo.index), storedPath: storedPhotoPath(product.data.id, photo.index), identity: `${set!.id}:${photo.index}`,
+  }));
   const sizeQuestion = run?.status === 'WAITING_ANSWER' ? run.questions.find(isSizeQuestion) ?? null : null;
 
   return (
@@ -179,6 +208,8 @@ export function VendorPhotoModelPage() {
         </div>
       ) : (
         <PhotoConsentStep
+          // Another text (a language switch, a new version) is another agreement: the tick does not carry over (review minor).
+          key={consentText?.sha256 ?? 'no-text'}
           state={consent}
           consent={consentText}
           busy={grant.isPending}
@@ -210,6 +241,7 @@ export function VendorPhotoModelPage() {
             onConsentUnreleased={() => setUnreleased(true)}
             onPendingChange={setPendingPhotos}
             onSent={sent.onSent}
+            onFailure={(error) => refreshConsentOn(queryClient, error)}
             roundsLeft={state.limits?.roundsLeft ?? null}
           />
         ))}
@@ -264,8 +296,19 @@ export function VendorPhotoModelPage() {
           formRef={formRef}
         />
       )}
+      {pendingResend && (
+        <ConfirmBox
+          testId="resend-confirm"
+          label={text('history.resend')}
+          message={text('history.resendWarn')}
+          confirm={text('history.resendConfirm')}
+          keep={text('history.resendKeep')}
+          onConfirm={() => refill(pendingResend)}
+          onKeep={() => setPendingResend(null)}
+        />
+      )}
       {/* An ended run's files are deleted: its outcome is shown above, and its records stay in the history below. */}
-      {run && <PhotoModelHistory run={run} shownVersionId={shown?.id ?? null} onShow={(versionId) => show(versionId)} canResend={state.limits?.canCorrect === true} onResend={resend} />}
+      {run && <PhotoModelHistory run={run} shownVersionId={shown?.id ?? null} onShow={(versionId) => show(versionId)} canResend={state.limits?.canCorrect === true && !run.inReview} onResend={resend} />}
     </section>
   );
 }

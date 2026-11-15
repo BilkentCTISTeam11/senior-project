@@ -184,6 +184,11 @@ interface PhotoModelMock {
   /** OC-10a part 12: `POST …/photo-model/<route>` (corrections, answers, size-answer); the body is kept in `rounds`. */
   round?: (route: string, body: unknown) => unknown;
   rounds?: { route: string; body: unknown }[];
+  /** OC-10a part 10: how many stored photos the live set serves (`GET …/photo-set/photos/:index`); 3 by default. */
+  storedPhotos?: number;
+  /** `POST …/photo-model/versions/:id/accept`: what it answers; the request is kept in `accepts`. */
+  accept?: (body: unknown) => unknown;
+  accepts?: { versionId: string; body: unknown }[];
 }
 
 async function mock(page: Page, role: 'VENDOR_USER' | 'ADMIN', photoModel?: PhotoModelMock): Promise<Calls> {
@@ -211,6 +216,19 @@ async function mock(page: Page, role: 'VENDOR_USER' | 'ADMIN', photoModel?: Phot
     if (photoRoute && !photoModel) return json({ statusCode: 403, code: 'PHOTO_MODEL_NOT_OPEN', message: 'not open' }, 403);
     if (photoModel && path === `/vendor/products/${PRODUCT}/photo-model` && method === 'GET') return json(photoModel.model());
     if (photoModel && path === `/vendor/products/${PRODUCT}/photo-set` && method === 'GET') return json(photoModel.set());
+    // OC-10a part 10: a stored photo of the live set, as the API answers it (private bytes); the index outside the set is a 404.
+    const stored = /^\/vendor\/products\/[^/]+\/photo-set\/photos\/(\d+)$/.exec(path);
+    if (photoModel && stored && method === 'GET') {
+      if (Number(stored[1]) >= (photoModel.storedPhotos ?? 3)) return json({ statusCode: 404, code: 'NOT_FOUND', message: 'Not found.' }, 404);
+      return route.fulfill({ status: 200, contentType: 'image/jpeg', body: PHOTO });
+    }
+    const acceptRoute = /^\/vendor\/products\/[^/]+\/photo-model\/versions\/([^/]+)\/accept$/.exec(path);
+    if (photoModel?.accept && method === 'POST' && acceptRoute) {
+      const sent = route.request().postDataJSON() as unknown;
+      photoModel.accepts?.push({ versionId: acceptRoute[1]!, body: sent });
+      return json(photoModel.accept(sent), 200);
+    }
+    if (path.startsWith(`/admin/assets/${ASSET}/photo-model/`)) return route.fulfill({ status: 200, contentType: 'image/png', body: path.endsWith('/glb') ? PIXEL : RENDER });
     if (photoModel && path.startsWith(`/vendor/products/${PRODUCT}/photo-model/versions/`) && path.includes('/renders/')) {
       // A later version's renders differ a little, so old beside new shows two pictures.
       return route.fulfill({ status: 200, contentType: 'image/png', body: path.includes(VERSION_2) ? RENDER_2 : RENDER });
@@ -524,11 +542,11 @@ test.describe('OC-10a part 11: model from photos at 360 × 640', () => {
     const radios = version.getByRole('radio');
     await expect(radios).toHaveCount(6);
     for (const radio of await radios.all()) expect((await radio.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    // Part 12: the renders are the compare view's, beside the photo (which this page did not upload, so it is named).
+    // Part 12: the renders are the compare view's, beside the photo (part 10: the stored photo, fetched through the API).
     const image = version.getByRole('img', { name: '1. sürüm, Ön görünümü' });
     await expect(image).toBeVisible();
     expect(await image.getAttribute('src')).toMatch(/^blob:/);
-    await expect(version.locator('[data-photo-not-shown]')).toContainText('Fotoğraf 1 · Ön');
+    await expect(version.getByRole('img', { name: 'Fotoğrafınız: Fotoğraf 1 · Ön' })).toBeVisible();
     await version.getByRole('radio', { name: 'Sol ön', exact: true }).click();
     await expect(version.getByRole('img', { name: '1. sürüm, Sol ön görünümü' })).toBeVisible();
     // The checks: sentences; the team's fault says so; nothing checked is named; the questions are read-only.
@@ -542,13 +560,17 @@ test.describe('OC-10a part 11: model from photos at 360 × 640', () => {
     // A server without `limits` (part 7's) takes no round: the answers are shown, and nothing can be sent.
     await expect(asked.locator('button:enabled, input:enabled, textarea:enabled')).toHaveCount(0);
     await expect(asked).toContainText('Şu anda yeni tur başlatılamaz.');
-    await expect(version.getByTestId('photo-model-soon')).toBeVisible();
+    // Part 10: no "coming soon" line any more; the accept step stands closed under the version.
+    await expect(version.getByTestId('photo-model-soon')).toHaveCount(0);
+    await expect(version.getByTestId('photo-model-accept')).toHaveAttribute('data-accept-open', 'false');
     // The 3D preview stays closed until asked for: the GLB is not fetched.
     await expect(version.getByRole('button', { name: '3B önizlemeyi aç' })).toBeVisible();
     expect(calls.filter((call) => call.path.endsWith('/glb'))).toEqual([]);
     // Only the views shown were asked for. (The dev server runs React's StrictMode, which starts every effect twice and
     // aborts the first: so each view may appear twice here; in production it is fetched once.)
     expect([...new Set(calls.filter((call) => call.path.includes('/renders/')).map((call) => call.path.split('/').at(-1)))]).toEqual(['front', 'front_left']);
+    // And only the stored photo shown.
+    expect([...new Set(calls.filter((call) => call.path.includes('/photo-set/photos/')).map((call) => call.path))]).toEqual([`/vendor/products/${PRODUCT}/photo-set/photos/0`]);
 
     await expect(page.locator('body')).not.toContainText(LEAKS);
     await expect(page.locator('body')).not.toContainText(/PARTS_INTERSECT|PATTERN_SEAM|NOT_CHECKED|vendorPhotoModel\./);
@@ -624,6 +646,10 @@ test.describe('OC-10a parts 12 and 13: corrections at 360 × 640', () => {
     await expect(round.getByTestId('round-counter')).toHaveText('34 / 300');
     const layer = page.locator('[data-testid="compare-render"] [data-mark-layer]');
     await layer.scrollIntoViewIfNeeded();
+    // Review major 4: the picture scrolls until "Bölge işaretle" is on.
+    await expect(layer).not.toHaveAttribute('data-drawing', 'true');
+    await page.locator('[data-testid="compare-render"] [data-mark-draw]').click();
+    await expect(layer).toHaveAttribute('data-drawing', 'true');
     const box = (await layer.boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.3);
     await page.mouse.down();
@@ -768,5 +794,151 @@ test.describe('OC-10a parts 12 and 13: corrections at 360 × 640', () => {
     await expect(page.locator('body')).not.toContainText(LEAKS);
     await expect(page.locator('body')).not.toContainText(/vendorPhotoModel\.|captureReview\.|COUNTS_UNCHECKED|PART_FLOATS/);
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+  });
+});
+
+// ── OC-10a part 10: accepting a version, the stored photos, the admin's photo-model card ────────────────────────────
+
+test.describe('OC-10a part 10 at 360 × 640', () => {
+  test.use({ viewport: { width: 360, height: 640 } });
+
+  test('the accept step: every FAIL and unchecked layer ticked by hand, sent once with the documented body, then in review', async ({ page }) => {
+    let acceptedNow = false;
+    const ready = () => ({ run: run({ status: 'READY', step: null, inReview: false, versions: [readyVersion], questions: [], rounds: [] }), roundsLeft: 5, canStart: false, limits: limitsOf() });
+    const inReview = () => ({ run: run({ status: 'ACCEPTED', step: null, inReview: true, versions: [{ ...readyVersion, accepted: true }], questions: [], rounds: [] }), roundsLeft: 5, canStart: false, limits: limitsOf() });
+    const pm: PhotoModelMock = {
+      consentVersion: 2,
+      model: () => (acceptedNow ? inReview() : ready()),
+      set: () => photoSet(['FRONT', 'DIAGONAL_LEFT', 'SIDE']),
+      accept: () => {
+        acceptedNow = true;
+        return inReview();
+      },
+      accepts: [],
+    };
+    const calls = await mock(page, 'VENDOR_USER', pm);
+    await page.goto(`/vendor/products/${PRODUCT}/photo-model`);
+    const step = page.getByTestId('photo-model-accept');
+    await step.getByRole('button', { name: '1. sürümü kabul et' }).click();
+    await expect(step).toHaveAttribute('data-accept-open', 'true');
+    const items = step.locator('[data-accept-item]');
+    await expect(items).toHaveCount(4);
+    await expect(step.locator('[data-accept-key="PATTERN_SEAM"]')).toContainText('Bu hâliyle kabul ediyorum.');
+    await expect(step.locator('[data-accept-key="PARTS_INTERSECT"]')).toContainText('Ürün böyle, onaylıyorum.');
+    await expect(step.locator('[data-accept-key="detail"]')).toContainText('Bunu fotoğraflarımla karşılaştırdım.');
+    await expect(step.getByTestId('accept-what')).toContainText('Model onaylandığında fotoğraflarınız silinir.');
+    const send = step.getByRole('button', { name: 'Kabul et ve incelemeye gönder' });
+    await expect(send).toBeDisabled();
+    // Each tick is a line of at least 44 px, ticked by hand: nothing is ticked for the vendor.
+    for (const label of await step.locator('[data-accept-item] label').all()) expect((await label.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    for (const box of await step.locator('[data-accept-item] input[type="checkbox"]').all()) {
+      await expect(box).not.toBeChecked();
+      await box.check();
+    }
+    await expect(send).toBeEnabled();
+    expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
+    if (shots) await step.screenshot({ path: `${shots}/photo-model-accept-360.png` });
+    await send.dblclick();
+    await expect(page.getByTestId('photo-model-in-review')).toBeVisible();
+    expect(pm.accepts).toEqual([{
+      versionId: VERSION,
+      body: { confirmations: { PARTS_INTERSECT: 'PRODUCT_IS_LIKE_THIS', PATTERN_SEAM: 'PRODUCT_IS_LIKE_THIS' }, comparedLayers: { size: true, detail: true } },
+    }]);
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([`/vendor/products/${PRODUCT}/photo-model/versions/${VERSION}/accept`]);
+    // In review: no step, no form, no cancel, no photo changes; each says why.
+    await expect(page.getByTestId('photo-model-accept')).toHaveCount(0);
+    await expect(page.getByTestId('round-unavailable')).toContainText('Kabul ettiğiniz model ekibimizin incelemesinde.');
+    await expect(page.getByTestId('cancel-in-review')).toBeVisible();
+    await expect(page.getByTestId('photo-upload-reason')).toContainText('İnceleme bitene kadar fotoğraflar eklenemez ve değiştirilemez.');
+    await expect(page.locator('body')).not.toContainText(LEAKS);
+    await expect(page.locator('body')).not.toContainText(/vendorPhotoModel\.|PRODUCT_IS_LIKE_THIS|PARTS_INTERSECT|PATTERN_SEAM/);
+    expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
+    await shotsOf(page, 'photo-model-in-review-360.png', page.getByTestId('photo-model-run'));
+  });
+
+  test('the compare view: a stored photo fetched through the API, a mark drawn on it, and a photo no longer kept', async ({ page }) => {
+    const pm: PhotoModelMock = {
+      consentVersion: 2,
+      storedPhotos: 2,
+      model: () => ({ run: run({ status: 'READY', step: null, inReview: false, versions: [readyVersion], questions: [], rounds: [] }), roundsLeft: 5, canStart: false, limits: limitsOf() }),
+      set: () => photoSet(['FRONT', 'DIAGONAL_LEFT', 'SIDE']),
+    };
+    const calls = await mock(page, 'VENDOR_USER', pm);
+    await page.goto(`/vendor/products/${PRODUCT}/photo-model`);
+    const compare = page.getByTestId('photo-model-compare');
+    const photo = compare.getByRole('img', { name: 'Fotoğrafınız: Fotoğraf 1 · Ön' });
+    await expect(photo).toBeVisible();
+    expect(await photo.getAttribute('src')).toMatch(/^blob:/);
+    // A mark on it: the form's point open, "Bölge işaretle" on the photo, then a drag.
+    const round = page.getByTestId('photo-model-round');
+    await round.getByRole('button', { name: 'Düzeltme iste' }).click();
+    await round.getByRole('radio', { name: /Parçalar ve yapı/ }).check();
+    await round.getByRole('button', { name: 'Yeni nokta yaz' }).click();
+    await round.getByRole('textbox').fill('Oturak hasırla örülü.');
+    const side = page.locator('[data-testid="compare-photo"]');
+    await side.locator('[data-mark-draw]').click();
+    const layer = side.locator('[data-mark-layer]');
+    await layer.scrollIntoViewIfNeeded();
+    const box = (await layer.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.3);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5, { steps: 4 });
+    await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.65, { steps: 4 });
+    await page.mouse.up();
+    await expect(side.locator('[data-mark-rect]')).toBeVisible();
+    await expect(side.locator('[data-mark-draw]')).toHaveAttribute('aria-pressed', 'false');
+    if (shots) await compare.screenshot({ path: `${shots}/photo-model-stored-photo-mark-360.png` });
+    await round.getByRole('button', { name: 'Noktayı ekle' }).click();
+    await expect(round.locator('[data-round-point="0"]')).toContainText('Fotoğraf 1 · Ön üzerinde işaret');
+    // The third photo is not kept any more (404): it says so, and nothing else is asked for it.
+    await compare.locator('select').selectOption('2');
+    await expect(compare.locator('[data-photo-gone]')).toHaveText('Bu fotoğraf artık saklanmıyor.');
+    expect([...new Set(calls.filter((call) => call.path.includes('/photo-set/photos/')).map((call) => call.path.split('/').at(-1)))]).toEqual(['0', '2']);
+    expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
+    await expect(page.locator('body')).not.toContainText(LEAKS);
+  });
+
+  test('admin: the photo-model card of a TIER3_PHOTO_MODEL version, read-only, the decision bar as always', async ({ page }) => {
+    const calls = await mock(page, 'ADMIN');
+    const pmBase = `/api/v1/admin/assets/${ASSET}/photo-model`;
+    const photoModelAsset = {
+      ...adminAsset, tier: 'TIER3_PHOTO_MODEL', repairReview: undefined, aiReview: null,
+      aiReviewInfo: { state: 'NONE', reason: 'NOT_A_SCAN', gate: 'ON', failureCode: null, skipReason: null, judgedAssetId: null, nextAttemptAt: null },
+      photoModel: {
+        run: { id: 'run-1', status: 'ACCEPTED', failureCode: null, createdAt: '2026-11-15T09:00:00.000Z', finishedAt: null, roundsUsed: 1, filesDeleteAt: '2026-12-15T09:00:00.000Z', purgeGraceSeconds: 1800, filesPurged: false },
+        acceptedVersion: {
+          id: VERSION, n: 1, parentVersionId: null, origin: 'FIRST', layer: null, status: 'READY', failureCode: null, createdAt: '2026-11-15T09:16:00.000Z', renderedAt: null,
+          acceptedAt: '2026-11-15T11:00:00.000Z', assetId: ASSET, band: 'NEEDS_WORK',
+          checks: readyVersion.checks.map((row) => ({ ...row, independent: 'partly', calibrated: true })),
+          uncheckedLayers: ['size', 'detail'], flags: [],
+          acceptance: { schemaVersion: 1, acceptedById: 'capture-VENDOR_USER', at: '2026-11-15T11:00:00.000Z', comparedLayers: ['size', 'detail'], fails: [{ code: 'PARTS_INTERSECT', by: 'CONFIRMED', statement: 'PRODUCT_IS_LIKE_THIS' }, { code: 'PATTERN_SEAM', by: 'CONFIRMED', statement: 'PRODUCT_IS_LIKE_THIS' }] },
+          acceptedById: 'capture-VENDOR_USER',
+          renders: PM_VIEWS.map((view) => ({ view, path: `${pmBase}/renders/${view}` })), glbPath: `${pmBase}/glb`,
+        },
+        versions: [{ id: VERSION, n: 1, parentVersionId: null, origin: 'FIRST', layer: null, status: 'READY', createdAt: '2026-11-15T09:16:00.000Z', acceptedAt: '2026-11-15T11:00:00.000Z', assetId: ASSET }],
+        rounds: [], questions: [], aiNote: { state: 'NONE', reason: 'NOT_IN_THIS_SLICE' }, canViewFiles: true,
+      },
+    };
+    // Registered after `mock`: Playwright asks the newest route first.
+    await page.route(`**/api/v1/admin/assets/${ASSET}`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(photoModelAsset) }));
+    await page.goto(`/admin/products/models/${ASSET}`);
+    const card = page.getByRole('region', { name: 'Fotoğraflardan model' });
+    await expect(card).toBeVisible();
+    await expect(card.locator('#photo-model-disclaimer')).toHaveText('Bu model, satıcının fotoğraflarından, yapay zekânın yazdığı bir tarife göre programımızla kuruldu. Buradaki hiçbir bilgi karar vermez; onay ve ret sizin kararınızdır.');
+    await expect(card.getByRole('img', { name: '1. sürüm, Ön görünümü' })).toBeVisible();
+    await expect(card.getByTestId('photo-model-files-date')).toContainText('kararınızı bundan önce verin');
+    await expect(card.locator('[data-accepted-fail="PATTERN_SEAM"]')).toContainText('Satıcı onayladı: ürün böyle.');
+    await expect(page.getByTestId('ai-note-instead')).toHaveText('Bu sürümde fotoğraflardan kurulan modeller için yapay zekâ notu yok.');
+    await expect(page.getByRole('region', { name: 'Çekim fotoğrafları' })).toHaveCount(0);
+    for (const name of ['Modeli onayla', 'Reddet']) await expect(page.getByRole('button', { name, exact: true })).toBeEnabled();
+    await expect(page.locator('#a20-note')).toHaveValue('');
+    const box = (await card.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(360);
+    expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
+    expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+    // Only the shown render was fetched; the GLB waits for "open the 3D preview".
+    expect(calls.filter((call) => call.path.startsWith(`/admin/assets/${ASSET}/photo-model/`)).map((call) => call.path.split('/').at(-1))).not.toContain('glb');
+    await expect(card).not.toContainText(/NEEDS_WORK|Geliştirilmeli|admin\.models\./);
+    if (shots) await card.screenshot({ path: `${shots}/admin-photo-model-card-360.png` });
   });
 });

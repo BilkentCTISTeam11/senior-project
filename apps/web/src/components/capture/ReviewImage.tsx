@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { isApiError } from '../../api/client';
 import { useHeldBlob } from '../../lib/heldBlob';
 import { useHeldLink } from '../../lib/heldLink';
@@ -25,7 +26,22 @@ interface ImageProps {
   onRetry?: () => void;
 }
 
-function Failed({ hidden, onRetry, retry, gone = false }: { hidden: boolean; onRetry?: () => void; retry: () => void; gone?: boolean }) {
+/**
+ * True while a 429 (or 503) asks to wait (`Retry-After`): the retry stays disabled until then (review minor: the blob
+ * images honour the throttle as the vendor page's own images do).
+ */
+function useRetryAfter(error: unknown): boolean {
+  const seconds = isApiError(error) && (error.statusCode === 429 || error.statusCode === 503) && typeof error.retryAfterSeconds === 'number' && error.retryAfterSeconds > 0 ? error.retryAfterSeconds : null;
+  const [over, setOver] = useState<unknown>(null);
+  useEffect(() => {
+    if (seconds === null) return;
+    const timer = setTimeout(() => setOver(error), seconds * 1000);
+    return () => clearTimeout(timer);
+  }, [error, seconds]);
+  return seconds !== null && over !== error;
+}
+
+function Failed({ hidden, onRetry, retry, gone = false, limited = false, waiting = false }: { hidden: boolean; onRetry?: () => void; retry: () => void; gone?: boolean; limited?: boolean; waiting?: boolean }) {
   const text = useCaptureText();
   if (gone) {
     const sentence = text('captureReview.fileGone');
@@ -35,15 +51,16 @@ function Failed({ hidden, onRetry, retry, gone = false }: { hidden: boolean; onR
       </div>
     );
   }
-  const failed = text('captureReview.loadFailed');
+  const failed = (limited ? text('captureReview.rateLimited') : null) ?? text('captureReview.loadFailed');
   const again = text('captureReview.retry');
   return (
-    <div hidden={hidden} data-review-image-failed className="flex min-h-32 flex-col items-center justify-center gap-2 rounded-[10px] bg-ink-100 p-4 text-center text-sm text-ink-700">
+    <div hidden={hidden} data-review-image-failed data-rate-limited={limited || undefined} className="flex min-h-32 flex-col items-center justify-center gap-2 rounded-[10px] bg-ink-100 p-4 text-center text-sm text-ink-700">
       {failed && <p role="alert">{failed}</p>}
       {onRetry && again && (
         <button
           type="button"
-          className="min-h-11 rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100"
+          disabled={waiting}
+          className="min-h-11 rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100 disabled:cursor-not-allowed disabled:text-ink-300"
           onClick={() => {
             retry();
             onRetry();
@@ -80,10 +97,14 @@ function LinkImage({ identity, url, alt, width, height, hidden = false, onRetry 
 function BlobImage({ identity, apiPath, alt, width, height, hidden = false }: ImageProps & { apiPath: string }) {
   const text = useCaptureText();
   const held = useHeldBlob(identity, apiPath);
+  const waiting = useRetryAfter(held.state === 'failed' ? held.error : null);
   if (held.state === 'ready' && held.url) {
     return <img src={held.url} alt={alt} width={width} height={height} hidden={hidden} decoding="async" draggable={false} className="h-auto w-full max-w-[512px] rounded-[10px] bg-ink-100" />;
   }
-  if (held.state === 'failed') return <Failed hidden={hidden} retry={held.retry} onRetry={() => undefined} gone={isApiError(held.error) && held.error.statusCode === 404} />;
+  if (held.state === 'failed') {
+    const limited = isApiError(held.error) && held.error.statusCode === 429;
+    return <Failed hidden={hidden} retry={held.retry} onRetry={() => undefined} gone={isApiError(held.error) && held.error.statusCode === 404} limited={limited} waiting={waiting} />;
+  }
   const loading = text('captureReview.loading');
   return (
     <div hidden={hidden} data-review-image-loading className="flex aspect-square w-full max-w-[512px] items-center justify-center rounded-[10px] bg-ink-100 p-4 text-center text-sm text-ink-700">

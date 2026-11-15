@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { captureTestI18n } from '../../../components/capture/captureTestI18n';
 import { markRectOf, type MarkRect, photoModelOf, photoSetOf, type PhotoSet } from '../../../vendor/photoModel.api';
 import { MarkableImage } from './MarkableImage';
-import { dropRenderMarks, emptyPoint, emptyRound, layerOfCheck, pointProblem, refillFrom, roundInput, sentenceLength } from './roundDraft';
+import { cleanSentence, dropRenderMarks, emptyPoint, emptyRound, layerOfCheck, pointProblem, refillFrom, roundInput, sentenceLength } from './roundDraft';
 import { useSentPhotos } from './useSentPhotos';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -43,7 +43,7 @@ describe('photoModelOf, part 9 fields (OC-00 rule 12: allow-list)', () => {
       // The photo mark is clamped to the picture; a render mark under a hundredth is no mark; unknown and out-of-range counts are dropped.
       { text: 'Three bars', photo: { index: 1, rect: { x: 0.8, y: 0, w: 0.2, h: 0.5 } }, render: null, counts: { LEGS: 3 } },
     ]);
-    expect(round!.answers).toEqual([{ questionId: 'q1', code: 'PARTS_INTERSECT', kind: 'YES_NO', answer: { yes: false } }]);
+    expect(round!.answers).toEqual([{ questionId: 'q1', code: 'PARTS_INTERSECT', kind: 'YES_NO', answer: { yes: false }, text: null }]);
     expect(JSON.stringify(state)).not.toMatch(/spentUsd|5\.9|PAY_MORE|WHEELS|rating|TELEPATHY/);
   });
 
@@ -64,14 +64,29 @@ describe('roundDraft', () => {
     expect(pointProblem({ ...emptyPoint(), text: 'x'.repeat(301) })).toEqual({ problem: 'tooLong' });
     expect(pointProblem({ ...emptyPoint(), text: 'ok', counts: { LEGS: '100' } })).toEqual({ problem: 'countInvalid', key: 'LEGS' });
     expect(pointProblem({ ...emptyPoint(), text: 'ok', counts: { BARS_AT_MARK: '3' } })).toEqual({ problem: 'countNeedsMark', key: 'BARS_AT_MARK' });
-    expect(pointProblem({ ...emptyPoint(), text: 'ok', render: { view: 'front', rect }, counts: { BARS_AT_MARK: '3' } })).toBeNull();
+    expect(pointProblem({ ...emptyPoint(), text: 'ok', render: { versionId: V1, view: 'front', rect }, counts: { BARS_AT_MARK: '3' } })).toBeNull();
   });
 
-  it('the body has exactly the documented fields; render marks go on the base', () => {
-    const input = roundInput({ layer: 'PARTS', points: [{ text: ' A  b ', photo: { index: 2, rect }, render: { view: 'left', rect }, counts: { LEGS: '4', DOORS: '' } }] }, V1);
+  it('review minor: the server\'s cleaning mirrored: invisible format characters out (U+200D kept), a sentence of them only is empty', () => {
+    const zw = String.fromCharCode(0x200b);
+    const joiner = String.fromCharCode(0x200d);
+    const tag = String.fromCodePoint(0xe0041);
+    const rtl = String.fromCharCode(0x202e);
+    expect(cleanSentence(`a${zw}b${tag}c`)).toBe('abc');
+    expect(cleanSentence(`a${rtl}b`)).toBe('a b');
+    expect(cleanSentence(`x${joiner}y`)).toBe(`x${joiner}y`);
+    expect(sentenceLength(`${zw}${zw}${tag}`)).toBe(0);
+    expect(pointProblem({ ...emptyPoint(), text: `${zw}${tag}` })).toEqual({ problem: 'empty' });
+    expect(sentenceLength(`ab${zw}${zw}`)).toBe(2);
+  });
+
+  it('the body has exactly the documented fields; render marks go on the base, and a mark of another version is refused', () => {
+    const input = roundInput({ layer: 'PARTS', points: [{ text: ' A  b ', photo: { index: 2, rect }, render: { versionId: V1, view: 'left', rect }, counts: { LEGS: '4', DOORS: '' } }] }, V1);
     expect(input).toEqual({ layer: 'PARTS', baseVersionId: V1, points: [{ text: 'A b', photo: { index: 2, rect }, render: { versionId: V1, view: 'left', rect }, counts: { LEGS: 4 } }] });
     expect(roundInput({ layer: null, points: [{ ...emptyPoint(), text: 'x' }] }, V1)).toBeNull();
     expect(roundInput({ layer: 'PARTS', points: [] }, V1)).toBeNull();
+    // Review major 1: never stamped with the base's id.
+    expect(roundInput({ layer: 'PARTS', points: [{ ...emptyPoint(), text: 'x', render: { versionId: 'older', view: 'left', rect } }] }, V1)).toBeNull();
   });
 
   it('send again: points back, a render mark of another version dropped with its BARS_AT_MARK, and a note', () => {
@@ -85,17 +100,28 @@ describe('roundDraft', () => {
     );
     expect(draft.points).toEqual([
       { text: 'a', photo: null, render: null, counts: { LEGS: '4' } },
-      { text: 'b', photo: { index: 0, rect }, render: { view: 'left', rect }, counts: {} },
+      { text: 'b', photo: { index: 0, rect }, render: { versionId: V1, view: 'left', rect }, counts: {} },
     ]);
     expect(draft).toMatchObject({ open: true, layer: 'SURFACE', notes: ['refilled', 'marksDropped'] });
+    // Review minor: a layer the API no longer offers is not refilled.
+    expect(refillFrom([{ text: 'a', photo: null, render: null, counts: null }], 'FRAME', V1, ['PARTS', 'SURFACE']).layer).toBeNull();
   });
 
-  it('another version on screen: render marks go, photo marks stay', () => {
-    const before = { ...emptyRound(), points: [{ text: 'a', photo: { index: 0, rect }, render: { view: 'front' as const, rect }, counts: { BARS_AT_MARK: '2' } }] };
-    const after = dropRenderMarks(before);
+  it('another version on screen: render marks of other versions go, photo marks and marks on the version shown stay', () => {
+    const before = {
+      ...emptyRound(),
+      points: [
+        { text: 'a', photo: { index: 0, rect }, render: { versionId: 'old', view: 'front' as const, rect }, counts: { BARS_AT_MARK: '2' } },
+        { text: 'b', photo: null, render: { versionId: V1, view: 'left' as const, rect }, counts: {} },
+      ],
+    };
+    const after = dropRenderMarks(before, V1);
     expect(after.points[0]).toEqual({ text: 'a', photo: { index: 0, rect }, render: null, counts: { BARS_AT_MARK: '2' } });
+    expect(after.points[1]).toBe(before.points[1]);
     expect(after.notes).toEqual(['marksDropped']);
-    expect(dropRenderMarks(emptyRound())).toEqual(emptyRound());
+    // Nothing to drop: the same object (the page calls it on every change of the version shown).
+    expect(dropRenderMarks(after, V1)).toBe(after);
+    expect(dropRenderMarks(emptyRound(), V1)).toEqual(emptyRound());
   });
 
   it('a check row\'s layer leads to the round\'s layer it can be corrected in', () => {
@@ -190,11 +216,28 @@ describe('MarkableImage: a pointer drag, as shares of the picture', () => {
     layer.getBoundingClientRect = () => ({ left: 0, top: -400, width: 400, height: 400, right: 400, bottom: 0, x: 0, y: -400, toJSON: () => ({}) });
     Object.defineProperty(layer, 'offsetWidth', { value: 400 });
     Object.defineProperty(layer, 'offsetHeight', { value: 400 });
+    // Review major 4: before "mark a region" is on, a drag is a scroll of the page, never a mark.
+    expect(layer.hasAttribute('data-drawing')).toBe(false);
+    expect(layer.className).not.toContain('touch-none');
+    await pointer(layer, 'pointerdown', 100, -275);
+    await pointer(layer, 'pointerup', 300, -125);
+    expect(onMark).not.toHaveBeenCalled();
+    const draw = host.querySelector<HTMLButtonElement>('[data-mark-draw]')!;
+    await act(async () => draw.click());
+    expect(draw.getAttribute('aria-pressed')).toBe('true');
+    expect(layer.className).toContain('touch-none');
+    // A swipe under 24 CSS px on a side is no mark either.
+    await pointer(layer, 'pointerdown', 100, -275);
+    await pointer(layer, 'pointerup', 300, -260);
+    expect(onMark).not.toHaveBeenCalled();
     // The photo is drawn from y = -350 to -50 (a 50 px band above and below); drag from a quarter to three quarters of it.
     await pointer(layer, 'pointerdown', 100, -275);
     await pointer(layer, 'pointermove', 200, -200);
     await pointer(layer, 'pointerup', 300, -125);
     expect(onMark).toHaveBeenLastCalledWith({ x: 0.25, y: 0.25, w: 0.5, h: 0.5 });
+    // A drawn mark turns drawing off: the page scrolls again.
+    expect(draw.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => draw.click());
     // Drawn over the photo, not over the letterbox: 12.5 % band + a quarter of 75 %.
     const box = host.querySelector<HTMLElement>('[data-mark-rect]')!;
     expect([box.style.left, box.style.top, box.style.width, box.style.height]).toEqual(['25%', '31.25%', '50%', '37.5%']);

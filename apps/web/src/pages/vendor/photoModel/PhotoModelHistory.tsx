@@ -34,6 +34,8 @@ export function changedChecks(text: PhotoModelText, before: readonly PhotoModelC
   return { added, resolved, other };
 }
 
+const WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
 /** What a point marked and stated, in words. */
 export function pointLines(text: PhotoModelText, point: PhotoModelRoundPoint): string[] {
   const lines: string[] = [];
@@ -55,9 +57,12 @@ export function pointLines(text: PhotoModelText, point: PhotoModelRoundPoint): s
   return lines;
 }
 
-/** An answer of the history as one line: the question (a check's by its code, a model's as "the model's question") and the answer. */
+/**
+ * An answer of the history as one line: the question (a model's own sentence as it was shown, plain text; a check's by its
+ * code; "the model's question" when neither is there) and the answer.
+ */
 export function answerLine(text: PhotoModelText, entry: PhotoModelRoundAnswer): string | null {
-  const question = (entry.code ? text(`version.questions.CHECK.${entry.code}`) : null) ?? text('history.modelQuestion');
+  const question = entry.text ?? (entry.code ? text(`version.questions.CHECK.${entry.code}`) : null) ?? text('history.modelQuestion');
   const value = entry.answer;
   const answer =
     'yes' in value
@@ -65,7 +70,9 @@ export function answerLine(text: PhotoModelText, entry: PhotoModelRoundAnswer): 
       : 'count' in value
         ? String(value.count)
         : 'choice' in value
-          ? (entry.code ? text(`answers.option.${entry.code}.${value.choice}`) : null) ?? value.choice
+          ? // Review minor: a model-written string never becomes part of a key. A check's option (no question text of the
+            // model, a code and a choice that are both words) is looked up; a MODEL choice is its own plain text.
+            (entry.text === null && entry.code && WORD.test(entry.code) && WORD.test(value.choice) ? text(`answers.option.${entry.code}.${value.choice}`) : null) ?? value.choice
           : value.text;
   return question && answer ? text('history.answerLine', { question, answer }) : null;
 }
@@ -112,8 +119,8 @@ function OldBesideNew({ before, after }: { before: PhotoModelVersion; after: Pho
 /**
  * OC-10a part 13: the rounds, oldest first, from the first model on: what the vendor wrote or answered, when, and which
  * version each made. A version can be shown (it becomes the one the compare view, the checks and a new correction use)
- * and set beside its parent with the check rows that changed. A failed correction round says so, with the run's reason
- * when it is the last one, and "send again" puts its points back into the form (a failed answer round is not listed:
+ * and set beside its parent with the check rows that changed. A failed correction round says so, with its own reason
+ * when one is stored, and "send again" puts its points back into the form (a failed answer round is not listed:
  * its questions are open again). A version whose files are purged keeps its record, without images.
  */
 export function PhotoModelHistory({
@@ -134,7 +141,6 @@ export function PhotoModelHistory({
   const [comparing, setComparing] = useState<string | null>(null);
   const byId = new Map(run.versions.map((version) => [version.id, version]));
   const first = [...run.versions].sort((a, b) => a.n - b.n).find((version) => version.parentVersionId === null && (version.origin === null || version.origin === 'FIRST')) ?? null;
-  const lastFailed = [...run.rounds].reverse().find((round) => round.state === 'FAILED')?.id ?? null;
   const title = text('history.title');
   if (run.versions.length === 0 && run.rounds.length === 0) return null;
 
@@ -183,7 +189,9 @@ export function PhotoModelHistory({
                 ? text('history.state.DONE', { n: round.versionN })
                 : text('history.state.DONE_bare')
               : text(`history.state.${round.state}`);
-          const reason = round.state === 'FAILED' && round.id === lastFailed ? runReasonText(text, run.reason) : null;
+          // Each failed round its own reason (part 10: the API keeps it on the round's version, or the run's for the newest
+          // round). Null says nothing more than "could not be completed": the run's reason may be another round's.
+          const reason = round.state === 'FAILED' ? runReasonText(text, round.reason) : null;
           return (
             <li key={round.id} data-history-entry={round.origin} data-round-state={round.state} className="space-y-2 rounded-[10px] border border-ink-200 p-3">
               <p className="text-sm font-semibold text-ink-950">

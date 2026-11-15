@@ -1349,7 +1349,131 @@
       "tier": {
         "TIER1_TEAM": "Ekip modeli",
         "TIER2_PARAMETRIC": "Parametrik",
-        "TIER3_VENDOR_SCAN": "Vendor taraması"
+        "TIER3_VENDOR_SCAN": "Vendor taraması",
+        "TIER3_PHOTO_MODEL": "Satıcının fotoğraflarından model"
+      },
+      "photoModel": {
+        "title": "Fotoğraflardan model",
+        "disclaimer": "Bu model, satıcının fotoğraflarından, yapay zekânın yazdığı bir tarife göre programımızla kuruldu. Buradaki hiçbir bilgi karar vermez; onay ve ret sizin kararınızdır.",
+        "unreadable": "Bu modelin kaynağı okunamadı. Sayfayı yenileyin; sorun sürerse ekibe bildirin.",
+        "aiNote": "Bu sürümde fotoğraflardan kurulan modeller için yapay zekâ notu yok.",
+        "acceptedVersion": "Satıcının kabul ettiği sürüm: {{n}}",
+        "runStatus": "Çalışmanın durumu: {{status}}",
+        "runStarted": "Çalışma başladı: {{date}}",
+        "roundsUsed_one": "Kullanılan tur: {{count}}",
+        "roundsUsed_other": "Kullanılan tur: {{count}}",
+        "filesDelete": "Görüntüler ve modelin dosyası {{date}} tarihinde (en çok {{minutes}} dakika sonra) silinir; kararınızı bundan önce verin.",
+        "filesPurged": "Görüntüler ve çalışmanın model dosyası silindi; varlığın kendi kopyası duruyor.",
+        "filesDateUnknown": "Görüntülerin silineceği tarih bilinmiyor.",
+        "status": {
+          "READY": "Hazır",
+          "ACCEPTED": "Kabul edildi",
+          "EXPIRED": "Süresi doldu",
+          "CANCELLED": "İptal edildi",
+          "FAILED": "Tamamlanamadı"
+        },
+        "rendersTitle": "Kabul edilen sürümün görüntüleri",
+        "rendersPane": "{{n}}. sürüm",
+        "rendersGone": "Görüntüler silindi.",
+        "roleCannot": "Rolünüz bu modelin görüntülerini ve dosyasını açamaz.",
+        "noRenders": "Bu sürümün görüntüsü yok.",
+        "previewOpen": "3B önizlemeyi aç",
+        "previewFailed": "3B model yüklenemedi.",
+        "previewNone": "Bu sürümün 3B dosyası yok.",
+        "view": {
+          "front": "Ön",
+          "front_left": "Sol ön",
+          "front_right": "Sağ ön",
+          "left": "Sol",
+          "top_front": "Üstten",
+          "back_left": "Sol arka"
+        },
+        "checksTitle": "Kontroller (ayrıntılarıyla)",
+        "flagsCount_one": "Bulgu satırı: {{count}} (başarısız veya işaretli).",
+        "flagsCount_other": "Bulgu satırı: {{count}} (başarısız veya işaretli).",
+        "noFlags": "Başarısız veya işaretli satır yok.",
+        "noChecks": "Kontrol satırı yok.",
+        "level": {
+          "FAIL": "Başarısız",
+          "FLAG": "İşaretli",
+          "OK": "Geçti",
+          "NOT_CHECKED": "Kontrol edilmedi"
+        },
+        "layer": "Bölüm: {{layer}}",
+        "layers": {
+          "size": "Ölçü",
+          "structure": "Parçalar ve yapı",
+          "frame": "İnce metal iskelet",
+          "detail": "Ayrıntılar",
+          "materials": "Renk ve yüzey",
+          "file": "Dosya",
+          "photos": "Fotoğraflar",
+          "counts": "Sayılar",
+          "correction": "Düzeltme"
+        },
+        "independent": "Bağımsız kanıt: {{value}}",
+        "independentValue": {
+          "yes": "evet",
+          "no": "hayır",
+          "partly": "kısmen"
+        },
+        "calibrated": "Ölçümle ayarlı",
+        "notCalibrated": "Ölçümle ayarlı değil",
+        "acceptanceTitle": "Satıcının kabulü",
+        "acceptedBy": "Kabul eden kullanıcı: {{user}} · {{date}}",
+        "acceptanceMissing": "Kabul kaydı okunamadı.",
+        "noAcceptedFails": "Kabul edilen sürümde başarısız satır yoktu.",
+        "byConfirmed": "Satıcı onayladı: ürün böyle.",
+        "byAnswered": "Satıcı soruyu cevapladı: {{answer}}",
+        "byUnknown": "Nasıl onaylandığı okunamadı.",
+        "noUnchecked": "Kontrol edilmeyen bölüm yoktu.",
+        "comparedLayers": "Satıcının fotoğraflarıyla karşılaştırdığını işaretlediği bölümler: {{ticked}}",
+        "yes": "Evet",
+        "no": "Hayır",
+        "versionsTitle": "Sürümler",
+        "versionN": "{{n}}. sürüm",
+        "fromVersion": "{{n}}. sürümden",
+        "fromGone": "önceki sürümün kaydı yok",
+        "acceptedOn": "kabul: {{date}}",
+        "origin": {
+          "FIRST": "İlk model",
+          "CORRECTION": "Düzeltme",
+          "ANSWER": "Cevaplar",
+          "PHOTOS_ADDED": "Fotoğraf ekleme"
+        },
+        "roundLayer": {
+          "PARTS": "Parçalar ve yapı",
+          "SURFACE": "Renk ve yüzey",
+          "FRAME": "İnce metal iskelet"
+        },
+        "versionStatus": {
+          "READY": "Hazır",
+          "FAILED": "Tamamlanamadı",
+          "PENDING": "Hazırlanıyor"
+        },
+        "roundsTitle": "Turlar",
+        "noRounds": "İlk modelden sonra tur yok.",
+        "untrusted": "Satıcının cümleleri ve modelin soruları olduğu gibi, düz metin olarak gösterilir.",
+        "roundState": {
+          "WORKING": "Hazırlanıyor",
+          "DONE": "Tamamlandı",
+          "FAILED": "Tamamlanamadı"
+        },
+        "made": "{{n}}. sürümü oluşturdu",
+        "onVersion": "{{n}}. sürüm üzerinde",
+        "reason": "neden: {{reason}}",
+        "markPhoto": "İşaret: {{n}}. fotoğrafta",
+        "markRender": "İşaret: {{n}}. sürümün {{view}} görüntüsünde",
+        "count": "{{name}}: {{value}}",
+        "counts": {
+          "LEGS": "Ayak",
+          "DOORS": "Kapak",
+          "DRAWERS": "Çekmece",
+          "SHELVES": "Raf",
+          "CUSHIONS": "Minder",
+          "BARS_AT_MARK": "İşaretli bölgede birleşen çubuk"
+        },
+        "answerLine": "{{question}} Cevap: {{answer}}"
       },
       "triangles": "üçgen",
       "reviewTitle": "İnceleme bekleyen modeller",
@@ -7284,7 +7408,8 @@
       "full": "Sette en çok {{max}} fotoğraf olabilir; fazlası alınmadı.",
       "appendBlocked": {
         "WORKING": "Model hazırlanırken fotoğraf eklenemez. Fotoğrafları değiştirebilirsiniz.",
-        "CLOSED": "Fotoğraf eklemek modeli yeniden hazırlatır ve bu yeni bir tur sayılır; şu anda yeni tur başlatılamaz."
+        "CLOSED": "Fotoğraf eklemek modeli yeniden hazırlatır ve bu yeni bir tur sayılır; şu anda yeni tur başlatılamaz.",
+        "IN_REVIEW": "Kabul ettiğiniz model ekibimizin incelemesinde. İnceleme bitene kadar fotoğraflar eklenemez ve değiştirilemez."
       },
       "appendRound_one": "Bu fotoğraflardan bir model hazırlandı. Fotoğraf eklerseniz model yeniden hazırlanır; bu yeni bir tur sayılır ve kalan {{count}} tur hakkınızdan düşer.",
       "appendRound_other": "Bu fotoğraflardan bir model hazırlandı. Fotoğraf eklerseniz model yeniden hazırlanır; bu yeni bir tur sayılır ve kalan {{count}} tur hakkınızdan düşer.",
@@ -7359,6 +7484,8 @@
       "CANCELLED": "Model çalışması iptal edildi.",
       "EXPIRED": "Model çalışmasının süresi doldu.",
       "lastRoundFailed": "Son deneme tamamlanamadı; önceki model duruyor.",
+      "inReview": "Kabul ettiğiniz model ekibimizin incelemesinde. İnceleme bitene kadar düzeltme, cevap ve fotoğraf değişikliği gönderilemez. Model onaylandığında fotoğraflarınız silinir.",
+      "cancelInReview": "İnceleme sürerken çalışma iptal edilemez.",
       "reason": {
         "CANCELLED_BY_VENDOR": "Çalışma mağazanız tarafından iptal edildi.",
         "PHOTOS_REPLACED": "Fotoğraflar değiştirildiği için çalışma sona erdi.",
@@ -7376,7 +7503,7 @@
         "INTERNAL": "Bizden kaynaklanan bir sorun oluştu. Yeniden deneyin; sorun sürerse ekibimize başvurun.",
         "unknown": "Çalışma tamamlanamadı. Yeniden deneyin. (Kod: {{code}})"
       },
-      "expires": "Modelin görüntüleri ve dosyası en geç {{date}} tarihinde silinir. Bir sürümü bu tarihten önce kabul etmeniz gerekir.",
+      "expires": "Modelin görüntüleri ve dosyası en geç {{date}} tarihinde silinir. Bir sürümü kabul edecekseniz bu tarihten önce aşağıdan kabul edin.",
       "purged": "Bu çalışmanın görüntüleri ve model dosyası silindi.",
       "cancel": "Çalışmayı iptal et",
       "cancelWarn": "Çalışmayı iptal ederseniz hazırlanan görüntüler ve model dosyası silinir. İptal etmek istiyor musunuz?",
@@ -7424,7 +7551,6 @@
           "CHANGED_OUTSIDE_LAYER": "Son düzeltmede seçtiğiniz bölümün dışında da bir şey değişti. İstediğiniz bu değilse düzeltme isteyin; buysa ürünün böyle olduğunu onaylayabilirsiniz."
         },
         "confirm": "Ürün böyle, onayla",
-        "confirmSoon": "Ürünün böyle olduğunu onaylamak, modeli kabul etmeyle birlikte yakında bu sayfaya eklenecek.",
         "FAIL": {
           "PARTS_INTERSECT": "Modelde bazı parçalar birbirinin içinden geçiyor.",
           "PART_FLOATS": "Modelde bir parça hiçbir yere dayanmadan duruyor.",
@@ -7450,7 +7576,7 @@
         },
         "NOT_CHECKED": {
           "SIZE_UNCHECKED": "Ölçüler kontrol edilemedi, çünkü ürünün taraması yok. Girdiğiniz ölçüleri kontrol edin.",
-          "FRAME_UNMEASURED": "İnce metal iskeletin yeri ölçülemedi. Ürünü telefonla kısaca tararsanız ölçülebilir.",
+          "FRAME_UNMEASURED": "İnce metal iskeletin yeri ölçülmedi. Modeldeki iskeleti fotoğraflarınızla karşılaştırın.",
           "DETAIL_UNCHECKED": "Kulp ve çerçeve gibi ayrıntılar kendiliğinden kontrol edilmez. Bunları fotoğraflarınızla karşılaştırın.",
           "COUNTS_UNCHECKED": "Belirttiğiniz sayılar kendiliğinden kontrol edilmedi. Modeli fotoğraflarınızla karşılaştırın."
         }
@@ -7479,8 +7605,35 @@
           "PATTERN_DIRECTION": "Desenin yönü üründeki gibi mi?",
           "SIZE_MISMATCH": "Girdiğiniz ölçüler doğru mu?"
         }
+      }
+    },
+    "accept": {
+      "title": "Bu sürümü kabul edin",
+      "intro": "{{n}}. sürüm istediğiniz gibiyse kabul edin; model ekibimizin incelemesine gider.",
+      "open": "{{n}}. sürümü kabul et",
+      "version": "{{n}}. sürüm kabul edilecek.",
+      "listIntro": "Kabul etmeden önce aşağıdaki her maddeyi okuyup işaretleyin.",
+      "nothingToConfirm": "Bu sürümde onaylamanız gereken bir madde yok.",
+      "failsTitle": "Kontrollerde bulunanlar",
+      "layersTitle": "Kendiliğinden kontrol edilmeyenler",
+      "failOther": "Kontrollerde gözden geçirilmesi gereken bir nokta daha var ({{n}}). Modeli fotoğraflarınızla karşılaştırın.",
+      "layer": "{{layer}}: bu bölüm kendiliğinden kontrol edilmedi.",
+      "layerOther": "Kendiliğinden kontrol edilmeyen bir bölüm daha var ({{n}}). Modeli fotoğraflarınızla karşılaştırın.",
+      "confirm": "Ürün böyle, onaylıyorum.",
+      "confirmTeam": "Bu hâliyle kabul ediyorum.",
+      "compared": "Bunu fotoğraflarımla karşılaştırdım.",
+      "whatTitle": "Kabul ettiğinizde",
+      "what": {
+        "review": "Model ekibimizin incelemesine gider.",
+        "stops": "İnceleme bitene kadar düzeltme, cevap ve fotoğraf değişikliği gönderilemez.",
+        "photos": "Model onaylandığında fotoğraflarınız silinir.",
+        "rejected": "Ekibimiz modeli reddederse bu sayfadan devam edebilirsiniz."
       },
-      "soon": "Modeli kabul etme yakında bu sayfaya eklenecek."
+      "needAll": "Kabul etmek için listedeki her maddeyi işaretleyin.",
+      "send": "Kabul et ve incelemeye gönder",
+      "close": "Vazgeç",
+      "noFile": "Bu sürümün model dosyası artık yok; bu sürüm kabul edilemez.",
+      "notNow": "Model hazırlanırken veya beklerken bir sürüm kabul edilemez. Hazırlık bitince kabul edebilirsiniz."
     },
     "compare": {
       "title": "Fotoğraf ve model",
@@ -7489,7 +7642,10 @@
       "photoOption": "Fotoğraf {{n}} · {{slot}}",
       "photoOptionBare": "Fotoğraf {{n}}",
       "photoAlt": "Fotoğrafınız: {{photo}}",
-      "notShown": "{{photo}}: kayıtlı fotoğraflar burada gösterilemiyor. Bu sayfada yüklediğiniz fotoğraflar, sayfa açık kaldıkça görünür.",
+      "notShown": "{{photo}} burada gösterilemiyor.",
+      "photoLoading": "Fotoğraf yükleniyor.",
+      "photoFailed": "Fotoğraf yüklenemedi.",
+      "photoGone": "Bu fotoğraf artık saklanmıyor.",
       "noPhotos": "Bu çalışmanın fotoğraf bilgisi okunamadı.",
       "render": "Model",
       "renderAlt": "{{n}}. sürüm, {{view}} görünümü",
@@ -7498,7 +7654,10 @@
       "backToNewest": "En yeni sürüme dön"
     },
     "mark": {
-      "hint": "Bir bölgeyi işaretlemek için fotoğrafın veya modelin üzerinde parmağınızla ya da fareyle sürükleyin. İşaret isteğe bağlıdır.",
+      "hint": "Bir bölgeyi işaretlemek için resmin altındaki kutulardan birini seçin veya \"Bölge işaretle\" düğmesine basıp resmin üzerinde sürükleyin. İşaret isteğe bağlıdır.",
+      "draw": "Bölge işaretle",
+      "drawFor": "{{target}}: sürükleyerek bölge işaretle",
+      "drawing": "Resmin üzerinde parmağınızla veya fareyle sürükleyin. Çizdiğinizde işaretleme kapanır ve sayfa yeniden kayar.",
       "gridFor": "{{target}}: bölge seçin",
       "cell": {
         "0": "Sol üst",
@@ -7518,7 +7677,7 @@
       "targetRender": "Model görüntüsü",
       "elsewhere": "Bu noktanın işareti başka bir görüntüde: {{where}}.",
       "show": "Göster",
-      "notShown": "Bu fotoğraf burada gösterilemediği için üzerine işaret konamaz. İşareti modelin görüntüsüne koyabilirsiniz."
+      "notShown": "Fotoğraf görünmeden üzerine işaret konamaz. İşareti modelin görüntüsüne koyabilirsiniz."
     },
     "round": {
       "title": "Düzeltme iste",
@@ -7638,15 +7797,17 @@
       },
       "options": "Şunları yapabilirsiniz:",
       "option": {
-        "ACCEPT_EXISTING": "Hazır sürümlerden birini kabul edin. Kabul etme yakında bu sayfaya eklenecek.",
-        "ASK_TEAM": "Ekibimize başvurun."
+        "ACCEPT_EXISTING": "Hazır sürümlerden birini kabul edin: sürümün altındaki \"Bu sürümü kabul edin\" bölümünden.",
+        "ASK_TEAM": "Ekibimizden bu ürün için model isteyin; talebi 3B Destek ve AR sayfasından gönderebilirsiniz."
       },
+      "askTeamLink": "3B Destek ve AR sayfasını aç",
       "cannot": {
         "WORKING": "Model hazırlanırken yeni tur başlatılamaz. Hazırlık bitince devam edebilirsiniz.",
         "WAITING": "Model beklemede; devam ettiğinde yeni tur başlatabilirsiniz.",
         "ENDED": "Bu çalışma sona erdiği için yeni tur başlatılamaz.",
         "PURGED": "Bu çalışmanın dosyaları silindiği için yeni tur başlatılamaz.",
         "NO_VERSION": "İlk model hazır olduğunda düzeltme isteyebilirsiniz.",
+        "IN_REVIEW": "Kabul ettiğiniz model ekibimizin incelemesinde. İnceleme bitene kadar düzeltme ve cevap gönderilemez.",
         "OTHER": "Şu anda yeni tur başlatılamaz. Sayfa açık kaldıkça durum güncellenir."
       }
     },
@@ -7670,7 +7831,10 @@
       "compareNamed": "{{n}}. sürümü öncekiyle karşılaştır",
       "closeCompare": "Karşılaştırmayı kapat",
       "resend": "Yeniden gönder",
-      "failedNote": "Bu tur yeni bir sürüm oluşturmadı ve bir tur sayıldı. Noktaları forma geri alıp yeniden gönderebilirsiniz.",
+      "resendWarn": "Yazmakta olduğunuz düzeltme, tamamlanamayan turun noktalarıyla değiştirilecek. Devam etmek istiyor musunuz?",
+      "resendConfirm": "Evet, değiştir",
+      "resendKeep": "Vazgeç",
+      "failedNote": "Bu tur yeni bir sürüm oluşturmadı. Noktaları forma geri alıp yeniden gönderebilirsiniz.",
       "photosAdded": "Eklenen fotoğraflarla model yeniden hazırlandı.",
       "answerYes": "Evet",
       "answerNo": "Hayır",
@@ -7777,6 +7941,22 @@
         "PHOTO_MODEL_CAP_REACHED_SPEND": "Bu ürün için ayrılan model hazırlama hakkı doldu. Fotoğraf eklemek yeni bir tur başlatacağı için fotoğraf eklenemez.",
         "PHOTO_MODEL_RUN_ENDING": "Bu çalışmanın fotoğraflarının süresi doldu; fotoğraf eklenemez. Fotoğrafları değiştirebilirsiniz.",
         "PHOTO_MODEL_IN_REVIEW": "Model ekibimizin incelemesinde; fotoğraflar inceleme bittikten sonra eklenebilir."
+      },
+      "accept": {
+        "PHOTO_MODEL_ACCEPT_INCOMPLETE": "Kabul için her maddenin işaretlenmesi gerekiyor. Eksik kalanlar listede belirtildi; onları da işaretleyip yeniden gönderin.",
+        "ACCEPT_BODY_INVALID": "Kabul isteği okunamadı. Sayfayı yenileyip yeniden deneyin.",
+        "ACCEPT_CONFIRMATION_UNKNOWN": "Bu sürümün kontrolleri sayfadakinden farklı. Liste yenilendi; gözden geçirip yeniden gönderin.",
+        "ACCEPT_LAYER_UNKNOWN": "Kontrol edilmeyen bölümler sayfadakinden farklı. Liste yenilendi; gözden geçirip yeniden gönderin.",
+        "PHOTO_MODEL_NO_RUN": "Bu ürün için süren bir model çalışması yok; kabul edilecek bir sürüm kalmadı.",
+        "PHOTO_MODEL_WORKING": "Model hazırlanırken bir sürüm kabul edilemez. Hazırlık bitince yeniden deneyin.",
+        "PHOTO_MODEL_RUN_ENDING": "Bu çalışmanın fotoğraflarının süresi doldu; sürüm artık kabul edilemez.",
+        "PHOTO_MODEL_IN_REVIEW": "Bu çalışmanın kabul edilen modeli zaten ekibimizin incelemesinde. İnceleme bitince yeniden deneyebilirsiniz.",
+        "PHOTO_MODEL_VERSION_UNAVAILABLE": "Bu sürüm artık kabul edilemez; dosyası silinmiş olabilir. En yeni sürümü seçin.",
+        "PHOTO_MODEL_FILE_UNAVAILABLE": "Model dosyası şu anda okunamıyor. Biraz sonra yeniden kabul edin.",
+        "QUEUE_UNAVAILABLE": "Model şu anda incelemeye gönderilemedi. Biraz sonra yeniden kabul edin.",
+        "OBJECT_CAPTURE_CONSENT_REQUIRED": "Kabul etmek için önce fotoğraflar için izin vermeniz gerekir.",
+        "OBJECT_CAPTURE_CONSENT_OUTDATED": "İzin metni yenilendi. Kabul etmek için yeni metni okuyup izin verin.",
+        "NOT_FOUND": "Bu sürüm bulunamadı. Sayfa yenilendi; en yeni sürümü seçin."
       }
     }
   },
@@ -7802,6 +7982,7 @@
     "loading": "Görüntü yükleniyor.",
     "fileGone": "Bu dosya artık saklanmıyor.",
     "loadFailed": "Görüntü yüklenemedi.",
+    "rateLimited": "Çok sık istendi. Biraz bekleyip yeniden deneyin.",
     "retry": "Yeniden dene"
   }
 }

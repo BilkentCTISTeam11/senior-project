@@ -8,12 +8,19 @@ import { type MarkRect, type PhotoModelVersion, type PhotoModelView } from '../.
 import { MarkableImage } from './MarkableImage';
 import { fileGone, photoModelErrorText, type PhotoModelText, usePhotoModelText, useRetryWait } from './photoModelText';
 
-/** A photo of the run's set as the compare view knows it: its number, its view, and its picture when this page holds it. */
+/** A photo of the run's set as the compare view knows it: its number, its view, and where its picture comes from. */
 export interface ComparePhoto {
   index: number;
   slot: CapturePhotoSlot | null;
-  /** An object URL of the file this page uploaded (what was stored); null when the page does not hold it. */
+  /** An object URL of the file this page uploaded (what was stored); null when the page does not hold it. The first choice. */
   url: string | null;
+  /**
+   * The API route of the stored photo (`storedPhotoPath`), fetched as a blob only while the photo is shown and this page
+   * does not hold its file; null when there is none to ask for.
+   */
+  storedPath?: string | null;
+  /** What the stored photo is held by (`set id : index`): a poll that brings the same set loads nothing again. */
+  identity?: string;
 }
 
 /**
@@ -75,12 +82,59 @@ function RenderSide({ version, view, label, mark, marking, onMark }: { version: 
 }
 
 /**
+ * The photo side of the compare view: the file this page uploaded when it still holds it, else the stored photo from
+ * the API (`GET …/photo-set/photos/:index`, private bytes with the bearer token) held as a blob by `set : index`
+ * (`lib/heldBlob.ts`): fetched only for the photo shown, never again on a poll, revoked when it goes. A photo the API
+ * no longer keeps (404) says so; a fault offers a retry; a 429 waits for its Retry-After.
+ */
+function PhotoSide({ photo, name, mark, marking, onMark }: { photo: ComparePhoto; name: string; mark: MarkRect | null; marking: boolean; onMark: (rect: MarkRect | null) => void }) {
+  const text = usePhotoModelText();
+  const { i18n } = useTranslation();
+  const held = useHeldBlob(photo.identity ?? `photo:${photo.index}`, photo.url ? null : photo.storedPath ?? null);
+  const waiting = useRetryWait(held.state === 'failed' ? held.error : null);
+  const src = photo.url ?? (held.state === 'ready' ? held.url : null);
+  const gone = held.state === 'failed' && fileGone(held.error);
+  const placeholder =
+    photo.url || photo.storedPath ? (
+      gone ? (
+        <p role="status" data-photo-gone>{text('compare.photoGone')}</p>
+      ) : held.state === 'failed' ? (
+        <div className="space-y-2">
+          <p role="alert">{isApiError(held.error) && held.error.statusCode === 429 ? photoModelErrorText(text, i18n.language, held.error) : text('compare.photoFailed')}</p>
+          <button type="button" disabled={waiting} onClick={held.retry} className="pointer-events-auto relative z-10 min-h-11 rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100 disabled:text-ink-300">
+            {text('version.retry')}
+          </button>
+        </div>
+      ) : (
+        <p role="status">{text('compare.photoLoading')}</p>
+      )
+    ) : (
+      <p data-photo-not-shown>{text('compare.notShown', { photo: name })}</p>
+    );
+  return (
+    <>
+      <MarkableImage
+        testId="compare-photo"
+        src={src}
+        alt={text('compare.photoAlt', { photo: name }) ?? name}
+        target={text('mark.targetPhoto') ?? name}
+        mark={mark}
+        enabled={marking}
+        onChange={onMark}
+        placeholder={placeholder}
+      />
+      {marking && !src && <p className="text-xs text-ink-500">{text('mark.notShown')}</p>}
+    </>
+  );
+}
+
+/**
  * OC-10a part 12: the vendor's photo beside the model's render, what the owner did by hand. A photo is chosen by its
  * number and view; choosing it shows the render of the same side (`SLOT_VIEW`), and the render's view can be chosen
  * freely after that. Side by side from 640 px, stacked below.
  *
- * The API has no route that serves a stored product photo to its vendor, so a photo is shown only when this page still
- * holds the file it uploaded; otherwise the photo's number and view stand in its place and it cannot be marked.
+ * The photo is the file this page uploaded when it still holds it, else the stored photo from the API (`PhotoSide`), so
+ * a vendor who comes back sees and can mark their photos. Until a picture is there it cannot be marked.
  *
  * While `marking`, each picture takes one rectangle for the point being written (`MarkableImage`). A mark belongs to its
  * photo or view: when another is shown, a line says where the mark is and offers to show it.
@@ -165,18 +219,14 @@ export function PhotoModelCompare({
                   </option>
                 ))}
               </select>
-              <MarkableImage
-                key={photo.index}
-                testId="compare-photo"
-                src={photo.url}
-                alt={text('compare.photoAlt', { photo: photo.name }) ?? photo.name}
-                target={text('mark.targetPhoto') ?? photo.name}
+              <PhotoSide
+                key={photo.identity ?? photo.index}
+                photo={photo}
+                name={photo.name}
                 mark={marks.photo && marks.photo.index === photo.index ? marks.photo.rect : null}
-                enabled={marking}
-                onChange={(rect) => onMarkPhoto(photo.index, rect)}
-                placeholder={<p data-photo-not-shown>{text('compare.notShown', { photo: photo.name })}</p>}
+                marking={marking}
+                onMark={(rect) => onMarkPhoto(photo.index, rect)}
               />
-              {marking && !photo.url && <p className="text-xs text-ink-500">{text('mark.notShown')}</p>}
               {photoMarkElsewhere && (
                 <p className="text-sm text-ink-900">
                   {text('mark.elsewhere', { where: photoMarkElsewhere.name })}{' '}

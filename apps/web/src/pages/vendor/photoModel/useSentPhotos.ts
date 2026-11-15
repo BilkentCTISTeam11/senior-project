@@ -10,10 +10,9 @@ interface Held {
 }
 
 /**
- * OC-10a part 12: the photos this page uploaded, as object URLs by their number in the set, for the compare view. The
- * API has no route that serves a stored product photo to its vendor, so these files (exactly what was encoded and
- * stored) are the only pictures of the set the page can show; a photo uploaded elsewhere or before the page was opened
- * is shown by its number and view only.
+ * OC-10a part 12: the photos this page uploaded, as object URLs by their number in the set, for the compare view. These
+ * files are exactly what was encoded and stored, so the compare view shows them first and fetches nothing for them; a
+ * photo uploaded elsewhere or before the page was opened is fetched from the API's photo route (`PhotoModelCompare`).
  *
  * A create or a replace starts over; an append adds behind. The files belong to the set the page reads after the
  * upload: when the product's set is another one (replaced by another member, expired), they are dropped. Every URL is

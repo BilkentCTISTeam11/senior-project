@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Client from '../api/client';
 import { ApiError } from '../api/client';
 import {
-  PHOTO_MODEL_RESTING_POLL_MS, PHOTO_MODEL_STATUSES, PHOTO_MODEL_WAITING_POLL_MS, PHOTO_MODEL_WORKING_POLL_MS, photoModelClosed, photoModelFilePath, photoModelOf, photoModelPollInterval,
+  ME_QUERY_KEY, PHOTO_MODEL_RESTING_POLL_MS, PHOTO_MODEL_STATUSES, PHOTO_MODEL_WAITING_POLL_MS, PHOTO_MODEL_WORKING_POLL_MS, photoModelClosed, photoModelFilePath, photoModelOf, photoModelPollInterval,
   photoSetOf, plainModelText, uploadPhotoSet, usePhotoModel, usePhotoSet,
 } from './photoModel.api';
 
@@ -150,10 +150,17 @@ describe('photoSetOf', () => {
 
 describe('photoModelClosed (owner: hide the feature on 403 PHOTO_MODEL_NOT_OPEN and on 503)', () => {
   const error = (statusCode: number, code: string) => new ApiError({ statusCode, code, message: code });
+  it('the account\'s query key restated here is the auth module\'s', async () => {
+    const { meQueryKey } = await import('../auth/auth.api');
+    expect(ME_QUERY_KEY).toEqual(meQueryKey);
+  });
+
   it('is true for the two answers that mean "not for this vendor now", and for nothing else', () => {
     expect(photoModelClosed(error(403, 'PHOTO_MODEL_NOT_OPEN'))).toBe(true);
     expect(photoModelClosed(error(503, 'PHOTO_MODEL_UNAVAILABLE'))).toBe(true);
-    expect(photoModelClosed(error(503, 'ERROR'))).toBe(true);
+    // Review major 3: a transient 503 (storage, a gateway) is a fault, not "closed".
+    expect(photoModelClosed(error(503, 'ERROR'))).toBe(false);
+    expect(photoModelClosed(error(503, 'EVIDENCE_STORAGE_UNAVAILABLE'))).toBe(false);
     expect(photoModelClosed(error(403, 'FORBIDDEN'))).toBe(false);
     expect(photoModelClosed(error(404, 'NOT_FOUND'))).toBe(false);
     expect(photoModelClosed(error(500, 'ERROR'))).toBe(false);

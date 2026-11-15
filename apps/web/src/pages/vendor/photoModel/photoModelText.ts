@@ -97,7 +97,7 @@ export const fileGone = (error: unknown): boolean => isApiError(error) && error.
  * append is "no photos while it works", on a correction "no new round while it works"): `errors.<context>.<code>` is
  * read first, then `errors.<code>`.
  */
-export type PhotoModelErrorContext = 'round' | 'answers' | 'size' | 'append';
+export type PhotoModelErrorContext = 'round' | 'answers' | 'size' | 'append' | 'accept';
 
 export function photoModelErrorText(text: PhotoModelText, language: string, error: unknown, context?: PhotoModelErrorContext): string {
   if (!isApiError(error)) return text('errors.network') ?? '';

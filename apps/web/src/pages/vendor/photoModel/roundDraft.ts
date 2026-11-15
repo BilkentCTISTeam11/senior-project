@@ -5,15 +5,17 @@ import {
 
 /**
  * OC-10a part 12: a correction round while the vendor writes it, pure. The page keeps one `RoundDraft`; the compare view
- * reads the marks of the point being written, the form everything else. Render marks are kept without a version: the
- * round corrects the version on screen, and they become `{ versionId: base }` only when the round is sent.
+ * reads the marks of the point being written, the form everything else. A render mark keeps the version it was drawn
+ * on; the page drops marks of another version whenever the version on screen changes (`dropRenderMarks`), and
+ * `roundInput` refuses one that is not on the base.
  */
 
 /** A point as written: its sentence, its marks, and counts as the fields hold them (text, so a half-typed field is kept). */
 export interface DraftPoint {
   text: string;
   photo: { index: number; rect: MarkRect } | null;
-  render: { view: PhotoModelView; rect: MarkRect } | null;
+  /** A mark on a render, with the version it was drawn on (review major 1). */
+  render: { versionId: string; view: PhotoModelView; rect: MarkRect } | null;
   counts: Partial<Record<CorrectionCountKey, string>>;
 }
 export interface RoundDraft {
@@ -30,6 +32,10 @@ export interface RoundDraft {
 export const emptyPoint = (): DraftPoint => ({ text: '', photo: null, render: null, counts: {} });
 export const emptyRound = (): RoundDraft => ({ open: false, layer: null, points: [], editing: null, draft: emptyPoint(), notes: [] });
 
+/** The draft holds something the vendor wrote (a point, or a point being written): "send again" asks before replacing it. */
+export const draftInProgress = (draft: RoundDraft): boolean =>
+  draft.points.length > 0 || (draft.editing !== null && (draft.draft.text.trim() !== '' || draft.draft.photo !== null || draft.draft.render !== null));
+
 /**
  * Which counts code checks in a round of each layer. None in this slice: the API counts nothing in a PARTS or SURFACE
  * round (part 9) and FRAME rounds are not offered yet, so every key is labelled "not checked automatically".
@@ -37,15 +43,20 @@ export const emptyRound = (): RoundDraft => ({ open: false, layer: null, points:
 export const COUNTED_BY_CODE: Readonly<Record<string, readonly CorrectionCountKey[]>> = {};
 
 /**
- * A sentence as the API stores it (`cleanSentence`): control characters, the line and paragraph separators and the
- * direction overrides become spaces, white space is folded and the ends trimmed.
+ * A sentence as the API stores it (`apps/api/src/photo-model/correction.ts` `cleanSentence`, mirrored): control
+ * characters, the line and paragraph separators and the direction overrides become spaces; every other invisible format
+ * character (`\p{Cf}`) is taken out, except U+200D (emoji sequences); white space is folded and the ends trimmed. A
+ * sentence of invisible characters only is empty, and the counter counts what is left. (The characters are built from
+ * their code points: a literal line separator inside a regular expression would end the line.)
  */
 const CONTROL = new RegExp(
   `[\\p{Cc}${[0x2028, 0x2029, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069].map((code) => String.fromCharCode(code)).join('')}]`,
   'gu',
 );
+const ZWJ = String.fromCharCode(0x200d);
+const INVISIBLE = new RegExp(`(?!${ZWJ})\\p{Cf}`, 'gu');
 export function cleanSentence(value: string): string {
-  return value.replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
+  return value.replace(CONTROL, ' ').replace(INVISIBLE, '').replace(/\s+/g, ' ').trim();
 }
 /** Its length as the API counts it: code points of the cleaned sentence (an emoji is one, not two). */
 export const sentenceLength = (value: string): number => [...cleanSentence(value)].length;
@@ -75,16 +86,21 @@ export function countsOfDraft(point: DraftPoint): CorrectionCounts | null {
   return Object.keys(counts).length > 0 ? counts : null;
 }
 
-/** The body of `POST …/corrections`: exactly the documented fields, render marks on the base version. */
+/**
+ * The body of `POST …/corrections`: exactly the documented fields. A render mark carries the version it was drawn on;
+ * one drawn on another version than the base is refused here (null), never sent under the base's id (review major 1:
+ * the server would crop the wrong render).
+ */
 export function roundInput(draft: Pick<RoundDraft, 'layer' | 'points'>, baseVersionId: string): CorrectionRoundInput | null {
   if (!draft.layer || draft.points.length < 1 || draft.points.length > CORRECTION_POINTS_MAX) return null;
   const points: CorrectionPointInput[] = [];
   for (const point of draft.points) {
     if (pointProblem(point)) return null;
+    if (point.render && point.render.versionId !== baseVersionId) return null;
     points.push({
       text: cleanSentence(point.text),
       photo: point.photo ? { index: point.photo.index, rect: { ...point.photo.rect } } : null,
-      render: point.render ? { versionId: baseVersionId, view: point.render.view, rect: { ...point.render.rect } } : null,
+      render: point.render ? { versionId: point.render.versionId, view: point.render.view, rect: { ...point.render.rect } } : null,
       counts: countsOfDraft(point),
     });
   }
@@ -93,9 +109,10 @@ export function roundInput(draft: Pick<RoundDraft, 'layer' | 'points'>, baseVers
 
 /**
  * A failed round's points back in the form ("send again"). A render mark on another version than the one now corrected
- * cannot be carried (the API takes render marks on the base only): it is dropped, and the form says so.
+ * cannot be carried (the API takes render marks on the base only): it is dropped, and the form says so. A layer the API
+ * no longer offers (`offered`) is not refilled: the vendor chooses again.
  */
-export function refillFrom(points: readonly PhotoModelRoundPoint[], layer: string | null, baseVersionId: string): RoundDraft {
+export function refillFrom(points: readonly PhotoModelRoundPoint[], layer: string | null, baseVersionId: string, offered?: readonly string[]): RoundDraft {
   let dropped = false;
   const refilled = points.slice(0, CORRECTION_POINTS_MAX).map((point): DraftPoint => {
     const keep = point.render !== null && point.render.versionId === baseVersionId;
@@ -104,16 +121,23 @@ export function refillFrom(points: readonly PhotoModelRoundPoint[], layer: strin
     for (const key of CORRECTION_COUNT_KEYS) if (point.counts?.[key] !== undefined) counts[key] = String(point.counts[key]);
     // BARS_AT_MARK needs a mark: without the dropped one it would be refused, so it goes with it (and the note says so).
     if (counts.BARS_AT_MARK !== undefined && !point.photo && !keep) delete counts.BARS_AT_MARK;
-    return { text: point.text, photo: point.photo, render: keep && point.render ? { view: point.render.view, rect: point.render.rect } : null, counts };
+    return { text: point.text, photo: point.photo, render: keep && point.render ? { versionId: point.render.versionId, view: point.render.view, rect: point.render.rect } : null, counts };
   });
-  return { open: true, layer, points: refilled, editing: null, draft: emptyPoint(), notes: dropped ? ['refilled', 'marksDropped'] : ['refilled'] };
+  const keptLayer = layer !== null && (offered === undefined || offered.includes(layer)) ? layer : null;
+  return { open: true, layer: keptLayer, points: refilled, editing: null, draft: emptyPoint(), notes: dropped ? ['refilled', 'marksDropped'] : ['refilled'] };
 }
 
-/** The version on screen changed: render marks were made on the old one and cannot stay. */
-export function dropRenderMarks(draft: RoundDraft): RoundDraft {
-  const had = draft.points.some((point) => point.render) || draft.draft.render !== null;
+/**
+ * The version on screen is `versionId` (null: none): render marks drawn on any other version cannot stay. Returns the
+ * same draft when nothing is dropped, so the page can call it on every change of the version shown (a poll that brings
+ * a newer version included) without a render loop.
+ */
+export function dropRenderMarks(draft: RoundDraft, versionId: string | null = null): RoundDraft {
+  const off = (point: DraftPoint) => point.render !== null && point.render.versionId !== versionId;
+  const had = draft.points.some(off) || off(draft.draft);
   if (!had) return draft;
   const strip = (point: DraftPoint): DraftPoint => {
+    if (!off(point)) return point;
     const counts = { ...point.counts };
     if (!point.photo) delete counts.BARS_AT_MARK;
     return { ...point, render: null, counts };

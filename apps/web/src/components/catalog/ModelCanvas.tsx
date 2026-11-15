@@ -1,6 +1,6 @@
 import { Bounds, OrbitControls, Stage, useGLTF } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
-import { Component, type ReactNode, Suspense, useMemo } from 'react';
+import { Component, type ReactNode, Suspense, useEffect, useMemo } from 'react';
 import { type Mesh, MeshBasicMaterial, type Object3D } from 'three';
 
 function Model({ url, wireframe }: { url: string; wireframe: boolean }) {
@@ -59,6 +59,21 @@ export default function ModelCanvas({
       </Bounds>
     </Stage>
   );
+  return <BlobCacheRelease url={url}>{canvas(stage, url, onError)}</BlobCacheRelease>;
+}
+
+/**
+ * OC-10a (review minor): an object URL (`blob:`) is revoked by its holder when the preview goes; drei's loader cache would
+ * keep the parsed scene under that dead URL for the rest of the session. It is cleared when the canvas leaves the URL.
+ */
+function BlobCacheRelease({ url, children }: { url: string; children: ReactNode }) {
+  useEffect(() => () => {
+    if (url.startsWith('blob:')) useGLTF.clear(url);
+  }, [url]);
+  return <>{children}</>;
+}
+
+function canvas(stage: ReactNode, url: string, onError?: (error: unknown) => void) {
   return (
     <Canvas shadows camera={{ position: [1.4, 1.1, 1.6], fov: 40 }} className="size-full">
       <Suspense fallback={null}>

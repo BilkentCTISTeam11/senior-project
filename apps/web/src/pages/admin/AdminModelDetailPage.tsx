@@ -25,6 +25,7 @@ import { toErrorText } from '../../lib/errorText';
 import { AssetRecessControls } from '../../components/catalog/AssetRecessControls';
 import { AI_NOTE_DISCLAIMER_ID, AiNoteCard } from './model/AiNoteCard';
 import { EvidencePhotosCard } from './model/EvidencePhotosCard';
+import { PhotoModelCard } from './model/PhotoModelCard';
 import { PrecheckHistoryCard } from './model/PrecheckHistoryCard';
 import { RejudgeButton } from './model/RejudgeButton';
 import { REVIEW_RENDERS_ID, ReviewRendersCard } from './model/ReviewRendersCard';
@@ -98,12 +99,23 @@ export function AdminModelDetailPage() {
         <Viewer asset={a} refetch={() => detail.refetch()} />
         <div className="space-y-6">
           <Report asset={a} />
-          <AiNoteCard review={a.aiReview} info={a.aiReviewInfo} onRefresh={() => void detail.refetch()} refreshing={detail.isRefetching} onSelectView={showView} extra={<RejudgeButton key={a.id} assetId={a.id} status={a.status} onRequested={rejudged} />} />
+          <AiNoteCard
+            review={a.aiReview}
+            info={a.aiReviewInfo}
+            onRefresh={() => void detail.refetch()}
+            refreshing={detail.isRefetching}
+            onSelectView={showView}
+            // OC-10a part 10: a model from photos has no AI note in this version (`photoModel.aiNote`) and the judge
+            // never enrols it, so its own sentence stands in for NOT_A_SCAN and "judge again" is not offered.
+            instead={a.photoModel ? t('admin.models.photoModel.aiNote') : null}
+            extra={a.photoModel ? null : <RejudgeButton key={a.id} assetId={a.id} status={a.status} onRequested={rejudged} />}
+          />
           <RecessCard key={a.id} asset={a} />
         </div>
       </div>
       <ReviewRendersCard identity={assetIdentity(a)} repairReview={a.repairReview} selectedView={view} onSelectView={setView} onRetry={() => void detail.refetch()} />
       {a.tier === 'TIER3_VENDOR_SCAN' && <EvidencePhotosCard key={`photos:${a.id}`} assetId={a.id} />}
+      {a.photoModel ? <PhotoModelCard key={`photo-model:${a.id}`} assetId={a.id} value={a.photoModel} /> : null}
       {a.tier !== 'TIER1_TEAM' && a.tier !== 'TIER2_PARAMETRIC' && <PrecheckHistoryCard productId={a.product.id} />}
       {/* Keyed by version: a note typed for one version never carries over to another (the "repaired version" link). */}
       <DecisionBar key={`decision:${a.id}`} asset={a} />

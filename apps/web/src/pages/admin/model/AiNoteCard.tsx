@@ -62,7 +62,13 @@ export function AiNoteCard({
   refreshing = false,
   onSelectView,
   extra,
+  instead,
 }: {
+  /**
+   * OC-10a part 10: the sentence said in place of `info`'s reason when the asset has its own (a model built from photos:
+   * `photoModel.aiNote`, "no AI note for these models in this version", where `info` would read NOT_A_SCAN).
+   */
+  instead?: string | null;
   /** `aiReview` of `GET admin/assets/:id`: absent, null or the newest row's state with the newest DONE result. */
   review: AdminAiReview | null | undefined;
   /** `aiReviewInfo` of the same response: why there is no finished judgement, when the API says. */
@@ -92,7 +98,7 @@ export function AiNoteCard({
       <div className="mt-4 space-y-4 text-[13px] text-ink-700">
         {/* A waiting row that will not run as things stand (PENDING with NONE) is not "being judged": the reason is said instead. */}
         {review && status !== 'DONE' && !(status === 'PENDING' && info?.state === 'NONE') && <State review={review} status={status} />}
-        {(!review || status !== 'DONE') && <Why info={info} review={review ?? null} status={status} />}
+        {(!review || status !== 'DONE') && (instead ? <p data-testid="ai-note-instead">{instead}</p> : <Why info={info} review={review ?? null} status={status} />)}
         {review && status === 'DONE' && !result && <p role="alert">{t('admin.models.ai.unreadable')}</p>}
         {result && (
           <Result result={result} olderThan={status === 'DONE' ? null : status ?? 'OTHER'} onSelectView={onSelectView} />

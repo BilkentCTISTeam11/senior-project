@@ -24,6 +24,8 @@ export function choiceLabels(text: PhotoModelText, question: PhotoModelQuestion)
 
 type Entry = { yes?: boolean; count?: string; choice?: string; text?: string };
 
+const shownIds = (questions: readonly PhotoModelQuestion[]) => questions.map((question) => question.id);
+
 /** One answer as the route takes it, or `'invalid'` for a field that holds something that is not an answer; null when empty. */
 export function answerOf(question: PhotoModelQuestion, entry: Entry | undefined): AnswerInput['answer'] | 'invalid' | null {
   if (!entry) return null;
@@ -91,7 +93,10 @@ export function PhotoModelAnswers({
   });
   const invalid = new Set(shown.flatMap(({ question }) => (answerOf(question, entries[question.id]) === 'invalid' ? [question.id] : [])));
   const details = isApiError(error) && error.details !== null && typeof error.details === 'object' ? (error.details as Record<string, unknown>) : {};
-  const failedQuestion = typeof details.questionId === 'string' ? details.questionId : null;
+  // A refusal of one answer names its question (`details.questionId`) and the field (`details.field`, `answers`); a
+  // refusal of the whole sitting names only the field (`answers`, or `versionId` when the questions are not the newest's).
+  const failedQuestion = typeof details.questionId === 'string' && shownIds(questions).includes(details.questionId) ? details.questionId : null;
+  const failedField = typeof details.field === 'string' && /^[A-Za-z]{1,32}$/.test(details.field) ? details.field : null;
   const errorSentence = error ? photoModelErrorText(text, i18n.language, error, 'answers') : null;
   const errorId = `${ids}-error`;
   const disabled = disabledReason !== null || pending;
@@ -128,7 +133,11 @@ export function PhotoModelAnswers({
           const ownNote = checked && invalid.has(question.id) ? text(question.kind === 'COUNT' ? 'answers.countInvalid' : 'round.tooLong', { max: CORRECTION_TEXT_MAX, over: Math.max(0, sentenceLength(entry.text ?? '') - CORRECTION_TEXT_MAX) }) : null;
           const describedBy = [failedQuestion === question.id ? errorId : null, ownNote ? `${labelId}-note` : null].filter(Boolean).join(' ') || undefined;
           const choices = question.kind === 'CHOICE' ? choiceLabels(text, question) : [];
-          const answerable = question.kind === 'YES_NO' || question.kind === 'COUNT' || question.kind === 'TEXT' || (question.kind === 'CHOICE' && choices.length > 0);
+          // Review minor: a check's question this build has no sentence for is shown with the neutral line, read-only: an
+          // answer to a question the vendor cannot read would be a guess. (The only CHECK CHOICE today, SIZE_MISMATCH,
+          // has its own card; a CHECK CHOICE without option texts is read-only by the line below.)
+          const known = question.source === 'MODEL' || (question.code !== null && text(`version.questions.CHECK.${question.code}`) !== null);
+          const answerable = known && (question.kind === 'YES_NO' || question.kind === 'COUNT' || question.kind === 'TEXT' || (question.kind === 'CHOICE' && choices.length > 0));
           const pill = (pressed: boolean) =>
             cn(
               'min-h-11 rounded-full border px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:cursor-not-allowed disabled:opacity-60',
@@ -207,7 +216,7 @@ export function PhotoModelAnswers({
         })}
       </ol>
       {errorSentence && (
-        <div id={errorId} data-testid="answers-error" data-error-code={isApiError(error) ? error.code : undefined}>
+        <div id={errorId} data-testid="answers-error" data-error-code={isApiError(error) ? error.code : undefined} data-error-field={failedField ?? undefined} data-error-question={failedQuestion ?? undefined}>
           <Alert tone="danger">{errorSentence}</Alert>
         </div>
       )}
