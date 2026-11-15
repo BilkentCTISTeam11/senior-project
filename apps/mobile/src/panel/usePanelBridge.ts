@@ -8,7 +8,7 @@ import { useHostBridge } from '../embed/useHostBridge';
 import { createPanelActions, isPanelLocation, type PanelScope } from './model';
 
 export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) => void, options: {
-  reload: () => void; close: () => void; fail: () => void; homeRoomSelected?: (spaceId: string, action: 'design' | 'menu') => void;
+  reload: () => void; close: () => void; fail: (reason?: string) => void; homeRoomSelected?: (spaceId: string, action: 'design' | 'menu') => void;
   /** P3-6g: the 3D embed showed draft revision `rev`. */
   onDraftApplied?: (rev: number) => void;
   /** The 3B camera azimuth (radians, camera-to-target direction on XZ): the stair arrows follow the screen. */
@@ -59,9 +59,9 @@ export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) =>
     else if (message.type === 'homeStair/draftApplied') callbacks.current.options.onDraftApplied?.(message.rev);
     else if (message.type === 'homeStair/camera') callbacks.current.options.onCameraAzimuth?.(message.azimuth);
     else if (message.type === 'homeStair/drag') callbacks.current.options.onStairDrag?.(message.point, message.phase);
-    else if (message.type === 'error') callbacks.current.options.fail();
+    else if (message.type === 'error') callbacks.current.options.fail('sayfa hata bildirdi');
   }, [cancelBack, prefix]);
-  const onAuthError = useCallback(() => callbacks.current.options.fail(), []);
+  const onAuthError = useCallback(() => callbacks.current.options.fail('yetkilendirme reddedildi'), []);
   const bridge = useHostBridge(send, { sendTokenOnReady: true, onMessage: onPageMessage, onAuthError });
   const back = useCallback(() => {
     cancelBack();

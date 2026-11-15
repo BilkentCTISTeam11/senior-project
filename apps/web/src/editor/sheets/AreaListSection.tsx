@@ -14,7 +14,7 @@ import type { ConvertOp } from '../areaEdit/areaEditDraft';
 import { CeilingStepPicker } from './CeilingStepPicker';
 import { CeilingTransitionField } from './CeilingTransitionField';
 import { defaultRunCm, isFrameIssue, TRANSITION_CODE } from './ceilingTransitionDraft';
-import { FrameProfileFields } from './FrameProfileFields';
+import { FrameLipFields, FrameProfileFields } from './FrameProfileFields';
 import { frameIssueKey, frameTitleCm, switchSection } from './frameProfileDraft';
 import { PresetAdder, PresetFields, usePresetRoom } from './AreaPresets';
 import { AreaRowView, GroupRowView, type RowIssue } from './AreaRow';
@@ -74,6 +74,7 @@ export function AreaListSection({
   onToggleLift,
   frameProfile = false,
   presets = false,
+  slabs = false,
 }: {
   kind: AreaKind;
   draft: ListDraft;
@@ -99,6 +100,8 @@ export function AreaListSection({
   frameProfile?: boolean;
   /** LV-8d (flag `VITE_AREA_PRESETS` + list mode): "Hazır şekil ekle" and the preset fields of a group row (ceiling list only). Off = today's list. */
   presets?: boolean;
+  /** LV-8d-3 (flag `VITE_AREA_SLABS` + list mode): the "Kalınlık" field of a ceiling area row. Off = no field (a stored thickness is re-sent unchanged). */
+  slabs?: boolean;
 }) {
   const { t } = useTranslation();
   const raised = kind === 'raised';
@@ -237,8 +240,14 @@ export function AreaListSection({
                   />
                 </>
               )}
+              {frameProfile && (
+                <FrameLipFields row={draft.frame} onRow={(patch, coalesce) => update((d) => ({ ...d, frame: d.frame && { ...d.frame, ...patch } }), coalesce)} />
+              )}
               {parsed.frameError === 'numbers' && (
                 <p role="alert" className="text-xs text-danger-600">{t((draft.frame.section ?? 'PLAIN') === 'PLAIN' ? 'editor.ceilingFrame.invalidNumbers' : 'editor.ceilingFrame.profile.invalidNumbers')}</p>
+              )}
+              {(parsed.frameError === 'lipSlope' || parsed.frameError === 'lipDrop') && (
+                <p role="alert" className="text-xs text-danger-600" data-testid="frame-lip-error">{t(`editor.ceilingFrame.profile.lip.errors.${parsed.frameError}`)}</p>
               )}
               {frameIssues.filter((i) => i.code !== TRANSITION_CODE && isFrameIssue(i)).map((i, k) => (
                 <p key={k} role="alert" className="text-xs text-danger-600" data-code={i.code} data-reason={i.reason}>{t(frameIssueKey(i), { defaultValue: i.message ?? '' })}</p>
@@ -315,6 +324,7 @@ export function AreaListSection({
               issues={forRow(row.key)}
               rise={note ? note.rise : null}
               hiddenUnder={hiddenKeys.has(row.key)}
+              slabs={slabs}
               doorsBelow={doorsByKey.get(row.key) ?? 0}
               liftDoors={areaEdit && liftAreas ? liftAreas.has(row.key) : liftDoors}
               onLiftDoors={onLiftDoors}

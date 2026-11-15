@@ -17,7 +17,7 @@ import { surfaceRef } from '../surfaceProducts';
 import { deleteZone, levelUnderZone, renameZone, setZoneFinish, setZoneLevel, zonesOfSurface } from './designZoneActions';
 import { useDesignZoneEdit, type ZoneSurface, type ZoneTool } from './designZones.store';
 import { finishColor } from './zoneColors';
-import { finishLabel, zoneNoticeText } from './zoneText';
+import { finishLabel, layerIssueText, zoneNoticeText } from './zoneText';
 
 const btn = 'min-h-11 min-w-11';
 const m2 = (v: number) => new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
@@ -261,7 +261,7 @@ function SelectedZone({
         <ul data-testid="zone-issues" className="space-y-1">
           {issues.map((i, k) => (
             <li key={`${i.code}-${k}`} role="alert" data-code={i.code} className={cn('rounded-xl px-3 py-1.5 text-xs', i.severity === 'BLOCK' ? 'bg-danger-50 text-danger-600' : 'bg-amber-50 text-amber-800')}>
-              {t(`editor.issues.${i.code}`, { defaultValue: i.message })}
+              {layerIssueText(t, i.code, i.details, i.message)}
             </li>
           ))}
         </ul>

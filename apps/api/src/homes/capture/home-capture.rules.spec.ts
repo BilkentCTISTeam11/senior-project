@@ -1,6 +1,6 @@
 import { rotateY, spaceToHome } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
-import { capturePlacement, connectionKey, diffConnections, matchLevel, rankByElevation, canonicalJson, stairSeedUpdate } from './home-capture.rules';
+import { capturePlacement, connectionKey, connectionsInScope, diffConnections, matchLevel, rankByElevation, canonicalJson, stairSeedUpdate } from './home-capture.rules';
 
 const level = (id: string, elevation: number, sortOrder: number) => ({ id, elevation, sortOrder });
 
@@ -103,6 +103,19 @@ describe('connection diff (§5.3 step 3)', () => {
     const desired = [{ index: 0, ...c('OPENING', 's1', 'o1', 's2', 'o2') }];
     const existing = [{ id: 'x', ...c('OPENING', 's1', 'o1', 's2', 'o2') }];
     expect(diffConnections(existing, desired)).toEqual({ keep: ['x'], remove: [], insert: [] });
+  });
+
+  it('P3-5a: a layout that names only the new session diffs only links touching its spaces', () => {
+    const existing = [
+      { id: 'old', ...c('DOOR', 's1', 'o1', 's2', 'o2') },
+      { id: 'cross', ...c('DOOR', 's2', 'o3', 's9', 'o4') },
+      { id: 'stair', ...c('STAIR', 's1', null, null, null) },
+    ];
+    const scoped = connectionsInScope(existing, new Set(['s9']));
+    expect(scoped.map((e) => e.id)).toEqual(['cross']);
+    expect(diffConnections(scoped, []).remove).toEqual(['cross']);
+    expect(connectionsInScope(existing, new Set(['s1', 's2', 's9'])).map((e) => e.id)).toEqual(['old', 'cross', 'stair']);
+    expect(connectionsInScope(existing, new Set())).toEqual([]);
   });
 
   it('an empty body removes every capture connection', () => {

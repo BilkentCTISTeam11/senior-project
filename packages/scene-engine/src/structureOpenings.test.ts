@@ -142,6 +142,25 @@ describe('structureMesh with openings', () => {
     expect(cut).toBeCloseTo(solid - 2 * 0.8 * 2 + 2 * 2 * 0.1 + 0.8 * 0.1, 6);
   });
 
+  it('P3-2g-e: a full-width passage extrudes without degenerate faces or NaN', () => {
+    const passage = { offset: 0, width: wall.width, sillHeight: 0, height: 2.3 };
+    const mesh = structureMesh(wall, 2.6, [passage]);
+    for (const part of [mesh.sides, mesh.top]) {
+      expect(Array.from(part.positions).every(Number.isFinite)).toBe(true);
+      expect(Array.from(part.normals).every(Number.isFinite)).toBe(true);
+      const p = (i: number) => [part.positions[i * 3]!, part.positions[i * 3 + 1]!, part.positions[i * 3 + 2]!] as const;
+      for (let t = 0; t < part.indices.length; t += 3) {
+        const [a, b, c] = [p(part.indices[t]!), p(part.indices[t + 1]!), p(part.indices[t + 2]!)];
+        const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const area = Math.hypot(u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!) / 2;
+        expect(area).toBeGreaterThan(1e-9);
+      }
+    }
+    // Only the lintel remains: the sides lose the passage on both faces.
+    expect(meshArea(mesh.sides)).toBeLessThan(meshArea(structureMesh(wall, 2.6).sides));
+  });
+
   it('leaves a column whole even if an opening names it', () => {
     const column: RoomStructure = { ...wall, kind: 'COLUMN' };
     expect(meshArea(structureMesh(column, 2.6, [door()]).sides)).toBeCloseTo(

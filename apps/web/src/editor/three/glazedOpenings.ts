@@ -78,6 +78,9 @@ function subscribe(listener: () => void): () => void {
 
 const snapshot = () => snapshotValue;
 
+/** LV-8i: the current reports outside React (the render hand-over reads them once). Same map `useOpeningGlass` hands out. */
+export const getOpeningGlass = (): ReadonlyMap<string, OpeningGlass> => snapshotValue;
+
 /** Loaded fitted opening models, by opening id. A new map on every change. */
 export function useOpeningGlass(): ReadonlyMap<string, OpeningGlass> {
   return useSyncExternalStore(subscribe, snapshot, snapshot);

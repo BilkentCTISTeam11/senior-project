@@ -624,6 +624,14 @@
     }
   },
   "homes": {
+    "netArea": "{{area}} m² (taramadan net alan)",
+    "areaTable": {
+      "title": "Alan tablosu",
+      "expand": "Tabloyu aç",
+      "collapse": "Tabloyu kapat",
+      "caption": "Alanlar {{label}} olarak gösterilir.",
+      "subtotal": "ara toplam"
+    },
     "overlap": {
       "text": "{{a}} ve {{b}} %{{share}} üst üste",
       "hint": "Aynı yer iki kez taranmış olabilir",
@@ -760,6 +768,8 @@
     "designName": "Tasarımın adı",
     "view3d": "3B görünüm",
     "dollhouseTitle": "3B görünüm",
+    "open3d": "3B’de göster",
+    "no3d": "3B görünüm için yerleştirilmiş, geçerli oda yok.",
     "view3dFailed": "3B görünüm açılamadı. Plan gösteriliyor.",
     "invalidRoom": "Bu oda açılamıyor",
     "area": "{{area}} m²",
@@ -837,10 +847,15 @@
             "LAYOUT_ADJUSTED": "dönel basamak sayısı veya kol bölünmesi sığması için kaydırıldı",
             "RISERS_ESTIMATED": "basamak sayısı kat yüksekliğinden tahmin edildi",
             "STEPS_DROPPED": "basamak tek tek ayarları korunamadı, düzgün basamaklara dönüldü",
-            "EVIDENCE_RISERS_REJECTED": "ölçülen basamak yükseklikleri geçersiz, yok sayıldı",
-            "EVIDENCE_RISE_USED": "ölçülen kat yüksekliği kullanıldı",
-            "EVIDENCE_RISERS_USED": "ölçülen basamak sayısı kullanıldı",
-            "EVIDENCE_NOT_OBSERVED": "ölçüm gözlenmemiş, yalnızca not edildi"
+            "EVIDENCE_RISERS_COUNTED": "taramada {{value}} basamak sayıldı",
+            "EVIDENCE_RISERS_DERIVED": "kat yüksekliğinden {{value}} basamak hesaplandı; sayarak doğrulayın",
+            "EVIDENCE_RISERS_AMBIGUOUS": "basamak yüksekliği ≈ {{cm}} cm ölçüldü, basamak sayısı kesin değil; sayarak girin",
+            "EVIDENCE_RISE_DIFFERS": "taramadaki merdiven yüksekliği kat yüksekliğinden {{cm}} cm farklı",
+            "EVIDENCE_END_RISER_DIFFERS": "ilk veya son basamağın yüksekliği diğerlerinden {{cm}} cm farklı",
+            "EVIDENCE_TOP_UNCERTAIN": "üst sahanlık görülmedi veya kat yüksekliğiyle uyuşmuyor, basamaklar sayılamadı",
+            "EVIDENCE_FIT_POOR": "tarama hizası zayıf, basamak ölçüleri kullanılmadı",
+            "EVIDENCE_GOING_USED": "basamak genişliği düz kolda ≈ {{cm}} cm ölçüldü",
+            "EVIDENCE_NOT_OBSERVED": "taramada basamaklar okunamadı"
           }
         },
         "hallTitle": "\"{{name}}\" merdiven odası olarak işaretlensin mi?",
@@ -863,11 +878,14 @@
         "solidPartInterior": "iç duvar",
         "solidPartColumn": "kolon",
         "issueFootprintOutside": "Merdiven odasının dışında: önce taşıyın veya alana sığdırın",
-        "saveAnyway": "{{count}} çakışma var, yine de kaydet",
-        "solidConfirmTitle": "{{count}} çakışma var, yine de kaydet?",
-        "solidConfirmBody": "Merdiven şu yerlerle çakışıyor. Kaydederseniz çakışmalar olduğu gibi kalır.",
-        "solidConfirmRow": "{{room}}: {{part}}",
-        "solidConfirmYes": "Yine de kaydet",
+        "saveBlockedWhy": "Kaydedilemiyor:",
+        "handrailOnTopHint": "Duvar küpeşteden ayrıdır: alçak duvarın üstündeki küpeşte, duvar küpeşte \"Yok\" olsa da kalır.",
+        "nestedWith": "Bu oda {{other}} ile iç içe taranmış",
+        "solidWallN": "duvar {{n}}",
+        "saveAnyway": "{{n}} çakışma var, yine de kaydet",
+        "solidTitle": "Çakışmalara rağmen kaydedilsin mi?",
+        "solidBody": "Merdiven şu katı cisimlerle çakışıyor; yine de kaydedilirse çakışma kayıt altında kalır.",
+        "solidConfirm": "Yine de kaydet",
         "solidPartShared": "ortak duvar",
         "type": "Tür",
         "typeLabels": {
@@ -1758,6 +1776,20 @@
   },
   "capture": {
     "home": {
+      "resume": {
+        "loadError": "Ev yüklenemedi. Bağlantını kontrol edip tekrar dene.",
+        "full": "Bu evde zaten {{count}} oda var, bundan fazlası eklenemez.",
+        "start": "Odaya devam / oda ekle",
+        "startHint": "Bu eve yeni odalar ekler; eski odalar değişmez.",
+        "introTitle": "Bu eve oda ekle",
+        "intro": "Bu eve ({{name}}, {{count}} oda) yeni odalar ekliyorsunuz. Yeni odalar eski odaların yanında yerleşmiş olarak başlamaz: tarama bitince onları planda elle yerleştirin (Yerleşimi düzenle) veya 'Kaymaları düzelt' ile hizalayın. Eski odalar ve kapı bağlantıları aynı kalır.",
+        "levelTitle": "Taramaya hangi katta başlıyorsunuz?",
+        "levelNewUp": "Yeni üst kat",
+        "levelNewDown": "Yeni alt kat",
+        "levelHelp": "Kat yüksekliği varsayılan 3,00 m alınır; gerçek yükseklik ölçülmez.",
+        "remaining_one": "Bu eve en fazla {{count}} oda daha eklenebilir.",
+        "remaining_other": "Bu eve en fazla {{count}} oda daha eklenebilir."
+      },
       "start": "Evi tara",
       "startHint": "Birden çok odayı ve katı tek taramada kaydeder.",
       "introTitle": "Evini oda oda tara",
@@ -1837,9 +1869,17 @@
         "generic": "Ev taraması başlatılamadı."
       },
       "review": {
+        "levelUnknown": "Bu odalar evin en alt katına eklendi.",
+        "homeGone": {
+          "question": "Ev silinmiş; yeni ev olarak kaydedilsin mi?",
+          "body": "Bu taramanın odaları telefonda duruyor. Yeni ev olarak kaydedersen odalar bu taramadaki yerleşimleriyle eklenir. Sen onaylamadan hiçbir şey kaydedilmez. Vazgeçersen bu odalar kaydedilmez ve taramaları 14 gün sonra telefondan silinir.",
+          "saveNew": "Yeni ev olarak kaydet",
+          "cancel": "Vazgeç",
+          "roomHint": "Ev silinmiş; bu oda kaydedilmedi, taraması telefonda duruyor."
+        },
         "title": "Ev taraması",
-        "interrupted_one": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Kaldığın yerden devam etme sonraki sürümde gelecek.",
-        "interrupted_other": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Kaldığın yerden devam etme sonraki sürümde gelecek.",
+        "interrupted_one": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Devam etmek için ev sayfasındaki \"Odaya devam / oda ekle\"yi kullan.",
+        "interrupted_other": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Devam etmek için ev sayfasındaki \"Odaya devam / oda ekle\"yi kullan.",
         "state": {
           "saved": "Kaydedildi",
           "pending": "Kaydediliyor…",
@@ -1851,6 +1891,7 @@
         "dismissed": "{{name}} listeden kaldırıldı",
         "badges": {
           "unplaced": "Yerleşim bulunamadı",
+          "unplacedResumed": "Yerleştirilmedi",
           "story": "Kat belirsiz",
           "duplicate": "Olası tekrar",
           "estimated": "Yerleşim tahmini",
@@ -1859,6 +1900,7 @@
         },
         "badgeHints": {
           "unplaced": "Planda yeri bulunamadı; oda kaydedildi.",
+          "unplacedResumed": "Yerleştirilmedi: evin planında yerine koyun",
           "estimated": "Konumu yaklaşık; kontrol et.",
           "duplicate": "Aynı odayı iki kez taramış olabilirsin; fazlasını silebilirsin.",
           "story": "Kat belirsiz; Düzenle'den doğru katı seç.",

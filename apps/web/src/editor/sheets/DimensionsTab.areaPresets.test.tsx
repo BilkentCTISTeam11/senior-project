@@ -72,12 +72,12 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); qc.clear(); document.body.innerHTML = ''; vi.unstubAllEnvs(); });
 
 describe('Hazır şekil ekle', () => {
-  it('flag on: the button is in the ceiling list only; the adder offers Perde kovanı and Ada', async () => {
+  it('flag on: the button is in the ceiling list only; the adder offers Perde kovanı, Ada and Asılı panel', async () => {
     mount(withAreas());
     expect(q('area-list-raised')!.querySelector('[data-testid="area-add-preset-open"]')).toBeNull();
     await click(ceilingList().querySelector('[data-testid="area-add-preset-open"]')!);
     const kind = q('area-preset-kind') as HTMLSelectElement;
-    expect([...kind.options].map((o) => o.value)).toEqual(['PELMET', 'ISLAND']);
+    expect([...kind.options].map((o) => o.value)).toEqual(['PELMET', 'ISLAND', 'CLOUD']);
     expect(field('area-preset-depth').value).toBe('18');
     expect(field('area-preset-drop').value).toBe('20');
     expect([...(q('area-preset-wall') as HTMLSelectElement).options].map((o) => o.value)).toEqual(['wall-0', 'wall-1', 'wall-2', 'wall-3']);

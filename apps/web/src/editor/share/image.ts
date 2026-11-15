@@ -32,7 +32,8 @@ export function captureImage(): Promise<Blob> {
   return currentCapture ? currentCapture() : Promise.reject(new Error('CANVAS_UNAVAILABLE'));
 }
 
-export async function deliverImage(blob: Blob, title: string) {
+/** `download: true` (LV-8i "Kaydet") skips the share sheet and saves a file; inside the app the host gets the same message either way. */
+export async function deliverImage(blob: Blob, title: string, options: { download?: boolean } = {}) {
   const filename = imageFilename(title);
   if (isEmbedded()) {
     const dataBase64 = await new Promise<string>((resolve, reject) => {
@@ -45,7 +46,7 @@ export async function deliverImage(blob: Blob, title: string) {
     return;
   }
   const file = new File([blob], filename, { type: 'image/png' });
-  if (navigator.canShare?.({ files: [file] })) {
+  if (!options.download && navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title });
     } catch (error) {

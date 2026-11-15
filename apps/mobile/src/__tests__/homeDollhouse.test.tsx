@@ -64,6 +64,18 @@ describe('3B button on the home screen', () => {
     const screen = await render(<HomeScreen />, { wrapper });
     await fireEvent.press(screen.getByLabelText('3D view'));
     expect(router.push).toHaveBeenCalledWith('/homes/h1/3d');
+    expect(screen.queryByTestId('home-no-3d')).toBeNull();
+  });
+  it('the page body has its own 3D row, and a note that says why when there is no 3D', async () => {
+    mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+    const screen = await render(<HomeScreen />, { wrapper });
+    await fireEvent.press(screen.getByTestId('home-open-3d'));
+    expect(router.push).toHaveBeenCalledWith('/homes/h1/3d');
+    await cleanup();
+    mockHome(home([space('s-a', 'r-a', 'A', { placed: false })]));
+    const none = await render(<HomeScreen />, { wrapper });
+    expect(none.getByTestId('home-no-3d')).toBeTruthy();
+    expect(none.queryByTestId('home-open-3d')).toBeNull();
   });
   it('hides when no room is placed and valid', async () => {
     mockHome(home([space('s-a', 'r-a', 'A', { placed: false }), space('s-b', 'r-b', 'B', {}, true)]));
@@ -114,7 +126,7 @@ describe('3D screen load failure fallback (P3-3e C8)', () => {
     await act(() => { mockProps.onError?.(errorEvent); mockProps.onError?.(errorEvent); });
     expect(router.back).toHaveBeenCalledTimes(1);
     expect(show).toHaveBeenCalledTimes(1);
-    expect(show).toHaveBeenCalledWith(i18n.t('homes.view3dFailed'));
+    expect(show).toHaveBeenCalledWith(`${i18n.t('homes.view3dFailed')} (hata: x)`);
   });
   it('auto=1: an error after the page was ready does not leave the screen', async () => {
     (useLocalSearchParams as jest.Mock).mockReturnValue({ id: 'h1', auto: '1' });
@@ -251,5 +263,26 @@ describe('3D screen', () => {
     await act(() => mockProps.onMessage?.({ nativeEvent: { url: 'https://evil.example/embed/home/h1', data: JSON.stringify({ type: 'homeRoom/selected', spaceId: 's-a' }) } } as Parameters<NonNullable<WebViewProps['onMessage']>>[0]));
     expect(ActionSheetIOS.showActionSheetWithOptions).not.toHaveBeenCalled();
     expect(findLatestDesign).not.toHaveBeenCalled();
+  });
+});
+
+describe('3D screen shows why it failed', () => {
+  it('a load error keeps the reason in the visible status text', async () => {
+    mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+    const screen = await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(mockProps.onError).toBeDefined());
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await act(() => { mockProps.onError?.({ nativeEvent: { description: 'net::ERR_CONNECTION_REFUSED' } } as Parameters<NonNullable<WebViewProps['onError']>>[0]); });
+    expect(screen.getByText(/hata: net::ERR_CONNECTION_REFUSED/)).toBeTruthy();
+  });
+  it('a page that never reports a load end ends in an error after 20 s', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+      const screen = await render(<HomeDollhouseScreen />, { wrapper });
+      await act(async () => { await jest.advanceTimersByTimeAsync(20_100); });
+      expect(screen.getByText(/hata: sayfa yüklenmedi/)).toBeTruthy();
+    } finally { jest.useRealTimers(); }
   });
 });

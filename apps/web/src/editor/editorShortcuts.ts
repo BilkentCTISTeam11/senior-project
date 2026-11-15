@@ -2,6 +2,7 @@ import { handleCapturedKey } from './capturedKeyboard';
 import { focusEditorMenu } from './capturedAccessibility';
 import { GROUP_NUDGE } from './modularEditing';
 import { useEditorStore } from './editor.store';
+import { useRenderUi } from './render/renderUi.store';
 import { walkExitsOnKey, walkLock } from './three/walkLock';
 
 /** Arrow key → direction on the floor (x right, z towards the viewer at the default camera). */
@@ -19,6 +20,8 @@ function toolbarHasKeyboardFocus(): boolean {
 }
 
 export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
+  // LV-8i: the full-screen render view owns the keyboard (its own Escape); nothing reaches the design underneath. Always false without the flag.
+  if (useRenderUi.getState().open) return;
   const s = useEditorStore.getState();
   // MOD-3 §3.4: the configurator sheet owns the keyboard (its own Cmd/Ctrl+Z history, Escape and Delete); only the save
   // shortcut still reaches the design, so the browser's own "save page" never opens over the editor.

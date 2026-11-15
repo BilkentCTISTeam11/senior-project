@@ -41,6 +41,7 @@ import { designWallsEditEnabled } from './designWalls/designWallsGate';
 import { DesignWallsPanel } from './designWalls/DesignWallsPanel';
 import { JoineryHintText } from './designWalls/JoineryHintText';
 import { PlacementHintText } from './PlacementHintText';
+import { RenderHost, RenderWalkButton } from './render/RenderEntry';
 import { designOpeningsEditEnabled } from './designOpenings/designOpeningsGate';
 import { DesignOpeningsPanel } from './designOpenings/DesignOpeningsPanel';
 
@@ -393,6 +394,7 @@ export function EditorShell({
               </div>
             )}
             <WalkthroughExit />
+            {import.meta.env.VITE_RENDER === 'true' && !readOnly && <RenderWalkButton />}
           </div>
           <WalkthroughControls />
           <WalkthroughOverlay />
@@ -441,6 +443,8 @@ export function EditorShell({
           </div>
         </>
       )}
+      {/* LV-8i: the full-screen render view (flag VITE_RENDER; a build without it drops this and the lazy chunks behind it). */}
+      {import.meta.env.VITE_RENDER === 'true' && <RenderHost />}
     </div>
   );
 }

@@ -5,15 +5,23 @@ import {
   type RoomDocument,
   type Vec2,
 } from '@keyif/scene-schema';
-import { footprintInsidePolygon } from './geometry';
+import { distancePointToSegment, footprintInsidePolygon, polygonsOverlapArea } from './geometry';
 import {
   ceilingFrameOpenPolygon,
   frameMaxDrop,
+  frameOpenOf,
   frameProfileGeometry,
+  frameSlabReason,
+  hasFrameEffect,
   hasFrameProfile,
+  hasThickness,
   MIN_REGION_AREA,
+  SLAB_MIN_WALL_GAP,
+  SLAB_REASON_TEXT,
+  slabRangeIssue,
   usesCeilingFaces,
   validInset,
+  type SlabReason,
 } from './frameProfile';
 import { offsetPolygonPerEdge } from './offset';
 import {
@@ -48,6 +56,8 @@ export type CeilingAreaIssueCode =
   | 'CEILING_FRAME_TOO_WIDE'
   // LV-8d: a frame profile rule; the specific rule is the issue's `reason`
   | 'CEILING_FRAME_PROFILE_INVALID'
+  // LV-8d-3: a slab `thickness` rule; the specific rule is the issue's `reason` (`SlabReason`)
+  | 'CEILING_SLAB_INVALID'
   | 'CEILING_TRANSITION_INVALID'
   // LV-8a
   | 'CEILING_BAND_INVALID'
@@ -69,7 +79,8 @@ export interface CeilingAreaIssue {
   otherAreaId?: string;
   /**
    * LV-8d: the rule behind a `CEILING_FRAME_PROFILE_INVALID` (`FrameProfileReason`) or a profile's `CEILING_FRAME_TOO_WIDE`
-   * (`FrameRingReason`). Absent on every other issue, including the legacy `CEILING_FRAME_TOO_WIDE`.
+   * (`FrameRingReason`), or LV-8d-3 the `SlabReason` of a `CEILING_SLAB_INVALID`. Absent on every other issue, including the legacy
+   * `CEILING_FRAME_TOO_WIDE`.
    */
   reason?: string;
 }
@@ -178,6 +189,52 @@ function coveredFromFree(edge: FreeEdge): { from: number; to: number }[] {
 }
 
 /**
+ * LV-8d-3: why an area's `thickness` is refused by the area alone (no room needed): `THICKNESS_RANGE`, `SLAB_ON_SLOPE` (a `transition`),
+ * `SLAB_ON_RING` (`holes`), `SLAB_ON_SPLIT` (`split` / `bandSplit`); `null` when there is no thickness or it is fine. The wall gap
+ * and the overlap rules need the room and are validator checks only (`validateCeilingAreas`).
+ */
+export function areaSlabReason(
+  area: Pick<CeilingArea, 'elevation'> & { thickness?: unknown; transition?: unknown; holes?: readonly unknown[]; split?: unknown; bandSplit?: unknown },
+): SlabReason | null {
+  if (!hasThickness(area.thickness)) return null;
+  if (slabRangeIssue(area.thickness, area.elevation)) return 'THICKNESS_RANGE';
+  if (area.transition) return 'SLAB_ON_SLOPE';
+  if (hasCeilingHoles(area)) return 'SLAB_ON_RING';
+  if (area.split || area.bandSplit) return 'SLAB_ON_SPLIT';
+  return null;
+}
+
+/**
+ * LV-8d-3: the thickness a mesh reader draws a slab with, or `undefined` for a solid drop: the area has a `thickness` that
+ * {@link areaSlabReason} accepts. A refused thickness is drawn as the solid twin (validation reports it), so a slab never lacks a
+ * riser. Wall gap and overlap are not part of this predicate: a slab at a wall is still drawn (with a `thickness`-high cap).
+ */
+export function areaSlabThickness(
+  area: Pick<CeilingArea, 'elevation'> & { thickness?: unknown; transition?: unknown; holes?: readonly unknown[]; split?: unknown; bandSplit?: unknown },
+): number | undefined {
+  return areaSlabReason(area) === null && hasThickness(area.thickness) ? (area.thickness as number) : undefined;
+}
+
+/** The smallest distance between two simple polygon outlines that do not cross (area inside the room), measured both ways. */
+function outlineDistance(a: readonly Vec2[], b: readonly Vec2[]): number {
+  let best = Infinity;
+  for (const [p, q] of [[a, b], [b, a]] as const)
+    for (const pt of p) for (let i = 0; i < q.length; i++) best = Math.min(best, distancePointToSegment(pt, q[i]!, q[(i + 1) % q.length]!));
+  return best;
+}
+
+/** Positive overlap area of two areas, holes subtracted (a ring only covers its outline minus its holes). */
+function areasOverlap(a: CeilingArea, b: CeilingArea): boolean {
+  const oa = ceilingAreaOutline(a);
+  const ob = ceilingAreaOutline(b);
+  if (polygonsOverlapArea(oa, ob) <= 1e-9) return false;
+  let covered = polygonsOverlapArea(oa, ob);
+  for (const hole of b.holes ?? []) covered -= polygonsOverlapArea(oa, hole);
+  for (const hole of a.holes ?? []) covered -= polygonsOverlapArea(ob, hole);
+  return covered > 1e-9;
+}
+
+/**
  * LV-8c: the faces that close a dropped ceiling area where it meets a wall (the risers omit those edge portions on the
  * assumption the wall hides them, which a faded wall does not). The same branches as `extrudeRoom`: a valid CHAMFER, a
  * valid FULL split (never on the cut), else the vertical step. Each quad lies on the wall's inner face and carries the
@@ -217,6 +274,10 @@ export function droppedCeilingWallCaps(
   const full = area.transition?.kind === 'FULL' ? fullSplitGeometry(poly, area, h) : null;
   const outline = full?.ok ? full.outline : ensureCounterClockwise(ceilingAreaOutline(area));
   const edges = freeEdgeIntervals(poly, outline);
+  // LV-8d-3: a slab (never with a transition or a split, so only on this plain path) meets the wall with a cap of its own thickness,
+  // from the soffit to the slab's top; there is no riser to the ceiling above it.
+  const slab = areaSlabThickness(area);
+  const topY = slab !== undefined ? droppedY + slab : h;
   edges.forEach((edge, i) => {
     if (full?.ok && full.onCut[i]) return;
     const yAt = (t: number) =>
@@ -226,13 +287,13 @@ export function droppedCeilingWallCaps(
     for (const c of coveredFromFree(edge)) {
       const y0 = yAt(c.from);
       const y1 = yAt(c.to);
-      if (h - y0 < 1e-9 && h - y1 < 1e-9) continue;
+      if (topY - y0 < 1e-9 && topY - y1 < 1e-9) continue;
       const p = (t: number, y: number): [number, number, number] => [
         edge.start[0] + edge.dir[0] * t,
         y,
         edge.start[1] + edge.dir[1] * t,
       ];
-      caps.push({ points: [p(c.from, h), p(c.to, h), p(c.to, y1), p(c.from, y0)], normal: inward(edge.dir) });
+      caps.push({ points: [p(c.from, topY), p(c.to, topY), p(c.to, y1), p(c.from, y0)], normal: inward(edge.dir) });
     }
   });
   return caps;
@@ -703,6 +764,12 @@ function computeCeilingIssues(room: CeilingValidateRoom, max: number, allowHoles
         });
       }
     }
+    // LV-8d-3: a slab `thickness` (the area's own rules, then the wall gap; the overlap rule runs after the loop).
+    if (hasThickness(area.thickness)) {
+      let slab = areaSlabReason(area);
+      if (slab === null && inside && outlineDistance(outline, room.floorPolygon) < SLAB_MIN_WALL_GAP - 1e-9) slab = 'SLAB_AT_WALL';
+      if (slab !== null) issues.push({ code: 'CEILING_SLAB_INVALID', message: SLAB_REASON_TEXT[slab], areaId: area.id, reason: slab });
+    }
     // Only when nothing earlier is wrong with the area, so one mistake gives one issue.
     if (issues.length > issuesBefore) continue;
     if (area.transition?.kind === 'CHAMFER') {
@@ -724,6 +791,17 @@ function computeCeilingIssues(room: CeilingValidateRoom, max: number, allowHoles
     }
   }
   for (const g of validateAreaGroups(room.ceilingAreas)) issues.push(g);
+  // LV-8d-3: a slab area overlapping another area or a frame band (the area lies inside the frame's open centre, or it overlaps).
+  if (room.ceilingAreas.some((a) => hasThickness(a.thickness))) {
+    const open = room.ceilingFrame && hasFrameEffect(room.ceilingFrame) ? frameOpenOf(room.floorPolygon, room.ceilingFrame) : undefined;
+    for (const a of room.ceilingAreas) {
+      if (!hasThickness(a.thickness) || issues.some((i) => i.code === 'CEILING_SLAB_INVALID' && i.areaId === a.id)) continue;
+      const hitsFrame = open !== undefined && (open === null || !footprintInsidePolygon(ceilingAreaOutline(a), open));
+      if (hitsFrame || room.ceilingAreas.some((b) => b !== a && areasOverlap(a, b))) {
+        issues.push({ code: 'CEILING_SLAB_INVALID', message: SLAB_REASON_TEXT.SLAB_OVERLAP, areaId: a.id, reason: 'SLAB_OVERLAP' });
+      }
+    }
+  }
   // LV-8a §4: slope pairs. Only where a transition is involved, and only when nothing earlier is wrong (the faces of an
   // invalid area are a fallback). Frame pairs keep LV-5e behaviour.
   if (room.ceilingAreas.length > 1 && issues.length === 0 && room.ceilingAreas.some((a) => a.transition)) {
@@ -752,6 +830,9 @@ function computeCeilingIssues(room: CeilingValidateRoom, max: number, allowHoles
       });
     }
     if (!geo.ok) issues.push({ code: geo.code, message: geo.message, reason: geo.reason });
+    // LV-8d-3: the cove lip (the last entry's `thickness`); a refused one is drawn as its solid twin.
+    const slab = frameSlabReason(frame);
+    if (slab !== null) issues.push({ code: 'CEILING_SLAB_INVALID', message: SLAB_REASON_TEXT[slab], reason: slab });
     return issues;
   }
   if (room.ceilingFrame) {

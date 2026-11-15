@@ -92,6 +92,12 @@ export const envSchema = z.object({
   DESIGN_ZONES_ENABLED: bool.default(false),
   DESIGN_WALLS_ENABLED: bool.default(false),
   DESIGN_OPENINGS_ENABLED: bool.default(false),
+  /**
+   * LV-8k wall thickness: while false, a new or changed `thickness` of a room wall (`PATCH /rooms/:id` `wallThickness`) is refused
+   * (422 FEATURE_DISABLED); clearing a value (`null`) and round-trips (the stored value sent again) are always allowed. Stored thicknesses
+   * are kept on every PATCH whatever the flag. Roll back by flag, never by reverting the API (an older zod strips the field).
+   */
+  WALL_THICKNESS_ENABLED: bool.default(false),
 
   /**
    * M9-4 scan-to-editor matcher (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md §6). While false (the default) nothing is

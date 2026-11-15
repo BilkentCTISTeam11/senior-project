@@ -43,3 +43,18 @@ installed package. The MIT and ISC notices above must stay with any redistributi
 `earcut` 3.2.3 (ISC, Copyright (c) 2024, Mapbox) is a transitive dependency of `maplibre-gl` 6.9.0 (web and mobile
 `package.json`). It is not part of the scene-engine bundle. `earcut` 3.0.2, the version scene-engine depends on, is
 also resolved for `@cesium/engine` 26.3.0 (`pnpm-lock.yaml`).
+
+## Browser render (LV-8i 8i-1c), behind `VITE_RENDER`
+
+Loaded only when the editor's Render action is pressed (a lazy chunk, `apps/web/src/editor/render/renderTracer.ts`); a build without
+`VITE_RENDER=true` contains none of it (checked: no tracer chunk and no `.tza` file in that build). All permissive. The denoiser weights are
+bundled as a same-origin asset (`apps/web/src/editor/render/weights/`), never fetched from a third-party host.
+
+| Name | Version | Licence | Use |
+| --- | --- | --- | --- |
+| [three-gpu-pathtracer](https://github.com/gkjohnson/three-gpu-pathtracer) | 0.0.27 | MIT | WebGPU path tracer (copyright 2021 Garrett Johnson) |
+| [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) | 0.9.16 | MIT | BVH the tracer builds on (a second copy beside the 0.8.3 that drei brings) |
+| [xatlas-web](https://github.com/mozillareality/xatlas-web) | 0.1.0 | MIT | Peer dependency of the tracer; only its WebGL path uses it, not imported by the WebGPU entry |
+| [oidn-webgpu](https://github.com/pissang/oidn-webgpu) | 0.6.0 | MIT | Open Image Denoise network on WebGPU (copyright 2024 pissang) |
+| [@petamoriken/float16](https://github.com/petamoriken/float16) | 3.9.3 | MIT | Dependency of oidn-webgpu |
+| Open Image Denoise weights `rt_hdr_alb_nrm.tza` (HDR, albedo + normal guides) | from RenderKit/oidn-weights; SHA-256 e586ef2f...59e1a, byte-identical to the copy in pissang/oidn-webgpu | Apache-2.0 | Denoiser network weights; licence text at `apps/web/src/editor/render/weights/LICENSE.txt` |
