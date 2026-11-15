@@ -1,5 +1,5 @@
-import { useQuery, type QueryClient } from '@tanstack/react-query';
-import type { DollhouseInput, HomePlanInput } from '@keyif/scene-engine';
+import { keepPreviousData, useQuery, type QueryClient } from '@tanstack/react-query';
+import type { DollhouseInput, HomeContents, HomePlanInput } from '@keyif/scene-engine';
 import type { RaisedArea, RoomOpening, RoomStructure, RoomZone, StructureOpening } from '@keyif/scene-schema';
 import { api, isApiError } from '../api/client';
 import type { MergeResponse } from './mergeNesting';
@@ -119,6 +119,36 @@ export const useHome = (id: string | undefined, enabled = true, options: { retry
     enabled: Boolean(id) && enabled,
     staleTime: 60_000,
     ...options,
+  });
+
+export const homeContentsKey = (homeId: string, levelId: string) => ['homes', homeId, 'contents', levelId] as const;
+
+/**
+ * P3-3e-3 S3: the furniture boxes of ONE level of a home (`GET /homes/:id/contents?levelId=`, capability `home-contents@1`). Ask only for
+ * the level a view shows (`enabled` is the caller's stage rule: the level and room stages of the overview, the chosen level of the
+ * classic 3D, never the outside). The conditional GET is the browser's job: the API answers `ETag` with `Cache-Control: private,
+ * no-cache`, `api()` sets no `cache` option, so `fetch` revalidates with If-None-Match by itself and a 304 reaches us as the cached 200
+ * body (nothing to store here). `staleTime: 0`: a design save in the editor (where a hide is recorded) does not invalidate `['homes']`, so
+ * every entry into the stage revalidates. React Query keeps the data identity across an unchanged answer, which keeps the boxes' memo.
+ * A 404 (an API without the route, or a level that is not the caller's) is "no boxes": `null`, never an error; any other failure is an
+ * error state the views do not show. The previous level's answer stays until the next level's answer is in (so the boxes do not drop at the
+ * first frame of a level change), but never another home's; it does NOT keep the departing level's boxes for the whole slide (see S3 notes).
+ */
+export const useHomeContents = (homeId: string | undefined, levelId: string | null | undefined, enabled = true) =>
+  useQuery({
+    queryKey: homeContentsKey(homeId ?? '', levelId ?? ''),
+    queryFn: async (): Promise<HomeContents | null> => {
+      try {
+        return await api<HomeContents>(`/homes/${homeId}/contents?levelId=${encodeURIComponent(levelId ?? '')}`);
+      } catch (error) {
+        if (isApiError(error) && error.statusCode === 404) return null;
+        throw error;
+      }
+    },
+    enabled: Boolean(homeId) && Boolean(levelId) && enabled,
+    staleTime: 0,
+    retry: homeRetry,
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[1] === homeId ? keepPreviousData(previous) : undefined),
   });
 
 /** Renames the home; a stale `baseUpdatedAt` answers 409 HOME_CHANGED (see `handleHomeChanged`). */

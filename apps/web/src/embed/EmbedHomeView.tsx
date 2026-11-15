@@ -12,6 +12,7 @@ import { Tabs } from '../components/ui/Tabs';
 import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
 import type { LevelMode } from '../rooms/dollhouseView';
 import { useHome, type HomeDetail } from '../rooms/homes.api';
+import { useOverviewContents } from '../rooms/overviewContents';
 import { pageOverviewHome } from '../rooms/overviewHome';
 import { initialState, normalizeState, stageUp, type OverviewHome, type OverviewState } from '../rooms/overviewStage';
 import { throttle } from '../lib/throttle';
@@ -210,6 +211,10 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
   const viewLevel = home && view.levelId && home.levels.some((l) => l.id === view.levelId) ? view.levelId : null;
   const levelId = home && (editor && (viewLevel ?? draftLevel) ? viewLevel ?? draftLevel : picked && home.levels.some((l) => l.id === picked) ? picked : (defaultPlanLevel(home) ?? levels[0]?.id ?? null));
   const levelMode: LevelMode = editor ? view.mode : onlyLevel ? 'only' : 'upTo';
+  // P3-3e-3 S3: the furniture boxes of the overview, by its stage (level and room stages only, the chosen level); the data is only passed
+  // through, the view owns the rest. The classic 3D below (no drawable room, or `editor=1`) gets none: its rooms are the overview's rooms, so
+  // there is nothing to box, and the stair editor never draws boxes.
+  const overviewContents = useOverviewContents(fetched?.id, overviewOn ? stage : null, Boolean(principal) && Boolean(fetched));
 
   if (!principal || unauthorized || query.isPending) return <p role="status" className="p-6 text-ink-500">{t('common.loading')}</p>;
   if (overviewOn && stage && fetched) {
@@ -225,6 +230,7 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
                 state={stage}
                 onStateChange={setStageState}
                 viewAngle={viewAngle}
+                contents={overviewContents}
                 onDesign={(spaceId) => roomPicked(spaceId, 'design')}
                 onMenu={(spaceId) => roomPicked(spaceId, 'menu')}
               />

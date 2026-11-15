@@ -6,13 +6,16 @@ import { useTranslation } from 'react-i18next';
 import { BufferAttribute, Color, Plane, SRGBColorSpace, TOUCH, Vector3, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type BufferGeometry, type Mesh, type Object3D, type PerspectiveCamera } from 'three';
 import {
   bakeHomeLevels, homeDollhouseStairs, homeLevelGrounds, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable, nestedPairs,
-  type ColoredMeshData, type DollhouseRoomGeometry, type DollhouseRooms, type MeshData, type SharedWallBody,
+  type ColoredMeshData, type DollhouseRoomGeometry, type DollhouseRooms, type HomeContents, type MeshData, type SharedWallBody,
 } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
 import { resolveNestedPick } from './nestedPick';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { clampTarget, easeInOut, FOV, roomWallVisibility, type CameraFrame } from './dollhouseView';
+import { RendererInfoProbe, rendererOverlayEnabled } from '../editor/three/RendererInfoProbe';
 import { buildGeos, RoomMesh, WebglBoundary, type Registry, type RoomGeos } from './HomeDollhouse';
+import type { BoxSet } from './homeBoxMeshes';
+import { useBoxSet } from './useBoxSet';
 import type { HomeDetail } from './homes.api';
 import { overviewRooms, overviewVoids } from './overviewHome';
 import { labelSize, nestedLabelIds, offsetNestedLabels, pixelsPerMetre, scaleBar, visibleLabelIds, type LabelBox } from './overviewLabels';
@@ -59,6 +62,11 @@ export interface HomeOverviewProps {
   fill?: boolean;
   /** `homeViewAngle`: the default view looks at the home corner-on. */
   viewAngle?: number;
+  /**
+   * P3-3e-3 S3: the furniture boxes of the chosen level (`useOverviewContents`: only the level and room stages ask the API). Drawn only
+   * for a level this view draws room by room; `undefined` / `null` (not asked, loading, a 404): no boxes, nothing else changes.
+   */
+  contents?: HomeContents | null;
 }
 
 // -- Geometry and materials -------------------------------------------------------------------------------------------------
@@ -182,6 +190,12 @@ export interface Look {
   /** Extra clip planes added to `planes` (the low-wall cut of a room); null or absent: none. */
   cut?: Plane | null;
   preview?: boolean;
+  /**
+   * 0..1: the stage's `contents` fraction (`StageTarget.contents`), carried only by the look of a room's furniture boxes. The boxes are
+   * meshes with `userData.contents`: they answer to a look that carries this fraction (alpha times it; hidden at 0) and to no other, so the
+   * room's own look (which reaches them through the group) never fights it.
+   */
+  contents?: number;
 }
 
 const combineDim = (a: number, b: number) => 1 - (1 - a) * (1 - b);
@@ -212,11 +226,14 @@ export function look(root: Object3D, o: Look): void {
     if (!mesh.isMesh) return;
     const m = mesh.material as MeshStandardMaterial | MeshStandardMaterial[];
     if (!m || Array.isArray(m) || !m.color) return;
+    const contents = mesh.userData?.contents === true;
+    if (contents && o.contents === undefined) return;
     const closing = mesh.userData?.closing === true;
     const outdoor = mesh.userData?.outdoor === true;
     if (closing) mesh.visible = o.closing > 0.001;
     if (outdoor) mesh.visible = (o.outdoor ?? 1) > 0.001;
-    const alpha = o.alpha * (closing ? o.closing : 1) * (outdoor ? o.outdoor ?? 1 : 1);
+    if (contents) mesh.visible = (o.contents ?? 1) > 0.001;
+    const alpha = o.alpha * (closing ? o.closing : 1) * (outdoor ? o.outdoor ?? 1 : 1) * (contents ? o.contents ?? 1 : 1);
     const base = ((m.userData.base as Color | undefined) ?? (m.userData.base = m.color.clone())) as Color;
     m.color.copy(base).multiplyScalar(1 - o.dim);
     m.emissive.set(BACKGROUND).multiplyScalar(o.dim);
@@ -225,7 +242,8 @@ export function look(root: Object3D, o: Look): void {
     m.opacity = alpha;
     setTranslucent(m, translucent);
     mesh.renderOrder = translucent ? o.order : 0;
-    setClipping(m, m.userData.noClip ? null : o.planes, m.userData.noClip ? null : o.cut ?? null);
+    // `noCut` (the furniture boxes) skips only the room's wall cut: the level band still applies. `noClip` drops both.
+    setClipping(m, m.userData.noClip ? null : o.planes, m.userData.noClip || m.userData.noCut ? null : o.cut ?? null);
   });
 }
 
@@ -361,6 +379,8 @@ interface SceneProps {
   /** E22b: the caps of the lower storeys' cross-section at the chosen floor (rooms and shared bodies the band top passes through). */
   contextCaps: ContextCaps;
   labels: LabelData[];
+  /** P3-3e-3 S3: the furniture boxes (one instanced mesh per room of the contents' level); only the rooms drawn here mount theirs. */
+  boxes: BoxSet | null;
   /** P3-6n: the level's room pairs scanned inside each other. */
   nestedPairs: { aId: string; bId: string }[];
   labelEls: MutableRefObject<Map<string, HTMLElement>>;
@@ -557,6 +577,9 @@ function Scene(props: SceneProps) {
         // the stairs have their own materials and never get this plane.
         const cut = roomCutPlane(cutPlanes.current, room.spaceId, tg.wallCut[room.spaceId], room.transform.y + room.height, s.offsetY);
         if (o) look(o, { ...base, dim: combineDim(s.dim, tg.roomDim[room.spaceId] ?? 0), cut });
+        // The room's furniture boxes: the same dim and level fade, the stage's `contents` fraction on top, never the room's wall cut.
+        const boxes = l.boxes?.rooms.get(room.spaceId);
+        if (boxes) look(boxes.mesh, { ...base, dim: combineDim(s.dim, tg.roomDim[room.spaceId] ?? 0), contents: tg.contents });
         // The cap sits on the cut: shown only while the walls are cut, and at the (animated) cut height in the room's frame.
         const cap = objects.current.get(`cap:${room.spaceId}`);
         if (cap) {
@@ -714,7 +737,7 @@ function Scene(props: SceneProps) {
     applyLook(current.current);
     applyVisibility();
     syncOverlay();
-  }, [props.renderLevels, props.renderRooms, props.caps, props.bodies, props.contextCaps, props.visuals, props.levelGround, props.stairs, props.labels, props.preview, applyLook, applyVisibility, syncOverlay]);
+  }, [props.renderLevels, props.renderRooms, props.caps, props.bodies, props.contextCaps, props.visuals, props.levelGround, props.stairs, props.labels, props.boxes, props.preview, applyLook, applyVisibility, syncOverlay]);
 
   useEffect(() => { syncOverlay(); }, [props.target.state.stage, syncOverlay]);
 
@@ -856,6 +879,8 @@ function Scene(props: SceneProps) {
       <ambientLight intensity={0.9} />
       <directionalLight position={[6, 10, 4]} intensity={1.6} />
       <directionalLight position={[-5, 6, -6]} intensity={0.6} />
+      {/* Dev only (`?perf=1`): draw calls and triangles next to the PerfMeter fps (the editor's probe, CV3-02 section 10). */}
+      {rendererOverlayEnabled(window.location.search) && <RendererInfoProbe />}
       <OrbitControls
         ref={controls}
         makeDefault
@@ -895,9 +920,12 @@ function Scene(props: SceneProps) {
             {drawn && p.renderRooms.filter((room) => room.levelId === id).map((room) => {
               const g = p.geos.get(room.spaceId);
               const cap = p.caps.get(room.spaceId);
+              const boxMesh = p.boxes?.rooms.get(room.spaceId);
               return g ? (
                 <group key={room.spaceId} name={`room-${room.spaceId}`} ref={reg(`room:${room.spaceId}`)} onPointerDown={recordDown}>
                   <RoomMesh room={room} geos={g} selected={false} highlight={null} onSelect={roomPick} registry={registry} />
+                  {/* P3-3e-3 S3: the room's furniture boxes (home-frame matrices; the group has no transform). No pointer handler, raycast off, no fade registration. */}
+                  {boxMesh && <primitive object={boxMesh.mesh} name={boxMesh.mesh.name} />}
                   {cap && (
                     <group position={[room.transform.x, room.transform.y, room.transform.z]} rotation={[0, room.transform.rotationY, 0]}>
                       <mesh name={`wall-cap-${room.spaceId}`} ref={reg(`cap:${room.spaceId}`)} geometry={cap.geo} material={cap.mat} visible={false} />
@@ -1067,7 +1095,7 @@ function OverviewNav({ state, levels, roomName, up, homeReachable, levelReachabl
 
 // -- Component --------------------------------------------------------------------------------------------------------------
 
-export default function HomeOverview({ home, state, onStateChange, onDesign, onMenu, focusNav = false, fill = false, viewAngle = 0 }: HomeOverviewProps) {
+export default function HomeOverview({ home, state, onStateChange, onDesign, onMenu, focusNav = false, fill = false, viewAngle = 0, contents }: HomeOverviewProps) {
   const { t, i18n } = useTranslation();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [failed, setFailed] = useState(false);
@@ -1162,6 +1190,10 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
     setRetainedLevels((ids) => levelNow ? (ids.length === 1 && ids[0] === levelNow ? ids : [levelNow]) : (ids.length ? [] : ids));
   }, [levelNow]);
   const renderRooms = useMemo(() => dollhouse.rooms.filter((r) => renderLevels.includes(r.levelId)), [dollhouse, renderLevels]);
+  // P3-3e-3 S3: the furniture boxes, built once per (rooms, contents) and only while the contents' level is one this view draws room by room
+  // (a boolean key: a stage change inside the level, a selection or a camera move rebuilds no instance buffer).
+  const boxLevelDrawn = contents?.levelId !== undefined && renderLevels.includes(contents.levelId);
+  const boxSet = useBoxSet(roomsCtx, boxLevelDrawn ? contents : null);
   const geos = useMemo(() => new Map(dollhouse.rooms.map((r) => [r.spaceId, buildGeos(r)])), [dollhouse.rooms]);
   useEffect(() => () => { for (const g of geos.values()) for (const geo of g.all) geo.dispose(); }, [geos]);
   const caps = useMemo(() => buildWallCaps(home, dollhouse.rooms), [home, dollhouse.rooms]);
@@ -1273,6 +1305,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               contextCaps={contextCaps}
               bodies={bodies}
               labels={labels}
+              boxes={boxSet}
               nestedPairs={levelNested}
               labelEls={labelEls}
               overlayRef={overlayRef}

@@ -11,6 +11,7 @@ import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { TabPanel, Tabs } from '../components/ui/Tabs';
 import { placementSearch } from '../editor/usePlaceProduct';
+import { PerfMeter } from '../embed/PerfMeter';
 import { toErrorText } from '../lib/errorText';
 import { cn } from '../lib/cn';
 import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
@@ -21,7 +22,8 @@ import { HomePlacementPanel, PlacementConfirm } from '../rooms/HomePlacementPane
 import { HomePlanSvg } from '../rooms/HomePlanSvg';
 import { StairEditorPanel, type StairEditorCloseReason } from '../rooms/StairEditorPanel';
 import { stairCardVisible, StairsCard } from '../rooms/StairsCard';
-import { handleHomeChanged, invalidateAfterHomeRename, renameHome, renameHomeLevel, useHome, type HomeDetail } from '../rooms/homes.api';
+import { handleHomeChanged, invalidateAfterHomeRename, renameHome, renameHomeLevel, useHome, useHomeContents, type HomeDetail } from '../rooms/homes.api';
+import { useOverviewContents } from '../rooms/overviewContents';
 import { pageOverviewHome } from '../rooms/overviewHome';
 import { useHomeSpaceVoids } from '../rooms/placementView';
 import {
@@ -129,6 +131,11 @@ export function HomeDetailPage() {
   const view: View = pickedView === 'overview' && !hasOverview ? 'plan' : pickedView ?? (hasOverview ? 'overview' : 'plan');
   const stage = useMemo(() => (overviewHome ? parseStageParams(searchParams, overviewHome) : null), [overviewHome, searchParams]);
   const showAll = view === '3d' && allLevels && levels.length >= 2;
+  // P3-3e-3 S3: the furniture boxes. `?boxes=0` turns them off (the A/B fps check); the classic 3D tab asks for the level it shows (the top
+  // level in "Tümü"), only while that tab is open; the overview asks by its stage (see `OverviewTab`).
+  const boxesOn = searchParams.get('boxes') !== '0';
+  const dollhouseLevel = view === '3d' ? (showAll ? levels[levels.length - 1]?.id : levelId) ?? null : null;
+  const dollhouseContents = useHomeContents(home?.id, dollhouseLevel, boxesOn && view === '3d').data ?? undefined;
   // "Tümü": the room list names the rooms of every level, lowest first.
   const allRooms = useMemo(() => (home && showAll ? levels.flatMap((l) => homePlan(home, l.id, { voids }).rooms) : null), [home, showAll, levels, voids]);
   // A stage change is a history entry (browser back goes one stage up); room to room replaces the entry. Other params and the router
@@ -311,7 +318,7 @@ export function HomeDetailPage() {
         ) : (
           <DollhouseBoundary>
             <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
-              <HomeDollhouse home={home} levelId={showAll ? levels[levels.length - 1]!.id : levelId} levelMode={showAll ? 'upTo' : 'only'} outerWalls="tall" openSelected selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} />
+              <HomeDollhouse home={home} levelId={showAll ? levels[levels.length - 1]!.id : levelId} levelMode={showAll ? 'upTo' : 'only'} outerWalls="tall" openSelected selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} contents={dollhouseContents} />
             </Suspense>
           </DollhouseBoundary>
         )}
@@ -328,6 +335,7 @@ export function HomeDetailPage() {
       stage={stage}
       goStage={goStage}
       viewAngle={viewAngle}
+      boxesOn={boxesOn}
       designs={designs.data}
       designsReady={designs.isSuccess}
       openReady={designsReady}
@@ -511,6 +519,8 @@ export function HomeDetailPage() {
           </Card>
         </div>
       )}
+      {/* Dev instrumentation (P3-3e-3 S3, spec section 4): `?perf=1` shows the fps meter over the page; `?boxes=0` is its A/B switch. */}
+      {searchParams.get('perf') === '1' && <PerfMeter />}
     </section>
   );
 }
@@ -523,6 +533,8 @@ interface OverviewTabProps {
   stage: OverviewState;
   goStage: (next: OverviewState) => void;
   viewAngle: number;
+  /** P3-3e-3 S3: false with `?boxes=0`: the overview asks for no furniture boxes. */
+  boxesOn: boolean;
   designs: { roomId: string; name: string; updatedAt: string }[] | undefined;
   designsReady: boolean;
   /** `useOpenRoom().ready`: the designs have loaded, so "no design yet" can be told from "not loaded". */
@@ -539,9 +551,11 @@ interface OverviewTabProps {
  * a level, and the room card (name, area, design, **Tasarla**, "...") in the room stage. Single column at every width: on a phone the
  * card sits under the 3D view with the page's gutter and sticks to the bottom of the screen.
  */
-function OverviewTab({ home, voids, overviewHome, stage, goStage, viewAngle, designs, designsReady, openReady, menuOpen, setMenuOpen, onDesign, onRename }: OverviewTabProps) {
+function OverviewTab({ home, voids, overviewHome, stage, goStage, viewAngle, boxesOn, designs, designsReady, openReady, menuOpen, setMenuOpen, onDesign, onRename }: OverviewTabProps) {
   const { t, i18n } = useTranslation();
   const fmt = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
+  // P3-3e-3 S3: the furniture boxes of the chosen level; nothing is asked outside (the building stage loads no interiors).
+  const contents = useOverviewContents(home.id, stage, boxesOn);
   const levelOf = (id: string | null) => home.levels.find((l) => l.id === id);
   /** `homePlan`'s net area (P3-8c); the polygon area when the plan does not carry the room. */
   const netAreas = useMemo(() => {
@@ -591,7 +605,7 @@ function OverviewTab({ home, voids, overviewHome, stage, goStage, viewAngle, des
         <div className="mt-3">
           <DollhouseBoundary>
             <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
-              <HomeOverview home={home} state={stage} onStateChange={goStage} viewAngle={viewAngle} focusNav />
+              <HomeOverview home={home} state={stage} onStateChange={goStage} viewAngle={viewAngle} focusNav contents={contents} />
             </Suspense>
           </DollhouseBoundary>
         </div>
