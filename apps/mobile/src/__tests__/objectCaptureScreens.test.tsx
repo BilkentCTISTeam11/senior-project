@@ -11,7 +11,11 @@ import { ObjectCaptureScanScreen } from '../objectCapture/ScanScreen';
 import { ObjectCaptureStatusScreen } from '../objectCapture/StatusScreen';
 import * as capture from '../objectCapture/objectCapture';
 import { loadScanAsset } from '../objectCapture/products.api';
-import { loadScanWarning } from '../objectCapture/precheck.api';
+import { loadScanWarning, runPrecheck } from '../objectCapture/precheck.api';
+import { phonePhotosEnabled, takePhonePhoto } from '../objectCapture/photos';
+import { holdEvidenceForCloseUp, resendWithCloseUps } from '../objectCapture/evidenceUpload';
+import { requestLeaveCheck } from '../objectCapture/leaveCheck.api';
+import { rememberLeaveAdvice } from '../objectCapture/leaveAdvice';
 import { recoverSentUpload, ScanUploadError, UploadUncertainError, uploadObjectCapture } from '../objectCapture/upload';
 import { viewInAR } from '../product/ar';
 import i18n from '../i18n';
@@ -36,7 +40,9 @@ jest.mock('../auth/session', () => ({ useSession: (selector: (state: { principal
 jest.mock('../vendor/vendor.api', () => ({ useVendorMe: () => ({ data: mockVendor }) }));
 jest.mock('../objectCapture/products.api', () => ({ useScanProducts: () => mockProducts, loadScanAsset: jest.fn() }));
 // OC-09 M1b: no stored pre-check unless a test says otherwise (the reader itself is covered in objectCapturePrecheck).
-jest.mock('../objectCapture/precheck.api', () => ({ loadScanWarning: jest.fn() }));
+jest.mock('../objectCapture/precheck.api', () => ({ loadScanWarning: jest.fn(), runPrecheck: jest.fn(), PRECHECK_MAX_PHOTOS: 2 }));
+// OC-06 06f: no phone camera in this build unless a test says otherwise.
+jest.mock('../objectCapture/photos', () => ({ phonePhotosEnabled: jest.fn(() => false), takePhonePhoto: jest.fn() }));
 jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: jest.fn() }));
 jest.mock('../objectCapture/upload', () => ({ ...jest.requireActual('../objectCapture/upload'), uploadObjectCapture: jest.fn(), recoverSentUpload: jest.fn() }));
 jest.mock('../objectCapture/objectCapture', () => ({
@@ -47,14 +53,17 @@ jest.mock('../objectCapture/objectCapture', () => ({
 jest.mock('../product/ar', () => ({ viewInAR: jest.fn(), cancelARQuickLook: jest.fn(), arErrorKey: () => 'ar.errors.interrupted' }));
 jest.mock('../api/queryClient', () => ({ queryClient: { invalidateQueries: jest.fn() } }));
 // OC-06 06b/06c: the consent step and the frame upload have their own suites (objectCaptureConsent, objectCaptureEvidence).
-jest.mock('../objectCapture/consent', () => ({ sameGrant: () => false, useObjectCaptureConsent: () => ({ state: 'off', text: null, userId: 'user', grant: 'unknown', request: null, give: jest.fn(), decline: jest.fn() }) }));
+let mockConsentState = 'off';
+jest.mock('../objectCapture/consent', () => ({ sameGrant: () => false, useObjectCaptureConsent: () => ({ state: mockConsentState, text: null, userId: 'user', grant: 'unknown', request: null, give: jest.fn(), decline: jest.fn() }) }));
 let mockEvidenceResult: 'sent' | 'pending' | 'failed' | null = null;
 jest.mock('../objectCapture/useEvidenceOutbox', () => ({ useEvidenceOutbox: () => mockEvidenceResult }));
 // OC-06 06c-3: the leave check's own request is covered in objectCaptureLeaveCheck; here only what the screen shows of it.
 let mockLeaveAdvice: unknown[] = [];
 const mockUseLeaveCheck = jest.fn((_productId: string, _assetId: string, sent: boolean) => (sent ? mockLeaveAdvice : []));
-jest.mock('../objectCapture/leaveCheck.api', () => ({ useLeaveCheck: (...args: [string, string, boolean]) => mockUseLeaveCheck(...args) }));
-jest.mock('../objectCapture/evidenceUpload', () => ({ flushEvidence: jest.fn(async () => {}), evidenceIdle: jest.fn(async () => true), evidenceInFlight: jest.fn(() => null) }));
+jest.mock('../objectCapture/leaveCheck.api', () => ({ useLeaveCheck: (...args: [string, string, boolean]) => mockUseLeaveCheck(...args), requestLeaveCheck: jest.fn(async () => []) }));
+const mockRelease = jest.fn();
+jest.mock('../objectCapture/evidenceUpload', () => ({ flushEvidence: jest.fn(async () => {}), evidenceIdle: jest.fn(async () => true), evidenceInFlight: jest.fn(() => null),
+  holdEvidenceForCloseUp: jest.fn(() => mockRelease), resendWithCloseUps: jest.fn() }));
 const model = { uri: 'file:///container/model.usdz', bytes: 2_097_152 };
 const saved = (vendorId = 'vendor', hasModel = false): StoredObjectCapture => ({
   captureId: '00000000-0000-4000-8000-000000000001', imageCount: hasModel ? 0 : 24, hasModel, bytes: model.bytes,
@@ -68,6 +77,8 @@ beforeEach(async () => {
   await i18n.changeLanguage('en');
   jest.mocked(recoverSentUpload).mockResolvedValue(null);
   jest.mocked(loadScanWarning).mockResolvedValue(null);
+  jest.mocked(phonePhotosEnabled).mockReturnValue(false);
+  mockConsentState = 'off';
   jest.mocked(capture.getObjectCaptureSupport).mockReturnValue('supported');
   jest.mocked(capture.listObjectCaptures).mockResolvedValue([]);
   jest.mocked(capture.reconstructObject).mockResolvedValue(model);
@@ -649,5 +660,257 @@ describe('opened for one product (vendor panel "3D tara")', () => {
     const screen = await render(wrap(<ObjectCaptureScanScreen />));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Continue scanning Chair' })).toBeTruthy());
     expect(screen.queryByText(i18n.t('objectCapture.flow.tips.title'))).toBeNull();
+  });
+});
+
+describe('OC-06 06d-4: the status screen follows a rejected root to its repair child', () => {
+  const rootId = mockParams.assetId;
+  const childId = '00000000-0000-4000-8000-000000000009';
+  const sizeOnly = JSON.stringify({ issues: [{ code: 'SCALE_MISMATCH', params: { ratio: 1.6 } }], text: 'size' });
+  const root = (overrides: Partial<ScanAsset> = {}): ScanAsset => ({ id: rootId, status: 'REJECTED', rejectionReason: sizeOnly, repairedAssetId: null, aiReview: null, ...overrides });
+  beforeEach(() => { mockRoute.params = mockParams; jest.useFakeTimers(); });
+  afterEach(() => jest.useRealTimers());
+  const tick = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+
+  it('reads "checking your model" while the child is made, then polls and shows the child and its tips', async () => {
+    jest.mocked(loadScanAsset).mockImplementation(async (_product, id) => id === childId
+      ? { id: childId, status: 'ADMIN_REVIEW', rejectionReason: null, aiReview: { status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: {} }] } }
+      : jest.mocked(loadScanAsset).mock.calls.length < 3 ? root() : root({ repairedAssetId: childId }));
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await tick(0);
+    expect(screen.getByText(i18n.t('objectCapture.flow.status.VALIDATING'))).toBeTruthy();
+    expect(screen.queryByText(i18n.t('objectCapture.flow.status.REJECTED'))).toBeNull();
+    expect(screen.getByTestId('object-capture-reason').props.children).toBe('');
+    await tick(3000);
+    expect(screen.getByText(i18n.t('objectCapture.flow.status.VALIDATING'))).toBeTruthy();
+    await tick(3000); // the root now names its child
+    await tick(3000); // the child is polled
+    expect(jest.mocked(loadScanAsset).mock.calls.map((call) => call[1])).toEqual([rootId, rootId, rootId, childId]);
+    expect(screen.getByText(i18n.t('objectCapture.flow.status.ADMIN_REVIEW'))).toBeTruthy();
+    expect(screen.getByText(i18n.t('captureAdvice.RESHOOT_SIDE_PASS'))).toBeTruthy();
+    expect(screen.getByTestId('object-capture-status-error').props.children).toBe('');
+    // The leave check and the reference photos stay the root's.
+    expect(mockUseLeaveCheck).toHaveBeenLastCalledWith(mockProduct.id, rootId, false);
+    await tick(30_000);
+    expect(loadScanAsset).toHaveBeenCalledTimes(4);
+  });
+
+  it('shows the root\'s rejection as today when the limit passes without a child', async () => {
+    jest.mocked(loadScanAsset).mockResolvedValue(root());
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await tick(10 * 60_000 + 1);
+    expect(screen.getByText(i18n.t('objectCapture.flow.status.REJECTED'))).toBeTruthy();
+    expect(screen.getByTestId('object-capture-reason').props.children).not.toBe('');
+    expect(screen.getByTestId('object-capture-timeout').props.children).toBe('');
+  });
+
+  it.each([
+    ['another issue as well', JSON.stringify({ issues: [{ code: 'SCALE_MISMATCH' }, { code: 'TOO_MANY_TRIANGLES' }], text: 'x' })],
+    ['another issue', JSON.stringify({ issues: [{ code: 'TOO_MANY_TRIANGLES' }], text: 'x' })],
+    ['an admin\'s free text', 'Please shoot again'],
+  ])('a rejection with %s reads as today and is not followed', async (_case, rejectionReason) => {
+    jest.mocked(loadScanAsset).mockResolvedValue(root({ rejectionReason, repairedAssetId: childId }));
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await tick(0);
+    expect(screen.getByText(i18n.t('objectCapture.flow.status.REJECTED'))).toBeTruthy();
+    await tick(30_000);
+    expect(loadScanAsset).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts no other id than the root\'s and, once named, its child\'s', async () => {
+    jest.mocked(loadScanAsset).mockResolvedValue({ ...root(), id: '00000000-0000-4000-8000-0000000000aa' });
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    for (let index = 0; index < 4; index += 1) await tick(3000);
+    // Never shown, never followed (as before 06d-4, the answer is dropped and the root asked for again).
+    expect(jest.mocked(loadScanAsset).mock.calls.every((call) => call[1] === rootId)).toBe(true);
+    expect(screen.queryByText(i18n.t('objectCapture.flow.status.REJECTED'))).toBeNull();
+    expect(screen.queryByText(i18n.t('objectCapture.flow.status.VALIDATING'))).toBeNull();
+  });
+});
+
+describe('OC-06 06c-3: the kept leave-check answer before the next shoot of the product', () => {
+  it('shows the last answer for this product on the tips, without the close-up request or the "decides" line', async () => {
+    await rememberLeaveAdvice('user', mockProduct.id, mockParams.assetId, [
+      { code: 'SHOOT_BLURRED', params: {} }, { code: 'TAKE_CLOSEUP', params: { part: 'HANDLE' } }, { code: 'RESHOOT_SIDE_PASS', params: { part: 'BACK' } },
+    ]);
+    mockRoute.params = { productId: mockProduct.id };
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    await waitFor(() => expect(screen.getByTestId('object-capture-kept-advice')).toBeTruthy());
+    expect(screen.getByText(i18n.t('captureAdvice.SHOOT_BLURRED'))).toBeTruthy();
+    expect(screen.getByText('Part: back')).toBeTruthy();
+    expect(screen.queryByText(i18n.t('captureAdvice.TAKE_CLOSEUP'))).toBeNull();
+    expect(screen.queryByText('These are tips. Our team reviews your model and decides.')).toBeNull();
+  });
+  it('shows nothing for another product or another user', async () => {
+    await rememberLeaveAdvice('someone-else', mockProduct.id, mockParams.assetId, [{ code: 'SHOOT_BLURRED', params: {} }]);
+    await rememberLeaveAdvice('user', '00000000-0000-4000-8000-0000000000bb', mockParams.assetId, [{ code: 'MORE_LIGHT', params: {} }]);
+    mockRoute.params = { productId: mockProduct.id };
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    await waitFor(() => expect(screen.getByText(i18n.t('objectCapture.flow.tips.title'))).toBeTruthy());
+    await act(async () => {});
+    expect(screen.queryByTestId('object-capture-kept-advice')).toBeNull();
+  });
+});
+
+describe('OC-06 06f: the pre-check screen', () => {
+  const photo = (index: number) => ({ uri: `file:///cache/photo-${index}.jpg`, width: 1600, height: 1200 });
+  const open = async () => {
+    mockRoute.params = { productId: mockProduct.id };
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    await act(async () => {});
+    return screen;
+  };
+  beforeEach(() => {
+    let taken = 0;
+    jest.mocked(takePhonePhoto).mockImplementation(async () => photo(taken++));
+  });
+
+  it.each([
+    ['without the phone camera in this build', false, 'granted'],
+    ['without a current consent', true, 'off'],
+    ['after a decline', true, 'declined'],
+  ])('is not reached %s: straight to the tips', async (_case, photos, consent) => {
+    jest.mocked(phonePhotosEnabled).mockReturnValue(photos);
+    mockConsentState = consent;
+    const screen = await open();
+    await waitFor(() => expect(screen.getByText(i18n.t('objectCapture.flow.tips.title'))).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Check the photos' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Take a photo' })).toBeNull();
+  });
+
+  describe('with the phone camera and a current consent', () => {
+    beforeEach(() => { jest.mocked(phonePhotosEnabled).mockReturnValue(true); mockConsentState = 'granted'; });
+
+    it('takes one or two photos with the shared hints, checks them and shows the route and advice from the shared texts', async () => {
+      jest.mocked(runPrecheck).mockResolvedValue({ route: 'SCAN', scanWarning: false, blockers: [], advice: [{ code: 'MORE_LIGHT', params: {} }, { code: 'NOT_A_CODE' } as never] });
+      const screen = await open();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Take a photo' })).toBeTruthy());
+      expect(screen.getByRole('header', { name: 'Before you scan' })).toBeTruthy();
+      expect(screen.getByText(i18n.t('captureAdvice.slotHint.FRONT'))).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Check the photos' })).toBeNull();
+      await fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
+      await waitFor(() => expect(screen.getByTestId('object-capture-precheck-photo-0', { includeHiddenElements: true })).toBeTruthy());
+      expect(screen.getByText(i18n.t('captureAdvice.slotHint.DIAGONAL_LEFT'))).toBeTruthy();
+      await fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
+      await waitFor(() => expect(screen.getByTestId('object-capture-precheck-photo-1', { includeHiddenElements: true })).toBeTruthy());
+      // Two at most.
+      expect(screen.queryByRole('button', { name: 'Take a photo' })).toBeNull();
+      await fireEvent.press(screen.getByRole('button', { name: 'Check the photos' }));
+      await waitFor(() => expect(screen.getByTestId('object-capture-precheck')).toBeTruthy());
+      expect(runPrecheck).toHaveBeenCalledWith(mockProduct.id, [photo(0), photo(1)]);
+      expect(screen.getByText(i18n.t('captureAdvice.route.SCAN'))).toBeTruthy();
+      expect(screen.getByText(i18n.t('captureAdvice.MORE_LIGHT'))).toBeTruthy();
+      expect(screen.queryByText('These are tips. Our team reviews your model and decides.')).toBeNull();
+      expect(JSON.stringify(screen.toJSON())).not.toContain('captureAdvice.');
+      expect(screen.queryByRole('button', { name: 'Check the photos' })).toBeNull();
+      await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+      expect(screen.getByText(i18n.t('objectCapture.flow.tips.title'))).toBeTruthy();
+    });
+
+    it('a warning in the new answer leads to the one "scan anyway" confirm with its blockers', async () => {
+      jest.mocked(runPrecheck).mockResolvedValue({ route: 'PHOTO', scanWarning: true, blockers: ['MIRROR'], advice: [] });
+      const screen = await open();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Take a photo' })).toBeTruthy());
+      await fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Check the photos' })).toBeTruthy());
+      await fireEvent.press(screen.getByRole('button', { name: 'Check the photos' }));
+      await waitFor(() => expect(screen.getByText(i18n.t('captureAdvice.route.PHOTO'))).toBeTruthy());
+      await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+      expect(screen.getByRole('header', { name: 'A scan will most likely not work for this product' })).toBeTruthy();
+      expect(screen.getByText(i18n.t('captureAdvice.blocker.MIRROR'))).toBeTruthy();
+      await fireEvent.press(screen.getByRole('button', { name: 'Scan anyway' }));
+      expect(screen.getByText(i18n.t('objectCapture.flow.tips.title'))).toBeTruthy();
+    });
+
+    it('says the check is not available now on any failure, and the scan goes on', async () => {
+      jest.mocked(runPrecheck).mockResolvedValue(null);
+      const screen = await open();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Take a photo' })).toBeTruthy());
+      await fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Check the photos' })).toBeTruthy());
+      await fireEvent.press(screen.getByRole('button', { name: 'Check the photos' }));
+      await waitFor(() => expect(screen.getByText('The check is not available now.')).toBeTruthy());
+      expect(screen.queryByRole('button', { name: 'Check the photos' })).toBeNull();
+      await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+      expect(screen.getByText(i18n.t('objectCapture.flow.tips.title'))).toBeTruthy();
+    });
+
+    it('going on without a check keeps the stored warning\'s way; a cancelled photo adds nothing; Back returns to the picker', async () => {
+      jest.mocked(loadScanWarning).mockResolvedValue({ blockers: ['CHROME'] });
+      jest.mocked(takePhonePhoto).mockResolvedValue(null);
+      const screen = await open();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Take a photo' })).toBeTruthy());
+      await fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
+      await act(async () => {});
+      expect(screen.queryByTestId('object-capture-precheck-photo-0', { includeHiddenElements: true })).toBeNull();
+      expect(runPrecheck).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+      expect(screen.getByText(i18n.t('captureAdvice.blocker.CHROME'))).toBeTruthy();
+      await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Select product: Chair' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Take a photo' })).toBeTruthy());
+      await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+      expect(screen.getByLabelText('Search your products')).toBeTruthy();
+    });
+
+    it('in Turkish: the two new labels', async () => {
+      await i18n.changeLanguage('tr');
+      jest.mocked(runPrecheck).mockResolvedValue(null);
+      const screen = await open();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Fotoğraf çek' })).toBeTruthy());
+      await fireEvent.press(screen.getByRole('button', { name: 'Fotoğraf çek' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Fotoğrafları kontrol et' })).toBeTruthy());
+      await fireEvent.press(screen.getByRole('button', { name: 'Fotoğrafları kontrol et' }));
+      await waitFor(() => expect(screen.getByText('Kontrol şu anda yapılamıyor.')).toBeTruthy());
+    });
+  });
+});
+
+describe('OC-06 06c-3 with 06f: a close-up on the status screen', () => {
+  const show = async (advice: unknown[]) => {
+    mockRoute.params = mockParams; mockEvidenceResult = 'sent'; mockLeaveAdvice = advice;
+    jest.mocked(loadScanAsset).mockResolvedValue({ id: mockParams.assetId, status: 'ADMIN_REVIEW', rejectionReason: null, aiReview: null });
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await waitFor(() => expect(screen.getByText(i18n.t('objectCapture.flow.status.ADMIN_REVIEW'))).toBeTruthy());
+    return screen;
+  };
+  afterEach(() => { mockEvidenceResult = null; mockLeaveAdvice = []; });
+
+  it('without the phone camera: no hold, no button; the request stays text', async () => {
+    const screen = await show([{ code: 'TAKE_CLOSEUP', params: { part: 'HANDLE' } }]);
+    expect(holdEvidenceForCloseUp).not.toHaveBeenCalled();
+    expect(screen.getByText(i18n.t('captureAdvice.TAKE_CLOSEUP'))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Take a photo' })).toBeNull();
+  });
+
+  it('holds the frames while open, takes a close-up for the request, sends the set again and checks it once more', async () => {
+    jest.mocked(phonePhotosEnabled).mockReturnValue(true);
+    jest.mocked(takePhonePhoto).mockResolvedValue({ uri: 'file:///cache/closeup.jpg', width: 1600, height: 1200 });
+    jest.mocked(resendWithCloseUps).mockResolvedValue(true);
+    const screen = await show([{ code: 'SHOOT_BLURRED', params: {} }, { code: 'TAKE_CLOSEUP', params: { part: 'HANDLE' } }]);
+    expect(holdEvidenceForCloseUp).toHaveBeenCalledWith(mockParams.assetId);
+    // One button, under the close-up request only.
+    expect(screen.getAllByRole('button', { name: 'Take a photo' })).toHaveLength(1);
+    expect(screen.getByTestId('object-capture-closeup-take-1')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
+    await waitFor(() => expect(screen.getByTestId('object-capture-closeup-1', { includeHiddenElements: true })).toBeTruthy());
+    await fireEvent.press(screen.getByRole('button', { name: 'Check the photos' }));
+    await waitFor(() => expect(requestLeaveCheck).toHaveBeenCalledWith(mockProduct.id, mockParams.assetId, undefined, 2));
+    expect(resendWithCloseUps).toHaveBeenCalledWith(mockParams.assetId, [{ uri: 'file:///cache/closeup.jpg', bytes: 0 }]);
+    expect(screen.queryByRole('button', { name: 'Take a photo' })).toBeNull();
+    await screen.unmount();
+    expect(mockRelease).toHaveBeenCalled();
+  });
+
+  it('a re-send that does not go through says the check is not available now', async () => {
+    jest.mocked(phonePhotosEnabled).mockReturnValue(true);
+    jest.mocked(takePhonePhoto).mockResolvedValue({ uri: 'file:///cache/closeup.jpg', width: 1600, height: 1200 });
+    jest.mocked(resendWithCloseUps).mockResolvedValue(false);
+    const screen = await show([{ code: 'TAKE_CLOSEUP', params: { part: 'LEG' } }]);
+    await fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check the photos' })).toBeTruthy());
+    await fireEvent.press(screen.getByRole('button', { name: 'Check the photos' }));
+    await waitFor(() => expect(screen.getByText('The check is not available now.')).toBeTruthy());
+    expect(requestLeaveCheck).not.toHaveBeenCalled();
   });
 });

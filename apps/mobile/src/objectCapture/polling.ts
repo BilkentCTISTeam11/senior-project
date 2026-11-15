@@ -1,7 +1,36 @@
-import { isProcessingAsset, type ScanAsset } from './model';
+import { isProcessingAsset, isScanId, type ScanAsset } from './model';
 
 export const assetPollInterval = 3_000;
 export const assetPollLimit = 10 * 60_000;
+
+/** The worker's structured reason names exactly one issue, `SCALE_MISMATCH` (OC-07 D1's partial scan). Anything else: false. */
+export function onlyScaleMismatch(reason: string | null | undefined): boolean {
+  if (!reason || !reason.trimStart().startsWith('{')) return false;
+  try {
+    const parsed: unknown = JSON.parse(reason);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    const issues = (parsed as { issues?: unknown }).issues;
+    if (!Array.isArray(issues) || issues.length !== 1) return false;
+    const issue: unknown = issues[0];
+    return !!issue && typeof issue === 'object' && (issue as { code?: unknown }).code === 'SCALE_MISMATCH';
+  } catch { return false; }
+}
+
+/**
+ * OC-06 06d-4: what the status screen does with the root it polls.
+ * - `follow`: the root was rejected for a partial scan's size alone and the worker made its repair child; the screen polls
+ *   and shows the child from now on.
+ * - `completing`: the same rejection without a child yet; shown as still being worked on, and the root is polled further
+ *   within the screen's poll limit. When the limit passes first, the root's rejection is shown as today.
+ * - `show`: any other state, an admin's free-text rejection, or a rejection with another or a further issue: as today.
+ */
+export type RepairFollow = { kind: 'show' } | { kind: 'completing' } | { kind: 'follow'; childId: string };
+export function repairFollowOf(root: ScanAsset): RepairFollow {
+  if (root.status !== 'REJECTED' || !onlyScaleMismatch(root.rejectionReason)) return { kind: 'show' };
+  const child = root.repairedAssetId;
+  return typeof child === 'string' && isScanId(child) && child.toLowerCase() !== root.id.toLowerCase()
+    ? { kind: 'follow', childId: child } : { kind: 'completing' };
+}
 
 /** One request at a time. Blur/unmount cancels requests/timers; deadline survives refocus in the screen. */
 export function pollScanAsset(options: {

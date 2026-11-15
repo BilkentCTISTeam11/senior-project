@@ -2674,6 +2674,10 @@
       "title": "A scan will most likely not work for this product",
       "scanAnyway": "Scan anyway"
     },
+    "precheck": {
+      "check": "Check the photos",
+      "unavailable": "The check is not available now."
+    },
     "advice": {
       "title": "Tips for this scan",
       "preparing": "Tips for this scan are being prepared.",

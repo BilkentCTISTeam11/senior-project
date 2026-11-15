@@ -1,21 +1,26 @@
-import { captureAdviceParts, captureReviewBandKey } from '@keyif/scene-schema';
+import { captureReviewBandKey } from '@keyif/scene-schema';
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { Image } from 'expo-image';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, Text, View } from 'react-native';
 import { useSession } from '../auth/session';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
-import { colors, spacing, typography } from '../theme';
+import { colors, spacing } from '../theme';
 import { useAnnouncement } from '../ui/announce';
 import { ErrorText } from '../ui/ErrorText';
-import { AppBar, Button, Card, Screen, Spinner } from '../ui';
+import { AppBar, Button, Screen, Spinner } from '../ui';
 import { useVendorMe } from '../vendor/vendor.api';
+import { ScanAdviceCard, useAdviceEntries, type AdviceView } from './AdviceCard';
 import { aiReviewPending, vendorAiReviewOf } from './aiReview';
 import { assetReasonText } from './assetReason';
 import { canScanVendorProduct, isScanId, isProcessingAsset, type ScanAsset } from './model';
-import { useLeaveCheck } from './leaveCheck.api';
+import { holdEvidenceForCloseUp, resendWithCloseUps } from './evidenceUpload';
+import { forgetAssetLeaveAdvice } from './leaveAdvice';
+import { requestLeaveCheck, useLeaveCheck } from './leaveCheck.api';
 import { getObjectCaptureSupport } from './objectCapture';
-import { assetPollLimit, pollScanAsset } from './polling';
+import { phonePhotosEnabled, takePhonePhoto, type PhonePhoto } from './photos';
+import { assetPollLimit, pollScanAsset, repairFollowOf } from './polling';
 import { loadScanAsset } from './products.api';
 import { useEvidenceOutbox } from './useEvidenceOutbox';
 
@@ -38,22 +43,6 @@ export function ObjectCaptureStatusScreen() {
     productName={typeof params.productName === 'string' ? params.productName : ''} cleanupFailed={params.cleanupFailed === '1'} />;
 }
 
-type AdviceEntry = { sentence: string; part: string | null };
-type AdviceView = 'PENDING' | { entries: AdviceEntry[]; band: string | null; none: boolean };
-
-/**
- * The sentences of advice entries through the shared, owner-approved texts (`captureAdviceParts`): an entry with an unknown
- * code or without a sentence is left out, never replaced by another text and never printed as a key.
- */
-function useAdviceEntries(): (advice: readonly unknown[]) => AdviceEntry[] {
-  const { t, i18n } = useTranslation();
-  const exists = (key: string) => i18n.exists(key);
-  return (advice) => advice.flatMap((entry) => {
-    const texts = captureAdviceParts(entry, (key) => t(key), exists);
-    return texts ? [texts] : [];
-  });
-}
-
 /**
  * OC-06 06c-4 / OC-09 M1c: what the status screen shows of the asset's `aiReview`, through the shared parsers and
  * `useAdviceEntries`. Null when there is nothing to show.
@@ -72,25 +61,48 @@ function useScanAdvice(value: unknown): AdviceView | null {
   return entries.length || band || none ? { entries, band, none } : null;
 }
 
-function ScanAdviceCard({ advice, stopped, testID = 'object-capture-advice' }: { advice: AdviceView; stopped: boolean; testID?: string }) {
+/**
+ * OC-06 06c-3 with 06f: a close-up for each `TAKE_CLOSEUP` entry of the leave check (at most two, slots 10 and 11), then the
+ * whole set sent again and checked once more. Shown only in a build with the phone's camera (`phonePhotosEnabled`). Every
+ * failure ends in the "not available now" line; nothing here holds the vendor or the scan.
+ */
+function useCloseUps(productId: string, assetId: string, advice: readonly { code: string }[]) {
   const { t } = useTranslation();
-  const muted = { color: colors.ink[700], fontSize: typography.sizes[14] };
-  return <Card testID={testID} style={{ gap: spacing[3] }}>
-    <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{t('objectCapture.advice.title')}</Text>
-    {advice === 'PENDING'
-      // No reason and no promise once polling has stopped (OC-09 D6): only that the tips are not ready.
-      ? <Text accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t(stopped ? 'objectCapture.advice.notReady' : 'objectCapture.advice.preparing')}</Text>
-      : <>
-        {/* The band is told by its words alone; every band looks the same. */}
-        {advice.band && <Text testID="object-capture-band" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ alignSelf: 'flex-start', fontWeight: typography.weights.semibold, borderWidth: 1, borderColor: colors.ink[200], borderRadius: 999, paddingHorizontal: spacing[3], paddingVertical: spacing[1] }}>{advice.band}</Text>}
-        {advice.entries.map((entry, index) => <View key={`${index}:${entry.sentence}`} accessible style={{ gap: spacing[1] }}>
-          <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{entry.sentence}</Text>
-          {entry.part && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={muted}>{t('objectCapture.advice.part', { part: entry.part })}</Text>}
-        </View>)}
-        {advice.none && !advice.entries.length && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.advice.none')}</Text>}
-        {(advice.entries.length > 0 || !!advice.band) && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={muted}>{t('objectCapture.advice.decides')}</Text>}
-      </>}
-  </Card>;
+  const [photos, setPhotos] = useState<Record<number, PhonePhoto>>({});
+  const [state, setState] = useState<'idle' | 'taking' | 'sending' | 'done' | 'failed'>('idle');
+  const enabled = phonePhotosEnabled();
+  const wanted = advice.map((entry, index) => entry.code === 'TAKE_CLOSEUP' ? index : -1).filter((index) => index >= 0).slice(0, 2);
+  const open = enabled && wanted.length > 0 && (state === 'idle' || state === 'taking');
+  const take = async (index: number) => {
+    if (state !== 'idle') return;
+    setState('taking');
+    const photo = await takePhonePhoto();
+    if (photo) setPhotos((current) => ({ ...current, [index]: photo }));
+    setState((current) => current === 'taking' ? 'idle' : current);
+  };
+  const send = async () => {
+    if (state !== 'idle') return;
+    const closeUps = wanted.flatMap((index) => photos[index] ? [{ uri: photos[index].uri, bytes: 0 }] : []);
+    if (!closeUps.length) return;
+    setState('sending');
+    const sent = await resendWithCloseUps(assetId, closeUps);
+    if (sent) void requestLeaveCheck(productId, assetId, undefined, 2);
+    setState(sent ? 'done' : 'failed');
+  };
+  const action = (_entry: unknown, index: number): ReactNode => {
+    if (!open || !wanted.includes(index)) return null;
+    const photo = photos[index];
+    return <View style={{ gap: spacing[2] }}>
+      {photo && <Image testID={`object-capture-closeup-${index}`} source={{ uri: photo.uri }} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 64, height: 64, borderRadius: 8 }} contentFit="cover" />}
+      <Button testID={`object-capture-closeup-take-${index}`} variant="secondary" accessibilityLabel={t('objectCapture.native.manualShot')} loading={state === 'taking'} onPress={() => { void take(index); }}>{t('objectCapture.native.manualShot')}</Button>
+    </View>;
+  };
+  const footer: ReactNode = <>
+    {open && Object.keys(photos).length > 0 && <Button testID="object-capture-closeup-send" accessibilityLabel={t('objectCapture.precheck.check')} disabled={state !== 'idle'} onPress={() => { void send(); }}>{t('objectCapture.precheck.check')}</Button>}
+    {state === 'sending' && <Spinner />}
+    {state === 'failed' && <Text accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.precheck.unavailable')}</Text>}
+  </>;
+  return { action, footer };
 }
 
 function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
@@ -103,14 +115,21 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   const active = useRef(false);
   const stopPolling = useRef<(() => void) | null>(null);
   const expiresAt = useRef<number | null>(null);
+  // OC-06 06d-4: the repair child this root is followed to, once the root names it.
+  const child = useRef<string | null>(null);
   // OC-06 06c-2: the scan's reference frames are sent from here too; the model's status never depends on them.
   const evidence = useEvidenceOutbox(assetId);
   const evidenceFailed = evidence === 'failed';
-  // OC-06 06c-3: once they are stored (201), the leave check, while the vendor is still beside the product. Nothing is
-  // shown for an error, a timeout, an unreadable answer or an empty list; nothing here waits for it.
+  // 06c-3 with 06f: with the phone's camera in this build, the frames stay on the phone while this screen is open, so
+  // that a close-up the leave check asks for can be added to them.
+  useEffect(() => phonePhotosEnabled() ? holdEvidenceForCloseUp(assetId) : undefined, [assetId]);
+  // OC-06 06c-3: once they are stored (201), the leave check, while the vendor is still beside the product; or the answer
+  // kept on the phone from an earlier visit. Nothing is shown for an error, a timeout, an unreadable answer or an empty
+  // list; nothing here waits for it. Always the root's: the leave check is made on the root's frames.
   const leaveAdvice = useLeaveCheck(productId, assetId, evidence === 'sent');
+  const closeUps = useCloseUps(productId, assetId, leaveAdvice);
   const entriesOf = useAdviceEntries();
-  const leaveEntries = entriesOf(leaveAdvice);
+  const leaveEntries = entriesOf(leaveAdvice, closeUps.action);
   const startPolling = useCallback(() => {
     if (!active.current) return;
     stopPolling.current?.();
@@ -118,14 +137,20 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
     setError(false);
     stopPolling.current = pollScanAsset({
       remainingMs: expiresAt.current - Date.now(),
-      load: (signal) => loadScanAsset(productId, assetId, signal),
+      load: (signal) => loadScanAsset(productId, child.current ?? assetId, signal),
       onAsset: (result) => {
-        if (result.id !== assetId) throw new Error('Unexpected asset id');
+        // Every answer carries the id asked for: the root's, or, once followed, its repair child's (06d-4).
+        if (result.id !== (child.current ?? assetId)) throw new Error('Unexpected asset id');
+        if (!child.current) {
+          const follow = repairFollowOf(result);
+          if (follow.kind === 'follow') child.current = follow.childId;
+        }
         setAsset(result);
       },
       onError: () => setError(true),
       onTimeout: () => setTimedOut(true),
-      keepPolling: (result) => aiReviewPending(result.aiReview),
+      // A root that is being completed is polled on (for its child), within the same limit; then its child as any asset.
+      keepPolling: (result) => (result.id === assetId && repairFollowOf(result).kind !== 'show') || aiReviewPending(result.aiReview),
     });
   }, [assetId, productId]);
   useFocusEffect(useCallback(() => {
@@ -133,9 +158,15 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
     startPolling();
     return () => { active.current = false; stopPolling.current?.(); };
   }, [startPolling]));
-  const processing = !asset || isProcessingAsset(asset.status);
-  const reason = asset && (asset.status === 'REJECTED' || asset.status === 'FAILED') ? assetReasonText(asset.rejectionReason) : '';
-  const statusText = t(`objectCapture.flow.status.${asset?.status ?? 'PENDING'}`);
+  // 06d-4 rule 2: the root's size-only rejection reads as still being worked on until its child shows or the limit passes
+  // (rule 5). It is told with the phone's existing "checking your model" line: no sentence of its own.
+  const completing = !!asset && asset.id === assetId && repairFollowOf(asset).kind !== 'show' && !timedOut;
+  const approved = asset?.status === 'VALIDATED';
+  // An approved model's frames are gone on the server, and so is the point of its kept leave-check answer.
+  useEffect(() => { if (approved) void forgetAssetLeaveAdvice(assetId); }, [approved, assetId]);
+  const processing = !asset || isProcessingAsset(asset.status) || completing;
+  const reason = asset && !completing && (asset.status === 'REJECTED' || asset.status === 'FAILED') ? assetReasonText(asset.rejectionReason) : '';
+  const statusText = t(`objectCapture.flow.status.${completing ? 'VALIDATING' : asset?.status ?? 'PENDING'}`);
   // Only the model's own processing can time out visibly; tips still pending at the deadline say "not ready yet" instead.
   const modelTimedOut = timedOut && processing;
   const advice = useScanAdvice(asset?.aiReview);
@@ -155,7 +186,7 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
       <Text testID="object-capture-timeout" accessibilityRole={modelTimedOut ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{modelTimedOut ? t('objectCapture.flow.pollTimeout') : ''}</Text>
       <Text testID="object-capture-status-error" accessibilityRole={error ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{error ? t('objectCapture.flow.statusError') : ''}</Text>
       {error && !timedOut && <Button accessibilityLabel={t('common.retry')} variant="secondary" onPress={startPolling}>{t('common.retry')}</Button>}
-      {leaveEntries.length > 0 && <ScanAdviceCard testID="object-capture-leave-check" advice={{ entries: leaveEntries, band: null, none: false }} stopped={false} />}
+      {leaveEntries.length > 0 && <ScanAdviceCard testID="object-capture-leave-check" advice={{ entries: leaveEntries, band: null, none: false }} stopped={false} footer={closeUps.footer} />}
       {advice && <ScanAdviceCard advice={advice} stopped={timedOut || error} />}
       <Button accessibilityLabel={t('objectCapture.flow.openPanel')} variant="secondary" onPress={() => router.push({ pathname: '/vendor-panel', params: { path: `/vendor/products/${productId}/model` } })}>{t('objectCapture.flow.openPanel')}</Button>
       <Button accessibilityLabel={t('objectCapture.flow.done')} onPress={() => router.replace('/(vendor)/vendor')}>{t('objectCapture.flow.done')}</Button>

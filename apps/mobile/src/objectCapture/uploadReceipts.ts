@@ -7,12 +7,16 @@ import { discardObjectCapture } from './objectCapture';
  * `consentVersion` and `grantedAt` name the grant the frames were selected under; they are sent only while exactly that
  * grant is still the user's current one. The text's hash and locale travel with the grant, not with the frames.
  */
-export type EvidenceReceipt = { state: 'PENDING'; attempts: number; firstAt: number; userId: string; consentVersion: number; grantedAt: string };
+/**
+ * `SENT` (06c-3 with 06f): the set is stored on the server and the frames are kept only while the status screen may still
+ * add a close-up to them; the next outbox run deletes them once that screen lets go (`evidenceUpload.ts`).
+ */
+export type EvidenceReceipt = { state: 'PENDING' | 'SENT'; attempts: number; firstAt: number; userId: string; consentVersion: number; grantedAt: string };
 export type UploadReceipt = { assetId: string; productId: string; evidence?: EvidenceReceipt };
 function evidenceReceipt(value: unknown): EvidenceReceipt | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const { state, attempts, firstAt, userId, consentVersion, grantedAt } = value as Record<string, unknown>;
-  return state === 'PENDING' && typeof attempts === 'number' && Number.isFinite(attempts) &&
+  return (state === 'PENDING' || state === 'SENT') && typeof attempts === 'number' && Number.isFinite(attempts) &&
     typeof firstAt === 'number' && Number.isFinite(firstAt) && typeof userId === 'string' && !!userId &&
     typeof consentVersion === 'number' && Number.isFinite(consentVersion) && typeof grantedAt === 'string' && !!grantedAt
     ? { state, attempts, firstAt, userId, consentVersion, grantedAt } : undefined;

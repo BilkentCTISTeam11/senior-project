@@ -1,4 +1,6 @@
-import { captureScanBlockerKey, type CaptureScanBlocker } from '@keyif/scene-schema';
+import {
+  capturePhotoSlotHintKey, captureRouteKey, captureScanBlockerKey, type CaptureAdvice, type CaptureScanBlocker,
+} from '@keyif/scene-schema';
 import { Redirect, router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { Image } from 'expo-image';
@@ -14,6 +16,7 @@ import { colors, spacing, typography } from '../theme';
 import { ErrorText } from '../ui/ErrorText';
 import { AppBar, Button, Card, Field, Screen, Spinner } from '../ui';
 import { useVendorMe } from '../vendor/vendor.api';
+import { ScanAdviceCard, useAdviceEntries } from './AdviceCard';
 import { sameGrant, useObjectCaptureConsent } from './consent';
 import { evidenceIdle, evidenceInFlight, flushEvidence } from './evidenceUpload';
 import {
@@ -23,7 +26,9 @@ import {
   type ObjectCaptureMeta, type ObjectReconstructionResult, type StoredObjectCapture,
 } from './objectCapture';
 import { canResumeCapture, canScanVendorProduct, currentModelState, isScanId, isScannableProduct, type ScanProduct } from './model';
-import { loadScanWarning } from './precheck.api';
+import { readProductLeaveAdvice } from './leaveAdvice';
+import { phonePhotosEnabled, takePhonePhoto, type PhonePhoto } from './photos';
+import { loadScanWarning, PRECHECK_MAX_PHOTOS, runPrecheck, type PrecheckAnswer } from './precheck.api';
 import { useScanProducts } from './products.api';
 import { ScanProgress } from './Progress';
 import { recoverSentUpload, UploadUncertainError, uploadErrorMessage, uploadObjectCapture, type UploadInput } from './upload';
@@ -36,10 +41,14 @@ export function daysLeft(createdAt: string, now = Date.now()): number {
   return Math.min(OBJECT_CAPTURE_MAX_AGE_DAYS, Math.max(1, Math.ceil((made + OBJECT_CAPTURE_MAX_AGE_DAYS * 86_400_000 - now) / 86_400_000)));
 }
 
-type Step = 'loading' | 'loadError' | 'resume' | 'picker' | 'scanWarning' | 'tips' | 'capturing' | 'reconstructing' | 'reviewLoading' | 'review' | 'uploading' | 'accepted' | 'uncertain';
+type Step = 'loading' | 'loadError' | 'resume' | 'picker' | 'precheck' | 'scanWarning' | 'tips' | 'capturing' | 'reconstructing' | 'reviewLoading' | 'review' | 'uploading' | 'accepted' | 'uncertain';
 type Flow = { step: Step; startedAt?: number; assetId?: string; meta?: ObjectCaptureMeta; captureId?: string; model?: ObjectReconstructionResult;
-  /** `scanWarning` only: the stored pre-check's scan blockers this build knows. */
-  blockers?: CaptureScanBlocker[] };
+  /** `scanWarning`: the stored pre-check's scan blockers this build knows. `precheck`: the same, kept for going on without a new check. */
+  blockers?: CaptureScanBlocker[];
+  /** `precheck` only: the stored pre-check asks "scan anyway". */
+  warned?: boolean };
+type PrecheckRun = { photos: PhonePhoto[]; state: 'idle' | 'taking' | 'checking' | 'failed'; answer: PrecheckAnswer | null };
+const NO_PRECHECK: PrecheckRun = { photos: [], state: 'idle', answer: null };
 
 export function ObjectCaptureScanScreen() {
   const { t } = useTranslation();
@@ -75,6 +84,14 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
   const [error, setError] = useState<string | null>(null);
   // OC-09 M1b: the stored pre-check is being read for this product (at most two seconds); its Select shows the wait.
   const [prechecking, setPrechecking] = useState<string | null>(null);
+  // OC-06 06f: the pre-check step's photos and answer; `precheckRun` drops a late answer once the step is left.
+  const [precheck, setPrecheck] = useState<PrecheckRun>(NO_PRECHECK);
+  const precheckRun = useRef(0);
+  const consentState = useRef(consent.state);
+  useEffect(() => { consentState.current = consent.state; }, [consent.state]);
+  // OC-06 06c-3: the leave-check answer kept on the phone for this product's last scan, shown again before the next one.
+  const [keptAdvice, setKeptAdvice] = useState<{ productId: string; advice: CaptureAdvice[] } | null>(null);
+  const adviceEntries = useAdviceEntries();
   const entry = useRef(0);
   const titleRef = useRef<Text>(null);
   useEffect(() => {
@@ -165,7 +182,9 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
   const back = () => {
     if (prechecking) { dropPrecheck(); router.back(); return; }
     if (scope.current.busy && !working) return;
-    if (flow.step === 'tips' || flow.step === 'scanWarning') { setError(null); setFlow({ step: 'picker' }); }
+    if (flow.step === 'tips' || flow.step === 'scanWarning' || flow.step === 'precheck') {
+      precheckRun.current += 1; setPrecheck(NO_PRECHECK); setError(null); setFlow({ step: 'picker' });
+    }
     else if (flow.step === 'review' || flow.step === 'uncertain') loadSaved();
     else if (working) setConfirm({ action: () => router.back() });
     else router.back();
@@ -331,6 +350,8 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
   // `scan` message, and a pick from the list) pass here, before the consent step and the tips. When the stored pre-check
   // says a scan will most likely not work, one warning step asks "Scan anyway" or "Cancel"; scanning is never blocked.
   // No pre-check, an error, a timeout or an unknown shape: on to the tips without asking.
+  // OC-06 06f: in a build with the phone's camera (`phonePhotosEnabled`) and for a user whose consent is current, the
+  // pre-check step comes first; going on from it without a new check keeps the stored warning's way.
   const enterProduct = useCallback((meta: ObjectCaptureMeta) => {
     scope.current.busy = true;
     const generation = scope.current.generation;
@@ -339,9 +360,48 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     void loadScanWarning(meta.productId).then((warning) => {
       if (!scope.current.active || scope.current.generation !== generation || entry.current !== token) return;
       scope.current.busy = false; setPrechecking(null);
-      setFlow(warning ? { step: 'scanWarning', meta, blockers: warning.blockers } : { step: 'tips', meta });
+      if (phonePhotosEnabled() && consentState.current === 'granted') {
+        precheckRun.current += 1; setPrecheck(NO_PRECHECK);
+        setFlow({ step: 'precheck', meta, blockers: warning?.blockers ?? [], warned: !!warning });
+      } else setFlow(warning ? { step: 'scanWarning', meta, blockers: warning.blockers } : { step: 'tips', meta });
     });
   }, []);
+  const takePrecheckPhoto = async () => {
+    if (flow.step !== 'precheck' || precheck.state !== 'idle' || precheck.answer || precheck.photos.length >= PRECHECK_MAX_PHOTOS) return;
+    const run = precheckRun.current;
+    setPrecheck((current) => ({ ...current, state: 'taking' }));
+    const photo = await takePhonePhoto();
+    if (precheckRun.current !== run) return;
+    setPrecheck((current) => ({ ...current, state: 'idle', photos: photo ? [...current.photos, photo].slice(0, PRECHECK_MAX_PHOTOS) : current.photos }));
+  };
+  const checkPrecheck = async () => {
+    if (flow.step !== 'precheck' || !flow.meta || precheck.state !== 'idle' || precheck.answer || !precheck.photos.length) return;
+    const run = precheckRun.current;
+    setPrecheck((current) => ({ ...current, state: 'checking' }));
+    const answer = await runPrecheck(flow.meta.productId, precheck.photos);
+    if (precheckRun.current !== run) return;
+    setPrecheck((current) => ({ ...current, state: answer ? 'idle' : 'failed', answer }));
+  };
+  // Never held by the check: going on drops a late answer. A new answer decides the warning; without one the stored one does.
+  const leavePrecheck = () => {
+    if (flow.step !== 'precheck' || !flow.meta || precheck.state === 'taking') return;
+    const meta = flow.meta;
+    const answer = precheck.answer;
+    precheckRun.current += 1; setPrecheck(NO_PRECHECK); setError(null);
+    const warn = answer ? answer.scanWarning : !!flow.warned;
+    setFlow(warn ? { step: 'scanWarning', meta, blockers: answer ? answer.blockers : flow.blockers ?? [] } : { step: 'tips', meta });
+  };
+  const tipsProduct = flow.step === 'tips' ? flow.meta?.productId : undefined;
+  useEffect(() => {
+    if (!tipsProduct || !consent.userId) return;
+    let live = true;
+    // A close-up request belongs to the frames of that scan, which are gone by now: it is not repeated before a new shoot.
+    void readProductLeaveAdvice(consent.userId, tipsProduct).then((stored) => {
+      if (live) setKeptAdvice(stored ? { productId: tipsProduct, advice: stored.advice.filter((advice) => advice.code !== 'TAKE_CLOSEUP') } : null);
+    });
+    return () => { live = false; };
+  }, [tipsProduct, consent.userId]);
+  const keptEntries = keptAdvice && keptAdvice.productId === tipsProduct ? adviceEntries(keptAdvice.advice) : [];
   // The requested product is picked once, the first time the picker is reached (after any resume step), as if tapped.
   // Not found among the vendor's scannable products (all pages) = stay in the picker. Back from tips then shows the picker.
   const requested = useRef(productId ?? null);
@@ -373,7 +433,16 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     finally { setConsentBusy(false); }
   };
   const title = consentStep ? t('objectCapture.consent.title')
-    : flow.step === 'scanWarning' ? t('objectCapture.scanWarning.title') : t(`objectCapture.flow.titles.${flow.step}`);
+    : flow.step === 'scanWarning' ? t('objectCapture.scanWarning.title')
+      // The pre-check is the first part of "before you scan": that title, no new one.
+      : t(`objectCapture.flow.titles.${flow.step === 'precheck' ? 'tips' : flow.step}`);
+  // 06f: what the pre-check step shows of an answer, all from the shared texts: the route sentence, then the advice.
+  const sharedText = (key: string) => i18n.exists(key) && t(key).trim() !== '' ? t(key) : null;
+  const precheckRoute = precheck.answer?.route ? sharedText(captureRouteKey(precheck.answer.route)) : null;
+  const precheckEntries = precheck.answer
+    ? [...(precheckRoute ? [{ sentence: precheckRoute, part: null }] : []), ...adviceEntries(precheck.answer.advice)] : [];
+  const precheckHint = flow.step === 'precheck' && !precheck.answer && precheck.state !== 'failed' && precheck.photos.length < PRECHECK_MAX_PHOTOS
+    ? sharedText(capturePhotoSlotHintKey(precheck.photos.length === 0 ? 'FRONT' : 'DIAGONAL_LEFT')) : null;
   // The shared, owner-approved blocker sentences; one without a text in this build is left out, never shown as its key.
   const blockerTexts = (flow.step === 'scanWarning' ? flow.blockers ?? [] : [])
     .map(captureScanBlockerKey).filter((key) => i18n.exists(key)).map((key) => t(key)).filter((text) => text.trim() !== '');
@@ -416,6 +485,17 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
         </Card>)}
         {products.hasNextPage && <Button accessibilityLabel={t('objectCapture.flow.loadMore')} variant="secondary" loading={products.isFetchingNextPage} onPress={() => { void products.fetchNextPage(); }}>{t('objectCapture.flow.loadMore')}</Button>}
       </>}
+      {flow.step === 'precheck' && !!flow.meta && <>
+        {!!precheckHint && copy(precheckHint)}
+        {precheck.photos.length > 0 && <View style={{ flexDirection: 'row', gap: spacing[3] }}>
+          {precheck.photos.map((photo, index) => <Image key={photo.uri} testID={`object-capture-precheck-photo-${index}`} source={{ uri: photo.uri }} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 96, height: 96, borderRadius: 8 }} contentFit="cover" />)}
+        </View>}
+        {!precheck.answer && precheck.state !== 'failed' && precheck.photos.length < PRECHECK_MAX_PHOTOS && <Button testID="object-capture-precheck-take" variant="secondary" accessibilityLabel={t('objectCapture.native.manualShot')} loading={precheck.state === 'taking'} disabled={precheck.state === 'checking'} onPress={() => { void takePrecheckPhoto(); }}>{t('objectCapture.native.manualShot')}</Button>}
+        {!precheck.answer && precheck.state !== 'failed' && precheck.photos.length > 0 && <Button testID="object-capture-precheck-check" accessibilityLabel={t('objectCapture.precheck.check')} loading={precheck.state === 'checking'} disabled={precheck.state === 'taking'} onPress={() => { void checkPrecheck(); }}>{t('objectCapture.precheck.check')}</Button>}
+        {precheck.state === 'failed' && <Text testID="object-capture-precheck-unavailable" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.precheck.unavailable')}</Text>}
+        {precheckEntries.length > 0 && <ScanAdviceCard testID="object-capture-precheck" advice={{ entries: precheckEntries, band: null, none: false }} stopped={false} decides={false} />}
+        <Button testID="object-capture-precheck-continue" variant={precheck.answer || precheck.state === 'failed' ? 'primary' : 'secondary'} accessibilityLabel={t('objectCapture.flow.continue')} disabled={precheck.state === 'taking'} onPress={leavePrecheck}>{t('objectCapture.flow.continue')}</Button>
+      </>}
       {flow.step === 'scanWarning' && !!flow.meta && <>
         {blockerTexts.length > 0 && <Card testID="object-capture-scan-warning" style={{ gap: spacing[3] }}>
           {blockerTexts.map((text) => <Text key={text} maxFontSizeMultiplier={MAX_FONT_SCALE}>{text}</Text>)}
@@ -431,6 +511,7 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
         : <Spinner />)}
       {flow.step === 'tips' && !consentStep && <>
         <Card style={{ gap: spacing[3] }}><Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.flow.tips.title')}</Text>{['lighting', 'surface', 'walk', 'server'].map((key) => <Text key={key} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t(`objectCapture.flow.tips.${key}`)}</Text>)}</Card>
+        {keptEntries.length > 0 && <ScanAdviceCard testID="object-capture-kept-advice" advice={{ entries: keptEntries, band: null, none: false }} stopped={false} decides={false} />}
         <Button accessibilityLabel={t('objectCapture.flow.start')} onPress={() => { void start(); }}>{t('objectCapture.flow.start')}</Button>
       </>}
       {flow.step === 'reconstructing' && <>

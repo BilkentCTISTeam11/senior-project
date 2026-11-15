@@ -12,6 +12,9 @@ jest.mock('expo-router', () => ({
 let mockUser: { status: string; principal: { id: string } | null } = { status: 'authenticated', principal: { id: 'user-a' } };
 jest.mock('../auth/session', () => ({ useSession: (selector: (state: typeof mockUser) => unknown) => selector(mockUser) }));
 jest.mock('../objectCapture/evidenceUpload', () => ({ flushEvidence: jest.fn(async () => {}), evidenceResult: jest.fn(() => null) }));
+// The kept leave-check answers follow the same runs; their own suite is objectCaptureLeaveAdvice.
+jest.mock('../objectCapture/leaveCheck.api', () => ({ forgetLeaveChecks: jest.fn() }));
+jest.mock('../objectCapture/leaveAdvice', () => ({ pruneLeaveAdvice: jest.fn(async () => {}) }));
 
 beforeEach(() => { jest.clearAllMocks(); mockUser = { status: 'authenticated', principal: { id: 'user-a' } }; });
 

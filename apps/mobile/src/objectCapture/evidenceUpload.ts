@@ -6,6 +6,8 @@ import {
   discardObjectCapture, listObjectCapturesBrief, removeObjectCaptureEvidence, trimObjectCaptureToEvidence,
   type EvidenceFrame, type StoredObjectCapture,
 } from './objectCapture';
+import { pruneLeaveAdvice } from './leaveAdvice';
+import { leaveCheckOutcome } from './leaveCheck.api';
 import { discardSavedCapture, readUploadReceipt, rememberUpload, sweepUploadKeys } from './uploadReceipts';
 
 // OC-06 06c-2: the reference frames of a scan go to the evidence route after the model was accepted. The scan never
@@ -83,6 +85,67 @@ const results = new Map<string, EvidenceResult>();
 const lastTry = new Map<string, number>();
 export function evidenceResult(assetId: string): EvidenceResult | null { return results.get(assetId) ?? null; }
 
+// OC-06 06c-3 with 06f: a status screen that can take a close-up holds its asset's frames on the phone until the leave check
+// has answered without a close-up request, the close-up set went out, or the screen is left. Without a hold (no camera in
+// this build, the screen not open, or after a restart) the frames are deleted at the 201, as before.
+const holds = new Map<string, number>();
+const resent = new Set<string>();
+/** Holds the asset's frames for a close-up while the returned release has not been called. */
+export function holdEvidenceForCloseUp(assetId: string): () => void {
+  holds.set(assetId, (holds.get(assetId) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = (holds.get(assetId) ?? 1) - 1;
+    if (left > 0) holds.set(assetId, left); else holds.delete(assetId);
+    void flushEvidence();
+  };
+}
+/** Kept while held and not yet re-sent, and while the leave check has not answered or has asked for a close-up. */
+function keepForCloseUp(assetId: string, userId: string): boolean {
+  if (!holds.has(assetId) || resent.has(assetId)) return false;
+  const outcome = leaveCheckOutcome(assetId, userId);
+  return !Array.isArray(outcome) || outcome.some((advice) => advice.code === 'TAKE_CLOSEUP');
+}
+/** Tests only. */
+export function forgetCloseUpHolds(): void { holds.clear(); resent.clear(); }
+
+/**
+ * Sends the asset's kept frames again with up to two close-ups after them (slots 10 and 11 of 06c-1; the route takes 12
+ * files and replaces the asset's earlier set). Once, as the uploader, while the grant the frames were selected under is
+ * still current. Whatever it answers, the frames on the phone go afterwards: a failed upload leaves the earlier set on the
+ * server as it was. True for a 201. Never throws.
+ */
+export async function resendWithCloseUps(assetId: string, closeUps: EvidenceFrame[]): Promise<boolean> {
+  try {
+    await evidenceIdle();
+    const principal = useSession.getState().principal;
+    if (useSession.getState().status !== 'authenticated' || !principal || resent.has(assetId)) return false;
+    let found: { capture: StoredObjectCapture; productId: string; userId: string; grantedAt: string } | null = null;
+    for (const capture of await listObjectCapturesBrief()) {
+      const receipt = await readUploadReceipt(capture.captureId);
+      if (receipt?.assetId === assetId && receipt.evidence?.state === 'SENT') {
+        found = { capture, productId: receipt.productId, userId: receipt.evidence.userId, grantedAt: receipt.evidence.grantedAt };
+        break;
+      }
+    }
+    if (!found || found.userId !== principal.id) return false;
+    const frames = [...(found.capture.evidence ?? []), ...closeUps.slice(0, 2)].slice(0, 12);
+    try {
+      const me = await loadConsentMe();
+      if (!me.objectCaptureConsent?.enabled || !sameGrant(currentObjectCaptureGrant(me)?.grantedAt, found.grantedAt)) return false;
+      if (!found.capture.evidence?.length) return false;
+      // `resent` is set only afterwards: a flush that runs meanwhile must not delete files that are being read.
+      const answer = await postEvidence({ productId: found.productId, assetId, frames, userId: found.userId });
+      return evidenceOutcome(answer.status, answer.code) === 'sent';
+    } finally {
+      resent.add(assetId);
+      await discardSavedCapture(found.capture.captureId, { assetId, productId: found.productId }).catch(() => {});
+    }
+  } catch { return false; }
+}
+
 const delay = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
 async function settle(capture: StoredObjectCapture): Promise<void> {
@@ -107,6 +170,11 @@ async function settle(capture: StoredObjectCapture): Promise<void> {
     // The receipt loses its evidence part first, so a failed delete is finished by the scan screen as before.
     await discardSavedCapture(capture.captureId, { assetId, productId });
   };
+  // Stored on the server and kept only for a close-up (06c-3, 06f): they go as soon as no status screen holds them for one.
+  if (evidence.state === 'SENT') {
+    if (principal.id !== evidence.userId || !keepForCloseUp(assetId, evidence.userId)) await discardSavedCapture(capture.captureId, { assetId, productId });
+    return;
+  }
   let state: EvidenceState = nextEvidenceState('EVIDENCE_PENDING', { type: 'RESUME' });
   if (principal.id !== evidence.userId || frames.length === 0) state = nextEvidenceState(state, { type: 'REVOKED' });
   else if (Date.now() - evidence.firstAt > EVIDENCE_PENDING_LIMIT_MS) state = nextEvidenceState(state, { type: 'EXPIRED' });
@@ -132,6 +200,13 @@ async function settle(capture: StoredObjectCapture): Promise<void> {
     const answer = await postEvidence({ productId, assetId, frames, userId: evidence.userId });
     const outcome = evidenceOutcome(answer.status, answer.code);
     state = nextEvidenceState(state, { type: 'UPLOAD', outcome, triesLeft: tries > 0 });
+    if (state === 'DONE' && outcome === 'sent' && keepForCloseUp(assetId, evidence.userId)) {
+      // 06c-3: the frames stay, trimmed, until the leave check has answered; a close-up is added to them and the set sent again.
+      results.set(assetId, 'sent');
+      await rememberUpload(capture.captureId, { assetId, productId, evidence: { ...evidence, state: 'SENT', attempts } });
+      await trimObjectCaptureToEvidence(capture.captureId).catch(() => {});
+      return;
+    }
     if (state === 'DONE') { await done(outcome === 'sent' ? 'sent' : 'failed'); return; }
     if (state === 'EVIDENCE_SENDING') await delay(EVIDENCE_RETRY_DELAY_MS);
   }
@@ -196,6 +271,8 @@ export async function purgeLocalEvidence(userId: string): Promise<void> {
   // At most two seconds for a running flush. After that the purge goes on beside it: a set that is on its way arrives
   // after the server's withdrawal and is refused there, and the flush then finds its capture already gone.
   await evidenceIdle();
+  // The leave-check answers kept for this user go with the frames (06c-3).
+  await pruneLeaveAdvice({ onlyUserId: userId });
   let captures: StoredObjectCapture[];
   try { captures = await listObjectCapturesBrief(); }
   catch (error) {

@@ -2666,6 +2666,10 @@
       "title": "Bu ürün için tarama büyük olasılıkla işe yaramaz",
       "scanAnyway": "Yine de tara"
     },
+    "precheck": {
+      "check": "Fotoğrafları kontrol et",
+      "unavailable": "Kontrol şu anda yapılamıyor."
+    },
     "advice": {
       "title": "Çekim önerileri",
       "preparing": "Bu tarama için öneriler hazırlanıyor.",

@@ -27,9 +27,11 @@
     "expo-constants": "~57.0.20",
     "expo-dev-client": "~57.0.19",
     "expo-image": "~57.0.5",
+    "expo-image-manipulator": "~57.0.22",
+    "expo-image-picker": "~57.0.21",
     "expo-linking": "~57.0.11",
-    "expo-location": "~57.0.20",
     "expo-localization": "~57.0.2",
+    "expo-location": "~57.0.20",
     "expo-router": "~57.0.24",
     "expo-secure-store": "~57.0.4",
     "expo-splash-screen": "~57.0.9",
@@ -68,8 +70,13 @@
   "jest": {
     "preset": "jest-expo",
     "watchman": false,
-    "testPathIgnorePatterns": ["<rootDir>/e2e/", "<rootDir>/src/__tests__/helpers/"],
-    "setupFilesAfterEnv": ["<rootDir>/src/test-utils/ciTiming.ts"],
+    "testPathIgnorePatterns": [
+      "<rootDir>/e2e/",
+      "<rootDir>/src/__tests__/helpers/"
+    ],
+    "setupFilesAfterEnv": [
+      "<rootDir>/src/test-utils/ciTiming.ts"
+    ],
     "moduleNameMapper": {
       "^react$": "<rootDir>/node_modules/react",
       "^react/(.*)$": "<rootDir>/node_modules/react/$1",

@@ -662,6 +662,131 @@ recorded with the frames). B4: the probe list could not de-risk fixed mode and t
 (now probes 0 to 5, the export and E1 to E5). The twelve majors, the minors, the answers to open questions 2 and 3 and
 the evidence for every statement are in `OC-06-review-rev1.md`; all blockers and majors are taken into this revision.
 
+## As built: the phone's open items (2026-11-15, not committed)
+
+Only `apps/mobile` changed. No API, worker or package change was needed or made.
+
+**A. Leave-check advice the vendor can still see later (06c-3).**
+
+- `objectCapture/leaveAdvice.ts` keeps the last readable answer per asset in AsyncStorage, under
+  `keyif.object-capture.leave-advice.<userId>.<productId>.<assetId>`. The value holds only `[{code, part?}]` and
+  `checkedAt`. It is read back through `captureAdviceListOf`, so a code the build no longer knows is left out.
+- An empty readable answer keeps nothing. Every kept answer drops the older answers of the same product.
+- An error, a timeout or `readable: false` leaves the kept answer alone.
+- The kept answer is cleared:
+  - on sign-out or when the server ends the session (an authenticated user turns into a guest; an offline launch as a
+    guest is not a sign-out);
+  - for every other user, and after 7 days, at each housekeeping run (`useEvidenceHousekeeping`: sign-in and every
+    return to the foreground);
+  - on withdrawal (`purgeLocalEvidence`), for the user who withdrew;
+  - when the status screen sees the asset (or its repair child) `VALIDATED`.
+- Shown again in two places. Neither adds wording.
+  - The asset's status screen: `useLeaveCheck` shows this session's answer, or else the kept one, and never asks
+    again.
+  - The tips step of the next scan of the same product. It is reached by the vendor panel's "3D tara" (`/vendor-scan`
+    with `productId`) and by the picker. It uses the same card, without the "decides" line and without `TAKE_CLOSEUP`,
+    since the frames of that scan are gone.
+- After Done, nothing native leads back to an old asset's status screen. The tips step is where a vendor who left meets
+  the advice. The web model page is out of scope.
+- **Every cache is keyed by user and asset** (after a review of the committed `leaveCheck.api.ts`). The in-session
+  `asked` and `answers` maps and the kept answer all carry the signed-in user's id. A second user in the same app session
+  neither sees nor reuses the first user's check. Sign-out empties the maps (`forgetLeaveChecks`). An answer that lands
+  after a sign-out is neither kept nor shown.
+- **Not aborted on unmount, by decision.** A request that is running is not aborted when the screen goes. The check is
+  billed either way, so its answer is kept rather than thrown away.
+- Billing: one call per evidence set and app session. Nothing asks again after a restart, and a kept answer is never
+  re-asked. The only second call is the close-up re-check below, which the server's cap of 3 per asset allows.
+
+**B. 06d-4, the status screen follows a rejected root to its repair child.**
+
+- `polling.ts` `repairFollowOf(root)` returns one of three results:
+  - `follow` with the child id, for `REJECTED` whose structured reason has exactly one issue, `SCALE_MISMATCH`, and a
+    `repairedAssetId` that is a UUID;
+  - `completing`, for the same rejection without a child;
+  - `show` for anything else, including an admin's free text and any other or additional issue.
+- The screen polls the root. Once the root names its child, it polls `GET …/assets/:childId` instead. That route
+  accepts any asset of the product (`vendor-assets.controller.ts` `one()`, checked). The id check accepts exactly that
+  child.
+- While `completing`, the root is polled further within the existing 10-minute limit.
+- The child's state and its `aiReview` are shown like any asset's. The evidence upload and the leave check stay on the
+  root, because the leave check route accepts roots only.
+- When the limit passes without a child, the root's rejection is shown as before (rule 5).
+- **Difference from the text:** "being completed" is told with the existing status line `status.VALIDATING`
+  ("Modelin kontrol ediliyor" / "Checking your model") plus the spinner, with no reason shown. A sentence of its own
+  would be new wording. It is proposed to the owner and not built.
+- Polling already dropped an answer with a wrong id without counting a failure (the failure count is reset before
+  `onAsset`). That is unchanged: such an answer is never shown and the screen keeps asking.
+
+**C. 06f, the pre-check screen, and the close-up re-send of 06c-3.**
+
+- **Gate.** Three conditions must all hold:
+  - inside the scan flow, which is reachable only where the scan is (iOS with Object Capture, an approved vendor);
+  - consent state `granted`;
+  - `phonePhotosEnabled()`: the build flag `EXPO_PUBLIC_OBJECT_CAPTURE_PRECHECK=1` (deliberately not `__DEV__`) and
+    the native modules `ExponentImagePicker` and `ExpoImageManipulator` in the binary.
+
+  With an older dev client the packages are never required, and the flow is as before.
+- **Dependencies** (through `expo install`): `expo-image-picker ~57.0.21` (camera only, `launchCameraAsync`) and
+  `expo-image-manipulator ~57.0.22` (upright JPEG, at most 1600 px, quality 0.85). The image picker's config plugin is
+  not added, so its default English permission texts are not added either. The existing `NSCameraUsageDescription`
+  covers the camera. No photo-library or microphone permission is used.
+- **The step.** After a product is chosen, before the stored warning, the consent step and the tips:
+  - AppBar title "Taramadan önce";
+  - the shared hint `slotHint.FRONT`, then `slotHint.DIAGONAL_LEFT` for an optional second photo;
+  - "Fotoğraf çek" (the existing `native.manualShot`), with at most 2 photos;
+  - "Fotoğrafları kontrol et" (new);
+  - the answer in the "Çekim önerileri" card: the route sentence (`captureRoute*`) and the advice with part labels,
+    without the "decides" line;
+  - "Devam et" (existing).
+- **Going on.** "Devam et" goes on at any time; a late answer is dropped. A new answer with `scanWarning` leads to the
+  existing "scan anyway" step with its blockers. Without a new answer, the stored warning decides as before.
+- **Errors.** Any failure shows "Kontrol şu anda yapılamıyor." (new) and the scan goes on.
+- **Not built.** Slot labels and "missing views" are not shown; they are the photo route's. The preselection of the
+  fixed-mode switches from `AGAINST_WALL_USE_FIXED_MODE` (06d-1) is not built either, because the switches themselves
+  do not exist on the phone yet.
+- **Request** (`precheck.api.ts` `runPrecheck`): XHR multipart with 1 or 2 files in `photos` (`source` is left at its
+  default, `PHOTOS`), a 45 s timeout, and one refresh on a 401. It never throws. The 2 MB limit is not measured on the
+  phone: 1600 px at quality 0.85 is expected to stay well below it. A 413 shows the "not available" line.
+- **Close-up (06c-3).** With the gate open, the status screen holds its asset's frames
+  (`holdEvidenceForCloseUp`). At the 201 the receipt becomes `evidence.state = 'SENT'`, the folder is trimmed to
+  `Evidence/` and kept. Under each `TAKE_CLOSEUP` entry (2 at most) there is a "Fotoğraf çek" button. "Fotoğrafları
+  kontrol et" then calls `resendWithCloseUps`:
+  - once, as the uploader, only while the grant is the same;
+  - the kept frames, then the close-ups, 12 at most;
+  - the frames on the phone are deleted afterwards, whatever the answer.
+
+  After a 201 the leave check is asked a second time (round 2). The frames are deleted at the next outbox run once the
+  check answers without a close-up request, the screen is left, or the app restarts (no hold).
+- **Difference from the text:** the close-ups are not written to `Evidence/10.jpg` and `11.jpg`. They are sent from the
+  app's cache after the kept frames, so their multipart names follow the frame count. Writing to the slots would need a
+  native function. Without the gate, frames are deleted at the 201 as before.
+
+**New sentences for the owner** (phone copy, "sen" register; neither is shown before the build flag is set):
+
+| Key | tr | en | Where |
+| --- | --- | --- | --- |
+| `objectCapture.precheck.check` | Fotoğrafları kontrol et | Check the photos | Button on the pre-check step and under a close-up request |
+| `objectCapture.precheck.unavailable` | Kontrol şu anda yapılamıyor. | The check is not available now. | Pre-check failure; close-up re-send failure |
+
+Proposed and not built: a status line for 06d-4 rule 2, "Modelin sunucuda tamamlanıyor." / "Your model is being
+completed on the server."
+
+**The next native build must contain:**
+
+- the two new modules, which autolink: `pod install` on prebuild;
+- `EXPO_PUBLIC_OBJECT_CAPTURE_PRECHECK=1` in the bundle's environment, only once the owner has read the two sentences;
+- for the leave check and the close-up: `CAPTURE_PRECHECK_ENABLED`, `CAPTURE_LEAVE_CHECK_ENABLED` and the version-2
+  consent text on the server, as OC-08 says.
+
+**Only a device can confirm:**
+
+- the camera sheet, and the permission prompt with the existing text;
+- that `manipulateAsync` writes an upright, baseline JPEG without EXIF and under 2 MB;
+- multipart upload of cache-file URIs;
+- that the hold keeps the frames on a real 201 timing (the screen must mount before the first evidence try answers);
+- the close-up round trip against a live server;
+- the 06d-4 child switch against a worker on `v2` with Blender on.
+
 ## Open points from the 06b/06c review (2026-11-14)
 
 - `grantable` is computed by the server for the profile locale, while the card shows the app language. If one locale
