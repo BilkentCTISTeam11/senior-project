@@ -6402,6 +6402,10 @@
           "skirting": {
             "description": "CV2-25 skirting presets are enabled in this environment (SKIRTING_ENABLED).",
             "type": "boolean"
+          },
+          "wallThickness": {
+            "description": "LV-8k: a wall's typed thickness can be set (WALL_THICKNESS_ENABLED); off, a new or changed thickness is refused (422 FEATURE_DISABLED).",
+            "type": "boolean"
           }
         },
         "required": [
@@ -6413,7 +6417,8 @@
           "materialColor",
           "designZones",
           "designWalls",
-          "designOpenings"
+          "designOpenings",
+          "wallThickness"
         ],
         "type": "object"
       },
@@ -16150,6 +16155,14 @@
             },
             "maxItems": 40,
             "type": "array"
+          },
+          "wallThickness": {
+            "description": "LV-8k: sets (a number) or clears (`null`) the thickness of the listed walls, by wall id; walls not listed keep theirs, and every PATCH keeps stored thicknesses by wall id. Never together with `floorPolygon` (400 WALL_THICKNESS_INVALID, reason WITH_POLYGON). 400 WALL_THICKNESS_INVALID with `details.reason` (and `details.wallId` when one wall is meant): NO_WALL_IDS, DUPLICATE_ID, UNKNOWN_WALL, RANGE (0.10 to 0.60 m) or SHAPE (the bodies do not make a simple outline). A new or changed value while WALL_THICKNESS_ENABLED is off answers 422 FEATURE_DISABLED; clearing and the stored value sent again are allowed. Lowering a thickness under a stored niche is never refused (the niche is drawn at the new cap and warned).",
+            "items": {
+              "$ref": "#/components/schemas/WallThicknessInputDto"
+            },
+            "maxItems": 40,
+            "type": "array"
           }
         },
         "type": "object"
@@ -16781,6 +16794,27 @@
         "required": [
           "wallIndex",
           "colorHex"
+        ],
+        "type": "object"
+      },
+      "WallThicknessInputDto": {
+        "properties": {
+          "thickness": {
+            "description": "Metres, 0.10 to 0.60 (rounded to 1 cm; 0.10 is the default and is stored as absent). `null` clears the wall's value. A range or shape problem answers 400 WALL_THICKNESS_INVALID with `details.reason`.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "wallId": {
+            "description": "The id of a wall of the room (`document.walls[i].id`).",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "wallId",
+          "thickness"
         ],
         "type": "object"
       },

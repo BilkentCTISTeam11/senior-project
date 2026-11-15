@@ -3983,7 +3983,7 @@
       "DESIGN_CEILING_CONCEPT_CONFLICT": "Tavan hazır tasarımları henüz kullanılamıyor.",
       "DESIGN_ZONE_PRODUCT_UNSUPPORTED": "Bu tür tasarım bölgesi henüz katalog ürünü kullanamaz; bir renk veya malzeme seçin.",
       "WALL_ZONE_NICHE_OVER_OPENING": "Duvar nişi bir kapıya veya pencereye taşıyor.",
-      "WALL_ZONE_NICHE_TOO_DEEP": "Duvar nişi duvarın izin verdiğinden (8 cm) daha derin olamaz.",
+      "WALL_ZONE_NICHE_TOO_DEEP": "Duvar nişi duvarın izin verdiğinden ({{maxCm}} cm) daha derin olamaz.",
       "NEW_WALL_BLOCKS_OPENING": "Yeni duvar bir kapıyı veya pencereyi kapatır.",
       "NEW_WALL_OVERLAPS_SOLID": "Yeni duvar başka bir yeni duvara, duvar kalınlaştırmasına veya yerleşik dolaba biniyor.",
       "JOINERY_OVERLAPS_JOINERY": "İki yerleşik dolap kutusu üst üste biniyor.",
@@ -5263,6 +5263,26 @@
         "CEILING_HOLES_UNSUPPORTED": "Tavan alanlarında henüz orta açıklık yok.",
         "DESIGN_ZONE_OUTSIDE_ROOM": "Bölge odanın dışına taşıyor.",
         "DESIGN_ZONE_GEOMETRY": "Bölgenin şekli geçersiz."
+      }
+    },
+    "wallThickness": {
+      "title": "Duvar kalınlığı",
+      "field": "Kalınlık (cm, {{min}} ile {{max}} arası)",
+      "default": "Varsayılan ({{cm}} cm)",
+      "hint": "{{name}}: odanın iç ölçüsü değişmez, duvar dışa doğru kalınlaşır.",
+      "nicheLimit": "Bu duvarda niş en çok {{cm}} cm derin olabilir.",
+      "nicheNotice": "Bu tasarımda duvarın yeni kalınlığından daha derin {{count}} niş var. Nişler silinmez, duvarın izin verdiği kadar derin çizilir; derinliklerini azaltabilirsiniz.",
+      "uniform": "Bu kalınlıklar odanın şekline sığmıyor. Oda şimdilik hep {{cm}} cm'lik duvarlarla çiziliyor; bir duvarın kalınlığını azaltın.",
+      "range": "Duvar kalınlığı {{min}} ile {{max}} cm arasında olmalı.",
+      "saved": "Duvar kalınlığı güncellendi",
+      "undo": "Kalınlığı geri al",
+      "err": {
+        "RANGE": "Duvar kalınlığı 10 ile 60 cm arasında olmalı.",
+        "SHAPE": "Bu kalınlık odanın şekline sığmıyor: duvarlar birbirine giriyor. Daha ince bir değer deneyin.",
+        "UNKNOWN_WALL": "Bu duvar artık odada yok. Sayfayı yenileyip tekrar deneyin.",
+        "NO_WALL_IDS": "Duvarlar henüz numaralanmadı. Birazdan tekrar deneyin.",
+        "GENERIC": "Duvar kalınlığı kaydedilemedi. Sayfayı yenileyip tekrar deneyin.",
+        "FEATURE_DISABLED": "Duvar kalınlığı bu ortamda henüz açık değil."
       }
     },
     "wallName": {

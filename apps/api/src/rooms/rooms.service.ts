@@ -64,6 +64,8 @@ import { RoomMatchEnqueuer } from '../capture/room-match/room-match-enqueuer';
 import { StorageService } from '../storage/storage.service';
 import { DesignsService } from './designs.service';
 import { ConsentStateService } from '../users/consent-state.service';
+import { AppConfigService } from '../config/app-config.service';
+import { applyWallThickness, planWallThickness } from './wall-thickness';
 import { type ApplyOpeningProductDto } from './dto/opening-product.dto';
 import { CAPTURE_COLOR_CONSENT_VERSION, CAPTURE_CONSENT_LATEST_VERSION, CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
 import {
@@ -177,6 +179,8 @@ export class RoomsService {
     @Optional() private readonly storage?: StorageService,
     /** M9-4: queues the scan-to-editor matcher after a capture room was written. Absent in older positional test constructions. */
     @Optional() private readonly matcher?: RoomMatchEnqueuer,
+    /** LV-8k: the `WALL_THICKNESS_ENABLED` flag; absent in positional test constructions, which reads as off. */
+    @Optional() private readonly config?: AppConfigService,
   ) {}
 
   async listMine(userId: string): Promise<RoomView[]> {
@@ -391,6 +395,10 @@ export class RoomsService {
     if (dto.floorPolygon && signedArea(dto.floorPolygon.map(([x, z]) => [round(x), round(z)] as Vec2)) < 0
       && hasWallKeyedData(current))
       throw new BadRequestException({ code: 'POLYGON_WINDING', message: 'The floor polygon must be counter-clockwise.' });
+    // LV-8k: validated against the STORED room (never together with a polygon); a throw here is a 400 / 422 before anything is built.
+    const wallThicknessPlan = dto.wallThickness !== undefined
+      ? planWallThickness(current, dto.wallThickness, { withPolygon: dto.floorPolygon !== undefined, enabled: this.config?.get('WALL_THICKNESS_ENABLED') === true })
+      : null;
     const polygon = dto.floorPolygon ?? current.floorPolygon;
     const ceilingHeight = dto.ceilingHeight ?? current.ceilingHeight;
     const openings = dto.openings
@@ -533,7 +541,11 @@ export class RoomsService {
       structureOpenings,
       // Carried-over openings follow their wall out; ones the client just sent must be valid.
       dto.structureOpenings === undefined,
-      (input) => reconcileWallIds(current.floorPolygon, current.walls, input, dto.wallIds ?? undefined).walls,
+      // LV-8k: `reconcileWallIds` keeps each kept wall's other fields (the thickness) by id on EVERY PATCH; a `wallThickness` plan is applied after it.
+      (input) => {
+        const walls = reconcileWallIds(current.floorPolygon, current.walls, input, dto.wallIds ?? undefined).walls;
+        return wallThicknessPlan ? applyWallThickness(walls, wallThicknessPlan) : walls;
+      },
     );
     assertOpeningKinds(dto.openings ?? [], dto.structureOpenings ?? []);
     // A design-share copy (`copyDocument`) keeps source CAPTURE but has no scanned objects and no capture status: nothing was scanned

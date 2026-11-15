@@ -41,6 +41,7 @@ export * from './slidingTrack';
 export * from './openingBindings';
 export * from './structureOpenings';
 export * from './wallIds';
+export * from './wallThickness';
 export * from './curtainRails';
 export * from './wallSpans';
 export * from './curtainLayers';

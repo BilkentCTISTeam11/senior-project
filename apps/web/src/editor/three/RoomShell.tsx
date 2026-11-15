@@ -35,6 +35,7 @@ import {
   openingFrameCaster,
   surfaceVisible,
   WALL_THICKNESS,
+  wallThicknessOf,
   wallsOf,
   barnRailBoxes,
   SLIDING_TRACK,
@@ -46,6 +47,7 @@ import {
   type RoomStairView,
 } from '@keyif/scene-engine';
 import { DEFAULT_CEILING_KEY, materialByKey, resolveCeilingKey } from '../materials';
+import { shellWallThicknesses } from '../wallThicknessGate';
 import { fittedOpeningIds, isSlidingDoor, resolveOpeningFinish, resolveOpeningProduct, type ResolvedOpeningFinish } from '../openings';
 import { Line } from '@react-three/drei';
 import { takeClick } from './clickGesture';
@@ -615,7 +617,14 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const wallNiches = useMemo(() => designWallNiches(shellDesign), [shellDesign]);
   const designStructureFinishes = useMemo(() => new Map(shellDesign.structureFinishes.map((f) => [f.structureId, f.material] as const)), [shellDesign]);
   const hasWallDesign = shellDesign.wallZones.length > 0 || shellDesign.joinery.length > 0;
-  const geometry = useMemo(() => extrudeRoom(shellRoom, undefined, wallNiches.length > 0 ? { niches: wallNiches } : undefined), [shellRoom, wallNiches]);
+  // LV-8k: each wall's stored thickness goes into the same extrusion, as one array computed inside this memo (it changes only with the room), whatever
+  // `VITE_WALL_THICKNESS` says (the flag gates only the field and the PATCH: stored data always renders). A room that stores none passes nothing: the uniform
+  // shell, byte for byte. The dollhouse and the home views never do.
+  const geometry = useMemo(() => {
+    const wallThicknesses = shellWallThicknesses(shellRoom);
+    const options = { ...(wallNiches.length > 0 ? { niches: wallNiches } : {}), ...(wallThicknesses ? { wallThicknesses } : {}) };
+    return extrudeRoom(shellRoom, undefined, Object.keys(options).length > 0 ? options : undefined);
+  }, [shellRoom, wallNiches]);
   // P3-6i: a stairwell cuts the floor (same object back without rings). The UNCUT `geometry.floor` stays the base of the
   // room's own ceiling and its shadow caster; the cut floor feeds the floor, its underside, the overlays and its caster.
   const cut = useMemo(() => applyStairwellCut(geometry, shellRoom, stairView.floorRings), [geometry, shellRoom, stairView.floorRings]);
@@ -1785,6 +1794,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                     interactive && o.id !== draftOpeningId
                       ? shellHandlers({ kind: 'opening', id: o.id }, { enabled: wallSolid })
                       : {};
+                  // LV-8k: the selection outline spans the wall's own depth (the product itself stays where it is: the catalogue `OpeningProduct` call is unchanged).
+                  const outlineDepth = wallThicknessOf(shellRoom, o.wallIndex);
                   return (
                     <group key={o.id} userData={{ editorInteraction: 'opening', shellOpening: o.id !== draftOpeningId }} raycast={openingGate} {...handlers}>
                       {/* Local frame: x along the wall, z into the room (see OpeningMesh). */}
@@ -1795,8 +1806,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                         {o.id !== draftOpeningId && (
                           <OpeningOutline
                             id={o.id}
-                            size={{ width: o.width + 0.04, height: o.height + 0.04, depth: WALL_THICKNESS + 0.04 }}
-                            position={[0, 0, -WALL_THICKNESS / 2]}
+                            size={{ width: o.width + 0.04, height: o.height + 0.04, depth: outlineDepth + 0.04 }}
+                            position={[0, 0, -outlineDepth / 2]}
                           />
                         )}
                         {o.id === draftOpeningId ? (

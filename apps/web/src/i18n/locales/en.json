@@ -3984,7 +3984,7 @@
       "DESIGN_CEILING_CONCEPT_CONFLICT": "Ceiling presets are not available yet.",
       "DESIGN_ZONE_PRODUCT_UNSUPPORTED": "This kind of design zone cannot use a catalogue product yet; choose a colour or a material.",
       "WALL_ZONE_NICHE_OVER_OPENING": "A wall niche would cut into a door or window.",
-      "WALL_ZONE_NICHE_TOO_DEEP": "A wall niche cannot be deeper than the wall allows (8 cm).",
+      "WALL_ZONE_NICHE_TOO_DEEP": "A wall niche cannot be deeper than the wall allows ({{maxCm}} cm).",
       "NEW_WALL_BLOCKS_OPENING": "A new wall would block a door or window.",
       "NEW_WALL_OVERLAPS_SOLID": "A new wall overlaps another new wall, a wall lining or built-in joinery.",
       "JOINERY_OVERLAPS_JOINERY": "Two built-in joinery boxes overlap.",
@@ -5270,6 +5270,26 @@
         "CEILING_HOLES_UNSUPPORTED": "Ceiling areas cannot have centre openings yet.",
         "DESIGN_ZONE_OUTSIDE_ROOM": "The zone would leave the room.",
         "DESIGN_ZONE_GEOMETRY": "The zone's shape is invalid."
+      }
+    },
+    "wallThickness": {
+      "title": "Wall thickness",
+      "field": "Thickness (cm, {{min}} to {{max}})",
+      "default": "Default ({{cm}} cm)",
+      "hint": "{{name}}: the inside size of the room stays, the wall grows outward.",
+      "nicheLimit": "A niche in this wall can be at most {{cm}} cm deep.",
+      "nicheNotice": "This design has {{count}} niche(s) deeper than the wall's new thickness allows. They are not deleted; they are drawn as deep as the wall allows. You can make them shallower.",
+      "uniform": "These thicknesses do not fit the room's shape. The room is drawn with {{cm}} cm walls for now; make one wall thinner.",
+      "range": "Wall thickness must be between {{min}} and {{max}} cm.",
+      "saved": "Wall thickness updated",
+      "undo": "Undo thickness",
+      "err": {
+        "RANGE": "Wall thickness must be between 10 and 60 cm.",
+        "SHAPE": "This thickness does not fit the room's shape: the walls run into each other. Try a smaller value.",
+        "UNKNOWN_WALL": "This wall is no longer in the room. Reload and try again.",
+        "NO_WALL_IDS": "The walls are not numbered yet. Try again in a moment.",
+        "GENERIC": "The wall thickness could not be saved. Reload and try again.",
+        "FEATURE_DISABLED": "Wall thickness is not available in this environment yet."
       }
     },
     "wallName": {

@@ -204,6 +204,8 @@ export const useUpdateRoom = () =>
         floorPolygon?: Vec2[];
         /** CV3-01a: one id per `floorPolygon` edge; only for a room loaded with `walls`. */
         wallIds?: string[];
+        /** LV-8k: sets (metres) or clears (`null`) the thickness of the listed walls by id; never together with `floorPolygon`. */
+        wallThickness?: { wallId: string; thickness: number | null }[];
         openings?: OpeningInput[];
         // LV-4m: `split: null` turns a raised side back into a plain rectangle; a missing key keeps a stored split.
         raisedAreas?: (Omit<RaisedArea, 'split'> & { split?: RaisedArea['split'] | null })[];

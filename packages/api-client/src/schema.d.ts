@@ -6888,6 +6888,8 @@ export interface components {
             modular: boolean;
             /** @description CV2-25 skirting presets are enabled in this environment (SKIRTING_ENABLED). */
             skirting: boolean;
+            /** @description LV-8k: a wall's typed thickness can be set (WALL_THICKNESS_ENABLED); off, a new or changed thickness is refused (422 FEATURE_DISABLED). */
+            wallThickness: boolean;
         };
         DesignModularCatalogueResponse: {
             systems: components["schemas"]["DesignModularSystemResponse"][];
@@ -9503,6 +9505,8 @@ export interface components {
             }[];
             /** @description CV3-01a: one id per edge of `floorPolygon`, sent only with it (else WALL_IDS_INVALID). An id is kept when it names a wall of this room and is not repeated; any other is replaced by a new one. Send it with every edit that adds or removes a corner; without it ids carry over only when the walls clearly stay in place. */
             wallIds?: string[];
+            /** @description LV-8k: sets (a number) or clears (`null`) the thickness of the listed walls, by wall id; walls not listed keep theirs, and every PATCH keeps stored thicknesses by wall id. Never together with `floorPolygon` (400 WALL_THICKNESS_INVALID, reason WITH_POLYGON). 400 WALL_THICKNESS_INVALID with `details.reason` (and `details.wallId` when one wall is meant): NO_WALL_IDS, DUPLICATE_ID, UNKNOWN_WALL, RANGE (0.10 to 0.60 m) or SHAPE (the bodies do not make a simple outline). A new or changed value while WALL_THICKNESS_ENABLED is off answers 422 FEATURE_DISABLED; clearing and the stored value sent again are allowed. Lowering a thickness under a stored niche is never refused (the niche is drawn at the new cap and warned). */
+            wallThickness?: components["schemas"]["WallThicknessInputDto"][];
         };
         UpdateSpaceDto: {
             /**
@@ -9688,6 +9692,12 @@ export interface components {
         WallColorInputDto: {
             colorHex: string;
             wallIndex: number;
+        };
+        WallThicknessInputDto: {
+            /** @description Metres, 0.10 to 0.60 (rounded to 1 cm; 0.10 is the default and is stored as absent). `null` clears the wall's value. A range or shape problem answers 400 WALL_THICKNESS_INVALID with `details.reason`. */
+            thickness: number | null;
+            /** @description The id of a wall of the room (`document.walls[i].id`). */
+            wallId: string;
         };
         WarnDto: {
             /** @description Sent to the person. */

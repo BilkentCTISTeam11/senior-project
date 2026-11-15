@@ -32,6 +32,7 @@ import { frameBands, frameLipDrop, frameProfileGeometry, frameRisers, hasFramePr
 import { ceilingAreaRegion, hasCeilingHoles } from './ceilingRings';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, pointInPolygon, signedArea, wallsOf } from './polygon';
+import { wallShellOf } from './wallThickness';
 import { raisedOutline, raisedHoles } from './raisedAreas';
 import { regionTriangles } from './areaRegion';
 import { raisedRiserSegments, raisedWallCapSegments } from './floorProfile';
@@ -474,6 +475,13 @@ export interface ExtrudeOptions {
    * `reveals` and a back face to `nicheBacks`; the outer face and the wall's body are untouched. Absent or empty: the legacy geometry, byte for byte.
    */
   niches?: readonly WallNiche[];
+  /**
+   * LV-8k: the body thickness (metres) of every edge of `room.floorPolygon`, in the stored edge order (one `wallThicknessesOf(room)`). The wall
+   * bodies, caps, corner blocks and reveals then use each wall's own thickness (`wallOuterPolygon`); the slab depth stays the scalar
+   * `wallThickness` parameter. Absent, of another length, not finite, all equal to the scalar, or an outline that is not simple: the uniform
+   * shell, byte for byte. The editor's `RoomShell` passes it (flag `VITE_WALL_THICKNESS`); the home views never do.
+   */
+  wallThicknesses?: readonly number[];
 }
 
 /**
@@ -498,6 +506,9 @@ export function extrudeRoom(
   const outerPolygon = offsetPolygon(poly, wallThickness);
   const wallList = wallsOf(poly);
   const count = wallList.length;
+  // LV-8k: null = the uniform shell below, exactly as before.
+  const perWall = wallShellOf(room.floorPolygon, options.wallThicknesses, wallThickness);
+  const thicknessOfWall = (index: number): number => (perWall ? perWall.thicknesses[index]! : wallThickness);
   const orientation = signedArea(poly) >= 0 ? 1 : -1;
   // A vertex is convex when the boundary turns the same way as the polygon winds.
   const convex = wallList.map((after, v) => {
@@ -514,13 +525,19 @@ export function extrudeRoom(
     convex[vertex]
       ? [inner[0] + outward[0] * wallThickness, inner[1] + outward[1] * wallThickness]
       : outerPolygon[vertex]!;
+  /** LV-8k: where a wall's outer face starts / ends (the join points of the per-wall shell, else the uniform rule). */
+  const outerStartOf = (w: (typeof wallList)[number]): Vec2 =>
+    perWall ? perWall.joins[w.index]!.nextStart : outerEndAt(w.index, w.start, outwardOf(w));
+  const outerEndOf = (w: (typeof wallList)[number]): Vec2 =>
+    perWall ? perWall.joins[(w.index + 1) % count]!.prevEnd : outerEndAt((w.index + 1) % count, w.end, outwardOf(w));
   const openings: readonly RoomOpening[] = room.openings ?? [];
   const walls: WallMesh[] = wallList.map((w) => {
     const [sx, sz] = w.start;
     const [ex, ez] = w.end;
     const [nx, nz] = w.inwardNormal;
-    const outerStart = outerEndAt(w.index, w.start, outwardOf(w));
-    const outerEnd = outerEndAt((w.index + 1) % count, w.end, outwardOf(w));
+    const wT = thicknessOfWall(w.index);
+    const outerStart = outerStartOf(w);
+    const outerEnd = outerEndOf(w);
     const outerLength = Math.hypot(outerEnd[0] - outerStart[0], outerEnd[1] - outerStart[1]);
     const [osx, osz] = outerStart;
     const [oex, oez] = outerEnd;
@@ -532,7 +549,16 @@ export function extrudeRoom(
     // measured; y is height. Both faces are parametrised the same way so a hole lines up between
     // them, even though the outer face's own length can differ slightly at a mitred corner.
     const pIn = (u: number, y: number): V3 => [sx + dir[0] * u, y, sz + dir[1] * u];
+    // LV-8k: with a per-wall shell the outer face spans [outerFrom, outerTo] in the inner face's `u` (the projections of its two end points: square ends give
+    // 0 and the wall's length, a reflex end is cut by the mitre plane), and a point of it is the PERPENDICULAR offset of the inner point at the clamped `u`
+    // (jambs and holes line up next to a thick neighbour; a hole inside the slant has no width on the outer face, so the face never folds).
+    const outerFrom = (osx - sx) * dir[0] + (osz - sz) * dir[1];
+    const outerTo = (oex - sx) * dir[0] + (oez - sz) * dir[1];
     const pOut = (u: number, y: number): V3 => {
+      if (perWall) {
+        const c = Math.min(outerTo, Math.max(outerFrom, u));
+        return [sx + dir[0] * c - nx * wT, y, sz + dir[1] * c - nz * wT];
+      }
       const t = w.length > 0 ? u / w.length : 0;
       return [osx + (oex - osx) * t, y, osz + (oez - osz) * t];
     };
@@ -543,7 +569,7 @@ export function extrudeRoom(
         [u1, y1],
         [u0, y1],
       ]);
-    const outerScale = w.length > 0 ? outerLength / w.length : 0;
+    const outerScale = perWall ? 1 : w.length > 0 ? outerLength / w.length : 0;
     const outerQuad = (u0: number, u1: number, y0: number, y1: number): MeshData =>
       facingQuad([pOut(u0, y0), pOut(u1, y0), pOut(u1, y1), pOut(u0, y1)], outwardNormal, [
         [u0 * outerScale, y0],
@@ -553,19 +579,31 @@ export function extrudeRoom(
       ]);
     // Jamb faces inside an opening, from the inner edge to the outer one, in the wall's own
     // material: a real opening has the thickness of the wall, it is not a paper cut-out.
-    const sideReveal = (u: number, y0: number, y1: number, normal: V3): MeshData =>
-      facingQuad([pIn(u, y0), pOut(u, y0), pOut(u, y1), pIn(u, y1)], normal, [
+    const sideReveal = (u: number, y0: number, y1: number, declared: V3): MeshData => {
+      let normal = declared;
+      if (perWall) {
+        // LV-8k: inside the slant of a reflex end the jamb leans; its normal is the perpendicular of its own run, on the declared side.
+        const a = pIn(u, y0);
+        const b = pOut(u, y0);
+        const run = Math.hypot(b[0] - a[0], b[2] - a[2]);
+        if (run > 1e-9) {
+          const side: V3 = [(b[2] - a[2]) / run, 0, -(b[0] - a[0]) / run];
+          normal = dotV3(side, declared) >= 0 ? side : [-side[0], 0, -side[2]];
+        }
+      }
+      return facingQuad([pIn(u, y0), pOut(u, y0), pOut(u, y1), pIn(u, y1)], normal, [
         [0, y0],
-        [wallThickness, y0],
-        [wallThickness, y1],
+        [wT, y0],
+        [wT, y1],
         [0, y1],
       ]);
+    };
     const levelReveal = (u0: number, u1: number, y: number, normal: V3): MeshData =>
       facingQuad([pIn(u0, y), pIn(u1, y), pOut(u1, y), pOut(u0, y)], normal, [
         [u0, 0],
         [u1, 0],
-        [u1, wallThickness],
-        [u0, wallThickness],
+        [u1, wT],
+        [u0, wT],
       ]);
 
     const wallOpenings = openings
@@ -696,7 +734,7 @@ export function extrudeRoom(
     let cap: MeshData = {
       positions: new Float32Array([sx, h, sz, ex, h, ez, oex, h, oez, osx, h, osz]),
       normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
-      uvs: new Float32Array([0, 0, w.length, 0, w.length, wallThickness, 0, wallThickness]),
+      uvs: new Float32Array([0, 0, w.length, 0, w.length, wT, 0, wT]),
       indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
     };
     if (skips.length > 0) {
@@ -711,9 +749,18 @@ export function extrudeRoom(
     // recess go into `reveals` (the wall's own colour) and the back face is returned apart (`nicheBacks`) so it can take the niche's finish.
     // No niche on this wall: nothing below runs and the output is the legacy one.
     const nicheBacks: { zoneId: string; mesh: MeshData }[] = [];
+    // LV-8k: a niche is cut inside THIS wall's own body (`wT`); with a per-wall shell, at a reflex end the wall's body is cut by the mitre plane
+    // (inner corner to the meeting point), so a niche's span is drawn back from it in proportion to its depth: its back never leaves the body.
+    const startSlant = perWall && perWall.joins[w.index]!.kind === 'REFLEX' ? Math.max(0, (osx - sx) * dir[0] + (osz - sz) * dir[1]) : 0;
+    const endSlant = perWall && perWall.joins[(w.index + 1) % count]!.kind === 'REFLEX' ? Math.max(0, -((oex - ex) * dir[0] + (oez - ez) * dir[1])) : 0;
     const wallNiches = (options.niches ?? [])
       .filter((k) => k.wallIndex === w.index)
-      .map((k) => ({ ...k, u0: Math.max(0, k.u0), u1: Math.min(w.length, k.u1), y0: Math.max(0, k.y0), y1: Math.min(h, k.y1), depth: Math.max(0, Math.min(k.depth, wallThickness)) }))
+      .map((k) => {
+        const depth = Math.max(0, Math.min(k.depth, wT));
+        const u0 = Math.max(0, k.u0, startSlant * (depth / wT));
+        const u1 = Math.min(w.length, k.u1, w.length - endSlant * (depth / wT));
+        return { ...k, u0, u1, y0: Math.max(0, k.y0), y1: Math.min(h, k.y1), depth };
+      })
       .filter((k) => k.u1 - k.u0 > 1e-6 && k.y1 - k.y0 > 1e-6 && k.depth > 1e-6);
     if (wallNiches.length > 0) {
       inner = freeGrid([...holes, ...wallNiches], innerQuad);
@@ -747,7 +794,7 @@ export function extrudeRoom(
           pieces.push({
             positions: new Float32Array([...a, ...b, ...c, ...d]),
             normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
-            uvs: new Float32Array([c0, 0, c1, 0, c1, wallThickness, c0, wallThickness]),
+            uvs: new Float32Array([c0, 0, c1, 0, c1, wT, c0, wT]),
             indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
           });
         };
@@ -782,8 +829,8 @@ export function extrudeRoom(
   // never shows an open bottom from below; it fades with its wall again (reverses 57-C).
   const roofBands: RoofSlabBand[] = wallList.map((w) => {
     const out = outwardOf(w);
-    const outerStart = outerEndAt(w.index, w.start, out);
-    const outerEnd = outerEndAt((w.index + 1) % count, w.end, out);
+    const outerStart = outerStartOf(w);
+    const outerEnd = outerEndOf(w);
     return {
       wallIndex: w.index,
       mesh: mergeMeshData([
@@ -802,8 +849,8 @@ export function extrudeRoom(
   const floorY = -wallThickness;
   const floorBands: FloorBand[] = wallList.map((w) => {
     const out = outwardOf(w);
-    const outerStart = outerEndAt(w.index, w.start, out);
-    const outerEnd = outerEndAt((w.index + 1) % count, w.end, out);
+    const outerStart = outerStartOf(w);
+    const outerEnd = outerEndOf(w);
     return {
       wallIndex: w.index,
       mesh: mergeMeshData([
@@ -819,38 +866,41 @@ export function extrudeRoom(
   });
   const corners: CornerMesh[] = [];
   wallList.forEach((next, v) => {
-    if (!convex[v]) return;
+    const join = perWall?.joins[v];
+    // LV-8k: a collinear step (different thickness, same line) needs no block: the thicker wall's own end faces are the step face.
+    if (join ? join.kind !== 'CONVEX' : !convex[v]) return;
     const prev = wallList[(v - 1 + count) % count]!;
     const corner = poly[v]!;
     const prevOut = outwardOf(prev);
     const nextOut = outwardOf(next);
-    const prevEdge: Vec2 = [
-      corner[0] + prevOut[0] * wallThickness,
-      corner[1] + prevOut[1] * wallThickness,
-    ];
-    const nextEdge: Vec2 = [
-      corner[0] + nextOut[0] * wallThickness,
-      corner[1] + nextOut[1] * wallThickness,
-    ];
-    const tip = outerPolygon[v]!;
+    const prevEdge: Vec2 = join
+      ? join.prevEnd
+      : [corner[0] + prevOut[0] * wallThickness, corner[1] + prevOut[1] * wallThickness];
+    const nextEdge: Vec2 = join
+      ? join.nextStart
+      : [corner[0] + nextOut[0] * wallThickness, corner[1] + nextOut[1] * wallThickness];
+    const tip = join ? join.tip : outerPolygon[v]!;
+    // LV-8k: the outer faces of the block face along the perpendicular of their own run (a chord is not parallel to a wall).
+    const prevFace = join ? faceOutward(prevEdge, tip, prevOut) : prevOut;
+    const nextFace = join ? faceOutward(tip, nextEdge, nextOut) : nextOut;
     corners.push({
       vertexIndex: v,
       prevWall: prev.index,
       nextWall: next.index,
-      prev: wedge(corner, prevEdge, tip, h, prevOut),
-      next: wedge(corner, tip, nextEdge, h, nextOut),
+      prev: wedge(corner, prevEdge, tip, h, prevFace),
+      next: wedge(corner, tip, nextEdge, h, nextFace),
       roof: mergeMeshData([
         roofQuad(corner, prevEdge, tip, nextEdge, roofY),
         floorQuad(corner, prevEdge, tip, nextEdge, h),
       ]),
-      roofPrevSide: sideStrip(prevEdge, tip, h, roofY, prevOut),
-      roofNextSide: sideStrip(tip, nextEdge, h, roofY, nextOut),
+      roofPrevSide: sideStrip(prevEdge, tip, h, roofY, prevFace),
+      roofNextSide: sideStrip(tip, nextEdge, h, roofY, nextFace),
       floor: mergeMeshData([
         roofQuad(corner, prevEdge, tip, nextEdge, 0),
         floorQuad(corner, prevEdge, tip, nextEdge, -wallThickness),
       ]),
-      floorPrevSide: sideStrip(prevEdge, tip, -wallThickness, 0, prevOut),
-      floorNextSide: sideStrip(tip, nextEdge, -wallThickness, 0, nextOut),
+      floorPrevSide: sideStrip(prevEdge, tip, -wallThickness, 0, prevFace),
+      floorNextSide: sideStrip(tip, nextEdge, -wallThickness, 0, nextFace),
     });
   });
   const area =
@@ -1262,6 +1312,14 @@ function crossSection(
 
 const UP: V3 = [0, 1, 0];
 const DOWN: V3 = [0, -1, 0];
+
+/** LV-8k: the plan normal on the right of the run a → b (outward on a counter-clockwise outline), or `fallback` for a zero-length run. */
+function faceOutward(a: Vec2, b: Vec2, fallback: Vec2): Vec2 {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const length = Math.hypot(dx, dz);
+  return length > 1e-9 ? [dz / length, -dx / length] : fallback;
+}
 
 /** A flat, upward-facing quad over the footprint a → b → c → d at height `y` (a roof piece's top). */
 function roofQuad(a: Vec2, b: Vec2, c: Vec2, d: Vec2, y: number): MeshData {

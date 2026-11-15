@@ -450,6 +450,25 @@ export class CapturedObjectVisibilityDto {
   @ApiProperty() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() visible!: boolean;
 }
 
+/** LV-8k: one wall's typed thickness for `UpdateRoomDto.wallThickness`. */
+export class WallThicknessInputDto {
+  @ApiProperty({ pattern: WALL_ID_PATTERN.source, description: 'The id of a wall of the room (`document.walls[i].id`).' })
+  @IsString()
+  @Matches(WALL_ID_PATTERN)
+  wallId!: string;
+
+  @ApiProperty({
+    type: 'number',
+    nullable: true,
+    description:
+      'Metres, 0.10 to 0.60 (rounded to 1 cm; 0.10 is the default and is stored as absent). `null` clears the wall\'s value. ' +
+      'A range or shape problem answers 400 WALL_THICKNESS_INVALID with `details.reason`.',
+  })
+  @ValidateIf((_object, value: unknown) => value !== null)
+  @IsNumber()
+  thickness!: number | null;
+}
+
 export class UpdateRoomDto {
   @ApiPropertyOptional({ format: 'date-time' }) @IsOptional() @IsISO8601() baseUpdatedAt?: string;
   @ApiPropertyOptional({
@@ -496,6 +515,23 @@ export class UpdateRoomDto {
   @ArrayMaxSize(40)
   @Matches(WALL_ID_PATTERN, { each: true })
   wallIds?: string[];
+  @ApiPropertyOptional({
+    type: [WallThicknessInputDto],
+    maxItems: 40,
+    description:
+      'LV-8k: sets (a number) or clears (`null`) the thickness of the listed walls, by wall id; walls not listed keep theirs, and every PATCH ' +
+      'keeps stored thicknesses by wall id. Never together with `floorPolygon` (400 WALL_THICKNESS_INVALID, reason WITH_POLYGON). ' +
+      '400 WALL_THICKNESS_INVALID with `details.reason` (and `details.wallId` when one wall is meant): NO_WALL_IDS, DUPLICATE_ID, UNKNOWN_WALL, RANGE (0.10 to 0.60 m) or SHAPE (the bodies do not make a simple outline). ' +
+      'A new or changed value while WALL_THICKNESS_ENABLED is off answers 422 FEATURE_DISABLED; clearing and the stored value sent again are allowed. ' +
+      'Lowering a thickness under a stored niche is never refused (the niche is drawn at the new cap and warned).',
+  })
+  // Not @IsOptional: that would let `null` through to the service.
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(40)
+  @ValidateNested({ each: true })
+  @Type(() => WallThicknessInputDto)
+  wallThickness?: WallThicknessInputDto[];
   @ApiPropertyOptional({ type: [OpeningInputDto], description: 'Replaces the opening set' })
   @IsOptional()
   @IsArray()

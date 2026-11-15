@@ -421,7 +421,19 @@ export type StructureOpening = z.infer<typeof StructureOpeningSchema>;
  * `Object.create(null)`), never a plain object.
  */
 export const WALL_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
-export const RoomWallSchema = z.object({ id: z.string().regex(WALL_ID_PATTERN) });
+/**
+ * LV-8k: a wall body is `WALL_THICKNESS_DEFAULT` thick unless the wall stores its own `thickness`. The valid range of a typed value is
+ * `WALL_THICKNESS_MIN`..`WALL_THICKNESS_MAX` (metres); `WALL_NICHE_MAX` is the schema bound of a wall zone's niche depth.
+ */
+export const WALL_THICKNESS_DEFAULT = 0.1;
+export const WALL_THICKNESS_MIN = 0.1;
+export const WALL_THICKNESS_MAX = 0.6;
+export const WALL_NICHE_MAX = 0.25;
+export const RoomWallSchema = z.object({
+  id: z.string().regex(WALL_ID_PATTERN),
+  /** LV-8k: metres, the wall body grown outward from the inner face. Lenient here (any finite positive number); readers ignore a value outside the range, the API validates strictly on PATCH. */
+  thickness: z.number().positive().finite().optional(),
+});
 export type RoomWall = z.infer<typeof RoomWallSchema>;
 
 export const RoomDocumentSchema = z.object({
@@ -1037,7 +1049,7 @@ export const WallZoneSchema = z
     bottom: zoneM.min(0).max(10).optional(),
     finish: MaterialRefSchema.optional(),
     protrusion: zoneM.min(0.01).max(0.3).optional(),
-    niche: zoneM.min(0.02).max(0.25).optional(),
+    niche: zoneM.min(0.02).max(WALL_NICHE_MAX).optional(),
     opening: DesignOpeningSchema.optional(),
   })
   .loose()
