@@ -150,7 +150,7 @@ describe('OC-05 capture evidence upload', () => {
 
   it('a valid upload: 201 with id, count and expiry only; the owner can withdraw it (204, repeatable), another vendor cannot (404)', async () => {
     const res = await post(a, productA, 2).expect(201);
-    expect(Object.keys(res.body).sort()).toEqual(['expiresAt', 'frames', 'id']);
+    expect(Object.keys(res.body).sort()).toEqual(['assetId', 'expiresAt', 'frames', 'id']);
     expect(res.body.frames).toBe(2);
     // OC-08 part 4: the set records the grant's version, and the upload wrote no consent row (still the one grant).
     expect((await t.prisma.captureEvidence.findUniqueOrThrow({ where: { id: res.body.id } })).consentVersion).toBe(OC);
