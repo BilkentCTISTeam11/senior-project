@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as sceneSchema from '@keyif/scene-schema';
 import * as markDefaults from '../capture/markDefaults';
+import { DETECTOR_CLASSES } from '../capture/detectorClasses';
 
 // apps/mobile (this package's root), independent of the test runner's cwd.
 const here = resolve(__dirname, '../..');
@@ -33,5 +34,13 @@ describe('M9-7b detected size tables: one copy (scene-schema), re-exported here'
     expect([Number(radius![1]), Number(radius![2]), Number(radius![3])]).toEqual([
       sceneSchema.detectorClusterRadius('CEILING'), sceneSchema.detectorClusterRadius('WALL'), sceneSchema.detectorClusterRadius('FLOOR'),
     ]);
+  });
+});
+
+describe('M9-7b rule 6 looks bounds up by the resolved capture key', () => {
+  it('every key the size table lists, every flat key and every detector class key is canonical: toCaptureKey is the identity', () => {
+    const listed = ['decor.plant', 'decor.mirror', 'decor.wall_art', 'appliances.range_hood', 'textiles.curtain', 'climate.air_conditioner', 'climate.radiator', 'lighting.chandelier'];
+    const keys = [...listed, ...sceneSchema.FLAT_DETECTED_KEYS, ...Object.values(DETECTOR_CLASSES).filter((key): key is string => key !== null)];
+    for (const key of keys) expect([key, sceneSchema.toCaptureKey(key)]).toEqual([key, key]);
   });
 });
