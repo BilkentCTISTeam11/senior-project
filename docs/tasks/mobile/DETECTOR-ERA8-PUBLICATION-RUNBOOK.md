@@ -5,23 +5,30 @@ Spec: `DETECTOR-ERA8-STAIRS-SPEC.md`. Status: draft, NOT yet run; needs architec
 This runbook runs no export and no training. Release (Core ML, M9 handover) is not covered.
 
 ## Preconditions
-- Ancestry: `git merge-base --is-ancestor 0d88059a 2c327c0b` holds (checked 2026-11-14); the deploy diff is the 36 era8 commits.
+- Ancestry: re-run `git merge-base --is-ancestor 0d88059a <final commit>` and quote the commit count from the output (37 at 11b968cc, 2026-11-15).
 - Deployed state: `0d88059a` (85 classes, era7 served 2026-11-10). 61 `review-Mxx-65` services are stopped; no `.review.lock` may remain.
 - GPU free (1 MiB used at last check). Ask M9 and other labelling windows (M13 TV labels, `renoda-team-access`) first:
-  the deploy blocks export and review of every home until the era8 snapshot is done.
+  the deploy blocks export and review of every home until the era8 snapshot is done. Name them: M9, the M13 TV labelling window, `renoda-team-access`;
+  record each acknowledgement before step 4. A home created by another window before the snapshot breaks coverage.
 - Disk: root has about 40 GB free. Measure `du` of the labels/meta/frames/class-era/code backup before writing to `~/renoda-veri/.tmp/era8-<UTC>`.
 
 ## Steps
-1. Quiesce: re-verify the restart inventory against live processes; backups with sha256 (mode 700); label and meta hash ledger and home set.
+1. Quiesce. Pre-checks: list the live home set (expect 62: E01, E02, M01-M60) and E02 `meta.created_at` (must be later than the era7 registry
+   time 2026-11-10T10:50:27Z, else `EraSnapshotMissing`). Back up server `public_root/meta/results/class-map.json` with sha256. Re-verify the restart inventory against live processes; backups with sha256 (mode 700); label and meta hash ledger and home set.
 2. Snapshot: stage `era8/pkg-era8`, run `renoda-data class-era snapshot --tag era8 E01 E02 M01 ... M60` (62 codes, E02 included).
-   `source_registry_sha256` must equal the era7 homes registry. T8 = registry `snapshot_at`. Compare hashes before and after.
+   `source_registry_sha256` must equal the era7 homes registry. T8 = registry `snapshot_at` truncated to the second; `served_from` must be that exact string.
+   Irreversible: snapshot files are hard-linked, a retry raises `EraSnapshotExists`; a wrong T8 or commit cannot be redone in place.
+   Rollback target: redeploy `0d88059a` (ignores the era8 files). The deployed tree must be byte-identical to the staged package (same `classes.json` sha and `prefix_sha256`). Compare hashes before and after.
 3. Final commit (Mac): `served_from=T8`; adapt only the unserved-era8 tests; independent code review; suites with `RENODA_*_GIT_COMMIT`.
 4. Deploy: `COPYFILE_DISABLE=1 ml/tools/deploy_detector.sh --commit <c>`; verify `.deployed-commit`, tree sha, classes digest, server pytest counts.
-   Server `class-map.json` change (`/m/01lynh` -> stairs) belongs here; the cache rebuild uses disk.
-5. Restore services: `pub65_restart.sh`; `/api/state` must show 88 classes and unchanged label hashes.
+   Server `class-map.json` change (`/m/01lynh` -> stairs) is NOT part of deploy_detector.sh (outside git): apply it only after the deploy verification;
+   the cache rebuild is its own stop point (disk).
+5. Restore services: `pub65_restart.sh` must report `listening=61/61` (E01 plus M01-M60; state whether E02 has a service); `/api/state` must show 88 classes and unchanged label hashes.
 6. Read-only verification: `era_decision` per home, `stale_frames`, `rescoped_frames`.
-7. Teacher suggestions per home (add-pending `--tag era8`), one home at a time, E01 and E02 excluded for the stairs classes.
-8. Reinspection with `assertAllViewed` on every home; ledger `DETECTOR-ERA8-REINSPECTION-LEDGER.md`.
+7. Teacher suggestions per home (add-pending `--tag era8`), one home at a time. Skip add-pending for E01 and E02 entirely (pending.py has no
+   `exclude_classes_by_home`; E02 is test-only and hand-labelled).
+8. Certification check: after add-pending the home records `era8` in `applied_class_additions`; an untouched 85-scope frame stays at 85 after certification
+   (`certified_classes` guard). Reinspection with `assertAllViewed` on every home; ledger `DETECTOR-ERA8-REINSPECTION-LEDGER.md`.
 
 ## Stop conditions
 Lock that does not release; hash or home-set change; `Era*` exception; test failure; deploy refusal; add-pending revision conflict.
