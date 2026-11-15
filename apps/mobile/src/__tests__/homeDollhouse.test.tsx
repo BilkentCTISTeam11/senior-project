@@ -18,6 +18,7 @@ import i18n from '../i18n';
 import { toast } from '../ui';
 
 let mockProps: WebViewProps;
+const mockInject = jest.fn();
 jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-utils/gestureMocks').gestureHandlerMock());
 jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/gestureMocks').reanimatedMock());
 jest.mock('react-native-worklets', () => jest.requireActual('../test-utils/gestureMocks').workletsMock());
@@ -34,7 +35,7 @@ jest.mock('../capture/SavedRoomOpenings', () => ({ SavedRoomOpenings: ({ spaceId
 jest.mock('../rooms/openRoom', () => ({ openRoom: jest.fn().mockResolvedValue(undefined), findLatestDesign: jest.fn(), createNamedDesignAndOpen: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('react-native-webview', () => ({ WebView: jest.requireActual<typeof ReactModule>('react').forwardRef((props: WebViewProps, ref: React.Ref<unknown>) => {
   mockProps = props;
-  jest.requireActual<typeof ReactModule>('react').useImperativeHandle(ref, () => ({ injectJavaScript: jest.fn(), reload: jest.fn() }), []);
+  jest.requireActual<typeof ReactModule>('react').useImperativeHandle(ref, () => ({ injectJavaScript: mockInject, reload: jest.fn() }), []);
   return jest.requireActual<typeof ReactModule>('react').createElement(jest.requireActual<typeof NativeModule>('react-native').View, { testID: 'native-3d' });
 }) }));
 
@@ -64,6 +65,18 @@ describe('3B button on the home screen', () => {
     const screen = await render(<HomeScreen />, { wrapper });
     await fireEvent.press(screen.getByLabelText('3D view'));
     expect(router.push).toHaveBeenCalledWith('/homes/h1/3d');
+    expect(screen.queryByTestId('home-no-3d')).toBeNull();
+  });
+  it('the page body has its own 3D row, and a note that says why when there is no 3D', async () => {
+    mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+    const screen = await render(<HomeScreen />, { wrapper });
+    await fireEvent.press(screen.getByTestId('home-open-3d'));
+    expect(router.push).toHaveBeenCalledWith('/homes/h1/3d');
+    await cleanup();
+    mockHome(home([space('s-a', 'r-a', 'A', { placed: false })]));
+    const none = await render(<HomeScreen />, { wrapper });
+    expect(none.getByTestId('home-no-3d')).toBeTruthy();
+    expect(none.queryByTestId('home-open-3d')).toBeNull();
   });
   it('hides when no room is placed and valid', async () => {
     mockHome(home([space('s-a', 'r-a', 'A', { placed: false }), space('s-b', 'r-b', 'B', {}, true)]));
@@ -114,7 +127,7 @@ describe('3D screen load failure fallback (P3-3e C8)', () => {
     await act(() => { mockProps.onError?.(errorEvent); mockProps.onError?.(errorEvent); });
     expect(router.back).toHaveBeenCalledTimes(1);
     expect(show).toHaveBeenCalledTimes(1);
-    expect(show).toHaveBeenCalledWith(i18n.t('homes.view3dFailed'));
+    expect(show).toHaveBeenCalledWith(`${i18n.t('homes.view3dFailed')} (hata: x)`);
   });
   it('auto=1: an error after the page was ready does not leave the screen', async () => {
     (useLocalSearchParams as jest.Mock).mockReturnValue({ id: 'h1', auto: '1' });
@@ -251,5 +264,97 @@ describe('3D screen', () => {
     await act(() => mockProps.onMessage?.({ nativeEvent: { url: 'https://evil.example/embed/home/h1', data: JSON.stringify({ type: 'homeRoom/selected', spaceId: 's-a' }) } } as Parameters<NonNullable<WebViewProps['onMessage']>>[0]));
     expect(ActionSheetIOS.showActionSheetWithOptions).not.toHaveBeenCalled();
     expect(findLatestDesign).not.toHaveBeenCalled();
+  });
+});
+
+describe('closing the room sheet deselects the room in the page (homeRoom/deselect)', () => {
+  const sentDeselects = () => mockInject.mock.calls.filter(([script]) => String(script).includes('"homeRoom/deselect"')).length;
+  const lastSheet = () => jest.mocked(ActionSheetIOS.showActionSheetWithOptions).mock.calls.at(-1)!;
+  const openSheet = async () => {
+    await message({ type: 'homeRoom/selected', spaceId: 's-a' });
+    const [options, select] = lastSheet();
+    return { options: options.options, select, cancel: options.options.length - 1 };
+  };
+  const openScreen = async () => {
+    mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+    const screen = await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(mockProps.onMessage).toBeDefined());
+    return screen;
+  };
+  it('cancelling the sheet posts exactly one homeRoom/deselect to the page', async () => {
+    await openScreen();
+    await message({ type: 'ready' });
+    const sheet = await openSheet();
+    expect(sentDeselects()).toBe(0);
+    await act(() => sheet.select(sheet.cancel));
+    expect(sentDeselects()).toBe(1);
+    const script = mockInject.mock.calls.map(([value]) => String(value)).find((value) => value.includes('"homeRoom/deselect"'))!;
+    expect(script).toContain(`location.origin === ${JSON.stringify(origin)}`); // the origin guard of every host message
+    expect(script).toContain('{"type":"homeRoom/deselect"}');
+    // The same sheet's callback never fires twice.
+    await act(() => sheet.select(sheet.cancel));
+    expect(sentDeselects()).toBe(1);
+  });
+  it('choosing an action in the sheet (the room stays the subject) posts none', async () => {
+    await openScreen();
+    await message({ type: 'ready' });
+    const sheet = await openSheet();
+    await act(() => sheet.select(sheet.options.indexOf('Open in editor')));
+    expect(openRoom).toHaveBeenCalledTimes(1);
+    expect(sentDeselects()).toBe(0);
+  });
+  it('a cleared selection reported by the page closes the sheet state and posts no deselect back, not even when the native sheet then reports its dismissal', async () => {
+    await openScreen();
+    await message({ type: 'ready' });
+    const sheet = await openSheet();
+    await message({ type: 'homeRoom/cleared' });
+    expect(sentDeselects()).toBe(0);
+    await act(() => sheet.select(sheet.cancel)); // iOS: the native sheet cannot be withdrawn, its late dismissal must not echo
+    expect(sentDeselects()).toBe(0);
+    // A cleared report with no sheet open does nothing either, and the next sheet works again.
+    await message({ type: 'homeRoom/cleared' });
+    const again = await openSheet();
+    await act(() => again.select(again.cancel));
+    expect(sentDeselects()).toBe(1);
+  });
+  it('posts nothing before the page is ready, and again nothing after a reload took its readiness away', async () => {
+    await openScreen();
+    const early = await openSheet();
+    await act(() => early.select(early.cancel));
+    expect(sentDeselects()).toBe(0);
+    await message({ type: 'ready' });
+    const ready = await openSheet();
+    await act(() => { mockProps.onLoadStart?.({ nativeEvent: { url: `${origin}/embed/home/h1` } } as Parameters<NonNullable<WebViewProps['onLoadStart']>>[0]); });
+    await act(() => ready.select(ready.cancel));
+    expect(sentDeselects()).toBe(0);
+  });
+  it('a message from an untrusted sender (homeRoom/cleared from another origin) changes nothing', async () => {
+    await openScreen();
+    await message({ type: 'ready' });
+    const sheet = await openSheet();
+    await act(() => mockProps.onMessage?.({ nativeEvent: { url: 'https://evil.example/embed/home/h1', data: JSON.stringify({ type: 'homeRoom/cleared' }) } } as Parameters<NonNullable<WebViewProps['onMessage']>>[0]));
+    await act(() => sheet.select(sheet.cancel));
+    expect(sentDeselects()).toBe(1); // the sheet was still open, so its dismissal counts
+  });
+});
+
+describe('3D screen shows why it failed', () => {
+  it('a load error keeps the reason in the visible status text', async () => {
+    mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+    const screen = await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(mockProps.onError).toBeDefined());
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await act(() => { mockProps.onError?.({ nativeEvent: { description: 'net::ERR_CONNECTION_REFUSED' } } as Parameters<NonNullable<WebViewProps['onError']>>[0]); });
+    expect(screen.getByText(/hata: net::ERR_CONNECTION_REFUSED/)).toBeTruthy();
+  });
+  it('a page that never reports a load end ends in an error after 20 s', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+      const screen = await render(<HomeDollhouseScreen />, { wrapper });
+      await act(async () => { await jest.advanceTimersByTimeAsync(20_100); });
+      expect(screen.getByText(/hata: sayfa yüklenmedi/)).toBeTruthy();
+    } finally { jest.useRealTimers(); }
   });
 });

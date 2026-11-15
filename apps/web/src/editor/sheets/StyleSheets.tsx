@@ -26,7 +26,6 @@ import { kindAllowed, type MaterialRef, type RoomOpening } from '@keyif/scene-sc
 import {
   type AnyOpening,
   inInteriorWall,
-  inOuterWall,
   openingPickErrorText,
   type OpeningProductPatch,
   useApplyOpeningProduct,
@@ -1021,7 +1020,7 @@ function OpeningsTab() {
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-[13px] font-semibold">
                     {activeOpeningId === o.id && <span aria-hidden>✓ </span>}
-                    {inOuterWall(o) && o.kind && kindAllowed(o.kind, o.type)
+                    {o.kind && kindAllowed(o.kind, o.type)
                       ? t(`editor.openingKinds.${o.kind}`)
                       : t(`editor.openingTypes.${o.type}`)}{' '}
                     {counters[o.type]}

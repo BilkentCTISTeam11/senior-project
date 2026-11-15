@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -113,8 +113,13 @@ describe('stair editor v2 sections', () => {
     const screen = await open(uParams);
     await press(screen, 'stair-well-mode-LOW_WALL');
     expect(screen.getByTestId('stair-infill-handrail')).toBeTruthy();
+    // As on the web: the control lives in the Korkuluk section (after Wall handrail) with the hint, not in Göz.
+    expect(within(screen.getByTestId('stair-section-korkuluk')).getByTestId('stair-infill-handrail')).toBeTruthy();
+    expect(within(screen.getByTestId('stair-section-goz')).queryByTestId('stair-infill-handrail')).toBeNull();
+    expect(screen.getByTestId('stair-infill-handrail-hint')).toHaveTextContent(/^Separate from the wall handrail/);
     await press(screen, 'stair-well-mode-FULL');
     expect(screen.queryByTestId('stair-infill-handrail')).toBeNull();
+    expect(screen.queryByTestId('stair-infill-handrail-hint')).toBeNull();
   });
   it('Korkuluk: per-side type, height/spacing only when not NONE, edge height, wall handrail, newels, guard', async () => {
     const screen = await open(uParams);

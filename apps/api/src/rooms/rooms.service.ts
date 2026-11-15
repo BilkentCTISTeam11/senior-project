@@ -17,6 +17,8 @@ import {
   CeilingFrameSchema,
   RaisedAreaSchema,
   RoomStructureSchema,
+  RoomZoneSchema,
+  type RoomZone,
   SCHEMA_VERSION,
   WALL_ID_PATTERN,
   rectangularRoomPolygon,
@@ -27,6 +29,7 @@ import {
   captureStatus,
   captureReportView,
   deriveBandRegion,
+  clipZonesToFloor,
   deriveSplitRegion,
   normalizeHoleWinding,
   footprintInsidePolygon,
@@ -43,7 +46,9 @@ import {
   apertureRectanglesOverlap,
   reanchorStructures,
   reconcileWallIds,
+  resolveZones,
   roomCaptureFingerprint,
+  shiftZones,
   signedArea,
   validateCeilingAreas,
   validatePolygon,
@@ -141,6 +146,8 @@ export interface RoomView {
   spaceId: string | null;
   /** CV2-16d0b: PATCH only; the designs this edit rewrote (rails and curtains followed a moved window), with their new versions. */
   designVersions?: { id: string; version: number }[];
+  /** P3-4: PATCH only, present only when above 0: how many stored zones a floor polygon edit dropped because they no longer fit. */
+  zonesDropped?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -230,6 +237,8 @@ export class RoomsService {
       dto.ceilingAreas === undefined ? [] : stripAreaOrigin(dto.ceilingAreas),
       stripFrameOrigin(dto.ceilingFrame),
       dto.structures === undefined ? [] : dto.structures,
+      [],
+      { zonesInput: dto.zones },
     ).then((r) => r.room);
   }
 
@@ -248,6 +257,8 @@ export class RoomsService {
       dto.ceilingAreas === undefined ? [] : stripAreaOrigin(dto.ceilingAreas),
       stripFrameOrigin(dto.ceilingFrame),
       dto.structures === undefined ? [] : dto.structures,
+      [],
+      { zonesInput: dto.zones },
     ).then((r) => r.room);
   }
 
@@ -272,6 +283,8 @@ export class RoomsService {
       stripAreaOrigin(doc.ceilingAreas),
       stripFrameOrigin(doc.ceilingFrame),
       doc.structures ?? [],
+      [],
+      { zonesInput: doc.zones },
     ).then((r) => r.room);
   }
 
@@ -336,7 +349,7 @@ export class RoomsService {
     // the areas', is accepted here only: descriptive, never trusted.
     const created = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
       dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), dto.ceilingFrame, captured.structures, capturedObjects,
-      { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome, intoLiveHome: options.intoLiveHome, structureOpeningsInput: captured.structureOpenings });
+      { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome, intoLiveHome: options.intoLiveHome, structureOpeningsInput: captured.structureOpenings, zonesInput: dto.zones });
     if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
     // M9-4 P3: the lane summary rides on the room row (never in `document`); best effort, it never fails the scan.
     if (dto.detectionSummary !== undefined && dto.detectionSummary !== null) await this.storeDetectionSummary(tx, userId, dto, created.room, options.summaryGate);
@@ -424,15 +437,20 @@ export class RoomsService {
       throw new BadRequestException({ code: 'WALL_IDS_INVALID', message: 'Send one wall id per edge of floorPolygon.' });
     // Renames must work even for legacy documents and cannot overwrite geometry.
     if (dto.name !== undefined && Object.keys(dto).every((key) => key === 'name' || key === 'baseUpdatedAt' || key === 'shapes' || dto[key as keyof UpdateRoomDto] === undefined)) {
-      const result = await this.prisma.room.updateMany({
-        where: { id, userId, deletedAt: null },
-        data: { name: dto.name },
-      });
-      if (result.count === 0)
-        throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
-      const room = await this.prisma.room.findFirst({
-        where: { id, userId, deletedAt: null },
-        include: ROOM_INCLUDE,
+      // Review 2 item 6: a home without a name of its own shows its primary room's name, so a rename is a home write: the home lock bumps
+      // `homes.updated_at` (the version every cache and the massing ETag are keyed by) and orders the rename against a merge or a move.
+      const room = await this.prisma.$transaction(async (tx) => {
+        await this.homes.lockRoomHome(tx, id);
+        const result = await tx.room.updateMany({
+          where: { id, userId, deletedAt: null },
+          data: { name: dto.name },
+        });
+        if (result.count === 0)
+          throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+        return tx.room.findFirst({
+          where: { id, userId, deletedAt: null },
+          include: ROOM_INCLUDE,
+        });
       });
       if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
       return this.view(room, room._count.designs);
@@ -542,6 +560,15 @@ export class RoomsService {
         : dto.floorPolygon
           ? reanchorStructures(current.structures ?? [], current.floorPolygon, dto.floorPolygon)
           : (current.structures ?? []);
+    assertNoForgedMergeZoneIds(dto.zones, current.zones);
+    // P3-4: zones sent with the request are the new set (validated against the new floor, never clipped); omitted ones are carried
+    // over and follow a floor polygon edit (`buildZones`). Without zones in either place nothing is passed on.
+    const zonesInput: ZonesInput =
+      dto.zones !== undefined
+        ? { zones: dto.zones }
+        : current.zones?.length
+          ? { zones: current.zones, carriedFrom: current.floorPolygon }
+          : {};
     // Ids are unique across both opening lists: scene finishes and fitted products are keyed by them.
     const structureOpenings = dto.structureOpenings
       ? this.buildStructureOpenings(
@@ -553,7 +580,7 @@ export class RoomsService {
       : (current.structureOpenings ?? []);
     // The stored polygon is anchored at (0,0); `originShift` is where the new polygon's minimum corner sits in that
     // frame, i.e. how far the room's local origin moves (P3-0 §5.3 B4).
-    const { document, originShift } = this.buildDocument(
+    const { document, originShift, zonesDropped } = this.buildDocument(
       existing.source,
       existing.originClass,
       polygon,
@@ -574,6 +601,7 @@ export class RoomsService {
       // Carried-over openings follow their wall out; ones the client just sent must be valid.
       dto.structureOpenings === undefined,
       (input) => reconcileWallIds(current.floorPolygon, current.walls, input, dto.wallIds ?? undefined).walls,
+      zonesInput,
     );
     assertOpeningKinds(dto.openings ?? [], dto.structureOpenings ?? []);
     // A design-share copy (`copyDocument`) keeps source CAPTURE but has no scanned objects and no capture status: nothing was scanned
@@ -667,6 +695,7 @@ export class RoomsService {
     return {
       ...this.view(room, room._count.designs),
       designVersions: reconciled.map((d) => ({ id: d.id, version: d.version + 1 })),
+      ...(zonesDropped > 0 ? { zonesDropped } : {}),
     };
   }
 
@@ -1058,16 +1087,122 @@ export class RoomsService {
     await this.prisma.$transaction(async (tx) => {
       // Home lock first (lock order home → designs/room, as in a move).
       const space = await this.homes.lockRoomHome(tx, id);
-      await tx.design.updateMany({ where: { roomId: id, deletedAt: null }, data: { deletedAt: now } });
-      // M9-4 P3: a deleted room keeps no detection summary (soft delete: nothing else would ever clear it).
-      const result = await tx.room.updateMany({ where: { id, userId, deletedAt: null }, data: { deletedAt: now, detectionSummary: Prisma.DbNull } });
-      if (result.count === 0) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      const { deleted } = await this.softDeleteRoomInTx(tx, userId, id, now);
+      if (!deleted) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
       if (space) await this.homes.afterRoomDeleted(tx, space, now);
     });
-    // M9-1b3: test-account object crops have no undo window; a failure here never undoes the delete (the sweep retries).
-    await this.objectCrops.purgeRoomBestEffort(userId, id);
-    // M9-4: a deleted room keeps no match proposals (soft delete: the foreign-key cascade does not fire).
-    await this.matcher?.dropRoomRuns(id);
+    await this.afterRoomRemoved(userId, id, { purgeObjectData: true });
+  }
+
+  /**
+   * The in-transaction half of deleting a room, shared by `remove` and the P3-4d merge (review 2 item 8): the room's space row is
+   * locked FOR NO KEY UPDATE first (a design create holds it FOR SHARE and re-reads the room under it, so none can commit after the
+   * delete: review 2 A3), the room's live designs are soft-deleted (all of them, or only `onlyDesigns`), and the room is soft-deleted
+   * with its M9 detection summary cleared (soft delete: nothing else would ever clear it). The caller holds the home lock and checks
+   * the result: `deleted` false means the room was not live (nothing written for it); `remainingDesigns` is the number of live designs
+   * of the room after the write (always 0 without `onlyDesigns`; with it, a design the caller did not know about).
+   */
+  async softDeleteRoomInTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    roomId: string,
+    now: Date,
+    options: { onlyDesigns?: readonly string[] } = {},
+  ): Promise<{ deleted: boolean; remainingDesigns: number }> {
+    await tx.$queryRaw`SELECT id FROM home_spaces WHERE room_id = ${roomId} FOR NO KEY UPDATE`;
+    await tx.design.updateMany({
+      where: { roomId, deletedAt: null, ...(options.onlyDesigns ? { id: { in: [...options.onlyDesigns] } } : {}) },
+      data: { deletedAt: now },
+    });
+    const result = await tx.room.updateMany({ where: { id: roomId, userId, deletedAt: null }, data: { deletedAt: now, detectionSummary: Prisma.DbNull } });
+    const remainingDesigns = options.onlyDesigns ? await tx.design.count({ where: { roomId, deletedAt: null } }) : 0;
+    return { deleted: result.count > 0, remainingDesigns };
+  }
+
+  /**
+   * The follow-ups of a committed room delete, shared by `remove` and the merge: a deleted room keeps no match proposals (soft delete:
+   * the foreign-key cascade does not fire; best effort, the retention sweep retries) and, with `purgeObjectData`, no crops or generated
+   * models (M9-1b3: test-account object crops have no undo window; never fails the delete, the sweep retries). The merge keeps B's
+   * object data (`purgeObjectData: false`, spec §5): its objects now live in A, whose generated models must stay; the crops of B
+   * are swept with the rest of a deleted room's.
+   */
+  async afterRoomRemoved(userId: string, roomId: string, options: { purgeObjectData: boolean }): Promise<void> {
+    if (options.purgeObjectData) await this.objectCrops.purgeRoomBestEffort(userId, roomId);
+    await this.matcher?.dropRoomRuns(roomId);
+  }
+
+  /**
+   * P3-4d S2: the document of the room A that absorbs a nested room, as `mergeRoomIntoZone` made it (A's frame), put through the
+   * same `buildDocument` a room update uses, with A's polygon and wall ids unchanged. Pure (no database), so a dry run can use it.
+   * A validator that rejects the document is a 422 `MERGE_INVALID` carrying the inner code, and nothing may be written; the one
+   * exception is `OPENING_ABOVE_CEILING`, which keeps its 400 (a moved opening is taller than A's ceiling). `changed` says whether
+   * the capture check has to run again (the fingerprint ignores zones, not moved objects or openings; the caller enqueues it after commit).
+   */
+  prepareMergeDocument(existing: Room, merged: RoomDocument): { document: RoomDocument; originShift: Vec2; changed: boolean } {
+    // raw-room: the P3-4d merge works on room facts (zones, objects, openings), never a design's layer
+    const current = RoomDocumentSchema.parse(existing.document);
+    let built: { document: RoomDocument; originShift: Vec2 };
+    try {
+      built = this.buildDocument(
+        existing.source,
+        existing.originClass,
+        current.floorPolygon,
+        current.ceilingHeight,
+        merged.openings,
+        merged.capturedObjects,
+        merged.raisedAreas,
+        merged.ceilingAreas,
+        merged.ceilingFrame,
+        merged.structures ?? [],
+        merged.surfaceColors,
+        merged.structureOpenings ?? [],
+        false,
+        (polygon) => reconcileWallIds(current.floorPolygon, current.walls, polygon).walls,
+        { zones: merged.zones ?? [] },
+      );
+    } catch (error) {
+      if (!(error instanceof BadRequestException)) throw error;
+      const inner = error.getResponse() as { code?: string; message?: string; details?: unknown };
+      throw new UnprocessableEntityException({
+        code: 'MERGE_INVALID',
+        message: `The merged room is not valid: ${inner.message ?? 'rejected by the room validators'}`,
+        details: { code: inner.code, details: inner.details },
+      });
+    }
+    this.assertOpeningsFit(current, built.document);
+    // Review 2 item 7 (spec §7: "A is re-queued when objects or openings moved"). Unlike `update`, there is no `scannedByUser` guard:
+    // what moves in IS scanned data, also into a CAPTURE room that has no status and no objects yet (a design copy, a pre-M8 scan). A
+    // room whose source is not CAPTURE is never queued: the worker reads and writes `source = 'CAPTURE'` rows only
+    // (apps/worker/src/room-capture.ts, room-capture-backfill.ts), so a PENDING status there would never clear.
+    const changed =
+      existing.source === RoomSource.CAPTURE &&
+      roomCaptureFingerprint(withoutOpeningKinds(current)) !== roomCaptureFingerprint(withoutOpeningKinds(built.document));
+    return { document: built.document, originShift: built.originShift, changed };
+  }
+
+  /**
+   * P3-4d S2: writes `prepareMergeDocument`'s result into A in the caller's transaction (the caller holds the home lock and has read
+   * `existing` under it): compare-and-set on A's `updatedAt` (409 `ROOM_CHANGED`), `captureStatus` PENDING when the check has to run
+   * again, and A's `room_openings` rows replaced when the merge added openings (B's rows stay as they are, with the soft-deleted room).
+   */
+  async writeMergeInTx(tx: Prisma.TransactionClient, userId: string, existing: Room, prepared: { document: RoomDocument; changed: boolean }): Promise<void> {
+    const { document } = prepared;
+    const result = await tx.room.updateMany({
+      where: { id: existing.id, userId, deletedAt: null, updatedAt: existing.updatedAt },
+      data: {
+        ...(prepared.changed ? { captureStatus: 'PENDING' as const } : {}),
+        floorPolygon: document.floorPolygon,
+        ceilingHeight: document.ceilingHeight,
+        document: document as unknown as Prisma.InputJsonValue,
+      },
+    });
+    if (result.count === 0) throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
+    // raw-room: only the stored facts' opening ids are compared
+    const before = new Set(RoomDocumentSchema.parse(existing.document).openings.map((o) => o.id));
+    if (document.openings.some((o) => !before.has(o.id))) {
+      await tx.roomOpening.deleteMany({ where: { roomId: existing.id } });
+      await tx.roomOpening.createMany({ data: document.openings.map((o) => ({ id: o.id, roomId: existing.id, ...openingRow(o) })) });
+    }
   }
 
   // ───────────────────────── internals ─────────────────────────
@@ -1093,9 +1228,12 @@ export class RoomsService {
       intoLiveHome?: boolean;
       /** P3-2g §5.2: interior-wall openings of a capture; their `structureId`s already name the new structure ids. */
       structureOpeningsInput?: StructureOpeningInputDto[];
+      /** P3-4: the zones of the new room, in the frame of `polygon`; a failing set is a 400 `ZONES_INVALID`. */
+      zonesInput?: unknown;
     } = {},
   ): Promise<{ room: RoomView; originShift: Vec2 }> {
-    const { tx, surfaceColors, withHome = true, intoLiveHome = false, structureOpeningsInput = [] } = options;
+    const { tx, surfaceColors, withHome = true, intoLiveHome = false, structureOpeningsInput = [], zonesInput } = options;
+    assertNoForgedMergeZoneIds(zonesInput);
     // P3-0 §5.2: the room and its one-room home are written together; a caller's transaction is reused.
     // P3-2 §5.2: `withHome: false` leaves the space to the caller (a multi-room capture places it in its home).
     // P3-quota §3: the quota check (a new home is a unit) opens the transaction and takes the user lock, so it still
@@ -1125,6 +1263,9 @@ export class RoomsService {
         structuresInput,
         surfaceColors,
         structureOpenings,
+        undefined,
+        undefined,
+        { zones: zonesInput },
       );
       assertOpeningKinds(openingsInput, structureOpeningsInput);
       const room = await this.persistDocument(db, userId, name, document, source === RoomSource.CAPTURE);
@@ -1136,7 +1277,14 @@ export class RoomsService {
     return { room: this.view(written.room, 0), originShift: written.originShift };
   }
 
-  /** Internal copy path: remap opening ids with the scene and omit captured object data. Wall ids are per room and kept. */
+  /**
+   * Internal copy path: remap opening ids with the scene and omit captured object data. Wall ids are per room and kept.
+   * Zones are never copied (P3-4 §11, review 2 A1): they are the owner's own naming of the owner's space and carry the id
+   * `zm_<owner's home_space id>` after a merge. The only caller is the copy-invite accept, which refuses the owner's own design
+   * (409 OWN_DESIGN), so a copy always crosses users; no same-user room copy exists. A future same-user copy has to opt in explicitly
+   * and give its zones fresh ids. `createFromTemplate` keeps zones on purpose: they are platform-authored template content (global rows
+   * with no owner), not a user's data; `toPublicRoom` (share view) never lists zones either.
+   */
   async copyDocument(
     tx: Prisma.TransactionClient,
     userId: string,
@@ -1144,7 +1292,7 @@ export class RoomsService {
     openingIds: Map<string, string>,
   ): Promise<Room & { homeId: string }> {
     // raw-room: copyDocument keeps the facts (wall ids included); the layer travels in the scene
-    const document = RoomDocumentSchema.parse(room.document);
+    const { zones: _ownersZones, ...document } = RoomDocumentSchema.parse(room.document);
     const copy = await this.persistDocument(tx, userId, room.name, {
       ...document,
       // LV-3s §4.7: provenance belongs to the scanned room, not to its copies.
@@ -1199,7 +1347,8 @@ export class RoomsService {
     dropOrphanOpenings = false,
     // CV3-01a: gets the normalised polygon before re-anchoring (the stored frame); new rooms mint.
     wallIdsFor: (polygon: readonly Vec2[]) => RoomWall[] = (polygon) => mintWallIds(polygon.length),
-  ): { document: RoomDocument; originShift: Vec2 } {
+    zonesInput: ZonesInput = {},
+  ): { document: RoomDocument; originShift: Vec2; zonesDropped: number } {
     const polygon = ensureCounterClockwise(
       polygonInput.map(([x, z]) => [round(x), round(z)] as Vec2),
     );
@@ -1342,6 +1491,7 @@ export class RoomsService {
     }
     // Not rounded like the areas: a wall attached at an angle must stay exactly on its room wall.
     const structures = parsedStructures.data.map((s) => ({ ...s, x: s.x - minX, z: s.z - minZ }));
+    const { zones, dropped: zonesDropped } = buildZones(zonesInput, shifted, minX, minZ);
     // Task 50-E: the doors/windows of an interior wall that was removed go with it. Their offsets
     // are along the wall itself, so moving the room needs no shift.
     const structureIds = new Set(structures.map((s) => s.id));
@@ -1362,6 +1512,7 @@ export class RoomsService {
       ceilingFrame: parsedCeilingFrame.data,
       // Omitted when empty, so a room without any stays byte-for-byte what it was before task 40.
       ...(structures.length > 0 ? { structures } : {}),
+      ...(zones.length > 0 ? { zones } : {}),
       ...(surfaceColors === undefined ? {} : { surfaceColors }),
       ...(structureOpenings.length > 0 ? { structureOpenings } : {}),
       walls: roomWalls,
@@ -1400,7 +1551,7 @@ export class RoomsService {
         details: structureOpeningIssues,
       });
     }
-    return { document, originShift: [minX, minZ] };
+    return { document, originShift: [minX, minZ], zonesDropped };
   }
 
   private buildOpenings(
@@ -1549,6 +1700,76 @@ function openingRow(o: RoomDocument['openings'][number]) {
 }
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
+
+/** P3-4: the zones `buildDocument` is given, in the frame of the polygon sent with them (a client's own frame, like `structures`). */
+interface ZonesInput {
+  zones?: unknown;
+  /** Set when `zones` are the stored zones of an update that sent none: the stored floor they stood in. They follow the floor instead of failing it. */
+  carriedFrom?: readonly Vec2[];
+}
+
+const zonesInvalid = (index: number, reason: string) =>
+  new BadRequestException({ code: 'ZONES_INVALID', message: reason, details: { index, reason } });
+
+/**
+ * Review 2 item 9: `zm_<home_space id>` is the zone id the P3-4d merge writes, and the replay of a lost merge response recognises the
+ * merge by it (B's room deleted, A holding `zm_<B>`). A client could write the same id by hand and "forge" a replay, so the prefix is
+ * reserved: a zone sent with it is refused (400 ZONES_INVALID) unless the room already stores a zone with that id (an editor sends stored
+ * ids back unchanged). Checked on every client write (update and every create path), not in `buildZones`: the merge builds its own document.
+ */
+export const MERGE_ZONE_ID_PREFIX = 'zm_';
+function assertNoForgedMergeZoneIds(zones: unknown, stored: readonly { id: string }[] = []): void {
+  if (!Array.isArray(zones)) return;
+  const keep = new Set(stored.map((z) => z.id));
+  zones.forEach((z: unknown, index) => {
+    const id = (z as { id?: unknown } | null)?.id;
+    if (typeof id === 'string' && id.startsWith(MERGE_ZONE_ID_PREFIX) && !keep.has(id))
+      throw zonesInvalid(index, `id: zone ids starting with "${MERGE_ZONE_ID_PREFIX}" are reserved for merged rooms`);
+  });
+}
+
+/**
+ * Review 2 item 10: the same ring up to translation and a rotation of the start vertex, to a millimetre (the floor is rounded to mm).
+ * A client may send the same floor from another corner (and, unanchored, at another origin); that is a moved room, not an edited one.
+ */
+export function sameRing(a: readonly Vec2[], b: readonly Vec2[], eps = 1e-3): boolean {
+  const n = a.length;
+  if (n !== b.length || n === 0) return false;
+  for (let k = 0; k < n; k++) {
+    const dx = b[k]![0] - a[0]![0];
+    const dz = b[k]![1] - a[0]![1];
+    if (a.every((p, i) => Math.abs(p[0] + dx - b[(i + k) % n]![0]) <= eps && Math.abs(p[1] + dz - b[(i + k) % n]![1]) <= eps)) return true;
+  }
+  return false;
+}
+
+/**
+ * P3-4: the zones of a room document, in the stored frame, and how many carried zones were dropped.
+ * - Sent zones (create, or an update with `zones`): moved by the polygon's origin shift like the other room records, then
+ *   `resolveZones` against the NEW floor (split zones get a server-derived polygon). A failure is a 400 `ZONES_INVALID`; nothing is clipped.
+ * - Carried zones (an update without `zones`): if the floor has the same shape they stay exactly as stored, also when the polygon
+ *   was re-sent at another origin (the room moved, the zones go with it). If the shape changed, the walls that did not move did
+ *   not move in the client's frame either, so the zones are shifted by the origin shift (they keep their place against those
+ *   walls, so also in the home frame, where B4 moves the space by the same amount), then `clipZonesToFloor`: split zones are
+ *   derived again, free polygons clipped, and a zone that no longer fits is dropped and counted.
+ */
+function buildZones(input: ZonesInput, floor: readonly Vec2[], minX: number, minZ: number): { zones: RoomZone[]; dropped: number } {
+  if (input.zones === undefined) return { zones: [], dropped: 0 };
+  const parsed = RoomZoneSchema.array().safeParse(input.zones);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]!;
+    const index = typeof issue.path[0] === 'number' ? issue.path[0] : 0;
+    throw zonesInvalid(index, `${issue.path.slice(1).join('.') || 'zone'}: ${issue.message}`);
+  }
+  if (input.carriedFrom && sameRing(input.carriedFrom, floor)) return { zones: parsed.data, dropped: 0 };
+  // Moved with the polygon; the cut lines are rounded to mm like the raised-area ones.
+  const mm = ([x, z]: Vec2): Vec2 => [round(x), round(z)];
+  const shifted = shiftZones(parsed.data, -minX, -minZ).map((z) => (z.split ? { ...z, split: { ...z.split, a: mm(z.split.a), b: mm(z.split.b) } } : z));
+  if (input.carriedFrom) return clipZonesToFloor(floor, shifted);
+  const resolved = resolveZones(floor, shifted);
+  if (!resolved.ok) throw zonesInvalid(resolved.index, resolved.reason);
+  return { zones: resolved.zones, dropped: 0 };
+}
 
 interface ShiftableArea {
   x: number;

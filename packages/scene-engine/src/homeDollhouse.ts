@@ -10,10 +10,11 @@ import {
 } from './extrude';
 import { stairMesh } from './stairs';
 import { mergeMeshes } from './stairWellGeometry';
-import { railingsMesh } from './stairRailings';
+import { railingsMesh, type RailingPath } from './stairRailings';
 import { cutRoomFloor, stairwellWarn } from './stairwell';
-import { stairwellRingsFor } from './roomStairwell';
 import { homeStairs, type HomeStair } from './homeStairs';
+import { spaceCutRingsFor, spaceVoids, voidRingsFor, type SpaceVoid } from './homeVoids';
+import { voidGuards, type VoidGuard, type VoidGuardRoom } from './voidGuard';
 import type { HomePlanInput, HomePlanRoom, HomePlanSpace } from './homePlan';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
 import type { RoomSharedWalls, SharedWalls } from './sharedWalls';
@@ -89,7 +90,25 @@ export interface DollhouseStair {
   meshUpper?: MeshData;
   /** Transient wall-mounted handrails when explicitly separated; host attribution is unresolved. */
   wallHandrails?: MeshData;
+  /**
+   * The same wall handrails (rails and their brackets) split by the wall each one is mounted on, so the host can fade a rail with its wall.
+   * A rail that spans several walls belongs to the wall it follows longest; `bodyId` is set when a shared body replaces that stretch of the
+   * wall (the rail then fades with the body). A part without `spaceId` has no wall to follow and stays as it is. Only with `supportedWallHandrailsOnly`.
+   */
+  wallHandrailParts?: DollhouseWallHandrailPart[];
 }
+export interface DollhouseWallHandrailPart {
+  spaceId?: string;
+  wallIndex?: number;
+  bodyId?: string;
+  mesh: MeshData;
+}
+/** A room whose floor stayed uncut because the cut failed (`Dollhouse.floorCutFailures`). */
+export interface DollhouseFloorCutFailure {
+  spaceId: string;
+  reason: string;
+}
+
 export interface Dollhouse {
   rooms: DollhouseRoomGeometry[];
   /** P3-3f: the shared walls the rooms were built with (bodies, notes, inferred openings); absent when not asked for. */
@@ -97,6 +116,17 @@ export interface Dollhouse {
   stairs: DollhouseStair[];
   /** P3-6m: the walls a wall handrail stands against; the classic 3B leaves them uncut. Absent without a supported wall rail. */
   wallLifts?: DollhouseWallLift[];
+  /**
+   * P3-6q S3: the guard rails along the cut edges of the gallery voids inside the upper rooms (see `voidGuards`), one entry per upper room of a
+   * void, in the home frame. Shown when the guard's level is shown. Absent without a guard (like `wallLifts`: the output of a home without a
+   * gallery void is what it was).
+   */
+  voidGuards?: VoidGuard[];
+  /**
+   * Review 2 E1: the rooms whose floor could not be cut although a stairwell or a gallery void reaches them (the cut failed on every grid
+   * of `CUT_FLOOR_GRIDS`): their floor is drawn whole. Absent when every cut worked (the normal case).
+   */
+  floorCutFailures?: DollhouseFloorCutFailure[];
   /** Home-frame bounds of the drawn rooms (floor polygons and heights) and stair meshes; null when none are drawn. */
   bounds: DollhouseBounds | null;
 }
@@ -145,7 +175,7 @@ export function isDollhouseDrawable(space: DollhouseSpace, levels: readonly { id
  * with the transform that places it in the home frame. A room whose extrusion throws is skipped.
  */
 export function homeDollhouse(input: DollhouseInput, options: DollhouseOptions = {}): Dollhouse {
-  return homeDollhouseStairs(input, homeDollhouseRooms(input, options));
+  return homeDollhouseStairs(input, homeDollhouseRooms(input, options), options.voids ? { voids: options.voids } : {});
 }
 
 /**
@@ -155,6 +185,19 @@ export function homeDollhouse(input: DollhouseInput, options: DollhouseOptions =
  */
 export interface DollhouseOptions {
   sharedWalls?: SharedWalls;
+  /** P3-6q S2: see `DollhouseStairOptions.voids` (only read by `homeDollhouse`, which passes it on to the stair half). */
+  voids?: readonly SpaceVoid[];
+}
+
+/** The options of the stair-dependent half (`homeDollhouseStairs`). */
+export interface DollhouseStairOptions {
+  separateWallHandrails?: boolean;
+  supportedWallHandrailsOnly?: boolean;
+  /**
+   * P3-6q S2: the gallery voids whose cuts are taken out of the upper rooms' floors together with the stairwells. Absent: derived with
+   * `spaceVoids(input)` (costly: memoise it on `home.updatedAt` and pass it); `[]` switches the space cuts off.
+   */
+  voids?: readonly SpaceVoid[];
 }
 
 /** P3-6g R3: the stair-independent half of the dollhouse: uncut rooms (memoise on home.updatedAt), their spaces and bounds. */
@@ -254,7 +297,7 @@ export function homeDollhouseRooms(input: DollhouseInput, options: DollhouseOpti
  * floor. Each merge has its own try, so a failure there still renders the plain stair. Null when the stair has no
  * layout or params, the stair mesh throws, or it is empty or not finite; a non-finite `meshUpper` is dropped.
  */
-export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boolean; supportedWallHandrailsOnly?: boolean } = {}): { mesh: MeshData; meshUpper?: MeshData; wallHandrails?: MeshData } | null {
+export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boolean; supportedWallHandrailsOnly?: boolean } = {}): { mesh: MeshData; meshUpper?: MeshData; wallHandrails?: MeshData; wallHandrailParts?: DollhouseWallHandrailPart[] } | null {
   if (!s.layout || !s.params) return null;
   let mesh: MeshData;
   try {
@@ -267,6 +310,7 @@ export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boo
   // P3-6h h1.9: the guard paths go to `meshUpper`; the side rails, newels, brackets and the well handrail stay in `mesh`.
   let meshUpper: MeshData | undefined;
   let wallHandrails: MeshData | undefined;
+  let wallHandrailParts: DollhouseWallHandrailPart[] | undefined;
   const wellMesh = s.railings?.wellRaised?.mesh ?? s.well?.mesh;
   if (wellMesh) {
     try {
@@ -285,6 +329,7 @@ export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boo
       const remaining = options.separateWallHandrails ? rest.filter((q) => q.kind !== 'wall') : rest;
       const wallBrackets = supportedOnly ? wall.flatMap((q) => q.wallSupport?.brackets ?? []) : s.railings.brackets;
       if (wall.length) wallHandrails = railingsMesh(wall, [], wallBrackets) ?? undefined;
+      if (wall.length && supportedOnly) wallHandrailParts = wallHandrailPartsOf(wall);
       const lowerRail = !options.separateWallHandrails && guard.length === 0 ? s.railings.mesh : railingsMesh(remaining, s.railings.newels, options.separateWallHandrails ? [] : s.railings.brackets);
       if (lowerRail) mesh = mergeMeshes([mesh, lowerRail]);
       if (guard.length > 0) meshUpper = railingsMesh(guard, [], []) ?? undefined;
@@ -295,7 +340,42 @@ export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boo
   if (meshUpper && !meshUpper.positions.every(finite)) meshUpper = undefined;
   if (wallHandrails && !wallHandrails.positions.every(finite)) wallHandrails = undefined;
   if (mesh.positions.length === 0 || !mesh.positions.every(finite)) return null;
-  return { mesh, ...(meshUpper ? { meshUpper } : {}), ...(wallHandrails ? { wallHandrails } : {}) };
+  return { mesh, ...(meshUpper ? { meshUpper } : {}), ...(wallHandrails ? { wallHandrails } : {}), ...(wallHandrails && wallHandrailParts && wallHandrailParts.length > 0 ? { wallHandrailParts } : {}) };
+}
+
+/** The wall a rail is mounted on: the room wall its supported spans cover longest (spans of one wall add up). */
+function railHost(path: RailingPath): { spaceId: string; wallIndex: number; u0: number; u1: number } | null {
+  const per = new Map<string, { spaceId: string; wallIndex: number; len: number; u0: number; u1: number }>();
+  for (const sp of path.wallSupport?.spans ?? []) {
+    const key = `${sp.spaceId}:${sp.wallIndex}`;
+    const e = per.get(key) ?? { spaceId: sp.spaceId, wallIndex: sp.wallIndex, len: 0, u0: Infinity, u1: -Infinity };
+    e.len += Math.max(0, sp.u1 - sp.u0);
+    e.u0 = Math.min(e.u0, sp.u0);
+    e.u1 = Math.max(e.u1, sp.u1);
+    per.set(key, e);
+  }
+  let best: { spaceId: string; wallIndex: number; len: number; u0: number; u1: number } | null = null;
+  for (const e of per.values()) if (!best || e.len > best.len) best = e;
+  return best;
+}
+
+/** One mesh per host wall (rails with their own brackets); rails with no span stay together in a part with no host. Hosts are kept in first-seen order. */
+function wallHandrailPartsOf(wall: readonly RailingPath[]): DollhouseWallHandrailPart[] {
+  const groups = new Map<string, { host: ReturnType<typeof railHost>; paths: RailingPath[] }>();
+  for (const p of wall) {
+    const host = railHost(p);
+    const key = host ? `${host.spaceId}:${host.wallIndex}` : '';
+    const g = groups.get(key) ?? { host, paths: [] };
+    g.paths.push(p);
+    groups.set(key, g);
+  }
+  const out: DollhouseWallHandrailPart[] = [];
+  for (const g of groups.values()) {
+    const mesh = railingsMesh(g.paths, [], g.paths.flatMap((q) => q.wallSupport?.brackets ?? []));
+    if (!mesh || !mesh.positions.every(finite)) continue;
+    out.push({ ...(g.host ? { spaceId: g.host.spaceId, wallIndex: g.host.wallIndex } : {}), mesh });
+  }
+  return out;
 }
 
 /**
@@ -303,7 +383,7 @@ export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boo
  * the same object as in `roomsCtx`; a cut room is a copy (the input rooms are never mutated). `homeDollhouse` is
  * `homeDollhouseStairs(input, homeDollhouseRooms(input))`.
  */
-export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRooms, options: { separateWallHandrails?: boolean; supportedWallHandrailsOnly?: boolean } = {}): Dollhouse {
+export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRooms, options: DollhouseStairOptions = {}): Dollhouse {
   let b = roomsCtx.bounds;
   const stairs: DollhouseStair[] = [];
   const wallLifts: DollhouseWallLift[] = [];
@@ -312,9 +392,9 @@ export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRo
     if (!s.layout || !s.params) continue;
     const meshes = stairMeshes(s, options);
     if (!meshes) continue;
-    const { mesh, meshUpper, wallHandrails } = meshes;
+    const { mesh, meshUpper, wallHandrails, wallHandrailParts } = meshes;
     if (wallHandrails) wallLifts.push(...wallLiftsOf(s, roomsCtx));
-    stairs.push({ connectionId: s.connectionId, lowerLevelId: s.lowerLevelId!, upperLevelId: s.upperLevelId!, lowerY: s.lowerY!, upperY: s.upperY!, mesh, ...(meshUpper ? { meshUpper } : {}), ...(wallHandrails ? { wallHandrails } : {}) });
+    stairs.push({ connectionId: s.connectionId, lowerLevelId: s.lowerLevelId!, upperLevelId: s.upperLevelId!, lowerY: s.lowerY!, upperY: s.upperY!, mesh, ...(meshUpper ? { meshUpper } : {}), ...(wallHandrails ? { wallHandrails } : {}), ...(wallHandrailParts ? { wallHandrailParts: wallHandrailParts.map((p) => withBody(p, s, roomsCtx)) } : {}) });
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const pos of [mesh.positions, ...(meshUpper ? [meshUpper.positions] : []), ...(wallHandrails ? [wallHandrails.positions] : [])]) {
       for (let i = 0; i < pos.length; i += 3) {
@@ -325,8 +405,52 @@ export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRo
     }
     b = unionBounds(b, { minX, maxX, minZ, maxZ, minY, maxY });
   }
-  const rooms = cutStairwells(roomsCtx.rooms, roomsCtx.spaces, homeStairList);
-  return { rooms, ...(roomsCtx.sharedWalls ? { sharedWalls: roomsCtx.sharedWalls } : {}), stairs, ...(wallLifts.length > 0 ? { wallLifts } : {}), bounds: b };
+  const voids = options.voids ?? spaceVoids(input).voids;
+  const floorCutFailures: DollhouseFloorCutFailure[] = [];
+  const rooms = cutStairwells(roomsCtx.rooms, roomsCtx.spaces, homeStairList, voids, floorCutFailures);
+  const guards = voidGuardsOf(input, roomsCtx, voids);
+  return { rooms, ...(floorCutFailures.length > 0 ? { floorCutFailures } : {}), ...(roomsCtx.sharedWalls ? { sharedWalls: roomsCtx.sharedWalls } : {}), stairs, ...(wallLifts.length > 0 ? { wallLifts } : {}), ...(guards.length > 0 ? { voidGuards: guards } : {}), bounds: b };
+}
+
+/** P3-6q S3: the guards of the voids' cuts, for the upper rooms they cut (home-frame polygon, floor y as the room's own transform). */
+function voidGuardsOf(input: DollhouseInput, roomsCtx: DollhouseRooms, voids: readonly SpaceVoid[]): VoidGuard[] {
+  if (voids.length === 0) return [];
+  const cutRooms = new Set(voids.flatMap((v) => v.cuts.map((c) => c.spaceId)));
+  const elevationOf = new Map(input.levels.map((l) => [l.id, l.elevation]));
+  const guardRooms: VoidGuardRoom[] = [];
+  roomsCtx.rooms.forEach((room, i) => {
+    const space = roomsCtx.spaces[i]!;
+    if (!cutRooms.has(space.id)) return;
+    const polygon = space.room.floorPolygon.map((p) => {
+      const h = spaceToHome(space, elevationOf.get(space.levelId)!, [p[0], p[1]]);
+      return [h.x, h.z] as Vec2;
+    });
+    guardRooms.push({ id: space.id, levelId: space.levelId, polygon, floorY: room.transform.y });
+  });
+  try {
+    return voidGuards(voids, guardRooms);
+  } catch (e) {
+    stairwellWarn('void guard failed; no gallery guard is drawn', e);
+    return [];
+  }
+}
+
+/** Sets `bodyId` on a part whose host stretch of the wall is replaced by a shared body (the rail then fades with that body). */
+function withBody(part: DollhouseWallHandrailPart, s: HomeStair, roomsCtx: DollhouseRooms): DollhouseWallHandrailPart {
+  if (part.spaceId === undefined || part.wallIndex === undefined) return part;
+  const room = roomsCtx.rooms.find((r) => r.spaceId === part.spaceId);
+  let best: { bodyId: string; len: number } | null = null;
+  for (const path of s.railings?.paths ?? []) {
+    if (path.kind !== 'wall' || !path.wallSupport?.supported) continue;
+    const host = railHost(path);
+    if (!host || host.spaceId !== part.spaceId || host.wallIndex !== part.wallIndex) continue;
+    for (const iv of room?.shared?.intervals ?? []) {
+      if (iv.wallIndex !== part.wallIndex) continue;
+      const len = Math.min(host.u1, iv.u1) - Math.max(host.u0, iv.u0);
+      if (len > 1e-6 && (!best || len > best.len)) best = { bodyId: iv.bodyId, len };
+    }
+  }
+  return best ? { ...part, bodyId: best.bodyId } : part;
 }
 
 /** P3-6m: the wall stretches behind the supported wall handrails of one stair, widened by the margin; plus the shared bodies that replace parts of them. */
@@ -353,17 +477,20 @@ function wallLiftsOf(s: HomeStair, roomsCtx: DollhouseRooms): DollhouseWallLift[
  * P3-6d post-step: every upper room under a stair's opening gets its floor cut (floor, floorBottom, raised tops and
  * risers) and a `floorHoleSides` strip. The opening is measured at each room's own floor height and clipped to the room
  * polygon, so wall bodies and `floorBands` stay as they are; rooms not touched keep their meshes untouched.
+ * P3-6q S2: the cut of a room is the stairwell rings plus the room's gallery-void cuts (`voidRingsFor`), taken out in one call.
  */
 function cutStairwells(
   rooms: DollhouseRoomGeometry[],
   spaces: readonly DollhouseSpace[],
   stairs: readonly ReturnType<typeof homeStairs>[number][],
+  voids: readonly SpaceVoid[],
+  failures: DollhouseFloorCutFailure[],
 ): DollhouseRoomGeometry[] {
   const usable = stairs.filter((s) => s.layout && s.params && s.upperLevelId !== null);
-  if (usable.length === 0) return rooms.slice();
+  if (usable.length === 0 && voids.length === 0) return rooms.slice();
   return rooms.map((room, i) => {
     const space = spaces[i]!;
-    const rings = stairwellRingsFor(space, room.transform.y, usable);
+    const rings = voidRingsFor(space, room.transform.y, usable, voids);
     if (rings.length === 0) return room;
     const r = space.room;
     let cut;
@@ -377,9 +504,16 @@ function cutStairwells(
       });
     } catch (e) {
       stairwellWarn(`floor cut failed for room ${room.roomId}; its floor stays uncut`, e);
+      failures.push({ spaceId: space.id, reason: e instanceof Error ? e.message : String(e) });
+      return room;
+    }
+    if (cut?.failed) {
+      failures.push({ spaceId: space.id, reason: cut.reason });
       return room;
     }
     if (!cut || !cut.floor.positions.every(finite)) return room;
+    // A space cut that leaves no floor at all is not a gallery (the derivation caps it at 90 %): the room keeps its floor.
+    if (cut.floor.positions.length === 0 && spaceCutRingsFor(space, voids).length > 0) return room;
     return {
       ...room,
       parts: { ...room.parts, floor: cut.floor, floorBottom: cut.floorBottom, raisedTops: cut.raisedTops, raisedRisers: cut.raisedRisers, floorHoleSides: cut.floorHoleSides },

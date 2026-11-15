@@ -1,12 +1,12 @@
 import {
   createStairEditorState, homeStairs, homeViewAngle, levelFloorReference, stairEditorDirty, stairEditorDuplicatePair, stairEditorReducer, stairEditorRise, stairEditorSavePayload,
-  stairEditorOnlySolidConflicts, stairEditorSolidConflictList,
+  stairEditorOnlySolidConflicts, stairEditorSolidConflictList, nestedPairs,
   stairEditorCanUndo, stairEditorCanUseAutoWall, stairEditorCompliance, stairEditorPlacement, stairEditorReadOnly, stairEditorStepsSum, stairEditorV2View, stairEditorValidation, stairEditorWarnings,
   nudgeFor, stairFootprintCentre, stairSpaceFloorY, stairEditorHasScan, stairScanPreview, stairScanEstimatedTread, stairScanNotes, STAIR_SCAN_RISE_MISMATCH_NOTE,
   type HomePlanInput, type HomeStairsInput, type PlanBounds, type StairEditorAction, type StairEditorState, type StairPresetId, type StairWarning,
 } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
-import { Component, lazy, Suspense, type ComponentType, type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, Fragment, lazy, Suspense, type ComponentType, type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, type ScrollView, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
@@ -96,21 +96,23 @@ function SpacePicker({ id, title, home, selectedId, otherId, onPick, onMakeHall 
 }
 
 /** P3-6n: "N çakışma var, yine de kaydet?" confirm: lists the walls, columns and rails the stair runs into; the save then sends `acknowledgeConflicts`. */
-function SolidConfirmDialog({ conflicts, busy, onCancel, onConfirm }: { conflicts: { room: string; wall?: string; part: string }[]; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
+function SolidConfirmDialog({ rows, busy, onCancel, onConfirm }: { rows: { key: string; text: string; note: string | null }[]; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
   const { t } = useTranslation();
   const L = (k: string, o?: Record<string, unknown>) => t(`homes.stairs.editor.${k}`, o);
-  const partName = (part: string) => L(part === 'interior-wall' ? 'solidPartInterior' : part === 'column' ? 'solidPartColumn' : part === 'shared-wall' ? 'solidPartShared' : 'solidPartWall');
   return <Modal transparent visible animationType="fade" onRequestClose={onCancel}>
     <View testID="stair-solid-dialog" accessibilityViewIsModal style={{ flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: spacing[5] }}>
       <View style={{ backgroundColor: colors.white, borderRadius: radii.card, padding: spacing[5], gap: spacing[3] }}>
-        <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{L('solidConfirmTitle', { count: conflicts.length })}</Text>
-        <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('solidConfirmBody')}</Text>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{L('solidTitle')}</Text>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('solidBody')}</Text>
         <View testID="stair-solid-list" style={{ gap: spacing[1] }}>
-          {conflicts.map((c, i) => <Text key={`${c.room}-${c.wall ?? c.part}-${i}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{'\u2022 '}{L('solidConfirmRow', { room: c.room, part: partName(c.part) })}</Text>)}
+          {rows.map((r, i) => <View key={r.key} testID={`stair-solid-item-${i}`}>
+            <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{'\u2022 '}{r.text}</Text>
+            {r.note !== null && <Text testID={`stair-solid-nested-${i}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], marginLeft: spacing[3] }}>{r.note}</Text>}
+          </View>)}
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: spacing[2] }}>
           <Button testID="stair-solid-cancel" variant="ghost" disabled={busy} onPress={onCancel}>{L('cancel')}</Button>
-          <Button testID="stair-solid-confirm" loading={busy} onPress={onConfirm}>{L('solidConfirmYes')}</Button>
+          <Button testID="stair-solid-confirm" loading={busy} onPress={onConfirm}>{L('solidConfirm')}</Button>
         </View>
       </View>
     </View>
@@ -415,6 +417,31 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   /** The home has no stair room at all: a new stair says so and offers the button for the room it starts in. */
   const noStairRoom = !home.spaces.some((s) => stairEligible(s) && isStairRoom(s));
   const field = (path: string | number | undefined) => L(`fields.${fieldOf(path)}`);
+  // P3-6n (as on the web): rooms scanned inside each other, by space id -> the other room's id; named next to a solid conflict.
+  const nestedWith = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const pair of nestedPairs(draftHome as unknown as HomePlanInput)) { m.set(pair.aId, pair.bId); m.set(pair.bId, pair.aId); }
+    return m;
+  }, [draftHome]);
+  const nestedLine = (spaceId: string | null | undefined) => {
+    const other = spaceId ? nestedWith.get(spaceId) : undefined;
+    return other ? L('nestedWith', { other: spaceName(other) }) : null;
+  };
+  const solidPart = (part: string) => L(part === 'interior-wall' ? 'solidPartInterior' : part === 'column' ? 'solidPartColumn' : part === 'shared-wall' ? 'solidPartShared' : 'solidPartWall');
+  // 'wall:2' -> 'duvar 3' (the room's walls are numbered from 1), else what the stair runs into.
+  const solidWhere = (c: { wall?: string; part: string }) => (c.wall?.startsWith('wall:') ? L('solidWallN', { n: Number(c.wall.slice(5)) + 1 }) : solidPart(c.part));
+  const solidRows = solidList.map((c, n) => {
+    const sp = draftHome.spaces.filter((x) => x.room.name === c.room);
+    return { key: `${c.room}-${c.wall ?? c.part}-${n}`, text: `${c.room}: ${solidWhere(c)}`, note: nestedLine((sp.find((x) => nestedWith.has(x.id)) ?? sp[0])?.id) };
+  });
+  const issueText = (issue: (typeof validation.issues)[number]) => (issue.code === 'STAIR_OVERLAP' ? L('issueOverlap')
+    : issue.code === 'STAIR_ROOM_NOT_ELIGIBLE' ? L('issueRoomNotEligible')
+    : issue.code === 'STAIR_FOOTPRINT_OUTSIDE_ROOM' ? L('issueFootprintOutside')
+    : issue.code === 'STAIR_SOLID_CONFLICT' ? L('issueSolid', { part: solidPart(issue.conflict?.obstaclePart ?? ''), room: spaceName(issue.conflict?.spaceId ?? null) })
+    : issue.code === 'STAIR_GEOMETRY_UNRESOLVED' ? L('issueSolidUnresolved')
+    : L(`issues.${issue.code === 'FLOOR_HEIGHT' || issue.code === 'SPACES_MISSING' || issue.code === 'RISER_LIMIT' ? issue.code : 'SCHEMA'}`, { field: field(issue.path[0]) }));
+  // Kaydet is off because of blocking issues: say so next to it (the issue list can be out of view while scrolling).
+  const saveBlockedTexts = !readOnly && stairEditorDirty(state) && !payload ? [...new Set(validation.issues.map(issueText))] : [];
   const noFit = placement.fitsLower === false;
   const topOutside = placement.topEdgeInUpper === false;
   const mismatchText = (w: StairWarning) => L(`info.floorMismatch.${w.side ?? 'lower'}${w.value < 0 ? 'Below' : 'Above'}`, { value: metres(w.value) });
@@ -756,20 +783,22 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
         </View>}
         </StairDisabledContext.Provider>
         {duplicate && <Text testID="stair-duplicate" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('duplicate')}</Text>}
-        {validation.issues.map((issue, n) => <Text key={`${issue.code}-${n}`} testID={`stair-issue-${issue.code}`} accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>
-          {issue.code === 'STAIR_OVERLAP' ? L('issueOverlap') : issue.code === 'STAIR_ROOM_NOT_ELIGIBLE' ? L('issueRoomNotEligible') : issue.code === 'STAIR_FOOTPRINT_OUTSIDE_ROOM' ? L('issueFootprintOutside') : issue.code === 'STAIR_SOLID_CONFLICT' ? L('issueSolid', { part: L(issue.conflict?.obstaclePart === 'interior-wall' ? 'solidPartInterior' : issue.conflict?.obstaclePart === 'column' ? 'solidPartColumn' : issue.conflict?.obstaclePart === 'shared-wall' ? 'solidPartShared' : 'solidPartWall'), room: spaceName(issue.conflict?.spaceId ?? null) }) : issue.code === 'STAIR_GEOMETRY_UNRESOLVED' ? L('issueSolidUnresolved') : L(`issues.${issue.code === 'FLOOR_HEIGHT' || issue.code === 'SPACES_MISSING' || issue.code === 'RISER_LIMIT' ? issue.code : 'SCHEMA'}`, { field: field(issue.path[0]) })}
-        </Text>)}
+        {validation.issues.map((issue, n) => <Fragment key={`${issue.code}-${n}`}>
+          <Text testID={`stair-issue-${issue.code}`} accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{issueText(issue)}</Text>
+          {issue.code === 'STAIR_SOLID_CONFLICT' && nestedLine(issue.conflict?.spaceId) !== null && <Text testID={`stair-issue-nested-${issue.conflict?.spaceId}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{nestedLine(issue.conflict?.spaceId)}</Text>}
+        </Fragment>)}
+        {saveBlockedTexts.length > 0 && <Text testID="stair-save-blocked" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger, fontWeight: typography.weights.semibold }}>{L('saveBlockedWhy')} {saveBlockedTexts.join(' · ')}</Text>}
         {!!error && <Text testID="stair-error" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{error}</Text>}
 
         {/* The three actions blur a focused number field on press-in: its blur applies the typed value before onPress reads the draft. */}
-        <Button testID="stair-save" block loading={busy} disabled={!payload || !(stairEditorDirty(state) || estimated)} onPressIn={dismissKeyboardOnPressIn} onPress={() => { if (onlySolid) setConfirmSolid(true); else void save(); }}>{onlySolid ? L('saveAnyway', { count: Math.max(1, solidList.length) }) : L('save')}</Button>
+        <Button testID="stair-save" block loading={busy} disabled={!payload || !(stairEditorDirty(state) || estimated)} onPressIn={dismissKeyboardOnPressIn} onPress={() => { if (onlySolid) setConfirmSolid(true); else void save(); }}>{onlySolid ? L('saveAnyway', { n: Math.max(1, solidList.length) }) : L('save')}</Button>
         <Button testID="stair-cancel" block variant="secondary" disabled={busy} onPressIn={dismissKeyboardOnPressIn} onPress={requestClose}>{L('cancel')}</Button>
         {!isNew && <Button testID="stair-delete" block variant="dangerOutline" disabled={busy} onPressIn={dismissKeyboardOnPressIn} onPress={() => setConfirmDelete(true)}>{L('delete')}</Button>}
       </Animated.ScrollView>
       {confirmDelete && <ConfirmDialog title={t('homes.stairs.deleteConfirm')} onConfirm={remove} onClose={() => setConfirmDelete(false)} />}
       {alignOf && <AlignDialog name={alignOf.room.name} others={alignOthers} busy={busy} onCancel={() => setAlign(null)} onConfirm={() => { void alignSpace(); }} />}
       {hallOf && <HallDialog name={hallOf.room.name} busy={busy} onCancel={() => setHall(null)} onConfirm={() => { void makeHall(); }} />}
-      {confirmSolid && <SolidConfirmDialog conflicts={solidList} busy={busy} onCancel={() => setConfirmSolid(false)} onConfirm={() => { setConfirmSolid(false); void save(); }} />}
+      {confirmSolid && <SolidConfirmDialog rows={solidRows} busy={busy} onCancel={() => setConfirmSolid(false)} onConfirm={() => { setConfirmSolid(false); void save(); }} />}
       {confirmDiscard && <DiscardDialog onKeep={() => setConfirmDiscard(false)} onDiscard={onClose} />}
       <StairKeyboardDone />
     </View>

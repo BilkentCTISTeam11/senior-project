@@ -31,14 +31,24 @@ export function offsetNestedLabels(boxes: readonly LabelBox[], pairs: readonly {
   return out;
 }
 
+/** Ids of both rooms of every nested pair that has two boxes: their labels are pinned (Retest: the smaller room's label, e.g. Stairs inside Corridor, must stay tappable). */
+export function nestedLabelIds(boxes: readonly LabelBox[], pairs: readonly { aId: string; bId: string }[]): Set<string> {
+  const have = new Set(boxes.map((b) => b.id));
+  const out = new Set<string>();
+  for (const { aId, bId } of pairs) if (have.has(aId) && have.has(bId)) { out.add(aId); out.add(bId); }
+  return out;
+}
+
 /**
  * Ids of the labels that stay: larger rooms first, a label that would overlap a kept one is dropped (ties by id).
  * `onlyId` (the room stage's focused room): that label alone stays (or none when it has no box), whatever its neighbours.
  */
-export function visibleLabelIds(boxes: readonly LabelBox[], onlyId?: string | null): Set<string> {
+export function visibleLabelIds(boxes: readonly LabelBox[], onlyId?: string | null, pinned?: ReadonlySet<string>): Set<string> {
   if (onlyId) return new Set(boxes.filter((b) => b.id === onlyId).map((b) => b.id));
   const kept: LabelBox[] = [];
-  for (const box of [...boxes].sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id))) {
+  // `pinned` (the rooms of a nested pair, see `nestedLabelIds`) are placed first so a heavier neighbour's label cannot take the smaller one's spot.
+  const rank = (b: LabelBox) => (pinned?.has(b.id) ? 1 : 0);
+  for (const box of [...boxes].sort((a, b) => rank(b) - rank(a) || b.weight - a.weight || a.id.localeCompare(b.id))) {
     if (!kept.some((k) => overlaps(k, box))) kept.push(box);
   }
   return new Set(kept.map((k) => k.id));

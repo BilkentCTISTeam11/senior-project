@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LABEL_MAX_WIDTH, labelSize, pixelsPerMetre, scaleBar, visibleLabelIds, type LabelBox } from './overviewLabels';
+import { LABEL_MAX_WIDTH, labelSize, nestedLabelIds, offsetNestedLabels, pixelsPerMetre, scaleBar, visibleLabelIds, type LabelBox } from './overviewLabels';
 
 const box = (id: string, x: number, y: number, weight: number): LabelBox => ({ id, x, y, w: 80, h: 32, weight });
 
@@ -55,5 +55,23 @@ describe('scale', () => {
     expect(scaleBar(0.1)).toBeNull();
     expect(scaleBar(NaN)).toBeNull();
     expect(scaleBar(1000)).toBeNull();
+  });
+});
+
+describe('nested pair labels stay (Stairs inside Corridor)', () => {
+  const corridor = { id: 'corridor', x: -42, y: 9, w: 110, h: 32, weight: 6.5 };
+  const stairs = { id: 'stairs', x: -54, y: 10, w: 36, h: 32, weight: 4.4 };
+  const pairs = [{ aId: 'corridor', bId: 'stairs' }];
+  it('the smaller label moves under the larger one and is pinned, so a heavier neighbour cannot hide it', () => {
+    const neighbour = { id: 'hall', x: -50, y: 50, w: 70, h: 32, weight: 12 }; // heavier, sits where the moved label lands
+    const placed = offsetNestedLabels([corridor, stairs, neighbour], pairs);
+    expect(placed.find((b) => b.id === 'stairs')!.y).toBeGreaterThan(corridor.y + 30);
+    expect([...visibleLabelIds(placed)].sort()).not.toContain('stairs'); // without pinning the heavier neighbour wins
+    const pinned = nestedLabelIds(placed, pairs);
+    expect([...pinned].sort()).toEqual(['corridor', 'stairs']);
+    expect([...visibleLabelIds(placed, null, pinned)].sort()).toEqual(['corridor', 'stairs']);
+  });
+  it('a pair with a missing box pins nothing', () => {
+    expect(nestedLabelIds([corridor], pairs).size).toBe(0);
   });
 });

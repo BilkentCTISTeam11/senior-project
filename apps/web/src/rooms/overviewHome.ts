@@ -1,4 +1,4 @@
-import { homeDollhouseRooms, homeStairs, isDollhouseDrawable, sharedWalls, type DollhouseRooms, type SharedWalls } from '@keyif/scene-engine';
+import { homeDollhouseRooms, homeStairs, isDollhouseDrawable, sharedWalls, spaceVoids, type DollhouseRooms, type SharedWalls, type SpaceVoid } from '@keyif/scene-engine';
 import type { HomeDetail } from './homes.api';
 import { overviewHomeFrom, type OverviewHome } from './overviewStage';
 
@@ -15,6 +15,25 @@ export function overviewRooms(home: HomeDetail): DollhouseRooms {
   const same = cached && cached.home.id === home.id && cached.home.updatedAt === home.updatedAt && cached.home.spaces === home.spaces && cached.home.levels === home.levels && cached.home.connections === home.connections;
   if (!cached || !same) cached = { home, rooms: homeDollhouseRooms(home, { sharedWalls: sharedWallsOf(home) }) };
   return cached.rooms;
+}
+
+/**
+ * P3-6q S3: the gallery voids of a home (`spaceVoids`), kept per saved version of the home like `overviewRooms` (same key, connections
+ * included: the lower room of a stair makes no void). The floor cuts and the guards of the overview read this one list. A failure leaves no
+ * void (the floors stay uncut).
+ */
+let cachedVoids: { home: HomeDetail; voids: SpaceVoid[] } | null = null;
+export function overviewVoids(home: HomeDetail): SpaceVoid[] {
+  const same = cachedVoids && cachedVoids.home.id === home.id && cachedVoids.home.updatedAt === home.updatedAt && cachedVoids.home.spaces === home.spaces && cachedVoids.home.levels === home.levels && cachedVoids.home.connections === home.connections;
+  if (cachedVoids && same) return cachedVoids.voids;
+  let voids: SpaceVoid[] = [];
+  try {
+    voids = spaceVoids(home).voids;
+  } catch (error) {
+    if (typeof console !== 'undefined') console.warn('[spaceVoids] no gallery void is drawn', error);
+  }
+  cachedVoids = { home, voids };
+  return voids;
 }
 
 /**

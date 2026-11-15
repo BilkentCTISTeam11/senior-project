@@ -1,6 +1,6 @@
 # LV-6 — Stair evidence from depth (spec)
 
-Status: rev 4, 2026-11-13. Rev 1 was reviewed by a software architect ("rework") and a building architect
+Status: rev 5, 2026-11-13 (LV-6a part 1, schema and engine, is built; §12 lists what the build settled). Rev 1 was reviewed by a software architect ("rework") and a building architect
 ("do not approve until going, winders and wording are corrected"); rev 2 applied both; the software architect's second
 pass ("approve with changes") is applied in rev 3; the LV (kot-plan) window's review against the grid code is applied
 in rev 4 (§12). Written by the RoomPlan window at the owner's request. Ownership agreed with the LV window: LV-6a and
@@ -133,12 +133,16 @@ capture result's objects are in; heights relative to `floorYProcessed`.
    are one stair. Its `roi` is the convex hull of those rectangles grown by 0.30 m (so the floor at the foot and the
    landing are inside). Cells are mapped session → processed with the placement LV-1 settles on (today
    `liveToProcessed` from the wall-centre fit; the depth-to-wall refine becomes part of it only if LV-1's G-R says so).
-2. **Cells**: in the ROI, height from −0.05 m to the highest box top + 0.30 m. A cell with `upCount ≥ 6` and
-   `upMad ≤ 15 mm`† gives its median. A cell over the MAD limit is split in two modes (2-means on the reservoir;
-   serialized as `upLowMm / upLowCount / upHighMm / upHighCount`, numbers only, on the phone only like the rest of the
-   grid); a mode with at least 6 samples and its own MAD within the limit gives a height, so one cell may give two.
-   Cells that stay unusable are counted in `mixedCells`. Python reads the serialized modes; Swift may use the
-   reservoir; both must give the same patches on the same scan (a contract test on a recorded grid).
+2. **Cells**: in the ROI, height from −0.05 m to the highest box top + 0.30 m. A cell with `upCount ≥ 6` whose
+   reservoir is one height gives its median. A mixed cell is read through its modes: the grid writes them as sparse
+   `mixedUp {row, lowMm, lowMadMm, lowN, highMm, highMadMm, highN}` from one shared `levelModeSplit` (LV-1c §2.1:
+   reservoir of 8 or more heights with MAD over 8 mm; mixed when both sides hold at least 4 heights, their medians
+   differ by 20 mm or more and the gap is at least 6 × max(side MADs, 3 mm); numbers only, on the phone only like the
+   rest of the grid). The limits are LV-1c's, not this spec's: a synthetic walk-up with 36 mm drift lost about 2 100
+   of 2 176 ROI cells at the earlier 15 mm / 40 mm. A usable mode gives a height, so one cell may give two.
+   `mixedCells` counts the ROI cells that had samples and still gave no height (split cells are reported separately
+   by the probe). Python reads the serialized modes; Swift may use the reservoir; both must give the same patches on
+   the same scan (a contract test on a recorded grid).
 3. **Levels**: count-weighted histogram of the cell medians (5 mm bins, Gaussian σ 6 mm†); peaks at least 8 cm apart;
    a cell joins the nearest peak within 3 cm.
 4. **Patches**: per level, 8-connected components of at least 6 cells†. Each gives one patch:
@@ -155,11 +159,11 @@ StairEvidencePatch {
 StairEvidence {
   version: 1;
   roi: Vec2[];                     // the area searched (step 1), at most 16 vertices
-  patches: StairEvidencePatch[];   // by elevation, at most 60; when cut, the floor-level patches (|elevation| <= 0.03) beyond the largest two go first, then the smallest
+  patches: StairEvidencePatch[];   // by elevation, at most 60; when cut, the smallest floor-level patches (|elevation| <= 0.03) beyond the largest two go first, then the smallest of the rest
   floorY: number;                  // floorYProcessed the elevations are relative to, m (processed frame): the normalizer checks it against its own floor
   cells: number;                   // cells in the ROI with upCount >= 6
   roiCells: number;                // cells the ROI holds (roi area / 0.0025)
-  mixedCells?: number;             // ROI cells with samples that gave no height (step 2)
+  mixedCells?: number;             // ROI cells that had samples and gave no height: not usable alone, not split (step 2)
   // The scan's alignment, for the transform actually used. Worst |peak| and MAD over walls with at least 20 matches,
   // the vertical check's floor delta (all m; LV-1's registration JSON is in cm), and the ICP's degenerate flag (a
   // narrow hall with long parallel walls is unconstrained along the run). Optional here: LV-2 defines the capture
@@ -200,16 +204,21 @@ StairEvidence {
    The lowest occupied rung, when it is rung 1, and the highest occupied rung may be off by up to 3 cm (floor
    finishes): they stay in the chain and are noted (`EVIDENCE_END_RISER_DIFFERS`, value = the difference). The
    **interior rungs** are the chain without those two.
-4. **Plan check**: between consecutive occupied rungs, neither of them a landing (rule 6), the patch centres move
-   0.12–0.45 m per rung†, and the direction changes by less than 60°† per rung. A pair that includes a landing is
-   exempt. The winder limits are set by the probe: the owner's winder patches must pass this rule in a fixture, or
-   the limits are relaxed. (Stacked shelves and a 3-step podium fail this or rule 5.)
+4. **Plan check**: between consecutive occupied rungs, neither of them a landing (rule 6), no centre step is over
+   0.60 m per rung†, and the **mean** step is at least 0.12 m per rung†. A pair that includes a landing is exempt.
+   There is no direction test (winder centres turn) and no per-pair minimum (a 15 cm going with ±5 cm position noise
+   fails pair by pair; things stacked in one place stay near zero on average). The owner-like winder stair passes on
+   at least 95 of 100 noisy seeds, whole and seen up to rung 9; stacked shelves are refused (tests).
 5. **`observed`** is true with at least **5** occupied tread rungs in the chain and rule 4 holding. Else
    `EVIDENCE_NOT_OBSERVED`. A landing is one rung.
-6. **Landing**: a ladder patch with area over 2.5 × the median tread area, or extent along the run over 1.6 × the
-   median, is a landing: it counts as a rung, not in any going fit.
-7. **Top candidate**: the chain's highest rung, when it is a landing or has area ≥ 0.25 m² and no patch lies above
-   it. This alone does not prove the top: the mid landing of an L or U looks the same when the upper flight is out
+6. **Landing**: a ladder patch with area over 2.5 × the median tread area, or whose least width (its smaller plan
+   dimension: a tread is wide and shallow, so this is its extent along the way up, with no direction to guess) is
+   over 1.6 × the median, **or that is cut off by the ROI** (a hull vertex within 0.08 m† of the ROI's boundary), is
+   a landing: it counts as a rung, not in any going fit. The last case is the upper floor of a stair whose boxes hold
+   only the flight: the 0.30 m growth shows it as a strip no bigger than a tread, and without this rule nothing was
+   ever counted. Treads lie inside the boxes, at least 0.30 m from the boundary.
+7. **Top candidate**: the chain's highest rung, when it is a landing (rule 6) and no patch lies above it (an absolute
+   area test made every ordinary 1.0 × 0.3 m tread a candidate). This alone does not prove the top: the mid landing of an L or U looks the same when the upper flight is out
    of view. §5.2 decides.
 8. `meanRiser` = slope of elevation against rung number, least squares over the interior rungs; `sigmaRiser` =
    `√2·σ_t / k` with σ_t the RMS residual of that fit (at least 5 mm†) and k the number of interior risers (interior
@@ -217,8 +226,9 @@ StairEvidence {
 
 ### 5.2 Riser count
 
-- **Counted**: `floorSeen`, a top candidate at rung n, every rung 1 … n occupied, and the count agreeing with the
-  home's rise: `|n·meanRiser − rise| ≤ max(0.10, 0.03·rise)`. The count is n. Reason `EVIDENCE_RISERS_COUNTED`.
+- **Counted**: `floorSeen`, a top candidate at rung n ≤ 40, every rung 1 … n occupied, the count agreeing with the
+  home's rise: `|n·meanRiser − rise| ≤ max(0.10, 0.03·rise)`, and `rise / n` buildable (0.10–0.25 m; the reading
+  refuses any other count, like a draft's). The count is n. Reason `EVIDENCE_RISERS_COUNTED`.
   A top candidate that fails the rise check is a mid landing or a wrong storey height: note
   `EVIDENCE_TOP_UNCERTAIN`, and the derived rule below applies. With no usable `rise` (unknown levels) nothing is
   counted or derived; the evidence only gives the mean riser as a note.
@@ -229,6 +239,10 @@ StairEvidence {
   (rise 3.258 m; 14, 15, 16 risers are 23.3, 21.7, 20.4 cm) with σ_t 5 mm and k 6, u ≈ 1.0 cm: 15 is the only
   candidate when the measured mean lies between 21.35 and 22.2 cm, about ±0.4 cm around the true value. Outside that
   band, or with a larger β, the result is ambiguous. Expect ambiguous to be common; it is the honest answer.
+- A derived count is **applied only once the probe passes G6-scale** (`STAIR_EVIDENCE_APPLY_DERIVED`, false now);
+  until then it is a note. Synthetic sweep (9 stairs × 50 seeds per case): with a rise off by ±8 cm or a scale off by
+  ±2 % no counted or derived count was wrong; with a ±5 % scale 602 of 900 derived counts were wrong, always by one
+  riser, while a counted count was never wrong. Candidates below the highest rung seen are excluded.
 - **Otherwise**: the draft's count stays (the seed keeps its estimate). The note
   `EVIDENCE_RISERS_AMBIGUOUS` gives the measured mean riser and the candidate counts ("≈ 21 cm: 15 veya 16 basamak").
 - A count that differs from the draft's is said before the press (§10).
@@ -244,14 +258,17 @@ StairEvidence {
 ### 5.3 Going of a straight run
 
 - A **run** is 5 or more consecutive ladder treads (landings excluded) whose centre steps stay within 15° of one
-  direction.
+  direction or within 10 cm of its line (the angle alone fails on ±5 cm noise), and whose nosing positions lie within
+  5 cm RMS† of a straight line. Raw patches cannot tell a winder wedge from a flight tread, so the reading never uses
+  an evidence going for a layout with winders.
 - Going = least-squares slope of the **nosing position** against the **rung number** (not the patch ordinal, so an
   empty rung does not halve it) along the run direction. The run direction is the unit vector from the lowest to the
   highest tread centre of the run; the nosing position of a patch is `min over hull vertices of dot(v, runDir)`. (The centre drifts toward the nosing as treads get
   higher and more hidden; the probe reports both and may switch this†.)
-- Expected error: σ_pos / √Σ(i − ī)², about ±1.6 cm at 5 treads and ±1.2 cm at 6 for ±5 cm positions.
+- Expected error: σ_pos / √Σ(i − ī)², about ±1.6 cm at 5 treads and ±1.2 cm at 6 for ±5 cm positions. Synthetic
+  (200 seeds, true going 25 cm): median 0.7 cm and p95 1.9 cm at 5 treads, 0.5 / 1.4 at 6, 0.3 / 0.9 at 8, no bias.
 - A measured going replaces the tread depth read from the boxes for STRAIGHT, and for the flights of an L or U when
-  both flights have a run or the one measured flight holds at least half the treads; clamped to the editor's limits;
+  the runs hold at least half of its treads (the number of runs says nothing: one flight can split into two); clamped to the editor's limits;
   reason `EVIDENCE_GOING_USED` (value = the going). Two runs average by tread count; differing by more than 3 cm
   lowers the confidence to medium.
 - No run: nothing changes; the present tread depth stays, with `TREAD_ESTIMATED` where it applies. In particular a
@@ -269,9 +286,10 @@ changes nothing.
 
 - `StairScanSpace.room.stairEvidence?: StairEvidence[]`; `stairSuggestionForSpace` picks the evidence with the highest
   `Σ area(flight box ∩ roi) ÷ Σ area(flight box)` over the flight boxes it reads, none when that is under 0.5, and
-  passes the summary on. With `fitPoor` the ROI's place cannot be trusted: the evidence is bound only when it is the
-  room's only one (then whatever its overlap); otherwise none is bound and the suggestion carries
-  `EVIDENCE_FIT_POOR`.
+  passes the summary on. Boxes that are raised platforms are not flight boxes; only the room's first two evidences
+  are looked at. With `fitPoor` the ROI's place is uncertain: the evidence is bound only when it is the room's only
+  one and its ROI still holds at least 0.2 of the boxes (so another stair's evidence is not taken); otherwise none is
+  bound and the suggestion carries `EVIDENCE_FIT_POOR`.
 - Editors: `stairScanPreview` and `applyScan` as today.
 - Seed (`stairSeed.ts`): no draft exists, so a counted or derived count replaces the `rise / 0.17` estimate and a
   measured going replaces the boxes'. The seeded stair is already saved as `source: CAPTURE` and shown as
@@ -318,7 +336,13 @@ Gate before any upload outside the owner's DEBUG phone: LV-00 decision 4 (consen
 1. Do tread tops come out as separate patches at 5 cm cells, on the owner's stair, from the foot and walking up?
 2. Scale: Σ of the measured interior risers against the tape (β). Under 2 %: derived counts allowed. Over: only
    counted ones.
-3. Does a walk-up scan (treads seen twice, drift between passes) survive `upMad ≤ 15 mm`, and what threshold does?
+3. A walk-up scan sees each tread twice, the second time drifted. Synthetic result from the LV window's port: with a
+   15 mm drift the blurred cells pass and the stair is counted; with a 36 mm drift the cells are recovered through
+   their modes (2 175 of 2 176) but the two passes sit under the 8 cm peak separation, each tread's peak goes to one
+   pass or the other, and the rungs alternate between two ladders offset by the drift (observed, 5 of 8 treads, count
+   open). So the question is which pass a level belongs to, not whether the MAD survives. Measure the drift in the
+   owner's walk-up scans first; then choose between taking one pass per cell (needs a tick per mode in the grid, a
+   native addition) and searching the ladder with a second, offset copy.
 4. Centre or nosing edge for the going: which is closer to the tape.
 5. Are winder patches (narrow end 2–3 cells) usable for §6.
 6. Fit quality on a stair hall: `wallPeak`, `wallMad`, `floorDelta`, `degenerate`.
@@ -439,6 +463,17 @@ placement LV-1 settles on, `fit` for the transform used with `degenerate`, `fitP
 S3 what a foot scan sees (§2). S4 walk-up scans and RoomPlan, coaching out of scope (§8, §10). S5 stride (§8, §9).
 S6 gates made consistent, β ≤ 1.5 % (§9). S7 the capture block is LV-2's (§4, §7). N1–N5 `samples`, units, the
 `--stairs` loader is the LV window's, caps kept, LV-1 run plan and LV-00 item 5 updated by the LV window.
+
+Build of LV-6a part 1 (rev 5): the top candidate is a landing only; the plan check is a mean step with a 0.60 m
+ceiling and no direction test; a landing's extent is the patch's least width; runs tolerate 10 cm lateral and need
+5 cm RMS; derived counts are held back by `STAIR_EVIDENCE_APPLY_DERIVED` until G6-scale; `StairScanEvidence` also
+carries `goingRuns` and `goingTreads` for §5.3's L/U rule; `EVIDENCE_END_RISER_DIFFERS` is one note above 1.5 cm;
+five treads are observed, four are not. From the LV window's port to `replay.py --stairs`: a patch cut off by the ROI
+is a landing (the upper floor of a flight-only box), `mixedCells` has one meaning, §4 step 2 follows LV-1c's mode
+split; end rungs are decided by position only (the engine keeps no "loose" mark). Code review of fdc35f01 (applied): unbuildable and over-40 counts refused,
+poor-fit binding needs 0.2 overlap and is always said when refused, platform boxes left out of the overlap, the
+L/U going rule is by treads only, untrusted patches never throw. Code: `packages/scene-schema/src/stairEvidence.ts`,
+`packages/scene-engine/src/stairEvidence.ts`, `stairFromScan.ts`. Part 2 (the editor lines of §10) is not built.
 
 Building architect:
 1. Terms: going vs visible depth vs slab depth (§0); `depth` field removed.

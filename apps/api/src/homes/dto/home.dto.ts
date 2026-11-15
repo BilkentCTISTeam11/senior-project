@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  Allow,
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
@@ -22,7 +23,8 @@ import {
 import { HOME_MAX_ELEVATION, HOME_MAX_OFFSET } from '@keyif/scene-schema';
 import { ConnectionKind, RoomType, SpaceKind } from '../../generated/prisma/client';
 import { OptionalNotNull, Raw } from './optional-fields';
-import { HOME_LIMITS } from '../homes.rules';
+import { homeExteriorRequestApi } from '../homes.exterior';
+import { HOME_LIMITS, HOME_OUTER_WALL_MAX, HOME_OUTER_WALL_MIN } from '../homes.rules';
 
 const FINITE = { allowNaN: false, allowInfinity: false } as const;
 /** Generous bound on a rotation, radians: finite, and far beyond any meaningful turn. */
@@ -36,12 +38,40 @@ class BaseUpdatedAtDto {
 }
 
 export class UpdateHomeDto extends BaseUpdatedAtDto {
-  @ApiProperty({ type: String, nullable: true, minLength: 1, maxLength: 80, description: 'null shows the primary room’s name' })
+  @ApiPropertyOptional({ type: String, nullable: true, minLength: 1, maxLength: 80, description: 'null shows the primary room’s name; absent leaves the name unchanged' })
   @Raw()
-  @ValidateIf((_, value) => value !== null)
+  @ValidateIf((_, value) => value !== undefined && value !== null)
   @IsString()
   @Length(1, 80)
-  name!: string | null;
+  name?: string | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, minimum: HOME_OUTER_WALL_MIN, maximum: HOME_OUTER_WALL_MAX, description: 'P3-8c: the user’s estimate of the outer wall thickness, metres; null clears it; absent leaves it unchanged' })
+  @Raw()
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @IsNumber(FINITE)
+  @Min(HOME_OUTER_WALL_MIN)
+  @Max(HOME_OUTER_WALL_MAX)
+  outerWallThickness?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'P3-8a/8c: the plan’s north direction, radians; null clears it; absent leaves it unchanged' })
+  @Raw()
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @IsNumber(FINITE)
+  @Min(-MAX_ROTATION)
+  @Max(MAX_ROTATION)
+  northAngle?: number | null;
+
+  // Not enumerated here on purpose: the service validates the whole value with `HomeExteriorSchema` (@keyif/scene-schema), and the
+  // OpenAPI schema below is derived from that same schema, so a schema extension needs no change in this DTO.
+  @ApiPropertyOptional(
+    homeExteriorRequestApi(
+      'P3-9: the exterior settings of the outside view (roof, facade, ground, plot; later per-door answers by opening id). An object REPLACES the stored one (never merged) and must be valid for `HomeExteriorSchema` of @keyif/scene-schema, strict (an unknown key such as an address is refused) and at most 2048 bytes serialised, else 400 EXTERIOR_INVALID with `details: { path, reason }` of the first issue; `null` clears it (derived defaults); absent leaves it unchanged. ' +
+      'Opening ids named inside it are not checked against the home’s rooms here (a stale one is reported by the engine). A write bumps `updatedAt` like any other field.',
+    ),
+  )
+  @Raw()
+  @Allow()
+  exterior?: unknown;
 }
 
 export class CreateLevelDto extends BaseUpdatedAtDto {
@@ -208,4 +238,9 @@ export class UpdatePlacementsDto {
   @ValidateNested({ each: true })
   @Type(() => PlacementPoseDto)
   spaces!: PlacementPoseDto[];
+}
+
+/** `GET /homes/:id/contents`: the level whose rooms' furniture boxes are wanted (a level of this home; another or unknown one is 404). */
+export class ContentsQuery {
+  @ApiProperty({ format: 'uuid', description: 'A level of this home' }) @IsUUID() levelId!: string;
 }

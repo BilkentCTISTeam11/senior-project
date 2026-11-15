@@ -343,11 +343,14 @@ export class DesignsService {
     // concurrent move of the room is waited for.
     const design = await this.prisma.$transaction(async (tx) => {
       const home = await this.homes.ensureHome(tx, userId, roomId);
+      // Review 2 A3: the room was live when read above, but a merge or delete may have committed while this transaction waited for the
+      // space lock; `ensureHome` read it again under that lock. Same answer as for a room that was already gone.
+      if (!home) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
       return tx.design.create({
         data: {
           userId,
           roomId,
-          homeId: home?.homeId ?? null,
+          homeId: home.homeId,
           name,
           scene: scene as unknown as Prisma.InputJsonValue,
           itemCount: 0,
@@ -675,11 +678,13 @@ export class DesignsService {
     await this.entitlements.assertUser(userId, 'design.create');
     const copy = await this.prisma.$transaction(async (tx) => {
       const home = await this.homes.ensureHome(tx, userId, design.roomId);
+      // Review 2 A3: the room (soft-deleted with its designs) went away while this transaction waited for the space lock.
+      if (!home) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
       return tx.design.create({
         data: {
           userId,
           roomId: design.roomId,
-          homeId: home?.homeId ?? null,
+          homeId: home.homeId,
           name: `${design.name} (kopya)`,
           scene: design.scene as Prisma.InputJsonValue,
           itemCount: design.itemCount,
