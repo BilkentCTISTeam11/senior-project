@@ -43,6 +43,10 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private var surfaceMerged: [String: String] = [:]
   /// M9-1f: OBJECT_PHOTOS is current for this account (JS decides; absent means no lane crops).
   private let surfaceCrops: Bool
+  /// M9-6: the live 3D box overlay (all builds). It draws the detector's live plan boxes (when the detector runs) and, from S3, the manual markers.
+  private var liveOverlay: RoomLiveBoxOverlay?
+  /// Its numbers, read before the overlay stops; attached to the raw-scan detector block as `liveDisplay`.
+  private var liveDisplayStats: [String: Any]?
   private var detectorSnapshotToken: UUID?
   /// The snapshot missed the 3 s stop timeout; recorded in the raw-scan detector block.
   private var detectorSnapshotLate = false
@@ -154,6 +158,25 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     }
     #endif
 
+    // M9-6: transparent, non-interactive, pinned to the capture view; the buttons, the mark overlay and the picker are added later and stay on top.
+    if RoomLiveBoxes.detectorEnabled || RoomLiveBoxes.manualEnabled {
+      let overlay = RoomLiveBoxOverlay(session: captureView.captureSession.arSession,
+        orientation: { [weak self] in self?.view.window?.windowScene?.interfaceOrientation ?? .portrait })
+      overlay.translatesAutoresizingMaskIntoConstraints = false
+      view.insertSubview(overlay, aboveSubview: captureView); liveOverlay = overlay
+      NSLayoutConstraint.activate([overlay.leadingAnchor.constraint(equalTo: captureView.leadingAnchor),
+        overlay.trailingAnchor.constraint(equalTo: captureView.trailingAnchor), overlay.topAnchor.constraint(equalTo: captureView.topAnchor),
+        overlay.bottomAnchor.constraint(equalTo: captureView.bottomAnchor)])
+      if let detector, RoomLiveBoxes.detectorEnabled {
+        // Before `start()` (viewDidAppear): a detector nobody watches never runs the live plan.
+        detector.setLiveBoxesWanted(true)
+        overlay.setDetectorSource(detector.liveBoxMailbox)
+        #if DEBUG
+        detectorOverlay?.drawsBoxes = false  // the 2D yellow boxes would sit over the white 3D ones; its status label stays
+        #endif
+      }
+    }
+
     configure(addButton, title: labels["addItem"])
     addButton.isEnabled = false
     addButton.addTarget(self, action: #selector(showMarkPicker), for: .touchUpInside)
@@ -206,6 +229,12 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     ])
   }
 
+  override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+    super.viewWillTransition(to: size, with: coordinator)
+    liveOverlay?.setTransitioning(true)
+    coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.liveOverlay?.setTransitioning(false) }
+  }
+
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     detector?.setOrientation(view.window?.windowScene?.interfaceOrientation ?? .portrait)
@@ -216,6 +245,8 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     UIAccessibility.post(notification: .announcement, argument: statusLabel.text)
   }
   private func updateMarkCount() {
+    // See = get: the live plan drops a detector cluster at a hand-marked item as `manualProximity`, exactly as the Done snapshot does.
+    detector?.manualMailbox.offer(marks.map { DetectorManualPoint(key: $0.key, position: $0.position) })
     colorMarks.offer(marks.map { RoomColorMark(id: $0.id, position: $0.position, normal: $0.hit.normal, kind: $0.hit.kind) })
     configure(addButton, title: (labels["addItem"] ?? "") + (marks.isEmpty ? "" : " (\(marks.count))"))
   }
@@ -379,6 +410,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       }
       self.detector?.setOrientation(self.view.window?.windowScene?.interfaceOrientation ?? .portrait)
       self.detector?.start()
+      self.liveOverlay?.start()
       #if DEBUG
       self.probe?.start(tap: self.frameTap, session: self.captureView.captureSession.arSession) { [weak self] in self?.phase == .scanning }
       #endif
@@ -408,6 +440,8 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       freezeSession(at: CACurrentMediaTime())
       phase = .processing
       stopFrameSampling()
+      liveDisplayStats = liveOverlay?.statsJSON  // before stop() discards the overlay
+      liveOverlay?.stop(); liveOverlay = nil
       #if DEBUG
       detectorOverlay?.stop(); detectorOverlay = nil
       #endif
@@ -477,6 +511,8 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
         guard let self, self.phase == .processing || self.phase == .preview else { return }
         var json = snapshot.json
         if self.detectorSnapshotLate { json?["late"] = true }
+        // M9-6: the live display's own numbers (ticks, alignment, thermal); a scan without the detector has no block, so none are recorded.
+        if let display = self.liveDisplayStats, let clean = detectorJSONValue(display) as? [String: Any] { json?["liveDisplay"] = clean }
         if self.phase == .processing {
           // Wall resolution already ran in the ranking (`unplaceable`); this only drops nonfinite leftovers.
           let marks = snapshot.eligible.compactMap { detectorRoomMark($0, liveWalls: self.liveWalls) }
@@ -729,6 +765,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     detector?.stop(); detector = nil
     detectorManualPoints.removeAll(); detectorResult = nil; detectedMarks.removeAll(); surfaceSuggestions.removeAll(); surfaceMerged.removeAll(); detectorSnapshotToken = nil
     detectorSnapshotLate = false
+    liveOverlay?.stop(); liveOverlay = nil; liveDisplayStats = nil
     #if DEBUG
     detectorOverlay?.stop(); detectorOverlay = nil
     probe?.releaseLevel()

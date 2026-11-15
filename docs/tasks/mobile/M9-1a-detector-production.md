@@ -208,7 +208,9 @@ Out:
      - `RoomFrameProbe`;
      - the ANE/GPU dev switch;
      - the bundled-model path (`KEYIF_DETECTOR=1`, still blocked in Release by `DetectorReleaseGuard.sh`);
-     - `RoomDetectorOverlay` (the live box overlay is **off in Release**).
+     - `RoomDetectorOverlay`, the per-frame 2D debug overlay (it is **off in Release**). The live 3D world boxes of M9-6
+       (`RoomLiveBoxOverlay`) are a separate Release feature, shown for accounts where the detector runs; in DEBUG the 2D
+       rectangles stop drawing (its status label stays) while the 3D boxes are on.
 2. **Model source order:**
    1. in DEBUG, the bundled `RenodaDetector.mlmodelc` if present;
    2. otherwise the cached downloaded model.

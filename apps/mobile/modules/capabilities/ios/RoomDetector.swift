@@ -540,6 +540,8 @@ final class RoomDetectorOverlay: UIView {
   private var boxes: [(CGRect, String)] = []
   private var lastTimestamp = -Double.infinity
   private var timer: Timer?
+  /// M9-6: false once the live 3D overlay draws the same clusters; the status label stays.
+  var drawsBoxes = true
   private let statusLabel = UILabel()
   private let template: String
   private let effectiveRate: () -> Double
@@ -575,7 +577,7 @@ final class RoomDetectorOverlay: UIView {
     setNeedsDisplay()
   }
   override func draw(_ rect: CGRect) {
-    guard let context = UIGraphicsGetCurrentContext() else { return }
+    guard drawsBoxes, let context = UIGraphicsGetCurrentContext() else { return }
     context.setStrokeColor(UIColor.systemYellow.cgColor); context.setLineWidth(2)
     for (box, label) in boxes {
       context.stroke(box)
