@@ -85,6 +85,11 @@ export class AppConfigService {
     return this.get('CAPTURE_PRECHECK_ENABLED');
   }
 
+  /** OC-08d: whether the leave-check route may call the model (`CAPTURE_LEAVE_CHECK_ENABLED`, default false). */
+  get captureLeaveCheckEnabled(): boolean {
+    return this.get('CAPTURE_LEAVE_CHECK_ENABLED');
+  }
+
   /** OC-08 08b-2: the limits of the vendor's three-step band (`CAPTURE_JUDGE_BAND_LIMITS`); null (the default) means no band. */
   get captureJudgeBandLimits(): JudgeBandLimits | null {
     const limits = judgeBandLimitsOf(this.get('CAPTURE_JUDGE_BAND_LIMITS'));

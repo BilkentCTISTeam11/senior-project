@@ -171,6 +171,12 @@ export const envSchema = z.object({
    */
   CAPTURE_PRECHECK_ENABLED: bool.default(false),
   /**
+   * OC-08d: the leave check (`POST vendor/products/:productId/capture-leave-check`), which reads a scan's stored evidence frames
+   * and calls `capture-precheck` once. While false (the default), while either capture ceiling is 0, or while the evidence
+   * storage is off, the route answers 503 before reading its body and nothing is sent to the provider.
+   */
+  CAPTURE_LEAVE_CHECK_ENABLED: bool.default(false),
+  /**
    * OC-10a (spec D11): the photo model job (`PhotoModelRunner`, the photo-set routes and the "build my model" routes). While
    * false (the default) nothing is enrolled or claimed and rows wait. It also needs AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD and both
    * capture ceilings above 0, S3_REVIEW_BUCKET, the evidence storage, and the OBJECT_CAPTURE text version 2 grantable here.

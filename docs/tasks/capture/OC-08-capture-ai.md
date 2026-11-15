@@ -243,6 +243,193 @@ After a shoot and before the vendor walks away, the selected frames are checked 
 for it. Specified with OC-06c, when frames exist. The same frames-only call may later give advice for scans the worker
 rejected, which have no renders to judge.
 
+### 3a. 08d as specified (2026-11-15)
+
+This replaces the paragraph above where they differ. Built API side only, dark by default.
+
+**Which frames.** The phone does not send the frames again. It asks after the evidence upload answered 201 (OC-06c-3),
+so the server already holds them: decoded by `processFrame`, EXIF dropped, at most 1280 px, each with its sha256, under
+the uploader's consent version. The check reads the asset's newest live set (`CaptureEvidenceService.forAsset`, then
+`readFrames`, whose own live check is the last thing before the call). That gives three things: no second upload of 5
+to 24 MB, the model sees exactly the frames the judge will see, and a close-up re-send (the whole set again, which
+replaces the earlier set) is checked by asking again.
+
+**Route.** `POST vendor/products/:productId/capture-leave-check`, JSON body `{ "assetId": "<uuid>" }`, 200 with the
+answer. The shape matches the evidence upload (`vendor/products/:productId/capture-evidence` with `assetId` in the
+body), so the phone already holds both ids in its receipt. There is no `GET`, since nothing is stored.
+
+**Guards, in this order (everything that costs nothing comes first):**
+
+1. `VENDOR_USER`, `@VendorScoped({ access: 'approved' })`, as for the evidence upload and the pre-check.
+2. The gate, checked (in an interceptor) before the body is validated and before any database read. The check is on only while `CAPTURE_LEAVE_CHECK_ENABLED` is true, both
+   capture ceilings are above 0, evidence storage is configured, and the call deadline is at least 10 s. Otherwise it
+   answers 503 `CAPTURE_LEAVE_CHECK_UNAVAILABLE`.
+3. The product: owned (through `TenantService.assertOwned`), not deleted, an object product (a `SURFACE` gets 400
+   `SURFACE_SPEC_INVALID`, as the pre-check gives it).
+4. The asset: one of this product's assets, a vendor scan (`TIER3_VENDOR_SCAN`) and a root (not a repair child).
+   Otherwise 404 `NOT_FOUND`.
+5. The caller's current `OBJECT_CAPTURE` consent for scan frames (`assertObjectCaptureConsent`): 400
+   `OBJECT_CAPTURE_CONSENT_REQUIRED` or `OUTDATED`.
+6. The set: the asset's newest live set, with purpose `SCAN_FRAMES`, a consent version at or above the policy's current
+   required version (the judge's rule, `judgeEvidence`), and all of its frames recorded. Otherwise 409
+   `LEAVE_CHECK_NO_FRAMES`.
+7. The set was uploaded by the caller. Otherwise 403 `LEAVE_CHECK_NOT_UPLOADER`. The consent that covers sending these
+   photos is the uploader's; a teammate's own consent does not cover someone else's frames.
+8. Two caps, both counted from the ledger with no table:
+   - 3 billed leave checks per asset, from `capture-precheck` rows whose `operationId` starts with `leave-<assetId>-`
+     and carry a cost. Over it: 429 `CAPTURE_LEAVE_CHECK_ASSET_LIMIT`, no `Retry-After`. Three is the first check plus
+     one after each of the two close-up slots.
+   - A daily cap per vendor that it **shares with the pre-check**: 30 billed `capture-precheck` rows of the vendor in
+     the UTC day, whichever of the two wrote them (`CapturePrecheckStore.callsSince`, unchanged). Over it: 429
+     `CAPTURE_LEAVE_CHECK_DAILY_LIMIT`, with `Retry-After` to the next UTC day. Sharing is the cautious choice: it does
+     not change 08c, and the two together cannot pass 30 calls a day. The cost is that a vendor who shoots a lot can use
+     up the day's pre-checks with leave checks (owner question 3).
+9. Throttle: 5 a minute per signed-in user (`@ThrottlePerUser`) and 5 a minute per address. The pre-check's
+   `CapturePrecheckDto`-style body validation (`whitelist`, `forbidNonWhitelisted`) applies, so `assetId` must be a
+   UUID.
+
+The known limits of the ledger count are the pre-check's. It is read before the call and reserves nothing, and a call
+that fails in the token-count step writes no row. The vendor's monthly ceiling bounds the spend either way.
+
+**The call.**
+
+- Feature `capture-precheck`: model `AI_CAPTURE_PRECHECK_MODEL` (Haiku 5.5 by default), effort `low`, `maxTokens` 2048
+  (`AI_TOKEN_CAPS`). It uses the same capture and vendor ceilings and the plain `vendor:<id>` lease as the pre-check,
+  and adds no spend line, feature or ceiling. The admin's per-feature costs therefore show pre-checks and leave checks
+  together under `capture-precheck`; `operationId` tells them apart (`precheck-…` and `leave-…`).
+- `operationId = leave-<assetId>-<uuid>` (79 characters, within the client's pattern).
+- `timeoutMs = min(30 s, lease TTL − 5 s)`, and the gate is off when that is under 10 s. The 30 s is not measured: a
+  call with 12 images has not been run.
+- `AI_BUSY` (the vendor's pre-check or another leave check is running) is retried 4 times, 1 s apart, then 429, as in
+  the pre-check. A client that closes the connection aborts the call, and the client books it.
+- Images: the set's frames in index order, at most 12. When their total is above 8 MB, or their base64 is above 12 MiB,
+  frames are dropped evenly until it fits (the judge's `pickJudgeImages` for a root with no renders). There is one
+  label per frame ("Frame i of n:"), then the task. That makes at most 25 blocks and 12 images, inside the client's 48
+  and 20. There is no cache flag.
+- Nothing else is sent: no product name, category, declared size or capture mode. The frames are data. Text in them is
+  never an instruction, and people and premises are not described, as in the pre-check's prompt.
+
+**What the model states (prompt `leave-v1`, closed schema `leave-schema-v1`).** As in 08c, the model only says what it
+sees, and code decides what the vendor is told.
+
+- `productSeen` (boolean): one product is the subject of most frames.
+- `sidesMissing`: those of `FRONT`, `BACK`, `LEFT`, `RIGHT` (relative to the product's own front) that no frame shows.
+- `blur`: `NONE`, `SOME` or `MOST` (most frames too blurred to read surfaces).
+- `closeups`: at most 2 parts from `CAPTURE_ADVICE_PARTS` that the product visibly has but that no frame shows sharply
+  or near enough to read their material, pattern or shape.
+- `conditions`: from `MORE_LIGHT`, `CLEAR_SURROUNDINGS` and `REMOVE_ITEMS_ON_PRODUCT` only, named only when they hold
+  across most frames.
+- `againstWall` (boolean): the product stands against a wall or in a corner, so nobody can walk behind it.
+
+The parser is lenient (`leaveCheckAnswerOf`). It never throws. It returns null (invalid output, booked, 502) only when
+the answer is not an object or `productSeen` is not a boolean. Unknown or repeated values are dropped. When unclear,
+it chooses the value that claims less: `blur` becomes `NONE`, `againstWall` null, and closeups are cut to 2.
+
+**What code derives (`leaveCheckAdvice`, pure).** When `productSeen` is false the advice is empty and `readable` is
+false; the phone shows its existing "the check is not available now". Otherwise the advice comes in this order, each
+code once:
+
+1. `RESHOOT_SIDE_PASS` when a side is missing. `BACK` does not count unless `againstWall` is `false` (when it is true
+   or unknown, the vendor cannot go there). The part is `FRONT` or `BACK` when that is the only missing side, and none
+   otherwise (the parts list has no `LEFT` or `RIGHT`).
+2. `SHOOT_BLURRED` when `blur` is `MOST`. `SOME` gives nothing, since the phone already picks the sharpest frame of
+   each run.
+3. The conditions, in the order of the list above.
+4. `TAKE_CLOSEUP` with its part, once per part, at most 2 (the two reserved slots `10.jpg` and `11.jpg`).
+
+**Response (200).** It holds codes and numbers of frames only, never a model, a cost or a prompt version:
+
+```json
+{ "evidenceId": "<uuid>", "checkedAt": "<ISO time>", "frames": 10, "readable": true,
+  "advice": [{ "code": "RESHOOT_SIDE_PASS", "params": { "part": "BACK" } }, { "code": "TAKE_CLOSEUP", "params": { "part": "HANDLE" } }] }
+```
+
+`frames` is the number of frames the model was sent. `evidenceId` is the set that was checked: after a close-up
+re-send the phone can tell that the answer is about the new set.
+
+**The open point of OC-06c-3, resolved.** The leave check may ask for a close-up, but **not with `ADD_CLOSEUP`**.
+Its approved sentence ("One part came out blurred; when you shoot again, move closer to that part and stay on it
+longer") is untrue here: there is no model yet, the part may simply never have been near the camera, and the request
+means "take it now, into a reserved slot", not "shoot again". By rule 22, a sentence used where it says something
+else needs the owner's reading. The same test gives the following:
+
+| Code | Its approved sentence, read for a leave check | Used |
+| --- | --- | --- |
+| `RESHOOT_SIDE_PASS` | "A side of the product came out incomplete; shoot again going further around it." True of a shoot that missed a side. | yes |
+| `RESHOOT_SLOWER` | "The model came out blurred; …". Untrue: no model has been seen. | no, `SHOOT_BLURRED` instead |
+| `ADD_CLOSEUP` | "One part came out blurred; when you shoot again …". Untrue (above). | no, `TAKE_CLOSEUP` instead |
+| `MORE_LIGHT`, `CLEAR_SURROUNDINGS`, `REMOVE_ITEMS_ON_PRODUCT` | Say "in the image" or say what to do. True of frames. | yes |
+| `LEFT_SIDE_DARK`, `RIGHT_SIDE_DARK` | "In the image the left side …". Across frames shot from all round, "left in the image" means nothing. | no |
+| `AGAINST_WALL_USE_FIXED_MODE` | Advice before a shoot. | no (the model's `againstWall` only stops a wrong "go round the back") |
+
+**Two new codes, with no wording shipped.** `SHOOT_BLURRED` and `TAKE_CLOSEUP` (the latter with a part) are the API's
+own list, `LEAVE_CHECK_UNREAD_CODES` in `apps/api/src/capture-ai/codes.ts`. They are not in `@keyif/scene-schema`'s
+`CAPTURE_ADVICE_CODES`, so neither client has, or may yet have, a sentence for them. Under the rule both clients
+already follow (`captureAdviceListOf`: a code the build does not know is left out), the phone shows nothing for them
+until the owner has read their sentences. Then they move into `CAPTURE_ADVICE_CODES` with the read texts in
+`captureAdviceTexts.{tr,en}.json`, the package test enforces both languages, and the API list empties. The response
+still carries them now, so the phone can be built against the final shape.
+
+These are proposals and are **not read by the owner. They must not ship as written:**
+
+| Code | tr (proposal, unread) | en (proposal, unread) |
+| --- | --- | --- |
+| `SHOOT_BLURRED` | Bu çekimin fotoğraflarının çoğu bulanık; telefonu daha yavaş hareket ettirerek yeniden çekin. | Most photos of this shoot are blurred; shoot again moving the phone more slowly. |
+| `TAKE_CLOSEUP` | Bu bölüm çekimin fotoğraflarında seçilemiyor; yakından bir fotoğrafını çekin. | This part cannot be made out in the photos of the shoot; take a photo of it from close up. |
+
+The phone also needs a sentence for "checked, nothing to add" (`readable: true`, empty advice). That is client copy
+(OC-06c-3, OC-09) and is not written here.
+
+**What is stored and logged.** No table and no row other than the client's ledger row in `ai_calls` (operationId,
+model, tokens, cost, outcome). The answer, the advice and the frames are not stored, cached or logged. The service
+logs only the `operationId` and an error name when something fails. The frames stay where the evidence upload put
+them, under that set's own 30-day and approval rules.
+
+**Errors.** 400 `OBJECT_CAPTURE_CONSENT_REQUIRED`/`OUTDATED`, `SURFACE_SPEC_INVALID`, validation; 403
+`LEAVE_CHECK_NOT_UPLOADER`; 404 `NOT_FOUND`; 409 `LEAVE_CHECK_NO_FRAMES`; 429 `CAPTURE_LEAVE_CHECK_ASSET_LIMIT`,
+`CAPTURE_LEAVE_CHECK_DAILY_LIMIT` (with `Retry-After`), `AI_BUSY`, `AI_RATE_LIMITED`, or the per-minute throttle; 502
+`AI_OUTPUT_FAILED`; 503 `CAPTURE_LEAVE_CHECK_UNAVAILABLE`, `AI_BUDGET_EXCEEDED`, `AI_UNAVAILABLE`,
+`EVIDENCE_STORAGE_UNAVAILABLE`; 504 `AI_TIMEOUT`. On any of them the phone shows only "the check is not available now".
+A leave check never blocks, fails or changes a scan, and no other route reads it.
+
+**Setting.** `CAPTURE_LEAVE_CHECK_ENABLED`, default false. It also needs both capture ceilings above 0 and the
+evidence storage. No other setting and no migration.
+
+**Tests (stand-in model, no database, no paid call):**
+
+- The schema is closed, its enums are the lists, and no code the model may name is a derived code.
+- The parser covers each repair, and null for a non-object or a missing `productSeen`.
+- Each advice rule: a missing back against a wall or with an unknown wall, a single missing side gets its part, `SOME`
+  blur gives nothing, closeups are capped at 2 and not repeated, an unreadable answer gives no advice.
+- The gate in each of its states, and the timeout.
+- The frame plan for a set over 8 MB.
+- The service order: gate, consent, set, uploader, caps, read, call, with no call on any refusal. Also the
+  `operationId` shape, the busy retry, abort, that nothing is written beyond the ledger, and a log line without the
+  answer.
+- The route: ownership, a surface, the gate before the body, UUID validation, the per-user throttle, and that the
+  response has no model or cost.
+
+**Cost of one real check (estimate, unmeasured).** 12 frames at about 1 280 x 960 come to about 1 600 image tokens
+each (resized by the provider), about 19 000 to 20 000 for the frames, plus about 1 000 of prompt. At Haiku 5.5's
+1 USD/M input and 5 USD/M output that is about 0.02 USD for the input and well under 0.01 USD for a short answer:
+**about 0.02 to 0.03 USD a check**, and about 0.031 USD booked at worst after a timeout (2 048 output tokens). The
+caps bound one vendor at 30 checks of either kind a day (under 1 USD), and the vendor's monthly ceiling (20 USD) bounds
+the month.
+
+**Owner questions (recommended option first):**
+
+1. *Close-up and blur sentences.* (a) Read the two proposed sentences above and approve or change them; then they move
+   into the shared list and the phone shows them. (b) Reuse `ADD_CLOSEUP` and `RESHOOT_SLOWER` with their current
+   sentences (they speak of a model that has not been made). (c) The leave check asks for no close-up and reports no
+   blur; it answers only missing sides and the three conditions.
+2. *`RESHOOT_SIDE_PASS` in a leave check.* (a) Keep its approved sentence, which is true of a shoot that missed a side.
+   (b) A separate leave-check sentence to read.
+3. *The daily cap.* (a) Shared with the pre-check: 30 of both together a vendor a day (as built). (b) Separate: each
+   counts its own `operationId` prefix, up to 30 + 30 a day, which changes 08c's count.
+4. *The phone's "nothing to add" sentence* (client copy). It is needed before the phone shows a leave check: (a)
+   written with OC-06c-3's copy and given to the owner with it, (b) no sentence, the phone shows nothing when the advice
+   is empty.
+
 ### 4. Consent (built first, shared with OC-06)
 
 One write path, M9's:
@@ -300,7 +487,7 @@ verified in this revision.
 
 ## Settings
 
-`CAPTURE_JUDGE_ENABLED` and `CAPTURE_PRECHECK_ENABLED` (default false), the budgets and models of OC-04, and
+`CAPTURE_JUDGE_ENABLED`, `CAPTURE_PRECHECK_ENABLED` and (08d) `CAPTURE_LEAVE_CHECK_ENABLED` (default false), the budgets and models of OC-04, and
 `S3_REVIEW_BUCKET` documented and provisioned for the API and the worker (an owner action: without it no scan has
 renders and nothing is judged). Prompts and schema carry a version constant.
 

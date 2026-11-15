@@ -264,6 +264,8 @@ two jobs on the asset queue (`photo-model-scan`, `photo-model-render`). Nothing 
    `CAPTURE_PRECHECK_ENABLED` stays `false` until the owner switches it (OC-08c). It needs both capture budgets above 0
    and an approved `OBJECT_CAPTURE` text; it stores no photo. Migration `20261114180000_capture_prechecks` (one table)
    ships with it; its rollback is in `apps/api/prisma/rollbacks/`.
+   `CAPTURE_LEAVE_CHECK_ENABLED` stays `false` until the owner switches it (OC-08d). It needs what the pre-check needs
+   plus the evidence bucket, shares the pre-check's budget line and daily count, stores nothing and has no migration.
    The migration must be applied before any client calls `GET vendor/products/:id/capture-precheck`: that read is not
    behind the switch (it calls no model) and answers 500 while the table is missing. `infra/deploy.sh` runs
    `prisma migrate deploy` before the new API takes traffic; do not ship a client that reads it against an older API.

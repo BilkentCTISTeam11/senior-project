@@ -5,8 +5,11 @@ import { ConsentPolicyModule } from '../users/consent-policy.module';
 import { CaptureJudgeRunner } from './capture-judge.runner';
 import { CaptureJudgeService, JUDGE_REVIEW_READER } from './capture-judge.service';
 import { CaptureJudgeStore } from './judge-store';
+import { CaptureLeaveCheckGateInterceptor, VendorCaptureLeaveCheckController } from './capture-leave-check.controller';
+import { CaptureLeaveCheckService } from './capture-leave-check.service';
 import { CapturePrecheckGateInterceptor, VendorCapturePrecheckController } from './capture-precheck.controller';
 import { CapturePrecheckService, PRECHECK_SLEEP } from './capture-precheck.service';
+import { LeaveCheckStore } from './leave-check-store';
 import { CapturePrecheckStore } from './precheck-store';
 
 /**
@@ -17,8 +20,12 @@ import { CapturePrecheckStore } from './precheck-store';
  */
 @Module({
   imports: [AiModule, ConsentPolicyModule],
-  controllers: [VendorCapturePrecheckController],
+  controllers: [VendorCapturePrecheckController, VendorCaptureLeaveCheckController],
   providers: [
+    // OC-08d: the leave check (one inline call per request over the stored evidence frames; nothing stored).
+    LeaveCheckStore,
+    CaptureLeaveCheckService,
+    CaptureLeaveCheckGateInterceptor,
     // OC-08c: the pre-check (one inline call per request; no timer).
     CapturePrecheckStore,
     CapturePrecheckService,

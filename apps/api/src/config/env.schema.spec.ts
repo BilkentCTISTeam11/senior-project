@@ -106,6 +106,14 @@ describe('OC-08c pre-check switch', () => {
   });
 });
 
+describe('OC-08d leave-check switch', () => {
+  it('is off by default and reads the usual booleans', () => {
+    expect(validateEnv(base).CAPTURE_LEAVE_CHECK_ENABLED).toBe(false);
+    expect(validateEnv({ ...base, CAPTURE_LEAVE_CHECK_ENABLED: 'true' }).CAPTURE_LEAVE_CHECK_ENABLED).toBe(true);
+    expect(validateEnv({ ...base, CAPTURE_LEAVE_CHECK_ENABLED: 'false' }).CAPTURE_LEAVE_CHECK_ENABLED).toBe(false);
+  });
+});
+
 describe('OC-10a part 5: the photo model settings', () => {
   it('everything is off by default: the switch false, the build ceiling 0; the caps are 6 rounds and 6 USD per product', () => {
     expect(validateEnv(base)).toMatchObject({
