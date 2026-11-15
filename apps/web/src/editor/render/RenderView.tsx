@@ -5,7 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { useEditorStore } from '../editor.store';
 import { deliverImage } from '../share/image';
-import { EV_RANGE } from './exposure';
+import { EV_RANGE, WB_RANGE } from './exposure';
 import type { RenderCapability, RenderCapabilityReason } from './gpuCapability';
 import { defaultCapability, defaultRenderDeps } from './renderDefaults';
 import { renderNotes, type RenderNote } from './renderNotes';
@@ -38,7 +38,7 @@ export const defaultServices: RenderServices = {
   prepare: prepareRender,
   start: (prepared, onProgress) =>
     startRender(
-      { scene: prepared.scene, camera: prepared.camera, width: prepared.width, height: prepared.height, onProgress, release: prepared.release },
+      { scene: prepared.scene, camera: prepared.camera, width: prepared.width, height: prepared.height, onProgress, release: prepared.release, illuminant: prepared.report.illuminantRgb },
       defaultRenderDeps(prepared.frameLoop),
     ),
   deliver: (blob, title, mode) => deliverImage(blob, title, mode === 'save' ? { download: true } : {}),
@@ -84,6 +84,8 @@ export function RenderView({ onClose, services = defaultServices }: { onClose: (
   const [outcome, setOutcome] = useState<RenderOutcome | null>(null);
   const [notes, setNotes] = useState<RenderNote[]>([]);
   const [ev, setEv] = useState(0);
+  /** The Renk slider: -1 Sıcak .. +1 Soğuk around the automatic white balance (0). */
+  const [colour, setColour] = useState(0);
   const [size, setSize] = useState<RenderSizeChoice>('standard');
   const [busy, setBusy] = useState<'save' | 'share' | null>(null);
   const [error, setError] = useState('');
@@ -182,14 +184,14 @@ export function RenderView({ onClose, services = defaultServices }: { onClose: (
   const version = progress?.previewVersion ?? 0;
   useEffect(() => {
     if (version === 0 || !handle.current) return;
-    const picture = handle.current.rgba(ev);
+    const picture = handle.current.rgba(ev, colour);
     const target = canvas.current;
     const context = target?.getContext('2d');
     if (!picture || !target || !context || typeof ImageData === 'undefined') return;
     target.width = picture.width;
     target.height = picture.height;
     context.putImageData(new ImageData(picture.data as Uint8ClampedArray<ArrayBuffer>, picture.width, picture.height), 0, 0);
-  }, [version, ev, outcome]);
+  }, [version, ev, colour, outcome]);
 
   const restart = async (choice: RenderSizeChoice) => {
     setSize(choice);
@@ -206,14 +208,14 @@ export function RenderView({ onClose, services = defaultServices }: { onClose: (
       setBusy(mode);
       setError('');
       try {
-        await services.deliver(await handle.current.png(ev), `${designName} render`, mode);
+        await services.deliver(await handle.current.png(ev, colour), `${designName} render`, mode);
       } catch {
         setError(t('render.saveFailed'));
       } finally {
         setBusy(null);
       }
     },
-    [services, designName, ev, t],
+    [services, designName, ev, colour, t],
   );
 
   const finishedNow = outcome?.status === 'done';
@@ -390,6 +392,24 @@ export function RenderView({ onClose, services = defaultServices }: { onClose: (
                 aria-valuetext={`${ev > 0 ? '+' : ''}${ev.toFixed(1)} EV`}
                 className="w-32 accent-emerald-500 sm:w-48"
               />
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              {t('render.colour')}
+              <span className="text-xs text-ink-300">{t('render.colourWarm')}</span>
+              <input
+                type="range"
+                min={WB_RANGE.min}
+                max={WB_RANGE.max}
+                step={0.05}
+                value={colour}
+                disabled={version === 0}
+                onChange={(event) => setColour(Number(event.target.value))}
+                aria-label={t('render.colour')}
+                aria-valuetext={`${colour > 0 ? '+' : ''}${colour.toFixed(2)}`}
+                data-testid="render-colour"
+                className="w-28 accent-emerald-500 sm:w-40"
+              />
+              <span className="text-xs text-ink-300">{t('render.colourCool')}</span>
             </label>
             <div role="radiogroup" aria-label={t('render.size')} className="flex items-center gap-1 text-sm">
               {(['standard', 'large'] as const).map((choice) => (

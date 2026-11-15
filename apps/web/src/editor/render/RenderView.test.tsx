@@ -253,7 +253,7 @@ describe('render view: a finished render', () => {
     expect(button('render.save')!.disabled).toBe(false);
     await act(async () => button('render.save')!.click());
     await flush();
-    expect(fake.handle.png).toHaveBeenCalledWith(0);
+    expect(fake.handle.png).toHaveBeenCalledWith(0, 0);
     const [blob, title, mode] = services.deliver.mock.calls[0]!;
     expect((blob as Blob).type).toBe('image/png');
     expect(title).toBe('Salon render');
@@ -273,10 +273,27 @@ describe('render view: a finished render', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, '1.5');
       slider.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    expect(fake.handle.rgba).toHaveBeenLastCalledWith(1.5);
+    expect(fake.handle.rgba).toHaveBeenLastCalledWith(1.5, 0);
     await act(async () => button('render.save')!.click());
     await flush();
-    expect(fake.handle.png).toHaveBeenLastCalledWith(1.5);
+    expect(fake.handle.png).toHaveBeenLastCalledWith(1.5, 0);
+    expect(services.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('the Renk slider re-tone-maps the stored picture and goes into the saved PNG, without a new render', async () => {
+    await mount();
+    await emit({});
+    await finishDone();
+    const slider = container.querySelector<HTMLInputElement>('[data-testid=render-colour]')!;
+    expect([slider.min, slider.max, slider.value]).toEqual(['-1', '1', '0']);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, '0.6');
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(fake.handle.rgba).toHaveBeenLastCalledWith(0, 0.6);
+    await act(async () => button('render.save')!.click());
+    await flush();
+    expect(fake.handle.png).toHaveBeenLastCalledWith(0, 0.6);
     expect(services.start).toHaveBeenCalledTimes(1);
   });
 

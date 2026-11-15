@@ -432,6 +432,9 @@ describe('buildRenderScene: daylight and environment', () => {
     expect(picture.isDataTexture).toBe(true);
     expect(out.scene.backgroundIntensity).toBe(1);
     expect(out.report.ground).toBe(true);
+    // white balance: the report carries the white point of the lighting (Y = 1)
+    expect(out.report.illuminantRgb[0] * 0.2126 + out.report.illuminantRgb[1] * 0.7152 + out.report.illuminantRgb[2] * 0.0722).toBeCloseTo(1, 6);
+    expect(out.report.illuminantRgb[2]).toBeGreaterThan(out.report.illuminantRgb[0]); // a sky-lit room is cool
     expect(out.report.counts.daylightEmitters).toBe(1);
     expect(out.report.dark).toBe(false);
   });

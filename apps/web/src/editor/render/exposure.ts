@@ -117,6 +117,30 @@ export function acesFilmic(x: number): number {
 export const linearToSrgb = (v: number): number => (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
 
 /**
+ * White balance, a LOOK choice and not colorimetry: a von Kries-style gain per linear sRGB channel. The scene's white point (the flux-weighted
+ * lamp / daylight colour, Y = 1) is adapted PARTLY towards neutral, `WB_ADAPTATION` by default (a 3000 K room keeps some of its warmth);
+ * the gains are `lerp(1, 1 / illuminant, adaptation)`, then scaled so a surface lit by that illuminant (a wall) keeps its luminance. Applied to the stored HDR image at paint /
+ * export time, after the exposure scale and before the tone curve: no resampling.
+ */
+export const WB_ADAPTATION = 0.7;
+/** The Renk slider: -1 (Sıcak, less correction) .. +1 (Soğuk, more correction), as an adaptation of 0.4 .. 1.0 around the default. */
+export const WB_ADAPTATION_SPAN = 0.3;
+export const WB_RANGE = { min: -1, max: 1 } as const;
+export const clampWb = (value: number): number => (Number.isFinite(value) ? Math.min(WB_RANGE.max, Math.max(WB_RANGE.min, value)) : 0);
+export const wbAdaptation = (colour: number): number => WB_ADAPTATION + WB_ADAPTATION_SPAN * clampWb(colour);
+
+export function whiteBalanceGains(illuminant: readonly [number, number, number], colour = 0): [number, number, number] {
+  const adaptation = wbAdaptation(colour);
+  const raw = illuminant.map((v) => {
+    const inverse = Number.isFinite(v) && v > 1e-6 ? 1 / v : 1;
+    return 1 + (inverse - 1) * adaptation;
+  });
+  const lit = luminanceOf(raw[0]! * illuminant[0], raw[1]! * illuminant[1], raw[2]! * illuminant[2]);
+  const k = lit > 0 ? luminanceOf(illuminant[0], illuminant[1], illuminant[2]) / lit : 1;
+  return [raw[0]! * k, raw[1]! * k, raw[2]! * k];
+}
+
+/**
  * The ACES + sRGB curve as a table over the scaled value 0..`LUT_MAX` (ACES is 1 beyond ~16), in 8-bit units with linear interpolation, so
  * the Parlaklık slider re-tone-maps a 1920 picture without a pow() per channel.
  */
@@ -132,7 +156,7 @@ const toneLut = (): Float32Array => {
 };
 
 /** The display / export picture: scale, ACES, sRGB, 8 bit RGBA (alpha 255). NaN is black, +Infinity white. */
-export function tonemapToRgba8(image: HdrImage, scale: number): Uint8ClampedArray {
+export function tonemapToRgba8(image: HdrImage, scale: number, gains: readonly [number, number, number] = [1, 1, 1]): Uint8ClampedArray {
   const table = toneLut();
   const n = image.width * image.height;
   const out = new Uint8ClampedArray(n * 4);
@@ -140,7 +164,7 @@ export function tonemapToRgba8(image: HdrImage, scale: number): Uint8ClampedArra
   for (let i = 0; i < n; i++) {
     for (let c = 0; c < 3; c++) {
       const v = image.data[i * 4 + c]!;
-      const x = v * k;
+      const x = v * k * gains[c]!;
       let value: number;
       if (!(x > 0)) value = 0;
       else if (x >= LUT_SIZE) value = 255;

@@ -14,6 +14,7 @@ import { kelvinToLinearRgb, type RenderLight, type RenderLighting } from '@keyif
 import { boxOfPoints, insidePolygon, worldCornerPoints } from './renderBounds';
 import { applyEnvironment, type CurtainBody, daylightLights, fixtureLights, newRigReport, type RigReport } from './renderLightRig';
 import { type MaterialContext, type RenderUnsupported, toRenderMaterial, toTranslucentShade, withGlow } from './renderMaterials';
+import { sceneIlluminant } from './renderIlluminant';
 import { renderSceneLint, type RenderLintViolation } from './renderSceneLint';
 import { isGlassName } from '../three/glassMaterial';
 import { capturedIdOf, placedItemIdOf, renderReasonOf, renderTagOf } from './renderTags';
@@ -66,6 +67,8 @@ export interface RenderSceneReport {
   materials: { converted: number; basic: number; glass: number; restored: number; metalsRestored: number; highlightsCleared: number };
   coplanarLifted: number;
   estimatedLights: number;
+  /** White point of the lighting (flux-weighted mean colour of lamps and daylight, Y = 1); the white balance of the picture works from it. */
+  illuminantRgb: [number, number, number];
   /** A fixture light is on, or daylight reaches the room. */
   anyLightOn: boolean;
   /** Nothing lights the room: the view must say so plainly (spec 3). */
@@ -281,6 +284,7 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
     materials: { converted: stats.converted, basic: stats.basic, glass: stats.glass, restored: stats.restored, metalsRestored: stats.metalsRestored, highlightsCleared: stats.highlightsCleared },
     coplanarLifted,
     estimatedLights: rig.estimated,
+    illuminantRgb: sceneIlluminant(lighting),
     anyLightOn,
     dark: !anyLightOn,
     housing,

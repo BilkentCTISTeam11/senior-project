@@ -1,5 +1,5 @@
 import type { PerspectiveCamera, Scene } from 'three';
-import { autoExposure, clampFireflies, exposureScale, type HdrImage, sanitizeHdr, tonemapToRgba8 } from './exposure';
+import { autoExposure, clampFireflies, exposureScale, type HdrImage, sanitizeHdr, tonemapToRgba8, whiteBalanceGains } from './exposure';
 import type { RenderCapability, RenderCapabilityReason } from './gpuCapability';
 import type { OpenTracerResult, RenderTracerModule, SampleCounts, TracerApi, TracerFault } from './renderTracerTypes';
 
@@ -83,9 +83,9 @@ export interface RenderHandle {
   /** Abandons the render at any time. Resolves when everything is released and the frame loop is running again. */
   cancel(): Promise<void>;
   /** The current picture at the given EV offset (automatic exposure from the image, then 2^EV); null before the first picture. */
-  rgba(ev: number): RenderPicture | null;
+  rgba(ev: number, colour?: number): RenderPicture | null;
   /** The current picture as a PNG at the render size; rejects when there is no picture. */
-  png(ev: number): Promise<Blob>;
+  png(ev: number, colour?: number): Promise<Blob>;
 }
 
 export interface RenderDeps {
@@ -114,6 +114,8 @@ export interface StartRenderOptions {
   release?: () => void;
   targetSamples?: number;
   timeCapSeconds?: number;
+  /** The scene's white point (`report.illuminantRgb`); neutral when absent. The white balance works from it. */
+  illuminant?: readonly [number, number, number];
 }
 
 class FaultAbort extends Error {
@@ -349,8 +351,11 @@ export function startRender(options: StartRenderOptions, deps: RenderDeps): Rend
     return outcome;
   });
 
-  const rgba = (ev: number): RenderPicture | null =>
-    image ? { data: tonemapToRgba8(image.hdr, exposureScale(image.auto, ev)), width: image.hdr.width, height: image.hdr.height } : null;
+  const illuminant = options.illuminant ?? [1, 1, 1];
+  const rgba = (ev: number, colour = 0): RenderPicture | null =>
+    image
+      ? { data: tonemapToRgba8(image.hdr, exposureScale(image.auto, ev), whiteBalanceGains(illuminant, colour)), width: image.hdr.width, height: image.hdr.height }
+      : null;
 
   return {
     done,
@@ -372,8 +377,8 @@ export function startRender(options: StartRenderOptions, deps: RenderDeps): Rend
       }
     },
     rgba,
-    async png(ev) {
-      const picture = rgba(ev);
+    async png(ev, colour = 0) {
+      const picture = rgba(ev, colour);
       if (!picture) throw new Error('NO_PICTURE');
       return deps.encodePng(picture);
     },

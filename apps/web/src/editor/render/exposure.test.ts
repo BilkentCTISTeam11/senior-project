@@ -7,6 +7,8 @@ import {
   EXPOSURE_KEY,
   exposureScale,
   type HdrImage,
+  wbAdaptation,
+  whiteBalanceGains,
   HDR_CEILING,
   linearToSrgb,
   logAverageLuminance,
@@ -166,5 +168,57 @@ describe('render size', () => {
   it('falls back to 16:9 for a bad aspect', () => {
     expect(renderSize(1280, Number.NaN)).toEqual({ width: 1280, height: 720 });
     expect(renderSize(1280, 0)).toEqual({ width: 1280, height: 720 });
+  });
+});
+
+describe('white balance', () => {
+  const warm: [number, number, number] = [1.4, 1, 0.5]; // an illuminant (Y is about 1)
+  const grey = (rgb: readonly number[]): HdrImage => ({ data: Float32Array.from([...rgb, 1]), width: 1, height: 1 });
+
+  it('a neutral scene (6500 K, illuminant 1,1,1) gets unit gains: unchanged', () => {
+    expect(whiteBalanceGains([1, 1, 1])).toEqual([1, 1, 1]);
+    expect(whiteBalanceGains([1, 1, 1], 1)).toEqual([1, 1, 1]);
+  });
+
+  it('hand-computed: a warm illuminant is pulled 70 % of the way to neutral, a wall under it keeps its luminance', () => {
+    // per channel 1 + (1/i - 1) * 0.7: r 0.7 / 1.4 + 0.3 = 0.8, g 1, b 0.7 * 2 + 0.3 = 1.7 (raw gains);
+    // the wall (colour = illuminant) becomes (1.12, 1, 0.85) before the scale k = Y(illuminant) / Y(that)
+    const [r, g, b] = whiteBalanceGains(warm, 0);
+    const k = luminanceOf(1.4, 1, 0.5) / luminanceOf(1.12, 1, 0.85);
+    expect(r).toBeCloseTo(0.8 * k, 9);
+    expect(g).toBeCloseTo(1 * k, 9);
+    expect(b).toBeCloseTo(1.7 * k, 9);
+  });
+
+  it('a wall lit by that illuminant moves towards neutral by the expected amount and keeps its luminance within 1 %', () => {
+    const wall = grey(warm); // the wall's colour is the light's colour
+    const gains = whiteBalanceGains(warm, 0);
+    const after = [0, 1, 2].map((c) => warm[c]! * gains[c]!);
+    expect(Math.abs(luminanceOf(after[0]!, after[1]!, after[2]!) / luminanceOf(warm[0], warm[1], warm[2]) - 1)).toBeLessThan(0.01);
+    // the red / blue ratio falls from 2.8 to 1.12 / 0.85 = 1.32 (70 % adaptation), still warm
+    expect(after[0]! / after[2]!).toBeCloseTo(1.12 / 0.85, 6);
+    // full adaptation (Renk at +1 is 1.0, i.e. more than the default) makes it exactly neutral
+    const full = whiteBalanceGains(warm, 1);
+    const neutral = [0, 1, 2].map((c) => warm[c]! * full[c]!);
+    expect(neutral[0]!).toBeCloseTo(neutral[1]!, 6);
+    expect(neutral[2]!).toBeCloseTo(neutral[1]!, 6);
+    // tone mapped, the warm wall's red-blue gap shrinks
+    const raw = tonemapToRgba8(wall, 0.2);
+    const balanced = tonemapToRgba8(wall, 0.2, gains);
+    expect(raw[0]! - raw[2]!).toBeGreaterThan(balanced[0]! - balanced[2]!);
+  });
+
+  it('the Renk slider is monotonic: more towards Soğuk means less red, more blue', () => {
+    const steps = [-1, -0.5, 0, 0.5, 1].map((s) => whiteBalanceGains(warm, s));
+    for (let i = 1; i < steps.length; i++) {
+      expect(steps[i]![0]).toBeLessThan(steps[i - 1]![0]);
+      expect(steps[i]![2]).toBeGreaterThan(steps[i - 1]![2]);
+    }
+    expect([wbAdaptation(-1), wbAdaptation(0), wbAdaptation(1)].map((v) => Number(v.toFixed(3)))).toEqual([0.4, 0.7, 1]);
+    expect(wbAdaptation(9)).toBeCloseTo(1, 9);
+  });
+
+  it('a bad illuminant channel does not break the gains', () => {
+    expect(whiteBalanceGains([Number.NaN, 0, -1]).every(Number.isFinite)).toBe(true);
   });
 });
