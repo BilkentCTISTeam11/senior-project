@@ -429,6 +429,34 @@ export function levelFitOfFootprint(
 }
 
 /**
+ * M9-7b: how much of a footprint lies on each level, as shares of its area (0..1), and the level its centre is on. The room floor is
+ * `levelId: null, y: 0` and always listed first; it takes what no raised area covers. A tolerance-free alternative to `levelFitOfFootprint`
+ * for boxes whose extent is a guess (a detector box: a default depth, a ray-biased centre). Pure; `[]` shares do not occur (the floor is always there).
+ */
+export function levelSharesOfFootprint(
+  room: Pick<RoomDocument, 'raisedAreas'>,
+  footprint: Footprint,
+  index?: LevelIndex,
+): { shares: { levelId: string | null; y: number; share: number }[]; centre: { levelId: string | null; y: number } } {
+  const idx = index ?? createLevelIndex(room);
+  const corners = footprintCorners(footprint);
+  const area = polygonAreaAbs(corners);
+  const box = boxOfCorners([corners]);
+  const raised: { levelId: string | null; y: number; share: number }[] = [];
+  for (const level of idx.levels) {
+    if (!boxesTouch(level.box, box, EDGE_TOL)) continue;
+    let covered = polygonsOverlapArea(corners, level.region.outline);
+    for (const hole of level.region.holes) covered -= polygonsOverlapArea(corners, hole);
+    const share = area > 0 ? Math.max(0, Math.min(1, covered / area)) : 0;
+    if (share > 0) raised.push({ levelId: level.id, y: level.elevation, share });
+  }
+  raised.sort((a, b) => b.y - a.y || (a.levelId! < b.levelId! ? -1 : 1));
+  const floor = Math.max(0, 1 - raised.reduce((sum, r) => sum + r.share, 0));
+  const at = levelAtPoint(idx, footprint.cx, footprint.cz);
+  return { shares: [{ levelId: null, y: 0, share: floor }, ...raised], centre: { levelId: levelId(at), y: levelY(at) } };
+}
+
+/**
  * Resolves where and at which height a FLOOR footprint stands (spec §3.3). Pure; returns the input numbers verbatim whenever it
  * does not move the item; a changed position is rounded to 1e-6 and never lies outside the room or inside a column or interior wall.
  */

@@ -267,7 +267,7 @@ completeness):
 
 | Class (anchor) | n | w p50 / h p50 (m) | Axis at clamp bound or = ceiling | Centre inside a RoomPlan box | Duplicate pairs (same class, centres < 0.5 m or > 30 % volume overlap) | Other |
 |---|---|---|---|---|---|---|
-| textiles.curtain (WALL) | 48 | 0.91 / 1.75 | w 7, h 21 (14 of these are full-height, top within 6 cm of the ceiling) | 10 | 0 | **20 floating fragments** (bottom > 0.3 m and h < 60 % of the ceiling); 32 walls carry curtains (8 carry 2, 4 carry 3); 6 spill past a wall end |
+| textiles.curtain (WALL) | 48 | 0.91 / 1.75 | w 7, h 21 (14 of these are full-height, top within 6 cm of the ceiling) | 10 | 0 | **20 floating fragments** (bottom > 0.3 m and h < 60 % of the ceiling); 32 walls carry curtains (8 carry 2, 4 carry 3); 6 spill past a wall end (**S1a-1 review: that count was spill; 13 boxes spill, all with w ≤ L, and the apply-side clamp fixes them silently**) |
 | decor.wall_art (WALL) | 28 | 0.40 / 0.44 | 0 | 8 | 0 | |
 | decor.mirror (WALL) | 14 | 2.03 / 1.19 | 0 | 4 | 0 | Median width of 2 m: probably wardrobe mirror doors or merged boxes (unverified) |
 | climate.air_conditioner (WALL) | 11 | 0.60 / 0.35 | **w 4 (at 0.5 m min), h 3** | 1 | 1 | |
@@ -462,6 +462,7 @@ export function detectedPlacementHints(room: RoomDocument, opts?: { index?: Leve
        answered, S1a ships R5 with the twin as KEEP and visible (rev 2 behaviour).
      - S1a-1 re-counts the evidence pairs under this rule, with read-only SELECTs, derived numbers only. If it catches
        none of the 9 pairs, R5 is dropped from S1a.
+     - **S1a-1 review result (real local scans):** R5 caught 1 of the 9 measured pairs and demoted no legitimate pair, so R5 stays.
 5. **Inside a RoomPlan box.** R4 (fully inside) is unchanged. A detector object whose *centre* lies inside a RoomPlan box of
    another category but is not fully inside gets `INSIDE_ROOMPLAN` (LOW). Evidence: 21/42 plants and 8/28 wall art.
    Carrier placement waits for S3 depth (owner Q4).

@@ -6,6 +6,7 @@ import {
   DETECTED_REASON_ORDER,
   detectedOpeningRuns,
   detectedPlacementHints,
+  levelFromShares,
 } from './detectedPlacement';
 
 /**
@@ -80,22 +81,51 @@ describe('rule 1: the level of a floor item', () => {
     expect(hint.hintQuality).toBe('LOW');
   });
 
-  it('models the ray bias: a podium plant saved H/(H - e) too far from the camera is still lifted, a larger bias straddles the edge', () => {
+  it('models the ray bias: a podium plant saved H/(H - e) too far from the camera stays on the podium by area share', () => {
     // Camera at z = 0.75, true plant centre at z = 2.75; H = 1.4 m, e = 0.35 m: the saved centre lies 2 * H / (H - e) from the camera.
     const saved = (trueZ: number, e: number) => 0.75 + (trueZ - 0.75) * (1.4 / (1.4 - e));
-    expect(saved(2.75, 0.35)).toBeCloseTo(3.4167, 3);
-    const roomWith = (podiumDepth: number) => room({ raisedAreas: [podium(3, 2, 1.5, podiumDepth)], capturedObjects: [plantAt('p', 3.75, saved(2.75, 0.35))] });
-    expect(reasonsOf(roomWith(2.5), 'p')).toEqual(['LIFTED_TO_LEVEL']);
-    // The same plant on a podium that ends at z = 3.5: its true footprint fits, the biased one (z 3.17 to 3.67) crosses the edge.
-    expect(reasonsOf(roomWith(1.5), 'p')).toEqual(['STRADDLES_LEVEL']);
-    expect(detectedPlacementHints(roomWith(1.5)).get('p')!.level).toBeUndefined();
+    const savedZ = saved(2.75, 0.35);
+    expect(savedZ).toBeCloseTo(3.4167, 3);
+    // The biased footprint spans z 3.167 to 3.667. Podium ends at 3.6567 (98 %), 3.5 (67 %), 3.3 (27 %).
+    const roomEndingAt = (end: number) => room({ raisedAreas: [podium(3, 2, 1.5, end - 2)], capturedObjects: [plantAt('p', 3.75, savedZ)] });
+    expect(detectedPlacementHints(roomEndingAt(savedZ + 0.25 - 0.01)).get('p')).toMatchObject({ reasons: ['LIFTED_TO_LEVEL'], level: { y: 0.35 } });
+    expect(reasonsOf(roomEndingAt(3.5), 'p')).toEqual(['LIFTED_TO_LEVEL']);
+    // 27 % on the podium and the centre off it: the room floor, no level, no reason.
+    expect(detectedPlacementHints(roomEndingAt(3.3)).get('p')).toEqual({ hintQuality: 'OK', reasons: [] });
   });
 
-  it('a plant straddling a level edge is LOW (STRADDLES_LEVEL) and gets no level', () => {
-    const r = room({ raisedAreas: [podium(2, 1, 3, 2)], capturedObjects: [plantAt('p', 4.9, 2)] });
+  it('a plant straddling a level edge (half on, centre on the edge) is LOW (STRADDLES_LEVEL) and gets no level', () => {
+    const r = room({ raisedAreas: [podium(2, 1, 3, 2)], capturedObjects: [plantAt('p', 5, 2)] });
     const hint = detectedPlacementHints(r).get('p')!;
     expect(hint.reasons).toEqual(['STRADDLES_LEVEL']);
     expect(hint.level).toBeUndefined();
+  });
+
+  it('area-share boundaries: 0.8 on one level, centre-on with 0.6, and the 0.2 floor rule', () => {
+    // A 1 m x 1 m plant at x 3..4: a podium from x = 0 to `edge` covers (edge - 3) of it, its centre (3.5) is on the podium when edge >= 3.5.
+    const share = (edge: number) => detectedPlacementHints(room({
+      raisedAreas: [podium(0, 0, edge, 5)], capturedObjects: [plantAt('p', 3.5, 2.5, { width: 1, depth: 1 })],
+    })).get('p')!.reasons;
+    expect(share(3.8)).toEqual(['LIFTED_TO_LEVEL']);
+    expect(share(3.79)).toEqual(['LIFTED_TO_LEVEL']); // centre on the podium with 0.79 >= 0.6
+    expect(share(3.6)).toEqual(['LIFTED_TO_LEVEL']);
+    expect(share(3.59)).toEqual(['STRADDLES_LEVEL']); // centre on it with 0.59
+    expect(share(3.4)).toEqual([]); // centre off it, floor share 0.6
+    expect(share(3.2)).toEqual([]);
+  });
+
+  it('levelFromShares: 0.79 / 0.8, centre 0.59 / 0.6, raised 0.19 / 0.2', () => {
+    const lv = (id: string | null, y: number, share: number) => ({ levelId: id, y, share });
+    const pick = (shares: ReturnType<typeof lv>[], centre: string | null) => levelFromShares({ shares, centre: { levelId: centre, y: centre ? 0.3 : 0 } });
+    // 0.8 on one level wins whatever the centre says.
+    expect(pick([lv(null, 0, 0.2), lv('a', 0.3, 0.8)], null)).toMatchObject({ fit: 'one', levelId: 'a' });
+    expect(pick([lv(null, 0, 0.21), lv('a', 0.3, 0.79)], null)).toMatchObject({ fit: 'straddle' });
+    // Centre on a level with 0.6.
+    expect(pick([lv(null, 0, 0.4), lv('a', 0.3, 0.6)], 'a')).toMatchObject({ fit: 'one', levelId: 'a' });
+    expect(pick([lv(null, 0, 0.41), lv('a', 0.3, 0.59)], 'a')).toMatchObject({ fit: 'straddle' });
+    // No raised level holds 0.2: the room floor; a raised level holding 0.2 (and nothing decisive) straddles.
+    expect(pick([lv(null, 0, 0.58), lv('a', 0.3, 0.19), lv('b', 0.2, 0.19), lv('c', 0.1, 0.04)], 'b')).toMatchObject({ fit: 'one', levelId: null });
+    expect(pick([lv(null, 0, 0.59), lv('a', 0.3, 0.2), lv('b', 0.2, 0.19), lv('c', 0.1, 0.02)], 'b')).toMatchObject({ fit: 'straddle' });
   });
 
   it('a plant on the room floor of a room with a raised area gets no level and no reason', () => {
@@ -365,6 +395,28 @@ describe('rule 5: inside a RoomPlan box', () => {
     expect(reasonsOf(room({ capturedObjects: [{ ...sideboard, category: 'structure.wall' }, p({})] }), 'p')).toEqual([]);
     expect(reasonsOf(room({ capturedObjects: [{ ...sideboard, source: 'MANUAL' }, p({})] }), 'p')).toEqual([]);
     expect(reasonsOf(room({ capturedObjects: [{ ...sideboard, visible: false }, p({})] }), 'p')).toEqual([]);
+  });
+
+  it('a rug under a sofa or a coffee table is not inside it (flat floor boxes are skipped)', () => {
+    const sofa = obj('sofa', 'seating.sofa', [2, 0.9, 0.9], [3, 0, 2.5], { source: 'ROOMPLAN', anchor: 'FLOOR' });
+    const rug = obj('rug', 'textiles.rug', [1.7, 0.01, 1.3], [3, 0, 2.5], { anchor: 'FLOOR' });
+    expect(reasonsOf(room({ capturedObjects: [sofa, rug] }), 'rug')).toEqual([]);
+    // A plant in the same place is.
+    expect(reasonsOf(room({ capturedObjects: [sofa, plantAt('p', 3.9, 2.5, { position: { x: 3.9, y: 0.2, z: 2.5 } })] }), 'p')).toEqual(['INSIDE_ROOMPLAN']);
+  });
+
+  it('a ceiling item above a tall cabinet is skipped; a ceiling fixture never gets the reason', () => {
+    const tall = obj('tall', 'storage.cabinet', [1, 2.6, 0.6], [3, 0, 2.5], { source: 'ROOMPLAN', anchor: 'FLOOR' });
+    const lamp = obj('lamp', 'lighting.chandelier', [0.5, 0.4, 0.5], [3.2, CEILING - 0.4, 2.5], { anchor: 'CEILING' });
+    expect(reasonsOf(room({ capturedObjects: [tall, lamp] }), 'lamp')).toEqual([]);
+  });
+
+  it('a range hood against a wall cabinet is the normal case, but another wall item against it still counts', () => {
+    const cabinet = obj('wc', 'kitchen.wall_cabinet', [1.2, 0.7, 0.35], [3, 1.4, 0.175], { source: 'ROOMPLAN', anchor: 'WALL' });
+    const hood = onWall0('hood', 'appliances.range_hood', 0.6, 0.5, 0.45, 3.2, 1.5);
+    expect(reasonsOf(room({ capturedObjects: [cabinet, hood] }), 'hood')).toEqual([]);
+    const art = onWall0('art', 'decor.wall_art', 0.4, 0.9, 0.05, 3.2, 1.5, { position: { x: 3.2, y: 1.5, z: 0.1 } });
+    expect(reasonsOf(room({ capturedObjects: [cabinet, art] }), 'art')).toEqual(['INSIDE_ROOMPLAN']);
   });
 
   it('a curtain over a window box of RoomPlan is not penalised', () => {

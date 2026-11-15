@@ -14,7 +14,7 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { capturedBoxBackPoint, wallForCapturedBox } from './capturedBoxWall';
-import { levelFitOfFootprint, type LevelIndex } from './floorPlacement';
+import { levelSharesOfFootprint, type LevelIndex } from './floorPlacement';
 import { footprintCorners, polygonsOverlapArea } from './geometry';
 import { pointInPolygon, wallsOf } from './polygon';
 
@@ -49,6 +49,16 @@ export const DETECTED_NESTED_GROW_M = 0.05;
 export const DETECTED_DUPLICATE_DY_M = 0.5;
 /** R5 (b): the overlap of the two boxes, as a share of the smaller volume. */
 export const DETECTED_DUPLICATE_OVERLAP = 0.5;
+
+/**
+ * Rule 1, area-share fit. A detector box's depth is a default and its centre is ray-biased, so the validator's 2 mm straddle tolerance is
+ * too strict for it: a plant with 98 % of its footprint on a podium is on the podium. A level that holds at least `FULL` of the footprint
+ * is the level; else the level under the centre when it holds at least `CENTRE`; else the room floor when no raised level holds `FLOOR_MAX`
+ * or more; anything else straddles.
+ */
+export const DETECTED_LEVEL_SHARE_FULL = 0.8;
+export const DETECTED_LEVEL_SHARE_CENTRE = 0.6;
+export const DETECTED_LEVEL_SHARE_FLOOR_MAX = 0.2;
 
 export type DetectedReason =
   | 'DUPLICATE'
@@ -195,7 +205,7 @@ export function detectedPlacementHints(room: DetectedHintRoom, opts?: { index?: 
   const index = opts?.index;
   for (const b of eligible) {
     if (b.anchor !== 'FLOOR') continue;
-    const fit = levelFitOfFootprint({ raisedAreas: room.raisedAreas ?? EMPTY_AREAS }, { cx: b.x, cz: b.z, width: b.w, depth: b.d, rotationY: b.r }, index);
+    const fit = levelFromShares(levelSharesOfFootprint({ raisedAreas: room.raisedAreas ?? EMPTY_AREAS }, { cx: b.x, cz: b.z, width: b.w, depth: b.d, rotationY: b.r }, index));
     if (fit.fit === 'straddle') add(b.id, 'STRADDLES_LEVEL');
     else if (fit.fit === 'one' && fit.levelId !== null) {
       hints.get(b.id)!.level = { levelId: fit.levelId, y: fit.y };
@@ -207,10 +217,14 @@ export function detectedPlacementHints(room: DetectedHintRoom, opts?: { index?: 
   // Rule 5: the centre lies inside a RoomPlan box of another category without the whole box being inside (that is R4).
   const hosts = objects.filter((o) => o.source === 'ROOMPLAN' && o.visible).map(boxOf).filter((h) => !isStructureKey(h.key)).sort(byId);
   for (const b of eligible) {
+    // A flat floor box (rug) lies under everything that stands on the floor, and a ceiling item hangs above a tall cabinet: neither is "inside" it.
+    if (b.anchor === 'CEILING' || (b.anchor === 'FLOOR' && FLAT_DETECTED_KEYS.includes(b.key))) continue;
     let centreInside = false;
     let fullyInside = false;
     for (const host of hosts) {
       if (host.key === b.key) continue;
+      // A range hood in a run of wall cabinets is the normal case (orchestrator decision), not a box inside another object.
+      if (b.key === 'appliances.range_hood' && host.key === 'kitchen.wall_cabinet') continue;
       const poly = corners(host, DETECTED_NESTED_GROW_M);
       const g = DETECTED_NESTED_GROW_M;
       const centreY = b.y + b.h / 2;
@@ -243,6 +257,20 @@ export function detectedPlacementHints(room: DetectedHintRoom, opts?: { index?: 
 function isStructureKey(key: string): boolean {
   const role = getCaptureKeyDef(key)?.role;
   return role === 'structure' || role === 'opening' || key === 'structure' || key.startsWith('structure.') || key.startsWith('openings');
+}
+
+/** The share rule of `DETECTED_LEVEL_SHARE_*`, on the output of `levelSharesOfFootprint`. */
+export function levelFromShares(input: {
+  shares: readonly { levelId: string | null; y: number; share: number }[];
+  centre: { levelId: string | null; y: number };
+}): { fit: 'one' | 'straddle'; levelId: string | null; y: number } {
+  const eps = 1e-9;
+  const full = input.shares.find((s) => s.share >= DETECTED_LEVEL_SHARE_FULL - eps);
+  if (full) return { fit: 'one', levelId: full.levelId, y: full.y };
+  const under = input.shares.find((s) => s.levelId === input.centre.levelId);
+  if (under && under.share >= DETECTED_LEVEL_SHARE_CENTRE - eps) return { fit: 'one', levelId: under.levelId, y: under.y };
+  if (input.shares.every((s) => s.levelId === null || s.share < DETECTED_LEVEL_SHARE_FLOOR_MAX - eps)) return { fit: 'one', levelId: null, y: 0 };
+  return { fit: 'straddle', levelId: input.centre.levelId, y: input.centre.y };
 }
 
 const round6 = (value: number) => Math.round(value * 1e6) / 1e6;
@@ -364,7 +392,7 @@ function squareIou(a: Box, b: Box): number {
  * The curtains bound to one opening as ONE run (rule 3, rev 3 [H4]), for the worker to build before grouping: the leader is the widest member
  * (ties: lower id), `memberIds` are all members from the wall start, `width = max(member span, opening width + 2 x overhang)` and the run is
  * centred on the opening, even when the members lie off-centre. `x`/`z` follow the run convention of `runPlace` (a box centre: the point on the
- * wall at the opening centre moved half the run's depth into the room); `rotationY` is the wall's inward-normal yaw. A single bound curtain is a
+ * wall at the opening centre moved half the leader's depth `d` into the room); `rotationY` is the wall's inward-normal yaw. A single bound curtain is a
  * run of one. The 2.8 m run cap of unbound runs does not apply here: the opening fixes the width.
  */
 export interface DetectedOpeningRun {
@@ -381,7 +409,7 @@ export interface DetectedOpeningRun {
   x: number;
   z: number;
   rotationY: number;
-  /** The tallest and the deepest member: the run's `[width, h, d]` for the matcher. */
+  /** The tallest member and the leader's depth (also the depth `x`/`z` use): the run's `[width, h, d]` for the matcher. */
   h: number;
   d: number;
 }
@@ -411,7 +439,7 @@ export function detectedOpeningRuns(room: DetectedHintRoom, hints: ReadonlyMap<s
     const hi = Math.max(...members.map((m) => m.centre + m.object.width / 2));
     const width = Math.max(hi - lo, opening.to - opening.from + 2 * DETECTED_CURTAIN_OVERHANG);
     const centreAlong = (opening.from + opening.to) / 2;
-    const d = Math.max(...members.map((m) => m.object.depth));
+    const d = leader.object.depth;
     runs.push({
       openingId, wallIndex: opening.wallIndex, from: opening.from, to: opening.to, leaderId: leader.object.id,
       memberIds: members.map((m) => m.object.id), width: round4(width), centreAlong: round4(centreAlong),
