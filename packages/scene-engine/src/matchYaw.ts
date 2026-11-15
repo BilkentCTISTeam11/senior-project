@@ -178,22 +178,42 @@ function poseOf(raw: CapturedObject, scene: Pick<SceneDocument, 'capturedEdits'>
   };
 }
 
+/** The context of every captured id of one room and design, built lazily: the shared parts (effective walls, every pose) are computed once. */
+export type MatchYawContexts = (capturedId: string) => MatchYawContext | undefined;
+
+/**
+ * `matchYawContext` for many ids of the same room and scene (the match sheet and the apply read one per row, entry or pick; the effective room, its walls and
+ * every box pose are the same for all of them, so they are computed once and a context is built, then cached, on first use). Same answers as `matchYawContext`.
+ */
+export function matchYawContexts(room: RoomDocument, scene: SceneDocument): MatchYawContexts {
+  const effective = effectiveRoom(room, scene);
+  const walls: readonly WallSegment[] = [...wallsOf(effective.floorPolygon), ...structureFaces(effective.structures ?? [])];
+  const poses = new Map<string, { box: MatchYawBox; userTurn: number }>();
+  for (const raw of room.capturedObjects) if (raw.visible) poses.set(raw.id, poseOf(raw, scene));
+  const cache = new Map<string, MatchYawContext>();
+  return (capturedId) => {
+    const hit = cache.get(capturedId);
+    if (hit) return hit;
+    const pose = poses.get(capturedId);
+    if (!pose) return undefined;
+    const ctx: MatchYawContext = {
+      box: pose.box,
+      userTurn: pose.userTurn,
+      walls,
+      neighbours: [...poses.values()].filter((p) => p.box.id !== capturedId).map((p) => p.box),
+    };
+    cache.set(capturedId, ctx);
+    return ctx;
+  };
+}
+
 /**
  * The context of one captured id; undefined when the box is not in the room or not visible in the room document. It reads the RAW boxes with
  * the design's moves applied and ignores replacement, so it gives the same answer at apply and at every later render (a partner that was
- * replaced by a MATCH item still counts).
+ * replaced by a MATCH item still counts). For several ids of one room use `matchYawContexts`.
  */
 export function matchYawContext(room: RoomDocument, scene: SceneDocument, capturedId: string): MatchYawContext | undefined {
-  const raw = room.capturedObjects.find((o) => o.id === capturedId && o.visible);
-  if (!raw) return undefined;
-  const effective = effectiveRoom(room, scene);
-  const { box, userTurn } = poseOf(raw, scene);
-  return {
-    box,
-    userTurn,
-    walls: [...wallsOf(effective.floorPolygon), ...structureFaces(effective.structures ?? [])],
-    neighbours: room.capturedObjects.filter((o) => o.visible && o.id !== capturedId).map((o) => poseOf(o, scene).box),
-  };
+  return matchYawContexts(room, scene)(capturedId);
 }
 
 // ---- Geometry ----

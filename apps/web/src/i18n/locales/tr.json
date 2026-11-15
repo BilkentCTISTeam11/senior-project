@@ -5166,6 +5166,7 @@
         }
       },
       "demoted": "Bazı taramadan yerleştirilen eşyalar artık sizin yerleştirdiğiniz eşya sayılıyor ve plan sınırınıza dahil.",
+      "frontFlipped": "Ürün duvara dönük taranmış; ters çevrildi. Geri almak için Çevir 180°.",
       "title": "Taranan eşyalar",
       "running": "Taranan eşyalar eşleştiriliyor…",
       "ready_one": "Taranan eşyalar için öneriler hazır ({{count}})",

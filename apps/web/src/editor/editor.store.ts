@@ -4392,11 +4392,12 @@ const state: EditorState = {
     // The new item takes the anchor of the place where the scan stood (a product may default to another allowed anchor).
     // M9-7a: the front yaw (a catalogue pick is not a proposal candidate, so a front-less product's footprint swap is geometric).
     const yawCtx = matchYawContext(room, scene, id);
+    const front = yawCtx ? resolveMatchYaw(yawCtx, product, 'unknown', capturedAxisMask(object, room.ceilingHeight)) : undefined;
     const item = {
       id: newId(),
       ...buildPlacedItem(room, scene, { ...product, anchorType: anchor }, {
         ...object,
-        rotationY: yawCtx ? resolveMatchYaw(yawCtx, product, 'unknown', capturedAxisMask(object, room.ceilingHeight)).rotationY : capturedYawToGlbFront(object.rotationY),
+        rotationY: front ? front.rotationY : capturedYawToGlbFront(object.rotationY),
       }),
     };
     get().addProducts([product]);
@@ -4405,7 +4406,8 @@ const state: EditorState = {
         replacedByItemId: item.id,
       }),
     );
-    set({ ...selectionPatch({ item: item.id }), capturedNotice: null, hoveredCapturedId: null });
+    // M9-7a R3 (the scan has its front to a wall): a manual pick is turned the same way a match is, so the flip is announced, never silent (one tap undoes it).
+    set((s) => ({ ...selectionPatch({ item: item.id }), capturedNotice: null, hoveredCapturedId: null, ...(front?.turn === 180 ? { placementNotice: 'editor.match.frontFlipped', placementNoticeParams: null, placementNoticeSeq: s.placementNoticeSeq + 1 } : {}) }));
     return item.id;
   },
   previewMatchPicks: (picks, options = {}) => {

@@ -9,8 +9,9 @@ import {
   frontVeto,
   MATCH_PLACEMENT_CAP,
   matchYawClass,
-  matchYawContext,
+  matchYawContexts,
   normaliseAngle,
+  type MatchYawContexts,
   resolveMatchYaw,
   sameYaw,
   type LevelIndex,
@@ -150,6 +151,14 @@ export interface MatchApplyContext {
   keepTurn?: ReadonlyMap<string, number>;
 }
 
+/** What the front-direction helpers read: the room, the design's scene, the loaded products and (optionally) one shared batch of contexts (`matchYawContexts`; built per call when absent). */
+export interface YawPlanContext {
+  room: RoomDocument;
+  scene: SceneDocument;
+  products: Readonly<Record<string, EditorProduct>>;
+  yawContexts?: MatchYawContexts;
+}
+
 const allowedAnchorsOf = (p: Pick<EditorProduct, 'anchorType' | 'allowedAnchors'>) => p.allowedAnchors ?? [p.anchorType];
 
 /** What the matcher scored for this product on this entry (`direct` / `swapped` / `unknown`), read back from the candidate's size delta. */
@@ -159,8 +168,8 @@ function orientationOf(entry: MatchEntry, productId: string, product: EditorProd
 }
 
 /** The front yaw of a pick (M9-7a `resolveMatchYaw`), or undefined when the box is not in the room. The inputs ignore replacement, so it is stable. */
-function yawFor(room: RoomDocument, scene: SceneDocument, capturedId: string, entry: MatchEntry, product: EditorProduct): number | undefined {
-  const yawCtx = matchYawContext(room, scene, capturedId);
+function yawFor(yawContexts: MatchYawContexts, capturedId: string, entry: MatchEntry, product: EditorProduct): number | undefined {
+  const yawCtx = yawContexts(capturedId);
   return yawCtx ? resolveMatchYaw(yawCtx, product, orientationOf(entry, product.id, product, yawCtx.box), entry.axisMask).rotationY : undefined;
 }
 
@@ -173,6 +182,8 @@ function yawFor(room: RoomDocument, scene: SceneDocument, capturedId: string, en
 export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick[]): MatchApplyPlan {
   const { room, products } = ctx;
   const index = ctx.index ?? createLevelIndex(room);
+  // One batch of front-direction contexts for the whole apply (the effective room and every pose are the same for all picks).
+  const yawContexts = matchYawContexts(room, ctx.scene);
   let scene = ctx.scene;
   const placed: MatchApplyPlan['placed'] = [];
   const skipped: MatchApplyPlan['skipped'] = [];
@@ -198,7 +209,7 @@ export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick
     if (scene.items.filter((i) => i.origin === 'MATCH').length >= MATCH_PLACEMENT_CAP) { skip(object.id, 'limit'); continue; }
     // M9-7a: the front direction (a front-less product the matcher scored sideways is turned 90, a fronted one keeps the scan's front). A merged
     // curtain run (`entry.place`) is a wall item: the wall decides its yaw, as before.
-    const yaw = entry.place ? undefined : yawFor(room, ctx.scene, object.id, entry, product);
+    const yaw = entry.place ? undefined : yawFor(yawContexts, object.id, entry, product);
     const rotationY = yaw === undefined ? undefined : normaliseAngle(yaw + (ctx.keepTurn?.get(object.id) ?? 0));
     const built = buildMatchedItem(room, scene, product, object, {
       index,
@@ -229,13 +240,11 @@ export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick
  * (`planMatchApply` skips it as before). Group-wide: when one pick of a group is vetoed, every pick of that group is dropped, so a group never splits
  * (the row is `placed` as soon as one member is, and the vetoed members could then not be placed from it).
  */
-export function applyFrontVeto(
-  picks: readonly MatchPick[],
-  ctx: { room: RoomDocument; scene: SceneDocument; products: Readonly<Record<string, EditorProduct>> },
-): MatchPick[] {
+export function applyFrontVeto(picks: readonly MatchPick[], ctx: YawPlanContext): MatchPick[] {
+  const yawContexts = ctx.yawContexts ?? matchYawContexts(ctx.room, ctx.scene);
   const vetoedPick = (pick: MatchPick): boolean => {
     const product = ctx.products[pick.productId];
-    const yawCtx = product ? matchYawContext(ctx.room, ctx.scene, pick.entry.capturedId) : undefined;
+    const yawCtx = product ? yawContexts(pick.entry.capturedId) : undefined;
     if (!product || !yawCtx) return false;
     const orientation = orientationOf(pick.entry, pick.productId, product, yawCtx.box);
     return frontVeto(pick.entry, matchYawClass(yawCtx.box, product), orientation, yawCtx.box, product, pick.entry.axisMask);
@@ -247,26 +256,28 @@ export function applyFrontVeto(
 
 /**
  * M9-7a (spec 4.5): the turn the user gave the items a product swap is about to remove, by captured id: `old.rotationY` minus the yaw the resolver
- * gives the old product. A flip or turn survives "Seç". It is 0 when the old product is not loaded, when the old item still sits at the box yaw (an
- * item placed before M9-7a must not carry the old sideways error over) or when the old item is gone. `scene` is the scene BEFORE the removal.
+ * gives the old product. A flip or turn survives "Seç". It is 0 when the old product is not loaded, when the old item still sits at the box yaw and the
+ * resolver's own turn for it was not 180 (an item placed before M9-7a must not carry the old sideways error over; a 180 at the box yaw is the user turning
+ * an R3-flipped item back, which must survive) or when the old item is gone. `scene` is the scene BEFORE the removal.
  */
-export function keepTurns(
-  ctx: { room: RoomDocument; scene: SceneDocument; products: Readonly<Record<string, EditorProduct>> },
-  picks: readonly MatchPick[],
-  removeItemIds: readonly string[],
-): Map<string, number> {
+export function keepTurns(ctx: YawPlanContext, picks: readonly MatchPick[], removeItemIds: readonly string[]): Map<string, number> {
   const turns = new Map<string, number>();
   if (removeItemIds.length === 0) return turns;
+  const yawContexts = ctx.yawContexts ?? matchYawContexts(ctx.room, ctx.scene);
   const removed = new Set(removeItemIds);
   for (const edit of ctx.scene.capturedEdits ?? []) {
     if (!edit.replacedByItemId || !removed.has(edit.replacedByItemId)) continue;
     const old = ctx.scene.items.find((i) => i.id === edit.replacedByItemId);
     const pick = picks.find((p) => p.entry.capturedId === edit.capturedId);
     const oldProduct = old ? effectiveProduct(old, ctx.products[old.productId]) : undefined;
-    const yawCtx = matchYawContext(ctx.room, ctx.scene, edit.capturedId);
-    if (!old || !pick || !oldProduct || !yawCtx || sameYaw(old.rotationY, yawCtx.box.rotationY)) continue;
-    const base = resolveMatchYaw(yawCtx, oldProduct, orientationOf(pick.entry, oldProduct.id, oldProduct, yawCtx.box), pick.entry.axisMask).rotationY;
-    const residual = normaliseAngle(old.rotationY - base);
+    const yawCtx = yawContexts(edit.capturedId);
+    if (!old || !pick || !oldProduct || !yawCtx) continue;
+    const resolved = resolveMatchYaw(yawCtx, oldProduct, orientationOf(pick.entry, oldProduct.id, oldProduct, yawCtx.box), pick.entry.axisMask);
+    // An old item still at the BOX yaw is a legacy placement (before M9-7a it was always put there) and carries no turn, except when the resolver would have
+    // flipped that product by 180 (R3, the scan faces a wall): then sitting at the box yaw is a deliberate flip-back and survives the swap. A 90 degree
+    // footprint turn (front-less, R1) cannot be told from a legacy item, so it stays legacy: the new product is turned by its own resolver.
+    if (sameYaw(old.rotationY, yawCtx.box.rotationY) && resolved.turn !== 180) continue;
+    const residual = normaliseAngle(old.rotationY - resolved.rotationY);
     if (Math.abs(residual) > 1e-6) turns.set(edit.capturedId, residual);
   }
   return turns;
@@ -277,11 +288,9 @@ export function keepTurns(
  * resolved confidence is below `high`, and it still sits exactly at the resolved yaw (any flip or turn by the user ends the question). The resolver
  * reads the raw boxes with moves applied and ignores replacement, so the answer is the same as at apply time and stays after a partner was replaced.
  */
-export function facingQuestionItemIds(
-  row: Pick<MatchRow, 'entries' | 'state'>,
-  ctx: { room: RoomDocument; scene: SceneDocument; products: Readonly<Record<string, EditorProduct>> },
-): string[] {
+export function facingQuestionItemIds(row: Pick<MatchRow, 'entries' | 'state'>, ctx: YawPlanContext): string[] {
   if (row.state !== 'placed') return [];
+  const yawContexts = ctx.yawContexts ?? matchYawContexts(ctx.room, ctx.scene);
   const ids: string[] = [];
   for (const entry of row.entries) {
     if (entry.mergedInto) continue;
@@ -289,7 +298,7 @@ export function facingQuestionItemIds(
     const item = itemId ? ctx.scene.items.find((i) => i.id === itemId) : undefined;
     const product = item ? effectiveProduct(item, ctx.products[item.productId]) : undefined;
     if (!item || !product || item.origin !== 'MATCH' || (item.anchor !== 'FLOOR' && item.anchor !== 'SURFACE')) continue;
-    const yawCtx = matchYawContext(ctx.room, ctx.scene, entry.capturedId);
+    const yawCtx = yawContexts(entry.capturedId);
     if (!yawCtx) continue;
     const yaw = resolveMatchYaw(yawCtx, product, orientationOf(entry, product.id, product, yawCtx.box), entry.axisMask);
     if (yaw.confidence !== 'high' && sameYaw(item.rotationY, yaw.rotationY)) ids.push(item.id);

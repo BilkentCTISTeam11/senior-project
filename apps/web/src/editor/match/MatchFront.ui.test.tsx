@@ -98,6 +98,37 @@ describe('M9-7a: the size a row shows is the product as it will be placed', () =
   });
 });
 
+// Review C3 (LOW): "Ölçüye göre yerleştirildi" is for a row the automatic apply placed.
+describe('C3: an AUTO row that was placed by a tap is not described as placed by itself', () => {
+  const fridgeBox = obj('f', 'appliances.refrigerator', 3, 0.35, { width: 0.6, depth: 0.7, height: 1.8, source: 'ROOMPLAN' });
+  const fridge = product('fridge', { name: 'Buzdolabı', categorySlug: 'buzdolabi', width: 0.7, depth: 0.6, height: 1.8 });
+  const near = product('near', { name: 'Buzdolabı 2', categorySlug: 'buzdolabi', width: 0.6, depth: 0.7, height: 1.8 });
+  const autoEntry = (productId: string) => entry('f', { tier: 'AUTO', autoBasis: 'size', reasonCode: 'AUTO_SIZE', reasonTr: 'Ölçüye göre yerleştirildi', candidates: [cand(productId, 0)] });
+  const placeAll = () => act(() => host.querySelector<HTMLElement>('[data-testid="match-place-all"]')!.click());
+  const chips = () => rowOf('f')!.querySelector('[data-testid="match-chips"]')!.textContent!;
+
+  it('a row the front veto kept open, placed later by "Tümünü yerleştir", is "Onay bekliyor" with no "Ölçüye göre yerleştirildi"', () => {
+    boot([fridgeBox], [autoEntry('fridge')], [fridge]); // scored sideways: the direct fit fails, so R7 vetoed it
+    placeAll();
+    expect(rowOf('f')!.getAttribute('data-row-state')).toBe('placed');
+    expect(chips()).toContain('Onay bekliyor');
+    expect(rowOf('f')!.textContent).not.toContain('Ölçüye göre yerleştirildi');
+  });
+  it('a row the automatic apply placed keeps the "Ölçüye göre yerleştirildi" chip and sentence; in the same session, a row it did not place does not', () => {
+    boot([fridgeBox], [autoEntry('near')], [near]); // direct: not vetoed
+    placeAll();
+    expect(chips()).toContain('Ölçüye göre');
+    expect(rowOf('f')!.textContent).toContain('Ölçüye göre yerleştirildi');
+    // The session remembers what the automatic apply placed: this item is not one of them.
+    act(() => useMatchStore.getState().setAuto({ itemIds: ['some-other-item'], appliedScene: null }));
+    expect(chips()).toContain('Onay bekliyor');
+    expect(rowOf('f')!.textContent).not.toContain('Ölçüye göre yerleştirildi');
+    const itemId = state().scene!.capturedEdits!.find((e) => e.capturedId === 'f')!.replacedByItemId!;
+    act(() => useMatchStore.getState().setAuto({ itemIds: [itemId], appliedScene: null }));
+    expect(chips()).toContain('Ölçüye göre');
+  });
+});
+
 describe('M9-7a: "Yönü doğru mu?" on placed rows', () => {
   const byText = (scope: ParentNode, text: string) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === text) ?? null;
   const click = (el: HTMLElement | null) => act(() => el!.click());

@@ -5173,6 +5173,7 @@
         }
       },
       "demoted": "Some items placed from the scan now count as your own placements toward the plan limit.",
+      "frontFlipped": "The scan had this item facing the wall, so it was turned around. Use Turn 180° to undo.",
       "title": "Scanned objects",
       "running": "Matching scanned objects…",
       "ready_one": "Suggestions for scanned objects are ready ({{count}})",

@@ -537,7 +537,12 @@ function RotationAngleInput({ item }: { item: PlacedItem }) {
   };
 
   return (
-    <div className="flex h-8 items-center rounded-md border border-ink-200 px-2 text-ink-700">
+    // Below md the field floats as a badge just above the toolbar, left of the deselect badge (`ToolbarButton cornerOnPhone`), instead of taking ~85 px of the
+    // row: with the "Çevir 180°" button the phone row (393 to 430 px) would wrap onto a second line (M9-7a review C2). From md up it is a slot in the row.
+    <div
+      data-testid="rotation-angle"
+      className="flex h-8 items-center rounded-md border border-ink-200 px-2 text-ink-700 max-md:absolute max-md:-top-12 max-md:right-12 max-md:h-9 max-md:rounded-full max-md:bg-white max-md:px-3 max-md:shadow-md"
+    >
       <input
         ref={input}
         type="number"

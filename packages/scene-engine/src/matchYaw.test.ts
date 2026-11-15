@@ -6,6 +6,7 @@ import {
   frontVeto,
   matchYawClass,
   matchYawContext,
+  matchYawContexts,
   matcherDims,
   placedSize,
   resolveMatchYaw,
@@ -379,5 +380,59 @@ describe('axis mask (M9-7b review A1)', () => {
     expect(capturedAxisMask(room({ category: 'decor.plant', source: 'DETECTOR', userCorrected: true }), 2.7)).toBeUndefined();
     // An air conditioner at the 0.5 m width bound was clamped.
     expect(capturedAxisMask(room({ category: 'climate.air_conditioner', source: 'DETECTOR', anchor: 'WALL', width: 0.5, height: 0.35, depth: 0.25 }), 2.7)?.[0]).toBe(false);
+  });
+});
+
+// Review C4 (LOW): the rectangle's other walls. Wall 2 (z = 4) faces -z, so its facing yaw is +-pi (the +-pi wrap); wall 3 (x = 0) faces +x (yaw +pi/2).
+describe('walls 2 and 3 (review C4)', () => {
+  const fridgeP = product('buzdolabi', 0.7, 0.6, 1.8);
+  const fridgeAt = (x: number, z: number, yaw: number) => ctxOf([box('f', 'appliances.refrigerator', 0.6, 0.7, x, z, yaw, { source: 'ROOMPLAN' })], 'f');
+  it('wall 2 (z = 4): the back on the wall is R2 at yaw pi and at yaw -pi (the wrap); the front on the wall is R3 and turns to +-pi', () => {
+    for (const yaw of [Math.PI, -Math.PI]) {
+      expect(resolveMatchYaw(fridgeAt(2.5, 3.65, yaw), fridgeP, 'direct'), `yaw ${yaw}`).toMatchObject({ turn: 0, confidence: 'high', reason: 'BACK_TO_WALL' });
+    }
+    // Facing the wall (yaw 0): front face on z = 4, back free at z = 3.30.
+    const flipped = resolveMatchYaw(fridgeAt(2.5, 3.65, 0), fridgeP, 'direct');
+    expect(flipped).toMatchObject({ turn: 180, confidence: 'medium', reason: 'FRONT_TO_WALL' });
+    expect(sameYaw(flipped.rotationY, Math.PI)).toBe(true);
+    expect(Math.abs(flipped.rotationY)).toBeCloseTo(Math.PI, 9);
+  });
+  it('wall 3 (x = 0): the back on the wall at yaw +pi/2 is R2; the front on it (yaw -pi/2) is R3 and turns to +pi/2', () => {
+    expect(resolveMatchYaw(fridgeAt(0.35, 2, Math.PI / 2), fridgeP, 'direct')).toMatchObject({ turn: 0, confidence: 'high', reason: 'BACK_TO_WALL' });
+    const flipped = resolveMatchYaw(fridgeAt(0.35, 2, -Math.PI / 2), fridgeP, 'direct');
+    expect(flipped).toMatchObject({ turn: 180, reason: 'FRONT_TO_WALL' });
+    expect(flipped.rotationY).toBeCloseTo(Math.PI / 2, 9);
+  });
+  it('a wrong-facing box in the middle of the room is not mistaken for a wall box', () => {
+    expect(resolveMatchYaw(fridgeAt(2.5, 2, Math.PI), fridgeP, 'direct')).toMatchObject({ turn: 0, confidence: 'low', reason: 'NO_EVIDENCE' });
+  });
+});
+
+// Review C5 (LOW): one batch of contexts per sheet render instead of one per row or entry.
+describe('matchYawContexts (review C5)', () => {
+  const boxes = [
+    box('s', 'seating.sofa', 2, 0.9, 2.5, 0.45, 0, { source: 'ROOMPLAN' }),
+    box('c', 'seating.chair', 0.45, 0.5, 2.5, 1.5, 0),
+    box('t', 'tables.dining', 1.2, 0.8, 2.5, 2.2, 0, { source: 'ROOMPLAN' }),
+    box('f', 'appliances.refrigerator', 0.6, 0.7, 4.65, 2, -Math.PI / 2, { source: 'ROOMPLAN' }),
+  ];
+  const room = roomOf(boxes, { structures: [{ id: 'st', kind: 'COLUMN', x: 1, z: 1, width: 0.4, depth: 0.4, height: 2.7, rotationY: 0 }] });
+  const scene = sceneOf({ capturedEdits: [{ capturedId: 'c', move: { dx: 0.1, dz: 0, dRotationY: 0.3 } }, { capturedId: 't', replacedByItemId: 'item-1' }] });
+  it('gives, for every id, exactly what matchYawContext gives (walls, structure faces, moves, neighbours in room order)', () => {
+    const batch = matchYawContexts(room, scene);
+    for (const b of boxes) expect(batch(b.id), b.id).toEqual(matchYawContext(room, scene, b.id));
+    expect(batch('nope')).toBeUndefined();
+  });
+  it('builds a context once and hands the same object back; the walls are shared by every context', () => {
+    const batch = matchYawContexts(room, scene);
+    expect(batch('s')).toBe(batch('s'));
+    expect(batch('s')!.walls).toBe(batch('c')!.walls);
+    expect(batch('s')!.neighbours.map((n) => n.id)).toEqual(['c', 't', 'f']);
+  });
+  it('a hidden box has no context and is not a neighbour', () => {
+    const r = RoomDocumentSchema.parse({ ...roomOf(boxes), capturedObjects: roomOf(boxes).capturedObjects.map((o) => (o.id === 't' ? { ...o, visible: false } : o)) });
+    const batch = matchYawContexts(r, sceneOf());
+    expect(batch('t')).toBeUndefined();
+    expect(batch('c')!.neighbours.map((n) => n.id)).toEqual(['s', 'f']);
   });
 });

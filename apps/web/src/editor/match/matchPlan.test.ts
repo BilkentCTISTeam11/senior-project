@@ -303,6 +303,41 @@ describe('M9-7a front direction in the apply', () => {
     expect(useEditorStore.getState().scene!.items.find((i) => i.id === fridgeId)!.rotationY).toBe(0);
   });
 
+  // Review C6 (decision taken: a manual catalogue replace applies R1/R3 whatever the match flag says): the R3 flip is announced, never silent.
+  it('C6: a manual replace of a scan that faces a wall is turned 180 and says so (the notice is the existing placement notice); no notice when nothing was flipped', async () => {
+    const { useEditorStore } = await import('../editor.store');
+    const sofaBox = obj('s', 'seating.sofa', 3, 0.45, { source: 'ROOMPLAN', width: 2, depth: 0.9, height: 0.85, rotationY: Math.PI }); // the front is on the wall z = 0
+    const sofaP = product('sofaX', { categorySlug: 'kanepe', width: 2, depth: 0.9, height: 0.85 });
+    const load = (boxes: ReturnType<typeof obj>[], products: ReturnType<typeof product>[]) =>
+      useEditorStore.getState().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room: scanRoom(boxes), scene: scene(), products });
+    load([sofaBox], [sofaP]);
+    useEditorStore.setState({ placementNotice: null });
+    const seq = useEditorStore.getState().placementNoticeSeq;
+    const id = useEditorStore.getState().replaceCaptured('s', sofaP);
+    expect(Math.abs(useEditorStore.getState().scene!.items.find((i) => i.id === id)!.rotationY)).toBeLessThan(1e-9); // turned to face the room
+    expect(useEditorStore.getState().placementNotice).toBe('editor.match.frontFlipped');
+    expect(useEditorStore.getState().placementNoticeSeq).toBe(seq + 1);
+    load([fridgeBox], [fridge]);
+    useEditorStore.setState({ placementNotice: null });
+    useEditorStore.getState().replaceCaptured('f', fridge);
+    expect(useEditorStore.getState().placementNotice).toBeNull();
+  });
+  it('C6: a manual replace of a DETECTOR box infers its axis mask: a default depth never turns the item 180 (and so never announces it)', async () => {
+    const { useEditorStore } = await import('../editor.store');
+    const detSofa = obj('s', 'seating.sofa', 3, 0.45, { width: 2, depth: 0.9, height: 0.85, rotationY: Math.PI }); // DETECTOR
+    const sofaP = product('sofaY', { categorySlug: 'kanepe', width: 2, depth: 0.9, height: 0.85 });
+    useEditorStore.getState().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room: scanRoom([detSofa]), scene: scene(), products: [sofaP] });
+    useEditorStore.setState({ placementNotice: null });
+    const id = useEditorStore.getState().replaceCaptured('s', sofaP);
+    expect(Math.abs(Math.abs(useEditorStore.getState().scene!.items.find((i) => i.id === id)!.rotationY) - Math.PI)).toBeLessThan(1e-9);
+    expect(useEditorStore.getState().placementNotice).toBeNull();
+    // A box the user corrected has its own depth: no mask, the flip applies.
+    const corrected = obj('s', 'seating.sofa', 3, 0.45, { width: 2, depth: 0.9, height: 0.85, rotationY: Math.PI, userCorrected: true });
+    useEditorStore.getState().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room: scanRoom([corrected]), scene: scene(), products: [sofaP] });
+    const id2 = useEditorStore.getState().replaceCaptured('s', sofaP);
+    expect(Math.abs(useEditorStore.getState().scene!.items.find((i) => i.id === id2)!.rotationY)).toBeLessThan(1e-9);
+  });
+
   describe('keepTurns: a product swap in a row keeps the user\'s flip', () => {
     const chair = obj('c', 'seating.chair', 2, 2, { source: 'ROOMPLAN', width: 0.5, depth: 0.5, height: 0.9 });
     const chairP = product('chairA', { categorySlug: 'sandalye', width: 0.5, depth: 0.5, height: 0.9 });
@@ -326,6 +361,36 @@ describe('M9-7a front direction in the apply', () => {
       expect(keepTurns({ room, scene: sceneWith(Math.PI), products: productMap(chairQ) }, picks, ['i1']).size).toBe(0);
       expect(keepTurns({ room, scene: sceneWith(Math.PI), products: productMap(chairP, chairQ) }, picks, []).size).toBe(0);
       expect(keepTurns({ room, scene: sceneWith(Math.PI), products: productMap(chairP, chairQ) }, picks, ['other']).size).toBe(0);
+    });
+    // Review C1 (MEDIUM): "at the box yaw" alone cannot tell a pre-M9-7a item from a user's deliberate flip-back. Where the resolver itself had turned the product by 180
+    // (R3: the scan faces a wall), being at the box yaw means the user turned it back, and that survives the swap; for a 90 degree footprint turn it stays legacy.
+    it('C1: an R3-flipped item the user turned back to the box yaw keeps that choice when the product is swapped (it is not flipped again)', () => {
+      const sofa = obj('s', 'seating.sofa', 3, 0.45, { source: 'ROOMPLAN', width: 2, depth: 0.9, height: 0.85, rotationY: Math.PI }); // the front is on the wall z = 0
+      const sofaA = product('sofaA', { categorySlug: 'kanepe', width: 2, depth: 0.9, height: 0.85 });
+      const sofaB = product('sofaB', { categorySlug: 'kanepe', width: 2, depth: 0.9, height: 0.85 });
+      const room = scanRoom([sofa]);
+      const sofaPicks = [pick(sofa, 'sofaB', { candidates: [cand('sofaA'), cand('sofaB')] })];
+      const item = (rotationY: number): PlacedItem => ({ ...old(rotationY), productId: 'sofaA', position: { x: 3, y: 0, z: 0.45 } });
+      const sceneOf2 = (rotationY: number) => scene({ items: [item(rotationY)], capturedEdits: [{ capturedId: 's', replacedByItemId: 'i1' }] });
+      const products = productMap(sofaA, sofaB);
+      // As placed by the resolver (R3 turned it to the room): nothing to keep, the new product is flipped the same way.
+      expect(keepTurns({ room, scene: sceneOf2(0), products }, sofaPicks, ['i1']).size).toBe(0);
+      // The user turned it back to the scan's yaw (pi): that residual survives.
+      const turns = keepTurns({ room, scene: sceneOf2(Math.PI), products }, sofaPicks, ['i1']);
+      expect(Math.abs(turns.get('s')!)).toBeCloseTo(Math.PI, 9);
+      const next = planMatchApply(ctx(room, { scene: { ...sceneOf2(Math.PI), items: [], capturedEdits: [] }, products, allowEdited: true, keepTurn: turns }), sofaPicks);
+      expect(Math.abs(Math.abs(next.scene.items[0]!.rotationY) - Math.PI)).toBeLessThan(1e-9); // back at the box yaw, not at 0 again
+      // Without the carry-over the same pick WOULD flip it again (what the user saw wrongly before this fix).
+      const again = planMatchApply(ctx(room, { scene: { ...sceneOf2(Math.PI), items: [], capturedEdits: [] }, products, allowEdited: true }), sofaPicks);
+      expect(Math.abs(again.scene.items[0]!.rotationY)).toBeLessThan(1e-9);
+    });
+    it('C1: a legacy item at the box yaw that the resolver would NOT have flipped, and a front-less one the resolver turned 90, stay legacy', () => {
+      const fridgeOld = obj('f', 'appliances.refrigerator', 3, 0.35, { source: 'ROOMPLAN', width: 0.6, depth: 0.7, height: 1.8 }); // back on the wall: R2, turn 0
+      const fA = product('fA', { categorySlug: 'buzdolabi', width: 0.6, depth: 0.7, height: 1.8 });
+      const fB = product('fB', { categorySlug: 'buzdolabi', width: 0.6, depth: 0.7, height: 1.8 });
+      const s = scene({ items: [{ ...old(0), productId: 'fA', position: { x: 3, y: 0, z: 0.35 } }], capturedEdits: [{ capturedId: 'f', replacedByItemId: 'i1' }] });
+      expect(keepTurns({ room: scanRoom([fridgeOld]), scene: s, products: productMap(fA, fB) }, [pick(fridgeOld, 'fB', { candidates: [cand('fA'), cand('fB')] })], ['i1']).size).toBe(0);
+      // The existing front-less legacy case (a 90 degree R1 turn) is pinned by the next test.
     });
     it('a legacy front-less item at the box yaw is not turned back by the swap bookkeeping', () => {
       const room = scanRoom([coffeeBox]);

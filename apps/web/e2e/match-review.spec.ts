@@ -204,3 +204,70 @@ test('turn 180: the toolbar of a product with variants and a mount switch stays 
   expect(box.x + box.width).toBeLessThanOrEqual(360 + 0.5);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
+
+/**
+ * M9-7a review C2: the item toolbar is ONE row on a phone from 393 px up. The rows are counted from the toolbar's in-flow children (the floating deselect badge is
+ * absolutely positioned and not a row). Two products: a plain one and the widest (colour variants and a floor/wall mount switch).
+ */
+const PHONE_WIDTHS = [360, 393, 402, 412, 430] as const;
+async function toolbarRows(page: Page): Promise<{ rows: number; tops: number[]; width: number; left: number; right: number; buttons: number }> {
+  return page.getByRole('toolbar').first().evaluate((el) => {
+    const flow = [...el.children].filter((c) => getComputedStyle(c).position !== 'absolute');
+    const rects = flow.map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0).sort((a, b) => a.top - b.top);
+    // A row is a run of items whose vertical extents overlap (the items are centred, so their tops differ: a 32 px input beside 44 px buttons).
+    const tops: number[] = [];
+    let bottom = -Infinity;
+    for (const r of rects) {
+      if (r.top >= bottom - 1) tops.push(Math.round(r.top));
+      bottom = Math.max(bottom, r.bottom);
+    }
+    const box = el.getBoundingClientRect();
+    return { rows: tops.length, tops, width: Math.round(box.width), left: Math.round(box.left), right: Math.round(box.right), buttons: el.querySelectorAll('button').length };
+  });
+}
+for (const kind of ['plain', 'widest'] as const) {
+  test(`toolbar rows at phone widths (${kind} product)`, async ({ page, baseURL }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile', 'phone widths');
+    const port = new URL(baseURL!).port;
+    await mockApi(page, port, kind === 'widest' ? { allowedAnchors: ['FLOOR', 'WALL'], mountable: true, categorySlug: 'tablo', variants: [{ id: 'v1', name: 'Gri', type: 'COLOUR', value: '#999999', priceDelta: 0, available: true }] } : {});
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(`/editor/${DESIGN_ID}`);
+    await expect(page.getByTestId('editor')).toBeVisible();
+    await page.getByTestId('match-review').click();
+    await page.getByTestId('match-place-all').click();
+    const chairs = page.locator('[data-testid="match-row"][data-captured-id="c1"]');
+    await expect(chairs).toHaveAttribute('data-row-state', 'placed');
+    await chairs.getByRole('button', { name: /Göster/ }).click();
+    await page.getByRole('button', { name: 'Kapat' }).first().click();
+    const toolbar = page.getByRole('toolbar').first();
+    await expect(toolbar).toBeVisible();
+    const lines: string[] = [];
+    for (const width of PHONE_WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(250);
+      const withBtn = await toolbarRows(page);
+      const turn = toolbar.getByRole('button', { name: 'Çevir 180°' });
+      const handle = (await turn.count()) ? await turn.first().elementHandle() : null;
+      // Measurement only: the same toolbar with the turn button taken out of the layout (what it was before M9-7a).
+      if (handle) await handle.evaluate((el) => (el as HTMLElement).style.setProperty('display', 'none'));
+      await page.waitForTimeout(100);
+      const without = await toolbarRows(page);
+      if (handle) await handle.evaluate((el) => (el as HTMLElement).style.removeProperty('display'));
+      lines.push(`${kind} ${width}px: ${withBtn.rows} row(s) with Çevir 180° (${withBtn.buttons} buttons, ${withBtn.width}px wide), ${without.rows} row(s) without it`);
+      // The plain product's phone row is ONE row (the measurement of the review: it was two with the new button at 393 to 430 px). The widest product (variants and
+      // a mount switch) never had one row on a phone: it must not be longer than it was without the new button.
+      if (kind === 'plain') expect(withBtn.rows, `${width}px`).toBe(1);
+      else expect(withBtn.rows, `${width}px`).toBeLessThanOrEqual(Math.max(without.rows, 2));
+      expect(withBtn.left, `${width}px`).toBeGreaterThanOrEqual(0);
+      expect(withBtn.right, `${width}px`).toBeLessThanOrEqual(width);
+      // The angle field floats above the row, left of the deselect badge: both are on screen and they do not overlap.
+      const angle = (await page.getByTestId('rotation-angle').boundingBox())!;
+      const x = (await toolbar.getByRole('button', { name: 'Seçimi bırak' }).boundingBox())!;
+      expect(angle.x, `${width}px angle badge`).toBeGreaterThanOrEqual(0);
+      expect(angle.x + angle.width, `${width}px angle badge`).toBeLessThanOrEqual(width);
+      expect(angle.x + angle.width <= x.x + 0.5 || x.x + x.width <= angle.x + 0.5 || angle.y + angle.height <= x.y + 0.5 || x.y + x.height <= angle.y + 0.5, `${width}px angle badge and deselect badge overlap`).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}px sideways scroll`).toBeLessThanOrEqual(0);
+    }
+    console.log(lines.join('\n'));
+  });
+}
