@@ -208,6 +208,12 @@ has n (1,0) and yaw +π/2.
   - R4 partner keys use the existing capture keys: `tables.dining`, `tables`, `office.desk`, `tables.coffee`,
     `electronics.television` and `storage.tv_unit`.
 
+- **M10 (added after the rev 2 self-check).**
+  - The R7 veto is per member, but the AUTO tier and the row are per group. Rev 2 therefore drops every pick of a `groupId` when
+    one of them is vetoed.
+  - `keepTurn` ignores legacy items still at the box yaw.
+  - The carrier's odd-`k` test is written with `Math.abs`.
+
 ### LOW
 
 - **L1.** "180° takes 12 taps" ignores the numeric angle input. The button is still worth it (one tap, phone).
