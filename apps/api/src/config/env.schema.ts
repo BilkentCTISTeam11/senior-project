@@ -84,6 +84,13 @@ export const envSchema = z.object({
   DESIGN_WALLS_ENABLED: bool.default(false),
   DESIGN_OPENINGS_ENABLED: bool.default(false),
 
+  /**
+   * M9-4 scan-to-editor matcher (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md §6). While false (the default) nothing is
+   * queued and `GET /rooms/:id/match` answers 404 MATCH_DISABLED. When true only accounts with the ROOM_DETECTOR feature get runs.
+   * The `matcher` container has its own switch of the same name in infra/.env.matcher.
+   */
+  ROOM_MATCH_ENABLED: bool.default(false),
+
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
 
