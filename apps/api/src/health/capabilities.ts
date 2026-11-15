@@ -7,5 +7,7 @@
  * - `family-collapse@1` (05v-2b): listings, home, vendor page and counts show one card per family.
  * - `structure-drop@1` (P3-2g-i): rooms accept and keep `drop` on interior WALL structures (hanging walls). NOTE: this list is
  *   no longer catalogue-only; mobile reads it to show the "hangs from the ceiling" switch only when the server carries the schema.
+ * - `room-zones@1` (P3-4): room documents carry `zones` (open-plan sub-areas) on create, update and read.
+ * - `home-merge@1` (P3-4d): `POST /homes/:id/spaces/:spaceId/merge` turns a room scanned inside another one into a zone of it.
  */
-export const CATALOG_CAPABILITIES: readonly string[] = ['family-read@1', 'family-collapse@1', 'structure-drop@1'];
+export const CATALOG_CAPABILITIES: readonly string[] = ['family-read@1', 'family-collapse@1', 'structure-drop@1', 'room-zones@1', 'home-merge@1'];

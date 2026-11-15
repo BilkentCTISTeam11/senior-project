@@ -902,6 +902,76 @@ export class RoomsService {
     await this.objectCrops.purgeRoomBestEffort(userId, id);
   }
 
+  /**
+   * P3-4d S2: the document of the room A that absorbs a nested room, as `mergeRoomIntoZone` made it (A's frame), put through the
+   * same `buildDocument` a room update uses, with A's polygon and wall ids unchanged. Pure (no database), so a dry run can use it.
+   * A validator that rejects the document is a 422 `MERGE_INVALID` carrying the inner code, and nothing may be written; the one
+   * exception is `OPENING_ABOVE_CEILING`, which keeps its 400 (a moved opening is taller than A's ceiling). `changed` says whether
+   * the capture check has to run again (the fingerprint ignores zones, not moved objects or openings; the caller enqueues it after commit).
+   */
+  prepareMergeDocument(existing: Room, merged: RoomDocument): { document: RoomDocument; originShift: Vec2; changed: boolean } {
+    const current = RoomDocumentSchema.parse(existing.document);
+    let built: { document: RoomDocument; originShift: Vec2 };
+    try {
+      built = this.buildDocument(
+        existing.source,
+        existing.originClass,
+        current.floorPolygon,
+        current.ceilingHeight,
+        merged.openings,
+        merged.capturedObjects,
+        merged.raisedAreas,
+        merged.ceilingAreas,
+        merged.ceilingFrame,
+        merged.structures ?? [],
+        merged.surfaceColors,
+        merged.structureOpenings ?? [],
+        false,
+        (polygon) => reconcileWallIds(current.floorPolygon, current.walls, polygon).walls,
+        { zones: merged.zones ?? [] },
+      );
+    } catch (error) {
+      if (!(error instanceof BadRequestException)) throw error;
+      const inner = error.getResponse() as { code?: string; message?: string; details?: unknown };
+      throw new UnprocessableEntityException({
+        code: 'MERGE_INVALID',
+        message: `The merged room is not valid: ${inner.message ?? 'rejected by the room validators'}`,
+        details: { code: inner.code, details: inner.details },
+      });
+    }
+    this.assertOpeningsFit(current, built.document);
+    const scannedByUser = existing.captureStatus !== null || current.capturedObjects.length > 0;
+    const changed =
+      existing.source === RoomSource.CAPTURE &&
+      scannedByUser &&
+      roomCaptureFingerprint(withoutOpeningKinds(current)) !== roomCaptureFingerprint(withoutOpeningKinds(built.document));
+    return { document: built.document, originShift: built.originShift, changed };
+  }
+
+  /**
+   * P3-4d S2: writes `prepareMergeDocument`'s result into A in the caller's transaction (the caller holds the home lock and has read
+   * `existing` under it): compare-and-set on A's `updatedAt` (409 `ROOM_CHANGED`), `captureStatus` PENDING when the check has to run
+   * again, and A's `room_openings` rows replaced when the merge added openings (B's rows stay as they are, with the soft-deleted room).
+   */
+  async writeMergeInTx(tx: Prisma.TransactionClient, userId: string, existing: Room, prepared: { document: RoomDocument; changed: boolean }): Promise<void> {
+    const { document } = prepared;
+    const result = await tx.room.updateMany({
+      where: { id: existing.id, userId, deletedAt: null, updatedAt: existing.updatedAt },
+      data: {
+        ...(prepared.changed ? { captureStatus: 'PENDING' as const } : {}),
+        floorPolygon: document.floorPolygon,
+        ceilingHeight: document.ceilingHeight,
+        document: document as unknown as Prisma.InputJsonValue,
+      },
+    });
+    if (result.count === 0) throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
+    const before = new Set(RoomDocumentSchema.parse(existing.document).openings.map((o) => o.id));
+    if (document.openings.some((o) => !before.has(o.id))) {
+      await tx.roomOpening.deleteMany({ where: { roomId: existing.id } });
+      await tx.roomOpening.createMany({ data: document.openings.map((o) => ({ id: o.id, roomId: existing.id, ...openingRow(o) })) });
+    }
+  }
+
   // ───────────────────────── internals ─────────────────────────
 
   private async create(
