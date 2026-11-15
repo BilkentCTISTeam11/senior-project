@@ -302,3 +302,13 @@ olup balkonu taranmamış bir odada "Balkonu tara" uyarısı çıkmalı, balkon 
 3. Height above ground: typed by the user, default 0 (recommendation, not asked separately).
 4. Settings live in a "Dış görünüm" card on the home page (recommendation, not asked separately).
 The nullable `homes.exterior` column and its additive migration are approved.
+
+### After S1 (2026-11-15): findings on Evim and the owner's answers
+- Evim's upper outline has a notch, so the default gable was refused and fell back to flat. Owner: **build a gable on notched (L, T) plans by splitting
+  the patch into rectangular wings** (valleys and ridges computed); a new engine slice, S1b.
+- Three doors of an upper room open to the outside of the closed outline and got a guard with "Balkonu tara"; they are probably doors to rooms
+  that were never scanned. Owner: **ask the user per such door** (balcony / unscanned room / exterior door) in the "Dış görünüm" card; until
+  answered it is drawn as plain wall, no guard is invented. The answers are stored in `HomeExterior` (by opening id).
+- S1 does not take its level outline from `buildingLevelOutline`: that one simplifies the outline (0.02 to 0.16 m² off the shell on Evim). The
+  envelope uses the shell's own method. Unifying the two is a separate task.
+
