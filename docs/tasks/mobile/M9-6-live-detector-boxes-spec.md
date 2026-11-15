@@ -1,6 +1,7 @@
 # M9-6: live 3D boxes for detector objects and manual marks during the scan
 
-Status: **spec rev 1** (2026-11-15). Architect-written, not yet reviewed. No code is changed by this document.
+Status: **spec rev 1.1** (2026-11-15). Architect-written; rev 1.1 is a self-review pass (live plan cadence, manual fast exit,
+host-compilable projection helper, test and stats fixes). Not yet independently reviewed. No code is changed by this document.
 Branch `feature/m9-6-live-boxes` (from main 320969b5). Paths are relative to `apps/mobile/modules/capabilities/ios/`
 unless they start with `apps/` or `docs/`. Line numbers are from main 320969b5.
 
@@ -183,10 +184,11 @@ unless they start with `apps/` or `docs/`. Line numbers are from main 320969b5.
 
 - **`RoomLiveBoxMath.swift`** (pure; imports only Foundation, CoreGraphics and simd; host-testable):
   - `struct RoomLiveBox { id: String; kind: .detector | .lane | .manual; key: String; label: String; center: SIMD3<Float>; size: SIMD3<Float>; yaw: Float; anchor: String }`.
-    For `.manual`, `size` is the marker extent (§4.6) and `anchor` carries the surface kind and normal (see the fields
-    below).
+    For `.manual`, `size` is the marker extent (§4.6) and `anchor` carries the surface kind (`WALL`/`FLOOR`/`CEILING`),
+    plus an explicit `normal: SIMD3<Float>?` (manual only, from `mark.hit.normal`).
   - `struct RoomLiveBoxCamera { transform; inverse; intrinsics; imageResolution: SIMD2<Float>; display: CGAffineTransform; viewport: CGSize }`.
-    It is built from `FrameMetadata` (`RoomFrameTap.swift:47-53`) plus `captureView.bounds.size`.
+    It is built from `FrameMetadata` (`RoomFrameTap.swift:47-53`, an ARKit-importing file) **in the overlay file**,
+    so `RoomLiveBoxMath.swift` stays host-compilable.
   - `roomLiveBoxEdges(_ box) -> [(SIMD3<Float>, SIMD3<Float>)]`: the 12 world edges. Manual markers use their own edge
     list (§4.6).
   - `roomLiveBoxProject(_ edges, camera) -> [(CGPoint, CGPoint)]`: near-plane clip and project (§4.3).
@@ -216,9 +218,9 @@ call a new `publishLiveBoxes(snapshot:, liveRoom:, scene:, t:)` on the queue whe
 - `liveBoxMailbox` is set: the host opts in, so a detector without a viewer pays nothing;
 - `snapshot != nil`: normal tracking and a live room;
 - `t − lastLivePlanAt ≥ 1.0 s`;
-- clusters changed since the last plan: a counter `fusesSinceLivePlan > 0`, incremented when `detectorFuse` returns
-  non-nil. One exception: re-run at least every 5 s even without fuses, because the manual points or the live walls
-  and openings may have changed.
+- nothing else: the plan runs on **every admitted frame at least 1 s after the previous plan**, whether or not clusters
+  changed. Manual points and live walls/openings change without a fuse, and §5.2 counts generations as about 1 s each.
+  The budget (§8) already assumes one plan per second.
 
 `publishLiveBoxes`:
 1. `manual = manualMailbox.peek()`.
@@ -232,6 +234,8 @@ call a new `publishLiveBoxes(snapshot:, liveRoom:, scene:, t:)` on the queue whe
      - **RoomPlan suppression.** Skip non-wall, non-flat clusters whose `detectorRoomPlanOverlap(position, objects: scene.objects)`
        is `.inside` (count `hiddenRoomPlan`). `.edge` stays visible. This mirrors the exemptions of
        `detectorFlagRoomPlanOverlaps` (`RoomDetectorMath.swift:887-895`).
+     - **Manual proximity is a fast exit too.** Record the ids with `reasons[i] == "manualProximity"` in
+       `hiddenManualIds` (capped at 60), so the tracker removes such a box on the first generation (§5.2).
      - For a wall cluster, resolve the normal with `detectorSurfaceHit(... liveWalls:)`, as in `publishClusterBoxes`.
        If it does not resolve, skip.
      - Build the box with `detectorClusterBox(...)`, using `ceilingHeight` as now. The label is `cluster.entry.name`;
@@ -250,7 +254,7 @@ world-anchored (§5.4 decides what the overlay does).
 `stop()` closes both mailboxes, like `clusterMailbox.close()` (`:487-488`).
 
 New stats under `stats.liveBoxes` (numbers only):
-`{ plans, planMs: {p50,p95,max}, boxesMax, laneBoxesMax, hiddenRoomPlanMax, skippedNoChange }`.
+`{ plans, planMs: {p50,p95,max}, boxesMax, laneBoxesMax, hiddenRoomPlanMax, hiddenManualMax }`.
 
 ### 4.3 Projection (pure; the exact inverse of `placementRay`)
 
@@ -261,6 +265,13 @@ For a world point `P` and the camera `C`:
 4. Viewport normalised: `applying(C.display)`, where `display = frame.displayTransform(for: orientation, viewportSize: viewport)`.
    `placementRay` applies the inverse of this transform (`SurfacePlacement.swift:262`).
 5. View points: multiply by `viewport.width` and `viewport.height`.
+
+**Host-compilable inverse.** `placementRay(screenPoint:viewSize:frame:)` sits inside `#if canImport(RoomPlan)`
+(`SurfacePlacement.swift:209-267`), which is false on macOS, and `FrameMetadata` lives in the ARKit file
+`RoomFrameTap.swift`. S1 therefore extracts the viewport→image step into a pure function **outside** the `#if`:
+`placementViewportToImage(_ point: CGPoint, viewSize: CGSize, display: CGAffineTransform, resolution: CGSize) -> (u: Float, v: Float)`.
+`placementRay` calls it (same arithmetic, moved; no behaviour change), and the round-trip test uses it together with
+`placementImageRay` (`:89`, already outside the guard). The test thus stays tied to the production marking path.
 
 **Segment clipping.** For each edge `(A, B)` in camera space:
 - if both points are behind `z = −zNear`, drop the edge;
@@ -339,7 +350,7 @@ only, never a position.
   (fade-out of 0.15 s, none with Reduce Motion).
 - **Effect on detector boxes.** Through the manual mailbox, the live plan applies `manualProximity` (same family
   within 0.5 m, `RoomDetectorMath.swift:355`). A detector box at a manually marked item therefore disappears within
-  about 1 s, and the user sees one marker, not a marker plus a box. The final marks behave the same way.
+  about 1-2 s (the next plan, then the fast exit of §5.2), and the user sees one marker, not a marker plus a box. The final marks behave the same way.
 - **When S3 ships without the detector.** Manual markers need only the overlay and the session: an account without
   the detector sees its own marks. When S3 ships before S1, the overlay runs with a nil detector source.
 
@@ -378,6 +389,8 @@ The tracker is pure and is advanced by two inputs:
   "missing", because a plan runs only when something changed, so generations may be up to 5 s apart. Missing can mean
   `limit`, `keyLimit`, `duplicate`, `merged`, `manualProximity` or RoomPlan `inside`. Then a fade-out of 0.3 s, and
   the track is removed.
+- **Manual takeover is immediate.** A track whose id is in `hiddenManualIds` leaves on the **first** such generation
+  (fade 0.15 s): the user just marked that item, and its marker replaces the box.
 - **RoomPlan takeover is faster.** A track whose box is missing **and** was counted under `hiddenRoomPlan` in
   **2 consecutive generations** leaves, because RoomPlan now draws its own box. The mailbox therefore carries the ids
   of the RoomPlan-hidden clusters as well: `hiddenRoomPlanIds: [String]`, capped at 60.
@@ -445,9 +458,12 @@ The tracker is pure and is advanced by two inputs:
 ## 8. Performance budget and how to measure
 
 - **Detector queue (live plan).**
-  - Budget p95 **≤ 4 ms** and max **≤ 15 ms** per plan on the phone, at most 1 plan per second (≤ 0.4 % of the queue).
-  - Host gate (`-O`, new target `liveplanopt`): 3000 synthetic clusters (the `detectorFuse` cap; mixed keys, 20 walls,
-    10 % wall-mergeable) → p95 ≤ **8 ms** on the Mac; 300 realistic clusters → p95 ≤ **2 ms**.
+  - Phone budget, at the realistic count of about **300 clusters** (a long single-room scan): p95 **≤ 4 ms** and max
+    **≤ 15 ms** per plan, at most 1 plan per second (≤ 0.4 % of the queue).
+  - Host gates (`-O`, new target `liveplanopt`). The Mac is faster than the phone, so the Mac gates are tighter:
+    - 300 realistic clusters → p95 ≤ **1.5 ms**;
+    - 3000 synthetic clusters (the `detectorFuse` cap; mixed keys, 20 walls, 10 % wall-mergeable), the worst case →
+      p95 ≤ **8 ms**.
   - **If the gate fails,** pre-filter the plan input to clusters whose `reason(manual:, slots: 1)` is `eligible`,
     `observations` or `score`. Only those can be kept or join a merge (`detectorMergeWallBoxes`,
     `RoomDetectorMath.swift:423-428`). Before applying it, the implementer verifies `detectorMergeGroundClusters`
@@ -459,7 +475,15 @@ The tracker is pure and is advanced by two inputs:
     ≤ 0.3 ms on the Mac.
 - **Phone measurement (owner's test round; numbers come back in the raw scan).**
   - Host stats under the detector block, `json["liveDisplay"]`, attached in the `takeDetectorSnapshot` completion
-    (`RoomCaptureHost.swift:476-492`):
+    (`RoomCaptureHost.swift:476-492`).
+    - The host reads `overlay.statsJSON` in `finish()` **before** `stop()` discards the overlay.
+    - A manual-only scan (no detector) never reaches `takeDetectorSnapshot` and has no detector block, so it records no
+      display stats. Accepted.
+    - The detector block is local (`RoomScanStore`; JS only checks `'detector' in json`,
+      `apps/mobile/src/capture/rawScans.ts:102`). Neither the API nor the mobile normaliser applies a strict schema to
+      it (a grep for `thermalSeconds` outside Swift finds nothing), and `detectorBoundedJSON` already sheds
+      over-budget members.
+    - Fields:
     `{ ticks, tickMs: {p50,p95,max}, tracksMax, chipsMax, appeared, left: {plan, roomPlan, tracking}, snaps, handovers, thermalPausedSeconds }`.
   - Compare `stats.post`, `stats.inference` p95 and `thermalSeconds` with the last comparable single-room scan.
   - **Acceptance:**
@@ -486,7 +510,8 @@ The tracker is pure and is advanced by two inputs:
 |---|---|
 | `RoomLiveBoxMath.swift` (new) | §4.1 pure types and functions, `DetectorLiveBoxMailbox`, `DetectorManualMailbox`, the `RoomLiveBoxes` switches. |
 | `RoomLiveBoxOverlay.swift` (new) | §4.4 view, display link, layer and chip pools, stats. |
-| `RoomDetector.swift` | `liveBoxMailbox`/`manualMailbox` properties (set by the host before `start()`), `publishLiveBoxes` (§4.2), `fusesSinceLivePlan`, `lastLivePlanAt`, generation, `stats.liveBoxes`; close the mailboxes in `stop()`; reset the counters there too. DEBUG overlay: `drawsBoxes` (§4.7). |
+| `RoomDetector.swift` | `liveBoxMailbox`/`manualMailbox` properties (set by the host before `start()`), `publishLiveBoxes` (§4.2), `lastLivePlanAt`, generation, `stats.liveBoxes`; close the mailboxes in `stop()`; reset the counters there too. DEBUG overlay: `drawsBoxes` (§4.7). |
+| `SurfacePlacement.swift` | Extract `placementViewportToImage` outside `#if canImport(RoomPlan)`; `placementRay` calls it (no behaviour change). |
 | `RoomCaptureHost.swift` | Create the overlay in `viewDidLoad` (all builds), set its detector source when `detector != nil` (`installDetector` `:113-131`), start it after `frameTap.start` (`:377-381`), feed it manual boxes and the manual mailbox in `updateMarkCount` (`:218-221`), stop it in `finish()` (`:411-413`) and `tearDown()` (`:732-734`), attach `liveDisplay` stats (`:476-492`), and set `detectorOverlay.drawsBoxes = false` in DEBUG. |
 | `tests/RoomLiveBoxTests.swift` (new) | §11 unit tests. |
 | `tests/LivePlanTests.swift` (new) or an extension of `RoomDetectorTests.swift` | Live plan → boxes, RoomPlan suppression, manual proximity, cost gate. |
@@ -505,8 +530,9 @@ These are not in CI (§1.7); the implementer pastes the output into the validati
 
 **`RoomLiveBoxTests` (pure):**
 1. **Round trip.** For 200 random camera poses (portrait and landscape display transforms, real iPhone intrinsics
-   1920×1440), project a world point in front of the camera with `roomLiveViewPoint`. Cast `placementRay` from the
-   resulting screen point; the ray passes within **1 mm per metre of distance** of the point.
+   1920×1440), project a world point in front of the camera with `roomLiveViewPoint`. Map the resulting screen point
+   back with `placementViewportToImage` and `placementImageRay`, the production marking path (§4.3). The ray passes
+   within **1 mm per metre of distance** of the point.
 2. **Clipping.**
    - An edge with both ends behind the camera is dropped.
    - An edge with one end behind is clipped at `z = −0.05`; its projected end is finite and on the correct side.
@@ -517,7 +543,7 @@ These are not in CI (§1.7); the implementer pastes the output into the validati
    - Appears after 2 generations, not 1.
    - A gap of 1 generation while pending resets it.
    - A visible track survives 2 missing generations and leaves after 3.
-   - A RoomPlan-hidden track leaves after 2.
+   - A RoomPlan-hidden track leaves after 2; a manual-hidden track leaves after 1.
    - A manual track appears at once and goes on undo.
 5. **Identity.**
    - A changed `clusterId`, same key, within the radius → handover, no new track and no fade.
@@ -538,12 +564,15 @@ These are not in CI (§1.7); the implementer pastes the output into the validati
    - Critical → nothing drawn.
 
 **`LivePlanTests`:**
-1. The live plan with `c4: nil` gives the same eligible set as `snapshot` would for the same clusters, walls and
-   manual points. Use an existing fixture from `tests/c4-fixtures` or the detector tests' cluster builders. Use
-   numeric fixtures only, never images.
+1. The claim the live plan relies on (`RoomDetectorMath.swift:651-654`). `detectorMarkPlan(..., c4: nil)` and
+   `detectorMarkPlan(..., c4: DetectorC4Context(enabled: false, ...))` (what `snapshot` passes,
+   `RoomDetector.swift:396-397`) give identical `reasons` and identical eligible clusters (ids, positions, sizes).
+   Use a fixture with merges, duplicates and limits, taken from `tests/c4-fixtures` or the detector tests' cluster
+   builders. Numeric fixtures only, never images.
 2. A floor cluster inside a live RoomPlan box is hidden and counted; at `edge` it is shown. A wall cluster or a flat
    key is never hidden by RoomPlan.
-3. A manual point of the same family within 0.5 m hides the box (`manualProximity`).
+3. A manual point of the same family within 0.5 m hides the box (`manualProximity`) and lists its id in
+   `hiddenManualIds`.
 4. Two overlapping curtain fragments on one wall give one merged box.
 5. Cap 30, in rank order.
 6. `liveplanopt` cost gate (§8).
@@ -564,7 +593,7 @@ pod is checked by the implementer with a simulator or generic build if possible;
    within about 2 s of being seen. Boxes stay put while walking, with no visible swimming at normal walking speed.
 2. Point at a sofa: RoomPlan's box only, no second box.
 3. "Eşya ekle" → Perde → tap. The marker and the "Perde" chip appear at once. "Geri al" removes it. A detector box at
-   the same curtain disappears within about 1 s of marking.
+   the same curtain disappears within about 1-2 s of marking (the next plan, then the manual fast exit).
 4. The same scan on an account without the detector: manual markers only.
 5. After Done, review shows the same objects as before this change (live boxes change nothing saved). Known
    divergence: items inside a RoomPlan box appear in review as low-tier suggestions without having had a live box
