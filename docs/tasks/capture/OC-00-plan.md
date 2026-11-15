@@ -124,6 +124,13 @@ product's door frames, routed band, grips and real handles "much better". From t
     vendor need not wait and can find the result later; the first model a vendor sees should already be the repaired
     one (options to be brought to him); a test product of his own rather than scanning onto a seeded product whose
     size is not the object's.
+28. **Owner decisions of 2026-11-15, after the first hand test:** (a) the first model a vendor sees comes from the
+    server: the raw on-device preview before the upload goes; the AR preview opens from the status screen once the
+    server is done (the repair child's file when a repair was made, the uploaded one otherwise). Known and accepted:
+    the vendor waits for upload and server and cannot check on site at once, and a scan closed by the reconstruction
+    (rule 27) still shows its bad side. (b) A listing size that is not the object's: the tips step shows the listed
+    size before the scan ("if it is wrong, correct it first"), and a web button re-checks the stored scan against a
+    corrected size without scanning again. New sentences for (a) and (b) need his reading.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
