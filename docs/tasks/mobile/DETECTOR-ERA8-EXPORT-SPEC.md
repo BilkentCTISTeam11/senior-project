@@ -248,3 +248,10 @@ residential AP is poor. This changes `DETECTOR-STAIRS-PLAN.md:24`, so it is the 
   stairs images were never downloaded: a cache rebuild alone adds no stairs. A download step (owner approval) is required.
 - Commons is already downloaded: `public/commons-stairs/` test 155, train 507, its own `manifest.jsonl`, `prelabels-train.json`
   (teacher prelabels for train only). The 155 is the test count on disk (the plan's 181 is the pre-filter number).
+
+## Run log
+- 2026-11-16 code f3011141 (guard A, holdout B, era8 config, stairs manifest tool); architect + code review applied; suite 521 passed.
+- 2026-11-16 doubts sidecar copied to `doubts/era7-pass2-doubts.json` (sha256 3f7eaba0..., equal to the era7 source).
+- 2026-11-16 read-only check, candidate era8 YAML from server tmp with deployed 59225b4f: 60 homes, 4090 records, stale 0,
+  rule frozen_era7_sizes_plus_era8 x60; 88-id scope exactly 540 frames (M41 90, M47 120, M51 60, M52 60, M54 60, M55 90, M60 60),
+  85 on 3550; new-class positives only in those 7 stores: stairs 60, balustrade 75, handrail 34.
