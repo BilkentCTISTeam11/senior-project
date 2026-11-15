@@ -1,6 +1,35 @@
-# M9-7a: front direction of matched products ("ön yüz yönü"), spec rev 1
+# M9-7a: front direction of matched products ("ön yüz yönü"), spec rev 2
 
-Status: draft for architect review. Owner request 2026-11-15. Base: `main` 320969b5. No code in this document is committed yet.
+Status: rev 2, architect review applied (`M9-7a-architect-review.md`); ready to implement S1a, S1b, S2. Owner request 2026-11-15.
+Base: `main` 320969b5. No code in this document is committed yet.
+
+**Rev 2 changes** (review findings in brackets):
+
+- **R7 placement [B1].** R7 runs after the AUTO products are fetched, as `applyFrontVeto` in `runAutoApply`, not inside
+  `autoPicks`.
+- **R7 scope [H1].** R7 vetoes only an entry that **needed** the swap: the direct orientation must fail the same bar the worker
+  used, the exact bar or the `fits` bar for `autoLoose`.
+- **Product size [H2].** The worker's product size is read with `matcherDims` (declared dims unless the GLB bounds disagree by
+  more than 5 %), and `candidateOrientation` returns `direct | swapped | unknown`.
+- **Front-less turn [H3].** On the match path a front-less item takes the worker's own orientation. The geometric eS/eD test is
+  only a fallback, for manual replace and `unknown`.
+- **Wall categories [H4].** Wall-type capture keys (`WALL_PREFIXES`) are never front-less, so a CEILING hood or AC box is not
+  swapped.
+- **Carrier guests [H5].** Carrier guest placement handles quarter turns of the host: crossed scale ratios, and a carry by the
+  residual only.
+- **Stable inputs [H6].** One `matchYawContext` gives the same inputs at apply and render: raw boxes plus moves, replacement
+  ignored. Yaws are compared modulo 2π.
+- **Rule order [M1, M2].** R0 (user pose) no longer pre-empts the front-less swap. R5 (no facing) comes before R2-R4 and also
+  covers MANUAL marks.
+- **Geometry [M3].** The signed wall gap is defined as [−0.10, 0.30] m, together with the projection and alignment tests and the
+  frame formulas (§4.0).
+- **Group rows [M4].** The group-row flip goes through a new one-commit `turnItems`.
+- **Toolbar coverage [M5].** The toolbar button is also on `GroupToolbar` and is hidden for CEILING items.
+- **Displayed size [M6].** Sheet sizes, "Sığmayabilir" and the `autoLoose` copy describe the placed orientation (`placedSize`).
+- **Partners [M7].** The R4 partners are named capture keys.
+- **Product swap [M8].** A product swap in a row keeps the user's turn (`keepTurn`).
+- **Slicing [§5 of the review].** S1 is split into S1a (engine) and S1b (web wiring). The tests are extended (T21-T34), T10 is
+  corrected, and owner question Q8 (photo-basis R7) is added.
 Related: `M9-4-scan-to-editor-matcher-worker.md` (risk "GLB front vs scan yaw (abc plan O7)", :429), `M9-4-P1c-editor-spec.md`,
 `M9-audit-2026-11-15.md`, sibling spec `M9-7b-detector-box-accuracy-spec.md`.
 
@@ -28,8 +57,10 @@ local demo DB `keyif_m9` point to a different main cause:
 
 The fix:
 
-- **S1:** a pure scene-engine function that picks one of the four yaws (box yaw + 0/90/180/270°) with a confidence. It is used
-  at apply time and on manual replace. No proposal change and no `MATCHER_VERSION` bump.
+- **S1a and S1b:**
+  - S1a is a pure scene-engine function that picks one of the four yaws (box yaw + 0/90/180/270°) with a confidence.
+  - S1b wires it into apply, manual replace, the AUTO veto R7, carrier guests and the sheet's size numbers.
+  - No proposal change and no `MATCHER_VERSION` bump.
 - **S2:** a one-tap "Çevir 180°" button.
 - **S4:** catalogue front status as a separate slice for the catalogue window.
 
@@ -73,7 +104,7 @@ The fix:
 | Manual "replace this scan" does the same. | `apps/web/src/editor/editor.store.ts:4346-4358` |
 | WALL items: `buildPlacedItem` snaps to the nearest wall and faces into the room, so a wall item cannot face the wall. | `buildPlacedItem.ts:46-80` |
 | `MATCHER_VERSION = 'p1b.3'`. An approved photo-AUTO table applies only to its own matcher version, so a bump silently switches photo-AUTO off until the owner approves again. | `packages/jobs/src/index.ts:128`; `packages/jobs/src/room-match-population.ts:29-33`, `:97-103`; `apps/worker/src/room-match/run.ts:222` |
-| Rotate controls today: the item toolbar has only **±15°** (`rotateItem(id, ±π/12)`), so 180° takes 12 taps. `setRotation` is the store action. The match sheet has no rotate control. | `apps/web/src/editor/three/PlacedItemMesh.tsx:386-395`; `editor.store.ts:5674-5678` |
+| Rotate controls today: the item toolbar has **±15°** (`rotateItem(id, ±π/12)`) and a numeric angle input (`RotationAngleInput`, `:395`); modular groups use `GroupToolbar` (`:337-338`). A 180° turn takes 12 taps or typing an angle (rev 2 correction). `setRotation` is the store action. The match sheet has no rotate control. | `apps/web/src/editor/three/PlacedItemMesh.tsx:386-395`; `editor.store.ts:5674-5678` |
 | Moving or rotating a kept MATCH item keeps it MATCH (no quota): "moving, rotating, deleting it is free". | `M9-4-P1c-editor-spec.md:161` |
 
 ## 2. Measurements (read-only, `keyif_m9`)
@@ -199,109 +230,249 @@ so the DB holds no ground truth on how often a flip is needed (the items may sim
    - Fronted near-square boxes keep their back to the wall, so this is not seen near walls.
    - It cannot be checked for free-standing armchairs (see 2.2).
 
-## 4. Rule set (S1)
+## 4. Rule set (S1a engine, S1b wiring)
+
+### 4.0 Frame convention (normative)
+
+Taken from `objects.ts:112-118`, `wallMount.ts:40` and `buildPlacedItem.ts:65`, `:93`. Every formula below uses these:
+
+- **Front and local +X.** Front `f = (sin y, cos y)`. Local +X `r = (cos y, −sin y)`. Local +X is the item's **left** when it faces
+  +Z, because the frame is Y-up.
+- **Face midpoints.** Back face `c − f·d/2`, front face `c + f·d/2`, ±X sides `c ± r·w/2`. The outward normal of the back face is
+  `−f`.
+- **A wall's facing yaw** is `atan2(n.x, n.z)`, where `n` is the wall's `inwardNormal`. It is never `atan2(n.z, n.x)`.
+- **A point in the seat frame.** Let `v = p − c`. Then `lx = v·r` and `lz = v·f`, and the angle from the front is `atan2(lx, lz)`.
+- **Angles** are normalised with scene-engine's `normaliseAngle` (`compositions.ts:252`), range (−π, π]. Two yaws are equal when
+  `|normaliseAngle(a − b)| < 1e-6`.
+
+Rectangle `[[0,0],[5,0],[5,4],[0,4]]` (CCW):
+
+| Wall | Inward normal | Facing yaw |
+|---|---|---|
+| wall 0 (z = 0) | (0, 1) | 0 |
+| wall 1 (x = 5) | (−1, 0) | −π/2 |
+| wall 3 (x = 0) | (1, 0) | +π/2 |
 
 ### 4.1 Contract
 
-New pure module `packages/scene-engine/src/matchYaw.ts`, exported from the package index:
+New pure module `packages/scene-engine/src/matchYaw.ts`, exported from the package index. It has no clock, store or network
+access.
 
 ```ts
 export type MatchTurn = 0 | 90 | 180 | 270;                       // degrees added to the box yaw
 export type MatchYawReason =
   | 'WALL_SNAP' | 'USER_POSE' | 'FOOTPRINT_SWAP' | 'FOOTPRINT_DIRECT'
   | 'BACK_TO_WALL' | 'FRONT_TO_WALL' | 'SEAT_FACES_PARTNER' | 'NO_EVIDENCE' | 'NO_FACING';
-export interface MatchYaw { rotationY: number; turn: MatchTurn; confidence: 'high' | 'medium' | 'low'; reason: MatchYawReason }
-export function resolveMatchYaw(input: {
-  box: Pick<CapturedObject, 'width' | 'depth' | 'position' | 'rotationY' | 'source' | 'category'> & { anchor: AnchorType };
-  /** The user's own turn of this scan in the design (`capturedEdits.move.dRotationY`), 0 when none. */
+export type MatchYawClass = 'WALL' | 'FRONTLESS' | 'SEAT' | 'FRONTED';
+export type CandidateOrientation = 'direct' | 'swapped' | 'unknown';
+export interface MatchYaw { rotationY: number; turn: MatchTurn; confidence: 'high' | 'medium' | 'low'; reason: MatchYawReason; cls: MatchYawClass }
+
+/** A scanned box as the design has it: the raw room box plus the design's `move`, replacement IGNORED (the `boxPose` pattern). */
+export interface MatchYawBox {
+  id: string; category: string; rawCategory?: string; source?: CapturedObjectSource;
+  width: number; depth: number; height: number;
+  position: { x: number; z: number }; rotationY: number; anchor: AnchorType;   // anchor = effectiveAnchor(raw box)
+}
+export interface MatchYawContext {
+  box: MatchYawBox;
+  /** `capturedEdits.move.dRotationY` of this box, 0 when none. */
   userTurn: number;
-  product: { width: number; depth: number; categorySlug?: string; anchor: AnchorType };
-  /** wallsOf(effectiveRoom.floorPolygon) plus structureFaces(room.structures) (columns and interior walls, outward normals). */
+  /** wallsOf(effectiveRoom(room, scene).floorPolygon) plus structureFaces(effectiveRoom(room, scene).structures ?? []). */
   walls: readonly WallSegment[];
-  /** Other visible, effective captured boxes of the room (partners for seats). */
-  neighbours: readonly Pick<CapturedObject, 'id' | 'category' | 'position' | 'width' | 'depth' | 'rotationY'>[];
-}): MatchYaw;
+  /** Every other VISIBLE box of the room, same pose rule as `box`, replaced or not (so the result is stable after a partner is replaced). */
+  neighbours: readonly MatchYawBox[];
+}
+/** The context of one captured id; undefined when the box is not in the room or not visible in the room document. */
+export function matchYawContext(room: RoomDocument, scene: SceneDocument, capturedId: string): MatchYawContext | undefined;
+
+type YawProduct = ProductWithBounds & ProductDimsSource;           // EditorProduct satisfies both (matchPlacement.ts already uses both)
+export function resolveMatchYaw(ctx: MatchYawContext, product: YawProduct, orientation: CandidateOrientation): MatchYaw;
+
+/** The size the matcher scored: declared, unless the GLB bounds disagree by more than 5 % (port of `boundsAgree`, catalogue.ts:47-50, :122-132). */
+export function matcherDims(product: ProductWithBounds): { width: number; height: number; depth: number };
+/** Which orientation the worker scored, read back from `box + sizeDeltaCm` against `matcherDims` (1.5 mm). 'unknown': neither or both match. */
+export function candidateOrientation(box: { width: number; depth: number }, delta: { w: number; d: number }, product: ProductWithBounds): CandidateOrientation;
+/** The product as it will be placed (direct for FRONTED/SEAT, the worker's orientation for FRONTLESS) against the box: cm delta and `fits`. */
+export function placedSize(cls: MatchYawClass, orientation: CandidateOrientation, box: { width: number; depth: number; height: number },
+  candidate: { sizeDeltaCm: { w: number; d: number; h: number }; fits: boolean }, product: ProductWithBounds): { sizeDeltaCm: { w: number; d: number; h: number }; fits: boolean };
+/** R7: true when this AUTO entry needs the swap to pass the bar the worker used and its class keeps the front. */
+export function frontVeto(entry: { tier: string; autoBasis?: 'photo' | 'size'; autoLoose?: true }, cls: MatchYawClass, orientation: CandidateOrientation,
+  box: { width: number; depth: number; height: number }, product: ProductWithBounds): boolean;
+
+/** Mirrors of worker constants (parity test in apps/worker, §7.1 T27). */
+export const MATCH_WALL_PREFIXES: readonly string[];               // = objects.ts WALL_PREFIXES
+export const MATCH_FIT_TOL: readonly [number, number, number];     // = score.ts FIT_TOL [0.15, 0.5, 0.15], order [w, h, d]
+export const MATCH_FIT_ABS: number;                                // = score.ts FIT_ABS 0.04
+export const MATCH_EXACT_MAX_M: number;                            // = SIZE_AUTO_MAX_DELTA_M 0.03
+export const MATCH_EXACT_MAX_REL: number;                          // = SIZE_AUTO_MAX_REL 0.05
+export const MATCH_BOUNDS_AGREEMENT: number;                       // = catalogue.ts BOUNDS_AGREEMENT 0.05
 ```
 
-- No clock, store or network access.
-- `rotationY = normalise(box.rotationY + turn·π/180)`, where `box` is already the effective pose (the user move applied, as
-  `planMatchApply` does today, `matchPlan.ts:150`).
+`rotationY = normaliseAngle(box.rotationY + turn·π/180)`. Here `box.rotationY` is the effective yaw (raw + `userTurn`), the same
+pose `planMatchApply` uses today (`matchPlan.ts:150`).
 
-### 4.2 Classes (from the **product** slug, via `layoutKinds` where possible)
+**Dimensions.**
 
-Precedence: **WALL, then FRONTLESS, then SEAT, then FRONTED** (`puf` and `armut-koltuk` are both `seating` and front-less:
-front-less wins). The anchor is the **scan's effective anchor** (`effectiveAnchor(object)`), because `buildMatchedItem` places
-with the box's anchor (`matchPlacement.ts:60`).
+- `matcherDims` is used only to read back the worker's decision (`candidateOrientation`, `placedSize`, `frontVeto`).
+- `geometricSize(product)` is what is placed (`matchPlacement.ts:68`). It is also the size for the geometric R1 fallback.
 
-- **WALL.** Anchor `WALL`: return `turn 0`, reason `WALL_SNAP`. `buildPlacedItem` owns wall items and they cannot
-  face the wall.
-- **FRONTLESS.** Anchor `CEILING`, or product slug in `sehpa, yan-sehpa, yemek-masasi, toplanti-masasi, hali, bitki, puf,
-  armut-koltuk, bar-arabasi` (a constant `FRONTLESS_SLUGS` in `matchYaw.ts`; `productKind(...) === 'rug'` counts too).
-- **SEAT.** Kinds `seating`, `tuckingSeat` or `solidSeat`.
-- **FRONTED.** Every other FLOOR or SURFACE product, which is the conservative default: wallHugging, bed, focal, appliances,
-  desks and unknown slugs.
+**`candidateOrientation` in detail.**
 
-### 4.3 Rules, first match wins
+- Let `pw, pd = matcherDims(product)` and `bw' = box.width + delta.w/100`, `bd' = box.depth + delta.d/100`.
+- `direct` matches when `|bw' − pw| ≤ 0.0015 && |bd' − pd| ≤ 0.0015`; `swapped` matches when `|bw' − pd| ≤ 0.0015 && |bd' − pw| ≤ 0.0015`.
+- Exactly one match decides. Neither or both give `unknown`. Both happens for square products, and neither for a catalogue edit
+  since the run.
 
-| # | Class | Signal and threshold | Turn | Confidence | Evidence |
-|---|---|---|---|---|---|
-| R0 | any | `userTurn ≠ 0` (the user turned the scan) | 0 | high, `USER_POSE` | The user's pose is truth. |
-| R1 | FRONTLESS | `eD = max(|pw−bw|, |pd−bd|)` and `eS = max(|pd−bw|, |pw−bd|)`. `eS + 0.03 m < eD` gives turn 90, else turn 0. 90 not 270: the footprint is the same, and the choice is deterministic. | 90 / 0 | high, `FOOTPRINT_SWAP` / `FOOTPRINT_DIRECT` | §2.4 D1: 21 of 81 salon front-less placements are swapped; the 3 cm margin keeps near-square ties at 0 (T6). |
-| R2 | FRONTED, SEAT | The box's −Z face is within **0.30 m** of a wall it faces, aligned within **10°**. | 0 | high, `BACK_TO_WALL` | §2.1: 140 of 140. |
-| R3 | FRONTED, plus SEAT kind `seating` (sofa, armchair) | The +Z face is within 0.30 m of a wall it faces (10°), and **no** wall within 0.30 m of −Z. | 180 | medium, `FRONT_TO_WALL` | 0 observed; a guard for D4/D5. Chairs (`tuckingSeat`, `solidSeat`) are excluded: facing a wall at a desk is legitimate (the one observed case). |
-| R4 | SEAT | Nearest partner centre: dining or work table within 1.2 m, coffee table within 1.2 m (sofa only), or TV / TV unit within 4 m (armchair, lounge chair, sofa). Partner in the front half (|angle| ≤ 90° from +Z): turn 0, high. Partner behind: turn 0, low. **Never turned.** | 0 | high / low, `SEAT_FACES_PARTNER` | §2.2: 62 of 62 chairs, 8 of 8 sofas, 12 of 12 armchairs in the front half, 0 behind. |
-| R5 | FRONTED, SEAT | Box `source === 'DETECTOR'`, `rotationY === 0`, no wall within 0.30 m + depth/2: the box has no facing. | 0 | low, `NO_FACING` | `normalizeCapture.ts:541`, `:563-565` |
-| R6 | FRONTED, SEAT | Otherwise. | 0 | low, `NO_EVIDENCE` | — |
+### 4.2 Classes (from the product slug via `layoutKinds`, and the scan's capture key)
 
-- **Swap for FRONTED and SEAT.** The front decides; the size swap is never applied (R2-R6 ignore `eS`). This is owner question
-  Q2: in the salon the fronted swaps are near-square boxes (median ratio 0.955), and turning would gain about 2 cm but put the
-  front sideways.
-- **Size-AUTO and the swap (rule R7, applied in `autoPicks`, `matchPlan.ts:187-189`).** An AUTO entry with `autoBasis: 'size'`
-  whose class is FRONTED or SEAT and whose top candidate is swapped is **not auto-placed**: it stays a CHOOSE row with one tap.
-  - The swap is detected with the pure helper `candidateSwapped(box, candidate, productSize)` in `matchYaw.ts`: `box +
-    sizeDeltaCm` equals the product's `[d, w]` within 1.5 mm and not its `[w, d]`, the same test as §2.4.
-  - The row shows the delta of the orientation that will actually be placed (unswapped), computed by the same helper.
-  - `autoPicks` gains a third argument `{ room, products }` (its caller `runAutoApply`, `useMatchProposal.ts:41`, already has `store0.room`; and `store0.products`; a pick whose product is not loaded is skipped by `planMatchApply` anyway, as `noProduct`, `matchPlan.ts:158`).
-  - Locally this keeps 19 fronted entries from being placed under a size claim they do not meet.
-  - Front-less AUTO swaps (21) are placed and turned by R1, so their claim holds. No version bump: the proposal is read as it is
-    today. Owner question Q2.
-- **Geometry.** Gaps are measured from the face midpoint along the face normal to the wall segment, and the projection must fall
-  within the segment. The same rule and the same `WALL_TIE_TOLERANCE` idea are used as in `nearestMountWall`
-  (`wallMount.ts:50-76`), so a corner never flickers. Structure faces count as walls (`structures.ts:87`).
-- **Height-independent.** No level or `resolveFloorPlacement` change: the turned yaw then goes through the existing clamp and
-  level resolution (`matchPlacement.ts:69-80`).
+Let `key = toCaptureKey(box.category, undefined, box.rawCategory)` and `wallKey = MATCH_WALL_PREFIXES.some((p) => key.startsWith(p))`.
+The classes are tested in this order (puf and armut-koltuk are `seating` but front-less, and front-less wins):
 
-### 4.4 Callers
+1. **WALL:** `box.anchor === 'WALL'`.
+2. **FRONTLESS:** `!wallKey`, and at least one of:
+   - `box.anchor === 'CEILING'`;
+   - the product slug is in `FRONTLESS_SLUGS = ['sehpa', 'yan-sehpa', 'yemek-masasi', 'toplanti-masasi', 'hali', 'bitki', 'puf',
+     'armut-koltuk', 'bar-arabasi']`;
+   - `productKind(productDimsOf(product), 'FLOOR') === 'rug'`.
+
+   A CEILING box with a wall key (a range hood or AC seen near the ceiling) is FRONTED: the worker never swaps it, and it has a
+   front.
+3. **SEAT:** `layoutKinds` includes `seating`, `tuckingSeat` or `solidSeat`.
+4. **FRONTED:** everything else (wallHugging, bed, focal, appliances, desks, unknown slugs). This is the conservative default.
+
+### 4.3 Rules (first match wins inside each class)
+
+**Geometry of "a face at a wall".** For a face midpoint `m` with outward normal `u`, the face is at wall segment `s` when all of
+these hold:
+
+- the face is aligned with the wall: `u·s.inwardNormal ≤ −cos 10°`;
+- the signed gap `g = (m − s.start)·s.inwardNormal` lies in `[−0.10, 0.30]` m. Scan boxes poke into walls by a few cm, which is
+  why the gap may be negative;
+- the projection `t = (m − s.start)·s.dir` lies in `[−0.05, s.length + 0.05]`.
+
+Structure faces count as walls. Walls behind an L-corner fail the projection test.
+
+| # | Class | Signal | Turn | Confidence, reason |
+|---|---|---|---|---|
+| RW | WALL | always (`buildPlacedItem` snaps it) | 0 | high, `WALL_SNAP` |
+| R1 | FRONTLESS | `orientation === 'swapped'` | 90 | high, `FOOTPRINT_SWAP` |
+| | | `orientation === 'direct'` | 0 | high, `FOOTPRINT_DIRECT` |
+| | | `unknown`: let `G = geometricSize(product)`, `eD = max(|G.w−bw|, |G.d−bd|)`, `eS = max(|G.d−bw|, |G.w−bd|)`. `eS + 0.03 < eD` gives turn 90 (`FOOTPRINT_SWAP`); otherwise turn 0 (`FOOTPRINT_DIRECT`) | 90 / 0 | high |
+| R0 | FRONTED, SEAT | `|userTurn| > 1e-6` | 0 | high, `USER_POSE` |
+| R5 | FRONTED, SEAT | `source` is `DETECTOR` or `MANUAL`, `|box.rotationY| ≤ 1e-9`, and every wall segment is farther than `0.30 + depth/2` from the box centre: the box carries no facing | 0 | low, `NO_FACING` |
+| R2 | FRONTED, SEAT | back face (`m = c − f·d/2`, `u = −f`) at a wall | 0 | high, `BACK_TO_WALL` |
+| R3 | FRONTED, plus SEAT with kind `seating` | front face (`m = c + f·d/2`, `u = f`) at a wall **and** the back face at no wall | 180 | medium, `FRONT_TO_WALL` |
+| R4 | SEAT | the nearest partner (below) exists. In the seat frame, `lz ≥ 0` means the partner is in the front half. **Never turned.** | 0 | front half: high; behind: low; `SEAT_FACES_PARTNER` |
+| R6 | FRONTED, SEAT | otherwise | 0 | low, `NO_EVIDENCE` |
+
+Notes on the rules:
+
+- **FRONTLESS ignores `userTurn`.** The box yaw already includes it, and the footprint swap is still needed.
+- **R1 follows the worker.** On the match path it uses the worker's own orientation, which is chosen per group with a weighted
+  relative error (`score.ts:47-70`). This way the placed footprint, the sheet's delta and the AUTO claim agree. The geometric
+  test is a fallback only. 90 is used rather than 270 because the footprint is the same and the choice stays deterministic.
+- **R4 partners.** Partners are other boxes of the context with an exact capture key (after `toCaptureKey`). The nearest centre
+  wins, with ties broken by id:
+  - `tuckingSeat`, `solidSeat`: `tables.dining`, `tables` or `office.desk` within 1.2 m;
+  - a `seating` product on a `seating.sofa` or `seating.corner_sofa` box: `tables.coffee` within 1.2 m;
+  - `seating` (sofa, armchair, lounge chair): `electronics.television` or `storage.tv_unit` within 4 m.
+
+  §2.2 shows the coffee table is not a facing target for armchairs.
+- **Fronted swap.** For FRONTED and SEAT the front decides, and the worker's swap is never applied (owner Q2a). The row then
+  shows the direct-orientation size (`placedSize`, §4.5).
+
+### 4.4 R7: no size-AUTO when a fronted item fits only sideways (owner Q2a)
+
+- **Where.** In `runAutoApply` (`useMatchProposal.ts`), **after** `store0.addProducts(await fetchProductsBatch(...))` and
+  **before** `previewMatchPicks`. `autoPicks` is unchanged: it decides what to fetch, and the products are not in the store
+  before that fetch.
+
+  ```ts
+  const kept = applyFrontVeto(picks, { room, scene, products: useEditorStore.getState().products });   // matchPlan.ts, pure
+  if (kept.length === 0) return 'skipped';                                                              // no claim, invariant kept
+  const preview = useEditorStore.getState().previewMatchPicks(kept);  // ... the rest of runAutoApply uses `kept`
+  ```
+
+- **`applyFrontVeto`.** For each pick it builds `ctx = matchYawContext(...)`, takes `cand = entry.candidates[0]` and works out
+  `cls` and `orientation` (§4.1-4.2). It drops the pick when `frontVeto(entry, cls, orientation, ctx.box, product)` is true. A
+  pick whose product or context is missing is kept, and `planMatchApply` skips it as today.
+- **`frontVeto`** is true only when all of these hold:
+  - `entry.tier === 'AUTO'` and `entry.autoBasis === 'size'`;
+  - `cls` is FRONTED or SEAT;
+  - `orientation === 'swapped'`;
+  - the **direct** orientation fails the bar the worker used. With `p = matcherDims(product)`, `o = [box.width, box.height,
+    box.depth]` and `q = [p.width, p.height, p.depth]`:
+    - `autoLoose`: the `fits` bar, `|o_i − q_i| ≤ max(MATCH_FIT_TOL_i·q_i, MATCH_FIT_ABS) + 1e-12` on every axis;
+    - no `autoLoose`: the exact bar, `|o_i − q_i| ≤ MATCH_EXACT_MAX_M + 1e-9` and `≤ MATCH_EXACT_MAX_REL·o_i + 1e-9` on every
+      axis.
+
+    In `fits` mode an entry without `autoLoose` passed the exact bar, so the exact bar is the conservative reading. The rank-2
+    margin does not depend on orientation and is not re-checked.
+- **Effect.**
+  - The vetoed entry is an open choose row: one tap, or "Tümünü yerleştir".
+  - Its "placed by itself" reason is already hidden for an open AUTO row (`MatchSheet.tsx:295`). Its size line shows the direct
+    delta (§4.5).
+  - The banner's auto count is the placed items (`MatchBanner.tsx:68`), so it matches.
+  - The server is unaffected: a later tap is "earned", because the product is a candidate of the entry.
+- **Photo basis** is not vetoed in S1. It is not live locally; see owner question Q8.
+
+### 4.5 Callers (S1b)
 
 | Caller | Change |
 |---|---|
-| `buildMatchedItem` (`matchPlacement.ts:61`) | Replace `capturedYawToGlbFront(object.rotationY)` with `resolveMatchYaw(...).rotationY`. `planMatchApply` passes `userTurn` from `capturedEditFor(scene, id)?.move?.dRotationY ?? 0`, plus the walls and the effective neighbours it already has. |
-| `replaceCaptured` (`editor.store.ts:4355-4358`) | Same call, so manual replace and match agree. |
-| `capturedYawToGlbFront` | Stays the identity, as the base of the frame mapping; its comment is updated to name `resolveMatchYaw`. |
-| Merged curtain runs (`entry.place`) | Unchanged (WALL). |
+| `planMatchApply` (`matchPlan.ts:141-184`) | For each pick except merged curtain runs (`entry.place`, WALL): `ctx = matchYawContext(room, ctx.scene, object.id)`, `cand = entry.candidates.find((c) => c.productId === productId)`, `orientation = cand ? candidateOrientation(ctx.box, cand.sizeDeltaCm, product) : 'unknown'`, `yaw = resolveMatchYaw(ctx, product, orientation)`. Then pass `rotationY: yaw.rotationY + (keepTurn?.get(object.id) ?? 0)` to `buildMatchedItem`. The context is built on the **initial** `ctx.scene` for every pick of the batch; neighbours do not depend on replacement anyway. |
+| `buildMatchedItem` (`matchPlacement.ts:53-61`) | `options.rotationY?: number`. When it is given, it replaces `capturedYawToGlbFront(object.rotationY)`. Everything after it (clamp, `resolveFloorPlacement`, the non-FLOOR `buildPlacedItem` path) already reads that variable. |
+| Product swap in a row (`applyMatchPicks` with `removeItemIds`, `editor.store.ts:4374-4384`; `placeRow`) | Before the old items are removed, compute for each one `residual = normaliseAngle(old.rotationY − resolveMatchYaw(ctxOf(captured), oldProduct, orientationOf(oldCandidate)).rotationY)`, and pass it as `MatchApplyContext.keepTurn: Map<capturedId, number>`. A user flip or turn survives "Seç". The residual is skipped when the old product is not loaded. |
+| `replaceCaptured` (`editor.store.ts:4346-4358`) | `rotationY: resolveMatchYaw(matchYawContext(room, scene, id)!, product, 'unknown').rotationY`. A catalogue pick is not a proposal candidate, so R1 is geometric. |
+| `runAutoApply` (`useMatchProposal.ts:41-60`) | R7 as in §4.4. |
+| `planCarrierGuest` (`carrierPlacement.ts:138-156`) | Quarter-turn aware: `k = round(normaliseAngle(hostRot − box.rotationY) / (π/2))` and `res = normaliseAngle(hostRot − box.rotationY − k·π/2)`. If `|res| > 1e-6`, set `k = 0` and `res = normaliseAngle(hostRot − box.rotationY)` (today's rigid carry). Odd `k` crosses the ratios: `sx = ratio(hostDims.depth, box.width)` and `sz = ratio(hostDims.width, box.depth)`. The carry rotates the world offset by `res` only. A quarter turn of the same footprint keeps a scanned guest where it was seen. |
+| `MatchSheet.tsx:372`, `:381` (candidate size and "Sığmayabilir"), `matchCopy.ts:12-13` (`autoLoose` text) | Use `placedSize(cls, orientation, box, c, product)` instead of `c.sizeDeltaCm` and `c.fits`. FRONTLESS and `direct` candidates return the worker's numbers unchanged. |
+| `capturedYawToGlbFront` | Stays the identity, as the base of the frame mapping. Its comment names `resolveMatchYaw`. |
+| `buildPlacedItem.ts:43-44` comment | Points at `matchYaw.ts`, and the open-question wording is removed. |
 
 **No proposal change and no version bump.**
 
-- The function needs only what the editor already has: the room, the effective boxes and the product dimensions and slug.
-- It works on every stored p1b.3 run (54 locally).
-- Bumping `p1b.3` would switch any approved photo-AUTO table off until it is approved again (§1.3).
+- The function needs only what the editor already has: the room, the scene, the product with its bounds and slug (both returned
+  by `editorBatch`, `products.service.ts:360`), and the proposal candidate.
+- It works on every stored p1b.3 run.
+- A bump would switch an approved photo-AUTO table off (§1.3).
 
 ## 5. UI (S2)
 
-1. **"Çevir 180°"** in the placed-item toolbar (`PlacedItemMesh.tsx:385-400`) for FLOOR and SURFACE items:
-   `setRotation(id, item.rotationY + π)`, one undo step. The icon is `RefreshCw` or similar. The label (tr/en) is "Çevir 180°" /
-   "Turn 180°". It is hidden for WALL items, which already snap to face the room.
-2. **Match sheet.** Show a small line "Yönü doğru mu?" with a "Çevir 180°" button on a row that meets all of these:
+1. **"Çevir 180°" button.**
+   - **Where.** In `SelectionToolbar` (`PlacedItemMesh.tsx:385-396`), directly after the angle input, inside the same
+     `item.anchor !== 'WALL' && !locked` block, and **additionally** `item.anchor !== 'CEILING'`. The owner said floor items,
+     and a ceiling item's 180° is not visible. FLOOR and SURFACE items get it.
+   - **What it does.** `rotateItem(item.id, Math.PI)`: one `setRotation`, so one `commit` and one undo step. It inherits the
+     composition branch, the run lock, SURFACE support and guest carry.
+   - **Modular groups.** `GroupToolbar` gets the same button with `rotateCompositionBy(Math.PI)`, under the same gates as its
+     ±15° buttons.
+   - **Look and labels.** Icon `RefreshCw` (lucide). Key `editor.turn180`: tr "Çevir 180°", en "Turn 180°". The key is used as
+     the button's `label` (aria) and title, like `editor.rotateLeft`.
+   - **Phone width.** At 360 px the toolbar must not overflow: the Playwright check (§7.3) asserts the toolbar's bounding box
+     stays inside the viewport. If it does not fit, the angle input is the element that collapses (S2 decides with the web
+     reviewer).
+2. **Match sheet hint.** "Yönü doğru mu?" with a "Çevir 180°" button, on a row where all of these hold:
    - the row state is `placed`;
-   - its item resolves to `confidence !== 'high'` (recomputed on render; pure and cheap);
-   - the item's yaw still equals the resolved yaw within 1e-6. So the hint goes away once the user flips, turns or accepts.
+   - for at least one member: its item still exists, the item's anchor is FLOOR or SURFACE, and the member qualifies. A member
+     qualifies when `y = resolveMatchYaw(matchYawContext(room, scene, capturedId), product, orientationOf(candidate))` has
+     `y.confidence !== 'high'` and the item's yaw still equals `y.rotationY` (§4.0 equality).
 
-   A group row (several members) shows the line if any member qualifies, and its button turns exactly the qualifying members, in
-   one commit.
-   - Not stored anywhere: no schema change.
-   - Rotating keeps the item MATCH and free (P1c :161).
-   - No new decision state. A flip is a scene edit, like a move.
-3. **Copy.** No numeric confidence is shown, in line with the P1c rule of no raw scores.
+   The hint goes away once the user flips, turns or accepts the row (`reviewed`). It is recomputed on render; it is pure and
+   cheap, and the inputs are the same as at apply (§4.1, raw boxes with moves applied, replacement ignored).
+
+   - **The button** calls a new store action `turnItems(ids, Math.PI)` with exactly the qualifying members' item ids:
+     - it runs the same steps as `setRotation` for each id, in order, on a working scene: run lock, composition branch, SURFACE
+       support, hanging drop and `carryAndRelevel`;
+     - it then does **one** `commit`, so one undo step restores every member;
+     - it is all or nothing: if any member is refused, nothing changes and that member's notice is shown.
+   - **Copy.** Keys `editor.match.facingQuestion` (tr "Yönü doğru mu?", en "Facing the right way?") and `editor.match.turn180`
+     (tr "Çevir 180°", en "Turn 180°"). The button's aria label is `named('editor.match.turn180')`, the row's existing pattern.
+   - **Nothing is stored:** no schema change and no new decision state. A flip is a scene edit, like a move, and keeps the item
+     MATCH and free (P1c :161; `assertMatchBacking` does not read rotation).
+3. **Copy rule.** No numeric confidence is shown, in line with the P1c rule of no raw scores.
+4. **Embedded phone editor.** The phone's WebView renders the same toolbar and sheet components. The Playwright run covers 360 px
+   and desktop. One phone manual check is in S3.
 
 ## 6. Catalogue side (S4, owner: the catalogue window, separate slice)
 
@@ -334,23 +505,37 @@ into the room from wall 0.
 | T1 | `kanepe` box w 2.00 d 0.90 at (2.5, 0.45), yaw 0 (back face on z = 0) | turn 0, high, BACK_TO_WALL |
 | T2 | T1 with yaw π (front face on the wall, back at z 0.90 free) | turn 180, medium, FRONT_TO_WALL; result yaw 0 |
 | T3 | `sandalye` 0.45 × 0.52 at (2.5, 0.26), yaw π (facing wall 0, no partner) | turn 0, low, NO_EVIDENCE (chairs are never turned) |
-| T4 | `sehpa`: box 1.20 × 0.60 at (2.5, 2.0), yaw 0; product 0.60 × 1.20 | eD 0.60, eS 0: turn 90, FOOTPRINT_SWAP |
+| T4 | `sehpa`: box 1.20 × 0.60 at (2.5, 2.0), yaw 0; product 0.60 × 1.20; orientation `unknown` (geometric fallback) | eD 0.60, eS 0: turn 90, FOOTPRINT_SWAP |
 | T5 | T4 with product 1.15 × 0.62 | turn 0, FOOTPRINT_DIRECT |
 | T6 | `sehpa`: box 0.60 × 0.58, product 0.58 × 0.60 | eD 0.02, eS 0; 0 + 0.03 is not < 0.02: turn 0 |
 | T7 | `buzdolabi`: box 0.60 × 0.70 at (4.0, 0.35), yaw 0; product 0.70 × 0.60 | turn 0, high, BACK_TO_WALL (no swap for fronted) |
 | T8 | `sandalye` at (2.5, 1.5), yaw 0; dining-table box centre (2.5, 2.2) | turn 0, high, SEAT_FACES_PARTNER |
 | T9 | T8 with yaw π | turn 0, low (partner behind, never turned) |
-| T10 | `berjer` at (1.0, 2.0), yaw 0; TV unit centre (3.0, 4.0) (45° front-right) | turn 0, high |
+| T10 | `berjer` at (1.0, 2.0), yaw 0; TV unit (`storage.tv_unit`) centre (3.0, 3.75): v = (2, 1.75), lx 2, lz 1.75 (front half, on the seat's left) | turn 0, high, SEAT_FACES_PARTNER |
 | T11 | T2 with `userTurn` 0.3 | turn 0, high, USER_POSE |
 | T12 | `su-sebili` DETECTOR box at (2.5, 2.0), yaw 0 | turn 0, low, NO_FACING |
 | T13 | `ayna` (WALL) | turn 0, WALL_SNAP |
 | T14 | T1 with the back gap at 0.29 m: R2. At 0.31 m: not R2 (falls to R6). With the axis 9° off: R2. 11° off: not R2. | as stated |
 | T15 | T2 with an interior-wall structure 0.2 m behind the back face | R2, not R3 (structure faces count) |
-| T16 | `avize-sarkit` (CEILING): box 0.90 × 0.30, product 0.30 × 0.90 | turn 90 |
+| T16 | `avize-sarkit` (CEILING, key `lighting.chandelier`): box 0.90 × 0.30, product 0.30 × 0.90, orientation `swapped` | turn 90, FOOTPRINT_SWAP |
 | T17 | Normalisation: box yaw 3.0 with turn 180 gives a result in (−π, π] | |
 | T18 | Corner: a cabinet at (0.30, 0.30), w 0.60 d 0.60: back on wall 0 and left (−X) side on the x = 0 wall | R2, turn 0; stable under a 1 mm jitter |
-| T19 | R7: an AUTO size entry for `buzdolabi` with box 0.60 × 0.70, product 0.70 × 0.60, delta `{w: 0, d: 0}` | `candidateSwapped` true: not in `autoPicks`; the row delta is `{w: +10, d: −10}` |
-| T20 | R7: an AUTO size entry for `sehpa` with the swapped product | still in `autoPicks`, and placed with turn 90 |
+| T19 | R7: AUTO size entry (no `autoLoose`) for `buzdolabi`, box 0.60 × 0.70, product 0.70 × 0.60 (bounds agree), delta `{w: 0, d: 0, h: 0}` | `candidateOrientation` = swapped; the direct delta is 10 cm > 3 cm, so `frontVeto` is true; `placedSize` gives `{w: +10, d: −10}` |
+| T20 | R7: the same entry for `sehpa` (FRONTLESS) | `frontVeto` false; `resolveMatchYaw` gives turn 90 |
+| T21 | R7 near-square: `buzdolabi` box 0.60 × 0.62, product 0.62 × 0.60, delta 0 | swapped; the direct delta is 2 cm ≤ min(3 cm, 5 % of 0.60) = 3 cm: `frontVeto` **false**, placed direct, turn 0 |
+| T22 | R7 `autoLoose`: box 0.60 × 0.70, product 0.70 × 0.60 | direct d: 0.10 > max(0.15 × 0.60, 0.04) = 0.09: veto true. Box 0.60 × 0.66, product 0.66 × 0.60: 0.06 ≤ 0.099 and ≤ 0.09: veto false |
+| T23 | R7 photo basis (`autoBasis: 'photo'`) for a swapped fridge | veto false (S1 scope, Q8) |
+| T24 | `matcherDims`: declared 0.60 × 0.70, bounds 0.61 × 0.69 | declared. Bounds 0.50 × 0.70 (17 % off): the bounds. Bounds absent: declared |
+| T25 | `candidateOrientation`: delta that matches neither orientation (2 cm off) | `unknown`. Square product 0.60 × 0.60: `unknown` |
+| T26 | H4: `appliances.range_hood` box anchored CEILING, product swapped against the box | class FRONTED, never turned 90 |
+| T27 | Parity (in `apps/worker`, which imports both): `MATCH_WALL_PREFIXES`, `MATCH_FIT_TOL`, `MATCH_FIT_ABS`, `MATCH_EXACT_MAX_M`, `MATCH_EXACT_MAX_REL` and `MATCH_BOUNDS_AGREEMENT` equal the worker's `WALL_PREFIXES`, `FIT_TOL`, `FIT_ABS`, `SIZE_AUTO_MAX_DELTA_M`, `SIZE_AUTO_MAX_REL` and `BOUNDS_AGREEMENT` | equal |
+| T28 | M1: `sehpa` box with `userTurn` 0.2, orientation swapped | turn 90 (R0 does not apply to FRONTLESS) |
+| T29 | M2: `sandalye` DETECTOR box, yaw 0, at (2.5, 2.0), dining table at (2.5, 1.4) (behind) or (2.5, 2.6) (front) | low, `NO_FACING` both times (R5 before R4) |
+| T30 | Wall 1 (E3): `buzdolabi` 0.60 × 0.70 at (4.65, 2.0), yaw −π/2 | R2, turn 0. The same box at yaw +π/2 (front on the wall, back at x 4.30 free) gives R3, turn 180, result yaw −π/2 |
+| T31 | Signed gap: T1 with the box poking 0.08 m into wall 0 (centre z 0.37) | R2. At 0.12 m into the wall: not R2 |
+| T32 | L-room (concave): a cabinet back 0.2 m from the extension of a wall segment, projected outside the segment by more than 0.05 m | not R2 |
+| T33 | H6 stability: chair with a dining table partner; the table box replaced by a MATCH item in the scene | same `MatchYaw` before and after (raw boxes, replacement ignored) |
+| T34 | Equality: item yaw −π against resolved π | equal (§4.0) |
 
 ### 7.2 Fixture from measured numbers only
 
@@ -372,16 +557,20 @@ Assertions:
 
 | Test | Checks |
 |---|---|
-| `matchPlacement.test.ts` | A coffee-table pick with a swapped product produces an item whose footprint matches the box (yaw + π/2). A fridge keeps its yaw. |
-| `matchPlan.test.ts` | `userTurn` is taken from `capturedEdits`. |
-| `MatchSheet.ui.test.tsx` | A low-confidence placed row shows "Yönü doğru mu?"; its button turns the item by π in one commit; undo restores it. |
-| Playwright (`match-review.spec.ts`, free port per P1c :140) | The toolbar's "Çevir 180°" on phone and desktop widths. |
+| `matchPlacement.test.ts` | `options.rotationY` is used for the clamp, `resolveFloorPlacement` and the item. A 90° turn in a room with a raised area resolves the level with the turned footprint. |
+| `matchPlan.test.ts` | A coffee-table pick whose candidate delta says swapped produces an item at yaw + π/2 whose footprint matches the box. A swapped fridge keeps the box yaw. `userTurn` comes from `capturedEdits`. `keepTurn`: a row swap of an item the user flipped by π keeps the flip. `applyFrontVeto`: T19, T21, T22 at the pick level; a pick whose product is missing is kept. |
+| `useMatchProposal.test.ts` | `runAutoApply`: the veto runs after `fetchProductsBatch`. All picks vetoed gives `'skipped'` and **no** `claimMatchApply` call. A mixed list claims once and places only the kept picks. |
+| `carrierPlacement.test.ts` | H5. Host coffee table: box 1.20 × 0.60 at (2.5, 2.0), yaw 0, product 0.60 × 1.20 at yaw π/2, guest local (0.4, 0): the guest lands at (2.9, 2.0); today's code gives (2.5, 1.8). Sofa flipped by π, guest local (0.8, 0): stays at (3.3, 2.0) and is not mirrored to (1.7, 2.0). A host at a free user yaw (0.3 rad) keeps today's rigid carry. |
+| `MatchSheet.ui.test.tsx` | A placed row with a low-confidence member shows "Yönü doğru mu?"; its button turns exactly the qualifying members in one commit; one undo restores all of them. The hint is gone after the flip and after "Tamam". The hint does not appear for a front-less row or after the partner table is replaced (T33). A swapped fridge candidate shows the direct delta (`+10` / `−10` → "10 cm büyük"), and "Sığmayabilir" follows `placedSize.fits`. |
+| `PlacedItemMesh` toolbar test | "Çevir 180°" is present for FLOOR and SURFACE items, absent for WALL, CEILING and run-locked items, and present on `GroupToolbar`. One click gives one undo entry and yaw + π. |
+| i18n | `editor.turn180`, `editor.match.facingQuestion` and `editor.match.turn180` are in both `tr.json` and `en.json`, and pass the existing key-parity check. |
+| Playwright (`match-review.spec.ts`, free port per P1c :140) | At 360 × 800 and at desktop width: "Çevir 180°" turns the selected item, the toolbar's bounding box stays inside the viewport, and the sheet hint button works. |
 
 ## 8. Acceptance on the owner's salon
 
 Procedure (S3, with a Turkish test artifact per the weekly-limit rule):
 
-1. On the newest salon scan, run "Tümünü yerleştir" (and the AUTO apply) twice: on `main` (baseline) and on the S1 branch.
+1. On the newest salon scan, run "Tümünü yerleştir" (and the AUTO apply) twice: on `main` (baseline) and on the S1b branch. One check is done in the phone's embedded editor (toolbar button and sheet hint).
 2. The owner marks every placed FLOOR product "doğru", "180° ters" or "90° yan".
 3. The orchestrator records the counts.
 
@@ -389,7 +578,7 @@ Targets, proposed from the evidence:
 
 - **≥ 95 % of placed FLOOR products need no turn.** The measured fronted reliability is 140 of 140 near walls and 100 % for seats; the
   residual risk is the unscreened GLB fronts. In a salon scan of about 25 floor placements, this allows at most 1 wrong item.
-- Front-less footprints aligned in **100 %** of cases where eS + 3 cm < eD. The baseline is expected to fail about 21 of 81 here.
+- Front-less footprints aligned in **100 %** of the cases where the worker scored them swapped. The baseline is expected to fail about 21 of 81 here.
 - A product marked "180° ters" while its scan box has its back to a wall is logged as a **catalogue** finding (D2) for the S4
   list, not as an S1 failure.
 
@@ -397,9 +586,10 @@ Targets, proposed from the evidence:
 
 | Slice | Content | Owner | Depends |
 |---|---|---|---|
-| S1 | `matchYaw.ts` and tests (§7.1-7.2); `buildMatchedItem` and `replaceCaptured` use it; R7 in `autoPicks`. No schema, API, worker or version change. | this window (implementation Codex), code and web reviewers | — |
-| S2 | "Çevir 180°" toolbar button; match-sheet low-confidence line; i18n tr/en; UI and Playwright tests | this window, web/UX reviewer | S1 (the sheet line), Q3 |
-| S3 | Salon acceptance run, before and after, with a test artifact | orchestrator + owner | S1, S2 |
+| S1a | `packages/scene-engine/src/matchYaw.ts`, everything in §4.0-4.4 that is pure: `matchYawContext`, `resolveMatchYaw`, `matcherDims`, `candidateOrientation`, `placedSize`, `frontVeto` and the mirrored constants; index exports; `matchYaw.test.ts` (T1-T34 except the web ones); the §7.2 fixture; the worker parity test T27. No web, schema, API or worker-logic change. | this window (implementation agent), code reviewer | — |
+| S1b | Web wiring of §4.5: `planMatchApply` and `buildMatchedItem` (`options.rotationY`), `keepTurn` for row swaps, `replaceCaptured`, `applyFrontVeto` in `matchPlan.ts`, called from `runAutoApply`, the quarter-turn carrier fix, `placedSize` in `MatchSheet` and `matchCopy`, and the two comments; the web tests of §7.3 except the UI and Playwright rows. | this window, code and web reviewers | S1a |
+| S2 | "Çevir 180°" in `SelectionToolbar` and `GroupToolbar`; store action `turnItems`; the sheet hint; i18n tr/en; UI, toolbar and Playwright tests (§5, §7.3) | this window, web/UX reviewer | S1a (hint), S1b (stable inputs) |
+| S3 | Salon acceptance run, before and after, with a test artifact | orchestrator + owner | S1b, S2 |
 | S4 | `front_status` and `front_yaw_offset` on catalogue rows, importer backfill, admin list of matched unscreened products, editor offset | catalogue window | Q6 |
 | S5 (later) | Matcher: `sizeEval(..., allowSwap = !wallType && frontless(category))`, so fronted near-square scores and deltas match what is placed; optionally an additive `candidates[i].turn` (proposal version stays 1, like P2/P3) | matcher worker, bundled with the next planned `MATCHER_VERSION` bump | Q5 |
 
@@ -412,10 +602,19 @@ Targets, proposed from the evidence:
   M9-7b.
 - **R3 on a real layout.** A sofa or cabinet used as a room divider with its front 25 cm from a wall and its back free is
   physically unlikely. R3 is medium confidence and leaves the one-tap flip available.
-- **Deltas.** Fronted near-square swaps keep a size delta of a few cm (median 9.5 cm unrotated in the salon), and until S5 the
-  sheet shows the matcher's sideways delta.
-- **Unknown product meshes.** `dimsFromGlb` products: the DB dimensions may differ from the GLB bounds, so R1's eD/eS should use
-  `geometricSize(product)` (as `buildMatchedItem` does, `matchPlacement.ts:66`), not the declared size.
+- **Deltas.**
+  - Fronted near-square swaps keep a size delta of a few cm (median 9.5 cm unrotated in the salon).
+  - Since rev 2 the sheet shows the delta of the placed (direct) orientation, recomputed client-side.
+  - The matcher's **score** still rewards the sideways fit until S5, so a fronted candidate can rank slightly higher than it
+    deserves.
+- **Product sizes.** The worker's decision is read back with `matcherDims` (its own rule). What is placed uses `geometricSize`.
+  A catalogue edit after the run makes `candidateOrientation` return `unknown`, which falls back safely to the geometric R1 for
+  FRONTLESS and to no veto for FRONTED.
+- **Mirrored constants.** `matchYaw.ts` copies six worker constants. The T27 parity test fails the build when either side
+  changes alone.
+- **Carrier quarter-turn rule.** A user who turns a carrier by exactly 90° and then places a chip guest gets the scanned
+  position, not a rigidly rotated one. This is accepted: the scanned position is ground truth, and the support clamp still
+  applies.
 
 ## 11. Owner questions
 
@@ -448,6 +647,12 @@ Targets, proposed from the evidence:
    - (a) 95 %. **Recommended.**
    - (b) 90 %.
    - (c) 85 %.
+8. **Q8 (rev 2, optional, not blocking).** Should R7 also cover **photo-basis** AUTO (an approved per-family table)? It uses the
+   same "needed the swap" test, with the `fits` bar.
+   - (a) Yes, when photo AUTO goes live. **Recommended.**
+   - (b) No, the photo score is trusted as it is.
+
+   Not live locally (no `room_match_threshold_configs` rows), so S1 ships size-basis only, as decided.
 
 ## 12. Not verified
 
