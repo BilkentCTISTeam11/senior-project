@@ -113,6 +113,17 @@ product's door frames, routed band, grips and real handles "much better". From t
     `oc_test_1115`, Redis db 9, buckets `oc-test-assets`, `oc-test-review`, `oc-test-evidence` with a key of its own,
     API 3300, web 5473), with every capture feature on, the capture ceiling at 5 USD (his choice) and the phone built
     against it. The live databases and the other local databases are not used.
+27. **A scan closed by the reconstruction** (owner's first real scan on the test stack, 2026-11-15: a hallway chair shot
+    from the front and the sides only; the phone closed the unseen back and rear legs with a sheet in the chair's
+    colour, so the mesh has no hole and scan repair v2, which starts from an opening, could do nothing; with a right
+    listing size it would have gone to review unrepaired). Owner's decision: the phone tells the server what it shot
+    (whether a pass was completed, the shot count and, if iOS gives them, the camera directions), so that the server
+    knows which side was never seen; until that is live, a flag computed from the file is shown to the admin and the
+    vendor and repairs nothing. The owner ended that scan himself, without a completed pass. Case and measurements:
+    `OC-07-eval.md` "Case 2026-11-15". His other requests from the same test: the status screen must say that the
+    vendor need not wait and can find the result later; the first model a vendor sees should already be the repaired
+    one (options to be brought to him); a test product of his own rather than scanning onto a seeded product whose
+    size is not the object's.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
