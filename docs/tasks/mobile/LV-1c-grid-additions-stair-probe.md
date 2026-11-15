@@ -21,9 +21,14 @@ gaps in what the grid records would force a second round of scans:
 
 ### 2.1 Two modes per mixed cell
 
-- At serialization, for each direction of a cell whose reservoir MAD is over 15 mm and holds ≥ 8 heights: the split
+- At serialization, for each direction of a cell whose reservoir MAD is over 8 mm and holds ≥ 8 heights: the split
   of the sorted heights that maximises the between-class variance (one pass). It is a **mixed cell** when both sides
-  hold ≥ 4 heights and their medians differ by ≥ 40 mm.
+  hold ≥ 4 heights, their medians differ by ≥ 20 mm, and that gap is ≥ 6 × the larger of the two sides' MADs (at
+  least 3 mm): two halves of one wide, noisy spread have a gap of only about four MADs and must not pass as two
+  surfaces. The low thresholds are deliberate: a tread seen from the foot and again on the walk-up with 2–4 cm of
+  drift must come out as two modes, not as an unusable cell (found on a synthetic walk-up: a 36 mm drift lost
+  almost every cell under the first thresholds of 15 mm and 40 mm).
+- A cell with a mixed entry is always read through its modes, never through its single median.
 - Serialized sparsely (single-mode cells cost nothing): `grid.mixedUp` and `grid.mixedDown`, each
   `{row: [...], lowMm: [...], lowMadMm: [...], lowN: [...], highMm: [...], highMadMm: [...], highN: [...]}` where
   `row` indexes the cell columns and `N` counts reservoir heights (the cell's `upCount` scales them).
@@ -42,26 +47,36 @@ gaps in what the grid records would force a second round of scans:
 - Allocated lazily: the count and sums from the first sample, the height reservoir from the **third** (depth normals
   at a 4 px baseline are noisy, and many cells will collect one or two stray slope samples; they cost 16 bytes, not
   a reservoir). Serialized sparsely as `grid.slope {row, count, medianMm, madMm, tiltDeciDeg, azimuthDeg}` for cells
-  with ≥ 3 slope samples.
+  with ≥ 5 slope samples (so the median stands on at least three heights). Azimuth is `atan2(n.x, n.z)` of the
+  normal's horizontal part: 0° is +Z, +90° is +X, in (−180°, 180°].
 - A slope sample in a cell with no up or down sample creates the cell (counted against the same 120 000 cap), but
   only while the grid is under 80 % of the cap, so slopes cannot crowd out floor and ceiling cells.
 - `LevelGridCell.total` includes the slope count, and the range and incidence sums include slope samples; a
-  slope-only cell therefore has finite means (today's serializer divides by `total` and would write NaN).
-- The run reports the prevalence (`slopeSamples`, cells with ≥ 3) so the memory and the 4 MB cap are judged on
+  slope-only cell therefore has finite means (today's serializer divides by `total` and would write NaN). `rangeCm`
+  and `incidenceDeg` are thus means over all classes of the cell, as they already were over up and down.
+- The three sections are always present in a new grid (empty when nothing qualifies), so replay can tell a new scan
+  from an old one. A slope sample refused by the 80 % rule is counted (`gridStats.slopeSamplesRefused`).
+- The run reports the prevalence (`slopeSamples`, cells with ≥ 5) so the memory and the 4 MB cap are judged on
   measured numbers.
 - `gridStats` gains `slopeSamples`; the `downTilt` histogram is unchanged.
 
 ### 2.3 Limits and guards
 
-- The 4 MB grid cap counts the new sections; the drop order is unchanged (cells under 3 samples first, then the
-  grid). `gridBytes` stays measured on the real JSON.
+- The 4 MB grid cap counts the new sections. Drop order: all cells with sections → cells with ≥ 3 samples with
+  sections → those cells with the three sections **emptied** (`gridSectionsDropped: true`, `mixedCells` 0) → the
+  grid is dropped. The sections can therefore never cost a grid that would have fitted without them. `gridBytes`
+  stays measured on the real JSON.
 - Memory: the slope reservoirs are bounded by the cell cap; the footprint gate G-C (150 MB) is re-read on the run.
 - Cost: classification adds one branch per sample; `processMs` p95 stays under G-C's 15 ms or the slope class is
   put behind the setup `level2` only.
-- `probe.level` (the JS summary) gains numbers only: `mixedCells`, `slopeCells`. Whitelist and contract tests
-  updated. No strings, no per-cell values across the bridge.
-- Release guard: `mixedUp`, `mixedDown`, `slopeMedianMm`, `slopeSamples` join the strings that must be absent from
-  a Release object.
+- `probe.level` (the JS summary) gains two numbers, `mixedCells` and `slopeCells`, and one boolean,
+  `gridSectionsDropped`. Whitelist and contract tests updated. No strings, no per-cell values across the bridge.
+- Measured on synthetic data (independent review, 100 000 draws of 24 heights): a flat but noisy surface reads as
+  mixed in 0.02 % of cells at σ 8 mm, 0.8 % at 12 mm, 1.9 % at 15 mm and about 3 % from 20 mm up. The two modes of
+  such a cell lie within about one σ of the truth, inside the level tolerance of the extractors; the run reports
+  the real share on the flat floor (false-step room).
+- Release guard: `mixedUp`, `mixedDown`, `slopeSamples`, `slopeCells`, `mixedCells`, `levelModeSplit` join the
+  names that must be absent from a Release object.
 - Retention is the raw scan's (last 10 scans, 14 days, deletable in Ayarlar → Ham taramalar), on the owner's phone.
 
 ## 3. `replay.py` (stdlib only, run with `python3 -I`)
@@ -132,3 +147,8 @@ The extractors themselves (LV-2, LV-5a, LV-6b), any production sampling, home ca
 3. Slope-class noise at a 4 px baseline → lazy reservoir from the third sample, 80 % rule, prevalence reported
    (§2.2).
 4. LV-2 §7 defined a different split → this section is the single definition, shared by Swift and Python (§2.1).
+
+Found while building (2026-11-13): the first split gates (MAD 15 mm, gap 40 mm) lost a drifted second pass →
+8 mm, 20 mm and a bimodality factor; slope cells serialized from 5 samples; the sections can no longer cost the
+grid; a slope-only cell is a row with zero up and down counts. Independent code reviews of the Swift/JS diff (no
+blocking finding) and of `replay.py` (one: a partial `fit` the schema rejects) are applied.

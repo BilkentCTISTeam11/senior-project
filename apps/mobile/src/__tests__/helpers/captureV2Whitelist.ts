@@ -29,6 +29,20 @@ export function vector(value: object) {
   exactKeys(value, ['x', 'y', 'z']);
   expect(Object.values(value).every(Number.isFinite)).toBe(true);
 }
+/**
+ * LV-1 `probe.level` summary: no per-cell grid and none of its sparse LV-1c sections ever reach JS; the only LV-1c
+ * values are the two counts `mixedCells` and `slopeCells` (non-negative integers) and the boolean `gridSectionsDropped`.
+ */
+export function levelSummary(level: Record<string, unknown>) {
+  for (const key of ['grid', 'mixedUp', 'mixedDown', 'slope']) expect(level).not.toHaveProperty(key);
+  for (const key of ['mixedCells', 'slopeCells']) {
+    if (key in level) {
+      expect(Number.isInteger(level[key])).toBe(true);
+      expect(level[key] as number).toBeGreaterThanOrEqual(0);
+    }
+  }
+  if ('gridSectionsDropped' in level) expect(typeof level.gridSectionsDropped).toBe('boolean');
+}
 export function whitelist(raw: CaptureResultV2) {
   exactKeys(raw, [
     'version',
@@ -54,7 +68,7 @@ export function whitelist(raw: CaptureResultV2) {
     const legacy = probe.depth === undefined && probe.mesh === undefined;
     exactKeys(probe, ['setup', 'durationSeconds', 'configurations', 'rerun', 'seconds', 'pixelBuffer', 'walls', 'outcome', ...(legacy ? [] : ['depth', 'mesh']), ...(probe.floors ? ['floors'] : []), ...(probe.level ? ['level'] : [])]);
     // LV-1: the per-cell grid stays in the raw scan on the phone; the bridge copy never carries it.
-    if (probe.level) expect(probe.level).not.toHaveProperty('grid');
+    if (probe.level) levelSummary(probe.level);
     probe.floors?.forEach((floor) => exactKeys(floor, ['y', 'area']));
     probe.configurations.forEach((configuration) => exactKeys(configuration, [
       'seconds', 'available', 'worldTracking', 'frameSemantics', 'planeDetection', 'sceneReconstruction',
