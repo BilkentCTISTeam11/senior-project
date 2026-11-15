@@ -132,7 +132,10 @@ export const MATCHER_VERSION = 'p1b.4';
 // entries gain the optional `autoAmbiguous`. Bumped so existing rooms re-run (the flag is env-only, the run identity does not carry it).
 // p1b.3 (2026-11-15): ROOM_MATCH_SIZE_AUTO_MODE=fits: every non-approximate suggestion that fits is AUTO (no axis tolerance, no margin); entries gain the optional `autoLoose`.
 // p1b.4 (2026-11-15, M9-7b S1a-2): detector hints (levels, opening-bound curtain runs, LOW quality, R5 twins), a per-axis size mask for detector boxes (an unmeasured axis takes no part in
-// `fits`, the size error or the orientation choice; mode `fits` places such an entry as `autoLoose`); entries gain the optional `level` and `absorbs`. An approved p1b.3 PHOTO table stops applying.
+// `fits`, the size error or the orientation choice; mode `fits` places such an entry as `autoLoose`); entries gain the optional `level`, `absorbs` and `axisMask`. An approved p1b.3 PHOTO table stops applying.
+// Also in p1b.4 (M9-7a S5): a w/d swap is scored only for a front-less product (a fronted product is scored the way the editor places it).
+// DETECTED_HINTS_VERSION (scene-engine) 1 ships with p1b.4: the pair is pinned in apps/worker detected-hints.test.ts and the hint rules in scene-engine detectedHintsFingerprint.test.ts;
+// a change of the hint rules is a new DETECTED_HINTS_VERSION and a new MATCHER_VERSION.
 
 /**
  * The embedding space the matcher of this version reads and writes: SigLIP 2 base (Apache-2.0), 768-d, at this exact revision of the weights

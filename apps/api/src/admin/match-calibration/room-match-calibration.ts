@@ -291,6 +291,15 @@ export function rankingStats(all: readonly LabelRow[], matcherVersion: string): 
   };
 }
 
+/**
+ * M9-7b review B5: a LOW-quality detector entry (`reasonCode` 'LOW_QUALITY': a fragment, a clamped or default size, a level edge, no window, ...) offers its
+ * candidates as "yaklasik" WITHOUT the size re-rank, and its box size is a bound or a guess. Labelling it would put those guesses into the approximate-size
+ * bands (APPROX_MIN_SIZE) and into the T_auto population, which is about how well a MEASURED size predicts a match. A label row has no reason column, so the
+ * entry is kept out where the label tasks are built (the service), and this is the one place that says which reasons are kept out.
+ */
+export const CALIBRATION_EXCLUDED_REASON_CODES: readonly string[] = ['LOW_QUALITY'];
+export const isCalibrationReason = (reasonCode: unknown): boolean => !(typeof reasonCode === 'string' && CALIBRATION_EXCLUDED_REASON_CODES.includes(reasonCode));
+
 /** APPROX_MIN_SIZE view: labelled approximate top-1 candidates by raw size score band (0.30 to 0.80). */
 export function approxSizeBands(all: readonly LabelRow[], matcherVersion: string): { from: number; to: number; n: number; positive: number; different: number }[] {
   const rows = all.filter((r) => r.matcherVersion === matcherVersion && r.rank === 1 && r.approximate && r.label !== 'SKIP');

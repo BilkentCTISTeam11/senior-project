@@ -11,7 +11,7 @@ import { consentChain } from '../../users/consent';
 import { ConsentStateService } from '../../users/consent-state.service';
 import { readState } from '../../capture/room-match/room-match-decisions';
 import {
-  approxSizeBands, deriveThresholds, exportRow, EXPORT_COLUMNS, isMatchOnlyKey, MIN_N, MIN_PRECISION, populationOf, r1MarginSweep, r1TermTable, rankingStats, REFERENCE_CONSTANTS,
+  approxSizeBands, deriveThresholds, exportRow, EXPORT_COLUMNS, isCalibrationReason, isMatchOnlyKey, MIN_N, MIN_PRECISION, populationOf, r1MarginSweep, r1TermTable, rankingStats, REFERENCE_CONSTANTS,
   thresholdDigest, type CalibrationLabel, type LabelRow, type R1Sample, type ThresholdReport,
 } from './room-match-calibration';
 import { type CropUrlDto, type PutLabelsDto } from './room-match-calibration.dto';
@@ -220,6 +220,7 @@ export class RoomMatchCalibrationService implements OnApplicationBootstrap {
     for (const e of entries) {
       if (!isRecord(e) || typeof e.capturedId !== 'string' || e.kind !== 'replace' || (e.tier !== 'CHOOSE' && e.tier !== 'AUTO')) continue;
       if (e.mergedInto !== undefined && e.mergedInto !== null) continue; // a merged curtain run's other boxes: its leader is the task
+      if (!isCalibrationReason(e.reasonCode)) continue; // M9-7b B5: a LOW-quality detector box is a guess, not a calibration sample
       const obj = objects.get(e.capturedId);
       const category = obj && typeof obj.category === 'string' ? obj.category : null;
       if (!category) continue; // the object is gone or has no key: the run is stale for it

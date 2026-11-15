@@ -75,6 +75,19 @@ describe('M9-7a: the size a row shows is the product as it will be placed', () =
     expect(rowOf('f')!.textContent).toContain('Ölçüsü yakın bir ürün yerleştirildi (fark: 6 cm)');
   });
 
+  // Review B3 (LOW): the difference a row names is over the axes the scan measured.
+  it('B3: a detector box with a default depth: neither the autoLoose sentence nor the size line names the unmeasured depth difference', () => {
+    const box = obj('f', 'appliances.refrigerator', 3, 0.35, { width: 0.6, depth: 0.5, height: 1.8 }); // DETECTOR: depth 0.5 is a default
+    const p = product('fr4', { name: 'Buzdolabı 4', categorySlug: 'buzdolabi', width: 0.61, depth: 0.92, height: 1.8 });
+    const delta = { productId: 'fr4', score: 0.7, sizeDeltaCm: { w: 1, d: 42, h: 0 }, fits: true };
+    boot([box], [entry('f', { tier: 'AUTO', autoBasis: 'size', autoLoose: true, reasonCode: 'AUTO_SIZE', axisMask: [true, true, false], candidates: [delta] })], [p]);
+    expect(rowOf('f')!.textContent).not.toContain('42 cm büyük');
+    act(() => host.querySelector<HTMLElement>('[data-testid="match-place-all"]')!.click());
+    expect(rowOf('f')!.getAttribute('data-row-state')).toBe('placed');
+    expect(rowOf('f')!.textContent).toContain('Ölçüsü yakın bir ürün yerleştirildi (fark: 1 cm)');
+    expect(rowOf('f')!.textContent).not.toContain('Sığmayabilir');
+  });
+
   it('a near-square fronted candidate that passes direct shows the small direct delta and fits', () => {
     const box = obj('f', 'appliances.refrigerator', 3, 0.35, { width: 0.6, depth: 0.62, height: 1.8, source: 'ROOMPLAN' });
     const p = product('fr2', { name: 'Buzdolabı 2', categorySlug: 'buzdolabi', width: 0.62, depth: 0.6, height: 1.8 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  approxSizeBands, clopperPearsonLower, dedupeObjects, deriveFamily, deriveThresholds, exportRow, familyOf, isAutoPopulationRow, isMatchOnlyKey, MIN_N, populationOf,
+  approxSizeBands, CALIBRATION_EXCLUDED_REASON_CODES, isCalibrationReason, clopperPearsonLower, dedupeObjects, deriveFamily, deriveThresholds, exportRow, familyOf, isAutoPopulationRow, isMatchOnlyKey, MIN_N, populationOf,
   r1MarginSweep, r1TermTable, rankingStats, smallestThreshold, thresholdDigest, type CalibrationLabel, type LabelRow,
 } from './room-match-calibration';
 
@@ -192,6 +192,11 @@ describe('ranking, approximate bands and tuning sweeps', () => {
     expect(bands.find((b) => b.from === 0.5)).toMatchObject({ n: 1, positive: 1 });
     expect(bands.find((b) => b.from === 0.55)).toMatchObject({ n: 1, different: 1 });
     expect(bands.find((b) => b.from === 0.3)).toMatchObject({ n: 1, different: 1 });
+  });
+  it('B5: a LOW_QUALITY entry is kept out of the calibration tasks (its size is a guess); every other reason is kept', () => {
+    expect(CALIBRATION_EXCLUDED_REASON_CODES).toEqual(['LOW_QUALITY']);
+    expect(isCalibrationReason('LOW_QUALITY')).toBe(false);
+    for (const code of ['MATCH', 'BELOW_THRESHOLD', 'DOES_NOT_FIT', 'AUTO', 'AUTO_SIZE', undefined, null, 7]) expect(isCalibrationReason(code), String(code)).toBe(true);
   });
   it('R1 margin sweep and term table', () => {
     const H = 'appliances.range_hood' as const;

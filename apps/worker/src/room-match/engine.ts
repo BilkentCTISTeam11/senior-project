@@ -5,7 +5,7 @@ import type { CropReader } from './crop-reader.js';
 import type { CatalogueReader } from './catalogue.js';
 import { openingProposals, OPENINGS_PROPOSAL_MAX_BYTES, type OpeningProduct } from './core/openings.js';
 import { candidateRows, laneSlugs, surfaceProposals } from './core/surface.js';
-import { compatFor, CURTAIN_DOOR_MAX_WIDTH, CURTAIN_DOOR_OVERLAP, curtainOverDoor, kitchenCandidates, nestedInRoomPlanBox, objectsFromRoom, plausibilityRules, R1_DECIDE_MARGIN, R1_WEIGHTS, type MatchObject } from './core/objects.js';
+import { compatFor, CURTAIN_DOOR_MAX_WIDTH, curtainOverDoor, kitchenCandidates, nestedInRoomPlanBox, objectsFromRoom, plausibilityRules, R1_DECIDE_MARGIN, R1_WEIGHTS, type MatchObject } from './core/objects.js';
 import { APPROX_MIN_SIZE, buildPlan, DEFAULT_THRESHOLD, SIZE_ONLY_EXTRA } from './core/plan.js';
 import { TAU } from './core/group.js';
 import { DETECTOR_MASKED_FITS_AUTO, SIZE_AUTO_PARAMS } from './core/size-auto.js';
@@ -135,10 +135,10 @@ export const runMatch: RunMatch = async (input, ctx) => {
   if (room.capturedObjects.some((o) => !safeObjectId(o.id))) return { kind: 'failed', errorCode: 'INVALID_INPUT' };
   const partialReasons: string[] = [];
 
-  // M9-7b: the detector hints, computed once here and carried in the proposal (the web applies what the worker decided). R3 is the opening filter of the
-  // curtain binding: a curtain that reaches a narrow interior door and a window binds to the window instead of being given up.
-  const rejectNarrowDoor = (op: RoomOpening, span: { start: number; end: number }) =>
-    op.type === 'DOOR' && op.width < CURTAIN_DOOR_MAX_WIDTH && Math.min(span.end, op.offset + op.width) - Math.max(span.start, op.offset) >= CURTAIN_DOOR_OVERLAP * (span.end - span.start) - 1e-9;
+  // M9-7b: the detector hints, computed once here and carried in the proposal (the web applies what the worker decided). An interior door narrower than
+  // 1.2 m is never a binding target for a curtain (review B1: the 0.4 m reach would otherwise bind a curtain to a door it barely covers or does not touch).
+  // R3 below still demotes the curtain that sits over such a door; one that also reaches a window binds to the window.
+  const rejectNarrowDoor = (op: RoomOpening) => op.type === 'DOOR' && op.width < CURTAIN_DOOR_MAX_WIDTH;
   const hints = detectedPlacementHints(room, { rejectOpening: rejectNarrowDoor });
   const { objects: all, capped } = objectsFromRoom(room, limits.maxObjects, hints);
   if (capped > 0) partialReasons.push('objects over the per-room cap were not matched');
@@ -148,10 +148,8 @@ export const runMatch: RunMatch = async (input, ctx) => {
   const demotedIds = new Set<string>();
   for (const o of all) {
     if (!o.replaceable) continue;
-    // A curtain bound to a window (or to a door R3 does not catch) is not over an interior door: R3 gives way to the binding.
-    const boundOpening = o.hint?.opening ? room.openings.find((op) => op.id === o.hint!.opening!.openingId) : undefined;
-    const boundToOther = boundOpening !== undefined && !(boundOpening.type === 'DOOR' && boundOpening.width < CURTAIN_DOOR_MAX_WIDTH);
-    if (o.category.startsWith('textiles.curtain') && o.source === 'DETECTOR' && !boundToOther && curtainOverDoor(room, o)) {
+    // A curtain bound to an opening (a window, a wide door or a passage; never a narrow interior door) is not over an interior door: R3 gives way to the binding.
+    if (o.category.startsWith('textiles.curtain') && o.source === 'DETECTOR' && !o.hint?.opening && curtainOverDoor(room, o)) {
       demoted.push({ id: o.id, reasonCode: 'R3', reasonTr: 'Kapının üstünde perde kutusu: algılama hatası, kutu kalsın' });
     } else if (nestedInRoomPlanBox(o, all)) {
       demoted.push({ id: o.id, reasonCode: 'R4', reasonTr: 'Başka bir eşyanın kutusunun içinde: kutu kalsın' });
