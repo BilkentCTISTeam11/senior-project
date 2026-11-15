@@ -32,6 +32,8 @@ import { applyPinchZoom, pinchCentreNdc, type PinchState, pinchStateOf } from '.
 import { touchCount, watchTouchPositions } from './touchPositions';
 import { onSecondFinger } from './touchGesture';
 import { handOverToCamera } from './SecondFingerCancel';
+import { useAreaEdit } from '../areaEdit.store';
+import { areaEdit3dEnabled } from '../sheets/areaListGate';
 import { exitPose, type InspectLimits, polarLimits, type ViewOffset } from './inspectCamera';
 import { type InspectPlan, inspectSubject, inspectSubjectKey, planInspect } from './inspectRigPlan';
 import { registerCameraProbe, registerInspectRig } from './inspectEntry';
@@ -83,6 +85,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const sheetSnap = useEditorStore((s) => s.sheetSnap);
   const elevationWall = useEditorStore((s) => s.elevationWall);
   const dragging = useEditorStore((s) => s.dragging);
+  // LV-8b step 4: an area-edit handle gesture (3D "Düzenle") disables the orbit like a scene drag does, and only while it is active.
+  const areaEdit3d = areaEdit3dEnabled();
+  const areaEditDragging = useAreaEdit((s) => areaEdit3d && s.gesture !== null);
   // INS-00: only the item id matters to the rig (a flag changed on the same inspect, like `switched`, is not a new flight).
   const inspectItemId = useEditorStore((s) => s.inspect?.itemId ?? null);
   const setOrbiting = useEditorStore((s) => s.setOrbiting);
@@ -740,7 +745,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     <OrbitControls
       ref={controls}
       makeDefault
-      enabled={!dragging && !transitioning}
+      enabled={!dragging && !transitioning && !areaEditDragging}
       enableRotate={rotate}
       enablePan={inspectLimits === null}
       enableZoom

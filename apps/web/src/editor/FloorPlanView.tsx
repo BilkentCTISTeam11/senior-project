@@ -1,16 +1,25 @@
 import { selectEffectiveCapturedObjects } from './capturedSelectors';
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   areaOutline,
   ceilingAreaOutline,
+  ceilingAreaRegion,
+  hasCeilingHoles,
   ceilingFaces,
-  ceilingFrameOpenPolygon,
+  frameBands,
+  frameMaxDrop,
+  frameOpenOf,
+  frameProfileGeometry,
+  hasFrameProfile,
+  legacyFrameOf,
   doorSwingPolygon,
   footprintCorners,
   geometricSize,
   isHangingWall,
   placedItemRotationY,
+  raisedHoles,
+  stepEdges,
   polygonArea,
   structureCorners,
   wallsOf,
@@ -18,8 +27,24 @@ import {
 } from '@keyif/scene-engine';
 import { useVisibleIssueIds } from './IssueNotices';
 import { useEditorStore } from './editor.store';
-import { labelPoint } from './polygonLabel';
+import { useAreaHighlight } from './areaHighlight.store';
+import { useAreaEdit } from './areaEdit.store';
+import { AreaEditLayer } from './areaEdit/AreaEditLayer';
+import { AreaEditToolbar } from './areaEdit/AreaEditToolbar';
+import { designZonesEditEnabled } from './designZones/designZonesGate';
+import { DesignZonesPlanLayer } from './designZones/DesignZonesPlanLayer';
+import { DesignZonesPlanToolbar } from './designZones/DesignZonesPlanToolbar';
+import { designWallsEditEnabled } from './designWalls/designWallsGate';
+import { DesignWallsPlanLayer } from './designWalls/DesignWallsPlanLayer';
+import { DesignWallsPlanToolbar } from './designWalls/DesignWallsPlanToolbar';
+import { DesignWallsPlanReadOnly } from './designWalls/DesignWallsPlanReadOnly';
+import { designOpeningsEditEnabled } from './designOpenings/designOpeningsGate';
+import { DesignOpeningsPlanLayer } from './designOpenings/DesignOpeningsPlanLayer';
+import { DesignOpeningsPlanToolbar } from './designOpenings/DesignOpeningsPlanToolbar';
+import { DesignOpeningsPlanReadOnly } from './designOpenings/DesignOpeningsPlanReadOnly';
+import { labelPoint, regionLabelPoint } from './polygonLabel';
 import { PlanHomeStairs } from './PlanHomeStairs';
+import { PlacementHintPlanLine } from './PlacementHintPlanLine';
 import { isSlidingDoor, resolveOpeningProduct } from './openings';
 import { slideStackArrow } from './slidingDoorUi';
 import { formatCm, formatDims } from './measure';
@@ -61,7 +86,10 @@ function lowEdgeOf(
 export function FloorPlanView() {
   const { t } = useTranslation();
   const hatchId = `slope-hatch-${useId().replace(/:/g, '')}`;
-  const room = useEditorStore((s) => s.room);
+  const storedRoom = useEditorStore((s) => s.room);
+  // LV-8b: while the plan editor is on, the plan draws the DRAFT room (published on commit / release, never per pointer move).
+  const draftRoom = useAreaEdit((s) => s.draftRoom);
+  const room = draftRoom ?? storedRoom;
   const scene = useEditorStore((s) => s.aiPreview ?? s.scene);
   const aiLocked = useEditorStore((s) => s.aiPhase !== 'idle');
   const products = useEditorStore((s) => s.products);
@@ -75,10 +103,22 @@ export function FloorPlanView() {
   const measurements = useEditorStore((s) => s.measurements);
   const zoom = useEditorStore((s) => s.planZoom); // the zoom buttons scale the SVG viewBox below
   const structureDrafts = useEditorStore((s) => s.structureDrafts);
+  const highlighted = useAreaHighlight((s) => s.ids);
 
   const captured = useEditorStore(selectEffectiveCapturedObjects);
   // Task 59: the red stroke follows the same visibility rule as the 3D marker.
   const visibleIssues = useVisibleIssueIds();
+  // LV-8a: risers and holes are worked out once per room object, not on every render.
+  const risers = useMemo(
+    () => (room && (room.raisedAreas.length >= 2 || room.raisedAreas.some((a) => (a.holes?.length ?? 0) > 0)) ? stepEdges(room) : []),
+    [room],
+  );
+  const holesById = useMemo(() => new Map((room?.raisedAreas ?? []).map((a) => [a.id, raisedHoles(a)] as const)), [room]);
+  // LV-8b: ring-shaped ceiling areas (holes); worked out once per room object. Rooms without ceiling holes build an empty map.
+  const ceilingRegions = useMemo(
+    () => new Map((room?.ceilingAreas ?? []).filter(hasCeilingHoles).map((a) => [a.id, ceilingAreaRegion(a)] as const)),
+    [room],
+  );
   if (!room || !scene) return null;
 
   const poly = room.floorPolygon;
@@ -122,16 +162,30 @@ export function FloorPlanView() {
         {room.raisedAreas.map((raised) => {
           // LV-4m: a raised side has a polygon (the region of its step line): drawn along it, labelled at a point inside it.
           const outline = raised.polygon ? areaOutline(raised) : null;
+          const holes = holesById.get(raised.id) ?? [];
           const [labelX, labelZ] = outline ? labelPoint(outline) : [raised.x + raised.width / 2, raised.z + raised.depth / 2];
+          const marked = highlighted.includes(raised.id);
+          const ring = (pts: readonly (readonly number[])[]) => `M${pts.map((p) => p.join(',')).join('L')}Z`;
           return (
-            <g key={raised.id} data-testid="raised-area-plan">
-              {outline ? (
+            <g key={raised.id} data-testid="raised-area-plan" data-highlighted={marked ? 'true' : undefined}>
+              {holes.length > 0 ? (
+                // LV-8a: a ring is one path, filled even-odd so the holes stay open.
+                <path
+                  data-testid="raised-area-ring"
+                  d={[outline ?? areaOutline(raised), ...holes].map(ring).join(' ')}
+                  fillRule="evenodd"
+                  fill="#e8d5b5"
+                  fillOpacity={0.7}
+                  stroke="#986b37"
+                  strokeWidth={marked ? 0.09 : 0.045}
+                />
+              ) : outline ? (
                 <polygon
                   points={outline.map((p) => p.join(',')).join(' ')}
                   fill="#e8d5b5"
                   fillOpacity={0.7}
                   stroke="#986b37"
-                  strokeWidth={0.045}
+                  strokeWidth={marked ? 0.09 : 0.045}
                 />
               ) : (
                 <rect
@@ -142,7 +196,7 @@ export function FloorPlanView() {
                   fill="#e8d5b5"
                   fillOpacity={0.7}
                   stroke="#986b37"
-                  strokeWidth={0.045}
+                  strokeWidth={marked ? 0.09 : 0.045}
                 />
               )}
               <text
@@ -158,22 +212,53 @@ export function FloorPlanView() {
             </g>
           );
         })}
+        {/* LV-8a: with several areas (or a ring) the risers between levels are drawn; one plain area keeps today's plan. */}
+        {risers.map((edge, index) => (
+            <line
+              key={`riser-${index}`}
+              data-testid="raised-riser-plan"
+              x1={edge.a[0]}
+              y1={edge.a[1]}
+              x2={edge.b[0]}
+              y2={edge.b[1]}
+              stroke="#60431e"
+              strokeWidth={0.07}
+              strokeLinecap="round"
+            />
+          ))}
+        {/* LV-8h §10: the edge a floor drag is held to (nothing without a magnet hint). */}
+        <PlacementHintPlanLine room={room} designZones={scene.designZones} />
         {/* P3-6i: the home's stairs, read-only and not hit-testable. */}
         <PlanHomeStairs />
         {room.ceilingAreas.map((dropped) => {
           const outline = ceilingAreaOutline(dropped);
-          // A polygon's label sits at a point inside it, a rectangle's at its centre.
-          const [labelX, labelZ] = dropped.polygon ? labelPoint(outline) : [dropped.x + dropped.width / 2, dropped.z + dropped.depth / 2];
+          const region = ceilingRegions.get(dropped.id);
+          // A polygon's label sits at a point inside it, a rectangle's at its centre; a ring's never lands in a hole.
+          const [labelX, labelZ] = region ? regionLabelPoint(region) : dropped.polygon ? labelPoint(outline) : [dropped.x + dropped.width / 2, dropped.z + dropped.depth / 2];
           return (
-          <g key={dropped.id} data-testid="ceiling-area-plan">
+          <g key={dropped.id} data-testid="ceiling-area-plan" data-highlighted={highlighted.includes(dropped.id) ? 'true' : undefined}>
+            {region ? (
+              // LV-8b: a ring is one path, filled even-odd so the holes stay open (as the raised rings).
+              <path
+                data-testid="ceiling-area-ring"
+                d={[region.outline, ...region.holes].map((r) => `M${r.map((p) => p.join(',')).join('L')}Z`).join(' ')}
+                fillRule="evenodd"
+                fill="#c9d8e8"
+                fillOpacity={0.7}
+                stroke="#3a5f86"
+                strokeWidth={highlighted.includes(dropped.id) ? 0.09 : 0.045}
+                strokeDasharray="0.15 0.1"
+              />
+            ) : (
             <polygon
               points={outline.map((p) => p.join(',')).join(' ')}
               fill="#c9d8e8"
               fillOpacity={0.7}
               stroke="#3a5f86"
-              strokeWidth={0.045}
+              strokeWidth={highlighted.includes(dropped.id) ? 0.09 : 0.045}
               strokeDasharray="0.15 0.1"
             />
+            )}
             <text
               x={labelX}
               y={labelZ}
@@ -189,7 +274,45 @@ export function FloorPlanView() {
         })}
         {room.ceilingFrame &&
           (() => {
-            const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);
+            const frame = room.ceilingFrame;
+            // LV-8d: a frame with a usable profile draws EVERY ring dashed and one label per flat band at its drop (the slope hatch below is
+            // face-driven already). One that cannot be used, or a frame without a profile, keeps the single open-centre ring.
+            const profile = hasFrameProfile(frame) ? frameProfileGeometry(room.floorPolygon, frame) : null;
+            if (profile?.ok) {
+              const faces = ceilingFaces(room);
+              return (
+                <g data-testid="ceiling-frame-plan" data-profile="true">
+                  {frameBands(profile).map((band) => (
+                    <polygon
+                      key={`ring-${band.k}`}
+                      data-testid="ceiling-frame-ring"
+                      points={band.inner.map((p) => p.join(',')).join(' ')}
+                      fill="none"
+                      stroke="#3a5f86"
+                      strokeWidth={0.045}
+                      strokeDasharray="0.15 0.1"
+                    />
+                  ))}
+                  {frameBands(profile)
+                    .filter((band) => band.flat)
+                    .map((band) => {
+                      // The label sits in the biggest quad of the band (its centre, inside a convex quad).
+                      const quads = faces.filter((f) => f.ring === band.k);
+                      if (quads.length === 0) return null; // no face carries this band's ring: no label, never a throw
+                      const best = quads.reduce((a, b) => (polygonArea(b.outline) > polygonArea(a.outline) ? b : a), quads[0]!);
+                      const lx = best.outline.reduce((sum, [x]) => sum + x, 0) / best.outline.length;
+                      const lz = best.outline.reduce((sum, [, z]) => sum + z, 0) / best.outline.length;
+                      return (
+                        <text key={`label-${band.k}`} data-testid="ceiling-frame-label" x={lx} y={lz} fontSize={0.14} textAnchor="middle" dominantBaseline="middle" fill="#1e3a56">
+                          {t('editor.ceilingFrame.planLabel', { height: Math.round(band.dropInner * 100) })}
+                        </text>
+                      );
+                    })}
+                </g>
+              );
+            }
+            if (hasFrameProfile(frame) && !legacyFrameOf(frame)) return null; // a degenerate profile draws nothing
+            const open = frameOpenOf(room.floorPolygon, frame);
             if (!open) return null;
             const cx = open.reduce((sum, [x]) => sum + x, 0) / open.length;
             const cz = open.reduce((sum, [, z]) => sum + z, 0) / open.length;
@@ -211,7 +334,7 @@ export function FloorPlanView() {
                   fill="#1e3a56"
                 >
                   {t('editor.ceilingFrame.planLabel', {
-                    height: Math.round(room.ceilingFrame.elevation * 100),
+                    height: Math.round(frameMaxDrop(frame) * 100),
                   })}
                 </text>
               </g>
@@ -427,7 +550,22 @@ export function FloorPlanView() {
             </g>
           );
         })}
+        {/* LV-8b: the area edit layer (renders nothing while the flag, the list mode or the Düzenle chip is off). */}
+        <AreaEditLayer />
+        {/* LV-8e-3: the zone layer (flag default off: nothing is mounted). */}
+        {designZonesEditEnabled() && <DesignZonesPlanLayer />}
+        {/* LV-8f-2/3: the wall layer (its own flag, default off: nothing is mounted). */}
+        {designWallsEditEnabled() && <DesignWallsPlanLayer />}
+        {/* LV-8f: the read-only drawing of a stored layer's boxes and new walls (nothing without a layer). */}
+        <DesignWallsPlanReadOnly />
+        {/* LV-8g-2: the skylight layer (its own flag, default off) and the read-only symbol of a stored one (nothing without an opening). */}
+        {designOpeningsEditEnabled() && <DesignOpeningsPlanLayer />}
+        <DesignOpeningsPlanReadOnly />
       </svg>
+      <AreaEditToolbar />
+      {designZonesEditEnabled() && <DesignZonesPlanToolbar />}
+      {designWallsEditEnabled() && <DesignWallsPlanToolbar />}
+      {designOpeningsEditEnabled() && <DesignOpeningsPlanToolbar />}
       {/* Room facts + selected-item clearances float above the bottom chrome. */}
       <div className="absolute bottom-[calc(0.75rem+3.5rem+0.75rem)] left-1/2 w-[min(92vw,560px)] -translate-x-1/2 rounded-2xl bg-ink-50/95 px-4 py-3 text-sm shadow-[0_6px_18px_rgba(26,23,20,0.16)] backdrop-blur md:bottom-[7.5rem]">
         <p>

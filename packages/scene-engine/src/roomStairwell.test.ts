@@ -57,6 +57,16 @@ describe('applyStairwellCut', () => {
     expect(applyStairwellCut(geo, room, nan)).toBe(geo);
   });
 
+  it('falls back to the input when a raised wall cap is not finite, like a non-finite raised part', () => {
+    const live = { ...room, raisedAreas: [{ id: 'ra', x: 0, z: 0.5, width: 1.5, depth: 2, elevation: 0.15 }] };
+    const geo = extrudeRoom(live);
+    expect(geo.raisedWallCaps.length).toBeGreaterThan(0);
+    expect(applyStairwellCut(geo, live, hole)).not.toBe(geo);
+    const bad = { ...geo.raisedWallCaps[0]!, positions: geo.raisedWallCaps[0]!.positions.map((v, i) => (i === 0 ? NaN : v)) };
+    const broken = { ...geo, raisedWallCaps: [bad, ...geo.raisedWallCaps.slice(1)] };
+    expect(applyStairwellCut(broken, live, hole)).toBe(broken);
+  });
+
   it('a hole covering the whole floor leaves an empty floor and still returns a cut', () => {
     const geo = extrudeRoom(room);
     const cut = applyStairwellCut(geo, room, [[[-1, -1], [5, -1], [5, 4], [-1, 4]]]);

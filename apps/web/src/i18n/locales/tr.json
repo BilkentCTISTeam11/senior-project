@@ -3354,7 +3354,11 @@
     "noVariants": "Bu ürünün satıcı tanımlı seçeneği yok.",
     "sheet": {
       "resize": "Panel yüksekliği",
-      "snap": { "peek": "Küçük", "half": "Yarım", "full": "Tam" }
+      "snap": {
+        "peek": "Küçük",
+        "half": "Yarım",
+        "full": "Tam"
+      }
     },
     "costTitle": "Maliyet özeti",
     "costRuns": {
@@ -3676,14 +3680,24 @@
       "planLabel": "+{{height}} cm",
       "invalidNumbers": "Konum ve ölçüler geçerli sayılar olmalı; genişlik, derinlik ve yükseklik sıfırdan büyük olmalı.",
       "errors": {
-        "TOO_MANY_RAISED_AREAS": "En fazla bir yükseltilmiş alan eklenebilir.",
+        "TOO_MANY_RAISED_AREAS": "En fazla 32 yükseltilmiş alan eklenebilir.",
         "RAISED_AREA_OUTSIDE": "Yükseltilmiş alan tamamen odanın içinde olmalı.",
         "RAISED_ELEVATION_RANGE": "Yükseklik 2 ile 100 cm arasında olmalı.",
         "RAISED_HEADROOM": "Yükseltilmiş alanın üzerinde en az 180 cm tavan boşluğu kalmalı.",
         "RAISED_AREA_SCHEMA": "Yükseltilmiş alanın ölçüleri geçersiz.",
         "RAISED_SPLIT_INVALID": "Basamak çizgisi odayı ikiye ayırmıyor.",
         "RAISED_POLYGON_INVALID": "Yükseltilmiş taraf odanın içinde kalmıyor.",
-        "RAISED_POLYGON_UNSUPPORTED": "Bu yükseltilmiş alan biçimi desteklenmiyor."
+        "RAISED_POLYGON_UNSUPPORTED": "Bu yükseltilmiş alan biçimi desteklenmiyor.",
+        "RAISED_BAND_INVALID": "Basamağın iki çizgisi geçersiz.",
+        "RAISED_BAND_LINES_CROSS": "Basamak çizgileri birbirini kesmemeli.",
+        "RAISED_SHAPE_CONFLICT": "Bir alan tek biçimde olmalı.",
+        "RAISED_HOLE_INVALID": "Alanın deliği geçersiz.",
+        "RAISED_AREAS_OVERLAP": "Yükseltilmiş alanlar üst üste biniyor.",
+        "RAISED_NEIGHBOUR_SAME_HEIGHT": "Yan yana alanların yüksekliği en az 2 cm farklı olmalı.",
+        "RAISED_NO_BASE": "Alanlar odanın tamamını kaplıyor; zemin görünmüyor.",
+        "AREA_GROUP_INVALID": "Grup bilgisi geçersiz.",
+        "AREA_ID_DUPLICATE": "İki alan aynı kimliği taşıyor.",
+        "AREA_STEP_SHAPE": "Bu alan çizgiyle bölünemez."
       }
     },
     "raisedSide": {
@@ -3732,14 +3746,24 @@
       "modeStep": "Çapraz basamak",
       "outlineGone": "Serbest çizimli alçak tavan alanı artık odaya uymuyor",
       "errors": {
-        "TOO_MANY_CEILING_AREAS": "En fazla bir alçak tavan alanı eklenebilir.",
+        "TOO_MANY_CEILING_AREAS": "En fazla 64 alçak tavan alanı eklenebilir.",
         "CEILING_AREA_OUTSIDE": "Alçak tavan alanı tamamen odanın içinde olmalı.",
         "CEILING_ELEVATION_RANGE": "İniş miktarı 2 ile 100 cm arasında olmalı.",
         "CEILING_HEADROOM": "Alçak tavanın altında en az 180 cm boşluk kalmalı.",
         "CEILING_FLOOR_HEADROOM_CONFLICT": "Yükseltilmiş zemin ile alçak tavan çakıştığı yerde en az 180 cm boşluk kalmalı.",
         "CEILING_AREA_SCHEMA": "Alçak tavan alanının ölçüleri geçersiz.",
         "CEILING_SPLIT_INVALID": "Basamak çizgisi odaya uymuyor.",
-        "CEILING_POLYGON_INVALID": "Alçak tavan alanının ana hatları geçersiz."
+        "CEILING_POLYGON_INVALID": "Alçak tavan alanının ana hatları geçersiz.",
+        "CEILING_BAND_INVALID": "Basamağın iki çizgisi geçersiz.",
+        "CEILING_BAND_LINES_CROSS": "Basamak çizgileri birbirini kesmemeli.",
+        "CEILING_OVERLAP_CROSSING": "İki eğimli tavan yüzü birbirini kesiyor.",
+        "CEILING_HOLES_UNSUPPORTED": "Bu sürüm halkalı tavan alanını kaydedemiyor; sayfayı yenileyin.",
+        "CEILING_HOLE_INVALID": "Orta açıklık geçersiz: en az 3, en çok 32 köşe, dış hattın en az 2 cm içinde, birbirine değmeyen en çok 8 açıklık; halkanın net alanı en az 0,05 m² olmalı.",
+        "CEILING_SHAPE_CONFLICT": "Halkalı tavan alanı çizgiyle tanımlı olamaz.",
+        "CEILING_TRANSITION_INVALID": "Eğimli geçiş bu alana uymuyor.",
+        "AREA_GROUP_INVALID": "Grup bilgisi geçersiz.",
+        "AREA_ID_DUPLICATE": "İki alan aynı kimliği taşıyor.",
+        "AREA_STEP_SHAPE": "Bu alan çizgiyle bölünemez."
       }
     },
     "ceilingStep": {
@@ -3794,7 +3818,51 @@
         "CEILING_FRAME_ELEVATION_RANGE": "İniş miktarı 2 ile 100 cm arasında olmalı.",
         "CEILING_FRAME_HEADROOM": "Çerçevenin altında en az 180 cm boşluk kalmalı.",
         "CEILING_FRAME_TOO_WIDE": "Kenar genişliği odanın ortasında açık bir alan bırakmalı.",
-        "CEILING_FRAME_SCHEMA": "Tavan çerçevesinin ölçüleri geçersiz."
+        "CEILING_FRAME_SCHEMA": "Tavan çerçevesinin ölçüleri geçersiz.",
+        "CEILING_FRAME_PROFILE_INVALID": {
+          "EMPTY": "Kesitte en az bir adım olmalı.",
+          "TOO_MANY": "En fazla 8 adım olabilir.",
+          "RUN_RANGE": "Bir adımın genişliği ya 0 (dikey basamak) ya da en az 2 cm olmalı.",
+          "NO_WIDTH": "Kesit duvardan içeri doğru ilerlemeli; toplam genişlik sıfır olamaz.",
+          "DOUBLE_RISER": "Arka arkaya iki dikey basamak olamaz; tek basamak yapın.",
+          "NO_DROP": "Tavan en az 2 cm inmeli.",
+          "SLOPE_ANGLE": "Eğimli adım çok yatık ya da çok dik; genişliği ya da inişi değiştirin.",
+          "WITH_TRANSITION": "Kesitli bir çerçeve ayrıca eğimli kenar alamaz.",
+          "ZERO_RISER": "Dikey basamak tavanı en az 2 cm indirmeli ya da yükseltmeli.",
+          "TRAILING_RISER": "Son adım dikey olamaz; kesit kendiliğinden ana tavana döner.",
+          "FLAT_AT_CEILING": "Ana tavan yüksekliğinde düz bir adım olamaz; önce tavanı indirin."
+        },
+        "CEILING_FRAME_TOO_WIDE_RING": {
+          "MITRE_TOO_LONG": "Bu kesit odanın dar bir köşesine sığmıyor; genişliği azaltın.",
+          "DEGENERATE": "Bu kesit oda şekline sığmıyor.",
+          "PARALLEL": "Bu kesit odanın bir köşesinde çizilemiyor; ölçüleri değiştirin.",
+          "NESTING": "Kesit, odanın ortasında açık bir alan bırakmalı; toplam genişliği azaltın."
+        }
+      },
+      "readOnly": "Bu tavan kesiti bu sürümde düzenlenemiyor",
+      "profile": {
+        "section": "Kesit",
+        "sections": {
+          "PLAIN": "Düz çerçeve",
+          "SALON": "Eğimli kenar + düz kenar",
+          "DOUBLE": "Çift kademe",
+          "CUSTOM": "Özel"
+        },
+        "salonRun": "Eğim genişliği (cm)",
+        "salonLedge": "Düz kenar genişliği (cm)",
+        "drop": "İniş miktarı (cm)",
+        "width1": "1. kademe genişliği (cm)",
+        "drop1": "1. kademe inişi (cm)",
+        "width2": "2. kademe genişliği (cm)",
+        "drop2": "2. kademe inişi (cm)",
+        "customHint": "Duvardan içeri doğru adımları sırayla girin. Genişlik 0 ise dikey bir basamak olur.",
+        "stepN": "Adım {{n}}",
+        "stepRun": "Genişlik (cm)",
+        "stepDrop": "Tavanın inişi (cm)",
+        "addStep": "Adım ekle",
+        "removeStep": "Adımı kaldır",
+        "maxSteps": "En fazla {{count}} adım eklenebilir.",
+        "invalidNumbers": "Tüm ölçüler 0 ya da daha büyük geçerli sayılar olmalı."
       }
     },
     "structures": {
@@ -3858,6 +3926,38 @@
       "materialReset": "Varsayılana dön"
     },
     "issues": {
+      "DESIGN_ZONE_ID_DUPLICATE": "İki tasarım bölgesi aynı kimliği paylaşıyor.",
+      "DESIGN_ZONES_OVER_CAP": "Tasarımda izin verilenden fazla bölge var.",
+      "DESIGN_VERTEX_LIMIT": "Tasarım bölgelerinin toplam köşe sayısı çok fazla.",
+      "DESIGN_ZONES_TOO_LARGE": "Tasarım bölgeleri çok büyük; bazı bölgeleri silin veya basitleştirin.",
+      "DESIGN_ZONE_GEOMETRY": "Bir tasarım bölgesinin şekli geçersiz.",
+      "DESIGN_ZONE_OUTSIDE_ROOM": "Bir tasarım bölgesi odanın dışında.",
+      "DESIGN_ZONE_OVERLAPS_FACT": "Tasarım, taranmış yükseltilmiş zemini değiştiremez.",
+      "DESIGN_ZONE_OVERLAPS_ZONE": "Aynı yüzeydeki iki tasarım bölgesi çakışıyor.",
+      "DESIGN_ZONE_SPANS_LEVELS": "Zemin bölgesi tek bir zemin seviyesinde olmalı; basamakta bölün.",
+      "DESIGN_ZONE_SPANS_PLANES": "Tavan bölgesi tek bir tavan düzleminde olmalı; basamakta bölün.",
+      "DESIGN_ZONE_ORPHAN": "Bir tasarım bölgesi artık olmayan bir duvara ait.",
+      "DESIGN_FRAME_CONFLICT": "Odada zaten bir tavan çerçevesi var; tasarım çerçevesi yok sayıldı.",
+      "WALL_ZONE_BLOCKS_OPENING": "Duvar kaplaması bir kapıyı veya pencereyi kapatır.",
+      "JOINERY_OVER_OPENING": "Yerleşik dolap bir kapıyı veya pencereyi kapatır.",
+      "DESIGN_CEILING_CONCEPT_CONFLICT": "Tavan hazır tasarımları henüz kullanılamıyor.",
+      "DESIGN_ZONE_PRODUCT_UNSUPPORTED": "Bu tür tasarım bölgesi henüz katalog ürünü kullanamaz; bir renk veya malzeme seçin.",
+      "WALL_ZONE_NICHE_OVER_OPENING": "Duvar nişi bir kapıya veya pencereye taşıyor.",
+      "WALL_ZONE_NICHE_TOO_DEEP": "Duvar nişi duvarın izin verdiğinden (8 cm) daha derin olamaz.",
+      "NEW_WALL_BLOCKS_OPENING": "Yeni duvar bir kapıyı veya pencereyi kapatır.",
+      "NEW_WALL_OVERLAPS_SOLID": "Yeni duvar başka bir yeni duvara, duvar kalınlaştırmasına veya yerleşik dolaba biniyor.",
+      "JOINERY_OVERLAPS_JOINERY": "İki yerleşik dolap kutusu üst üste biniyor.",
+      "JOINERY_ITEM_OVERLAP": "Bu eşya yerleşik dolabın içine giriyor.",
+      "JOINERY_RUN_OVERLAP": "Bu mutfak dizisi yerleşik dolaba çarpıyor.",
+      "CEILING_OPENING_HOST_UNSUPPORTED": "Yalnızca çatı penceresi eklenebilir; üst kata açılan aydınlık boşluğu henüz yok.",
+      "CEILING_OPENING_OVERLAPS_AREA": "Çatı penceresi düz ana tavanda olmalı; alçaltılmış tavan alanlarına ve tavan çerçevesine değmemeli.",
+      "CEILING_OPENING_OVERLAPS_CUT": "Tavan açıklığı tavandaki başka bir kesikle çakışıyor.",
+      "CEILING_OPENING_CLEARANCE": "Çatı penceresi için duvarlara ve diğer açıklıklara 50 cm düz tavan kalmalı.",
+      "CEILING_OPENING_ITEM": "Bir tavan eşyası tavan açıklığına çok yakın.",
+      "CEILING_OPENING_STAIRWELL": "Çatı penceresi aynı tavandaki merdiven boşluğuyla birleştirilemez.",
+      "CEILING_OPENING_NOT_TOP_STOREY": "Çatı penceresi için en üst kattaki bir oda gerekir; bu odanın üstünde başka bir oda var.",
+      "CEILING_OPENING_TOP_UNKNOWN": "Çatı katı mı? Çatı penceresi için odanın üstünde çatı olmalı.",
+      "CEILING_OPENING_PRODUCT_SIZE": "Çatı penceresi ürünü açıklık ölçüsüne uymuyor (2 cm tolerans).",
       "ROOM_BOUNDARY": "Bu eşyanın bir kısmı odanın dışında.",
       "VERTICAL_BOUNDARY": "Bu eşyanın bir kısmı zeminin altında veya tavanın üstünde.",
       "VERTICAL_BOUNDARY_ABOVE": "Bu ürün tavanın üstüne çıkıyor; alçaltın veya taşıyın.",
@@ -4047,6 +4147,18 @@
       "catalog": "Katalog",
       "current": "Uygulanan ürün: {{name}}",
       "currentBuiltin": "Mevcut: {{name}}",
+      "freeColor": {
+        "label": "Serbest renk {{hex}}",
+        "title": "Serbest renk",
+        "swatch": "Renk seçici",
+        "input": "Renk kodu (#rrggbb)",
+        "apply": "Uygula",
+        "invalid": "Geçerli bir renk kodu girin (ör. #a1b2c3).",
+        "unpriced": "Bu renk fiyatlandırılmaz.",
+        "nearPaint": "Yakın boya: {{name}}",
+        "buy": "Bunu satın al",
+        "noPaint": "Bu renge yakın bir boya ürünü katalogda yok."
+      },
       "unavailable": "Ürün artık satışta değil",
       "search": "Yüzey malzemesi ara",
       "variants": "Ürün seçenekleri",
@@ -4458,7 +4570,11 @@
       },
       "notes": {
         "title": "Tasarımcı notları",
-        "kind": { "COLOR_LIGHT": "Renk ve ışık", "LAYOUT": "Yerleşim", "IDEA": "Fikir" }
+        "kind": {
+          "COLOR_LIGHT": "Renk ve ışık",
+          "LAYOUT": "Yerleşim",
+          "IDEA": "Fikir"
+        }
       },
       "groupOff": "Tümünü kaldır",
       "groupOn": "Tümünü ekle",
@@ -4729,6 +4845,403 @@
       "notAccepted": "Bu ürün, seçili ürünün üstüne konamaz.",
       "notFound": "Seçili ürün artık tasarımda değil.",
       "limitUnknown": "Plan bilgisi henüz yüklenmedi, birazdan tekrar dene."
+    },
+    "areaList": {
+      "raisedTitle": "Yükseltilmiş zemin",
+      "ceilingTitle": "Alçak tavan",
+      "empty": "Henüz alan yok.",
+      "rowArea": "Alan {{n}} · {{cm}} cm",
+      "rowStep": "Basamak {{n}} · {{rise}} cm · seviye {{level}} cm",
+      "rowBand": "Basamak {{n}}",
+      "rowFrame": "Çerçeve · {{cm}} cm",
+      "rowGroup": "Grup · {{count}} alan",
+      "rowScanned": "Taramadan gelen şekil {{n}} · {{cm}} cm",
+      "level": "Zemin seviyesi {{cm}} cm",
+      "levelCeiling": "Tavan yüksekliği {{cm}} cm",
+      "rise": "Fark (cm)",
+      "riserNote": "Basamak, bir önceki seviyeye göre girilir; plan seviyeyi gösterir.",
+      "hiddenUnder": "Başka bir alanın altında kalıyor",
+      "add": "Ekle",
+      "addRect": "Dikdörtgen",
+      "addSide": "Yükseltilmiş taraf",
+      "addCustom": "Özel alan",
+      "addDiagonal": "Çapraz basamak",
+      "addStep": "Basamak ekle",
+      "addStepApply": "Basamağı ekle",
+      "addFrame": "Çerçeve",
+      "cancel": "Vazgeç",
+      "edit": "Düzenle",
+      "remove": "Kaldır",
+      "removeNote": "Bir alan kalkınca yeri zemin (tavan) olur; diğer alanlar değişmez.",
+      "undo": "Geri al",
+      "stepDown": "1 cm azalt",
+      "stepUp": "1 cm artır",
+      "scannedHint": "Taramadan gelen şekil. Değiştirmek için silip dikdörtgen ya da basamak ekleyin.",
+      "ringHint": "Halkalı tavan alanı: {{count}} orta açıklık. Açıklıkları plandan düzenleyin; ortadaki tavan açıklıkta ana yükseklikte kalır.",
+      "originScanned": "Taramadan ölçüldü (≈ {{cm}} cm)",
+      "originEdited": "Taramadan, elle düzeltildi (tarama: ≈ {{cm}} cm)",
+      "groupDetach": "Ayır",
+      "groupDetachConfirm": "{{count}} alan ayrı satırlara ayrılacak; grup bilgisi silinir.",
+      "limit": "En fazla alan sayısına ulaşıldı ({{count}}).",
+      "limitVertices": "Toplam köşe sayısı sınırı aşıldı.",
+      "invalidRows": "Bazı alanların değerleri geçersiz; kaydetmeden önce düzeltin.",
+      "baseMissing": "Oda sürümü bilinmiyor; sayfayı yenileyip tekrar deneyin.",
+      "stepFixRows": "Basamak eklemeden önce geçersiz alanları düzeltin.",
+      "stepLevels": "seviyeler: {{levels}} cm",
+      "stepHost": {
+        "base": "Zeminden başlıyor",
+        "split": "Bir basamağın üstünde",
+        "band": "Bir basamak bandının üstünde"
+      },
+      "stepPicker": {
+        "tapHint": "Basamak çizgisinin iki ucuna dokun.",
+        "pickSide": "Basamağın yükseleceği (alçalacağı) tarafı seç.",
+        "planLabel": "Basamak ekleme planı",
+        "side": "Basamak tarafı",
+        "sideOption": "Parça {{n}} ({{area}} m²)",
+        "drop": "Basamağın farkı (cm, bir önceki seviyeye göre)",
+        "fromCorner": "{{n}}. nokta: {{corner}}. köşeye uzaklık (cm)",
+        "pointOpen": "{{n}}. nokta duvarda değil.",
+        "redraw": "Çizgiyi yeniden çiz",
+        "move": "Çizgiyi taşı",
+        "remove": "Kaldır",
+        "placePoint": "{{n}}. noktayı duvar ve mesafeyle gir",
+        "wall": "Duvar",
+        "wallOption": "Duvar {{n}}",
+        "distanceFromStart": "Duvarın başlangıç köşesinden mesafe (cm)",
+        "place": "Noktayı yerleştir",
+        "errors": {
+          "NO_SPLIT": "Bu çizgi odayı ikiye ayırmıyor"
+        }
+      },
+      "groupMixed": "Üyeler farklı yüksekliklerde"
+    },
+    "areaPreset": {
+      "PELMET": "Perde kovanı",
+      "ISLAND": "Ada",
+      "add": "Hazır şekil ekle",
+      "kind": "Şekil",
+      "wall": "Duvar",
+      "depth": "Derinlik (cm)",
+      "drop": "İniş miktarı (cm)",
+      "width": "Genişlik (cm)",
+      "apply": "Ekle",
+      "regenerate": "Yeniden üret",
+      "saveShapeFirst": "Önce oda şeklini kaydedin; sonra perde kovanı ekleyebilirsiniz.",
+      "deletedWall": "Silinmiş duvar",
+      "offsetX": "Soldan uzaklık (cm)",
+      "offsetZ": "Üstten uzaklık (cm)",
+      "fixRows": "Hazır şekil eklemeden önce geçersiz alanları düzeltin.",
+      "invalidNumbers": "Ölçüler sıfırdan büyük geçerli sayılar olmalı.",
+      "errors": {
+        "PRESET_KIND_UNKNOWN": "Bu hazır şekil tanınmıyor.",
+        "PRESET_PARAMS_INVALID": "Hazır şeklin ölçüleri geçersiz.",
+        "PELMET_NO_WALL_IDS": "Bu odanın duvarları henüz numaralanmadı; perde kovanı için sayfayı yenileyip tekrar deneyin.",
+        "PELMET_WALL_UNKNOWN": "Seçilen duvar bu odada yok.",
+        "PELMET_RANGE": "Perde kovanı duvarın üzerinde kalmalı.",
+        "PRESET_AREA_INVALID": "Bu ölçüde hazır şekil odaya sığmıyor."
+      }
+    },
+    "design": {
+      "title": "Bölgeler",
+      "enter": "Bölgele",
+      "surface": {
+        "group": "Yüzey",
+        "FLOOR": "Zemin",
+        "CEILING": "Tavan"
+      },
+      "plane": {
+        "flat": "Tavan: ana düzlem",
+        "area": "Tavan: alçaltılmış alan {{n}}"
+      },
+      "zone": {
+        "add": "Bölge ekle",
+        "rect": "Dikdörtgen",
+        "draw": "Çiz",
+        "splitLine": "Çizgiyle böl",
+        "done": "Bitti",
+        "cancel": "Vazgeç",
+        "delete": "Bölgeyi sil",
+        "name": "Bölge adı",
+        "defaultName": "Bölge {{n}}",
+        "details": "Seçili bölge",
+        "remainder": "Geri kalan {{surface}}: {{finish}}, {{area}} m²",
+        "badge": "Tasarım",
+        "area": "{{area}} m²",
+        "list": "Bölgeler",
+        "empty": "Henüz bölge yok. Bir araç seçip planda çizin.",
+        "moved": "Bölge güncellendi",
+        "bodyLabel": "Bölge {{name}}"
+      },
+      "hint": {
+        "select": "Düzenlemek için plandaki bir bölgeye dokunun.",
+        "rect": "İki köşeyi sürükleyin veya iki noktaya dokunun.",
+        "rectSecond": "Karşı köşeye dokunun.",
+        "draw": "Köşelere dokunun ({{n}}); ilk noktaya dokunarak veya Bitti ile kapatın.",
+        "split": "Çizginin iki ucunu çizin, sonra bir tarafa dokunun: o taraf bölge olur.",
+        "splitZone": "Seçili bölgeyi bölecek çizgiyi çizin, sonra bir tarafa dokunun.",
+        "planOnly": "Çizim araçları plan görünümünde çalışır."
+      },
+      "split": {
+        "side": "{{n}}. taraf bölge olsun",
+        "both": "Bölgeyi iki parçaya böl ({{n}}. parça)"
+      },
+      "level": {
+        "title": "Seviye",
+        "off": "Yalnızca kaplama",
+        "on": "Yükseltilmiş zemin",
+        "rise": "Yükseklik (cm)",
+        "absolute": "Zeminden toplam {{cm}} cm"
+      },
+      "finish": {
+        "title": "Kaplama",
+        "current": "Şimdiki: {{name}}"
+      },
+      "paint": {
+        "estimate": "Tahmini {{qty}} L ({{area}} m²) · {{total}}"
+      },
+      "cost": {
+        "title": "Maliyet etkisi",
+        "none": "Bu bölge fiyatlandırılmaz (renk veya kütüphane malzemesi).",
+        "zoneLabel": "Bölge: {{names}}"
+      },
+      "relevel": {
+        "moved": "{{count}} eşya yeni seviyeye taşındı",
+        "skipped": "{{count}} eşya elle ayarlı olduğu için taşınmadı"
+      },
+      "errors": {
+        "levelRange": "Seviye zeminden toplam 2 ile 60 cm arasında olmalı.",
+        "vertexCap": "Bir bölge en fazla {{max}} köşeli olabilir.",
+        "split": {
+          "LINE": "Çizgi bölgeyi ikiye bölmüyor; iki ucu bölgenin içinden geçmeli.",
+          "LINE_CROSSES_HOLE": "Çizgi bölgedeki açıklıktan geçiyor.",
+          "PIECE_TOO_SMALL": "Bir parça 0,05 m²'den küçük kalırdı."
+        },
+        "shape": "Bu ölçüler kaydedilemez (sınırların dışında).",
+        "liningRange": "Kalınlık {{min}} ile {{max}} cm arasında olmalı.",
+        "nicheRange": "Niş derinliği {{min}} ile {{max}} cm arasında olmalı.",
+        "wallTooShort": "Duvar en az 10 cm olmalı.",
+        "thicknessRange": "Kalınlık {{min}} ile {{max}} cm arasında olmalı.",
+        "depthRange": "Derinlik {{min}} ile {{max}} cm arasında olmalı.",
+        "baseRange": "Zeminden yükseklik {{min}} ile {{max}} cm arasında olmalı.",
+        "heightRange": "Yükseklik {{min}} ile {{max}} cm arasında olmalı.",
+        "skylightRange": "Genişlik ve derinlik {{min}} ile {{max}} cm arasında olmalı.",
+        "skylightWell": "Kuyu yüksekliği 0 ile 100 cm arasında olmalı.",
+        "skylightSplay": "Genişleme 0 ile 100 cm arasında olmalı."
+      },
+      "ceilingOpening": "Bu tavan bölgesinin kenarını bir açıklık (gömme spot / merdiven boşluğu) kesiyor; 3B'de çizilmiyor. Bölgeyi açıklığı kesmeyecek şekilde değiştirin.",
+      "wall": {
+        "title": "Duvar",
+        "enter": "Duvarı bölgele",
+        "pick": "Duvar seç",
+        "n": "Duvar {{n}}",
+        "ids": "Duvarlar numaralanıyor",
+        "idsText": "Bu odanın duvarları numaralanıyor; bitince duvar bölgeleri eklenebilir.",
+        "strip": "Duvar şeridi",
+        "all": "Tüm duvar",
+        "ceilingToFloor": "Tavandan zemine",
+        "added": "Eklendi",
+        "moved": "Güncellendi",
+        "empty": "Bu duvarda henüz panel yok. “Panel çiz” ile şeritte çizin.",
+        "items": "Bu duvardaki öğeler",
+        "details": "Seçili öğe",
+        "kind": {
+          "zone": "Panel",
+          "joinery": "Dolap / ünite",
+          "newWall": "Yeni duvar"
+        },
+        "tool": {
+          "panel": "Panel çiz"
+        },
+        "hint": {
+          "select": "Düzenlemek için şeritte bir panele dokunun; kenarlarından sürükleyin.",
+          "panel": "Şeritte sürükleyerek bir panel çizin.",
+          "joinery": "Şeritte dolabın genişliğini sürükleyerek çizin.",
+          "newWall": "Planda duvarın başlangıç noktasına dokunun.",
+          "newWallSecond": "Bitiş noktasına dokunun."
+        },
+        "label": {
+          "along": "Duvar {{n}} başından {{from}}–{{to}} cm",
+          "up": "Yerden {{from}}–{{to}} cm"
+        },
+        "handle": {
+          "from": "Sol kenar",
+          "to": "Sağ kenar",
+          "top": "Üst kenar",
+          "bottom": "Alt kenar",
+          "body": "Panel {{name}}"
+        },
+        "field": {
+          "from": "Başlangıç (cm)",
+          "to": "Bitiş (cm)",
+          "bottom": "Alt (cm)",
+          "top": "Üst (cm)"
+        },
+        "lining": "Kalınlaştır",
+        "liningEffect": "Oda {{cm}} cm daralır",
+        "liningNone": "Yok",
+        "niche": "Niş",
+        "nicheEffect": "Niş duvar içine açılır",
+        "nicheCap": "En fazla {{cm}} cm (duvar gövdesi {{body}} cm, arkada 2 cm kalır)",
+        "depth": "{{cm}} cm",
+        "planWall": "{{n}}. duvarı seç",
+        "idsFailed": "Duvarlara kimlik atanamadı; odayı Boyutlar'dan kaydedip yeniden deneyin."
+      },
+      "newWall": {
+        "add": "Yeni duvar",
+        "list": "Yeni duvarlar",
+        "item": "Yeni duvar {{n}}",
+        "thickness": "Kalınlık (cm)",
+        "hanging": "Asılı",
+        "drop": "Tavandan sarkma (cm)",
+        "finish": "Kaplama (iki yüz)",
+        "none": "Planda “Yeni duvar” ile iki noktaya dokunarak ekleyin."
+      },
+      "joinery": {
+        "add": "Dolap / ünite",
+        "type": {
+          "tv-unit": "TV ünitesi",
+          "wardrobe": "Gardırop",
+          "shelving": "Raf",
+          "bench": "Bank",
+          "custom": "Özel"
+        },
+        "preset": "Tür",
+        "unpriced": "Fiyatlandırılmaz, yalnızca tasarım kutusu",
+        "depth": "Derinlik (cm)",
+        "height": "Yükseklik (cm)",
+        "base": "Zeminden yükseklik (cm)",
+        "finish": "Renk"
+      },
+      "skylight": {
+        "title": "Işıklık",
+        "add": "Işıklık ekle",
+        "list": "Işıklıklar",
+        "empty": "Henüz ışıklık yok. “Işıklık ekle” seçip plana bir dikdörtgen çizin (dokunmak 1 × 1 m koyar).",
+        "details": "Seçili ışıklık",
+        "defaultName": "Işıklık {{n}}",
+        "body": "Işıklık {{name}}",
+        "corner": "Işıklık köşesi {{n}}",
+        "rotate": "Işıklığı döndür",
+        "width": "Genişlik (cm)",
+        "depth": "Derinlik (cm)",
+        "well": "Kuyu yüksekliği, döşemenin üzerinde (cm)",
+        "splay": "Üstte genişleme (cm)",
+        "sizeRange": "Genişlik ve derinlik {{min}}–{{max}} cm. Duvarlara ve diğer açıklıklara 50 cm düz tavan kalır.",
+        "align": "Duvara hizala",
+        "delete": "Işıklığı sil",
+        "cap": "Bir tasarımda en fazla 8 ışıklık olur.",
+        "unpriced": "Fiyatlandırılmaz, genel cam. Fiyatlı katalog ışıklığı sonra gelecek.",
+        "added": "Işıklık eklendi",
+        "moved": "Işıklık güncellendi",
+        "hint": {
+          "select": "Düzenlemek için bir ışıklığa dokunun; köşelerini, döndürme topuzunu veya gövdesini sürükleyin.",
+          "add": "Planda bir dikdörtgen sürükleyin ya da 1 × 1 m ışıklık için dokunun."
+        }
+      }
+    },
+    "areaEdit": {
+      "edit": "Düzenle",
+      "done": "Bitti",
+      "snap": "Yapış",
+      "undo": "Geri al",
+      "redo": "İleri al",
+      "selectHint": "Düzenlemek için plandaki bir alana dokunun.",
+      "lookDown": "Yukarıdan bak: kolları sürüklemek için kamerayı daha dik bir açıya getirin.",
+      "select3dHint": "Düzenlemek için alan listesinden bir alan seçin.",
+      "addStep": "Basamak ekle",
+      "drawStepHint": "Basamağın iki ucunu çizin (iki noktaya dokunun veya sürükleyin).",
+      "drawStepSecond": "İkinci noktaya dokunun.",
+      "redrawStep": "Yeniden çiz",
+      "pickSide": "Hangi taraf yükselsin?",
+      "pickSideCeiling": "Hangi taraf alçalsın?",
+      "sideRaised": "Bu taraf yükselsin ({{n}}. taraf)",
+      "sideCeiling": "Bu taraf alçalsın ({{n}}. taraf)",
+      "high": "Yüksek",
+      "low": "Alçak",
+      "kind": {
+        "raised": "Zemin",
+        "ceiling": "Tavan"
+      },
+      "addVertex": "Köşe ekle",
+      "deleteVertex": "Köşeyi sil",
+      "selectVertexHint": "Önce bir köşeye dokunun.",
+      "addHole": "Orta açıklık ekle",
+      "deleteArea": "Alanı sil",
+      "cancel": "Vazgeç",
+      "convert": {
+        "toFree": "Serbest şekil",
+        "toSplit": "Çizgiyle tanımla",
+        "toSplitEdge": "{{n}}. kenarla tanımla",
+        "splitToRect": "Dikdörtgene çevir",
+        "freeToRect": "Dikdörtgen yap"
+      },
+      "convertContinue": "Devam",
+      "notWallToWall": "Bu dikdörtgen duvardan duvara değil; çizgiyle tanımlanamaz.",
+      "detachedFromGroup": "Gruptan ayrıldı: bu alan artık grubun parçası değil.",
+      "droppedFull": "Tam eğim kaldırıldı: serbest şekil tam eğimle eğilemez.",
+      "reverted": "Şekil geçersiz olduğu için eski haline döndü: {{reason}}",
+      "snappedCorner": "Köşeye yapıştı",
+      "snappedWall": "Duvara yapıştı",
+      "angle": "{{deg}}°",
+      "chordInfo": "{{deg}}°, {{len}} m",
+      "wallBadge": "Duvar {{n}}",
+      "pointLabel": "Nokta {{n}}: {{text}}",
+      "perfRun": "Ölç",
+      "handle": {
+        "corner": "Köşe {{n}}",
+        "edge": "Kenar {{n}}",
+        "vertex": "Köşe {{n}}",
+        "holeVertex": "Açıklık {{h}}, köşe {{n}}",
+        "newVertex": "Köşe ekle, {{n}}. kenarın ortası",
+        "end": "Basamak çizgisi ucu {{end}}",
+        "body": "Alan gövdesi"
+      },
+      "errors": {
+        "AREA_TOO_SMALL": "Alan çok küçük.",
+        "NOT_DRAGGABLE": "Bu alan sürüklenemez.",
+        "VERTEX_MIN": "En az 3 köşe gerekir.",
+        "VERTEX_MAX": "Köşe sayısı sınırına ulaşıldı.",
+        "HANDLE_INVALID": "Bu tutamaç bu alanda kullanılamaz.",
+        "AREA_NOT_FOUND": "Alan bulunamadı.",
+        "CONVERT_NOT_POSSIBLE": "Bu alan bu şekle çevrilemez.",
+        "CONVERT_AMBIGUOUS": "Birden çok kenar uygun; birini seçin.",
+        "CEILING_SHAPE_CONFLICT": "Çizgiyle tanımlı bir tavan alanında orta açıklık olamaz.",
+        "CEILING_HOLE_INVALID": "Orta açıklık geçersiz.",
+        "CEILING_HOLES_UNSUPPORTED": "Tavan alanlarında henüz orta açıklık yok.",
+        "DESIGN_ZONE_OUTSIDE_ROOM": "Bölge odanın dışına taşıyor.",
+        "DESIGN_ZONE_GEOMETRY": "Bölgenin şekli geçersiz."
+      }
+    },
+    "wallName": {
+      "fromDoor": "Kapı duvarından {{cm}} cm",
+      "fromWindow": "Pencere duvarından {{cm}} cm",
+      "fromPassage": "Geçit duvarından {{cm}} cm",
+      "fromDoorN": "Kapı duvarından (Duvar {{n}}) {{cm}} cm",
+      "fromWindowN": "Pencere duvarından (Duvar {{n}}) {{cm}} cm",
+      "fromPassageN": "Geçit duvarından (Duvar {{n}}) {{cm}} cm",
+      "fromNumbered": "{{n}}. duvardan {{cm}} cm",
+      "onDoor": "Kapı duvarında",
+      "onWindow": "Pencere duvarında",
+      "onPassage": "Geçit duvarında",
+      "onDoorN": "Kapı duvarında (Duvar {{n}})",
+      "onWindowN": "Pencere duvarında (Duvar {{n}})",
+      "onPassageN": "Geçit duvarında (Duvar {{n}})",
+      "onNumbered": "{{n}}. duvarda",
+      "onWall": "{{host}}, {{along}}",
+      "corner": "{{a}} ile {{b}} köşesi",
+      "nameDoor": "Kapı duvarı",
+      "nameWindow": "Pencere duvarı",
+      "namePassage": "Geçit duvarı",
+      "nameDoorN": "Kapı duvarı (Duvar {{n}})",
+      "nameWindowN": "Pencere duvarı (Duvar {{n}})",
+      "namePassageN": "Geçit duvarı (Duvar {{n}})",
+      "nameNumbered": "{{n}}. duvar"
+    },
+    "placement": {
+      "blockedJoinery": "Bu eşya yerleştirilen dolap / üniteye giriyor; yerinde kaldı.",
+      "blockedStraddle": "Bu eşya iki zemin seviyesine taşıyor; yerinde kaldı.",
+      "stepped": "Başka bir zemin seviyesine çıktı / indi."
     }
   },
   "messages": {
@@ -6519,7 +7032,7 @@
         "viewUpper": "Üst kat",
         "viewLower": "Alt kat",
         "fit": "Alana sığdır",
-          "fitFailed": "Bu ölçülerle alana sığmadı; ölçüleri ve duvarları kontrol edin.",
+        "fitFailed": "Bu ölçülerle alana sığmadı; ölçüleri ve duvarları kontrol edin.",
         "left": "10 cm sola",
         "right": "10 cm sağa",
         "up": "10 cm yukarı",

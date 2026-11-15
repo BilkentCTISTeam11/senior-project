@@ -94,6 +94,11 @@ export function productSurfaceRef(
   return { key: fallback.key, productId, ...(variantId ? { variantId } : {}) };
 }
 
+/** LV-8 ADR-1: the solid colour of a ref: its free `colorHex` wins, else its library key's colour. */
+export function refColorOf(ref: MaterialRef): string {
+  return ref.colorHex ?? materialByKey(ref.key).color;
+}
+
 /**
  * The solid colour of a wall's body: outer face, top, ends, reveals, its corner half and (51-A) the
  * floor slab's side under it, which reads as the same face continuing down. A vendor paint gives
@@ -107,7 +112,7 @@ export function wallBodyColorOf(
   const ref = surfaceRef(scene, 'WALL', wallIndex);
   const product = resolveSurface(ref, products, 'WALL').product;
   const paint = product?.surface?.priceUnit === 'LITRE' ? product.surface.paintHex : null;
-  return paint ?? materialByKey(ref.key).color;
+  return paint ?? refColorOf(ref);
 }
 
 /**
@@ -119,7 +124,7 @@ export function ceilingColorOf(scene: SceneDocument, products: Record<string, Ed
   const ref = surfaceRef(scene, 'CEILING');
   const product = resolveSurface(ref, products, 'CEILING').product;
   const paint = product?.surface?.priceUnit === 'LITRE' ? product.surface.paintHex : null;
-  return paint ?? materialByKey(ref.key).color;
+  return paint ?? refColorOf(ref);
 }
 
 /**

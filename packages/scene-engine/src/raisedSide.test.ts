@@ -104,9 +104,11 @@ describe('validateRaisedAreas with a split (LV-4m)', () => {
     expect(codes(room)).toEqual([]);
     expect(validateRaisedAreas(roomWith([sideArea(ROOM, { a: [0, 1], b: [3, 4], side: 1 })]))).toEqual([]);
   });
-  it('rejects a polygon without a split as before', () => {
+  it('rejects a polygon without a split at a cap of 1; LV-8a accepts it as a free polygon with the default caps or allowFreePolygons', () => {
     const { split: _split, ...noSplit } = area;
-    expect(codes(roomWith([noSplit]))).toContain('RAISED_POLYGON_UNSUPPORTED');
+    expect(validateRaisedAreas(roomWith([noSplit]), { raisedMax: 1 }).map((i) => i.code)).toContain('RAISED_POLYGON_UNSUPPORTED');
+    expect(validateRaisedAreas(roomWith([noSplit]))).toEqual([]);
+    expect(validateRaisedAreas(roomWith([noSplit]), { allowFreePolygons: true })).toEqual([]);
   });
   it('reports one RAISED_SPLIT_INVALID for a short line, a line outside the room and a tiny piece', () => {
     for (const split of [
