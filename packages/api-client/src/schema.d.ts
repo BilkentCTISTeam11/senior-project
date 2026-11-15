@@ -4943,10 +4943,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The product's photo set: each photo's number, view and size, and the required views still missing. `photoSet` is null when there is none. 503 PHOTO_MODEL_UNAVAILABLE */
+        /** The product's photo set: each photo's number, view and size, and the required views still missing. `photoSet` is null when there is none. 503 PHOTO_MODEL_UNAVAILABLE; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet) */
         get: operations["VendorProductPhotoSetController_read_v1"];
         put?: never;
-        /** Create the product's photo set from 3–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; kept at 2048 px on the long side and at most 2 MB), each with its view; a front, a diagonal and a side view are required. Needs the caller's OBJECT_CAPTURE consent of text version 2 or later. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 400 PHOTO_SLOTS_MISSING; 409 PHOTO_SET_EXISTS (send replace=true to replace it; the present set stays until the new one is stored), PHOTO_MODEL_IN_REVIEW (a model built from the present set is being reviewed) */
+        /** Create the product's photo set from 3–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; kept at 2048 px on the long side and at most 2 MB), each with its view; a front, a diagonal and a side view are required. Needs the caller's OBJECT_CAPTURE consent of text version 2 or later. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 400 PHOTO_SLOTS_MISSING; 409 PHOTO_SET_EXISTS (send replace=true to replace it; the present set stays until the new one is stored), PHOTO_MODEL_IN_REVIEW (a model built from the present set is being reviewed) */
         post: operations["VendorProductPhotoSetController_create_v1"];
         delete?: never;
         options?: never;
@@ -4963,7 +4963,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add photos behind the last one of the product's photo set, up to 12 in the set; the photos already there keep their numbers. Only the person who created the set may add to it. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY, PHOTO_MODEL_WORKING (a model is being built from the set), PHOTO_SET_IN_USE (a model was built from the set: cancel it or replace the photos) */
+        /** Add photos behind the last one of the product's photo set, up to 12 in the set; the photos already there keep their numbers. Only the person who created the set may add to it. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY, PHOTO_MODEL_WORKING (a model is being built from the set), PHOTO_SET_IN_USE (a model was built from the set: cancel it or replace the photos) */
         post: operations["VendorProductPhotoSetController_append_v1"];
         delete?: never;
         options?: never;
@@ -8152,6 +8152,11 @@ export interface components {
             sourceUrl: string | null;
         };
         PhotoModelCheckResponse: {
+            /**
+             * @description What the vendor can do about the row, from the row alone: ANSWER (the row opens a question of its code; look for it among the version's questions), CORRECT (change it with a correction, or confirm the product is like this), RESHOOT (add the photo asked for), TEAM (a fault of the system, not of the product or the photos: the team looks at it; nothing the vendor does changes it), NONE
+             * @enum {string}
+             */
+            action: "ANSWER" | "CORRECT" | "RESHOOT" | "TEAM" | "NONE";
             /** @description The check's code; a client leaves out a code it has no text for */
             code: string;
             /** @description size, structure, frame, detail, materials, file or photos */

@@ -38,6 +38,19 @@ export class MemoryRunStore {
   sizeQuestion: Record<string, unknown> | null = null;
   /** Every `noteCall` and `unnoteCall`, in order: `+draft`, `-draft`. */
   notes: string[] = [];
+  /** What the run's round is: the first model unless a test says otherwise (a later round has a base version and may have a layer). */
+  roundOf: Pick<ClaimedRun['round'], 'origin' | 'layer' | 'baseVersionId'> = { origin: 'FIRST', layer: null, baseVersionId: null };
+  /** A rendered version of an earlier round, with this draft and the set's first three frames: the base of a later round. Returns its id. */
+  addReadyVersion(draft: Record<string, unknown>, frameShas: string[]): string {
+    const id = randomUUID();
+    this.versions.push({
+      id, n: this.versions.length + 1, roundId: randomUUID(), status: 'READY', failureCode: null, questions: [],
+      input: { draft, frame: null, buildReport: {}, checks: [], frameShas, renderDeadlineSeconds: 1 },
+    });
+    return id;
+  }
+  /** Something that happens while a call's start is being noted (the process begins to stop, say). */
+  beforeNote: (() => void | Promise<void>) | undefined;
 
   constructor(readonly ids: { productId: string; vendorId: string; evidenceId: string; scanAssetId: string | null }) {}
 
@@ -103,7 +116,7 @@ export class MemoryRunStore {
     this.waitUntil = null;
     return {
       id: this.id, ...this.ids, step: this.step, attempts: this.attempts, leaseToken: this.token,
-      round: { id: this.roundId!, origin: 'FIRST', layer: null, baseVersionId: null },
+      round: { id: this.roundId!, ...this.roundOf },
       roundTasks: [...this.roundTasks], work: this.work ? structuredClone(this.work) : null, scanMeasure: this.scanMeasure, worker: { ...this.worker },
       promptVersion: 'pm-test', operationId: `pm-${this.id}`, purgeDueAt: new Date(Date.now() + 86_400_000), createdAt: new Date(),
     };
@@ -113,7 +126,22 @@ export class MemoryRunStore {
     return this.held(run);
   }
 
+  /** The product's use of its caps, as the ledger would give it. */
+  async productUsage(): Promise<{ roundsUsed: number; spentMicroUsd: bigint }> {
+    return { roundsUsed: 0, spentMicroUsd: this.spentMicroUsd };
+  }
+
+  /** How many of the next `advance` or `saveWork` statements fail as a statement (a dropped connection), before anything is written. */
+  failWrites = 0;
+  private statement(): void {
+    if (this.failWrites > 0) {
+      this.failWrites -= 1;
+      throw new Error('connection lost');
+    }
+  }
+
   async advance(run: ClaimedRun, to: PhotoModelStep, work?: Record<string, unknown> | null): Promise<boolean> {
+    this.statement();
     if (to === 'READY' || to === 'RENDER' || to === 'SIZE_QUESTION' || to === 'SCAN_MEASURE' || !mayStep(run.round, run.step, to)) throw new Error(`STEP_NOT_ALLOWED: ${run.step} -> ${to}`);
     if (!this.held(run) || this.step !== run.step) return false;
     this.step = to;
@@ -124,6 +152,7 @@ export class MemoryRunStore {
   }
 
   async saveWork(run: ClaimedRun, work: Record<string, unknown>): Promise<boolean> {
+    this.statement();
     if (!this.held(run)) return false;
     this.work = structuredClone(work);
     return true;
@@ -132,6 +161,7 @@ export class MemoryRunStore {
   async noteCall(run: ClaimedRun, kind: PhotoModelRoundKind, task: string, options: { retry?: boolean; caps?: PhotoModelCaps } = {}) {
     const tasks: readonly string[] = PHOTO_MODEL_ROUND_TASKS[kind];
     if (!tasks.includes(task)) return { kind: 'REFUSED' as const };
+    await this.beforeNote?.();
     if (options.retry && !mayRetryUnderCap({ roundsUsed: 0, spentMicroUsd: this.spentMicroUsd }, options.caps!)) return { kind: 'PRODUCT_CAPPED' as const };
     const starts = this.roundTasks.filter((started) => started === task).length;
     if (!this.held(run) || this.roundTasks.length >= tasks.length * PHOTO_MODEL_TASK_MAX_STARTS || starts !== (options.retry ? 1 : 0)) return { kind: 'REFUSED' as const };

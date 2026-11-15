@@ -8,8 +8,9 @@
  * amount, the model's name, a score. The only text of the model that leaves is a question's own sentence, which clients
  * treat as untrusted. `vendor-projection.spec.ts` walks the result for forbidden keys.
  */
-import { vendorBand, type VendorBand } from '@keyif/photo-model';
+import { BUILDER_ISSUE_LEVEL, vendorBand, type VendorBand } from '@keyif/photo-model';
 import type { QuestionRow } from './round-store';
+import { CHECK_ROW_QUESTIONS } from './runner-rules';
 import type { PhotoModelRunStatus, PhotoModelStep } from './run-state';
 import type { PhotoModelRunRow, PhotoModelVersionRow } from './run-store';
 import { parsePhotoModelKey, parseRenders, type PhotoModelView } from './storage-keys';
@@ -56,6 +57,19 @@ export function vendorReasonOf(code: string | null): VendorRunReason | null {
   return REASON[code] ?? (code.startsWith('AI_') ? 'SERVICE_UNAVAILABLE' : 'INTERNAL');
 }
 
+/**
+ * What the vendor can do about a check row (review of part 7, minor 10), so that a FAIL is never a dead end on the page:
+ *  - `RESHOOT`: the row asks for a photo (a close-up, a missing view): upload it.
+ *  - `ANSWER`: the row opens a question of its code (`CHECK_ROW_QUESTIONS`): answer it. From the row alone: a question
+ *    already answered, or one past the version's five, still says ANSWER; the page matches it with the version's questions.
+ *  - `CORRECT`: the vendor can change it with a correction of their own (part 9), or confirm "the product is like this".
+ *  - `TEAM`: the fault is ours, not the product's and not the photos': a seam or a mirror image our code put into a tile, an
+ *    issue of the builder, a file validation code. Nothing the vendor does changes it; the page says the team looks at it.
+ *  - `NONE`: nothing to do (the check passed, nothing checked the layer, or a note that needs no action).
+ */
+export const VENDOR_CHECK_ACTIONS = ['ANSWER', 'CORRECT', 'RESHOOT', 'TEAM', 'NONE'] as const;
+export type VendorCheckAction = (typeof VENDOR_CHECK_ACTIONS)[number];
+
 export interface VendorCheckView {
   code: string;
   layer: string;
@@ -64,6 +78,28 @@ export interface VendorCheckView {
   question: boolean;
   /** The row asks for a photo. */
   reshoot: boolean;
+  /** What the vendor can do about the row; see `VENDOR_CHECK_ACTIONS`. */
+  action: VendorCheckAction;
+}
+
+/** Findings a vendor may change with a correction although they do not fail the version. Every other FLAG is a note. */
+const CORRECTABLE_FLAGS: readonly string[] = ['COLOUR_DIFFERS', 'SIZE_MISMATCH', 'PATTERN_SCALE', 'PATTERN_DIRECTION'];
+/** FAIL rows whose fault is our own code's: a tile with a seam, and a tile of mirror images (the only way PATTERN_DIRECTION fails). */
+const OUR_FAULTS: readonly string[] = ['PATTERN_SEAM', 'PATTERN_DIRECTION'];
+
+/**
+ * The action of one row, from the row alone, in this order: a photo asked for; nothing to do for a pass or an unchecked
+ * layer; a FAIL that is ours (the two tile faults, every builder code, every row of the file layer); a question this part
+ * opens for the row's code (`CHECK_ROW_QUESTIONS`); any other FAIL is the vendor's to correct or confirm; a FLAG is
+ * correctable only for the findings listed above.
+ */
+export function vendorCheckAction(row: Pick<VendorCheckView, 'code' | 'layer' | 'level' | 'question' | 'reshoot'>): VendorCheckAction {
+  if (row.reshoot) return 'RESHOOT';
+  if (row.level === 'OK' || row.level === 'NOT_CHECKED') return 'NONE';
+  if (row.level === 'FAIL' && (OUR_FAULTS.includes(row.code) || Object.hasOwn(BUILDER_ISSUE_LEVEL, row.code) || row.layer === 'file')) return 'TEAM';
+  if (row.question && CHECK_ROW_QUESTIONS[row.code]) return 'ANSWER';
+  if (row.level === 'FAIL') return 'CORRECT';
+  return CORRECTABLE_FLAGS.includes(row.code) ? 'CORRECT' : 'NONE';
 }
 
 export interface VendorVersionView {
@@ -141,7 +177,8 @@ export function vendorChecksOf(checks: unknown): VendorCheckView[] {
     const level = LEVELS.find((name) => name === row.level);
     if (!level) continue;
     const validated = row.code === 'GLB_VALIDATION' && level === 'NOT_CHECKED';
-    rows.push({ code: row.code, layer: row.layer, level: validated ? 'OK' : level, question: row.question === true, reshoot: row.reshoot === true });
+    const shown = { code: row.code, layer: row.layer, level: validated ? ('OK' as const) : level, question: row.question === true, reshoot: row.reshoot === true };
+    rows.push({ ...shown, action: vendorCheckAction(shown) });
   }
   return rows;
 }
@@ -150,7 +187,7 @@ export function vendorChecksOf(checks: unknown): VendorCheckView[] {
  * Rule 12, D5: the band from the checks alone, never from a score: RESHOOT when a row asks for a photo, else NEEDS_WORK
  * when a row is a FAIL or opens a question or the version has an open question, else GOOD.
  */
-export function vendorBandOf(checks: readonly VendorCheckView[], openQuestions: number): VendorBand {
+export function vendorBandOf(checks: readonly (Pick<VendorCheckView, 'level' | 'question' | 'reshoot'> & Partial<VendorCheckView>)[], openQuestions: number): VendorBand {
   const band = vendorBand(checks);
   return band === 'GOOD' && openQuestions > 0 ? 'NEEDS_WORK' : band;
 }

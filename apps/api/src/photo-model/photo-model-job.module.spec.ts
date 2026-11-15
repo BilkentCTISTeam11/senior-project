@@ -11,6 +11,7 @@ import { PHOTO_SET_RUN_SEAM } from '../capture-evidence/photo-set-run.seam';
 import { ProductPhotoSetService } from '../capture-evidence/product-photo-set.service';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { PerUserRateCounter } from '../rate-limit/per-user-throttle';
 import { StorageService } from '../storage/storage.service';
 import { TenantService } from '../tenancy/tenant.service';
 import { PhotoModelJobModule } from './photo-model-job.module';
@@ -31,14 +32,17 @@ const config = {
   isTest: true, isProduction: false, evidenceStorage: null,
   photoModel: { enabled: false, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: [] },
   aiCapture: { monthlyBudgetMicroUsd: 0n, vendorMonthlyBudgetMicroUsd: 0n, buildMonthlyBudgetMicroUsd: 0n },
+  ai: { key: '' },
 };
 @Global()
 @Module({
   providers: [
     { provide: PrismaService, useValue: {} }, { provide: AppConfigService, useValue: config }, { provide: StorageService, useValue: { reviewStorageConfigured: false } },
     { provide: TenantService, useValue: {} }, { provide: AuditService, useValue: {} },
+    // The per-account counter of `@ThrottlePerUser` (the application's RateLimitModule is global).
+    { provide: PerUserRateCounter, useValue: new PerUserRateCounter() },
   ],
-  exports: [PrismaService, AppConfigService, StorageService, TenantService, AuditService],
+  exports: [PrismaService, AppConfigService, StorageService, TenantService, AuditService, PerUserRateCounter],
 })
 class AppGlobals {}
 @Module({ providers: [{ provide: AiClient, useValue: {} }], exports: [AiClient] })

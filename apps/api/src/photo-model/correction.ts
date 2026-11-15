@@ -175,9 +175,27 @@ export interface QuestionInput {
   text: string | null;
 }
 
-/** D7 / review minor 5: a model's sentence must not carry a number that reads as a rating ("8/10", "%70"). */
+/**
+ * What reads as a rating in a sentence, in Turkish or English (review of part 7, minor 11). Each needs its number or its
+ * sign: a word alone ("puan", "star") in a question about the product is not a rating.
+ *  - a fraction, with a number or a placeholder above the line: `8/10`, `3 / 5`, `x/10`, `?/5`;
+ *  - a percentage: `70%`, `%85`, `yüzde 70`;
+ *  - "out of": `8 out of 10`, `10 üzerinden 8`;
+ *  - points: `7 puan`, `puan 7`, `puanı: 7`, `score 8`, `skor 8`, `rating 4`, `8 points`;
+ *  - stars: `★`, `⭐`, `5 yıldız`, `4 stars`, `yıldız: 5`.
+ */
+const RATING_PATTERNS: readonly RegExp[] = [
+  /\d\s*\/\s*\d/u,
+  /(?:^|[^\p{L}\p{N}])[\p{L}?]\s*\/\s*(?:5|10|100)(?![\p{L}\p{N}])/u,
+  /\d\s*%|%\s*\d|yüzde\s*\d/iu,
+  /\d\s*(?:out\s+of|üzerinden)\s*\d/iu,
+  /\d\s*(?:puan|points?|pts)(?![\p{L}])|(?:puan\p{L}*|score|skor\p{L}*|rating|points?)\s*[:=]?\s*\d/iu,
+  /[★☆⭐✩✪🌟]|\d\s*(?:yıldız|stars?)(?![\p{L}])|(?:yıldız\p{L}*|stars?)\s*[:=]?\s*\d/iu,
+];
+
+/** D7 / review minor 5: a model's sentence must not carry a number that reads as a rating ("8/10", "%70", "8 out of 10", "7 puan", stars). */
 export function readsAsRating(text: string): boolean {
-  return /\d\s*\/\s*\d|\d\s*%|%\s*\d/.test(text);
+  return RATING_PATTERNS.some((pattern) => pattern.test(text));
 }
 
 /**

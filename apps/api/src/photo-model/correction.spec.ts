@@ -121,6 +121,23 @@ describe('a question (D7)', () => {
     for (const text of ['Üç ayak mı dört ayak mı?', '2 kapak var', 'Model 2024 mü?']) expect(readsAsRating(text)).toBe(false);
   });
 
+  it('review minor 11: ratings in words, with a placeholder, in points and in stars are refused too; a product\'s own numbers are not', () => {
+    const ratings = [
+      'Bu model 8 out of 10 mu?', '10 üzerinden 8 verir misiniz?', 'Puan 7 mi?', 'puanı: 7', '7 puan uygun mu?', 'Benzerlik x/10', 'Emin değilim, ?/5',
+      'score 8', 'Skor 9 olur mu?', 'rating 4', '8 points', '★★★☆☆', '⭐ kaç?', '5 yıldız mı?', '4 stars', 'yıldız: 5', 'Yüzde 70 mi?',
+    ];
+    for (const text of ratings) expect(readsAsRating(text), text).toBe(true);
+    const questions = [
+      'Ayaklar 10 cm mi?', 'Kapak sayısı 2 mi 3 mü?', 'Raf 5 tane mi?', 'Arka ayak 100 mm kısa mı?', 'Koltuk 3 kişilik mi?', 'Bu puf yıldız şeklinde mi?',
+      'Is the top a star shape?', 'Does it have 10 legs or 5?', 'Çekmece 5 mi/6 mı?', 'Pointed feet or round?', 'Üzerinden örtü geçiyor mu?',
+    ];
+    for (const text of questions) expect(readsAsRating(text), text).toBe(false);
+    // Through the parser: a model's question or option that reads as a rating is dropped, never stored.
+    expect(parseQuestion({ source: 'MODEL', code: 'UNCERTAIN', kind: 'TEXT', text: 'Benzerlik 8 out of 10 mu?' })).toBeNull();
+    expect(parseQuestion({ source: 'MODEL', code: 'MODEL_OTHER', kind: 'CHOICE', text: 'Hangisi?', options: ['5 yıldız', 'Ahşap'] })).toBeNull();
+    expect(parseQuestion({ source: 'MODEL', code: 'UNCERTAIN', kind: 'TEXT', text: 'Ayaklar 10 cm mi?' })).not.toBeNull();
+  });
+
   it('a version keeps at most five questions, in order', () => {
     const many = Array.from({ length: 8 }, (_unused, index) => ({ ...model, code: `SUBJECT_${index}` }));
     expect(parseQuestions([{ nonsense: true }, ...many]).map((question) => question.code)).toEqual(['SUBJECT_0', 'SUBJECT_1', 'SUBJECT_2', 'SUBJECT_3', 'SUBJECT_4']);

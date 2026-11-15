@@ -24,14 +24,15 @@ import { PHOTO_MODEL_BUILDER, type PhotoModelBuilder } from './photo-model-build
 import { PhotoModelPause, PhotoModelService, type PhotoModelProduct } from './photo-model.service';
 import { blueprintTask, repairTask, SYSTEM, type ProductFacts } from './prompts';
 import {
-  aiFailureEffect, callStartCounts, mayCall, PHOTO_MODEL_MAX_ATTEMPTS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect,
+  aiFailureEffect, callStartCounts, mayCall, mayRetryUnderCap, PHOTO_MODEL_MAX_ATTEMPTS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect,
   workerFailureEffect, type PhotoModelFailureEffect, type PhotoModelRoundKind, type PhotoModelStep,
 } from './run-state';
 import { PhotoModelRunStore, type ClaimedRun } from './run-store';
 import {
   draftOfRepairAnswer, PHOTO_MODEL_HOLD_RETRY_MS, PHOTO_MODEL_INPUT_RETRY_MS, PHOTO_MODEL_ROWS_PER_RUN, PHOTO_MODEL_TICK_MS, photoModelStartWarnings,
-  scanCheckInput, storableDraft, versionQuestions, type PhotoModelGate,
+  scanCheckInput, sizeQuestionParams, storableDraft, versionQuestions, type PhotoModelGate,
 } from './runner-rules';
+import { roundChangeRows, withCheckRows } from './round-checks';
 import { PHOTO_MODEL_BUILD_MAX_BYTES } from './storage-keys';
 
 export type PhotoModelRowOutcome = 'ready' | 'waiting-worker' | 'waiting-vendor' | 'waiting-budget' | 'delayed' | 'failed' | 'cancelled' | 'lost';
@@ -90,6 +91,8 @@ interface Claim {
   roundVersionId: string | null;
   /** The set's stored photos, read once per claim. */
   frames?: Buffer[];
+  /** The draft of the version the round started from (`round.baseVersionId`); absent in a FIRST round. */
+  baseDraft?: unknown;
 }
 
 type Next = { next: ClaimedRun };
@@ -265,12 +268,42 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     // Review M7: a version records the frames it was built from; the set may only have grown behind them.
     const versions = run.step === 'RENDER' ? await this.store.versionsOfRunUnscoped(run.id) : [];
     const roundVersionId = versions.find((version) => version.roundId === run.round.id)?.id ?? null;
+    let baseDraft: unknown;
     for (const versionId of [run.round.baseVersionId, roundVersionId]) {
       if (!versionId) continue;
       const version = await this.store.versionForRunner(run.id, versionId);
       if (!version || !startsWithFrames(set.frameShas, version.frameShas)) return this.fail(run, 'SET_CHANGED');
+      if (versionId === run.round.baseVersionId) baseDraft = version.draft;
     }
-    return { set, product, roundVersionId };
+    return { set, product, roundVersionId, ...(baseDraft === undefined ? {} : { baseDraft }) };
+  }
+
+  /**
+   * Review of part 7 (M2, minor 13): the set and the consent ONCE MORE, inside a claim. A claim can send two paid calls and
+   * build from photos it read minutes ago; the checks of `guard` are then as old as the claim. Asked immediately before every
+   * paid call's start is noted and before the one file is written: the product's live set must still be the run's, and its
+   * uploader must still hold the consent. Otherwise the run is cancelled as `guard` would cancel it (a replaced set is
+   * SET_REPLACED, a set that ended EVIDENCE_GONE, a withdrawn consent CONSENT_WITHDRAWN) and nothing more is sent or
+   * written. Null: go on.
+   */
+  private async setStillHolds(run: ClaimedRun, claim: Claim): Promise<PhotoModelRowOutcome | null> {
+    const set = await this.sets.liveSetOfProduct(claim.product.id);
+    if (!set || set.id !== claim.set.id) return this.cancel(run, set ? 'SET_REPLACED' : 'EVIDENCE_GONE');
+    if (!(await this.service.setConsentHolds(set))) return this.cancel(run, 'CONSENT_WITHDRAWN');
+    return null;
+  }
+
+  /**
+   * Review of part 7 (minor 2): a write that keeps a paid answer is tried once more when the statement itself fails (a
+   * dropped connection), before the answer is given up to the next claim, which would pay for it again. A write that
+   * answers "the lease is lost" is not a failure and is not repeated.
+   */
+  private async twice<T>(write: () => Promise<T>): Promise<T> {
+    try {
+      return await write();
+    } catch {
+      return write();
+    }
   }
 
   private step(run: ClaimedRun, claim: Claim): Promise<StepResult> {
@@ -331,7 +364,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       // are calibrated (part 6: `CHECK_CALIBRATED.SIZE_MISMATCH`, false today); until then the mismatch is a flag on the
       // version. SEAM (part 9): the vendor's answer (`answerSizeQuestion`) and the product's size update.
       if (scan?.size.verdict === 'MISMATCH' && CHECK_CALIBRATED.SIZE_MISMATCH) {
-        return (await this.store.waitForVendor(run, { scanMm: scan.size.scan, declaredMm: scan.size.declared })) ? 'waiting-vendor' : 'lost';
+        // Flat numbers (`scanLongMm` …): the vendor's projection keeps numbers and flags of a question's params, nothing nested.
+        return (await this.store.waitForVendor(run, sizeQuestionParams(scan.size))) ? 'waiting-vendor' : 'lost';
       }
       return this.advance(run, 'DRAFT');
     }
@@ -370,10 +404,11 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     const draft = storableDraft(candidate);
     // Reading a draft is cheap (no geometry is built): whether it BUILDS is the build thread's to find out.
     const read = draft ? blueprintFromDraft(draft, size) : { blueprint: null, notes: ['the answer is not a blueprint object'] };
-    if (draft && read.blueprint) return this.advance(answer.run, 'BUILD', { photoPlan: work.photoPlan, draft });
+    // The paid answer is kept by ONE statement (the step and the draft together); should that statement fail it is tried once more.
+    if (draft && read.blueprint) return this.twice(() => this.advance(answer.run, 'BUILD', { photoPlan: work.photoPlan, draft }));
     if (task === 'draft' && mayCall(KIND, answer.run.roundTasks, 'repair')) {
       const next: RoundWork = { photoPlan: work.photoPlan, repair: { draft, report: { ok: false, notes: read.notes } } };
-      if (!(await this.store.saveWork(answer.run, { ...next }))) return 'lost';
+      if (!(await this.twice(() => this.store.saveWork(answer.run, { ...next })))) return 'lost';
       return { next: { ...answer.run, work: { ...next } } };
     }
     return this.fail(answer.run, 'DRAFT_UNUSABLE');
@@ -418,12 +453,17 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       return this.advance(run, 'FIX', { photoPlan: work.photoPlan, repair: { draft, report } });
     }
     if (output.glb.byteLength > PHOTO_MODEL_BUILD_MAX_BYTES) return this.fail(run, 'BUILD_TOO_LARGE');
+    // Rule 19, for every round after the first (parts 8 and 9): what the round changed against the version it started from.
+    // A part that disappeared, or a change outside the round's layer, is a FAIL row of the version (`round-checks.ts`); no
+    // other check looks at what was there before. SEAM (part 8): a FRAME round passes the frame's own part ids as
+    // `replacedParts`. A FIRST round has no base and gets no such row.
+    if (claim.baseDraft !== undefined) table = withCheckRows(table, roundChangeRows({ previous: claim.baseDraft, next: draft, layer: run.round.layer }));
 
     const n = 1 + Math.max(0, ...(await this.store.versionsOfRunUnscoped(run.id)).map((version) => version.n));
-    // The set once more, and the lease, immediately before the one file the API writes (review B1): a run that was cancelled
-    // or whose set ended meanwhile writes nothing.
-    const live = await this.sets.liveSetOfProduct(claim.product.id);
-    if (!live || live.id !== claim.set.id) return this.cancel(run, 'EVIDENCE_GONE');
+    // The set and the consent once more, and the lease, immediately before the one file the API writes (review B1): a run
+    // that was cancelled, or whose set ended or was replaced meanwhile, writes nothing.
+    const ended = await this.setStillHolds(run, claim);
+    if (ended) return ended;
     if (!(await this.store.renew(run))) return 'lost';
     try {
       await this.storage.putPhotoModelBuild(run.id, n, output.glb);
@@ -500,10 +540,29 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     content.push({ type: 'text', text });
     if (this.stopped) return { outcome: await this.shutdown(run) };
 
+    // Review M2: this may be the claim's second paid call, minutes after its checks, with the photos held in memory. The set
+    // and the uploader's consent are asked again here, immediately before the start is noted: nothing is sent for a set that
+    // ended or was replaced, or after the consent was withdrawn.
+    const ended = await this.setStillHolds(run, claim);
+    if (ended) return { outcome: ended };
+
+    // D11: the round starts under the cap less one call (`mayStartRound`); every later start is sent only while the
+    // product's booked spend is under its cap. The store checks that for a task's second start; a task's FIRST start after
+    // the round's first call (the repair) is checked here, so a product can end at most one call over its cap.
+    if (task !== 'draft' && !retry && !mayRetryUnderCap(await this.store.productUsage(claim.product.id), this.service.caps)) {
+      return { outcome: await this.fail(run, 'PRODUCT_CAPPED') };
+    }
+
     const noted = await this.store.noteCall(run, KIND, task, { retry, caps: this.service.caps });
     if (noted.kind === 'PRODUCT_CAPPED') return { outcome: await this.fail(run, 'PRODUCT_CAPPED') };
     if (noted.kind === 'REFUSED') return { outcome: 'lost' };
     const current: ClaimedRun = { ...run, roundTasks: noted.started };
+    // Review of part 7 (minor 4): the process began to stop between the note and the send. Nothing was sent, so nothing is
+    // booked: the start is given back and the run goes to the queue as it was.
+    if (this.abort.signal.aborted) {
+      const started = await this.store.unnoteCall(current, task);
+      return { outcome: await this.shutdown(started ? { ...current, roundTasks: started } : current) };
+    }
     try {
       const result = await this.ai.generate<Record<string, unknown>>({
         feature: PHOTO_MODEL_FEATURE,
@@ -532,6 +591,19 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       this.log.error(`Photo model: a call of run ${run.id} failed outside the client: ${(error as Error)?.name ?? 'error'}`);
       return { outcome: await this.retryOrFail(run, 'INTERNAL') };
     }
+    // Review of part 7 (minor 3): an abort this process caused by stopping (a deploy) never fails a round. The call is booked
+    // at its worst case by the client either way. When it was the task's first start, the start stays on the row and the
+    // next process sends the second. When it was already the second, the table would fail the round (no third start); that
+    // start is given back instead, so the next process sends it again as a second start, which the store lets through only
+    // while the product's booked spend (this aborted call included) is under its cap. The attempt is not counted.
+    if (this.stopped && error.code === 'AI_ABORTED') {
+      let current = run;
+      if (run.roundTasks.filter((started) => started === task).length >= PHOTO_MODEL_TASK_MAX_STARTS) {
+        const started = await this.store.unnoteCall(run, task);
+        if (started) current = { ...run, roundTasks: started };
+      }
+      return { outcome: (await this.store.release(current, { afterMs: 1000, countAttempt: false, code: error.code })) ? 'delayed' : 'lost' };
+    }
     const effect = aiFailureEffect(error.code, { kind: KIND, task, started: run.roundTasks, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
     // Never billed (a budget, a busy lease, a rate limit, configuration): the start is given back, so waiting never uses up a task.
     let current = run;
@@ -546,12 +618,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
         const code = (crossed && budgetCodeOf(crossed)) ?? 'AI_BUDGET_EXCEEDED';
         return { outcome: (await this.store.waitForBudget(current, code)) ? 'waiting-budget' : 'lost' };
       }
-      case 'RELEASE': {
-        // A call this process aborted because it is stopping (a deploy) is booked and counted like any abort, but the run does
-        // not wait out the transient pause for it: the next process may send the task's second start at once.
-        const afterMs = this.stopped && error.code === 'AI_ABORTED' ? 1000 : effect.afterMs;
-        return { outcome: (await this.store.release(current, { afterMs, countAttempt: effect.countAttempt, code: error.code })) ? 'delayed' : 'lost' };
-      }
+      case 'RELEASE':
+        return { outcome: (await this.store.release(current, { afterMs: effect.afterMs, countAttempt: effect.countAttempt, code: error.code })) ? 'delayed' : 'lost' };
       case 'REPAIR':
         return { unusable: true, run: current };
       case 'FAIL_ROUND':

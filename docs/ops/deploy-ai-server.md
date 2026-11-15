@@ -145,29 +145,39 @@ two jobs on the asset queue (`photo-model-scan`, `photo-model-render`). Nothing 
    - `PHOTO_MODEL_ENABLED=true`: the switch. While false nothing is enrolled or claimed, the photo-set routes and the
      photo-model routes answer 503, and rows wait. The purge keeps running whatever it says.
    - `PHOTO_MODEL_VENDOR_IDS=<VendorProfile id>[,<id>…]`: the vendors the routes are open for. **Empty (the default)
-     opens them for nobody**; every other vendor gets 403 `PHOTO_MODEL_NOT_OPEN`. The first opening is the owner's own
+     opens them for nobody**; every other vendor gets 403 `PHOTO_MODEL_NOT_OPEN`, on the photo-set routes
+     (`vendor/products/:id/photo-set`: upload, add, read) as on the photo-model routes. The first opening is the owner's own
      vendor (owner decision, 2026-11-14). A value that is not a list of ids refuses the start of the API. A vendor taken
      off the list keeps its runs, held, until its photo set expires.
    - `AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD` above 0 (proposed 160 of a capture budget of 200), `AI_CAPTURE_MONTHLY_BUDGET_USD`
      and `AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD` above 0 (the vendor's at least `PHOTO_MODEL_PRODUCT_BUDGET_USD` + 1.04).
    - `S3_REVIEW_BUCKET` (API and worker) and the capture-evidence bucket, as for the judge.
+   - `ANTHROPIC_API_KEY` set: without it the start answers 503 `PHOTO_MODEL_UNAVAILABLE` (no run is enrolled, so none
+     of the product's three runs of the day is used) and the runner claims nothing (`Photo model enabled but idle:
+     AI_NOT_CONFIGURED`).
    - `AI_LEASE_TTL_SECONDS` is not raised.
 3. **The consent text.** The routes stay dark in production until version 2 of the `OBJECT_CAPTURE` text is released by
    the lawyer (`packages/legal`): the start answers 503 `PHOTO_MODEL_CONSENT_TEXT_UNRELEASED` and the runner claims
    nothing (`c logs api`: `Photo model enabled but idle: CONSENT_TEXT_UNRELEASED`). The switch is a second lock, not a
    substitute.
 4. **After switching on**: `c logs api` shows no `Photo model enabled but idle: …` line (the reasons are `OFF`,
-   `CAPTURE_BUDGET_ZERO`, `BUILD_BUDGET_ZERO`, `NO_REVIEW_STORAGE`, `NO_EVIDENCE_STORAGE`, `CONSENT_TEXT_UNRELEASED`)
+   `AI_NOT_CONFIGURED`, `CAPTURE_BUDGET_ZERO`, `BUILD_BUDGET_ZERO`, `NO_REVIEW_STORAGE`, `NO_EVIDENCE_STORAGE`, `CONSENT_TEXT_UNRELEASED`)
    and none of the three warnings above. Start one run from the owner's vendor: `c logs worker` shows the
    `photo-model-render` job, and `GET vendor/products/:id/photo-model` goes from `WORKING` to `READY`.
 5. **What the log says while it runs** (never a key, a prompt or an answer): `Photo model paused for 30 min after
    BLENDER_UNAVAILABLE` (new runs are refused with 503 `PHOTO_MODEL_PAUSED`; runs in flight go on), `… after AI_…` for a
    configuration fault of the provider (claims pause too), `a photo-model-render job could not be enqueued` (Valkey; the
    run's deadline counts the try and the job is sent once more), `Photo model purge: the files of run … could not be
-   deleted` (tried again on a later pass). The pauses live in the API's memory: a restart clears them.
+   deleted` (tried again on a later pass). The pauses live in the API's memory: a restart clears them, and with more
+   than one API process each process pauses on its own. Start and cancel are limited to 10 a minute per address and
+   per signed-in account (429 with `Retry-After`); the file routes to 240 renders / 60 models per address and 120 / 30
+   per account.
 6. **Money.** Every call of a run is booked under the operation `pm-<runId>` (`ai_calls.operation_id`); a product's
    spend is the sum over its runs. A deploy aborts a call in flight; the client books it at its worst case (1.04 USD)
-   and the run sends that task once more after the restart. A run at a ceiling waits (`WAITING_BUDGET`): the vendor's
+   and the run sends that task once more after the restart (also when it was the task's second start: an abort by a
+   deploy never fails a round, and the resent start is refused once the product's booked spend reaches its cap). A
+   process that is **killed** (OOM, `docker kill`) books nothing for the call it had in flight: the start is on the
+   run's row, but the ledger has no row for it. Watch `ai_calls` against the provider's console after such a crash. A run at a ceiling waits (`WAITING_BUDGET`): the vendor's
    own month until the first of the next UTC month, any other ceiling for six hours at a time, so a raised budget is
    picked up within six hours without a restart.
 7. **Files and deletion.** A run's renders and models hold photo pixels and follow the photo set: when the set ends

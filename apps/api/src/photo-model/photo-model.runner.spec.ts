@@ -471,3 +471,144 @@ describe('gate, pause and shutdown', () => {
     expect((await t.runner.runOnce()).claimed).toBe(0);
   });
 });
+
+describe('review of part 7', () => {
+  /** A second runner on the same run and world: the next process after a deploy. */
+  const nextProcess = (t: ReturnType<typeof setup>, script: AiStep[]) => {
+    const ai = fakeAi(script);
+    const { runner } = runnerWith({ store: t.store.asStore, ai, jobs: t.jobs, storage: t.storage, builder: t.builder, world: t.world });
+    return { ai, tick: async () => (await runner.runOnce()).outcomes };
+  };
+
+  it('M2: consent withdrawn during the first call, whose answer cannot be read: the repair is NOT sent; the run is cancelled', async () => {
+    const t = setup();
+    t.ai.script = [during(() => { t.world.consent = false; }, 'no JSON at all'), { revised: EXAMPLE_DRAFT }];
+    expect(await t.tick()).toEqual(['cancelled']);
+    expect(t.store).toMatchObject({ status: 'CANCELLED', failureCode: 'CONSENT_WITHDRAWN' });
+    expect(t.ai.calls).toHaveLength(1);
+    expect(t.store.notes).toEqual(['+draft']);
+    expect(t.builder.builds).toBe(0);
+  });
+
+  it('M2: the set ending or being replaced during the first call stops the second call the same way; and before the FIX call after a build', async () => {
+    for (const [setId, code] of [[null, 'EVIDENCE_GONE'], [randomUUID(), 'SET_REPLACED']] as const) {
+      const t = setup();
+      t.ai.script = [during(() => { t.world.setId = setId; }, { boxes: 'none' }), { revised: EXAMPLE_DRAFT }];
+      expect(await t.tick()).toEqual(['cancelled']);
+      expect(t.store.failureCode).toBe(code);
+      expect(t.ai.calls).toHaveLength(1);
+    }
+    // BUILD -> FIX in one claim: the consent is withdrawn while the build runs; the repair call of FIX is not sent.
+    const t = setup({ script: [EXAMPLE_DRAFT, { revised: EXAMPLE_DRAFT }] });
+    t.builder.build = async () => { t.world.consent = false; return unbuiltOutput(); };
+    expect(await t.tick()).toEqual(['cancelled']);
+    expect(t.store.failureCode).toBe('CONSENT_WITHDRAWN');
+    expect(t.ai.calls).toHaveLength(1);
+  });
+
+  it('minor 13: a set replaced while the draft is written or built cancels the run as SET_REPLACED, and nothing is stored', async () => {
+    const t = setup();
+    t.ai.script = [during(() => { t.world.setId = randomUUID(); }, EXAMPLE_DRAFT)];
+    expect(await t.tick()).toEqual(['cancelled']);
+    expect(t.store).toMatchObject({ status: 'CANCELLED', failureCode: 'SET_REPLACED' });
+    expect(t.storage.builds.size).toBe(0);
+    expect(t.store.versions).toHaveLength(0);
+  });
+
+  it('the repair\'s first start is not sent once the product\'s booked spend has reached its cap (cap + one call is the bound)', async () => {
+    const t = setup();
+    t.ai.script = [during(() => { t.store.spentMicroUsd = 6_000_000n; }, 'no JSON at all'), { revised: EXAMPLE_DRAFT }];
+    expect(await t.tick()).toEqual(['failed']);
+    expect(t.store).toMatchObject({ status: 'FAILED', failureCode: 'PRODUCT_CAPPED' });
+    expect(t.ai.calls).toHaveLength(1);
+    expect(t.store.notes).toEqual(['+draft']);
+    // One micro-dollar under the cap, the repair is sent.
+    const under = setup();
+    under.ai.script = [during(() => { under.store.spentMicroUsd = 5_999_999n; }, 'no JSON at all'), { revised: EXAMPLE_DRAFT }];
+    expect(await under.tick()).toEqual(['waiting-worker']);
+    expect(under.store.notes).toEqual(['+draft', '+repair']);
+  });
+
+  it('minor 2: the statement that keeps a paid draft fails once: it is written on the second try, and the draft is not paid for again', async () => {
+    const t = setup();
+    t.ai.script = [during(() => { t.store.failWrites = 1; }, EXAMPLE_DRAFT)];
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.ai.calls).toHaveLength(1);
+    expect(t.store.versions[0]!.input.draft).toEqual(EXAMPLE_DRAFT);
+    // The same for the unreadable answer kept for the repair.
+    const repair = setup();
+    repair.ai.script = [during(() => { repair.store.failWrites = 1; }, { boxes: 'none' }), { revised: EXAMPLE_DRAFT }];
+    expect(await repair.tick()).toEqual(['waiting-worker']);
+    expect(repair.store.notes).toEqual(['+draft', '+repair']);
+  });
+
+  it('minor 3: a deploy during a task\'s SECOND start does not fail the round: the start is given back and the next process sends it', async () => {
+    const t = setup({ script: [new AiError('AI_TIMEOUT'), HANG] });
+    expect(await t.tick()).toEqual(['delayed']);
+    t.store.comeDue();
+    const running = t.runner.runOnce();
+    await t.ai.hanging;
+    expect(t.store.roundTasks).toEqual(['draft', 'draft']);
+    await t.runner.onModuleDestroy();
+    expect((await running).outcomes).toEqual(['delayed']);
+    expect(t.store).toMatchObject({ status: 'PENDING', step: 'DRAFT', failureCode: 'AI_ABORTED', roundTasks: ['draft'] });
+    expect(t.store.notes).toEqual(['+draft', '+draft', '-draft']);
+    // The next process: the second start again, and the round goes on.
+    const next = nextProcess(t, [EXAMPLE_DRAFT]);
+    t.store.comeDue();
+    expect(await next.tick()).toEqual(['waiting-worker']);
+    expect(next.ai.calls).toHaveLength(1);
+  });
+
+  it('minor 3: the start given back is a second start still: it is not sent with the product at its cap', async () => {
+    const t = setup({ script: [new AiError('AI_TIMEOUT'), HANG] });
+    await t.tick();
+    t.store.comeDue();
+    const running = t.runner.runOnce();
+    await t.ai.hanging;
+    await t.runner.onModuleDestroy();
+    await running;
+    // The aborted call was booked at its worst case.
+    t.store.spentMicroUsd = 6_000_000n;
+    const next = nextProcess(t, [EXAMPLE_DRAFT]);
+    t.store.comeDue();
+    expect(await next.tick()).toEqual(['failed']);
+    expect(t.store.failureCode).toBe('PRODUCT_CAPPED');
+    expect(next.ai.calls).toHaveLength(0);
+  });
+
+  it('minor 4: the process begins to stop between the note and the send: nothing is sent and the start is given back', async () => {
+    const t = setup();
+    t.store.beforeNote = () => { void t.runner.onModuleDestroy(); };
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.ai.calls).toHaveLength(0);
+    expect(t.store.notes).toEqual(['+draft', '-draft']);
+    expect(t.store).toMatchObject({ status: 'PENDING', step: 'DRAFT', failureCode: 'SHUTDOWN', roundTasks: [], attempts: 0 });
+  });
+
+  it('rule 19: a later round\'s version carries what the round changed against its base: a part that disappeared is a FAIL row (the wiring; no route queues such a round yet)', async () => {
+    const t = setup();
+    const shas = [0, 1, 2].map((index) => index.toString(16).padStart(2, '0').repeat(32));
+    const before = structuredClone(EXAMPLE_DRAFT) as { boxes: Record<string, unknown>[] };
+    before.boxes.push({ ...before.boxes[0]!, id: 'rail-left' }, { ...before.boxes[0]!, id: 'rail-right' });
+    const baseVersionId = t.store.addReadyVersion(before as unknown as Record<string, unknown>, shas);
+    // A SURFACE round that is already at BUILD with a draft that lost the two rails.
+    t.store.roundOf = { origin: 'CORRECTION', layer: 'SURFACE', baseVersionId };
+    t.store.step = 'BUILD';
+    t.store.work = { photoPlan: { photos: [0, 1, 2], edge: 1280 }, draft: EXAMPLE_DRAFT };
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    const rows = t.store.versions.at(-1)!.input.checks as { code: string; level: string; detail: { parts: string[]; count: number } }[];
+    expect(rows.find((row) => row.code === 'PARTS_REMOVED')).toMatchObject({ level: 'FAIL', detail: { count: 2, parts: ['rail-left', 'rail-right'] } });
+    expect(rows.find((row) => row.code === 'CHANGED_OUTSIDE_LAYER')).toMatchObject({ level: 'FAIL' });
+    // A first round has no such rows.
+    const first = setup();
+    await first.tick();
+    expect((first.store.versions[0]!.input.checks as { code: string }[]).map((row) => row.code)).not.toContain('PARTS_REMOVED');
+  });
+
+  it('D4: the size question, were it asked, carries flat numbers a vendor may see', async () => {
+    // Asked only once the size thresholds are calibrated (part 6); the parameters' shape is fixed here.
+    const params = (await import('./runner-rules')).sizeQuestionParams({ scan: { long: 1502.4, short: 598, height: 2101 }, declared: { long: 1200, short: 600, height: 2100 } });
+    expect(params).toEqual({ scanLongMm: 1502, scanShortMm: 598, scanHeightMm: 2101, declaredLongMm: 1200, declaredShortMm: 600, declaredHeightMm: 2100 });
+  });
+});

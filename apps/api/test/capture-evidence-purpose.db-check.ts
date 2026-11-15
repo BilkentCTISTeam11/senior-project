@@ -105,7 +105,8 @@ beforeAll(async () => {
   await observer.query(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $5, 'tr'), ($3, $4, 'OBJECT_CAPTURE', 1, $5, 'tr')`,
     [randomUUID(), ids.user, randomUUID(), ids.scanner, 'a'.repeat(64)]);
 
-  const config = { get: () => url.href, isProduction: true, isTest: true, photoModel: { enabled: true } } as unknown as AppConfigService;
+  // The check's vendor is on the list (`PHOTO_MODEL_VENDOR_IDS`): the photo-set routes refuse every other vendor (part 7 review, M1).
+  const config = { get: () => url.href, isProduction: true, isTest: true, photoModel: { enabled: true, allowedVendorIds: [ids.vendor] } } as unknown as AppConfigService;
   for (let i = 0; i < 3; i++) { const p = new PrismaService(config); await p.$connect(); pools.push(p); }
   evidence = new CaptureEvidenceService(pools[0]!, storage, new AuditService(pools[0]!), DEFAULT_CONSENT_POLICY);
   sets = new ProductPhotoSetService(pools[0]!, storage, evidence, config, policy, texts, NO_PHOTO_SET_RUNS);

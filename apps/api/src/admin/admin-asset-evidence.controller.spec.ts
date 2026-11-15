@@ -409,6 +409,9 @@ describe('OC-09 A2: frame bytes reach a client from one file only', () => {
     // OC-10a part 7: the photo-model controller sends a version's RENDERS (review bucket) to the product's vendor with the same
     // helper. It reads no evidence: the lines below still hold for it.
     expect(users(/sendPrivateImage\(/)).toEqual(['admin/admin-asset-evidence.controller.ts', 'common/private-image.response.ts', 'photo-model/photo-model.controller.ts']);
+    // Review of part 7, minor 15: the model-file helper has one caller too, the photo-model controller (a version's GLB from
+    // the review bucket). A new caller of either helper must be looked at before it ships.
+    expect(users(/sendPrivateModel\(/)).toEqual(['common/private-image.response.ts', 'photo-model/photo-model.controller.ts']);
     expect(readFileSync(join(src, 'photo-model/photo-model.controller.ts'), 'utf8')).not.toMatch(/readFrame|getEvidence|EvidenceStorage/);
     // The storage read itself has one caller: the evidence service (`readFrames` and `readFrame`). Nothing else can fetch a frame.
     expect(users(/\bgetEvidence\(/)).toEqual(['capture-evidence/capture-evidence.service.ts', 'storage/evidence-storage.service.ts']);

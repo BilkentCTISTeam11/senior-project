@@ -32,6 +32,8 @@ const WRITE_LEASE_SECONDS = 600;
 const WRITE_BUDGET_MS = 300_000;
 
 export const PHOTO_MODEL_UNAVAILABLE = { code: 'PHOTO_MODEL_UNAVAILABLE', message: 'Building a model from photos is not available now.' } as const;
+/** The switch is on, but the routes are open only for the vendors named in `PHOTO_MODEL_VENDOR_IDS` (the photo-set routes and the photo-model routes alike). */
+export const PHOTO_MODEL_NOT_OPEN = { code: 'PHOTO_MODEL_NOT_OPEN', message: 'Building a model from photos is not open for this vendor yet.' } as const;
 /** The switch is on, but the consent text that covers product photos (OBJECT_CAPTURE version 2) cannot be granted here yet. */
 export const PHOTO_MODEL_CONSENT_TEXT_UNRELEASED = { code: 'PHOTO_MODEL_CONSENT_TEXT_UNRELEASED', message: 'Building a model from photos is not available yet.' } as const;
 
@@ -122,9 +124,17 @@ export class ProductPhotoSetService {
   /**
    * 503 before anything is read: while `PHOTO_MODEL_ENABLED` is false (every route), and for a write also while the consent text
    * product photos need is not grantable here. The second is a lock of its own, not a consequence of the switch (spec D3).
+   *
+   * Between the two, for the vendor of the request: 403 PHOTO_MODEL_NOT_OPEN unless the vendor is named in
+   * `PHOTO_MODEL_VENDOR_IDS` (review of part 7, M1). The photo set exists only to build a model from; a vendor the model
+   * routes are closed for must not be asked for the consent or upload photos that can never be built from. Every route passes
+   * its vendor; `vendorId` is left out only by `view`, whose caller has checked it.
    */
-  assertAvailable(kind: 'read' | 'write'): void {
+  assertAvailable(kind: 'read' | 'write', vendorId?: string): void {
     if (!this.config.photoModel.enabled) throw new ServiceUnavailableException(PHOTO_MODEL_UNAVAILABLE);
+    if (vendorId !== undefined && !this.config.photoModel.allowedVendorIds.includes(vendorId.toLowerCase())) {
+      throw new ForbiddenException(PHOTO_MODEL_NOT_OPEN);
+    }
     if (kind === 'write' && !isObjectCapturePurposeReleased(this.texts, this.policy, 'PRODUCT_PHOTOS', this.config.isProduction)) {
       throw new ServiceUnavailableException(PHOTO_MODEL_CONSENT_TEXT_UNRELEASED);
     }
@@ -166,7 +176,7 @@ export class ProductPhotoSetService {
    * A product that already has a set answers 409 PHOTO_SET_EXISTS unless `replace` is set.
    */
   async create(input: PhotoSetRequest & { replace: boolean }): Promise<PhotoSetView> {
-    this.assertAvailable('write');
+    this.assertAvailable('write', input.vendorId);
     const slots = this.slotsOf(input, PHOTO_SET_MIN_PHOTOS);
     const missing = missingPhotoSlots(slots);
     if (missing.length > 0) {
@@ -208,7 +218,7 @@ export class ProductPhotoSetService {
    * were; the stray objects are overwritten by the next append or deleted with the set (the sweep deletes all twelve keys).
    */
   async append(input: PhotoSetRequest): Promise<PhotoSetView> {
-    this.assertAvailable('write');
+    this.assertAvailable('write', input.vendorId);
     const slots = this.slotsOf(input, 1);
     if (!this.storage.enabled) throw unavailable();
     await this.preCheck(input);

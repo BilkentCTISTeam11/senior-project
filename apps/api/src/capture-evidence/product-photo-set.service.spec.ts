@@ -171,7 +171,8 @@ function setup(options: { enabled?: boolean; production?: boolean; texts?: Conse
     putEvidence: vi.fn(async (id: string, frame: number, body: Buffer) => { if (frame === failPut.at) throw new Error('put refused'); objects.set(`${id}/${frame}`, body); }),
   };
   const evidence = new CaptureEvidenceService(db.prisma as unknown as PrismaService, storage as unknown as EvidenceStorage, {} as AuditService, DEFAULT_CONSENT_POLICY);
-  const config = { photoModel: { enabled: options.enabled ?? true }, isProduction: options.production ?? false } as unknown as AppConfigService;
+  // Both vendors of this spec are on the list (`PHOTO_MODEL_VENDOR_IDS`): what is tested here lies behind that lock.
+  const config = { photoModel: { enabled: options.enabled ?? true, allowedVendorIds: ['vendor-a', 'vendor-b'] }, isProduction: options.production ?? false } as unknown as AppConfigService;
   const service = new ProductPhotoSetService(db.prisma as unknown as PrismaService, storage as unknown as EvidenceStorage, evidence, config, options.policy ?? POLICY_V2,
     options.texts ?? textsWithV2(true), { ...NO_PHOTO_SET_RUNS, ...options.runs });
   const base = { vendorId: 'vendor-a', productId: db.products[0]!.id, userId: 'user-a' };

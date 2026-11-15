@@ -3,7 +3,7 @@ import {
 } from '@nestjs/common';
 import { missingPhotoSlots } from '@keyif/scene-schema';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
-import { PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_UNAVAILABLE, ProductPhotoSetService } from '../capture-evidence/product-photo-set.service';
+import { PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_NOT_OPEN, PHOTO_MODEL_UNAVAILABLE, ProductPhotoSetService } from '../capture-evidence/product-photo-set.service';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { type PhotoModelObject, ReviewObjectError, StorageService } from '../storage/storage.service';
@@ -96,6 +96,9 @@ export class PhotoModelService {
   gate(): PhotoModelGate {
     return photoModelGate({
       enabled: this.config.photoModel.enabled,
+      // Review of part 7 (minor 6): without the provider's key every call fails as AI_NOT_CONFIGURED, after a run has used
+      // one of the product's three starts of the day. The gate says so first: no start, no claim.
+      aiKey: this.config.ai.key.trim() !== '',
       captureBudgetMicroUsd: this.config.aiCapture.monthlyBudgetMicroUsd,
       vendorBudgetMicroUsd: this.config.aiCapture.vendorMonthlyBudgetMicroUsd,
       buildBudgetMicroUsd: this.config.aiCapture.buildMonthlyBudgetMicroUsd,
@@ -127,9 +130,7 @@ export class PhotoModelService {
    */
   assertOpen(vendorId: string, kind: 'read' | 'start'): void {
     if (!this.config.photoModel.enabled) throw new ServiceUnavailableException(PHOTO_MODEL_UNAVAILABLE);
-    if (!this.isVendorAllowed(vendorId)) {
-      throw new ForbiddenException({ code: 'PHOTO_MODEL_NOT_OPEN', message: 'Building a model from photos is not open for this vendor yet.' });
-    }
+    if (!this.isVendorAllowed(vendorId)) throw new ForbiddenException(PHOTO_MODEL_NOT_OPEN);
     if (kind === 'read') return;
     const gate = this.gate();
     if (gate === 'CONSENT_TEXT_UNRELEASED') throw new ServiceUnavailableException(PHOTO_MODEL_CONSENT_TEXT_UNRELEASED);
@@ -186,6 +187,12 @@ export class PhotoModelService {
     const [scan] = await this.prisma.$queryRaw<{ id: string }[]>`
       SELECT id FROM assets_3d WHERE product_id = ${product.id} AND tier = 'TIER3_VENDOR_SCAN' AND repair_source_asset_id IS NULL
       ORDER BY version DESC, id DESC LIMIT 1`;
+
+    // Review of part 7 (minor 1): a live run of the product whose files are already due (its set ended) is ended HERE, in a
+    // statement that commits. `enrol` would end it inside the transaction below, and a refusal after that (a call of that run
+    // may still be in flight) would roll the end back: the run would be live and due again, every later start would end it
+    // afresh and be refused afresh. Ended first, its end stays and the wait is counted from one moment.
+    await retryOnDeadlock(() => this.runs.endDueRunsOfProduct(product.id));
 
     let outcome: EnrolRunOutcome;
     try {
@@ -280,6 +287,8 @@ export class PhotoModelService {
         if ((await this.runs.liveRunForVendor(input.vendorId, input.productId))?.id !== run.id) throw notFound();
         throw new ServiceUnavailableException({ code: 'PHOTO_MODEL_FILE_UNAVAILABLE', message: 'The file cannot be read right now.' });
       }
+      // An object storage says is not there (REVIEW_OBJECT_MISSING), bytes that are not what the key names, a key that is not
+      // the version's: there is no such file to give, on a live run too. 404, never 503.
       throw notFound();
     }
     if ((await this.runs.liveRunForVendor(input.vendorId, input.productId))?.id !== run.id) throw notFound();

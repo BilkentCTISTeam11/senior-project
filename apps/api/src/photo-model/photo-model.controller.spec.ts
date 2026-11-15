@@ -9,11 +9,12 @@ import { ROLES_KEY } from '../common/decorators/roles.decorator';
 import { HttpExceptionFilter } from '../common/http-exception.filter';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { PerUserRateCounter } from '../rate-limit/per-user-throttle';
 import { ReviewObjectError, StorageService } from '../storage/storage.service';
 import { VENDOR_SCOPED_KEY } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 import { CONSENT_POLICY, CONSENT_TEXTS, DEFAULT_CONSENT_POLICY } from '../users/consent';
-import { VendorPhotoModelController } from './photo-model.controller';
+import { GLBS_PER_MINUTE, RENDERS_PER_MINUTE, STARTS_PER_MINUTE, VendorPhotoModelController } from './photo-model.controller';
 import { PhotoModelPause, PhotoModelService } from './photo-model.service';
 import { PhotoModelRoundStore } from './round-store';
 import { PhotoModelRunStore, type PhotoModelRunRow, type PhotoModelVersionRow } from './run-store';
@@ -43,7 +44,11 @@ describe('OC-10a photo-model routes', () => {
     set: { id: 'set-1', uploadedById: 'u', consentVersion: 2, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], leased: false } as Record<string, unknown> | null,
     callerConsent: true, uploaderConsent: true, enrol: { kind: 'INSERTED', id: RUN } as Record<string, unknown>, inFlightUntil: null as Date | null,
     run: null as PhotoModelRunRow | null, versions: [] as PhotoModelVersionRow[], inReview: false, cancelled: true, scan: [] as { id: string }[],
+    aiKey: 'a-key', user: 'caller',
   });
+  /** The per-account counter's clock: moved an hour on before every test, so each starts with empty windows. */
+  let clock = 0;
+  const order: string[] = [];
   const state = initial();
   const runRow = (over: Partial<PhotoModelRunRow> = {}): PhotoModelRunRow => ({
     id: RUN, productId, vendorId: VENDOR, evidenceId: 'set-1', scanAssetId: null, status: 'READY', step: 'READY', failureCode: null, roundOrigin: null, roundLayer: null,
@@ -56,7 +61,8 @@ describe('OC-10a photo-model routes', () => {
   });
 
   const runs = {
-    enrol: vi.fn(async () => state.enrol),
+    endDueRunsOfProduct: vi.fn(async (_productId: string) => { order.push('endDueRunsOfProduct'); return []; }),
+    enrol: vi.fn(async () => { order.push('enrol'); return state.enrol; }),
     callMayBeInFlightUntil: vi.fn(async () => state.inFlightUntil),
     liveRunForVendor: vi.fn(async (vendorId: string, product: string) => (vendorId === VENDOR && product === productId && state.run && !['FAILED', 'CANCELLED', 'EXPIRED'].includes(state.run.status) ? state.run : null)),
     latestRunForVendor: vi.fn(async (vendorId: string) => (vendorId === VENDOR ? state.run : null)),
@@ -92,9 +98,11 @@ describe('OC-10a photo-model routes', () => {
           useValue: {
             get photoModel() { return { enabled: state.enabled, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: state.allowed }; },
             get aiCapture() { return { monthlyBudgetMicroUsd: state.capture, vendorMonthlyBudgetMicroUsd: state.vendorBudget, buildMonthlyBudgetMicroUsd: state.build }; },
+            get ai() { return { key: state.aiKey }; },
             isProduction: true,
           },
         },
+        { provide: PerUserRateCounter, useValue: new PerUserRateCounter(() => clock) },
         { provide: CONSENT_POLICY, useValue: { required: DEFAULT_CONSENT_POLICY.required, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 2 } } },
         { provide: CONSENT_TEXTS, useValue: { sha256: () => 'a'.repeat(64), approved: () => state.v2 } },
       ],
@@ -103,11 +111,13 @@ describe('OC-10a photo-model routes', () => {
     app = moduleRef.createNestApplication({ logger: false });
     app.useGlobalFilters(new HttpExceptionFilter());
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
-    app.use((req: { user?: unknown; vendorId?: string }, _res: unknown, next: () => void) => { req.user = { id: 'caller', role: 'VENDOR_USER' }; req.vendorId = state.caller; next(); });
+    app.use((req: { user?: unknown; vendorId?: string }, _res: unknown, next: () => void) => { req.user = { id: state.user, role: 'VENDOR_USER' }; req.vendorId = state.caller; next(); });
     await app.init();
   });
   afterAll(async () => { await app.close(); });
   beforeEach(() => {
+    clock += 3_600_000;
+    order.length = 0;
     Object.assign(state, initial());
     for (const mock of [...Object.values(runs), rounds.questionsForVendor, getObject, assertOwned, consent]) mock.mockClear();
     (pause as unknown as { starts: number; claims: number }).starts = 0;
@@ -241,6 +251,63 @@ describe('OC-10a photo-model routes', () => {
       expect([res.status, res.body.code]).toEqual([503, 'PHOTO_MODEL_PAUSED']);
       expect(runs.enrol).not.toHaveBeenCalled();
     });
+
+    it('review minor 6: without the provider\'s key the start answers 503 PHOTO_MODEL_UNAVAILABLE and uses no slot of the day; reading still works', async () => {
+      for (const aiKey of ['', '   ']) {
+        state.aiKey = aiKey;
+        const res = await http().post(base);
+        expect([res.status, res.body.code]).toEqual([503, 'PHOTO_MODEL_UNAVAILABLE']);
+      }
+      expect(runs.enrol).not.toHaveBeenCalled();
+      expect(runs.endDueRunsOfProduct).not.toHaveBeenCalled();
+      expect((await http().get(base)).status).toBe(200);
+    });
+
+    it('review minor 1: a due run of the product is ended in a step of its own, before the enrolment transaction; a refused start still leaves it ended', async () => {
+      await http().post(base);
+      expect(order).toEqual(['endDueRunsOfProduct', 'enrol']);
+      expect(runs.endDueRunsOfProduct).toHaveBeenCalledWith(productId);
+      // Refused inside the transaction (a call of the previous run may be in flight): the end was made before and outside it.
+      order.length = 0;
+      state.inFlightUntil = new Date('2026-11-15T10:06:40Z');
+      expect((await http().post(base)).body.code).toBe('PHOTO_MODEL_PREVIOUS_RUN_ENDING');
+      expect(order).toEqual(['endDueRunsOfProduct', 'enrol']);
+    });
+  });
+
+  describe('review minor 7: a budget per signed-in account, beside the per-address one', () => {
+    it('start and cancel: the eleventh call of one account in a minute is 429, with Retry-After; another account is not affected; the next minute is free again', async () => {
+      for (const path of [base, `${base}/cancel`]) {
+        for (let i = 0; i < STARTS_PER_MINUTE; i++) expect((await http().post(path)).status, `${path} ${i}`).not.toBe(429);
+        const refused = await http().post(path);
+        expect(refused.status).toBe(429);
+        expect(refused.headers['retry-after']).toBe('60');
+        expect(refused.headers['x-ratelimit-limit-account']).toBe(String(STARTS_PER_MINUTE));
+      }
+      const starts = runs.enrol.mock.calls.length;
+      expect(starts).toBe(STARTS_PER_MINUTE);
+      state.user = 'colleague';
+      expect((await http().post(base)).status).toBe(201);
+      state.user = 'caller';
+      clock += 60_000;
+      expect((await http().post(base)).status).toBe(201);
+    });
+
+    it('the file routes: renders and model files each have their own budget per account; a refused read reads nothing', async () => {
+      ready();
+      for (let i = 0; i < RENDERS_PER_MINUTE; i++) await http().get(`${base}/versions/${VERSION}/renders/front`);
+      const reads = getObject.mock.calls.length;
+      expect(reads).toBe(RENDERS_PER_MINUTE);
+      const refused = await http().get(`${base}/versions/${VERSION}/renders/front`);
+      expect(refused.status).toBe(429);
+      expect(refused.headers['cache-control']).toBe('private, no-store');
+      expect(getObject.mock.calls.length).toBe(reads);
+      // The model file's budget is its own.
+      for (let i = 0; i < GLBS_PER_MINUTE; i++) expect((await http().get(`${base}/versions/${VERSION}/glb`)).status).toBe(200);
+      expect((await http().get(`${base}/versions/${VERSION}/glb`)).status).toBe(429);
+      // Reading the run is not budgeted per account (it is polled).
+      expect((await http().get(base)).status).toBe(200);
+    });
   });
 
   describe('POST cancel', () => {
@@ -331,6 +398,16 @@ describe('OC-10a photo-model routes', () => {
       ready();
       getObject.mockImplementationOnce(async () => { throw new ReviewObjectError('REVIEW_OBJECT_MISMATCH'); });
       expect((await http().get(`${base}/versions/${VERSION}/glb`)).status).toBe(404);
+    });
+
+    it('review minor 12: an object storage says is not there answers 404 on a live run, not 503', async () => {
+      for (const file of ['renders/front', 'glb']) {
+        ready();
+        getObject.mockImplementationOnce(async () => { throw new ReviewObjectError('REVIEW_OBJECT_MISSING'); });
+        const res = await http().get(`${base}/versions/${VERSION}/${file}`);
+        expect([res.status, res.body.code]).toEqual([404, 'NOT_FOUND']);
+        expect(res.headers['cache-control']).toBe('private, no-store');
+      }
     });
   });
 });

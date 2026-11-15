@@ -29,10 +29,13 @@ export const PHOTO_MODEL_PROMPT_VERSION = 'pm-1';
 const LEASE_MARGIN_MS = 5_000;
 
 export type PhotoModelGate =
-  | 'ON' | 'OFF' | 'CAPTURE_BUDGET_ZERO' | 'BUILD_BUDGET_ZERO' | 'NO_REVIEW_STORAGE' | 'NO_EVIDENCE_STORAGE' | 'CONSENT_TEXT_UNRELEASED' | 'LEASE_TOO_SHORT';
+  | 'ON' | 'OFF' | 'AI_NOT_CONFIGURED' | 'CAPTURE_BUDGET_ZERO' | 'BUILD_BUDGET_ZERO' | 'NO_REVIEW_STORAGE' | 'NO_EVIDENCE_STORAGE' | 'CONSENT_TEXT_UNRELEASED'
+  | 'LEASE_TOO_SHORT';
 
 export interface PhotoModelGateInput {
   enabled: boolean;
+  /** The provider's key is set (`ANTHROPIC_API_KEY`). Without it every call would fail as AI_NOT_CONFIGURED after a run was started. */
+  aiKey: boolean;
   captureBudgetMicroUsd: bigint;
   vendorBudgetMicroUsd: bigint;
   buildBudgetMicroUsd: bigint;
@@ -46,13 +49,14 @@ export interface PhotoModelGateInput {
 export const PHOTO_MODEL_LONGEST_CALL_MS = Math.max(...Object.values(PHOTO_MODEL_CALL_LIMITS).map((limit) => limit.timeoutMs));
 
 /**
- * Spec D8, D11, D3: nothing is enrolled, claimed or started unless the switch is on, every ceiling a build call must fit is
+ * Spec D8, D11, D3: nothing is enrolled, claimed or started unless the switch is on, the provider's key is set, every ceiling a build call must fit is
  * above zero, both private buckets are set, the consent text for product photos is grantable here, and the `build` lease
  * and the row lease outlive the longest call (as the judge refuses to start on too short a lease). Rows wait meanwhile.
  */
 export function photoModelGate(input: PhotoModelGateInput): PhotoModelGate {
   if (!input.enabled) return 'OFF';
   if (PHOTO_MODEL_LEASE_TTL_MS < PHOTO_MODEL_LONGEST_CALL_MS + LEASE_MARGIN_MS || PHOTO_MODEL_ROW_LEASE_SECONDS * 1000 < PHOTO_MODEL_LEASE_TTL_MS) return 'LEASE_TOO_SHORT';
+  if (!input.aiKey) return 'AI_NOT_CONFIGURED';
   if (input.captureBudgetMicroUsd <= 0n || input.vendorBudgetMicroUsd <= 0n) return 'CAPTURE_BUDGET_ZERO';
   if (input.buildBudgetMicroUsd <= 0n) return 'BUILD_BUDGET_ZERO';
   if (!input.reviewStorage) return 'NO_REVIEW_STORAGE';
@@ -100,23 +104,52 @@ export function storableDraft(value: unknown): Record<string, unknown> | null {
   return isObject(value) && !hasScoreKey(value) ? value : null;
 }
 
-/** The check rows that open a question in this part, and the question's code. `FRAME_END_LOOSE` (`BAR_END`) comes with the frame layer (part 8). */
-const QUESTION_OF_ROW: Readonly<Record<string, (typeof CHECK_QUESTION_CODES)[number]>> = {
+/**
+ * Every check code whose row can ask (`question: true` in `assembleCheckTable`), and what the version does about it: the
+ * code of the closed question it opens, or null with the reason. A test builds a table in which every such check asks and
+ * fails when a code is missing here, so a check that starts to ask cannot go unanswered silently.
+ *  - `PARTS_INTERSECT`, `PART_FLOATS`, `PATTERN_DIRECTION`: a yes/no question of the same code.
+ *  - `SIZE_MISMATCH`: null. It is asked once, by the run, before DRAFT (D4: the one waiting rule, `waitForVendor`), never
+ *    per version; the store drops it from a version's questions too.
+ *  - `FRAME_END_LOOSE`: null until part 8. Its question (`BAR_END`) is one per loose end, with the bar and the choices the
+ *    frame layer knows; no frame layer runs yet, so the row cannot occur.
+ *  - `PATTERN_SCALE`: null. D7 has no question for it; it asks only once calibrated, and until part 9 gives it a code and a
+ *    control the vendor's row says "correct" (`vendorCheckAction`).
+ */
+export const CHECK_ROW_QUESTIONS: Readonly<Record<string, (typeof CHECK_QUESTION_CODES)[number] | null>> = {
   PARTS_INTERSECT: 'PARTS_INTERSECT',
   PART_FLOATS: 'PART_FLOATS',
   PATTERN_DIRECTION: 'PATTERN_DIRECTION',
+  SIZE_MISMATCH: null,
+  FRAME_END_LOOSE: null,
+  PATTERN_SCALE: null,
 };
+const QUESTION_OF_ROW = CHECK_ROW_QUESTIONS;
+
+/**
+ * The size question's parameters (D4), flat and numeric so that the vendor's projection keeps them: the scan's and the
+ * declared size in whole millimetres, yaw-free (the long and the short side of the footprint, and the height).
+ */
+export function sizeQuestionParams(size: Pick<ScanCheckInput['size'], 'scan' | 'declared'>): Record<string, number> {
+  return {
+    scanLongMm: Math.round(size.scan.long), scanShortMm: Math.round(size.scan.short), scanHeightMm: Math.round(size.scan.height),
+    declaredLongMm: Math.round(size.declared.long), declaredShortMm: Math.round(size.declared.short), declaredHeightMm: Math.round(size.declared.height),
+  };
+}
 
 /**
  * D5, D7: the closed questions a version's check table opens: one per row that asks (`question: true`; in this slice
  * exactly the FAIL rows of calibrated checks). Each is a yes/no ("is the product really like this?"); its text is the
  * client's, from the code. `params` carries numbers only: a part's id is a word of the model's and is not shown.
  */
-export function checkQuestions(rows: readonly Pick<CheckRow, 'code' | 'question' | 'detail'>[]): Record<string, unknown>[] {
+export function checkQuestions(rows: readonly (Pick<CheckRow, 'code' | 'question' | 'detail'> & Partial<Pick<CheckRow, 'level'>>)[]): Record<string, unknown>[] {
   const questions: Record<string, unknown>[] = [];
   for (const row of rows) {
     const code = QUESTION_OF_ROW[row.code];
     if (!row.question || !code) continue;
+    // A PATTERN_DIRECTION FAIL is a tile of mirror images our own code made (the vendor's row says TEAM,
+    // `vendorCheckAction`): asking the vendor "is the product like this?" about it would make our fault theirs to accept.
+    if (row.code === 'PATTERN_DIRECTION' && row.level === 'FAIL') continue;
     const count = typeof row.detail.count === 'number' ? row.detail.count : 1;
     questions.push({ source: 'CHECK', code, kind: 'YES_NO', params: { count }, options: [] });
   }

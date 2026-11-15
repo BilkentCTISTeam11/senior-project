@@ -78,15 +78,18 @@ export class PhotoSetReadResponse {
 }
 
 /**
- * Answers 503 before the multipart body is read: PHOTO_MODEL_UNAVAILABLE while PHOTO_MODEL_ENABLED is false, and
- * PHOTO_MODEL_CONSENT_TEXT_UNRELEASED while the consent text for product photos cannot be granted here.
+ * Answers before the multipart body is read: 503 PHOTO_MODEL_UNAVAILABLE while PHOTO_MODEL_ENABLED is false, 403
+ * PHOTO_MODEL_NOT_OPEN for a vendor that is not named in PHOTO_MODEL_VENDOR_IDS (the vendor the tenant guard resolved; a
+ * request without one is refused the same way), and 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED while the consent text for
+ * product photos cannot be granted here.
  */
 @Injectable()
 export class PhotoSetWriteGateInterceptor implements NestInterceptor {
   constructor(private readonly sets: ProductPhotoSetService) {}
 
-  intercept(_context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    this.sets.assertAvailable('write');
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    const vendorId = context.switchToHttp().getRequest<{ vendorId?: unknown }>().vendorId;
+    this.sets.assertAvailable('write', typeof vendorId === 'string' ? vendorId : '');
     return next.handle();
   }
 }
@@ -96,7 +99,7 @@ export const PhotoSetPhotosInterceptor = framesInterceptor({ field: 'photos', ma
 
 const ERRORS =
   '400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), ' +
-  'MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; ' +
+  'MULTIPART_LIMIT; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; ' +
   '503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY';
 
 /**
@@ -118,7 +121,7 @@ export class VendorProductPhotoSetController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'The product\'s photo set: each photo\'s number, view and size, and the required views still missing. `photoSet` is null when there is none. 503 PHOTO_MODEL_UNAVAILABLE' })
+  @ApiOperation({ summary: 'The product\'s photo set: each photo\'s number, view and size, and the required views still missing. `photoSet` is null when there is none. 503 PHOTO_MODEL_UNAVAILABLE; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet)' })
   @ApiOkResponse({ type: PhotoSetReadResponse })
   async read(
     @VendorId() vendorId: string,
@@ -126,7 +129,7 @@ export class VendorProductPhotoSetController {
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
   ): Promise<PhotoSetReadResponse> {
-    this.sets.assertAvailable('read');
+    this.sets.assertAvailable('read', vendorId);
     const product = await this.ownedObjectProduct(vendorId, productId, user, req);
     return { photoSet: await this.sets.view(product.id) };
   }

@@ -23,7 +23,15 @@ export const REVIEW_READ_TIMEOUT_MS = 10_000;
 
 export type ReviewObjectErrorCode =
   | 'REVIEW_STORAGE_UNAVAILABLE' | 'REVIEW_KEY_INVALID' | 'REVIEW_OBJECT_TOO_LARGE' | 'REVIEW_OBJECT_TIMEOUT'
-  | 'REVIEW_OBJECT_UNREADABLE' | 'REVIEW_OBJECT_MISMATCH' | 'REVIEW_OBJECT_NOT_PNG' | 'REVIEW_OBJECT_NOT_GLB';
+  | 'REVIEW_OBJECT_UNREADABLE' | 'REVIEW_OBJECT_MISMATCH' | 'REVIEW_OBJECT_NOT_PNG' | 'REVIEW_OBJECT_NOT_GLB'
+  /** OC-10a part 7 review: storage answered that there is no such object (not a fault of storage: the answer is 404, not 503). */
+  | 'REVIEW_OBJECT_MISSING';
+
+/** Whether an SDK error says "no such object" (S3's NoSuchKey, or a plain 404). Read from the error's name and status only. */
+function isMissingObject(error: unknown): boolean {
+  const e = error as { name?: unknown; Code?: unknown; $metadata?: { httpStatusCode?: unknown } } | null;
+  return e?.name === 'NoSuchKey' || e?.Code === 'NoSuchKey' || e?.name === 'NotFound' || e?.$metadata?.httpStatusCode === 404;
+}
 
 /** OC-10a part 7: the whole read of one file of a photo-model run (a render of up to 1.5 MiB, a GLB of up to 6 MiB), body included. */
 export const PHOTO_MODEL_READ_TIMEOUT_MS = 20_000;
@@ -363,6 +371,8 @@ export class StorageService implements OnModuleInit {
       return await Promise.race([read, deadline]);
     } catch (error) {
       if (error instanceof ReviewObjectError) throw error;
+      // An object that is not there is an answer, not a fault: the caller answers 404 for it, not 503.
+      if (!abort.signal.aborted && isMissingObject(error)) throw new ReviewObjectError('REVIEW_OBJECT_MISSING');
       throw new ReviewObjectError(abort.signal.aborted ? 'REVIEW_OBJECT_TIMEOUT' : 'REVIEW_OBJECT_UNREADABLE');
     } finally {
       clearTimeout(timer);

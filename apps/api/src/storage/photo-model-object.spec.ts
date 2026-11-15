@@ -109,6 +109,21 @@ describe('getPhotoModelObject', () => {
     await expect(declared.service.getPhotoModelObject(photoModelGlbKey(RUN, 1, sha(glb)), { runId: RUN, n: 1 })).rejects.toMatchObject({ code: 'REVIEW_OBJECT_TOO_LARGE' });
   });
 
+  it('review minor 12: an object storage says is not there is REVIEW_OBJECT_MISSING (the caller\'s 404), any other fault REVIEW_OBJECT_UNREADABLE (its 503)', async () => {
+    vi.stubEnv('S3_REVIEW_BUCKET', 'private-review');
+    const key = photoModelGlbKey(RUN, 1, 'a'.repeat(64));
+    for (const missing of [Object.assign(new Error('The specified key does not exist.'), { name: 'NoSuchKey' }), Object.assign(new Error('x'), { name: 'Unknown', $metadata: { httpStatusCode: 404 } })]) {
+      const { service } = serviceWith(() => { throw missing; });
+      const error = await service.getPhotoModelObject(key, { runId: RUN, n: 1 }).catch((e: Error) => e);
+      expect(error).toMatchObject({ code: 'REVIEW_OBJECT_MISSING' });
+      expect((error as Error).message).not.toMatch(/private-review|photo-model|does not exist/);
+    }
+    for (const fault of [Object.assign(new Error('AccessDenied'), { name: 'AccessDenied', $metadata: { httpStatusCode: 403 } }), new Error('socket hang up')]) {
+      const { service } = serviceWith(() => { throw fault; });
+      await expect(service.getPhotoModelObject(key, { runId: RUN, n: 1 })).rejects.toMatchObject({ code: 'REVIEW_OBJECT_UNREADABLE' });
+    }
+  });
+
   it('without a review bucket nothing is read', async () => {
     vi.stubEnv('S3_REVIEW_BUCKET', '');
     const { service, spy } = serviceWith(() => { throw new Error('must not be called'); });

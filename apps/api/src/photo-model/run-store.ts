@@ -850,6 +850,17 @@ export class PhotoModelRunStore {
   }
 
   /**
+   * Review of part 7 (minor 1): the same for ONE product, in a statement of its own that commits, for the start route to
+   * call BEFORE its enrolment transaction. `enrol` ends a due run inside its transaction; a start that is then refused (a
+   * call of that run may still be in flight) rolls that end back, the run is live and due again, and the next start would
+   * end it afresh with a new `finished_at` and be refused again, for as long as nothing else ends it. Ended here first, the
+   * end stays, and the wait that follows it is counted from one moment. Waits for a row another transaction holds.
+   */
+  endDueRunsOfProduct(productId: string): Promise<{ id: string }[]> {
+    return endDueRuns(this.prisma, Prisma.sql`r.product_id = ${productId}`, null);
+  }
+
+  /**
    * Spec D8 / review B1, the purge's second phase (as the evidence sweep's claim): up to `limit` ENDED runs whose files
    * still exist and whose end is at least `graceSeconds` old, oldest attempt first, FOR UPDATE SKIP LOCKED, under a purge
    * lease of 300 s. The grace is what makes the deletion final: when a run is cancelled, fails or expires, a render job

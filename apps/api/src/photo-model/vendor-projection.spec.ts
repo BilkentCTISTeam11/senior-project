@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { QuestionRow } from './round-store';
 import type { PhotoModelRunRow, PhotoModelVersionRow } from './run-store';
 import { photoModelGlbKey, photoModelRenderKey, PHOTO_MODEL_VIEWS } from './storage-keys';
-import { vendorBandOf, vendorChecksOf, vendorReasonOf, vendorRunOf, VENDOR_RUN_REASONS } from './vendor-projection';
+import { sizeMismatchQuestion } from './correction';
+import { sizeQuestionParams } from './runner-rules';
+import { VENDOR_CHECK_ACTIONS, vendorBandOf, vendorCheckAction, vendorChecksOf, vendorReasonOf, vendorRunOf, VENDOR_RUN_REASONS } from './vendor-projection';
 import { PHOTO_MODEL_END_CODES, PHOTO_MODEL_ROUND_FAILURE_CODES, PHOTO_MODEL_RUN_STATUSES, PHOTO_MODEL_STEPS, PHOTO_MODEL_WORKER_FAILURE_CODES, PHOTO_MODEL_AI_FAILURES } from './run-state';
 
 const RUN = '11111111-2222-4333-8444-555555555555';
@@ -61,11 +63,11 @@ describe('the vendor projection of a run (D10, plan rules 12, 19, 21)', () => {
   it('shows rendered versions only, newest first, each with its checks as code, layer, level and two flags', () => {
     expect(full.versions.map((shown) => shown.n)).toEqual([2, 1]);
     expect(full.versions[0]!.checks).toEqual([
-      { code: 'SIZE_UNCHECKED', layer: 'size', level: 'NOT_CHECKED', question: false, reshoot: false },
-      { code: 'PARTS_INTERSECT', layer: 'structure', level: 'FAIL', question: true, reshoot: false },
-      { code: 'COLOUR_DIFFERS', layer: 'materials', level: 'FLAG', question: false, reshoot: false },
+      { code: 'SIZE_UNCHECKED', layer: 'size', level: 'NOT_CHECKED', question: false, reshoot: false, action: 'NONE' },
+      { code: 'PARTS_INTERSECT', layer: 'structure', level: 'FAIL', question: true, reshoot: false, action: 'ANSWER' },
+      { code: 'COLOUR_DIFFERS', layer: 'materials', level: 'FLAG', question: false, reshoot: false, action: 'CORRECT' },
       // A rendered version passed the file validation.
-      { code: 'GLB_VALIDATION', layer: 'file', level: 'OK', question: false, reshoot: false },
+      { code: 'GLB_VALIDATION', layer: 'file', level: 'OK', question: false, reshoot: false, action: 'NONE' },
     ]);
     expect(full.versions[0]!.uncheckedLayers).toEqual(['size']);
     expect(full.versions[0]!.band).toBe('NEEDS_WORK');
@@ -84,6 +86,48 @@ describe('the vendor projection of a run (D10, plan rules 12, 19, 21)', () => {
     expect(full.questions[1]).toMatchObject({ source: 'MODEL', text: 'Arka ayaklar düz mü?' });
     const waiting = vendorRunOf(PRODUCT, run({ status: 'WAITING_VENDOR', step: 'SIZE_QUESTION' }), [], [question({ id: 'q-size', versionId: null, code: 'SIZE_MISMATCH', kind: 'CHOICE', options: ['KEEP_ENTERED', 'USE_SCAN', 'NEW_SIZE'], params: {} })]);
     expect(waiting).toMatchObject({ status: 'WAITING_ANSWER', step: 'MEASURING', questions: [{ id: 'q-size', versionId: null, options: ['KEEP_ENTERED', 'USE_SCAN', 'NEW_SIZE'] }] });
+  });
+
+  it('the size question as it is really stored (the runner\'s params through the store\'s own question) keeps its six sizes for the vendor', () => {
+    // What `waitForVendor` inserts: `sizeMismatchQuestion(params)` with the params the runner makes from the scan's comparison.
+    const stored = sizeMismatchQuestion(sizeQuestionParams({ scan: { long: 1502.4, short: 598, height: 2101 }, declared: { long: 1200, short: 600, height: 2100 } }));
+    const row = question({ id: 'q-size', versionId: null, source: stored.source, code: stored.code, kind: stored.kind, options: stored.options, params: stored.params, text: stored.text });
+    const [shown] = vendorRunOf(PRODUCT, run({ status: 'WAITING_VENDOR', step: 'SIZE_QUESTION' }), [], [row]).questions;
+    expect(shown).toEqual({
+      id: 'q-size', versionId: null, source: 'CHECK', code: 'SIZE_MISMATCH', kind: 'CHOICE', options: ['KEEP_ENTERED', 'USE_SCAN', 'NEW_SIZE'], photoIndex: null, text: null,
+      params: { scanLongMm: 1502, scanShortMm: 598, scanHeightMm: 2101, declaredLongMm: 1200, declaredShortMm: 600, declaredHeightMm: 2100 },
+    });
+    // The nested shape of the first build of part 7 would have reached the vendor empty.
+    const nested = vendorRunOf(PRODUCT, run({ status: 'WAITING_VENDOR', step: 'SIZE_QUESTION' }), [], [question({ versionId: null, code: 'SIZE_MISMATCH', params: { scanMm: { long: 1502 }, declaredMm: { long: 1200 } } })]).questions[0]!;
+    expect(nested.params).toEqual({});
+  });
+
+  it('every check row says what the vendor can do about it: answer, correct, re-shoot, wait for the team, or nothing', () => {
+    const row = (code: string, layer: string, level: string, flags: { question?: boolean; reshoot?: boolean } = {}) => ({ code, layer, level, question: flags.question ?? false, reshoot: flags.reshoot ?? false, detail: {} });
+    const actions = Object.fromEntries(vendorChecksOf([
+      row('PARTS_INTERSECT', 'structure', 'FAIL', { question: true }), row('PART_FLOATS', 'structure', 'FAIL', { question: true }),
+      // Faults of our own code: nothing the vendor does changes them.
+      row('PATTERN_SEAM', 'materials', 'FAIL'), row('PATTERN_DIRECTION', 'materials', 'FAIL', { question: true }),
+      row('NOT_ON_FLOOR', 'structure', 'FAIL'), row('PART_DROPPED', 'structure', 'FAIL'), row('BOUNDS_UNDERFILLED', 'structure', 'FAIL'),
+      row('TOO_MANY_TRIANGLES', 'file', 'FAIL'),
+      // A FAIL that asks, but whose question this part does not open yet, and the rows of a later round: the vendor corrects or confirms.
+      row('FRAME_END_LOOSE', 'frame', 'FAIL', { question: true }), row('PARTS_REMOVED', 'structure', 'FAIL'), row('CHANGED_OUTSIDE_LAYER', 'structure', 'FAIL'),
+      row('SWATCH_TOO_SMALL', 'materials', 'FLAG', { reshoot: true }), row('SLOT_MISSING', 'photos', 'FLAG', { reshoot: true }),
+      row('COLOUR_DIFFERS', 'materials', 'FLAG'), row('SIZE_MISMATCH', 'size', 'FLAG'), row('PATTERN_SCALE', 'materials', 'FLAG'),
+      row('DUPLICATE_PART', 'structure', 'FLAG'), row('SWATCH_NO_PHOTO', 'materials', 'FLAG'),
+      row('BUILDER', 'structure', 'OK'), row('DETAIL_UNCHECKED', 'detail', 'NOT_CHECKED'),
+    ]).map((shown) => [shown.code, shown.action]));
+    expect(actions).toEqual({
+      PARTS_INTERSECT: 'ANSWER', PART_FLOATS: 'ANSWER',
+      PATTERN_SEAM: 'TEAM', PATTERN_DIRECTION: 'TEAM', NOT_ON_FLOOR: 'TEAM', PART_DROPPED: 'TEAM', BOUNDS_UNDERFILLED: 'TEAM', TOO_MANY_TRIANGLES: 'TEAM',
+      FRAME_END_LOOSE: 'CORRECT', PARTS_REMOVED: 'CORRECT', CHANGED_OUTSIDE_LAYER: 'CORRECT',
+      SWATCH_TOO_SMALL: 'RESHOOT', SLOT_MISSING: 'RESHOOT',
+      COLOUR_DIFFERS: 'CORRECT', SIZE_MISMATCH: 'CORRECT', PATTERN_SCALE: 'CORRECT',
+      DUPLICATE_PART: 'NONE', SWATCH_NO_PHOTO: 'NONE', BUILDER: 'NONE', DETAIL_UNCHECKED: 'NONE',
+    });
+    // No FAIL row is ever without something to do or someone who does it.
+    for (const code of ['X_NEW_CODE', 'PARTS_INTERSECT']) expect(vendorCheckAction({ code, layer: 'structure', level: 'FAIL', question: false, reshoot: false })).not.toBe('NONE');
+    expect([...VENDOR_CHECK_ACTIONS]).toEqual(['ANSWER', 'CORRECT', 'RESHOOT', 'TEAM', 'NONE']);
   });
 
   it('no link once the files are purged, for a run that has ended, or for a key that is not this run\'s and version\'s', () => {

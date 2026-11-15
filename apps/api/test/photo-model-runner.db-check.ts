@@ -10,7 +10,8 @@
  * a withdrawn consent; cancel mid-step; a render deadline passing once and twice; a scan continuing unmeasured; a FAIL
  * check opening a question; the caps refusing a start (the product's spend from the ledger, the day's runs, a live run, a
  * previous run that may still be in a call); a retry refused at the cap; another vendor refused everywhere; a replaced set
- * cancelling its run; shutdown aborting a call.
+ * cancelling its run; shutdown aborting a call. Part 7 review: the consent withdrawn, or the set ending, during the first
+ * call (no repair is sent: M2); a due run ended in a committed step before a start that is then refused (minor 1).
  *
  * Runs only against a disposable local database named in PHOTO_MODEL_DB_CHECK_DATABASE (and equal to DATABASE_URL's),
  * migrated to head, never one of the shared development databases:
@@ -68,6 +69,8 @@ const config = {
   isProduction: true, isTest: true,
   photoModel: { enabled: true, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: allowed },
   aiCapture: { monthlyBudgetMicroUsd: 200_000_000n, vendorMonthlyBudgetMicroUsd: 20_000_000n, buildMonthlyBudgetMicroUsd: 160_000_000n },
+  // The gate asks for the provider's key (part 7 review, minor 6); the client here is a script and never uses it.
+  ai: { key: 'db-check-unused' },
 } as unknown as AppConfigService;
 const texts: ConsentTexts = { sha256: () => 'a'.repeat(64), approved: () => true } as unknown as ConsentTexts;
 
@@ -423,7 +426,7 @@ describe('OC-10a part 7: drafts and faults', () => {
     ]);
     const view = await t.service.view(f.vendorId, f.productId);
     expect(view.run!.versions[0]).toMatchObject({ band: 'NEEDS_WORK' });
-    expect(view.run!.versions[0]!.checks).toContainEqual({ code: 'PARTS_INTERSECT', layer: 'structure', level: 'FAIL', question: true, reshoot: false });
+    expect(view.run!.versions[0]!.checks).toContainEqual({ code: 'PARTS_INTERSECT', layer: 'structure', level: 'FAIL', question: true, reshoot: false, action: 'ANSWER' });
     expect(view.run!.questions[0]).toMatchObject({ source: 'CHECK', code: 'PARTS_INTERSECT', kind: 'YES_NO', text: null, params: { count: 2 } });
     expect(JSON.stringify(view)).not.toMatch(/seat|leg"/);
   });
@@ -542,6 +545,53 @@ describe('OC-10a part 7: the set, the consent and a cancel', () => {
       await guard.beforeReplace(tx, { productId: f.productId, evidenceId: f.evidenceId, replacedById: randomUUID() });
     });
     expect(await run(runId)).toMatchObject({ status: 'CANCELLED', failure_code: 'SET_REPLACED', purge_due: true });
+  });
+
+  it('review M2: the consent withdrawn DURING the first call, whose answer cannot be read: the repair is not sent; the run is cancelled', async () => {
+    const f = await fixture();
+    const t = setup();
+    const runId = await t.start(f);
+    t.ai.script = [
+      during(async () => { await q(`UPDATE user_consents SET withdrawn_at = now() WHERE user_id = $1 AND type = 'OBJECT_CAPTURE'`, [f.userId]); }, 'no JSON at all'),
+      { revised: EXAMPLE_DRAFT },
+    ];
+    expect(await t.tick()).toEqual(['cancelled']);
+    expect(await run(runId)).toMatchObject({ status: 'CANCELLED', failure_code: 'CONSENT_WITHDRAWN', round_id: null, lease_token: null, purge_due: true });
+    expect(t.ai.calls).toHaveLength(1);
+    expect(await versionsOf(runId)).toEqual([]);
+    expect(t.builder.builds).toBe(0);
+    expect(t.jobs.jobs).toEqual([]);
+  });
+
+  it('review M2: the set ending DURING the first call stops the repair the same way (EVIDENCE_GONE)', async () => {
+    const f = await fixture();
+    const t = setup();
+    const runId = await t.start(f);
+    t.ai.script = [
+      during(async () => { await q(`UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', LOCALTIMESTAMP)) WHERE id = $1`, [f.evidenceId]); }, { boxes: 'none' }),
+      { revised: EXAMPLE_DRAFT },
+    ];
+    expect(await t.tick()).toEqual(['cancelled']);
+    expect(await run(runId)).toMatchObject({ status: 'CANCELLED', failure_code: 'EVIDENCE_GONE' });
+    expect(t.ai.calls).toHaveLength(1);
+    expect(t.storage.builds.size).toBe(0);
+  });
+
+  it('review minor 1: a due run is ended in a step that commits before the start; a start refused after it leaves the end, and its time, as they were', async () => {
+    const f = await fixture();
+    const t = setup();
+    const first = await t.start(f);
+    // The set ends without any claim or sweep: the run is live and due. The vendor uploads a new set and presses start.
+    await q(`UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', LOCALTIMESTAMP)) WHERE id = $1`, [f.evidenceId]);
+    await photoSet(f.vendorId, f.productId, f.userId);
+    expect(await refusal(t.service.start({ vendorId: f.vendorId, productId: f.productId, userId: f.userId }))).toMatchObject({ status: 409, code: 'PHOTO_MODEL_PREVIOUS_RUN_ENDING' });
+    const ended = await run(first);
+    expect(ended).toMatchObject({ status: 'EXPIRED', failure_code: 'EVIDENCE_GONE' });
+    expect(ended.finished_at).not.toBeNull();
+    // A second start is refused against the same end: it is not ended afresh.
+    expect(await refusal(t.service.start({ vendorId: f.vendorId, productId: f.productId, userId: f.userId }))).toMatchObject({ status: 409, code: 'PHOTO_MODEL_PREVIOUS_RUN_ENDING' });
+    expect((await run(first)).finished_at).toEqual(ended.finished_at);
+    expect((await one('SELECT count(*)::int AS n FROM photo_model_runs WHERE product_id = $1', [f.productId])).n).toBe(1);
   });
 
   it('photos are not added to a set a live run uses, working or idle (until part 9); after the run ends they are', async () => {

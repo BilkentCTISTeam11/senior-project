@@ -803,7 +803,7 @@ Code: `apps/api/src/photo-model/` (`photo-model.runner.ts`, `photo-model.service
 - **Routes** (vendor, approved, own OBJECT product, and on `PHOTO_MODEL_VENDOR_IDS`): `GET`, `POST` (start), `POST cancel`
   on `vendor/products/:productId/photo-model`; `GET …/versions/:versionId/renders/:view` and `…/glb` answer the files
   through the API, private and uncached. The projection holds statuses and reasons in the vendor's terms, check rows as
-  code, layer, level and two flags, the band, questions, rounds left and dates.
+  code, layer, level, two flags and an `action` (review of part 7, below), the band, questions, rounds left and dates.
 - **Settings**: `PHOTO_MODEL_VENDOR_IDS` (new; empty = nobody). `PHOTO_MODEL_CATEGORIES` of D11 is not built: the first
   opening is one vendor, every category (owner, second round).
 
@@ -859,6 +859,58 @@ cylinders of a metal, no thicker than 15 mm.
 
 Database checks: `apps/api/test/photo-model-runner.db-check.ts`
 (`pnpm --filter @keyif/api test:photo-model-runner-db:reviewed`), on a disposable database as the part 2b check.
+
+### Review of part 7: what changed (2026-11-15)
+
+- **The photo-set routes** (create, append, read) answer 403 `PHOTO_MODEL_NOT_OPEN` for a vendor that is not on
+  `PHOTO_MODEL_VENDOR_IDS`, as the photo-model routes do, before the body, the product or a consent is read (M1).
+- **Inside a claim, before every paid call's start is noted and before `build.glb` is written**, the runner asks again
+  whether the product's live set is still the run's and its uploader still holds the consent; otherwise the run is
+  cancelled as at a claim (`SET_REPLACED`, `EVIDENCE_GONE`, `CONSENT_WITHDRAWN`) and nothing more is sent (M2). A
+  replaced set is `SET_REPLACED` everywhere (minor 13).
+- **The start ends a due run of the product in a statement of its own** (`endDueRunsOfProduct`) before the enrolment
+  transaction, so a start refused with `PHOTO_MODEL_PREVIOUS_RUN_ENDING` no longer rolls that end back (minor 1).
+- **A paid answer's one write** (the draft with its step, or the unreadable answer kept for the repair) is tried once
+  more when the statement itself fails (minor 2).
+- **Shutdown**: an abort caused by stopping never fails a round. A task's second start aborted so is given back (the
+  next process sends it again, refused at the product's cap); a stop between the note and the send gives the start
+  back and sends nothing (minors 3, 4).
+- **The gate** also needs the provider's key: without it `AI_NOT_CONFIGURED`, the start answers 503
+  `PHOTO_MODEL_UNAVAILABLE` and no run is enrolled (minor 6).
+- **Per-account limits** (`ThrottlePerUser`) beside the per-address ones: start and cancel 10 a minute, renders 120,
+  model files 30 (minor 7).
+- **The size question's params** are flat numbers (`scanLongMm`, `scanShortMm`, `scanHeightMm`, `declaredLongMm`,
+  `declaredShortMm`, `declaredHeightMm`), which the vendor's projection keeps (minor 8).
+- **`CHECK_ROW_QUESTIONS`** names every check able to ask, with its question code or null (`SIZE_MISMATCH`,
+  `FRAME_END_LOOSE`, `PATTERN_SCALE`); a test fails for a check that starts to ask without an entry (minor 9).
+- **Each vendor check row carries `action`**: `ANSWER` | `CORRECT` | `RESHOOT` | `TEAM` | `NONE`, from the row alone
+  (`vendorCheckAction`); `TEAM` is a FAIL that is our code's (a tile seam, a mirrored tile, a builder issue, the file
+  layer), so a FAIL is never a dead end (minor 10). A mirrored tile (a `PATTERN_DIRECTION` FAIL) therefore opens no
+  question even once the check is calibrated.
+- **The size question's keys are yaw-free** (long and short side of the footprint, not width and depth): the scan's
+  comparison does not know which side is the width.
+- **Rule 19's rows are added by the runner** (`withCheckRows` on the table `assembleCheckTable` made, from the base
+  version's draft read at the claim), not through an input of `@keyif/photo-model`'s table.
+- **Ratings** in words, points, placeholders and stars are refused in a model's question (minor 11).
+- **An object storage says is missing** answers 404 on a live run, not 503 (minor 12).
+- **The repair's first start** is sent only while the product's booked spend is under its cap (as a second start
+  already was), so a round's bound is **the cap plus one call** (minor 15).
+- **Rule 19, `round-checks.ts`**: a round after the first compares its draft with the draft of the version it started
+  from (`draftDiff`) and adds two rows to the version's table: `PARTS_REMOVED` (FAIL with the part ids when a part
+  disappeared; a FRAME round's own frame parts excepted) and `CHANGED_OUTSIDE_LAYER` (FAIL with the paths and part ids
+  of what changed, or appeared, outside the round's layer). A FIRST round has no base and gets neither row. No route
+  queues a later round yet (parts 8 and 9); the runner is wired for it.
+
+Known and left as built:
+
+- **A killed process leaves a call unbooked.** The start is on the row before the send, but the client writes the
+  ledger row after the call ends; a process killed in between (OOM, `docker kill`) leaves no `ai_calls` row, so the
+  product's and the vendor's spend miss that call. That is the client's design for every feature; a reserve row written
+  before the send (and settled after) would close it.
+- **The pauses are per process** (`PhotoModelPause` lives in memory): with more than one API process each pauses on its
+  own, and a restart clears them.
+- **The true worst case of a first round as built**: four starts (draft and repair, two each), each at the draft
+  limits of up to 0.68 USD, so 2.72 USD; a product's spend can end at most one call over its cap.
 
 ## As built in part 4: prompts for any product, and what the paid calls measured (2026-11-15)
 

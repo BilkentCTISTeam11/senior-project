@@ -12,12 +12,13 @@ import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { PrivateImageErrorFilter, sendPrivateImage, sendPrivateModel } from '../common/private-image.response';
 import { Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { ThrottlePerUser } from '../rate-limit/per-user-throttle';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 import { PhotoModelService } from './photo-model.service';
 import { PHOTO_MODEL_VIEWS, type PhotoModelView } from './storage-keys';
 import {
-  VENDOR_RUN_REASONS, VENDOR_RUN_STATUSES, VENDOR_RUN_STEPS, type VendorCheckView, type VendorPhotoModelView, type VendorQuestionView, type VendorRunView,
+  VENDOR_CHECK_ACTIONS, VENDOR_RUN_REASONS, VENDOR_RUN_STATUSES, VENDOR_RUN_STEPS, type VendorCheckView, type VendorPhotoModelView, type VendorQuestionView, type VendorRunView,
   type VendorVersionView,
 } from './vendor-projection';
 
@@ -31,6 +32,14 @@ class PhotoModelCheckResponse implements VendorCheckView {
   level!: VendorCheckView['level'];
   @ApiProperty({ description: 'The row opens a question to the vendor' }) question!: boolean;
   @ApiProperty({ description: 'The row asks for a photo (a close-up, or a missing view)' }) reshoot!: boolean;
+  @ApiProperty({
+    enum: [...VENDOR_CHECK_ACTIONS],
+    description:
+      'What the vendor can do about the row, from the row alone: ANSWER (the row opens a question of its code; look for it among the version\'s questions), CORRECT (change it with a correction, or confirm ' +
+      'the product is like this), RESHOOT (add the photo asked for), TEAM (a fault of the system, not of the product or the photos: the team looks at it; ' +
+      'nothing the vendor does changes it), NONE',
+  })
+  action!: VendorCheckView['action'];
 }
 
 class PhotoModelRenderResponse {
@@ -94,6 +103,13 @@ export class PhotoModelResponse implements VendorPhotoModelView {
 }
 
 const GATES = '503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet)';
+/**
+ * Budgets per signed-in account and minute, beside the per-address ones of `@Throttle`: starts and cancels; renders (six per
+ * version, a compare view of two versions, a page reloaded a few times); model files (several MiB each).
+ */
+export const STARTS_PER_MINUTE = 10;
+export const RENDERS_PER_MINUTE = 120;
+export const GLBS_PER_MINUTE = 30;
 
 /**
  * OC-10a part 7: the vendor's routes of the photo model job. Authorised as the photo-set routes (an approved vendor's
@@ -128,6 +144,8 @@ export class VendorPhotoModelController {
 
   @Post()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  // Per account on top of the per-address budget (review of part 7, minor 7): the address budget is shared by everyone behind one NAT.
+  @ThrottlePerUser(STARTS_PER_MINUTE, 60_000)
   @ApiOperation({
     summary:
       '"Build my model": starts a run from the product\'s photo set, its declared size and, when it has one, its newest scan. Nothing starts without this call. ' +
@@ -146,6 +164,7 @@ export class VendorPhotoModelController {
   @Post('cancel')
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ThrottlePerUser(STARTS_PER_MINUTE, 60_000)
   @ApiOperation({
     summary: `Cancels the product's live run; its renders and file are deleted soon after. ${GATES}; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW`,
   })
@@ -160,6 +179,7 @@ export class VendorPhotoModelController {
   // Errors of this route are private no-store and carry no ETag either.
   @UseFilters(PrivateImageErrorFilter)
   @Throttle({ default: { limit: 240, ttl: 60_000 } })
+  @ThrottlePerUser(RENDERS_PER_MINUTE, 60_000)
   @ApiProduces('image/png')
   @ApiOperation({
     summary:
@@ -189,6 +209,7 @@ export class VendorPhotoModelController {
   @Get('versions/:versionId/glb')
   @UseFilters(PrivateImageErrorFilter)
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @ThrottlePerUser(GLBS_PER_MINUTE, 60_000)
   @ApiProduces('model/gltf-binary')
   @ApiOperation({
     summary:
