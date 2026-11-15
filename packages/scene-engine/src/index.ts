@@ -61,6 +61,8 @@ export * from './capturedEdits';
 
 export * from './proxyPicker';
 export * from './captureChecks';
+export * from './zones';
+export * from './homeVoids';
 
 export * from './floorProfile';
 export * from './homePlan';

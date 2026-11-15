@@ -79,9 +79,12 @@ export function captureFingerprint(value: unknown): string {
       .join(',')}}`;
   return JSON.stringify(value) ?? 'null';
 }
-/** A room's capture-check identity. Wall ids (CV3-01a) are not geometry: minting them never re-queues checks. */
+/**
+ * A room's capture-check identity. Wall ids (CV3-01a) are not geometry: minting them never re-queues checks. Nor are
+ * zones (P3-4): labelled sub-areas the checks do not read, so saving one never re-queues them.
+ */
 export function roomCaptureFingerprint(room: RoomDocument): string {
-  return captureFingerprint({ ...room, walls: undefined });
+  return captureFingerprint({ ...room, walls: undefined, zones: undefined });
 }
 export function captureReport(
   items: CaptureCheck[],
