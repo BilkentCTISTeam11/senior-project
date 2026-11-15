@@ -33,6 +33,7 @@ import { readResumeIntent, rememberResumeIntent } from '../capture/resumeIntents
 import { captureTransform, sampleScanV2 } from '../capture/sample';
 import { acceptDetectedSuggestions } from '../capture/store';
 import { buildCapturePayload } from '../capture/flow';
+import { stripHomeDetector } from '../capture/homeCaptureControl';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import type { CaptureMark } from '../capture/types';
 import i18n from '../i18n';
@@ -1808,6 +1809,44 @@ describe('M9-2 J2: detector items of a home room (the room file\'s marks)', () =
       expect(third).not.toHaveProperty('structures');
       expect(detectorOf(third!)).toHaveLength(0);
       expect(ledger().rooms[0]).toMatchObject({ state: 'saved', detections: { included: 0, reason: 'API_400' } });
+    });
+  });
+
+  describe('after a detector strip (J3)', () => {
+    it('drops the cached room files, so a later pass reads the stripped marks and posts no detections', async () => {
+      // A pass that cannot post (offline) leaves the parsed file in the cache of this ended session.
+      seed([room(0, { marks: marksField([curtain, radiator()]) as never })]);
+      jest.useFakeTimers();
+      jest.mocked(postCaptureHomeRoom).mockImplementationOnce(async () => { throw network(); });
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(detectorOf(bodies()[0]!)).toHaveLength(1);
+      // The native strip rewrote the file on disk; the uploader's cache still holds the detected item.
+      (disk[SESSION]!.files['room-0.json'] as HomeCaptureRoomFile).marks = marksField([curtain], { state: 'stripped' }) as never;
+      await stripHomeDetector(OWNER, Date.now());
+      await scheduleHomeUpload(OWNER, SESSION, { force: true });
+      expect(bodies()).toHaveLength(2);
+      expect(detectorOf(bodies()[1]!)).toHaveLength(0);
+      expect(bodies()[1]!.capturedObjects.some((object) => object.source === 'MANUAL')).toBe(true);
+      expect(ledger().rooms[0]).toMatchObject({ state: 'saved', detections: { included: 0, reason: 'NO_CONSENT' } });
+    });
+    it('without the drop the cached file would have posted the stripped detections again (the cache is what this guards)', async () => {
+      seed([room(0, { marks: marksField([curtain, radiator()]) as never })]);
+      jest.useFakeTimers();
+      jest.mocked(postCaptureHomeRoom).mockImplementationOnce(async () => { throw network(); });
+      await scheduleHomeUpload(OWNER, SESSION);
+      (disk[SESSION]!.files['room-0.json'] as HomeCaptureRoomFile).marks = marksField([curtain], { state: 'stripped' }) as never;
+      await scheduleHomeUpload(OWNER, SESSION, { force: true });
+      expect(detectorOf(bodies()[1]!)).toHaveLength(1);
+    });
+    it('another owner\'s cached files stay', async () => {
+      seed([room(0, { marks: marksField([curtain, radiator()]) as never })]);
+      jest.useFakeTimers();
+      jest.mocked(postCaptureHomeRoom).mockImplementationOnce(async () => { throw network(); });
+      await scheduleHomeUpload(OWNER, SESSION);
+      (disk[SESSION]!.files['room-0.json'] as HomeCaptureRoomFile).marks = marksField([curtain], { state: 'stripped' }) as never;
+      await stripHomeDetector('someone-else', Date.now());
+      await scheduleHomeUpload(OWNER, SESSION, { force: true });
+      expect(detectorOf(bodies()[1]!)).toHaveLength(1);
     });
   });
 

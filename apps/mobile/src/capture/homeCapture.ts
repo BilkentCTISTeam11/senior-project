@@ -118,6 +118,8 @@ interface HomeCaptureModule {
   markHomeCaptureUploaded(ownerKey: string, sessionId: string, index: number, ids: HomeCaptureUploadedIds): Promise<void>;
   deleteHomeCapture(ownerKey: string, sessionId: string): Promise<void>;
   deleteAllHomeCaptures(ownerKey: string, beforeEpochMs: number | null): Promise<void>;
+  /** M9-2 N4: not in `FUNCTIONS` (an older client keeps home capture without it); see `stripHomeCaptureDetector`. */
+  stripHomeCaptureDetector?(ownerKey: string, beforeEpochMs: number | null): Promise<void>;
   addListener?(
     event: 'onHomeCaptureRoom' | 'onHomeCaptureLayout',
     listener: (event: { sessionId: string; index?: number; revision?: number }) => void,
@@ -245,6 +247,19 @@ export async function deleteAllHomeCaptures(ownerKey: string, beforeEpochMs?: nu
   const mod = native();
   if (!mod) return;
   await mod.deleteAllHomeCaptures(ownerKey, beforeEpochMs ?? null);
+}
+
+/**
+ * M9-2 D11: a DETECTOR withdrawal removes what the detector contributed to the home scans still on the phone: the detected items, the lane rows and
+ * the raw-scan id from the `marks` field of every inactive session of the owner started before `beforeEpochMs` (manual items stay), and the detector
+ * block of the home raw scans of those sessions. An active session is skipped natively, so the caller runs it again when the scan ends. Feature-detected:
+ * a client without the function (an older native build) has nothing to strip, so this resolves. Rejects `STORAGE_FAILED` when a file could not be handled
+ * (callers retry). Call it through `stripHomeDetector` (homeCaptureControl), which also drops the uploader's cached room files.
+ */
+export async function stripHomeCaptureDetector(ownerKey: string, beforeEpochMs?: number): Promise<void> {
+  const mod = native();
+  if (!mod?.stripHomeCaptureDetector) return;
+  await mod.stripHomeCaptureDetector(ownerKey, beforeEpochMs ?? null);
 }
 
 /** Subscribes to the room/layout nudges; a no-op without the bridge. */

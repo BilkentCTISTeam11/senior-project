@@ -10,7 +10,7 @@ import { markTakenBack } from '../capture/withdrawalMarks';
 
 jest.mock('../capture/objectCrops', () => ({ deleteObjectCrops: jest.fn() }));
 jest.mock('../capture/rawScans', () => ({ stripRoomScansDetector: jest.fn() }));
-jest.mock('../capture/homeCaptureControl', () => ({ purgeHomeCaptures: jest.fn() }));
+jest.mock('../capture/homeCaptureControl', () => ({ purgeHomeCaptures: jest.fn(), stripHomeDetector: jest.fn() }));
 jest.mock('../capture/detectorState', () => ({ clearDetectorModel: jest.fn(), isScanRunning: jest.fn(), isWithdrawalInFlight: jest.fn() }));
 
 const requirements = { CAPTURE: 4, DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1, TRAINING: 1 };
@@ -27,7 +27,7 @@ beforeEach(async () => {
   const { isScanRunning } = jest.requireMock('../capture/detectorState') as { isScanRunning: jest.Mock };
   isScanRunning.mockReturnValue(false);
   (jest.requireMock('../capture/detectorState') as { isWithdrawalInFlight: jest.Mock }).isWithdrawalInFlight.mockReturnValue(false);
-  [deleteObjectCrops, stripRoomScansDetector, clearDetectorModel].forEach((fn) => (fn as jest.Mock).mockResolvedValue(undefined));
+  [deleteObjectCrops, stripRoomScansDetector, clearDetectorModel, homeCaptureControl.stripHomeDetector].forEach((fn) => (fn as jest.Mock).mockResolvedValue(undefined));
   // A sign-in resets the in-memory sweep marks, as at a real launch.
   useSession.setState({ status: 'authenticated', principal: principal('x') });
   useSession.setState({ status: 'authenticated', principal: principal('owner') });
@@ -44,12 +44,22 @@ describe('in-app withdrawal purge (phone column of the spec table)', () => {
     expect(clearDetectorModel).toHaveBeenCalled();
     expect(stripRoomScansDetector).not.toHaveBeenCalled();
   });
-  it('DETECTOR also clears the model and strips the detector data from the raw scans (never deleting them), never the pending home scans', async () => {
+  it('DETECTOR also clears the model and strips the detector data from the raw scans (never deleting them) and from the pending home scans (their detected items; the scans stay)', async () => {
     await purgeLocalForWithdrawal('owner', 'DETECTOR');
     expect(deleteObjectCrops).toHaveBeenCalledWith('owner');
     expect(clearDetectorModel).toHaveBeenCalled();
     expect(stripRoomScansDetector).toHaveBeenCalledWith('owner', expect.any(Number));
+    expect(homeCaptureControl.stripHomeDetector).toHaveBeenCalledWith('owner', (stripRoomScansDetector as jest.Mock).mock.calls[0]![1]);
     expect(homeCaptureControl.purgeHomeCaptures).not.toHaveBeenCalled();
+  });
+  it('OBJECT_PHOTOS and GEN never touch the home scans', async () => {
+    await purgeLocalForWithdrawal('owner', 'OBJECT_PHOTOS');
+    await purgeLocalForWithdrawal('owner', 'OBJECT_PHOTOS_GEN');
+    expect(homeCaptureControl.stripHomeDetector).not.toHaveBeenCalled();
+  });
+  it('a failed home strip reports false (the caller retries) without throwing', async () => {
+    (homeCaptureControl.stripHomeDetector as jest.Mock).mockRejectedValue(new Error('STORAGE_FAILED'));
+    expect(await purgeLocalForWithdrawal('owner', 'DETECTOR')).toBe(false);
   });
   it('reports a failed job as false without throwing', async () => {
     (stripRoomScansDetector as jest.Mock).mockRejectedValue(new Error('disk'));
@@ -103,6 +113,37 @@ describe('/me-driven sweep', () => {
     expect(homeCaptureControl.purgeHomeCaptures).not.toHaveBeenCalled();
     await sweepDetectorData(me(detectorWithdrawn), 'owner');
     expect(stripRoomScansDetector).toHaveBeenCalledTimes(1);
+  });
+  it('M9-2: the same cutoff strips the pending home scans once per withdrawal, with the raw scans', async () => {
+    await sweepDetectorData(me(detectorWithdrawn), 'owner');
+    expect(homeCaptureControl.stripHomeDetector).toHaveBeenCalledTimes(1);
+    expect(homeCaptureControl.stripHomeDetector).toHaveBeenCalledWith('owner', withdrawnMs + 5 * 60 * 1000);
+    await sweepDetectorData(me(detectorWithdrawn), 'owner');
+    expect(homeCaptureControl.stripHomeDetector).toHaveBeenCalledTimes(1);
+  });
+  it('M9-2: never strips home scans for a person who never withdrew', async () => {
+    await sweepDetectorData(me([]), 'owner');
+    await sweepDetectorData(me([row('DETECTOR'), row('OBJECT_PHOTOS')]), 'owner');
+    expect(homeCaptureControl.stripHomeDetector).not.toHaveBeenCalled();
+  });
+  it('M9-2: is skipped while a home scan runs and runs again when it ends (the marker is not written meanwhile)', async () => {
+    const { isScanRunning } = jest.requireMock('../capture/detectorState') as { isScanRunning: jest.Mock };
+    isScanRunning.mockReturnValue(true);
+    await sweepDetectorData(me(detectorWithdrawn), 'owner');
+    expect(homeCaptureControl.stripHomeDetector).not.toHaveBeenCalled();
+    expect(await AsyncStorage.getItem('keyif.detectorSweep.owner')).toBeNull();
+    isScanRunning.mockReturnValue(false);
+    await sweepDetectorData(me(detectorWithdrawn), 'owner');
+    expect(homeCaptureControl.stripHomeDetector).toHaveBeenCalledTimes(1);
+    expect(await AsyncStorage.getItem('keyif.detectorSweep.owner')).toBe(String(withdrawnMs));
+  });
+  it('M9-2: a failed home strip is retried at the next sweep and leaves no marker', async () => {
+    (homeCaptureControl.stripHomeDetector as jest.Mock).mockRejectedValueOnce(new Error('STORAGE_FAILED'));
+    await sweepDetectorData(me(detectorWithdrawn), 'owner');
+    expect(await AsyncStorage.getItem('keyif.detectorSweep.owner')).toBeNull();
+    await sweepDetectorData(me(detectorWithdrawn), 'owner');
+    expect(homeCaptureControl.stripHomeDetector).toHaveBeenCalledTimes(2);
+    expect(await AsyncStorage.getItem('keyif.detectorSweep.owner')).toBe(String(withdrawnMs));
   });
   it('remembers a purged withdrawal across launches (persisted marker), but purges a newer one', async () => {
     await sweepDetectorData(me(detectorWithdrawn), 'owner');

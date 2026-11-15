@@ -13,7 +13,7 @@ import { consentCurrent } from './detectorConsent';
 import { countDetectorObjects, planHomeDetections, withoutDetectorObjects, withRoomMarks, type DetectionReason, type HomeDetectionPlan, type LedgerDetections } from './homeDetections';
 import { acceptDetectedSuggestions } from './store';
 import { describeScanOpenings, excludeScanOpenings, originalOpeningIndex, remainingScanOpenings, sanitizeExcluded, type ScanOpeningDescription } from './openingExclusions';
-import { homeUploadGeneration, onHomeCapturesPurged, onHomeUploadsStopped, stopHomeUploads } from './homeCaptureControl';
+import { homeUploadGeneration, onHomeCapturesPurged, onHomeDetectorStripped, onHomeUploadsStopped, stopHomeUploads } from './homeCaptureControl';
 import {
   deleteHomeCapture,
   listHomeCaptures,
@@ -192,6 +192,7 @@ onHomeUploadsStopped(() => {
   useHomeCaptureStore.setState({ localSessions: null });
   // Queued review edits survive a stop (sign-out); a purge drops only the purged owner's (below).
 });
+onHomeDetectorStripped(forgetHomeCaptureFiles);
 onHomeCapturesPurged((ownerKey) => {
   void clearResumeIntents(ownerKey).catch(() => {});
   for (const key of [...pendingMutations.keys()]) if (key.startsWith(`${ownerKey}:`)) pendingMutations.delete(key);
@@ -439,6 +440,10 @@ async function readRooms(ownerKey: string, sessionId: string, count: number, act
 }
 function forgetRoomFile(ownerKey: string, sessionId: string, index: number) {
   fileCache.get(jobKey(ownerKey, sessionId))?.delete(index);
+}
+/** M9-2 J3: drops the parsed room files of every session of `ownerKey` (a detector strip rewrote their `marks` on disk); the next pass reads them again. */
+export function forgetHomeCaptureFiles(ownerKey: string) {
+  for (const key of [...fileCache.keys()]) if (key.startsWith(`${ownerKey}:`)) fileCache.delete(key);
 }
 
 /** A HomeDetail space for a room just posted, from the POST response (its stored document), for door matching. */
